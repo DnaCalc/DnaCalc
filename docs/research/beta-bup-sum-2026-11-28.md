@@ -100,6 +100,23 @@ Measured on 3,000 random `x` in `[0.70, 0.90)` at `a = 7.25` and `a = 12.5` (for
   on E1 under three product orders and all store flags, below the engine's forward form (1,240).
   How the coefficient enters the nested step is the open question.
 
+### The ladder `b = 1 - 2^-j` at `x = 0.75` (E8, 13 shapes per rung)
+
+At `x = 0.75` every unit-ratio partial sum is exact, so a rung shows only what the coefficient does.
+
+- `a + b` is stored: at `j = 51` Excel's `S` is the unit sum for every `a >= 3.5` and at `j = 50`
+  for every `a >= 7.25`, exactly where `a + b` rounds to `a + 1`; the exact sum for that `b` is 1 to
+  2 ulp lower.
+- Where the ratio leaves 1, every nested step with a per-step ratio fails: 19 forms (stored or
+  register quotient, inverse quotient, reciprocal, numerator and denominator applied apart, three
+  product orders) hold all 13 shapes on the rungs 53..51 and 2 to 9 of 13 from `j = 49` down.
+- A polynomial Horner in binary64 over a stored coefficient array, `c_m = st(c_(m-1) *
+  st(num/den))`, holds 13, 9, 11, 13, 11, 9, 7, 10, 10 of 13 on the rungs 50, 49, 48, 47, 46, 45,
+  44, 42, 40 (93 of 117; the nested forms 60 to 77 there), and falls to 6-9 of 13 from `j = 36` to
+  `j = 1` (`b = 0.5`). Five other coefficient recurrences are below it. So near unit ratios the
+  coefficients look precomputed and stored and the sum a Horner over them; how the coefficients are
+  formed when the ratios are far from 1 is not read (at `b = 0.5` that program is 54% on E1).
+
 Earlier work on the `b > 1` loop (docs/research/beta-family-2026-11-12.md, E5c) found the same
 kind of residue: with every term exactly representable Excel's sum is one unit off in a band, read
 there as powers formed by `exp(m LN x)`. The two loops have not been shown to be one program.
@@ -110,10 +127,11 @@ there as powers formed by `exp(m LN x)`. The two loops have not been shown to be
    known flip) and test what decides the side: `x` versus `exp(LN x)`, the pair `(x, y)` handed in
    by a wrapper (F.DIST at dyadic degrees gives `x + y != 1`), and `b` one ulp further from 1
    (`1 - 2^-52`), where the ratio is still 1 for `a + 1 >= 4`.
-2. The coefficient: `b = 1 - 2^-j`, `j = 51..40`, at `x = 0.75` (every unit-ratio partial sum
-   exact): the ratios are `1 - k 2^-53`, and the first `j` where `S` leaves its exact value, with
-   its direction, separates a stored quotient, a register quotient, `num * x * s / den` and a
-   running coefficient.
+2. The coefficient array (the ladder is done, E8): read `c_1`, `c_2`, ... one at a time. With
+   `x = 0.75` and `b = 1 - 2^-j` the effect of `c_m` on `S` is `(c_m - 1) x^m`; choose `(a, j)` so
+   that one candidate recurrence moves a stored `c_m` by an ulp and another does not, and bisect on
+   `a`. Then the same at `b = 0.5`, where the engine's forward form and the Horner form both sit
+   near 55-62%.
 3. Then freeze the full program on fresh `(a, b, x)` over the three callers (BETA.DIST `b <= 1`,
    T.DIST.2T, the `bup_160` twenty-step shift) before touching the engine.
 
@@ -124,6 +142,6 @@ there as powers formed by `exp(m LN x)`. The two loops have not been shown to be
   crate's x87 backend through a `#[cfg(test)] #[path]` module added to
   `excel_numeric/mod.rs`, `scratch.rs` likewise in `special_math_common.rs`).
 - `e1*.py` stage isolation; `e2*.py` dyadic `x`; `e3*.py`, `e6*.py` unit ratios; `e4.py` bits of
-  `x`; `e5.py`, `e7.py` coefficient models; `e*-S.json` Excel's allowed `S` per row.
+  `x`; `e5.py`, `e7.py` coefficient models; `e8*.py` the ladder; `tri45.py` the dc-dnbcq rows by arm; `e*-S.json` Excel's allowed `S` per row.
 - Bank rows: `~/codex-runs/lb1/bank-rows/dc-j9k55-BETA.DIST-bup20.json` on dna-koderbot, 4,483
   questions where the engine differed (4,481 cumulative, 2 density).
