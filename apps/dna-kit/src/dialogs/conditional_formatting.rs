@@ -1,6 +1,8 @@
 //! The Rules Manager and New Formatting Rule use the shared Classic dialog frame.
 
-use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{
+    self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value,
+};
 use crate::{Live, Session};
 use calc_skin::{
     ConditionalComparison, ConditionalRuleSummary, ConditionalTest, ModelChange,
@@ -14,6 +16,9 @@ pub const NEW: &str = "classic.conditional-new-rule";
 
 const RULES: FieldId = "conditional.rules";
 const NEW_RULE: FieldId = "conditional.new-rule";
+const MOVE_UP: FieldId = "conditional.move-up";
+const MOVE_DOWN: FieldId = "conditional.move-down";
+const DELETE_RULE: FieldId = "conditional.delete-rule";
 const KIND: FieldId = "conditional.kind";
 const OPERATOR: FieldId = "conditional.operator";
 const FORMULA: FieldId = "conditional.formula";
@@ -49,13 +54,13 @@ pub static MANAGER: Family = Family {
     begin: watch_rules,
     poll: read_rules,
     end: unwatch_rules,
-    enabled: Family::always,
+    enabled: manager_enabled,
     shown: Family::always,
     changed: Family::unlinked,
-    press: Family::unlinked,
+    press: arrange_rule,
     act: manager_action,
     custom: Family::no_custom,
-    commit: |_, _| Ok(Commit::Nothing),
+    commit: arrange_rules,
     done: Family::no_done,
     modal: true,
 };
@@ -93,6 +98,9 @@ fn manager_spec(_: &Target) -> Spec {
             fields: vec![
                 Field::new(RULES, "&Rules on this worksheet", Kind::List(Vec::new(), 6)),
                 Field::new(NEW_RULE, "&New Rule…", Kind::Button),
+                Field::new(DELETE_RULE, "&Delete Rule", Kind::Button),
+                Field::new(MOVE_UP, "Move &Up", Kind::Button),
+                Field::new(MOVE_DOWN, "Move D&own", Kind::Button),
             ],
         }],
     }
@@ -133,8 +141,7 @@ fn read_rules(session: Session, target: &Target, state: &mut State) -> Live<()> 
                 answer
                     .body
                     .iter()
-                    .enumerate()
-                    .map(|(index, rule)| Choice::new(index.to_string(), rule_label(rule)))
+                    .map(|rule| Choice::new(rule.source_index.to_string(), rule_label(rule)))
                     .collect(),
             );
             Live::Ready(())
@@ -171,11 +178,76 @@ fn rule_label(rule: &ConditionalRuleSummary) -> String {
     } else {
         ""
     };
-    format!("{}. {kind} {formulas} · {applies}{stop}", rule.priority)
+    format!("{kind} {formulas} · {applies}{stop}")
 }
 
-fn manager_action(session: Session, _: &State, field: FieldId) {
+fn selected_rule(state: &State) -> Option<usize> {
+    let chosen = state.choice(RULES)?;
+    state
+        .list_choices(RULES)
+        .iter()
+        .position(|rule| rule.value == chosen)
+}
+
+fn manager_enabled(state: &State, field: FieldId) -> bool {
+    match field {
+        MOVE_UP => selected_rule(state).is_some_and(|position| position > 0),
+        MOVE_DOWN => selected_rule(state)
+            .is_some_and(|position| position + 1 < state.list_choices(RULES).len()),
+        DELETE_RULE => selected_rule(state).is_some(),
+        _ => true,
+    }
+}
+
+fn arrange_rule(state: &mut State, field: FieldId) {
+    if !matches!(field, MOVE_UP | MOVE_DOWN | DELETE_RULE) || !manager_enabled(state, field) {
+        return;
+    }
+    let Some(position) = selected_rule(state) else {
+        return;
+    };
+    let mut rules = state.list_choices(RULES).to_vec();
+    match field {
+        MOVE_UP => rules.swap(position - 1, position),
+        MOVE_DOWN => rules.swap(position, position + 1),
+        DELETE_RULE => {
+            rules.remove(position);
+            let next = rules.get(position).or_else(|| rules.last());
+            state.set(RULES, Value::Choice(next.map(|rule| rule.value.clone())));
+        }
+        _ => return,
+    }
+    state.set_choices(RULES, rules);
+}
+
+fn arrange_rules(state: &State, target: &Target) -> Result<Commit, String> {
+    if !state.list_changed(RULES) {
+        return Ok(Commit::Nothing);
+    }
+    let order = state
+        .list_choices(RULES)
+        .iter()
+        .map(|rule| rule.value.parse())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "Reopen Conditional Formatting Rules Manager to refresh its rules.")?;
+    Ok(Commit::Edit(target.batch(
+        "Conditional Formatting",
+        ModelChange::ArrangeConditionalRules {
+            sheet: target.sheet,
+            order,
+        },
+    )))
+}
+
+fn manager_action(session: Session, state: &State, field: FieldId) {
     if field == NEW_RULE {
+        if state.list_changed(RULES) {
+            dialog::say(
+                session,
+                "Click OK to save the pending rule changes before adding a rule.".into(),
+            );
+            return;
+        }
         dialog::close(session);
         let _ = session.command(NEW);
     }

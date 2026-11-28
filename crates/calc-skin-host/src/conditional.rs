@@ -1,7 +1,10 @@
 //! Conditional Formatting reads and prepares changes on the workbook's authored rules.
 
 use crate::{State, batch, grid_area, invalid, query};
-use calc_host::{CellEdit, ConditionalChange, WorkbookCommand, conditional_rule, value::GridArea};
+use calc_host::{
+    CellEdit, ConditionalChange, WorkbookCommand, conditional_rule,
+    value::{GridArea, SheetId},
+};
 use calc_skin::{
     ConditionalComparison, ConditionalRuleSummary, ConditionalTest, NewConditionalRule, Refusal,
     Revision, address,
@@ -16,7 +19,9 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<Vec<ConditionalRuleSu
         .definitions()
         .conditional_rules(sheet)
         .iter()
-        .map(|source| ConditionalRuleSummary {
+        .enumerate()
+        .map(|(index, source)| ConditionalRuleSummary {
+            source_index: index as u32,
             priority: source.priority,
             kind: conditional_rule(source).map_or_else(|_| "Unavailable".into(), |rule| rule.kind),
             areas: source.areas.iter().copied().map(Area::of).collect(),
@@ -87,15 +92,44 @@ pub(crate) fn prepare(
         percent: false,
         stop: rule.stop_if_true,
     };
+    Ok((prepare_change(state, sheet, revision, change)?, areas))
+}
+
+pub(crate) fn arrange(
+    state: &State,
+    sheet: Sheet,
+    order: &[u32],
+    revision: Revision,
+) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
+    let host = state.session.host();
+    let sheet = query::checked_sheet(host, sheet)?;
+    let areas = host
+        .model()
+        .definitions()
+        .conditional_rules(sheet)
+        .iter()
+        .flat_map(|rule| rule.areas.iter().copied())
+        .collect();
+    let change = ConditionalChange::Arrange {
+        order: order.to_vec(),
+    };
+    Ok((prepare_change(state, sheet, revision, change)?, areas))
+}
+
+fn prepare_change(
+    state: &State,
+    sheet: SheetId,
+    revision: Revision,
+    change: ConditionalChange,
+) -> Result<Vec<CellEdit>, Refusal> {
     let command = WorkbookCommand::Conditional {
         sheet,
         revision: revision.0,
         index: None,
         change,
     };
-    let edits = state
+    state
         .session
         .prepare_workbook_command(command)
-        .map_err(batch::refusal)?;
-    Ok((edits, areas))
+        .map_err(batch::refusal)
 }

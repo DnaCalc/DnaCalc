@@ -178,6 +178,7 @@ pub struct State {
     pub tab: usize,
     values: BTreeMap<FieldId, Value>,
     opened: BTreeMap<FieldId, Value>,
+    opened_lists: BTreeMap<FieldId, Vec<Choice>>,
     /// What the dialog says about an entry it cannot accept.
     pub message: Option<String>,
 }
@@ -205,6 +206,7 @@ impl State {
             spec,
             tab: 0,
             opened: all.clone(),
+            opened_lists: BTreeMap::new(),
             values: all,
             message: None,
         }
@@ -276,6 +278,19 @@ impl State {
         }
     }
 
+    pub fn list_choices(&self, id: &str) -> &[Choice] {
+        match self.field(id).map(|field| &field.kind) {
+            Some(Kind::List(choices, _)) => choices,
+            _ => &[],
+        }
+    }
+
+    /// Whether the list's entries or order changed after the dialog read its target.
+    pub fn list_changed(&self, id: &str) -> bool {
+        let opened = self.opened_lists.get(id).map_or(&[][..], Vec::as_slice);
+        self.list_choices(id) != opened
+    }
+
     /// Whether the field no longer holds what the dialog opened with.
     pub fn changed(&self, id: &str) -> bool {
         self.values.get(id) != self.opened.get(id)
@@ -284,6 +299,12 @@ impl State {
     /// Records the current values as the ones the dialog opened with.
     pub fn settle(&mut self) {
         self.opened = self.values.clone();
+        self.opened_lists = self.spec.tabs.iter().flat_map(|tab| &tab.fields)
+            .filter_map(|field| match &field.kind {
+                Kind::List(choices, _) => Some((field.id, choices.clone())),
+                _ => None,
+            })
+            .collect();
     }
 
     /// A click on a check box. A box that opened greyed cycles through its three states, as

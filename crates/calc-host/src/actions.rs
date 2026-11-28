@@ -121,6 +121,9 @@ pub enum ConditionalChange {
         /// Whether to move toward higher priority.
         up: bool,
     },
+    /// Keep the rules at these source indices, in the requested priority order.
+    /// Rules whose indices are omitted are removed in the same edit.
+    Arrange { order: Vec<u32> },
     /// Delete the selected rule.
     Remove,
     /// Give the selected rule priority `rank` (1 = highest) in the worksheet's list, the others keeping their order
@@ -1929,6 +1932,25 @@ pub(crate) fn conditional_edits(
             .unwrap_or(0)
             .saturating_add(1);
         rules.push(source);
+    } else if let ConditionalChange::Arrange { order } = change {
+        let mut ranks = vec![None; rules.len()];
+        for (rank, index) in order.into_iter().enumerate() {
+            let slot = ranks.get_mut(index as usize).ok_or("Select a current rule")?;
+            if slot.replace(rank as i64 + 1).is_some() {
+                return Err("A conditional rule can only appear once".into());
+            }
+        }
+        let mut retained = Vec::new();
+        for (mut rule, rank) in rules.into_iter().zip(ranks) {
+            if let Some(rank) = rank {
+                rule.authored |= rule.priority != rank;
+                rule.priority = rank;
+                retained.push(rule);
+            } else if crate::conditional_rule(&rule)?.extension_id.is_some() {
+                return Err("Removing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
+            }
+        }
+        rules = retained;
     } else {
         let i = index
             .map(|i| i as usize)

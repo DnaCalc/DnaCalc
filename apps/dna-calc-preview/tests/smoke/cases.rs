@@ -3602,10 +3602,55 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             ),
         )],
     },
+    Case {
+        name: "Classic Rules Manager stages priorities and deletion together until OK",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hln"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='conditional.formula']", "=1=1"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the first rule is committed", "__dnaProbe().stamp.model === 1")),
+            Action::Keys("grid", "\u{e03a}hln"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='conditional.formula']", "=2=2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the second rule is committed", "__dnaProbe().stamp.model === 2")),
+            Action::Keys("grid", "\u{e03a}hln"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='conditional.formula']", "=3=3"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the third rule is committed", "__dnaProbe().stamp.model === 3")),
+            Action::Keys("grid", "\u{e03a}hlr"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-rules-manager'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Rendered("[data-field='conditional.move-up']", true)),
+            Action::Click("[data-field='conditional.rules'] option:nth-child(2)"),
+            Action::Click("[data-field='conditional.move-up']"),
+            Action::Wait(Check::TextContains("[data-field='conditional.rules'] option:first-child", "=2=2")),
+            Action::Wait(Check::Js("moving a rule is staged", "__dnaProbe().stamp.model === 3")),
+            Action::Click("[data-field='conditional.rules'] option:nth-child(3)"),
+            Action::Click("[data-field='conditional.delete-rule']"),
+            Action::Wait(Check::Absent("[data-field='conditional.rules'] option:nth-child(3)")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("one edit arranges the rules", "__dnaProbe().stamp.model === 4")),
+            Action::Keys("grid", "\u{e03a}hlr"),
+            Action::Wait(Check::TextContains("[data-field='conditional.rules'] option:first-child", "=2=2")),
+            Action::Wait(Check::Absent("[data-field='conditional.rules'] option:nth-child(3)")),
+            Action::Keys("dialog-ok", "\u{e00c}"),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Js("Undo restores the manager's transaction", "__dnaProbe().stamp.model === 5")),
+            Action::Keys("grid", "\u{e03a}hlr"),
+        ],
+        checks: &[
+            Check::TextContains("[data-field='conditional.rules'] option:first-child", "=1=1"),
+            Check::TextContains("[data-field='conditional.rules'] option:nth-child(2)", "=2=2"),
+            Check::TextContains("[data-field='conditional.rules'] option:nth-child(3)", "=3=3"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 19;
+const DIALOG_CASES: usize = 20;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -4271,6 +4316,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-conditional-fill",
         start: DIALOGS + 18,
         end: DIALOGS + 19,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-conditional-arrangement",
+        start: DIALOGS + 19,
+        end: DIALOGS + 20,
         core: 1,
         setup: &[],
     },

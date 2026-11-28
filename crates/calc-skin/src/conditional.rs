@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 /// An authored conditional rule shown by the worksheet's Rules Manager.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConditionalRuleSummary {
+    /// The rule's source position at the revision of this answer.
+    pub source_index: u32,
     pub priority: i64,
     pub kind: String,
     pub areas: Vec<Area>,

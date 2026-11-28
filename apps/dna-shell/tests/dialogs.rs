@@ -589,3 +589,46 @@ fn conditional_formatting_authors_and_lists_a_formula_rule_in_the_shared_frame()
         assert!(book.host().model().definitions().conditional_rules(page.sheet.id()).is_empty());
     });
 }
+
+/// Native-only: tests the Rules Manager, the typed workbook carrier and two Undo steps.
+#[test]
+fn rules_manager_uses_source_indices_after_the_display_order_changes() {
+    let page = Page::open();
+    let session = page.session;
+    for formula in ["=1=1", "=2=2", "=3=3"] {
+        session.command("classic.conditional-new-rule").unwrap();
+        set(&page, "conditional.formula", Value::Text(formula.into()));
+        dialog::accept(session).unwrap();
+        page.settle();
+    }
+    let read = || {
+        let request = query::ConditionalRulesOf { sheet: page.sheet };
+        query::ConditionalRulesOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap())
+            .unwrap().body.into_iter().map(|rule| rule.formulas[0].clone()).collect::<Vec<_>>()
+    };
+    let open_manager = || {
+        session.command("classic.conditional-rules-manager").unwrap();
+        page.settle();
+        dialog::poll(session);
+        assert!(dialog::is_ready(session));
+    };
+    open_manager();
+    set(&page, "conditional.rules", Value::Choice(Some("1".into())));
+    dialog::press(session, "conditional.move-up");
+    assert_eq!(read(), ["1=1", "2=2", "3=3"]);
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(read(), ["2=2", "1=1", "3=3"]);
+
+    open_manager();
+    set(&page, "conditional.rules", Value::Choice(Some("0".into())));
+    dialog::press(session, "conditional.delete-rule");
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(read(), ["2=2", "3=3"]);
+    for expected in [["2=2", "1=1", "3=3"], ["1=1", "2=2", "3=3"]] {
+        session.command("edit.undo").unwrap();
+        page.settle();
+        assert_eq!(read(), expected);
+    }
+}
