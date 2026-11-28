@@ -714,16 +714,18 @@ fn discounted_npv(
     zero_finance_divisor_at: Option<usize>,
 ) -> Result<f64, FinancialError> {
     discounted_npv_of(base, cashflows.map(Some), defer_final_overflow, zero_finance_divisor_at)
+        .map(|(value, _)| value)
 }
 
 /// [`discounted_npv`] over flows of which only the `Some` ones are divided (MIRR's positive stream
 /// skips the flows that are not positive, so an unusable divisor at one of them is not read).
+/// The second result is the stored time-zero sum before the final division by the base.
 fn discounted_npv_of(
     base: f64,
     cashflows: impl Iterator<Item = Option<f64>>,
     defer_final_overflow: bool,
     zero_finance_divisor_at: Option<usize>,
-) -> Result<f64, FinancialError> {
+) -> Result<(f64, f64), FinancialError> {
     if base == 0.0 {
         return Err(FinancialError::Div0);
     }
@@ -739,7 +741,7 @@ fn discounted_npv_of(
     }
     let result = financial_daz(excel_x87_div(discounted.total, base));
     if result.is_finite() || defer_final_overflow {
-        Ok(result)
+        Ok((result, discounted.total))
     } else {
         Err(FinancialError::Num)
     }
@@ -1144,7 +1146,7 @@ pub fn mirr(
         || (zero_finance_divisor_at.is_some()
             && reinvest_rate == (-1.0_f64).next_down()
             && cashflows.len() <= 16);
-    let positive_npv = discounted_npv_of(
+    let (positive_npv, positive_time_zero) = discounted_npv_of(
         reinvest_base,
         cashflows
             .iter()
@@ -1179,6 +1181,11 @@ pub fn mirr(
     let finance_pv = financial_daz(finance_discount.total);
     if finance_pv == 0.0 {
         return Err(FinancialError::Div0);
+    }
+    // Excel 20625 (dc-j9k.500) checks the product of the stored time-zero sum and growth
+    // after the finance divisor. The normalized product can still be finite at this boundary.
+    if !excel_x87_mul(positive_time_zero, growth).is_finite() {
+        return Err(FinancialError::Num);
     }
     let grown_positive = if scaled_positive && !positive_npv.is_finite() {
         // The normalization overflows, but Excel retains the finite result

@@ -219,6 +219,52 @@ fn oddlyield_rejects_negative_basis_before_truncation() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20108, raw compounding controls (dc-j9k.500).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_checks_the_stored_time_zero_growth_product() {
+    let number = |value: f64| serde_json::Value::String(format!("0x{:016x}", value.to_bits()));
+    let finance = number(-1e-10);
+    let representative = serde_json::json!([
+        [
+            ["0xc202a05f20000000"], ["0x3cd203af9ee75616"], ["0x0010000000000000"],
+            ["0x4340000000000000"], ["0x4330000000000000"], ["0x4340000000000000"],
+            ["0x7e37e43c8800759c"],
+        ],
+        finance,
+        number(-1e10),
+    ]);
+    assert_eq!(
+        witness_call::calculate("MIRR", representative.as_array().unwrap(), None, None, true),
+        "error:Num",
+    );
+    for (count, rate, terminal, expected) in [
+        (4, 2.0, 0x7fd5555555555554, "0x548a92d3e91b91b8"),
+        (6, 9.0, 0x7fb9999999999999, "error:Num"),
+        (4, 32.0, 0x7f9f07c1f07c1f07, "error:Num"),
+        (2, 96.0, 0x7f851d07eae2f815, "0x7d7222e2dee8139d"),
+    ] {
+        let mut flows = vec![[number(0.0)]; count];
+        flows[0] = [number(-1e10)];
+        flows[count - 1] = [number(f64::from_bits(terminal))];
+        let args = serde_json::json!([flows, finance, number(rate)]);
+        assert_eq!(
+            witness_call::calculate("MIRR", args.as_array().unwrap(), None, None, true),
+            expected,
+            "count {count}, reinvestment rate {rate}",
+        );
+    }
+    let zero_finance = serde_json::json!([
+        [[number(0.0)], [number(-1e10)], [number(1e300)]],
+        number(-1.0),
+        number(1e10 - 1.0),
+    ]);
+    assert_eq!(
+        witness_call::calculate("MIRR", zero_finance.as_array().unwrap(), None, None, true),
+        "error:Div0",
+    );
+}
+
 /// Touchstone Excel 16.0.20625.20108, pz1 FILTERXML character references.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
