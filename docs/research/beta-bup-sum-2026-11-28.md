@@ -118,6 +118,13 @@ At `x = 0.75` every unit-ratio partial sum is exact, so a rung shows only what t
   coefficients look precomputed and stored and the sum a Horner over them; how the coefficients are
   formed when the ratios are far from 1 is not read (at `b = 0.5` that program is 54% on E1).
 
+- **At `b = 0.5` no fixed coefficient array makes that Horner fit (E9).** At `a = 12.5, b = 0.5`
+  the nineteen coefficients are the same doubles on all 2,000 rows of E1. The binary64 Horner with
+  the stored-quotient products matches 1,150; moving each coefficient by up to 2 ulp, one at a time
+  to convergence, reaches 1,200. A program that is right on unit ratios (92.7%) and near them (79%)
+  and at 57-60% at `b = 0.5` loses accuracy in proportion to `1 - ratio`: the step has an operation
+  on the ratio's distance from 1 that none of the forms tried here contains.
+
 Earlier work on the `b > 1` loop (docs/research/beta-family-2026-11-12.md, E5c) found the same
 kind of residue: with every term exactly representable Excel's sum is one unit off in a band, read
 there as powers formed by `exp(m LN x)`. The two loops have not been shown to be one program.
