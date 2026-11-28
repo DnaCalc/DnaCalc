@@ -859,7 +859,12 @@ pub fn oddlyield_kernel(
     let maturity = parse_date_serial(maturity)?;
     let last_interest = parse_date_serial(last_interest)?;
     let frequency = parse_frequency(frequency)?;
-    let basis = parse_basis(basis.unwrap_or(0.0))?;
+    let basis = basis.unwrap_or(0.0);
+    // Excel rejects negative basis values before truncating fractional ones (dc-4airv).
+    if basis < 0.0 {
+        return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
+    }
+    let basis = parse_basis(basis)?;
     if !(last_interest < settlement && settlement < maturity) {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }

@@ -199,6 +199,26 @@ fn sort_validates_array_key_arguments() {
     assert_eq!(matched, cases.len());
 }
 
+/// Touchstone Excel 16.0.20625.20108, rv1 ODDLYIELD basis boundary (dc-4airv).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn oddlyield_rejects_negative_basis_before_truncation() {
+    let cases = [
+        (-0.5, "error:Num"),
+        (-f64::MIN_POSITIVE, "error:Num"),
+        (0.0, "0x3fa1111111111111"),
+        (0.5, "0x3fa1111111111111"),
+        (4.5, "0x3fa1111111111111"),
+        (5.0, "error:Num"),
+    ];
+    for (basis, expected) in cases {
+        let args = [36526.0, 43831.0, 32874.0, 0.05, 100.0, 100.0, 4.0, basis]
+            .map(|number| serde_json::Value::String(format!("0x{:016x}", number.to_bits())));
+        let result = witness_call::calculate("ODDLYIELD", &args, None, None, true);
+        assert_eq!(result, expected, "basis {basis}");
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20108, pz1 FILTERXML character references.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
