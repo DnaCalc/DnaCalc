@@ -11,7 +11,7 @@ use leptos::prelude::*;
 pub const OPEN: &str = "classic.paste-special";
 pub const SELECT_VALUES: &str = "classic.select-paste-special-values";
 const APPLY: &str = "classic.apply-paste-special";
-const LINK: &str = "classic.paste-link";
+pub const LINK: &str = "classic.paste-link";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Destination {
@@ -94,7 +94,7 @@ fn single_range(session: Session) -> Result<Area, String> {
     Err("Select one rectangular range of worksheet cells.".into())
 }
 
-pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 8] {
+pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 13] {
     let clipboard = session.local::<Clipboard>();
     let paste = |id, label, chords: &[&'static str], contents| {
         ViewCommand::new(view, id, label, chords, move |_| {
@@ -106,6 +106,12 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 8] {
             Ok(())
         })
         .when("mode:ready && writable")
+    };
+    let special = |part| PasteContents::Special {
+        part,
+        transpose: false,
+        skip_blanks: false,
+        arithmetic: None,
     };
     [
         ViewCommand::new(
@@ -154,6 +160,31 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 8] {
             &[],
             PasteContents::AllTransposed,
         ),
+        paste("classic.paste-all", "Paste", &[], special(PastePart::All)),
+        paste(
+            "classic.paste-values-number-formats",
+            "Paste Values and Number Formatting",
+            &[],
+            special(PastePart::ValuesAndNumberFormats),
+        ),
+        paste(
+            "classic.paste-formulas-number-formats",
+            "Paste Formulas and Number Formatting",
+            &[],
+            special(PastePart::FormulasAndNumberFormats),
+        ),
+        paste(
+            "classic.paste-formatting",
+            "Paste Formatting",
+            &[],
+            special(PastePart::Formats),
+        ),
+        paste(
+            "classic.paste-no-borders",
+            "Paste No Borders",
+            &[],
+            special(PastePart::AllExceptBorders),
+        ),
         ViewCommand::new(view, OPEN, "Paste Special", &["Ctrl+Alt+V"], move |_| {
             if !matches!(session.seam(), Seam::Idle) {
                 return Err("Finish reviewing the current edit first.".into());
@@ -191,10 +222,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 8] {
             clipboard.apply(session, "Paste Special", contents)
         })
         .when("mode:ready && writable"),
-        ViewCommand::new(view, LINK, "Paste Link", &[], move |_| {
-            clipboard.apply(session, "Paste Link", PasteContents::Link)
-        })
-        .when("mode:ready && writable"),
+        paste(LINK, "Paste Link", &[], PasteContents::Link),
     ]
 }
 

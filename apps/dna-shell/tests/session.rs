@@ -1198,6 +1198,85 @@ fn classic_transpose_rotates_entries_and_preserves_formats_on_blank_cells() {
     assert_ne!(number_format(target).as_deref(), Some("0.00"));
 }
 
+/// Native-only: exercises Home Paste choices through the same workbook clipboard as Paste Special.
+#[test]
+fn classic_home_paste_menu_keeps_value_formula_and_format_choices_distinct() {
+    let page = Page::open();
+    let session = page.session;
+    let (source, target) = (page.at(2, 1), page.at(4, 5));
+    for (at, text) in [
+        (page.at(1, 1), "5"),
+        (page.at(3, 5), "9"),
+        (source, "=A1+1"),
+        (target, "3"),
+    ] {
+        session.begin_edit(at, Some(text.into()));
+        session.commit_edit();
+        page.settle();
+    }
+    page.host.with_session(SelectionCause::Open, |book| {
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::FormatCells {
+            areas: vec![calc_host::value::GridArea::cell(source.cell().unwrap())],
+            patch: calc_host::FormatPatch {
+                number_format: Some("0.00".into()),
+                ..Default::default()
+            },
+        }));
+        assert!(receipt.error.is_none(), "{:?}", receipt.error);
+    });
+    session.select_cell(source);
+    page.settle();
+    for key in ["F10", "h", "b", "a", "Ctrl+c"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    session.select_cell(target);
+    page.settle();
+    let read = || {
+        page.host.with_session(SelectionCause::History, |book| {
+            let host = book.host();
+            let at = target.cell().unwrap();
+            let is_formula = matches!(host.model().cell(at), Some(calc_host::CellInput::Formula(_)));
+            let format = host.number_format(at).map(str::to_owned);
+            let border = calc_host::border_for_style(host.styles(), host.cell_style(at)).unwrap();
+            let has_border = border.is_some_and(|border| {
+                border
+                    .bottom
+                    .as_ref()
+                    .is_some_and(|edge| edge.style.as_deref() == Some("thin"))
+            });
+            (is_formula, format, has_border)
+        })
+    };
+    let before = read();
+    for (tip, is_formula, shown, border) in [
+        ("a", false, "6", false),
+        ("o", true, "10", false),
+        ("r", false, "3", true),
+        ("b", true, "10", false),
+        ("p", true, "10", true),
+    ] {
+        for key in ["F10", "h", "v", tip] {
+            assert!(page.press(key, Focus::Stage), "{tip}: {key}");
+        }
+        let (actual_formula, format, actual_border) = read();
+        assert_eq!(format.as_deref(), Some("0.00"), "{tip}");
+        assert_eq!((actual_formula, actual_border), (is_formula, border), "{tip}");
+        assert_eq!(page.shown(target), shown, "{tip}");
+        assert!(page.press("Ctrl+z", Focus::Stage));
+        assert_eq!(page.shown(target), "3", "{tip}");
+        assert_eq!(read(), before, "{tip}");
+    }
+    for key in ["F10", "h", "v", "n"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    assert!(read().0);
+    assert_eq!(page.shown(target), "6");
+    session.begin_edit(page.at(1, 1), Some("7".into()));
+    session.commit_edit();
+    page.settle();
+    assert_eq!(page.shown(target), "8");
+}
+
 /// Native-only: interleaves a real host edit between a paste preview and its commit.
 #[test]
 fn classic_paste_refuses_if_the_host_changes_after_preview() {
