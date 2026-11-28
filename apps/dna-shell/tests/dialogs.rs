@@ -487,3 +487,63 @@ fn page_setup_opens_on_the_sheets_settings_and_commits_the_changed_ones_in_one_e
     assert_eq!(read().orientation, Some(PageOrientation::Portrait));
     assert_eq!(read().print_area.as_deref(), Some(""));
 }
+
+/// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
+#[test]
+fn data_validation_sets_a_whole_rule_from_three_tabs_and_clear_all_removes_it() {
+    use calc_skin::{ValidationAlert, ValidationAllow, ValidationRule};
+    use dna_kit::dialogs::data_validation;
+    let page = Page::open();
+    let session = page.session;
+    let area = select(&page, (2, 2), (4, 2));
+    let read = || {
+        let request = query::ValidationRuleFor { selected: area };
+        query::ValidationRuleFor::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    let opened = open(&page, data_validation::OPEN);
+    assert_eq!(opened.spec.tabs.iter().map(|tab| tab.label).collect::<Vec<_>>(), ["Settings", "Input Message", "Error Alert"]);
+    assert_eq!(opened.choice("dv.allow"), Some("any"));
+    set(&page, "dv.allow", Value::Choice(Some("whole".into())));
+    // OK without limits keeps the dialog open with Excel's text.
+    assert!(dialog::accept(session).is_err());
+    assert_eq!(dialog::state(session).unwrap().message.as_deref(), Some("You must enter both a Maximum and Minimum."));
+    set(&page, "dv.minimum", Value::Text("1".into()));
+    set(&page, "dv.maximum", Value::Text("10".into()));
+    assert_eq!(dialog::key(session, &key("PageDown", false, true), DialogFocus::Frame), KeyAction::Show(1));
+    set(&page, "dv.input-title", Value::Text("Quantity".into()));
+    dialog::show(session, "error-alert");
+    set(&page, "dv.style", Value::Choice(Some("warning".into())));
+    set(&page, "dv.error-message", Value::Text("Check the quantity.".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(read(), ValidationRule {
+        allow: ValidationAllow::WholeNumber,
+        first: "1".into(),
+        second: "10".into(),
+        input_title: "Quantity".into(),
+        error_style: ValidationAlert::Warning,
+        error_message: "Check the quantity.".into(),
+        ..ValidationRule::default()
+    });
+    // Reopened, the rule is in its boxes; Clear All and OK remove it in one edit.
+    let again = open(&page, data_validation::OPEN);
+    assert_eq!((again.choice("dv.allow"), again.text("dv.minimum"), again.text("dv.maximum")), (Some("whole"), "1", "10"));
+    assert_eq!((again.choice("dv.style"), again.text("dv.input-title")), (Some("warning"), "Quantity"));
+    dialog::show(session, "settings");
+    assert_eq!(dialog::key(session, &key("c", true, false), DialogFocus::Frame), KeyAction::Press("dv.clear"));
+    assert_eq!(dialog::state(session).unwrap().choice("dv.allow"), Some("any"));
+    assert_eq!(dialog::open(session), Some("data-validation"), "Clear All leaves the dialog open");
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(read(), ValidationRule::default());
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(read().allow, ValidationAllow::WholeNumber);
+    // Several selected areas get Excel's refusal instead of a dialog.
+    let mut selection = session.selection().unwrap();
+    selection.target = SourceRef::Cells { sheet: page.sheet, areas: vec![area, Area(page.at(8, 8), page.at(8, 8))] };
+    session.select(selection);
+    page.settle();
+    assert!(session.command(data_validation::OPEN).is_err());
+    assert_eq!(dialog::open(session), None);
+}

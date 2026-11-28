@@ -24,6 +24,7 @@ mod structure;
 mod references;
 mod survey;
 mod validation;
+mod validation_rule;
 
 use calc_host::value::{CellKey, GridArea, Selection as HostSelection};
 use calc_host::{

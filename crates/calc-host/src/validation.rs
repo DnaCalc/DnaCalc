@@ -98,6 +98,11 @@ fn literal_source(formula: &str) -> Option<String> {
     Some(inner.replace("\"\"", "\""))
 }
 
+/// Whether a rule's fields can be rewritten without losing metadata of the workbook file.
+pub fn validation_editable(rule: &Validation) -> bool {
+    calc_doc::validation_movement_supported(rule)
+}
+
 /// The source of a native validation list whose formula can be replaced without losing
 /// workbook metadata.
 pub fn editable_validation_list(rule: &Validation) -> Option<String> {

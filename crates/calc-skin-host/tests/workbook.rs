@@ -3797,3 +3797,85 @@ fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
     operator.run(Operation::Undo).unwrap();
     assert_eq!(ask(&operator, request), defaults);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_whole_validation_rule_round_trips_enforces_its_limits_and_clears() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let selected = Area(key(2, 2), key(4, 2));
+    let request = query::ValidationRuleFor { selected };
+    let stamp = |operator: &dyn WorkbookPort| operator.ask(request.request(), BUDGET).unwrap().stamp;
+    assert_eq!(ask(&operator, request.clone()), ValidationRule::default(), "cells with no rule allow any value");
+    let rule = ValidationRule {
+        allow: ValidationAllow::WholeNumber,
+        operator: ValidationOperator::Between,
+        first: "1".into(),
+        second: "10".into(),
+        ignore_blank: false,
+        input_title: "Quantity".into(),
+        input_message: "From 1 to 10".into(),
+        error_style: ValidationAlert::Stop,
+        error_title: "Out of range".into(),
+        error_message: "Enter a whole number from 1 to 10.".into(),
+        ..ValidationRule::default()
+    };
+    let edit = revised(1, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(rule.clone()) });
+    let preview = operator.preview(&edit, PreviewDepth::WritesOnly).unwrap();
+    assert!(preview.properties.contains(&ModelPropertyDiff::Scope {
+        source: SourceRef::Sheet(sheet),
+        property: ModelProperty::DataValidation,
+    }), "{preview:?}");
+    operator.commit(edit).unwrap();
+    assert_eq!(ask(&operator, request.clone()), rule);
+    // The rule is enforced on entry: Stop refuses, a value in range is taken.
+    assert!(matches!(operator.commit(batch(2, vec![enter(key(2, 2), "11")])), Err(Refusal::Validation { .. })));
+    assert!(matches!(operator.commit(batch(3, vec![enter(key(3, 2), "2.5")])), Err(Refusal::Validation { .. })));
+    operator.commit(batch(4, vec![enter(key(2, 2), "7")])).unwrap();
+    // The same rule again is no edit.
+    let before = stamp(&operator);
+    operator.commit(revised(5, before, ModelChange::SetValidationRule { selected, rule: Box::new(rule.clone()) })).unwrap();
+    assert_eq!(stamp(&operator).model, before.model);
+    // A list with a formula source, a custom formula, and the file round trip.
+    let list = ValidationRule {
+        allow: ValidationAllow::List,
+        first: "Red,Green".into(),
+        in_cell_dropdown: false,
+        error_style: ValidationAlert::Warning,
+        ..ValidationRule::default()
+    };
+    operator.commit(revised(6, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(list.clone()) })).unwrap();
+    assert_eq!(ask(&operator, request.clone()), list);
+    assert_eq!(ask(&operator, query::ValidationFor { selected }), ValidationSettings::List { source: "Red,Green".into() });
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::History, |session| {
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let (reopened, _) = object_fixture(&bytes);
+    assert_eq!(ask(&port(&reopened), request.clone()), list);
+    let custom = ValidationRule { allow: ValidationAllow::Custom, first: "=LEN(B2)<5".into(), ..ValidationRule::default() };
+    operator.commit(revised(7, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(custom.clone()) })).unwrap();
+    assert_eq!(ask(&operator, request.clone()), custom);
+    // What a rule lacks is refused with Excel's text; a partly selected rule is not edited.
+    for (id, lacking, text) in [
+        (8, ValidationRule { allow: ValidationAllow::List, ..ValidationRule::default() }, "You must enter a Source."),
+        (9, ValidationRule { allow: ValidationAllow::Decimal, first: "1".into(), ..ValidationRule::default() }, "You must enter both a Maximum and Minimum."),
+        (10, ValidationRule { allow: ValidationAllow::TextLength, operator: ValidationOperator::LessThan, ..ValidationRule::default() }, "You must enter a Value."),
+    ] {
+        let refused = operator.commit(revised(id, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::new(lacking) }));
+        assert_eq!(refused, Err(Refusal::Invalid { reason: text.into() }));
+    }
+    let part = Area(key(2, 2), key(2, 2));
+    assert!(matches!(
+        operator.commit(revised(11, stamp(&operator), ModelChange::SetValidationRule { selected: part, rule: Box::new(list) })),
+        Err(Refusal::NotModelled { .. })
+    ));
+    // Any value with no messages removes the rule; Undo brings it back.
+    operator.commit(revised(12, stamp(&operator), ModelChange::SetValidationRule { selected, rule: Box::default() })).unwrap();
+    assert_eq!(ask(&operator, request.clone()), ValidationRule::default());
+    operator.commit(batch(13, vec![enter(key(3, 2), "anything")])).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(ask(&operator, request), custom);
+}

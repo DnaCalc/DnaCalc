@@ -156,6 +156,10 @@ query!(
     CellFormatFor { areas: Vec<Area>, active: Key } => crate::CellFormatFacts,
     |q: &CellFormatFor| WorkbookQuery::CellFormat { areas: q.areas.clone(), active: q.active });
 query!(
+    /// The whole data validation rule of the selected rectangle.
+    ValidationRuleFor { selected: Area } => crate::ValidationRule,
+    |q: &ValidationRuleFor| WorkbookQuery::ValidationRule { selected: q.selected });
+query!(
     /// What Page Setup shows for a worksheet.
     PageSetupOf { sheet: Sheet } => crate::PageSettings,
     |q: &PageSetupOf| WorkbookQuery::PageSetup { sheet: q.sheet });

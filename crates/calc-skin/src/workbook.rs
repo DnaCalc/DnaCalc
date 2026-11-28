@@ -311,6 +311,11 @@ pub enum WorkbookQuery {
     ValidationSettings {
         selected: Area,
     },
+    /// The whole data validation rule of the selected rectangle, as the dialog's three tabs
+    /// show it; the rule of cells with none allows any value.
+    ValidationRule {
+        selected: Area,
+    },
     /// What Format Cells shows for these areas, with the active cell's value as its Sample.
     CellFormat {
         areas: Vec<Area>,
@@ -657,6 +662,12 @@ pub enum ModelChange {
     DeleteCells {
         selected: Area,
         shift: DeleteShift,
+    },
+    /// Data Validation: the whole rule of the selected rectangle. A rule that allows any value
+    /// and carries no message removes the rectangle's rule.
+    SetValidationRule {
+        selected: Area,
+        rule: Box<crate::ValidationRule>,
     },
     /// Format Cells: every property the dialog changed, applied to each area in one edit.
     FormatCells {

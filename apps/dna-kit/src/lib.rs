@@ -1,6 +1,5 @@
 //! Strand components, the workbook session as signals, and the registration surface for views.
 
-pub mod data_validation;
 pub mod dialog;
 pub mod dialogs;
 #[cfg(target_arch = "wasm32")]

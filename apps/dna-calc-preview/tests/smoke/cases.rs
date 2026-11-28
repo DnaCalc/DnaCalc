@@ -1753,11 +1753,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-cell=B2]"),
             Action::Keys("grid", "\u{e03a}avv"),
-            Action::Wait(Check::Rendered("data-validation", true)),
-            Action::Choose("validation-kind", "list"),
-            Action::Into("validation-source", "Red,Green,Blue"),
-            Action::Click("validation-apply"),
-            Action::Wait(Check::Absent("[data-dnacalc='data-validation']")),
+            Action::Wait(Check::Rendered("[data-dialog='data-validation'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='dv.allow']", "list"),
+            Action::Into("[data-field='dv.source']", "Red,Green,Blue"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
             Action::Wait(Check::Js(
                 "the validation rule committed",
                 "window.__dnaProbe().stamp.model > 0",
@@ -3283,10 +3283,71 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             ),
         ],
     },
+    Case {
+        name: "Classic Data Validation sets limits, an input message and a warning style, and Clear All removes them",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}avv"),
+            Action::Wait(Check::Rendered("[data-dialog='data-validation'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Count("[data-dialog='data-validation'] [role='tab']", 3)),
+            Action::Wait(Check::Rendered("[data-field='dv.data']", false)),
+            Action::Choose("[data-field='dv.allow']", "whole"),
+            Action::Wait(Check::Rendered("[data-field='dv.minimum']", true)),
+            Action::Wait(Check::Rendered("[data-field='dv.maximum']", true)),
+            Action::Wait(Check::Rendered("[data-field='dv.source']", false)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("dialog-message", "You must enter both a Maximum and Minimum.")),
+            Action::Into("[data-field='dv.minimum']", "1"),
+            Action::Into("[data-field='dv.maximum']", "10"),
+            Action::Click("[data-dialog-tab='input-message']"),
+            Action::Into("[data-field='dv.input-title']", "Quantity"),
+            Action::Click("[data-dialog-tab='error-alert']"),
+            Action::Choose("[data-field='dv.style']", "stop"),
+            Action::Into("[data-field='dv.error-message']", "From 1 to 10 only."),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js("the rule is one edit", "window.__dnaProbe().stamp.model === 1")),
+            Action::Into("formula-bar", "11"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "7")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}avv"),
+            Action::Wait(Check::Rendered("[data-dialog='data-validation'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js(
+                "the rule reads back in its boxes",
+                r#"(() => {
+                    const fields = window.__dnaProbe().dialog.fields;
+                    return fields['dv.allow'] === 'whole' && fields['dv.minimum'] === '1' && fields['dv.maximum'] === '10'
+                        && fields['dv.input-title'] === 'Quantity' && fields['dv.error-message'] === 'From 1 to 10 only.';
+                })()"#,
+            )),
+            Action::Click("[data-dialog-tab='settings']"),
+            Action::Click("[data-field='dv.clear']"),
+            Action::Wait(Check::Js(
+                "Clear All returns the boxes and leaves the dialog open",
+                "window.__dnaProbe().dialog.fields['dv.allow'] === 'any' && window.__dnaProbe().dialog.fields['dv.input-title'] === ''",
+            )),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Into("formula-bar", "11"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "11")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "11"),
+            Check::Js("the rule, an entry, the clearing and an entry", "window.__dnaProbe().stamp.model === 4"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 15;
+const DIALOG_CASES: usize = 16;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -3816,6 +3877,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-page-setup",
         start: DIALOGS + 14,
         end: DIALOGS + 15,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation",
+        start: DIALOGS + 15,
+        end: DIALOGS + 16,
         core: 1,
         setup: &[],
     },

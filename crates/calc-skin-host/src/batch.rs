@@ -780,6 +780,18 @@ pub(crate) fn prepare(
                         ranges_with_metadata.push(selected);
                     }
                 }
+                ModelChange::SetValidationRule { selected, rule } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Apply Data Validation as one workbook change"));
+                    }
+                    let selected = grid_area(*selected)?;
+                    if let Some(edit) = crate::validation_rule::prepare(state.session.host(), selected, rule)? {
+                        edits.push(edit);
+                        areas.push(selected);
+                        ranges_with_metadata.push(selected);
+                    }
+                }
                 ModelChange::PageSetup { sheet, settings } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
