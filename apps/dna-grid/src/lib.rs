@@ -183,14 +183,14 @@ fn add_disjoint_rectangle(session: Session, mut areas: Vec<Area>, next: Area) ->
         return Some(areas);
     }
     if existing.any(|area| area.intersection(grid).is_some()) {
-        refuse_add_selection(session, "Adding an overlapping worksheet range");
+        refuse_selection(session, "Adding an overlapping worksheet range");
         return None;
     }
     areas.push(next);
     Some(areas)
 }
 
-fn refuse_add_selection(session: Session, what: &str) {
+fn refuse_selection(session: Session, what: &str) {
     session.refuse(Refusal::NotModelled { owner: "dc-s2xup".into(), what: what.into() });
 }
 
@@ -299,7 +299,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             let to_edge = session.consume_end_mode() || data_edge;
             if session.adding_selection() {
                 if to_edge {
-                    refuse_add_selection(session, "Data-edge navigation in Add to Selection mode");
+                    refuse_selection(session, "Data-edge navigation in Add to Selection mode");
                 } else {
                     add_selection_step(session, anchor, rows, columns, extend);
                 }
@@ -326,7 +326,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             tab_run.set_value(None);
             let end = session.consume_end_mode();
             if session.adding_selection() {
-                refuse_add_selection(session, "Worksheet boundaries in Add to Selection mode");
+                refuse_selection(session, "Worksheet boundaries in Add to Selection mode");
                 return Ok(());
             }
             let destination = match (destination, end) {
@@ -460,6 +460,36 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         walk("grid.walk-up", "Commit and move up", "Shift+Enter", Walk::Up),
         walk("grid.walk-right", "Commit and move right", "Tab", Walk::Right),
         walk("grid.walk-left", "Commit and move left", "Shift+Tab", Walk::Left),
+        ViewCommand::new(view, "grid.cycle-corner", "Move to the next selection corner", &["Ctrl+."], move |_| {
+            let mut selection = session.selection().ok_or("No worksheet cell is selected.")?;
+            let (Some(active), SourceRef::Cells { areas, .. }) = (selection.active, &selection.target) else {
+                return Err("No worksheet cell is selected.".into());
+            };
+            let [Area(first, last)] = areas.as_slice() else {
+                refuse_selection(session, "Cycling corners of a multi-area selection");
+                return Ok(());
+            };
+            if session.adding_selection() {
+                refuse_selection(session, "Cycling corners in Add to Selection mode");
+                return Ok(());
+            }
+            let corners = [
+                *first,
+                Key(first.0, first.1, first.2, last.3),
+                *last,
+                Key(first.0, first.1, last.2, first.3),
+            ];
+            let Some(position) = corners.iter().position(|&corner| corner == active) else {
+                refuse_selection(session, "Cycling corners from inside a selection");
+                return Ok(());
+            };
+            if let Some(next) = corners.into_iter().cycle().skip(position + 1).take(3).find(|&corner| corner != active) {
+                tab_run.set_value(None);
+                selection.active = Some(next);
+                session.select(selection);
+            }
+            Ok(())
+        }).when("mode:ready"),
         navigation("grid.extend-down", "Extend down", "Shift+ArrowDown", Direction::Down, true, false),
         navigation("grid.extend-up", "Extend up", "Shift+ArrowUp", Direction::Up, true, false),
         navigation("grid.extend-left", "Extend left", "Shift+ArrowLeft", Direction::Left, true, false),
