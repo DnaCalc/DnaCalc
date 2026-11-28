@@ -11,7 +11,7 @@ pub mod number_format;
 pub mod page_setup;
 
 use crate::dialog::Family;
-use crate::{Session, ViewCommand, name_manager, paste_special, sort_dialog};
+use crate::{Session, ViewCommand, name_manager, paste_special, scenario_manager, sort_dialog};
 use calc_skin::ViewId;
 
 /// Every family, in the order their commands register.
@@ -33,6 +33,7 @@ pub const FAMILIES: &[&Family] = &[
     &paste_special::FAMILY,
     &sort_dialog::FAMILY,
     &name_manager::FAMILY,
+    &scenario_manager::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
@@ -42,5 +43,6 @@ pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
     commands.extend(format_cells::commands(view, session));
     commands.extend(insert_delete::commands(view, session));
     commands.extend(name_manager::commands(view, session));
+    commands.extend(scenario_manager::commands(view, session));
     commands
 }

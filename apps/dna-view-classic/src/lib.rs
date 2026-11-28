@@ -23,7 +23,6 @@ impl View for Classic {
         session.set_key_tips(view.clone(), excel_key_tips::EXCEL_KEY_TIPS);
         let mut commands = dna_grid::commands(&view, session);
         commands.extend(dna_kit::paste_special::commands(&view, session));
-        commands.extend(dna_kit::scenario_manager::commands(&view, session));
         commands.extend(dna_kit::dialogs::commands(&view, session));
         commands.push(
             ViewCommand::new(&view, "classic.key-tips", "Key tips", &["F10"], move |_| {
@@ -46,15 +45,13 @@ impl View for Classic {
                         .and_then(|setting| setting.as_bool())
                         .unwrap_or(false)
                 })}
-                {dna_kit::scenario_manager::mount(session)}
                 {dna_kit::dialog::mount(session)}
             </div>
         })
     }
 
     fn cancel_interaction(&self, session: Session) -> bool {
-        dna_kit::scenario_manager::close(session)
-            || dna_kit::dialog::close(session)
+        dna_kit::dialog::close(session)
     }
 }
 

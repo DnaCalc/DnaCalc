@@ -90,7 +90,7 @@
 .dna-scenario-manager ul { list-style: none; padding-inline-start: 0; }
 .dna-scenario-manager li + li { margin-block-start: var(--dna-gap-1); }
 .dna-scenario-manager button[aria-pressed="true"] { font-weight: 600; }
-.dna-scenario-manager form {
+.dna-scenario-fields {
     display: flex;
     flex-wrap: wrap;
     gap: var(--dna-gap-2);

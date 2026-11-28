@@ -1381,12 +1381,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=A1]", "10")),
             Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "\u{e03a}aws"),
-            Action::Wait(Check::Rendered("scenario-manager", true)),
+            Action::Wait(Check::Rendered("[data-dialog='scenario-manager'][data-dialog-ready='true']", true)),
             Action::Into("scenario-name", "Baseline"),
-            Action::Click("scenario-save"),
+            Action::Keys("scenario-name", "\u{e007}"),
             Action::Wait(Check::TextContains("scenario-list", "Baseline")),
             Action::Keys("scenario-name", "\u{e00c}"),
-            Action::Wait(Check::Absent("[data-dnacalc='scenario-manager']")),
+            Action::Wait(Check::Absent("[data-dialog='scenario-manager']")),
             Action::Into("formula-bar", "20"),
             Action::Keys("formula-bar", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=A1]", "20")),
@@ -1397,7 +1397,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("scenario-show"),
             Action::Wait(Check::Text("[data-cell=A1]", "10")),
             Action::Keys("scenario-name", "\u{e00c}"),
-            Action::Wait(Check::Absent("[data-dnacalc='scenario-manager']")),
+            Action::Wait(Check::Absent("[data-dialog='scenario-manager']")),
             Action::Keys("grid", "\u{e009}z"),
         ],
         checks: &[
@@ -1419,7 +1419,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("strip", "A scenario with that name already exists")),
             Action::Wait(Check::Count("[data-dnacalc='scenario-list'] button", 1)),
             Action::Keys("scenario-name", "\u{e00c}"),
-            Action::Wait(Check::Absent("[data-dnacalc='scenario-manager']")),
+            Action::Wait(Check::Absent("[data-dialog='scenario-manager']")),
         ],
         checks: &[
             Check::Text("[data-cell=A1]", "20"),
@@ -1443,7 +1443,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("strip", "Choose 1–32 changing cells")),
             Action::Wait(Check::Count("[data-dnacalc='scenario-list'] button", 1)),
             Action::Keys("scenario-name", "\u{e00c}"),
-            Action::Wait(Check::Absent("[data-dnacalc='scenario-manager']")),
+            Action::Wait(Check::Absent("[data-dialog='scenario-manager']")),
         ],
         checks: &[
             Check::Attr("[data-cell=A33]", "aria-selected", "true"),
@@ -1467,7 +1467,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("scenario-list", "no saved scenarios")),
             Action::Wait(Check::Text("[data-cell=A1]", "20")),
             Action::Keys("scenario-name", "\u{e00c}"),
-            Action::Wait(Check::Absent("[data-dnacalc='scenario-manager']")),
+            Action::Wait(Check::Absent("[data-dialog='scenario-manager']")),
             Action::Keys("grid", "\u{e009}z"),
             Action::Keys("grid", "\u{e03a}aws"),
             Action::Wait(Check::TextContains("scenario-list", "Planning")),
@@ -3742,10 +3742,24 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("closing Name Manager keeps model revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Scenario Manager opens on the shared dialog frame",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}aws"),
+            Action::Wait(Check::Rendered("[data-dialog='scenario-manager'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::TextContains("scenario-list", "This worksheet has no saved scenarios.")),
+            Action::Keys("scenario-name", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='dialog']"),
+            Check::Js("closing Scenario Manager keeps model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 24;
+const DIALOG_CASES: usize = 25;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -4446,6 +4460,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-name-manager",
         start: DIALOGS + 23,
         end: DIALOGS + 24,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-scenario-manager",
+        start: DIALOGS + 24,
+        end: DIALOGS + 25,
         core: 1,
         setup: &[],
     },

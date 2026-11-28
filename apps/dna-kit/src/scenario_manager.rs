@@ -1,10 +1,11 @@
 //! Worksheet scenarios over the native workbook records and the shared preview seam.
 
+use crate::dialog::{self, Commit, Family, Field, Kind, Spec, Tab, Target};
 use crate::{Live, Seam, Session, ViewCommand};
-use calc_skin::grid::{Area, Sheet};
+use calc_skin::grid::Area;
 use calc_skin::{
-    Batch, Change, InventoryItem, InventoryKind, ModelChange, ScenarioChange, ScenarioRef,
-    SourceRef, ViewId, WorkbookId, address, query,
+    Batch, Change, InventoryItem, InventoryKind, ModelChange, ScenarioChange, ScenarioRef, ViewId,
+    WorkbookId, address, query,
 };
 use leptos::prelude::*;
 
@@ -14,50 +15,67 @@ const SHOW: &str = "classic.show-scenario";
 const RENAME: &str = "classic.rename-scenario";
 const DELETE: &str = "classic.delete-scenario";
 
-#[derive(Clone, PartialEq, Eq)]
-struct Target {
-    workbook: WorkbookId,
-    sheet: Sheet,
-    areas: Vec<Area>,
-}
-
 #[derive(Clone, Copy, Default)]
 struct ScenarioManager {
-    target: RwSignal<Option<Target>>,
     selected: RwSignal<Option<ScenarioRef>>,
     name: RwSignal<String>,
-    element: NodeRef<leptos::html::Dialog>,
 }
 
-pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 5] {
+pub static FAMILY: Family = Family {
+    id: "scenario-manager",
+    command: OPEN,
+    label: "Scenario Manager",
+    chords: &[],
+    when: "mode:ready",
+    target: Target::selection,
+    spec: |_| Spec {
+        id: FAMILY.id,
+        title: FAMILY.label,
+        accept: "",
+        tabs: vec![Tab {
+            id: "scenarios",
+            label: "Scenarios",
+            fields: vec![Field::new("scenario-manager.scenarios", "", Kind::Custom)],
+        }],
+    },
+    begin: |session, _| {
+        let manager = session.local::<ScenarioManager>();
+        manager.name.set(String::new());
+        manager.selected.set(None);
+    },
+    poll: Family::ready,
+    end: Family::no_end,
+    enabled: Family::always,
+    shown: Family::always,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    act: Family::no_act,
+    custom: |session, _| {
+        dialog::target(session)
+            .map(|target| session.local::<ScenarioManager>().contents(session, target))
+            .into_any()
+    },
+    commit: |_, _| Ok(Commit::Nothing),
+    done: Family::no_done,
+    modal: true,
+};
+
+fn open_target(session: Session) -> Result<Target, String> {
+    dialog::target(session)
+        .filter(|_| dialog::open(session) == Some(FAMILY.id))
+        .ok_or_else(|| "Open Scenario Manager first.".into())
+}
+
+pub(crate) fn commands(view: &ViewId, session: Session) -> [ViewCommand; 4] {
     let manager = session.local::<ScenarioManager>();
     [
-        ViewCommand::new(view, OPEN, "Scenario Manager", &[], move |_| {
-            let selection = session.selection().ok_or("Choose a worksheet.")?;
-            let SourceRef::Cells { sheet, areas } = selection.target else {
-                return Err("Choose a worksheet cell.".into());
-            };
-            let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
-            manager.name.set(String::new());
-            manager.selected.set(None);
-            manager.target.set(Some(Target {
-                workbook: stamp.workbook,
-                sheet,
-                areas,
-            }));
-            Ok(())
-        })
-        .when("mode:ready"),
         ViewCommand::new(
             view,
             SAVE,
             "Save current values as a scenario",
             &[],
             move |_| {
-                let target = manager
-                    .target
-                    .get_untracked()
-                    .ok_or("Open Scenario Manager first.")?;
+                let target = open_target(session)?;
                 let name = manager.name.get_untracked();
                 if name.is_empty() {
                     return Err("Enter a scenario name.".into());
@@ -79,7 +97,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 5] {
         )
         .when("mode:ready && writable"),
         ViewCommand::new(view, SHOW, "Show a worksheet scenario", &[], move |_| {
-            let (workbook, scenario) = manager.chosen()?;
+            let (workbook, scenario) = manager.chosen(session)?;
             let label = format!("Show scenario {}", scenario.name);
             ScenarioManager::submit(
                 session,
@@ -96,7 +114,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 5] {
             "Rename a worksheet scenario",
             &[],
             move |_| {
-                let (workbook, scenario) = manager.chosen()?;
+                let (workbook, scenario) = manager.chosen(session)?;
                 let to = manager.name.get_untracked();
                 let label = format!("Rename scenario {} to {to}", scenario.name);
                 let next = ScenarioRef {
@@ -119,7 +137,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 5] {
             "Delete a worksheet scenario",
             &[],
             move |_| {
-                let (workbook, scenario) = manager.chosen()?;
+                let (workbook, scenario) = manager.chosen(session)?;
                 let label = format!("Delete scenario {}", scenario.name);
                 let change = ModelChange::EditScenario {
                     scenario,
@@ -135,38 +153,9 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 5] {
     ]
 }
 
-pub fn close(session: Session) -> bool {
-    let manager = session.local::<ScenarioManager>();
-    if manager.target.with_untracked(Option::is_none) {
-        return false;
-    }
-    if let Some(element) = manager.element.get_untracked() {
-        element.close();
-    }
-    manager.target.set(None);
-    true
-}
-
-pub fn mount(session: Session) -> impl IntoView {
-    let manager = session.local::<ScenarioManager>();
-    let target = Memo::new(move |_| {
-        let stamp = session.stamp()?;
-        manager.target.with(|target| {
-            target
-                .as_ref()
-                .filter(|target| target.workbook == stamp.workbook)
-                .cloned()
-        })
-    });
-    move || target.get().map(|target| manager.dialog(session, target))
-}
-
 impl ScenarioManager {
-    fn chosen(self) -> Result<(WorkbookId, ScenarioRef), String> {
-        let target = self
-            .target
-            .get_untracked()
-            .ok_or("Open Scenario Manager first.")?;
+    fn chosen(self, session: Session) -> Result<(WorkbookId, ScenarioRef), String> {
+        let target = open_target(session)?;
         let scenario = self
             .selected
             .get_untracked()
@@ -203,7 +192,7 @@ impl ScenarioManager {
         Ok(())
     }
 
-    fn dialog(self, session: Session, target: Target) -> impl IntoView {
+    fn contents(self, session: Session, target: Target) -> impl IntoView {
         let sheet = target.sheet;
         let addresses = target
             .areas
@@ -218,7 +207,6 @@ impl ScenarioManager {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        crate::dialog::show_modal(self.element);
         let watch = session.watch(query::Inventory {
             kinds: vec![InventoryKind::Scenarios],
         });
@@ -281,13 +269,10 @@ impl ScenarioManager {
                 })
         };
         view! {
-            <dialog class="dna-workbook-dialog dna-scenario-manager" node_ref=self.element
-                data-dnacalc="scenario-manager" data-dna-action-field aria-labelledby="dna-scenario-title"
-                on:cancel=move |event: leptos::web_sys::Event| {
-                    event.prevent_default();
-                    let _ = session.command("edit.cancel");
+            <div class="dna-scenario-manager dna-dialog-fields"
+                on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                    if event.key() == "Enter" { event.stop_propagation(); }
                 }>
-                <h2 id="dna-scenario-title">"Scenario Manager"</h2>
                 <div data-dnacalc="scenario-list">{items}</div>
                 <button type="button" data-command=SHOW data-dnacalc="scenario-show"
                     disabled=no_record
@@ -295,19 +280,30 @@ impl ScenarioManager {
                 <button type="button" data-command=DELETE data-dnacalc="scenario-delete" disabled=no_record
                     on:click=move |_| { let _ = session.command(DELETE); }>"Delete"</button>
                 <p>"Changing cells " <code>{addresses}</code></p>
-                <form on:submit=move |event| { event.prevent_default(); let _ = session.command(SAVE); }>
+                <div class="dna-scenario-fields">
                     <label>"Scenario name"
                         <input type="text" required data-dnacalc="scenario-name"
                             prop:value=move || self.name.get()
+                            on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                                if event.key() == "Enter" && !event.ctrl_key() && !event.alt_key()
+                                    && !event.meta_key() && !event.is_composing() && !unavailable()
+                                    && self.name.with(|name| !name.is_empty())
+                                {
+                                    event.stop_propagation();
+                                    event.prevent_default();
+                                    let _ = session.command(SAVE);
+                                }
+                            }
                             on:input=move |event| self.name.set(event_target_value(&event))/>
                     </label>
-                    <button type="submit" data-command=SAVE data-dnacalc="scenario-save"
-                        disabled=unavailable>"Save selected cells"</button>
+                    <button type="button" data-command=SAVE data-dnacalc="scenario-save"
+                        disabled=move || unavailable() || self.name.with(String::is_empty)
+                        on:click=move |_| { let _ = session.command(SAVE); }>"Save selected cells"</button>
                     <button type="button" data-command=RENAME data-dnacalc="scenario-rename" disabled=cannot_rename
                         on:click=move |_| { let _ = session.command(RENAME); }>"Rename selected scenario"</button>
-                </form>
-                <button type="button" on:click=move |_| { close(session); }>"Close"</button>
-            </dialog>
+                </div>
+                <p role="status">{move || session.notice()}</p>
+            </div>
         }
     }
 }
