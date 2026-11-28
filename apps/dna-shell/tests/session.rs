@@ -1438,6 +1438,43 @@ fn classic_end_mode_consumes_one_arrow_and_can_extend() {
     assert_eq!(session.stamp().unwrap().model, before);
 }
 
+/// Native-only: navigation uses the workbook panes and occupied extent without creating history.
+#[test]
+fn classic_home_and_end_navigate_the_worksheet_boundaries() {
+    let page = Page::open();
+    let session = page.session;
+    for at in [page.at(1, 1), page.at(1, 5), page.at(5, 2)] {
+        session.begin_edit(at, Some("1".into()));
+        session.commit_edit();
+        page.settle();
+    }
+    session.select_cell(page.at(2, 2));
+    page.settle();
+    for key in ["F10", "w", "f", "f"] {
+        assert!(page.press(key, Focus::Stage));
+    }
+    let before = session.stamp().unwrap().model;
+    session.select_cell(page.at(5, 5));
+    page.settle();
+
+    assert!(page.press("Home", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(5, 2)));
+    assert!(page.press("Ctrl+Home", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(2, 2)));
+    assert!(page.press("Ctrl+End", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(5, 5)));
+
+    session.select_cell(page.at(1, 1));
+    page.settle();
+    assert!(page.press("End", Focus::Stage));
+    assert!(page.press("Enter", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(1, 5)));
+    assert!(page.press("End", Focus::Stage));
+    assert!(page.press("Home", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(5, 5)));
+    assert_eq!(session.stamp().unwrap().model, before);
+}
+
 /// Native-only: uses the Classic key map, workbook batches and the real geometry query.
 #[test]
 fn classic_home_hide_columns_updates_worksheet_geometry_and_undo() {

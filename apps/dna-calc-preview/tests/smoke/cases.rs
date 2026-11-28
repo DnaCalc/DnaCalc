@@ -2394,6 +2394,37 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Home and Ctrl+Home respect the leading frozen bands",
+        actions: &[
+            Action::Click("[data-cell=E5]"),
+            Action::Keys("grid", "\u{e011}"),
+            Action::Wait(Check::Value("name-box", "B5")),
+            Action::Keys("grid", "\u{e009}\u{e011}\u{e000}"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Keys("grid", "\u{e009}\u{e010}\u{e000}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "E5"),
+            Check::Js("boundary navigation leaves the model unchanged", "__dnaProbe().stamp.model === window.boundaryBase"),
+        ],
+    },
+    Case {
+        name: "Classic End with Home and Enter goes to the used extent and the last entry in the row",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e010}\u{e011}"),
+            Action::Wait(Check::Value("name-box", "E5")),
+            Action::Wait(Check::Absent("[data-dnacalc=end-mode]")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e010}\u{e007}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "E1"),
+            Check::Absent("[data-dnacalc=end-mode]"),
+            Check::Js("boundary navigation leaves the model unchanged", "__dnaProbe().stamp.model === window.boundaryBase"),
+        ],
+    },
+    Case {
         name: "Inspector traverses an Orders dependency branch by keyboard across dock and bench",
         actions: &[
             Action::WriteCast("SalesNotebook"),
@@ -3562,6 +3593,28 @@ const DATA_EDGE_SOURCE: &[Action] = &[
     )),
 ];
 
+const BOUNDARY_SOURCE: &[Action] = &[
+    Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+    Action::Into("formula-bar", "1"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A1]", "1")),
+    Action::Click("[data-cell=E1]"),
+    Action::Into("formula-bar", "2"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=E1]", "2")),
+    Action::Click("[data-cell=B5]"),
+    Action::Into("formula-bar", "3"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B5]", "3")),
+    Action::Click("[data-cell=B2]"),
+    Action::Keys("grid", "\u{e03a}wff"),
+    Action::Wait(Check::Rendered("[data-cell=A1].dna-frozen-row.dna-frozen-column", true)),
+    Action::Wait(Check::Js(
+        "the data and panes are present",
+        "(window.boundaryBase = __dnaProbe().stamp.model) >= 3",
+    )),
+];
+
 pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic",
@@ -3947,6 +4000,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         end: 96,
         core: 1,
         setup: DATA_EDGE_SOURCE,
+    },
+    CaseGroup {
+        name: "classic-boundaries",
+        start: 96,
+        end: 98,
+        core: 2,
+        setup: BOUNDARY_SOURCE,
     },
     CaseGroup {
         name: "inspector-dependencies",

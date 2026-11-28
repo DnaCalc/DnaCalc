@@ -9,7 +9,7 @@ use calc_skin::grid::{Area, Direction, Key, Sheet};
 use calc_skin::metrics::{self, SheetBands};
 use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, Change, FillDirection, FreezeBand, Interest, ModelChange,
-    Operation, Provenance, RawValue, Selection, SourceRef, Target, address, query,
+    Operation, Provenance, RawValue, Selection, SheetBoundary, SourceRef, Target, address, query,
 };
 use dna_kit::{InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
 use leptos::prelude::*;
@@ -254,6 +254,19 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready")
     };
+    let boundary = |id, label, chord, destination| {
+        ViewCommand::new(view, id, label, &[chord], move |_| {
+            tab_run.set_value(None);
+            let end = session.consume_end_mode();
+            let destination = match (destination, end) {
+                (SheetBoundary::RowStart, true) => SheetBoundary::UsedEnd,
+                (destination, _) => destination,
+            };
+            session.navigate(Target::Boundary(destination));
+            Ok(())
+        })
+        .when("mode:ready")
+    };
     let walk = |id, label, chord, direction: Walk| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
             if session.mode().editing() {
@@ -264,6 +277,9 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                         direction.navigate(session, tab_run);
                     }
                 });
+            } else if matches!(direction, Walk::Down) && session.consume_end_mode() {
+                tab_run.set_value(None);
+                session.navigate(Target::Boundary(SheetBoundary::RowEnd));
             } else {
                 direction.navigate(session, tab_run);
             }
@@ -352,6 +368,9 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready"),
+        boundary("grid.row-start", "Go to the start of the row", "Home", SheetBoundary::RowStart),
+        boundary("grid.sheet-start", "Go to the start of the worksheet", "Ctrl+Home", SheetBoundary::SheetStart),
+        boundary("grid.used-end", "Go to the last used cell", "Ctrl+End", SheetBoundary::UsedEnd),
         navigation("grid.data-edge-up", "Go to the data edge above", "Ctrl+ArrowUp", Direction::Up, false, true),
         navigation("grid.data-edge-down", "Go to the data edge below", "Ctrl+ArrowDown", Direction::Down, false, true),
         navigation("grid.data-edge-left", "Go to the data edge to the left", "Ctrl+ArrowLeft", Direction::Left, false, true),

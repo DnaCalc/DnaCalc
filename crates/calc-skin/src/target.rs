@@ -40,6 +40,15 @@ pub struct ViewItemRef {
     pub item: String,
 }
 
+/// Worksheet boundaries relative to the active cell or visible panes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SheetBoundary {
+    RowStart,
+    SheetStart,
+    UsedEnd,
+    RowEnd,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Target {
     Source(SourceRef),
@@ -47,6 +56,7 @@ pub enum Target {
     Item(ViewItemRef),
     /// Navigate along the current selection through occupied runs or across blank gaps.
     DataEdge { direction: Direction, extend: bool },
+    Boundary(SheetBoundary),
 }
 
 /// Both identities must resolve to the same source before a binding can write.

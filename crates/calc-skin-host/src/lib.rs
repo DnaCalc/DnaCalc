@@ -677,6 +677,12 @@ impl WorkbookPort for Connection {
             Target::Item(_) => {
                 return Err(unavailable("dc-aje2v", "Navigation to presentation items"));
             }
+            Target::Boundary(boundary) => {
+                let active = state.selection.active.ok_or_else(|| invalid("No worksheet cell is selected"))?;
+                let at = calc_host::sheet_boundary(state.session.host(), active, boundary)
+                    .ok_or_else(|| invalid("Navigation destination is outside the worksheet"))?;
+                (batch::source_area(GridArea::cell(at)), None)
+            }
             Target::DataEdge { direction, extend } => {
                 let active = state.selection.active.ok_or_else(|| invalid("No worksheet cell is selected"))?;
                 let from = if extend {

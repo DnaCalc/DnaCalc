@@ -1,8 +1,45 @@
 //! Data-edge navigation over the host's authored and calculated occupied areas.
 
 use crate::HostState;
+use calc_skin::SheetBoundary;
 use calc_skin::grid::Direction;
 use calc_value::{CellKey, MAX_COLUMNS, MAX_ROWS};
+
+/// Find a worksheet boundary for the active cell without changing the workbook.
+pub fn sheet_boundary(host: &HostState, at: CellKey, boundary: SheetBoundary) -> Option<CellKey> {
+    let sheet = at.sheet();
+    let next = match boundary {
+        SheetBoundary::RowStart | SheetBoundary::SheetStart => {
+            let panes = host.model().definitions().frozen_panes(sheet);
+            let (first_row, first_column) =
+                panes.map_or((1, 1), |panes| (panes.rows() + 1, panes.columns() + 1));
+            let row = if boundary == SheetBoundary::RowStart {
+                at.row()
+            } else {
+                first_row
+            };
+            (row, first_column)
+        }
+        SheetBoundary::UsedEnd => {
+            return host
+                .used_area(sheet)
+                .map(|area| area.last())
+                .or_else(|| CellKey::new(sheet, 1, 1).ok());
+        }
+        SheetBoundary::RowEnd => {
+            let row = at.row();
+            let column = host
+                .occupied_areas(sheet)
+                .iter()
+                .filter(|area| area.first().row() <= row && row <= area.last().row())
+                .map(|area| area.last().column())
+                .max()
+                .unwrap_or(at.column());
+            (row, column)
+        }
+    };
+    CellKey::new(sheet, next.0, next.1).ok()
+}
 
 /// Find the end of the current occupied run, the next cell across a gap, or the sheet edge.
 pub fn data_edge(host: &HostState, start: CellKey, direction: Direction) -> CellKey {
