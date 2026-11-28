@@ -149,6 +149,7 @@ pub enum Accepted {
 #[derive(Default)]
 struct NavigationFlags {
     extend: bool,
+    add: bool,
     end: bool,
 }
 
@@ -435,6 +436,25 @@ impl Client {
             return Changes::default();
         }
         self.navigation.extend = !self.navigation.extend;
+        if self.navigation.extend {
+            self.navigation.add = false;
+        }
+        Changes { navigation_flags: true, ..Changes::default() }
+    }
+
+    pub fn adding_selection(&self) -> bool {
+        self.navigation.add
+    }
+
+    /// Shift+F8 switches between adding an area and the ordinary worksheet selection.
+    pub fn toggle_add_selection(&mut self) -> Changes {
+        if self.stamp().is_none() {
+            return Changes::default();
+        }
+        self.navigation.add = !self.navigation.add;
+        if self.navigation.add {
+            self.navigation.extend = false;
+        }
         Changes { navigation_flags: true, ..Changes::default() }
     }
 
@@ -460,9 +480,9 @@ impl Client {
 
     /// Releases the navigation flags when leaving the current view.
     pub fn reset_navigation_flags(&mut self) -> Changes {
-        let NavigationFlags { extend, end } = std::mem::take(&mut self.navigation);
+        let NavigationFlags { extend, add, end } = std::mem::take(&mut self.navigation);
         Changes {
-            navigation_flags: extend || end,
+            navigation_flags: extend || add || end,
             ..Changes::default()
         }
     }

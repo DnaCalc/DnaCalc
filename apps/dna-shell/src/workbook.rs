@@ -902,6 +902,9 @@ pub fn workbook(
                 {move || session.extending_selection().then(|| view! {
                     <span data-dnacalc="extend-selection" title="Extend Selection">"EXT"</span>
                 })}
+                {move || session.adding_selection().then(|| view! {
+                    <span data-dnacalc="add-selection" title="Add to Selection">"ADD"</span>
+                })}
                 {move || session.end_mode().then(|| view! {
                     <span data-dnacalc="end-mode" title="End Mode">"END"</span>
                 })}

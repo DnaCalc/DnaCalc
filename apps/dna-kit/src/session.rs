@@ -674,6 +674,15 @@ impl Session {
         self.update(Client::toggle_extend_selection);
     }
 
+    pub fn adding_selection(self) -> bool {
+        self.navigation_flags.track();
+        self.peek(Client::adding_selection)
+    }
+
+    pub fn toggle_add_selection(self) {
+        self.update(Client::toggle_add_selection);
+    }
+
     pub fn end_mode(self) -> bool {
         self.navigation_flags.track();
         self.peek(Client::end_mode)
@@ -886,7 +895,7 @@ impl Session {
             if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
                 self.cancel();
             }
-            if self.peek(|client| client.extending_selection() || client.end_mode()) {
+            if self.peek(|client| client.extending_selection() || client.adding_selection() || client.end_mode()) {
                 self.update(Client::reset_navigation_flags);
             }
             self.view.set(view);

@@ -1400,6 +1400,48 @@ fn classic_extend_mode_retains_its_anchor_and_exits_on_escape() {
     assert_eq!(session.stamp().unwrap().model, model);
 }
 
+/// Native-only: exercises Shift+F8 and the worksheet command table through the workbook port.
+#[test]
+fn classic_add_mode_moves_and_extends_a_new_area_beside_the_original_selection() {
+    use calc_skin::{SourceRef, grid::Area};
+    use dna_kit::commands::CommandId;
+
+    let page = Page::open();
+    let session = page.session;
+    let original = page.at(1, 1);
+    let clicked = page.at(2, 3);
+    let model = session.stamp().unwrap().model;
+    assert!(page.press("F8", Focus::Stage));
+    assert!(page.press("Shift+F8", Focus::Stage));
+    assert!(session.adding_selection());
+    assert!(!session.extending_selection());
+    session.run(&dna_kit::Invocation {
+        command: CommandId::new("grid.add-selection"),
+        args: serde_json::json!(clicked),
+    }).unwrap();
+    page.settle();
+    for chord in ["ArrowRight", "ArrowRight", "Shift+ArrowDown"] {
+        assert!(page.press(chord, Focus::Stage));
+    }
+    let added = Area(page.at(2, 5), page.at(3, 5));
+    let expected = SourceRef::Cells {
+        sheet: page.sheet,
+        areas: vec![Area(original, original), Area(clicked, clicked), added],
+    };
+    assert_eq!(session.selection().unwrap().target, expected);
+    assert!(page.press("Escape", Focus::Stage));
+    assert!(!session.adding_selection());
+    assert_eq!(session.selection().unwrap().target, expected);
+    assert_eq!(session.stamp().unwrap().model, model);
+
+    assert!(page.press("Shift+F8", Focus::Stage));
+    assert!(page.press("Shift+F8", Focus::Stage));
+    assert!(!session.adding_selection());
+    assert!(page.press("Shift+F8", Focus::Stage));
+    session.show(ViewId("notebook".into()));
+    assert!(!session.adding_selection());
+}
+
 /// Native-only: shows the End flag at the worksheet command boundary and takes the next arrow to a data edge.
 #[test]
 fn classic_end_mode_consumes_one_arrow_and_can_extend() {

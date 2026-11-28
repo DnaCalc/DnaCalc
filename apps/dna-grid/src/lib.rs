@@ -9,7 +9,7 @@ use calc_skin::grid::{Area, Direction, Key, Sheet};
 use calc_skin::metrics::{self, SheetBands};
 use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, Change, FillDirection, FreezeBand, Interest, ModelChange,
-    Operation, Provenance, RawValue, Selection, SheetBoundary, SourceRef, Target, address, query,
+    Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Target, address, query,
 };
 use dna_kit::{InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
 use leptos::prelude::*;
@@ -24,6 +24,16 @@ const LAST_COLUMN: u32 = 16_384;
 
 #[derive(Clone, Copy, Default)]
 struct ViewportScroll(RwSignal<bool>);
+
+#[derive(Clone)]
+struct AdditionalRange {
+    previous: Vec<Area>,
+    anchor: Key,
+    cursor: Key,
+}
+
+#[derive(Clone, Copy, Default)]
+struct AddSelection(RwSignal<Option<AdditionalRange>>);
 
 /// The page of the sheet that holds `at`: the area the grid watches and draws.
 pub fn page_of(at: Key) -> Area {
@@ -116,13 +126,17 @@ fn select_range(session: Session, anchor: Key, to: Key) {
 }
 
 fn extend_selection(session: Session, at: Key) {
+    session.local::<AddSelection>().0.set(None);
     let sheet = Sheet(at.0, at.1);
     let mut areas = match session.selection().map(|selection| selection.target) {
         Some(SourceRef::Cells { sheet: selected, areas }) if selected == sheet => areas,
         _ => Vec::new(),
     };
     let added = Area(at, at);
-    let active = if let Some(index) = areas.iter().position(|area| *area == added) && areas.len() > 1 {
+    let active = if !session.adding_selection()
+        && let Some(index) = areas.iter().position(|area| *area == added)
+        && areas.len() > 1
+    {
         areas.remove(index);
         areas[0].0
     } else {
@@ -138,6 +152,45 @@ fn extend_selection(session: Session, at: Key) {
         grouped: Vec::new(),
         item: None,
     });
+}
+
+fn add_selection_step(session: Session, active: Key, rows: i64, columns: i64, extend: bool) {
+    let pending = session.local::<AddSelection>().0;
+    let mut range = pending.get_untracked().filter(|range| range.anchor == active)
+        .unwrap_or_else(|| AdditionalRange {
+            previous: selected_areas(session),
+            anchor: active,
+            cursor: active,
+        });
+    range.cursor = step(range.cursor, rows, columns);
+    if !extend {
+        range.anchor = range.cursor;
+    }
+    let next = rectangle(range.anchor, range.cursor);
+    let grid = next.area().expect("the cursor is within the worksheet");
+    let mut areas = range.previous.clone();
+    let mut existing = areas.iter().filter_map(|area| area.area());
+    let contained = existing.clone().any(|area| area.contains(grid.first()) && area.contains(grid.last()));
+    if !contained {
+        if existing.any(|area| area.intersection(grid).is_some()) {
+            refuse_add_selection(session, "Adding an overlapping range with the keyboard");
+            return;
+        }
+        areas.push(next);
+    }
+    let anchor = range.anchor;
+    pending.set(Some(range));
+    session.select(Selection {
+        seq: 0,
+        target: SourceRef::Cells { sheet: Sheet(anchor.0, anchor.1), areas },
+        active: Some(anchor),
+        grouped: Vec::new(),
+        item: None,
+    });
+}
+
+fn refuse_add_selection(session: Session, what: &str) {
+    session.refuse(Refusal::NotModelled { owner: "dc-s2xup".into(), what: what.into() });
 }
 
 fn visible_bands(first: u32, last: u32, frozen: u32) -> Vec<(u32, u32)> {
@@ -242,8 +295,17 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, id, label, &[chord], move |_| {
             let anchor = session.active().ok_or("No cell is selected.")?;
             tab_run.set_value(None);
+            let to_edge = session.consume_end_mode() || data_edge;
+            if session.adding_selection() {
+                if to_edge {
+                    refuse_add_selection(session, "Data-edge navigation in Add to Selection mode");
+                } else {
+                    add_selection_step(session, anchor, rows, columns, extend);
+                }
+                return Ok(());
+            }
             let extend = extend || session.extending_selection();
-            if session.consume_end_mode() || data_edge {
+            if to_edge {
                 session.navigate(Target::DataEdge { direction, extend });
             } else if extend {
                 let from = match selected_areas(session).as_slice() {
@@ -262,6 +324,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, id, label, &[chord], move |_| {
             tab_run.set_value(None);
             let end = session.consume_end_mode();
+            if session.adding_selection() {
+                refuse_add_selection(session, "Worksheet boundaries in Add to Selection mode");
+                return Ok(());
+            }
             let destination = match (destination, end) {
                 (SheetBoundary::RowStart, true) => SheetBoundary::UsedEnd,
                 (destination, _) => destination,
@@ -364,6 +430,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         navigation("grid.move-right", "Move right", "ArrowRight", Direction::Right, false, false),
         ViewCommand::new(view, "grid.extend-selection", "Extend Selection", &["F8"], move |_| {
             session.toggle_extend_selection();
+            Ok(())
+        })
+        .when("mode:ready"),
+        ViewCommand::new(view, "grid.add-selection-mode", "Add to Selection", &["Shift+F8"], move |_| {
+            session.local::<AddSelection>().0.set(None);
+            session.toggle_add_selection();
             Ok(())
         })
         .when("mode:ready"),
@@ -694,6 +766,7 @@ fn worksheet(
                                 on:pointerdown=move |event: leptos::ev::PointerEvent| {
                                     if event.button() == 0 && event.pointer_type() == "mouse"
                                         && !event.ctrl_key() && !event.meta_key() && session.mode() == InputMode::Ready
+                                        && !session.adding_selection()
                                     {
                                         let anchor = if event.shift_key() || session.extending_selection() {
                                             session.active().unwrap_or(key)
@@ -712,7 +785,7 @@ fn worksheet(
                                 }
                                 on:click=move |event: leptos::ev::MouseEvent| {
                                     if let Some(grid) = focus.get() { let _ = grid.focus(); }
-                                    let add = event.ctrl_key() || event.meta_key();
+                                    let add = event.ctrl_key() || event.meta_key() || session.adding_selection();
                                     let extend = event.shift_key() || (!add && session.extending_selection());
                                     if extend && session.mode() == InputMode::Ready {
                                         select_range(session, session.active().unwrap_or(key), key);
