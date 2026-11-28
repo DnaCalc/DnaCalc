@@ -78,10 +78,9 @@
 .dna-name-manager td { border-block-start: 1px solid var(--dna-line); }
 .dna-name-manager fieldset { display: grid; gap: var(--dna-gap-2); border: 1px solid var(--dna-line); }
 .dna-name-manager label { display: grid; gap: var(--dna-gap-1); }
-.dna-sort-dialog form { display: grid; gap: var(--dna-gap-3); justify-items: start; }
-.dna-sort-level, .dna-sort-actions { display: flex; align-items: end; flex-wrap: wrap; gap: var(--dna-gap-2); }
+.dna-sort-level { display: flex; align-items: end; flex-wrap: wrap; gap: var(--dna-gap-2); }
 .dna-sort-level label { display: grid; gap: var(--dna-gap-1); }
-.dna-sort-dialog select {
+[data-dialog="sort"] select {
     max-inline-size: min(12rem, 100%);
     font: inherit;
     border: 1px solid var(--dna-line);

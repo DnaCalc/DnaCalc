@@ -1307,10 +1307,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("name-box", "\u{e007}"),
             Action::Wait(Check::Attr("[data-cell=B3]", "aria-selected", "true")),
             Action::Keys("grid", "\u{e03a}ass"),
-            Action::Wait(Check::Rendered("classic-sort", true)),
-            Action::Click("classic-sort-header"),
+            Action::Wait(Check::Rendered("[data-dialog='sort'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='sort.header']"),
             Action::Wait(Check::TextContains("classic-sort-key", "Item")),
-            Action::Click("classic-sort-review"),
+            Action::Click("dialog-ok"),
             Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
             Action::Wait(Check::Text("[data-cell=A2]", "Beta")),
             Action::Click("[data-command='edit.apply-review']"),
@@ -1330,9 +1330,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic Data Sort cancels without changing the selected range",
         actions: &[
             Action::Keys("grid", "\u{e03a}ass"),
-            Action::Wait(Check::Rendered("classic-sort", true)),
+            Action::Wait(Check::Rendered("[data-dialog='sort'][data-dialog-ready='true']", true)),
             Action::Keys("classic-sort-key", "\u{e00c}"),
-            Action::Wait(Check::Absent("[data-dnacalc='classic-sort']")),
+            Action::Wait(Check::Absent("[data-dialog='sort']")),
         ],
         checks: &[
             Check::Attr("[data-cell=B3]", "aria-selected", "true"),
@@ -1355,11 +1355,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("name-box", "\u{e007}"),
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Keys("grid", "\u{e03a}ass"),
-            Action::Wait(Check::Rendered("classic-sort", true)),
-            Action::Click("classic-sort-header"),
+            Action::Wait(Check::Rendered("[data-dialog='sort'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='sort.header']"),
             Action::Click("classic-sort-add-level"),
             Action::Wait(Check::Count("[data-dnacalc='classic-sort-key']", 2)),
-            Action::Click("classic-sort-review"),
+            Action::Click("dialog-ok"),
             Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
             Action::Click("[data-command='edit.apply-review']"),
         ],
@@ -3710,10 +3710,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=B2]", ""),
         ],
     },
+    Case {
+        name: "Classic Sort adds a level with Enter and cancels on the shared frame",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("name-box", "A1:B2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}ass"),
+            Action::Wait(Check::Rendered("[data-dialog='sort'][data-dialog-ready='true']", true)),
+            Action::Keys("classic-sort-add-level", "\u{e007}"),
+            Action::Wait(Check::Count("[data-dnacalc='classic-sort-key']", 2)),
+            Action::Keys("classic-sort-key", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='dialog']"),
+            Check::Js("cancel does not edit the workbook", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 22;
+const DIALOG_CASES: usize = 23;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -4400,6 +4418,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-paste-special",
         start: DIALOGS + 21,
         end: DIALOGS + 22,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-sort",
+        start: DIALOGS + 22,
+        end: DIALOGS + 23,
         core: 1,
         setup: &[],
     },
