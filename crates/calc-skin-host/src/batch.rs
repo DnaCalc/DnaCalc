@@ -403,6 +403,7 @@ pub(crate) fn prepare(
     let mut names = Vec::new();
     let mut scenario_changes = Vec::new();
     let mut structure = None;
+    let mut page_setup = None;
     let removes_anchor = request.changes.iter().any(|change| {
         matches!(change, Change::Presentation(PresentationChange::RemoveAnchor { .. }))
     });
@@ -778,6 +779,17 @@ pub(crate) fn prepare(
                         areas.push(selected);
                         ranges_with_metadata.push(selected);
                     }
+                }
+                ModelChange::PageSetup { sheet, settings } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Apply Page Setup as one workbook change"));
+                    }
+                    let prepared = crate::page_setup::prepare(state, *sheet, settings, base.model)?;
+                    if !prepared.is_empty() {
+                        page_setup = Some(*sheet);
+                    }
+                    edits.extend(prepared);
                 }
                 ModelChange::Replace { scope, options, replacement, only } => {
                     require_current_model(request, base.model)?;
@@ -1200,6 +1212,12 @@ pub(crate) fn prepare(
     };
     if let Some((sheet, name)) = inserted {
         properties.push(ModelPropertyDiff::WorksheetInserted { sheet, name });
+    }
+    if let Some(sheet) = page_setup {
+        properties.push(ModelPropertyDiff::Scope {
+            source: SourceRef::Sheet(sheet),
+            property: ModelProperty::PageSetup,
+        });
     }
     if let Some(sheet) = structure {
         properties.push(ModelPropertyDiff::Scope {

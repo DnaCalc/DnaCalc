@@ -316,6 +316,11 @@ pub enum WorkbookQuery {
         areas: Vec<Area>,
         active: Key,
     },
+    /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
+    /// workbook states none.
+    PageSetup {
+        sheet: Sheet,
+    },
     /// Find: the cells that match, in the order the Search box asks for.
     Find {
         scope: crate::FindScope,
@@ -621,6 +626,11 @@ pub enum ModelChange {
         selected: Area,
         settings: ValidationSettings,
     },
+    /// Page Setup: every setting the dialog changed, for one worksheet, in one edit.
+    PageSetup {
+        sheet: Sheet,
+        settings: Box<crate::PageSettings>,
+    },
     /// Replace and Replace All: the found text in each matching entry becomes `replacement`.
     /// `only` limits the change to one cell, as Replace does.
     Replace {
@@ -906,6 +916,8 @@ pub enum ModelProperty {
     AutoFilter,
     /// Rows or columns were inserted or deleted: cells and what refers to them moved.
     RowsAndColumns,
+    /// Print settings, the print area or the print titles.
+    PageSetup,
     PivotCache,
     Charts,
     Shapes,

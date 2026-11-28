@@ -12,6 +12,7 @@ mod inventory;
 mod issues;
 mod macros;
 mod names;
+mod page_setup;
 mod objects;
 mod placement;
 mod proposal;

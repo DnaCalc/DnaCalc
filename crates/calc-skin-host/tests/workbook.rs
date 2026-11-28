@@ -3703,3 +3703,97 @@ fn find_lists_matches_in_search_order_and_replace_rewrites_entries_in_one_edit()
     assert!(matches!(operator.commit(stale), Err(Refusal::Conflict { .. })));
     assert_eq!(inputs(), ["sum", "Total cost", "=LEN(\"total\")", "subtotal", "other"]);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let request = query::PageSetupOf { sheet };
+    let stamp = |operator: &dyn WorkbookPort| operator.ask(request.request(), BUDGET).unwrap().stamp;
+    let defaults = ask(&operator, request.clone());
+    assert_eq!(defaults, PageSettings {
+        orientation: Some(PageOrientation::Portrait),
+        scaling: Some(PageScaling::AdjustTo(100)),
+        paper_size: Some(1),
+        first_page_number: Some(FirstPageNumber::Auto),
+        margins: Some(PageMargins::NORMAL),
+        center_horizontally: Some(false),
+        center_vertically: Some(false),
+        header: Some(String::new()),
+        footer: Some(String::new()),
+        different_odd_even: Some(false),
+        different_first_page: Some(false),
+        scale_with_document: Some(true),
+        align_with_margins: Some(true),
+        print_area: Some(String::new()),
+        print_titles: Some(String::new()),
+        gridlines: Some(false),
+        black_and_white: Some(false),
+        draft_quality: Some(false),
+        headings: Some(false),
+        comments: Some(PrintComments::None),
+        errors: Some(PrintErrors::Displayed),
+        page_order: Some(PageOrder::DownThenOver),
+    });
+    let change = PageSettings {
+        orientation: Some(PageOrientation::Landscape),
+        scaling: Some(PageScaling::FitTo { wide: Some(1), tall: None }),
+        paper_size: Some(9),
+        first_page_number: Some(FirstPageNumber::Number(3)),
+        margins: Some(PageMargins { top: 1.0, bottom: 1.0, left: 0.5, right: 0.5, header: 0.25, footer: 0.25 }),
+        center_horizontally: Some(true),
+        header: Some("&LBudget&RPage &P of &N".into()),
+        footer: Some("&C&D".into()),
+        different_first_page: Some(true),
+        print_area: Some("A1:C10".into()),
+        print_titles: Some("$1:$2,$A:$A".into()),
+        gridlines: Some(true),
+        black_and_white: Some(true),
+        headings: Some(true),
+        comments: Some(PrintComments::AtEndOfSheet),
+        errors: Some(PrintErrors::Dashes),
+        page_order: Some(PageOrder::OverThenDown),
+        ..Default::default()
+    };
+    let edit = revised(1, stamp(&operator), ModelChange::PageSetup { sheet, settings: Box::new(change.clone()) });
+    let preview = operator.preview(&edit, PreviewDepth::WritesOnly).unwrap();
+    assert!(preview.refusal.is_none() && preview.writes.is_empty(), "{preview:?}");
+    assert!(preview.properties.contains(&ModelPropertyDiff::Scope {
+        source: SourceRef::Sheet(sheet),
+        property: ModelProperty::PageSetup,
+    }));
+    operator.commit(edit).unwrap();
+    let set = ask(&operator, request.clone());
+    assert_eq!(set, PageSettings {
+        print_area: Some("$A$1:$C$10".into()),
+        center_vertically: Some(false),
+        different_odd_even: Some(false),
+        scale_with_document: Some(true),
+        align_with_margins: Some(true),
+        draft_quality: Some(false),
+        ..change.clone()
+    });
+    // The same settings again change nothing and are no error.
+    let again = revised(2, stamp(&operator), ModelChange::PageSetup { sheet, settings: Box::new(change) });
+    let before = stamp(&operator);
+    operator.commit(again).unwrap();
+    assert_eq!(stamp(&operator).model, before.model);
+    // The workbook file carries the settings.
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::History, |session| {
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let (reopened, _) = object_fixture(&bytes);
+    assert_eq!(ask(&port(&reopened), request.clone()), set);
+    // Out-of-range entries are refused; one Undo restores the defaults.
+    for (id, refused) in [
+        (3, PageSettings { scaling: Some(PageScaling::AdjustTo(401)), ..Default::default() }),
+        (4, PageSettings { margins: Some(PageMargins { top: -1.0, ..PageMargins::NORMAL }), ..Default::default() }),
+        (5, PageSettings { print_titles: Some("B2:C3".into()), ..Default::default() }),
+    ] {
+        assert!(operator.commit(revised(id, stamp(&operator), ModelChange::PageSetup { sheet, settings: Box::new(refused) })).is_err());
+    }
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(ask(&operator, request), defaults);
+}

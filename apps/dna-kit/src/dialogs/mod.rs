@@ -6,6 +6,7 @@ pub mod format_cells;
 pub mod go_to;
 pub mod insert_delete;
 pub mod number_format;
+pub mod page_setup;
 
 use crate::dialog::Family;
 use crate::{Session, ViewCommand};
@@ -22,6 +23,7 @@ pub const FAMILIES: &[&Family] = &[
     &go_to::SPECIAL_FAMILY,
     &find_replace::FIND_FAMILY,
     &find_replace::REPLACE_FAMILY,
+    &page_setup::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

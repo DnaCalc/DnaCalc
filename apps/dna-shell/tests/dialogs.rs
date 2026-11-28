@@ -429,3 +429,61 @@ fn find_walks_the_matches_and_replace_all_goes_through_the_review_seam() {
     page.settle();
     assert_eq!(page.shown(page.at(1, 1)), "total");
 }
+
+/// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
+#[test]
+fn page_setup_opens_on_the_sheets_settings_and_commits_the_changed_ones_in_one_edit() {
+    use calc_skin::{PageMargins, PageOrientation, PageScaling};
+    let page = Page::open();
+    let session = page.session;
+    let read = || {
+        let request = query::PageSetupOf { sheet: page.sheet };
+        query::PageSetupOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    let opened = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(opened.spec.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(), ["page", "margins", "header-footer", "sheet"]);
+    assert_eq!((opened.choice("page.orientation"), opened.text("page.percent")), (Some("portrait"), "100"));
+    // Access keys on the Page tab; Ctrl+Page Down to Margins.
+    assert_eq!(
+        dialog::key(session, &key("l", true, false), DialogFocus::Frame),
+        KeyAction::Choose("page.orientation", "landscape".into())
+    );
+    assert_eq!(dialog::key(session, &key("f", true, false), DialogFocus::Frame), KeyAction::Choose("page.scaling", "fit".into()));
+    set(&page, "page.tall", Value::Text(String::new()));
+    assert_eq!(dialog::key(session, &key("PageDown", false, true), DialogFocus::Frame), KeyAction::Show(1));
+    set(&page, "margins.top", Value::Text("1".into()));
+    dialog::show(session, "header-footer");
+    set(&page, "header.center", Value::Text("Budget &A".into()));
+    dialog::show(session, "sheet");
+    set(&page, "sheet.area", Value::Text("A1:C10".into()));
+    set(&page, "sheet.rows", Value::Text("$1:$1".into()));
+    assert_eq!(dialog::key(session, &key("g", true, false), DialogFocus::Frame), KeyAction::Switch("sheet.gridlines"));
+    let before = session.stamp().unwrap();
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.model.0 + 1, "one workbook edit");
+    let set_up = read();
+    assert_eq!(set_up.orientation, Some(PageOrientation::Landscape));
+    assert_eq!(set_up.scaling, Some(PageScaling::FitTo { wide: Some(1), tall: None }));
+    assert_eq!(set_up.margins, Some(PageMargins { top: 1.0, ..PageMargins::NORMAL }));
+    assert_eq!(set_up.header.as_deref(), Some("&CBudget &A"));
+    assert_eq!((set_up.print_area.as_deref(), set_up.print_titles.as_deref()), (Some("$A$1:$C$10"), Some("$1:$1")));
+    assert_eq!(set_up.gridlines, Some(true));
+    // The dialog reopens on the Sheet tab with what was applied.
+    let again = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(again.spec.tabs[again.tab].id, "sheet");
+    assert_eq!((again.text("sheet.area"), again.text("sheet.rows"), again.text("header.center")), ("$A$1:$C$10", "$1:$1", "Budget &A"));
+    assert_eq!((again.choice("page.scaling"), again.text("page.wide"), again.text("page.tall")), (Some("fit"), "1", ""));
+    // A margin that is no number keeps the dialog open with the reason.
+    set(&page, "margins.left", Value::Text("wide".into()));
+    assert!(dialog::accept(session).is_err());
+    assert_eq!(
+        dialog::state(session).unwrap().message.as_deref(),
+        Some("Enter each margin as a number of inches from 0 to 100.")
+    );
+    assert!(dialog::close(session));
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(read().orientation, Some(PageOrientation::Portrait));
+    assert_eq!(read().print_area.as_deref(), Some(""));
+}

@@ -396,6 +396,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::FormatSample { .. } => authored || recalculated,
         WorkbookQuery::SpecialCells { .. } => authored || recalculated,
         WorkbookQuery::Find { .. } => authored || recalculated,
+        WorkbookQuery::PageSetup { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
         WorkbookQuery::SpillBlockers { .. } => authored || recalculated,
         WorkbookQuery::Structure { scope } => {
@@ -1122,6 +1123,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         }
         WorkbookQuery::CellFormat { areas, active } => {
             query::CellFormatFor::encode(&crate::cell_format::facts(state, areas, *active, budget, || meter.work(1, 0, 0))?)?
+        }
+        WorkbookQuery::PageSetup { sheet } => {
+            meter.work(1, 0, 0)?;
+            query::PageSetupOf::encode(&crate::page_setup::facts(state, *sheet)?)?
         }
         WorkbookQuery::Find { scope, options } => {
             meter.work(1, 0, 0)?;

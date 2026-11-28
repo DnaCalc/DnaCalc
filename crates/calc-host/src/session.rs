@@ -1591,6 +1591,7 @@ impl HostSession {
                     | CellEdit::RestoreNames(_)
                     | CellEdit::AxisFormat(_)
                     | CellEdit::Axis(_)
+                    | CellEdit::PageSetup { .. }
                     | CellEdit::Charts { .. }
                     | CellEdit::Shapes { .. }
                     | CellEdit::View(_)
@@ -1598,7 +1599,7 @@ impl HostSession {
             )
         }) {
             return Err(IntentError::Workbook(
-                "Preview supports worksheet insertion, rows and columns, cell contents, worksheet properties, PivotTable caches and view-part edits".into(),
+                "Preview supports worksheet insertion, rows and columns, cell contents, worksheet properties, page setup, PivotTable caches and view-part edits".into(),
             ));
         }
         let edits = self.authored_edits(edits.to_vec());

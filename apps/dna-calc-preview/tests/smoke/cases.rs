@@ -3230,10 +3230,63 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("two entries, one Replace and one Replace All", "window.__dnaProbe().stamp.model === 4"),
         ],
     },
+    Case {
+        name: "Classic Page Setup sets orientation, margins, a header and print titles in one edit",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}psp"),
+            Action::Wait(Check::Rendered("[data-dialog='page-setup'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Count("[data-dialog='page-setup'] [role='tab']", 4)),
+            Action::Wait(Check::Js(
+                "the Page tab opens on Excel's defaults",
+                r#"(() => {
+                    const fields = window.__dnaProbe().dialog.fields;
+                    return fields['page.orientation'] === 'portrait' && fields['page.scaling'] === 'adjust'
+                        && fields['page.percent'] === '100' && fields['page.first'] === 'Auto'
+                        && fields['margins.top'] === '0.75' && fields['margins.left'] === '0.7';
+                })()"#,
+            )),
+            Action::KeyChord("\u{e00a}", "l"),
+            Action::Wait(Check::Js(
+                "Alt+L chooses Landscape",
+                "window.__dnaProbe().dialog.fields['page.orientation'] === 'landscape'",
+            )),
+            Action::Wait(Check::Js(
+                "Fit to is greyed while Adjust to is chosen",
+                "document.querySelector(\"[data-field='page.wide']\").disabled",
+            )),
+            Action::Click("[data-dialog-tab='margins']"),
+            Action::Into("[data-field='margins.top']", "1"),
+            Action::Click("[data-field='margins.horizontally']"),
+            Action::Click("[data-dialog-tab='header-footer']"),
+            Action::Into("[data-field='header.center']", "Budget"),
+            Action::Click("[data-dialog-tab='sheet']"),
+            Action::Into("[data-field='sheet.rows']", "$1:$2"),
+            Action::Click("[data-field='sheet.gridlines']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js("one workbook edit", "window.__dnaProbe().stamp.model === 1")),
+            Action::Keys("grid", "\u{e03a}psp"),
+            Action::Wait(Check::Rendered("[data-dialog='page-setup'][data-dialog-ready='true']", true)),
+        ],
+        checks: &[
+            Check::Attr("[data-dialog-tab='sheet']", "aria-selected", "true"),
+            Check::Js(
+                "every changed setting reads back from the workbook",
+                r#"(() => {
+                    const fields = window.__dnaProbe().dialog.fields;
+                    return fields['page.orientation'] === 'landscape' && fields['margins.top'] === '1'
+                        && fields['margins.horizontally'] === true && fields['header.center'] === 'Budget'
+                        && fields['sheet.rows'] === '$1:$2' && fields['sheet.gridlines'] === true
+                        && fields['margins.bottom'] === '0.75' && fields['sheet.columns'] === '';
+                })()"#,
+            ),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 14;
+const DIALOG_CASES: usize = 15;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -3757,6 +3810,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         start: DIALOGS + 12,
         end: DIALOGS + 14,
         core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-page-setup",
+        start: DIALOGS + 14,
+        end: DIALOGS + 15,
+        core: 1,
         setup: &[],
     },
 ];

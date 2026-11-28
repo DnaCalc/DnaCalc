@@ -132,6 +132,7 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
                 ModelProperty::ColumnWidths => "Column widths",
                 ModelProperty::AutoFilter => "AutoFilter",
                 ModelProperty::RowsAndColumns => "Rows and columns",
+                ModelProperty::PageSetup => "Page setup",
                 ModelProperty::PivotCache => "PivotTable cache",
                 ModelProperty::Charts => "Charts",
                 ModelProperty::Shapes => "Shapes",
