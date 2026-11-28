@@ -3865,7 +3865,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 27;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
+const ADD_SELECTION: usize = DIALOGS - 2;
+const BEFORE_EXTENSIONS: usize = ADD_SELECTION - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
 
 const BORDER_RECTANGLE: &[Action] = &[
@@ -4430,6 +4431,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "extensions",
         start: BEFORE_EXTENSIONS,
+        end: ADD_SELECTION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-add-mode",
+        start: ADD_SELECTION,
+        end: ADD_SELECTION + 1,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-add-drag",
+        start: ADD_SELECTION + 1,
         end: DIALOGS,
         core: 1,
         setup: &[],
@@ -4585,20 +4600,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-fill-series-autofill",
         start: DIALOGS + 26,
         end: DIALOGS + 27,
-        core: 1,
-        setup: &[],
-    },
-    CaseGroup {
-        name: "classic-add-mode",
-        start: DIALOGS - 2,
-        end: DIALOGS - 1,
-        core: 1,
-        setup: &[],
-    },
-    CaseGroup {
-        name: "classic-add-drag",
-        start: DIALOGS - 1,
-        end: DIALOGS,
         core: 1,
         setup: &[],
     },
