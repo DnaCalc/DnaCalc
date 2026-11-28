@@ -5,7 +5,9 @@ methods that have worked, the tools behind them and the traps. Started 2026-11-1
 work (docs/articles/last-bit-normsinv.md, dc-j9k.47) and the fresh-ideas review fable-1
 (DnaCalc-Research/design/fresh-ideas-fable-1.md, 2026-11-09); extended 2026-11-21 from the gamma
 family (docs/articles/last-bit-gamma.md, dc-j9k.60/.63/.64) and number-to-text
-(docs/articles/last-bit-number-text.md, dc-b1l.25). Add to it when a method wins or a
+(docs/articles/last-bit-number-text.md, dc-b1l.25); 2026-11-28 from the incomplete beta's
+twenty-term sum (docs/research/beta-bup-sum-2026-11-28.md, dc-j9k.55, lane lb1: stage located,
+program not yet reproduced). Add to it when a method wins or a
 trap costs a round; keep each entry short and point at the evidence.
 
 ## Premise
@@ -70,6 +72,28 @@ finished hypothesis, never a training signal.
     having `LSB == 0` (`p = 2^-64`) pinpoints a `0.5 + (0.5 + l)` complement domain (`st200`);
     single-bit bisection at exact literals (`0.9999`, `1.1`, `1.0`) settles regime boundaries
     (`cb6`, `cb8`, `nx6`, `nx7`).
+16. **Isolate the stage with the function's own public answers, then a reachability null.** When an
+    arm is `st(st(A * S) + P)` and `A` and `P` are the same worksheet function at other arguments
+    (BETA.DIST's density; BETA.DIST at `a + 20`, which is `bgrat` alone), read `w = T - P` back as
+    the doubles with `st(w + P) = T` and count rows where no double `S` gives `st(A * S) = w`,
+    against the same count on answers shifted 1-3 ulp. (lb1: 0 of 1,746 against 125-194; the
+    density, prefactor, product and `bgrat` were right and the whole fault was one stored sum.)
+17. **Degenerate the coefficients, not the argument.** A shape one ulp from a special case
+    (`b = 1 - 2^-53`) stays in the general arm but makes every coefficient ratio exactly 1, so the
+    sum is a function of `x` alone; check that with two shapes per `x` (3,000 of 3,000 agreed).
+    Dyadic `x` (0.75, 0.875) then makes the powers exact: at 0.875 one answer separated register
+    from binary64 accumulation.
+18. **Score the correctly rounded stand-in before any store order.** If every accurate variant ties
+    at the same count (58% here) the target is not an accurate sum; measure the error against the
+    exact value (sd 0.6 ulp, damped like a nested evaluation, not like a forward one) and pick the
+    skeleton from the noise profile.
+19. **Split candidate misses by ties.** A candidate that matches whenever an add is exact and
+    splits evenly when it is a tie has the right skeleton up to that step; which neighbour Excel
+    takes (the side the unrounded value lies on, 726 of 918) says what was not yet rounded.
+20. **Search step forms, then read the rows no form reaches.** Let every step take any store form
+    and collect the rows still unreachable (134 of 2,849); what they share (always one ulp, toward
+    the side the unrounded value leans, only within 0.19 ulp of a midpoint) sizes the missing
+    operation before anyone guesses it.
 
 ## Traps we fell into
 
@@ -88,6 +112,13 @@ finished hypothesis, never a training signal.
 - Power-of-two test blind spots and accidental error cancellation: factoring `a_0 = 1` out of
   `gratio_cf` passed `2,000/2,000` at `a = 2` while failing 60% of general shapes (`cb8`); fixing
   a `-1` ULP forward `wk[]` error exposed a previously cancelled `1`-ULP inverse difference (`nx6`).
+- A store-order grammar over the wrong skeleton: 900 variants of the forward `d = r*x*d; w += d`
+  loop all scored 52-62% because the sum is nested and binary64 (lb1). When the best variants are
+  the all-register ones, stop enumerating stores.
+- A bias that was the shape's own coefficient rounding (`a = 12.5`: +0.1 to +1.0 ulp, growing with
+  `x`) read as a signal in `x`. Vary the shape with `x` fixed before modelling a bias.
+- A relative of the answer that goes through another arm: `b = 1 - 2^-53` with `x0 < 0.1` is
+  `bpser`, not the recurrence (33-ulp "errors" until the dispatch was checked).
 - Hand-typing hex literals or copying prototype tables without checking (`GRATIO_RECIP_FACTORIAL[18]`
   in `cb7_candidate.c` / `nx7`; hex bits in `nx8`). Always verify table bits against the definition.
 
@@ -106,6 +137,9 @@ finished hypothesis, never a training signal.
 | `producer` + `finescan` | fable-r2 w/precA.py, finescan.py | emulate the producer at a stated precision; distinct rounded sets |
 | `noiseprof` window error sd | fable-r2 w/noiseprof.py | step fingerprints of shifted variables (a filter, not a proof) |
 | Frozen-rounding windows | fable-r2 w/q2, w/q3 | one-number dependency tests |
+| Stage read-back (`wc`, `scands`), unit-ratio and dyadic probes | docs/research/beta-bup-sum-2026-11-28/infer.py, e3.py, e6*.py | read a stored factor back from a public total, with a shifted null |
+| Variant grammar on the crate's own x87 backend | beta-bup-sum-2026-11-28/scratch_x87.rs, sv.py | a `#[cfg(test)] #[path]` module: 900 programs over 3,640 rows in seconds; fractions in Python take minutes |
+| Per-step form search with unreachable rows | beta-bup-sum-2026-11-28/e6k.py, e6m.py, e6s.py | which rows no store pattern explains, and what they share |
 | To build next | fable-r2 review section 3 | additive-lattice (gcd) reader, equality-at-boundary scorer for `bisect_edge` switch points, preimage-chain tester for iterative solvers |
 
 The fable-r2 scripts live in ~/codex-runs/fable-r2/w on dna-firehorse; copy the ones a lane uses
@@ -120,6 +154,9 @@ into the function's research folder when it lands.
   on multiples of ulp(U)); its binade jumps size the cancelled terms; then peel y + V.
 - **Incomplete beta arms:** last-operation scan for the final multiply over prefactor shapes with a
   null; then one-term regimes (b = 1, b = 2); the stop tolerance where k vs k+1 terms flips a bit.
+  2026-11-28 (lb1): done for the twenty-term arm; the fault is the sum alone, which is a nested
+  binary64 evaluation (unit ratios 92.7%). Next: what perturbs its last value by up to 0.19 ulp,
+  and how the coefficient enters the nested step (`b = 1 - 2^-j` ladder at `x = 0.75`).
 - **YIELD:** apply each candidate update map to Excel's own answer (the true map leaves it fixed within
   the stop rule; its preimage chain reaches a typed seed); the which-root signature first.
 - **CHIINV at large df:** preimage test for a stored cube x = st(df * st(st(c*c)*c)) and its orders,
