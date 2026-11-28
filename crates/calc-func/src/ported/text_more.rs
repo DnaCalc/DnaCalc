@@ -633,13 +633,13 @@ fn exact_repeat(chars: &[char], index: &mut usize) -> Result<u16, PatternError> 
     Ok(count)
 }
 
-struct RegexPattern {
+pub(crate) struct RegexPattern {
     tokens: Vec<RegexToken>,
     group_count: usize,
     extended: bool,
 }
 
-fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, PatternError> {
+pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, PatternError> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut tokens = Vec::new();
     let mut names: Vec<Option<String>> = Vec::new();
@@ -780,69 +780,78 @@ pub(crate) fn regex_matches(
     case_sensitive: bool,
     first_only: bool,
 ) -> Result<RegexMatches, PatternError> {
-    let chars: Vec<char> = text.chars().collect();
-    let RegexPattern {
-        tokens,
-        group_count,
-        extended,
-    } = parse_regex_pattern(pattern)?;
-    // Bound recursive depth and backtracking work for the extended syntax.
-    if extended && tokens.len() > 256 {
-        return Err(Unsupported);
-    }
-    // Empty REGEXEXTRACT matches at CRLF, supplementary characters and the leading-LF
-    // boundary need an array-shape model. A first match is still at the start.
-    // REGEXREPLACE has a separate measured scan for an empty pattern.
-    if tokens.is_empty()
-        && !first_only
-        && (chars.iter().any(|ch| u32::from(*ch) > 0xffff)
-            || text.contains("\r\n")
-            || (chars.len() == 13 && chars.first() == Some(&'\n')))
-    {
-        return Err(Unsupported);
-    }
-    // Before a final newline dollar also matches. Excel's newline convention remains unmeasured.
-    if tokens
-        .iter()
-        .any(|token| token.atom == RegexAtom::EndOfLine)
-        && chars.iter().any(|&ch| {
-            matches!(
-                ch,
-                '\n' | '\r' | '\u{000b}' | '\u{000c}' | '\u{0085}' | '\u{2028}' | '\u{2029}'
-            )
+    parse_regex_pattern(pattern)?.matches(text, case_sensitive, first_only)
+}
+
+impl RegexPattern {
+    pub(crate) fn matches(
+        &self,
+        text: &str,
+        case_sensitive: bool,
+        first_only: bool,
+    ) -> Result<RegexMatches, PatternError> {
+        let chars: Vec<char> = text.chars().collect();
+        let tokens = &self.tokens;
+        let group_count = self.group_count;
+        let extended = self.extended;
+        // Bound recursive depth and backtracking work for the extended syntax.
+        if extended && tokens.len() > 256 {
+            return Err(Unsupported);
+        }
+        // Empty REGEXEXTRACT matches at CRLF, supplementary characters and the leading-LF
+        // boundary need an array-shape model. A first match is still at the start.
+        // REGEXREPLACE has a separate measured scan for an empty pattern.
+        if tokens.is_empty()
+            && !first_only
+            && (chars.iter().any(|ch| u32::from(*ch) > 0xffff)
+                || text.contains("\r\n")
+                || (chars.len() == 13 && chars.first() == Some(&'\n')))
+        {
+            return Err(Unsupported);
+        }
+        // Before a final newline dollar also matches. Excel's newline convention remains unmeasured.
+        if tokens
+            .iter()
+            .any(|token| token.atom == RegexAtom::EndOfLine)
+            && chars.iter().any(|&ch| {
+                matches!(
+                    ch,
+                    '\n' | '\r' | '\u{000b}' | '\u{000c}' | '\u{0085}' | '\u{2028}' | '\u{2029}'
+                )
+            })
+        {
+            return Err(Unsupported);
+        }
+        // The fn3 readings admit Unicode range closure through the same simple fold as
+        // literals. A range beyond the bounded table remains a typed refusal.
+        if !case_sensitive
+            && tokens.iter().any(|token| {
+                let atom = match &token.atom {
+                    RegexAtom::NotFollowedBy(atom) => atom,
+                    atom => atom,
+                };
+                matches!(atom, RegexAtom::Class(class) if class.items.iter().any(|item| {
+                    matches!(item, RegexClassItem::Range(_, _, None))
+                }))
+            })
+        {
+            return Err(Unsupported);
+        }
+        let found = RegexMatcher {
+            chars: &chars,
+            tokens,
+            case_sensitive,
+            groups: vec![None; group_count],
+            extended,
+            remaining_steps: if extended { 1_000_000 } else { usize::MAX },
+        }
+        .find(first_only)?;
+        Ok(RegexMatches {
+            chars,
+            found,
+            group_count,
         })
-    {
-        return Err(Unsupported);
     }
-    // The fn3 readings admit Unicode range closure through the same simple fold as
-    // literals. A range beyond the bounded table remains a typed refusal.
-    if !case_sensitive
-        && tokens.iter().any(|token| {
-            let atom = match &token.atom {
-                RegexAtom::NotFollowedBy(atom) => atom,
-                atom => atom,
-            };
-            matches!(atom, RegexAtom::Class(class) if class.items.iter().any(|item| {
-                matches!(item, RegexClassItem::Range(_, _, None))
-            }))
-        })
-    {
-        return Err(Unsupported);
-    }
-    let found = RegexMatcher {
-        chars: &chars,
-        tokens: &tokens,
-        case_sensitive,
-        groups: vec![None; group_count],
-        extended,
-        remaining_steps: if extended { 1_000_000 } else { usize::MAX },
-    }
-    .find(first_only)?;
-    Ok(RegexMatches {
-        chars,
-        found,
-        group_count,
-    })
 }
 
 // --- NUMBERVALUE (number_regex_translate_family.rs) ---------------------------------------------

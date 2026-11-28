@@ -848,3 +848,302 @@ fn dc_mlhgn__a_spill_over_cells_it_reads_reads_them_as_blank() {
         assert_eq!(spill(&session), expected, "{formula} after a full calculation");
     }
 }
+
+/// Touchstone Excel 16.0.20625.20108, rv1 mode-3 sheet cases.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_233__regex_lookup_and_shape_validation() {
+    let layouts: [(&[(u32, u32, &str)], &[(&str, &str, &str)]); 3] = [
+        (
+            &[
+                (1, 1, "a"),
+                (2, 1, "b"),
+                (1, 2, "x"),
+                (2, 2, "b"),
+                (1, 3, "10"),
+                (2, 3, "20"),
+                (1, 4, "30"),
+                (2, 4, "40"),
+            ],
+            &[
+                (
+                    "matrix_union",
+                    "=XLOOKUP(\"a\",A1:B2,(C1:C2,D1:D2),,3)",
+                    "error:Value",
+                ),
+                ("matrix", "=XLOOKUP(\"a\",A1:B2,C1:C2,,3)", "error:Value"),
+                (
+                    "vector_union",
+                    "=XLOOKUP(\"a\",A1:A2,(C1:C2,D1:D2),,3)",
+                    "error:NA",
+                ),
+                (
+                    "matrix_union_exact",
+                    "=XLOOKUP(\"a\",A1:B2,(C1:C2,D1:D2),,0)",
+                    "error:Value",
+                ),
+                (
+                    "matrix_invalid_search",
+                    "=XLOOKUP(\"a\",A1:B2,C1:C2,,3,8)",
+                    "error:Value",
+                ),
+                (
+                    "matrix_binary_search",
+                    "=XLOOKUP(\"a\",A1:B2,C1:C2,,3,2)",
+                    "error:Value",
+                ),
+                (
+                    "vector_match",
+                    "=XLOOKUP(\"^a$\",A1:A2,C1:C2,,3)",
+                    "0x4024000000000000",
+                ),
+                (
+                    "vector_no_match",
+                    "=XLOOKUP(\"^c$\",A1:A2,C1:C2,\"fallback\",3)",
+                    "text:fallback",
+                ),
+                (
+                    "vector_bad_pattern",
+                    "=XLOOKUP(\"[\",A1:A2,C1:C2,\"fallback\",3)",
+                    "error:Value",
+                ),
+                ("xmatch_matrix", "=XMATCH(\"a\",A1:B2,3)", "error:Value"),
+                (
+                    "xmatch_vector",
+                    "=XMATCH(\"^a$\",A1:A2,3)",
+                    "0x3ff0000000000000",
+                ),
+                ("xmatch_no_match", "=XMATCH(\"^c$\",A1:A2,3)", "error:NA"),
+            ],
+        ),
+        (
+            &[
+                (1, 1, "a"),
+                (2, 1, "a"),
+                (3, 1, "A"),
+                (5, 1, "z"),
+                (1, 2, "1"),
+                (2, 2, "2"),
+                (1, 3, "10"),
+                (2, 3, "20"),
+                (3, 3, "30"),
+                (1, 4, "#DIV/0!"),
+                (2, 4, "a"),
+                (3, 4, "b"),
+                (1, 8, "'1"),
+                (2, 8, "'2"),
+                (1, 11, "x"),
+                (2, 11, "=\"\""),
+            ],
+            &[
+                (
+                    "xlookup_binary",
+                    "=XLOOKUP(\"a\",A1:A3,C1:C3,,3,2)",
+                    "error:Value",
+                ),
+                ("xmatch_binary", "=XMATCH(\"a\",A1:A3,3,2)", "error:Value"),
+                (
+                    "xmatch_binary_reverse",
+                    "=XMATCH(\"a\",A1:A3,3,-2)",
+                    "error:Value",
+                ),
+                (
+                    "xmatch_case",
+                    "=XMATCH(\"^A$\",A1:A3,3,1)",
+                    "0x4008000000000000",
+                ),
+                (
+                    "xmatch_reverse",
+                    "=XMATCH(\"^a$\",A1:A3,3,-1)",
+                    "0x4000000000000000",
+                ),
+                (
+                    "xmatch_numeric_data",
+                    "=XMATCH(\"^1$\",B1:B2,3)",
+                    "0x3ff0000000000000",
+                ),
+                (
+                    "xmatch_numeric_key",
+                    "=XMATCH(1,H1:H2,3)",
+                    "0x3ff0000000000000",
+                ),
+                (
+                    "xmatch_number_exact",
+                    "=XMATCH(1,B1:B2,3)",
+                    "0x3ff0000000000000",
+                ),
+                (
+                    "xmatch_blank_key",
+                    "=XMATCH(J1,A1:A3,3)",
+                    "0x3ff0000000000000",
+                ),
+                (
+                    "xmatch_empty_pattern",
+                    "=XMATCH(\"\",A1:A3,3)",
+                    "0x3ff0000000000000",
+                ),
+                (
+                    "xmatch_empty_with_blank",
+                    "=XMATCH(\"^$\",A4:A5,3)",
+                    "0x3ff0000000000000",
+                ),
+                (
+                    "xmatch_empty_with_text",
+                    "=XMATCH(\"^$\",K1:K2,3)",
+                    "0x4000000000000000",
+                ),
+                (
+                    "xmatch_error_before_hit",
+                    "=XMATCH(\"^a$\",D1:D3,3)",
+                    "0x4000000000000000",
+                ),
+                (
+                    "xmatch_error_no_hit",
+                    "=XMATCH(\"^c$\",D1:D3,3)",
+                    "error:NA",
+                ),
+                (
+                    "xmatch_invalid_on_numbers",
+                    "=XMATCH(\"[\",B1:B2,3)",
+                    "error:Value",
+                ),
+                (
+                    "xmatch_invalid_search",
+                    "=XMATCH(\"a\",A1:A3,3,8)",
+                    "error:Value",
+                ),
+            ],
+        ),
+        (
+            &[
+                (1, 1, "a"),
+                (2, 1, "b"),
+                (1, 2, "1.25"),
+                (2, 2, "2.5"),
+                (3, 2, "1e20"),
+                (4, 2, "1e22"),
+                (1, 3, "10"),
+                (2, 3, "20"),
+                (1, 4, "#DIV/0!"),
+                (2, 4, "a"),
+                (1, 5, "FALSE"),
+                (2, 5, "TRUE"),
+                (5, 5, "abc"),
+                (1, 6, "'FALSE"),
+                (2, 6, "'TRUE"),
+            ],
+            &[
+                (
+                    "regex_error_spelling",
+                    "=XMATCH(\"^#DIV/0!$\",D1:D2,3)",
+                    "error:NA",
+                ),
+                (
+                    "regex_logical_data",
+                    "=XMATCH(\"^TRUE$\",E1:E2,3)",
+                    "0x4000000000000000",
+                ),
+                (
+                    "regex_logical_key",
+                    "=XMATCH(TRUE,F1:F2,3)",
+                    "0x4000000000000000",
+                ),
+                (
+                    "regex_decimal_data",
+                    "=XMATCH(\"^1[.]25$\",B1:B2,3)",
+                    "0x3ff0000000000000",
+                ),
+                (
+                    "regex_scientific_data",
+                    "=XMATCH(\"^1E[+]20$\",B3:B4,3)",
+                    "0x3ff0000000000000",
+                ),
+                (
+                    "regex_blank_reverse",
+                    "=XMATCH(\"^$\",E4:E6,3,-1)",
+                    "0x4008000000000000",
+                ),
+                (
+                    "regex_union_lookup",
+                    "=XMATCH(\"a\",(A1:A2,C1:C2),3)",
+                    "error:NA",
+                ),
+                (
+                    "matrix_union_smaller",
+                    "=XLOOKUP(\"a\",A1:B2,(C1:C2,F1:F2),,-1)",
+                    "error:Value",
+                ),
+                (
+                    "matrix_union_larger",
+                    "=XLOOKUP(\"a\",A1:B2,(C1:C2,F1:F2),,1)",
+                    "error:Value",
+                ),
+                (
+                    "matrix_union_wildcard",
+                    "=XLOOKUP(\"a\",A1:B2,(C1:C2,F1:F2),,2)",
+                    "error:Value",
+                ),
+            ],
+        ),
+    ];
+    let mut matched = 0;
+    let mut count = 0;
+    let mut refused = 0;
+    for (inputs, cases) in layouts {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(CalcMode::Automatic),
+                ..HostOptions::default()
+            },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |row, col| CellKey::new(sheet, row, col).unwrap();
+        let mut enter = |key, text: &str| {
+            let receipt = session.dispatch(SkinIntent::EnterCell {
+                at: key,
+                text: text.into(),
+            });
+            assert!(receipt.accepted(), "{text}: {receipt:?}");
+        };
+        for &(row, col, value) in inputs {
+            enter(at(row, col), value);
+        }
+        let probe = |index| at(1 + 6 * index as u32, 13);
+        for (index, &(_, formula, _)) in cases.iter().enumerate() {
+            enter(probe(index), formula);
+        }
+        for (index, &(id, formula, expected)) in cases.iter().enumerate() {
+            let page = project(
+                session.host(),
+                &ProjectionRequest {
+                    cells: vec![probe(index)],
+                },
+            )
+            .unwrap();
+            let actual = match page.cells()[0].value() {
+                ProjectedValue::Calculated { value, .. } => {
+                    calc_verdict::encode_result(value).unwrap()
+                }
+                ProjectedValue::NotModeled { .. } => {
+                    refused += 1;
+                    "not modelled".to_owned()
+                }
+                other => panic!("{formula}: {other:?}"),
+            };
+            count += 1;
+            if actual == expected {
+                matched += 1;
+            } else {
+                println!(
+                    "lookup witness {}",
+                    serde_json::json!({"id":id,"formula":formula,"expected":expected,"actual":actual})
+                );
+            }
+        }
+    }
+    println!("Lookup matched {matched}/{count} Excel readings, {refused} refusals");
+    assert_eq!(matched, count);
+}
