@@ -756,31 +756,70 @@ fn beta_fraction<F: Fpu>(a: f64, b: f64, x: f64, y: f64, bf: f64) -> f64 {
 }
 
 /// The finite `a`-shift sum `1 + sum_{m=1}^{n-1} c_m x^m` for `bratio_bup` when `b <= 1.0`
-/// (the twenty-step shift before `bgrat`), with stored binary64 coefficients `c_m` and
-/// extended-precision `x^m` and sum, returning the stored binary64 sum (dc-j9k.58).
+/// (the twenty-step shift before `bgrat`), as Excel forms it (dc-j9k.55, lane lb1). With
+/// `apb = a + b` and `ap1 = a + 1` stored:
+/// - `c_1 = apb / ap1`, and for `i >= 2` `c_i = c_(i-1) * (((apb + i) - 1) / ((ap1 + i) - 1))`,
+///   every sum, difference, quotient and product stored binary64 (the paper's `a + b + i - 1`
+///   read left to right: a sum that crosses a binade rounds there before the `- 1`);
+/// - the first `n - 1` terms are a Horner evaluation in binary64, `s = c_m + x * s` from
+///   `c_(n-2)` down, the product and the sum both stored;
+/// - the last term is the stored product `c_(n-1) * exp((n-1) ln x)` (the distribution power
+///   chain), added last.
+///
+/// Measured on Excel 16.0.20625: 2,000 of 2,000 `BETA.DIST(z, 12.5, 0.5)` sums and 2,849 of 2,849
+/// unit-ratio (`b = 1 - 2^-53`) sums (the earlier extended-precision forward sum held 1,240 of the
+/// 2,000); the operand rule on 7,876 of 7,920 sums at odd-mantissa `a` beside a binade
+/// (docs/research/beta-bup-sum-2026-11-28.md).
 pub(crate) fn excel_beta_up_sum_small_b(a: f64, b: f64, x: f64, n: i32) -> f64 {
     beta_up_sum_small_b::<Native>(a, b, x, n)
 }
 
 fn beta_up_sum_small_b<F: Fpu>(a: f64, b: f64, x: f64, n: i32) -> f64 {
+    const STACK_TERMS: usize = 64;
+    let terms = n.max(1) as usize;
+    if terms <= STACK_TERMS {
+        let mut coeff = [1.0_f64; STACK_TERMS];
+        beta_up_sum_horner::<F>(a, b, x, &mut coeff[..terms])
+    } else {
+        let mut coeff = vec![1.0_f64; terms];
+        beta_up_sum_horner::<F>(a, b, x, &mut coeff)
+    }
+}
+
+/// `coeff` has one slot per term; see [`excel_beta_up_sum_small_b`].
+fn beta_up_sum_horner<F: Fpu>(a: f64, b: f64, x: f64, coeff: &mut [f64]) -> f64 {
     let st = |e: &Ext80| F::store(e, CW);
+    let terms = coeff.len();
+    if terms < 2 {
+        return 1.0;
+    }
     let ab = st(&F::add(&load(a), &load(b), CW));
     let a1 = st(&F::add(&load(a), &ext_one(), CW));
-    let lx = load(x);
-    let mut coeff = 1.0_f64;
-    let mut power = ext_one();
-    let mut sum = ext_one();
-    for m in 1..n {
-        let k = (m - 1) as f64;
-        let num = st(&F::add(&load(ab), &load(k), CW));
-        let den = st(&F::add(&load(a1), &load(k), CW));
+    coeff[0] = 1.0;
+    for m in 1..terms {
+        let (num, den) = if m == 1 {
+            (ab, a1)
+        } else {
+            let i = load(m as f64);
+            (
+                st(&F::sub(&load(st(&F::add(&load(ab), &i, CW))), &ext_one(), CW)),
+                st(&F::sub(&load(st(&F::add(&load(a1), &i, CW))), &ext_one(), CW)),
+            )
+        };
         let ratio = st(&F::div(&load(num), &load(den), CW));
-        coeff = st(&F::mul(&load(coeff), &load(ratio), CW));
-        power = F::mul(&power, &lx, CW);
-        let term = F::mul(&load(coeff), &power, CW);
-        sum = F::add(&sum, &term, CW);
+        coeff[m] = st(&F::mul(&load(coeff[m - 1]), &load(ratio), CW));
     }
-    st(&sum)
+    let lx = load(x);
+    let mut head = coeff[terms - 2];
+    for m in (0..terms - 2).rev() {
+        let product = st(&F::mul(&lx, &load(head), CW));
+        head = st(&F::add(&load(coeff[m]), &load(product), CW));
+    }
+    let top = (terms - 1) as f64;
+    let exponent = st(&F::mul(&load(top), &load(log_with::<F>(x, &ext_ln2())), CW));
+    let power = exp_with::<F>(exponent, CW);
+    let last = st(&F::mul(&load(coeff[terms - 1]), &load(power), CW));
+    st(&F::add(&load(head), &load(last), CW))
 }
 
 /// Excel's asymptotic expansion for the incomplete beta ratio `I_x(a, b)` when `a > b` and

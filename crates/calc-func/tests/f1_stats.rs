@@ -2666,10 +2666,9 @@ fn t_test_uses_the_rounded_beta_complement() {
             &[44.0, 1.3333333333333333, 5.0, 1.0, 2.0, 6.0, 6.6, 8.0, 1.0],
             1.0,
             1.0,
-            // Excel 20527 Sheet1!B70 is 0x3fb84c56c84b091d; under dc-j9k.58's universal bup_140
-            // twenty-step sum (b = 0.5) this row sits -1 ULP at 0x3fb84c56c84b091c (remaining
-            // b <= 1 last-bit residual owned by dc-j9k.55; T.TEST/TTEST full banks stay 100%).
-            0x3fb84c56c84b091c,
+            // Excel 20527 Sheet1!B70. Exact since dc-j9k.55's binary64 Horner form of the bup_140
+            // twenty-step sum (lb1); dc-j9k.58's extended forward sum sat -1 ULP at ...091c.
+            0x3fb84c56c84b091d,
         ),
         (
             &[-13460.047476674108, 4063.7100155633734, 5926.867209324849],
@@ -7881,11 +7880,10 @@ fn dc_iuwct_51_beta_lower_endpoint_and_small_shape_bup_bgrat_exact() {
         );
     }
 
-    // 3. Remaining $[6] (alias_6) Newton trajectory: 165/166 BETA.DIST calls across all 83 steps
-    //    match live Excel 16.0.20527 to 0 ULP; only iteration 1 CDF sits +1 ULP above Excel on an
-    //    exact .5000 tie in 0.5 + (0.5 - tot) (owned by dc-j9k.55 / dc-j9k.70), amplifying across
-    //    81 catastrophic-cancellation steps.
-    recorded_calculation(
+    // 3. The $[6] (alias_6) Newton trajectory. Its iteration 1 CDF sat +1 ULP above Excel under
+    //    the extended forward twenty-step sum and amplified across 81 catastrophic-cancellation
+    //    steps; with dc-j9k.55's binary64 Horner sum (lb1) the CDF and the root are Excel's.
+    exact(
         call(
             "BETA.DIST",
             vec![
@@ -7896,10 +7894,9 @@ fn dc_iuwct_51_beta_lower_endpoint_and_small_shape_bup_bgrat_exact() {
             ],
         ),
         f64::from_bits(0x3fea196f31880203),
-        f64::from_bits(0x3fea196f31880204),
     );
     for name in ["BETA.INV", "BETAINV"] {
-        recorded_calculation(
+        exact(
             call(
                 name,
                 vec![
@@ -7909,7 +7906,6 @@ fn dc_iuwct_51_beta_lower_endpoint_and_small_shape_bup_bgrat_exact() {
                 ],
             ),
             f64::from_bits(0x1ffeb1641b0fe800),
-            f64::from_bits(0x1ffeb1641b0e0dc0),
         );
     }
 }

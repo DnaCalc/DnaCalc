@@ -38,7 +38,7 @@
     {"args":["0x3ff0e8335b1eb937","0x4014000000000000","0x4026000000000000"],"expected_bits":"0x3fdbc0e9d1c0ff8f","id":"fd-var-ref-v3-015-0192","reading":"r2"},
     {"args":["0x3ff0e8335b1eb95d","0x4014000000000000","0x4026000000000000"],"expected_bits":"0x3fdbc0e9d1c0ff48","id":"fd-var-ref-v3-015-0230","reading":"r2"},
     {"args":["0x3ff2001b90783e88","0x4008000000000000","0x4024000000000000"],"expected_bits":"0x3fd8a18234cfe04a","id":"fd-var-ref-v3-034-0003","reading":"r2"},
-    {"args":["0x3ff2001b90783f2d","0x4008000000000000","0x4024000000000000"],"calc_func":"0x3fd8a18234cfdf5c","expected_bits":"0x3fd8a18234cfdf5d","id":"fd-var-ref-v3-034-0041","reading":"r2"},
+    {"args":["0x3ff2001b90783f2d","0x4008000000000000","0x4024000000000000"],"expected_bits":"0x3fd8a18234cfdf5d","id":"fd-var-ref-v3-034-0041","reading":"r2"},
     {"args":["0x3ff2001b90783f53","0x4008000000000000","0x4024000000000000"],"expected_bits":"0x3fd8a18234cfdf27","id":"fd-var-ref-v3-034-0079","reading":"r2"},
     {"args":["0x3ff2001b90783f78","0x4008000000000000","0x4024000000000000"],"expected_bits":"0x3fd8a18234cfdef2","id":"fd-var-ref-v3-034-0116","reading":"r2"},
     {"args":["0x3ff2001b90783f9e","0x4008000000000000","0x4024000000000000"],"expected_bits":"0x3fd8a18234cfdebe","id":"fd-var-ref-v3-034-0154","reading":"r2"},
