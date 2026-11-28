@@ -335,9 +335,13 @@ impl State {
         self.spec.tabs.iter().position(|tab| tab.fields.iter().any(|field| field.id == id))
     }
 
-    fn access(&self, key: char, usable: &dyn Fn(FieldId) -> bool) -> Option<KeyAction> {
+    fn access(&self, key: char, focus: Focus, usable: &dyn Fn(FieldId) -> bool) -> Option<KeyAction> {
         let tab = self.spec.tabs.get(self.tab)?;
-        for field in tab.fields.iter().filter(|field| usable(field.id)) {
+        // A focused radio group gets first use of a mnemonic it shares with another control.
+        let focused_options = tab.fields.iter().find(|field| {
+            focus == Focus::Field(field.id) && matches!(field.kind, Kind::Options(_))
+        });
+        for field in focused_options.into_iter().chain(&tab.fields).filter(|field| usable(field.id)) {
             if let Kind::Options(choices) = &field.kind
                 && let Some(choice) = choices.iter().find(|choice| caption(&choice.label).1 == Some(key))
             {
@@ -406,7 +410,7 @@ impl State {
             return KeyAction::Keep;
         }
         let key = letter.to_lowercase().next().unwrap_or(letter);
-        self.access(key, usable).unwrap_or(KeyAction::Keep)
+        self.access(key, focus, usable).unwrap_or(KeyAction::Keep)
     }
 
     /// Applies what [`State::key`] decided to the values. The frame moves the focus.

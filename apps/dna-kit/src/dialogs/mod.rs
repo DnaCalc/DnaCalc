@@ -11,7 +11,7 @@ pub mod number_format;
 pub mod page_setup;
 
 use crate::dialog::Family;
-use crate::{Session, ViewCommand};
+use crate::{Session, ViewCommand, paste_special};
 use calc_skin::ViewId;
 
 /// Every family, in the order their commands register.
@@ -30,6 +30,7 @@ pub const FAMILIES: &[&Family] = &[
     &conditional_formatting::MANAGER,
     &conditional_formatting::NEW_RULE_DIALOG,
     &conditional_formatting::EDIT_RULE_DIALOG,
+    &paste_special::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

@@ -1,87 +1,72 @@
-//! Classic's workbook clipboard commands and Paste Special dialog.
+//! Classic's workbook clipboard commands and Paste Special on the shared dialog frame.
 
-use crate::{Seam, Session, ViewCommand};
+use crate::dialog::{
+    self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value,
+};
+use crate::{Live, Session, ViewCommand};
 use calc_skin::grid::Area;
 use calc_skin::{
-    Batch, Change, ModelChange, Operation, PasteArithmetic, PasteContents, PastePart, Revision,
-    SourceRef, ViewId, WorkbookId,
+    Batch, ModelChange, Operation, PasteArithmetic, PasteContents, PastePart, Refusal, SourceRef,
+    ViewId, WorkbookId,
 };
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.paste-special";
 pub const SELECT_VALUES: &str = "classic.select-paste-special-values";
-const APPLY: &str = "classic.apply-paste-special";
 pub const LINK: &str = "classic.paste-link";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+const PART: FieldId = "paste.part";
+const ARITHMETIC: FieldId = "paste.operation";
+const SKIP_BLANKS: FieldId = "paste.skip-blanks";
+const TRANSPOSE: FieldId = "paste.transpose";
+const LINK_BUTTON: FieldId = "paste.link";
+const LINK_REQUESTED: FieldId = "paste.link-requested";
+const COPY: FieldId = "paste.copy";
+
 struct Destination {
-    workbook: WorkbookId,
-    revision: Revision,
+    target: Target,
     copy: u64,
-    to: Area,
 }
 
 impl Destination {
-    fn batch(self, label: &str, contents: PasteContents) -> Batch {
-        Batch {
-            id: String::new(),
-            workbook: Some(self.workbook),
-            base: Some(self.revision),
-            expects: Vec::new(),
-            selection_seq: None,
-            label: Some(label.into()),
-            changes: vec![Change::Model(ModelChange::PasteCopied {
-                copy: self.copy,
-                to: self.to,
-                contents,
-            })],
-        }
+    fn batch(&self, label: &str, contents: PasteContents) -> Batch {
+        paste_batch(&self.target, self.copy, label, contents)
     }
 }
 
 #[derive(Clone, Copy, Default)]
 struct Clipboard {
     copied: RwSignal<Option<(WorkbookId, u64)>>,
-    destination: RwSignal<Option<Destination>>,
-    part: RwSignal<PastePart>,
-    transpose: RwSignal<bool>,
-    skip_blanks: RwSignal<bool>,
-    arithmetic: RwSignal<Option<PasteArithmetic>>,
-    dialog: NodeRef<leptos::html::Dialog>,
 }
 
 impl Clipboard {
-    fn destination(self, session: Session) -> Result<Destination, String> {
-        let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
-        let (_, copy) = self
-            .copied
+    fn copy_for(self, workbook: WorkbookId) -> Result<u64, String> {
+        self.copied
             .get_untracked()
-            .filter(|(workbook, _)| *workbook == stamp.workbook)
-            .ok_or("Copy worksheet cells before pasting.")?;
-        Ok(Destination {
-            workbook: stamp.workbook,
-            revision: stamp.model,
+            .filter(|(book, _)| *book == workbook)
+            .map(|(_, copy)| copy)
+            .ok_or_else(|| "Copy worksheet cells before pasting.".into())
+    }
+
+    fn destination(self, session: Session) -> Result<Destination, String> {
+        let target = Target::selection(session)?;
+        let copy = self.copy_for(target.workbook)?;
+        if target.areas.len() != 1 {
+            return Err("Select one rectangular range of worksheet cells.".into());
+        }
+        Ok(Destination { target, copy })
+    }
+}
+
+fn paste_batch(target: &Target, copy: u64, label: &str, contents: PasteContents) -> Batch {
+    target.batch(
+        label,
+        ModelChange::PasteCopied {
             copy,
-            to: single_range(session)?,
-        })
-    }
-
-    fn dialog_destination(self, session: Session) -> Option<Destination> {
-        self.destination.get_untracked().filter(|target| {
-            session
-                .stamp()
-                .is_some_and(|stamp| stamp.workbook == target.workbook)
-        })
-    }
-
-    fn apply(self, session: Session, label: &str, contents: PasteContents) -> Result<(), String> {
-        let to = self
-            .dialog_destination(session)
-            .ok_or("Open Paste Special for the current workbook.")?;
-        close(session);
-        session.submit(to.batch(label, contents));
-        Ok(())
-    }
+            to: target.areas[0],
+            contents,
+        },
+    )
 }
 
 fn single_range(session: Session) -> Result<Area, String> {
@@ -94,12 +79,18 @@ fn single_range(session: Session) -> Result<Area, String> {
     Err("Select one rectangular range of worksheet cells.".into())
 }
 
-pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 13] {
+pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 11] {
     let clipboard = session.local::<Clipboard>();
     let paste = |id, label, chords: &[&'static str], contents| {
         ViewCommand::new(view, id, label, chords, move |_| {
-            if clipboard.dialog_destination(session).is_some() {
-                return clipboard.apply(session, label, contents);
+            if dialog::open(session) == Some(FAMILY.id) {
+                let target = dialog::target(session).ok_or("Open Paste Special first.")?;
+                let copy =
+                    dialog::read(session, copied_snapshot).ok_or("Open Paste Special first.")??;
+                return dialog::complete(
+                    session,
+                    Commit::Edit(paste_batch(&target, copy, label, contents)),
+                );
             }
             let to = clipboard.destination(session)?;
             session.submit(to.batch(label, contents));
@@ -185,263 +176,193 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 13] {
             &[],
             special(PastePart::AllExceptBorders),
         ),
-        ViewCommand::new(view, OPEN, "Paste Special", &["Ctrl+Alt+V"], move |_| {
-            if !matches!(session.seam(), Seam::Idle) {
-                return Err("Finish reviewing the current edit first.".into());
-            }
-            let to = clipboard.destination(session)?;
-            clipboard.part.set(PastePart::All);
-            clipboard.transpose.set(false);
-            clipboard.skip_blanks.set(false);
-            clipboard.arithmetic.set(None);
-            clipboard.destination.set(Some(to));
-            Ok(())
-        })
-        .when("mode:ready && writable"),
         ViewCommand::new(
             view,
             SELECT_VALUES,
             "Select Values in Paste Special",
             &[],
             move |_| {
-                if clipboard.dialog_destination(session).is_none() {
+                if dialog::open(session) != Some(FAMILY.id) {
                     return Err("Open Paste Special first.".into());
                 }
-                clipboard.part.set(PastePart::Values);
+                dialog::change(session, PART, Value::Choice(Some("values".into())));
                 Ok(())
             },
         )
-        .when("mode:ready && writable"),
-        ViewCommand::new(view, APPLY, "Apply Paste Special", &[], move |_| {
-            let contents = PasteContents::Special {
-                part: clipboard.part.get_untracked(),
-                transpose: clipboard.transpose.get_untracked(),
-                skip_blanks: clipboard.skip_blanks.get_untracked(),
-                arithmetic: clipboard.arithmetic.get_untracked(),
-            };
-            clipboard.apply(session, "Paste Special", contents)
-        })
         .when("mode:ready && writable"),
         paste(LINK, "Paste Link", &[], PasteContents::Link),
     ]
 }
 
-const CHOICES: &[(PastePart, &str, &str, &str)] = &[
-    (PastePart::All, "A", "All", "paste-special-all"),
-    (
-        PastePart::Formulas,
-        "F",
-        "Formulas",
-        "paste-special-formulas",
-    ),
-    (PastePart::Values, "V", "Values", "paste-special-values"),
-    (PastePart::Formats, "T", "Formats", "paste-special-formats"),
-    (
-        PastePart::Comments,
-        "C",
-        "Comments and notes",
-        "paste-special-comments",
-    ),
-    (
-        PastePart::Validation,
-        "N",
-        "Validation",
-        "paste-special-validation",
-    ),
+const PARTS: &[(PastePart, &str, &str)] = &[
+    (PastePart::All, "all", "&All"),
+    (PastePart::Formulas, "formulas", "&Formulas"),
+    (PastePart::Values, "values", "&Values"),
+    (PastePart::Formats, "formats", "Forma&ts"),
+    (PastePart::Comments, "comments", "&Comments and notes"),
+    (PastePart::Validation, "validation", "Validatio&n"),
     (
         PastePart::AllUsingSourceTheme,
-        "H",
-        "All using source theme",
-        "paste-special-source-theme",
+        "source-theme",
+        "All using source t&heme",
     ),
     (
         PastePart::AllExceptBorders,
-        "X",
-        "All except borders",
-        "paste-special-no-borders",
+        "no-borders",
+        "All e&xcept borders",
     ),
-    (
-        PastePart::ColumnWidths,
-        "W",
-        "Column widths",
-        "paste-special-column-widths",
-    ),
+    (PastePart::ColumnWidths, "column-widths", "Column &widths"),
     (
         PastePart::FormulasAndNumberFormats,
-        "R",
-        "Formulas and number formats",
-        "paste-special-formula-formats",
+        "formula-formats",
+        "Fo&rmulas and number formats",
     ),
     (
         PastePart::ValuesAndNumberFormats,
-        "U",
-        "Values and number formats",
-        "paste-special-value-formats",
+        "value-formats",
+        "Val&ues and number formats",
     ),
     (
         PastePart::AllMergingConditionalFormats,
-        "",
+        "merge-formats",
         "All merging conditional formats",
-        "paste-special-merge-formats",
     ),
 ];
 
-const OPERATIONS: &[(Option<PasteArithmetic>, &str, &str, &str)] = &[
-    (None, "", "None", "paste-special-operation-none"),
-    (
-        Some(PasteArithmetic::Add),
-        "D",
-        "Add",
-        "paste-special-operation-add",
-    ),
-    (
-        Some(PasteArithmetic::Subtract),
-        "S",
-        "Subtract",
-        "paste-special-operation-subtract",
-    ),
-    (
-        Some(PasteArithmetic::Multiply),
-        "M",
-        "Multiply",
-        "paste-special-operation-multiply",
-    ),
-    (
-        Some(PasteArithmetic::Divide),
-        "I",
-        "Divide",
-        "paste-special-operation-divide",
-    ),
+const OPERATIONS: &[(Option<PasteArithmetic>, &str, &str)] = &[
+    (None, "none", "None"),
+    (Some(PasteArithmetic::Add), "add", "A&dd"),
+    (Some(PasteArithmetic::Subtract), "subtract", "&Subtract"),
+    (Some(PasteArithmetic::Multiply), "multiply", "&Multiply"),
+    (Some(PasteArithmetic::Divide), "divide", "D&ivide"),
 ];
 
-pub fn close(session: Session) -> bool {
-    let clipboard = session.local::<Clipboard>();
-    if clipboard.dialog_destination(session).is_none() {
-        return false;
+pub static FAMILY: Family = Family {
+    id: "paste-special",
+    command: OPEN,
+    label: "Paste Special",
+    chords: &["Ctrl+Alt+V"],
+    when: "mode:ready && writable",
+    target: |session| {
+        session
+            .local::<Clipboard>()
+            .destination(session)
+            .map(|destination| destination.target)
+    },
+    spec,
+    begin: Family::no_read,
+    poll: read_copy,
+    end: Family::no_end,
+    enabled: Family::always,
+    shown: Family::always,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    act: paste_link,
+    custom: Family::no_custom,
+    commit: paste_special,
+    done: Family::no_done,
+    modal: true,
+};
+
+fn spec(_: &Target) -> Spec {
+    Spec {
+        id: FAMILY.id,
+        title: FAMILY.label,
+        accept: "OK",
+        tabs: vec![Tab {
+            id: "paste",
+            label: "Paste Special",
+            fields: vec![
+                Field::new(
+                    PART,
+                    "Paste",
+                    Kind::Options(
+                        PARTS
+                            .iter()
+                            .map(|(_, id, label)| Choice::new(*id, *label))
+                            .collect(),
+                    ),
+                ),
+                Field::new(SKIP_BLANKS, "&Skip blanks", Kind::Check),
+                Field::new(
+                    ARITHMETIC,
+                    "Operation",
+                    Kind::Options(
+                        OPERATIONS
+                            .iter()
+                            .map(|(_, id, label)| Choice::new(*id, *label))
+                            .collect(),
+                    ),
+                ),
+                Field::new(TRANSPOSE, "Transpos&e", Kind::Check),
+                Field::new(LINK_BUTTON, "Paste Link", Kind::Button),
+            ],
+        }],
     }
-    if let Some(dialog) = clipboard.dialog.get_untracked() {
-        dialog.close();
-    }
-    clipboard.destination.set(None);
-    session.dismiss_key_tips();
-    true
 }
 
-pub fn mount(session: Session) -> impl IntoView {
-    let clipboard = session.local::<Clipboard>();
-    let shown = Memo::new(move |_| {
-        clipboard.destination.get().is_some_and(|to| {
-            session
-                .stamp()
-                .is_some_and(|stamp| stamp.workbook == to.workbook)
-        })
-    });
-    move || shown.get().then(|| dialog(session, clipboard))
+fn read_copy(session: Session, target: &Target, state: &mut State) -> Live<()> {
+    match session.local::<Clipboard>().copy_for(target.workbook) {
+        Ok(copy) => {
+            state.set_text(COPY, copy.to_string());
+            state.set_choice(PART, "all");
+            state.set_choice(ARITHMETIC, "none");
+            Live::Ready(())
+        }
+        Err(reason) => Live::Refused(Refusal::Invalid { reason }),
+    }
 }
 
-fn dialog(session: Session, clipboard: Clipboard) -> impl IntoView {
-    Effect::new(move |_| {
-        if clipboard.dialog.get().is_some() {
-            session.dismiss_key_tips();
-        }
-    });
-    crate::dialog::show_modal(clipboard.dialog);
-    let mnemonic_key = |event: &leptos::ev::KeyboardEvent| {
-        (!event.ctrl_key()
-            && !event.meta_key()
-            && !event.get_modifier_state("AltGraph")
-            && !event.is_composing())
-        .then(|| event.key())
-    };
-    let mnemonic = move |event: leptos::ev::KeyboardEvent| {
-        let Some(key) = mnemonic_key(&event) else {
-            return;
-        };
-        if key.eq_ignore_ascii_case("e") {
-            clipboard.transpose.update(|value| *value = !*value);
-        } else if key.eq_ignore_ascii_case("s") {
-            clipboard.skip_blanks.update(|value| *value = !*value);
-        } else if let Some((part, _, _, _)) = CHOICES
-            .iter()
-            .find(|(_, letter, _, _)| letter.eq_ignore_ascii_case(&key))
-        {
-            if *part == PastePart::Values {
-                let _ = session.command(SELECT_VALUES);
-            } else {
-                clipboard.part.set(*part);
-            }
-        } else if let Some((operation, _, _, _)) = OPERATIONS
-            .iter()
-            .find(|(_, letter, _, _)| letter.eq_ignore_ascii_case(&key))
-        {
-            clipboard.arithmetic.set(*operation);
-        } else {
-            return;
-        }
-        event.prevent_default();
-    };
-    let subtract = move |event: leptos::ev::KeyboardEvent| {
-        if mnemonic_key(&event).is_some_and(|key| key.eq_ignore_ascii_case("s")) {
-            clipboard.arithmetic.set(Some(PasteArithmetic::Subtract));
-            event.stop_propagation();
-            event.prevent_default();
-        }
-    };
-    view! {
-        <dialog class="dna-workbook-dialog dna-paste-special" node_ref=clipboard.dialog
-            data-dnacalc="paste-special" data-dna-action-field aria-labelledby="dna-paste-special-title"
-            on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); close(session); }
-            on:keydown=mnemonic>
-            <h2 id="dna-paste-special-title">"Paste Special"</h2>
-            <form on:submit=move |event: leptos::ev::SubmitEvent| {
-                event.prevent_default();
-                let _ = session.command(APPLY);
-            }>
-                <fieldset>
-                    <legend>"Paste"</legend>
-                    <div class="dna-paste-special-options">
-                        {CHOICES.iter().copied().map(|(part, key, label, role)| view! {
-                            <label>
-                                <input type="radio" name="paste-part" data-dnacalc=role
-                                    prop:checked=move || clipboard.part.get() == part
-                                    on:change=move |_| clipboard.part.set(part)/>
-                                {label} {(!key.is_empty()).then(|| view! { <kbd>{key}</kbd> })}
-                            </label>
-                        }).collect_view()}
-                    </div>
-                </fieldset>
-                <fieldset on:keydown=subtract>
-                    <legend>"Operation"</legend>
-                    <div class="dna-paste-special-options">
-                        {OPERATIONS.iter().copied().map(|(operation, key, label, role)| view! {
-                            <label>
-                                <input type="radio" name="paste-operation" data-dnacalc=role
-                                    prop:checked=move || clipboard.arithmetic.get() == operation
-                                    on:change=move |_| clipboard.arithmetic.set(operation)/>
-                                {label} {(!key.is_empty()).then(|| view! { <kbd>{key}</kbd> })}
-                            </label>
-                        }).collect_view()}
-                    </div>
-                </fieldset>
-                <label>
-                    <input type="checkbox" data-dnacalc="paste-special-skip-blanks"
-                        prop:checked=move || clipboard.skip_blanks.get()
-                        on:change=move |event| clipboard.skip_blanks.set(event_target_checked(&event))/>
-                    "Skip blanks" <kbd>"S"</kbd>
-                </label>
-                <label>
-                    <input type="checkbox" prop:checked=move || clipboard.transpose.get()
-                        on:change=move |event| clipboard.transpose.set(event_target_checked(&event))/>
-                    "Transpose" <kbd>"E"</kbd>
-                </label>
-                <footer>
-                    <button type="button" data-dnacalc="paste-special-link" data-command=LINK
-                        on:click=move |_| { let _ = session.command(LINK); }>"Paste Link"</button>
-                    <button type="submit" data-dnacalc="paste-special-apply" data-command=APPLY>"OK"</button>
-                    <button type="button" data-dnacalc="paste-special-cancel"
-                        on:click=move |_| { close(session); }>"Cancel"</button>
-                </footer>
-            </form>
-        </dialog>
+fn paste_link(session: Session, _: &State, field: FieldId) {
+    if field != LINK_BUTTON {
+        return;
     }
+    dialog::change(session, LINK_REQUESTED, Value::Flag(Some(true)));
+    if let Err(message) = dialog::accept(session) {
+        dialog::change(session, LINK_REQUESTED, Value::Flag(Some(false)));
+        dialog::say(session, message);
+    }
+}
+
+fn copied_snapshot(state: &State) -> Result<u64, String> {
+    state
+        .text(COPY)
+        .parse()
+        .map_err(|_| "Copy worksheet cells before pasting.".into())
+}
+
+fn paste_special(state: &State, target: &Target) -> Result<Commit, String> {
+    let copy = copied_snapshot(state)?;
+    if state.flag(LINK_REQUESTED) == Some(true) {
+        return Ok(Commit::Edit(paste_batch(
+            target,
+            copy,
+            "Paste Link",
+            PasteContents::Link,
+        )));
+    }
+    let part = state.choice(PART).ok_or("Choose what to paste.")?;
+    let (part, _, _) = PARTS
+        .iter()
+        .find(|(_, id, _)| *id == part)
+        .ok_or("Choose what to paste.")?;
+    let operation = state
+        .choice(ARITHMETIC)
+        .ok_or("Choose a paste operation.")?;
+    let (arithmetic, _, _) = OPERATIONS
+        .iter()
+        .find(|(_, id, _)| *id == operation)
+        .ok_or("Choose a paste operation.")?;
+    let contents = PasteContents::Special {
+        part: *part,
+        transpose: state.flag(TRANSPOSE) == Some(true),
+        skip_blanks: state.flag(SKIP_BLANKS) == Some(true),
+        arithmetic: *arithmetic,
+    };
+    Ok(Commit::Edit(paste_batch(
+        target,
+        copy,
+        FAMILY.label,
+        contents,
+    )))
 }

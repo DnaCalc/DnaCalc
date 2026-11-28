@@ -338,13 +338,7 @@ pub fn key(session: Session, input: &KeyInput, focus: Focus) -> KeyAction {
 
 /// OK: commits the dialog's one change, or says why it cannot.
 pub fn accept(session: Session) -> Result<(), String> {
-    let host = session.local::<Host>();
-    let (Some(family), Some(target)) = (host.family(), host.target.get_untracked()) else {
-        return Err("No dialog is open.".into());
-    };
-    if !host.ready.get_untracked() {
-        return Err("The dialog is still reading the workbook.".into());
-    }
+    let (host, family, target) = ready_dialog(session)?;
     let state = host.state.get_untracked().ok_or("No dialog is open.")?;
     let commit = match (family.commit)(&state, &target) {
         Ok(commit) => commit,
@@ -357,6 +351,27 @@ pub fn accept(session: Session) -> Result<(), String> {
             return Err(message);
         }
     };
+    complete_dialog(session, host, family, target, commit)
+}
+
+/// Completes the open dialog with an action already prepared by one of its commands.
+pub(crate) fn complete(session: Session, commit: Commit) -> Result<(), String> {
+    let (host, family, target) = ready_dialog(session)?;
+    complete_dialog(session, host, family, target, commit)
+}
+
+fn ready_dialog(session: Session) -> Result<(Host, &'static Family, Target), String> {
+    let host = session.local::<Host>();
+    let (Some(family), Some(target)) = (host.family(), host.target.get_untracked()) else {
+        return Err("No dialog is open.".into());
+    };
+    if !host.ready.get_untracked() {
+        return Err("The dialog is still reading the workbook.".into());
+    }
+    Ok((host, family, target))
+}
+
+fn complete_dialog(session: Session, host: Host, family: &'static Family, target: Target, commit: Commit) -> Result<(), String> {
     if let Commit::Press(id) = commit {
         host.press(session, id);
         return Ok(());
