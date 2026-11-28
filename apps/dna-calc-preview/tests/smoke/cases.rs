@@ -2352,6 +2352,29 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic F8 extends with arrows and clicks until Escape",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e038}"),
+            Action::Wait(Check::Text("extend-selection", "EXT")),
+            Action::Keys("grid", "\u{e014}\u{e015}"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Click("[data-cell=D4]"),
+            Action::Wait(Check::Attr("[data-cell=D4]", "aria-selected", "true")),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=extend-selection]")),
+            Action::Wait(Check::Attr("[data-cell=D4]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e012}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "A2"),
+            Check::Attr("[data-cell=D4]", "aria-selected", "false"),
+            Check::Js("extending never edited the workbook", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Inspector traverses an Orders dependency branch by keyboard across dock and bench",
         actions: &[
             Action::WriteCast("SalesNotebook"),
@@ -3891,6 +3914,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         end: 94,
         core: 2,
         setup: DATA_EDGE_SOURCE,
+    },
+    CaseGroup {
+        name: "classic-extend-mode",
+        start: 94,
+        end: 95,
+        core: 1,
+        setup: &[],
     },
     CaseGroup {
         name: "inspector-dependencies",

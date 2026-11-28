@@ -1357,6 +1357,49 @@ fn classic_control_arrows_traverse_data_runs_without_editing_the_workbook() {
     assert_eq!(session.stamp().unwrap().model, model);
 }
 
+/// Native-only: F8 latches rectangular expansion in the Classic command table.
+#[test]
+fn classic_extend_mode_retains_its_anchor_and_exits_on_escape() {
+    use calc_skin::{SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    let anchor = page.at(2, 2);
+    session.select_cell(anchor);
+    page.settle();
+    let model = session.stamp().unwrap().model;
+    assert!(page.press("F8", Focus::Stage));
+    assert!(page.press("ArrowRight", Focus::Stage));
+    assert!(page.press("ArrowDown", Focus::Stage));
+    assert_eq!(session.active(), Some(anchor));
+    assert_eq!(
+        session.selection().unwrap().target,
+        SourceRef::Cells { sheet: page.sheet, areas: vec![Area(anchor, page.at(3, 3))] },
+    );
+
+    assert!(page.press("Escape", Focus::Stage));
+    assert_eq!(session.active(), Some(anchor));
+    assert_eq!(
+        session.selection().unwrap().target,
+        SourceRef::Cells { sheet: page.sheet, areas: vec![Area(anchor, page.at(3, 3))] },
+    );
+    assert!(page.press("ArrowLeft", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(2, 1)));
+
+    assert!(page.press("F8", Focus::Stage));
+    assert!(page.press("F8", Focus::Stage));
+    assert!(page.press("ArrowDown", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(3, 1)));
+
+    assert!(page.press("F8", Focus::Stage));
+    let classic = session.view();
+    session.show(ViewId("notebook".into()));
+    session.show(classic);
+    assert!(page.press("ArrowRight", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(3, 2)));
+    assert_eq!(session.stamp().unwrap().model, model);
+}
+
 /// Native-only: uses the Classic key map, workbook batches and the real geometry query.
 #[test]
 fn classic_home_hide_columns_updates_worksheet_geometry_and_undo() {

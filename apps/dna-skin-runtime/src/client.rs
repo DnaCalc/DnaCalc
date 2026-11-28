@@ -88,6 +88,7 @@ pub struct Changes {
     pub stamp: bool,
     pub selection: bool,
     pub edit: bool,
+    pub extending_selection: bool,
     pub committed: bool,
     pub seam: bool,
     pub notice: bool,
@@ -104,6 +105,7 @@ impl Changes {
         self.stamp |= other.stamp;
         self.selection |= other.selection;
         self.edit |= other.edit;
+        self.extending_selection |= other.extending_selection;
         self.committed |= other.committed;
         self.seam |= other.seam;
         self.notice |= other.notice;
@@ -157,6 +159,7 @@ pub struct Client {
     /// Watches dropped before the host named them: unwatched the moment it does.
     orphans: BTreeSet<WatchKey>,
     edit: Option<EditSession>,
+    extending_selection: bool,
     held: BTreeMap<Key, EditSession>,
     seam: Option<(Seam, Batch, Submission)>,
     notice: String,
@@ -415,6 +418,28 @@ impl Client {
         self.edit.as_ref().map_or(InputMode::Ready, |edit| edit.mode)
     }
 
+    /// Whether plain navigation extends the current selection.
+    pub fn extending_selection(&self) -> bool {
+        self.extending_selection
+    }
+
+    /// F8 switches between extending and moving the worksheet selection.
+    pub fn toggle_extend_selection(&mut self) -> Changes {
+        if self.stamp().is_none() {
+            return Changes::default();
+        }
+        self.extending_selection = !self.extending_selection;
+        Changes { extending_selection: true, ..Changes::default() }
+    }
+
+    /// Releases the selection flag when leaving the current view.
+    pub fn stop_extending_selection(&mut self) -> Changes {
+        Changes {
+            extending_selection: std::mem::take(&mut self.extending_selection),
+            ..Changes::default()
+        }
+    }
+
     /// The Strip's message: the last refusal or the last undo notice. Empty when there is none.
     pub fn notice(&self) -> &str {
         &self.notice
@@ -619,10 +644,11 @@ impl Client {
     /// Esc: drops the draft and any change waiting or under review. A change the host is already
     /// working on cannot be cancelled here.
     pub fn cancel(&mut self) -> Changes {
+        let mut changes = self.stop_extending_selection();
         if self.busy() {
-            return Changes::default();
+            return changes;
         }
-        let mut changes = self.say("");
+        changes.merge(self.say(""));
         changes.edit = self.edit.take().is_some();
         changes.seam = self.seam.take().is_some();
         changes
@@ -874,6 +900,7 @@ impl Client {
             .zip(self.stamp())
             .is_some_and(|(old, new)| old.workbook != new.workbook);
         if another_workbook {
+            changes.merge(self.stop_extending_selection());
             // Nothing drafted against the old workbook can be applied to the new one.
             changes.edit = self.edit.take().is_some() || !self.held.is_empty();
             self.held.clear();

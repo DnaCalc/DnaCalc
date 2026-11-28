@@ -904,6 +904,9 @@ pub fn workbook(
             </nav>
             <footer class="dna-book-strip" role="status" data-dnacalc="strip">
                 <span data-dnacalc="mode">{move || session.mode().label()}</span>
+                {move || session.extending_selection().then(|| view! {
+                    <span data-dnacalc="extend-selection" title="Extend Selection">"EXT"</span>
+                })}
                 <span data-dnacalc="calculation" data-running=move || calc_status.get().map(|status| {
                     (status.activity == query::CalcActivity::Pending && status.mode != query::CalcMode::Manual).to_string()
                 })>{move || calc_status.get().map(|status| status.word())}</span>
