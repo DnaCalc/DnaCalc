@@ -109,10 +109,11 @@ At `x = 0.75` every unit-ratio partial sum is exact, so a rung shows only what t
   2 ulp lower.
 - Where the ratio leaves 1, every nested step with a per-step ratio fails: 19 forms (stored or
   register quotient, inverse quotient, reciprocal, numerator and denominator applied apart, three
-  product orders) hold all 13 shapes on the rungs 53..51 and 2 to 9 of 13 from `j = 49` down.
+  product orders) score 2 to 9 of 13 on the rung `j = 49` and stay there below; the quotient
+  forms hold all 13 only on the unit rungs 53..51.
 - A polynomial Horner in binary64 over a stored coefficient array, `c_m = st(c_(m-1) *
   st(num/den))`, holds 13, 9, 11, 13, 11, 9, 7, 10, 10 of 13 on the rungs 50, 49, 48, 47, 46, 45,
-  44, 42, 40 (93 of 117; the nested forms 60 to 77 there), and falls to 6-9 of 13 from `j = 36` to
+  44, 42, 40 (93 of 117; the nested forms 46 to 72 there), and falls to 6-9 of 13 from `j = 36` to
   `j = 1` (`b = 0.5`). Five other coefficient recurrences are below it. So near unit ratios the
   coefficients look precomputed and stored and the sum a Horner over them; how the coefficients are
   formed when the ratios are far from 1 is not read (at `b = 0.5` that program is 54% on E1).
