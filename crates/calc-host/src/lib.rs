@@ -173,6 +173,7 @@ pub use actions::{
     prepare_axis_sizes, prepare_column_visibility, prepare_row_visibility, prepare_sort_rows, stored_axis_size,
 };
 pub use paste::{
+    SeriesRefusal, SeriesStep, prepare_numeric_series,
     PasteArithmetic, PasteCellOptions, PasteOptionsRefusal, PastePlan, PasteSource, matrix_shape,
     prepare_paste, prepare_paste_column_widths, prepare_paste_oriented,
 };

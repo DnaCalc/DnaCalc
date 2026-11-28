@@ -110,7 +110,7 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     command("H F I U", "Up", "grid.fill-up"),
     command("H F I L", "Left", "grid.fill-left"),
     pending("H F I A", "Across Worksheets"),
-    pending("H F I S", "Series"),
+    command("H F I S", "Series", dna_kit::dialogs::fill_series::OPEN),
     pending("H F I J", "Justify"),
     command("H F I F", "Flash Fill", "grid.flash-fill"),
     group("A V", "Data Tools"),

@@ -3756,10 +3756,37 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("closing Scenario Manager keeps model revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Fill Series steps down the selection to the stop value and undoes in one edit",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "2")),
+            Action::Into("name-box", "A1:A4"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A4]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfis"),
+            Action::Wait(Check::Rendered("[data-dialog='fill-series'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='series.step']", "3"),
+            Action::Into("[data-field='series.stop']", "8"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("[data-cell=A2]", "5")),
+            Action::Wait(Check::Text("[data-cell=A3]", "8")),
+            Action::Wait(Check::Text("[data-cell=A4]", "")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "2"),
+            Check::Text("[data-cell=A2]", ""),
+            Check::Text("[data-cell=A3]", ""),
+            Check::Text("[data-cell=A4]", ""),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 25;
+const DIALOG_CASES: usize = 26;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -4467,6 +4494,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-scenario-manager",
         start: DIALOGS + 24,
         end: DIALOGS + 25,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-fill-series",
+        start: DIALOGS + 25,
+        end: DIALOGS + 26,
         core: 1,
         setup: &[],
     },

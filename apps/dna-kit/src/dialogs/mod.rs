@@ -3,6 +3,7 @@
 pub mod axis_size;
 pub mod conditional_formatting;
 pub mod data_validation;
+pub mod fill_series;
 pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
@@ -34,6 +35,7 @@ pub const FAMILIES: &[&Family] = &[
     &sort_dialog::FAMILY,
     &name_manager::FAMILY,
     &scenario_manager::FAMILY,
+    &fill_series::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

@@ -8,6 +8,84 @@ use crate::{
 use calc_doc_model::{Axis, AxisFormatEdit};
 use std::collections::{HashMap, HashSet};
 
+/// The arithmetic of an explicit Fill Series step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SeriesStep {
+    Linear(f64),
+    Growth(f64),
+}
+
+/// Why an explicit series could not be prepared for the selected cells.
+#[derive(Debug)]
+pub enum SeriesRefusal {
+    Destination(CopyRefusal),
+    StartingValue,
+    CalculatedSeed,
+    NonFinite,
+    OscillatingStop,
+}
+
+/// Prepares a numeric series using each row's or column's leading value. Existing formats and
+/// the selected starting values stay in place, and an optional limit includes the last equal value.
+pub fn prepare_numeric_series(
+    host: &HostState,
+    selected: GridArea,
+    down: bool,
+    step: SeriesStep,
+    stop: Option<f64>,
+) -> Result<Vec<CellEdit>, SeriesRefusal> {
+    crate::check_destination(host, selected, PasteMode::Values)
+        .map_err(SeriesRefusal::Destination)?;
+    let amount = match step {
+        SeriesStep::Linear(amount) | SeriesStep::Growth(amount) => amount,
+    };
+    if !amount.is_finite() || stop.is_some_and(|limit| !limit.is_finite()) {
+        return Err(SeriesRefusal::NonFinite);
+    }
+    if matches!(step, SeriesStep::Growth(factor) if factor < 0.0) && stop.is_some() {
+        return Err(SeriesRefusal::OscillatingStop);
+    }
+    let next = |value| match step {
+        SeriesStep::Linear(amount) => value + amount,
+        SeriesStep::Growth(factor) => value * factor,
+    };
+    let first = selected.first();
+    let (lines, span) = if down {
+        (selected.column_count(), selected.row_count())
+    } else {
+        (selected.row_count(), selected.column_count())
+    };
+    let mut edits = Vec::new();
+    let mut has_seed = false;
+    for line in 0..lines {
+        let at = |offset| {
+            let (row, column) = if down { (offset, line) } else { (line, offset) };
+            CellKey::new(first.sheet(), first.row() + row, first.column() + column)
+                .expect("a cell inside the selected series")
+        };
+        let seed = match host.model().cell(at(0)) {
+            Some(CellInput::Number(seed)) => seed.get(),
+            Some(CellInput::Formula(_)) => return Err(SeriesRefusal::CalculatedSeed),
+            _ => continue,
+        };
+        has_seed = true;
+        let mut value = seed;
+        let increasing = next(seed) >= seed;
+        for offset in 1..span {
+            value = next(value);
+            let number = FiniteNumber::new(value).ok_or(SeriesRefusal::NonFinite)?;
+            if stop.is_some_and(|limit| if increasing { value > limit } else { value < limit }) {
+                break;
+            }
+            edits.push(CellEdit::Set { at: at(offset), input: CellInput::Number(number) });
+        }
+    }
+    if !has_seed {
+        return Err(SeriesRefusal::StartingValue);
+    }
+    Ok(edits)
+}
+
 /// Input to the host paste planner.
 pub enum PasteSource<'a> {
     /// Paste an immutable range captured by the host.
