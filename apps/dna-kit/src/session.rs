@@ -66,6 +66,8 @@ struct Inner {
     after_commit: RefCell<Option<Box<dyn FnOnce()>>>,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
     alt_tap: Cell<bool>,
+    /// The crash-recovery journal of this session, when the host gave it a store.
+    journal: RefCell<Option<dna_skin_runtime::journal::Writer>>,
 }
 
 struct OpeningViews {
@@ -130,6 +132,7 @@ impl Session {
                 after_commit: RefCell::new(None),
                 macro_view: RefCell::new(None),
                 alt_tap: Cell::new(false),
+                journal: RefCell::new(None),
             })),
             stamp: RwSignal::new(0),
             selection: RwSignal::new(0),
@@ -163,6 +166,7 @@ impl Session {
         if changes.selection || changes.stamp {
             self.aim_entry(&inner);
         }
+        self.record(&inner, &changes);
         self.flush(&inner);
         if let Some(at) = inner.opening.get() {
             self.open_entry(&inner, at, &mut changes);
@@ -209,6 +213,105 @@ impl Session {
             for request in requests {
                 handle(request);
             }
+        }
+    }
+
+    /// Writes what this call made durable work of: the changes the workbook accepted, the
+    /// drafts as they now stand, and the selection they were made at.
+    fn record(self, inner: &Inner, changes: &Changes) {
+        use dna_skin_runtime::client::Accepted;
+        use dna_skin_runtime::journal::Draft;
+        let mut client = inner.client.borrow_mut();
+        let accepted = client.take_accepted();
+        let mut journal = inner.journal.borrow_mut();
+        let Some(writer) = journal.as_mut() else { return };
+        if changes.selection
+            && let Some(selection) = client.selection()
+        {
+            writer.selected(selection);
+        }
+        for step in accepted {
+            match step {
+                Accepted::Opened { name, bytes, at } => writer.opened(&name, &bytes, at),
+                Accepted::Committed(batch, at) => writer.committed(&batch, at),
+                Accepted::Ran(operation, at) => writer.ran(&operation, at),
+            }
+        }
+        if changes.edit
+            && let Some(stamp) = client.stamp()
+        {
+            let drafts = client.drafts().into_iter().map(|(at, text)| Draft { at, text }).collect();
+            writer.drafts(drafts, stamp);
+        }
+    }
+
+    /// Gives the session a place to keep its crash-recovery journal. Returns what the session
+    /// before this one left unrecovered, which [`crate::recovery`] offers to restore.
+    pub fn attach_journal(
+        self,
+        store: Rc<dyn dna_skin_runtime::journal::JournalStore>,
+    ) -> Option<dna_skin_runtime::journal::Recovered> {
+        let recovered = dna_skin_runtime::journal::park(store.as_ref());
+        self.inner().journal.replace(Some(dna_skin_runtime::journal::Writer::new(store)));
+        recovered
+    }
+
+    pub fn journal_store(self) -> Option<Rc<dyn dna_skin_runtime::journal::JournalStore>> {
+        self.inner().journal.borrow().as_ref().map(|writer| writer.store())
+    }
+
+    /// Whether this session has recorded no change and no draft yet.
+    pub fn journal_pristine(self) -> bool {
+        self.inner().journal.borrow().as_ref().is_none_or(|writer| writer.pristine())
+    }
+
+    /// Why recovery is off for this session, when its store refused a write.
+    pub fn journal_failure(self) -> Option<String> {
+        self.inner().journal.borrow().as_ref().and_then(|writer| writer.failure().map(str::to_owned))
+    }
+
+    /// The journal continues the one a recovery wrote.
+    pub fn adopt_journal(self, lines: usize, drafts: Vec<dna_skin_runtime::journal::Draft>) {
+        if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {
+            writer.adopt(lines, drafts);
+        }
+    }
+
+    /// Asks the workbook once; see [`Client::ask`].
+    pub fn ask<Q: Query>(self, query: Q, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static) {
+        self.update(|client| {
+            client.ask(query, complete);
+            Changes::default()
+        });
+    }
+
+    /// Sends a recorded step again; see [`Client::replay`].
+    pub fn replay(
+        self,
+        step: dna_skin_runtime::journal::Step,
+        complete: impl FnOnce(Result<Stamp, Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.replay(step, complete);
+            Changes::default()
+        });
+    }
+
+    /// Opens the workbook a recovery replays onto; see [`Client::reopen`].
+    pub fn reopen(self, name: String, bytes: Vec<u8>, complete: impl FnOnce(Result<Stamp, Refusal>) + 'static) {
+        self.update(|client| {
+            client.reopen(name, bytes, complete);
+            Changes { edit: true, seam: true, ..Changes::default() }
+        });
+    }
+
+    /// Puts recovered text back as held drafts, unapplied.
+    pub fn restore_drafts(self, drafts: Vec<(Key, String)>) {
+        // The restored drafts are already in the journal: they are not recorded again.
+        let inner = self.inner();
+        let changes = inner.client.borrow_mut().restore_drafts(drafts);
+        if changes.edit {
+            tick(self.edit);
         }
     }
 

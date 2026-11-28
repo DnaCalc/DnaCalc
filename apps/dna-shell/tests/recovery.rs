@@ -1,0 +1,261 @@
+//! Durable recovery against the real workbook service: a session ends without warning, and the
+//! next one restores what it had committed and holds what it had not.
+#![cfg(not(target_arch = "wasm32"))]
+
+use calc_skin::grid::Area;
+use calc_skin::query::Query;
+use calc_skin::{SourceRef, WorkbookPort, query};
+use dna_kit::dialog::{self, Value};
+use dna_kit::recovery;
+use dna_skin_runtime::journal::{JournalStore, MemoryStore, Recovered, Slot};
+use std::rc::Rc;
+
+mod page;
+use page::Page;
+
+fn started(store: &Rc<MemoryStore>) -> Page {
+    let page = Page::open();
+    recovery::attach(page.session, store.clone());
+    page.settle();
+    page
+}
+
+fn enter(page: &Page, row: u32, column: u32, text: &str) {
+    let at = page.at(row, column);
+    page.session.select_cell(at);
+    page.settle();
+    page.session.begin_edit(at, Some(text.into()));
+    page.session.commit_edit();
+    page.settle();
+}
+
+fn select(page: &Page, first: (u32, u32), last: (u32, u32)) {
+    let area = Area(page.at(first.0, first.1), page.at(last.0, last.1));
+    let mut selection = page.session.selection().expect("a selection");
+    selection.target = SourceRef::Cells { sheet: page.sheet, areas: vec![area] };
+    selection.active = Some(area.0);
+    page.session.select(selection);
+    page.settle();
+}
+
+/// The workbook as a file, which is how two sessions are compared exactly.
+fn saved(page: &Page) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    page.host.with_session(calc_skin::SelectionCause::History, |session| {
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    bytes
+}
+
+fn history(page: &Page) -> (Vec<String>, Vec<String>) {
+    let answer = query::History::decode(page.port.ask(query::History.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    (
+        answer.undo.into_iter().map(|entry| entry.label).collect(),
+        answer.redo.into_iter().map(|entry| entry.label).collect(),
+    )
+}
+
+/// A session's work: entries, a dialog commit, a copy and paste, an undo, and one draft.
+fn work(page: &Page) {
+    let session = page.session;
+    enter(page, 2, 2, "1234.5");
+    enter(page, 3, 2, "=B2*2");
+    select(page, (2, 2), (3, 2));
+    session.command(dna_kit::dialogs::format_cells::OPEN).unwrap();
+    page.settle();
+    dialog::poll(session);
+    dialog::change(session, "number.category", Value::Choice(Some("Number".into())));
+    dialog::show(session, "font");
+    dialog::change(session, "font.style", Value::Text("Bold".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    select(page, (3, 2), (3, 2));
+    session.command("classic.copy-cells").unwrap();
+    page.settle();
+    select(page, (5, 4), (5, 4));
+    session.command("classic.paste-values").unwrap();
+    page.settle();
+    enter(page, 6, 1, "gone");
+    session.command("edit.undo").unwrap();
+    page.settle();
+    // Typed and never committed.
+    let draft = page.at(8, 3);
+    session.select_cell(draft);
+    page.settle();
+    session.begin_edit(draft, Some("=SUM(B2:".into()));
+    page.settle();
+}
+
+/// Native-only: links the workbook service to replay a journal over the shell's packet carrier.
+#[test]
+fn a_new_session_restores_the_committed_steps_exactly_and_holds_the_draft() {
+    let store = Rc::new(MemoryStore::default());
+    let first = started(&store);
+    assert_eq!(recovery::offer(first.session), None);
+    work(&first);
+    let (before, stamp, past) = (saved(&first), first.session.stamp().unwrap(), history(&first));
+    assert_eq!(first.shown(first.at(5, 4)), "2469");
+    assert_eq!(first.shown(first.at(6, 1)), "");
+    // The tab is gone: nothing is saved, nothing is said to the session.
+    drop(first);
+
+    let second = started(&store);
+    let session = second.session;
+    assert_eq!(
+        recovery::offer(session).as_deref(),
+        Some("Unsaved edits recovered (6 committed changes, 1 held draft)")
+    );
+    let lines = dna_shell::workbook::probe(session)["recovery"]["lines"].clone();
+    assert_eq!(lines[0], "Enter 1234.5 at B2");
+    assert_eq!(lines[2], "Format Cells");
+    assert_eq!(lines.as_array().unwrap().last().unwrap(), "Draft at C8: =SUM(B2:");
+    assert_eq!(second.shown(second.at(2, 2)), "", "nothing is applied before Restore");
+
+    session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    let probe = dna_shell::workbook::probe(session);
+    assert_eq!(probe["recovery"]["outcome"], "Restored 6 committed changes and 1 held draft.");
+    assert!(probe["recovery"]["offer"].is_null());
+    assert_eq!(saved(&second), before, "the restored workbook is the one that was lost, byte for byte");
+    let restored = session.stamp().unwrap();
+    assert_eq!((restored.model, restored.view), (stamp.model, stamp.view));
+    assert_eq!(history(&second), past, "Undo and Redo hold the same steps");
+    assert_eq!(second.shown(second.at(5, 4)), "2469");
+    // The draft is held, not applied.
+    assert_eq!(session.held_edits(), 1);
+    assert_eq!(session.held_edit(second.at(8, 3)).map(|draft| draft.text), Some("=SUM(B2:".into()));
+    assert_eq!(second.shown(second.at(8, 3)), "");
+    // Redo still redoes the entry that was undone before the exit.
+    session.command("edit.redo").unwrap();
+    second.settle();
+    assert_eq!(second.shown(second.at(6, 1)), "gone");
+    // New work continues the same journal: a third session recovers both.
+    enter(&second, 9, 1, "after");
+    let again = saved(&second);
+    drop(second);
+    let third = started(&store);
+    assert_eq!(
+        recovery::offer(third.session).as_deref(),
+        Some("Unsaved edits recovered (8 committed changes, 1 held draft)")
+    );
+    third.session.command(recovery::RESTORE).unwrap();
+    third.settle();
+    assert_eq!(saved(&third), again);
+    assert_eq!(third.shown(third.at(9, 1)), "after");
+    // Discard forgets a journal for good.
+    drop(third);
+    let fourth = started(&store);
+    fourth.session.command(recovery::DISCARD).unwrap();
+    assert_eq!(recovery::offer(fourth.session), None);
+    drop(fourth);
+    assert_eq!(recovery::offer(started(&store).session), None);
+}
+
+/// Native-only: links the workbook service to replay a journal over the shell's packet carrier.
+#[test]
+fn a_workbook_file_is_reopened_from_the_kept_bytes_before_its_steps_replay() {
+    let store = Rc::new(MemoryStore::default());
+    // A file with content of its own: a first session's saved work.
+    let author = Page::open();
+    enter(&author, 1, 1, "40");
+    enter(&author, 1, 2, "=A1+2");
+    let file = saved(&author);
+    drop(author);
+
+    let first = started(&store);
+    first.session.open("Budget.xlsx".into(), file.clone());
+    first.settle();
+    assert_eq!(first.shown(first.at(1, 2)), "42");
+    enter(&first, 1, 1, "50");
+    enter(&first, 2, 1, "note");
+    let before = saved(&first);
+    assert_eq!(store.bases().len(), 1);
+    drop(first);
+
+    let second = started(&store);
+    assert_eq!(second.shown(second.at(1, 2)), "", "the session starts on a blank workbook");
+    second.session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    assert_eq!(
+        dna_shell::workbook::probe(second.session)["recovery"]["outcome"],
+        "Restored 2 committed changes and 0 held drafts."
+    );
+    assert_eq!(second.shown(second.at(1, 2)), "52");
+    assert_eq!(second.shown(second.at(2, 1)), "note");
+    assert_eq!(saved(&second), before);
+    assert_eq!(second.session.summary().map(|book| book.name), Some("Budget.xlsx".into()));
+}
+
+/// Native-only: links the workbook service to replay a journal over the shell's packet carrier.
+#[test]
+fn a_session_with_work_of_its_own_or_a_stopped_engine_restarts_and_then_restores() {
+    let store = Rc::new(MemoryStore::default());
+    let first = started(&store);
+    enter(&first, 1, 1, "kept");
+    let before = saved(&first);
+    drop(first);
+
+    // The next session works before deciding: Restore starts the page again.
+    let second = started(&store);
+    enter(&second, 4, 4, "newer");
+    second.session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    assert_eq!(second.shown(second.at(1, 1)), "", "this session is left as it is");
+    drop(second);
+    let third = started(&store);
+    recovery::poll(third.session);
+    third.settle();
+    assert_eq!(third.shown(third.at(1, 1)), "kept");
+    assert_eq!(third.shown(third.at(4, 4)), "", "the restart restores the older work alone");
+    assert_eq!(saved(&third), before);
+
+    // The workbook service stops under a live page: the page offers what it had committed.
+    enter(&third, 2, 1, "more");
+    let with_more = saved(&third);
+    recovery::engine_stopped(third.session);
+    assert_eq!(
+        recovery::offer(third.session).as_deref(),
+        Some("The workbook engine stopped. Unsaved edits recovered (2 committed changes, 0 held drafts)")
+    );
+    third.session.command(recovery::RESTORE).unwrap();
+    drop(third);
+    let fourth = started(&store);
+    recovery::poll(fourth.session);
+    fourth.settle();
+    assert_eq!(fourth.shown(fourth.at(2, 1)), "more");
+    assert_eq!(saved(&fourth), with_more);
+}
+
+/// Native-only: links the workbook service to replay a journal over the shell's packet carrier.
+#[test]
+fn a_replay_that_cannot_continue_stops_and_says_how_far_it_got() {
+    let store = Rc::new(MemoryStore::default());
+    let first = started(&store);
+    enter(&first, 1, 1, "one");
+    enter(&first, 2, 1, "two");
+    enter(&first, 3, 1, "three");
+    let first_sheet = first.sheet;
+    drop(first);
+    // The journal's second step is made to enter into a worksheet the workbook does not have.
+    let sheet = first_sheet;
+    let text = store.text(Slot::Current).unwrap();
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let step = lines.iter().position(|line| line.contains("\"Entry\"") && line.contains("\"two\"")).unwrap();
+    let entered = format!("\"Enter\":{{\"at\":[{},{},2,1]", sheet.0, sheet.1);
+    assert!(lines[step].contains(&entered), "{}", lines[step]);
+    lines[step] = lines[step].replace(&entered, "\"Enter\":{\"at\":[77,1,2,1]");
+    assert!(Recovered::read(&lines.join("\n")).is_some());
+    store.set_text(Slot::Current, Some(&format!("{}\n", lines.join("\n")))).unwrap();
+
+    let second = started(&store);
+    second.session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    let outcome = dna_shell::workbook::probe(second.session)["recovery"]["outcome"].as_str().unwrap().to_owned();
+    assert!(outcome.starts_with("Restored 1 of 3 recorded steps, then stopped:"), "{outcome}");
+    assert_eq!(second.shown(second.at(1, 1)), "one");
+    assert_eq!(second.shown(second.at(2, 1)), "");
+    assert_eq!(second.shown(second.at(3, 1)), "");
+    // What was restored is this session's journal now.
+    assert_eq!(Recovered::read(&store.text(Slot::Current).unwrap()).unwrap().entries.len(), 1);
+    assert_eq!(store.text(Slot::Recovered), None);
+}

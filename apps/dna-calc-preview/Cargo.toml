@@ -26,5 +26,5 @@ leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 wasm-bindgen = "=0.2.117"
 wasm-bindgen-futures = "=0.4.67"
 js-sys = "=0.3.94"
-web-sys = { version = "=0.3.94", features = ["Blob", "Document", "Element", "ErrorEvent", "File", "FileList", "HtmlElement", "HtmlInputElement", "Location", "MessageEvent", "Window", "Worker", "WorkerOptions", "WorkerType"] }
+web-sys = { version = "=0.3.94", features = ["Blob", "Document", "Element", "ErrorEvent", "File", "FileList", "HtmlElement", "HtmlInputElement", "Location", "MessageEvent", "Storage", "Window", "Worker", "WorkerOptions", "WorkerType"] }
 serde_json = "=1.0.154"

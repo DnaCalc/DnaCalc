@@ -1,0 +1,316 @@
+//! Go To Special: the cells of a selection, or of the sheet, that are of one kind.
+//!
+//! As in Excel, a selection of one cell searches the sheet's used range and any other selection
+//! searches itself. The answer is areas to select; nothing is changed.
+
+use crate::{State, cell, grid_area, invalid, unavailable};
+use calc_doc_model::CellInput;
+use calc_host::value::{CellKey, CoreValue, GridArea};
+use calc_host::{Axis, ProjectedValue};
+use calc_skin::grid::{Area, Key, Sheet};
+use calc_skin::*;
+use std::collections::BTreeSet;
+
+const OWNER: &str = "dc-s2xup";
+/// Excel's text when a Go To Special finds nothing.
+const NONE: &str = "No cells were found.";
+/// The most areas a selection is given.
+const MOST_AREAS: usize = 8192;
+
+fn none() -> Refusal {
+    Refusal::Excel { reason: NONE.into() }
+}
+
+fn span(sheet: calc_host::value::SheetId, rows: (u32, u32), columns: (u32, u32)) -> Option<GridArea> {
+    GridArea::new(CellKey::new(sheet, rows.0, columns.0).ok()?, CellKey::new(sheet, rows.1, columns.1).ok()?).ok()
+}
+
+/// Cells as the fewest rectangles of whole row runs: each row's runs, joined downwards where the
+/// next row has the same run.
+pub(crate) fn rectangles(sheet: calc_host::value::SheetId, cells: &BTreeSet<(u32, u32)>) -> Vec<GridArea> {
+    // (first column, last column, first row, last row), open while the next row repeats the run.
+    let mut open: Vec<(u32, u32, u32, u32)> = Vec::new();
+    let mut done = Vec::new();
+    let mut cells = cells.iter().copied().peekable();
+    while let Some((row, first)) = cells.next() {
+        let mut last = first;
+        while cells.peek().is_some_and(|next| *next == (row, last + 1)) {
+            last += 1;
+            cells.next();
+        }
+        // Runs of rows before the previous one can no longer grow.
+        open.retain(|run| {
+            let grows = run.3 + 1 >= row;
+            if !grows {
+                done.push(*run);
+            }
+            grows
+        });
+        match open.iter_mut().find(|run| (run.0, run.1) == (first, last) && run.3 + 1 == row) {
+            Some(run) => run.3 = row,
+            None => open.push((first, last, row, row)),
+        }
+    }
+    done.extend(open);
+    done.sort_by_key(|run| (run.2, run.0));
+    done.into_iter().filter_map(|(first, last, top, bottom)| span(sheet, (top, bottom), (first, last))).collect()
+}
+
+fn wanted(kinds: ValueKinds, value: &CoreValue) -> bool {
+    match value {
+        CoreValue::Number(_) => kinds.numbers,
+        CoreValue::Text(_) => kinds.text,
+        CoreValue::Logical(_) => kinds.logicals,
+        CoreValue::Error(_) => kinds.errors,
+        _ => false,
+    }
+}
+
+fn overlap(a: GridArea, b: (u32, u32, u32, u32)) -> Option<(u32, u32, u32, u32)> {
+    let (top, left) = (a.first().row().max(b.0), a.first().column().max(b.1));
+    let (bottom, right) = (a.last().row().min(b.2), a.last().column().min(b.3));
+    (top <= bottom && left <= right).then_some((top, left, bottom, right))
+}
+
+fn bounds(area: GridArea) -> (u32, u32, u32, u32) {
+    (area.first().row(), area.first().column(), area.last().row(), area.last().column())
+}
+
+pub(crate) fn find(
+    state: &State,
+    selected: &[Area],
+    active: Key,
+    kind: SpecialCells,
+    budget: Budget,
+    mut work: impl FnMut(u64) -> Result<(), Refusal>,
+) -> Result<SpecialCellsFound, Refusal> {
+    let host = state.session.host();
+    let at = cell(active)?;
+    let sheet = crate::query::checked_sheet(host, Sheet::of(at.sheet()))?;
+    let selected = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+    if selected.is_empty() || selected.iter().any(|area| area.sheet() != sheet) {
+        return Err(invalid("Select cells on one worksheet"));
+    }
+    let single = selected.len() == 1 && selected[0].first() == selected[0].last();
+    let used = host.used_area(sheet);
+    // One selected cell searches the used range; any other selection searches itself.
+    let scope: Vec<GridArea> = if single { used.into_iter().collect() } else { selected.clone() };
+    let found = |areas: Vec<GridArea>| -> Result<SpecialCellsFound, Refusal> {
+        let first = areas.first().ok_or_else(none)?;
+        if areas.len() > MOST_AREAS {
+            return Err(Refusal::Excel { reason: "The selection is too large.".into() });
+        }
+        // The active cell stays where it is when the result holds it.
+        let active = if areas.iter().any(|area| area.contains(at)) { at } else { first.first() };
+        Ok(SpecialCellsFound {
+            areas: areas.iter().copied().map(Area::of).collect(),
+            active: Key::of(active),
+        })
+    };
+    // Rules cover cells that hold nothing, so one selected cell searches the whole sheet for
+    // them, not the used range.
+    let within = |parts: &[(u32, u32, u32, u32)]| -> Vec<GridArea> {
+        let mut areas = Vec::new();
+        if single {
+            for part in parts {
+                if let Some(area) = span(sheet, (part.0, part.2), (part.1, part.3))
+                    && !areas.contains(&area)
+                {
+                    areas.push(area);
+                }
+            }
+            return areas;
+        }
+        for part in parts {
+            for area in &scope {
+                if let Some((top, left, bottom, right)) = overlap(*area, *part)
+                    && let Some(area) = span(sheet, (top, bottom), (left, right))
+                    && !areas.contains(&area)
+                {
+                    areas.push(area);
+                }
+            }
+        }
+        areas
+    };
+    match kind {
+        SpecialCells::Constants(kinds) | SpecialCells::Formulas(kinds) => {
+            let formulas = matches!(kind, SpecialCells::Formulas(_));
+            let mut keys = Vec::new();
+            for area in &scope {
+                let Some(cells) = host.model().cells(*area) else { continue };
+                for (key, input) in cells {
+                    work(1)?;
+                    if matches!(input, CellInput::Formula(_)) == formulas {
+                        keys.push(key);
+                    }
+                }
+            }
+            // A constant is its entry; a formula is of the kind its current value has.
+            let mut cells = BTreeSet::new();
+            if formulas {
+                let page = calc_host::project(host, &calc_host::ProjectionRequest { cells: keys.clone() })
+                    .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
+                for projected in page.cells() {
+                    let value = match projected.value() {
+                        ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => Some(value.clone()),
+                        ProjectedValue::FileCached(cache) => Some(cache.value().to_value()),
+                        _ => None,
+                    };
+                    let all = kinds.numbers && kinds.text && kinds.logicals && kinds.errors;
+                    if value.as_ref().map_or(all, |value| wanted(kinds, value.core())) {
+                        cells.insert((projected.at().row(), projected.at().column()));
+                    }
+                }
+            } else {
+                for key in keys {
+                    let kept = match host.model().cell(key) {
+                        Some(CellInput::Number(_)) => kinds.numbers,
+                        Some(CellInput::Text(_)) => kinds.text,
+                        Some(CellInput::Logical(_)) => kinds.logicals,
+                        Some(CellInput::Error(_)) => kinds.errors,
+                        _ => false,
+                    };
+                    if kept {
+                        cells.insert((key.row(), key.column()));
+                    }
+                }
+            }
+            found(rectangles(sheet, &cells))
+        }
+        SpecialCells::Blanks => {
+            // Blank cells are sought inside the used range only, as Excel does.
+            let Some(used) = used else { return Err(none()) };
+            let mut cells = BTreeSet::new();
+            for area in &scope {
+                let Some((top, left, bottom, right)) = overlap(*area, bounds(used)) else { continue };
+                let count = u64::from(bottom - top + 1) * u64::from(right - left + 1);
+                if count > budget.cells.max(1) * 64 {
+                    return Err(Refusal::OverBudget { counts: budget, alternatives: vec!["Select a smaller range".into()] });
+                }
+                work(count)?;
+                let part = span(sheet, (top, bottom), (left, right)).ok_or_else(|| invalid("Invalid worksheet area"))?;
+                let occupied: BTreeSet<(u32, u32)> = host
+                    .model()
+                    .cells(part)
+                    .into_iter()
+                    .flatten()
+                    .map(|(key, _)| (key.row(), key.column()))
+                    .collect();
+                for row in top..=bottom {
+                    for column in left..=right {
+                        if !occupied.contains(&(row, column)) {
+                            cells.insert((row, column));
+                        }
+                    }
+                }
+            }
+            found(rectangles(sheet, &cells))
+        }
+        SpecialCells::CurrentRegion => found(vec![calc_host::current_region(host.model(), at)]),
+        SpecialCells::CurrentArray => {
+            let array = host.model().array_containing(at).map(|array| array.area());
+            let spill = || {
+                let anchor = host.spill_owner(at).unwrap_or(at);
+                let page = calc_host::project(host, &calc_host::ProjectionRequest { cells: vec![anchor] }).ok()?;
+                match page.cells().first()?.spill()? {
+                    calc_host::ProjectedSpill::Filled(area) => Some(area),
+                    calc_host::ProjectedSpill::Blocked(_) => None,
+                }
+            };
+            found(array.or_else(spill).into_iter().collect())
+        }
+        SpecialCells::LastCell => {
+            let last = used.ok_or_else(none)?.last();
+            found(vec![GridArea::cell(last)])
+        }
+        SpecialCells::VisibleCellsOnly => {
+            let definitions = host.model().definitions();
+            let mut areas = Vec::new();
+            for area in &selected {
+                let (top, left, bottom, right) = bounds(*area);
+                let hidden: BTreeSet<u32> = definitions.hidden_rows(sheet, top, bottom).map(|(row, _)| row).collect();
+                let bands = |first: u32, last: u32, hidden: &dyn Fn(u32) -> bool| {
+                    let mut bands: Vec<(u32, u32)> = Vec::new();
+                    let mut start = None;
+                    for index in first..=last {
+                        match (hidden(index), start) {
+                            (false, None) => start = Some(index),
+                            (true, Some(from)) => {
+                                bands.push((from, index - 1));
+                                start = None;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(from) = start {
+                        bands.push((from, last));
+                    }
+                    bands
+                };
+                // Rows are hidden sparsely: walk the hidden ones, not every row of the sheet.
+                let mut rows = Vec::new();
+                let mut from = top;
+                for row in &hidden {
+                    if *row > from {
+                        rows.push((from, row - 1));
+                    }
+                    from = row + 1;
+                }
+                if from <= bottom {
+                    rows.push((from, bottom));
+                }
+                let columns = bands(left, right, &|column| {
+                    definitions.axis_layouts().get(sheet, Axis::Columns, column).hidden()
+                });
+                work(u64::from(right - left + 1) + hidden.len() as u64)?;
+                for (first_row, last_row) in &rows {
+                    for (first_column, last_column) in &columns {
+                        areas.extend(span(sheet, (*first_row, *last_row), (*first_column, *last_column)));
+                        if areas.len() > MOST_AREAS {
+                            return Err(Refusal::Excel { reason: "The selection is too large.".into() });
+                        }
+                    }
+                }
+            }
+            found(areas)
+        }
+        SpecialCells::Notes => {
+            let cells: BTreeSet<(u32, u32)> = host
+                .model()
+                .definitions()
+                .review_notes(sheet)
+                .iter()
+                .filter(|note| single || scope.iter().any(|area| area.contains(note.at)))
+                .map(|note| (note.at.row(), note.at.column()))
+                .collect();
+            found(rectangles(sheet, &cells))
+        }
+        SpecialCells::ConditionalFormats { same } => {
+            let rules = host.model().definitions().conditional_rules(sheet);
+            let parts: Vec<_> = rules
+                .iter()
+                .filter(|rule| !same || rule.areas.iter().any(|area| area.contains(at)))
+                .flat_map(|rule| rule.areas.iter().copied().map(bounds))
+                .collect();
+            found(if same { parts.iter().filter_map(|part| span(sheet, (part.0, part.2), (part.1, part.3))).collect() } else { within(&parts) })
+        }
+        SpecialCells::DataValidation { same } => {
+            let holds = |part: &(u32, u32, u32, u32)| {
+                (part.0..=part.2).contains(&at.row()) && (part.1..=part.3).contains(&at.column())
+            };
+            let rules = host.model().definitions().validations(sheet);
+            let parts: Vec<_> = rules
+                .iter()
+                .filter(|rule| !same || rule.areas.iter().any(holds))
+                .flat_map(|rule| rule.areas.iter().copied())
+                .collect();
+            found(if same { parts.iter().filter_map(|part| span(sheet, (part.0, part.2), (part.1, part.3))).collect() } else { within(&parts) })
+        }
+        SpecialCells::Objects => Err(unavailable(OWNER, "Go To Special: Objects")),
+        SpecialCells::RowDifferences => Err(unavailable(OWNER, "Go To Special: Row differences")),
+        SpecialCells::ColumnDifferences => Err(unavailable(OWNER, "Go To Special: Column differences")),
+        SpecialCells::Precedents { .. } => Err(unavailable(OWNER, "Go To Special: Precedents")),
+        SpecialCells::Dependents { .. } => Err(unavailable(OWNER, "Go To Special: Dependents")),
+    }
+}

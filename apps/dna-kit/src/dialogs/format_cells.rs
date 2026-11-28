@@ -34,6 +34,8 @@ pub static FAMILY: Family = Family {
     press,
     custom,
     commit,
+    follow: Family::no_follow,
+    done: Family::no_done,
 };
 
 const HORIZONTAL: [(HorizontalAlignment, &str, &str); 8] = [
@@ -753,44 +755,52 @@ fn custom(session: Session, id: FieldId) -> AnyView {
             view! { <output class="dna-dialog-sample" data-dnacalc="format-sample">{text}</output> }.into_any()
         }
         "font.preview" => {
-            let style = move || {
-                dialog::read(session, |state| {
-                    let face = state.text("font.style").to_ascii_lowercase();
-                    let underline = !matches!(state.choice("font.underline"), None | Some("none"));
-                    let strike = state.flag("font.strikethrough") == Some(true);
-                    let line = match (underline, strike) {
-                        (true, true) => "underline line-through",
-                        (true, false) => "underline",
-                        (false, true) => "line-through",
-                        (false, false) => "none",
-                    };
-                    format!(
-                        "font-family:'{}';font-size:{}pt;font-weight:{};font-style:{};text-decoration:{};color:{};vertical-align:{}",
-                        state.text("font.name").replace(['\'', ';'], ""),
-                        state.text("font.size").parse::<f64>().map_or(11.0, |size| size.clamp(1.0, 409.0)),
-                        if face.contains("bold") { "bold" } else { "normal" },
-                        if face.contains("italic") { "italic" } else { "normal" },
-                        line,
-                        css_color(state.choice("font.color"), "currentColor"),
-                        match (state.flag("font.superscript"), state.flag("font.subscript")) {
-                            (Some(true), _) => "super",
-                            (_, Some(true)) => "sub",
-                            _ => "baseline",
-                        },
-                    )
-                })
-                .unwrap_or_default()
-            };
-            view! { <output class="dna-dialog-sample" data-dnacalc="format-font-preview"><span style=style>"AaBbCcYyZz"</span></output> }.into_any()
+            // Each property is set through the style object: the page's policy allows no
+            // style attribute.
+            let read = move |pick: fn(&State) -> String| move || dialog::read(session, pick).unwrap_or_default();
+            view! {
+                <output class="dna-dialog-sample" data-dnacalc="format-font-preview">
+                    <span
+                        style:font-family=read(|state| format!("'{}'", state.text("font.name").replace(['\'', ';', '"'], "")))
+                        style:font-size=read(|state| {
+                            format!("{}pt", state.text("font.size").parse::<f64>().map_or(11.0, |size| size.clamp(1.0, 409.0)))
+                        })
+                        style:font-weight=read(|state| {
+                            if state.text("font.style").to_ascii_lowercase().contains("bold") { "bold".into() } else { "normal".into() }
+                        })
+                        style:font-style=read(|state| {
+                            if state.text("font.style").to_ascii_lowercase().contains("italic") { "italic".into() } else { "normal".into() }
+                        })
+                        style:text-decoration=read(|state| {
+                            let underline = !matches!(state.choice("font.underline"), None | Some("none"));
+                            match (underline, state.flag("font.strikethrough") == Some(true)) {
+                                (true, true) => "underline line-through",
+                                (true, false) => "underline",
+                                (false, true) => "line-through",
+                                (false, false) => "none",
+                            }
+                            .into()
+                        })
+                        style:color=read(|state| css_color(state.choice("font.color"), "currentColor"))
+                        style:vertical-align=read(|state| {
+                            match (state.flag("font.superscript"), state.flag("font.subscript")) {
+                                (Some(true), _) => "super",
+                                (_, Some(true)) => "sub",
+                                _ => "baseline",
+                            }
+                            .into()
+                        })>"AaBbCcYyZz"</span>
+                </output>
+            }.into_any()
         }
         "fill.sample" => {
-            let style = move || {
-                dialog::read(session, |state| {
-                    format!("background:{}", css_color(state.choice("fill.color"), "transparent"))
-                })
-                .unwrap_or_default()
+            let background = move || {
+                dialog::read(session, |state| css_color(state.choice("fill.color"), "transparent")).unwrap_or_default()
             };
-            view! { <output class="dna-dialog-sample dna-dialog-fill-sample" data-dnacalc="format-fill-sample" style=style></output> }.into_any()
+            view! {
+                <output class="dna-dialog-sample dna-dialog-fill-sample" data-dnacalc="format-fill-sample"
+                    style:background-color=background></output>
+            }.into_any()
         }
         "border.preview" => {
             // The diagram draws each of the eight borders the dialog now holds.

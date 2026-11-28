@@ -255,3 +255,17 @@
 .dna-dialog-status:empty, .dna-dialog-message:empty { display: none; }
 .dna-dialog-message { color: var(--dna-danger, #b3261e); margin: 0; }
 .dna-dialog footer { display: flex; justify-content: end; gap: var(--dna-gap-2); }
+
+/* The recovery bar (dna_kit::recovery): not modal, and over no cell. */
+.dna-recovery {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--dna-gap-2);
+    padding: var(--dna-gap-1) var(--dna-gap-3);
+    border-block-end: 1px solid var(--dna-line);
+    background: var(--dna-paper);
+    color: var(--dna-ink);
+}
+.dna-recovery-diff { flex-basis: 100%; margin: 0; padding-inline-start: var(--dna-gap-4); max-block-size: 10rem; overflow: auto; }
+

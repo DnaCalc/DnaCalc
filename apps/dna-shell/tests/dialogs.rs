@@ -287,3 +287,73 @@ fn insert_and_delete_ask_how_to_shift_and_act_at_once_on_whole_rows() {
     }
     assert_eq!((page.shown(page.at(1, 1)), page.shown(page.at(2, 1)), page.shown(page.at(4, 3))), ("1".into(), "2".into(), "3".into()));
 }
+
+/// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
+#[test]
+fn go_to_moves_the_selection_and_go_to_special_selects_the_cells_of_a_kind() {
+    use dna_kit::dialog::Kind;
+    use dna_kit::dialogs::go_to;
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "1");
+    enter(&page, 2, 1, "=A1+1");
+    enter(&page, 4, 3, "text");
+    select(&page, (1, 1), (1, 1));
+
+    // F5 opens Go To; a typed reference moves the selection and changes nothing.
+    let before = session.stamp().unwrap();
+    assert!(page.press("F5", Focus::Stage));
+    dialog::poll(session);
+    assert_eq!(dialog::state(session).unwrap().spec.title, "Go To");
+    set(&page, "go-to.reference", Value::Text("C4".into()));
+    assert_eq!(dialog::key(session, &key("Enter", false, false), DialogFocus::Field("go-to.reference")), KeyAction::Accept);
+    page.settle();
+    assert_eq!(session.active(), Some(page.at(4, 3)));
+    assert_eq!(session.stamp().unwrap().model, before.model);
+
+    // Ctrl+G lists the place Go To was last used from; Special opens the second dialog.
+    assert!(page.press("Ctrl+G", Focus::Stage));
+    dialog::poll(session);
+    let Some(Kind::List(places, _)) = dialog::state(session).unwrap().field("go-to.list").map(|field| field.kind.clone()) else {
+        panic!("the Go to list");
+    };
+    assert_eq!(places[0].value, "Sheet1!$A$1");
+    dialog::press(session, "go-to.special");
+    page.settle();
+    dialog::poll(session);
+    assert_eq!(dialog::open(session), Some("go-to-special"));
+    assert_eq!(dialog::state(session).unwrap().choice("special.select"), Some("notes"));
+    // Access keys: O is Constants, F is Formulas.
+    assert_eq!(
+        dialog::key(session, &key("f", true, false), DialogFocus::Frame),
+        KeyAction::Choose("special.select", "formulas".into())
+    );
+    dialog::accept(session).unwrap();
+    page.settle();
+    let selection = session.selection().unwrap();
+    assert_eq!(selection.target, SourceRef::Cells { sheet: page.sheet, areas: vec![Area(page.at(2, 1), page.at(2, 1))] });
+    assert_eq!(selection.active, Some(page.at(2, 1)));
+
+    // Constants on the sheet, text only.
+    session.command(go_to::GO_TO_SPECIAL).unwrap();
+    page.settle();
+    dialog::poll(session);
+    set(&page, "special.select", Value::Choice(Some("constants".into())));
+    set(&page, "special.numbers", Value::Flag(Some(false)));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(
+        session.selection().unwrap().target,
+        SourceRef::Cells { sheet: page.sheet, areas: vec![Area(page.at(4, 3), page.at(4, 3))] }
+    );
+
+    // Nothing of the kind: Excel's alert text, and the selection stays.
+    session.command(go_to::GO_TO_SPECIAL).unwrap();
+    page.settle();
+    dialog::poll(session);
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert!(session.notice().contains("No cells were found."), "{}", session.notice());
+    assert_eq!(session.active(), Some(page.at(4, 3)));
+    assert_eq!(session.stamp().unwrap().model, before.model, "Go To edits nothing");
+}

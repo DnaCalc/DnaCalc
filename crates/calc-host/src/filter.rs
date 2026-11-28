@@ -6,7 +6,7 @@ use calc_engine::{DetachedEvaluationContext, DetachedReadPolicy};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The block of non-empty cells around `at`, grown through every neighbouring non-empty cell (Excel's CurrentRegion).
-pub(crate) fn current_region(model: &calc_doc_model::ModelRoot, at: CellKey) -> GridArea {
+pub fn current_region(model: &calc_doc_model::ModelRoot, at: CellKey) -> GridArea {
     let sheet = at.sheet();
     let occupied = |row: u32, column: u32| {
         CellKey::new(sheet, row, column).is_ok_and(|key| model.cell(key).is_some())

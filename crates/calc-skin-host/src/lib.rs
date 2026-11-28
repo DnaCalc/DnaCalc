@@ -2,6 +2,7 @@
 
 mod batch;
 mod cell_format;
+mod special_cells;
 mod comparison;
 mod contributions;
 mod dependencies;

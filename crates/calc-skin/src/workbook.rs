@@ -316,6 +316,12 @@ pub enum WorkbookQuery {
         areas: Vec<Area>,
         active: Key,
     },
+    /// Go To Special: the cells of one kind in these areas, or on the sheet for one cell.
+    SpecialCells {
+        areas: Vec<Area>,
+        active: Key,
+        kind: crate::SpecialCells,
+    },
     /// The active cell's value under a number format the dialog is trying.
     FormatSample {
         at: Key,

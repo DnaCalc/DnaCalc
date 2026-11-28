@@ -77,6 +77,8 @@ pub enum Commit {
     Run(Operation, Option<String>),
     /// Move the selection to an address, as Go To does.
     GoTo(String),
+    /// Select the cells of one kind, as Go To Special does. The workbook finds them.
+    SelectSpecial { areas: Vec<Area>, active: Key, kind: calc_skin::SpecialCells },
 }
 
 /// One Excel dialog on the frame.
@@ -102,9 +104,13 @@ pub struct Family {
     pub changed: fn(&mut State, FieldId),
     /// A button of the dialog was pressed.
     pub press: fn(&mut State, FieldId),
+    /// A button that closes this dialog and runs another command: Go To's Special.
+    pub follow: fn(FieldId) -> Option<&'static str>,
     /// Draws a [`Kind::Custom`] field.
     pub custom: fn(Session, FieldId) -> AnyView,
     pub commit: fn(&State, &Target) -> Result<Commit, String>,
+    /// Runs after OK closed the dialog, with what it committed.
+    pub done: fn(Session, &Target, &Commit),
 }
 
 impl Family {
@@ -120,6 +126,10 @@ impl Family {
     pub fn no_custom(_: Session, _: FieldId) -> AnyView {
         ().into_any()
     }
+    pub fn no_follow(_: FieldId) -> Option<&'static str> {
+        None
+    }
+    pub fn no_done(_: Session, _: &Target, _: &Commit) {}
 }
 
 #[derive(Clone, Copy)]
@@ -159,8 +169,13 @@ impl Host {
         });
     }
 
-    fn press(self, id: FieldId) {
+    fn press(self, session: Session, id: FieldId) {
         let Some(family) = self.family() else { return };
+        if let Some(command) = (family.follow)(id) {
+            close(session);
+            let _ = session.command(command);
+            return;
+        }
         self.state.update(|state| {
             if let Some(state) = state {
                 state.message = None;
@@ -288,7 +303,7 @@ pub fn change(session: Session, id: FieldId, value: Value) {
 
 /// Presses a button of the open dialog.
 pub fn press(session: Session, id: FieldId) {
-    session.local::<Host>().press(id);
+    session.local::<Host>().press(session, id);
 }
 
 /// Gives the open dialog a key. The values follow; the page moves the focus.
@@ -313,7 +328,7 @@ pub fn key(session: Session, input: &KeyInput, focus: Focus) -> KeyAction {
         }),
         KeyAction::Switch(id) => host.switch(id),
         KeyAction::Choose(id, value) => host.change(id, Value::Choice(Some(value.clone()))),
-        KeyAction::Press(id) => host.press(id),
+        KeyAction::Press(id) => host.press(session, id),
         KeyAction::Keep | KeyAction::Focus(_) => {}
     }
     action
@@ -340,7 +355,7 @@ pub fn accept(session: Session) -> Result<(), String> {
             return Err(message);
         }
     };
-    if !matches!(commit, Commit::Nothing | Commit::GoTo(_)) {
+    if !matches!(commit, Commit::Nothing | Commit::GoTo(_) | Commit::SelectSpecial { .. }) {
         if !matches!(session.seam(), Seam::Idle) {
             return Err("Finish reviewing the current edit first.".into());
         }
@@ -355,12 +370,27 @@ pub fn accept(session: Session) -> Result<(), String> {
         }
     }
     close(session);
+    (family.done)(session, &target, &commit);
     match commit {
         Commit::Nothing => {}
         Commit::Edit(batch) => session.submit(batch),
         Commit::Review(batch) => session.submit_for_review(batch),
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::GoTo(address) => session.go_to(address),
+        Commit::SelectSpecial { areas, active, kind } => {
+            let sheet = target.sheet;
+            session.ask(calc_skin::query::SpecialCellsOf { areas, active, kind }, move |answer| match answer {
+                Ok(found) => {
+                    if let Some(mut selection) = session.selection() {
+                        selection.target = SourceRef::Cells { sheet, areas: found.body.areas };
+                        selection.active = Some(found.body.active);
+                        session.select(selection);
+                    }
+                }
+                // "No cells were found." is the workbook's answer, shown as Excel's alert is.
+                Err(reason) => session.refuse(reason),
+            });
+        }
     }
     Ok(())
 }
@@ -748,7 +778,7 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
         }
         Kind::Button => view! {
             <button type="button" class=class data-field=id hidden=hidden disabled=move || !enabled()
-                on:click=move |_| host.press(id)>{label(field.label)}</button>
+                on:click=move |_| host.press(session, id)>{label(field.label)}</button>
         }.into_any(),
         Kind::Toggle => view! {
             <button type="button" class=class data-field=id hidden=hidden disabled=move || !enabled()
@@ -757,7 +787,7 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
                     Some("none") => "false",
                     Some(_) => "true",
                 }
-                on:click=move |_| host.press(id)>{label(field.label)}</button>
+                on:click=move |_| host.press(session, id)>{label(field.label)}</button>
         }.into_any(),
         Kind::Custom => view! {
             <div class=class data-field=id hidden=hidden>

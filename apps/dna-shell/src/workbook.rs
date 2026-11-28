@@ -171,6 +171,7 @@ pub fn install(registry: &Registry, session: Session) -> Chrome {
     register(session, chrome, &views);
     session.install(vec![dna_kit::page::clock::command(session)]);
     session.install(dna_kit::workbook_open::commands(session));
+    session.install(dna_kit::recovery::commands(session));
     chrome.studio.install(session);
     registry.install_commands(session);
     view_requests::install(registry, session);
@@ -470,6 +471,8 @@ pub fn probe(session: Session) -> serde_json::Value {
         },
         "notice": session.notice(),
         "dialog": dna_kit::dialog::probe(session),
+        "recovery": dna_kit::recovery::probe(session),
+        "held": session.held_edits(),
     })
 }
 
@@ -753,6 +756,7 @@ pub fn workbook(
                 {chrome.proposals.opener(session)}
                 {chrome.studio.banner(session)}
             </header>
+            {dna_kit::recovery::bar(session)}
             <nav class="dna-book-deck" aria-label="Workbook commands"
                 data-compact=move || chrome.studio.compact_deck().to_string()>
                 <div style:display=move || if chrome.deck_folded.get() { "none" } else { "contents" }>

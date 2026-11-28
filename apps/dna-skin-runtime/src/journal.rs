@@ -21,8 +21,18 @@ pub const SCHEMA: u32 = 1;
 pub enum Base {
     /// The blank workbook a session starts with.
     Blank,
-    /// A workbook file. Its bytes are kept beside the journal by the store.
-    File { name: String, bytes: u64 },
+    /// A workbook file. Its bytes are kept by the store under `key`.
+    File { name: String, bytes: u64, key: String },
+}
+
+/// The name the store keeps a workbook's bytes under: their length and FNV-1a hash, so the same
+/// file opened twice is kept once.
+pub fn base_key(bytes: &[u8]) -> String {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in bytes {
+        hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{}-{hash:016x}", bytes.len())
 }
 
 /// One change the workbook accepted.
@@ -57,22 +67,77 @@ enum Record {
     Selection(Box<Selection>),
 }
 
-/// Where a journal is kept: `OPFS` and local storage in a browser, the profile folder on a
+/// The two journals a store keeps: the running session's, and the one an earlier session left
+/// behind, set aside until the person restores or discards it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Current,
+    Recovered,
+}
+
+/// Where a journal is kept: local storage and `OPFS` in a browser, the profile folder on a
 /// desktop. Every call is best effort; a store that cannot write says so once and the session
 /// carries on without recovery.
 pub trait JournalStore {
-    /// The journal left by the session before this one, if it left one.
-    fn read(&self) -> Option<String>;
-    /// Starts a new journal with this text, replacing the current one.
-    fn begin(&self, text: &str) -> Result<(), String>;
+    fn text(&self, slot: Slot) -> Option<String>;
+    /// Replaces a journal, or forgets it.
+    fn set_text(&self, slot: Slot, text: Option<&str>) -> Result<(), String>;
     /// Adds one line to the current journal.
     fn append(&self, line: &str) -> Result<(), String>;
-    /// Forgets the journal and the workbook bytes kept with it.
-    fn clear(&self);
-    /// Keeps the bytes of the workbook that was opened.
-    fn keep_base(&self, bytes: &[u8]) -> Result<(), String>;
+    /// Keeps the bytes of an opened workbook under a key.
+    fn keep_base(&self, key: &str, bytes: &[u8]) -> Result<(), String>;
     /// The kept workbook bytes, given to `then` when they have been read.
-    fn base(&self, then: Box<dyn FnOnce(Option<Vec<u8>>)>);
+    fn base(&self, key: &str, then: Box<dyn FnOnce(Option<Vec<u8>>)>);
+    fn drop_base(&self, key: &str);
+    /// Starts the page again so that a fresh workbook service restores the recovered journal.
+    /// `false` where the host cannot.
+    fn restart(&self) -> bool {
+        false
+    }
+    /// Whether this start is the one [`JournalStore::restart`] asked for. Read once.
+    fn take_restart(&self) -> bool {
+        false
+    }
+}
+
+/// At the start of a session: sets the journal of the session before aside and returns what it
+/// holds. A journal with nothing to recover is dropped; an older one that was set aside and
+/// never decided stays unless newer work replaces it.
+pub fn park(store: &dyn JournalStore) -> Option<Recovered> {
+    let key = |text: &str| match Recovered::read(text).map(|recovered| recovered.base) {
+        Some(Base::File { key, .. }) => Some(key),
+        _ => None,
+    };
+    let older = store.text(Slot::Recovered);
+    let last = store.text(Slot::Current);
+    let _ = store.set_text(Slot::Current, None);
+    match last.as_deref().and_then(Recovered::read) {
+        Some(recovered) => {
+            if let Some(dropped) = older.as_deref().and_then(key).filter(|dropped| Some(dropped) != key(last.as_deref().unwrap_or_default()).as_ref()) {
+                store.drop_base(&dropped);
+            }
+            let _ = store.set_text(Slot::Recovered, last.as_deref());
+            Some(recovered)
+        }
+        None => {
+            // The header alone names the bytes of a workbook that was opened and not changed.
+            if let Some(Ok(Record::Opened { base: Base::File { key: unused, .. }, .. })) =
+                last.as_deref().and_then(|text| text.lines().next()).map(serde_json::from_str::<Record>)
+                && older.as_deref().and_then(key).as_ref() != Some(&unused)
+            {
+                store.drop_base(&unused);
+            }
+            older.as_deref().and_then(Recovered::read)
+        }
+    }
+}
+
+/// Forgets the journal that was set aside, and the workbook bytes only it names.
+pub fn discard(store: &dyn JournalStore) {
+    if let Some(Base::File { key, .. }) = store.text(Slot::Recovered).as_deref().and_then(Recovered::read).map(|r| r.base) {
+        store.drop_base(&key);
+    }
+    let _ = store.set_text(Slot::Recovered, None);
 }
 
 /// Which accepted operations a recovery sends again.
@@ -106,6 +171,9 @@ pub struct Writer {
     /// Why the journal stopped, said once.
     failed: Option<String>,
     drafts: Vec<Draft>,
+    /// The selection to record with the next entry or drafts: a move alone writes nothing.
+    selection: Option<Selection>,
+    /// Lines written. None before the first record: a blank workbook's journal begins with it.
     lines: usize,
 }
 
@@ -115,8 +183,13 @@ impl Writer {
             store,
             failed: None,
             drafts: Vec::new(),
+            selection: None,
             lines: 0,
         }
+    }
+
+    pub fn store(&self) -> std::rc::Rc<dyn JournalStore> {
+        self.store.clone()
     }
 
     fn line(record: &Record) -> Option<String> {
@@ -134,35 +207,75 @@ impl Writer {
         self.failed.as_deref()
     }
 
-    /// A workbook was opened: a new journal starts on it.
-    pub fn opened(&mut self, base: Base, bytes: Option<&[u8]>, at: Stamp) {
-        self.failed = None;
-        self.drafts.clear();
-        self.lines = 1;
+    /// Whether the session has recorded nothing yet.
+    pub fn pristine(&self) -> bool {
+        self.lines == 0
+    }
+
+    fn begin(&mut self, base: Base, at: Stamp) {
+        self.lines = 0;
         let Some(line) = Self::line(&Record::Opened { schema: SCHEMA, base, at }) else { return };
-        let kept = match bytes {
-            Some(bytes) => self.store.keep_base(bytes),
-            None => Ok(()),
-        };
-        if let Err(reason) = kept.and_then(|()| self.store.begin(&format!("{line}\n"))) {
-            self.fail(reason);
+        match self.store.set_text(Slot::Current, Some(&format!("{line}\n"))) {
+            Ok(()) => self.lines = 1,
+            Err(reason) => self.fail(reason),
         }
     }
 
-    fn append(&mut self, record: &Record) {
-        if self.failed.is_some() || self.lines == 0 {
+    /// A workbook file was opened: a new journal starts on it.
+    pub fn opened(&mut self, name: &str, bytes: &[u8], at: Stamp) {
+        self.failed = None;
+        self.drafts.clear();
+        self.selection = None;
+        let key = base_key(bytes);
+        if let Err(reason) = self.store.keep_base(&key, bytes) {
+            self.lines = 0;
+            self.fail(reason);
             return;
         }
+        self.begin(Base::File { name: name.into(), bytes: bytes.len() as u64, key }, at);
+    }
+
+    /// The journal continues one that was restored: `lines` are already written.
+    pub fn adopt(&mut self, lines: usize, drafts: Vec<Draft>) {
+        self.failed = None;
+        self.lines = lines;
+        self.drafts = drafts;
+        self.selection = None;
+    }
+
+    fn append(&mut self, record: &Record, at: Stamp) {
+        if self.failed.is_some() {
+            return;
+        }
+        if self.lines == 0 {
+            // Nothing was opened: the steps are on the blank workbook the session began with.
+            let blank = Stamp { model: calc_skin::Revision(0), view: calc_skin::Revision(0), calc: calc_skin::CalcGeneration(0), ..at };
+            self.begin(Base::Blank, blank);
+            if self.lines == 0 {
+                return;
+            }
+        }
+        let mut text = String::new();
+        let mut count = 0;
+        if let Some(selection) = self.selection.take()
+            && let Some(line) = Self::line(&Record::Selection(Box::new(selection)))
+        {
+            text.push_str(&line);
+            text.push('\n');
+            count += 1;
+        }
         let Some(line) = Self::line(record) else { return };
-        match self.store.append(&format!("{line}\n")) {
-            Ok(()) => self.lines += 1,
+        text.push_str(&line);
+        text.push('\n');
+        match self.store.append(&text) {
+            Ok(()) => self.lines += count + 1,
             Err(reason) => self.fail(reason),
         }
     }
 
     /// The workbook accepted a batch.
     pub fn committed(&mut self, batch: &Batch, after: Stamp) {
-        self.append(&Record::Entry(Entry { step: Step::Commit(batch.clone()), after }));
+        self.append(&Record::Entry(Entry { step: Step::Commit(batch.clone()), after }), after);
     }
 
     /// The workbook accepted an operation.
@@ -172,26 +285,20 @@ impl Writer {
             Some(false) => Step::Unreplayable { what: operation_label(operation).into() },
             None => return,
         };
-        self.append(&Record::Entry(Entry { step, after }));
+        self.append(&Record::Entry(Entry { step, after }), after);
     }
 
     /// The drafts changed: the active one and the held ones.
-    pub fn drafts(&mut self, drafts: Vec<Draft>) {
+    pub fn drafts(&mut self, drafts: Vec<Draft>, at: Stamp) {
         if drafts != self.drafts {
             self.drafts = drafts.clone();
-            self.append(&Record::Drafts(drafts));
+            self.append(&Record::Drafts(drafts), at);
         }
     }
 
+    /// The selection moved. It is written with the next step or draft.
     pub fn selected(&mut self, selection: &Selection) {
-        self.append(&Record::Selection(Box::new(selection.clone())));
-    }
-
-    /// The person discarded the session's work or saved it elsewhere.
-    pub fn clear(&mut self) {
-        self.store.clear();
-        self.lines = 0;
-        self.drafts.clear();
+        self.selection = Some(selection.clone());
     }
 }
 
@@ -340,6 +447,20 @@ impl Recovered {
         plan
     }
 
+    /// The journal of the restored session: the first `replayed` steps as they were sent to
+    /// the workbook opened as `now`, then the drafts. A later recovery reads this one.
+    pub fn rewritten(&self, now: Stamp, replayed: usize) -> (String, usize) {
+        let mut records = vec![Record::Opened { schema: SCHEMA, base: self.base.clone(), at: now }];
+        records.extend(self.plan(now).into_iter().take(replayed).map(|planned| {
+            Record::Entry(Entry { step: planned.step, after: planned.after })
+        }));
+        if !self.drafts.is_empty() {
+            records.push(Record::Drafts(self.drafts.clone()));
+        }
+        let lines: Vec<String> = records.iter().filter_map(|record| serde_json::to_string(record).ok()).collect();
+        (lines.iter().map(|line| format!("{line}\n")).collect(), lines.len())
+    }
+
     /// The highest command serial the journal used, so new commands continue after it.
     pub fn last_command(&self) -> u64 {
         self.entries
@@ -371,14 +492,77 @@ pub enum Outcome {
 
 impl Outcome {
     pub fn text(&self) -> String {
+        let count = |count: usize, one: &str, many: &str| format!("{count} {}", if count == 1 { one } else { many });
         match self {
-            Outcome::Exact { committed, drafts } => {
-                format!("Restored {committed} committed changes and {drafts} held drafts.")
-            }
+            Outcome::Exact { committed, drafts } => format!(
+                "Restored {} and {}.",
+                count(*committed, "committed change", "committed changes"),
+                count(*drafts, "held draft", "held drafts"),
+            ),
             Outcome::Stopped { replayed, of, why } => {
                 format!("Restored {replayed} of {of} recorded steps, then stopped: {why}")
             }
         }
+    }
+}
+
+/// A store in memory: for tests, and for a host with nowhere durable to write.
+#[derive(Default)]
+pub struct MemoryStore {
+    current: std::cell::RefCell<Option<String>>,
+    recovered: std::cell::RefCell<Option<String>>,
+    bases: std::cell::RefCell<std::collections::BTreeMap<String, Vec<u8>>>,
+    /// Appends fail while this is set, as a full store's do.
+    pub full: std::cell::Cell<bool>,
+    restart: std::cell::Cell<bool>,
+}
+
+impl MemoryStore {
+    fn slot(&self, slot: Slot) -> &std::cell::RefCell<Option<String>> {
+        match slot {
+            Slot::Current => &self.current,
+            Slot::Recovered => &self.recovered,
+        }
+    }
+
+    /// The keys of the workbook bytes it keeps.
+    pub fn bases(&self) -> Vec<String> {
+        self.bases.borrow().keys().cloned().collect()
+    }
+}
+
+impl JournalStore for MemoryStore {
+    fn text(&self, slot: Slot) -> Option<String> {
+        self.slot(slot).borrow().clone()
+    }
+    fn set_text(&self, slot: Slot, text: Option<&str>) -> Result<(), String> {
+        *self.slot(slot).borrow_mut() = text.map(str::to_owned);
+        Ok(())
+    }
+    fn append(&self, line: &str) -> Result<(), String> {
+        if self.full.get() {
+            return Err("The store is full".into());
+        }
+        self.current.borrow_mut().get_or_insert_default().push_str(line);
+        Ok(())
+    }
+    fn keep_base(&self, key: &str, bytes: &[u8]) -> Result<(), String> {
+        self.bases.borrow_mut().insert(key.into(), bytes.to_vec());
+        Ok(())
+    }
+    fn base(&self, key: &str, then: Box<dyn FnOnce(Option<Vec<u8>>)>) {
+        let bytes = self.bases.borrow().get(key).cloned();
+        then(bytes);
+    }
+    fn drop_base(&self, key: &str) {
+        self.bases.borrow_mut().remove(key);
+    }
+    fn restart(&self) -> bool {
+        self.restart.set(true);
+        true
+    }
+    fn take_restart(&self) -> bool {
+        self.restart.replace(false)
     }
 }
 
@@ -387,43 +571,7 @@ mod tests {
     use super::*;
     use calc_skin::grid::{Area, Sheet};
     use calc_skin::{CalcGeneration, Revision, SourceRef};
-    use std::cell::RefCell;
     use std::rc::Rc;
-
-    #[derive(Default)]
-    struct Memory {
-        text: RefCell<Option<String>>,
-        base: RefCell<Option<Vec<u8>>>,
-        full: std::cell::Cell<bool>,
-    }
-
-    impl JournalStore for Memory {
-        fn read(&self) -> Option<String> {
-            self.text.borrow().clone()
-        }
-        fn begin(&self, text: &str) -> Result<(), String> {
-            *self.text.borrow_mut() = Some(text.into());
-            Ok(())
-        }
-        fn append(&self, line: &str) -> Result<(), String> {
-            if self.full.get() {
-                return Err("The browser's storage is full".into());
-            }
-            self.text.borrow_mut().get_or_insert_default().push_str(line);
-            Ok(())
-        }
-        fn clear(&self) {
-            *self.text.borrow_mut() = None;
-            *self.base.borrow_mut() = None;
-        }
-        fn keep_base(&self, bytes: &[u8]) -> Result<(), String> {
-            *self.base.borrow_mut() = Some(bytes.to_vec());
-            Ok(())
-        }
-        fn base(&self, then: Box<dyn FnOnce(Option<Vec<u8>>)>) {
-            then(self.base.borrow().clone());
-        }
-    }
 
     fn stamp(workbook: u64, model: u64) -> Stamp {
         Stamp {
@@ -446,22 +594,17 @@ mod tests {
         }
     }
 
+    fn current(store: &MemoryStore) -> String {
+        store.text(Slot::Current).unwrap_or_default()
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_journal_reads_back_its_steps_its_last_drafts_and_its_selection() {
-        let store = Rc::new(Memory::default());
+        let store = Rc::new(MemoryStore::default());
         let mut writer = Writer::new(store.clone());
         let at = Key(0, 1, 2, 2);
-        writer.opened(Base::Blank, None, stamp(1, 0));
-        assert_eq!(Recovered::read(&store.read().unwrap()), None, "an unchanged workbook has nothing to recover");
-        writer.committed(&enter(1, 1, 0, at, "5"), stamp(1, 1));
-        writer.ran(&Operation::CopyCells { workbook: WorkbookId(1), copy: 1, from: Area(at, at) }, stamp(1, 1));
-        writer.ran(&Operation::SetMacroSecurity(calc_skin::MacroSecurity::Off), stamp(1, 1));
-        writer.committed(&enter(2, 1, 1, Key(0, 1, 3, 2), "=B2*2"), stamp(1, 2));
-        writer.ran(&Operation::Undo, stamp(1, 3));
-        writer.drafts(vec![Draft { at, text: "=SU".into() }]);
-        writer.drafts(vec![Draft { at, text: "=SUM(".into() }]);
-        writer.drafts(vec![Draft { at, text: "=SUM(".into() }]);
+        assert!(writer.pristine());
         let selection = Selection {
             seq: 4,
             target: SourceRef::Cells { sheet: Sheet(0, 1), areas: vec![Area(at, at)] },
@@ -470,10 +613,21 @@ mod tests {
             item: None,
         };
         writer.selected(&selection);
-        let text = store.read().unwrap();
-        assert_eq!(text.lines().count(), 8, "the unchanged drafts and the session setting add no line");
+        assert_eq!(store.text(Slot::Current), None, "moving the selection alone writes nothing");
+        writer.committed(&enter(1, 1, 0, at, "5"), stamp(1, 1));
+        assert!(!writer.pristine());
+        writer.ran(&Operation::CopyCells { workbook: WorkbookId(1), copy: 1, from: Area(at, at) }, stamp(1, 1));
+        writer.ran(&Operation::SetMacroSecurity(calc_skin::MacroSecurity::Off), stamp(1, 1));
+        writer.committed(&enter(2, 1, 1, Key(0, 1, 3, 2), "=B2*2"), stamp(1, 2));
+        writer.ran(&Operation::Undo, stamp(1, 3));
+        writer.drafts(vec![Draft { at, text: "=SU".into() }], stamp(1, 3));
+        writer.drafts(vec![Draft { at, text: "=SUM(".into() }], stamp(1, 3));
+        writer.drafts(vec![Draft { at, text: "=SUM(".into() }], stamp(1, 3));
+        let text = current(&store);
+        assert_eq!(text.lines().count(), 8, "a header, the selection, four steps and two draft records");
         let recovered = Recovered::read(&text).unwrap();
         assert_eq!(recovered.base, Base::Blank);
+        assert_eq!(recovered.opened, Stamp { calc: CalcGeneration(0), ..stamp(1, 0) });
         assert_eq!(recovered.entries.len(), 4);
         assert_eq!(recovered.committed(), 3, "Copy is replayed and is not a change to count");
         assert_eq!(recovered.drafts, vec![Draft { at, text: "=SUM(".into() }]);
@@ -481,25 +635,30 @@ mod tests {
         assert_eq!(recovered.summary(), "Unsaved edits recovered (3 committed changes, 1 held draft)");
         assert_eq!(recovered.lines(), ["Enter 5 at B2", "Copy", "Enter =B2*2 at B3", "Undo", "Draft at B2: =SUM("]);
         assert_eq!(recovered.last_command(), 2);
+        // A draft alone is worth recovering; a draft emptied again is not.
+        let store = Rc::new(MemoryStore::default());
+        let mut writer = Writer::new(store.clone());
+        writer.drafts(vec![Draft { at, text: "=A1".into() }], stamp(1, 0));
+        assert_eq!(Recovered::read(&current(&store)).unwrap().summary(), "Unsaved edits recovered (0 committed changes, 1 held draft)");
+        writer.drafts(Vec::new(), stamp(1, 0));
+        assert_eq!(Recovered::read(&current(&store)), None);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_plan_moves_the_steps_to_the_reopened_workbook_and_keeps_their_revisions() {
-        let store = Rc::new(Memory::default());
+        let store = Rc::new(MemoryStore::default());
         let mut writer = Writer::new(store.clone());
         let at = Key(0, 1, 1, 1);
-        writer.opened(Base::File { name: "Budget.xlsx".into(), bytes: 3 }, Some(&[1, 2, 3]), stamp(4, 0));
+        writer.opened("Budget.xlsx", &[1, 2, 3], stamp(4, 0));
+        assert_eq!(Recovered::read(&current(&store)), None, "an opened, unchanged workbook has nothing to recover");
         writer.committed(&enter(1, 4, 0, at, "5"), stamp(4, 1));
         writer.ran(&Operation::ToggleGridlines { workbook: WorkbookId(4), sheet: Sheet(0, 1) }, stamp(4, 1));
         writer.ran(&Operation::RunMacro { approval: 7 }, stamp(4, 2));
-        let recovered = Recovered::read(&store.read().unwrap()).unwrap();
-        let kept = Rc::new(RefCell::new(None));
-        store.base(Box::new({
-            let kept = kept.clone();
-            move |bytes| *kept.borrow_mut() = bytes
-        }));
-        assert_eq!(*kept.borrow(), Some(vec![1, 2, 3]));
+        let recovered = Recovered::read(&current(&store)).unwrap();
+        let Base::File { name, bytes: 3, key } = &recovered.base else { panic!("a file base") };
+        assert_eq!((name.as_str(), key.as_str()), ("Budget.xlsx", base_key(&[1, 2, 3]).as_str()));
+        assert_eq!(store.bases(), vec![key.clone()]);
         let plan = recovered.plan(stamp(2, 0));
         let Step::Commit(batch) = &plan[0].step else { panic!("a commit") };
         assert_eq!((batch.workbook, batch.base, batch.selection_seq), (Some(WorkbookId(2)), Some(Revision(0)), None));
@@ -508,18 +667,23 @@ mod tests {
         assert_eq!(plan[1].step, Step::Run(Operation::ToggleGridlines { workbook: WorkbookId(2), sheet: Sheet(0, 1) }));
         assert_eq!(plan[2].step, Step::Unreplayable { what: "Macro run".into() });
         assert_eq!(recovered.lines()[2], "Macro run (cannot be replayed)");
+        // The restored session's journal holds the replayed steps on the reopened workbook.
+        let (text, lines) = recovered.rewritten(stamp(2, 0), 2);
+        assert_eq!(lines, 3);
+        let again = Recovered::read(&text).unwrap();
+        assert_eq!((again.opened, again.entries.len()), (stamp(2, 0), 2));
+        assert_eq!(again.plan(stamp(7, 0))[0].after, stamp(7, 1));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_torn_line_ends_the_journal_and_a_full_store_stops_it_once() {
-        let store = Rc::new(Memory::default());
+        let store = Rc::new(MemoryStore::default());
         let mut writer = Writer::new(store.clone());
         let at = Key(0, 1, 1, 1);
-        writer.opened(Base::Blank, None, stamp(1, 0));
         writer.committed(&enter(1, 1, 0, at, "5"), stamp(1, 1));
         writer.committed(&enter(2, 1, 1, at, "6"), stamp(1, 2));
-        let text = store.read().unwrap();
+        let text = current(&store);
         let torn = &text[..text.len() - 20];
         assert_eq!(Recovered::read(torn).unwrap().entries.len(), 1, "the torn record alone is lost");
         assert_eq!(Recovered::read("{\"Opened\":{\"schema\":99"), None);
@@ -527,10 +691,39 @@ mod tests {
         store.full.set(true);
         writer.committed(&enter(3, 1, 2, at, "7"), stamp(1, 3));
         writer.committed(&enter(4, 1, 3, at, "8"), stamp(1, 4));
-        assert_eq!(writer.failure(), Some("The browser's storage is full"));
-        assert_eq!(Recovered::read(&store.read().unwrap()).unwrap().entries.len(), 2);
-        writer.clear();
-        assert_eq!(store.read(), None);
-        assert_eq!(Outcome::Exact { committed: 2, drafts: 1 }.text(), "Restored 2 committed changes and 1 held drafts.");
+        assert_eq!(writer.failure(), Some("The store is full"));
+        assert_eq!(Recovered::read(&current(&store)).unwrap().entries.len(), 2);
+        assert_eq!(Outcome::Exact { committed: 2, drafts: 1 }.text(), "Restored 2 committed changes and 1 held draft.");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_new_session_sets_the_last_journal_aside_and_keeps_only_bytes_still_named() {
+        let store = Rc::new(MemoryStore::default());
+        let at = Key(0, 1, 1, 1);
+        assert_eq!(park(store.as_ref()), None);
+        // A session on a file ends abnormally with one change.
+        let mut first = Writer::new(store.clone());
+        first.opened("Budget.xlsx", b"budget", stamp(2, 0));
+        first.committed(&enter(1, 2, 0, at, "5"), stamp(2, 1));
+        let recovered = park(store.as_ref()).unwrap();
+        assert_eq!(recovered.entries.len(), 1);
+        assert_eq!(store.text(Slot::Current), None);
+        assert!(store.text(Slot::Recovered).is_some());
+        // The next session ignores the offer, opens another file and changes nothing: its
+        // bytes go, the offer and its bytes stay.
+        let mut second = Writer::new(store.clone());
+        second.opened("Other.xlsx", b"other", stamp(2, 0));
+        assert_eq!(store.bases().len(), 2);
+        assert_eq!(park(store.as_ref()), Some(recovered.clone()));
+        assert_eq!(store.bases(), vec![base_key(b"budget")]);
+        // Newer lost work replaces an offer that was never decided.
+        let mut third = Writer::new(store.clone());
+        third.committed(&enter(1, 1, 0, at, "9"), stamp(1, 1));
+        let newer = park(store.as_ref()).unwrap();
+        assert_eq!(newer.base, Base::Blank);
+        assert!(store.bases().is_empty());
+        discard(store.as_ref());
+        assert_eq!(park(store.as_ref()), None);
     }
 }

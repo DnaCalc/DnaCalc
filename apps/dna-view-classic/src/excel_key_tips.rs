@@ -142,6 +142,9 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     command("H I I", "Insert Cells", dna_kit::dialogs::insert_delete::INSERT_CELLS),
     group("H D", "Delete"),
     command("H D D", "Delete Cells", dna_kit::dialogs::insert_delete::DELETE_CELLS),
+    group("H F D", "Find and Select"),
+    command("H F D G", "Go To", dna_kit::dialogs::go_to::GO_TO),
+    command("H F D S", "Go To Special", dna_kit::dialogs::go_to::GO_TO_SPECIAL),
     // Excel 2003 menu accelerators are accepted alongside the Deck's displayed paths.
     KeyTip {
         hidden: true,

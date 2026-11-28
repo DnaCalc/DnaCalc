@@ -3537,3 +3537,82 @@ fn insert_and_delete_shift_cells_rows_and_columns_and_rewrite_references() {
     });
     assert!(matches!(operator.commit(stale), Err(Refusal::Conflict { .. })));
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn go_to_special_finds_cells_by_kind_in_the_selection_or_on_the_sheet() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |first: (u32, u32), last: (u32, u32)| Area(key(first.0, first.1), key(last.0, last.1));
+    operator.commit(batch(1, vec![
+        enter(key(1, 1), "Region"), enter(key(1, 2), "Amount"),
+        enter(key(2, 1), "West"), enter(key(2, 2), "10"),
+        enter(key(3, 1), "East"), enter(key(3, 2), "=B2*2"),
+        enter(key(4, 2), "=1/0"),
+        enter(key(6, 4), "TRUE"),
+    ])).unwrap();
+    while host.advance() {}
+    let cell = area((2, 2), (2, 2));
+    let find = |selected: Area, active: Key, kind| {
+        let request = query::SpecialCellsOf { areas: vec![selected], active, kind };
+        operator.ask(request.request(), BUDGET).map(|answer| query::SpecialCellsOf::decode(answer).unwrap().body)
+    };
+    // One selected cell searches the used range.
+    let constants = find(cell, key(2, 2), SpecialCells::Constants(ValueKinds::ALL)).unwrap();
+    assert_eq!(constants.areas, vec![area((1, 1), (2, 2)), area((3, 1), (3, 1)), area((6, 4), (6, 4))]);
+    assert_eq!(constants.active, key(2, 2), "the active cell stays when the result holds it");
+    let text = ValueKinds { numbers: false, text: true, logicals: false, errors: false };
+    assert_eq!(find(cell, key(2, 2), SpecialCells::Constants(text)).unwrap(), SpecialCellsFound {
+        areas: vec![area((1, 1), (1, 2)), area((2, 1), (3, 1))],
+        active: key(1, 1),
+    });
+    let logicals = ValueKinds { numbers: false, text: false, logicals: true, errors: false };
+    assert_eq!(find(cell, key(2, 2), SpecialCells::Constants(logicals)).unwrap().areas, vec![area((6, 4), (6, 4))]);
+    assert_eq!(find(cell, key(2, 2), SpecialCells::Formulas(ValueKinds::ALL)).unwrap().areas, vec![area((3, 2), (4, 2))]);
+    let errors = ValueKinds { numbers: false, text: false, logicals: false, errors: true };
+    assert_eq!(find(cell, key(2, 2), SpecialCells::Formulas(errors)).unwrap().areas, vec![area((4, 2), (4, 2))]);
+    // A selection of several cells searches itself.
+    assert_eq!(
+        find(area((1, 1), (2, 1)), key(1, 1), SpecialCells::Constants(ValueKinds::ALL)).unwrap().areas,
+        vec![area((1, 1), (2, 1))]
+    );
+    assert_eq!(
+        find(area((1, 1), (6, 4)), key(1, 1), SpecialCells::Blanks).unwrap().areas,
+        vec![area((1, 3), (4, 4)), area((4, 1), (4, 1)), area((5, 1), (5, 4)), area((6, 1), (6, 3))]
+    );
+    assert_eq!(find(cell, key(2, 2), SpecialCells::CurrentRegion).unwrap().areas, vec![area((1, 1), (4, 2))]);
+    assert_eq!(find(cell, key(2, 2), SpecialCells::LastCell).unwrap(), SpecialCellsFound {
+        areas: vec![area((6, 4), (6, 4))],
+        active: key(6, 4),
+    });
+    // Excel's alert when nothing is of the kind.
+    for kind in [SpecialCells::Notes, SpecialCells::CurrentArray, SpecialCells::DataValidation { same: false }] {
+        assert_eq!(find(cell, key(2, 2), kind), Err(Refusal::Excel { reason: "No cells were found.".into() }), "{kind:?}");
+    }
+    for kind in [SpecialCells::Objects, SpecialCells::RowDifferences, SpecialCells::Precedents { all_levels: false }] {
+        assert!(matches!(find(cell, key(2, 2), kind), Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"), "{kind:?}");
+    }
+
+    // Visible cells only leaves hidden rows and columns out of the selection.
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(2, stamp, ModelChange::SetRowsHidden { sheet, bands: vec![(3, 3)], hidden: true })).unwrap();
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(3, stamp, ModelChange::SetColumnsHidden { sheet, bands: vec![(2, 2)], hidden: true })).unwrap();
+    assert_eq!(
+        find(area((1, 1), (4, 3)), key(1, 1), SpecialCells::VisibleCellsOnly).unwrap().areas,
+        vec![area((1, 1), (2, 1)), area((1, 3), (2, 3)), area((4, 1), (4, 1)), area((4, 3), (4, 3))]
+    );
+    // Data validation: every validated cell, or the active cell's rule.
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(4, stamp, ModelChange::SetValidation {
+        selected: area((8, 1), (9, 1)),
+        settings: ValidationSettings::List { source: "a,b".into() },
+    })).unwrap();
+    assert_eq!(find(cell, key(2, 2), SpecialCells::DataValidation { same: false }).unwrap().areas, vec![area((8, 1), (9, 1))]);
+    assert_eq!(
+        find(area((8, 1), (8, 1)), key(8, 1), SpecialCells::DataValidation { same: true }).unwrap().areas,
+        vec![area((8, 1), (9, 1))]
+    );
+    assert_eq!(find(cell, key(2, 2), SpecialCells::DataValidation { same: true }), Err(Refusal::Excel { reason: "No cells were found.".into() }));
+}

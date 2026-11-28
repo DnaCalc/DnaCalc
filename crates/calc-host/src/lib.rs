@@ -131,6 +131,7 @@ pub use outline::OutlineChange;
 mod filter;
 mod format;
 mod format_edges;
+pub use filter::current_region;
 pub use filter::{
     AutoFilter, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, filter_values,
     filter_values_for, prepare_filter_toggle,

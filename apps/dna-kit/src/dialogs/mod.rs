@@ -2,6 +2,7 @@
 
 pub mod axis_size;
 pub mod format_cells;
+pub mod go_to;
 pub mod insert_delete;
 pub mod number_format;
 
@@ -16,6 +17,8 @@ pub const FAMILIES: &[&Family] = &[
     &axis_size::COLUMNS,
     &insert_delete::INSERT_FAMILY,
     &insert_delete::DELETE_FAMILY,
+    &go_to::FAMILY,
+    &go_to::SPECIAL_FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

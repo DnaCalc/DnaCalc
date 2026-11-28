@@ -28,6 +28,8 @@ pub static ROWS: Family = Family {
     press: Family::unlinked,
     custom: Family::no_custom,
     commit: |state, target| commit(state, target, true),
+    follow: Family::no_follow,
+    done: Family::no_done,
 };
 
 pub static COLUMNS: Family = Family {
@@ -47,6 +49,8 @@ pub static COLUMNS: Family = Family {
     press: Family::unlinked,
     custom: Family::no_custom,
     commit: |state, target| commit(state, target, false),
+    follow: Family::no_follow,
+    done: Family::no_done,
 };
 
 const SIZE: FieldId = "size";

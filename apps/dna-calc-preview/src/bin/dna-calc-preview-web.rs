@@ -1,4 +1,8 @@
 #[cfg(target_arch = "wasm32")]
+#[path = "../recovery_store.rs"]
+mod recovery_store;
+
+#[cfg(target_arch = "wasm32")]
 mod browser {
     use calc_skin::{Packet, Refusal, ViewId, decode};
     use dna_kit::Session;
@@ -50,6 +54,12 @@ mod browser {
                     }
                 }
             });
+            // The crash-recovery journal lives in this browser, never in a workbook file.
+            if let Some(store) = crate::recovery_store::browser_store() {
+                dna_kit::recovery::attach(state, store);
+            }
+            // The test probe can stop the workbook worker, as a crash would.
+            let _ = js_sys::Reflect::set(&window, &JsValue::from_str("__dnaWorker"), &worker);
             let receive = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
                 let data = event.data();
                 let (control, bytes) = if js_sys::Array::is_array(&data) {
@@ -72,6 +82,7 @@ mod browser {
             receive.forget();
             let fault = Closure::<dyn FnMut(ErrorEvent)>::new(move |event: ErrorEvent| {
                 state.refuse(Refusal::Transport(event.message()));
+                dna_kit::recovery::engine_stopped(state);
             });
             worker.set_onerror(Some(fault.as_ref().unchecked_ref()));
             fault.forget();

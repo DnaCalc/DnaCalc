@@ -126,7 +126,7 @@ enum Pending {
     Select { client_seq: u64 },
     Preview,
     Commit { edit: bool },
-    Run { notice: Option<String> },
+    Run { notice: Option<String>, operation: Operation },
     Resolve,
     Navigate,
     Complete(Box<dyn FnOnce(Result<WorkbookReply, Refusal>)>),
@@ -134,6 +134,14 @@ enum Pending {
 
 struct Slot {
     id: Option<WatchId>,
+}
+
+/// A change the workbook accepted, for the crash-recovery journal.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Accepted {
+    Opened { name: String, bytes: Vec<u8>, at: Stamp },
+    Committed(Batch, Stamp),
+    Ran(Operation, Stamp),
 }
 
 #[derive(Default)]
@@ -156,6 +164,9 @@ pub struct Client {
     look_offer: Option<LookOffer>,
     macro_views: Vec<ViewRequest>,
     completions: Vec<Box<dyn FnOnce()>>,
+    /// The workbook file whose open is in flight.
+    opening: Option<(String, Vec<u8>)>,
+    accepted: Vec<Accepted>,
 }
 
 impl Client {
@@ -262,6 +273,98 @@ impl Client {
     /// Invoke completions after releasing the client borrow so a callback can send another request.
     pub fn take_completions(&mut self) -> Vec<Box<dyn FnOnce()>> {
         std::mem::take(&mut self.completions)
+    }
+
+    /// Asks once and gives the typed answer to `complete`. A dialog's OK uses this where its
+    /// outcome is read from the workbook, as Go To Special's is.
+    pub fn ask<Q: Query>(&mut self, query: Q, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static) {
+        let request = WorkbookRequest::Ask { query: query.request(), budget: PAGE_BUDGET };
+        self.complete(request, move |reply| {
+            complete(reply.and_then(|reply| match reply {
+                WorkbookReply::Answer(answer) => Q::decode(answer),
+                _ => Err(Refusal::Transport("Unexpected workbook reply".into())),
+            }))
+        });
+    }
+
+    /// What the workbook accepted since the last call, in order.
+    pub fn take_accepted(&mut self) -> Vec<Accepted> {
+        std::mem::take(&mut self.accepted)
+    }
+
+    /// The text typed and not committed: the active draft and the held ones.
+    pub fn drafts(&self) -> Vec<(Key, String)> {
+        self.held
+            .values()
+            .chain(self.edit.as_ref())
+            .filter(|draft| draft.text != draft.original)
+            .map(|draft| (draft.at, draft.text.clone()))
+            .collect()
+    }
+
+    /// Sends a recorded step again for a recovery. It keeps its command identity, so a
+    /// workbook that already holds it answers without applying it twice, and it is not
+    /// recorded as a new change.
+    pub fn replay(
+        &mut self,
+        step: crate::journal::Step,
+        complete: impl FnOnce(Result<Stamp, Refusal>) + 'static,
+    ) {
+        let request = match step {
+            crate::journal::Step::Commit(batch) => {
+                if let Ok(serial) = batch.id.parse::<u64>() {
+                    self.next_batch = self.next_batch.max(serial);
+                }
+                WorkbookRequest::Commit(batch)
+            }
+            crate::journal::Step::Run(operation) => WorkbookRequest::Run(operation),
+            crate::journal::Step::Unreplayable { what } => {
+                self.completions.push(Box::new(move || {
+                    complete(Err(Refusal::Invalid { reason: format!("{what} cannot be replayed") }))
+                }));
+                return;
+            }
+        };
+        self.complete(request, move |reply| {
+            complete(reply.and_then(|reply| match reply {
+                WorkbookReply::Stamp(stamp) => Ok(stamp),
+                _ => Err(Refusal::Transport("Unexpected workbook reply".into())),
+            }))
+        });
+    }
+
+    /// Opens the workbook a recovery replays onto. The journal it came from stays.
+    pub fn reopen(&mut self, name: String, bytes: Vec<u8>, complete: impl FnOnce(Result<Stamp, Refusal>) + 'static) {
+        self.edit = None;
+        self.seam = None;
+        self.send(
+            WorkbookRequest::Open { name },
+            Some(bytes),
+            Pending::Complete(Box::new(move |reply| {
+                complete(reply.and_then(|reply| match reply {
+                    WorkbookReply::Stamp(stamp) => Ok(stamp),
+                    _ => Err(Refusal::Transport("Unexpected workbook reply".into())),
+                }))
+            })),
+        );
+    }
+
+    /// Puts recovered text back as held drafts. Nothing is applied: each waits to be resumed.
+    pub fn restore_drafts(&mut self, drafts: Vec<(Key, String)>) -> Changes {
+        let Some(stamp) = self.stamp() else {
+            return Changes::default();
+        };
+        for (at, text) in drafts {
+            self.held.insert(at, EditSession {
+                at,
+                text,
+                mode: InputMode::Edit,
+                workbook: stamp.workbook,
+                base: stamp.model,
+                original: String::new(),
+            });
+        }
+        Changes { edit: true, ..Changes::default() }
     }
 
     pub fn take_macro_views(&mut self) -> Vec<ViewRequest> {
@@ -666,9 +769,9 @@ impl Client {
     /// ("Undid · Entered Sheet1!B2").
     pub fn run(&mut self, operation: Operation, notice: Option<String>) {
         self.send(
-            WorkbookRequest::Run(operation),
+            WorkbookRequest::Run(operation.clone()),
             None,
-            Pending::Run { notice },
+            Pending::Run { notice, operation },
         );
     }
 
@@ -676,6 +779,7 @@ impl Client {
         if self.edit.is_some() || !matches!(self.seam(), Seam::Idle) {
             return self.say("Finish or cancel the cell edit before opening a workbook.");
         }
+        self.opening = Some((name.clone(), bytes.clone()));
         self.send(WorkbookRequest::Open { name }, Some(bytes), Pending::Open);
         Changes::default()
     }
@@ -819,8 +923,10 @@ impl Client {
                 changes
             }
             (Pending::Preview, result) => self.previewed(result),
-            (Pending::Commit { edit }, Ok(WorkbookReply::Stamp(_))) => {
-                self.seam = None;
+            (Pending::Commit { edit }, Ok(WorkbookReply::Stamp(stamp))) => {
+                if let Some((_, batch, _)) = self.seam.take() {
+                    self.accepted.push(Accepted::Committed(batch, stamp));
+                }
                 let mut changes = self.say("");
                 changes.seam = true;
                 changes.edit = edit && self.edit.take().is_some();
@@ -834,7 +940,8 @@ impl Client {
                 changes.seam = true;
                 changes
             }
-            (Pending::Run { notice }, Ok(WorkbookReply::Stamp(_))) => {
+            (Pending::Run { notice, operation }, Ok(WorkbookReply::Stamp(stamp))) => {
+                self.accepted.push(Accepted::Ran(operation, stamp));
                 self.say(notice.unwrap_or_default())
             }
             (Pending::Resolve, Ok(WorkbookReply::Answer(answer))) => {
@@ -846,7 +953,16 @@ impl Client {
                     Err(reason) => self.refuse(reason),
                 }
             }
-            (Pending::Open, Ok(WorkbookReply::Stamp(_))) => self.say(""),
+            (Pending::Open, Ok(WorkbookReply::Stamp(stamp))) => {
+                if let Some((name, bytes)) = self.opening.take() {
+                    self.accepted.push(Accepted::Opened { name, bytes, at: stamp });
+                }
+                self.say("")
+            }
+            (Pending::Open, Err(reason)) => {
+                self.opening = None;
+                self.refuse(reason)
+            }
             (Pending::Select { .. } | Pending::Navigate, Ok(_)) => Changes::default(),
             (_, Err(reason)) => self.refuse(reason),
             (_, Ok(_)) => self.refuse(Refusal::Transport("Unexpected workbook reply".into())),

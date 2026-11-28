@@ -156,6 +156,10 @@ query!(
     CellFormatFor { areas: Vec<Area>, active: Key } => crate::CellFormatFacts,
     |q: &CellFormatFor| WorkbookQuery::CellFormat { areas: q.areas.clone(), active: q.active });
 query!(
+    /// What Go To Special selects.
+    SpecialCellsOf { areas: Vec<Area>, active: Key, kind: crate::SpecialCells } => crate::SpecialCellsFound,
+    |q: &SpecialCellsOf| WorkbookQuery::SpecialCells { areas: q.areas.clone(), active: q.active, kind: q.kind });
+query!(
     /// The Number tab's Sample for a format code that is not applied yet.
     FormatSampleFor { at: Key, number_format: String } => crate::FormatSample,
     |q: &FormatSampleFor| WorkbookQuery::FormatSample { at: q.at, number_format: q.number_format.clone() });

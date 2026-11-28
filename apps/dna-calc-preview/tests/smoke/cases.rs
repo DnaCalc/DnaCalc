@@ -2703,9 +2703,439 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Inspection left all workbook formulas untouched", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
+    // new case in the suite above does not move them; DIALOG_CASES counts them.
+    Case {
+        name: "Classic Format Cells composes a number format with its Sample and commits one edit",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "1234.5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "1234.5")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e009}1\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Count("[data-dialog='format-cells'] [role='tab']", 6)),
+            Action::Wait(Check::Attr("[data-dialog-tab='number']", "aria-selected", "true")),
+            Action::Wait(Check::Text("format-sample", "1234.5")),
+            Action::Choose("[data-field='number.category']", "Number"),
+            Action::Wait(Check::Text("format-sample", "1234.50")),
+            Action::Click("[data-field='number.separator']"),
+            Action::Wait(Check::Text("format-sample", "1,234.50")),
+            Action::Choose("[data-field='number.negative']", "parentheses"),
+            Action::Wait(Check::Js(
+                "the options compose Excel's code",
+                "window.__dnaProbe().dialog.fields['number.code'] === '#,##0.00_);(#,##0.00)'",
+            )),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js(
+                "the grid shows the cell under the new format",
+                "document.querySelector('[data-cell=B2]').textContent.trim() === '1,234.50'",
+            )),
+        ],
+        checks: &[
+            Check::Js("the entry and the format are two edits", "window.__dnaProbe().stamp.model === 2"),
+            Check::Js("the dialog is closed", "window.__dnaProbe().dialog === null"),
+        ],
+    },
+    Case {
+        name: "Classic Format Cells is undone in one step and keeps the cell's entry",
+        actions: &[
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "1234.5")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "1234.5"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "literal"),
+        ],
+    },
+    Case {
+        name: "Classic Format Cells follows Excel's dialog keys: tabs, access keys, Escape and Enter",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hoe"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::KeyChord("\u{e009}", "\u{e00f}"),
+            Action::Wait(Check::Attr("[data-dialog-tab='alignment']", "aria-selected", "true")),
+            Action::Wait(Check::Rendered("[data-dialog-panel='alignment']", true)),
+            Action::Wait(Check::Rendered("[data-dialog-panel='number']", false)),
+            Action::KeyChord("\u{e00a}", "w"),
+            Action::Wait(Check::Js(
+                "Alt+W sets Wrap text and moves to it",
+                "window.__dnaProbe().dialog.fields['align.wrap'] === true && document.activeElement.dataset.field === 'align.wrap'",
+            )),
+            Action::Wait(Check::Js(
+                "Wrap text disables Shrink to fit",
+                "document.querySelector(\"[data-field='align.shrink']\").disabled",
+            )),
+            Action::Keys("[data-field='align.wrap']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js("Escape changed nothing", "window.__dnaProbe().stamp.model === 0")),
+            Action::Keys("grid", "\u{e009}1\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Attr("[data-dialog-tab='alignment']", "aria-selected", "true")),
+            Action::Wait(Check::Js(
+                "the cancelled change is gone",
+                "window.__dnaProbe().dialog.fields['align.wrap'] === false",
+            )),
+            Action::KeyChord("\u{e00a}", "w"),
+            Action::Keys("[data-field='align.wrap']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js("Enter committed one edit", "window.__dnaProbe().stamp.model === 1")),
+            Action::Keys("grid", "\u{e009}1\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+        ],
+        checks: &[
+            Check::Js(
+                "Wrap text reads back from the workbook",
+                "window.__dnaProbe().dialog.fields['align.wrap'] === true",
+            ),
+            Check::Attr("[data-dialog-tab='alignment']", "aria-selected", "true"),
+        ],
+    },
+    Case {
+        name: "Classic Format Cells draws an outline from the Border tab and fills from the Fill tab in one edit",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}wvg"),
+            Action::Wait(Check::Rendered("[class~='dna-sheet-gridlines-hidden']", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e008}\u{e014}\u{e015}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e009}\u{e008}f\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Attr("[data-dialog-tab='font']", "aria-selected", "true")),
+            Action::Into("[data-field='font.style']", "Bold"),
+            Action::Click("[data-dialog-tab='border']"),
+            Action::Wait(Check::Rendered("[data-dialog-panel='border']", true)),
+            Action::Click("[data-field='border.preset-outline']"),
+            Action::Wait(Check::Attr("[data-field='border.left']", "aria-pressed", "true")),
+            Action::Wait(Check::Attr("[data-field='border.inside-vertical']", "aria-pressed", "false")),
+            Action::Click("[data-dialog-tab='fill']"),
+            Action::Choose("[data-field='fill.color']", "FFFF00"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js(
+                "the outline is drawn and the inside edges are not",
+                r#"(() => {
+                    const style = cell => getComputedStyle(document.querySelector(`[data-cell=${cell}]`));
+                    return style('B1').borderBottomColor !== 'rgba(0, 0, 0, 0)'
+                        && style('A2').borderRightColor !== 'rgba(0, 0, 0, 0)'
+                        && style('C3').borderRightColor !== 'rgba(0, 0, 0, 0)'
+                        && style('C3').borderBottomColor !== 'rgba(0, 0, 0, 0)'
+                        && style('B2').borderRightColor === 'rgba(0, 0, 0, 0)'
+                        && style('B2').borderBottomColor === 'rgba(0, 0, 0, 0)';
+                })()"#,
+            )),
+            Action::Keys("grid", "\u{e009}1\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+        ],
+        checks: &[
+            Check::Js("one edit carried the three tabs", "window.__dnaProbe().stamp.model === 1"),
+            Check::Js(
+                "the font, the borders and the fill read back from the workbook",
+                r#"(() => {
+                    const fields = window.__dnaProbe().dialog.fields;
+                    return fields['font.style'] === 'Bold' && fields['border.top'] === 'thin:auto'
+                        && fields['border.inside-horizontal'] === 'none' && fields['fill.color'] === 'FFFF00'
+                        && fields['fill.pattern'] === 'solid';
+                })()"#,
+            ),
+            Check::Attr("[data-dialog-tab='fill']", "aria-selected", "true"),
+        ],
+    },
+    Case {
+        name: "Classic Format Cells keeps an entry it cannot accept and says why",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfn"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Attr("[data-dialog-tab='font']", "aria-selected", "true")),
+            Action::Into("[data-field='font.size']", "500"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("dialog-message", "Font size must be between 1 and 409 points.")),
+        ],
+        checks: &[
+            Check::Rendered("[data-dialog='format-cells']", true),
+            Check::Js("nothing was committed", "window.__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Row Height and Column Width open on the shared size and resize the selection",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hoh"),
+            Action::Wait(Check::Rendered("[data-dialog='row-height'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js(
+                "the box holds the row's height",
+                "Number(document.querySelector(\"[data-field='size']\").value) > 0",
+            )),
+            Action::Into("[data-field='size']", "45"),
+            Action::Keys("[data-field='size']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js(
+                "row 2 is taller than row 3",
+                r#"(() => {
+                    const height = cell => document.querySelector(`[data-cell=${cell}]`).getBoundingClientRect().height;
+                    return height('B2') > height('B3') * 2;
+                })()"#,
+            )),
+            Action::Keys("grid", "\u{e03a}how"),
+            Action::Wait(Check::Rendered("[data-dialog='column-width'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='size']", "8.43")),
+            Action::Into("[data-field='size']", "300"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("dialog-message", "Column width must be between 0 and 255.")),
+            Action::Into("[data-field='size']", "25"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js(
+                "column B is wider than column C",
+                r#"(() => {
+                    const width = cell => document.querySelector(`[data-cell=${cell}]`).getBoundingClientRect().width;
+                    return width('B2') > width('C2') * 2;
+                })()"#,
+            )),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Js(
+                "two Undos return both sizes",
+                r#"(() => {
+                    const box = cell => document.querySelector(`[data-cell=${cell}]`).getBoundingClientRect();
+                    return Math.abs(box('B2').height - box('B3').height) < 1 && Math.abs(box('B2').width - box('C2').width) < 1;
+                })()"#,
+            )),
+        ],
+        checks: &[Check::Js("the two sizes were two edits, both undone", "window.__dnaProbe().dialog === null")],
+    },
+    Case {
+        name: "Classic Insert and Delete ask how to shift and move the cells below",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "2")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e03a}hii"),
+            Action::Wait(Check::Rendered("[data-dialog='insert'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Count("[data-dialog='insert'] input[type='radio']", 4)),
+            Action::Wait(Check::Js(
+                "a single cell defaults to Shift cells down",
+                "window.__dnaProbe().dialog.fields.shift === 'down'",
+            )),
+            Action::KeyChord("\u{e00a}", "i"),
+            Action::Wait(Check::Js(
+                "Alt+I chooses Shift cells right",
+                "window.__dnaProbe().dialog.fields.shift === 'right'",
+            )),
+            Action::KeyChord("\u{e00a}", "d"),
+            Action::Wait(Check::Js(
+                "Alt+D chooses Shift cells down",
+                "window.__dnaProbe().dialog.fields.shift === 'down'",
+            )),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Text("[data-cell=A3]", "2")),
+            Action::Wait(Check::Text("[data-cell=A2]", "")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e009}-\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='delete'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js(
+                "Delete defaults to Shift cells up",
+                "window.__dnaProbe().dialog.fields.shift === 'up'",
+            )),
+            Action::Click("[data-field='shift'] [value='row']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Text("[data-cell=A2]", "2")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "1"),
+            Check::Text("[data-cell=A3]", ""),
+            Check::Js("two entries, one insert and one delete", "window.__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    // Durable recovery (lane m3d): the journal survives the page and the workbook worker.
+    Case {
+        name: "Classic offers the lost session after a reload and restores its steps and its draft",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Absent("[data-dnacalc='recovery-bar']")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "5")),
+            Action::Into("formula-bar", "=B2*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "10")),
+            Action::Click("[data-cell=D5]"),
+            Action::Into("formula-bar", "=SUM(B2:"),
+            Action::Wait(Check::Js("the draft is open", "window.__dnaProbe().draft === '=SUM(B2:'")),
+            Action::Reload,
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Text(
+                "recovery-summary",
+                "Unsaved edits recovered (2 committed changes, 1 held draft)",
+            )),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Click("[data-command='recovery.inspect']"),
+            Action::Wait(Check::Count("[data-dnacalc='recovery-diff'] li", 3)),
+            Action::Wait(Check::TextContains("recovery-diff", "Draft at D5: =SUM(B2:")),
+            Action::Click("[data-command='recovery.restore']"),
+            Action::Wait(Check::Text(
+                "recovery-outcome-text",
+                "Restored 2 committed changes and 1 held draft.",
+            )),
+            Action::Wait(Check::Text("[data-cell=B3]", "10")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "5"),
+            Check::Attr("[data-cell=B3]", "data-provenance", "calculated"),
+            Check::Text("[data-cell=D5]", ""),
+            Check::Absent("[data-dnacalc='recovery-bar']"),
+            Check::Js(
+                "the workbook is at the revision it had and the draft is held, not applied",
+                "window.__dnaProbe().stamp.model === 2 && window.__dnaProbe().held === 1 && window.__dnaProbe().draft === null",
+            ),
+        ],
+    },
+    Case {
+        name: "Classic keeps Undo across the recovery and forgets a discarded journal",
+        actions: &[
+            Action::Click("[data-command='recovery.dismiss']"),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "")),
+            Action::Reload,
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Text(
+                "recovery-summary",
+                "Unsaved edits recovered (3 committed changes, 1 held draft)",
+            )),
+            Action::Click("[data-command='recovery.discard']"),
+            Action::Wait(Check::Absent("[data-dnacalc='recovery-bar']")),
+            Action::Reload,
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Js("the page has started", "window.__dnaProbe().stamp !== null")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='recovery-bar']"),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Js("nothing is offered", "window.__dnaProbe().recovery.offer === null"),
+        ],
+    },
+    Case {
+        name: "Classic recovers what was committed when the workbook engine stops",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "41"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "41")),
+            Action::Into("formula-bar", "=B2+1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "42")),
+            Action::Wait(Check::Js(
+                "the worker is stopped as a crash stops it",
+                "(window.__dnaWorker.terminate(), window.__dnaWorker.dispatchEvent(new ErrorEvent('error', { message: 'The workbook worker stopped' })), true)",
+            )),
+            Action::Wait(Check::Text(
+                "recovery-summary",
+                "The workbook engine stopped. Unsaved edits recovered (2 committed changes, 0 held drafts)",
+            )),
+            Action::Click("[data-command='recovery.restore']"),
+            Action::Wait(Check::Text(
+                "recovery-outcome-text",
+                "Restored 2 committed changes and 0 held drafts.",
+            )),
+            Action::Wait(Check::Text("[data-cell=B3]", "42")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "41"),
+            Check::Attr("[data-cell=B3]", "data-provenance", "calculated"),
+            Check::Js(
+                "a new engine holds the two steps and takes new work",
+                "window.__dnaProbe().stamp.model === 2 && window.__dnaProbe().recovery.stopped === false",
+            ),
+        ],
+    },
+    Case {
+        name: "Classic Go To moves to a reference, lists where it was used from and opens Go To Special",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "label"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "label")),
+            Action::Click("[data-cell=C4]"),
+            Action::Keys("grid", "\u{e035}"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='go-to.reference']", "B9"),
+            Action::Keys("[data-field='go-to.reference']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Value("name-box", "B9")),
+            Action::Keys("grid", "\u{e009}g\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js(
+                "the list starts with where Go To was used from",
+                "document.querySelector(\"[data-field='go-to.list'] option\").value === 'Sheet1!$C$4'",
+            )),
+            Action::Click("[data-field='go-to.special']"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Count("[data-field='special.select'] input[type='radio']", 15)),
+            Action::Wait(Check::Js(
+                "Go To Special opens on Notes with the value kinds greyed",
+                "window.__dnaProbe().dialog.fields['special.select'] === 'notes' && document.querySelector(\"[data-field='special.numbers']\").disabled",
+            )),
+            Action::Click("[data-field='special.select'] [value='constants']"),
+            Action::Wait(Check::Js(
+                "Constants enables the value kinds",
+                "!document.querySelector(\"[data-field='special.numbers']\").disabled",
+            )),
+            Action::Click("[data-field='special.text']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Value("name-box", "A1"),
+            Check::Js(
+                "only the number constant is selected",
+                "document.querySelector('[data-cell=A2]').getAttribute('aria-selected') !== 'true'",
+            ),
+            Check::Js("Go To edits nothing", "window.__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    Case {
+        name: "Classic Go To Special says when no cells are of the kind and leaves the selection",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::TextContains("strip", "No cells were found.")),
+        ],
+        checks: &[
+            Check::Value("name-box", "B2"),
+            Check::Attr("[data-cell=B2]", "aria-selected", "true"),
+        ],
+    },
 ];
 
-const BEFORE_MAP: usize = PREVIEW_CASES.len() - 7;
+/// The dialog and recovery cases at the end of the suite.
+const DIALOG_CASES: usize = 12;
+const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
+const BEFORE_MAP: usize = DIALOGS - 7;
 
 const BORDER_RECTANGLE: &[Action] = &[
     Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
@@ -3147,8 +3577,71 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "map-inherited",
         start: BEFORE_MAP + 4,
-        end: PREVIEW_CASES.len(),
+        end: DIALOGS,
         core: 3,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-number",
+        start: DIALOGS,
+        end: DIALOGS + 2,
+        core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-keys",
+        start: DIALOGS + 2,
+        end: DIALOGS + 3,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-border-fill",
+        start: DIALOGS + 3,
+        end: DIALOGS + 4,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-alert",
+        start: DIALOGS + 4,
+        end: DIALOGS + 5,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-axis-size",
+        start: DIALOGS + 5,
+        end: DIALOGS + 6,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-insert-delete",
+        start: DIALOGS + 6,
+        end: DIALOGS + 7,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "recovery-reload",
+        start: DIALOGS + 7,
+        end: DIALOGS + 9,
+        core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "recovery-engine-stopped",
+        start: DIALOGS + 9,
+        end: DIALOGS + 10,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-go-to",
+        start: DIALOGS + 10,
+        end: DIALOGS + 12,
+        core: 2,
         setup: &[],
     },
 ];

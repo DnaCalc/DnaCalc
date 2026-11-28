@@ -8,6 +8,7 @@ pub mod live_tree;
 pub mod name_manager;
 pub mod page;
 pub mod paste_special;
+pub mod recovery;
 pub mod scenario_manager;
 pub mod session;
 pub mod sort_dialog;
