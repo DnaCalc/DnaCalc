@@ -258,7 +258,7 @@ sealed class OwnedExcel
         return visible;
     }
 
-    /// <summary>The full snapshot of host.ps1 Snapshot (add-ins, registered functions); start and idle only.</summary>
+    /// <summary>The full snapshot of host.ps1 Snapshot (add-ins, registered functions).</summary>
     public Dictionary<string, object> FullSnapshot()
     {
         dynamic a = App;
@@ -285,7 +285,7 @@ sealed class OwnedExcel
     public bool SnapshotDrifted()
     {
         var now = FullSnapshot();
-        foreach (var key in new[] { "AutomationSecurity", "Calculation", "Iteration", "EnableEvents", "DisplayAlerts", "com_addins", "addins", "registered_functions", "workbooks", "mtc_enabled", "mtc_mode" })
+        foreach (var key in new[] { "AutomationSecurity", "Calculation", "Iteration", "EnableEvents", "DisplayAlerts", "ScreenUpdating", "Interactive", "com_addins", "addins", "registered_functions", "workbooks", "mtc_enabled", "mtc_mode" })
             if (Json.Write(now[key]) != Json.Write(Snapshot0[key])) return true;
         return false;
     }

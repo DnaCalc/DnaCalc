@@ -163,6 +163,7 @@ static class Program
     /// <summary>Starts (or restarts) Excel. A failed start is final: no retry loop, the worker reports it and exits.</summary>
     static bool StartExcel(bool restart)
     {
+        VbaDirty = false;
         try
         {
             Launch++;
@@ -418,12 +419,13 @@ static class Program
             bool quick = vbaCase == null && Batches % 20 != 0;     // a VBA case always gets the full fingerprint
             var after = X.Fingerprint(quick);
             var expected = quick ? X.QuickBaseline() : X.Baseline;
+            bool snapshotDrifted = vbaCase != null && X.SnapshotDrifted();
             timing["fingerprint_ms"] = Math.Round(fpWatch.Elapsed.TotalMilliseconds, 3);
             LastVerified = DateTime.UtcNow.Ticks;
-            if (after != expected)
+            if (after != expected || snapshotDrifted)
             {
                 result["error"] = "fingerprint-drift-after";
-                result["detail"] = "expected " + expected + " got " + after;
+                result["detail"] = after != expected ? "expected " + expected + " got " + after : "VBA snapshot drift";
                 Send('R', Json.Write(result));
                 Recycle("drift after");
                 return;
@@ -433,7 +435,7 @@ static class Program
             timing["gc_pause_ms"] = Math.Round(GC.GetTotalPauseDuration().TotalMilliseconds - gcBefore, 3);
             result["timing"] = timing;
             Send('R', Json.Write(result));
-            if (VbaDirty) { VbaDirty = false; Recycle("VBA cleanup failed"); }
+            if (VbaDirty) Recycle("VBA cleanup failed");
         }
         catch (Exception e) when (e is RefusedFormulaException or RefusedVbaException)
         {
@@ -441,6 +443,7 @@ static class Program
             result["error"] = "refused";
             result["detail"] = e.Message;
             Send('R', Json.Write(result));
+            if (vbaWorkbook != null) Recycle("VBA case refused after preparation");
         }
         catch (Exception e)
         {
@@ -452,7 +455,7 @@ static class Program
             Send('R', Json.Write(result));
             LastVerified = 0;      // the broker's immediate retry must read the fingerprint before it runs
             if (dead) { X.Process?.Dispose(); X = null; StartExcel(true); }
-            else if (vbaCase != null || VbaDirty) { VbaDirty = false; Recycle("VBA case failed"); }
+            else if (vbaCase != null || VbaDirty) Recycle("VBA case failed");
             else
             {
                 // Not dead but failed: clear the scratch sheet; if that fails the instance is recycled.
