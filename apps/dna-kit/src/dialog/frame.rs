@@ -231,7 +231,7 @@ pub fn commands(view: &ViewId, session: Session, families: &'static [&'static Fa
         .collect();
     commands.push(ViewCommand::new(view, ACCEPT, "OK", &[], move |_| accept(session)));
     commands.push(ViewCommand::new(view, CANCEL, "Cancel", &[], move |_| {
-        close(session);
+        cancel(session);
         Ok(())
     }));
     commands
@@ -321,7 +321,7 @@ pub fn key(session: Session, input: &KeyInput, focus: Focus) -> KeyAction {
             let _ = accept(session);
         }
         KeyAction::Cancel => {
-            close(session);
+            cancel(session);
         }
         KeyAction::Show(tab) => host.state.update(|state| {
             if let Some(state) = state {
@@ -424,6 +424,14 @@ pub fn say(session: Session, message: String) {
             state.message = Some(message);
         }
     });
+}
+
+fn cancel(session: Session) {
+    if session.local::<Host>().family().is_some() && !matches!(session.seam(), Seam::Idle) {
+        session.cancel();
+    } else {
+        close(session);
+    }
 }
 
 /// Cancel. Returns whether a dialog was open.
@@ -640,12 +648,14 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
         }
         (!host.ready.get()).then(|| "Reading the selection…".to_owned())
     };
+    let accept_label = spec.accept;
+    let cancel_label = if accept_label.is_empty() { "Close" } else { "Cancel" };
     view! {
         <dialog class="dna-workbook-dialog dna-dialog" class:dna-dialog-docked=!family.modal node_ref=host.element
             data-dnacalc="dialog" data-dialog=family.id
             data-dna-action-field aria-labelledby="dna-dialog-title"
             data-dialog-ready=move || if host.ready.get() { "true" } else { "false" }
-            on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); close(session); }
+            on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); cancel(session); }
             on:keydown=keydown
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
             <h2 id="dna-dialog-title">{spec.title}</h2>
@@ -660,10 +670,12 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
                     {move || read(session, |state| state.message.clone()).flatten()}
                 </p>
                 <footer>
-                    <button type="submit" data-dnacalc="dialog-ok" data-command=ACCEPT
-                        disabled=move || !host.ready.get()>{spec.accept}</button>
+                    {(!accept_label.is_empty()).then(|| view! {
+                        <button type="submit" data-dnacalc="dialog-ok" data-command=ACCEPT
+                            disabled=move || !host.ready.get()>{accept_label}</button>
+                    })}
                     <button type="button" data-dnacalc="dialog-cancel" data-command=CANCEL
-                        on:click=move |_| { close(session); }>"Cancel"</button>
+                        on:click=move |_| cancel(session)>{cancel_label}</button>
                 </footer>
             </form>
         </dialog>

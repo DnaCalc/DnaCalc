@@ -116,7 +116,7 @@ pub struct Spec {
     pub title: &'static str,
     /// One tab draws no tab strip.
     pub tabs: Vec<Tab>,
-    /// The default button's caption.
+    /// The default button's caption. An empty caption leaves one Close button.
     pub accept: &'static str,
 }
 

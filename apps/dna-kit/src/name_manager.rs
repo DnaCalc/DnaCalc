@@ -1,10 +1,12 @@
 //! Defined names over the workbook's inventory and the shared preview seam.
 
-use crate::commands::{CommandId, CommandSpec, Layer, When};
-use crate::{Invocation, Live, Seam, Session};
+use crate::commands::CommandId;
+use crate::dialog::{self, Commit, Family, Field, Kind, Spec, Tab, Target};
+use crate::{Invocation, Live, Seam, Session, ViewCommand};
+use calc_skin::grid::Key;
 use calc_skin::{
     Batch, Change, InventoryItem, InventoryKind, ModelChange, ModelPropertyDiff, NameChange,
-    NameScope, Revision, SourceRef, WorkbookId, query,
+    NameScope, Revision, SourceRef, ViewId, query,
 };
 use leptos::prelude::*;
 
@@ -37,99 +39,111 @@ impl Default for Draft {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct NameManager {
-    workbook: RwSignal<Option<WorkbookId>>,
+#[derive(Clone, Copy, Default)]
+struct NameManager {
     draft: RwSignal<Draft>,
-    element: NodeRef<leptos::html::Dialog>,
+}
+
+pub static FAMILY: Family = Family {
+    id: "name-manager",
+    command: OPEN,
+    label: "Name Manager",
+    chords: &["Ctrl+F3"],
+    when: "mode:ready",
+    target,
+    spec: |_| Spec {
+        id: FAMILY.id,
+        title: FAMILY.label,
+        accept: "",
+        tabs: vec![Tab {
+            id: "names",
+            label: "Names",
+            fields: vec![Field::new("name-manager.names", "", Kind::Custom)],
+        }],
+    },
+    begin: |session, _| session.local::<NameManager>().draft.set(Draft::default()),
+    poll: Family::ready,
+    end: Family::no_end,
+    enabled: Family::always,
+    shown: Family::always,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    act: Family::no_act,
+    custom: |session, _| session.local::<NameManager>().contents(session).into_any(),
+    commit: |_, _| Ok(Commit::Nothing),
+    done: Family::no_done,
+    modal: true,
+};
+
+fn target(session: Session) -> Result<Target, String> {
+    if let Ok(target) = Target::selection(session) {
+        return Ok(target);
+    }
+    let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
+    let book = session.summary().ok_or("The workbook is unavailable.")?;
+    let sheet = book
+        .sheets
+        .first()
+        .ok_or("The workbook has no sheets.")?
+        .sheet;
+    Ok(Target {
+        workbook: stamp.workbook,
+        revision: stamp.model,
+        sheet,
+        areas: Vec::new(),
+        active: Key(sheet.0, sheet.1, 1, 1),
+    })
+}
+
+pub(crate) fn commands(view: &ViewId, session: Session) -> [ViewCommand; 1] {
+    [ViewCommand::new(
+        view,
+        CHANGE,
+        "Change a defined name",
+        &[],
+        move |invocation| {
+            let (base, scope, change): (Revision, NameScope, NameChange) =
+                serde_json::from_value(invocation.args.clone())
+                    .map_err(|_| "The name change is incomplete.")?;
+            let target = dialog::target(session)
+                .filter(|target| {
+                    dialog::open(session) == Some(FAMILY.id)
+                        && session
+                            .stamp()
+                            .is_some_and(|stamp| stamp.workbook == target.workbook)
+                })
+                .ok_or("Open Name Manager for the current workbook.")?;
+            let label = match change {
+                NameChange::Define { .. } | NameChange::DefineFunction { .. } => "Define name",
+                NameChange::Rename { .. } | NameChange::SetFormula { .. } => "Edit name",
+                NameChange::Remove { .. } => "Delete name",
+            };
+            let draft = session.local::<NameManager>().draft;
+            session.submit_then(
+                Batch {
+                    id: String::new(),
+                    workbook: Some(target.workbook),
+                    base: Some(base),
+                    expects: vec![SourceRef::Workbook],
+                    selection_seq: None,
+                    label: Some(label.into()),
+                    changes: vec![Change::Model(ModelChange::Name { scope, change })],
+                },
+                move || draft.set(Draft::default()),
+            );
+            Ok(())
+        },
+    )
+    .when("mode:ready && writable")]
 }
 
 impl NameManager {
-    pub fn install(session: Session) -> Self {
-        let manager = Self {
-            workbook: RwSignal::new(None),
-            draft: RwSignal::new(Draft::default()),
-            element: NodeRef::new(),
-        };
-        let ready = When::parse("view:classic && mode:ready").expect("a built-in condition parses");
-        session.register(
-            CommandSpec {
-                id: CommandId::new(OPEN),
-                label: "Name Manager".into(),
-                enabled: ready.clone(),
-            },
-            move |_| {
-                let workbook = session
-                    .stamp()
-                    .ok_or("The workbook is unavailable.")?
-                    .workbook;
-                manager.draft.set(Draft::default());
-                manager.workbook.set(Some(workbook));
-                Ok(())
-            },
-        );
-        session.bind(Layer::Shell, ready.clone(), "Ctrl+F3", CommandId::new(OPEN));
-        session.register(
-            CommandSpec {
-                id: CommandId::new(CHANGE),
-                label: "Change a defined name".into(),
-                enabled: ready.and(When::parse("writable").expect("a built-in condition parses")),
-            },
-            move |invocation| {
-                let (base, scope, change): (Revision, NameScope, NameChange) =
-                    serde_json::from_value(invocation.args.clone())
-                        .map_err(|_| "The name change is incomplete.")?;
-                let workbook = session
-                    .stamp()
-                    .map(|stamp| stamp.workbook)
-                    .filter(|workbook| Some(*workbook) == manager.workbook.get_untracked())
-                    .ok_or("Open Name Manager for the current workbook.")?;
-                let label = match change {
-                    NameChange::Define { .. } | NameChange::DefineFunction { .. } => "Define name",
-                    NameChange::Rename { .. } | NameChange::SetFormula { .. } => "Edit name",
-                    NameChange::Remove { .. } => "Delete name",
-                };
-                session.submit_then(
-                    Batch {
-                        id: String::new(),
-                        workbook: Some(workbook),
-                        base: Some(base),
-                        expects: vec![SourceRef::Workbook],
-                        selection_seq: None,
-                        label: Some(label.into()),
-                        changes: vec![Change::Model(ModelChange::Name { scope, change })],
-                    },
-                    move || manager.draft.set(Draft::default()),
-                );
-                Ok(())
-            },
-        );
-        manager
-    }
-
-    /// Close the dialog if it is open. The shell cancels an active preview first.
-    pub fn close(self) -> bool {
-        let open = self.workbook.get_untracked().is_some();
-        if open {
-            if let Some(dialog) = self.element.get_untracked() {
-                dialog.close();
-            }
-            self.workbook.set(None);
-        }
-        open
-    }
-
-    pub fn mount(self, session: Session) -> impl IntoView {
-        view! {
-            <Show when=move || session.view().0 == "classic" && self.workbook.get()
-                .is_some_and(|workbook| session.stamp().is_some_and(|stamp| stamp.workbook == workbook))>
-                {self.dialog(session)}
-            </Show>
-        }
-    }
-
     fn change(self, session: Session, remove: bool) {
         let draft = self.draft.get_untracked();
+        if !remove && (draft.name.trim().is_empty() || draft.formula.trim().is_empty()) {
+            dialog::say(session, "Enter a name and what it refers to.".into());
+            return;
+        }
         let Some(stamp) = session.stamp() else {
             return;
         };
@@ -178,8 +192,7 @@ impl NameManager {
         });
     }
 
-    fn dialog(self, session: Session) -> impl IntoView {
-        crate::dialog::show_modal(self.element);
+    fn contents(self, session: Session) -> impl IntoView {
         let filter = RwSignal::new(String::new());
         let inventory = session.watch(query::Inventory {
             kinds: vec![InventoryKind::Names],
@@ -190,6 +203,19 @@ impl NameManager {
                 || session
                     .summary()
                     .is_some_and(|book| book.capabilities.read_only)
+        };
+        let save_on_enter = move |event: leptos::ev::KeyboardEvent| {
+            if event.key() == "Enter"
+                && !event.ctrl_key()
+                && !event.alt_key()
+                && !event.meta_key()
+                && !event.is_composing()
+                && !disabled()
+            {
+                event.stop_propagation();
+                event.prevent_default();
+                self.change(session, false);
+            }
         };
         let rows = move || {
             let answer = match session.read(inventory) {
@@ -247,13 +273,10 @@ impl NameManager {
             }).collect_view().into_any()
         };
         view! {
-            <dialog class="dna-workbook-dialog dna-name-manager" data-dnacalc="name-manager" data-dna-action-field
-                aria-labelledby="dna-name-manager-title" node_ref=self.element
-                on:cancel=move |event: leptos::web_sys::Event| {
-                    event.prevent_default();
-                    let _ = session.command("edit.cancel");
+            <div class="dna-name-manager dna-dialog-fields"
+                on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                    if event.key() == "Enter" { event.stop_propagation(); }
                 }>
-                <h2 id="dna-name-manager-title">"Name Manager"</h2>
                 <div class="dna-name-manager-tools">
                     <label>"Filter names" <input type="search"
                         on:input=move |event| filter.set(event_target_value(&event))/></label>
@@ -271,10 +294,6 @@ impl NameManager {
                         <tbody>{rows}</tbody>
                     </table>
                 </div>
-                <form on:submit=move |event| {
-                    event.prevent_default();
-                    self.change(session, false);
-                }>
                     <fieldset disabled=disabled>
                         <legend>{move || if self.draft.with(|draft| draft.existing.is_some()) {
                             "Edit name"
@@ -283,6 +302,7 @@ impl NameManager {
                         }}</legend>
                         <label>"Name" <input type="text" required data-dnacalc="name-manager-name"
                             prop:value=move || self.draft.with(|draft| draft.name.clone())
+                            on:keydown=save_on_enter
                             on:input=move |event| self.draft.update(|draft| draft.name = event_target_value(&event))/>
                         </label>
                         <label>"Scope" <select
@@ -304,16 +324,17 @@ impl NameManager {
                         </select></label>
                         <label>"Refers to" <input type="text" required data-dnacalc="name-manager-formula"
                             prop:value=move || self.draft.with(|draft| draft.formula.clone())
+                            on:keydown=save_on_enter
                             on:input=move |event| self.draft.update(|draft| draft.formula = event_target_value(&event))/>
                         </label>
                         <div class="dna-name-manager-tools">
-                            <button type="submit" data-dnacalc="name-manager-save" data-command=CHANGE>"Save"</button>
+                            <button type="button" data-dnacalc="name-manager-save" data-command=CHANGE
+                                on:click=move |_| self.change(session, false)>"Save"</button>
                             <button type="button" data-command=CHANGE
                                 disabled=move || self.draft.with(|draft| draft.existing.is_none())
                                 on:click=move |_| self.change(session, true)>"Delete"</button>
                         </div>
                     </fieldset>
-                </form>
                 {move || match session.seam() {
                     Seam::Review(preview) => Some(view! {
                         <section role="alert" aria-label="Review name change">
@@ -336,9 +357,7 @@ impl NameManager {
                     _ => None,
                 }}
                 <p role="status">{move || session.notice()}</p>
-                <button type="button" data-command="edit.cancel"
-                    on:click=move |_| { let _ = session.command("edit.cancel"); }>"Close"</button>
-            </dialog>
+            </div>
         }
     }
 }

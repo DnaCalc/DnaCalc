@@ -9,7 +9,6 @@ use calc_skin::grid::{Key, Sheet};
 use calc_skin::query::{self, Census};
 use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, SourceRef, ViewId, address};
 use dna_kit::commands::{CommandId, CommandSpec, Layer, When};
-use dna_kit::name_manager::NameManager;
 use dna_kit::{
     DockSide, Fit, Focus, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
 };
@@ -50,7 +49,6 @@ pub struct Chrome {
     proposals: Proposals,
     macros: macros::MacroCard,
     history: Watch<query::History>,
-    name_manager: NameManager,
     tips: NodeRef<leptos::html::Div>,
 }
 
@@ -166,7 +164,6 @@ pub fn install(registry: &Registry, session: Session) -> Chrome {
         proposals: Proposals::install(session),
         macros: macros::MacroCard::install(session),
         history: session.watch(query::History),
-        name_manager: NameManager::install(session),
         tips: NodeRef::new(),
     };
     register(session, chrome, &views);
@@ -244,8 +241,6 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             chrome.search.set(false);
         } else if session.mode().editing() || !matches!(session.seam(), Seam::Idle) {
             session.cancel();
-        } else if chrome.name_manager.close() {
-            return Ok(());
         } else if chrome.proposals.close() {
             return Ok(());
         } else if chrome.macros.close() {
@@ -931,7 +926,6 @@ pub fn workbook(
                 }}</span>
                 <span>{move || session.notice()}</span>
             </footer>
-            {chrome.name_manager.mount(session)}
         </div>
     }
 }
