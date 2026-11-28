@@ -1435,8 +1435,9 @@ fn bratio_bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64) -> f64 {
                 return 0.0;
             }
             // Universal finite-recurrence sum (dc-j9k.58):
-            // - For b <= 1 (the 20-step shift before bgrat), coefficients are stored binary64
-            //   while x^m and the sum accumulate in extended precision.
+            // - For b <= 1 (the 20-step shift before bgrat), coefficients are stored binary64,
+            //   the first n - 1 terms are a binary64 Horner evaluation and the last term
+            //   c_(n-1) * exp((n-1) ln x) is added as one stored product (dc-j9k.55, lb1).
             // - For b > 1 (the b-reduction loop across all n >= 2), powers are stored exp(m * ln x)
             //   and summed in binary64.
             if n >= 2 && first != 0.0 {
@@ -3197,6 +3198,96 @@ mod tests {
             assert_eq!(
                 got, expected,
                 "cb27 B3b {func} {id}: got {got:#018x}, expected {expected:#018x}"
+            );
+        }
+    }
+
+    /// The twenty-term recurrence sum before `bgrat` (dc-j9k.55, lane lb1, Excel 16.0.20625 through
+    /// Touchstone): Excel evaluates the first nineteen terms by Horner over the stored coefficients
+    /// in binary64 and adds the last term `c_19 * exp(19 ln x)` as one stored product. Rows the
+    /// earlier extended-precision forward sum missed by 1 to 10 ULP: `BETA.DIST(z, 12.5, 0.5)` across
+    /// the arm, quarter-step shapes at `x = 0.75` and `0.875` (one with every ratio exactly 1), and
+    /// `T.DIST.2T` rows of dc-j9k.523 (`~/codex-runs/cl8/bank-rows/dc-j9k523-T.DIST.2T.json`).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_55_twenty_term_sum_is_horner_plus_last_term() {
+        use crate::value::{CalcValue, NumericMode};
+        use crate::{
+            EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke,
+        };
+
+        struct SliceArgs<'a>(&'a [CalcValue]);
+        impl PreparedArguments for SliceArgs<'_> {
+            fn count(&self) -> usize {
+                self.0.len()
+            }
+            fn argument(&mut self, index: usize) -> CalcValue {
+                self.0[index].clone()
+            }
+        }
+
+        let eval = |name: &str, args: &[CalcValue]| -> u64 {
+            let target = catalogue()
+                .resolve_surface(Notation::Call, name)
+                .unwrap_or_else(|e| panic!("unknown function {name}: {e:?}"));
+            let mut prepared = SliceArgs(args);
+            let mut services = EvalServices::new(&NumericMode::Fast);
+            let mut scratch = FunctionCallScratch::default();
+            let value = invoke(target, &mut prepared, &mut services, &mut scratch)
+                .unwrap_or_else(|fault| panic!("{name} faulted: {fault:?}"));
+            value
+                .as_number()
+                .unwrap_or_else(|| panic!("{name} returned non-number {value:?}"))
+                .to_bits()
+        };
+        let num = |bits: u64| CalcValue::number(f64::from_bits(bits));
+
+        // (z, a, b, Excel BETA.DIST(z, a, b, TRUE))
+        let beta_cases: &[(u64, u64, u64, u64)] = &[
+            (0x3fe6_7448_babf_27da, 0x4029_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3f6a_43a8_fd78_7610),
+            (0x3fe7_7937_c9dd_2b84, 0x4029_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3f77_f1c8_dab6_1f2d),
+            (0x3fe8_58fd_9ad2_6174, 0x4029_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3f83_bdb2_9dc3_3c9b),
+            (0x3fe9_534e_a95c_0c22, 0x4029_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3f91_083f_8d0c_4f94),
+            (0x3fea_2f06_b947_ff83, 0x4029_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3f9b_39de_b27d_f28c),
+            (0x3feb_12af_f857_6429, 0x4029_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3fa5_fa22_7508_b46f),
+            (0x3fec_0480_8e44_d158, 0x4029_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3fb2_334e_1634_14ae),
+            (0x3fec_b458_3c30_33f2, 0x4029_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3fba_47b3_8cf0_ee85),
+            (0x3fed_7b8e_49d0_e918, 0x4029_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3fc4_06f6_6ae6_48ef),
+            (0x3fee_124b_910e_8ed9, 0x4029_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3fcb_ca3b_48c3_f4d3),
+            (0x3fec_0000_0000_0000, 0x4018_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3fcb_835a_bf5d_0a63),
+            (0x3fec_0000_0000_0000, 0x401c_0000_0000_0000, 0x3fef_ffff_ffff_ffff, 0x3fd9_21ed_ffff_fff7),
+            (0x3fe8_0000_0000_0000, 0x4016_0000_0000_0000, 0x3fd0_0000_0000_0000, 0x3fa1_9a30_58f2_3762),
+            (0x3fe8_0000_0000_0000, 0x4021_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3f9d_f5d1_9320_59cf),
+            (0x3fec_0000_0000_0000, 0x402e_0000_0000_0000, 0x3fe8_0000_0000_0000, 0x3fb6_1832_00e0_71a7),
+            (0x3fec_0000_0000_0000, 0x4017_0000_0000_0000, 0x3fd0_0000_0000_0000, 0x3fba_edd3_bd86_4a79),
+            (0x3fe8_0000_0000_0000, 0x4025_0000_0000_0000, 0x3fe8_0000_0000_0000, 0x3f9e_17f3_bb99_6491),
+        ];
+        for &(z, a, b, expected) in beta_cases {
+            let got = eval("BETA.DIST", &[num(z), num(a), num(b), CalcValue::logical(true)]);
+            assert_eq!(
+                got, expected,
+                "BETA.DIST({z:#018x}, {a:#018x}, {b:#018x}, TRUE) got {got:#018x}, expected {expected:#018x}"
+            );
+        }
+
+        // (x, df, Excel T.DIST.2T(x, df))
+        let t_cases: &[(u64, u64, u64)] = &[
+            (0x4000_0000_0000_0000, 0x4039_0000_0000_0000, 0x3fac_ea6b_71e2_d8bd),
+            (0x3fe3_4470_85c2_3d42, 0x4038_0000_0000_0000, 0x3fe1_b023_03b9_1ac8),
+            (0x3fe3_d940_c7c9_c8e4, 0x4014_0000_0000_0000, 0x3fe1_fdfb_5255_2096),
+            (0x4007_8df9_e429_c798, 0x4038_0000_0000_0000, 0x3f7d_00a4_9705_baf5),
+            (0x3ff6_a6db_de8e_0a0d, 0x4038_0000_0000_0000, 0x3fc5_b8b8_4c47_3c90),
+            (0x3ff4_f74b_68f6_ee38, 0x4038_0000_0000_0000, 0x3fc9_ea99_9631_302e),
+            (0x3ffe_599d_2a8b_1c67, 0x4038_0000_0000_0000, 0x3fb1_e7b6_b7f6_7a96),
+            (0x3ffd_9037_e8fe_dd3e, 0x4039_0000_0000_0000, 0x3fb3_9630_5ea6_2c7d),
+            (0x3fe0_ebe0_bc03_761e, 0x403a_0000_0000_0000, 0x3fe3_3ef2_c492_d16c),
+            (0x3fec_59e7_bcda_53ef, 0x4039_0000_0000_0000, 0x3fd8_94ac_8714_df7e),
+        ];
+        for &(x, df, expected) in t_cases {
+            let got = eval("T.DIST.2T", &[num(x), num(df)]);
+            assert_eq!(
+                got, expected,
+                "T.DIST.2T({x:#018x}, {df:#018x}) got {got:#018x}, expected {expected:#018x}"
             );
         }
     }

@@ -11,9 +11,9 @@ use std::{
 use wasmparser::{Encoding, ExternalKind, Operator, Parser, Payload};
 use zip::ZipArchive;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "worker"))]
 mod worker;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "worker"))]
 pub use worker::{RenderJob, start_worker};
 
 pub const FORMAT: &str = "dna.component/1";

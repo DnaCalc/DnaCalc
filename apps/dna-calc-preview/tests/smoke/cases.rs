@@ -1196,6 +1196,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Choose("[data-page-control='Region'] select", "All"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "4667700")),
             Action::Click("[data-notebook-output-name='scopeTotal'] [data-command='notebook.tree']"),
+            Action::Wait(Check::TextContains("[data-dnaext-review]", "DNA Kode")),
+            Action::Wait(Check::TextContains("[data-dnaext-review]", "Read expression structure")),
+            Action::Wait(Check::Absent("[aria-label='Expression structure'] tbody")),
+            Action::Click("[data-dnaext-review] button"),
+            Action::WaitWorkbook(Check::TextContains(
+                "[data-dnaext-render='dnakode.live-tree'] tbody",
+                "SUM(amounts)",
+            )),
         ],
         checks: &[
             Check::TextContains("[data-notebook-output-name='scopeTotal']", "Expression structure"),
