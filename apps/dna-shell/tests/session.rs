@@ -1306,6 +1306,57 @@ fn classic_paste_refuses_if_the_host_changes_after_preview() {
     assert_eq!(page.shown(page.at(2, 2)), "99");
 }
 
+/// Native-only: Ctrl+arrow navigation and extension use current workbook runs through the shell.
+#[test]
+fn classic_control_arrows_traverse_data_runs_without_editing_the_workbook() {
+    use calc_skin::{SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    for (row, column) in [(1, 1), (1, 2), (1, 5), (1, 6), (4, 1)] {
+        session.begin_edit(page.at(row, column), Some("1".into()));
+        session.commit_edit();
+        page.settle();
+    }
+    let start = page.at(1, 1);
+    session.select_cell(start);
+    page.settle();
+    let model = session.stamp().unwrap().model;
+
+    for column in [2, 5, 6, 16_384] {
+        assert!(page.press("Ctrl+ArrowRight", Focus::Stage));
+        let at = page.at(1, column);
+        assert_eq!(session.active(), Some(at));
+        assert_eq!(
+            session.selection().unwrap().target,
+            SourceRef::Cells { sheet: page.sheet, areas: vec![Area(at, at)] },
+        );
+    }
+    for column in [6, 5, 2, 1] {
+        assert!(page.press("Ctrl+ArrowLeft", Focus::Stage));
+        assert_eq!(session.active(), Some(page.at(1, column)));
+    }
+    assert!(page.press("Ctrl+ArrowDown", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(4, 1)));
+    assert!(page.press("Ctrl+ArrowUp", Focus::Stage));
+    assert_eq!(session.active(), Some(start));
+
+    for column in [2, 5] {
+        assert!(page.press("Ctrl+Shift+ArrowRight", Focus::Stage));
+        assert_eq!(session.active(), Some(start));
+        assert_eq!(
+            session.selection().unwrap().target,
+            SourceRef::Cells { sheet: page.sheet, areas: vec![Area(start, page.at(1, column))] },
+        );
+    }
+    assert!(page.press("Ctrl+Shift+ArrowLeft", Focus::Stage));
+    assert_eq!(
+        session.selection().unwrap().target,
+        SourceRef::Cells { sheet: page.sheet, areas: vec![Area(start, page.at(1, 2))] },
+    );
+    assert_eq!(session.stamp().unwrap().model, model);
+}
+
 /// Native-only: uses the Classic key map, workbook batches and the real geometry query.
 #[test]
 fn classic_home_hide_columns_updates_worksheet_geometry_and_undo() {

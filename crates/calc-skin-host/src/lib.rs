@@ -670,11 +670,37 @@ impl WorkbookPort for Connection {
 
     fn navigate(&self, target: Target) -> Result<(), Refusal> {
         let mut state = self.host.borrow_mut();
-        let source = match target {
-            Target::Source(source) => source,
-            Target::Anchor(id) => query::anchor_source(&state, id)?,
+        let (source, active) = match target {
+            Target::Source(source) => (source, None),
+            Target::Anchor(id) => (query::anchor_source(&state, id)?, None),
             Target::Item(_) => {
                 return Err(unavailable("dc-aje2v", "Navigation to presentation items"));
+            }
+            Target::DataEdge { direction, extend } => {
+                let active = state.selection.active.ok_or_else(|| invalid("No worksheet cell is selected"))?;
+                let from = if extend {
+                    let [selected] = state.selection.areas.as_slice() else {
+                        return Err(unavailable("dc-s2xup", "Extending multiple selection areas to a data edge"));
+                    };
+                    let (selected, anchor) = (Area::of(*selected), Key::of(active));
+                    let Area(first, last) = selected;
+                    if ![first.2, last.2].contains(&anchor.2) || ![first.3, last.3].contains(&anchor.3) {
+                        return Err(unavailable("dc-s2xup", "Extending from inside a selection to a data edge"));
+                    }
+                    cell(selected.opposite(anchor))?
+                } else {
+                    active
+                };
+                let to = calc_host::data_edge(state.session.host(), from, direction);
+                let area = if extend {
+                    GridArea::new(active, to).expect("navigation stays on the source worksheet")
+                } else {
+                    GridArea::cell(to)
+                };
+                (
+                    batch::source_area(area),
+                    Some(Key::of(if extend { active } else { to })),
+                )
             }
         };
         let cause = match &self.origin {
@@ -686,7 +712,7 @@ impl WorkbookPort for Connection {
             },
             _ => SelectionCause::Open,
         };
-        self.select_source(&mut state, source, None, cause)
+        self.select_source(&mut state, source, active, cause)
     }
 
     fn preview(&self, request: &Batch, depth: PreviewDepth) -> Result<Preview, Refusal> {

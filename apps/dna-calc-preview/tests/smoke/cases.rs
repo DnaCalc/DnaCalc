@@ -2314,6 +2314,44 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Text("[data-cell=E4]", "3")],
     },
     Case {
+        name: "Classic Control arrows cross contiguous runs and blank islands",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Keys("grid", "\u{e009}\u{e014}\u{e000}"),
+            Action::Wait(Check::Value("name-box", "B1")),
+            Action::Keys("grid", "\u{e009}\u{e014}\u{e000}"),
+            Action::Wait(Check::Value("name-box", "E1")),
+            Action::Keys("grid", "\u{e009}\u{e014}\u{e000}"),
+            Action::Wait(Check::Value("name-box", "XFD1")),
+            Action::Keys("grid", "\u{e009}\u{e012}\u{e000}"),
+            Action::Wait(Check::Value("name-box", "E1")),
+            Action::Keys("grid", "\u{e009}\u{e012}\u{e000}"),
+            Action::Wait(Check::Value("name-box", "B1")),
+            Action::Keys("grid", "\u{e009}\u{e012}\u{e000}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "A1"),
+            Check::Js("only the selection changed", "__dnaProbe().stamp.model === window.dataEdgeBase"),
+        ],
+    },
+    Case {
+        name: "Classic Control Shift arrows extend and contract from the selection corner",
+        actions: &[
+            Action::Keys("grid", "\u{e009}\u{e008}\u{e014}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e009}\u{e008}\u{e014}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=E1]", "aria-selected", "true")),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Keys("grid", "\u{e009}\u{e008}\u{e012}\u{e000}"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=B1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=C1]", "aria-selected", "false"),
+            Check::Value("name-box", "A1"),
+            Check::Js("only the selection changed", "__dnaProbe().stamp.model === window.dataEdgeBase"),
+        ],
+    },
+    Case {
         name: "Inspector traverses an Orders dependency branch by keyboard across dock and bench",
         actions: &[
             Action::WriteCast("SalesNotebook"),
@@ -3401,6 +3439,26 @@ const PASTE_MENU_SOURCE: &[Action] = &[
     Action::Wait(Check::Value("name-box", "E4")),
 ];
 
+const DATA_EDGE_SOURCE: &[Action] = &[
+    Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+    Action::Into("formula-bar", "1"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A1]", "1")),
+    Action::Click("[data-cell=B1]"),
+    Action::Into("formula-bar", "2"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B1]", "2")),
+    Action::Click("[data-cell=E1]"),
+    Action::Into("formula-bar", "3"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=E1]", "3")),
+    Action::Click("[data-cell=A1]"),
+    Action::Wait(Check::Js(
+        "the data run is committed",
+        "(window.dataEdgeBase = __dnaProbe().stamp.model) > 0",
+    )),
+];
+
 pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic",
@@ -3765,6 +3823,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         end: 92,
         core: 3,
         setup: PASTE_MENU_SOURCE,
+    },
+    CaseGroup {
+        name: "classic-data-edges",
+        start: 92,
+        end: 94,
+        core: 2,
+        setup: DATA_EDGE_SOURCE,
     },
     CaseGroup {
         name: "inspector-dependencies",

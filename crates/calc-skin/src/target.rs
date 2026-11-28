@@ -1,4 +1,4 @@
-use crate::grid::{Area, Key, Sheet};
+use crate::grid::{Area, Direction, Key, Sheet};
 use calc_syntax::{AnchorId, DocId};
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +45,8 @@ pub enum Target {
     Source(SourceRef),
     Anchor(AnchorId),
     Item(ViewItemRef),
+    /// Navigate along the current selection through occupied runs or across blank gaps.
+    DataEdge { direction: Direction, extend: bool },
 }
 
 /// Both identities must resolve to the same source before a binding can write.

@@ -5,11 +5,11 @@
 //! sheet. It handles no key:
 //! its motion and its edit keys are commands ([`commands`]) the keymap resolves.
 
-use calc_skin::grid::{Area, Key, Sheet};
+use calc_skin::grid::{Area, Direction, Key, Sheet};
 use calc_skin::metrics::{self, SheetBands};
 use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, Change, FillDirection, FreezeBand, Interest, ModelChange,
-    Operation, Provenance, RawValue, Selection, SourceRef, address, query,
+    Operation, Provenance, RawValue, Selection, SourceRef, Target, address, query,
 };
 use dna_kit::{InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
 use leptos::prelude::*;
@@ -146,16 +146,6 @@ fn visible_bands(first: u32, last: u32, frozen: u32) -> Vec<(u32, u32)> {
     }
 }
 
-fn far_corner(anchor: Key, areas: &[Area]) -> Key {
-    if let [Area(first, last)] = areas {
-        let row = if anchor.2 == first.2 { last.2 } else { first.2 };
-        let column = if anchor.3 == first.3 { last.3 } else { first.3 };
-        Key(anchor.0, anchor.1, row, column)
-    } else {
-        anchor
-    }
-}
-
 #[derive(Clone, Copy)]
 enum Walk {
     Down,
@@ -250,9 +240,20 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
     let extend = |id, label, chord, rows, columns| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
             let anchor = session.active().ok_or("No cell is selected.")?;
-            let to = far_corner(anchor, &selected_areas(session));
+            let to = match selected_areas(session).as_slice() {
+                [selected] => selected.opposite(anchor),
+                _ => anchor,
+            };
             tab_run.set_value(None);
             select_range(session, anchor, step(to, rows, columns));
+            Ok(())
+        })
+        .when("mode:ready")
+    };
+    let jump = |id, label, chord, direction, extend| {
+        ViewCommand::new(view, id, label, &[chord], move |_| {
+            tab_run.set_value(None);
+            session.navigate(Target::DataEdge { direction, extend });
             Ok(())
         })
         .when("mode:ready")
@@ -345,6 +346,14 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         moves("grid.move-up", "Move up", &["ArrowUp"], -1, 0),
         moves("grid.move-left", "Move left", &["ArrowLeft"], 0, -1),
         moves("grid.move-right", "Move right", &["ArrowRight"], 0, 1),
+        jump("grid.data-edge-up", "Go to the data edge above", "Ctrl+ArrowUp", Direction::Up, false),
+        jump("grid.data-edge-down", "Go to the data edge below", "Ctrl+ArrowDown", Direction::Down, false),
+        jump("grid.data-edge-left", "Go to the data edge to the left", "Ctrl+ArrowLeft", Direction::Left, false),
+        jump("grid.data-edge-right", "Go to the data edge to the right", "Ctrl+ArrowRight", Direction::Right, false),
+        jump("grid.extend-edge-up", "Extend to the data edge above", "Ctrl+Shift+ArrowUp", Direction::Up, true),
+        jump("grid.extend-edge-down", "Extend to the data edge below", "Ctrl+Shift+ArrowDown", Direction::Down, true),
+        jump("grid.extend-edge-left", "Extend to the data edge to the left", "Ctrl+Shift+ArrowLeft", Direction::Left, true),
+        jump("grid.extend-edge-right", "Extend to the data edge to the right", "Ctrl+Shift+ArrowRight", Direction::Right, true),
         walk("grid.walk-down", "Commit and move down", "Enter", Walk::Down),
         walk("grid.walk-up", "Commit and move up", "Shift+Enter", Walk::Up),
         walk("grid.walk-right", "Commit and move right", "Tab", Walk::Right),

@@ -116,6 +116,7 @@
 #![warn(missing_docs)]
 
 mod actions;
+mod navigation;
 pub mod automation;
 pub mod c_api_commands;
 mod page_setup;
@@ -159,6 +160,7 @@ pub use domain::{CalculationDomain, DomainError, DomainProgress, DomainSaveId, D
 mod envelope;
 mod events;
 pub use envelope::{CommandJournal, CommandRefusal, CommandStamp};
+pub use navigation::data_edge;
 pub use events::{
     DocumentEvent, MacroObservation, ObservedProvenance, WorkbookEvent, WorkbookEventFailure, WorkbookEventFailures, WorkbookEventHandler,
     WorkbookEventObserver, WorkbookEventObserverId,

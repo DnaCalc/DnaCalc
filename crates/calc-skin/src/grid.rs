@@ -34,6 +34,15 @@ impl Sheet {
     }
 }
 
+/// An orthogonal movement on a worksheet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Direction {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
 /// An area: its first and last cells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Area(pub Key, pub Key);
@@ -41,6 +50,13 @@ pub struct Area(pub Key, pub Key);
 impl Area {
     pub fn of(area: GridArea) -> Area {
         Area(Key::of(area.first()), Key::of(area.last()))
+    }
+
+    /// The selection corner opposite the active corner.
+    pub fn opposite(self, anchor: Key) -> Key {
+        let row = if anchor.2 == self.0.2 { self.1.2 } else { self.0.2 };
+        let column = if anchor.3 == self.0.3 { self.1.3 } else { self.0.3 };
+        Key(anchor.0, anchor.1, row, column)
     }
 
     pub fn area(self) -> Option<GridArea> {
