@@ -44,17 +44,159 @@ fn xmatch_regex_mode_validates_lookup_array_shape() {
     assert_eq!(results, ["error:Value"; 3]);
 }
 
-/// Touchstone Excel 16.0.20625.20108, pz1 sortby-controls control-8.
+/// Touchstone Excel 16.0.20625.20108, pz1 control-8 and rv1 SORT sheet cases (dc-j9k.232).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn sort_rejects_conflicting_orders_for_the_same_index() {
-    let args = serde_json::json!([
-        [["0x403e000000000000"], ["0x4024000000000000"], ["0x4034000000000000"]],
-        [["0x3ff0000000000000"], ["0x3ff0000000000000"]],
-        [["0xbff0000000000000"], ["0x3ff0000000000000"]],
+fn sort_validates_array_key_arguments() {
+    use serde_json::json;
+
+    let number = |value: f64| format!("0x{:016x}", value.to_bits());
+    let column = json!([[number(30.)], [number(10.)], [number(20.)]]);
+    let row = json!([[number(30.), number(10.), number(20.)]]);
+    let wide = json!([
+        [number(30.), number(2.)],
+        [number(10.), number(3.)],
+        [number(20.), number(1.)]
     ]);
-    let actual = witness_call::calculate("SORT", args.as_array().unwrap(), None, None, true);
-    assert_eq!(actual, "error:Value");
+    let expected_rows = json!([wide[0], wide[2], wide[1]]);
+    let expected_spill = calc_verdict::encode_result(
+        &calc_verdict::decode_argument(&expected_rows, "Excel SORT spill").unwrap(),
+    )
+    .unwrap();
+    let one = number(1.);
+    let two = number(2.);
+    let descending = number(-1.);
+    let div0 = json!({"error": "Div0"});
+    let na = json!({"error": "NA"});
+    let bad = "error:Value";
+
+    let cases = [
+        (
+            "conflict",
+            json!([column, [[one], [one]], [[descending], [one]]]),
+            bad,
+        ),
+        (
+            "index_error",
+            json!([column, [[one], [one], [div0]], [[descending], [one], [one]]]),
+            bad,
+        ),
+        (
+            "order_error",
+            json!([column, [[one], [one], [one]], [[descending], [one], [na]]]),
+            bad,
+        ),
+        (
+            "same_order",
+            json!([column, [[one], [one]], [[one], [one]]]),
+            bad,
+        ),
+        ("scalar_order", json!([column, [[one], [one]], one]), bad),
+        (
+            "fits_width_conflict",
+            json!([wide, [[one], [one]], [[descending], [one]]]),
+            expected_spill.as_str(),
+        ),
+        (
+            "fits_width_distinct",
+            json!([wide, [[one], [two]], [[descending], [one]]]),
+            expected_spill.as_str(),
+        ),
+        (
+            "transposed_conflict",
+            json!([row, [[one, one]], [[descending, one]], true]),
+            bad,
+        ),
+        (
+            "two_errors",
+            json!([column, [[one], [one], [div0]], [[descending], [one], [na]]]),
+            bad,
+        ),
+        (
+            "fits_width_index_error",
+            json!([wide, [[one], [div0]], [[one], [one]]]),
+            bad,
+        ),
+        (
+            "fits_width_order_error",
+            json!([wide, [[one], [two]], [[one], [na]]]),
+            bad,
+        ),
+        (
+            "fits_width_both_errors",
+            json!([wide, [[one], [div0]], [[one], [na]]]),
+            bad,
+        ),
+        (
+            "width_two_overlong_same",
+            json!([wide, [[one], [two], [one]], [[one], [one], [one]]]),
+            bad,
+        ),
+        (
+            "width_two_overlong_scalar",
+            json!([wide, [[one], [two], [one]], one]),
+            bad,
+        ),
+        (
+            "overlong_scalar_order_error",
+            json!([column, [[one], [one]], na]),
+            "error:NA",
+        ),
+        (
+            "overlong_scalar_index_error",
+            json!([column, div0, [[one], [one]]]),
+            "error:Div0",
+        ),
+        (
+            "overlong_default_order",
+            json!([column, [[one], [one]]]),
+            bad,
+        ),
+        (
+            "single_index_array_error",
+            json!([column, [[div0]], one]),
+            bad,
+        ),
+        (
+            "single_order_array_error",
+            json!([column, one, [[na]]]),
+            bad,
+        ),
+        (
+            "single_index_cell_error",
+            json!([column, {"range": [[div0]]}, one]),
+            "error:Div0",
+        ),
+        (
+            "single_order_cell_error",
+            json!([column, one, {"range": [[na]]}]),
+            "error:NA",
+        ),
+        (
+            "range_index_error",
+            json!([wide, {"range": [[div0], [one]]}, [[one], [one]]]),
+            bad,
+        ),
+        (
+            "range_order_error",
+            json!([wide, [[one], [two]], {"range": [[one], [na]]}]),
+            bad,
+        ),
+    ];
+    let mut matched = 0;
+    for (id, args, expected) in &cases {
+        let actual = witness_call::calculate("SORT", args.as_array().unwrap(), None, None, true);
+        if actual == *expected {
+            matched += 1;
+        } else {
+            println!(
+                "SORT witness {}",
+                json!({"id": id, "args": args, "expected": expected, "calc_func": actual})
+            );
+        }
+    }
+    println!("SORT matched {matched}/{} Excel readings", cases.len());
+    assert_eq!(matched, cases.len());
 }
 
 /// Touchstone Excel 16.0.20625.20108, pz1 FILTERXML character references.

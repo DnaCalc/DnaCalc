@@ -39,6 +39,18 @@ fn source_error(arguments: &[CalcValue]) -> Step<()> {
     scalar_error(&arguments[0])
 }
 
+fn scalar_argument_error(original: &CalcValue, prepared: &CalcValue) -> Step<()> {
+    let value = if original.as_reference().is_some()
+        && let Some(array) = prepared.as_array()
+        && array.cell_count() == 1
+    {
+        array.get(0, 0).expect("the only cell in the reference")
+    } else {
+        prepared
+    };
+    scalar_error(value)
+}
+
 /// The arguments as OxFunc's kernels take them: each reference read as the array of its values.
 fn prepared(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Vec<CalcValue>> {
     let mut out = Vec::with_capacity(a.len());
@@ -510,8 +522,11 @@ fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
     }
     // Excel 16.0.20625 (dc-j9k.524/.525): a scalar error in sort_index, sort_order or by_col
     // propagates left to right before any invalid-value check.
-    for argument in args.iter().skip(1).take(3) {
-        scalar_error(argument)?;
+    for (original, argument) in a.iter().zip(&args).skip(1).take(2) {
+        scalar_argument_error(original, argument)?;
+    }
+    if let Some(by_col) = args.get(3) {
+        scalar_error(by_col)?;
     }
     let by_col = opt_flag(site, &args, 3, false)?;
     let ArrayShape { rows, cols } = array.shape();
@@ -530,18 +545,21 @@ fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
         },
         None => vec![CalcValue::missing()],
     };
-    // Excel 16.0.20527: an empty cell in sort_index or sort_order is zero,
-    // which is invalid; an omitted argument still selects its default.
-    for value in indices.iter_mut().chain(orders.iter_mut()) {
-        if matches!(value.core_ref(), CoreRef::Empty) {
-            *value = CalcValue::number(0.0);
-        }
-    }
-    if orders.len() > 1 && orders.len() != indices.len() {
+    // Excel 16.0.20625 (dc-j9k.232) limits the number of indices to the
+    // axis width, even when repeated indices use the same order.
+    if indices.len() > width || (orders.len() > 1 && orders.len() != indices.len()) {
         return fail(WorksheetErrorCode::Value);
     }
+    // Blank key cells are invalid (Excel 16.0.20527). An error in a key
+    // array is also #VALUE!, after the scalar errors checked above.
+    for value in indices.iter_mut().chain(orders.iter_mut()) {
+        match value.core_ref() {
+            CoreRef::Empty => *value = CalcValue::number(0.0),
+            CoreRef::Error(_) => return fail(WorksheetErrorCode::Value),
+            _ => {}
+        }
+    }
     let mut keys = Vec::with_capacity(indices.len());
-    let mut used_orders = HashMap::new();
     for (n, index) in indices.iter().enumerate() {
         let at = match sort_integer(site, Some(index))? {
             None => 0,
@@ -549,13 +567,6 @@ fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
             Some(_) => return fail(WorksheetErrorCode::Value),
         };
         let down = descending(site, orders.get(if orders.len() == 1 { 0 } else { n }))?;
-        // Excel rejects conflicting directions for a repeated index when the key list
-        // exceeds the axis width (dc-j9k.232).
-        if indices.len() > width
-            && used_orders.insert(at, down).is_some_and(|previous| previous != down)
-        {
-            return fail(WorksheetErrorCode::Value);
-        }
         let key: Vec<CalcValue> = (0..len)
             .map(|i| {
                 let (r, c) = if by_col { (at, i) } else { (i, at) };
@@ -576,15 +587,7 @@ fn sortby(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     // `=SORTBY(1,#REF!)` #REF!, `=SORTBY(1,#DIV/0!)` #DIV/0!, `=SORTBY({3;1;2},{3;1;2},#REF!)`
     // and `=SORTBY(1,1,#REF!)` #REF!).
     for (original, argument) in a.iter().zip(&args) {
-        let scalar = if original.as_reference().is_some()
-            && let Some(array) = argument.as_array()
-            && array.cell_count() == 1
-        {
-            array.get(0, 0).expect("the only cell in the reference")
-        } else {
-            argument
-        };
-        scalar_error(scalar)?;
+        scalar_argument_error(original, argument)?;
     }
     let array = as_array(&args[0]);
     let ArrayShape { rows, cols } = array.shape();
