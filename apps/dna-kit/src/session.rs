@@ -84,6 +84,7 @@ pub struct Session {
     notice: RwSignal<u64>,
     look: RwSignal<u64>,
     skin: RwSignal<(u64, Option<Box<SkinManifest>>)>,
+    live_tree_approval: RwSignal<Option<(WorkbookId, dna_ext_sdk::InstalledExtension)>>,
     view: RwSignal<ViewId>,
     tip_path: RwSignal<Option<&'static str>>,
 }
@@ -138,6 +139,7 @@ impl Session {
             notice: RwSignal::new(0),
             look: RwSignal::new(0),
             skin: RwSignal::new((0, None)),
+            live_tree_approval: RwSignal::new(None),
             view: RwSignal::new(view),
             tip_path: RwSignal::new(None),
         };
@@ -148,6 +150,12 @@ impl Session {
 
     fn inner(self) -> Rc<Inner> {
         self.inner.get_value()
+    }
+
+    pub(crate) fn live_tree_approval(
+        self,
+    ) -> RwSignal<Option<(WorkbookId, dna_ext_sdk::InstalledExtension)>> {
+        self.live_tree_approval
     }
 
     /// Reads the client without subscribing to anything.

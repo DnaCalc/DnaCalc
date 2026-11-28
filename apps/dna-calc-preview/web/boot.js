@@ -3,6 +3,7 @@ window.addEventListener("error", event => window.__dnacalcPreviewFaults.push(eve
 window.addEventListener("unhandledrejection", event => window.__dnacalcPreviewFaults.push(String(event.reason)));
 document.addEventListener("securitypolicyviolation", event => window.__dnacalcPreviewFaults.push(event.violatedDirective));
 window.__dnaClassicWorker = new URL("./worker.js", import.meta.url).href;
+window.__dnaExtensionWorker = new URL("./extension-worker.js", import.meta.url).href;
 try {
   const theme = localStorage.getItem("dna-theme");
   if (theme) document.documentElement.setAttribute("data-dna-theme", theme);
