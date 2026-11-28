@@ -228,24 +228,19 @@ impl Walk {
 /// grid returns these from `View::commands`.
 pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     let tab_run = StoredValue::new(None);
-    let moves = |id, label, chords: &[&'static str], rows: i64, columns: i64| {
+    let navigation = |id, label, chords: &[&'static str], rows: i64, columns: i64, extend| {
         ViewCommand::new(view, id, label, chords, move |_| {
-            let at = session.active().ok_or("No cell is selected.")?;
-            tab_run.set_value(None);
-            session.select_cell(step(at, rows, columns));
-            Ok(())
-        })
-        .when("mode:ready")
-    };
-    let extend = |id, label, chord, rows, columns| {
-        ViewCommand::new(view, id, label, &[chord], move |_| {
             let anchor = session.active().ok_or("No cell is selected.")?;
-            let to = match selected_areas(session).as_slice() {
-                [selected] => selected.opposite(anchor),
-                _ => anchor,
-            };
             tab_run.set_value(None);
-            select_range(session, anchor, step(to, rows, columns));
+            if extend || session.extending_selection() {
+                let from = match selected_areas(session).as_slice() {
+                    [selected] => selected.opposite(anchor),
+                    _ => anchor,
+                };
+                select_range(session, anchor, step(from, rows, columns));
+            } else {
+                session.select_cell(step(anchor, rows, columns));
+            }
             Ok(())
         })
         .when("mode:ready")
@@ -253,7 +248,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
     let jump = |id, label, chord, direction, extend| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
             tab_run.set_value(None);
-            session.navigate(Target::DataEdge { direction, extend });
+            session.navigate(Target::DataEdge {
+                direction,
+                extend: extend || session.extending_selection(),
+            });
             Ok(())
         })
         .when("mode:ready")
@@ -342,10 +340,15 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         .when("mode:ready && writable")
     };
     let mut commands = vec![
-        moves("grid.move-down", "Move down", &["ArrowDown"], 1, 0),
-        moves("grid.move-up", "Move up", &["ArrowUp"], -1, 0),
-        moves("grid.move-left", "Move left", &["ArrowLeft"], 0, -1),
-        moves("grid.move-right", "Move right", &["ArrowRight"], 0, 1),
+        navigation("grid.move-down", "Move down", &["ArrowDown"], 1, 0, false),
+        navigation("grid.move-up", "Move up", &["ArrowUp"], -1, 0, false),
+        navigation("grid.move-left", "Move left", &["ArrowLeft"], 0, -1, false),
+        navigation("grid.move-right", "Move right", &["ArrowRight"], 0, 1, false),
+        ViewCommand::new(view, "grid.extend-selection", "Extend Selection", &["F8"], move |_| {
+            session.toggle_extend_selection();
+            Ok(())
+        })
+        .when("mode:ready"),
         jump("grid.data-edge-up", "Go to the data edge above", "Ctrl+ArrowUp", Direction::Up, false),
         jump("grid.data-edge-down", "Go to the data edge below", "Ctrl+ArrowDown", Direction::Down, false),
         jump("grid.data-edge-left", "Go to the data edge to the left", "Ctrl+ArrowLeft", Direction::Left, false),
@@ -358,10 +361,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         walk("grid.walk-up", "Commit and move up", "Shift+Enter", Walk::Up),
         walk("grid.walk-right", "Commit and move right", "Tab", Walk::Right),
         walk("grid.walk-left", "Commit and move left", "Shift+Tab", Walk::Left),
-        extend("grid.extend-down", "Extend down", "Shift+ArrowDown", 1, 0),
-        extend("grid.extend-up", "Extend up", "Shift+ArrowUp", -1, 0),
-        extend("grid.extend-left", "Extend left", "Shift+ArrowLeft", 0, -1),
-        extend("grid.extend-right", "Extend right", "Shift+ArrowRight", 0, 1),
+        navigation("grid.extend-down", "Extend down", &["Shift+ArrowDown"], 1, 0, true),
+        navigation("grid.extend-up", "Extend up", &["Shift+ArrowUp"], -1, 0, true),
+        navigation("grid.extend-left", "Extend left", &["Shift+ArrowLeft"], 0, -1, true),
+        navigation("grid.extend-right", "Extend right", &["Shift+ArrowRight"], 0, 1, true),
         fill("grid.fill-down", "Fill Down", &["Ctrl+D"], FillDirection::Down),
         fill("grid.fill-right", "Fill Right", &["Ctrl+R"], FillDirection::Right),
         fill("grid.fill-up", "Fill Up", &[], FillDirection::Up),
@@ -664,7 +667,7 @@ fn worksheet(
                                     if event.button() == 0 && event.pointer_type() == "mouse"
                                         && !event.ctrl_key() && !event.meta_key() && session.mode() == InputMode::Ready
                                     {
-                                        let anchor = if event.shift_key() {
+                                        let anchor = if event.shift_key() || session.extending_selection() {
                                             session.active().unwrap_or(key)
                                         } else {
                                             key
@@ -681,9 +684,11 @@ fn worksheet(
                                 }
                                 on:click=move |event: leptos::ev::MouseEvent| {
                                     if let Some(grid) = focus.get() { let _ = grid.focus(); }
-                                    if event.shift_key() && session.mode() == InputMode::Ready {
+                                    let add = event.ctrl_key() || event.meta_key();
+                                    let extend = event.shift_key() || (!add && session.extending_selection());
+                                    if extend && session.mode() == InputMode::Ready {
                                         select_range(session, session.active().unwrap_or(key), key);
-                                    } else if (event.ctrl_key() || event.meta_key()) && session.mode() == InputMode::Ready {
+                                    } else if add && session.mode() == InputMode::Ready {
                                         let _ = session.run(&Invocation {
                                             command: CommandId::new("grid.add-selection"),
                                             args: serde_json::json!(key),
