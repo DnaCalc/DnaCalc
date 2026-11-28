@@ -448,6 +448,9 @@ pub struct WorkbookCell {
     pub style: u32,
     #[serde(default, skip_serializing_if = "CellBorders::is_empty")]
     pub borders: CellBorders,
+    /// The solid fill produced by the worksheet's conditional formatting, when a rule applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conditional_fill: Option<[u8; 3]>,
 }
 
 /// The supported strokes on the four sides of a cell.

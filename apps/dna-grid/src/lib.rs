@@ -84,6 +84,10 @@ fn range_batch(
     })
 }
 
+fn rgb_css([red, green, blue]: [u8; 3]) -> String {
+    format!("#{red:02x}{green:02x}{blue:02x}")
+}
+
 fn border_css(border: CellBorder) -> String {
     let (width, line, rgb) = match border {
         CellBorder::Automatic => (1, "solid", None),
@@ -93,7 +97,7 @@ fn border_css(border: CellBorder) -> String {
     };
     let color = rgb.map_or_else(
         || "var(--dna-ink)".into(),
-        |[red, green, blue]| format!("#{red:02x}{green:02x}{blue:02x}"),
+        rgb_css,
     );
     format!("{width}px {line} {color}")
 }
@@ -627,6 +631,7 @@ fn worksheet(
                         let key = Key(first.0, first.1, row, column);
                         let cell = cells.get(&key).copied();
                         let text = cell.map(|cell| cell.text.clone()).unwrap_or_default();
+                        let fill = cell.and_then(|cell| cell.conditional_fill).map(rgb_css);
                         let borders = cell.map(|cell| cell.borders).unwrap_or_default();
                         let top = borders.top.filter(|_| {
                             let previous = row - 1;
@@ -678,6 +683,7 @@ fn worksheet(
                                 class:dna-frozen-column-edge=Some(column) == pane_column_edge
                                 style:inset-block-start=pinned_top.clone()
                                 style:inset-inline-start=pinned_left(column)
+                                style=("--dna-sheet-cell-fill", fill)
                                 style:border-block-start=top.map(border_css)
                                 style:border-inline-start=left.map(border_css)
                                 style:border-block-end=borders.bottom.map(border_css)

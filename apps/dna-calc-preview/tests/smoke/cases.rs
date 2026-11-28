@@ -3558,10 +3558,54 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=A1]", "8"), Check::Text("[data-cell=A2]", "3")],
     },
+    Case {
+        name: "Classic paints matching conditional fills on populated and blank cells",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "8"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "8")),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "3")),
+            Action::Click("[data-cell=D1]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D1]", "5")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e008}\u{e015}\u{e015}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hln"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='conditional.formula']", "=OR(A1>$D$1,ISBLANK(A1))"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("one rule was committed", "__dnaProbe().stamp.model === 4")),
+            Action::Click("[data-cell=C1]"),
+            Action::Wait(Check::Js(
+                "A1 and the blank A3 have the exact authored fill, and A2 does not",
+                concat!(
+                    "['A1','A2','A3'].map(at => getComputedStyle(document.querySelector('[data-cell='+at+']')).backgroundColor",
+                    " === 'rgb(255, 199, 206)').join() === 'true,false,true'",
+                ),
+            )),
+            Action::Click("[data-cell=D1]"),
+            Action::Into("formula-bar", "10"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D1]", "10")),
+        ],
+        checks: &[Check::Js(
+            "Changing D1 clears the now-unmatched fill and keeps the blank's fill",
+            concat!(
+                "getComputedStyle(document.querySelector('[data-cell=A1]')).backgroundColor !== 'rgb(255, 199, 206)'",
+                " && getComputedStyle(document.querySelector('[data-cell=A3]')).backgroundColor === 'rgb(255, 199, 206)'",
+            ),
+        )],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 18;
+const DIALOG_CASES: usize = 19;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -4221,6 +4265,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         start: DIALOGS + 16,
         end: DIALOGS + 18,
         core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-conditional-fill",
+        start: DIALOGS + 18,
+        end: DIALOGS + 19,
+        core: 1,
         setup: &[],
     },
 ];

@@ -146,7 +146,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.dna-sheet td { max-width: 12rem; }
+.dna-sheet td { max-width: 12rem; background-color: var(--dna-sheet-cell-fill, transparent); }
 .dna-sheet td[data-filter-header="true"]::after {
     content: "▾";
     float: inline-end;
@@ -165,7 +165,7 @@
 .dna-sheet tbody th { position: sticky; inset-inline-start: 0; }
 .dna-sheet-paned :is(th, td) { min-width: 0; max-width: none; }
 .dna-sheet-paned :is(.dna-frozen-row, .dna-frozen-column) { position: sticky; z-index: 1; }
-.dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column) { background: var(--dna-paper); }
+.dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column) { background: var(--dna-sheet-cell-fill, var(--dna-paper)); }
 .dna-sheet-paned td.dna-frozen-row.dna-frozen-column { z-index: 2; }
 .dna-sheet-paned tbody th { z-index: 3; }
 .dna-sheet-paned thead { z-index: 4; }
@@ -173,7 +173,7 @@
 .dna-sheet .dna-sheet-paned .dna-frozen-column-edge { border-inline-end-color: var(--dna-ink-2); }
 .dna-sheet .dna-sheet-paned .dna-frozen-row-edge { border-block-end-color: var(--dna-ink-2); }
 .dna-sheet .dna-selected:not(.dna-active) {
-    background: color-mix(in srgb, var(--dna-accent-ink) 12%, var(--dna-paper));
+    background: color-mix(in srgb, var(--dna-accent-ink) 12%, var(--dna-sheet-cell-fill, var(--dna-paper)));
 }
 .dna-sheet .dna-active { outline: 2px solid var(--dna-accent-ink); outline-offset: -2px; }
 .dna-sheet .dna-number { text-align: end; }

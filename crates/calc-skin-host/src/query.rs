@@ -10,7 +10,7 @@ use calc_skin::query::Query;
 use calc_skin::*;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_QUERY_CELLS: u64 = 65_536;
 
@@ -360,6 +360,10 @@ pub(crate) fn invalidated(
                     && match interest_areas(state, interest) {
                         Ok(areas) if !matches!(interest, Interest::Sheet(_)) => {
                             intersects(&areas, true)
+                                || areas.iter().any(|area| {
+                                    state.session.host().model().definitions().conditional_rules(area.sheet()).iter()
+                                        .any(|rule| rule.areas.iter().any(|range| area.intersection(*range).is_some()))
+                                })
                         }
                         _ => true,
                     })
@@ -598,13 +602,24 @@ fn project_window(
     let areas = interest_areas(state, interest)?;
     let host = state.session.host();
     let page = project_areas(host, &areas, budget)?;
+    let mut conditional = BTreeMap::new();
     let cells = page
         .cells()
         .iter()
         .filter_map(|projected| {
+            let at = projected.at();
+            let formats = conditional.entry(at.sheet()).or_insert_with(|| host.conditional_formats(at.sheet()));
+            let fill = formats.look(host, at).and_then(|look| match look.fill? {
+                calc_host::LookColor::Rgb(rgb) => rgb_channels(&rgb),
+                calc_host::LookColor::Indexed(index) => host.indexed_color(index).as_deref().and_then(rgb_channels),
+            });
             let visible = !matches!(projected.value(), ProjectedValue::Empty)
-                || host.cell_style(projected.at()) != 0;
-            visible.then(|| show_cell(state, projected))
+                || host.cell_style(at) != 0 || fill.is_some();
+            visible.then(|| {
+                let mut cell = show_cell(state, projected);
+                cell.conditional_fill = fill;
+                cell
+            })
         })
         .collect();
     Ok(CellWindow {
@@ -753,6 +768,15 @@ pub(crate) fn shown_value_for(
     }
 }
 
+fn rgb_channels(color: &str) -> Option<[u8; 3]> {
+    let hex = color.trim_start_matches('#');
+    if !matches!(hex.len(), 6 | 8) {
+        return None;
+    }
+    let [_, red, green, blue] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
+    Some([red, green, blue])
+}
+
 fn cell_borders(host: &HostState, style: u32) -> CellBorders {
     let Some(border) = calc_host::border_for_style(host.styles(), style).ok().flatten() else {
         return CellBorders::default();
@@ -764,13 +788,7 @@ fn cell_borders(host: &HostState, style: u32) -> CellBorders {
             return None;
         }
         let rgb = if let Some(color) = edge.color.as_ref().filter(|color| !color.auto) {
-            let value = host.resolved_style_color(color)?;
-            let hex = value.trim_start_matches('#');
-            if !matches!(hex.len(), 6 | 8) {
-                return None;
-            }
-            let [_, red, green, blue] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
-            Some([red, green, blue])
+            Some(rgb_channels(&host.resolved_style_color(color)?)?)
         } else {
             None
         };
@@ -840,6 +858,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         spill,
         style,
         borders: cell_borders(host, style),
+        conditional_fill: None,
     }
 }
 

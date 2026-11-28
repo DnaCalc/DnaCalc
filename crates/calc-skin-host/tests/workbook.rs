@@ -3879,3 +3879,39 @@ fn a_whole_validation_rule_round_trips_enforces_its_limits_and_clears() {
     operator.run(Operation::Undo).unwrap();
     assert_eq!(ask(&operator, request), custom);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn conditional_fill_reaches_blank_cells_and_refreshes_when_a_distant_input_changes() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let (a1, a2, a3, threshold) = (at(1, 1), at(2, 1), at(3, 1), at(100, 4));
+    operator.commit(batch(1, vec![enter(a1, "8"), enter(a2, "3"), enter(threshold, "5")])).unwrap();
+    let source = Area(a1, a3);
+    let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(2, stamp, ModelChange::AddConditionalRule {
+        sheet,
+        rule: Box::new(NewConditionalRule {
+            areas: vec![source],
+            test: ConditionalTest::Formula("=OR(A1>$D$100,ISBLANK(A1))".into()),
+            fill_rgb: Some("FFC7CE".into()),
+            stop_if_true: false,
+        }),
+    })).unwrap();
+
+    let cells = query::Cells { interest: Interest::Area(source) };
+    let colors = |window: CellWindow| {
+        window.cells.into_iter().map(|cell| (cell.at, cell.conditional_fill)).collect::<Vec<_>>()
+    };
+    let pink = Some([255, 199, 206]);
+    assert_eq!(colors(ask(&operator, cells.clone())), [(a1, pink), (a2, None), (a3, pink)]);
+
+    let watch = operator.watch(cells.request(), BUDGET).unwrap();
+    assert!(operator.next_frame().unwrap().is_some());
+    operator.commit(batch(3, vec![enter(threshold, "10")])).unwrap();
+    let changed = operator.next_frame().unwrap().expect("conditional fills must refresh the watched window");
+    assert!(changed.updates.iter().any(|update| matches!(update, Update::Ready { watch: changed_id, .. }
+        | Update::Tiles { watch: changed_id, .. } if *changed_id == watch)));
+    assert_eq!(colors(ask(&operator, cells)), [(a1, None), (a2, None), (a3, pink)]);
+}
