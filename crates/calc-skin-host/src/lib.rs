@@ -2,6 +2,7 @@
 
 mod batch;
 mod cell_format;
+mod conditional;
 mod find;
 mod special_cells;
 mod comparison;

@@ -547,3 +547,45 @@ fn data_validation_sets_a_whole_rule_from_three_tabs_and_clear_all_removes_it() 
     assert!(session.command(data_validation::OPEN).is_err());
     assert_eq!(dialog::open(session), None);
 }
+
+/// Native-only: links both Conditional Formatting families to the workbook service and its Undo history.
+#[test]
+fn conditional_formatting_authors_and_lists_a_formula_rule_in_the_shared_frame() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "8");
+    enter(&page, 3, 2, "3");
+    let area = select(&page, (2, 2), (3, 2));
+    let before = session.stamp().unwrap().model;
+
+    for key in ["F10", "h", "l", "r"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    assert_eq!(dialog::open(session), Some("conditional-rules-manager"));
+    dialog::poll(session);
+    assert!(dialog::is_ready(session));
+    assert!(dialog::close(session));
+    assert_eq!(session.stamp().unwrap().model, before);
+
+    for key in ["F10", "h", "l", "n"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    assert_eq!(dialog::open(session), Some("conditional-new-rule"));
+    set(&page, "conditional.formula", Value::Text("=B2>5".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    page.host.with_session(calc_skin::SelectionCause::History, |book| {
+        let rules = book.host().model().definitions().conditional_rules(page.sheet.id());
+        let [source] = rules else { panic!("expected one rule") };
+        let rule = calc_host::conditional_rule(source).unwrap();
+        assert_eq!(rule.kind, "expression");
+        assert_eq!(rule.formulas, ["B2>5"]);
+        assert_eq!(source.areas, [area.area().unwrap()]);
+    });
+
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    page.host.with_session(calc_skin::SelectionCause::History, |book| {
+        assert!(book.host().model().definitions().conditional_rules(page.sheet.id()).is_empty());
+    });
+}

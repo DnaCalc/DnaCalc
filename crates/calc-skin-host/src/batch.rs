@@ -803,6 +803,16 @@ pub(crate) fn prepare(
                     }
                     edits.extend(prepared);
                 }
+                ModelChange::AddConditionalRule { sheet, rule } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Apply Conditional Formatting as one workbook change"));
+                    }
+                    let (prepared, touched) = crate::conditional::prepare(state, *sheet, rule, base.model)?;
+                    edits.extend(prepared);
+                    areas.extend(touched.iter().copied());
+                    ranges_with_metadata.extend(touched);
+                }
                 ModelChange::Replace { scope, options, replacement, only } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

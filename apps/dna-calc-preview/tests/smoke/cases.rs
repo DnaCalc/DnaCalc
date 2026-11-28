@@ -3518,10 +3518,50 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the rule, an entry, the clearing and an entry", "window.__dnaProbe().stamp.model === 4"),
         ],
     },
+    Case {
+        name: "Classic Conditional Formatting opens its Rules Manager on the shared dialog frame",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hlr"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-rules-manager'][data-dialog-ready='true']", true)),
+            Action::Keys("dialog-ok", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='dialog']"),
+            Check::Js("opening and closing the manager leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic New Rule authors a formula condition and the manager shows its worksheet range",
+        actions: &[
+            Action::Into("formula-bar", "8"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "8")),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "3")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e008}\u{e015}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hln"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='conditional.formula']", "=A1>5"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js("the rule is one workbook edit", "__dnaProbe().stamp.model === 3")),
+            Action::Keys("grid", "\u{e03a}hlr"),
+            Action::Wait(Check::TextContains("[data-field='conditional.rules']", "=A1>5")),
+            Action::Wait(Check::TextContains("[data-field='conditional.rules']", "A1:A2")),
+            Action::Keys("[data-field='conditional.rules']", "\u{e00c}"),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Js("Undo is one model revision", "__dnaProbe().stamp.model === 4")),
+        ],
+        checks: &[Check::Text("[data-cell=A1]", "8"), Check::Text("[data-cell=A2]", "3")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 16;
+const DIALOG_CASES: usize = 18;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -4174,6 +4214,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         start: DIALOGS + 15,
         end: DIALOGS + 16,
         core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-conditional-formatting",
+        start: DIALOGS + 16,
+        end: DIALOGS + 18,
+        core: 2,
         setup: &[],
     },
 ];

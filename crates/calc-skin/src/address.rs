@@ -103,17 +103,18 @@ pub fn cell(names: &(impl SheetNames + ?Sized), cell: CellKey) -> String {
 
 /// An area's label: `Sheet1!A1:A3`, or a cell's label for one cell.
 pub fn area(names: &(impl SheetNames + ?Sized), area: GridArea) -> String {
+    format!("{}!{}", sheet_label(names, area.first()), local_area(area))
+}
+
+/// An area on the current worksheet, using one A1 label when it holds a single cell.
+pub fn local_area(area: GridArea) -> String {
     let first = area.first();
     let last = area.last();
+    let start = format!("{}{}", column_letters(first.column()), first.row());
     if first == last {
-        return cell(names, first);
+        return start;
     }
-    format!(
-        "{}:{}{}",
-        cell(names, first),
-        column_letters(last.column()),
-        last.row()
-    )
+    format!("{start}:{}{}", column_letters(last.column()), last.row())
 }
 
 #[cfg(test)]

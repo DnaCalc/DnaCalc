@@ -11,6 +11,7 @@ pub mod site;
 pub mod tiles;
 
 mod cell_format;
+mod conditional;
 mod declarations;
 mod find;
 mod formula;
@@ -29,6 +30,7 @@ mod workbook;
 
 pub use calc_syntax::{AnchorId, DocId, InvalidId, NoteId};
 pub use cell_format::*;
+pub use conditional::*;
 pub use declarations::*;
 pub use find::*;
 pub use formula::*;

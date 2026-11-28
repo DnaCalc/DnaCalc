@@ -326,6 +326,9 @@ pub enum WorkbookQuery {
     PageSetup {
         sheet: Sheet,
     },
+    ConditionalRules {
+        sheet: Sheet,
+    },
     /// Find: the cells that match, in the order the Search box asks for.
     Find {
         scope: crate::FindScope,
@@ -668,6 +671,10 @@ pub enum ModelChange {
     SetValidationRule {
         selected: Area,
         rule: Box<crate::ValidationRule>,
+    },
+    AddConditionalRule {
+        sheet: Sheet,
+        rule: Box<crate::NewConditionalRule>,
     },
     /// Format Cells: every property the dialog changed, applied to each area in one edit.
     FormatCells {

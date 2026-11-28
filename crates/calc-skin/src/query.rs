@@ -164,6 +164,10 @@ query!(
     PageSetupOf { sheet: Sheet } => crate::PageSettings,
     |q: &PageSetupOf| WorkbookQuery::PageSetup { sheet: q.sheet });
 query!(
+    /// The authored conditional formatting rules on a worksheet, in priority order.
+    ConditionalRulesOf { sheet: Sheet } => Vec<crate::ConditionalRuleSummary>,
+    |q: &ConditionalRulesOf| WorkbookQuery::ConditionalRules { sheet: q.sheet });
+query!(
     /// What Find finds.
     FindIn { scope: crate::FindScope, options: crate::FindOptions } => crate::FindMatches,
     |q: &FindIn| WorkbookQuery::Find { scope: q.scope.clone(), options: q.options.clone() });

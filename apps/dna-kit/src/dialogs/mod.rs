@@ -1,6 +1,7 @@
 //! Classic's dialog families, each a fill of the one dialog frame.
 
 pub mod axis_size;
+pub mod conditional_formatting;
 pub mod data_validation;
 pub mod find_replace;
 pub mod format_cells;
@@ -26,6 +27,8 @@ pub const FAMILIES: &[&Family] = &[
     &find_replace::REPLACE_FAMILY,
     &page_setup::FAMILY,
     &data_validation::FAMILY,
+    &conditional_formatting::MANAGER,
+    &conditional_formatting::NEW_RULE_DIALOG,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

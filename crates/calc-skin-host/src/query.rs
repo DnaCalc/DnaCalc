@@ -397,6 +397,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::SpecialCells { .. } => authored || recalculated,
         WorkbookQuery::Find { .. } => authored || recalculated,
         WorkbookQuery::PageSetup { .. } => authored,
+        WorkbookQuery::ConditionalRules { .. } => authored,
         WorkbookQuery::ValidationRule { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
         WorkbookQuery::SpillBlockers { .. } => authored || recalculated,
@@ -1132,6 +1133,9 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::PageSetup { sheet } => {
             meter.work(1, 0, 0)?;
             query::PageSetupOf::encode(&crate::page_setup::facts(state, *sheet)?)?
+        }
+        WorkbookQuery::ConditionalRules { sheet } => {
+            query::ConditionalRulesOf::encode(&crate::conditional::facts(state, *sheet)?)?
         }
         WorkbookQuery::Find { scope, options } => {
             meter.work(1, 0, 0)?;
