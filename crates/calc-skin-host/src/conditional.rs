@@ -6,8 +6,8 @@ use calc_host::{
     value::{GridArea, SheetId},
 };
 use calc_skin::{
-    ConditionalComparison, ConditionalRuleSummary, ConditionalTest, NewConditionalRule, Refusal,
-    Revision, address,
+    ConditionalComparison, ConditionalRuleEdit, ConditionalRuleSummary, ConditionalTest,
+    NewConditionalRule, Refusal, Revision, address,
     grid::{Area, Sheet},
 };
 
@@ -92,7 +92,7 @@ pub(crate) fn prepare(
         percent: false,
         stop: rule.stop_if_true,
     };
-    Ok((prepare_change(state, sheet, revision, change)?, areas))
+    Ok((prepare_change(state, sheet, revision, None, change)?, areas))
 }
 
 pub(crate) fn arrange(
@@ -113,19 +113,52 @@ pub(crate) fn arrange(
     let change = ConditionalChange::Arrange {
         order: order.to_vec(),
     };
-    Ok((prepare_change(state, sheet, revision, change)?, areas))
+    Ok((prepare_change(state, sheet, revision, None, change)?, areas))
+}
+
+pub(crate) fn edit(
+    state: &State,
+    sheet: Sheet,
+    edit: &ConditionalRuleEdit,
+    revision: Revision,
+) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
+    let host = state.session.host();
+    let sheet = query::checked_sheet(host, sheet)?;
+    let index = edit.source_index as usize;
+    let source = host
+        .model()
+        .definitions()
+        .conditional_rules(sheet)
+        .get(index)
+        .ok_or_else(|| invalid("Select a current conditional rule"))?;
+    let mut areas = source.areas.clone();
+    let change = ConditionalChange::Update {
+        applies: edit.applies_to.clone(),
+        formulas: edit.formulas.clone(),
+        stop: edit.stop_if_true,
+    };
+    let edits = prepare_change(state, sheet, revision, Some(edit.source_index), change)?;
+    for edit in &edits {
+        if let CellEdit::ConditionalRules { rules, .. } = edit
+            && let Some(updated) = rules.get(index)
+        {
+            areas.extend(updated.areas.iter().copied());
+        }
+    }
+    Ok((edits, areas))
 }
 
 fn prepare_change(
     state: &State,
     sheet: SheetId,
     revision: Revision,
+    index: Option<u32>,
     change: ConditionalChange,
 ) -> Result<Vec<CellEdit>, Refusal> {
     let command = WorkbookCommand::Conditional {
         sheet,
         revision: revision.0,
-        index: None,
+        index,
         change,
     };
     state

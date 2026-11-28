@@ -3647,10 +3647,47 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::TextContains("[data-field='conditional.rules'] option:nth-child(3)", "=3=3"),
         ],
     },
+    Case {
+        name: "Classic Edit Formatting Rule opens the existing formula, changes it and preserves the fill",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "8"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "8")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}hln"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='conditional.formula']", "=A1>5"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the rule is committed", "__dnaProbe().stamp.model === 2")),
+            Action::Keys("grid", "\u{e03a}hlr"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-rules-manager'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Rendered("[data-field='conditional.edit-rule']", true)),
+            Action::Click("[data-field='conditional.rules'] option:first-child"),
+            Action::Click("[data-field='conditional.edit-rule']"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-edit-rule'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='conditional.formula']", "=A1>5")),
+            Action::Into("[data-field='conditional.formula']", "=A1<5"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the formula edit is one transaction", "__dnaProbe().stamp.model === 3")),
+            Action::Wait(Check::Js(
+                "the original condition stopped applying",
+                "getComputedStyle(document.querySelector('[data-cell=A1]')).backgroundColor !== 'rgb(255, 199, 206)'",
+            )),
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "3")),
+        ],
+        checks: &[Check::Js(
+            "the updated condition uses the original fill",
+            "getComputedStyle(document.querySelector('[data-cell=A1]')).backgroundColor === 'rgb(255, 199, 206)'",
+        )],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 20;
+const DIALOG_CASES: usize = 21;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -4323,6 +4360,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-conditional-arrangement",
         start: DIALOGS + 19,
         end: DIALOGS + 20,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-conditional-edit",
+        start: DIALOGS + 20,
+        end: DIALOGS + 21,
         core: 1,
         setup: &[],
     },

@@ -803,7 +803,9 @@ pub(crate) fn prepare(
                     }
                     edits.extend(prepared);
                 }
-                ModelChange::AddConditionalRule { .. } | ModelChange::ArrangeConditionalRules { .. } => {
+                ModelChange::AddConditionalRule { .. }
+                | ModelChange::ArrangeConditionalRules { .. }
+                | ModelChange::EditConditionalRule { .. } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Apply Conditional Formatting as one workbook change"));
@@ -814,6 +816,9 @@ pub(crate) fn prepare(
                         }
                         ModelChange::ArrangeConditionalRules { sheet, order } => {
                             crate::conditional::arrange(state, *sheet, order, base.model)?
+                        }
+                        ModelChange::EditConditionalRule { sheet, edit } => {
+                            crate::conditional::edit(state, *sheet, edit, base.model)?
                         }
                         _ => unreachable!(),
                     };

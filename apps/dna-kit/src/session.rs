@@ -1200,7 +1200,7 @@ impl Session {
         result
     }
 
-    fn command_error(self, error: &CommandError) -> String {
+    pub(crate) fn command_error(self, error: &CommandError) -> String {
         match error {
             CommandError::Unknown(id) => format!("There is no command {id}."),
             CommandError::NotNow(id) => {

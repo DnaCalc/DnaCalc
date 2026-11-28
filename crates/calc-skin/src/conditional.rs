@@ -44,3 +44,12 @@ pub struct NewConditionalRule {
     pub fill_rgb: Option<String>,
     pub stop_if_true: bool,
 }
+
+/// Edits the condition, range and stop behavior of a rule, keeping its format.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConditionalRuleEdit {
+    pub source_index: u32,
+    pub applies_to: String,
+    pub formulas: Vec<String>,
+    pub stop_if_true: bool,
+}

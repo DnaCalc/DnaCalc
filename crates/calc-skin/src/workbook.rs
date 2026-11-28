@@ -684,6 +684,10 @@ pub enum ModelChange {
         sheet: Sheet,
         order: Vec<u32>,
     },
+    EditConditionalRule {
+        sheet: Sheet,
+        edit: Box<crate::ConditionalRuleEdit>,
+    },
     /// Format Cells: every property the dialog changed, applied to each area in one edit.
     FormatCells {
         areas: Vec<Area>,

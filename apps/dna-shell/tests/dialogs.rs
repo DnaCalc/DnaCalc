@@ -632,3 +632,41 @@ fn rules_manager_uses_source_indices_after_the_display_order_changes() {
         assert_eq!(read(), expected);
     }
 }
+
+/// Native-only: tests editing a rule through the dialog and the workbook's revision history.
+#[test]
+fn edit_formatting_rule_changes_the_applied_range_and_keeps_its_format() {
+    let page = Page::open();
+    let session = page.session;
+    session.command("classic.conditional-new-rule").unwrap();
+    set(&page, "conditional.formula", Value::Text("=A1>5".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let read = || page.host.with_session(calc_skin::SelectionCause::History, |book| {
+        let rules = book.host().model().definitions().conditional_rules(page.sheet.id());
+        let [source] = rules else { panic!("expected one rule") };
+        (source.clone(), calc_host::conditional_rule(source).unwrap().dxf)
+    });
+    let (original, dxf) = read();
+    session.command("classic.conditional-rules-manager").unwrap();
+    page.settle();
+    dialog::poll(session);
+    set(&page, "conditional.rules", Value::Choice(Some("0".into())));
+    dialog::press(session, "conditional.edit-rule");
+    assert_eq!(dialog::open(session), Some("conditional-edit-rule"));
+    assert_eq!(dialog::state(session).unwrap().text("conditional.formula"), "=A1>5");
+
+    set(&page, "conditional.formula", Value::Text("=B2<5".into()));
+    set(&page, "conditional.applies-to", Value::Text("=B2:B3".into()));
+    set(&page, "conditional.stop-if-true", Value::Flag(Some(true)));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let (edited, after_dxf) = read();
+    assert_eq!(edited.areas, [Area(page.at(2, 2), page.at(3, 2)).area().unwrap()]);
+    assert_eq!(edited.formulas, ["B2<5"]);
+    assert!(edited.stop);
+    assert_eq!(after_dxf, dxf);
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(read().0, original);
+}

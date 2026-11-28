@@ -29,6 +29,7 @@ pub const FAMILIES: &[&Family] = &[
     &data_validation::FAMILY,
     &conditional_formatting::MANAGER,
     &conditional_formatting::NEW_RULE_DIALOG,
+    &conditional_formatting::EDIT_RULE_DIALOG,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
