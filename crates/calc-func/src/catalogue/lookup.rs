@@ -23,6 +23,8 @@
 //! XLOOKUP in exact mode, and the approximate searches, take such texts as equal. The MATCH family
 //! (MATCH, VLOOKUP, HLOOKUP, LOOKUP) reads a blank or omitted lookup value as the number 0; XMATCH
 //! and XLOOKUP read it as blank, which matches blank cells.
+//! In regex mode (match_mode 3), XMATCH and XLOOKUP use case-sensitive text matching against
+//! the shared regex matcher. The search reads blanks as empty text and skips error cells.
 //!
 //! The approximate searches follow the results Excel gives on unsorted data, not only on sorted
 //! data:
@@ -45,7 +47,7 @@
 //!   or last equal cell. -0 is ordered as +0, as matching compares it.
 //!
 //! An order a result needs between texts that calc_func's comparison cannot decide, or between
-//! #BUSY!, #BLOCKED! or #CONNECT! and another error, regex matching (match_mode 3), an array
+//! #BUSY!, #BLOCKED! or #CONNECT! and another error, an unsupported regex pattern, an array
 //! lookup value or index (Excel lifts the function over it), ROW or COLUMN of several rows or
 //! columns (whose result depends on the formula's array context) and a read past the reference
 //! given are refused as not modelled.
@@ -59,6 +61,7 @@ use crate::call::{CellReader, EvalServices, FunctionFault, LazyArguments, Unread
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::text_kernels::date_integer_floor;
+use crate::ported::text_more::{PatternError, RegexPattern, parse_regex_pattern};
 use crate::value::{
     ArrayShape, CalcArray, CalcValue, CellKey, CoreRef, GridArea, ReferenceLike, WorksheetErrorCode,
 };
@@ -308,6 +311,29 @@ enum Target<'k> {
     /// length.
     SameLength(&'k [u16]),
     Pattern(Vec<Token>),
+    Regex(RegexPattern),
+}
+
+fn regex_text(site: &Site<'_>, index: usize, item: Item<'_>) -> Step<String> {
+    let value = match item {
+        Item::Text(units) => {
+            return String::from_utf16(units).map_err(|_| site.not_modelled(Some(index)));
+        }
+        Item::Number(number) => CalcValue::number(number),
+        Item::Logical(value) => CalcValue::logical(value),
+        Item::Blank => return Ok(String::new()),
+        Item::Overflow(_) => return Err(site.not_modelled(Some(index))),
+        Item::Error(code) => return Err(Exit::Error(code)),
+    };
+    let units = site.argument(index, coerce::text(&value))?;
+    String::from_utf16(&units).map_err(|_| site.not_modelled(Some(index)))
+}
+
+fn regex_error(site: &Site<'_>, error: PatternError) -> Exit {
+    match error {
+        PatternError::Invalid => Exit::Error(WorksheetErrorCode::Value),
+        PatternError::Unsupported => site.not_modelled(Some(0)),
+    }
 }
 
 impl<'k> Target<'k> {
@@ -323,6 +349,12 @@ impl<'k> Target<'k> {
         }
     }
 
+    fn regex(site: &Site<'_>, key: Item<'_>) -> Step<Self> {
+        parse_regex_pattern(&regex_text(site, 0, key)?)
+            .map(Target::Regex)
+            .map_err(|error| regex_error(site, error))
+    }
+
     fn hits(&self, site: &Site<'_>, cell: Item<'_>) -> Step<bool> {
         match (self, cell) {
             (Target::Value(key), cell) => equal(site, *key, cell),
@@ -333,6 +365,11 @@ impl<'k> Target<'k> {
             (Target::SameLength(_), _) => Ok(false),
             (Target::Pattern(tokens), Item::Text(text)) => matches(site, tokens, text),
             (Target::Pattern(_), _) => Ok(false),
+            (Target::Regex(_), Item::Error(_)) => Ok(false),
+            (Target::Regex(pattern), cell) => pattern
+                .matches(&regex_text(site, 1, cell)?, true, true)
+                .map(|matched| !matched.found.is_empty())
+                .map_err(|error| regex_error(site, error)),
         }
     }
 }
@@ -782,6 +819,7 @@ enum Mode {
     NextSmaller,
     NextLarger,
     Wildcard,
+    Regex,
 }
 
 /// XMATCH's search_mode.
@@ -928,13 +966,11 @@ fn index_number(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<f64> {
 }
 
 /// XMATCH's and XLOOKUP's match_mode and search_mode use Excel's tolerant integer floor.
-/// An unknown mode, wildcards with a binary search, and a regex lookup over a
-/// two-dimensional grid are #VALUE!. Regex matching itself is tracked by dc-j9k.233.
+/// An unknown mode or a pattern match with a binary search is #VALUE!.
 fn modes(
     site: &Site<'_>,
     match_mode: Option<(usize, &CalcValue)>,
     search_mode: Option<(usize, &CalcValue)>,
-    lookup: Option<&Grid<'_>>,
 ) -> Step<(Mode, Search)> {
     let read = |argument: Option<(usize, &CalcValue)>, default: f64| -> Step<f64> {
         match argument {
@@ -954,8 +990,7 @@ fn modes(
         -1.0 => Mode::NextSmaller,
         1.0 => Mode::NextLarger,
         2.0 => Mode::Wildcard,
-        3.0 if lookup.is_some_and(|grid| grid.line().is_none()) => return Err(invalid()),
-        3.0 => return Err(site.not_modelled(match_mode.map(|(index, _)| index))),
+        3.0 => Mode::Regex,
         _ => return Err(invalid()),
     };
     let search = match search_number {
@@ -965,10 +1000,37 @@ fn modes(
         -2.0 => Search::Descending,
         _ => return Err(invalid()),
     };
-    if mode == Mode::Wildcard && matches!(search, Search::Ascending | Search::Descending) {
+    if matches!(mode, Mode::Wildcard | Mode::Regex)
+        && matches!(search, Search::Ascending | Search::Descending)
+    {
         return Err(invalid());
     }
     Ok((mode, search))
+}
+
+/// Regex uses the held values and the first blank in the requested order, so
+/// a search over a sparse range need not visit each blank cell.
+fn regex_search(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    line: Line<'_>,
+    key: Item<'_>,
+    from_end: bool,
+) -> Step<Option<u64>> {
+    let target = Target::regex(site, key)?;
+    let matches_blank = target.hits(site, Item::Blank)?;
+    let held = line.held(site, services)?;
+    let blank = if matches_blank { held.blank(from_end) } else { None };
+    let mut cells = held.cells.iter();
+    while let Some((at, value)) = if from_end { cells.next_back() } else { cells.next() } {
+        if blank.is_some_and(|blank| if from_end { blank > *at } else { blank < *at }) {
+            return Ok(blank);
+        }
+        if target.hits(site, item(site, 1, value)?)? {
+            return Ok(Some(*at));
+        }
+    }
+    Ok(blank)
 }
 
 /// XMATCH's search of `line` for `key`.
@@ -980,6 +1042,9 @@ fn xsearch(
     mode: Mode,
     search: Search,
 ) -> Step<Option<u64>> {
+    if mode == Mode::Regex {
+        return regex_search(site, services, line, key, search == Search::LastToFirst);
+    }
     match search {
         Search::FirstToLast => xmatch_linear(site, services, line, key, mode, false),
         Search::LastToFirst => xmatch_linear(site, services, line, key, mode, true),
@@ -1100,7 +1165,6 @@ fn xmatched(
         site,
         arguments.get(2).map(|value| (2, value)),
         arguments.get(3).map(|value| (3, value)),
-        grid.as_ref(),
     )?;
     let Some(grid) = grid else {
         return Err(Exit::Error(WorksheetErrorCode::NA));
@@ -1153,15 +1217,17 @@ fn xlooked_up(
         site,
         arguments.get(4).map(|value| (4, value)),
         arguments.get(5).map(|value| (5, value)),
-        lookup_grid.as_ref(),
     )?;
-    let (Some(lookup_grid), Some(return_grid)) = (lookup_grid, return_grid) else {
+    let Some(lookup_grid) = lookup_grid else {
         return Err(Exit::Error(WorksheetErrorCode::NA));
     };
     let value_error = Exit::Error(WorksheetErrorCode::Value);
     let line = lookup_grid
         .line()
         .ok_or(Exit::Error(WorksheetErrorCode::Value))?;
+    let Some(return_grid) = return_grid else {
+        return Err(Exit::Error(WorksheetErrorCode::NA));
+    };
     let (rows, columns) = (lookup_grid.rows(), lookup_grid.columns());
     // Whether the result is a row of the return array (true) or a column.
     let by_row = if rows == 1 && columns == 1 {
@@ -1228,7 +1294,11 @@ fn observe_lookup(
     let observer = services
         .conditional_observer()
         .expect("an admitted diagnostic call");
-    let target = Target::new(key, mode == Mode::Wildcard);
+    let target = if mode == Mode::Regex {
+        Target::regex(site, key)?
+    } else {
+        Target::new(key, mode == Mode::Wildcard)
+    };
     let mut cells = held.cells.iter().peekable();
     for offset in 0..held.len {
         let candidate = if cells.peek().is_some_and(|cell| cell.0 == offset) {

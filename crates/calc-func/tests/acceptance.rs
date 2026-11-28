@@ -15898,23 +15898,29 @@ fn cfunc_m3_6__lookup_edges() {
         Ok(CalcValue::number(6.0))
     );
 
-    // Through the call interface alone (no row of the workbook): the formula's own cell, which
-    // ROW() and COLUMN() need, is not among the services (dc-m3u); regex matching (match_mode 3,
-    // dc-uar), an array index_num (dc-m3u) and a read past LOOKUP's result reference
-    // (dc-m3u) are refused; so is an order between #BUSY!, #BLOCKED! or #CONNECT! and another error,
-    // which no formula on this machine gives offline (dc-uar).
-    let refusals: [(&str, Vec<CalcValue>, Option<usize>); 6] = [
-        ("ROW", vec![], None),
-        ("COLUMN", vec![], None),
-        (
-            "XMATCH",
-            vec![
+    // Touchstone Excel 16.0.20625.20108: the numeric key matches the first 2 in regex mode.
+    assert_eq!(
+        invoke(
+            xmatch,
+            &mut Recorded::new(vec![
                 CalcValue::number(2.0),
                 reference(s, &["A1:A6"]).value,
                 CalcValue::number(3.0),
-            ],
-            Some(2),
+            ]),
+            &mut EvalServices::with_cells(&fast, s),
+            &mut FunctionCallScratch::new(),
         ),
+        Ok(CalcValue::number(2.0))
+    );
+
+    // Through the call interface alone (no row of the workbook): the formula's own cell, which
+    // ROW() and COLUMN() need, is not among the services (dc-m3u); an array index_num (dc-m3u)
+    // and a read past LOOKUP's result reference
+    // (dc-m3u) are refused; so is an order between #BUSY!, #BLOCKED! or #CONNECT! and another error,
+    // which no formula on this machine gives offline (dc-uar).
+    let refusals: [(&str, Vec<CalcValue>, Option<usize>); 5] = [
+        ("ROW", vec![], None),
+        ("COLUMN", vec![], None),
         (
             "CHOOSE",
             vec![
@@ -15966,7 +15972,7 @@ fn cfunc_m3_6__lookup_edges() {
         );
     }
     note!(
-        "ACCEPT-NOTE: {CASE}: refused with NotImplemented: ROW() and COLUMN() (the formula's own cell is not supplied; owned by {}: {}), XMATCH(2,A1:A6,3) (regex; dc-uar), CHOOSE({{1}},\"a\") (lifted; dc-m3u), LOOKUP(3,A1:A6,B1) (Excel reads past B1; owned by {}: {}), XMATCH(\"\u{1103}\u{1161}\",B1:B6,-1) (unmeasured leading Hangul conjoining jamo; dc-zsn.2), XMATCH(TRUE,{{#BUSY!,#N/A}},1) (an order of #BUSY! no formula on this machine gives offline; dc-uar)",
+        "ACCEPT-NOTE: {CASE}: refused with NotImplemented: ROW() and COLUMN() (the formula's own cell is not supplied; owned by {}: {}), CHOOSE({{1}},\"a\") (lifted; dc-m3u), LOOKUP(3,A1:A6,B1) (Excel reads past B1; owned by {}: {}), XMATCH(\"\u{1103}\u{1161}\",B1:B6,-1) (unmeasured leading Hangul conjoining jamo; dc-zsn.2), XMATCH(TRUE,{{#BUSY!,#N/A}},1) (an order of #BUSY! no formula on this machine gives offline; dc-uar)",
         CALLER_OWNER.bead,
         CALLER_OWNER.behaviour,
         READ_PAST_OWNER.bead,
