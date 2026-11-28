@@ -3948,3 +3948,28 @@ fn fill_series_grows_across_a_row_and_stops_before_an_existing_cell() {
     operator.run(Operation::Undo).unwrap();
     assert_eq!(facts(), ["2", "keep"]);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn series_autofill_keeps_existing_cells_when_the_seed_has_a_gap() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let selected = Area(at(1), at(5));
+    operator.commit(batch(1, vec![enter(at(1), "1"), enter(at(3), "3")])).unwrap();
+    let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    let options = FillSeriesOptions {
+        in_columns: true,
+        kind: FillSeriesKind::AutoFill,
+        step: 1.0,
+        stop: None,
+        trend: false,
+    };
+    assert!(matches!(
+        operator.commit(revised(2, stamp, ModelChange::FillSeries { selected, options })),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
+    ));
+    let window = ask(&operator, query::Cells { interest: Interest::Area(selected) });
+    let filled: Vec<_> = window.cells.into_iter().map(|cell| (cell.at, cell.text)).collect();
+    assert_eq!(filled, [(at(1), "1".to_owned()), (at(3), "3".to_owned())]);
+}

@@ -3783,10 +3783,39 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=A4]", ""),
         ],
     },
+    Case {
+        name: "Classic Series AutoFill continues a numeric seed pattern",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "1")),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "3")),
+            Action::Into("name-box", "A1:A4"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A4]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfis"),
+            Action::Wait(Check::Rendered("[data-dialog='fill-series'][data-dialog-ready='true']", true)),
+            Action::Click("[name='series.type'][value=auto]"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("[data-cell=A3]", "5")),
+            Action::Wait(Check::Text("[data-cell=A4]", "7")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "1"),
+            Check::Text("[data-cell=A2]", "3"),
+            Check::Text("[data-cell=A3]", ""),
+            Check::Text("[data-cell=A4]", ""),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 26;
+const DIALOG_CASES: usize = 27;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -4501,6 +4530,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-fill-series",
         start: DIALOGS + 25,
         end: DIALOGS + 26,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-fill-series-autofill",
+        start: DIALOGS + 26,
+        end: DIALOGS + 27,
         core: 1,
         setup: &[],
     },

@@ -232,6 +232,68 @@ fn require_current_model(request: &Batch, current: Revision) -> Result<(), Refus
     Ok(())
 }
 
+fn series_not_modelled(what: &str) -> Refusal {
+    Refusal::NotModelled { owner: "dc-s2xup".into(), what: what.into() }
+}
+
+fn selected_autofill(
+    host: &calc_host::HostState,
+    area: GridArea,
+    down: bool,
+) -> Result<Option<calc_host::PastePlan>, Refusal> {
+    if area.cell_count() > calc_host::COPY_LIMIT {
+        let reason = calc_host::CopyRefusal::TooLarge { cells: area.cell_count() };
+        return Err(Refusal::Excel { reason: reason.to_string() });
+    }
+    let first = area.first();
+    let last = area.last();
+    let (span, lines) = if down {
+        (area.row_count(), area.column_count())
+    } else {
+        (area.column_count(), area.row_count())
+    };
+    let occupied = host.model().cells(area)
+        .ok_or_else(|| invalid("The worksheet is unavailable."))?;
+    let mut seed_span = 0;
+    let mut seed_count = 0u64;
+    for (at, input) in occupied {
+        if !matches!(input, CellInput::Number(_)) {
+            return Err(series_not_modelled("Series AutoFill with nonnumeric seeds"));
+        }
+        let offset = if down { at.row() - first.row() } else { at.column() - first.column() };
+        seed_span = seed_span.max(offset + 1);
+        seed_count += 1;
+    }
+    if seed_count == 0 {
+        return Err(invalid("Enter a starting value for AutoFill."));
+    }
+    if seed_count != u64::from(seed_span) * u64::from(lines) {
+        return Err(series_not_modelled("Series AutoFill with gaps in the starting values"));
+    }
+    if seed_span == span {
+        return Ok(None);
+    }
+    let key = |row, column| {
+        CellKey::new(area.sheet(), row, column).expect("inside the AutoFill selection")
+    };
+    let (seed_end, destination_start) = if down {
+        (
+            key(first.row() + seed_span - 1, last.column()),
+            key(first.row() + seed_span, first.column()),
+        )
+    } else {
+        (
+            key(last.row(), first.column() + seed_span - 1),
+            key(first.row(), first.column() + seed_span),
+        )
+    };
+    let from = GridArea::new(first, seed_end).expect("the AutoFill seed rectangle");
+    let destination = GridArea::new(destination_start, last).expect("the AutoFill destination rectangle");
+    prepare_paste(host, PasteSource::Fill { from, down, series: true }, destination, PasteMode::All)
+        .map(Some)
+        .map_err(|reason| Refusal::Excel { reason })
+}
+
 fn require_formula(
     root: &calc_doc_model::ModelRoot,
     at: CellKey,
@@ -743,7 +805,7 @@ pub(crate) fn prepare(
                 ModelChange::FillSeries { selected, options } => {
                     require_current_model(request, base.model)?;
                     let area = grid_area(*selected)?;
-                    let unsupported = |what: &str| Refusal::NotModelled { owner: "dc-s2xup".into(), what: what.into() };
+                    let unsupported = series_not_modelled;
                     if options.trend {
                         return Err(unsupported("Fill Series trend fitting"));
                     }
@@ -751,7 +813,18 @@ pub(crate) fn prepare(
                         FillSeriesKind::Linear => SeriesStep::Linear(options.step),
                         FillSeriesKind::Growth => SeriesStep::Growth(options.step),
                         FillSeriesKind::Date(_) => return Err(unsupported("Fill Series date steps")),
-                        FillSeriesKind::AutoFill => return Err(unsupported("Fill Series AutoFill")),
+                        FillSeriesKind::AutoFill => {
+                            let host = state.session.host();
+                            if let Some(plan) = selected_autofill(host, area, options.in_columns)? {
+                                let target = plan.target();
+                                areas.push(target);
+                                if !ranges_with_metadata.contains(&target) {
+                                    ranges_with_metadata.push(target);
+                                }
+                                edits.extend(plan.into_edits(host).map_err(|reason| Refusal::Excel { reason })?);
+                            }
+                            continue;
+                        }
                     };
                     let span = if options.in_columns { area.row_count() } else { area.column_count() };
                     if span == 1 && options.stop.is_some() {
