@@ -1,0 +1,124 @@
+//! Find and Replace over CalcHost's bounded search.
+
+use crate::{State, cell, grid_area, invalid, unavailable};
+use calc_host::search::{SearchOptions, SearchScope, entry_text};
+use calc_host::value::{CellKey, GridArea};
+use calc_host::{CellEdit, WorkbookCommand};
+use calc_skin::grid::Key;
+use calc_skin::*;
+
+const OWNER: &str = "dc-s2xup";
+
+fn column(mut column: u32) -> String {
+    let mut letters = Vec::new();
+    while column > 0 {
+        letters.push(char::from(b'A' + ((column - 1) % 26) as u8));
+        column = (column - 1) / 26;
+    }
+    letters.into_iter().rev().collect()
+}
+
+/// The host search for a scope and options. A selection of more than one cell narrows the
+/// search to itself; Within Workbook searches every sheet.
+fn search(state: &State, scope: &FindScope, options: &FindOptions) -> Result<SearchOptions, Refusal> {
+    let host = state.session.host();
+    let sheet = crate::query::checked_sheet(host, scope.sheet)?;
+    let areas = scope.areas.iter().map(|area| grid_area(*area)).collect::<Result<Vec<GridArea>, _>>()?;
+    if areas.iter().any(|area| area.sheet() != sheet) {
+        return Err(invalid("Search the selection on one worksheet"));
+    }
+    if options.look_in == FindLookIn::Notes {
+        return Err(unavailable(OWNER, "Find: Look in Notes"));
+    }
+    let several = areas.len() > 1 || areas.first().is_some_and(|area| area.first() != area.last());
+    Ok(SearchOptions {
+        sheet,
+        scope: match options.within {
+            FindWithin::Workbook => SearchScope::Workbook,
+            FindWithin::Sheet if several => SearchScope::Selection,
+            FindWithin::Sheet => SearchScope::Sheet,
+        },
+        areas,
+        text: options.text.clone(),
+        case_sensitive: options.match_case,
+        whole: options.entire_cell,
+        wildcards: true,
+        formulas: options.look_in == FindLookIn::Formulas,
+    })
+}
+
+pub(crate) fn find(state: &State, scope: &FindScope, options: &FindOptions) -> Result<FindMatches, Refusal> {
+    let host = state.session.host();
+    let search = search(state, scope, options)?;
+    let values = options.look_in == FindLookIn::Values;
+    let found = calc_host::search::find(host, &search, |projected| {
+        if values { crate::query::show_cell(state, projected).text } else { entry_text(projected.input()) }
+    })
+    .map_err(|reason| Refusal::Excel { reason })?;
+    let mut cells: Vec<FindMatch> = found
+        .rows
+        .iter()
+        .map(|projected| {
+            let at = projected.at();
+            let shown = crate::query::show_cell(state, projected);
+            let formula = matches!(projected.input(), Some(calc_doc_model::CellInput::Formula(_)));
+            FindMatch {
+                at: Key::of(at),
+                sheet: host
+                    .model()
+                    .sheet_by_id(at.sheet())
+                    .map(|sheet| sheet.name().text().to_string_lossy())
+                    .unwrap_or_default(),
+                cell: format!("${}${}", column(at.column()), at.row()),
+                value: shown.text,
+                formula: if formula { shown.input } else { String::new() },
+            }
+        })
+        .collect();
+    if options.order == FindOrder::ByColumns {
+        // The host visits each sheet by rows; By Columns reorders within a sheet.
+        cells.sort_by_key(|found| (found.at.0, found.at.1, found.at.3, found.at.2));
+    }
+    Ok(FindMatches { cells, partial: found.partial })
+}
+
+/// The edits of Replace (one cell) or Replace All, and the cells they rewrite.
+pub(crate) fn replace(
+    state: &State,
+    scope: &FindScope,
+    options: &FindOptions,
+    replacement: &str,
+    only: Option<Key>,
+    revision: Revision,
+) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
+    if options.look_in != FindLookIn::Formulas {
+        return Err(Refusal::Excel { reason: "Replace looks in formulas: set Look in to Formulas.".into() });
+    }
+    let mut search = search(state, scope, options)?;
+    // A search text without wildcards is the literal replacement CalcHost makes.
+    search.wildcards = options.text.contains(['*', '?', '~']);
+    if search.wildcards {
+        return Err(unavailable(OWNER, "Replace with wildcards in Find what"));
+    }
+    let only = only.map(cell).transpose()?;
+    let edits = state
+        .session
+        .prepare_workbook_command(WorkbookCommand::Replace {
+            options: search,
+            replacement: replacement.to_owned(),
+            revision: revision.0,
+            only,
+        })
+        .map_err(crate::batch::refusal)?;
+    let touched = edits
+        .iter()
+        .filter_map(|edit| match edit {
+            CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
+            CellEdit::Clear { area } => Some(*area),
+            CellEdit::SetArray { array, .. } => Some(array.area()),
+            _ => None,
+        })
+        .collect();
+    let _: Option<CellKey> = only;
+    Ok((edits, touched))
+}

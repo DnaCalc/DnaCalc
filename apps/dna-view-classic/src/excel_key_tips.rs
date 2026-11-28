@@ -145,6 +145,8 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     group("H F D", "Find and Select"),
     command("H F D G", "Go To", dna_kit::dialogs::go_to::GO_TO),
     command("H F D S", "Go To Special", dna_kit::dialogs::go_to::GO_TO_SPECIAL),
+    command("H F D F", "Find", dna_kit::dialogs::find_replace::FIND),
+    command("H F D R", "Replace", dna_kit::dialogs::find_replace::REPLACE),
     // Excel 2003 menu accelerators are accepted alongside the Deck's displayed paths.
     KeyTip {
         hidden: true,

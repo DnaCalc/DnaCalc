@@ -3616,3 +3616,90 @@ fn go_to_special_finds_cells_by_kind_in_the_selection_or_on_the_sheet() {
     );
     assert_eq!(find(cell, key(2, 2), SpecialCells::DataValidation { same: true }), Err(Refusal::Excel { reason: "No cells were found.".into() }));
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn find_lists_matches_in_search_order_and_replace_rewrites_entries_in_one_edit() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    operator.commit(batch(1, vec![
+        enter(key(1, 1), "total"), enter(key(1, 2), "Total cost"),
+        enter(key(2, 1), "=LEN(\"total\")"), enter(key(3, 3), "subtotal"),
+        enter(key(5, 4), "other"),
+    ])).unwrap();
+    while host.advance() {}
+    let options = |text: &str| FindOptions {
+        text: text.into(),
+        within: FindWithin::Sheet,
+        order: FindOrder::ByRows,
+        look_in: FindLookIn::Formulas,
+        match_case: false,
+        entire_cell: false,
+    };
+    let cell = FindScope { sheet, areas: vec![Area(key(9, 9), key(9, 9))] };
+    let find = |scope: &FindScope, options: FindOptions| {
+        operator
+            .ask(query::FindIn { scope: scope.clone(), options }.request(), BUDGET)
+            .map(|answer| query::FindIn::decode(answer).unwrap().body)
+    };
+    let cells = |found: FindMatches| found.cells.into_iter().map(|cell| cell.cell).collect::<Vec<_>>();
+    // By rows over the sheet, in entries.
+    let all = find(&cell, options("total")).unwrap();
+    assert!(!all.partial);
+    assert_eq!(all.cells[2].formula, "=LEN(\"total\")");
+    assert_eq!((all.cells[0].sheet.as_str(), all.cells[0].value.as_str()), ("Sheet1", "total"));
+    assert_eq!(cells(all), ["$A$1", "$B$1", "$A$2", "$C$3"]);
+    assert_eq!(cells(find(&cell, FindOptions { order: FindOrder::ByColumns, ..options("total") }).unwrap()), ["$A$1", "$A$2", "$B$1", "$C$3"]);
+    assert_eq!(cells(find(&cell, FindOptions { match_case: true, ..options("Total") }).unwrap()), ["$B$1"]);
+    assert_eq!(cells(find(&cell, FindOptions { entire_cell: true, ..options("total") }).unwrap()), ["$A$1"]);
+    // Excel's wildcards.
+    assert_eq!(cells(find(&cell, FindOptions { entire_cell: true, ..options("t*l") }).unwrap()), ["$A$1"]);
+    assert_eq!(cells(find(&cell, FindOptions { entire_cell: true, ..options("?ubtotal") }).unwrap()), ["$C$3"]);
+    // Values looks at what the grid shows: the formula's result.
+    assert_eq!(cells(find(&cell, FindOptions { look_in: FindLookIn::Values, entire_cell: true, ..options("5") }).unwrap()), ["$A$2"]);
+    // A selection of several cells searches itself.
+    let column = FindScope { sheet, areas: vec![Area(key(1, 1), key(2, 1))] };
+    assert_eq!(cells(find(&column, options("total")).unwrap()), ["$A$1", "$A$2"]);
+    assert!(find(&cell, options("absent")).unwrap().cells.is_empty());
+    assert!(matches!(
+        find(&cell, FindOptions { look_in: FindLookIn::Notes, ..options("total") }),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
+    ));
+
+    let inputs = || {
+        let window = ask(&operator, query::Cells { interest: Interest::Area(Area(key(1, 1), key(5, 4))) });
+        let mut cells: Vec<_> = window.cells.into_iter().filter(|cell| !cell.input.is_empty())
+            .map(|cell| (cell.at.2, cell.at.3, cell.input)).collect();
+        cells.sort();
+        cells.into_iter().map(|(_, _, input)| input).collect::<Vec<_>>()
+    };
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let replace = |id, scope: &FindScope, text: &str, with: &str, only| revised(id, stamp(), ModelChange::Replace {
+        scope: scope.clone(),
+        options: options(text),
+        replacement: with.into(),
+        only,
+    });
+    // Replace changes one cell.
+    operator.commit(replace(2, &cell, "total", "sum", Some(key(1, 1)))).unwrap();
+    assert_eq!(inputs(), ["sum", "Total cost", "=LEN(\"total\")", "subtotal", "other"]);
+    // Replace All changes every match as one edit, previewed cell by cell.
+    let every = replace(3, &cell, "total", "sum", None);
+    let preview = operator.preview(&every, PreviewDepth::WritesOnly).unwrap();
+    assert_eq!(preview.writes.len(), 3, "{preview:?}");
+    operator.commit(every).unwrap();
+    assert_eq!(inputs(), ["sum", "sum cost", "=LEN(\"sum\")", "subsum", "other"]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(inputs(), ["sum", "Total cost", "=LEN(\"total\")", "subtotal", "other"]);
+    // Nothing to change, wildcards, and a stale revision are refused; the workbook stays.
+    assert!(operator.commit(replace(4, &cell, "absent", "x", None)).is_err());
+    assert!(matches!(
+        operator.commit(replace(5, &cell, "t*l", "x", None)),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
+    ));
+    let mut stale = replace(6, &cell, "sum", "x", None);
+    stale.base = Some(Revision(0));
+    assert!(matches!(operator.commit(stale), Err(Refusal::Conflict { .. })));
+    assert_eq!(inputs(), ["sum", "Total cost", "=LEN(\"total\")", "subtotal", "other"]);
+}

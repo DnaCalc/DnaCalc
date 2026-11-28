@@ -316,6 +316,11 @@ pub enum WorkbookQuery {
         areas: Vec<Area>,
         active: Key,
     },
+    /// Find: the cells that match, in the order the Search box asks for.
+    Find {
+        scope: crate::FindScope,
+        options: crate::FindOptions,
+    },
     /// Go To Special: the cells of one kind in these areas, or on the sheet for one cell.
     SpecialCells {
         areas: Vec<Area>,
@@ -615,6 +620,14 @@ pub enum ModelChange {
     SetValidation {
         selected: Area,
         settings: ValidationSettings,
+    },
+    /// Replace and Replace All: the found text in each matching entry becomes `replacement`.
+    /// `only` limits the change to one cell, as Replace does.
+    Replace {
+        scope: crate::FindScope,
+        options: crate::FindOptions,
+        replacement: String,
+        only: Option<Key>,
     },
     /// Row Height and Column Width: one size for every row or column of the bands. Heights are
     /// in points and widths in characters of the default font; 0 hides them.

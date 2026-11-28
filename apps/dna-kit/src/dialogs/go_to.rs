@@ -53,7 +53,13 @@ pub static FAMILY: Family = Family {
         }
     },
     press: Family::unlinked,
-    follow: |id| (id == SPECIAL).then_some(GO_TO_SPECIAL),
+    act: |session, _, id| {
+        // Special closes Go To and opens the second dialog over the same selection.
+        if id == SPECIAL {
+            crate::dialog::close(session);
+            let _ = session.command(GO_TO_SPECIAL);
+        }
+    },
     custom: Family::no_custom,
     commit: |state, _| {
         let reference = state.text(REFERENCE).trim();
@@ -63,6 +69,7 @@ pub static FAMILY: Family = Family {
         Ok(Commit::GoTo(reference.to_owned()))
     },
     done,
+    modal: true,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -215,13 +222,14 @@ pub static SPECIAL_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    follow: |_| None,
+    act: Family::no_act,
     custom: Family::no_custom,
     commit: |state, target| {
         let kind = special(state).ok_or("Choose what to select.")?;
         Ok(Commit::SelectSpecial { areas: target.areas.clone(), active: target.active, kind })
     },
     done: Family::no_done,
+    modal: true,
 };
 
 /// Excel opens Go To Special on Notes, with the four value kinds ticked.
@@ -294,7 +302,6 @@ mod tests {
         assert_eq!((FAMILY.commit)(&state, &target), Ok(Commit::GoTo("Rates".into())));
         state.set_text(REFERENCE, "  d7:e9 ");
         assert_eq!((FAMILY.commit)(&state, &target), Ok(Commit::GoTo("d7:e9".into())));
-        assert_eq!((FAMILY.follow)(SPECIAL), Some(GO_TO_SPECIAL));
         assert_eq!(place("Sheet1", &target), "Sheet1!$B$2:$AD$3");
         assert_eq!(place("Q1 plan", &self::target((1, 1), (1, 1))), "'Q1 plan'!$A$1");
     }

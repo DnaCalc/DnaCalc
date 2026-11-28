@@ -77,6 +77,8 @@ pub enum Commit {
     Run(Operation, Option<String>),
     /// Move the selection to an address, as Go To does.
     GoTo(String),
+    /// OK presses this button and the dialog stays open, as Find Next does.
+    Press(FieldId),
     /// Select the cells of one kind, as Go To Special does. The workbook finds them.
     SelectSpecial { areas: Vec<Area>, active: Key, kind: calc_skin::SpecialCells },
 }
@@ -104,13 +106,17 @@ pub struct Family {
     pub changed: fn(&mut State, FieldId),
     /// A button of the dialog was pressed.
     pub press: fn(&mut State, FieldId),
-    /// A button that closes this dialog and runs another command: Go To's Special.
-    pub follow: fn(FieldId) -> Option<&'static str>,
+    /// After a button's press: what it does with the session, as Find Next and Go To's
+    /// Special do. It is given the dialog as the press left it.
+    pub act: fn(Session, &State, FieldId),
     /// Draws a [`Kind::Custom`] field.
     pub custom: fn(Session, FieldId) -> AnyView,
     pub commit: fn(&State, &Target) -> Result<Commit, String>,
     /// Runs after OK closed the dialog, with what it committed.
     pub done: fn(Session, &Target, &Commit),
+    /// A modal dialog owns the page until it closes. One that is not is docked above the
+    /// stage and leaves the grid live, as Find and Replace is.
+    pub modal: bool,
 }
 
 impl Family {
@@ -126,9 +132,7 @@ impl Family {
     pub fn no_custom(_: Session, _: FieldId) -> AnyView {
         ().into_any()
     }
-    pub fn no_follow(_: FieldId) -> Option<&'static str> {
-        None
-    }
+    pub fn no_act(_: Session, _: &State, _: FieldId) {}
     pub fn no_done(_: Session, _: &Target, _: &Commit) {}
 }
 
@@ -171,17 +175,15 @@ impl Host {
 
     fn press(self, session: Session, id: FieldId) {
         let Some(family) = self.family() else { return };
-        if let Some(command) = (family.follow)(id) {
-            close(session);
-            let _ = session.command(command);
-            return;
-        }
         self.state.update(|state| {
             if let Some(state) = state {
                 state.message = None;
                 (family.press)(state, id);
             }
         });
+        if let Some(state) = self.state.get_untracked() {
+            (family.act)(session, &state, id);
+        }
     }
 
     fn switch(self, id: FieldId) {
@@ -355,6 +357,10 @@ pub fn accept(session: Session) -> Result<(), String> {
             return Err(message);
         }
     };
+    if let Commit::Press(id) = commit {
+        host.press(session, id);
+        return Ok(());
+    }
     if !matches!(commit, Commit::Nothing | Commit::GoTo(_) | Commit::SelectSpecial { .. }) {
         if !matches!(session.seam(), Seam::Idle) {
             return Err("Finish reviewing the current edit first.".into());
@@ -377,6 +383,7 @@ pub fn accept(session: Session) -> Result<(), String> {
         Commit::Review(batch) => session.submit_for_review(batch),
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::GoTo(address) => session.go_to(address),
+        Commit::Press(_) => {}
         Commit::SelectSpecial { areas, active, kind } => {
             let sheet = target.sheet;
             session.ask_once(calc_skin::query::SpecialCellsOf { areas, active, kind }, move |answer| match answer {
@@ -393,6 +400,15 @@ pub fn accept(session: Session) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Shows a line in the open dialog's alert place: what a search found, or why it could not run.
+pub fn say(session: Session, message: String) {
+    session.local::<Host>().state.update(|state| {
+        if let Some(state) = state {
+            state.message = Some(message);
+        }
+    });
 }
 
 /// Cancel. Returns whether a dialog was open.
@@ -433,12 +449,21 @@ pub fn probe(session: Session) -> serde_json::Value {
     dialog
 }
 
-/// The open dialog, drawn. A view mounts this once.
+/// The open modal dialog, drawn. A view mounts this once.
 pub fn mount(session: Session) -> impl IntoView {
+    mount_where(session, true)
+}
+
+/// The open docked dialog, drawn. A view mounts this once, above its stage.
+pub fn mount_docked(session: Session) -> impl IntoView {
+    mount_where(session, false)
+}
+
+fn mount_where(session: Session, modal: bool) -> impl IntoView {
     let host = session.local::<Host>();
     let shown = Memo::new(move |_| {
         let stamp = session.stamp()?;
-        let open = host.family.get()?;
+        let open = host.family.get().filter(|open| open.family.modal == modal)?;
         host.target.with(|target| target.as_ref().is_some_and(|target| target.workbook == stamp.workbook))
             .then_some(open.family.id)
     });
@@ -521,7 +546,11 @@ fn focus(host: Host, selector: String) {
 }
 
 fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView {
-    super::show_modal(host.element);
+    if family.modal {
+        super::show_modal(host.element);
+    } else {
+        super::show_docked(host.element);
+    }
     Effect::new(move |_| poll(session));
     let spec: Spec = host.state.with_untracked(|state| state.as_ref().map(|state| state.spec.clone())).unwrap_or(Spec {
         id: family.id,
@@ -597,7 +626,8 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
         (!host.ready.get()).then(|| "Reading the selection…".to_owned())
     };
     view! {
-        <dialog class="dna-workbook-dialog dna-dialog" node_ref=host.element data-dnacalc="dialog" data-dialog=family.id
+        <dialog class="dna-workbook-dialog dna-dialog" class:dna-dialog-docked=!family.modal node_ref=host.element
+            data-dnacalc="dialog" data-dialog=family.id
             data-dna-action-field aria-labelledby="dna-dialog-title"
             data-dialog-ready=move || if host.ready.get() { "true" } else { "false" }
             on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); close(session); }

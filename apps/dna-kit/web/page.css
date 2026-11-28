@@ -269,3 +269,24 @@
 }
 .dna-recovery-diff { flex-basis: 100%; margin: 0; padding-inline-start: var(--dna-gap-4); max-block-size: 10rem; overflow: auto; }
 
+/* A docked dialog (Find and Replace) takes its own strip above the stage and covers no cell. */
+.dna-dialog-docked {
+    position: static;
+    margin: 0;
+    inline-size: auto;
+    max-inline-size: none;
+    max-block-size: 40dvh;
+    border-inline: 0;
+    border-block-start: 0;
+    padding: var(--dna-gap-2) var(--dna-gap-3);
+}
+.dna-dialog-docked h2 { font-size: 1rem; margin-block: 0 var(--dna-gap-1); }
+/* Classic's stage is a column: a docked dialog's strip first, then the grid in what is left. */
+.dna-classic-stage { display: flex; flex-direction: column; flex: 1 1 auto; min-inline-size: 0; min-block-size: 0; }
+.dna-classic-stage > .dna-sheet { flex: 1 1 0; min-block-size: 0; }
+/* The Model map's Classic companion keeps its least height through the column. */
+.dna-map-companion > .dna-classic-stage > .dna-sheet { min-block-size: 9rem; }
+.dna-dialog-docked[open] { flex: 0 0 auto; overflow: auto; }
+.dna-find-results { inline-size: 100%; border-collapse: collapse; }
+.dna-find-results :is(th, td) { text-align: start; padding: 2px var(--dna-gap-2); border-block-end: 1px solid var(--dna-line); }
+.dna-find-results button { min-block-size: 0; border: 0; padding: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }

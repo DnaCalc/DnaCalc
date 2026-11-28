@@ -48,8 +48,9 @@ pub static INSERT_FAMILY: Family = Family {
         };
         Ok(Commit::Edit(insert(target, shift)))
     },
-    follow: Family::no_follow,
+    act: Family::no_act,
     done: Family::no_done,
+    modal: true,
 };
 
 pub static DELETE_FAMILY: Family = Family {
@@ -83,8 +84,9 @@ pub static DELETE_FAMILY: Family = Family {
         };
         Ok(Commit::Edit(delete(target, shift)))
     },
-    follow: Family::no_follow,
+    act: Family::no_act,
     done: Family::no_done,
+    modal: true,
 };
 
 fn spec(id: &'static str, title: &'static str, group: &'static str, options: &[(&str, &str)], _: &str) -> Spec {

@@ -38,17 +38,22 @@ impl View for Classic {
     }
 
     fn mount(&self, session: Session) -> MountedView {
+        use leptos::prelude::*;
+        // A column: a docked dialog (Find and Replace) takes a strip above the grid.
         MountedView::exact(leptos::view! {
-            {dna_grid::mount_with_tints(session, move || {
-                session.view_setting(ID, "provenance_tints")
-                    .and_then(|setting| setting.as_bool())
-                    .unwrap_or(false)
-            })}
-            {dna_kit::paste_special::mount(session)}
-            {dna_kit::data_validation::mount(session)}
-            {dna_kit::sort_dialog::mount(session)}
-            {dna_kit::scenario_manager::mount(session)}
-            {dna_kit::dialog::mount(session)}
+            <div class="dna-classic-stage">
+                {dna_kit::dialog::mount_docked(session)}
+                {dna_grid::mount_with_tints(session, move || {
+                    session.view_setting(ID, "provenance_tints")
+                        .and_then(|setting| setting.as_bool())
+                        .unwrap_or(false)
+                })}
+                {dna_kit::paste_special::mount(session)}
+                {dna_kit::data_validation::mount(session)}
+                {dna_kit::sort_dialog::mount(session)}
+                {dna_kit::scenario_manager::mount(session)}
+                {dna_kit::dialog::mount(session)}
+            </div>
         })
     }
 

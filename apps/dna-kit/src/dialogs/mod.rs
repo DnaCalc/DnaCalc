@@ -1,6 +1,7 @@
 //! Classic's dialog families, each a fill of the one dialog frame.
 
 pub mod axis_size;
+pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
 pub mod insert_delete;
@@ -19,6 +20,8 @@ pub const FAMILIES: &[&Family] = &[
     &insert_delete::DELETE_FAMILY,
     &go_to::FAMILY,
     &go_to::SPECIAL_FAMILY,
+    &find_replace::FIND_FAMILY,
+    &find_replace::REPLACE_FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

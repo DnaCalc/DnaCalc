@@ -357,3 +357,75 @@ fn go_to_moves_the_selection_and_go_to_special_selects_the_cells_of_a_kind() {
     assert_eq!(session.active(), Some(page.at(4, 3)));
     assert_eq!(session.stamp().unwrap().model, before.model, "Go To edits nothing");
 }
+
+/// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
+#[test]
+fn find_walks_the_matches_and_replace_all_goes_through_the_review_seam() {
+    use dna_kit::dialogs::find_replace;
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "total");
+    enter(&page, 3, 2, "subtotal");
+    enter(&page, 5, 1, "Total");
+    select(&page, (1, 1), (1, 1));
+
+    // Ctrl+F opens the bar. It is not modal: the dialog stays open across Find Next.
+    assert!(page.press("Ctrl+F", Focus::Stage));
+    dialog::poll(session);
+    let bar = dialog::state(session).unwrap();
+    assert_eq!((bar.spec.title, bar.spec.accept), ("Find and Replace", "Find Next"));
+    // Find Next with nothing to find says so.
+    dialog::accept(session).unwrap();
+    assert_eq!(dialog::state(session).unwrap().message.as_deref(), Some("Enter what to find."));
+    set(&page, "find.what", Value::Text("total".into()));
+    // Enter is Find Next: from A1 to B3, to A5, and round to A1.
+    for (row, column) in [(3, 2), (5, 1), (1, 1)] {
+        assert_eq!(dialog::key(session, &key("Enter", false, false), DialogFocus::Field("find.what")), KeyAction::Accept);
+        page.settle();
+        assert_eq!(session.active(), Some(page.at(row, column)));
+        assert_eq!(dialog::open(session), Some("find"), "the bar stays open");
+    }
+    // Match case narrows it to one.
+    set(&page, "find.match-case", Value::Flag(Some(true)));
+    set(&page, "find.what", Value::Text("Total".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(session.active(), Some(page.at(5, 1)));
+    set(&page, "find.what", Value::Text("absent".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(dialog::state(session).unwrap().message.as_deref(), Some(find_replace::NOT_FOUND));
+    // Find All counts the matches.
+    set(&page, "find.match-case", Value::Flag(Some(false)));
+    set(&page, "find.what", Value::Text("total".into()));
+    dialog::press(session, "find.all");
+    page.settle();
+    assert_eq!(dialog::state(session).unwrap().message.as_deref(), Some("3 cell(s) found"));
+    assert!(dialog::close(session));
+
+    // Ctrl+H adds the replace fields. Replace changes the active match and moves on.
+    select(&page, (1, 1), (1, 1));
+    assert!(page.press("Ctrl+H", Focus::Stage));
+    dialog::poll(session);
+    set(&page, "find.what", Value::Text("total".into()));
+    set(&page, "find.replace-with", Value::Text("sum".into()));
+    dialog::press(session, "find.replace-one");
+    page.settle();
+    assert_eq!(page.shown(page.at(1, 1)), "sum");
+    assert_eq!(session.active(), Some(page.at(3, 2)));
+    // Replace All is reviewed before it changes anything.
+    dialog::press(session, "find.replace-all");
+    page.settle();
+    assert!(matches!(session.seam(), dna_kit::Seam::Review(_)));
+    assert_eq!(page.shown(page.at(3, 2)), "subtotal");
+    session.command("edit.apply-review").unwrap();
+    page.settle();
+    assert_eq!((page.shown(page.at(3, 2)), page.shown(page.at(5, 1))), ("subsum".into(), "sum".into()));
+    // One Undo takes Replace All back; another takes Replace back.
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!((page.shown(page.at(3, 2)), page.shown(page.at(1, 1))), ("subtotal".into(), "sum".into()));
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(page.shown(page.at(1, 1)), "total");
+}

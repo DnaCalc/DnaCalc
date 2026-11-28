@@ -156,6 +156,10 @@ query!(
     CellFormatFor { areas: Vec<Area>, active: Key } => crate::CellFormatFacts,
     |q: &CellFormatFor| WorkbookQuery::CellFormat { areas: q.areas.clone(), active: q.active });
 query!(
+    /// What Find finds.
+    FindIn { scope: crate::FindScope, options: crate::FindOptions } => crate::FindMatches,
+    |q: &FindIn| WorkbookQuery::Find { scope: q.scope.clone(), options: q.options.clone() });
+query!(
     /// What Go To Special selects.
     SpecialCellsOf { areas: Vec<Area>, active: Key, kind: crate::SpecialCells } => crate::SpecialCellsFound,
     |q: &SpecialCellsOf| WorkbookQuery::SpecialCells { areas: q.areas.clone(), active: q.active, kind: q.kind });

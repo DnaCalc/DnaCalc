@@ -34,8 +34,9 @@ pub static FAMILY: Family = Family {
     press,
     custom,
     commit,
-    follow: Family::no_follow,
+    act: Family::no_act,
     done: Family::no_done,
+    modal: true,
 };
 
 const HORIZONTAL: [(HorizontalAlignment, &str, &str); 8] = [

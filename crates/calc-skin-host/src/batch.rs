@@ -779,6 +779,15 @@ pub(crate) fn prepare(
                         ranges_with_metadata.push(selected);
                     }
                 }
+                ModelChange::Replace { scope, options, replacement, only } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Replace as one workbook change"));
+                    }
+                    let (prepared, touched) = crate::find::replace(state, scope, options, replacement, *only, base.model)?;
+                    edits.extend(prepared);
+                    areas.extend(touched);
+                }
                 ModelChange::SetAxisSize { sheet, rows, bands, size } => {
                     require_current_model(request, base.model)?;
                     let prepared = calc_host::prepare_axis_sizes(state.session.host(), sheet.id(), *rows, bands, *size)

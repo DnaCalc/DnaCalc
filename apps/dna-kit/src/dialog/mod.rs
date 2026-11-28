@@ -5,11 +5,22 @@ pub mod model;
 
 pub use frame::{
     ACCEPT, CANCEL, Commit, Family, STANDARD_COLORS, Target, accept, change, close, commands, is_ready, key,
-    mount, open, poll, press, probe, read, show, state, target,
+    mount, mount_docked, open, poll, press, probe, read, say, show, state, target,
 };
 pub use model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Spec, State, Tab, Value, caption};
 
 use leptos::prelude::*;
+
+/// Opens a mounted dialog beside the page's content, without taking the page from it.
+pub(crate) fn show_docked(element: NodeRef<leptos::html::Dialog>) {
+    Effect::new(move |_| {
+        if let Some(dialog) = element.get()
+            && !dialog.open()
+        {
+            dialog.show();
+        }
+    });
+}
 
 /// Open a mounted workbook dialog using native focus handling.
 pub(crate) fn show_modal(element: NodeRef<leptos::html::Dialog>) {

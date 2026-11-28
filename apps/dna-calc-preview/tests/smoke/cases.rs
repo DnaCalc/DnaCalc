@@ -3163,10 +3163,77 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Attr("[data-cell=B2]", "aria-selected", "true"),
         ],
     },
+    Case {
+        name: "Classic Find docks above the grid, walks the matches and lists them with Find All",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "total"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "subtotal"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "subtotal")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}f\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js(
+                "the bar is not modal and sits above the grid, over no cell",
+                r#"(() => {
+                    const bar = document.querySelector("[data-dialog='find']");
+                    const cell = document.querySelector('[data-cell=A1]').getBoundingClientRect();
+                    return !bar.matches(':modal') && bar.getBoundingClientRect().bottom <= cell.top + 1;
+                })()"#,
+            )),
+            Action::Wait(Check::Rendered("[data-field='find.replace-with']", false)),
+            Action::Into("[data-field='find.what']", "total"),
+            Action::Keys("[data-field='find.what']", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::Keys("[data-field='find.what']", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-field='find.all']"),
+            Action::Wait(Check::Count("[data-dnacalc='find-result']", 2)),
+            Action::Wait(Check::Text("dialog-message", "2 cell(s) found")),
+            Action::Click("[data-dnacalc='find-results'] tbody tr:nth-child(2) [data-dnacalc='find-result']"),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::Click("[data-cell=C5]"),
+            Action::Wait(Check::Value("name-box", "C5")),
+        ],
+        checks: &[
+            Check::Rendered("[data-dialog='find']", true),
+            Check::Js("the grid stayed live beside the bar", "window.__dnaProbe().dialog.id === 'find'"),
+            Check::Js("Find edits nothing", "window.__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    Case {
+        name: "Classic Replace changes one match, and Replace All is reviewed before it applies",
+        actions: &[
+            Action::Keys("[data-field='find.what']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}h\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='replace'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Rendered("[data-field='find.replace-with']", true)),
+            Action::Into("[data-field='find.what']", "total"),
+            Action::Into("[data-field='find.replace-with']", "sum"),
+            Action::Click("[data-field='find.replace-one']"),
+            Action::Wait(Check::Text("[data-cell=A1]", "sum")),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::Click("[data-field='find.replace-all']"),
+            Action::Wait(Check::TextContains("seam-review", "1 cell entry changed")),
+            Action::Wait(Check::Text("[data-cell=B3]", "subtotal")),
+            Action::Click("[data-command='edit.apply-review']"),
+            Action::Wait(Check::Text("[data-cell=B3]", "subsum")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "sum"),
+            Check::Js("two entries, one Replace and one Replace All", "window.__dnaProbe().stamp.model === 4"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 12;
+const DIALOG_CASES: usize = 14;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -3682,6 +3749,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-go-to",
         start: DIALOGS + 10,
         end: DIALOGS + 12,
+        core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-find",
+        start: DIALOGS + 12,
+        end: DIALOGS + 14,
         core: 2,
         setup: &[],
     },
