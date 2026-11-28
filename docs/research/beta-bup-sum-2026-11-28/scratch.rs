@@ -1,7 +1,7 @@
 // lb1 scratch probe (not committed). Reads SCRATCH_IN lines "cmd hex hex ...", writes SCRATCH_OUT.
 use super::*;
 use crate::ported::excel_numeric::{
-    excel_beta_up_sum_small_b, excel_log, excel_log1p_times, excel_x87_div, excel_x87_mul,
+    excel_beta_up_sum, excel_log, excel_log1p_times, excel_x87_div, excel_x87_mul,
 };
 
 fn h(s: &str) -> f64 {
@@ -24,6 +24,20 @@ fn lb1_scratch_probe() {
         if parts.is_empty() {
             continue;
         }
+        if parts[0] == "callx" {
+            LB1_BUP.with(|v| v.borrow_mut().clear());
+            let r = call_fn(parts[1], &parts[2..]);
+            let rec: Vec<String> = LB1_BUP.with(|v| v.borrow().iter().map(|x| o(*x)).collect());
+            out.push_str(&r);
+            for t in rec { out.push(' '); out.push_str(&t); }
+            out.push('\n');
+            continue;
+        }
+        if parts[0] == "call" {
+            out.push_str(&call_fn(parts[1], &parts[2..]));
+            out.push('\n');
+            continue;
+        }
         let v: Vec<f64> = parts[1..].iter().map(|s| h(s)).collect();
         let mut r: Vec<f64> = Vec::new();
         match parts[0] {
@@ -34,7 +48,7 @@ fn lb1_scratch_probe() {
                 let xy = excel_x87_mul(x, y);
                 let scale = excel_x87_div(xy, a);
                 let first = excel_x87_mul(scale, density);
-                let sum = excel_beta_up_sum_small_b(a, b, x, 20);
+                let sum = excel_beta_up_sum(a, b, x, y, 20);
                 let w = excel_x87_mul(first, sum);
                 let prod0 = bratio_bgrat_checked(a + 20.0, b, x, y, 0.0, eps0).map(|t| t.0).unwrap_or(f64::NAN);
                 let total = bratio_bgrat_checked(a + 20.0, b, x, y, w, eps0).map(|t| t.0).unwrap_or(f64::NAN);
@@ -66,3 +80,26 @@ fn lb1_scratch_probe() {
     std::fs::write(outp, out).unwrap();
 }
 
+
+fn call_fn(name: &str, args: &[&str]) -> String {
+    use crate::value::{CalcValue, NumericMode};
+    use crate::{EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke};
+    struct SliceArgs<'a>(&'a [CalcValue]);
+    impl PreparedArguments for SliceArgs<'_> {
+        fn count(&self) -> usize { self.0.len() }
+        fn argument(&mut self, index: usize) -> CalcValue { self.0[index].clone() }
+    }
+    let vals: Vec<CalcValue> = args.iter().map(|s| match *s {
+        "T" => CalcValue::logical(true),
+        "F" => CalcValue::logical(false),
+        _ => CalcValue::number(h(s)),
+    }).collect();
+    let target = match catalogue().resolve_surface(Notation::Call, name) { Ok(t) => t, Err(_) => return "E:unknown".to_string() };
+    let mut prepared = SliceArgs(&vals);
+    let mut services = EvalServices::new(&NumericMode::Fast);
+    let mut scratch = FunctionCallScratch::default();
+    match invoke(target, &mut prepared, &mut services, &mut scratch) {
+        Ok(v) => match v.as_number() { Some(x) => o(x), None => format!("E:{:?}", v).replace(' ', "_") },
+        Err(f) => format!("E:{:?}", f).replace(' ', "_"),
+    }
+}

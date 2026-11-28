@@ -1,0 +1,8 @@
+BINOM.DIST excel-quirk cdf: {'n': 120, 'now exact': 103} | excel-quirk pdf: {'n': 17, 'now exact': 10} | large-deviation cdf: {'n': 858, 'now exact': 674} | large-deviation pdf: {'n': 2, 'now exact': 0} | ours-wrong cdf: {'n': 16, 'now exact': 16} | ours-wrong pdf: {'n': 3, 'now exact': 1}
+BINOMDIST excel-quirk cdf: {'n': 66, 'now exact': 55} | large-deviation cdf: {'n': 284, 'now exact': 213} | ours-wrong cdf: {'n': 6, 'now exact': 3}
+NEGBINOM.DIST excel-quirk cdf: {'n': 118, 'now exact': 89} | excel-quirk pdf: {'n': 1, 'now exact': 0} | large-deviation cdf: {'n': 348, 'now exact': 317} | ours-wrong cdf: {'n': 10, 'now exact': 9}
+F.DIST excel-quirk cdf: {'n': 158, 'now exact': 140} | excel-quirk pdf: {'n': 342, 'now exact': 164} | large-deviation cdf: {'n': 186, 'now exact': 114} | large-deviation pdf: {'n': 452, 'now exact': 160} | ours-wrong cdf: {'n': 26, 'now exact': 24} | ours-wrong pdf: {'n': 29, 'now exact': 13} | structural:number/error:Num pdf: {'n': 26, 'now exact': 9}
+FDIST excel-quirk cdf: {'n': 268, 'now exact': 245} | large-deviation cdf: {'n': 26, 'now exact': 12} | ours-wrong cdf: {'n': 42, 'now exact': 37}
+F.DIST.RT excel-quirk cdf: {'n': 65, 'now exact': 50} | large-deviation cdf: {'n': 76, 'now exact': 45} | ours-wrong cdf: {'n': 10, 'now exact': 8}
+BETA.DIST excel-quirk cdf: {'n': 7650, 'now exact': 7084} | excel-quirk pdf: {'n': 3, 'now exact': 3} | large-deviation cdf: {'n': 3249, 'now exact': 2747} | large-deviation pdf: {'n': 19, 'now exact': 18} | ours-wrong cdf: {'n': 942, 'now exact': 906}
+BETADIST excel-quirk cdf: {'n': 216, 'now exact': 200} | large-deviation cdf: {'n': 149, 'now exact': 77} | ours-wrong cdf: {'n': 35, 'now exact': 33}

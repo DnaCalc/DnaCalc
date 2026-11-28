@@ -2,10 +2,10 @@
 import json, os, struct, subprocess, sys, time, hashlib
 from fractions import Fraction
 
-W = os.environ.get("LB1_WORK", os.path.expanduser("~/codex-runs/lb1/w/"))
-REPO = os.environ.get("DNACALC_REPO", os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+W = os.path.expanduser("~/codex-runs/lb1/w/")
+REPO = "/home/koderbot/projects/DnaCalc/DnaCalc-lb1"
 sys.path.insert(0, REPO + "/tools/excel-service")
-
+sys.path.insert(0, os.path.expanduser("~/codex-runs/lb1/pylib"))
 
 def b(x):
     return struct.pack(">d", x).hex()

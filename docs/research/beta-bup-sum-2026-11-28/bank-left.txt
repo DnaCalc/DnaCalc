@@ -1,0 +1,29 @@
+== F.DIST rows 4498 failed 598
+  by source: [('f-density-masses-answers.jsonl]', 291), ('beta-stages-F.DIST-answers.jsonl]', 101), ('beta-log-F.DIST-answers.jsonl]', 83), ('family-final-holdout-answers.jsonl]', 42), ('frozen_actuals.jsonl]', 30), ('frozen_bfrac_cb3_answers.jsonl]', 19), ('bank2-answers-f.dist-scalar.json', 11), ('frozen_cb5_answers.jsonl]', 8)]
+    ('pdf df>=80', '1') 250
+    ('pdf df>=80', '2-3') 107
+    ('pdf d1<=2 df>=80', '1') 72
+    ('cdf df>=80', '2-3') 41
+    ('pdf', '1') 29
+    ('cdf df>=80', '1') 29
+    ('cdf df>=80', '4-16') 19
+    ('pdf df>=80', '4-16') 13
+    ('pdf d1<=2', '1') 10
+    ('pdf d1<=2 df>=80', '2-3') 8
+    ('cdf df>=80', '>16') 5
+    ('pdf d1<=2', '2-3') 4
+    ('pdf d2<=2 df>=80', '1') 4
+    ('pdf', '2-3') 3
+    ('pdf d2<=2', '1') 2
+    ('cdf d2<=2', '1') 1
+== BETA.DIST rows 15793 failed 1151
+  by source: [('phase1_boundaries.json]', 226), ('fresh-arms-answers.jsonl]', 138), ('dispatch-stores-answers.jsonl]', 77), ('lnb_grid_runs.json]', 72), ('BETA.DIST.jsonl', 72), ('fraction-controls-answers.jsonl]', 70), ('frozen_cb5_answers.jsonl]', 63), ('series-short-half-answers.jsonl]', 52)]
+    ('cdf min>=8', '1') 285
+    ('cdf min>=8', '2-3') 267
+    ('cdf min>=8', '>16') 211
+    ('cdf min<=1', '1') 181
+    ('cdf min>=8', '4-16') 163
+    ('cdf mid', '1') 25
+    ('cdf min<=1', '2-3') 14
+    ('cdf mid', '4-16') 4
+    ('pdf min>=8', '>16') 1
