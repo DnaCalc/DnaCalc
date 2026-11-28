@@ -35,6 +35,12 @@ struct AdditionalRange {
 #[derive(Clone, Copy, Default)]
 struct AddSelection(RwSignal<Option<AdditionalRange>>);
 
+#[derive(Clone)]
+struct SelectionDrag {
+    anchor: Key,
+    previous: Option<Vec<Area>>,
+}
+
 /// The page of the sheet that holds `at`: the area the grid watches and draws.
 pub fn page_of(at: Key) -> Area {
     let Key(sheet, generation, row, column) = at;
@@ -113,13 +119,14 @@ fn border_css(border: CellBorder) -> String {
 }
 
 fn select_range(session: Session, anchor: Key, to: Key) {
+    select_areas(session, anchor, vec![rectangle(anchor, to)]);
+}
+
+fn select_areas(session: Session, active: Key, areas: Vec<Area>) {
     session.select(Selection {
         seq: 0,
-        target: SourceRef::Cells {
-            sheet: Sheet(anchor.0, anchor.1),
-            areas: vec![rectangle(anchor, to)],
-        },
-        active: Some(anchor),
+        target: SourceRef::Cells { sheet: Sheet(active.0, active.1), areas },
+        active: Some(active),
         grouped: Vec::new(),
         item: None,
     });
@@ -145,13 +152,7 @@ fn extend_selection(session: Session, at: Key) {
         }
         at
     };
-    session.select(Selection {
-        seq: 0,
-        target: SourceRef::Cells { sheet, areas },
-        active: Some(active),
-        grouped: Vec::new(),
-        item: None,
-    });
+    select_areas(session, active, areas);
 }
 
 fn add_selection_step(session: Session, active: Key, rows: i64, columns: i64, extend: bool) {
@@ -167,26 +168,26 @@ fn add_selection_step(session: Session, active: Key, rows: i64, columns: i64, ex
         range.anchor = range.cursor;
     }
     let next = rectangle(range.anchor, range.cursor);
-    let grid = next.area().expect("the cursor is within the worksheet");
-    let mut areas = range.previous.clone();
-    let mut existing = areas.iter().filter_map(|area| area.area());
-    let contained = existing.clone().any(|area| area.contains(grid.first()) && area.contains(grid.last()));
-    if !contained {
-        if existing.any(|area| area.intersection(grid).is_some()) {
-            refuse_add_selection(session, "Adding an overlapping range with the keyboard");
-            return;
-        }
-        areas.push(next);
-    }
+    let Some(areas) = add_disjoint_rectangle(session, range.previous.clone(), next) else {
+        return;
+    };
     let anchor = range.anchor;
     pending.set(Some(range));
-    session.select(Selection {
-        seq: 0,
-        target: SourceRef::Cells { sheet: Sheet(anchor.0, anchor.1), areas },
-        active: Some(anchor),
-        grouped: Vec::new(),
-        item: None,
-    });
+    select_areas(session, anchor, areas);
+}
+
+fn add_disjoint_rectangle(session: Session, mut areas: Vec<Area>, next: Area) -> Option<Vec<Area>> {
+    let grid = next.area().expect("the rectangle is within the worksheet");
+    let mut existing = areas.iter().filter_map(|area| area.area());
+    if existing.clone().any(|area| area.contains(grid.first()) && area.contains(grid.last())) {
+        return Some(areas);
+    }
+    if existing.any(|area| area.intersection(grid).is_some()) {
+        refuse_add_selection(session, "Adding an overlapping worksheet range");
+        return None;
+    }
+    areas.push(next);
+    Some(areas)
 }
 
 fn refuse_add_selection(session: Session, what: &str) {
@@ -611,7 +612,8 @@ fn worksheet(
     let cells = session.following::<query::Cells>();
     let geometry = session.following::<query::Geometry>();
     let selected = Memo::new(move |_| selected_areas(session));
-    let dragging = RwSignal::new(None::<Key>);
+    let dragging = RwSignal::new(None::<SelectionDrag>);
+    let dragged_addition = RwSignal::new(false);
     let scroll = session.local::<ViewportScroll>().0;
     if editable {
         scroll.set(false);
@@ -764,27 +766,50 @@ fn worksheet(
                                 data-filter-header=filter_header.to_string()
                                 title=filter_header.then_some("AutoFilter is enabled for this column")
                                 on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                                    if event.button() == 0 && event.pointer_type() == "mouse"
-                                        && !event.ctrl_key() && !event.meta_key() && session.mode() == InputMode::Ready
-                                        && !session.adding_selection()
-                                    {
+                                    if event.button() != 0 || event.pointer_type() != "mouse" || session.mode() != InputMode::Ready {
+                                        return;
+                                    }
+                                    dragged_addition.set(false);
+                                    let modifier_add = event.ctrl_key() || event.meta_key();
+                                    if event.shift_key() && modifier_add {
+                                        return;
+                                    }
+                                    if !event.shift_key() && (modifier_add || session.adding_selection()) {
+                                        session.local::<AddSelection>().0.set(None);
+                                        dragging.set(Some(SelectionDrag {
+                                            anchor: key,
+                                            previous: Some(selected_areas(session)),
+                                        }));
+                                    } else {
                                         let anchor = if event.shift_key() || session.extending_selection() {
                                             session.active().unwrap_or(key)
                                         } else {
                                             key
                                         };
-                                        dragging.set(Some(anchor));
+                                        dragging.set(Some(SelectionDrag { anchor, previous: None }));
                                     }
                                 }
                                 on:pointerenter=move |event: leptos::ev::PointerEvent| {
-                                    if event.buttons() & 1 != 0
-                                        && let Some(anchor) = dragging.get_untracked()
-                                    {
-                                        select_range(session, anchor, key);
+                                    if event.buttons() & 1 == 0 {
+                                        return;
+                                    }
+                                    if let Some(drag) = dragging.get_untracked() {
+                                        if let Some(previous) = drag.previous {
+                                            dragged_addition.set(true);
+                                            if let Some(areas) = add_disjoint_rectangle(session, previous, rectangle(drag.anchor, key)) {
+                                                select_areas(session, drag.anchor, areas);
+                                            }
+                                        } else {
+                                            select_range(session, drag.anchor, key);
+                                        }
                                     }
                                 }
                                 on:click=move |event: leptos::ev::MouseEvent| {
                                     if let Some(grid) = focus.get() { let _ = grid.focus(); }
+                                    if dragged_addition.get_untracked() {
+                                        dragged_addition.set(false);
+                                        return;
+                                    }
                                     let add = event.ctrl_key() || event.meta_key() || session.adding_selection();
                                     let extend = event.shift_key() || (!add && session.extending_selection());
                                     if extend && session.mode() == InputMode::Ready {

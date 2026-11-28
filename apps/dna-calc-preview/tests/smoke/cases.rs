@@ -2939,6 +2939,25 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("selection changes keep the model at revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Add to Selection takes a disjoint mouse drag as one rectangle",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e008}\u{e038}\u{e000}"),
+            Action::Wait(Check::Text("add-selection", "ADD")),
+            Action::Drag("[data-cell=C2]", "[data-cell=D3]"),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=C2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=C3]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B2]", "aria-selected", "false"),
+            Check::Js("the drag keeps the model at revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4571,6 +4590,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     },
     CaseGroup {
         name: "classic-add-mode",
+        start: DIALOGS - 2,
+        end: DIALOGS - 1,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-add-drag",
         start: DIALOGS - 1,
         end: DIALOGS,
         core: 1,
