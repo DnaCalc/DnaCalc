@@ -6,6 +6,7 @@ use super::report::{report, text_arg};
 use super::*;
 use crate::{ChartSeriesSource, Points, ShapeChange, WorkbookCommand};
 use calc_doc_model::{ChartAnchor, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeLine};
+use calc_fml::CalcEnvironment;
 use calc_object_model::ReportItem;
 
 const CHARTS: &str = "dc-piw0";
@@ -54,7 +55,11 @@ fn colour_to_rgb(hex: u32) -> i64 {
     ((v >> 16) & 0xFF) | (v & 0xFF00) | ((v & 0xFF) << 16)
 }
 
-fn literal_series_source(array: &AutoArray, values: bool) -> Result<ChartSeriesSource, AutoError> {
+fn literal_series_source(
+    array: &AutoArray,
+    values: bool,
+    environment: &CalcEnvironment,
+) -> Result<ChartSeriesSource, AutoError> {
     let unsupported = || {
         AutoError::not_modelled("Series.Values/XValues literal shape or element type", CHARTS)
     };
@@ -65,8 +70,26 @@ fn literal_series_source(array: &AutoArray, values: bool) -> Result<ChartSeriesS
     let cache = array.values.iter()
         .map(|point| {
             let text = match point {
-                // Q17: Excel stores text passed to Values as numeric zero.
-                AutoValue::Text(_) if values => "0".to_owned(),
+                AutoValue::Text(text) if values => {
+                    let units = text.utf16_code_units();
+                    let numeric_text = match calc_func::read_number_text(units, environment) {
+                        Ok(number) => number.is_some(),
+                        Err(()) if environment.profile.is_none() => {
+                            // Without a locale, treat any digit as a possible numeric entry.
+                            char::decode_utf16(units.iter().copied())
+                                .any(|character| character.map_or(true, char::is_numeric))
+                        }
+                        Err(()) => true,
+                    };
+                    if numeric_text {
+                        return Err(AutoError::not_modelled(
+                            "Series.Values literal numeric text",
+                            "dc-1qf59",
+                        ));
+                    }
+                    // Q17 measured nonnumeric text in Values as numeric zero.
+                    "0".to_owned()
+                }
                 AutoValue::Text(text) => {
                     String::from_utf16(text.utf16_code_units()).map_err(|_| unsupported())?
                 }
@@ -806,7 +829,12 @@ impl WorkbookAutomation {
                 (Some(range.areas()[0]), None)
             }
             AutoValue::Text(text) => (None, Some(ChartSeriesSource::Reference(text.to_string_lossy()))),
-            AutoValue::Array(array) => (None, Some(literal_series_source(array, values)?)),
+            AutoValue::Array(array) => {
+                let source = self.read_host(target, |session, _, _| {
+                    literal_series_source(array, values, &session.host().entry_environment())
+                })?;
+                (None, Some(source))
+            }
             _ => {
                 return Err(AutoError::not_modelled(
                     "Series.Values/XValues put of this type",

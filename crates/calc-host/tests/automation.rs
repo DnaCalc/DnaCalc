@@ -3887,6 +3887,27 @@ fn dc_piw0_11_2_chart_series_literals_survive_save_and_reopen() {
         text(&model, &series, "Formula"),
         "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$3,{7,8},1)"
     );
+    // Q17 measured actual numbers and nonnumeric text. Numeric text needs its own Excel capture.
+    let numeric_text = calc_object_model::AutoArray::vector(
+        -2,
+        vec![AutoValue::text("7"), AutoValue::text("8")],
+    );
+    let result = invoke_kind(
+        &model,
+        &series,
+        "Values",
+        InvokeKind::Put,
+        vec![AutoValue::Array(Box::new(numeric_text))],
+    );
+    assert!(
+        matches!(result, Err(AutoError::NotModelled { owner: "dc-1qf59", .. })),
+        "{result:?}; Formula = {}",
+        text(&model, &series, "Formula")
+    );
+    assert_eq!(
+        text(&model, &series, "Formula"),
+        "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$3,{7,8},1)"
+    );
     put("Values", vec![AutoValue::text("a"), AutoValue::text("b")]);
     assert_eq!(
         text(&model, &series, "Formula"),
