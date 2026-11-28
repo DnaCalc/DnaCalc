@@ -18,6 +18,7 @@ pub use dna_skin_runtime::skin::validate_page;
 pub const TRY_APP_PAGE: &str = "app.try-page";
 pub const REVIEW_MACRO: &str = "macro.review";
 mod editor;
+mod extension;
 mod reader;
 mod report;
 pub use reader::live_values;
@@ -156,7 +157,8 @@ fn node(session: Session, item: PageNode, mode: PageMode) -> AnyView {
             }).collect_view().into_any()
         }
         PageNode::Part { id, component, mut bind, props } => {
-            if mode.report.is_some() && matches!(component.as_str(), "scenario-picker" | "data-frame" | "clock") {
+            if mode.report.is_some() && (matches!(component.as_str(), "scenario-picker" | "data-frame" | "clock")
+                || dna_ext_sdk::is_extension_id(&component)) {
                 return ().into_any();
             }
             let label = props.get("label").and_then(|value| value.as_str()).unwrap_or(&id).to_owned();
@@ -199,6 +201,9 @@ fn node(session: Session, item: PageNode, mode: PageMode) -> AnyView {
                         }
                         None => missing(),
                     }
+                }
+                _ if dna_ext_sdk::is_extension_id(&component) => {
+                    extension::part(session, id.clone(), component, bind)
                 }
                 _ => view! { <p class="dna-page-card">{label.clone()} " · Component unavailable"</p> }.into_any(),
             };
