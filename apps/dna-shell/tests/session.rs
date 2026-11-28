@@ -1400,6 +1400,44 @@ fn classic_extend_mode_retains_its_anchor_and_exits_on_escape() {
     assert_eq!(session.stamp().unwrap().model, model);
 }
 
+/// Native-only: shows the End flag at the worksheet command boundary and takes the next arrow to a data edge.
+#[test]
+fn classic_end_mode_consumes_one_arrow_and_can_extend() {
+    use calc_skin::{SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    for column in [1, 2, 5] {
+        session.begin_edit(page.at(1, column), Some(column.to_string()));
+        session.commit_edit();
+        page.settle();
+    }
+    session.select_cell(page.at(1, 1));
+    page.settle();
+    let before = session.stamp().unwrap().model;
+
+    assert!(page.press("End", Focus::Stage));
+    assert!(page.press("ArrowRight", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(1, 2)));
+    assert!(page.press("ArrowRight", Focus::Stage));
+    let anchor = page.at(1, 3);
+    assert_eq!(session.active(), Some(anchor));
+
+    assert!(page.press("End", Focus::Stage));
+    assert!(page.press("Shift+ArrowRight", Focus::Stage));
+    assert_eq!(session.active(), Some(anchor));
+    assert_eq!(
+        session.selection().unwrap().target,
+        SourceRef::Cells { sheet: page.sheet, areas: vec![Area(anchor, page.at(1, 5))] },
+    );
+
+    assert!(page.press("End", Focus::Stage));
+    assert!(page.press("Escape", Focus::Stage));
+    assert!(page.press("ArrowDown", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(2, 3)));
+    assert_eq!(session.stamp().unwrap().model, before);
+}
+
 /// Native-only: uses the Classic key map, workbook batches and the real geometry query.
 #[test]
 fn classic_home_hide_columns_updates_worksheet_geometry_and_undo() {

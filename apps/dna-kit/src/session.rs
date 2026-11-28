@@ -82,7 +82,7 @@ pub struct Session {
     stamp: RwSignal<u64>,
     selection: RwSignal<u64>,
     edit: RwSignal<u64>,
-    extending_selection: RwSignal<u64>,
+    navigation_flags: RwSignal<u64>,
     seam: RwSignal<u64>,
     notice: RwSignal<u64>,
     look: RwSignal<u64>,
@@ -139,7 +139,7 @@ impl Session {
             stamp: RwSignal::new(0),
             selection: RwSignal::new(0),
             edit: RwSignal::new(0),
-            extending_selection: RwSignal::new(0),
+            navigation_flags: RwSignal::new(0),
             seam: RwSignal::new(0),
             notice: RwSignal::new(0),
             look: RwSignal::new(0),
@@ -200,7 +200,7 @@ impl Session {
             (changes.stamp, self.stamp),
             (changes.selection, self.selection),
             (changes.edit, self.edit),
-            (changes.extending_selection, self.extending_selection),
+            (changes.navigation_flags, self.navigation_flags),
             (changes.seam, self.seam),
             (changes.notice, self.notice),
             (changes.look, self.look),
@@ -666,12 +666,29 @@ impl Session {
     }
 
     pub fn extending_selection(self) -> bool {
-        self.extending_selection.track();
+        self.navigation_flags.track();
         self.peek(Client::extending_selection)
     }
 
     pub fn toggle_extend_selection(self) {
         self.update(Client::toggle_extend_selection);
+    }
+
+    pub fn end_mode(self) -> bool {
+        self.navigation_flags.track();
+        self.peek(Client::end_mode)
+    }
+
+    pub fn toggle_end_mode(self) {
+        self.update(Client::toggle_end_mode);
+    }
+
+    pub fn consume_end_mode(self) -> bool {
+        let active = self.peek(Client::end_mode);
+        if active {
+            self.update(Client::consume_end_mode);
+        }
+        active
     }
 
     pub fn cancel(self) {
@@ -869,8 +886,8 @@ impl Session {
             if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
                 self.cancel();
             }
-            if self.peek(Client::extending_selection) {
-                self.update(Client::stop_extending_selection);
+            if self.peek(|client| client.extending_selection() || client.end_mode()) {
+                self.update(Client::reset_navigation_flags);
             }
             self.view.set(view);
         }

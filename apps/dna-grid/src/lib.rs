@@ -228,11 +228,20 @@ impl Walk {
 /// grid returns these from `View::commands`.
 pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     let tab_run = StoredValue::new(None);
-    let navigation = |id, label, chords: &[&'static str], rows: i64, columns: i64, extend| {
-        ViewCommand::new(view, id, label, chords, move |_| {
+    let navigation = |id, label, chord, direction, extend, data_edge| {
+        let (rows, columns) = match direction {
+            Direction::Up => (-1, 0),
+            Direction::Down => (1, 0),
+            Direction::Left => (0, -1),
+            Direction::Right => (0, 1),
+        };
+        ViewCommand::new(view, id, label, &[chord], move |_| {
             let anchor = session.active().ok_or("No cell is selected.")?;
             tab_run.set_value(None);
-            if extend || session.extending_selection() {
+            let extend = extend || session.extending_selection();
+            if session.consume_end_mode() || data_edge {
+                session.navigate(Target::DataEdge { direction, extend });
+            } else if extend {
                 let from = match selected_areas(session).as_slice() {
                     [selected] => selected.opposite(anchor),
                     _ => anchor,
@@ -241,17 +250,6 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             } else {
                 session.select_cell(step(anchor, rows, columns));
             }
-            Ok(())
-        })
-        .when("mode:ready")
-    };
-    let jump = |id, label, chord, direction, extend| {
-        ViewCommand::new(view, id, label, &[chord], move |_| {
-            tab_run.set_value(None);
-            session.navigate(Target::DataEdge {
-                direction,
-                extend: extend || session.extending_selection(),
-            });
             Ok(())
         })
         .when("mode:ready")
@@ -340,31 +338,36 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         .when("mode:ready && writable")
     };
     let mut commands = vec![
-        navigation("grid.move-down", "Move down", &["ArrowDown"], 1, 0, false),
-        navigation("grid.move-up", "Move up", &["ArrowUp"], -1, 0, false),
-        navigation("grid.move-left", "Move left", &["ArrowLeft"], 0, -1, false),
-        navigation("grid.move-right", "Move right", &["ArrowRight"], 0, 1, false),
+        navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
+        navigation("grid.move-up", "Move up", "ArrowUp", Direction::Up, false, false),
+        navigation("grid.move-left", "Move left", "ArrowLeft", Direction::Left, false, false),
+        navigation("grid.move-right", "Move right", "ArrowRight", Direction::Right, false, false),
         ViewCommand::new(view, "grid.extend-selection", "Extend Selection", &["F8"], move |_| {
             session.toggle_extend_selection();
             Ok(())
         })
         .when("mode:ready"),
-        jump("grid.data-edge-up", "Go to the data edge above", "Ctrl+ArrowUp", Direction::Up, false),
-        jump("grid.data-edge-down", "Go to the data edge below", "Ctrl+ArrowDown", Direction::Down, false),
-        jump("grid.data-edge-left", "Go to the data edge to the left", "Ctrl+ArrowLeft", Direction::Left, false),
-        jump("grid.data-edge-right", "Go to the data edge to the right", "Ctrl+ArrowRight", Direction::Right, false),
-        jump("grid.extend-edge-up", "Extend to the data edge above", "Ctrl+Shift+ArrowUp", Direction::Up, true),
-        jump("grid.extend-edge-down", "Extend to the data edge below", "Ctrl+Shift+ArrowDown", Direction::Down, true),
-        jump("grid.extend-edge-left", "Extend to the data edge to the left", "Ctrl+Shift+ArrowLeft", Direction::Left, true),
-        jump("grid.extend-edge-right", "Extend to the data edge to the right", "Ctrl+Shift+ArrowRight", Direction::Right, true),
+        ViewCommand::new(view, "grid.end-mode", "End Mode", &["End"], move |_| {
+            session.toggle_end_mode();
+            Ok(())
+        })
+        .when("mode:ready"),
+        navigation("grid.data-edge-up", "Go to the data edge above", "Ctrl+ArrowUp", Direction::Up, false, true),
+        navigation("grid.data-edge-down", "Go to the data edge below", "Ctrl+ArrowDown", Direction::Down, false, true),
+        navigation("grid.data-edge-left", "Go to the data edge to the left", "Ctrl+ArrowLeft", Direction::Left, false, true),
+        navigation("grid.data-edge-right", "Go to the data edge to the right", "Ctrl+ArrowRight", Direction::Right, false, true),
+        navigation("grid.extend-edge-up", "Extend to the data edge above", "Ctrl+Shift+ArrowUp", Direction::Up, true, true),
+        navigation("grid.extend-edge-down", "Extend to the data edge below", "Ctrl+Shift+ArrowDown", Direction::Down, true, true),
+        navigation("grid.extend-edge-left", "Extend to the data edge to the left", "Ctrl+Shift+ArrowLeft", Direction::Left, true, true),
+        navigation("grid.extend-edge-right", "Extend to the data edge to the right", "Ctrl+Shift+ArrowRight", Direction::Right, true, true),
         walk("grid.walk-down", "Commit and move down", "Enter", Walk::Down),
         walk("grid.walk-up", "Commit and move up", "Shift+Enter", Walk::Up),
         walk("grid.walk-right", "Commit and move right", "Tab", Walk::Right),
         walk("grid.walk-left", "Commit and move left", "Shift+Tab", Walk::Left),
-        navigation("grid.extend-down", "Extend down", &["Shift+ArrowDown"], 1, 0, true),
-        navigation("grid.extend-up", "Extend up", &["Shift+ArrowUp"], -1, 0, true),
-        navigation("grid.extend-left", "Extend left", &["Shift+ArrowLeft"], 0, -1, true),
-        navigation("grid.extend-right", "Extend right", &["Shift+ArrowRight"], 0, 1, true),
+        navigation("grid.extend-down", "Extend down", "Shift+ArrowDown", Direction::Down, true, false),
+        navigation("grid.extend-up", "Extend up", "Shift+ArrowUp", Direction::Up, true, false),
+        navigation("grid.extend-left", "Extend left", "Shift+ArrowLeft", Direction::Left, true, false),
+        navigation("grid.extend-right", "Extend right", "Shift+ArrowRight", Direction::Right, true, false),
         fill("grid.fill-down", "Fill Down", &["Ctrl+D"], FillDirection::Down),
         fill("grid.fill-right", "Fill Right", &["Ctrl+R"], FillDirection::Right),
         fill("grid.fill-up", "Fill Up", &[], FillDirection::Up),
