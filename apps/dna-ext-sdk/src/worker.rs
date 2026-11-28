@@ -7,7 +7,7 @@ use web_sys::{
     DedicatedWorkerGlobalScope, ErrorEvent, MessageEvent, Window, Worker, WorkerOptions, WorkerType,
 };
 
-const WORKER_URL: &str = "./extension-worker.js";
+const WORKER_URL_PROPERTY: &str = "__dnaExtensionWorker";
 const RUN_LIMIT_MS: i32 = 5_000;
 
 type Delivery = Rc<RefCell<Option<Box<dyn FnOnce(Result<Output, ExtensionError>)>>>>;
@@ -53,9 +53,13 @@ impl InstalledExtension {
         let input = self.encode_bindings(bindings)?;
         let window = web_sys::window()
             .ok_or_else(|| ExtensionError::Worker("A page is required.".into()))?;
+        let worker_url = Reflect::get(window.as_ref(), &JsValue::from_str(WORKER_URL_PROPERTY))
+            .map_err(worker_error)?
+            .as_string()
+            .ok_or_else(|| ExtensionError::Worker("The extension Worker is unavailable.".into()))?;
         let options = WorkerOptions::new();
         options.set_type(WorkerType::Module);
-        let worker = Worker::new_with_options(WORKER_URL, &options).map_err(worker_error)?;
+        let worker = Worker::new_with_options(&worker_url, &options).map_err(worker_error)?;
         let delivery: Delivery = Rc::new(RefCell::new(Some(Box::new(complete))));
         let message = Closure::<dyn FnMut(MessageEvent)>::new({
             let worker = worker.clone();

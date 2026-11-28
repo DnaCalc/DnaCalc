@@ -2,6 +2,8 @@
 
 pub mod data_validation;
 mod dialog;
+#[cfg(target_arch = "wasm32")]
+mod extension;
 pub mod workbook_open;
 pub mod live_tree;
 pub mod name_manager;

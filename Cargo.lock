@@ -1589,9 +1589,11 @@ name = "dna-kit"
 version = "0.1.0"
 dependencies = [
  "calc-skin",
+ "dna-ext-sdk",
  "dna-skin-runtime",
  "leptos",
  "serde_json",
+ "wasm-bindgen-test",
 ]
 
 [[package]]
