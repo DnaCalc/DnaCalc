@@ -90,10 +90,16 @@ impl Total {
             && matches!(kind, "var" | "varp")
             && !self.variance_numerator(kind == "var").is_finite()
     }
-    pub(super) fn supports_variance(&self, kind: &str) -> bool {
-        self.numbers < 2 || {
-            let numerator = self.variance_numerator(kind == "var");
-            !numerator.is_finite() || numerator >= 0.0
+    pub(super) fn supports_variance(&self, kind: &str, allow_overflow: bool) -> bool {
+        let sample = kind == "var";
+        if self.numbers == 0 || (sample && self.numbers == 1) {
+            return true;
+        }
+        let numerator = self.variance_numerator(sample);
+        if numerator.is_finite() {
+            numerator >= 0.0
+        } else {
+            allow_overflow
         }
     }
     /// The captured calculated-item inputs are quarter units in this bounded range.

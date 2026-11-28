@@ -207,7 +207,7 @@ fn dc_piw0_4_build_report_macro_saves_a_two_chart_workbook() {
         .unwrap()
         .unwrap();
         owner.clone().install(&mut session);
-        let build = owner.run_procedure(&mut session, "BuildReport.Build", &[]);
+        let build = owner.run_procedure(&mut session, "BuildReport.BuildTwoCharts", &[]);
         assert_eq!(build.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?}: {build:?}");
         assert!(build.denials.is_empty(), "{build:?}");
         let sheet = session.host().sheets()[0].id();
