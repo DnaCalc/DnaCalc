@@ -4546,3 +4546,161 @@ fn dc_8wp_24__pivot_refresh_matches_excel_product_order() {
     assert_eq!(refused, 216);
     assert_eq!(matched, total - refused);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_8wp_24__partial_variance_overflow_refuses_and_finite_groups_refresh() {
+    let mut book = HostSession::open(
+        Arc::new(MemorySource::new(
+            include_bytes!("fixtures/pivot/product-order/ww10-precision.xlsx").to_vec(),
+        )),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let source = book
+        .host()
+        .sheets()
+        .iter()
+        .find(|s| String::from_utf16_lossy(s.name().text().utf16_code_units()) == "SrcG6F")
+        .unwrap()
+        .id();
+    // Keep the captured Jan overflow, but replace both large Feb values with finite moments.
+    for (cell, value) in [("C42", "1"), ("C43", "3")] {
+        let receipt = book.dispatch(SkinIntent::EnterCell {
+            at: at(source, cell),
+            text: value.into(),
+        });
+        assert!(receipt.accepted(), "{receipt:?}");
+    }
+    let table = book
+        .host()
+        .model()
+        .definitions()
+        .pivots()
+        .tables()
+        .find(|t| t.name == "G6Forward")
+        .unwrap();
+    let sheet = table.area.first().sheet();
+    let before = held(&book, sheet, 19, 23);
+    let part = table.part.clone();
+    let refresh = |book: &mut HostSession| {
+        book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::PivotRefresh {
+                sheet,
+                revision: book.host().revision().get(),
+                part: part.clone(),
+            },
+        ))
+    };
+    let receipt = refresh(&mut book);
+    assert!(
+        !receipt.accepted()
+            && format!("{:?}", receipt.error).contains("Variance overflow in only some columns"),
+        "{:?}; Feb grand totals: {:?}",
+        receipt.error,
+        (8..=13)
+            .map(|col| held(&book, sheet, 19, 23)
+                .get(&address(col, 23))
+                .map(|cell| format!("{cell:?}")))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(held(&book, sheet, 19, 23), before);
+
+    for (cell, value) in [("C40", "1"), ("C41", "3")] {
+        let receipt = book.dispatch(SkinIntent::EnterCell {
+            at: at(source, cell),
+            text: value.into(),
+        });
+        assert!(receipt.accepted(), "{receipt:?}");
+    }
+    let receipt = refresh(&mut book);
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+    let actual = held(&book, sheet, 19, 23);
+    for column in 2..=19 {
+        let key = address(column, 6);
+        assert_eq!(actual.get(&key), None, "BlankOnly at {key}");
+    }
+    assert_eq!(actual.get("D19"), Some(&Cell::Error("#DIV/0!".into())));
+    // G01 retains its captured raw-moment variance after the unrelated edits.
+    for (cell, word) in [("D7", 0x46293e5939a08ceb), ("E7", 0x4620d43b7bc05df2)] {
+        assert!(same_cell_bits(
+            &Cell::Number(f64::from_bits(word)),
+            actual.get(cell)
+        ));
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_8wp_24__descending_month_order_matches_ww10_headers() {
+    use existing_wire_support::{RawEntry, build_zip, parse_zip};
+    let bytes = include_bytes!("fixtures/pivot/product-order/ww10-precision.xlsx");
+    let entries: Vec<_> = parse_zip(bytes)
+        .entries
+        .iter()
+        .map(|entry| {
+            let payload = entry.payload(bytes);
+            if entry.name == "xl/pivotTables/pivotTable1.xml" {
+                let xml = if entry.method == 0 {
+                    payload.to_vec()
+                } else {
+                    miniz_oxide::inflate::decompress_to_vec(payload).unwrap()
+                };
+                let xml = String::from_utf8(xml).unwrap();
+                let ascending = r#"axis="axisCol" showAll="0" sortType="ascending""#;
+                let descending = r#"axis="axisCol" showAll="0" sortType="descending""#;
+                assert_eq!(xml.matches(ascending).count(), 1);
+                RawEntry::stored(&entry.name, xml.replace(ascending, descending).as_bytes())
+            } else if entry.method == 0 {
+                RawEntry::stored(&entry.name, payload)
+            } else {
+                RawEntry::deflated(&entry.name, payload, entry.size, entry.crc32)
+            }
+        })
+        .collect();
+    let mut book = HostSession::open(
+        Arc::new(MemorySource::new(build_zip(&entries))),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let table = book
+        .host()
+        .model()
+        .definitions()
+        .pivots()
+        .tables()
+        .find(|t| t.name == "G6Forward")
+        .unwrap();
+    let sheet = table.area.first().sheet();
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotRefresh {
+            sheet,
+            revision: book.host().revision().get(),
+            part: table.part.clone(),
+        },
+    ));
+    assert!(receipt.accepted(), "{receipt:?}");
+    // The four descending Product captures agree on these two headings, even
+    // though their extreme Product measures still need separate modelling.
+    let cells = held(&book, sheet, 19, 5);
+    let capture = include_str!("fixtures/pivot/product-order/ww10-precision.tsv");
+    let mut count = 0;
+    for line in capture.lines() {
+        let fields: Vec<_> = line.splitn(4, '\t').collect();
+        if matches!(fields[0], "ProdF12" | "ProdF22" | "ProdR12" | "ProdR22")
+            && fields[2] == "s"
+            && matches!(fields[3], "Jan" | "Feb")
+        {
+            let cell = if fields[1] == "B4" { "B4" } else { "H4" };
+            assert_eq!(
+                cells.get(cell),
+                Some(&Cell::Text(fields[3].into())),
+                "{line}"
+            );
+            count += 1;
+        }
+    }
+    assert_eq!(count, 8);
+}

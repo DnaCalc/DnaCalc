@@ -483,7 +483,7 @@ pub(super) fn field_groups(
         .map(String::as_str)
         .unwrap_or("manual");
     // The ww10 month captions follow Excel's built-in list under caption sorting.
-    if sort == "ascending"
+    if matches!(sort, "ascending" | "descending")
         && !grouped
         && table
             .attributes

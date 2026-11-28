@@ -1398,10 +1398,11 @@ pub(super) fn render_axes(
     {
         return Err(bad("Source errors with Values on rows are not modelled"));
     }
-    // The ww10 precision reports have one populated intersection per row. A variance
-    // overflow there affects the row total and all grand-row summaries of that source field.
+    // The ww10 precision reports have one populated intersection per row. Their overflow
+    // results cover source fields with an overflowing intersection in every used column.
     let mut variance_overflow_rows = BTreeSet::new();
-    if let Some(depth) = ordered_column.filter(|_| {
+    let mut variance_overflow_columns = BTreeSet::new();
+    let mut variance_column = ordered_column.filter(|_| {
         table
             .data_fields
             .iter()
@@ -1412,11 +1413,12 @@ pub(super) fn render_axes(
                     "sum" | "average" | "var" | "varp" | "count" | "countNums"
                 )
             })
-    }) {
+    });
+    if let Some(depth) = variance_column {
         let mut row_columns = BTreeMap::new();
         for ((row, column, measure), total) in &totals {
             if total.source_error().is_some() {
-                variance_overflow_rows.clear();
+                variance_column = None;
                 break;
             }
             if *row == usize::MAX || column.len() != levels.len() {
@@ -1426,31 +1428,56 @@ pub(super) fn render_axes(
                 .insert(*row, column[depth])
                 .is_some_and(|previous| previous != column[depth])
             {
-                variance_overflow_rows.clear();
+                variance_column = None;
                 break;
             }
             let data = &table.data_fields[*measure];
             if total.variance_overflows(&data.subtotal) {
                 variance_overflow_rows.insert((*row, data.field));
+                variance_overflow_columns.insert((column[depth], data.field));
             }
         }
     }
-    let variance_overflow_fields: BTreeSet<_> = variance_overflow_rows
+    if variance_column.is_none() {
+        variance_overflow_rows.clear();
+        variance_overflow_columns.clear();
+    }
+    let variance_overflow_fields: BTreeSet<_> = variance_overflow_columns
         .iter()
         .map(|&(_, field)| field)
         .collect();
-    let variance_overflow = |row, grand_column, field| {
+    if let Some(depth) = variance_column
+        && totals.keys().any(|(row, column, measure)| {
+            let field = table.data_fields[*measure].field;
+            *row == usize::MAX
+                && column.len() == levels.len()
+                && variance_overflow_fields.contains(&field)
+                && !variance_overflow_columns.contains(&(column[depth], field))
+        })
+    {
+        return Err(bad(
+            "Variance overflow in only some columns needs Excel measurements",
+        ));
+    }
+    let variance_overflow = |row, column: &[usize], field| {
         if row == usize::MAX {
-            variance_overflow_fields.contains(&field)
+            if column.is_empty() {
+                variance_overflow_fields.contains(&field)
+            } else {
+                variance_column
+                    .and_then(|depth| column.get(depth))
+                    .is_some_and(|&index| variance_overflow_columns.contains(&(index, field)))
+            }
         } else {
-            grand_column && variance_overflow_rows.contains(&(row, field))
+            column.is_empty() && variance_overflow_rows.contains(&(row, field))
         }
     };
     if totals.iter().any(|((row, column, measure), total)| {
         let data = &table.data_fields[*measure];
         let kind = data.subtotal.as_str();
-        if variance_overflow_fields.contains(&data.field) && matches!(kind, "var" | "varp") {
-            !variance_overflow(*row, column.is_empty(), data.field) && !total.supports_variance(kind)
+        if variance_column.is_some() && matches!(kind, "var" | "varp") {
+            !variance_overflow(*row, column, data.field)
+                && !total.supports_variance(kind, variance_overflow_fields.contains(&data.field))
         } else if ordered_measure(*measure) {
             !total.supports_ordered(kind)
         } else {
@@ -2073,10 +2100,10 @@ pub(super) fn render_axes(
     }
     let displayed = |total: &Total, row: usize, entry: &ColumnEntry| -> CalcValue {
         let data = &table.data_fields[entry.measure];
-        if variance_overflow(row, entry.kind == "grand", data.field) {
+        if variance_overflow(row, &entry.path, data.field) {
             return CalcValue::error(WorksheetErrorCode::Num);
         }
-        if total.is_empty() && variance_overflow_fields.contains(&data.field) {
+        if total.is_empty() && variance_column.is_some() {
             return CalcValue::empty();
         }
         let value = total.result(&data.subtotal);
