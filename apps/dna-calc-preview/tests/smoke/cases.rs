@@ -2711,6 +2711,31 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Inspection left all workbook formulas untouched", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Missing extension opens a workbook and shows only its bound table",
+        actions: &[
+            Action::WriteCast("MissingExtension"),
+            Action::UploadDownloadTo("MissingExtension.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MissingExtension.xlsx")),
+            Action::Click("[data-command='view.app']"),
+            Action::Wait(Check::TextContains("[data-dnaext-missing]", "Needs extension example.monthly-totals")),
+            Action::Wait(Check::Absent("[data-dnaext-missing] table")),
+            Action::Click("[data-dnaext-missing] button"),
+            Action::Wait(Check::TextContains("[data-dnaext-missing] tbody", "January")),
+        ],
+        checks: &[
+            Check::TextContains("[data-dnaext-missing] tbody", "37"),
+            Check::Js(
+                "the table excludes the unbound column",
+                "!document.querySelector('[data-dnaext-missing]').textContent.includes('Unbound note')",
+            ),
+            Check::Js(
+                "the missing package starts no extension resource load",
+                "!performance.getEntriesByType('resource').some(e => /example.monthly-totals|\\.dnaext|extension-worker/.test(e.name))",
+            ),
+            Check::Js("the bound table leaves the opened workbook unchanged", "__dnaProbe().stamp.model === 0 && __dnaProbe().stamp.view === 0"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -3143,7 +3168,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 12;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const BEFORE_MAP: usize = DIALOGS - 7;
+const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
+const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
 
 const BORDER_RECTANGLE: &[Action] = &[
     Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
@@ -3585,8 +3611,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "map-inherited",
         start: BEFORE_MAP + 4,
-        end: DIALOGS,
+        end: BEFORE_EXTENSIONS,
         core: 3,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "extensions",
+        start: BEFORE_EXTENSIONS,
+        end: DIALOGS,
+        core: 1,
         setup: &[],
     },
     CaseGroup {
