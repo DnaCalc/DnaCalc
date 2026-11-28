@@ -2375,6 +2375,25 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic End mode sends the next arrow to a data edge and then switches off",
+        actions: &[
+            Action::Keys("grid", "\u{e010}"),
+            Action::Wait(Check::Text("end-mode", "END")),
+            Action::Keys("grid", "\u{e014}"),
+            Action::Wait(Check::Value("name-box", "B1")),
+            Action::Wait(Check::Absent("[data-dnacalc=end-mode]")),
+            Action::Keys("grid", "\u{e014}"),
+            Action::Wait(Check::Value("name-box", "C1")),
+            Action::Keys("grid", "\u{e010}\u{e008}\u{e014}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=E1]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Value("name-box", "C1"),
+            Check::Absent("[data-dnacalc=end-mode]"),
+            Check::Js("End navigation leaves the model unchanged", "__dnaProbe().stamp.model === window.dataEdgeBase"),
+        ],
+    },
+    Case {
         name: "Inspector traverses an Orders dependency branch by keyboard across dock and bench",
         actions: &[
             Action::WriteCast("SalesNotebook"),
@@ -3860,6 +3879,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         end: 95,
         core: 1,
         setup: &[],
+    },
+    CaseGroup {
+        name: "classic-end-mode",
+        start: 95,
+        end: 96,
+        core: 1,
+        setup: DATA_EDGE_SOURCE,
     },
     CaseGroup {
         name: "inspector-dependencies",

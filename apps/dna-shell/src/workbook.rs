@@ -907,6 +907,9 @@ pub fn workbook(
                 {move || session.extending_selection().then(|| view! {
                     <span data-dnacalc="extend-selection" title="Extend Selection">"EXT"</span>
                 })}
+                {move || session.end_mode().then(|| view! {
+                    <span data-dnacalc="end-mode" title="End Mode">"END"</span>
+                })}
                 <span data-dnacalc="calculation" data-running=move || calc_status.get().map(|status| {
                     (status.activity == query::CalcActivity::Pending && status.mode != query::CalcMode::Manual).to_string()
                 })>{move || calc_status.get().map(|status| status.word())}</span>

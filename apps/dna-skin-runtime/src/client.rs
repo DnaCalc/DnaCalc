@@ -88,7 +88,7 @@ pub struct Changes {
     pub stamp: bool,
     pub selection: bool,
     pub edit: bool,
-    pub extending_selection: bool,
+    pub navigation_flags: bool,
     pub committed: bool,
     pub seam: bool,
     pub notice: bool,
@@ -105,7 +105,7 @@ impl Changes {
         self.stamp |= other.stamp;
         self.selection |= other.selection;
         self.edit |= other.edit;
-        self.extending_selection |= other.extending_selection;
+        self.navigation_flags |= other.navigation_flags;
         self.committed |= other.committed;
         self.seam |= other.seam;
         self.notice |= other.notice;
@@ -147,6 +147,12 @@ pub enum Accepted {
 }
 
 #[derive(Default)]
+struct NavigationFlags {
+    extend: bool,
+    end: bool,
+}
+
+#[derive(Default)]
 pub struct Client {
     next_request: u64,
     next_watch: u64,
@@ -159,7 +165,7 @@ pub struct Client {
     /// Watches dropped before the host named them: unwatched the moment it does.
     orphans: BTreeSet<WatchKey>,
     edit: Option<EditSession>,
-    extending_selection: bool,
+    navigation: NavigationFlags,
     held: BTreeMap<Key, EditSession>,
     seam: Option<(Seam, Batch, Submission)>,
     notice: String,
@@ -420,7 +426,7 @@ impl Client {
 
     /// Whether plain navigation extends the current selection.
     pub fn extending_selection(&self) -> bool {
-        self.extending_selection
+        self.navigation.extend
     }
 
     /// F8 switches between extending and moving the worksheet selection.
@@ -428,14 +434,35 @@ impl Client {
         if self.stamp().is_none() {
             return Changes::default();
         }
-        self.extending_selection = !self.extending_selection;
-        Changes { extending_selection: true, ..Changes::default() }
+        self.navigation.extend = !self.navigation.extend;
+        Changes { navigation_flags: true, ..Changes::default() }
     }
 
-    /// Releases the selection flag when leaving the current view.
-    pub fn stop_extending_selection(&mut self) -> Changes {
+    /// Whether the next worksheet arrow jumps to the edge of a data run.
+    pub fn end_mode(&self) -> bool {
+        self.navigation.end
+    }
+
+    pub fn toggle_end_mode(&mut self) -> Changes {
+        if self.stamp().is_none() {
+            return Changes::default();
+        }
+        self.navigation.end = !self.navigation.end;
+        Changes { navigation_flags: true, ..Changes::default() }
+    }
+
+    pub fn consume_end_mode(&mut self) -> Changes {
         Changes {
-            extending_selection: std::mem::take(&mut self.extending_selection),
+            navigation_flags: std::mem::take(&mut self.navigation.end),
+            ..Changes::default()
+        }
+    }
+
+    /// Releases the navigation flags when leaving the current view.
+    pub fn reset_navigation_flags(&mut self) -> Changes {
+        let NavigationFlags { extend, end } = std::mem::take(&mut self.navigation);
+        Changes {
+            navigation_flags: extend || end,
             ..Changes::default()
         }
     }
@@ -644,7 +671,7 @@ impl Client {
     /// Esc: drops the draft and any change waiting or under review. A change the host is already
     /// working on cannot be cancelled here.
     pub fn cancel(&mut self) -> Changes {
-        let mut changes = self.stop_extending_selection();
+        let mut changes = self.reset_navigation_flags();
         if self.busy() {
             return changes;
         }
@@ -900,7 +927,7 @@ impl Client {
             .zip(self.stamp())
             .is_some_and(|(old, new)| old.workbook != new.workbook);
         if another_workbook {
-            changes.merge(self.stop_extending_selection());
+            changes.merge(self.reset_navigation_flags());
             // Nothing drafted against the old workbook can be applied to the new one.
             changes.edit = self.edit.take().is_some() || !self.held.is_empty();
             self.held.clear();
