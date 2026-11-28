@@ -285,10 +285,10 @@ impl Session {
         }
     }
 
-    /// Asks the workbook once; see [`Client::ask`].
-    pub fn ask<Q: Query>(self, query: Q, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static) {
+    /// Asks the workbook once; see [`Client::ask_once`].
+    pub fn ask_once<Q: Query>(self, query: Q, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static) {
         self.update(|client| {
-            client.ask(query, complete);
+            client.ask_once(query, complete);
             Changes::default()
         });
     }

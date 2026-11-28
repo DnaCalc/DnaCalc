@@ -379,7 +379,7 @@ pub fn accept(session: Session) -> Result<(), String> {
         Commit::GoTo(address) => session.go_to(address),
         Commit::SelectSpecial { areas, active, kind } => {
             let sheet = target.sheet;
-            session.ask(calc_skin::query::SpecialCellsOf { areas, active, kind }, move |answer| match answer {
+            session.ask_once(calc_skin::query::SpecialCellsOf { areas, active, kind }, move |answer| match answer {
                 Ok(found) => {
                     if let Some(mut selection) = session.selection() {
                         selection.target = SourceRef::Cells { sheet, areas: found.body.areas };
