@@ -140,3 +140,125 @@ fn lb1_sum_variants() {
     }
     std::fs::write(outp, out).unwrap();
 }
+
+// ---------------- run 2: Horner over c0..c(n-2) plus the last term ----------------
+fn coef_array(a: f64, b: f64, n: usize) -> Vec<f64> {
+    let st = |e: &Ext80| Native::store(e, CWX);
+    let apb = st(&Native::add(&ld(a), &ld(b), CWX));
+    let ap1 = st(&Native::add(&ld(a), &e1(), CWX));
+    let mut c = vec![1.0f64; n];
+    for m in 1..n {
+        let k = (m - 1) as f64;
+        let num = st(&Native::add(&ld(apb), &ld(k), CWX));
+        let den = st(&Native::add(&ld(ap1), &ld(k), CWX));
+        let r = st(&Native::div(&ld(num), &ld(den), CWX));
+        c[m] = st(&Native::mul(&ld(c[m - 1]), &ld(r), CWX));
+    }
+    c
+}
+fn horner_head(c: &[f64], x: f64, n: usize) -> f64 {
+    let st = |e: &Ext80| Native::store(e, CWX);
+    let mut s = c[n - 2];
+    for m in (0..n - 2).rev() {
+        let p = st(&Native::mul(&ld(x), &ld(s), CWX));
+        s = st(&Native::add(&ld(c[m]), &ld(p), CWX));
+    }
+    s
+}
+pub fn sum_a_variants(a: f64, b: f64, x: f64, n: usize) -> Vec<f64> {
+    let st = |e: &Ext80| Native::store(e, CWX);
+    let c = coef_array(a, b, n);
+    let s = horner_head(&c, x, n);
+    let m = (n - 1) as f64;
+    let lnx = super::excel_log(x);
+    let p_chain = super::excel_exp(excel_x87_mul(m, lnx));
+    let p_direct = super::excel_pow_x87_direct(x, m);
+    let mut pe = e1();
+    for _ in 0..(n - 1) { pe = Native::mul(&pe, &ld(x), CWX); }
+    let p_mul = st(&pe);
+    let mut out = Vec::new();
+    for p in [p_chain, p_direct, p_mul] {
+        // stored product, then add
+        let t = st(&Native::mul(&ld(c[n - 1]), &ld(p), CWX));
+        out.push(st(&Native::add(&ld(s), &ld(t), CWX)));
+        // register product, then add
+        out.push(st(&Native::add(&ld(s), &Native::mul(&ld(c[n - 1]), &ld(p), CWX), CWX)));
+    }
+    // extended exact-ish power times c, register
+    out.push(st(&Native::add(&ld(s), &Native::mul(&ld(c[n - 1]), &pe, CWX), CWX)));
+    out
+}
+
+#[test]
+#[ignore]
+fn lb1_sum_a() {
+    let inp = std::env::var("SCRATCH_IN").unwrap();
+    let outp = std::env::var("SCRATCH_OUT").unwrap();
+    let text = std::fs::read_to_string(inp).unwrap();
+    let mut out = String::from("chain_st chain_reg direct_st direct_reg mul_st mul_reg ext_reg\n");
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 3 { continue; }
+        let (a, b, x) = (h(parts[0]), h(parts[1]), h(parts[2]));
+        let n: usize = if parts.len() > 3 { parts[3].parse().unwrap() } else { 20 };
+        out.push_str(&sum_a_variants(a, b, x, n).iter().map(|v| o(*v)).collect::<Vec<_>>().join(" "));
+        out.push('\n');
+    }
+    std::fs::write(outp, out).unwrap();
+}
+
+// ---------------- run 2: split form: Horner over terms 0..kk-1, then forward terms kk..n-1 as c_i * exp(i ln x) ----------------
+fn coef_array_h(a: f64, b: f64, n: usize) -> Vec<f64> {
+    let st = |e: &Ext80| Native::store(e, CWX);
+    let apb = st(&Native::add(&ld(a), &ld(b), CWX));
+    let ap1 = st(&Native::add(&ld(a), &e1(), CWX));
+    let mut c = vec![1.0f64; n];
+    for m in 1..n {
+        let (num, den) = if m == 1 { (apb, ap1) } else {
+            let i = ld(m as f64);
+            (st(&Native::sub(&ld(st(&Native::add(&ld(apb), &i, CWX))), &e1(), CWX)),
+             st(&Native::sub(&ld(st(&Native::add(&ld(ap1), &i, CWX))), &e1(), CWX)))
+        };
+        let r = st(&Native::div(&ld(num), &ld(den), CWX));
+        c[m] = st(&Native::mul(&ld(c[m - 1]), &ld(r), CWX));
+    }
+    c
+}
+pub fn sum_split(a: f64, b: f64, x: f64, n: usize, kk: usize) -> f64 {
+    let st = |e: &Ext80| Native::store(e, CWX);
+    let c = coef_array_h(a, b, n);
+    let lnx = super::excel_log(x);
+    let (mut w, start) = if kk >= 1 {
+        let mut s = c[kk - 1];
+        for m in (0..kk - 1).rev() {
+            let p = st(&Native::mul(&ld(x), &ld(s), CWX));
+            s = st(&Native::add(&ld(c[m]), &ld(p), CWX));
+        }
+        (s, kk)
+    } else { (1.0, 1) };
+    for i in start..n {
+        let p = super::excel_exp(excel_x87_mul(i as f64, lnx));
+        let t = st(&Native::mul(&ld(c[i]), &ld(p), CWX));
+        w = st(&Native::add(&ld(w), &ld(t), CWX));
+    }
+    w
+}
+
+#[test]
+#[ignore]
+fn lb1_sum_split() {
+    let inp = std::env::var("SCRATCH_IN").unwrap();
+    let outp = std::env::var("SCRATCH_OUT").unwrap();
+    let text = std::fs::read_to_string(inp).unwrap();
+    let mut out = String::new();
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 5 { continue; }
+        let (a, b, x) = (h(parts[0]), h(parts[1]), h(parts[2]));
+        let n: usize = parts[3].parse().unwrap();
+        let ks: Vec<usize> = parts[4..].iter().map(|s| s.parse().unwrap()).collect();
+        out.push_str(&ks.iter().map(|k| o(sum_split(a, b, x, n, (*k).min(n - 1)))).collect::<Vec<_>>().join(" "));
+        out.push('\n');
+    }
+    std::fs::write(outp, out).unwrap();
+}

@@ -1,9 +1,39 @@
-# Incomplete beta: the twenty-term recurrence sum before `bgrat` (lb1, 2026-11-28)
+# Incomplete beta: the recurrence sum (`bup`) as Excel computes it (lb1, 2026-11-28)
 
-Lane lb1 (Claude Fable 5.2), bead dc-j9k.55. Excel 16.0 build 20625 through Touchstone, 36,318
-BETA.DIST questions. Engine at master 193f4935f. Scripts, frozen predictions and compact data:
-`docs/research/beta-bup-sum-2026-11-28/`. Nothing in the engine changed: the arm's sum is located
-and partly read, not yet reproduced.
+Lane lb1 (Claude Fable 5.2), beads dc-j9k.55, dc-j9k.45 and dc-j9k.44. Excel 16.0 build 20625
+through Touchstone (90,919 questions over two runs). Scripts, frozen predictions and compact
+data: `docs/research/beta-bup-sum-2026-11-28/`. Run 1 located the fault in one stored sum and
+refuted the forward loop (sections 1 to 3); run 2 read the program and landed it (sections 4 to 7,
+commits fae80d8d3 and 4b0af1900).
+
+## Result
+
+```text
+apb = a + b;  ap1 = a + 1                                     stored
+c[0] = 1;  c[1] = apb / ap1
+c[i] = c[i-1] * (((apb + i) - 1) / ((ap1 + i) - 1))           i >= 2; every operation stored binary64
+top  = n - 2                                                  b <= 1, or y <= 1e-4, or r >= n - 1
+     = trunc(r),  r = (b - 1) x / y - a                       b > 1 and 1 <= r < n - 1
+     = 0                                                      b > 1 and r < 1
+s = c[top];  for m = top-1 .. 0:  s = c[m] + x * s            binary64, product and sum stored
+for i = top+1 .. n-1:  s = s + c[i] * exp(i * ln x)           stored product, added forward
+```
+
+One routine serves the twenty-term shift before `bgrat` (`b <= 1`) and the `b`-reduction loop
+(`b > 1`). `top` is TOMS 708's index of the largest term, held one short of the end. The engine's
+two earlier forms were its limits: the forward sum of stored powers is the case `r < 1`, and for
+`b <= 1` an extended-precision forward sum stood in for a Horner evaluation.
+
+| Rows (Excel 16.0.20625, frozen before asking) | Before | After |
+|---|---|---|
+| BETA.DIST few-bit shapes, `b <= 1` | 1,552 / 2,400 | 2,398 / 2,400 |
+| BETA.DIST random shapes, `b <= 1` | 939 / 1,500 | 1,497 / 1,500 |
+| T.DIST.2T | 3,319 / 4,001 | 3,963 / 4,001 |
+| BETA.DIST half-integer shapes above 1 | 1,441 / 2,000 | 1,992 / 2,000 |
+| F.DIST.RT, integer degrees 3..60 | 855 / 1,500 | 1,500 / 1,500 |
+| BINOM.DIST cumulative | 1,261 / 1,500 | 1,457 / 1,500 |
+| NEGBINOM.DIST cumulative | 818 / 1,000 | 985 / 1,000 |
+| Full bank, 29 beta-family functions | 183,676 / 192,069 | 189,533 / 192,069 |
 
 ## The question
 
@@ -74,6 +104,10 @@ All counts are "the program's `S` is one of the doubles Excel's answer allows".
 
 ## 3. What it is like: a nested binary64 evaluation (E3, E6)
 
+Run 1's reading, kept as measured. Section 4 explains its two loose ends: the "perturbation" of the
+last value is the last term being added instead of nested, and the coefficient enters as a stored
+array, not as a per-step ratio.
+
 `b = 1 - 2^-53` keeps the arm (`b != 1`, so no `exp(a LN x)` shortcut) and removes the coefficients.
 Measured on 3,000 random `x` in `[0.70, 0.90)` at `a = 7.25` and `a = 12.5` (for `x0 < 0.1` and this
 `b` the dispatch goes to `bpser`, so `z >= 0.9` is out of the arm):
@@ -129,27 +163,106 @@ Earlier work on the `b > 1` loop (docs/research/beta-family-2026-11-12.md, E5c) 
 kind of residue: with every term exactly representable Excel's sum is one unit off in a band, read
 there as powers formed by `exp(m LN x)`. The two loops have not been shown to be one program.
 
-## 4. Next measurements
+## 4. Reading the program (run 2)
 
-1. The perturbation: collect unit-ratio `x` within 0.05 ulp of a midpoint (bisect on `x` around a
-   known flip) and test what decides the side: `x` versus `exp(LN x)`, the pair `(x, y)` handed in
-   by a wrapper (F.DIST at dyadic degrees gives `x + y != 1`), and `b` one ulp further from 1
-   (`1 - 2^-52`), where the ratio is still 1 for `a + 1 >= 4`.
-2. The coefficient array (the ladder is done, E8): read `c_1`, `c_2`, ... one at a time. With
-   `x = 0.75` and `b = 1 - 2^-j` the effect of `c_m` on `S` is `(c_m - 1) x^m`; choose `(a, j)` so
-   that one candidate recurrence moves a stored `c_m` by an ulp and another does not, and bisect on
-   `a`. Then the same at `b = 0.5`, where the engine's forward form and the Horner form both sit
-   near 55-62%.
-3. Then freeze the full program on fresh `(a, b, x)` over the three callers (BETA.DIST `b <= 1`,
-   T.DIST.2T, the `bup_160` twenty-step shift) before touching the engine.
+Each step is one measurement that changed the model; counts are "the model's `S` is one of the
+doubles Excel's answer allows".
+
+1. **The last term is added, not nested (f4, f5).** On the unit-ratio rows the perturbation the
+   nested model needed was regressed on the rounding residual of every step. The residuals of the
+   last steps came out with one coefficient, -0.33 (sign agreement 197 of 242 rows for step 18):
+   `-(1 - x)/x` at `x = 0.75`. An error that should enter the result times `x` was entering times 1,
+   so the last operation is `s18 + x^19`, not `1 + x * s18`. That one change: 2,605 -> 2,836 of 2,849.
+2. **The coefficients are a stored array (g1).** With the last term apart, Horner over
+   `c_m = st(c_(m-1) * st(num/den))` holds 1,989 of 2,000 at `a = 12.5, b = 0.5` (the engine's form
+   1,240; per-step ratio nests 1,077). Run 1 had refuted "Horner over a coefficient array" with the
+   last term inside: the skeleton was one term out.
+3. **The last term's power is the distribution power chain (g19, sa).** The 14 rows left at
+   `a = 12.5` were all within 0.02 ulp of a rounding boundary, and the error of the last term needed
+   to cross it was 0.06 to 4 of its own ulps, both signs: the error profile of `exp(st(19 * st(ln x)))`.
+   On the crate's x87 backend `st(s + st(c19 * exp(19 ln x)))` holds 2,000 of 2,000 and 2,849 of
+   2,849; a product left in the register 1,993; an exact power 1,986 to 1,990.
+4. **The operands are `(apb + i) - 1` (E12, E14, E15, g21).** Random `a` still missed 6%, all with
+   an inexact `ap1 + k` or `apb + k`; rounding modes for the additions did not help. Ladder shapes
+   (`b = 1 - 2^-j`) at random `x` gave each shape's coefficient array without Horner ties: the last
+   ratio before the numerator crosses a binade was 1 where the model had `1 - 2^-53` (60 of 60 per
+   shape). So the sum is formed one step ahead and 1 is subtracted, `(apb + i) - 1`, except the first
+   ratio, which is `apb / ap1` directly: 7,876 of 7,920 on odd-mantissa shapes beside a binade,
+   1,227 of 1,230 on random shapes (was 1,174), 264 of 264 on the tie rows at `x = 0.75`.
+5. **`b > 1` is the same routine, split at the largest term (E16, E17, g25, E18).** The first
+   reading, one Horner for all terms but the last, won 2,481 and lost 29 of 2,527 fresh rows. Every
+   lost row had TOMS's index of the largest term inside the loop (`1 <= r < n - 1`): there the model
+   and the old forward sum each held about half (75 and 73 of 134). Reading `S` back on those rows
+   (the engine's `S` moved by -8..8 ulp until the total matched) and scoring split positions:
+   Horner over terms `0..k`, later terms forward, 146 of 146 with the real power chain (121 with an
+   exact power as stand-in: the forward terms are large there, so the stand-in is too crude).
+   For `r < 1` the frozen question "all forward or Horner to `n - 2`" came out 84 to 0.
+
+## 5. Frozen predictions
+
+| File (sha256 prefix) | Prediction | Outcome |
+|---|---|---|
+| `frozen-e12` 22df0d88 | RNE additions hold at least 80% of tie rows; a third rule shows | 240 of 264; no third rule at `x = 0.75` (the rule showed at random `x`, E14) |
+| `frozen-e13` 113c6449 | few-bit shapes at least 99%, T.DIST.2T misses at most 1.5%, random shapes about 94%, no exact row lost | 99.9%, 0.95%, 99.8% (the text predated step 4), 2 rows lost of 14,301 |
+| `frozen-e14` cf097944 | modelled coefficient arrays hold at least 95% per ladder shape | 68 to 95%: wrong, and the miss named the operand rule |
+| `frozen-e15` 9a9fa53d | neither operand reading holds every shape | held; the mix is "first ratio direct" |
+| `frozen-e16` 681109d9 | `b > 1` unified wins 9 of 10 touched rows, loses at most 1% | 2,481 of 2,527; lost 29 (1.15%, over the bound) |
+| `frozen-e18` 5334f287 | final rule: largest term inside at least 98%; general at least 97%; `r < 1` all-forward beats Horner, held at 2 to 1 | 1,499 of 1,500; 98.0 to 99.6%; 84 to 0 |
+
+## 6. Bank and pinned rows
+
+Full bank per function at evidence 4ef2c244, before, after the `b <= 1` commit and after the
+`b > 1` commit (`~/codex-runs/lb1/bank/compare2.txt` on dna-koderbot); no function is lower at
+either step:
+
+| Function | Rows | Matched |
+|---|---|---|
+| BETA.DIST | 15,793 | 10,101 -> 11,780 -> 14,642 |
+| BETA.INV | 7,632 | 7,229 -> 7,333 -> 7,533 |
+| BETADIST | 5,231 | 4,998 -> 5,004 -> 5,134 |
+| BINOM.DIST | 71,359 | 71,042 -> 71,043 -> 71,144 |
+| BINOMDIST | 3,275 | 3,135 -> 3,136 -> 3,189 |
+| NEGBINOM.DIST | 3,864 | 3,736 -> 3,736 -> 3,794 |
+| F.DIST | 4,498 | 3,824 -> 3,828 -> 3,900 |
+| F.DIST.RT | 3,071 | 2,979 -> 2,987 -> 3,013 |
+| FDIST | 4,520 | 4,207 -> 4,232 -> 4,476 |
+| TDIST | 4,578 | 4,551 -> 4,574 -> 4,574 |
+| 29 functions | 192,069 | 183,676 -> 185,644 -> 189,533 |
+
+CONFIDENCE.T, T.INV.2T and TINV became exact on every row. Forty pinned witness predictions
+changed, all to Excel's bits. Four hand-written pins recorded the old one-unit differences and
+now assert Excel's value: T.DIST.RT at `df = 3`, T.TEST Sheet1!B70, NEGBINOM.DIST(4, 11, 0.75, 1)
+and the BETA.DIST/BETA.INV Newton trajectory of dc-iuwct.51, whose root had been 1.4e-11 off.
+
+## 7. What is left (owner dc-7me49)
+
+- `ln B` for `min(a, b) >= 8`: 926 of the 1,151 BETA.DIST bank rows still failing, and 94 F.DIST
+  cumulative rows with a degree of 80 or more.
+- Small-shape arms (`min(a, b) <= 1`): 195 BETA.DIST bank rows, 181 of them by one unit.
+- The T wrappers below `z = 0.7`: 38 of 4,001 fresh T.DIST.2T rows, 36 of them with `z` in
+  `[0.33, 0.70)`, the complement-of-`bpser` arm (dc-j9k.75).
+- BINOM.DIST.RANGE on fresh rows: 188 of 300, 84 misses above 16 ULP; the range composition, not
+  the sum (dc-j9k.447).
+- F.DIST density: 503 of the 598 F.DIST bank rows still failing (dc-j9k.73).
+- The forward part's convergence exit (TOMS: stop when a term is at most `eps` times the sum) was
+  never exercised: no measured row had a term that small.
+- 44 of 7,920 odd-mantissa ladder rows and 3 of 1,230 random-shape rows miss under the Python model
+  (exact last power); not re-scored on the x87 backend and not examined.
 
 ## Files
 
 - `lbt.py` (ask log, scratch probe, exact x87 emulation over fractions), `infer.py` (reading `w`
-  and `S` back), `sums.py` and `scratch_x87.rs` (the variant grammars; the Rust one runs on the
-  crate's x87 backend through a `#[cfg(test)] #[path]` module added to
-  `excel_numeric/mod.rs`, `scratch.rs` likewise in `special_math_common.rs`).
-- `e1*.py` stage isolation; `e2*.py` dyadic `x`; `e3*.py`, `e6*.py` unit ratios; `e4.py` bits of
-  `x`; `e5.py`, `e7.py` coefficient models; `e8*.py` the ladder; `tri45.py` the dc-dnbcq rows by arm; `e*-S.json` Excel's allowed `S` per row.
-- Bank rows: `~/codex-runs/lb1/bank-rows/dc-j9k55-BETA.DIST-bup20.json` on dna-koderbot, 4,483
-  questions where the engine differed (4,481 cumulative, 2 density).
+  and `S` back), `sums.py` and `scratch_x87.rs` (the variant grammars and, from run 2, the Horner,
+  last-term and split routines; the Rust one runs on the crate's x87 backend through a
+  `#[cfg(test)] #[path]` module added to `excel_numeric/mod.rs`, `scratch.rs` likewise in
+  `special_math_common.rs`, with a generic `call NAME args` that goes through `invoke`).
+- Run 1: `e1*.py` stage isolation; `e2*.py` dyadic `x`; `e3*.py`, `e6*.py` unit ratios; `e4.py`
+  bits of `x`; `e5.py`, `e7.py` coefficient models; `e8*.py` the ladder; `tri45.py` the dc-dnbcq
+  rows by arm; `e*-S.json` Excel's allowed `S` per row.
+- Run 2: `f1.py`, `f3.py`, `f4.py`, `f5.py` (the residual regression and the last term); `g1.py`,
+  `g13.py` (coefficient array, Horner step forms); `g19.py`, `sa.py` (the power chain); `e12.py`,
+  `e14.py`, `e15.py`, `g20.py`, `g21.py` (operands); `e13.py`, `e16.py`, `e16b.py`, `e17.py`,
+  `g22.py`, `g25.py`, `e18.py` (fresh rows, the split at the largest term); `wr.py`, `fin.py`,
+  `tri2.py` (recorded rows, final scores, what is left); `frozen-*.sha256` for the predictions
+  (the frozen files themselves are in `~/codex-runs/lb1/w` on dna-koderbot).
+- Bank rows: `~/codex-runs/lb1/bank-rows/` on dna-koderbot.

@@ -6,8 +6,8 @@ work (docs/articles/last-bit-normsinv.md, dc-j9k.47) and the fresh-ideas review 
 (DnaCalc-Research/design/fresh-ideas-fable-1.md, 2026-11-09); extended 2026-11-21 from the gamma
 family (docs/articles/last-bit-gamma.md, dc-j9k.60/.63/.64) and number-to-text
 (docs/articles/last-bit-number-text.md, dc-b1l.25); 2026-11-28 from the incomplete beta's
-twenty-term sum (docs/research/beta-bup-sum-2026-11-28.md, dc-j9k.55, lane lb1: stage located,
-program not yet reproduced). Add to it when a method wins or a
+recurrence sum (docs/research/beta-bup-sum-2026-11-28.md, dc-j9k.55 and dc-j9k.45, lane lb1: the
+stage located in run 1, the program read and landed in run 2). Add to it when a method wins or a
 trap costs a round; keep each entry short and point at the evidence.
 
 ## Premise
@@ -95,6 +95,32 @@ finished hypothesis, never a training signal.
     the side the unrounded value leans, only within 0.19 ulp of a midpoint) sizes the missing
     operation before anyone guesses it.
 
+21. **Regress the needed correction on the model's own step residuals.** When a model is right
+    except near rounding boundaries, compute per row the interval of perturbation that would make it
+    right and fit it against the rounding residual of each step, one coefficient at a time. A common
+    coefficient across steps is a formula: here -0.33 = -(1 - x)/x said every error entered with one
+    power of `x` too many, so the last term was added, not nested (2,605 -> 2,836 of 2,849; lb1 f4,
+    f5). Sign agreement alone (197 of 242) is enough to see it.
+22. **A refuted family may be one term out.** "Horner over a stored coefficient array" scored 58%
+    with the last term inside and 99.5% with it apart. Before dropping a skeleton that scores at
+    the stand-in's level, move its boundaries by one term at each end.
+23. **Size the error a leftover needs, in the suspect's own ulps.** The last 14 misses all sat within
+    0.02 ulp of a boundary and needed the last term moved by 0.06 to 4 of its ulps, both signs: the
+    profile of `exp(st(n * st(ln x)))`, not of an exact power. The crate's power chain then gave
+    2,000 of 2,000.
+24. **Read a coefficient array where the evaluation cannot hide it.** Few-bit inputs at a dyadic
+    argument make every Horner step a tie and the answers misleading (the model stuck at even
+    counts); the same shapes at random arguments gave 60 of 60 for one changed ratio and named the
+    operand rule `(apb + i) - 1`. Degenerate the coefficients, then randomise the argument.
+25. **When a new form wins 98%, classify the 2% by the reference algorithm's own branch variable.**
+    Every row the unified sum lost had TOMS 708's index of the largest term inside the loop; the
+    split there was read from 146 rows. The published algorithm's control flow is the map of where
+    a rewrite can differ.
+26. **Read an inner value back by nudging the engine.** With a test-only offset on one intermediate
+    (`S` moved by -8..8 ulp) the engine itself finds which values reproduce Excel's total: no stage
+    algebra, and every later stage is the real code. Then score candidates on the crate's x87 backend:
+    a high-precision stand-in for `exp(i ln x)` scored 121 of 146 where the real chain scored 146.
+
 ## Traps we fell into
 
 - Guessing a whole formula and checking bits: an almost-right shape scores badly and teaches little.
@@ -119,6 +145,15 @@ finished hypothesis, never a training signal.
   `x`) read as a signal in `x`. Vary the shape with `x` fixed before modelling a bias.
 - A relative of the answer that goes through another arm: `b = 1 - 2^-53` with `x0 < 0.1` is
   `bpser`, not the recurrence (33-ulp "errors" until the dispatch was checked).
+- Reading a residue as a new operation. "A symmetric perturbation of the last value, 0.18 ulp wide"
+  (lb1 run 1) was the last term added in a different place; no operation was missing. A residue
+  that grows with the size of the stored intermediates is a misplaced operation.
+- Rounding-rule scans for a wrong operand expression. Seven rounding modes for `apb + k` and
+  `ap1 + k` all scored below round-to-nearest because the expression itself was `(apb + i) - 1`;
+  both operands rounding the same way hides the difference on most rows (common-mode), so every
+  variant ties at the same count.
+- A count quoted in a close reason from before the final rule (lb1: 7 of 10 where the trace said 9
+  of 10). Re-run the tool after the last code change, then write the number.
 - Hand-typing hex literals or copying prototype tables without checking (`GRATIO_RECIP_FACTORIAL[18]`
   in `cb7_candidate.c` / `nx7`; hex bits in `nx8`). Always verify table bits against the definition.
 
@@ -140,6 +175,10 @@ finished hypothesis, never a training signal.
 | Stage read-back (`wc`, `scands`), unit-ratio and dyadic probes | docs/research/beta-bup-sum-2026-11-28/infer.py, e3.py, e6*.py | read a stored factor back from a public total, with a shifted null |
 | Variant grammar on the crate's own x87 backend | beta-bup-sum-2026-11-28/scratch_x87.rs, sv.py | a `#[cfg(test)] #[path]` module: 900 programs over 3,640 rows in seconds; fractions in Python take minutes |
 | Per-step form search with unreachable rows | beta-bup-sum-2026-11-28/e6k.py, e6m.py, e6s.py | which rows no store pattern explains, and what they share |
+| Residual regression | beta-bup-sum-2026-11-28/f4.py, f5.py | fit the needed perturbation on each step's rounding residual; a shared coefficient names the misplaced operation |
+| Generic `call NAME args` and `callx` in the scratch probe | beta-bup-sum-2026-11-28/scratch.rs, e13.py, e16.py, e18.py | any worksheet function through `invoke`; before/after/frozen/ask in one script; `callx` also returns recorded inner calls |
+| Inner-value offset read-back | beta-bup-sum-2026-11-28/e17.py | a test-only env offset on one stored intermediate; the engine finds the values that reproduce Excel's total |
+| Bank trace triage | `cargo xtask witness judge --func F --bank full --report r.json --trace t.jsonl` | per-row actual and expected; split what is left by regime before naming an owner |
 | To build next | fable-r2 review section 3 | additive-lattice (gcd) reader, equality-at-boundary scorer for `bisect_edge` switch points, preimage-chain tester for iterative solvers |
 
 The fable-r2 scripts live in ~/codex-runs/fable-r2/w on dna-firehorse; copy the ones a lane uses
@@ -154,9 +193,10 @@ into the function's research folder when it lands.
   on multiples of ulp(U)); its binade jumps size the cancelled terms; then peel y + V.
 - **Incomplete beta arms:** last-operation scan for the final multiply over prefactor shapes with a
   null; then one-term regimes (b = 1, b = 2); the stop tolerance where k vs k+1 terms flips a bit.
-  2026-11-28 (lb1): done for the twenty-term arm; the fault is the sum alone, which is a nested
-  binary64 evaluation (unit ratios 92.7%). Next: what perturbs its last value by up to 0.19 ulp,
-  and how the coefficient enters the nested step (`b = 1 - 2^-j` ladder at `x = 0.75`).
+  2026-11-28 (lb1): the recurrence sum is read and landed for both loops (Horner up to the
+  largest term over stored coefficients, later terms forward as `c_i * exp(i ln x)`). Left, owner
+  dc-7me49: `ln B` above 8 (926 BETA.DIST bank rows), the small-shape arms (195), the T wrapper
+  below `z = 0.7`. Start with the bank trace split by regime, then the offset read-back on `ln B`.
 - **YIELD:** apply each candidate update map to Excel's own answer (the true map leaves it fixed within
   the stop rule; its preimage chain reaches a typed seed); the which-root signature first.
 - **CHIINV at large df:** preimage test for a stored cube x = st(df * st(st(c*c)*c)) and its orders,
