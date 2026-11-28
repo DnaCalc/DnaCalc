@@ -3961,13 +3961,12 @@ fn distributions_match_excel_examples() {
         0.055048660375178,
         1e-12,
     );
-    // fresh-negbinom.dist-00113-fresh-endpoints: Excel 20527 is 0x3fe5_f7b1_5d80_0000. Under
-    // dc-j9k.58's universal bup stored powers (b > 1, n = 10; NEGBINOM.DIST full bank +15,
-    // 3351 -> 3366), this row sits -1 ULP at 0x3fe5_f7b1_5d7f_ffff (exact bits pinned until
-    // dc-j9k.55 resolves the remaining bup n >= 4 last-bit residual; no tolerance added).
+    // fresh-negbinom.dist-00113-fresh-endpoints: Excel 20527 is 0x3fe5_f7b1_5d80_0000. Exact since
+    // the recurrence loop runs Horner up to its largest term and adds the later terms forward
+    // (dc-j9k.45, lb1); dc-j9k.58's forward sum of stored powers sat -1 ULP at ...5d7f_ffff.
     exact(
         call("NEGBINOM.DIST", vec![n(4.0), n(11.0), n(0.75), b(true)]),
-        f64::from_bits(0x3fe5_f7b1_5d7f_ffff),
+        f64::from_bits(0x3fe5_f7b1_5d80_0000),
     );
     close(
         call(
