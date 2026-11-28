@@ -324,18 +324,22 @@ fn entry(
     Ok(bytes)
 }
 
+/// A component identifier that a signed package can declare.
+pub fn is_extension_id(id: &str) -> bool {
+    id.len() <= 128 && id.contains('.') && id.split('.').all(valid_name)
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
+        })
+}
+
 fn validate_manifest(manifest: &Manifest) -> Result<(), ExtensionError> {
-    let id = |name: &str| {
-        !name.is_empty()
-            && name.len() <= 64
-            && name.bytes().all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
-            })
-    };
     if manifest.format != FORMAT
-        || !manifest.id.contains('.')
-        || manifest.id.len() > 128
-        || !manifest.id.split('.').all(id)
+        || !is_extension_id(&manifest.id)
         || manifest.publisher.trim().is_empty()
         || manifest.publisher.len() > 128
         || manifest.publisher.chars().any(char::is_control)
@@ -351,7 +355,7 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), ExtensionError> {
             .read_slots
             .keys()
             .chain(&manifest.write_slots)
-            .all(|name| id(name))
+            .all(|name| valid_name(name))
     {
         return Err(ExtensionError::Manifest(
             "The extension manifest has an invalid identity or slot declaration.".into(),

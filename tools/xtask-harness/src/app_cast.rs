@@ -38,12 +38,13 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 10] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 11] = [
     ("Budget", budget),
     ("Sales", sales),
     ("SalesNotebook", sales_notebook),
     ("SalesBlocked", sales_blocked),
     ("Loan", loan),
+    ("MissingExtension", missing_extension),
     ("Stock", stock),
     ("StockTicked", stock_ticked),
     ("StockLinks", stock_links),
@@ -588,6 +589,44 @@ fn loan() -> BuildResult {
         view: "app".into(), sheet: None, schema: 1,
         body: serde_json::to_string(&document)?,
     });
+    w.edits.push(WorkbookOp::EditView(Arc::new(view)));
+    w.finish()
+}
+
+fn missing_extension() -> BuildResult {
+    let mut w = Fixture::new(&["Source"])?;
+    w.row(0, 1, &["Month", "Total"]);
+    w.text(0, 2, 1, "January");
+    w.number(0, 2, 2, 37.);
+    w.text(0, 2, 3, "Unbound note");
+    let anchor = AnchorId(NonZeroU128::MIN);
+    let area = GridArea::new(w.at(0, 1, 1), w.at(0, 2, 2))?;
+    let page = Page {
+        schema: PageSchema::V1,
+        title: "Monthly totals".into(),
+        input: InputPolicy::Live,
+        root: PageNode::Part {
+            id: "totals".into(),
+            component: "example.monthly-totals".into(),
+            bind: BTreeMap::from([(
+                "rows".into(),
+                Bound {
+                    anchor,
+                    address: "Source!A1:B2".into(),
+                },
+            )]),
+            props: BTreeMap::new(),
+        },
+    };
+    let view = calc_doc::model::ViewPart::default()
+        .with_anchor(calc_doc::model::ViewAnchor::cells(anchor, area))
+        .with_document(calc_doc::model::ViewDocument {
+            id: DocId(NonZeroU128::MIN),
+            view: "app".into(),
+            sheet: None,
+            schema: 1,
+            body: serde_json::to_string(&page)?,
+        });
     w.edits.push(WorkbookOp::EditView(Arc::new(view)));
     w.finish()
 }
