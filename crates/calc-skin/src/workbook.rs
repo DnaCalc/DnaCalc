@@ -615,6 +615,10 @@ pub enum ModelChange {
         selected: Area,
         direction: FillDirection,
     },
+    FillSeries {
+        selected: Area,
+        options: FillSeriesOptions,
+    },
     FlashFill {
         selected: Area,
     },
@@ -845,6 +849,32 @@ pub enum FillDirection {
     Right,
     Up,
     Left,
+}
+
+/// Options from Classic's Fill Series dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FillSeriesOptions {
+    pub in_columns: bool,
+    pub kind: FillSeriesKind,
+    pub step: f64,
+    pub stop: Option<f64>,
+    pub trend: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FillSeriesKind {
+    Linear,
+    Growth,
+    Date(SeriesDateUnit),
+    AutoFill,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SeriesDateUnit {
+    Day,
+    Weekday,
+    Month,
+    Year,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

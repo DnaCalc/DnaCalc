@@ -3,9 +3,9 @@ use calc_doc_model::{CellInput, ModelRoot, ScenarioInput, ViewAnchor, WorksheetS
 use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
     Axis, CellEdit, CommandError, HostSession, IntentError, PasteArithmetic as HostPasteArithmetic,
-    PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SortKey, SortOptions,
+    PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions,
     prepare_column_visibility, prepare_filter_toggle, prepare_paste, prepare_paste_column_widths,
-    prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows,
+    prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows,
     search::entry_text,
 };
 use calc_skin::grid::{Area, Key, Sheet};
@@ -739,6 +739,36 @@ pub(crate) fn prepare(
                         ranges_with_metadata.push(target);
                     }
                     edits.extend(plan.into_edits(host).map_err(excel)?);
+                }
+                ModelChange::FillSeries { selected, options } => {
+                    require_current_model(request, base.model)?;
+                    let area = grid_area(*selected)?;
+                    let unsupported = |what: &str| Refusal::NotModelled { owner: "dc-s2xup".into(), what: what.into() };
+                    if options.trend {
+                        return Err(unsupported("Fill Series trend fitting"));
+                    }
+                    let step = match options.kind {
+                        FillSeriesKind::Linear => SeriesStep::Linear(options.step),
+                        FillSeriesKind::Growth => SeriesStep::Growth(options.step),
+                        FillSeriesKind::Date(_) => return Err(unsupported("Fill Series date steps")),
+                        FillSeriesKind::AutoFill => return Err(unsupported("Fill Series AutoFill")),
+                    };
+                    let span = if options.in_columns { area.row_count() } else { area.column_count() };
+                    if span == 1 && options.stop.is_some() {
+                        return Err(unsupported("Fill Series from a single starting cell to a stop value"));
+                    }
+                    let planned = prepare_numeric_series(state.session.host(), area, options.in_columns, step, options.stop)
+                        .map_err(|error| match error {
+                            SeriesRefusal::Destination(reason) => Refusal::Excel { reason: reason.to_string() },
+                            SeriesRefusal::StartingValue => invalid("Enter a numeric starting value for the series."),
+                            SeriesRefusal::CalculatedSeed => unsupported("Fill Series from a formula result"),
+                            SeriesRefusal::NonFinite => unsupported("Fill Series results outside Excel's numeric range"),
+                            SeriesRefusal::OscillatingStop => unsupported("Fill Series with a negative growth factor and a stop value"),
+                        })?;
+                    if !planned.is_empty() {
+                        areas.push(area);
+                        edits.extend(planned);
+                    }
                 }
                 ModelChange::FlashFill { selected } => {
                     require_current_model(request, base.model)?;

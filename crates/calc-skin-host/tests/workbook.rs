@@ -3915,3 +3915,36 @@ fn conditional_fill_reaches_blank_cells_and_refreshes_when_a_distant_input_chang
         | Update::Tiles { watch: changed_id, .. } if *changed_id == watch)));
     assert_eq!(colors(ask(&operator, cells)), [(a1, None), (a2, None), (a3, pink)]);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fill_series_grows_across_a_row_and_stops_before_an_existing_cell() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    let at = |column| Key(sheet.0, sheet.1, 2, column);
+    let selected = Area(at(2), at(5));
+    operator.commit(batch(1, vec![enter(at(2), "2"), enter(at(5), "keep")])).unwrap();
+    let options = FillSeriesOptions {
+        in_columns: false,
+        kind: FillSeriesKind::Growth,
+        step: 3.0,
+        stop: Some(18.0),
+        trend: false,
+    };
+    operator.commit(revised(2, stamp(), ModelChange::FillSeries { selected, options })).unwrap();
+    let facts = || {
+        ask(&operator, query::Cells { interest: Interest::Area(selected) })
+            .cells.into_iter().map(|cell| cell.text).collect::<Vec<_>>()
+    };
+    assert_eq!(facts(), ["2", "6", "18", "keep"]);
+    let before = stamp();
+    let date = FillSeriesOptions { kind: FillSeriesKind::Date(SeriesDateUnit::Month), ..options };
+    assert!(matches!(
+        operator.commit(revised(3, before, ModelChange::FillSeries { selected, options: date })),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
+    ));
+    assert_eq!(facts(), ["2", "6", "18", "keep"]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(facts(), ["2", "keep"]);
+}
