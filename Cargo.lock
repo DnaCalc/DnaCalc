@@ -1676,6 +1676,7 @@ version = "0.1.0"
 dependencies = [
  "calc-skin",
  "dna-strand",
+ "serde",
  "serde_json",
  "wasm-bindgen-test",
 ]
