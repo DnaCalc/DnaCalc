@@ -5057,6 +5057,36 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Ctrl-click selects a linked checkbox and a plain click operates it",
+        actions: &[
+            Action::Window(1280, 1000),
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "form-controls.xlsx")),
+            Action::Wait(Check::Text("[data-cell=B2]", "TRUE")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Attr("[data-worksheet-control='Check Box 2']", "aria-checked", "true")),
+            Action::CtrlClick("[data-worksheet-control='Check Box 2']"),
+            Action::Wait(Check::Attr("[data-worksheet-control='Check Box 2']", "data-object-selected", "true")),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Wait(Check::Text("[data-cell=B2]", "TRUE")),
+            Action::Wait(Check::Js("selecting a control writes nothing", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Click("[data-worksheet-control='Check Box 2']"),
+            Action::Wait(Check::Attr("[data-worksheet-control='Check Box 2']", "aria-checked", "false")),
+            Action::Wait(Check::Text("[data-cell=B2]", "FALSE")),
+            Action::Wait(Check::Js("the linked write is one edit", "__dnaProbe().stamp.model === 1")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Attr("[data-worksheet-control='Check Box 2']", "aria-checked", "true"),
+            Check::Text("[data-cell=B2]", "TRUE"),
+            Check::Value("name-box", "A1"),
+            Check::Text("mode", "Ready"),
+            Check::Js("Undo restores the linked Boolean", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    Case {
         name: "Classic clips a worksheet chart across all four frozen panes when scrolling",
         actions: &[
             Action::Window(960, 660),
@@ -7076,7 +7106,8 @@ const HANDLE_FORMULA: usize = HANDLE_SERIES - 1;
 const MERGED_ENTER: usize = HANDLE_FORMULA - 1;
 const MERGED_TAB: usize = MERGED_ENTER - 1;
 const FROZEN_CHART: usize = MERGED_TAB - 1;
-const OBJECT_PICTURE_TAB: usize = FROZEN_CHART - 1;
+const OBJECT_CHECKBOX: usize = FROZEN_CHART - 1;
+const OBJECT_PICTURE_TAB: usize = OBJECT_CHECKBOX - 1;
 const OBJECT_PICTURE: usize = OBJECT_PICTURE_TAB - 1;
 const OBJECT_ENTRY: usize = OBJECT_PICTURE - 1;
 const OBJECT_MULTI: usize = OBJECT_ENTRY - 1;
@@ -8234,6 +8265,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-object-picture-tab",
         start: OBJECT_PICTURE_TAB,
+        end: OBJECT_CHECKBOX,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-object-checkbox",
+        start: OBJECT_CHECKBOX,
         end: FROZEN_CHART,
         core: 1,
         setup: &[],

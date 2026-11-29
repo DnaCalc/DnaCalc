@@ -2,7 +2,10 @@
 
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::metrics::GridMetrics;
-use calc_skin::{DrawingKind, ObjectCorner, ObjectFrame, Selection, SourceRef, WorksheetObjects, query};
+use calc_skin::{
+    Batch, Change, DrawingKind, ModelChange, ObjectCorner, ObjectFrame, RawValue, Selection, SourceRef,
+    WorksheetObjects, query,
+};
 use dna_kit::{InputMode, Invocation, Session, commands::CommandId};
 use leptos::prelude::*;
 use std::collections::BTreeSet;
@@ -159,8 +162,53 @@ struct PaintedObject {
     bounds: ObjectFrame,
     description: String,
     title: String,
-    url: String,
-    picture: Option<PictureStyle>,
+    visual: Visual,
+}
+
+#[derive(Clone, Copy)]
+struct Checkbox {
+    id: u32,
+    checked: bool,
+}
+
+enum Visual {
+    Image { url: String, picture: Option<PictureStyle> },
+    Checkbox(Checkbox),
+}
+
+impl Visual {
+    fn picture(&self) -> Option<PictureStyle> {
+        match self {
+            Self::Image { picture, .. } => *picture,
+            Self::Checkbox(_) => None,
+        }
+    }
+
+    fn checkbox(&self) -> Option<Checkbox> {
+        match self {
+            Self::Checkbox(checkbox) => Some(*checkbox),
+            Self::Image { .. } => None,
+        }
+    }
+}
+
+pub(super) fn toggle_checkbox(session: Session, invocation: &Invocation) -> Result<(), String> {
+    let (sheet, id): (Sheet, u32) = serde_json::from_value(invocation.args.clone())
+        .map_err(|_| "Choose a worksheet checkbox.")?;
+    if !session.active().is_some_and(|at| Sheet(at.0, at.1) == sheet) {
+        return Err("Open the checkbox's worksheet first.".into());
+    }
+    let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
+    session.submit(Batch {
+        id: String::new(),
+        workbook: Some(stamp.workbook),
+        base: Some(stamp.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: Some("Toggle linked checkbox".into()),
+        changes: vec![Change::Model(ModelChange::ToggleLinkedCheckbox { sheet, id })],
+    });
+    Ok(())
 }
 
 fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
@@ -175,8 +223,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             bounds: chart.frame,
             description: chart.image.label,
             title,
-            url: chart.image.data_url,
-            picture: None,
+            visual: Visual::Image { url: chart.image.data_url, picture: None },
         }
     }).chain(objects.drawings.into_iter().filter_map(|shape| {
         if shape.hidden || shape.kind != DrawingKind::Picture {
@@ -190,13 +237,28 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             bounds: shape.frame?,
             description,
             title: shape.name,
-            url: data.data_url?,
-            picture: Some(PictureStyle {
-                crop: data.crop,
-                degrees: shape.rotation as f64 / 60_000.0,
-                flip_horizontal: shape.flip_horizontal,
-                flip_vertical: shape.flip_vertical,
-            }),
+            visual: Visual::Image {
+                url: data.data_url?,
+                picture: Some(PictureStyle {
+                    crop: data.crop,
+                    degrees: shape.rotation as f64 / 60_000.0,
+                    flip_horizontal: shape.flip_horizontal,
+                    flip_vertical: shape.flip_vertical,
+                }),
+            },
+        })
+    })).chain(objects.controls.into_iter().filter_map(|control| {
+        if control.kind != "CheckBox" {
+            return None;
+        }
+        let Some(RawValue::Logical(checked)) = control.linked_value else { return None; };
+        Some(PaintedObject {
+            source: SourceRef::Object { sheet, name: control.name.clone() },
+            bounds: control.frame?,
+            description: control.caption.filter(|text| !text.is_empty())
+                .unwrap_or_else(|| control.name.clone()),
+            title: control.name,
+            visual: Visual::Checkbox(Checkbox { id: control.id, checked }),
         })
     })).collect()
 }
@@ -316,7 +378,7 @@ pub(super) fn layer(
             return None;
         }
         let anchor = Rect { x, y, width, height };
-        let degrees = object.picture.map_or(0.0, |picture| picture.degrees);
+        let degrees = object.visual.picture().map_or(0.0, |picture| picture.degrees);
         let placed = anchor.unturned(degrees);
         Some((object, placed, placed.turned_extent(degrees)))
     }).collect();
@@ -333,6 +395,7 @@ pub(super) fn layer(
             let fragments: Vec<_> = objects.iter().filter_map(|(object, placed, outline)| {
                 let SourceRef::Object { sheet, name } = &object.source else { return None };
                 let (sheet, selected) = (*sheet, name.clone());
+                let pressed = selected.clone();
                 let visual_left = outline.x - column.origin;
                 let visual_top = outline.y - row.origin;
                 if visual_left >= column.extent || visual_top >= row.extent
@@ -344,34 +407,65 @@ pub(super) fn layer(
                 let primary = named.insert(name.clone());
                 let target = object.source.clone();
                 let title = object.title.clone();
-                let is_picture = object.picture.is_some();
+                let picture = object.visual.picture();
+                let checkbox = object.visual.checkbox();
+                let is_chart = picture.is_none() && checkbox.is_none();
+                let selected_now = move || session.selection().is_some_and(|selection| {
+                    selection.target.object_names()
+                        .is_some_and(|(owner, names)| owner == sheet && names.contains(&selected))
+                });
                 let (left, top) = (placed.x - column.origin, placed.y - row.origin);
                 let (width, height) = (placed.width, placed.height);
-                let transform = object.picture.map(PictureStyle::transform);
-                let [image_left, image_top, image_width, image_height] = object.picture
-                    .map(PictureStyle::crop_box).unwrap_or_else(|| ["0%", "0%", "100%", "100%"].map(String::from));
+                let transform = picture.map(PictureStyle::transform);
+                let inside = match &object.visual {
+                    Visual::Image { url, .. } => {
+                        let [image_left, image_top, image_width, image_height] = picture
+                            .map(PictureStyle::crop_box)
+                            .unwrap_or_else(|| ["0%", "0%", "100%", "100%"].map(String::from));
+                        view! { <img src=url.clone() alt=object.description.clone() draggable="false"
+                            style:left=image_left style:top=image_top style:width=image_width style:height=image_height/> }.into_any()
+                    },
+                    Visual::Checkbox(checkbox) => view! {
+                        <span class="dna-sheet-checkbox-box" aria-hidden="true">
+                            {checkbox.checked.then_some("✓")}
+                        </span>
+                        <span>{object.description.clone()}</span>
+                    }.into_any()
+                };
                 Some(view! {
-                    <button type="button" class="dna-sheet-object" class:dna-sheet-picture=is_picture
-                        data-worksheet-chart=(!is_picture).then_some(name.clone())
-                        data-worksheet-picture=is_picture.then_some(name.clone()) title=title
+                    <button type="button" class="dna-sheet-object"
+                        class:dna-sheet-picture=picture.is_some() class:dna-sheet-checkbox=checkbox.is_some()
+                        data-worksheet-chart=is_chart.then_some(name.clone())
+                        data-worksheet-picture=picture.is_some().then_some(name.clone())
+                        data-worksheet-control=checkbox.is_some().then_some(name.clone()) title=title
                         aria-hidden=(!primary).then_some("true") tabindex=(!primary).then_some("-1")
-                        aria-pressed=move || session.selection().is_some_and(|selection| {
-                            selection.target.object_names()
-                                .is_some_and(|(owner, names)| owner == sheet && names.contains(&selected))
-                        }).to_string()
+                        role=checkbox.map(|_| "checkbox")
+                        aria-checked=checkbox.map(|checkbox| checkbox.checked.to_string())
+                        data-object-selected=move || selected_now().to_string()
+                        aria-pressed=move || checkbox.is_none().then(|| {
+                            session.selection().is_some_and(|selection| selection.target.object_names()
+                                .is_some_and(|(owner, names)| owner == sheet && names.contains(&pressed)))
+                                .to_string()
+                        })
                         style:left=move || pixels(left - column.scroll(scroll.get().0))
                         style:top=move || pixels(top - row.scroll(scroll.get().1))
                         style:width=pixels(width) style:height=pixels(height) style:transform=transform
                         on:click=move |event: leptos::ev::MouseEvent| {
-                            if session.run(&Invocation {
-                                command: CommandId::new("grid.select-object"),
-                                args: serde_json::json!((&target, event.ctrl_key())),
-                            }).is_ok() && let Some(grid) = focus.get_untracked() {
+                            let invocation = match checkbox.filter(|_| !event.ctrl_key()) {
+                                Some(checkbox) => Invocation {
+                                    command: CommandId::new("grid.toggle-checkbox"),
+                                    args: serde_json::json!((sheet, checkbox.id)),
+                                },
+                                None => Invocation {
+                                    command: CommandId::new("grid.select-object"),
+                                    args: serde_json::json!((&target, event.ctrl_key())),
+                                },
+                            };
+                            if session.run(&invocation).is_ok() && let Some(grid) = focus.get_untracked() {
                                 let _ = grid.focus();
                             }
                         }>
-                        <img src=object.url.clone() alt=object.description.clone() draggable="false"
-                            style:left=image_left style:top=image_top style:width=image_width style:height=image_height/>
+                        {inside}
                     </button>
                 })
             }).collect();

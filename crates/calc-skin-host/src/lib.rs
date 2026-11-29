@@ -125,10 +125,12 @@ impl State {
         let host = self.session.host();
         let charts = host.model().definitions().charts(sheet.id());
         let shapes = host.shapes(sheet.id());
+        let controls = host.loaded().sheet(sheet.id()).map(|sheet| sheet.shapes().controls.as_slice()).unwrap_or(&[]);
         let mut seen = BTreeSet::new();
         !names.is_empty() && names.iter().all(|name| {
             seen.insert(name) && (charts.iter().any(|chart| chart.name == *name)
-                || shapes.iter().any(|shape| shape.name == *name && !shape.hidden))
+                || shapes.iter().any(|shape| shape.name == *name && !shape.hidden)
+                || controls.iter().any(|control| control.name == *name && control.kind == "CheckBox"))
         })
     }
 

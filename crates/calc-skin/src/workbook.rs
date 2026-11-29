@@ -621,6 +621,8 @@ pub enum Change {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ModelChange {
+    /// Toggle the Boolean written to the named worksheet checkbox's linked cell.
+    ToggleLinkedCheckbox { sheet: Sheet, id: u32 },
     /// Move a current spill anchor or an authored cell blocking its intended footprint.
     MoveSpillCell { anchor: Key, from: Key, to: Key, expected: Stamp },
     Name { scope: crate::NameScope, change: NameChange },

@@ -853,6 +853,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             select_heading(session, &invocation.args)
         })
         .when("mode:ready"),
+        ViewCommand::new(view, "grid.toggle-checkbox", "Toggle Linked Worksheet Checkbox", &[], move |invocation| {
+            objects::toggle_checkbox(session, invocation)
+        })
+        .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.select-object", "Select Worksheet Object", &[], move |invocation| {
             objects::select(session, invocation)
         })
@@ -2145,7 +2149,7 @@ fn worksheet(
                         let watch = worksheet_objects?;
                         let query = Some(query::Objects { sheet: Sheet(first.0, first.1) });
                         match watch.at(query) {
-                            Live::Ready(answer) if !answer.body.charts.is_empty() || !answer.body.drawings.is_empty() => {
+                            Live::Ready(answer) if !answer.body.charts.is_empty() || !answer.body.drawings.is_empty() || !answer.body.controls.is_empty() => {
                                 let viewport = objects::Viewport {
                                     page: Area(first, last),
                                     layout: &chart_layout,

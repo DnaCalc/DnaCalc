@@ -95,9 +95,30 @@
     background: var(--dna-paper);
     pointer-events: auto;
 }
-.dna-sheet-object[aria-pressed="true"] {
+.dna-sheet-object[aria-pressed="true"], .dna-sheet-checkbox[data-object-selected="true"] {
     outline: 2px solid var(--dna-accent-ink);
     outline-offset: -2px;
+}
+.dna-sheet-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--dna-ink);
+    background: transparent;
+    overflow: hidden;
+    padding-inline: 2px;
+    font-size: 11px;
+    text-align: start;
+}
+.dna-sheet-checkbox-box {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 13px;
+    block-size: 13px;
+    flex: none;
+    border: 1px solid var(--dna-ink-2);
+    background: var(--dna-paper);
+    color: var(--dna-ink);
 }
 .dna-sheet-picture { overflow: hidden; background: transparent; }
 .dna-sheet-object img { display: block; position: absolute; max-width: none; max-height: none; pointer-events: none; }

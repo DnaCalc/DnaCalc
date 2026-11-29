@@ -1,6 +1,6 @@
 use crate::{CopiedCells, State, cell, grid_area, invalid, unavailable};
 use calc_doc_model::{CellInput, ModelRoot, ScenarioInput, ViewAnchor, WorksheetScenario, WorksheetScenarios};
-use calc_host::value::{CellKey, GridArea, SheetId};
+use calc_host::value::{CellKey, CoreRef, GridArea, SheetId};
 use calc_host::{
     Axis, CellEdit, CommandError, HostSession, IntentError, PasteArithmetic as HostPasteArithmetic,
     PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions,
@@ -605,6 +605,32 @@ pub(crate) fn prepare(
                     }
                     inserted = Some((*sheet, name.clone()));
                     edits.push(edit);
+                }
+                ModelChange::ToggleLinkedCheckbox { sheet, id } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Operate one worksheet checkbox at a time."));
+                    }
+                    let host = state.session.host();
+                    let sheet = crate::query::checked_sheet(host, *sheet)?;
+                    let control = host.form_controls(sheet).into_iter()
+                        .find(|view| view.control.id == *id && view.control.kind == "CheckBox")
+                        .ok_or_else(|| invalid("The worksheet checkbox is unavailable."))?;
+                    if control.control.macro_name.is_some() {
+                        return Err(Refusal::NotModelled {
+                            owner: "dc-euei".into(), what: "Form control macro actions".into(),
+                        });
+                    }
+                    let unsupported = |what: &str| Refusal::NotModelled {
+                        owner: "dc-s2xup".into(), what: what.into(),
+                    };
+                    let at = control.link.ok_or_else(|| unsupported("Unlinked worksheet checkboxes"))?;
+                    let Some(CoreRef::Logical(checked)) = control.linked.as_ref().map(|value| value.core_ref()) else {
+                        return Err(unsupported("Linked worksheet checkbox values other than Booleans"));
+                    };
+                    rules(&state.session, at)?;
+                    edits.push(CellEdit::Set { at, input: CellInput::Logical(!checked) });
+                    areas.push(GridArea::cell(at));
                 }
                 ModelChange::Enter { at, text }
                 | ModelChange::RewriteFormula {
