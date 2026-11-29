@@ -156,6 +156,8 @@ pub struct HostState {
     pub(crate) fetch_route: Option<std::rc::Rc<dyn calc_func::FetchRoute>>,
     /// The host's way to read a file IMPORTCSV and IMPORTTEXT name; none gives Excel's unreadable-file result.
     pub(crate) import_route: Option<std::rc::Rc<dyn calc_func::ImportRoute>>,
+    /// Execution policy and audit log enforced on formula outside-reach routes (dc-hk7im).
+    pub(crate) formula_policy: std::rc::Rc<std::cell::RefCell<crate::formula_policy::FormulaPolicyState>>,
     pub(crate) rtd_inputs: std::rc::Rc<calc_fml::rtd::RtdLedger>,
     /// The owner's capability to join or start RTD topics while this host evaluates, and the
     /// provisional values it returned that this host must admit before publishing.
@@ -300,8 +302,25 @@ impl HostState {
         number: u32,
         source: Option<Arc<calc_engine::LinkedWorkbookSnapshot>>,
     ) -> Result<(), &'static str> {
-        if self.model.definitions().external_book(number).is_none() {
+        let Some(book) = self.model.definitions().external_book(number) else {
             return Err("the workbook has no external link with that number (dc-ylr)");
+        };
+        if source.is_some() {
+            let subject = book
+                .target
+                .clone()
+                .or_else(|| book.absolute_target.clone())
+                .or_else(|| book.file_name.clone())
+                .unwrap_or_else(|| format!("[{number}]"));
+            let capability = crate::formula_policy::external_link_capability(&subject);
+            let allowed = self.formula_policy.borrow_mut().decide_and_audit(
+                capability,
+                "ExternalLink",
+                subject,
+            );
+            if !allowed {
+                return Err("policy denied external workbook link (dc-hk7im)");
+            }
         }
         self.engine.set_linked_workbook(number, source);
         self.published = None;
@@ -328,10 +347,22 @@ impl HostState {
     /// Replaces user-function registrations while preserving the host’s installed service routes.
     pub fn set_user_functions(&mut self, mut functions: calc_fml::CallableTable) {
         if let Some(route) = &self.fetch_route {
-            functions.register_fetch_route(route);
+            let mediated: std::rc::Rc<dyn calc_func::FetchRoute> = std::rc::Rc::new(
+                crate::formula_policy::MediatedFetchRoute::new(
+                    route.clone(),
+                    self.formula_policy.clone(),
+                ),
+            );
+            functions.register_fetch_route(&mediated);
         }
         if let Some(route) = &self.import_route {
-            functions.register_import_route(route);
+            let mediated: std::rc::Rc<dyn calc_func::ImportRoute> = std::rc::Rc::new(
+                crate::formula_policy::MediatedImportRoute::new(
+                    route.clone(),
+                    self.formula_policy.clone(),
+                ),
+            );
+            functions.register_import_route(&mediated);
         }
         if self.rtd_connector.is_some() {
             functions.register_rtd();
@@ -341,6 +372,39 @@ impl HostState {
             .set_callable_bindings(&self.model, self.functions.bindings());
         self.published = None;
         self.last_failure = None;
+    }
+
+    /// The execution policy currently enforced on formula outside-reach routes (`dc-hk7im`).
+    pub fn formula_policy(&self) -> crate::FormulaPolicy {
+        self.formula_policy.borrow().policy.clone()
+    }
+
+    /// Install the execution policy for formula outside-reach routes (`RTD`, `WEBSERVICE`,
+    /// `IMAGE`, `IMPORTCSV`, `IMPORTTEXT`, and live external workbook links).
+    pub fn set_formula_policy(&mut self, policy: crate::FormulaPolicy) {
+        let changed = {
+            let mut state = self.formula_policy.borrow_mut();
+            if state.policy == policy {
+                false
+            } else {
+                state.policy = policy;
+                true
+            }
+        };
+        if changed {
+            self.published = None;
+            self.last_failure = None;
+        }
+    }
+
+    /// Snapshot of outside-reach decisions recorded on formula routes since the last drain.
+    pub fn formula_audit(&self) -> Vec<crate::FormulaAuditRecord> {
+        self.formula_policy.borrow().audit.clone()
+    }
+
+    /// Drain and return outside-reach decisions recorded on formula routes (`dc-hk7im`).
+    pub fn drain_formula_audit(&mut self) -> Vec<crate::FormulaAuditRecord> {
+        std::mem::take(&mut self.formula_policy.borrow_mut().audit)
     }
 
     /// Bind IMPORTCSV and IMPORTTEXT to `route`, which reads the file a path names.
@@ -429,6 +493,9 @@ impl HostState {
             functions: calc_fml::CallableTable::new(),
             fetch_route: None,
             import_route: None,
+            formula_policy: std::rc::Rc::new(std::cell::RefCell::new(
+                crate::formula_policy::FormulaPolicyState::default(),
+            )),
             rtd_inputs: Default::default(),
             rtd_connector: None,
             user_view: None,
@@ -475,6 +542,10 @@ impl HostState {
         host.axis_edits = self.axis_edits.clone();
         host.file = self.file.clone();
         host.application = self.application.clone();
+        host.default_file_path = self.default_file_path.clone();
+        host.formula_policy = std::rc::Rc::new(std::cell::RefCell::new(
+            crate::formula_policy::FormulaPolicyState::new(self.formula_policy()),
+        ));
         host.sheet_view_overrides = self.sheet_view_overrides.clone();
         host.sheet_protection_saves = self.sheet_protection_saves.clone();
         host

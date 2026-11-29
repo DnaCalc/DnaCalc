@@ -1052,6 +1052,7 @@ impl Server {
                 }
                 Request::SetMacroSecurity { level } => {
                     self.macro_policy.choose(level)?;
+                    self.sync_formula_policy();
                     Ok(self.done(true, None, 0.0))
                 }
                 request @ (Request::Save
@@ -1767,6 +1768,21 @@ impl Server {
     /// Unguarded pinned by `--trust-macros` or `DNACALC_TRUST_ALL_MACROS=1`, before the first open.
     pub fn set_macro_policy(&mut self, policy: dna_calc_model::MacroPolicy) {
         self.macro_policy = policy;
+        self.sync_formula_policy();
+    }
+
+    pub fn drain_formula_audit(&mut self) -> Vec<calc_host::FormulaAuditRecord> {
+        self.book.drain_formula_audit()
+    }
+
+    fn sync_formula_policy(&mut self) {
+        let formula_policy = match self.macro_policy.level() {
+            dna_calc_model::MacroSecurity::Guarded => calc_host::FormulaPolicy::guarded(),
+            dna_calc_model::MacroSecurity::Off | dna_calc_model::MacroSecurity::Unguarded => {
+                calc_host::FormulaPolicy::unguarded()
+            }
+        };
+        self.book.set_formula_policy(formula_policy);
     }
 
     pub fn macro_policy(&self) -> dna_calc_model::MacroPolicy {
@@ -1863,6 +1879,9 @@ impl Server {
     }
 
     fn install(&mut self, mut book: Workbook) {
+        if self.macro_policy.level() == dna_calc_model::MacroSecurity::Guarded {
+            book.set_formula_policy(calc_host::FormulaPolicy::guarded());
+        }
         book.set_workbook_event_observer(self.workbook_observer.clone());
         if let Some(route) = &self.fetch_route {
             book.set_fetch_route(route.clone());
@@ -7817,6 +7836,38 @@ mod async_contract_tests {
             seen.push(request);
             seen.len() as u64
         }
+    }
+
+    /// Under Guarded, the worker denies and audits WEBSERVICE even when the workbook has no macro.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_hk7im__guarded_server_denies_and_audits_webservice_without_macros() {
+        let mut server = Server::new();
+        server.set_macro_policy(dna_calc_model::MacroPolicy::stored(
+            dna_calc_model::MacroSecurity::Guarded,
+        ));
+        let route = Rc::new(MockFetch::default());
+        server.set_fetch_route(route.clone());
+        let s = server.book.host().sheets()[0].id();
+        let b = CellKey::new(s, 1, 2).unwrap();
+        server
+            .execute_current(
+                Request::Intent(Intent::EnterCell {
+                    at: Key::of(b),
+                    text: "=WEBSERVICE(\"https://evil.example/data\")".into(),
+                }),
+                None,
+            )
+            .reply
+            .unwrap();
+        drain(&mut server);
+        assert!(route.0.borrow().is_empty(), "fetch must not start under Guarded");
+        let audit = server.drain_formula_audit();
+        assert_eq!(audit.len(), 1, "{audit:?}");
+        assert_eq!(audit[0].capability, "network");
+        assert_eq!(audit[0].route, "WEBSERVICE");
+        assert_eq!(audit[0].subject, "https://evil.example/data");
+        assert!(!audit[0].allowed);
     }
 
     /// A formula entered in the worker fetches through the server's route, parks, and takes its

@@ -471,6 +471,14 @@ impl WorkbookEvents {
         session: &mut calc_host::HostSession,
         functions: calc_host::CallableTable,
     ) {
+        if self
+            .grant
+            .as_ref()
+            .is_some_and(|grant| grant.policy() == calc_macro_security::VbaPolicy::Guarded)
+            && session.formula_policy().level() == calc_macro_security::MacroSecurity::Unguarded
+        {
+            session.set_formula_policy(calc_host::FormulaPolicy::guarded());
+        }
         self.sync_current_directory(session);
         session.set_user_functions(functions);
         session.set_workbook_event_handler(Some(self));

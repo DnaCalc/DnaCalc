@@ -386,6 +386,7 @@ pub(crate) type ConnectedQueue = std::rc::Rc<
 struct RecordingConnector {
     inner: std::rc::Rc<dyn calc_fml::RtdConnector>,
     queue: ConnectedQueue,
+    policy: std::rc::Rc<std::cell::RefCell<crate::formula_policy::FormulaPolicyState>>,
 }
 impl std::fmt::Debug for RecordingConnector {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -399,6 +400,19 @@ impl calc_fml::RtdConnector for RecordingConnector {
         caller: calc_doc_model::value::CellKey,
         declared: bool,
     ) -> Result<calc_fml::RtdConnection, String> {
+        let subject = if topic.server.is_empty() {
+            topic.progid.clone()
+        } else {
+            format!("{}@{}", topic.progid, topic.server)
+        };
+        let allowed = self.policy.borrow_mut().decide_and_audit(
+            calc_object_model::descriptor::Capability::ComActivate,
+            "RTD",
+            subject.clone(),
+        );
+        if !allowed {
+            return Err(format!("policy denied com.activate for RTD ({subject})"));
+        }
         let connection = self.inner.connect(topic, caller, declared)?;
         if let Some((sequence, value)) = &connection.provisional {
             self.queue.borrow_mut().push((
@@ -480,6 +494,7 @@ impl HostState {
             Some(inner) => work.with_rtd_connector(std::rc::Rc::new(RecordingConnector {
                 inner: inner.clone(),
                 queue: self.rtd_connected.clone(),
+                policy: self.formula_policy.clone(),
             })),
             None => work,
         }

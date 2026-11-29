@@ -137,6 +137,11 @@ impl FetchReply {
 /// [`FetchKind::Text`] it does not follow a redirect from `https` to `http`, replying with that
 /// response's empty body; for [`FetchKind::Picture`] it does.
 pub trait FetchRoute: fmt::Debug {
+    /// Check whether the host's execution policy permits this fetch before starting an async
+    /// request. Returning `Some(value)` completes the element at once without calling [`Self::begin`].
+    fn decide(&self, _request: &FetchRequest) -> Option<CalcValue> {
+        None
+    }
     /// Begin the host fetch and return its request identity.
     fn begin(&self, request: FetchRequest) -> u64;
 }
@@ -585,6 +590,10 @@ impl UserFunctionInvocation for FetchCall {
             match prepared {
                 Prepared::Answer(value) => self.finish(value, None),
                 Prepared::Fetch(request, image) => {
+                    if let Some(denied) = self.route.decide(&request) {
+                        self.finish(denied, None);
+                        continue;
+                    }
                     let id = self.route.begin(request);
                     self.awaiting = Some((id, image));
                     return Ok(UserFunctionStep::Awaiting { request: id });

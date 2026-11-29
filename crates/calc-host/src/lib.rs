@@ -124,6 +124,8 @@ pub mod print_members;
 pub mod print_plan;
 pub mod printing;
 pub mod portability;
+mod formula_policy;
+pub use formula_policy::{FormulaAuditRecord, FormulaPolicy};
 pub use calc_doc_model::{PageBreak, PageSetup};
 pub use page_setup::{PageSetupChange, print_name, print_references};
 mod outline;

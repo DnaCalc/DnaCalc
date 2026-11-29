@@ -75,6 +75,11 @@ pub const IMPORT_FUNCTIONS: [&str; 2] = [
 pub trait ImportRoute: fmt::Debug {
     /// Read the file bytes for a path, if the provider makes them available.
     fn read(&self, path: &str) -> Option<Vec<u8>>;
+    /// Read the file bytes for a specific import function (`IMPORTCSV` vs `IMPORTTEXT`).
+    /// Implementations that do not distinguish the function inherit [`Self::read`].
+    fn read_kind(&self, _kind: ImportKind, path: &str) -> Option<Vec<u8>> {
+        self.read(path)
+    }
 }
 
 /// Why a call ends before it has an array: with the value Excel gives, or refused because the
@@ -835,7 +840,7 @@ impl ImportFunction {
 
     fn element(&self, arguments: &[CalcValue]) -> Result<CalcValue, Failure> {
         let request = Request::read(self.kind, arguments)?;
-        let Some(bytes) = self.route.read(&request.path) else {
+        let Some(bytes) = self.route.read_kind(self.kind, &request.path) else {
             return Err(value_error());
         };
         build(&request, &bytes)

@@ -51,6 +51,7 @@ pub(crate) fn open_session(cli: &Cli) -> Result<HostSession, Failure> {
     )
     .map_err(|e| fail(format!("{}: the package was refused: {e}", cli.book)))?;
     session.set_clock(Some(clock_now()));
+    session.set_formula_policy(calc_host::FormulaPolicy::from_level(cli.level));
     Ok(session)
 }
 

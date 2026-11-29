@@ -168,6 +168,7 @@ impl WorkbookEvents {
                 if let Some(audit) = &self.audit {
                     let _ = audit.drain();
                 }
+                let _ = session.drain_formula_audit();
                 let mut execute = || {
                     self.automation.with_event_session(session, self.file_project, || {
                         self.project.run_procedure_recorded(
@@ -183,6 +184,7 @@ impl WorkbookEvents {
                     None => (execute(), vec![]),
                 };
                 self.sync_current_directory(session);
+                let formula_audit = session.drain_formula_audit();
                 let audit = self.audit.as_ref().map(|a| a.drain()).unwrap_or_default();
                 let mut denials: Vec<Denial> = audit
                     .records
@@ -199,6 +201,18 @@ impl WorkbookEvents {
                     subject,
                     layer: "object-model",
                 }));
+                let mut formula_allowed = 0u64;
+                for record in formula_audit {
+                    if record.allowed {
+                        formula_allowed += 1;
+                    } else {
+                        denials.push(Denial {
+                            capability: record.capability.to_owned(),
+                            subject: record.subject,
+                            layer: "formula",
+                        });
+                    }
+                }
                 let outcome = match result {
                     Ok(value) => Outcome::Success(value),
                     Err(ProcedureError::Runtime { number, description, source }) => {
@@ -247,7 +261,7 @@ impl WorkbookEvents {
                     entry: format!("{}.{}", entry.module, entry.name),
                     kind: InvocationKind::Command,
                     outcome,
-                    allowed: audit.total.saturating_sub(audit.denied),
+                    allowed: audit.total.saturating_sub(audit.denied) + formula_allowed,
                     denials,
                     dialogs,
                 }

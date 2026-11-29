@@ -560,6 +560,27 @@ impl HostSession {
         );
     }
 
+    /// The execution policy enforced on formula outside-reach routes (`dc-hk7im`).
+    pub fn formula_policy(&self) -> crate::FormulaPolicy {
+        self.host.formula_policy()
+    }
+
+    /// Install the execution policy enforced on formula outside-reach routes (`RTD`,
+    /// `WEBSERVICE`, `IMAGE`, `IMPORTCSV`, `IMPORTTEXT`, and live external workbook links).
+    pub fn set_formula_policy(&mut self, policy: crate::FormulaPolicy) {
+        self.host.set_formula_policy(policy);
+    }
+
+    /// Snapshot of outside-reach decisions recorded on formula routes since the last drain.
+    pub fn formula_audit(&self) -> Vec<crate::FormulaAuditRecord> {
+        self.host.formula_audit()
+    }
+
+    /// Drain and return outside-reach decisions recorded on formula routes (`dc-hk7im`).
+    pub fn drain_formula_audit(&mut self) -> Vec<crate::FormulaAuditRecord> {
+        self.host.drain_formula_audit()
+    }
+
     /// Publish the file identity of a successful Save As without adding an undo step.
     pub fn set_file_identity(&mut self, name: &str, macro_enabled: bool) {
         if self.host.model.definitions().workbook_name() == Some(name)

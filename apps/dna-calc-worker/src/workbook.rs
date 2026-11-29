@@ -704,6 +704,12 @@ impl Workbook {
     pub fn set_import_route(&mut self, route: std::rc::Rc<dyn calc_func::ImportRoute>) {
         self.session.set_import_route(route);
     }
+    pub fn set_formula_policy(&mut self, policy: calc_host::FormulaPolicy) {
+        self.session.set_formula_policy(policy);
+    }
+    pub fn drain_formula_audit(&mut self) -> Vec<calc_host::FormulaAuditRecord> {
+        self.session.drain_formula_audit()
+    }
 
     pub fn complete_async(
         &mut self,
