@@ -137,6 +137,14 @@ finished hypothesis, never a training signal.
     storing each C assignment to `binary64`—including `E0 * t * u * summ` as one register product with
     17-digit `E0 = 2/sqrt(pi)` and `E1 = 1/(2*sqrt(2))`—matches all `5/5` recorded `basym` witnesses
     at `0` ULP with `Soft == Native` (`dc-j9k.621`, `cb29`).
+29. **Check unit-shape complement formation inside `bratio` across all callers.** `f_test_kernel` passes
+    `(x, y) = (df2 / den, num / den)` directly to `bratio` (which the general recurrence requires), but
+    when `df2 = 2` (`a = 1.0`, `x >= 0.1`), `num / den` differs from `1 - x` by 1 ULP, magnifying up to
+    `±8` ULP in `2 * exp(b * ln(...))` across binade `[0.0625, 0.125)`. Forming `1 - x` inside
+    `bratio_checked`'s `a == 1.0` arm itself (like the `a == b == 0.5` arm) resolves all `4/4`
+    `5..32ulp` `F.TEST` rows (`dc-j9k.641`), both `dc-j9k.333`/`.332` rows, `38/75` `F.TEST`/`FTEST`
+    sweep rows (`17/75 -> 55/75`, max `8u -> 2u`), and `F.TEST` full bank `+1 / -0` (`2924 -> 2925/2927`,
+    worst `2u -> 1u`; `cb29`).
 
 ## Traps we fell into
 

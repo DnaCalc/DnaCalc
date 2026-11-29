@@ -1853,7 +1853,10 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     }
     if a == 1.0 {
         if x >= 0.1 {
-            let w1 = excel_exp(mul(b, excel_log(y)));
+            // Like the half/half arcsine arm above, Excel's unit first-shape arm forms
+            // its own stored `1 - x` rather than retaining a caller's second argument
+            // (`F.TEST` / `FTEST` at `df2 = 2` and `FDIST` at `d2 = 2`; dc-j9k.641).
+            let w1 = excel_exp(mul(b, excel_log(sub(1.0, x))));
             return Ok((add(0.5, sub(0.5, w1)), w1));
         }
         let w = -excel_expm1_spilled(excel_log1p_times(b, -x));
@@ -2033,15 +2036,9 @@ pub fn bratio(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
     bratio_checked(a, b, x, y).unwrap_or((f64::NAN, f64::NAN))
 }
 
-/// [`bratio`] for the F and t wrappers. With the first shape 1 (the arm `0.5 + (0.5 - exp(b
-/// LN(y)))`) Excel takes the stored `1 - x` there, not the wrapper's own second argument:
-/// FDIST(f, 7, 2) is that arm on 199 of 200 Excel 16.0.20527 calls with `1 - x` and on 166 with
-/// `1 / (1 + d2 / (d1 f))` (dc-6332.8). F.TEST does not come through here: its bank rows hold the
-/// pair it passes.
+/// [`bratio`] entry point retained for the F and t tail wrappers; `bratio_checked` itself
+/// forms `1 - x` in the `a == 1` unit-shape arm across all callers (`dc-6332.8`, `dc-j9k.641`).
 pub fn bratio_from_wrapper(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
-    if a == 1.0 {
-        return bratio(a, b, x, crate::ported::excel_numeric::excel_x87_sub(1.0, x));
-    }
     bratio(a, b, x, y)
 }
 

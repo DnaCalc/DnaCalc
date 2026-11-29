@@ -201,4 +201,81 @@ mod tests {
         let oc3 = f_test_kernel(&[100.0, 101.0, 102.0], &[50.0, 60.0, 70.0, 80.0]);
         assert_eq!(oc3.unwrap().to_bits(), 0x3f88742515bcb009);
     }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_641_and_333_f_test_unit_first_shape_complement() {
+        let fb = |xs: &[u64]| -> Vec<f64> { xs.iter().copied().map(f64::from_bits).collect() };
+        // Archived witnesses from F.TEST seed 7853805235027157711 (dc-j9k.641, 5..32ulp),
+        // F.TEST seed 9078013143000418418 (dc-j9k.333 / dc-j9k.332), and ft-wrapper-ho-000.
+        let cases: &[(&str, &[u64], &[u64], u64)] = &[
+            (
+                "ft-wrapper-ho-000",
+                &[0xbff0_0000_0000_0000, 0x0000_0000_0000_0000, 0x3ff0_0000_0000_0000],
+                &[
+                    0xbff0_0000_0000_0000,
+                    0xbff0_0000_0000_0000,
+                    0x0000_0000_0000_0000,
+                    0x3ff0_0000_0000_0000,
+                    0x3ff0_0000_0000_0000,
+                ],
+                0x3fec_71c7_1c71_c71e,
+            ),
+            (
+                "641-00004",
+                &[0xc079_9979_73c6_d596, 0x408b_6902_45f2_d70c],
+                &[0xc07a_eb3c_d6b2_63e2, 0xc085_4b55_abeb_5dcf, 0x4025_995d_5c1d_9980],
+                0x3fcf_30ef_0e13_6b20,
+            ),
+            (
+                "641-00005",
+                &[0xc079_2641_fce6_c4ac, 0xc083_d0b2_ef6e_5b74, 0xc084_0656_00a0_547f],
+                &[0xc050_1059_d002_ed58, 0x4083_6945_806a_5fbc],
+                0x3fc1_fdc8_2c49_7f38,
+            ),
+            (
+                "641-00006",
+                &[0xc079_9979_73c6_d596, 0x408b_6902_45f2_d70c],
+                &[0xc07a_eb3c_d6b2_62b1, 0xc085_4b55_abeb_5dcf, 0x4025_995d_5c1d_9980],
+                0x3fcf_30ef_0e13_6ae0,
+            ),
+            (
+                "641-00008",
+                &[0xc079_9979_73c6_d596, 0x408b_6902_45f2_d70c],
+                &[0xc07a_eb3c_d6b2_63e2, 0xc085_4b6a_26cc_a57d, 0x4025_995d_5c1d_9980],
+                0x3fcf_311a_3185_2a58,
+            ),
+            (
+                "332-00001",
+                &[0xc07c_36db_fffa_6dd4, 0x407b_84eb_71f2_5974],
+                &[
+                    0xc086_4db6_8115_8b17,
+                    0x4059_dbb0_4541_2118,
+                    0x4072_4fb6_d0d7_8c98,
+                    0x4082_7aef_4c05_173a,
+                ],
+                0x3fe5_d723_f06e_93d6,
+            ),
+            (
+                "333-00002",
+                &[
+                    0xc07b_0230_7b95_519c,
+                    0x408a_2717_3ec1_2a60,
+                    0x408a_16ee_5d7e_9c52,
+                    0xc08d_79f0_8426_1f7a,
+                    0x4086_e9cb_b2f8_1218,
+                    0x408a_0c6a_952a_5a3a,
+                    0x4072_5265_b923_95ac,
+                ],
+                &[0xc08a_5d3a_c22c_4dea, 0x4061_c78a_77d6_59b8, 0x407f_302e_c830_1c44],
+                0x3fec_8466_ed19_35ea,
+            ),
+        ];
+        for &(label, a1, a2, excel) in cases {
+            let v1 = fb(a1);
+            let v2 = fb(a2);
+            let got = f_test_kernel(&v1, &v2).unwrap().to_bits();
+            assert_eq!(got, excel, "{label}: got {got:#018x}, expected {excel:#018x}");
+        }
+    }
 }
