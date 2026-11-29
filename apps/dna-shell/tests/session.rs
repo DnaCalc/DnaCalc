@@ -807,7 +807,9 @@ fn classic_key_tips_keep_the_excel_path_and_return_to_the_grid() {
         assert!(page.press(key, Focus::Stage), "{key}");
     }
     assert_eq!(session.mode(), InputMode::Ready);
-    assert!(session.notice().contains("dc-s2xup"), "{}", session.notice());
+    assert!(session.last_refusal().is_none(), "{}", session.notice());
+    assert_eq!(session.active(), Some(page.at(1, 1)));
+    assert_eq!(session.stamp().unwrap().model, model);
     assert_eq!(session.edit(), None);
 
     assert!(page.press("F10", Focus::Stage));

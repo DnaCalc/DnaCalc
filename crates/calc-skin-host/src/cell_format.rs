@@ -281,6 +281,17 @@ pub(crate) fn font_effects(host: &HostState, style: u32) -> CellFontEffects {
     })
 }
 
+/// Whether the cell uses font metrics beyond those drawn by the worksheet grid.
+pub(crate) fn has_custom_font_metrics(host: &HostState, style: u32) -> bool {
+    let default = records(host, 0).font;
+    records(host, style).font.is_some_and(|font| {
+        font.name.as_ref() != default.and_then(|font| font.name.as_ref())
+            || font.scheme.as_ref() != default.and_then(|font| font.scheme.as_ref())
+            || font.size.as_ref() != default.and_then(|font| font.size.as_ref())
+            || font.vert_align.is_some() || font.outline || font.shadow
+    })
+}
+
 /// The format of one cell, every property stated. Borders are read per area, not here.
 fn properties(host: &HostState, at: CellKey) -> CellFormatting {
     let style = host.cell_style(at);

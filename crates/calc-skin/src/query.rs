@@ -212,6 +212,10 @@ query!(
     });
 query!(
     Geometry { sheet: Sheet } => WorksheetGeometry, |q: &Geometry| WorkbookQuery::Geometry { sheet: q.sheet });
+
+query!(
+    AutoFitColumnContentsFor { area: Area } => Vec<crate::AutoFitColumnSample>,
+    |q: &AutoFitColumnContentsFor| WorkbookQuery::AutoFitColumnContents { area: q.area });
 query!(
     Formula { at: Key } => FormulaFacts, |q: &Formula| WorkbookQuery::Formula { at: q.at });
 query!(

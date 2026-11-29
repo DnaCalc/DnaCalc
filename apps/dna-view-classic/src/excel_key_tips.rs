@@ -85,7 +85,7 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     group("H E", "Clear"),
     command("H E C", "Clear Contents", "grid.clear-contents"),
     group("H O", "Format"),
-    pending("H O I", "AutoFit Column Width"),
+    command("H O I", "AutoFit Column Width", "grid.autofit-columns"),
     pending("H O A", "AutoFit Row Height"),
     group("H O U", "Hide and Unhide"),
     command("H O U C", "Hide Columns", "grid.hide-columns"),

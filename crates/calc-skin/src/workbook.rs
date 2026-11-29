@@ -290,6 +290,9 @@ pub enum WorkbookQuery {
     Geometry {
         sheet: Sheet,
     },
+    AutoFitColumnContents {
+        area: Area,
+    },
     Formula {
         at: Key,
     },
@@ -422,6 +425,15 @@ pub struct WorksheetGeometry {
     /// Each table's full rectangle and its data body, excluding headers and totals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_bounds: Vec<(Area, Option<Area>)>,
+}
+
+/// A displayed cell whose contents contribute to AutoFit Column Width.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AutoFitColumnSample {
+    pub column: u32,
+    pub text: String,
+    pub font: CellFontEffects,
+    pub borders: CellBorders,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -697,6 +709,13 @@ pub enum ModelChange {
         /// Inclusive first and last row or column in each band.
         bands: Vec<(u32, u32)>,
         size: f64,
+    },
+    /// Apply content-fit sizes together, preserving each band's visibility.
+    FitAxisSizes {
+        sheet: Sheet,
+        rows: bool,
+        /// One-based row or column paired with its height in points or width in characters.
+        sizes: Vec<(u32, f64)>,
     },
     /// Insert: blank cells at the selected rectangle, or whole rows or columns through it.
     InsertCells {

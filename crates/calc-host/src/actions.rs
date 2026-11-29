@@ -1243,7 +1243,7 @@ pub(crate) fn prepare(
                 return Err("Fit at most 16384 rows or columns at once".into());
             }
             let axis = if rows { Axis::Rows } else { Axis::Columns };
-            let mut edits = Vec::new();
+            let mut formats = Vec::new();
             let mut seen = BTreeSet::new();
             for (index, size) in sizes {
                 if !seen.insert(index) {
@@ -1255,7 +1255,7 @@ pub(crate) fn prepare(
                     .axis_layouts()
                     .get(sheet, axis, index)
                     .hidden();
-                edits.extend(axis_format_edits(
+                formats.extend(axis_formats(
                     host,
                     sheet,
                     rows,
@@ -1265,7 +1265,7 @@ pub(crate) fn prepare(
                     Some(hidden),
                 )?);
             }
-            Ok(edits)
+            Ok(axis_edits_with_drawings(host, sheet, formats))
         }
         WorkbookCommand::FreezePanes {
             sheet,

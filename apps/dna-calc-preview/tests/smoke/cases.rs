@@ -3995,6 +3995,84 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=C2]", "East"),
         ],
     },
+    Case {
+        name: "Classic Home AutoFit Column Width fits the displayed entry and undoes the width",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North region totals"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North region totals")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}how"),
+            Action::Wait(Check::Rendered("[data-dialog='column-width'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='column-width']")),
+            Action::Wait(Check::Js("the original column is too narrow",
+                "document.querySelector('[data-cell=B2]').getBoundingClientRect().width === 33")),
+            Action::Keys("grid", "\u{e03a}hoi"),
+            Action::Wait(Check::Js("the measured entry fits", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                return cell.getBoundingClientRect().width > 33 && cell.scrollWidth <= cell.clientWidth;
+            })()"#)),
+            Action::Wait(Check::Js("AutoFit adds one workbook edit", "__dnaProbe().stamp.model === 3")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "North region totals"),
+            Check::Js("Undo restores the authored width",
+                "document.querySelector('[data-cell=B2]').getBoundingClientRect().width === 33"),
+            Check::Js("Undo reverses the measured size in one step", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
+        name: "Classic AutoFit sizes two entire columns using cells outside the viewport",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North")),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "East"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "East")),
+            Action::Into("name-box", "B60"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-cell=B60]", true)),
+            Action::Into("formula-bar", "=REPT(\"W\",16)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B60]", "WWWWWWWWWWWWWWWW")),
+            Action::Into("name-box", "B1:C1048576"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Wait(Check::Absent("[data-cell=B60]")),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Wait(Check::Js("the original widths are available", r#"(() => {
+                const width = address => document.querySelector(`[data-cell=${address}]`).getBoundingClientRect().width;
+                window.classicFitWidths = { a: width('A2'), c: width('C2') };
+                return window.classicFitWidths.a > 0 && window.classicFitWidths.c > 0;
+            })()"#)),
+            Action::Keys("grid", "\u{e03a}hoi"),
+            Action::Wait(Check::Js("the two columns fit their own contents", r#"(() => {
+                const width = address => document.querySelector(`[data-cell=${address}]`).getBoundingClientRect().width;
+                return width('B2') > 150 && width('C2') < window.classicFitWidths.c && width('A2') === window.classicFitWidths.a;
+            })()"#)),
+            Action::Wait(Check::Js("the two widths are one edit", "__dnaProbe().stamp.model === 4")),
+            Action::Into("name-box", "B60"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B60]", "WWWWWWWWWWWWWWWW")),
+        ],
+        checks: &[
+            Check::Js("the off-page calculated text now fits", r#"(() => {
+                const cell = document.querySelector('[data-cell=B60]');
+                return cell.scrollWidth <= cell.clientWidth;
+            })()"#),
+            Check::Value("formula-bar", "=REPT(\"W\",16)"),
+            Check::Js("reading the source does not write to the workbook", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -4922,7 +5000,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const AUTHORED_COLUMN_WIDTH: usize = DIALOGS - 1;
+const AUTOFIT_WIDE_COLUMNS: usize = DIALOGS - 1;
+const AUTOFIT_COLUMNS: usize = AUTOFIT_WIDE_COLUMNS - 1;
+const AUTHORED_COLUMN_WIDTH: usize = AUTOFIT_COLUMNS - 1;
 const FONT_SHORTCUTS: usize = AUTHORED_COLUMN_WIDTH - 1;
 const SHOW_FORMULAS: usize = FONT_SHORTCUTS - 1;
 const COLUMN_SPACE: usize = SHOW_FORMULAS - 2;
@@ -5805,6 +5885,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-authored-column-width",
         start: AUTHORED_COLUMN_WIDTH,
+        end: AUTOFIT_COLUMNS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-autofit-columns",
+        start: AUTOFIT_COLUMNS,
+        end: AUTOFIT_WIDE_COLUMNS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-autofit-wide-columns",
+        start: AUTOFIT_WIDE_COLUMNS,
         end: DIALOGS,
         core: 1,
         setup: &[],

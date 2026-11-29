@@ -1585,6 +1585,7 @@ dependencies = [
  "dna-kit",
  "leptos",
  "serde_json",
+ "web-sys",
 ]
 
 [[package]]

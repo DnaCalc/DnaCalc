@@ -136,7 +136,7 @@
         repeating-linear-gradient(var(--dna-paper) 0 2px, var(--dna-line) 2px 3px);
     pointer-events: auto;
 }
-.dna-sheet td, .dna-sheet th {
+.dna-sheet td, .dna-sheet th, .dna-sheet .dna-autofit-sample {
     box-sizing: border-box;
     min-width: 0;
     padding-inline: var(--dna-gap-1);
@@ -145,6 +145,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+.dna-autofit-probes {
+    position: fixed;
+    inset: 0 auto auto 0;
+    visibility: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
 }
 .dna-sheet td { background-color: var(--dna-sheet-cell-fill, transparent); }
 .dna-sheet .dna-font-bold { font-weight: 700; }

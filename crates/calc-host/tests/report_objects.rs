@@ -1658,6 +1658,33 @@ fn dw3_dc_zjsg_6__a_chart_with_edit_as_one_cell_keeps_its_size() {
     let _ = plain_before;
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fitting_two_columns_preserves_a_move_only_chart_width() {
+    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-kinds.xlsx").to_vec());
+    let sheet = book.host().sheets()[0].id();
+    let chart = |book: &HostSession| book.host().model().definitions().charts(sheet)
+        .iter().find(|chart| chart.edit_as.as_deref() == Some("oneCell")).unwrap().anchor.clone();
+    let anchor = chart(&book);
+    let calc_doc_model::ChartAnchor::TwoCell { from, to } = &anchor else {
+        panic!("expected a two-cell chart anchor");
+    };
+    assert!(to.column >= from.column + 3);
+    let width = book.host().anchor_rectangle(sheet, &anchor).2;
+    let original = book.history_depth();
+    command(&mut book, |book| WorkbookCommand::FitContents {
+        sheet,
+        rows: false,
+        revision: book.host().revision().get(),
+        sizes: vec![(from.column + 2, 4.0f64.to_bits()), (from.column + 3, 15.0f64.to_bits())],
+    });
+    let fitted = book.host().anchor_rectangle(sheet, &chart(&book)).2;
+    assert!((fitted - width).abs() < 0.01, "fitting changed chart width from {width} to {fitted}");
+    assert_eq!(book.history_depth().0, original.0 + 1);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(chart(&book), anchor);
+}
+
 /// dc-zjsg.4: a stored object moved and then rows inserted above it in the same session: the save writes it where
 /// the session left it (moved, then down with the rows), and every other object down with the rows.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

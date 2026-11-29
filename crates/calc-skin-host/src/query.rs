@@ -381,6 +381,7 @@ pub(crate) fn invalidated(
             authored || recalculated || rtd_changed
         }
         WorkbookQuery::Geometry { .. } => authored || presentation,
+        WorkbookQuery::AutoFitColumnContents { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::PrintPlan { .. } => authored,
         WorkbookQuery::ViewPart => presentation || recalculated,
         WorkbookQuery::Notes { .. } => presentation,
@@ -948,6 +949,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::Contributions { .. } => Some("Increase the contribution scan budget"),
         WorkbookQuery::TrialFor { .. } => Some("Choose a formula that reads fewer cells"),
         WorkbookQuery::FormulaNames { .. } => Some("Choose fewer formula cells"),
+        WorkbookQuery::AutoFitColumnContents { .. } => Some("Choose fewer cells to fit"),
         WorkbookQuery::CloseSummary => Some("Review remaining edits before closing"),
         _ => None,
     };
@@ -1200,7 +1202,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         )?)?,
         WorkbookQuery::Geometry { sheet } => {
             let id = checked_sheet(host, *sheet)?;
-            geometry(host, id)?
+            query::Geometry::encode(&geometry(host, id))?
+        }
+        WorkbookQuery::AutoFitColumnContents { area } => {
+            query::AutoFitColumnContentsFor::encode(&fit_column_contents(state, grid_area(*area)?, &mut meter)?)?
         }
         WorkbookQuery::Formula { at } => {
             let at = cell(*at)?;
@@ -1505,7 +1510,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
     Ok(answer)
 }
 
-fn geometry(host: &HostState, id: calc_host::value::SheetId) -> Result<Value, Refusal> {
+fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometry {
     let geometry = host.sheet_geometry(id);
     let size = geometry.as_ref();
     let view = host.sheet_view(id);
@@ -1519,7 +1524,7 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> Result<Value, Re
         last.2 = last.2.saturating_sub(table.totals_rows);
         (whole, (first.2 <= last.2).then_some(Area(first, last)))
     }).collect();
-    query::Geometry::encode(&WorksheetGeometry {
+    WorksheetGeometry {
         rows: size
             .into_iter()
             .flat_map(|g| g.rows.iter())
@@ -1545,7 +1550,72 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> Result<Value, Re
             tables.filter_map(|table| table.filter.as_ref())
         ).map(|filter| Area::of(filter.area)).collect(),
         table_bounds,
-    })
+    }
+}
+
+fn fit_column_contents(
+    state: &State,
+    target: GridArea,
+    meter: &mut QueryWork,
+) -> Result<Vec<AutoFitColumnSample>, Refusal> {
+    let host = state.session.host();
+    let sheet = checked_sheet(host, Sheet::of(target.sheet()))?;
+    let geometry = geometry(host, sheet);
+    let unsupported = |what: &str| unavailable("dc-s2xup", what);
+    if geometry.show_formulas || geometry.default_digit_px != 7.0 {
+        return Err(unsupported("AutoFit Column Width in this worksheet display"));
+    }
+    let metrics = metrics::sheet_metrics(Some(metrics::SheetBands {
+        rows: &geometry.rows,
+        columns: &geometry.columns,
+        default_row_height: Some(geometry.default_row_height),
+        default_column_width: Some(geometry.default_column_width),
+        default_digit_px: Some(geometry.default_digit_px),
+        ..Default::default()
+    }));
+    let keys = calc_host::autofit_cells(host, target, |at| {
+        metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0
+    }).map_err(|reason| unsupported(&reason))?;
+    meter.work(keys.len() as u64, 0, 0)?;
+    let projection = calc_host::project(host, &ProjectionRequest { cells: keys })
+        .map_err(|error| invalid(error.to_string()))?;
+    let conditional = host.conditional_formats(sheet);
+    let mut samples = Vec::new();
+    for projected in projection.cells() {
+        let at = projected.at();
+        let cell = show_cell(state, projected);
+        if cell.text.is_empty() {
+            continue;
+        }
+        let aligned = host.cell_alignment(at).is_some_and(|alignment| {
+            alignment.wrap_text || alignment.shrink_to_fit
+                || alignment.text_rotation.as_deref().is_some_and(|rotation| rotation != "0")
+                || alignment.indent.as_deref().is_some_and(|indent| indent != "0")
+                || matches!(alignment.horizontal.as_deref(), Some("fill" | "justify" | "distributed"))
+        });
+        let filter_header = geometry.auto_filter_areas.iter().any(|Area(first, last)| {
+            first.2 == at.row() && (first.3..=last.3).contains(&at.column())
+        });
+        if aligned || filter_header || cell.text.contains('\n')
+            || crate::cell_format::has_custom_font_metrics(host, cell.style)
+            || matches!(cell.shown.value, RawValue::Other { .. })
+            || conditional.look(host, at).is_some_and(|look| {
+                look.bold.is_some() || look.italic.is_some() || look.number_format.is_some()
+                    || look.icon.is_some()
+            })
+        {
+            return Err(unsupported("AutoFit Column Width for this cell's display format"));
+        }
+        let sample = AutoFitColumnSample {
+            column: at.column(),
+            text: cell.text,
+            font: cell.font_effects,
+            borders: cell.borders,
+        };
+        meter.charge_bytes(&sample)?;
+        samples.push(sample);
+    }
+    Ok(samples)
 }
 
 struct WorkbookExpression<'a> {

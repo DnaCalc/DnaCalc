@@ -972,6 +972,16 @@ pub(crate) fn prepare(
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                 }
+                ModelChange::FitAxisSizes { sheet, rows, sizes } => {
+                    require_current_model(request, base.model)?;
+                    let command = calc_host::WorkbookCommand::FitContents {
+                        sheet: sheet.id(),
+                        rows: *rows,
+                        revision: base.model.0,
+                        sizes: sizes.iter().map(|&(band, size)| (band, size.to_bits())).collect(),
+                    };
+                    edits.extend(state.session.prepare_workbook_command(command).map_err(refusal)?);
+                }
                 ModelChange::InsertCells { selected, .. } | ModelChange::DeleteCells { selected, .. } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

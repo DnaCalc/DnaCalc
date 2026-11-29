@@ -17,6 +17,7 @@ use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, co
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
+mod autofit;
 mod trace;
 
 const PAGE_ROWS: u32 = 36;
@@ -838,6 +839,9 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         visibility("grid.hide-rows", "Hide Rows", &["Ctrl+9"], true, true),
         visibility("grid.unhide-rows", "Unhide Rows", &["Ctrl+Shift+("], true, false),
         visibility("grid.unhide-columns", "Unhide Columns", &["Ctrl+Shift+)"], false, false),
+        ViewCommand::new(view, "grid.autofit-columns", "AutoFit Column Width", &[], move |_| {
+            autofit::columns(session)
+        }).when("mode:ready && writable"),
         ViewCommand::new(view, "grid.toggle-gridlines", "Toggle Gridlines", &[], move |_| {
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
                 return Err("No worksheet is selected.".into());
@@ -1037,7 +1041,7 @@ fn worksheet(
     editable: bool,
     provenance_tints: impl Fn() -> bool + Send + 'static,
 ) -> impl IntoView {
-    let focus = NodeRef::<leptos::html::Div>::new();
+    let focus = if editable { session.local::<autofit::GridElement>().0 } else { NodeRef::new() };
     let content = NodeRef::<leptos::html::Div>::new();
     let active = Memo::new(move |_| session.active());
     let page = Memo::new(move |_| active.get().map(page_of));
