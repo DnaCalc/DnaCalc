@@ -73,6 +73,8 @@ pub struct EditSession {
     /// `Enter` when typing replaced the cell, `Edit` when the existing entry was opened.
     pub mode: InputMode,
     pub surface: EditSurface,
+    /// Recovered drafts are available to worksheet editors after the workbook reopens.
+    pub recovered: bool,
     workbook: WorkbookId,
     base: Revision,
     original: String,
@@ -392,6 +394,7 @@ impl Client {
                 text,
                 mode: InputMode::Edit,
                 surface: EditSurface::Cell,
+                recovered: true,
                 workbook: stamp.workbook,
                 base: stamp.model,
                 original: String::new(),
@@ -700,6 +703,7 @@ impl Client {
                 InputMode::Edit
             },
             surface,
+            recovered: false,
             text: text.unwrap_or_else(|| current.to_owned()),
             workbook: stamp.workbook,
             base: stamp.model,

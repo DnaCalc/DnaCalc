@@ -151,6 +151,37 @@ fn a_new_session_restores_the_committed_steps_exactly_and_holds_the_draft() {
     assert_eq!(recovery::offer(started(&store).session), None);
 }
 
+/// Native-only: exercises the recovery journal and Classic's F2 through the workbook carrier.
+#[test]
+fn classic_can_resume_a_recovered_line_break_and_commit_its_wrap() {
+    let store = Rc::new(MemoryStore::default());
+    let first = started(&store);
+    first.session.begin_edit(first.at(1, 1), Some("North".into()));
+    assert!(first.press("Alt+Enter", dna_kit::Focus::Editor));
+    first.session.edit_text("North\nSouth".into());
+    drop(first);
+
+    let second = started(&store);
+    let session = second.session;
+    let at = second.at(1, 1);
+    session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    assert_eq!(session.held_edits(), 1);
+    assert_eq!(second.shown(at), "");
+    assert_eq!(session.stamp().unwrap().model.0, 0);
+    assert!(second.press("F2", dna_kit::Focus::Stage));
+    assert_eq!(session.edit().unwrap().text, "North\nSouth");
+    assert_eq!(session.held_edits(), 0);
+    assert_eq!(session.stamp().unwrap().model.0, 0);
+    assert!(second.press("Enter", dna_kit::Focus::Editor));
+    assert_eq!(second.shown(at), "North\nSouth");
+    assert_eq!(session.stamp().unwrap().model.0, 1);
+    let query = query::CellFormatFor { areas: vec![Area(at, at)], active: at };
+    let answer = second.port.ask(query.request(), dna_kit::PAGE_BUDGET).unwrap();
+    let facts = query::CellFormatFor::decode(answer).unwrap().body;
+    assert_eq!(facts.common.wrap, Some(true));
+}
+
 /// Native-only: links the workbook service to replay a journal over the shell's packet carrier.
 #[test]
 fn a_workbook_file_is_reopened_from_the_kept_bytes_before_its_steps_replay() {

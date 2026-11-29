@@ -3471,6 +3471,33 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Value("formula-bar", "East\nWest"),
         ],
     },
+    Case {
+        name: "Classic F2 resumes the recovered cell draft without writing it until Enter",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "North"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North")),
+            Action::Keys("[data-cell=B2] textarea", "\u{e00a}\u{e007}\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North\n")),
+            Action::Keys("[data-cell=B2] textarea", "South"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North\nSouth")),
+            Action::Reload,
+            Action::Wait(Check::Text("recovery-summary", "Unsaved edits recovered (0 committed changes, 1 held draft)")),
+            Action::Click("[data-command='recovery.restore']"),
+            Action::Wait(Check::Text("recovery-outcome-text", "Restored 0 committed changes and 1 held draft.")),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North\nSouth")),
+            Action::Wait(Check::Js("F2 moves the held draft to the editor without a workbook edit", "__dnaProbe().held === 0 && __dnaProbe().stamp.model === 0")),
+            Action::Keys("[data-cell=B2] textarea", "\u{e007}"),
+            Action::Wait(Check::Js("accepting the recovered draft is one edit", "__dnaProbe().stamp.model === 1")),
+        ],
+        checks: &[
+            Check::Js("the cell has both lines", "document.querySelector('[data-cell=B2]').textContent === 'North\\nSouth'"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4399,7 +4426,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const ALT_ENTER_BAR: usize = DIALOGS - 1;
+const RESUME_RECOVERED: usize = DIALOGS - 1;
+const ALT_ENTER_BAR: usize = RESUME_RECOVERED - 1;
 const ALT_ENTER: usize = ALT_ENTER_BAR - 1;
 const REPEAT_NUMBER_FORMAT: usize = ALT_ENTER - 1;
 const F9_SELECTION_BAR: usize = REPEAT_NUMBER_FORMAT - 1;
@@ -5122,6 +5150,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-alt-enter-bar",
         start: ALT_ENTER_BAR,
+        end: RESUME_RECOVERED,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "recovery-classic-resume",
+        start: RESUME_RECOVERED,
         end: DIALOGS,
         core: 1,
         setup: &[],

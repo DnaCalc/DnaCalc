@@ -375,7 +375,10 @@ impl Session {
         match entry {
             Live::Ready(answer) => {
                 inner.opening.set(None);
-                let began = if self.notebook_profile(&self.view.get_untracked()) && client.held_edit(at).is_some() {
+                let resume = client.held_edit(at).is_some_and(|draft| {
+                    draft.recovered || self.notebook_profile(&self.view.get_untracked())
+                });
+                let began = if resume {
                     client.resume_edit(at)
                 } else {
                     client.begin_edit(at, None, &answer.body.input)
