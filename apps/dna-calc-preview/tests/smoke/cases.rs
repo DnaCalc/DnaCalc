@@ -3439,6 +3439,71 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Point uses table column and header names when table references are enabled",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/m5-structure/base-table.xlsx"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button:nth-child(1)", "Src")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Text("[data-cell=C5]", "Gamma")),
+            Action::Click("[data-cell=G4]"),
+            Action::Into("formula-bar", "17"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=G4]", "17")),
+            Action::Wait(Check::Js("the table inventory survives a separate cell edit", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-cell=G2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Drag("[data-cell=D3]", "[data-cell=D14]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(TblSrc[Amount]")),
+            Action::Wait(Check::Rendered("[data-cell=D14] .dna-formula-reference-bottom", true)),
+            Action::Wait(Check::Absent("[data-cell=D14] [data-reference-edge]")),
+            Action::ScrollGrid(0, 0),
+            Action::Click("[data-cell=D2]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(TblSrc[[#Headers],[Amount]]")),
+            Action::Wait(Check::Rendered("[data-cell=D2] [data-dnacalc=formula-reference]", true)),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Value("name-box", "G2")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "table names in formulas"),
+            Action::Wait(Check::Rendered("[data-command='grid.table-names-off']", true)),
+            Action::Click("[data-command='grid.table-names-off']"),
+            Action::Click("[data-cell=G2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Drag("[data-cell=D3]", "[data-cell=D14]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(D3:D14")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "G2"),
+            Check::Text("mode", "Ready"),
+            Check::Js("only the unrelated cell entry edits the workbook",
+                "__dnaProbe().stamp.model === 1 && localStorage.getItem('dnacalc.classic.table-names-in-formulas') === 'off'"),
+        ],
+    },
+    Case {
+        name: "Classic Point in a table data row inserts an unqualified current-row selector",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/m5-structure/base-table.xlsx"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button:nth-child(1)", "Src")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Text("[data-cell=C5]", "Gamma")),
+            Action::Click("[data-cell=C5]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Click("[data-cell=D5]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM([@Amount]")),
+            Action::Wait(Check::Rendered("[data-cell=D5] [data-dnacalc=formula-reference]", true)),
+            Action::Wait(Check::Absent("[data-cell=D4] [data-dnacalc=formula-reference]")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C5]", "Gamma"),
+            Check::Value("name-box", "C5"),
+            Check::Text("mode", "Ready"),
+            Check::Js("cancelling the formula draft leaves revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic Point mode inserts a cell or a dragged range without moving the edit cell",
         actions: &[
             Action::Click("[data-cell=A1]"),
@@ -7610,7 +7675,9 @@ const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
-const REFERENCE_ANCHORS: usize = POINT_MOUSE - 1;
+const POINT_STRUCTURED_CURRENT_ROW: usize = POINT_MOUSE - 1;
+const POINT_STRUCTURED: usize = POINT_STRUCTURED_CURRENT_ROW - 1;
+const REFERENCE_ANCHORS: usize = POINT_STRUCTURED - 1;
 const REFERENCE_CORNER_RESIZE: usize = REFERENCE_ANCHORS - 1;
 const REFERENCE_BORDER_MOVE: usize = REFERENCE_CORNER_RESIZE - 1;
 const SCROLL_LOCK_KEYS: usize = REFERENCE_BORDER_MOVE - 1;
@@ -8301,6 +8368,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-reference-anchors",
         start: REFERENCE_ANCHORS,
+        end: POINT_STRUCTURED,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-structured",
+        start: POINT_STRUCTURED,
+        end: POINT_STRUCTURED_CURRENT_ROW,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-structured-current-row",
+        start: POINT_STRUCTURED_CURRENT_ROW,
         end: POINT_MOUSE,
         core: 1,
         setup: &[],

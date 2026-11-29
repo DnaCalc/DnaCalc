@@ -55,6 +55,7 @@ fn storage() -> Option<web_sys::Storage> {
 struct Preferences {
     overwrite_alert: Flag,
     direct_editing: Flag,
+    table_names: Flag,
 }
 
 impl Default for Preferences {
@@ -62,6 +63,7 @@ impl Default for Preferences {
         Self {
             overwrite_alert: Flag::new("dnacalc.classic.alert-before-overwriting"),
             direct_editing: Flag::new("dnacalc.classic.edit-directly-in-cells"),
+            table_names: Flag::new("dnacalc.classic.table-names-in-formulas"),
         }
     }
 }
@@ -72,4 +74,8 @@ pub(super) fn overwrite_alert(session: Session) -> Flag {
 
 pub(super) fn direct_editing(session: Session) -> Flag {
     session.local::<Preferences>().direct_editing
+}
+
+pub(super) fn table_names(session: Session) -> Flag {
+    session.local::<Preferences>().table_names
 }

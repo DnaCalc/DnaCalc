@@ -14,18 +14,33 @@ use calc_fml::syntax::{TextSpan, TokenKind, lex};
 
 use calc_fml::reference::{
     ExternalBookRef, FormulaAnchor, NameDefinition, NameScope, ReferenceCatalog, ReferenceNotation,
-    SheetTarget, TableLookup, bind_references,
+    SheetTarget, TableLookup, bind_references, quote_table_column,
 };
 use calc_fml::syntax::parse_formula;
 use calc_func::value::{CellKey, SheetId, fold_workbook_name};
-use calc_skin::grid::{Area, Key, Sheet};
+use calc_skin::{TableInfo, grid::{Area, Key, Sheet}};
 
-struct ReferenceSheets<'a>(&'a [(Sheet, String)]);
+struct DraftCatalog<'a> {
+    sheets: &'a [(Sheet, String)],
+    tables: &'a [TableInfo],
+}
 
-impl ReferenceCatalog for ReferenceSheets<'_> {
+fn bound_table(table: &TableInfo) -> Option<calc_fml::reference::TableInfo> {
+    let area = table.area.area()?;
+    Some(calc_fml::reference::TableInfo {
+        name: table.name.clone(),
+        sheet: area.sheet(),
+        area,
+        header_rows: table.headers,
+        totals_rows: table.totals,
+        columns: table.columns.clone(),
+    })
+}
+
+impl ReferenceCatalog for DraftCatalog<'_> {
     fn sheet_named(&self, name: &str) -> Option<SheetId> {
         let sought = fold_workbook_name(name);
-        self.0.iter().find(|(_, label)| fold_workbook_name(label) == sought)
+        self.sheets.iter().find(|(_, label)| fold_workbook_name(label) == sought)
             .map(|(sheet, _)| sheet.id())
     }
 
@@ -33,18 +48,21 @@ impl ReferenceCatalog for ReferenceSheets<'_> {
         NameDefinition::NotModelled
     }
 
-    fn table(&self, _: &str) -> TableLookup {
-        TableLookup::NotModelled
+    fn table(&self, name: &str) -> TableLookup {
+        let name = fold_workbook_name(name);
+        self.tables.iter().find(|table| fold_workbook_name(&table.name) == name)
+            .and_then(bound_table).map_or(TableLookup::Unknown, TableLookup::Found)
     }
 
-    fn table_containing(&self, _: CellKey) -> TableLookup {
-        TableLookup::NotModelled
+    fn table_containing(&self, at: CellKey) -> TableLookup {
+        self.tables.iter().find(|table| table.area.area().is_some_and(|area| area.contains(at)))
+            .and_then(bound_table).map_or(TableLookup::Unknown, TableLookup::Found)
     }
 
     fn sheet_span(&self, first: SheetId, last: SheetId) -> Option<Vec<SheetId>> {
-        let index = |target| self.0.iter().position(|(sheet, _)| sheet.id() == target);
+        let index = |target| self.sheets.iter().position(|(sheet, _)| sheet.id() == target);
         let (first, last) = (index(first)?, index(last)?);
-        Some(self.0[first.min(last)..=first.max(last)].iter().map(|(sheet, _)| sheet.id()).collect())
+        Some(self.sheets[first.min(last)..=first.max(last)].iter().map(|(sheet, _)| sheet.id()).collect())
     }
 
     fn unknown_calls_are_names(&self) -> bool { false }
@@ -58,12 +76,13 @@ pub fn draft_grid_references(
     text: &str,
     at: Key,
     sheets: &[(Sheet, String)],
+    tables: &[TableInfo],
 ) -> Vec<(TextSpan, Vec<Area>)> {
     let Some(at) = at.cell().filter(|_| text.trim_start().starts_with('=')) else {
         return Vec::new();
     };
     let anchor = FormulaAnchor::new(at);
-    let catalog = ReferenceSheets(sheets);
+    let catalog = DraftCatalog { sheets, tables };
     bind_references(&parse_formula(text), ReferenceNotation::A1, anchor, &catalog)
         .into_iter()
         .filter_map(|site| {
@@ -77,11 +96,67 @@ pub fn draft_grid_references(
                         on_sheet.instantiate(anchor).ok().map(Area::of)
                     })
                     .collect(),
-                _ => vec![Area::of(operand.instantiate(anchor).ok()?)],
+                _ => {
+                    let area = operand.instantiate(anchor).ok()?;
+                    let Area(mut first, mut last) = Area::of(area);
+                    if site.this_row {
+                        if !(first.2..=last.2).contains(&at.row()) {
+                            return None;
+                        }
+                        first.2 = at.row();
+                        last.2 = at.row();
+                    }
+                    vec![Area(first, last)]
+                }
             };
             (!areas.is_empty()).then_some((site.span, areas))
         })
         .collect()
+}
+
+/// Spell a pointed rectangle only when a structured selector covers those exact cells.
+pub fn pointed_table_reference(at: Key, selected: Area, tables: &[TableInfo]) -> Option<String> {
+    let edit_cell = at.cell()?;
+    let selected = selected.area()?;
+    let table = tables.iter().find(|table| table.area.area().is_some_and(|whole| {
+        whole.contains(selected.first()) && whole.contains(selected.last())
+    }))?;
+    let whole = table.area.area()?;
+    let top = selected.first().row();
+    let bottom = selected.last().row();
+    let body_top = whole.first().row().checked_add(table.headers)?;
+    let body_bottom = whole.last().row().checked_sub(table.totals)?;
+    let first = (selected.first().column() - whole.first().column()) as usize;
+    let last = (selected.last().column() - whole.first().column()) as usize;
+    let first_column = quote_table_column(table.columns.get(first)?);
+    let table_name = &table.name;
+    if first == last && top == edit_cell.row() && top == bottom
+        && (body_top..=body_bottom).contains(&top) && whole.contains(edit_cell)
+    {
+        return Some(format!("[@{first_column}]"));
+    }
+    let section = if (top, bottom) == (body_top, body_bottom) {
+        None
+    } else if table.headers != 0 && (top, bottom) == (whole.first().row(), body_top - 1) {
+        Some("#Headers")
+    } else if table.totals != 0 && (top, bottom) == (body_bottom + 1, whole.last().row()) {
+        Some("#Totals")
+    } else {
+        return None;
+    };
+    let columns = if first == last {
+        if section.is_none() {
+            return Some(format!("{table_name}[{first_column}]"));
+        }
+        format!("[{first_column}]")
+    } else {
+        let last_column = quote_table_column(table.columns.get(last)?);
+        format!("[{first_column}]:[{last_column}]")
+    };
+    Some(section.map_or_else(
+        || format!("{table_name}[{columns}]"),
+        |section| format!("{table_name}[[{section}],{columns}]"),
+    ))
 }
 
 pub use calc_skin::editor::{TextHistory, replace_text};

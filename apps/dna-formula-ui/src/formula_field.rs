@@ -251,6 +251,8 @@ enum PointShape {
 }
 
 /// Point mode: the grid the field points into, and the cell a first arrow key moves from.
+type PickedCellRange = dyn Fn((u32, u32, u32, u32)) -> Option<String>;
+
 #[derive(Clone)]
 struct PointConfig {
     rows: u32,
@@ -260,6 +262,7 @@ struct PointConfig {
     pointer_enabled: Option<Signal<bool>>,
     picked: Option<Rc<dyn Fn()>>,
     sheet_name: Option<Rc<dyn Fn() -> Option<String>>>,
+    cell_range: Option<Rc<PickedCellRange>>,
 }
 
 /// The reference point mode last wrote: where it is in the text, and the cells it spans.
@@ -1001,6 +1004,7 @@ impl FormulaAssist {
             pointer_enabled: None,
             picked: None,
             sheet_name: None,
+            cell_range: None,
         }));
     }
 
@@ -1025,6 +1029,7 @@ impl FormulaAssist {
             pointer_enabled: Some(pointer_enabled),
             picked: Some(Rc::new(picked)),
             sheet_name: None,
+            cell_range: None,
         }));
         Effect::new(move |_| {
             if !keyboard_enabled.get() {
@@ -1038,6 +1043,18 @@ impl FormulaAssist {
         self.point().update_value(|config| {
             if let Some(config) = config {
                 config.sheet_name = Some(Rc::new(name));
+            }
+        });
+    }
+
+    /// Let the worksheet owner spell an exact cell range as a structured reference.
+    pub fn set_pointing_cell_range(
+        self,
+        reference: impl Fn((u32, u32, u32, u32)) -> Option<String> + 'static,
+    ) {
+        self.point().update_value(|config| {
+            if let Some(config) = config {
+                config.cell_range = Some(Rc::new(reference));
             }
         });
     }
@@ -1234,12 +1251,16 @@ impl FormulaAssist {
         }
         let (top, left, bottom, right) = point.bounds();
         let address = crate::display::address;
-        let reference = match point.shape {
+        let structured = config.cell_range.as_ref()
+            .filter(|_| point.shape == PointShape::Cells)
+            .and_then(|reference| reference((top, left, bottom, right)));
+        let qualify = structured.is_none();
+        let reference = structured.unwrap_or_else(|| match point.shape {
             PointShape::Cells if point.anchor == point.cursor => address(top, left),
             PointShape::Cells => format!("{}:{}", address(top, left), address(bottom, right)),
             PointShape::Rows => format!("{top}:{bottom}"),
             PointShape::Columns => format!("{}:{}", column_letters(left), column_letters(right)),
-        };
+        });
         let span = point.span;
         let units: Vec<u16> = text.encode_utf16().collect();
         let start = span.start.min(units.len());
@@ -1249,7 +1270,7 @@ impl FormulaAssist {
             out.push(u16::from(b','));
         }
         let reference_start = out.len();
-        if let Some(sheet) = config.sheet_name.as_ref().and_then(|name| name()) {
+        if qualify && let Some(sheet) = config.sheet_name.as_ref().and_then(|name| name()) {
             out.extend(calc_skin::address::quoted_sheet(&sheet).encode_utf16());
             out.push(u16::from(b'!'));
         }

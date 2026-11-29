@@ -9,8 +9,9 @@ use calc_skin::grid::{Area, Direction, Key, Sheet};
 use calc_skin::metrics::{self, GridMetrics, SheetBands};
 use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, CellFormatting, Change, FillDirection, FreezeBand, Interest,
-    ModelChange, Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Stamp,
-    Target, UnderlineStyle, WorkbookId, WorksheetGeometry, address, query,
+    InventoryItem, InventoryKind, ModelChange, Operation, Provenance, RawValue, Refusal, Selection,
+    SheetBoundary, SourceRef, Stamp, TableInfo, Target, UnderlineStyle, WorkbookId, WorksheetGeometry,
+    address, query,
 };
 use dna_formula_ui::formula_field::{FormulaAssist, PointBand, PointClick, TextBinding, caret_at_pointer};
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
@@ -884,6 +885,16 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready"),
+        ViewCommand::new(view, "grid.table-names-on", "Use Table Names in Formulas", &[], move |_| {
+            preferences::table_names(session).set(true);
+            Ok(())
+        })
+        .when("mode:ready"),
+        ViewCommand::new(view, "grid.table-names-off", "Turn Off Table Names in Formulas", &[], move |_| {
+            preferences::table_names(session).set(false);
+            Ok(())
+        })
+        .when("mode:ready"),
         select_bands("grid.select-rows", "Select entire rows", "Shift+Space", true),
         select_bands("grid.select-columns", "Select entire columns", "Ctrl+Space", false),
         ViewCommand::new(view, "grid.select-heading", "Select Worksheet from Header", &[], move |invocation| {
@@ -1305,7 +1316,19 @@ pub fn picker(session: Session) -> impl IntoView {
     worksheet(session, false, || false)
 }
 
-fn enable_worksheet_pointing(session: Session, assist: FormulaAssist) {
+fn table_inventory(session: Session) -> Memo<Vec<TableInfo>> {
+    let watch = session.following::<query::Inventory>();
+    Memo::new(move |_| {
+        let query = session.stamp().map(|_| query::Inventory { kinds: vec![InventoryKind::Tables] });
+        let Live::Ready(answer) = watch.at(query) else { return Vec::new() };
+        answer.body.into_iter().filter_map(|item| match item {
+            InventoryItem::Table(table) => Some(table),
+            _ => None,
+        }).collect()
+    })
+}
+
+fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, tables: Memo<Vec<TableInfo>>) {
     let bridge = session.local::<dna_kit::formula_bar::FormulaBar>();
     assist.enable_worksheet_pointing_while(
         move || {
@@ -1323,10 +1346,21 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist) {
             }
         },
     );
+    let use_table_names = preferences::table_names(session);
+    assist.set_pointing_cell_range(move |(top, left, bottom, right)| {
+        if !use_table_names.enabled() {
+            return None;
+        }
+        let at = session.edit()?.at;
+        let Sheet(slot, generation) = bridge.point_sheet().unwrap_or(Sheet(at.0, at.1));
+        let area = Area(Key(slot, generation, top, left), Key(slot, generation, bottom, right));
+        tables.with_untracked(|tables| dna_formula_ui::editor::pointed_table_reference(at, area, tables))
+    });
 }
 
 fn formula_bar_pointing(
     session: Session,
+    tables: Memo<Vec<TableInfo>>,
     mounted_editor: RwSignal<Option<FormulaAssist>, LocalStorage>,
     point_viewport: StoredValue<Option<PointViewport>, LocalStorage>,
 ) -> FormulaAssist {
@@ -1336,7 +1370,7 @@ fn formula_bar_pointing(
     });
     let mut assist = FormulaAssist::new(text);
     assist.field = bridge.field;
-    enable_worksheet_pointing(session, assist);
+    enable_worksheet_pointing(session, assist, tables);
     assist.set_pointing_sheet_name(move || {
         let selected = bridge.point_sheet()?;
         session.summary()?.sheets.into_iter().find(|sheet| sheet.sheet == selected).map(|sheet| sheet.name)
@@ -1413,6 +1447,7 @@ impl PointFields {
 #[component]
 fn InlineCellEditor(
     session: Session,
+    tables: Memo<Vec<TableInfo>>,
     mounted_editor: RwSignal<Option<FormulaAssist>, LocalStorage>,
 ) -> impl IntoView {
     let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
@@ -1421,7 +1456,7 @@ fn InlineCellEditor(
     let assist = FormulaAssist::new(text);
     assist.use_part_keymap();
     assist.record_bound_edits();
-    enable_worksheet_pointing(session, assist);
+    enable_worksheet_pointing(session, assist, tables);
     if let Some(draft) = untrack(|| session.edit()) {
         let at = draft.initial_caret.map_or(draft.text.encode_utf16().count(), |at| at as usize);
         assist.caret.set(at);
@@ -1713,12 +1748,13 @@ fn worksheet(
     });
     let mounted_editor = RwSignal::<Option<FormulaAssist>, LocalStorage>::new_local(None);
     let point_viewport = StoredValue::new_local(None);
+    let point_tables = editable.then(|| table_inventory(session));
     let point_fields = PointFields {
         cell: mounted_editor,
-        bar: editable.then(|| formula_bar_pointing(session, mounted_editor, point_viewport)),
+        bar: point_tables.map(|tables| formula_bar_pointing(session, tables, mounted_editor, point_viewport)),
     };
     let point_marks = Memo::new(move |_| {
-        let Some(bridge) = bridge else {
+        let (Some(bridge), Some(tables)) = (bridge, point_tables) else {
             return Vec::new();
         };
         let caret = mounted_editor.get().map_or_else(|| {
@@ -1731,7 +1767,7 @@ fn worksheet(
                 at
             }
         }, |editor| editor.caret.get());
-        point_marks::draft_marks(session, caret)
+        tables.with(|tables| point_marks::draft_marks(session, caret, tables))
     });
     if let Some(bridge) = bridge {
         Effect::new(move |_| {
@@ -2197,8 +2233,8 @@ fn worksheet(
                                             class:dna-move-start=key.3 == first.3
                                             class:dna-move-end=key.3 == last.3></span>
                                     })}
-                                {move || (inline_edit.get() == Some(key)).then(|| {
-                                    view! { <InlineCellEditor session=session mounted_editor=mounted_editor/> }.into_any()
+                                {move || point_tables.filter(|_| inline_edit.get() == Some(key)).map(|tables| {
+                                    view! { <InlineCellEditor session=session tables=tables mounted_editor=mounted_editor/> }.into_any()
                                 })}
                             </td>
                         }
