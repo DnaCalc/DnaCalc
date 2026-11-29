@@ -240,10 +240,33 @@ fn log1p_times<F: Fpu>(c: &Ext80, u: f64) -> f64 {
         // Touchstone Excel 20625 distinguishes this in GAMMA.INV and BETA.DIST.
         load(u)
     } else if u.abs() < 0.375 {
-        let q = F::store(&F::add(&load(2.0), &load(u), CW), CW);
-        let v = F::div(&load(u), &load(q), CW);
+        // Next to 2^-52 (T) the sum `2 + u` is a tie or near-tie in binary64 and Excel divides by
+        // the unstored extended sum. Measured on Excel 16.0.20625 (lx5, dc-j9k.222), PMT, PPMT and
+        // IPMT rows against each form, every row of the grid right (the stored sum is right
+        // everywhere else, 360 of 360 random small rates, and keeps the whole bank):
+        // - 0.5005 T < u <= T and -1.0005 T < u < -0.5005 T (0.5005 = 0.5 (1 + 2^-11)): the quotient
+        //   is stored rounding toward zero;
+        // - T < u < 1.0005 T: the quotient is stored to nearest;
+        // - at +-0.5 T, +1.5 T and +-2 T and beyond: the stored sum (the edges 1.0005 are bracketed
+        //   between 1.0004 and 1.001 on the positive side and 1.0004 and 1.001 on the negative side).
+        let t = f64::from_bits(0x3cb0_0000_0000_0000); // 2^-52
+        let edge = t * (1.0 + 1.0 / 2048.0);
+        let q_ext = F::add(&load(2.0), &load(u), CW);
+        let toward_zero = (u > 0.5 * edge && u <= t) || (u < -0.5 * edge && u > -edge);
+        let extended = u > t && u < edge;
+        let (v, stored_v) = if toward_zero {
+            let v = F::div(&load(u), &q_ext, CW);
+            (v, F::store(&v, CW_RZ))
+        } else if extended {
+            let v = F::div(&load(u), &q_ext, CW);
+            (v, F::store(&v, CW))
+        } else {
+            let q = F::store(&q_ext, CW);
+            let v = F::div(&load(u), &load(q), CW);
+            (v, F::store(&v, CW))
+        };
         let sum = F::store(
-            &F::add(&load(F::store(&v, CW)), &atanh_tail::<F>(&v), CW),
+            &F::add(&load(stored_v), &atanh_tail::<F>(&v), CW),
             CW,
         );
         F::mul(&load(2.0), &load(sum), CW)
