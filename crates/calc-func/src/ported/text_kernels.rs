@@ -498,9 +498,12 @@ pub(crate) fn unichar(n: f64) -> Result<ExcelText, WorksheetErrorCode> {
         return Err(WorksheetErrorCode::Value);
     }
     let codepoint = n as u32;
-    // Excel 20527 fuzz sweep (dc-j9k.198): U+10FFFF is #N/A like the surrogates. Whether the other
-    // noncharacters (U+FFFE, U+FFFF and each plane's last two) are too is not measured (dc-j9k.228).
-    if (0xD800..=0xDFFF).contains(&codepoint) || codepoint == 0x10FFFF {
+    // Excel 16.0.20625 (ww21, dc-j9k.228; dc-j9k.198): surrogates and all 66 Unicode
+    // noncharacters (U+FDD0..=U+FDEF and every plane-end pair U+nFFFE..=U+nFFFF) return #N/A.
+    if (0xD800..=0xDFFF).contains(&codepoint)
+        || (0xFDD0..=0xFDEF).contains(&codepoint)
+        || (codepoint & 0xFFFF) >= 0xFFFE
+    {
         return Err(WorksheetErrorCode::NA);
     }
     let scalar = char::from_u32(codepoint).ok_or(WorksheetErrorCode::Value)?;
@@ -688,5 +691,34 @@ mod tests {
         assert_eq!(lower(&t("ΑΣ")), t("ας"));
         assert_eq!(upper(&t("straße")), t("STRAßE"));
         assert_eq!(proper(&t("hello wORLD")), t("Hello World"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_228_unichar_rejects_all_66_unicode_noncharacters_as_na() {
+        // Excel 16.0.20625 (ww21, dc-j9k.228): all 66 Unicode noncharacters return #N/A.
+        let mut count = 0usize;
+        for cp in 0xFDD0_u32..=0xFDEF {
+            count += 1;
+            assert_eq!(unichar(cp as f64), Err(WorksheetErrorCode::NA), "U+{cp:04X}");
+        }
+        for plane in 0_u32..=0x10 {
+            for low in [0xFFFE_u32, 0xFFFF] {
+                let cp = (plane << 16) | low;
+                count += 1;
+                assert_eq!(unichar(cp as f64), Err(WorksheetErrorCode::NA), "U+{cp:04X}");
+            }
+            // Adjacent valid codepoint just below each plane's noncharacter pair succeeds.
+            let valid = (plane << 16) | 0xFFFD;
+            assert!(unichar(valid as f64).is_ok(), "U+{valid:04X} should be valid");
+        }
+        assert_eq!(count, 66);
+        assert!(unichar(0xFDCF as f64).is_ok());
+        assert!(unichar(0xFDF0 as f64).is_ok());
+        // Surrogates remain #N/A; out-of-range remains #VALUE!.
+        assert_eq!(unichar(0xD800 as f64), Err(WorksheetErrorCode::NA));
+        assert_eq!(unichar(0xDFFF as f64), Err(WorksheetErrorCode::NA));
+        assert_eq!(unichar(0.0), Err(WorksheetErrorCode::Value));
+        assert_eq!(unichar(0x110000 as f64), Err(WorksheetErrorCode::Value));
     }
 }
