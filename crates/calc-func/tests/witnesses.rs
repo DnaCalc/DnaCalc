@@ -896,3 +896,30 @@ fn seriessum_overflowing_exponent_returns_num() {
         );
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.637, IMPOWER sweep 00003021): when `|y| * ln(x)` overflows binary64
+/// (including to `-inf` for `0 < x < 1`), Excel treats the positive power `x^|y|` as `+inf`,
+/// yielding `0.0` (`1 / +inf`) for `y < 0` and `#NUM!` for `y > 0`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn power_log_product_overflow_returns_zero_for_negative_exp_and_num_for_positive() {
+    for (x, y) in [
+        ("0x0d10000000000000", "0xffa0000000000000"),
+        ("0x0510000000000000", "0xffa0000000000000"),
+        ("0x0d10000000000000", "0xff70000000000000"),
+    ] {
+        let args = [serde_json::json!(x), serde_json::json!(y)];
+        assert_eq!(
+            witness_call::calculate("POWER", &args, None, None, true),
+            "0x0000000000000000",
+            "{x} {y}"
+        );
+    }
+    // Positive exponent counterpart confirmed by IMPOWER sweep 00003021 (0.001, DBL_MAX):
+    let args = [
+        serde_json::json!("0x3f50624dd2f1a9fc"),
+        serde_json::json!("0x7fefffffffffffff"),
+    ];
+    assert_eq!(witness_call::calculate("IMPOWER", &args, None, None, true), "error:Num");
+    assert_eq!(witness_call::calculate("POWER", &args, None, None, true), "error:Num");
+}
