@@ -146,7 +146,7 @@ pub(crate) fn wrap(host: Arc<dyn HostServices>) -> Arc<dyn HostServices> {
         Some(active) => {
             let denied = active.mode.denied_capabilities();
             // The mounted facet applies authority per path and operation.
-            #[cfg(not(any(windows, target_arch = "wasm32")))]
+            #[cfg(not(windows))]
             let denied = if host.policy().windows_faithful && crate::files::current_host().is_some() {
                 denied.difference(CapabilitySet::of(&[Capability::FsRead, Capability::FsWrite]))
             } else {

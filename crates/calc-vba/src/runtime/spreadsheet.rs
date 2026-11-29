@@ -364,10 +364,7 @@ impl SpreadsheetHost {
         } else {
             None
         };
-        #[cfg(not(target_arch = "wasm32"))]
         let mounted_host = crate::files::current_host();
-        #[cfg(target_arch = "wasm32")]
-        let mounted_host = None;
         let has_mounted_files = mounted_host.is_some();
         let base = mounted_host.unwrap_or_else(|| {
             HostBuilder::new()

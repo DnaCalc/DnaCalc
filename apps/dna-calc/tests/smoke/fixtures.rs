@@ -361,6 +361,10 @@ pub(crate) fn paint_with_normal(kind: &str, family: &str, points: f64) -> Result
     )
 }
 
+pub(crate) fn path_persona_script() -> &'static str {
+    include_str!("path-persona-worker.js")
+}
+
 pub(crate) fn calculation_script() -> String {
     include_str!("recalc-worker.js")
         .replace(

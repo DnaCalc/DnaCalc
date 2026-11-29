@@ -16495,6 +16495,36 @@ pub(crate) const CALC_CASES: &[Case] = &[
         ],
         checks: &[Check::Text(cell!("A1"), "3")],
     },
+    Case {
+        name: "browser path persona: File menu reports truthful File System Access API capability and refuses when absent",
+        actions: &[Action::OpenDetails("file-menu")],
+        checks: &[
+            Check::Js(
+                "browser-fs-status matches native File System Access API availability",
+                r#"(() => {
+                    const el = document.querySelector('[data-dnacalc="browser-fs-status"]');
+                    if (!el) return false;
+                    const expected = typeof window.showOpenFilePicker === 'function'
+                        && typeof window.showSaveFilePicker === 'function'
+                        && typeof window.showDirectoryPicker === 'function';
+                    if (el.getAttribute('data-fsa-available') !== String(expected)) return false;
+                    if (!expected) {
+                        const btn = document.querySelector('[data-dnacalc="mount-open-file"]');
+                        if (!btn) return false;
+                        btn.click();
+                        const status = document.querySelector('[data-dnacalc="status"]')?.textContent || '';
+                        return status.includes('File System Access API is not available in this browser');
+                    }
+                    return el.textContent.includes('File System Access API session mounts are available');
+                })()"#,
+            ),
+        ],
+    },
+    Case {
+        name: "browser path persona: OPFS private C: drive persists and session mounts / Firefox refusal follow Excel (dc-8mc10)",
+        actions: &[Action::WorkerPathPersona],
+        checks: &[],
+    },
 ];
 
 /// The script that reads what one check looks at.
@@ -18125,8 +18155,15 @@ pub(crate) const CALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-formula-syntax",
         start: 897,
-        end: CALC_CASES.len(),
+        end: 898,
         core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "browser-path-persona",
+        start: 898,
+        end: CALC_CASES.len(),
+        core: 2,
         setup: &[],
     },
 ];

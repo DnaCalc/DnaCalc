@@ -10,7 +10,6 @@ mod descriptor;
 pub mod dialog;
 mod msforms_constants;
 pub mod events;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod files;
 mod invocation_model;
 pub mod office;
@@ -19,6 +18,7 @@ pub mod portability;
 mod projection;
 mod runtime;
 pub mod typelib_table;
+mod virtual_fs;
 pub use dialog::{DialogAnswer, DialogAnswers, DialogCall};
 pub use office::{
     OfficeModule, OfficeModuleKind, OfficeProject, OfficeReadLimits, OfficeReference,

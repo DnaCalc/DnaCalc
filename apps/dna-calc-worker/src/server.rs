@@ -131,6 +131,14 @@ pub struct Server {
     macro_policy: dna_calc_model::MacroPolicy,
     /// The bytes beside the intent being carried out (a picture's image, dc-zjsg.4).
     intent_bytes: Option<Vec<u8>>,
+    /// The web-wasm Windows path persona: OPFS private `C:` plus File System Access API mounts.
+    browser_fs: calc_host_vba::files::VirtualFileSystem,
+    /// Registered file-picker answers from browser File System Access API picks (dc-8mc10).
+    dialog_answers: calc_host_vba::DialogAnswers,
+    /// Whether any explicit browser file-picker answer or Cancel has been registered.
+    has_dialog_answers: bool,
+    /// Last reported pending session-mount write count, to avoid duplicate events.
+    reported_mount_writes: usize,
 }
 
 impl Default for Server {
@@ -382,11 +390,93 @@ mod mixed_range_tests {
     }
 }
 
+fn vba_run_outcome(
+    record: calc_host_vba::InvocationRecord,
+    current_directory: Option<String>,
+    mount_writes: u64,
+) -> wire::VbaRunOutcome {
+    use calc_host_vba::{DialogAnswer, Outcome as VbaInvOutcome, ProcedureResult};
+    let outcome = match record.outcome {
+        VbaInvOutcome::Success(value) => wire::VbaOutcome::Success {
+            value: match value {
+                ProcedureResult::Empty => None,
+                ProcedureResult::Bool(b) => Some(if b { "True" } else { "False" }.into()),
+                ProcedureResult::Number(n) => Some(n.to_string()),
+                ProcedureResult::Text(t) => Some(t),
+                ProcedureResult::Other(t) => Some(t),
+            },
+        },
+        VbaInvOutcome::RuntimeError {
+            number,
+            description,
+            ..
+        } => wire::VbaOutcome::RuntimeError {
+            number,
+            description,
+        },
+        VbaInvOutcome::NotAvailableHere {
+            member,
+            capability,
+            route,
+        } => wire::VbaOutcome::NotAvailableHere {
+            member,
+            capability: capability.key().to_owned(),
+            route: route.map(str::to_owned),
+        },
+        VbaInvOutcome::Refused {
+            member,
+            owner,
+            reason,
+        } => wire::VbaOutcome::Refused {
+            member,
+            owner,
+            reason,
+        },
+        VbaInvOutcome::NotCallable(reason) => wire::VbaOutcome::NotCallable(reason),
+        VbaInvOutcome::Failed(reason) => wire::VbaOutcome::Failed(reason),
+    };
+    let dialogs = record
+        .dialogs
+        .into_iter()
+        .map(|d| wire::VbaDialogRecord {
+            member: d.member.to_owned(),
+            prompt: d.prompt,
+            answer: d.answer.map(|a| match a {
+                DialogAnswer::Button(b) => b.to_string(),
+                DialogAnswer::Text(t) => t,
+                DialogAnswer::File(Some(p)) => p,
+                DialogAnswer::File(None) => "False".into(),
+            }),
+        })
+        .collect();
+    let denials = record
+        .denials
+        .into_iter()
+        .map(|d| wire::VbaDenialRecord {
+            capability: d.capability,
+            subject: d.subject,
+            layer: d.layer.to_owned(),
+        })
+        .collect();
+    wire::VbaRunOutcome {
+        entry: record.entry,
+        outcome,
+        dialogs,
+        denials,
+        current_directory,
+        mount_writes,
+    }
+}
+
 impl Server {
     /// A server over a new, empty workbook.
     pub fn new() -> Server {
         calc_chart_render::install();
-        let book = Workbook::new_blank();
+        let browser_fs = crate::browser_fs::memory_browser_fs();
+        let status = browser_fs.status();
+        let mut book = Workbook::new_blank();
+        book.set_default_file_path(Some(status.default_file_path));
+        book.set_current_directory(Some(status.current_directory));
         Server {
             workbook_observer: None,
             open_file_location: None,
@@ -422,7 +512,20 @@ impl Server {
             open_origin: Default::default(),
             macro_policy: dna_calc_model::MacroPolicy::default(),
             intent_bytes: None,
+            browser_fs,
+            dialog_answers: Default::default(),
+            has_dialog_answers: false,
+            reported_mount_writes: 0,
         }
+    }
+
+    /// Install the worker's OPFS-backed [`VirtualFileSystem`] once async startup finishes.
+    pub fn set_browser_fs(&mut self, fs: calc_host_vba::files::VirtualFileSystem) {
+        let status = fs.status();
+        self.browser_fs = fs;
+        self.reported_mount_writes = 0;
+        self.book.set_default_file_path(Some(status.default_file_path));
+        self.book.set_current_directory(Some(status.current_directory));
     }
 
     pub fn set_calculation_budget(&mut self, budget: calc_host::WorkBudget) {
@@ -1025,12 +1128,14 @@ impl Server {
                     source,
                     max_steps,
                 } => {
-                    self.book.load_vba_module(&name, &source, max_steps)?;
+                    let files = self.browser_fs.file_session();
+                    files.with(|| self.book.load_vba_module(&name, &source, max_steps))?;
                     self.collect();
                     Ok(self.done(true, None, 0.0))
                 }
                 Request::LoadVbaProject { modules, max_steps } => {
-                    self.book.load_vba_project(&modules, max_steps)?;
+                    let files = self.browser_fs.file_session();
+                    files.with(|| self.book.load_vba_project(&modules, max_steps))?;
                     self.collect();
                     Ok(self.done(true, None, 0.0))
                 }
@@ -1044,9 +1149,17 @@ impl Server {
                     } else {
                         crate::workbook::EnableMode::Person
                     };
-                    self.book
-                        .enable_macros_as(mode)
-                        .map_err(|refused| refused.to_string())?;
+                    let files = self.browser_fs.file_session();
+                    let result = files.with(|| {
+                        if self.has_dialog_answers {
+                            self.dialog_answers
+                                .capture(|| self.book.enable_macros_as(mode))
+                                .0
+                        } else {
+                            self.book.enable_macros_as(mode)
+                        }
+                    });
+                    result.map_err(|refused| refused.to_string())?;
                     self.collect();
                     Ok(self.done(true, None, 0.0))
                 }
@@ -1212,6 +1325,147 @@ impl Server {
                     let (name, file) = self.macro_files.pop_front().ok_or("No macro file is waiting")?;
                     out = Some(file);
                     Ok(Reply::MacroFile { name, remaining: self.macro_files.len() as u64 })
+                }
+                Request::BrowserPathPersona => {
+                    let status = self.browser_fs.status();
+                    Ok(Reply::BrowserPathPersona(wire::BrowserPathPersona {
+                        backing: status.backing,
+                        opfs_active: status.opfs_active,
+                        default_file_path: status.default_file_path,
+                        current_directory: status.current_directory,
+                        mounts: status
+                            .mounts
+                            .into_iter()
+                            .map(|m| wire::MountedPathInfo {
+                                mount_id: m.mount_id,
+                                windows_prefix: m.windows_prefix,
+                                host_prefix: m.host_prefix,
+                                access: match m.access {
+                                    calc_host_vba::files::WindowsMountAccess::Read => {
+                                        wire::MountAccess::Read
+                                    }
+                                    calc_host_vba::files::WindowsMountAccess::ReadWrite => {
+                                        wire::MountAccess::ReadWrite
+                                    }
+                                },
+                            })
+                            .collect(),
+                    }))
+                }
+                Request::MountSessionFiles {
+                    mount_id,
+                    label,
+                    access,
+                    files,
+                    workbook_file,
+                    dialog,
+                } => {
+                    let mode = match access {
+                        wire::MountAccess::Read => calc_host_vba::files::WindowsMountAccess::Read,
+                        wire::MountAccess::ReadWrite => {
+                            calc_host_vba::files::WindowsMountAccess::ReadWrite
+                        }
+                    };
+                    let entries = files
+                        .into_iter()
+                        .map(|f| (f.relative_path, f.bytes))
+                        .collect();
+                    let info = self
+                        .browser_fs
+                        .mount_session(mount_id, label.as_deref(), mode, entries)?;
+                    let host_join = |rel: &str| {
+                        let rel = rel.trim_start_matches(['/', '\\']).replace('\\', "/");
+                        format!("{}/{}", info.host_prefix, rel)
+                    };
+                    let mut picked_windows_path = None;
+                    if let Some(reg) = dialog {
+                        let table = match reg.kind {
+                            wire::FileDialogKind::Open => &mut self.dialog_answers.file_open,
+                            wire::FileDialogKind::Save => &mut self.dialog_answers.file_save,
+                        };
+                        match reg.picked_file {
+                            Some(rel) => {
+                                let host_path = host_join(&rel);
+                                let win = self
+                                    .browser_fs
+                                    .windows_path_for_host(std::path::Path::new(&host_path));
+                                picked_windows_path = win;
+                                table.insert(reg.title, Some(host_path));
+                            }
+                            None => {
+                                table.insert(reg.title, None);
+                            }
+                        }
+                        self.has_dialog_answers = true;
+                    }
+                    let mut workbook_windows_path = None;
+                    if let Some(wb_rel) = workbook_file {
+                        let host_path = host_join(&wb_rel);
+                        if let Some(win) = self
+                            .browser_fs
+                            .windows_path_for_host(std::path::Path::new(&host_path))
+                        {
+                            self.open_file_location = Some(win.clone());
+                            self.book.set_file_location(win.clone());
+                            workbook_windows_path = Some(win);
+                        }
+                    }
+                    Ok(Reply::SessionMounted {
+                        mount: wire::MountedPathInfo {
+                            mount_id: info.mount_id,
+                            windows_prefix: info.windows_prefix,
+                            host_prefix: info.host_prefix,
+                            access,
+                        },
+                        picked_windows_path,
+                        workbook_windows_path,
+                    })
+                }
+                Request::RegisterFileDialogCancel { kind, title } => {
+                    let table = match kind {
+                        wire::FileDialogKind::Open => &mut self.dialog_answers.file_open,
+                        wire::FileDialogKind::Save => &mut self.dialog_answers.file_save,
+                    };
+                    table.insert(title, None);
+                    self.has_dialog_answers = true;
+                    Ok(self.done(true, None, 0.0))
+                }
+                Request::ClearFileDialogAnswers => {
+                    self.dialog_answers = Default::default();
+                    self.has_dialog_answers = false;
+                    Ok(self.done(true, None, 0.0))
+                }
+                Request::TakeMountWrites => {
+                    let writes = self.browser_fs.take_mount_writes();
+                    self.reported_mount_writes = 0;
+                    Ok(Reply::MountWrites(
+                        writes
+                            .into_iter()
+                            .map(|w| wire::SessionMountWrite {
+                                mount_id: w.mount_id,
+                                relative_path: w.relative_path,
+                                bytes: w.bytes,
+                            })
+                            .collect(),
+                    ))
+                }
+                Request::CloseBrowserStorage => {
+                    self.browser_fs.close_backing();
+                    Ok(self.done(true, None, 0.0))
+                }
+                Request::RunVbaProcedure { procedure } => {
+                    let files = self.browser_fs.file_session();
+                    let answers = self.has_dialog_answers.then_some(&self.dialog_answers);
+                    let record =
+                        files.with(|| self.book.run_vba_procedure(&procedure, answers))?;
+                    self.collect();
+                    let current_directory = files.current_directory();
+                    let mount_writes = self.browser_fs.pending_mount_write_count() as u64;
+                    Ok(Reply::VbaRun(vba_run_outcome(
+                        record,
+                        current_directory,
+                        mount_writes,
+                    )))
                 }
                 Request::Intent(intent) => {
                     self.intent_bytes = bytes;
@@ -1797,10 +2051,21 @@ impl Server {
             return;
         };
         let by = self.macro_policy.trust_source();
-        match self
-            .book
-            .enable_macros_as(crate::workbook::EnableMode::Trusted { by, policy })
-        {
+        let files = self.browser_fs.file_session();
+        let result = files.with(|| {
+            if self.has_dialog_answers {
+                self.dialog_answers
+                    .capture(|| {
+                        self.book
+                            .enable_macros_as(crate::workbook::EnableMode::Trusted { by, policy })
+                    })
+                    .0
+            } else {
+                self.book
+                    .enable_macros_as(crate::workbook::EnableMode::Trusted { by, policy })
+            }
+        });
+        match result {
             Ok(()) | Err(crate::workbook::EnableRefused::NoProject) => self.collect(),
             Err(refused) => self
                 .book
@@ -1879,6 +2144,9 @@ impl Server {
     }
 
     fn install(&mut self, mut book: Workbook) {
+        let fs_status = self.browser_fs.status();
+        book.set_default_file_path(Some(fs_status.default_file_path));
+        book.set_current_directory(Some(fs_status.current_directory));
         if self.macro_policy.level() == dna_calc_model::MacroSecurity::Guarded {
             book.set_formula_policy(calc_host::FormulaPolicy::guarded());
         }
@@ -3864,6 +4132,7 @@ impl Server {
             Event::Calculation { .. }
             | Event::SaveReady { .. }
             | Event::MacroFiles { .. }
+            | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. } => true,
         });
     }
@@ -4193,6 +4462,14 @@ impl Server {
             let count = written.len() as u64;
             self.macro_files.extend(written);
             self.events.push(Event::MacroFiles { workbook: self.workbook, count });
+        }
+        let mount_writes = self.browser_fs.pending_mount_write_count();
+        if mount_writes > self.reported_mount_writes {
+            self.reported_mount_writes = mount_writes;
+            self.events.push(Event::MountWritesPending {
+                workbook: self.workbook,
+                count: mount_writes as u64,
+            });
         }
         let failures = self.book.take_workbook_event_failures();
         for (index, failure) in failures.failures.into_iter().enumerate() {
@@ -7076,6 +7353,7 @@ mod tile_tests {
                 Event::Calculation { .. }
                 | Event::SaveReady { .. }
                 | Event::MacroFiles { .. }
+                | Event::MountWritesPending { .. }
                 | Event::WorkbookEventFailed { .. } => {
                     unreachable!("projection helper removes owner controls")
                 }

@@ -61,7 +61,16 @@ fn post_event(event: Event) -> bool {
     true
 }
 
-/// Starts the worker: installs the message handler, then tells the page it is listening.
+#[cfg(target_arch = "wasm32")]
+fn make_worker_server() -> crate::server::Server {
+    let mut server = crate::server::Server::new();
+    server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
+    server.set_fetch_route(std::rc::Rc::new(BrowserFetch::default()));
+    server
+}
+
+/// Starts the worker: installs the message handler, opens the OPFS private C: drive
+/// synchronous access handle, then tells the page it is listening.
 pub fn start() {
     #[cfg(target_arch = "wasm32")]
     {
@@ -76,12 +85,34 @@ pub fn start() {
         let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(handle);
         scope().set_onmessage(Some(on_message.as_ref().unchecked_ref()));
         on_message.forget();
-        post(&message::started());
+        wasm_bindgen_futures::spawn_local(async {
+            let fs = crate::browser_fs::open_browser_fs_from_worker_url().await;
+            SERVER.with(|server| {
+                let mut server = server.borrow_mut();
+                let srv = server.get_or_insert_with(make_worker_server);
+                srv.set_browser_fs(fs);
+            });
+            let queued = EARLY_MESSAGES.with(|q| std::mem::take(&mut *q.borrow_mut()));
+            READY.with(|r| r.set(true));
+            post(&message::started());
+            for event in queued {
+                dispatch(event);
+            }
+        });
     }
 }
 
 #[cfg(target_arch = "wasm32")]
 fn handle(event: web_sys::MessageEvent) {
+    if !READY.with(|r| r.get()) {
+        EARLY_MESSAGES.with(|q| q.borrow_mut().push(event));
+        return;
+    }
+    dispatch(event);
+}
+
+#[cfg(target_arch = "wasm32")]
+fn dispatch(event: web_sys::MessageEvent) {
     let Some((text, bytes)) = dna_calc_protocol::unpack(event.data()) else {
         post(&message::failure(
             None,
@@ -91,12 +122,7 @@ fn handle(event: web_sys::MessageEvent) {
     };
     let (reply, out, events) = SERVER.with(|server| {
         let mut server = server.borrow_mut();
-        let server = server.get_or_insert_with(|| {
-            let mut server = crate::server::Server::new();
-            server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
-            server.set_fetch_route(std::rc::Rc::new(BrowserFetch::default()));
-            server
-        });
+        let server = server.get_or_insert_with(make_worker_server);
         let (reply, out) = crate::server::answer_text(server, &text, bytes);
         (reply, out, server.take_events())
     });
@@ -222,4 +248,6 @@ async fn fetch_url(url: &str) -> calc_func::FetchReply {
 thread_local! {
     static SERVER: std::cell::RefCell<Option<crate::server::Server>> = const { std::cell::RefCell::new(None) };
     static DRIVE_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static EARLY_MESSAGES: std::cell::RefCell<Vec<web_sys::MessageEvent>> = const { std::cell::RefCell::new(Vec::new()) };
 }

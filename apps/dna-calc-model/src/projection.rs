@@ -1191,6 +1191,147 @@ pub enum Request {
     },
     /// The oldest file a macro wrote (Chart.Export): [`Reply::MacroFile`], its bytes beside the reply.
     TakeMacroFile,
+    /// Query the web-wasm path persona state (OPFS backing, default directory, active mounts).
+    BrowserPathPersona,
+    /// Mount files or a folder picked through the browser File System Access API into the
+    /// worker's Windows path persona, optionally registering them as a picker answer.
+    MountSessionFiles {
+        mount_id: String,
+        #[serde(default)]
+        label: Option<String>,
+        access: MountAccess,
+        #[serde(default)]
+        files: Vec<SessionMountFile>,
+        #[serde(default)]
+        workbook_file: Option<String>,
+        #[serde(default)]
+        dialog: Option<FileDialogRegistration>,
+    },
+    /// Record an explicit Cancel answer for `Application.GetOpenFilename` / `GetSaveAsFilename`.
+    RegisterFileDialogCancel {
+        kind: FileDialogKind,
+        #[serde(default)]
+        title: String,
+    },
+    /// Clear registered browser file-dialog answers.
+    ClearFileDialogAnswers,
+    /// Drain pending writes/deletions made by macros into writable File System Access API mounts.
+    TakeMountWrites,
+    /// Flush and close the worker's OPFS synchronous access handle cleanly before shutdown.
+    CloseBrowserStorage,
+    /// Run a public VBA Sub or Function in the enabled workbook project through the command route.
+    RunVbaProcedure {
+        procedure: String,
+    },
+}
+
+/// Access mode for a browser session mount.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MountAccess {
+    Read,
+    ReadWrite,
+}
+
+/// One file materialized into a browser session mount.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionMountFile {
+    pub relative_path: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Which Excel file-picker method a browser pick answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FileDialogKind {
+    Open,
+    Save,
+}
+
+/// Registration of a picked file as the answer to `GetOpenFilename` / `GetSaveAsFilename`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileDialogRegistration {
+    pub kind: FileDialogKind,
+    #[serde(default)]
+    pub title: String,
+    pub picked_file: Option<String>,
+}
+
+/// Summary of one active mount in the browser path persona.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MountedPathInfo {
+    pub mount_id: String,
+    pub windows_prefix: String,
+    pub host_prefix: String,
+    pub access: MountAccess,
+}
+
+/// Snapshot of the worker's web-wasm path persona state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserPathPersona {
+    pub backing: String,
+    pub opfs_active: bool,
+    pub default_file_path: String,
+    pub current_directory: String,
+    pub mounts: Vec<MountedPathInfo>,
+}
+
+/// One file write or deletion made by VBA inside a writable session mount.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionMountWrite {
+    pub mount_id: String,
+    pub relative_path: String,
+    /// `Some(bytes)` for a created or updated file; `None` for a deleted file.
+    pub bytes: Option<Vec<u8>>,
+}
+
+/// Outcome of [`Request::RunVbaProcedure`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VbaOutcome {
+    Success {
+        value: Option<String>,
+    },
+    RuntimeError {
+        number: i32,
+        description: String,
+    },
+    NotAvailableHere {
+        member: String,
+        capability: String,
+        route: Option<String>,
+    },
+    Refused {
+        member: String,
+        owner: String,
+        reason: String,
+    },
+    NotCallable(String),
+    Failed(String),
+}
+
+/// One file/UI dialog reached during [`Request::RunVbaProcedure`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VbaDialogRecord {
+    pub member: String,
+    pub prompt: Option<String>,
+    pub answer: Option<String>,
+}
+
+/// One policy denial audited during [`Request::RunVbaProcedure`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VbaDenialRecord {
+    pub capability: String,
+    pub subject: String,
+    pub layer: String,
+}
+
+/// Full report of one [`Request::RunVbaProcedure`] execution.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VbaRunOutcome {
+    pub entry: String,
+    pub outcome: VbaOutcome,
+    pub dialogs: Vec<VbaDialogRecord>,
+    pub denials: Vec<VbaDenialRecord>,
+    pub current_directory: Option<String>,
+    pub mount_writes: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1225,6 +1366,12 @@ impl Request {
                 | Self::SaveCalculated
                 | Self::PollSave { .. }
                 | Self::TakeMacroFile
+                | Self::MountSessionFiles { .. }
+                | Self::RegisterFileDialogCancel { .. }
+                | Self::ClearFileDialogAnswers
+                | Self::TakeMountWrites
+                | Self::CloseBrowserStorage
+                | Self::RunVbaProcedure { .. }
                 | Self::Intent(_)
                 | Self::LoadVbaModule { .. }
                 | Self::LoadVbaProject { .. }
@@ -1814,6 +1961,18 @@ pub enum Reply {
         name: String,
         remaining: u64,
     },
+    /// Current state of the worker's web-wasm path persona (OPFS private drive and session mounts).
+    BrowserPathPersona(BrowserPathPersona),
+    /// Result of mounting File System Access API files/folder into the session mount table.
+    SessionMounted {
+        mount: MountedPathInfo,
+        picked_windows_path: Option<String>,
+        workbook_windows_path: Option<String>,
+    },
+    /// Pending writes/deletions in writable session mounts, drained for page-side handle flush.
+    MountWrites(Vec<SessionMountWrite>),
+    /// Outcome of [`Request::RunVbaProcedure`].
+    VbaRun(VbaRunOutcome),
 }
 
 /// One page of the ledger: how many formula cells its scope holds, how many the filter keeps,
@@ -2058,6 +2217,12 @@ pub enum Event {
     /// A macro wrote `count` more files (Chart.Export); the page takes them with
     /// [`Request::TakeMacroFile`] and offers each as a download.
     MacroFiles {
+        workbook: u64,
+        count: u64,
+    },
+    /// A macro mutated `count` files inside writable File System Access API session mounts;
+    /// the page drains them with [`Request::TakeMountWrites`] and flushes to its handles.
+    MountWritesPending {
         workbook: u64,
         count: u64,
     },

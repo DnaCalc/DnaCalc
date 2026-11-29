@@ -1568,3 +1568,317 @@ fn unsaved_workbook_cell_filename_returns_empty_for_both_reference_forms() {
         }
     }
 }
+
+/// dc-8mc10: the worker's browser path persona mounts private C: (OPFS sync handle in browser,
+/// in-memory sync backing store in portable tests) with Application.DefaultFilePath, CurDir,
+/// synchronous VBA file I/O, and Excel-style refusal on unanswered GetOpenFilename.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[allow(non_snake_case)]
+fn dc_8mc10__worker_path_persona_private_drive_and_picker_refusal() {
+    use dna_calc_worker::{
+        server::Server,
+        wire::{Reply, Request, VbaOutcome},
+    };
+
+    let module_src = "\
+Public Function CheckPrivateDrive() As String\n\
+    Dim f As Integer\n\
+    Dim lineText As String\n\
+    Dim dirHit As String\n\
+    Dim unmappedErr As Long\n\
+    Dim driveErr As Long\n\
+    f = FreeFile\n\
+    Open \"C:\\Users\\Browser\\Documents\\hello.txt\" For Output As #f\n\
+    Print #f, \"hello from opfs\"\n\
+    Close #f\n\
+    f = FreeFile\n\
+    Open \"C:\\Users\\Browser\\Documents\\hello.txt\" For Input As #f\n\
+    Line Input #f, lineText\n\
+    Close #f\n\
+    dirHit = Dir(\"C:\\Users\\Browser\\Documents\\*.txt\")\n\
+    On Error Resume Next\n\
+    Open \"Q:\\missing.txt\" For Input As #f\n\
+    unmappedErr = Err.Number\n\
+    Err.Clear\n\
+    ChDrive \"Q\"\n\
+    driveErr = Err.Number\n\
+    CheckPrivateDrive = Application.DefaultFilePath & \"|\" & Application.PathSeparator & \"|\" & CurDir & \"|\" & lineText & \"|\" & dirHit & \"|\" & CStr(unmappedErr) & \"|\" & CStr(driveErr)\n\
+End Function\n\
+Public Function UnansweredOpenPicker() As String\n\
+    On Error Resume Next\n\
+    Dim picked As Variant\n\
+    picked = Application.GetOpenFilename(\"Text,*.txt\", , \"Pick\")\n\
+    UnansweredOpenPicker = CStr(Err.Number)\n\
+End Function\n";
+    let bytes = vba_project::replace_sources(
+        LOCAL,
+        &[
+            ("Module1", module_src),
+            ("PrivateModule", "Option Private Module\n"),
+            ("Sheet1", ""),
+            ("ThisWorkbook", ""),
+        ],
+    );
+    let mut server = Server::new();
+    let Reply::BrowserPathPersona(persona) = server
+        .execute_current(Request::BrowserPathPersona, None)
+        .reply
+        .unwrap()
+    else {
+        panic!("expected BrowserPathPersona reply");
+    };
+    assert_eq!(persona.default_file_path, r"C:\Users\Browser\Documents");
+    assert_eq!(persona.current_directory, r"C:\Users\Browser\Documents");
+    assert_eq!(persona.mounts[0].windows_prefix, r"C:\");
+
+    server.set_open_origin(FileOrigin::Local);
+    let Reply::Done { outcome, .. } = server
+        .execute_current(Request::Open { name: "persona.xlsm".into() }, Some(bytes))
+        .reply
+        .unwrap()
+    else {
+        panic!("open did not return Done");
+    };
+    assert!(outcome.accepted, "{:?}", outcome.error);
+    let Reply::Done { outcome, .. } = server
+        .execute_current(Request::EnableMacros, None)
+        .reply
+        .unwrap()
+    else {
+        panic!("enable macros did not return Done");
+    };
+    assert!(outcome.accepted, "{:?}", outcome.error);
+
+    let Reply::VbaRun(run) = server
+        .execute_current(
+            Request::RunVbaProcedure {
+                procedure: "Module1.CheckPrivateDrive".into(),
+            },
+            None,
+        )
+        .reply
+        .unwrap()
+    else {
+        panic!("expected VbaRun reply");
+    };
+    assert_eq!(
+        run.outcome,
+        VbaOutcome::Success {
+            value: Some(
+                r"C:\Users\Browser\Documents|\|C:\Users\Browser\Documents|hello from opfs|hello.txt|76|68"
+                    .into()
+            )
+        },
+        "{run:?}"
+    );
+
+    // Firefox / no-picker path: even under On Error Resume Next, GetOpenFilename raises
+    // Excel error 1004 in VBA and surfaces NotAvailableHere(ui.filedialog) to the host.
+    let Reply::VbaRun(refused) = server
+        .execute_current(
+            Request::RunVbaProcedure {
+                procedure: "Module1.UnansweredOpenPicker".into(),
+            },
+            None,
+        )
+        .reply
+        .unwrap()
+    else {
+        panic!("expected VbaRun reply");
+    };
+    assert_eq!(
+        refused.outcome,
+        VbaOutcome::NotAvailableHere {
+            member: "_Application.GetOpenFilename".into(),
+            capability: "ui.filedialog".into(),
+            route: Some("DNA Calc desktop".into()),
+        },
+        "{refused:?}"
+    );
+}
+
+/// dc-8mc10: File System Access API session mounts reverse-map into Windows persona paths for
+/// Application.GetOpenFilename / GetSaveAsFilename, enforce read-only mounts (error 75), support
+/// Cancel -> False, and drain writable mount mutations for page handle flush.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[allow(non_snake_case)]
+fn dc_8mc10__session_mounts_reverse_map_pickers_and_writeback() {
+    use dna_calc_worker::{
+        server::Server,
+        wire::{
+            Event, FileDialogKind, FileDialogRegistration, MountAccess, Reply, Request,
+            SessionMountFile, VbaOutcome,
+        },
+    };
+
+    let module_src = "\
+Public Function PickRoundTrip() As String\n\
+    Dim openPath As Variant\n\
+    Dim cancelled As Variant\n\
+    Dim savePath As Variant\n\
+    Dim lineText As String\n\
+    Dim roErr As Long\n\
+    openPath = Application.GetOpenFilename(\"CSV,*.csv\", , \"Open Data\")\n\
+    cancelled = Application.GetOpenFilename(\"CSV,*.csv\", , \"Cancel Pick\")\n\
+    savePath = Application.GetSaveAsFilename(\"out.txt\", \"Text,*.txt\", , \"Save Output\")\n\
+    Open CStr(openPath) For Input As #1\n\
+    Line Input #1, lineText\n\
+    Close #1\n\
+    On Error Resume Next\n\
+    Open CStr(openPath) For Output As #2\n\
+    roErr = Err.Number\n\
+    Err.Clear\n\
+    On Error GoTo 0\n\
+    Open CStr(savePath) For Output As #3\n\
+    Print #3, lineText & \"|saved\"\n\
+    Close #3\n\
+    PickRoundTrip = CStr(openPath) & \"|\" & CStr(VarType(cancelled)) & \"|\" & CStr(cancelled) & \"|\" & CStr(savePath) & \"|\" & lineText & \"|\" & CStr(roErr) & \"|\" & ThisWorkbook.Path\n\
+End Function\n";
+    let bytes = vba_project::replace_sources(
+        LOCAL,
+        &[
+            ("Module1", module_src),
+            ("PrivateModule", "Option Private Module\n"),
+            ("Sheet1", ""),
+            ("ThisWorkbook", ""),
+        ],
+    );
+    let mut server = Server::new();
+    server.set_open_origin(FileOrigin::Local);
+    server
+        .execute_current(Request::Open { name: "pick.xlsm".into() }, Some(bytes))
+        .reply
+        .unwrap();
+
+    // Mount a workbook folder and picked open/save files.
+    let Reply::SessionMounted {
+        mount: ro_mount,
+        picked_windows_path,
+        workbook_windows_path,
+    } = server
+        .execute_current(
+            Request::MountSessionFiles {
+                mount_id: "fsa-open-1".into(),
+                label: None,
+                access: MountAccess::Read,
+                files: vec![SessionMountFile {
+                    relative_path: "data.csv".into(),
+                    bytes: b"alpha,42\r\n".to_vec(),
+                }],
+                workbook_file: Some("pick.xlsm".into()),
+                dialog: Some(FileDialogRegistration {
+                    kind: FileDialogKind::Open,
+                    title: "Open Data".into(),
+                    picked_file: Some("data.csv".into()),
+                }),
+            },
+            None,
+        )
+        .reply
+        .unwrap()
+    else {
+        panic!("expected SessionMounted");
+    };
+    assert_eq!(ro_mount.windows_prefix, r"C:\Users\Browser\Picked\1");
+    assert_eq!(
+        picked_windows_path.as_deref(),
+        Some(r"C:\Users\Browser\Picked\1\data.csv")
+    );
+    assert_eq!(
+        workbook_windows_path.as_deref(),
+        Some(r"C:\Users\Browser\Picked\1\pick.xlsm")
+    );
+
+    server
+        .execute_current(
+            Request::RegisterFileDialogCancel {
+                kind: FileDialogKind::Open,
+                title: "Cancel Pick".into(),
+            },
+            None,
+        )
+        .reply
+        .unwrap();
+
+    let Reply::SessionMounted {
+        mount: rw_mount,
+        picked_windows_path: save_win,
+        ..
+    } = server
+        .execute_current(
+            Request::MountSessionFiles {
+                mount_id: "fsa-save-1".into(),
+                label: None,
+                access: MountAccess::ReadWrite,
+                files: vec![SessionMountFile {
+                    relative_path: "out.txt".into(),
+                    bytes: Vec::new(),
+                }],
+                workbook_file: None,
+                dialog: Some(FileDialogRegistration {
+                    kind: FileDialogKind::Save,
+                    title: "Save Output".into(),
+                    picked_file: Some("out.txt".into()),
+                }),
+            },
+            None,
+        )
+        .reply
+        .unwrap()
+    else {
+        panic!("expected SessionMounted");
+    };
+    assert_eq!(rw_mount.windows_prefix, r"C:\Users\Browser\Picked\2");
+    assert_eq!(
+        save_win.as_deref(),
+        Some(r"C:\Users\Browser\Picked\2\out.txt")
+    );
+
+    server.execute_current(Request::EnableMacros, None).reply.unwrap();
+    server.take_events();
+
+    let Reply::VbaRun(run) = server
+        .execute_current(
+            Request::RunVbaProcedure {
+                procedure: "Module1.PickRoundTrip".into(),
+            },
+            None,
+        )
+        .reply
+        .unwrap()
+    else {
+        panic!("expected VbaRun");
+    };
+    assert_eq!(
+        run.outcome,
+        VbaOutcome::Success {
+            value: Some(
+                r"C:\Users\Browser\Picked\1\data.csv|11|False|C:\Users\Browser\Picked\2\out.txt|alpha,42|75|C:\Users\Browser\Picked\1"
+                    .into()
+            )
+        },
+        "{run:?}"
+    );
+    assert_eq!(run.mount_writes, 1);
+    assert!(
+        server
+            .take_events()
+            .iter()
+            .any(|e| matches!(e, Event::MountWritesPending { count: 1, .. })),
+        "expected MountWritesPending event"
+    );
+
+    let Reply::MountWrites(writes) = server
+        .execute_current(Request::TakeMountWrites, None)
+        .reply
+        .unwrap()
+    else {
+        panic!("expected MountWrites");
+    };
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].mount_id, "fsa-save-1");
+    assert_eq!(writes[0].relative_path, "out.txt");
+    assert_eq!(writes[0].bytes.as_deref(), Some(&b"alpha,42|saved\r\n"[..]));
+}

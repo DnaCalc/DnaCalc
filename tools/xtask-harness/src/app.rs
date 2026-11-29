@@ -1367,6 +1367,9 @@ pub enum Action {
     CapturePrintPdf(&'static str),
     /// Cell-boundary continuation in the bundled calculation worker, with an intervening Ping.
     WorkerCalculation,
+    /// Web-wasm path persona in the bundled calculation worker (OPFS private C:, File System Access
+    /// API session mounts in Chromium, OPFS-only + Excel-style refusal in Firefox, dc-8mc10).
+    WorkerPathPersona,
     /// A native wheel gesture, with observation of its completed scroll.
     ScrollGrid(i32, i32),
     /// A native wheel gesture over the grid while Control is held.
@@ -2110,6 +2113,11 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::WorkerCalculation => {
             let result = session.script(&calc_cases::fixtures::calculation_script())?;
             println!("{} WORKER finite calculation: {result}", app.label);
+            Ok(())
+        }
+        Action::WorkerPathPersona => {
+            let result = session.script(calc_cases::fixtures::path_persona_script())?;
+            println!("{} WORKER browser path persona: {result}", app.label);
             Ok(())
         }
         Action::FormulaLink(fragment) => {

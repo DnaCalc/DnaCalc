@@ -1,9 +1,16 @@
-//! The file facet a native workbook session supplies to its VBA project.
+//! The file facet a workbook session supplies to its VBA project (native mounts or web-wasm
+//! virtual/OPFS mounts).
 
-use calcvba_hal::{HalProfileId, HostServices, adapters::builder::HostBuilder};
+#[cfg(not(target_arch = "wasm32"))]
+use calcvba_hal::{HalProfileId, adapters::builder::HostBuilder};
+use calcvba_hal::HostServices;
 use calcvba_runtime::Variant;
 use std::{path::Path, sync::Arc};
 
+pub use crate::virtual_fs::{
+    MemoryBackingStore, SyncBackingStore, VirtualFileSystem, VirtualFsStatus, VirtualMountInfo,
+    VirtualMountWrite,
+};
 pub use calcvba_hal::model::{HostPolicy, WindowsMountAccess};
 
 scoped_tls_hkt::scoped_thread_local!(static FILES: for<'a> &'a FileSession);
@@ -15,6 +22,7 @@ pub struct FileSession {
 }
 
 impl FileSession {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(policy: HostPolicy) -> Self {
         let profile = if cfg!(windows) {
             HalProfileId::Windows
@@ -25,6 +33,14 @@ impl FileSession {
         };
         Self {
             host: HostBuilder::new().profile(profile).policy(policy).build(),
+            default_directory: None,
+        }
+    }
+
+    /// Wrap an already-built portable [`HostServices`] (such as [`VirtualFileSystem::host_services`]).
+    pub fn from_host(host: Arc<dyn HostServices>) -> Self {
+        Self {
+            host,
             default_directory: None,
         }
     }

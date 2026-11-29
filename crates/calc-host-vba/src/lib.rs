@@ -42,7 +42,6 @@ pub use command::{
     ProcedureKind, ProcedureResult,
 };
 pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall};
-#[cfg(not(target_arch = "wasm32"))]
 pub use calc_vba::files;
 mod command;
 mod book;
@@ -64,10 +63,7 @@ impl VbaAutomationHost {
     fn new() -> Self {
         Self {
             events_enabled: Cell::new(true),
-            #[cfg(not(target_arch = "wasm32"))]
             default_file_path: files::default_directory(),
-            #[cfg(target_arch = "wasm32")]
-            default_file_path: None,
             owner: Default::default(),
             files: Default::default(),
             view_requests: Default::default(),

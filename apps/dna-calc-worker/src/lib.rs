@@ -1,5 +1,6 @@
 //! Workbook worker composition and host projection adapters. The page does not link this crate.
 mod autofit;
+pub mod browser_fs;
 pub mod canvas;
 pub mod cells;
 mod custom_geometry;

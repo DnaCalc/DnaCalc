@@ -544,6 +544,39 @@ impl Workbook {
             self.session.dispatch(SkinIntent::Recalculate);
         }
     }
+    pub fn set_default_file_path(&mut self, directory: Option<String>) {
+        self.session.set_default_file_path(directory);
+    }
+    pub fn set_current_directory(&mut self, directory: Option<String>) {
+        self.session.set_current_directory(directory);
+    }
+    /// Run a public VBA Sub or Function in the enabled workbook project through the command route.
+    pub fn run_vba_procedure(
+        &mut self,
+        procedure: &str,
+        answers: Option<&calc_host_vba::DialogAnswers>,
+    ) -> Result<calc_host_vba::InvocationRecord, String> {
+        let Some(events) = self.macro_events.clone() else {
+            return Err("No VBA project is active for this workbook; enable macros first".into());
+        };
+        sample_browser_clock(&mut self.session);
+        let before = self.session.host().revision();
+        let record = match answers {
+            Some(answers) => {
+                events.run_procedure_with_dialog_answers(&mut self.session, procedure, &[], answers)
+            }
+            None => events.run_procedure(&mut self.session, procedure, &[]),
+        };
+        if self.session.host().revision() != before {
+            self.changed = true;
+            self.conditional.borrow_mut().clear();
+            self.display_metrics.borrow_mut().clear();
+            if self.session.calc_mode() != CalcMode::Manual {
+                self.session.dispatch(SkinIntent::Recalculate);
+            }
+        }
+        Ok(record)
+    }
     pub fn session(&self) -> &HostSession {
         &self.session
     }

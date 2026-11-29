@@ -7,6 +7,7 @@
 mod addins;
 pub mod app;
 pub mod atlas;
+pub mod browser_fs;
 pub mod canvas;
 pub mod cells;
 mod charts;

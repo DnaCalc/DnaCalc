@@ -610,7 +610,7 @@ impl Controller {
 
     /// Model submission owns identities, ordering and replacement checks; callbacks and the
     /// browser-authorised effects that consume receipts stay in this adapter.
-    fn send_command(
+    pub(crate) fn send_command(
         &self,
         request: Request,
         bytes: Option<Vec<u8>>,
@@ -764,6 +764,29 @@ impl Controller {
                         }
                     });
                 }
+            }
+            return;
+        }
+        if let Event::MountWritesPending { workbook, .. } = event {
+            if self.summary.with_untracked(|s| s.workbook) == workbook {
+                let controller = *self;
+                self.send_command(Request::TakeMountWrites, None, move |reply, _| {
+                    if let Ok(Reply::MountWrites(writes)) = reply
+                        && !writes.is_empty()
+                    {
+                        crate::browser_fs::flush_mount_writes(writes, move |result| match result {
+                            Ok(count) if count > 0 => controller.say(
+                                format!("Saved {count} file(s) back to mounted browser handles"),
+                                false,
+                            ),
+                            Ok(_) => {}
+                            Err(error) => controller.say(
+                                format!("Could not write back to mounted browser handle: {error}"),
+                                true,
+                            ),
+                        });
+                    }
+                });
             }
             return;
         }
@@ -947,6 +970,7 @@ impl Controller {
             Event::Calculation { .. }
             | Event::SaveReady { .. }
             | Event::MacroFiles { .. }
+            | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. } => {
                 unreachable!("owner controls are handled above")
             }
@@ -964,6 +988,7 @@ impl Controller {
             Event::Calculation { .. }
             | Event::SaveReady { .. }
             | Event::MacroFiles { .. }
+            | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. } => {
                 unreachable!("owner controls are handled above")
             }

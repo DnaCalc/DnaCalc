@@ -405,6 +405,52 @@ pub(crate) fn controls(
                 >
                     "Remove from personal templates"
                 </button>
+                <h3>"Browser file access"</h3>
+                <p
+                    data-dnacalc="browser-fs-status"
+                    data-fsa-available=move || crate::browser_fs::has_file_system_access_api().to_string()
+                >
+                    {crate::browser_fs::capability_summary()}
+                </p>
+                <button
+                    data-dnacalc="mount-open-file"
+                    on:click=move |_| {
+                        crate::browser_fs::pick_open_file(controller, String::new(), move |result| {
+                            match result {
+                                Ok(path) => controller.say(format!("Mounted file: {path}"), false),
+                                Err(err) => controller.say(err, true),
+                            }
+                        });
+                    }
+                >
+                    "Pick file for macros…"
+                </button>
+                <button
+                    data-dnacalc="mount-save-file"
+                    on:click=move |_| {
+                        crate::browser_fs::pick_save_file(controller, String::new(), None, move |result| {
+                            match result {
+                                Ok(path) => controller.say(format!("Mounted save target: {path}"), false),
+                                Err(err) => controller.say(err, true),
+                            }
+                        });
+                    }
+                >
+                    "Pick save file for macros…"
+                </button>
+                <button
+                    data-dnacalc="mount-folder"
+                    on:click=move |_| {
+                        crate::browser_fs::pick_directory(controller, move |result| {
+                            match result {
+                                Ok(path) => controller.say(format!("Mounted folder: {path}"), false),
+                                Err(err) => controller.say(err, true),
+                            }
+                        });
+                    }
+                >
+                    "Mount folder for macros…"
+                </button>
             </div>
         </details>
         <dialog
