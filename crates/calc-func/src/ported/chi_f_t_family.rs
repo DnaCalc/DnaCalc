@@ -142,33 +142,25 @@ pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Wo
     }
     let n = deg_freedom.trunc();
     use crate::ported::beta_gamma_stats_family::{
-        flush_subnormal, goldstein_initial_unit, large_shape_inverse_unit,
+        flush_subnormal, large_shape_inverse_unit,
     };
-    // At large degrees (n >= 5e10) Excel publishes 7-term Goldstein's starting value
-    // (Carbon cb20 / dc-j9k.71). The right tail negates the normal deviate of p itself,
-    // preserving small tails that would round away in 1 - p. The cubic uses the truncated degree.
-    if n >= 5e10 && p >= f64::MIN_POSITIVE {
-        if n >= 2.0_f64.powi(1000) {
-            use crate::ported::excel_numeric::excel_x87_mul;
-            let result = large_shape_inverse_unit(n);
-            // The overflow check at 1.1 times the stored starting value takes
-            // precedence over overflow in the density normalizer.
-            if !excel_x87_mul(1.1, result).is_finite() {
-                return Err(WorksheetErrorCode::Num);
-            }
-            if !excel_x87_mul(std::f64::consts::PI, n).is_finite() {
-                return Err(WorksheetErrorCode::Div0);
-            }
-            return Ok(result);
+    // At very large degrees (n >= 2^1000) the density normalizer or 1.1*start overflows before
+    // Halley can inspect it; below 2^1000 Excel flows straight through `gamma_halley_unit`,
+    // which returns Goldstein's starting value whenever the density at the start underflows
+    // to 0.0 and iterates (returning #NUM! on exhaustion, e.g. df = 5e10, p >= 1 - 1e-12)
+    // whenever that density is still normal (dc-j9k.653, dc-j9k.631).
+    if n >= 2.0_f64.powi(1000) && p >= f64::MIN_POSITIVE {
+        use crate::ported::excel_numeric::excel_x87_mul;
+        let result = large_shape_inverse_unit(n);
+        // The overflow check at 1.1 times the stored starting value takes
+        // precedence over overflow in the density normalizer.
+        if !excel_x87_mul(1.1, result).is_finite() {
+            return Err(WorksheetErrorCode::Num);
         }
-        let z = -crate::ported::normal_log_family::norm_s_inv_kernel(p)?;
-        let unit = goldstein_initial_unit(z, n * 0.5).ok_or(WorksheetErrorCode::Num)?;
-        let res = crate::ported::excel_numeric::excel_x87_mul(2.0, unit);
-        return if res.is_finite() {
-            Ok(flush_subnormal(res))
-        } else {
-            Err(WorksheetErrorCode::Num)
-        };
+        if !excel_x87_mul(std::f64::consts::PI, n).is_finite() {
+            return Err(WorksheetErrorCode::Div0);
+        }
+        return Ok(result);
     }
     let k = if n >= 1.0 { n } else { return Err(WorksheetErrorCode::Num) };
     if k == 1.0 {
