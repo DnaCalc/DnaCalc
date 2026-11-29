@@ -236,6 +236,28 @@ fn series_not_modelled(what: &str) -> Refusal {
     Refusal::NotModelled { owner: "dc-s2xup".into(), what: what.into() }
 }
 
+fn fill_plan(
+    host: &calc_host::HostState, from: GridArea, to: GridArea, down: bool, series: bool,
+) -> Result<calc_host::PastePlan, Refusal> {
+    prepare_paste_oriented(host, PasteSource::Fill { from, down, series }, to, PasteMode::All, false)
+        .map_err(|reason| Refusal::Excel { reason })
+}
+
+fn fill_axis(from: GridArea, to: GridArea) -> Result<bool, Refusal> {
+    let adjacent = |a: (u32, u32), b: (u32, u32)| a.1 + 1 == b.0 || b.1 + 1 == a.0;
+    let rows = |area: GridArea| (area.first().row(), area.last().row());
+    let columns = |area: GridArea| (area.first().column(), area.last().column());
+    if from.sheet() == to.sheet() {
+        if columns(from) == columns(to) && adjacent(rows(from), rows(to)) {
+            return Ok(true);
+        }
+        if rows(from) == rows(to) && adjacent(columns(from), columns(to)) {
+            return Ok(false);
+        }
+    }
+    Err(invalid("Fill Handle targets must adjoin the selected cells along one axis."))
+}
+
 fn selected_autofill(
     host: &calc_host::HostState,
     area: GridArea,
@@ -813,22 +835,26 @@ pub(crate) fn prepare(
                     let target = GridArea::new(destination.0, destination.1).expect("an ordered fill range");
                     let host = state.session.host();
                     let excel = |reason| Refusal::Excel { reason };
-                    let plan = prepare_paste_oriented(
-                        host,
-                        PasteSource::Fill {
-                            from,
-                            down: matches!(direction, FillDirection::Down | FillDirection::Up),
-                            series: false,
-                        },
-                        target,
-                        PasteMode::All,
-                        false,
-                    ).map_err(excel)?;
+                    let plan = fill_plan(host, from, target,
+                        matches!(direction, FillDirection::Down | FillDirection::Up), false)?;
                     areas.push(target);
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
                     }
                     edits.extend(plan.into_edits(host).map_err(excel)?);
+                }
+                ModelChange::ExtendFill { from, to } => {
+                    require_current_model(request, base.model)?;
+                    let from = grid_area(*from)?;
+                    let to = grid_area(*to)?;
+                    let down = fill_axis(from, to)?;
+                    let host = state.session.host();
+                    let plan = fill_plan(host, from, to, down, true)?;
+                    areas.push(to);
+                    if !ranges_with_metadata.contains(&to) {
+                        ranges_with_metadata.push(to);
+                    }
+                    edits.extend(plan.into_edits(host).map_err(|reason| Refusal::Excel { reason })?);
                 }
                 ModelChange::FillSeries { selected, options } => {
                     require_current_model(request, base.model)?;

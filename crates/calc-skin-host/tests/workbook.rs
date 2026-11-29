@@ -3965,6 +3965,30 @@ fn conditional_fill_reaches_blank_cells_and_refreshes_when_a_distant_input_chang
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fill_handle_uses_the_adjacent_seed_rectangle_and_undoes_once() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |column| Key(sheet.0, sheet.1, 2, column);
+    let stamp = || operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    let from = Area(at(2), at(3));
+    operator.commit(batch(1, vec![enter(at(2), "3"), enter(at(3), "5")])).unwrap();
+    let original = stamp();
+    assert!(matches!(operator.commit(revised(2, original, ModelChange::ExtendFill {
+        from,
+        to: Area(at(5), at(6)),
+    })), Err(Refusal::Invalid { .. })));
+    assert_eq!(stamp().model, original.model);
+
+    operator.commit(revised(3, original, ModelChange::ExtendFill { from, to: Area(at(1), at(1)) })).unwrap();
+    let cells = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(1), at(3))) })
+        .cells.into_iter().map(|cell| (cell.at, cell.text)).collect::<Vec<_>>();
+    assert_eq!(cells(), [(at(1), "1".into()), (at(2), "3".into()), (at(3), "5".into())]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(cells(), [(at(2), "3".into()), (at(3), "5".into())]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn fill_series_grows_across_a_row_and_stops_before_an_existing_cell() {
     let (host, sheet) = workbook();
     let operator = port(&host);

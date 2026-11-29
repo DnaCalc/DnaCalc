@@ -5027,6 +5027,69 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("navigation leaves the merge edit revision fixed", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    Case {
+        name: "Classic Fill Handle drag relocates formulas down and undoes once",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B4]", true)),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "5")),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "7")),
+            Action::Click("[data-cell=A4]"),
+            Action::Into("formula-bar", "9"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "9")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=A2*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "10")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Rendered("fill-handle", true)),
+            Action::Drag("fill-handle", "[data-cell=B4]"),
+            Action::Wait(Check::Text("[data-cell=B3]", "14")),
+            Action::Wait(Check::Text("[data-cell=B4]", "18")),
+            Action::Wait(Check::Js("the drag authored one model revision", "__dnaProbe().stamp.model === 5")),
+            Action::Click("[data-cell=B3]"),
+            Action::Wait(Check::Value("formula-bar", "=A3*2")),
+            Action::Click("[data-cell=B4]"),
+            Action::Wait(Check::Value("formula-bar", "=A4*2")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "10"),
+            Check::Text("[data-cell=B3]", ""),
+            Check::Text("[data-cell=B4]", ""),
+        ],
+    },
+    Case {
+        name: "Classic Fill Handle drag extends a two-cell linear seed across columns",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=E2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "5")),
+            Action::Drag("[data-cell=B2]", "[data-cell=C2]"),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Wait(Check::Rendered("fill-handle", true)),
+            Action::Drag("fill-handle", "[data-cell=E2]"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "3"),
+            Check::Text("[data-cell=C2]", "5"),
+            Check::Text("[data-cell=D2]", "7"),
+            Check::Text("[data-cell=E2]", "9"),
+            Check::Js("one fill produces one authored revision", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5954,7 +6017,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const MERGED_ENTER: usize = DIALOGS - 1;
+const HANDLE_SERIES: usize = DIALOGS - 1;
+const HANDLE_FORMULA: usize = HANDLE_SERIES - 1;
+const MERGED_ENTER: usize = HANDLE_FORMULA - 1;
 const MERGED_TAB: usize = MERGED_ENTER - 1;
 const FROZEN_CHART: usize = MERGED_TAB - 1;
 const OBJECT_ENTRY: usize = FROZEN_CHART - 1;
@@ -7088,6 +7153,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-merged-enter",
         start: MERGED_ENTER,
+        end: HANDLE_FORMULA,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle",
+        start: HANDLE_FORMULA,
+        end: HANDLE_SERIES,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-series",
+        start: HANDLE_SERIES,
         end: DIALOGS,
         core: 1,
         setup: &[],

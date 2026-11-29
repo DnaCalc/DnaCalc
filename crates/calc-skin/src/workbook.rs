@@ -673,6 +673,11 @@ pub enum ModelChange {
         selected: Area,
         direction: FillDirection,
     },
+    /// Extends selected seed cells into an adjoining area using the workbook's AutoFill behavior.
+    ExtendFill {
+        from: Area,
+        to: Area,
+    },
     FillSeries {
         selected: Area,
         options: FillSeriesOptions,

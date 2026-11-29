@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 
 mod autofit;
 mod axis_resize;
+mod fill_handle;
 mod objects;
 mod trace;
 
@@ -755,6 +756,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready"),
+        ViewCommand::new(view, "grid.fill-handle", "Fill Handle", &[], move |invocation| {
+            fill_handle::commit(session, invocation)
+        })
+        .when("mode:ready && writable"),
         select_bands("grid.select-rows", "Select entire rows", "Shift+Space", true),
         select_bands("grid.select-columns", "Select entire columns", "Ctrl+Space", false),
         ViewCommand::new(view, "grid.select-heading", "Select Worksheet from Header", &[], move |invocation| {
@@ -1120,7 +1125,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
 
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
-    axis_resize::cancel_active(session)
+    axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
 }
 
 pub fn mount(session: Session) -> impl IntoView {
@@ -1421,6 +1426,11 @@ fn worksheet(
     let worksheet_objects = editable.then(|| session.following::<query::Objects>());
     let chart_scroll = RwSignal::new((0, 0));
     let selected = Memo::new(move |_| selected_areas(session));
+    let fill_corner = Memo::new(move |_| editable.then(|| fill_handle::corner(session)).flatten());
+    let fill_preview = Memo::new(move |_| editable.then(|| fill_handle::preview(session)).flatten());
+    if editable {
+        on_cleanup(move || { fill_handle::cancel_active(session); });
+    }
     let inline_edit = Memo::new(move |_| {
         editable.then(|| session.edit()).flatten()
             .filter(|draft| draft.surface == EditSurface::Cell)
@@ -1792,6 +1802,10 @@ fn worksheet(
                                 }
                             >
                                 {entry}
+                                {move || (fill_corner.get() == Some(key)).then(|| fill_handle::handle(session))}
+                                {move || fill_preview.get().filter(|target| contains_cell(&[*target], key)).map(|_| {
+                                    view! { <span class="dna-fill-preview" data-dnacalc="fill-preview" aria-hidden="true"></span> }
+                                })}
                                 {move || (inline_edit.get() == Some(key)).then(|| {
                                     view! { <InlineCellEditor session=session mounted_editor=mounted_editor/> }.into_any()
                                 })}
