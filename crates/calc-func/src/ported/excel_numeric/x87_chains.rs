@@ -467,7 +467,8 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     // underflows into the binary64 subnormal range (`< DBL_MIN`, i.e. CDF < `E0 * DBL_MIN`),
     // Excel flushes it to 0.0 before scaling by E0 = 2/sqrt(pi).
     let raw = F::store(&F::mul(&F::mul(&t, &u, CW), &summ, CW), CW);
-    if raw.is_subnormal() {
+    // A stored product that rounds to 0.0 is below DBL_MIN too: keep the result monotone (nr3).
+    if raw.abs() < f64::MIN_POSITIVE {
         return 0.0;
     }
     F::store(&F::mul(&F::mul(&F::mul(&e0, &t, CW), &u, CW), &summ, CW), CW)

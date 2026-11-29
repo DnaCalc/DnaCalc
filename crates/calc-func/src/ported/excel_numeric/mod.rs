@@ -1451,4 +1451,16 @@ mod tests {
             assert_eq!(soft, native, "a={a} b={b} lam={lam}: soft={soft:#018x} native={native:#018x}");
         }
     }
+
+    /// dc-j9k.567 (review nr3): once `t*u*summ` falls below DBL_MIN the result must stay 0 as
+    /// lambda grows; a stored product that rounds to 0.0 used to fall through to 2^-1074.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_basym_underflow_is_monotone() {
+        let eps = 2.220_446_049_250_313e-16;
+        for lam in [2.72110981788201e6, 2.7211100831613326e6, 2.7211111442786246e6] {
+            let v = x87_chains::beta_basym::<Native>(1.0e10, 1.0e10, lam, eps);
+            assert_eq!(v.to_bits(), 0, "lam={lam}: {:#x}", v.to_bits());
+        }
+    }
 }
