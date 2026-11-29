@@ -864,3 +864,35 @@ fn rate_negative_half_period_seed_rows_match_excel() {
         assert_eq!(witness_call::calculate("RATE", &jargs, None, None, true), expected);
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.644): SERIESSUM returns #NUM! when the running exponent
+/// `n + k * m` overflows to +/-infinity before evaluating a term.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn seriessum_overflowing_exponent_returns_num() {
+    let coeffs = serde_json::json!([
+        ["0xc059000000000000"],
+        ["0x4076800000000000"],
+        ["0x54b249ad2594c37d"],
+        ["0x7fefffffffffffff"],
+        ["0x4340000000000000"],
+        ["0x3ff0000000000000"]
+    ]);
+    for (n, m) in [
+        ("0xbfb999999999999a", "0xffefffbfffffffff"),
+        ("0xbfb999999999999a", "0xffefffffffffffff"),
+        ("0xbfc999999999999a", "0xffefffffffffffff"),
+    ] {
+        let args = [
+            serde_json::json!("0x3ffffffffffffffe"),
+            serde_json::json!(n),
+            serde_json::json!(m),
+            coeffs.clone(),
+        ];
+        assert_eq!(
+            witness_call::calculate("SERIESSUM", &args, None, None, true),
+            "error:Num",
+            "{n} {m}"
+        );
+    }
+}
