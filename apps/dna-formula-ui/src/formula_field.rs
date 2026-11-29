@@ -498,6 +498,14 @@ impl FormulaAssist {
         }
     }
 
+    /// Include draft edits made by the owner in the field's undo history.
+    pub fn record_bound_edits(self) {
+        Effect::new(move |_| {
+            let text = self.text.get();
+            self.history.record(text, self.selection().1);
+        });
+    }
+
     /// Closes the popup and keeps it closed until the prefix changes.
     pub fn dismiss(self) {
         let prefix = self.popup.with_untracked(|popup| match popup {

@@ -3041,6 +3041,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic F2 switches the in-cell formula between Edit and Point",
         actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C2]", true)),
             Action::Click("[data-cell=C2]"),
             Action::Into("formula-bar", "7"),
             Action::Keys("formula-bar", "\u{e007}"),
@@ -3335,6 +3336,51 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=B1]", "42"),
             Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
             Check::Js("the accepted copy is one edit", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
+    Case {
+        name: "Classic F9 replaces the selected part of an in-cell formula draft",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=(2+3)*4"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e011}\u{e014}\u{e008}\u{e014}\u{e014}\u{e014}\u{e014}\u{e014}\u{e000}"),
+            Action::Wait(Check::Js("the expression is selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '(2+3)'")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e039}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=5*4")),
+            Action::Wait(Check::Js("evaluation keeps the literal selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '5'")),
+            Action::Wait(Check::Js("F9 does not author the draft", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=(2+3)*4")),
+            Action::Wait(Check::Js("Ctrl+Z only undoes the F9 replacement", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "20"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
+            Check::Js("Enter authors the draft once", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
+        name: "Classic F9 evaluates a formula-bar selection and Escape cancels the draft",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=2+3*4"),
+            Action::Keys("formula-bar", "\u{e011}\u{e014}\u{e014}\u{e014}\u{e008}\u{e014}\u{e014}\u{e014}\u{e000}"),
+            Action::Wait(Check::Js("the expression is selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '3*4'")),
+            Action::Keys("formula-bar", "\u{e039}"),
+            Action::Wait(Check::Value("formula-bar", "=2+12")),
+            Action::Wait(Check::Js("evaluation keeps the literal selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '12'")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Value("formula-bar", ""),
+            Check::Text("mode", "Ready"),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Js("F9 and Escape leave the workbook unchanged", "__dnaProbe().stamp.model === 0"),
         ],
     },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
@@ -4265,7 +4311,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const COPY_FORMULA_ABOVE: usize = DIALOGS - 1;
+const F9_SELECTION_BAR: usize = DIALOGS - 1;
+const F9_SELECTION: usize = F9_SELECTION_BAR - 1;
+const COPY_FORMULA_ABOVE: usize = F9_SELECTION - 1;
 const CURRENCY_DATE_TIME: usize = COPY_FORMULA_ABOVE - 1;
 const NUMBER_SHORTCUTS: usize = CURRENCY_DATE_TIME - 1;
 const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
@@ -4948,6 +4996,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-copy-formula-above",
         start: COPY_FORMULA_ABOVE,
+        end: F9_SELECTION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-f9-selection",
+        start: F9_SELECTION,
+        end: F9_SELECTION_BAR,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-f9-selection-bar",
+        start: F9_SELECTION_BAR,
         end: DIALOGS,
         core: 1,
         setup: &[],

@@ -710,6 +710,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("editing && writable")
         .in_editor(),
+        ViewCommand::new(view, "grid.evaluate-selection", "Evaluate formula selection", &["F9"], move |_| {
+            session.evaluate_draft_selection();
+            Ok(())
+        })
+        .when("editing && writable")
+        .in_editor(),
         ViewCommand::new(view, "grid.clear-and-edit", "Clear and edit the cell", &["Backspace"], move |_| {
             let at = session.active().ok_or("No cell is selected.")?;
             session.begin_edit(at, Some(String::new()));
@@ -746,6 +752,8 @@ fn InlineCellEditor(
         session.edit_text(text);
     });
     let assist = FormulaAssist::new(text);
+    assist.use_part_keymap();
+    assist.record_bound_edits();
     assist.enable_worksheet_pointing_while(
         move || session.edit().map_or((1, 1), |draft| (draft.at.2, draft.at.3)),
         Signal::derive(move || session.mode() == InputMode::Point),

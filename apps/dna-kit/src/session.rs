@@ -46,10 +46,10 @@ pub enum Focus {
     ActionField,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct EditorSelection {
     bounds: (usize, usize),
-    changed: bool,
+    place: Rc<dyn Fn((usize, usize))>,
 }
 
 struct Inner {
@@ -72,7 +72,7 @@ struct Inner {
     after_commit: RefCell<Option<Box<dyn FnOnce()>>>,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
     alt_tap: Cell<bool>,
-    editor_selection: Cell<Option<EditorSelection>>,
+    editor_selection: RefCell<Option<EditorSelection>>,
     /// The crash-recovery journal of this session, when the host gave it a store.
     journal: RefCell<Option<dna_skin_runtime::journal::Writer>>,
 }
@@ -141,7 +141,7 @@ impl Session {
                 after_commit: RefCell::new(None),
                 macro_view: RefCell::new(None),
                 alt_tap: Cell::new(false),
-                editor_selection: Cell::new(None),
+                editor_selection: RefCell::new(None),
                 journal: RefCell::new(None),
             })),
             stamp: RwSignal::new(0),
@@ -685,18 +685,50 @@ impl Session {
         let Some(text) = self.peek(|client| client.edit().map(|edit| edit.text.clone())) else {
             return;
         };
-        let inner = self.inner();
-        let selection = inner.editor_selection.get();
-        let (start, end) = selection.map_or_else(|| {
+        let selection = self.inner().editor_selection.borrow().clone();
+        let (start, end) = selection.as_ref().map_or_else(|| {
             let end = text.encode_utf16().count();
             (end, end)
         }, |selection| selection.bounds);
         if let Some((text, start, end)) = transform(&text, start, end) {
             self.edit_text(text);
-            if selection.is_some() {
-                inner.editor_selection.set(Some(EditorSelection { bounds: (start, end), changed: true }));
+            if let Some(selection) = selection {
+                (selection.place)((start, end));
             }
         }
+    }
+
+    /// Replace the selected part of the draft with a literal from the workbook's evaluator.
+    pub fn evaluate_draft_selection(self) {
+        let selection = self.inner().editor_selection.borrow().clone();
+        let Some((edit, selection)) = self.edit().zip(selection)
+            .filter(|(_, selection)| selection.bounds.0 < selection.bounds.1)
+        else {
+            self.refuse(Refusal::Invalid { reason: "Select the part of the formula to evaluate.".into() });
+            return;
+        };
+        let (start, end) = selection.bounds;
+        let view = self.view();
+        self.ask_once(query::EvaluateDraftPart {
+            at: edit.at, formula: edit.text.clone(), start, len: end - start,
+        }, move |result| {
+            if self.edit().as_ref() != Some(&edit) || self.view() != view || !matches!(self.seam(), Seam::Idle) {
+                return;
+            }
+            let answer = match result {
+                Ok(answer) => answer,
+                Err(reason) => return self.refuse(reason),
+            };
+            if self.stamp().is_none_or(|current| {
+                let evaluated = answer.stamp;
+                (current.workbook, current.model, current.calc) != (evaluated.workbook, evaluated.model, evaluated.calc)
+            }) {
+                return;
+            }
+            let (text, caret) = calc_skin::editor::replace_text(&edit.text, start, end, &answer.body.literal);
+            self.edit_text(text);
+            (selection.place)((start, caret));
+        });
     }
 
     pub fn extending_selection(self) -> bool {
@@ -1269,18 +1301,19 @@ impl Session {
         self.key_in_component(input, focus, None)
     }
 
-    /// Dispatch an editor key with the current selection and return any new selection the command requested.
+    /// Dispatch an editor key with the current selection and a way to place its replacement.
     pub fn key_from_editor(
         self,
         input: &KeyInput,
         component: Option<&str>,
         bounds: (usize, usize),
-    ) -> (bool, Option<(usize, usize)>) {
+        place: impl Fn((usize, usize)) + 'static,
+    ) -> bool {
         let inner = self.inner();
-        inner.editor_selection.set(Some(EditorSelection { bounds, changed: false }));
+        inner.editor_selection.replace(Some(EditorSelection { bounds, place: Rc::new(place) }));
         let handled = self.key_in_component(input, Focus::Editor, component);
-        let replacement = inner.editor_selection.take().filter(|selection| selection.changed);
-        (handled, replacement.map(|selection| selection.bounds))
+        inner.editor_selection.take();
+        handled
     }
 
     /// Resolve a key from a view's named keyboard component through the shared map.
