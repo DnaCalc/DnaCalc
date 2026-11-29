@@ -4403,6 +4403,48 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the heading selections leave the model at revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Ctrl+Click removes and restores a cell inside a selection",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=E5]", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=E5]"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::CtrlClick("[data-cell=C3]"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "false")),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=E5]", "aria-selected", "true")),
+            Action::CtrlClick("[data-cell=C3]"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=C3]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D3]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=E5]", "aria-selected", "true"),
+            Check::Attr("[data-cell=F5]", "aria-selected", "false"),
+            Check::Js("deselecting and adding the cell leaves revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Ctrl+Drag removes a rectangle from inside the selected area",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=E5]", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=E5]"),
+            Action::Wait(Check::Attr("[data-cell=D4]", "aria-selected", "true")),
+            Action::CtrlDrag("[data-cell=C3]", "[data-cell=D4]"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=C3]", "aria-selected", "false"),
+            Check::Attr("[data-cell=D3]", "aria-selected", "false"),
+            Check::Attr("[data-cell=C4]", "aria-selected", "false"),
+            Check::Attr("[data-cell=D4]", "aria-selected", "false"),
+            Check::Attr("[data-cell=C2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B3]", "aria-selected", "true"),
+            Check::Attr("[data-cell=E4]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D5]", "aria-selected", "true"),
+            Check::Value("name-box", "B2"),
+            Check::Js("dragging out an inner rectangle leaves revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5330,7 +5372,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const HEADER_SELECTION: usize = DIALOGS - 1;
+const DESELECT_DRAG: usize = DIALOGS - 1;
+const DESELECT_CLICK: usize = DESELECT_DRAG - 1;
+const HEADER_SELECTION: usize = DESELECT_CLICK - 1;
 const ROW_RESIZE: usize = HEADER_SELECTION - 1;
 const AXIS_RESIZE: usize = ROW_RESIZE - 1;
 const SELECT_EDITOR_TEXT: usize = AXIS_RESIZE - 1;
@@ -6301,6 +6345,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-header-selection",
         start: HEADER_SELECTION,
+        end: DESELECT_CLICK,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-deselect-click",
+        start: DESELECT_CLICK,
+        end: DESELECT_DRAG,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-deselect-drag",
+        start: DESELECT_DRAG,
         end: DIALOGS,
         core: 1,
         setup: &[],

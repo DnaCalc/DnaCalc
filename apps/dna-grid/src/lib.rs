@@ -46,6 +46,7 @@ struct AddSelection(RwSignal<Option<AdditionalRange>>);
 struct SelectionDrag {
     anchor: Key,
     previous: Option<Vec<Area>>,
+    subtract_from: Option<Key>,
 }
 
 /// The page of the sheet that holds `at`: the area the grid watches and draws.
@@ -245,6 +246,28 @@ fn select_areas(session: Session, active: Key, areas: Vec<Area>) {
     });
 }
 
+fn contains_cell(areas: &[Area], at: Key) -> bool {
+    at.cell().is_some_and(|cell| {
+        areas.iter().filter_map(|area| area.area()).any(|area| area.contains(cell))
+    })
+}
+
+fn subtract_selection(session: Session, active: Key, previous: &[Area], removed: Area) {
+    let Some(removed) = removed.area() else { return };
+    let remaining: Vec<Area> = previous.iter()
+        .filter_map(|area| area.area())
+        .flat_map(|area| area.subtract(removed))
+        .map(Area::of)
+        .collect();
+    let Some(first) = remaining.first() else {
+        // A worksheet always has an active cell. Preserve the original selection here.
+        select_areas(session, active, previous.to_vec());
+        return;
+    };
+    let active = if contains_cell(&remaining, active) { active } else { first.0 };
+    select_areas(session, active, remaining);
+}
+
 fn extend_selection(session: Session, at: Key) {
     session.local::<AddSelection>().0.set(None);
     let sheet = Sheet(at.0, at.1);
@@ -253,19 +276,15 @@ fn extend_selection(session: Session, at: Key) {
         _ => Vec::new(),
     };
     let added = Area(at, at);
-    let active = if !session.adding_selection()
-        && let Some(index) = areas.iter().position(|area| *area == added)
-        && areas.len() > 1
-    {
-        areas.remove(index);
-        areas[0].0
-    } else {
-        if !areas.iter().any(|area| area.area().is_some_and(|area| at.cell().is_some_and(|at| area.contains(at)))) {
-            areas.push(added);
+    if contains_cell(&areas, at) {
+        if !session.adding_selection() {
+            subtract_selection(session, session.active().unwrap_or(at), &areas, added);
+            return;
         }
-        at
-    };
-    select_areas(session, active, areas);
+    } else {
+        areas.push(added);
+    }
+    select_areas(session, at, areas);
 }
 
 fn add_selection_step(session: Session, active: Key, direction: Direction, layout: &GridMetrics, extend: bool) {
@@ -1412,9 +1431,16 @@ fn worksheet(
                                     }
                                     if !event.shift_key() && (modifier_add || session.adding_selection()) {
                                         session.local::<AddSelection>().0.set(None);
+                                        let previous = selected_areas(session);
+                                        let subtract_from = if modifier_add && contains_cell(&previous, key) {
+                                            session.active()
+                                        } else {
+                                            None
+                                        };
                                         dragging.set(Some(SelectionDrag {
                                             anchor: key,
-                                            previous: Some(selected_areas(session)),
+                                            previous: Some(previous),
+                                            subtract_from,
                                         }));
                                     } else {
                                         let anchor = if event.shift_key() || session.extending_selection() {
@@ -1422,7 +1448,7 @@ fn worksheet(
                                         } else {
                                             key
                                         };
-                                        dragging.set(Some(SelectionDrag { anchor, previous: None }));
+                                        dragging.set(Some(SelectionDrag { anchor, previous: None, subtract_from: None }));
                                     }
                                 }
                                 on:pointerenter=move |event: leptos::ev::PointerEvent| {
@@ -1438,7 +1464,10 @@ fn worksheet(
                                     if let Some(drag) = dragging.get_untracked() {
                                         if let Some(previous) = drag.previous {
                                             dragged_addition.set(true);
-                                            if let Some(areas) = add_disjoint_rectangle(session, previous, rectangle(drag.anchor, key)) {
+                                            let area = rectangle(drag.anchor, key);
+                                            if let Some(active) = drag.subtract_from {
+                                                subtract_selection(session, active, &previous, area);
+                                            } else if let Some(areas) = add_disjoint_rectangle(session, previous, area) {
                                                 select_areas(session, drag.anchor, areas);
                                             }
                                         } else {
