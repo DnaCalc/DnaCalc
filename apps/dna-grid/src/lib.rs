@@ -1086,19 +1086,45 @@ fn InlineCellEditor(
 
 fn select_heading(session: Session, args: &serde_json::Value) -> Result<(), String> {
     let at = session.active().ok_or("No worksheet cell is selected.")?;
-    let heading = serde_json::from_value::<Option<(bool, u32)>>(args.clone())
-        .map_err(|_| "Choose a worksheet heading.")?;
+    let (heading, action) = if args.is_null() {
+        (None, "replace".to_owned())
+    } else {
+        serde_json::from_value::<(Option<(bool, u32)>, String)>(args.clone())
+            .map_err(|_| "Choose a worksheet heading.")?
+    };
+    let extend = action == "extend";
     let (top, left, bottom, right) = match heading {
-        Some((true, row)) if (1..=LAST_ROW).contains(&row) => (row, 1, row, LAST_COLUMN),
-        Some((false, column)) if (1..=LAST_COLUMN).contains(&column) => (1, column, LAST_ROW, column),
-        None => (1, 1, LAST_ROW, LAST_COLUMN),
+        Some((true, row)) if (1..=LAST_ROW).contains(&row) => {
+            let anchor = if extend { at.2 } else { row };
+            (row.min(anchor), 1, row.max(anchor), LAST_COLUMN)
+        }
+        Some((false, column)) if (1..=LAST_COLUMN).contains(&column) => {
+            let anchor = if extend { at.3 } else { column };
+            (1, column.min(anchor), LAST_ROW, column.max(anchor))
+        }
+        None if action == "replace" => (1, 1, LAST_ROW, LAST_COLUMN),
         _ => return Err("Choose a worksheet heading.".into()),
     };
     let first = Key(at.0, at.1, top, left);
     let last = Key(at.0, at.1, bottom, right);
-    let active = if (top..=bottom).contains(&at.2) && (left..=right).contains(&at.3) { at } else { first };
+    let area = Area(first, last);
+    let active = if contains_cell(&[area], at) { at } else { first };
     session.local::<AddSelection>().0.set(None);
-    select_areas(session, active, vec![Area(first, last)]);
+    match action.as_str() {
+        "replace" | "extend" => select_areas(session, active, vec![area]),
+        "append" | "toggle" => {
+            let previous = selected_areas(session);
+            let span = area.area().expect("validated worksheet coordinates");
+            if action == "toggle" && previous.iter().filter_map(|area| area.area()).any(|area| {
+                area.contains(span.first()) && area.contains(span.last())
+            }) {
+                subtract_selection(session, at, &previous, area);
+            } else if let Some(areas) = add_disjoint_rectangle(session, previous, area) {
+                select_areas(session, active, areas);
+            }
+        }
+        _ => return Err("Choose how to select the worksheet heading.".into()),
+    }
     Ok(())
 }
 
@@ -1153,15 +1179,26 @@ fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Optio
     if targets_divider(event.target()) {
         return;
     }
-    if event.ctrl_key() || event.meta_key() || event.shift_key()
-        || session.adding_selection() || session.extending_selection()
-    {
-        refuse_selection(session, "Selecting worksheet headings with a selection modifier");
+    let toggle = event.ctrl_key() || event.meta_key();
+    let action = if toggle && event.shift_key() {
+        refuse_selection(session, "Selecting worksheet headings with Control and Shift together");
+        return;
+    } else if toggle {
+        "toggle"
+    } else if event.shift_key() || session.extending_selection() {
+        "extend"
+    } else if session.adding_selection() {
+        "append"
+    } else {
+        "replace"
+    };
+    if heading.is_none() && action != "replace" {
+        refuse_selection(session, "Selecting the worksheet corner with a selection modifier");
         return;
     }
     let _ = session.run(&Invocation {
         command: CommandId::new("grid.select-heading"),
-        args: serde_json::json!(heading),
+        args: serde_json::json!([heading, action]),
     });
 }
 

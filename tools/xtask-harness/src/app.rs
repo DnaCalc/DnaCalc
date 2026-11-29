@@ -1404,6 +1404,8 @@ pub enum Action {
     /// Two real clicks on a trailing row or column header boundary.
     DoubleClickEdge(&'static str, bool),
     CtrlClick(&'static str),
+    /// Click the element with Shift held.
+    ShiftClick(&'static str),
     /// Drag beyond the grid and hold, using real pointer actions.
     DragOutside(&'static str),
     /// An explicit discard decision when replacing a smoke fixture; clean work needs none.
@@ -2715,18 +2717,19 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             }],
         })).map(|_| ()),
         Action::Click(name) => act_click(app, session, name),
-        Action::CtrlClick(name) => {
+        Action::CtrlClick(name) | Action::ShiftClick(name) => {
+            let modifier = if matches!(action, Action::CtrlClick(_)) { "\u{E009}" } else { "\u{E008}" };
             if renderer::cell_rect(app, session, name)?.is_some() {
-                session.post("/actions",json!({"actions":[{"type":"key","id":"modifiers","actions":[{"type":"keyDown","value":"\u{E009}"}]}]}))?;
+                session.post("/actions",json!({"actions":[{"type":"key","id":"modifiers","actions":[{"type":"keyDown","value":modifier}]}]}))?;
                 let clicked = renderer::click_cell(app, session, name, false);
-                let released=session.post("/actions",json!({"actions":[{"type":"key","id":"modifiers","actions":[{"type":"keyUp","value":"\u{E009}"}]}]}));
+                let released=session.post("/actions",json!({"actions":[{"type":"key","id":"modifiers","actions":[{"type":"keyUp","value":modifier}]}]}));
                 clicked?;
                 released?;
                 return Ok(());
             }
             let element = session.element(&select(app, name))?;
             session.post("/actions",json!({"actions":[
-                {"type":"key","id":"modifiers","actions":[{"type":"keyDown","value":"\u{E009}"},{"type":"pause"},{"type":"pause"},{"type":"keyUp","value":"\u{E009}"}]},
+                {"type":"key","id":"modifiers","actions":[{"type":"keyDown","value":modifier},{"type":"pause"},{"type":"pause"},{"type":"keyUp","value":modifier}]},
                 {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},{"type":"pointerDown","button":0},{"type":"pointerUp","button":0},{"type":"pause"}]}
             ]}))?;
             Ok(())

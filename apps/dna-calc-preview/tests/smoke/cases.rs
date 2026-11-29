@@ -4475,6 +4475,52 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("cancelling the draft leaves model revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic heading Ctrl+Click toggles columns and Shift+Click extends them",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=D3]", true)),
+            Action::Click("[aria-label='Worksheet'] thead tr th:nth-child(3)"),
+            Action::Wait(Check::Attr("[data-cell=B10]", "aria-selected", "true")),
+            Action::CtrlClick("[aria-label='Worksheet'] thead tr th:nth-child(5)"),
+            Action::Wait(Check::Attr("[data-cell=D10]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "false")),
+            Action::CtrlClick("[aria-label='Worksheet'] thead tr th:nth-child(3)"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "false")),
+            Action::Wait(Check::Attr("[data-cell=D1]", "aria-selected", "true")),
+            Action::ShiftClick("[aria-label='Worksheet'] thead tr th:nth-child(7)"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=D1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=E1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=F10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=C3]", "aria-selected", "false"),
+            Check::Js("column header modifiers leave model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic heading Ctrl+Click toggles rows and Shift+Click extends them",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=D3]", true)),
+            Action::Click("[aria-rowindex='5'] th[scope='row']"),
+            Action::Wait(Check::Attr("[data-cell=D5]", "aria-selected", "true")),
+            Action::CtrlClick("[aria-rowindex='8'] th[scope='row']"),
+            Action::Wait(Check::Attr("[data-cell=D8]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=A6]", "aria-selected", "false")),
+            Action::CtrlClick("[aria-rowindex='5'] th[scope='row']"),
+            Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "false")),
+            Action::Wait(Check::Attr("[data-cell=A8]", "aria-selected", "true")),
+            Action::ShiftClick("[aria-rowindex='10'] th[scope='row']"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A8]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A9]", "aria-selected", "true"),
+            Check::Attr("[data-cell=F10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A5]", "aria-selected", "false"),
+            Check::Js("row header modifiers leave model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5402,7 +5448,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const POINT_HEADINGS: usize = DIALOGS - 1;
+const HEADING_ROWS: usize = DIALOGS - 1;
+const HEADING_COLUMNS: usize = HEADING_ROWS - 1;
+const POINT_HEADINGS: usize = HEADING_COLUMNS - 1;
 const DESELECT_DRAG: usize = POINT_HEADINGS - 1;
 const DESELECT_CLICK: usize = DESELECT_DRAG - 1;
 const HEADER_SELECTION: usize = DESELECT_CLICK - 1;
@@ -6397,6 +6445,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-headings",
         start: POINT_HEADINGS,
+        end: HEADING_COLUMNS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-column-heading-modifiers",
+        start: HEADING_COLUMNS,
+        end: HEADING_ROWS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-row-heading-modifiers",
+        start: HEADING_ROWS,
         end: DIALOGS,
         core: 1,
         setup: &[],
