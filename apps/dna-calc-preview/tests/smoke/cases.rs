@@ -3251,6 +3251,33 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the grid draft and formula-bar draft are the two commits", "__dnaProbe().stamp.model === 2"),
         ],
     },
+    Case {
+        name: "Classic number-format shortcuts retain the entry and support Undo",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "0.4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "0.4")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e009}\u{e008}%\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "40%")),
+            Action::Keys("grid", "\u{e009}\u{e008}!\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "0.40")),
+            Action::Keys("grid", "\u{e009}\u{e008}^\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "4.00E-01")),
+            Action::Keys("grid", "\u{e009}\u{e008}~\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "0.4")),
+            Action::Wait(Check::Js("each shortcut is one transaction", "__dnaProbe().stamp.model === 5")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "4.00E-01"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "literal"),
+            Check::Value("formula-bar", "0.4"),
+            Check::Value("name-box", "B2"),
+            Check::Js("Undo restores the prior format", "__dnaProbe().stamp.model === 6"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4179,7 +4206,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const STAGE_ENTRY: usize = DIALOGS - 1;
+const NUMBER_SHORTCUTS: usize = DIALOGS - 1;
+const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
@@ -4838,6 +4866,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-stage-entry",
         start: STAGE_ENTRY,
+        end: NUMBER_SHORTCUTS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-number-shortcuts",
+        start: NUMBER_SHORTCUTS,
         end: DIALOGS,
         core: 1,
         setup: &[],

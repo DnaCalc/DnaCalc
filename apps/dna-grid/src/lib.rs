@@ -451,6 +451,29 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable")
     };
+    let number_format = |id, label, chord, code: &'static str| {
+        ViewCommand::new(view, id, label, &[chord], move |_| {
+            let areas = selected_areas(session);
+            let stamp = session.stamp().filter(|_| !areas.is_empty())
+                .ok_or("Select worksheet cells to format.")?;
+            session.submit(Batch {
+                id: String::new(),
+                workbook: Some(stamp.workbook),
+                base: Some(stamp.model),
+                expects: Vec::new(),
+                selection_seq: None,
+                label: Some(label.into()),
+                changes: vec![Change::Model(ModelChange::FormatCells {
+                    areas,
+                    format: Box::new(calc_skin::CellFormatting {
+                        number_format: Some(code.into()),
+                        ..Default::default()
+                    }),
+                })],
+            });
+            Ok(())
+        }).when("mode:ready && writable")
+    };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
         navigation("grid.move-up", "Move up", "ArrowUp", Direction::Up, false, false),
@@ -492,6 +515,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         walk("grid.walk-up", "Commit and move up", "Shift+Enter", Walk::Up),
         walk("grid.walk-right", "Commit and move right", "Tab", Walk::Right),
         walk("grid.walk-left", "Commit and move left", "Shift+Tab", Walk::Left),
+        number_format("grid.format-general", "Apply General Format", "Ctrl+Shift+~", "General"),
+        number_format("grid.format-number", "Apply Number Format", "Ctrl+Shift+!", "#,##0.00"),
+        number_format("grid.format-percentage", "Apply Percentage Format", "Ctrl+Shift+%", "0%"),
+        number_format("grid.format-scientific", "Apply Scientific Format", "Ctrl+Shift+^", "0.00E+00"),
         ViewCommand::new(view, "grid.commit-selection", "Enter in Selection", &["Ctrl+Enter"], move |_| {
             tab_run.set_value(None);
             session.commit_edit_selection();
