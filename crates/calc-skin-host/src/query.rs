@@ -813,10 +813,11 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
     let at = projected.at();
     let (value, provenance) = shown_value(state, projected.value());
     let input = entry_text(projected.input());
-    let input = if matches!(
+    let formula = matches!(
         projected.input(),
         Some(calc_doc_model::CellInput::Formula(_))
-    ) {
+    );
+    let input = if formula {
         calc_formula_kernel::display::formula(&input)
     } else {
         input
@@ -853,6 +854,8 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
     WorkbookCell {
         at: Key::of(at),
         input,
+        showable_formula: formula
+            && !(host.sheet_contents_protected(at.sheet()) && host.style_formula_is_hidden(style)),
         shown: Shown {
             value: value.as_ref().map_or(RawValue::Blank, raw),
             provenance,
@@ -1535,6 +1538,7 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> Result<Value, Re
         frozen_rows: panes.map_or(0, |p| p.rows()),
         frozen_columns: panes.map_or(0, |p| p.columns()),
         zoom: view.as_ref().and_then(|v| v.zoom).unwrap_or(100),
+        show_formulas: view.as_ref().and_then(|v| v.show_formulas).unwrap_or(false),
         show_grid_lines: view.and_then(|v| v.show_grid_lines),
         auto_filter_areas: definitions.auto_filter(id).into_iter().chain(
             tables.filter_map(|table| table.filter.as_ref())

@@ -3915,6 +3915,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("column selection leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Show Formulas switches the worksheet display through Ctrl+grave and the Formulas key tip",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=SUM(1,2)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Js("record the normal column width", "(window.classicNormalColumnWidth = document.querySelector('[data-cell=B2]').getBoundingClientRect().width, window.classicNormalColumnWidth > 0)")),
+            Action::KeyChord("\u{e009}", "`"),
+            Action::Wait(Check::Text("[data-cell=B2]", "=SUM(1,2)")),
+            Action::Wait(Check::Js("Show Formulas widens the column", "document.querySelector('[data-cell=B2]').getBoundingClientRect().width > window.classicNormalColumnWidth")),
+            Action::Keys("grid", "\u{e03a}mh"),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+        ],
+        checks: &[
+            Check::Rendered("[data-cell=B2].dna-active", true),
+            Check::Js("the view restores the normal width", "document.querySelector('[data-cell=B2]').getBoundingClientRect().width === window.classicNormalColumnWidth"),
+            Check::Js("the view changes leave the formula edit as the only model write", "__dnaProbe().stamp.model === 1 && __dnaProbe().stamp.view === 2"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -4842,7 +4864,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const COLUMN_SPACE: usize = DIALOGS - 2;
+const SHOW_FORMULAS: usize = DIALOGS - 1;
+const COLUMN_SPACE: usize = SHOW_FORMULAS - 2;
 const HOME_CLEAR: usize = COLUMN_SPACE - 1;
 const HOME_AXIS: usize = HOME_CLEAR - 1;
 const SHEET_KEYS: usize = HOME_AXIS - 1;
@@ -5701,8 +5724,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-column-space",
         start: COLUMN_SPACE,
-        end: DIALOGS,
+        end: SHOW_FORMULAS,
         core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-show-formulas",
+        start: SHOW_FORMULAS,
+        end: DIALOGS,
+        core: 1,
         setup: &[],
     },
     CaseGroup {

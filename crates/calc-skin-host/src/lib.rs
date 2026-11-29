@@ -1026,12 +1026,16 @@ impl WorkbookPort for Connection {
             Operation::Revert(_) => {
                 return Err(unavailable("dc-zh096", "Reverting an earlier edit"));
             }
-            Operation::ToggleGridlines { workbook, sheet } => {
+            Operation::ToggleGridlines { workbook, sheet } | Operation::ToggleFormulas { workbook, sheet } => {
                 self.check_write(&state)?;
                 if workbook != before.workbook {
                     return Err(Refusal::StaleSelection);
                 }
-                state.session.toggle_gridlines(sheet.id()).map_err(batch::refusal)?;
+                if matches!(operation, Operation::ToggleFormulas { .. }) {
+                    state.session.toggle_formulas(sheet.id()).map_err(batch::refusal)?;
+                } else {
+                    state.session.toggle_gridlines(sheet.id()).map_err(batch::refusal)?;
+                }
                 return Ok(state.stamp());
             }
             Operation::ToggleFreezePanes { workbook, at, off_origin }

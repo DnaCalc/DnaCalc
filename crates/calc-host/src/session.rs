@@ -527,6 +527,13 @@ impl HostSession {
         Ok(())
     }
 
+    /// Toggle how the worksheet displays authored formulas.
+    pub fn toggle_formulas(&mut self, sheet: SheetId) -> Result<(), IntentError> {
+        let view = self.host.sheet_view(sheet).ok_or(IntentError::UnknownSheet(sheet))?;
+        self.host.set_sheet_formulas(sheet, !view.show_formulas.unwrap_or(false));
+        Ok(())
+    }
+
     /// Replaces callable registrations and notifies affected projection subscribers.
     pub fn set_user_functions(&mut self, functions: calc_fml::CallableTable) {
         self.host.set_user_functions(functions);

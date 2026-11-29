@@ -825,6 +825,17 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.toggle-formulas", "Show Formulas", &["Ctrl+`"], move |_| {
+            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+                return Err("No worksheet is selected.".into());
+            };
+            session.operate(Operation::ToggleFormulas {
+                workbook: stamp.workbook,
+                sheet: Sheet(at.0, at.1),
+            }, None);
+            Ok(())
+        })
+        .when("mode:ready && writable"),
         freeze("grid.freeze-panes", "Freeze or Unfreeze Panes", None),
         freeze("grid.freeze-top-row", "Freeze Top Row", Some(FreezeBand::TopRow)),
         freeze("grid.freeze-first-column", "Freeze First Column", Some(FreezeBand::FirstColumn)),
@@ -1117,8 +1128,11 @@ fn worksheet(
                 };
                 let window = window.body;
                 let hide_gridlines = geometry.as_ref().is_some_and(|g| g.show_grid_lines == Some(false));
+                let show_formulas = geometry.as_ref().is_some_and(|g| g.show_formulas);
                 let layout = geometry.as_ref().map(|g| worksheet_metrics(g).scaled(f64::from(g.zoom) / 100.))
                     .unwrap_or_default();
+                let column_scale = if show_formulas { 2.0 } else { 1.0 };
+                let column_width = |column| layout.width(column) * column_scale;
                 let cells: BTreeMap<_, _> = window.cells.iter().map(|cell| (cell.at, cell)).collect();
                 let columns: Vec<_> = column_bands.into_iter().flat_map(|(a, b)| a..=b)
                     .filter(|&column| layout.width(column) > 0.).collect();
@@ -1129,17 +1143,18 @@ fn worksheet(
                     .then(|| layout.visible_col(frozen_columns, false, frozen_columns));
                 let pixels = |dimension| format!("{dimension}px");
                 let pinned_left = |column| (column <= frozen_columns)
-                    .then(|| pixels(layout.header_w + layout.col_start(column)));
-                let table_width = paned.then(|| pixels(layout.header_w + columns.iter()
-                    .map(|&column| layout.width(column)).sum::<f64>()));
-                let column_widths = paned.then(|| {
+                    .then(|| pixels(layout.header_w + layout.col_start(column) * column_scale));
+                let explicit_widths = paned || show_formulas;
+                let table_width = explicit_widths.then(|| pixels(layout.header_w + columns.iter()
+                    .map(|&column| column_width(column)).sum::<f64>()));
+                let column_widths = explicit_widths.then(|| {
                     let widths = columns.iter().map(|&column| {
-                        view! { <col style:width=pixels(layout.width(column))/> }
+                        view! { <col style:width=pixels(column_width(column))/> }
                     }).collect_view();
                     view! { <colgroup><col style:width=pixels(layout.header_w)/>{widths}</colgroup> }
                 });
                 let headings = columns.iter().copied().map(|column| {
-                    view! { <th scope="col" style:width=pixels(layout.width(column))
+                    view! { <th scope="col" style:width=pixels(column_width(column))
                         class:dna-frozen-column=column <= frozen_columns
                         class:dna-frozen-column-edge=Some(column) == pane_column_edge
                         style:inset-inline-start=pinned_left(column)>{address::column_letters(column)}</th> }
@@ -1152,9 +1167,11 @@ fn worksheet(
                     let contents = columns.iter().copied().map(|column| {
                         let key = Key(first.0, first.1, row, column);
                         let cell = cells.get(&key).copied();
-                        let text = cell.map(|cell| cell.text.clone()).unwrap_or_default();
+                        let displays_formula = show_formulas && cell.is_some_and(|cell| cell.showable_formula);
+                        let text = cell.map(|cell| if displays_formula { &cell.input } else { &cell.text })
+                            .cloned().unwrap_or_default();
                         let wrap = cell.is_some_and(|cell| {
-                            cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_))
+                            cell.wrap_text && (displays_formula || matches!(cell.shown.value, RawValue::Text(_)))
                         });
                         let entry = if wrap {
                             view! {
@@ -1180,8 +1197,8 @@ fn worksheet(
                                     .is_some_and(|before| before.borders.right.is_some());
                             !painted
                         });
-                        let number = cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Number { .. }));
-                        let error = cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
+                        let number = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Number { .. }));
+                        let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
                         let filter_header = geometry.as_ref().is_some_and(|geometry| {
                             geometry.auto_filter_areas.iter().any(|Area(first, last)| {
                                 row == first.2 && (first.3..=last.3).contains(&column)
@@ -1333,7 +1350,8 @@ fn worksheet(
                 }).collect_view();
                 view! {
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
-                        class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned style:width=table_width
+                        class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned
+                        class:dna-sheet-show-formulas=show_formulas style:width=table_width
                         data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>
                         {column_widths}

@@ -368,15 +368,18 @@ impl WorkbookAutomation {
                 }
                 return Ok(AutoValue::Empty);
             }
-            "DisplayGridlines" => {
+            "DisplayGridlines" | "DisplayFormulas" => {
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 return self.with_write(|session| {
-                    session.host.set_sheet_grid_lines(sheet, on);
+                    if member == "DisplayGridlines" {
+                        session.host.set_sheet_grid_lines(sheet, on);
+                    } else {
+                        session.host.set_sheet_formulas(sheet, on);
+                    }
                     Ok(AutoValue::Empty)
                 });
             }
             "DisplayHeadings"
-            | "DisplayFormulas"
             | "DisplayZeros"
             | "DisplayOutline" => {
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
@@ -384,7 +387,6 @@ impl WorkbookAutomation {
                     let entry = session.host.sheet_view_overrides.entry(sheet).or_default();
                     match member {
                         "DisplayHeadings" => entry.show_row_col_headers = Some(on),
-                        "DisplayFormulas" => entry.show_formulas = Some(on),
                         "DisplayZeros" => entry.show_zeros = Some(on),
                         "DisplayOutline" => entry.show_outline_symbols = Some(on),
                         _ => unreachable!(),

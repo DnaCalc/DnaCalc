@@ -34,6 +34,11 @@ impl HostState {
     pub fn style_is_locked(&self, style: u32) -> bool {
         crate::automation::style_locked(self, style)
     }
+
+    /// The effective Excel cell style's Hidden property for formulas.
+    pub fn style_formula_is_hidden(&self, style: u32) -> bool {
+        crate::automation::style_formula_hidden(self, style)
+    }
 }
 
 /// Prepare an intent to append a prose or calculation link to the notebook.

@@ -290,3 +290,27 @@ fn a_replay_that_cannot_continue_stops_and_says_how_far_it_got() {
     assert_eq!(Recovered::read(&store.text(Slot::Current).unwrap()).unwrap().entries.len(), 1);
     assert_eq!(store.text(Slot::Recovered), None);
 }
+
+/// Native-only: replays the worksheet's display change through the shell journal.
+#[test]
+fn classic_recovers_show_formulas_with_the_worksheet() {
+    let store = Rc::new(MemoryStore::default());
+    let original = started(&store);
+    enter(&original, 2, 2, "=1+2");
+    let before = original.session.stamp().unwrap();
+
+    assert!(original.press("Ctrl+`", dna_kit::Focus::Stage));
+    let after = original.session.stamp().unwrap();
+    assert_eq!(after.model, before.model);
+    assert_ne!(after.view, before.view);
+    let bytes = saved(&original);
+    drop(original);
+
+    let restored = started(&store);
+    restored.session.command(recovery::RESTORE).unwrap();
+    restored.settle();
+    assert_eq!(saved(&restored), bytes);
+    assert_eq!(restored.shown(restored.at(2, 2)), "3");
+    let stamp = restored.session.stamp().unwrap();
+    assert_eq!((stamp.model, stamp.view), (after.model, after.view));
+}

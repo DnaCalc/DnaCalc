@@ -415,6 +415,8 @@ pub struct WorksheetGeometry {
     pub frozen_columns: u32,
     pub zoom: u16,
     pub show_grid_lines: Option<bool>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub show_formulas: bool,
     #[serde(default)]
     pub auto_filter_areas: Vec<Area>,
     /// Each table's full rectangle and its data body, excluding headers and totals.
@@ -445,6 +447,9 @@ pub struct SpillBlocker {
 pub struct WorkbookCell {
     pub at: Key,
     pub input: String,
+    /// The input is a formula eligible for the worksheet's Show Formulas mode.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub showable_formula: bool,
     pub shown: Shown<crate::RawValue>,
     pub text: String,
     pub spill: Option<SpillExtent>,
@@ -1233,6 +1238,7 @@ pub enum Operation {
     CalculateObserved,
     CancelCalculation,
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },
+    ToggleFormulas { workbook: WorkbookId, sheet: Sheet },
     /// Freeze the leading bands before the confirmed active cell, or unfreeze the sheet.
     ToggleFreezePanes {
         workbook: WorkbookId,

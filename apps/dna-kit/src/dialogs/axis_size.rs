@@ -208,6 +208,7 @@ mod tests {
             frozen_columns: 0,
             zoom: 100,
             show_grid_lines: None,
+            show_formulas: false,
             auto_filter_areas: Vec::new(),
             table_bounds: Vec::new(),
         }

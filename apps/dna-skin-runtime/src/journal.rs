@@ -156,6 +156,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::CalculateRebuild
         | Operation::CalculateObserved
         | Operation::ToggleGridlines { .. }
+        | Operation::ToggleFormulas { .. }
         | Operation::ToggleFreezePanes { .. }
         | Operation::FreezeLeadingBand { .. }
         | Operation::CopyCells { .. } => true,
@@ -380,6 +381,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         | Operation::CalculateObserved => "Calculate",
         Operation::CancelCalculation => "Cancel calculation",
         Operation::ToggleGridlines { .. } => "Gridlines",
+        Operation::ToggleFormulas { .. } => "Show Formulas",
         Operation::ToggleFreezePanes { .. } | Operation::FreezeLeadingBand { .. } => "Freeze Panes",
         Operation::CopyCells { .. } => "Copy",
         Operation::PinBaseline { .. } => "Baseline",
@@ -487,6 +489,7 @@ impl Recovered {
                 Step::Run(mut operation) => {
                     match &mut operation {
                         Operation::ToggleGridlines { workbook, .. }
+                        | Operation::ToggleFormulas { workbook, .. }
                         | Operation::ToggleFreezePanes { workbook, .. }
                         | Operation::FreezeLeadingBand { workbook, .. }
                         | Operation::CopyCells { workbook, .. } => *workbook = rebase(*workbook),

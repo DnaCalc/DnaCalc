@@ -456,6 +456,107 @@ fn classic_gridlines_key_tip_persists_as_a_worksheet_view() {
     );
 }
 
+/// Native-only: drives both Show Formulas shortcuts through the workbook service.
+#[test]
+fn classic_show_formulas_is_a_worksheet_view_change() {
+    let page = Page::open();
+    let session = page.session;
+    let at = page.at(2, 2);
+    session.select_cell(at);
+    page.settle();
+    session.begin_edit(at, Some("=1+2".into()));
+    session.commit_edit();
+    page.settle();
+    assert_eq!(page.shown(at), "3");
+    let before = session.stamp().unwrap();
+
+    assert!(page.press("Ctrl+`", Focus::Stage));
+    let after = session.stamp().unwrap();
+    assert_eq!(after.model, before.model);
+    assert_eq!(after.view.0, before.view.0 + 1);
+    assert_eq!(session.active(), Some(at));
+    assert_eq!(page.shown(at), "3");
+    let bytes = page.host.with_session(SelectionCause::Open, |book| {
+        assert_eq!(book.host().sheet_view(page.sheet.id()).unwrap().show_formulas, Some(true));
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+
+    for key in ["F10", "m", "h"] {
+        assert!(page.press(key, Focus::Stage));
+    }
+    let back = session.stamp().unwrap();
+    assert_eq!(back.model, before.model);
+    assert_eq!(back.view.0, before.view.0 + 2);
+    assert_eq!(session.active(), Some(at));
+    assert_eq!(page.host.with_session(SelectionCause::Open, |book| {
+        book.host().sheet_view(page.sheet.id()).unwrap().show_formulas
+    }), Some(false));
+
+    session.open("Show Formulas.xlsx".into(), bytes);
+    page.settle();
+    let active = session.active().unwrap();
+    let sheet = Sheet(active.0, active.1);
+    assert_eq!(page.host.with_session(SelectionCause::Open, |book| {
+        book.host().sheet_view(sheet.id()).unwrap().show_formulas
+    }), Some(true));
+}
+
+/// Native-only: opens a protected scratch workbook and reads the Classic cell projection.
+#[test]
+fn classic_show_formulas_respects_hidden_styles_on_protected_sheets() {
+    use calc_skin::{WorkbookPort, grid::Area, query::Query};
+
+    let page = Page::open();
+    let bytes = page.host.with_session(SelectionCause::Open, |book| {
+        let at = calc_host::value::CellKey::new(page.sheet.id(), 2, 2).unwrap();
+        let visible = calc_host::value::CellKey::new(page.sheet.id(), 2, 3).unwrap();
+        let mut styles = book.host().styles().as_ref().clone();
+        let mut hidden = styles.cell_formats[0].clone();
+        hidden.apply_protection = true;
+        hidden.protection.get_or_insert_with(Default::default).hidden = Some(true);
+        let style = styles.cell_formats.len() as u32;
+        styles.cell_formats.push(hidden);
+        let input = calc_host::interpret_entry("=1+2").unwrap().unwrap();
+        let receipt = book.dispatch(SkinIntent::Edit {
+            edits: vec![
+                calc_host::CellEdit::Styles(Arc::new(styles)),
+                calc_host::CellEdit::Set { at, input: input.clone() },
+                calc_host::CellEdit::Set { at: visible, input },
+                calc_host::CellEdit::SetFormat { at, format: Some(style) },
+            ],
+        });
+        assert!(receipt.accepted(), "{:?}", receipt.error);
+        let policy = calc_doc::SavePolicy {
+            views: Some(Arc::new(calc_doc::SaveViews {
+                revision: book.host().model().revision().get(),
+                active_sheet: Some(at.sheet()),
+                sheets: Default::default(),
+                protections: [(
+                    at.sheet(), Some(calc_doc::SheetProtectionSave { contents: true, file: Default::default() }),
+                )].into(),
+            })),
+            ..Default::default()
+        };
+        let mut bytes = Vec::new();
+        book.save(&policy, &mut bytes).unwrap();
+        bytes
+    });
+    page.session.open("Hidden Formula.xlsx".into(), bytes);
+    page.settle();
+    assert!(page.press("Ctrl+`", Focus::Stage));
+    let at = page.session.active().unwrap();
+    let (hidden, visible) = (Key(at.0, at.1, 2, 2), Key(at.0, at.1, 2, 3));
+    let request = query::Cells { interest: Interest::Area(Area(hidden, visible)) };
+    let answer = page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap();
+    let window = query::Cells::decode(answer).unwrap().body;
+    let cell = |at| window.cells.iter().find(|cell| cell.at == at).unwrap();
+    assert_eq!(cell(hidden).text, "3");
+    assert!(!cell(hidden).showable_formula);
+    assert!(cell(visible).showable_formula);
+}
+
 /// Native-only: drives AutoFilter through the real Classic command and workbook session.
 #[test]
 fn classic_filter_key_tip_uses_the_current_region_and_undoes_the_toggle() {

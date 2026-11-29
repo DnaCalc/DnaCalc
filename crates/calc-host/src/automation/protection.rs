@@ -153,15 +153,27 @@ pub(super) enum Allow {
 
 /// Whether the cells of style `style` are locked: the format's own flag, else its cell style's, else locked.
 pub(crate) fn style_locked(host: &HostState, style: u32) -> bool {
+    style_protection_flag(host, style, |protection| protection.locked).unwrap_or(true)
+}
+
+pub(crate) fn style_formula_hidden(host: &HostState, style: u32) -> bool {
+    style_protection_flag(host, style, |protection| protection.hidden).unwrap_or(false)
+}
+
+fn style_protection_flag(
+    host: &HostState,
+    style: u32,
+    flag: fn(&calc_doc_model::Protection) -> Option<bool>,
+) -> Option<bool> {
     let styles = host.styles();
     let format = styles.cell_formats.get(style as usize);
-    let own = format.and_then(|f| f.protection.as_ref()).and_then(|p| p.locked);
-    let parent = format
-        .and_then(|f| f.xf_id)
-        .and_then(|id| styles.cell_style_formats.get(id as usize))
-        .and_then(|f| f.protection.as_ref())
-        .and_then(|p| p.locked);
-    own.or(parent).unwrap_or(true)
+    format.and_then(|f| f.protection.as_ref()).and_then(flag).or_else(|| {
+        format
+            .and_then(|f| f.xf_id)
+            .and_then(|id| styles.cell_style_formats.get(id as usize))
+            .and_then(|f| f.protection.as_ref())
+            .and_then(flag)
+    })
 }
 
 fn protected_sheet() -> AutoError {
