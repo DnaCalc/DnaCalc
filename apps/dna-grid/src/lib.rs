@@ -1658,6 +1658,12 @@ fn worksheet(
         }, |editor| editor.caret.get());
         point_marks::draft_marks(session, caret)
     });
+    if let Some(bridge) = bridge {
+        Effect::new(move |_| {
+            bridge.set_reference_badges(point_marks.with(|marks| point_marks::sheet_badges(marks)));
+        });
+        on_cleanup(move || bridge.clear_reference_badges());
+    }
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
     let pointing_drag = RwSignal::new(false);

@@ -111,24 +111,24 @@
     box-sizing: border-box;
     z-index: 1;
 }
-.dna-formula-reference[data-slot="1"] {
+:is(.dna-formula-reference, .dna-sheet-reference)[data-slot="1"] {
     --dna-reference-ink: var(--dna-petrol-500, var(--dna-prov-const));
     border-style: dashed;
 }
-.dna-formula-reference[data-slot="2"] {
+:is(.dna-formula-reference, .dna-sheet-reference)[data-slot="2"] {
     --dna-reference-ink: var(--dna-value-ink);
     border-style: dotted;
 }
-.dna-formula-reference[data-slot="3"] {
+:is(.dna-formula-reference, .dna-sheet-reference)[data-slot="3"] {
     --dna-reference-ink: var(--dna-reference-slate, #4a5d7a);
     border-style: double;
 }
-.dna-formula-reference[data-slot="4"] {
+:is(.dna-formula-reference, .dna-sheet-reference)[data-slot="4"] {
     --dna-reference-ink: var(--dna-reference-plum, #6e4775);
     border-block-style: dashed;
     border-inline-style: dotted;
 }
-.dna-formula-reference[data-active="true"] {
+:is(.dna-formula-reference, .dna-sheet-reference)[data-active="true"] {
     --dna-reference-ink: var(--dna-amber-ink, #8a5a00);
     border-style: dashed;
     z-index: 2;
@@ -380,6 +380,12 @@
 .dna-book-details h2 { font-size: 1rem; }
 .dna-book-details dd { margin-inline-start: 0; overflow-wrap: anywhere; }
 .dna-book-sheets { border-block-start: 1px solid var(--dna-line); overflow: auto; }
+.dna-sheet-reference {
+    color: var(--dna-reference-ink, var(--dna-accent-ink));
+    font-weight: 700;
+    margin-inline-start: 0.3em;
+}
+.dna-sheet-reference::after { content: attr(data-label); }
 .dna-book-sheets [aria-current="true"] { border-block-end: 2px solid var(--dna-accent-ink); }
 .dna-book-strip {
     min-height: 1.625rem;

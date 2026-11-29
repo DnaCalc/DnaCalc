@@ -5306,6 +5306,40 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic moves an off-sheet formula reference from its grid outline to its worksheet tab",
+        actions: &[
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=B2]", "1000")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B2")),
+            Action::Wait(Check::Rendered("[data-cell=B2] [data-label='①'][data-active='true']", true)),
+            Action::Wait(Check::Count("[data-dnacalc='sheet-reference']", 0)),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B2")),
+            Action::Wait(Check::Rendered(
+                "[aria-label='Worksheets'] button:nth-child(2) [data-dnacalc='sheet-reference'][data-label='①'][data-active='true']",
+                true,
+            )),
+            Action::Wait(Check::Count("[data-dnacalc='formula-reference']", 0)),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='sheet-reference']"),
+            Check::Value("name-box", "F2"),
+            Check::Text("mode", "Ready"),
+            Check::Js("the draft markers are presentation only", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic Formula Bar points on another worksheet and Escape returns to the draft origin",
         actions: &[
             Action::WriteCast("Budget"),
@@ -7033,7 +7067,8 @@ const POINT_SHEET_KEYS: usize = INLINE_CROSS_POINT_COMMIT - 1;
 const FIRST_POINT_RANGE: usize = POINT_SHEET_KEYS - 1;
 const CROSS_POINT_COMMIT: usize = FIRST_POINT_RANGE - 1;
 const CROSS_POINT_ESCAPE: usize = CROSS_POINT_COMMIT - 1;
-const BAR_POINT_ARROW: usize = CROSS_POINT_ESCAPE - 1;
+const OFFSHEET_POINT_MARK: usize = CROSS_POINT_ESCAPE - 1;
+const BAR_POINT_ARROW: usize = OFFSHEET_POINT_MARK - 1;
 const BAR_POINT_BANDS: usize = BAR_POINT_ARROW - 1;
 const BAR_POINT_CELL: usize = BAR_POINT_BANDS - 1;
 const HANDLE_SERIES: usize = BAR_POINT_CELL - 1;
@@ -8255,6 +8290,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-formula-bar-point-arrow",
         start: BAR_POINT_ARROW,
+        end: OFFSHEET_POINT_MARK,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-offsheet-point-marks",
+        start: OFFSHEET_POINT_MARK,
         end: CROSS_POINT_ESCAPE,
         core: 1,
         setup: &[],

@@ -1002,14 +1002,28 @@ pub fn workbook(
                 {move || session.summary().into_iter().flat_map(|book| book.sheets)
                     .filter(visible_worksheet).map(|entry| {
                         let id = entry.sheet;
+                        let badges = Memo::new(move |_| {
+                            if sheet() == Some(id) { Vec::new() } else { formula_bar.reference_badges(id) }
+                        });
                         view! {
                             <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
+                                aria-description=move || badges.with(|badges| (!badges.is_empty()).then(|| {
+                                    let numbers = badges.iter().map(|badge| (badge.slot + 1).to_string()).collect::<Vec<_>>();
+                                    format!("Formula references {}", numbers.join(", "))
+                                }))
                                 on:pointerdown=move |event: leptos::ev::PointerEvent| {
                                     if event.button() == 0 && formula_bar.can_point_on_sheet() {
                                         event.prevent_default();
                                     }
                                 }
-                                on:click=move |_| select_worksheet(session, id)>{entry.name}</button>
+                                on:click=move |_| select_worksheet(session, id)>
+                                {entry.name}
+                                {move || badges.get().into_iter().map(|badge| view! {
+                                    <span class="dna-sheet-reference" data-dnacalc="sheet-reference"
+                                        data-slot=badge.slot data-label=badge.label
+                                        data-active=badge.current.to_string() aria-hidden="true"></span>
+                                }).collect_view()}
+                            </button>
                         }
                     }).collect_view()}
             </nav>

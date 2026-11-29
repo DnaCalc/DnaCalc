@@ -8,6 +8,15 @@ use std::rc::Rc;
 type PointKey = Rc<dyn Fn(&KeyInput) -> bool>;
 type SheetPicker = Rc<dyn Fn(bool) -> bool>;
 
+/// One reference drawn on the tab of its worksheet while that sheet is offscreen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReferenceBadge {
+    pub sheet: Sheet,
+    pub slot: usize,
+    pub label: &'static str,
+    pub current: bool,
+}
+
 /// The shell mounts the textarea. A worksheet view can attach the reference editor it uses.
 #[derive(Clone, Copy)]
 pub struct FormulaBar {
@@ -16,6 +25,7 @@ pub struct FormulaBar {
     sheet_picker: StoredValue<Option<SheetPicker>, LocalStorage>,
     point_sheet: RwSignal<Option<Sheet>>,
     caret: RwSignal<usize>,
+    reference_badges: RwSignal<Vec<ReferenceBadge>>,
 }
 
 impl Default for FormulaBar {
@@ -26,6 +36,7 @@ impl Default for FormulaBar {
             sheet_picker: StoredValue::new_local(None),
             point_sheet: RwSignal::new(None),
             caret: RwSignal::new(0),
+            reference_badges: RwSignal::new(Vec::new()),
         }
     }
 }
@@ -41,6 +52,20 @@ impl FormulaBar {
         {
             self.caret.set(at as usize);
         }
+    }
+
+    pub fn reference_badges(self, sheet: Sheet) -> Vec<ReferenceBadge> {
+        self.reference_badges.with(|badges| badges.iter().copied().filter(|badge| badge.sheet == sheet).collect())
+    }
+
+    pub fn set_reference_badges(self, badges: Vec<ReferenceBadge>) {
+        if self.reference_badges.get_untracked() != badges {
+            self.reference_badges.set(badges);
+        }
+    }
+
+    pub fn clear_reference_badges(self) {
+        self.reference_badges.try_set(Vec::new());
     }
 
     pub fn set_point_key(self, point: impl Fn(&KeyInput) -> bool + 'static) {

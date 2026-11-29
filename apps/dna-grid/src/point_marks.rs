@@ -1,7 +1,8 @@
-use calc_skin::grid::{Area, Key};
+use calc_skin::grid::{Area, Key, Sheet};
 use dna_formula_ui::editor::draft_grid_references;
-use dna_kit::Session;
+use dna_kit::{Session, formula_bar::ReferenceBadge};
 use leptos::prelude::*;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Mark {
@@ -31,6 +32,21 @@ pub(super) fn draft_marks(session: Session, caret: usize) -> Vec<Mark> {
 }
 
 const CORNERS: [&str; 5] = ["①", "②", "③", "④", "⑤"];
+
+pub(super) fn sheet_badges(marks: &[Mark]) -> Vec<ReferenceBadge> {
+    let mut badges = BTreeMap::<_, ReferenceBadge>::new();
+    for &Mark { area: Area(first, _), slot, current } in marks {
+        badges.entry((first.0, first.1, slot))
+            .and_modify(|badge| badge.current |= current)
+            .or_insert(ReferenceBadge {
+                sheet: Sheet(first.0, first.1),
+                slot,
+                label: CORNERS[slot],
+                current,
+            });
+    }
+    badges.into_values().collect()
+}
 
 pub(super) fn cell_marks(cell: Key, marks: &[Mark]) -> AnyView {
     marks.iter().copied().filter_map(|Mark { area: Area(first, last), slot, current }| {
