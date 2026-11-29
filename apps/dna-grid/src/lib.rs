@@ -19,12 +19,14 @@ use std::collections::BTreeMap;
 
 mod autofit;
 mod axis_resize;
+mod edit_cell;
 mod fill_handle;
 mod object_menu;
 mod objects;
 mod paging;
 mod point_edge;
 mod point_marks;
+mod preferences;
 mod range_drag;
 mod selection_pane;
 mod trace;
@@ -862,12 +864,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.overwrite-alerts-on", "Turn On Cell Overwrite Alerts", &[], move |_| {
-            range_drag::set_overwrite_alert(session, true);
+            preferences::overwrite_alert(session).set(true);
             Ok(())
         })
         .when("mode:ready"),
         ViewCommand::new(view, "grid.overwrite-alerts-off", "Turn Off Cell Overwrite Alerts", &[], move |_| {
-            range_drag::set_overwrite_alert(session, false);
+            preferences::overwrite_alert(session).set(false);
             Ok(())
         })
         .when("mode:ready"),
@@ -1142,10 +1144,29 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.edit-cell", "Edit the cell", &["F2"], move |_| {
             let at = session.active().ok_or("No cell is selected.")?;
-            session.begin_edit(at, None);
+            edit_cell::from_key(session, at);
             Ok(())
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.in-cell-editing-off", "Turn Off Editing Directly in Cells", &[], move |_| {
+            preferences::direct_editing(session).set(false);
+            Ok(())
+        })
+        .when("mode:ready"),
+        ViewCommand::new(view, "grid.in-cell-editing-on", "Turn On Editing Directly in Cells", &[], move |_| {
+            preferences::direct_editing(session).set(true);
+            Ok(())
+        })
+        .when("mode:ready"),
+        ViewCommand::new(view, "grid.select-direct-precedents", "Select Direct Precedents", &[], move |invocation| {
+            let at = if invocation.args.is_null() {
+                session.active().ok_or("No cell is selected.")?
+            } else {
+                serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a worksheet cell.")?
+            };
+            edit_cell::select_precedents(session, at)
+        })
+        .when("mode:ready"),
         ViewCommand::new(view, "grid.copy-formula-above", "Copy the formula from above", &["Ctrl+'"], move |_| {
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
                 return Err("No worksheet cell is selected.".into());
@@ -2113,6 +2134,11 @@ fn worksheet(
                                             let _ = session.run(&Invocation {
                                                 command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                                 args: serde_json::Value::Null,
+                                            });
+                                        } else if !preferences::direct_editing(session).enabled() {
+                                            let _ = session.run(&Invocation {
+                                                command: CommandId::new("grid.select-direct-precedents"),
+                                                args: serde_json::json!(key),
                                             });
                                         } else if let Some((displayed, offset)) = caret_at_pointer(&event) {
                                             session.begin_edit_at_caret(key, displayed, offset);
