@@ -3779,6 +3779,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("selecting rows leaves the model at revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Shift+F4 repeats a search after its bar closes",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "total"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "total")),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "subtotal"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "subtotal")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}f\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='find.what']", "total"),
+            Action::Keys("[data-field='find.what']", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::Keys("[data-field='find.what']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='find']")),
+            Action::Keys("grid", ""),
+            Action::KeyChord("\u{e008}", "\u{e034}"),
+            Action::Wait(Check::Value("name-box", "A1")),
+        ],
+        checks: &[
+            Check::Absent("[data-dialog='find']"),
+            Check::Js("repeating Find leaves both entries unchanged", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4707,7 +4735,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const SELECT_ROWS: usize = DIALOGS - 1;
+const FIND_REPEAT: usize = DIALOGS - 1;
+const SELECT_ROWS: usize = FIND_REPEAT - 1;
 const ARROW_HIDDEN: usize = SELECT_ROWS - 1;
 const CYCLE_AREAS: usize = ARROW_HIDDEN - 1;
 const SELECT_VISIBLE_WIDE: usize = CYCLE_AREAS - 1;
@@ -5526,6 +5555,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-select-rows",
         start: SELECT_ROWS,
+        end: FIND_REPEAT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-find-repeat",
+        start: FIND_REPEAT,
         end: DIALOGS,
         core: 1,
         setup: &[],

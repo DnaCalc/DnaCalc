@@ -358,6 +358,35 @@ fn go_to_moves_the_selection_and_go_to_special_selects_the_cells_of_a_kind() {
     assert_eq!(session.stamp().unwrap().model, before.model, "Go To edits nothing");
 }
 
+/// Native-only: repeats Find through the Classic shell after the docked bar has closed.
+#[test]
+fn shift_f4_repeats_the_last_find_with_its_options() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "Total");
+    enter(&page, 2, 2, "total");
+    enter(&page, 3, 3, "Total");
+    enter(&page, 5, 1, "Total");
+    select(&page, (1, 1), (1, 1));
+    let revision = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+F", Focus::Stage));
+    dialog::poll(session);
+    set(&page, "find.what", Value::Text("Total".into()));
+    set(&page, "find.match-case", Value::Flag(Some(true)));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(session.active(), Some(page.at(3, 3)));
+    assert!(dialog::close(session));
+    select(&page, (1, 1), (1, 1));
+
+    for (row, column) in [(3, 3), (5, 1), (1, 1)] {
+        assert!(page.press("Shift+F4", Focus::Stage));
+        assert_eq!(session.active(), Some(page.at(row, column)));
+        assert_eq!(dialog::open(session), None);
+    }
+    assert_eq!(session.stamp().unwrap().model, revision);
+}
+
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
 #[test]
 fn find_walks_the_matches_and_replace_all_goes_through_the_review_seam() {

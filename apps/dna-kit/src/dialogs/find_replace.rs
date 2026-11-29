@@ -6,10 +6,11 @@
 //! All goes through the review seam before anything changes.
 
 use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
-use crate::{Live, Session};
+use crate::{Live, Session, ViewCommand};
 use calc_skin::grid::Key;
 use calc_skin::{
-    FindLookIn, FindMatch, FindMatches, FindOptions, FindOrder, FindScope, FindWithin, ModelChange, query,
+    FindLookIn, FindMatch, FindMatches, FindOptions, FindOrder, FindScope, FindWithin, ModelChange,
+    Refusal, ViewId, WorkbookId, query,
 };
 use leptos::prelude::*;
 
@@ -170,6 +171,21 @@ pub fn next_match(matches: &[FindMatch], active: Key, order: FindOrder) -> Optio
 struct Found {
     /// What Find All last listed.
     matches: RwSignal<Option<FindMatches>>,
+    /// Options of the last search made in this workbook.
+    options: RwSignal<Option<(WorkbookId, FindOptions)>>,
+}
+
+pub(super) fn repeat_command(view: &ViewId, session: Session) -> ViewCommand {
+    ViewCommand::new(view, "classic.find-next", "Find Next", &["Shift+F4"], move |_| {
+        let target = Target::selection(session)?;
+        if let Some((workbook, options)) = session.local::<Found>().options.get_untracked()
+            && workbook == target.workbook
+        {
+            search(session, target, options, NEXT, None);
+        }
+        Ok(())
+    })
+    .when("mode:ready")
 }
 
 fn scope(target: &Target) -> FindScope {
@@ -180,7 +196,6 @@ fn act(session: Session, state: &State, id: FieldId) {
     if !matches!(id, NEXT | ALL | ONE | EVERY) {
         return;
     }
-    let found = session.local::<Found>();
     // The bar is not modal: the search runs over the selection as it is now.
     let (options, target) = match options(state).and_then(|options| Ok((options, Target::selection(session)?))) {
         Ok(ready) => ready,
@@ -198,16 +213,35 @@ fn act(session: Session, state: &State, id: FieldId) {
         return;
     }
     let replacement = (id == ONE).then(|| state.text(WITH).to_owned());
+    if matches!(id, NEXT | ALL) {
+        session.local::<Found>().options.set(Some((target.workbook, options.clone())));
+    }
+    search(session, target, options, id, replacement);
+}
+
+fn say_failure(session: Session, reason: Refusal) {
+    if matches!(dialog::open(session), Some("find" | "replace")) {
+        dialog::say(session, crate::refusal_text(reason));
+    } else {
+        session.refuse(reason);
+    }
+}
+
+fn search(session: Session, target: Target, options: FindOptions, id: FieldId, replacement: Option<String>) {
+    let found = session.local::<Found>();
     let order = options.order;
     let asked = options.clone();
     session.ask_once(query::FindIn { scope: scope(&target), options }, move |answer| {
+        if !session.stamp().is_some_and(|stamp| stamp.workbook == target.workbook) {
+            return;
+        }
         let matches = match answer {
             Ok(answer) => answer.body,
-            Err(reason) => return dialog::say(session, crate::refusal_text(reason)),
+            Err(reason) => return say_failure(session, reason),
         };
         if matches.cells.is_empty() {
             found.matches.set(None);
-            return dialog::say(session, NOT_FOUND.into());
+            return say_failure(session, Refusal::Excel { reason: NOT_FOUND.into() });
         }
         if id == ALL {
             let count = matches.cells.len();
