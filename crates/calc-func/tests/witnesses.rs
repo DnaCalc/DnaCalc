@@ -685,3 +685,24 @@ fn accrint_fractional_calc_method_is_true() {
         assert_eq!(witness_call::calculate("ACCRINT", &args, None, None, true), expected);
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.620): ODDLYIELD with last_interest=60 (1900-02-29), quarterly,
+/// basis 3 matches Excel bit-exact after 20eb612e7 separated coupon counting from accrual dates.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn oddlyield_serial_60_quarterly_matches_excel() {
+    let args = [
+        serde_json::json!("0x40e347a000000000"),
+        serde_json::json!("0x40e624e000000000"),
+        serde_json::json!("0x404e000000000000"),
+        serde_json::json!("0x3ff0000000000000"),
+        serde_json::json!("0x4058f835d68b70ca"),
+        serde_json::json!("0x3ff0000000000000"),
+        serde_json::json!("0x4010000000000000"),
+        serde_json::json!("0x4008000000000000"),
+    ];
+    assert_eq!(
+        witness_call::calculate("ODDLYIELD", &args, None, None, true),
+        "0x3f81a503fe6f3caa"
+    );
+}
