@@ -272,15 +272,17 @@ pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorC
 ///
 /// With `n = d1 f` and `r` the ratio of `n` and `d2` that is at least 1, the smaller beta argument
 /// is `1 / (1 + r)` and the larger `r / (1 + r)`, each stage stored, and the kernel is called with
-/// the smaller one first: `I_small(d2 / 2, d1 / 2)` when `n >= d2`, and otherwise
+/// the smaller one first: `I_small(d2 / 2, d1 / 2)` when `n > d2`, and otherwise
 /// `I_small(d1 / 2, d2 / 2)`, whose complement output is the right tail.
 ///
-/// Read from Excel 16.0.20527 (dc-6332.8). Where the power series runs on the smaller argument,
+/// Read from Excel 16.0.20527 (dc-6332.8, dc-j9k.652). Where the power series runs on the smaller argument,
 /// FDIST equals Excel's own BETA.DIST there on 411 of 411 and (as a complement) 1,200 of 1,200
 /// calls. Where the recurrence takes both arguments FDIST is not BETA.DIST at either one (about
 /// half of 1,043 calls, even when the two sum to one exactly); with the larger argument as
-/// `r / (1 + r)` and the switch at `n = d2` this kernel matches all 512 fresh calls of the arms
-/// it has exactly, and with `1 / (1 + 1 / r)` or `1 - small` it does not. The orientation shows
+/// `r / (1 + r)` and the switch strictly above `n = d2` (`TDIST(1, 1, 2) = 0x3fe0000000000001` vs
+/// `FDIST(1, 1, 1) = F.DIST.RT(1, 1, 1) = 0x3fdffffffffffffe`) this kernel matches all 512 fresh
+/// calls of the arms it has and all 12 `d1 * f == d2` bank controls exactly, and with
+/// `1 / (1 + 1 / r)` or `1 - small` it does not. The orientation shows
 /// in the unit-shape arms: at `d1 = 2` and `n < d2` Excel's answer is that of the arm for a
 /// first shape of 1 on 154 of 200 calls, 144 for the other.
 pub(crate) fn f_tails(f: f64, d1: f64, d2: f64) -> (f64, f64) {
@@ -292,11 +294,11 @@ pub(crate) fn f_tails(f: f64, d1: f64, d2: f64) -> (f64, f64) {
     if n == f64::INFINITY {
         return (0.0, 1.0);
     }
-    let (numerator, denominator) = if n >= d2 { (n, d2) } else { (d2, n) };
+    let (numerator, denominator) = if n > d2 { (n, d2) } else { (d2, n) };
     let r = excel_x87_div(numerator, denominator);
     let one_plus = excel_x87_add(1.0, r);
     let (small, large) = (excel_x87_div(1.0, one_plus), excel_x87_div(r, one_plus));
-    if n >= d2 {
+    if n > d2 {
         bratio_from_wrapper(d2 / 2.0, d1 / 2.0, small, large)
     } else {
         // A stored beta argument below the normal range reads as zero (Excel 20625:
@@ -1611,6 +1613,40 @@ mod tests {
             .unwrap()
             .to_bits(),
             0x3ede_94e9_d2a7_6179
+        );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_652_fdist_cluster_and_equal_ratio_orientation() {
+        // All 11 archived witnesses from FDIST seed 1992977196130309481 (state 00003400):
+        // 9 large-d2 bup rows (resolved by lb1 4b0af1900) and 2 equal-ratio FDIST(1, 1, 1)
+        // rows where d1 * f == d2 takes the left-primary orientation (n > d2, not n >= d2).
+        let cases: &[(u64, u64, u64, u64)] = &[
+            (0x4000_0000_0000_0000, 0x4039_0000_0000_0000, 0x4202_a05f_2000_0000, 0x3f61_7559_7f10_3181),
+            (0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x3fdf_ffff_ffff_fffe),
+            (0x4024_0000_0000_0000, 0x4024_0000_0000_0000, 0x4202_a05f_2000_0000, 0x3c8f_6a57_a2a2_fc44),
+            (0x4000_0000_0000_0000, 0x4038_fd70_a3d7_0a3d, 0x4202_a05f_2000_0000, 0x3f64_ad7b_d780_c755),
+            (0x4024_0000_0000_0000, 0x4023_ffff_fca5_01ad, 0x4202_a05f_2000_0000, 0x3cdd_5426_b055_f4d3),
+            (0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x3ff0_0000_1ad7_f29b, 0x3fdf_ffff_ffff_fffe),
+            (0x4000_0000_0000_0000, 0x4038_ffbe_76c8_b439, 0x4202_a05f_2000_0000, 0x3f64_ad7b_d780_c755),
+            (0x4000_0000_0000_0000, 0x4039_0000_0000_0000, 0x4202_a05f_1fff_fcee, 0x3f61_7559_7f10_31d6),
+            (0x4000_0000_0000_0000, 0x4038_ffff_ffff_ffff, 0x4202_a05f_2000_0000, 0x3f64_ad7b_d780_c755),
+            (0x4000_0418_9374_bc6a, 0x4039_0000_0000_0000, 0x4202_a05f_2000_0000, 0x3f61_3658_949b_99ad),
+            (0x4024_0083_126e_978d, 0x4024_0000_0000_0000, 0x4202_a05f_2000_0000, 0x3c8f_455d_a5b4_c04f),
+        ];
+        for &(x, d1, d2, excel) in cases {
+            let got = f_dist_rt_kernel(f64::from_bits(x), f64::from_bits(d1), f64::from_bits(d2))
+                .unwrap()
+                .to_bits();
+            assert_eq!(
+                got, excel,
+                "FDIST({x:#018x}, {d1:#018x}, {d2:#018x}) got {got:#018x}, expected {excel:#018x}"
+            );
+        }
+        assert_eq!(
+            f_dist_kernel(1.0, 1.0, 1.0, true).unwrap().to_bits(),
+            0x3fe0_0000_0000_0001
         );
     }
 }

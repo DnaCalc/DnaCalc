@@ -120,6 +120,14 @@ finished hypothesis, never a training signal.
     (`S` moved by -8..8 ulp) the engine itself finds which values reproduce Excel's total: no stage
     algebra, and every later stage is the real code. Then score candidates on the crate's x87 backend:
     a high-precision stand-in for `exp(i ln x)` scored 121 of 146 where the real chain scored 146.
+27. **Separate `>` from `>=` wrapper orientation switches at fixed points where `w + w1 != 1`.** At
+    `d1 * f == d2` (`small = large = 0.5`), most beta arms give `0.5` on both outputs, hiding whether
+    `f_tails` calls `I_0.5(d2/2, d1/2)` (`n >= d2`) or reflects `I_0.5(d1/2, d2/2)` (`n > d2`). At
+    `(d1, d2) = (1, 1)`, the half/half arcsine arm produces `small = (2 * asin(sqrt(0.5))) / pi =
+    0x3fe0000000000001` (confirmed directly by `TDIST(1, 1, 2) = 0x3fe0000000000001`) and complement
+    `0.5 + (0.5 - small) = 0x3fdffffffffffffe`. Excel's `FDIST(1, 1, 1)` and `F.DIST.RT(1, 1, 1)` both
+    equal `0x3fdffffffffffffe`, proving `f_tails` switches strictly at `n > d2` (`12/12` `d1 * f == d2`
+    bank controls exact, `FDIST` full bank `+1 / -0`, `dc-j9k.652`, `cb29`).
 
 ## Traps we fell into
 
