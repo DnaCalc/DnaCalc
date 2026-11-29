@@ -18,7 +18,7 @@ use calc_skin::{
     ViewRequest, WorkbookId, WorkbookSummary,
 };
 use dna_skin_runtime::Live;
-use dna_skin_runtime::client::{Changes, Client, EditSession, Seam, Watch, WatchKey, PAGE_BUDGET};
+use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
 use dna_skin_runtime::commands::{
     Chord, CommandError, CommandId, CommandSpec, CommandTable, Context, InputMode, Invocation,
     KeyInput, KeyTip, KeyTipAction, Keymap, Layer, Resolution, When,
@@ -665,7 +665,7 @@ impl Session {
         self.update(|client| match (client.edit().is_some(), client.active()) {
             (true, _) => client.edit_text(text),
             (false, Some(at)) => {
-                let mut changes = client.begin_edit(at, Some(text), "");
+                let mut changes = client.begin_formula_bar_edit(at, text);
                 changes.edit = true;
                 changes
             }
@@ -1304,9 +1304,10 @@ impl Session {
             Focus::Field if !input.alt || input.alt_graph => return false,
             Focus::ActionField if (!input.alt || input.alt_graph) && input.key != "Escape" => return false,
             Focus::Editor
-                if (input.ctrl || input.meta)
-                    && !input.alt
-                    && matches!(input.key.as_str(), "c" | "C" | "v" | "V" | "x" | "X" | "Backspace") =>
+                if !input.alt
+                    && (matches!(input.key.as_str(), "Backspace" | "Delete")
+                        || ((input.ctrl || input.meta)
+                            && matches!(input.key.as_str(), "c" | "C" | "v" | "V" | "x" | "X"))) =>
             {
                 return false;
             }
@@ -1326,18 +1327,24 @@ impl Session {
                 true
             }
             Resolution::Text | Resolution::Unbound => {
-                let typed = (component.is_none() && focus == Focus::Stage && context.mode == InputMode::Ready
+                let typed = (component.is_none() && focus == Focus::Stage
+                    && matches!(context.mode, InputMode::Ready | InputMode::Enter)
                     && !self.inner().passive_views.borrow().contains(&context.view))
                     .then(|| input.text())
                     .flatten()
                     .zip(self.peek(Client::active));
-                match typed {
-                    Some((text, at)) => {
-                        self.begin_edit(at, Some(text.to_owned()));
-                        true
-                    }
-                    None => false,
+                let Some((text, at)) = typed else { return false; };
+                if context.mode == InputMode::Ready {
+                    self.begin_edit(at, Some(text.to_owned()));
+                    return true;
                 }
+                // A second key can arrive while the grid still has focus and the cell editor is mounting.
+                let Some(mut draft) = self.peek(|client| client.edit()
+                    .filter(|draft| draft.at == at && draft.surface == EditSurface::Cell)
+                    .map(|draft| draft.text.clone())) else { return false; };
+                draft.push_str(text);
+                self.edit_text(draft);
+                true
             }
         }
     }

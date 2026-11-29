@@ -303,6 +303,8 @@ fn classic_scroll_shortcut_leaves_control_backspace_to_the_formula_bar() {
     let session = page.session;
     let selection = session.selection();
     assert_eq!(session.mode(), dna_kit::InputMode::Ready);
+    assert!(!page.press("Backspace", Focus::Editor));
+    assert!(!page.press("Delete", Focus::Editor));
     assert!(!page.press("Ctrl+Backspace", Focus::Editor));
     assert!(page.press("Ctrl+Backspace", Focus::Stage));
     assert_eq!(session.selection(), selection);

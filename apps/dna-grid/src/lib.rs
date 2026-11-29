@@ -12,7 +12,7 @@ use calc_skin::{
     Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Target, address, query,
 };
 use dna_formula_ui::formula_field::{FormulaAssist, PointClick, TextBinding};
-use dna_kit::{InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
+use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
@@ -722,7 +722,7 @@ fn worksheet(
     let selected = Memo::new(move |_| selected_areas(session));
     let inline_edit = Memo::new(move |_| {
         editable.then(|| session.edit()).flatten()
-            .filter(|draft| matches!(draft.mode, InputMode::Edit | InputMode::Point))
+            .filter(|draft| draft.surface == EditSurface::Cell)
             .map(|draft| draft.at)
     });
     let mounted_editor = StoredValue::<Option<FormulaAssist>, LocalStorage>::new_local(None);

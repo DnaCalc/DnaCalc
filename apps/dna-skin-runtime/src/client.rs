@@ -57,6 +57,13 @@ impl<Q> Watch<Q> {
     }
 }
 
+/// The surface where a worksheet draft started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditSurface {
+    Cell,
+    FormulaBar,
+}
+
 /// The one text draft. A view switch does not end it and nothing commits it implicitly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditSession {
@@ -64,6 +71,7 @@ pub struct EditSession {
     pub text: String,
     /// `Enter` when typing replaced the cell, `Edit` when the existing entry was opened.
     pub mode: InputMode,
+    pub surface: EditSurface,
     workbook: WorkbookId,
     base: Revision,
     original: String,
@@ -369,6 +377,7 @@ impl Client {
                 at,
                 text,
                 mode: InputMode::Edit,
+                surface: EditSurface::Cell,
                 workbook: stamp.workbook,
                 base: stamp.model,
                 original: String::new(),
@@ -648,6 +657,14 @@ impl Client {
     /// Starts a draft at `at`. `text` replaces the entry (typing into a cell); `None` opens
     /// `current`, the cell's entry, for editing.
     pub fn begin_edit(&mut self, at: Key, text: Option<String>, current: &str) -> Changes {
+        self.begin_draft(at, text, current, EditSurface::Cell)
+    }
+
+    pub fn begin_formula_bar_edit(&mut self, at: Key, text: String) -> Changes {
+        self.begin_draft(at, Some(text), "", EditSurface::FormulaBar)
+    }
+
+    fn begin_draft(&mut self, at: Key, text: Option<String>, current: &str, surface: EditSurface) -> Changes {
         let Some(stamp) = self.stamp() else {
             return Changes::default();
         };
@@ -666,6 +683,7 @@ impl Client {
             } else {
                 InputMode::Edit
             },
+            surface,
             text: text.unwrap_or_else(|| current.to_owned()),
             workbook: stamp.workbook,
             base: stamp.model,

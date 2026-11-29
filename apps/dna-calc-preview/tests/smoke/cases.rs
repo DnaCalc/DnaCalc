@@ -3218,6 +3218,39 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("one Undo restores the selection contents", "__dnaProbe().stamp.model === 4"),
         ],
     },
+    Case {
+        name: "Classic typing and Backspace open the active cell editor from the grid",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "42"),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "42")),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Value("formula-bar", "42")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e003}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "")),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Wait(Check::Absent("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "9"),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Absent("[data-cell=C2] [data-dna-editor] textarea")),
+            Action::Keys("formula-bar", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "42"),
+            Check::Text("[data-cell=C2]", "9"),
+            Check::Value("name-box", "C3"),
+            Check::Js("the grid draft and formula-bar draft are the two commits", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4146,7 +4179,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const ENTER_SELECTION: usize = DIALOGS - 1;
+const STAGE_ENTRY: usize = DIALOGS - 1;
+const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
 const ANCHOR_F4: usize = POINT_MOUSE - 2;
@@ -4797,6 +4831,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-enter-selection",
         start: ENTER_SELECTION,
+        end: STAGE_ENTRY,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-stage-entry",
+        start: STAGE_ENTRY,
         end: DIALOGS,
         core: 1,
         setup: &[],
