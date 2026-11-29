@@ -8,8 +8,8 @@
 use calc_skin::grid::{Area, Direction, Key, Sheet};
 use calc_skin::metrics::{self, SheetBands};
 use calc_skin::{
-    Batch, BorderSide, BorderStroke, CellBorder, Change, FillDirection, FreezeBand, Interest, ModelChange,
-    Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Target, address, query,
+    Batch, BorderSide, BorderStroke, CellBorder, CellFormatting, Change, FillDirection, FreezeBand, Interest,
+    ModelChange, Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Stamp, Target, address, query,
 };
 use dna_formula_ui::formula_field::{FormulaAssist, PointClick, TextBinding, caret_at_pointer};
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
@@ -102,6 +102,51 @@ fn range_batch(
         label: Some(label.into()),
         changes: vec![Change::Model(change(*selected))],
     })
+}
+
+fn format_batch(stamp: Stamp, label: &str, areas: Vec<Area>, format: CellFormatting) -> Batch {
+    Batch {
+        id: String::new(),
+        workbook: Some(stamp.workbook),
+        base: Some(stamp.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: Some(label.into()),
+        changes: vec![Change::Model(ModelChange::FormatCells { areas, format: Box::new(format) })],
+    }
+}
+
+fn toggle_wrap_text(session: Session) -> Result<(), String> {
+    let (Some(selection), Some(stamp)) = (session.selection(), session.stamp()) else {
+        return Err("Select worksheet cells to format.".into());
+    };
+    let (SourceRef::Cells { areas, .. }, Some(active)) = (&selection.target, selection.active) else {
+        return Err("Select worksheet cells to format.".into());
+    };
+    let areas = areas.clone();
+    let view = session.view();
+    let revision = |stamp: Stamp| (stamp.workbook, stamp.model);
+    session.ask_once(query::CellFormatFor { areas: areas.clone(), active }, move |result| {
+        if session.selection().as_ref() != Some(&selection) || session.view() != view
+            || session.mode() != InputMode::Ready || session.stamp().map(revision) != Some(revision(stamp))
+        {
+            return;
+        }
+        let answer = match result {
+            Ok(answer) if revision(answer.stamp) == revision(stamp) => answer,
+            Ok(_) => return,
+            Err(reason) => return session.refuse(reason),
+        };
+        let Some(wrap) = answer.body.common.wrap else {
+            return session.refuse(Refusal::NotModelled {
+                owner: "dc-s2xup".into(),
+                what: "Wrap Text for a mixed-format selection".into(),
+            });
+        };
+        let format = CellFormatting { wrap: Some(!wrap), ..Default::default() };
+        session.submit(format_batch(stamp, "Wrap Text", areas, format));
+    });
+    Ok(())
 }
 
 fn rgb_css([red, green, blue]: [u8; 3]) -> String {
@@ -457,21 +502,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             let areas = selected_areas(session);
             let stamp = session.stamp().filter(|_| !areas.is_empty())
                 .ok_or("Select worksheet cells to format.")?;
-            let batch = Batch {
-                id: String::new(),
-                workbook: Some(stamp.workbook),
-                base: Some(stamp.model),
-                expects: Vec::new(),
-                selection_seq: None,
-                label: Some(label.into()),
-                changes: vec![Change::Model(ModelChange::FormatCells {
-                    areas,
-                    format: Box::new(calc_skin::CellFormatting {
-                        number_format: Some(code.into()),
-                        ..Default::default()
-                    }),
-                })],
-            };
+            let format = CellFormatting { number_format: Some(code.into()), ..Default::default() };
+            let batch = format_batch(stamp, label, areas, format);
             session.submit_then_with_stamp(batch, move |accepted| {
                 last_number_format.set_value(Some((accepted, id)));
             });
@@ -526,6 +558,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         number_format("grid.format-currency", "Apply Currency Format", "Ctrl+Shift+$", "$#,##0.00_);($#,##0.00)"),
         number_format("grid.format-date", "Apply Date Format", "Ctrl+Shift+#", "d-mmm-yy"),
         number_format("grid.format-time", "Apply Time Format", "Ctrl+Shift+@", "h:mm AM/PM"),
+        ViewCommand::new(view, "grid.wrap-text", "Wrap Text", &[], move |_| toggle_wrap_text(session))
+            .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.commit-selection", "Enter in Selection", &["Ctrl+Enter"], move |_| {
             tab_run.set_value(None);
             session.commit_edit_selection();

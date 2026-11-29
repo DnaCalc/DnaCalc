@@ -3592,6 +3592,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             ),
         ],
     },
+    Case {
+        name: "Classic Home Wrap Text toggles the format and keeps the cell text",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "North\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hw"),
+            Action::Wait(Check::Rendered("[data-cell=B2] .dna-wrapped-text", true)),
+            Action::Wait(Check::Js("Wrap Text is one edit", "__dnaProbe().stamp.model === 2")),
+            Action::Keys("grid", "\u{e03a}hw"),
+            Action::Wait(Check::Absent("[data-cell=B2] .dna-wrapped-text")),
+            Action::Wait(Check::Js("turning Wrap Text off is one edit", "__dnaProbe().stamp.model === 3")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Rendered("[data-cell=B2] .dna-wrapped-text", true)),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "North"),
+            Check::Js("Undo restores the previous format", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4520,7 +4542,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const WRAPPED_WORD: usize = DIALOGS - 1;
+const WRAP_KEY_TIP: usize = DIALOGS - 1;
+const WRAPPED_WORD: usize = WRAP_KEY_TIP - 1;
 const DOUBLE_CLICK_CARET: usize = WRAPPED_WORD - 1;
 const WRAPPED_DISPLAY: usize = DOUBLE_CLICK_CARET - 1;
 const RESUME_RECOVERED: usize = WRAPPED_DISPLAY - 1;
@@ -5275,6 +5298,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-wrapped-long-word",
         start: WRAPPED_WORD,
+        end: WRAP_KEY_TIP,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-wrap-key-tip",
+        start: WRAP_KEY_TIP,
         end: DIALOGS,
         core: 1,
         setup: &[],

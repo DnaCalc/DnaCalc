@@ -78,6 +78,7 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     command("H V B", "Paste No Borders", "classic.paste-no-borders"),
     command("H V N", "Paste Link", dna_kit::paste_special::LINK),
     command("H V S", "Paste Special", dna_kit::paste_special::OPEN),
+    command("H W", "Wrap Text", "grid.wrap-text"),
     group("H O", "Format"),
     pending("H O I", "AutoFit Column Width"),
     pending("H O A", "AutoFit Row Height"),
