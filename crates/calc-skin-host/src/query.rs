@@ -847,6 +847,9 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         calc_host::ProjectedSpill::Blocked(area) => SpillExtent::Blocked(Area::of(area)),
     });
     let style = host.cell_style(at);
+    let wrap_text = host.styles().cell_formats.get(style as usize)
+        .and_then(|format| format.alignment.as_ref())
+        .is_some_and(|alignment| alignment.wrap_text);
     WorkbookCell {
         at: Key::of(at),
         input,
@@ -858,6 +861,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         spill,
         style,
         borders: cell_borders(host, style),
+        wrap_text,
         conditional_fill: None,
     }
 }

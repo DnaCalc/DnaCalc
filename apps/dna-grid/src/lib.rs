@@ -971,6 +971,16 @@ fn worksheet(
                         let key = Key(first.0, first.1, row, column);
                         let cell = cells.get(&key).copied();
                         let text = cell.map(|cell| cell.text.clone()).unwrap_or_default();
+                        let wrap = cell.is_some_and(|cell| {
+                            cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_))
+                        });
+                        let entry = if wrap {
+                            view! {
+                                <span class="dna-wrapped-text" style:max-block-size=row_height.clone()>{text}</span>
+                            }.into_any()
+                        } else {
+                            text.into_any()
+                        };
                         let fill = cell.and_then(|cell| cell.conditional_fill).map(rgb_css);
                         let borders = cell.map(|cell| cell.borders).unwrap_or_default();
                         let top = borders.top.filter(|_| {
@@ -1123,7 +1133,7 @@ fn worksheet(
                                     }
                                 }
                             >
-                                {text}
+                                {entry}
                                 {move || (inline_edit.get() == Some(key)).then(|| {
                                     view! { <InlineCellEditor session=session mounted_editor=mounted_editor/> }.into_any()
                                 })}

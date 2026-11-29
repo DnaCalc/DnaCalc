@@ -3498,6 +3498,45 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the cell has both lines", "document.querySelector('[data-cell=B2]').textContent === 'North\\nSouth'"),
         ],
     },
+    Case {
+        name: "Classic draws a wrapped cell on multiple lines within its authored row height",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hoh"),
+            Action::Wait(Check::Rendered("[data-dialog='row-height'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "45"),
+            Action::Keys("[data-field='size']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dialog='row-height']")),
+            Action::Keys("grid", "North"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North")),
+            Action::Keys("[data-cell=B2] textarea", "\u{e00a}\u{e007}\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North\n")),
+            Action::Keys("[data-cell=B2] textarea", "South\u{e007}"),
+            Action::Wait(Check::Js("the text is committed", "__dnaProbe().stamp.model === 2")),
+            Action::Wait(Check::Absent("[data-cell=B2] textarea")),
+        ],
+        checks: &[
+            Check::Js(
+                "the second word is painted below the first word inside the cell",
+                r#"(() => {
+                    const cell = document.querySelector('[data-cell=B2]');
+                    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+                    let text;
+                    while ((text = walker.nextNode()) && text.data !== 'North\nSouth') {}
+                    if (!text) return false;
+                    const range = document.createRange();
+                    range.setStart(text, 0);
+                    range.setEnd(text, 5);
+                    const first = range.getBoundingClientRect();
+                    range.setStart(text, 6);
+                    range.setEnd(text, 11);
+                    const second = range.getBoundingClientRect();
+                    return first.top < second.top && second.bottom <= cell.getBoundingClientRect().bottom;
+                })()"#,
+            ),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4426,7 +4465,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const RESUME_RECOVERED: usize = DIALOGS - 1;
+const WRAPPED_DISPLAY: usize = DIALOGS - 1;
+const RESUME_RECOVERED: usize = WRAPPED_DISPLAY - 1;
 const ALT_ENTER_BAR: usize = RESUME_RECOVERED - 1;
 const ALT_ENTER: usize = ALT_ENTER_BAR - 1;
 const REPEAT_NUMBER_FORMAT: usize = ALT_ENTER - 1;
@@ -5157,6 +5197,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "recovery-classic-resume",
         start: RESUME_RECOVERED,
+        end: WRAPPED_DISPLAY,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-wrapped-display",
+        start: WRAPPED_DISPLAY,
         end: DIALOGS,
         core: 1,
         setup: &[],

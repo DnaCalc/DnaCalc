@@ -147,6 +147,12 @@
     white-space: nowrap;
 }
 .dna-sheet td { max-width: 12rem; background-color: var(--dna-sheet-cell-fill, transparent); }
+.dna-sheet .dna-wrapped-text {
+    display: block;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+}
 .dna-sheet td[data-filter-header="true"]::after {
     content: "▾";
     float: inline-end;
