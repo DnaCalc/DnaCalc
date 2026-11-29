@@ -147,6 +147,7 @@ struct Host {
     target: RwSignal<Option<Target>>,
     state: RwSignal<Option<State>>,
     ready: RwSignal<bool>,
+    submitted: RwSignal<bool>,
     /// Why the dialog cannot show the selection.
     failure: RwSignal<Option<String>>,
     /// The tab each dialog showed when it last closed: Excel reopens a dialog on it.
@@ -157,6 +158,10 @@ struct Host {
 impl Host {
     fn family(self) -> Option<&'static Family> {
         self.family.get_untracked().map(|open| open.family)
+    }
+
+    fn applying(self, session: Session) -> bool {
+        self.submitted.get() && !matches!(session.seam(), Seam::Idle)
     }
 
     fn usable(self, state: &State, id: FieldId) -> bool {
@@ -303,7 +308,8 @@ pub fn show(session: Session, tab: &str) {
 
 /// Whether the open dialog has read the workbook and can be used.
 pub fn is_ready(session: Session) -> bool {
-    session.local::<Host>().ready.get_untracked()
+    let host = session.local::<Host>();
+    untrack(|| host.ready.get() && !host.applying(session))
 }
 
 /// Sets a field as the person does, so the fields that depend on it follow.
@@ -376,6 +382,9 @@ fn ready_dialog(session: Session) -> Result<(Host, &'static Family, Target), Str
     if !host.ready.get_untracked() {
         return Err("The dialog is still reading the workbook.".into());
     }
+    if untrack(|| host.applying(session)) {
+        return Err("The dialog is applying its edit.".into());
+    }
     Ok((host, family, target))
 }
 
@@ -398,11 +407,26 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
             return Err(message);
         }
     }
-    close(session);
-    (family.done)(session, &target, &commit);
+    let finish = move |target: &Target, commit: &Commit| {
+        close(session);
+        (family.done)(session, target, commit);
+    };
+    if !matches!(commit, Commit::Edit(_)) {
+        finish(&target, &commit);
+    }
     match commit {
         Commit::Nothing => {}
-        Commit::Edit(batch) => session.submit(batch),
+        Commit::Edit(batch) => {
+            let applied = Commit::Edit(batch.clone());
+            host.submitted.set(true);
+            session.submit_then(batch, move || {
+                if host.family().is_some_and(|open| open.id == family.id)
+                    && host.target.get_untracked().as_ref() == Some(&target)
+                {
+                    finish(&target, &applied);
+                }
+            });
+        },
         Commit::Review(batch) => session.submit_for_review(batch),
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::GoTo(address) => session.go_to(address),
@@ -452,6 +476,7 @@ pub fn close(session: Session) -> bool {
     host.target.set(None);
     host.state.set(None);
     host.ready.set(false);
+    host.submitted.set(false);
     host.failure.set(None);
     session.dismiss_key_tips();
     true
@@ -638,11 +663,24 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
                 hidden=move || read(session, |state| state.tab != index).unwrap_or(true)>{body}</div>
         }
     }).collect_view();
+    let ready = move || host.ready.get() && !host.applying(session);
     let waiting = move || {
+        if host.applying(session) {
+            return Some("Applying change…".to_owned());
+        }
         if let Some(reason) = host.failure.get() {
             return Some(reason);
         }
         (!host.ready.get()).then(|| "Reading the selection…".to_owned())
+    };
+    let message = move || {
+        read(session, |state| state.message.clone()).flatten().or_else(|| {
+            if host.submitted.get() && !host.applying(session) {
+                session.last_refusal().map(crate::refusal_text)
+            } else {
+                None
+            }
+        })
     };
     let accept_label = spec.accept;
     let cancel_label = if accept_label.is_empty() { "Close" } else { "Cancel" };
@@ -650,7 +688,8 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
         <dialog class="dna-workbook-dialog dna-dialog" class:dna-dialog-docked=!family.modal node_ref=host.element
             data-dnacalc="dialog" data-dialog=family.id
             data-dna-action-field aria-labelledby="dna-dialog-title"
-            data-dialog-ready=move || if host.ready.get() { "true" } else { "false" }
+            data-dialog-ready=move || if ready() { "true" } else { "false" }
+            aria-busy=move || host.applying(session).to_string()
             on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); cancel(session); }
             on:keydown=keydown
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
@@ -660,15 +699,15 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
                 let _ = accept(session);
             }>
                 {strip}
-                <fieldset class="dna-dialog-body" disabled=move || !host.ready.get()>{panels}</fieldset>
+                <fieldset class="dna-dialog-body" disabled=move || !ready()>{panels}</fieldset>
                 <p class="dna-dialog-status" role="status" data-dnacalc="dialog-status">{waiting}</p>
                 <p class="dna-dialog-message" role="alert" data-dnacalc="dialog-message">
-                    {move || read(session, |state| state.message.clone()).flatten()}
+                    {message}
                 </p>
                 <footer>
                     {(!accept_label.is_empty()).then(|| view! {
                         <button type="submit" data-dnacalc="dialog-ok" data-command=ACCEPT
-                            disabled=move || !host.ready.get()>{accept_label}</button>
+                            disabled=move || !ready()>{accept_label}</button>
                     })}
                     <button type="button" data-dnacalc="dialog-cancel" data-command=CANCEL
                         on:click=move |_| cancel(session)>{cancel_label}</button>

@@ -236,6 +236,33 @@ fn row_height_and_column_width_open_on_the_shared_size_and_commit_one_size() {
     assert!(geometry(&page).rows.is_empty());
 }
 
+/// Native-only: holds the shell's local workbook carrier while Row Height is applying.
+#[test]
+fn row_height_keeps_the_dialog_until_its_edit_is_confirmed() {
+    let page = Page::open();
+    let session = page.session;
+    select(&page, (2, 2), (2, 2));
+    open(&page, dna_kit::dialogs::axis_size::ROW_HEIGHT);
+    set(&page, "size", Value::Text("45".into()));
+    let before = session.stamp().unwrap().model;
+
+    assert_eq!(
+        dialog::key(session, &key("Enter", false, false), DialogFocus::Field("size")),
+        KeyAction::Accept,
+    );
+    assert_eq!(session.stamp().unwrap().model, before);
+    assert_eq!(dialog::open(session), Some("row-height"));
+    assert!(!dialog::is_ready(session));
+    assert!(dialog::accept(session).is_err());
+
+    page.settle();
+    assert_eq!(dialog::open(session), None);
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert_eq!(geometry(&page).rows, vec![(2, Some(45.0), false)]);
+    assert!(session.key(&key("S", false, false), Focus::Stage));
+    assert_eq!(session.edit().unwrap().text, "S");
+}
+
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
 #[test]
 fn insert_and_delete_ask_how_to_shift_and_act_at_once_on_whole_rows() {
