@@ -5699,6 +5699,52 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo reverts the whole move", "__dnaProbe().stamp.model === 6"),
         ],
     },
+    Case {
+        name: "Classic Ctrl-drag on a selection border copies relative formulas and leaves their sources",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=E2]", true)),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "5")),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "7")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=A2*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "10")),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "20"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "20")),
+            Action::Click("[data-cell=E2]"),
+            Action::Into("formula-bar", "=B2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=E2]", "10")),
+            Action::Drag("[data-cell=B2]", "[data-cell=B3]"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "aria-selected", "true")),
+            Action::DragSelectionToCell(2, "D", true, false),
+            Action::Wait(Check::Text("[data-cell=D2]", "14")),
+            Action::Wait(Check::Text("[data-cell=D3]", "20")),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::Wait(Check::Js("the copy authors one workbook revision", "__dnaProbe().stamp.model === 6")),
+            Action::Click("[data-cell=D2]"),
+            Action::Wait(Check::Value("formula-bar", "=C2*2")),
+            Action::Click("[data-cell=E2]"),
+            Action::Wait(Check::Value("formula-bar", "=B2")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "10"),
+            Check::Text("[data-cell=B3]", "20"),
+            Check::Text("[data-cell=D2]", ""),
+            Check::Text("[data-cell=D3]", ""),
+            Check::Text("[data-cell=E2]", "10"),
+            Check::Js("one Undo reverts the copied range", "__dnaProbe().stamp.model === 7"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6626,7 +6672,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const BORDER_MOVE: usize = DIALOGS - 1;
+const BORDER_COPY: usize = DIALOGS - 1;
+const BORDER_MOVE: usize = BORDER_COPY - 1;
 const BORDER_DATA_EDGE: usize = BORDER_MOVE - 1;
 const FILL_HANDLE_SHIFT: usize = BORDER_DATA_EDGE - 1;
 const FILL_HANDLE_INWARD: usize = FILL_HANDLE_SHIFT - 1;
@@ -7928,6 +7975,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-border-move",
         start: BORDER_MOVE,
+        end: BORDER_COPY,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-border-copy",
+        start: BORDER_COPY,
         end: DIALOGS,
         core: 1,
         setup: &[],

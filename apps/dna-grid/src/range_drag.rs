@@ -1,4 +1,4 @@
-//! Move a selected worksheet rectangle from its border.
+//! Move or copy a selected worksheet rectangle from its border.
 
 use calc_skin::{ModelChange, Stamp, address, grid::{Area, Key, Sheet}};
 use dna_kit::{Invocation, Seam, Session, commands::CommandId};
@@ -11,7 +11,8 @@ struct Drag {
     source: Area,
     grabbed: Key,
     start: (i32, i32),
-    moving: bool,
+    started: bool,
+    copy: bool,
     target: Option<Area>,
 }
 
@@ -25,9 +26,16 @@ fn source(session: Session) -> Option<Area> {
     }
 }
 
-pub(super) fn preview(session: Session) -> Option<(Area, Area)> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Preview {
+    pub(super) source: Area,
+    pub(super) target: Area,
+    pub(super) copy: bool,
+}
+
+pub(super) fn preview(session: Session) -> Option<Preview> {
     let drag = session.local::<RangeDrag>().0.get()?;
-    Some((drag.source, drag.target?))
+    Some(Preview { source: drag.source, target: drag.target?, copy: drag.copy })
 }
 
 pub(super) fn begin(session: Session, at: Key, event: &PointerEvent) -> bool {
@@ -46,7 +54,8 @@ pub(super) fn begin(session: Session, at: Key, event: &PointerEvent) -> bool {
         source,
         grabbed: at,
         start: (event.client_x(), event.client_y()),
-        moving: false,
+        started: false,
+        copy: event.ctrl_key(),
         target: None,
     }));
     true
@@ -75,17 +84,19 @@ pub(super) fn update(session: Session, event: &PointerEvent) {
         return;
     };
     let Some(viewport) = viewport(event) else { return; };
-    let starting = !drag.moving;
+    let starting = !drag.started;
     if starting {
         if event.client_x().abs_diff(drag.start.0).max(event.client_y().abs_diff(drag.start.1)) < 4 {
             return;
         }
-        drag.moving = true;
+        drag.started = true;
         let _ = viewport.set_pointer_capture(drag.pointer);
     }
     let target = destination(drag, &viewport, event);
-    if starting || target != drag.target {
+    let copy = event.ctrl_key();
+    if starting || target != drag.target || copy != drag.copy {
         drag.target = target;
+        drag.copy = copy;
         state.set(Some(drag));
     }
 }
@@ -96,14 +107,19 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
         return;
     };
     state.set(None);
-    if !drag.moving || session.stamp() != Some(drag.stamp) || source(session) != Some(drag.source) {
+    if !drag.started || session.stamp() != Some(drag.stamp) || source(session) != Some(drag.source) {
         return;
     }
     let Some(to) = viewport(event).and_then(|viewport| destination(drag, &viewport, event)) else {
         return;
     };
+    if event.shift_key() {
+        super::refuse_selection(session, "Inserting cells with a selection border drag");
+        return;
+    }
+    let command = if event.ctrl_key() { "grid.copy-range" } else { "grid.move-range" };
     let _ = session.run(&Invocation {
-        command: CommandId::new("grid.move-range"),
+        command: CommandId::new(command),
         args: serde_json::json!(to),
     });
 }
@@ -128,10 +144,12 @@ pub(super) fn address_of(Area(first, last): Area) -> String {
     }
 }
 
-pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), String> {
+pub(super) fn commit(session: Session, invocation: &Invocation, copy: bool) -> Result<(), String> {
     let to: Area = serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a worksheet destination.")?;
-    let batch = super::range_batch(session, "Move Cells", "Select one worksheet range to move.",
-        |from| ModelChange::MoveRange { from, to })?;
+    let label = if copy { "Copy Cells" } else { "Move Cells" };
+    let batch = super::range_batch(session, label, "Select one worksheet range.", |from| {
+        if copy { ModelChange::CopyRange { from, to } } else { ModelChange::MoveRange { from, to } }
+    })?;
     session.submit(batch);
     Ok(())
 }

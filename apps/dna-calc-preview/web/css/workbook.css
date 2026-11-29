@@ -258,6 +258,7 @@
 }
 
 .dna-sheet:has(.dna-move-preview) { cursor: move; }
+.dna-sheet:has(.dna-move-copy) { cursor: copy; }
 .dna-sheet td:has(> .dna-move-preview):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-move-preview { position: absolute; inset: 0; pointer-events: none; }
 .dna-move-preview[data-occupied=true] { background: color-mix(in srgb, var(--dna-ink-3) 22%, transparent); }

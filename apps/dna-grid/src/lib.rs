@@ -336,7 +336,7 @@ fn subtract_selection(session: Session, active: Key, previous: &[Area], removed:
 
 /// Look for the stroke on the outside of the selected rectangle at the pointer.
 fn selected_border(session: Session, at: Key, event: &leptos::ev::MouseEvent) -> Option<Direction> {
-    if event.button() != 0 || event.ctrl_key() || event.meta_key() || event.alt_key()
+    if event.button() != 0 || event.meta_key() || event.alt_key()
         || session.mode() != InputMode::Ready
     {
         return None;
@@ -829,7 +829,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.move-range", "Move Selected Cells", &[], move |invocation| {
-            range_drag::commit(session, invocation)
+            range_drag::commit(session, invocation, false)
+        })
+        .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.copy-range", "Copy Selected Cells", &[], move |invocation| {
+            range_drag::commit(session, invocation, true)
         })
         .when("mode:ready && writable"),
         select_bands("grid.select-rows", "Select entire rows", "Shift+Space", true),
@@ -1993,7 +1997,7 @@ fn worksheet(
                                         dragged_addition.set(false);
                                         return;
                                     }
-                                    if editable && selected_border(session, key, &event).is_some() {
+                                    if editable && !event.ctrl_key() && selected_border(session, key, &event).is_some() {
                                         return;
                                     }
                                     let add = event.ctrl_key() || event.meta_key() || session.adding_selection();
@@ -2011,7 +2015,7 @@ fn worksheet(
                                 }
                                 on:dblclick=move |event| {
                                     if editable && session.mode() != InputMode::Point {
-                                        if let Some(direction) = selected_border(session, key, &event) {
+                                        if let Some(direction) = selected_border(session, key, &event).filter(|_| !event.ctrl_key()) {
                                             let _ = session.run(&Invocation {
                                                 command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                                 args: serde_json::Value::Null,
@@ -2033,10 +2037,11 @@ fn worksheet(
                                     };
                                     view! { <span class=class data-dnacalc=marker aria-hidden="true"></span> }
                                 })}
-                                {move || move_preview.get().filter(|(_, target)| contains_cell(&[*target], key))
-                                    .map(|(source, Area(first, last))| view! {
+                                {move || move_preview.get().filter(|preview| contains_cell(&[preview.target], key))
+                                    .map(|range_drag::Preview { source, target: Area(first, last), copy }| view! {
                                         <span class="dna-move-preview" data-dnacalc="move-preview" aria-hidden="true"
-                                            data-occupied=(occupied && !contains_cell(&[source], key)).to_string()
+                                            data-occupied=(occupied && (copy || !contains_cell(&[source], key))).to_string()
+                                            class:dna-move-copy=copy
                                             class:dna-move-top=key.2 == first.2
                                             class:dna-move-bottom=key.2 == last.2
                                             class:dna-move-start=key.3 == first.3
@@ -2114,8 +2119,10 @@ fn worksheet(
             {editable.then(|| trace::layer(session, content, page))}
             </div>
             {editable.then(|| axis_resize::tooltip(session))}
-            {move || move_preview.get().map(|(_, target)| view! {
-                <output class="dna-move-address" aria-label="Move destination">{range_drag::address_of(target)}</output>
+            {move || move_preview.get().map(|preview| view! {
+                <output class="dna-move-address" aria-label={if preview.copy { "Copy destination" } else { "Move destination" }}>
+                    {range_drag::address_of(preview.target)}
+                </output>
             })}
         </div>
     }

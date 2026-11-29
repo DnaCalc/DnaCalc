@@ -821,6 +821,8 @@ pub enum ModelChange {
     },
     /// Cut the selected rectangle to another rectangle of the same size on its worksheet.
     MoveRange { from: Area, to: Area },
+    /// Copy a worksheet rectangle and translate its relative references.
+    CopyRange { from: Area, to: Area },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

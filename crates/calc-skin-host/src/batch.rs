@@ -460,10 +460,11 @@ fn plan_spill_move(
     Ok((moving, paste))
 }
 
-fn plan_range_move(
+fn plan_range_transfer(
     state: &State,
     from: Area,
     to: Area,
+    cut: bool,
 ) -> Result<(GridArea, calc_host::PastePlan, usize), Refusal> {
     let moving = grid_area(from)?;
     let destination = grid_area(to)?;
@@ -479,9 +480,10 @@ fn plan_range_move(
     let snapshot = calc_host::CopySnapshot::capture(host, moving)
         .map_err(|error| excel(error.to_string()))?;
     let paste = calc_host::prepare_paste(
-        host, PasteSource::Snapshot { snapshot: &snapshot, cut: true }, destination, PasteMode::All,
+        host, PasteSource::Snapshot { snapshot: &snapshot, cut }, destination, PasteMode::All,
     ).map_err(excel)?.with_target_selection();
-    let occupied = destination.subtract(moving).into_iter()
+    let overwritten = if cut { destination.subtract(moving) } else { vec![destination] };
+    let occupied = overwritten.into_iter()
         .map(|area| host.model().cells(area).into_iter().flatten().count())
         .sum();
     Ok((moving, paste, occupied))
@@ -510,7 +512,7 @@ pub(crate) fn prepare(
     let mut inserted = None;
     let mut presentation = Vec::new();
     let mut warnings = Vec::new();
-    let mut cut = None;
+    let mut paste_plan = None;
     let mut names = Vec::new();
     let mut scenario_changes = Vec::new();
     let mut structure = None;
@@ -521,28 +523,34 @@ pub(crate) fn prepare(
     for change in &request.changes {
         match change {
             Change::Model(change) => match change {
-                ModelChange::MoveSpillCell { .. } | ModelChange::MoveRange { .. } => {
+                ModelChange::MoveSpillCell { .. } | ModelChange::MoveRange { .. } | ModelChange::CopyRange { .. } => {
                     if matches!(change, ModelChange::MoveSpillCell { expected, .. } if *expected != base) {
                         return Err(invalid("The spill changed. Review the move again."));
                     }
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
-                        return Err(invalid("Submit the cell move as a single workbook change"));
+                        let message = if matches!(change, ModelChange::CopyRange { .. }) {
+                            "Submit the cell copy as a single workbook change"
+                        } else {
+                            "Submit the cell move as a single workbook change"
+                        };
+                        return Err(invalid(message));
                     }
-                    let (moving, paste, cell_move) = match change {
+                    let cutting = !matches!(change, ModelChange::CopyRange { .. });
+                    let (source, paste, cell_move) = match change {
                         ModelChange::MoveSpillCell { anchor, from, to, .. } => {
                             let (moving, paste) = plan_spill_move(state, *anchor, *from, *to)?;
                             (moving, paste, Some((*from, *to)))
                         }
-                        ModelChange::MoveRange { from, to } => {
-                            let (moving, paste, occupied) = plan_range_move(state, *from, *to)?;
+                        ModelChange::MoveRange { from, to } | ModelChange::CopyRange { from, to } => {
+                            let (source, paste, occupied) = plan_range_transfer(state, *from, *to, cutting)?;
                             if occupied > 0 {
                                 let noun = if occupied == 1 { "cell" } else { "cells" };
                                 warnings.push(format!("Replace {occupied} occupied destination {noun}?"));
                             }
-                            (moving, paste, None)
+                            (source, paste, None)
                         }
-                        _ => unreachable!("only move changes enter this arm"),
+                        _ => unreachable!("only paste changes enter this arm"),
                     };
                     let host = state.session.host();
                     let target = paste.target();
@@ -550,15 +558,19 @@ pub(crate) fn prepare(
                         .clone()
                         .into_edits(host)
                         .map_err(|reason| Refusal::Excel { reason })?;
-                    areas.extend([moving, target]);
+                    areas.push(target);
+                    if cutting {
+                        areas.push(source);
+                        ranges_with_metadata.push(source);
+                    }
                     areas.extend(prepared.iter().filter_map(|edit| match edit {
                         CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
                         CellEdit::SetArray { array, .. } => Some(array.area()),
                         _ => None,
                     }));
-                    ranges_with_metadata.extend([moving, target]);
+                    ranges_with_metadata.push(target);
                     edits.extend(prepared);
-                    cut = Some((paste, cell_move));
+                    paste_plan = Some((paste, cutting, cell_move));
                 }
                 ModelChange::Name { scope, change } => {
                     require_current_model(request, base.model)?;
@@ -1394,8 +1406,8 @@ pub(crate) fn prepare(
     let after = if edits.is_empty() {
         before.clone()
     } else {
-        let after = match &cut {
-            Some((paste, _)) => state.session.preview_skin_paste(paste),
+        let after = match &paste_plan {
+            Some((paste, ..)) => state.session.preview_skin_paste(paste),
             None => state.session.preview_edits(&edits),
         }.map_err(refusal)?;
         if !ranges_with_metadata.is_empty() {
@@ -1427,7 +1439,7 @@ pub(crate) fn prepare(
                 });
             }
         }
-        if let Some((_, cell_move)) = &cut {
+        if let Some((_, true, cell_move)) = &paste_plan {
             if let Some((from, to)) = *cell_move {
                 properties.push(ModelPropertyDiff::CellMoved { from, to });
             }
@@ -1489,8 +1501,8 @@ pub(crate) fn prepare(
         warnings,
         refusal: None,
     };
-    let change = match cut {
-        Some((paste, _)) => PreparedChange::Paste(paste),
+    let change = match paste_plan {
+        Some((paste, ..)) => PreparedChange::Paste(paste),
         None => PreparedChange::Edits(edits),
     };
     Ok(Prepared { change, preview, after })
