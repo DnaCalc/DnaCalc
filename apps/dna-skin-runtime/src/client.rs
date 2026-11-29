@@ -75,6 +75,14 @@ pub struct EditSession {
     workbook: WorkbookId,
     base: Revision,
     original: String,
+    evaluated: Option<DraftEvaluation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DraftEvaluation {
+    before: String,
+    after: String,
+    selection: (usize, usize),
 }
 
 /// Where a change stands between the person's intent and the workbook.
@@ -381,6 +389,7 @@ impl Client {
                 workbook: stamp.workbook,
                 base: stamp.model,
                 original: String::new(),
+                evaluated: None,
             });
         }
         Changes { edit: true, ..Changes::default() }
@@ -688,6 +697,7 @@ impl Client {
             workbook: stamp.workbook,
             base: stamp.model,
             original: current.to_owned(),
+            evaluated: None,
         });
         changes.edit = true;
         changes
@@ -704,6 +714,41 @@ impl Client {
             }
             _ => Changes::default(),
         }
+    }
+
+    /// Keep the text and selection that the latest F9 replacement can restore.
+    pub fn apply_draft_evaluation(&mut self, text: String, selection: (usize, usize)) -> Changes {
+        let Some(edit) = self.edit.as_mut() else {
+            return Changes::default();
+        };
+        if edit.text == text {
+            return self.say("");
+        }
+        let before = std::mem::replace(&mut edit.text, text.clone());
+        edit.evaluated = Some(DraftEvaluation { before, after: text, selection });
+        Changes { edit: true, ..self.say("") }
+    }
+
+    pub fn has_evaluated_draft(&self) -> bool {
+        self.edit.as_ref().is_some_and(|edit| {
+            edit.evaluated.as_ref().is_some_and(|evaluated| evaluated.after == edit.text)
+        })
+    }
+
+    pub fn can_unbake_formula_bar(&self) -> bool {
+        self.has_evaluated_draft()
+            && self.edit.as_ref().is_some_and(|edit| edit.surface == EditSurface::FormulaBar)
+    }
+
+    /// Undo the part replacement in the formula bar and return its original selection.
+    pub fn unbake_formula_bar(&mut self) -> Option<(usize, usize)> {
+        if !self.can_unbake_formula_bar() || !matches!(self.seam(), Seam::Idle) {
+            return None;
+        }
+        let edit = self.edit.as_mut()?;
+        let evaluated = edit.evaluated.take()?;
+        edit.text = evaluated.before;
+        Some(evaluated.selection)
     }
 
     /// Switch the current formula draft between caret editing and reference pointing.

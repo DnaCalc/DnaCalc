@@ -496,7 +496,14 @@ impl Session {
 
     pub fn notice(self) -> String {
         self.notice.track();
-        self.peek(|client| client.notice().to_owned())
+        self.edit.track();
+        self.peek(|client| {
+            if client.has_evaluated_draft() && client.last_refusal().is_none() {
+                "Draft contains evaluated values · Esc to revert / Ctrl+Z to un-bake".to_owned()
+            } else {
+                client.notice().to_owned()
+            }
+        })
     }
 
     pub fn last_refusal(self) -> Option<Refusal> {
@@ -726,9 +733,22 @@ impl Session {
                 return;
             }
             let (text, caret) = calc_skin::editor::replace_text(&edit.text, start, end, &answer.body.literal);
-            self.edit_text(text);
+            self.update(|client| client.apply_draft_evaluation(text, (start, end)));
             (selection.place)((start, caret));
         });
+    }
+
+    pub fn undo_formula_bar_evaluation(self) -> bool {
+        let mut bounds = None;
+        self.update(|client| {
+            bounds = client.unbake_formula_bar();
+            Changes { edit: bounds.is_some(), ..Changes::default() }
+        });
+        let selection = self.inner().editor_selection.borrow().clone();
+        if let Some((selection, bounds)) = selection.zip(bounds) {
+            (selection.place)(bounds);
+        }
+        bounds.is_some()
     }
 
     pub fn extending_selection(self) -> bool {
@@ -1336,6 +1356,12 @@ impl Session {
         match focus {
             Focus::Field if !input.alt || input.alt_graph => return false,
             Focus::ActionField if (!input.alt || input.alt_graph) && input.key != "Escape" => return false,
+            Focus::Editor
+                if context.mode.editing() && input.ctrl && !input.alt && !input.shift && !input.meta
+                    && input.key.eq_ignore_ascii_case("z") && !self.peek(Client::can_unbake_formula_bar) =>
+            {
+                return false;
+            }
             Focus::Editor
                 if !input.alt
                     && (matches!(input.key.as_str(), "Backspace" | "Delete")
