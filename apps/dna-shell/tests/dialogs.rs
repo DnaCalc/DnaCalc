@@ -318,6 +318,35 @@ fn home_key_tips_insert_and_delete_entire_rows_and_columns() {
     assert_eq!(page.shown(page.at(2, 6)), "East");
 }
 
+/// Native-only: drives the Clear Contents ribbon shortcut through the worksheet service.
+#[test]
+fn home_clear_contents_preserves_format_and_undoes_as_one_edit() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "0.4");
+    enter(&page, 2, 3, "=1+2");
+    enter(&page, 2, 4, "Keep");
+    select(&page, (2, 2), (2, 2));
+    session.command("grid.format-percentage").unwrap();
+    page.settle();
+    let formatted = Area(page.at(2, 2), page.at(2, 2));
+    assert_eq!(format_of(&page, formatted).common.number_format.as_deref(), Some("0%"));
+    select(&page, (2, 2), (2, 3));
+    let before = session.stamp().unwrap().model;
+
+    for key in ["F10", "h", "e", "c"] {
+        assert!(page.press(key, Focus::Stage));
+    }
+    assert_eq!(page.shown(page.at(2, 2)), "");
+    assert_eq!(page.shown(page.at(2, 3)), "");
+    assert_eq!(page.shown(page.at(2, 4)), "Keep");
+    assert_eq!(format_of(&page, formatted).common.number_format.as_deref(), Some("0%"));
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(page.at(2, 2)), "0.4");
+    assert_eq!(page.shown(page.at(2, 3)), "3");
+}
+
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
 #[test]
 fn go_to_moves_the_selection_and_go_to_special_selects_the_cells_of_a_kind() {

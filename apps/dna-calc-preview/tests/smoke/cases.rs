@@ -3854,6 +3854,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Home Clear Contents clears the selected cells in one edit and keeps their formatting",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "0.4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "0.4")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e009}\u{e008}%\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "40%")),
+            Action::Keys("grid", "\u{e03a}hec"),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Wait(Check::Js("Clear Contents is one edit", "__dnaProbe().stamp.model === 3")),
+            Action::Into("formula-bar", "0.25"),
+            Action::Keys("formula-bar", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "25%"),
+            Check::Js("re-entry keeps the authored percent format", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
@@ -4779,7 +4801,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const HOME_AXIS: usize = DIALOGS - 1;
+const HOME_CLEAR: usize = DIALOGS - 1;
+const HOME_AXIS: usize = HOME_CLEAR - 1;
 const SHEET_KEYS: usize = HOME_AXIS - 1;
 const FIND_REPEAT: usize = SHEET_KEYS - 1;
 const SELECT_ROWS: usize = FIND_REPEAT - 1;
@@ -5622,6 +5645,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-home-axis",
         start: HOME_AXIS,
+        end: HOME_CLEAR,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-home-clear",
+        start: HOME_CLEAR,
         end: DIALOGS,
         core: 1,
         setup: &[],
