@@ -1318,15 +1318,14 @@ impl<'c> Lowering<'c> {
         Ok(())
     }
 
-    /// A call written with a name that is no catalogue function: the LAMBDA value of a LET name,
-    /// LAMBDA parameter or defined name, called with `arguments`. A built-in function the
-    /// catalogue does not hold yet is refused as `unknown`, and so is a call of a name that no
-    /// defined name holds.
+    /// Keep the binding fact for a call so a changed VBA project or add-in can rebind the plan.
     fn watch_callable(&mut self, provider: Option<&str>, name: &str) {
         let proof = crate::CallableBindingProof {
             provider: provider.map(str::to_owned),
             name: calc_func::value::fold_workbook_name(name),
             bound: self.functions.and_then(|f| f.bind(provider, name)),
+            non_function: provider.is_none()
+                && self.functions.is_some_and(|f| f.is_non_function(name)),
         };
         if !self.callable_bindings.contains(&proof) {
             self.callable_bindings.push(proof);
@@ -1377,7 +1376,7 @@ impl<'c> Lowering<'c> {
                 }
                 // No defined name: Excel's #NAME? when the workbook can hold no function of its
                 // own (Excel 16.0, 2026-10-23: `=FOO(1)` is #NAME? and `=IFERROR(FOO(1),3)` is
-                // 3); else a VBA or add-in function might have the name, and the call is refused.
+                // 3) or when a known procedure cannot be called from a cell (dc-tey4.5).
                 // The arguments are not evaluated: Excel's #NAME? comes from the name alone.
                 Resolved::Registered(handle) => {
                     debug_assert_eq!(
@@ -1389,7 +1388,9 @@ impl<'c> Lowering<'c> {
                     return Ok(());
                 }
                 Resolved::Unknown
-                    if self.complete_registry || self.catalog.unknown_calls_are_names() =>
+                    if self.complete_registry
+                        || self.catalog.unknown_calls_are_names()
+                        || self.functions.is_some_and(|f| f.is_non_function(spelling)) =>
                 {
                     self.blocks[block].push(Instruction::Literal(Literal::Error(
                         WorksheetErrorCode::Name,

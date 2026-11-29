@@ -2,7 +2,10 @@
 use calc_func::value::{CalcValue, WorksheetErrorCode};
 use calc_func::{UserFunction, UserFunctionContext};
 use calc_macro_security::MacroSecurity;
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 /// Per-host registrations, matched by the shared workbook-name comparison. Built-ins and local formula names keep their
 /// existing precedence. Hosts replace this registry atomically when loading a new module.
@@ -12,6 +15,7 @@ pub use calc_func::UserCallableIdentity as CallableHandle;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CallableBindings {
     entries: BTreeMap<(Option<String>, String), CallableHandle>,
+    non_functions: BTreeSet<String>,
     provisional: Vec<CallableHandle>,
     cached_readers: Vec<CallableHandle>,
     early: Vec<CallableHandle>,
@@ -26,6 +30,8 @@ pub struct CallableBindingProof {
     pub name: String,
     /// Callable identity that the lookup resolved at binding time.
     pub bound: Option<CallableHandle>,
+    /// A procedure with this name exists but cannot be called as a worksheet function.
+    pub non_function: bool,
 }
 impl CallableBindings {
     /// Reports whether the binding can execute before independent work has completed.
@@ -47,6 +53,9 @@ impl CallableBindings {
     /// Checks that the same lookup still resolves to the recorded identity or miss.
     pub fn validates(&self, proof: &CallableBindingProof) -> bool {
         self.bind(proof.provider.as_deref(), &proof.name) == proof.bound
+            && (proof.bound.is_some()
+                || proof.non_function
+                    == (proof.provider.is_none() && self.is_non_function(&proof.name)))
     }
 
     /// Resolves a function name in the selected provider’s namespace.
@@ -62,6 +71,11 @@ impl CallableBindings {
     /// Tests for an unqualified workbook callable.
     pub fn contains(&self, name: &str) -> bool {
         self.contains_for(None, name)
+    }
+
+    /// Reports whether an unqualified name belongs to a known non-function.
+    pub(crate) fn is_non_function(&self, name: &str) -> bool {
+        self.non_functions.contains(&calc_func::value::fold_workbook_name(name))
     }
 }
 
@@ -136,6 +150,7 @@ pub struct CallableTable {
     generations: Vec<u64>,
     lineage: Rc<std::cell::RefCell<Vec<u64>>>,
     descriptors: BTreeMap<(Option<String>, String), CallableDescriptor>,
+    non_functions: BTreeSet<String>,
 }
 impl Default for CallableTable {
     fn default() -> Self {
@@ -154,6 +169,7 @@ impl Default for CallableTable {
             generations: Vec::new(),
             lineage: Rc::default(),
             descriptors: BTreeMap::new(),
+            non_functions: BTreeSet::new(),
         }
     }
 }
@@ -234,6 +250,7 @@ impl CallableTable {
                 .iter()
                 .map(|(key, r)| (key.clone(), r.handle))
                 .collect(),
+            non_functions: self.non_functions.clone(),
             // A cached reader (an XLL `#` registration) may also be entered before a producer it
             // names directly: Excel's `Range.Calculate` entered `QU#` once, first, and it read the
             // producer's previous value without status 64 (P03 `BU#`, x17 MyUcReadMacro).
@@ -301,6 +318,16 @@ impl CallableTable {
         }
         self.entries = entries;
         self.descriptors = replacement.descriptors;
+        self.non_functions = replacement.non_functions;
+    }
+
+    /// Records an unqualified procedure name without registering an executable worksheet function.
+    pub fn declare_non_function(&mut self, name: &str) {
+        self.non_functions.insert(calc_func::value::fold_workbook_name(name));
+    }
+
+    pub(crate) fn is_non_function(&self, name: &str) -> bool {
+        self.non_functions.contains(&calc_func::value::fold_workbook_name(name))
     }
 
     fn next_generation(&self, slot: usize) -> u64 {
@@ -387,7 +414,7 @@ impl CallableTable {
         Ok(())
     }
 
-    /// Registers every function of `other` with its descriptor at its own provider target.
+    /// Adds the callable registrations and procedure names of `other`.
     /// A name both tables register is refused ([`Self::register_for`]), and the table remains as it was.
     pub fn add_from(&mut self, other: &CallableTable) -> Result<(), String> {
         for (key, registration) in &other.entries {
@@ -409,6 +436,7 @@ impl CallableTable {
             )?;
         }
         self.descriptors.extend(other.descriptors.clone());
+        self.non_functions.extend(other.non_functions.iter().cloned());
         Ok(())
     }
 
@@ -425,6 +453,9 @@ impl CallableTable {
     pub fn admitted(mut self, level: MacroSecurity) -> Self {
         if level == MacroSecurity::Unguarded {
             return self;
+        }
+        if level == MacroSecurity::Off {
+            self.non_functions.clear();
         }
         self.entries.retain(|key, registration| {
             let allowed = level == MacroSecurity::Guarded
