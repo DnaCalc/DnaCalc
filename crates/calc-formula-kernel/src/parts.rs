@@ -257,6 +257,9 @@ pub fn trace(evaluator: &mut dyn PartEvaluator, formula: &str) -> Trace {
     result
 }
 
+const MAX_STEP_LITERAL_CELLS: usize = 64;
+const MAX_STEP_LITERAL_BYTES: usize = 1024;
+
 fn value_for_step(
     evaluator: &mut dyn PartEvaluator,
     text: &str,
@@ -267,9 +270,72 @@ fn value_for_step(
         calc_func::value::CoreValue::Error(_) => "error",
         _ => result::kind(&value),
     };
-    let shown = match display::formula_literal(&value) {
-        Ok(literal) if matches!(value.core(), calc_func::value::CoreValue::Array(_)) => literal,
+    let shown = match value.core() {
+        calc_func::value::CoreValue::Array(array)
+            if array.shape().rows.saturating_mul(array.shape().cols) <= MAX_STEP_LITERAL_CELLS =>
+        {
+            match display::formula_literal(&value) {
+                Ok(literal) if literal.len() <= MAX_STEP_LITERAL_BYTES => literal,
+                _ => result::shown(&value, profile.as_ref()),
+            }
+        }
         _ => result::shown(&value, profile.as_ref()),
     };
     Ok((kind.to_owned(), shown))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_func::value::CalcArray;
+
+    struct StubEvaluator {
+        array: CalcValue,
+    }
+
+    impl PartEvaluator for StubEvaluator {
+        fn calculate(&mut self, text: &str) -> Result<CalcValue, String> {
+            match text {
+                "=scopeOrders" => Ok(self.array.clone()),
+                _ => Ok(CalcValue::number(4_667_700.0)),
+            }
+        }
+
+        fn profile(&self) -> Option<FormatProfile> {
+            None
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn trace_summarizes_large_arrays_and_keeps_small_literals() {
+        let small = CalcValue::array(
+            CalcArray::from_rows(vec![
+                vec![CalcValue::number(1.0), CalcValue::number(2.0)],
+                vec![CalcValue::number(3.0), CalcValue::number(4.0)],
+            ])
+            .unwrap(),
+        );
+        let mut small_eval = StubEvaluator { array: small };
+        let small_trace = trace(&mut small_eval, "=SUM(scopeOrders)");
+        let small_step = small_trace
+            .steps
+            .iter()
+            .find(|step| step.text == "scopeOrders")
+            .expect("small array step");
+        assert_eq!(small_step.value, "{1,2;3,4}");
+
+        let large = CalcValue::array(
+            CalcArray::from_rows(vec![vec![CalcValue::number(1125.0); 6]; 4_147]).unwrap(),
+        );
+        let mut large_eval = StubEvaluator { array: large };
+        let large_trace = trace(&mut large_eval, "=SUM(scopeOrders)");
+        let large_step = large_trace
+            .steps
+            .iter()
+            .find(|step| step.text == "scopeOrders")
+            .expect("large array step");
+        assert_eq!(large_step.value, "{4147x6 array}");
+        assert!(large_step.value.len() < 1024);
+    }
 }

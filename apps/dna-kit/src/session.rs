@@ -53,6 +53,7 @@ struct EditorSelection {
 }
 
 struct Inner {
+    owner: Option<Owner>,
     client: RefCell<Client>,
     send: Box<dyn Fn(Packet)>,
     ticks: RefCell<BTreeMap<WatchKey, ArcRwSignal<u64>>>,
@@ -124,6 +125,7 @@ impl Session {
     pub fn new(view: ViewId, send: impl Fn(Packet) + 'static) -> Self {
         let session = Self {
             inner: StoredValue::new_local(Rc::new(Inner {
+                owner: Owner::current(),
                 client: RefCell::default(),
                 send: Box::new(send),
                 ticks: RefCell::default(),
@@ -964,12 +966,19 @@ impl Session {
     }
 
     /// Per-session presentation state shared by a view's commands, stage and dock.
-    /// A view initializes it when installing its commands, under the session owner.
+    /// State is initialized under the session owner so its reactive signals survive view remounts.
     pub fn local<T: Copy + Default + 'static>(self) -> T {
         let inner = self.inner();
         let mut local = inner.local.borrow_mut();
-        *local.entry(TypeId::of::<T>())
-            .or_insert_with(|| Box::new(T::default()))
+        *local
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| {
+                let value = match &inner.owner {
+                    Some(owner) => owner.with(T::default),
+                    None => T::default(),
+                };
+                Box::new(value)
+            })
             .downcast_ref::<T>()
             .expect("presentation state type agrees with its key")
     }
@@ -1466,5 +1475,32 @@ impl<Q: Query> Following<Q> {
             Some((_, watch)) => self.session.read(watch),
             None => Live::Idle,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Copy, Default)]
+    struct ViewLocalSignal(RwSignal<u32>);
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn session_local_survives_view_owner_cleanup() {
+        let root = Owner::new();
+        let session = root.with(|| Session::new(ViewId("classic".into()), |_| {}));
+        let first_mount = root.with(Owner::new);
+        let state = first_mount.with(|| session.local::<ViewLocalSignal>());
+        state.0.set(1);
+        first_mount.cleanup();
+        drop(first_mount);
+
+        let remount = root.with(Owner::new);
+        let again = remount.with(|| session.local::<ViewLocalSignal>());
+        again.0.set(2);
+        assert_eq!(again.0.get_untracked(), 2);
+        remount.cleanup();
+        root.cleanup();
     }
 }
