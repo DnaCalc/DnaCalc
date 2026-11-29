@@ -271,7 +271,7 @@ pub(crate) fn excel_rlog1(e: f64) -> f64 {
     rlog1::<Native>(e)
 }
 
-fn rlog1<F: Fpu>(e: f64) -> f64 {
+fn rlog1_ext<F: Fpu>(e: f64) -> Ext80 {
     if e.abs() < 0.375 {
         let q = F::store(&F::add(&load(2.0), &load(e), CW), CW);
         let r = F::div(&load(e), &load(q), CW);
@@ -279,11 +279,191 @@ fn rlog1<F: Fpu>(e: f64) -> f64 {
         let r_stored = load(F::store(&r, CW));
         let er = F::mul(&load(e), &r_stored, CW);
         let two_tail = F::mul(&load(2.0), &tail, CW);
-        return F::store(&F::sub(&er, &two_tail, CW), CW);
+        return F::sub(&er, &two_tail, CW);
     }
     let u1 = F::store(&F::add(&ext_one(), &load(e), CW), CW);
     let lg = log_with::<F>(u1, &ext_ln2());
-    F::store(&F::sub(&load(e), &load(lg), CW), CW)
+    F::sub(&load(e), &load(lg), CW)
+}
+
+fn rlog1<F: Fpu>(e: f64) -> f64 {
+    F::store(&rlog1_ext::<F>(e), CW)
+}
+
+/// Excel's large-shape near-median incomplete-beta asymptotic expansion (TOMS 708 `basym`,
+/// `min(a0, b0) > 10_000` and `lambda <= 0.03 * min(a0, b0)`, dc-iuwct.52 / dc-j9k.621).
+/// Each C statement evaluates in 80-bit extended precision (`PC=64, RN`) and stores its assigned
+/// variable to `binary64`: `f = st(a * rlog1_ext(-lambda/a) + b * rlog1_ext(lambda/b))` keeps
+/// `rlog1` in `ST(0)` across the multiplication and addition; `E0 = 2/sqrt(pi)` and
+/// `E1 = 1/(2*sqrt(2))` are full `binary64` constants; and `return E0 * t * u * summ` evaluates
+/// in registers before the single return store.
+pub(crate) fn excel_beta_basym(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 {
+    beta_basym::<Native>(a, b, lambda_, eps)
+}
+
+pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 {
+    use crate::ported::discrete_dist::stirling_error;
+    use crate::ported::normal_dist_common::{erf_approx, erfc_scaled};
+
+    const NUM: usize = 20;
+    const E0: f64 = 1.128_379_167_095_512_6; // 2 / sqrt(pi)
+    const E1: f64 = 0.353_553_390_593_273_73; // 1 / (2 * sqrt(2))
+
+    let st = |x: Ext80| -> Ext80 { load(F::store(&x, CW)) };
+    let la = load(a);
+    let lb = load(b);
+    let llam = load(lambda_);
+    let one = ext_one();
+    let two = load(2.0);
+    let half = load(0.5);
+    let e0 = load(E0);
+    let e1_c = load(E1);
+
+    let e1 = F::store(&F::div(&ext_chs(&llam, CW), &la, CW), CW);
+    let e2 = F::store(&F::div(&llam, &lb, CW), CW);
+    let rl1 = rlog1_ext::<F>(e1);
+    let rl2 = rlog1_ext::<F>(e2);
+    let f_ext = st(F::add(&F::mul(&la, &rl1, CW), &F::mul(&lb, &rl2, CW), CW));
+    let f_f64 = F::store(&f_ext, CW);
+    let t_f64 = exp_with::<F>(-f_f64, CW);
+    if t_f64 == 0.0 {
+        return 0.0;
+    }
+    let t = load(t_f64);
+
+    let (h, r0, r1, w0) = if a >= b {
+        let h = st(F::div(&lb, &la, CW));
+        let op = st(F::add(&one, &h, CW));
+        let r0 = st(F::div(&one, &op, CW));
+        let r1 = st(F::div(&st(F::sub(&lb, &la, CW)), &la, CW));
+        let w0 = st(F::div(&one, &st(F::sqrt(&st(F::mul(&lb, &op, CW)), CW)), CW));
+        (h, r0, r1, w0)
+    } else {
+        let h = st(F::div(&la, &lb, CW));
+        let op = st(F::add(&one, &h, CW));
+        let r0 = st(F::div(&one, &op, CW));
+        let r1 = st(F::div(&st(F::sub(&lb, &la, CW)), &lb, CW));
+        let w0 = st(F::div(&one, &st(F::sqrt(&st(F::mul(&la, &op, CW)), CW)), CW));
+        (h, r0, r1, w0)
+    };
+
+    let z0_ext = st(F::sqrt(&f_ext, CW));
+    let z0_f64 = F::store(&z0_ext, CW);
+    let z = st(F::mul(&half, &F::div(&z0_ext, &e1_c, CW), CW));
+    let z2 = st(F::add(&f_ext, &f_ext, CW));
+
+    let zero = load(0.0);
+    let mut a0 = [zero; 22];
+    let mut b0 = [zero; 22];
+    let mut c = [zero; 22];
+    let mut d = [zero; 22];
+
+    let two_thirds = F::div(&two, &load(3.0), CW);
+    a0[1] = st(F::mul(&two_thirds, &r1, CW));
+    c[1] = st(ext_chs(&F::mul(&half, &a0[1], CW), CW));
+    d[1] = ext_chs(&c[1], CW);
+
+    let scaled_erfc = if z0_f64 >= 0.5 {
+        load(erfc_scaled(z0_f64))
+    } else {
+        let comp_erf = st(F::add(
+            &half,
+            &st(F::sub(&half, &load(erf_approx(z0_f64)), CW)),
+            CW,
+        ));
+        st(F::mul(&load(exp_with::<F>(f_f64, CW)), &comp_erf, CW))
+    };
+
+    let mut j0 = st(F::mul(&F::div(&half, &e0, CW), &scaled_erfc, CW));
+    let mut j1 = e1_c;
+    let mut summ = st(F::add(&j0, &F::mul(&F::mul(&d[1], &w0, CW), &j1, CW), CW));
+    let mut s = one;
+    let h2 = st(F::mul(&h, &h, CW));
+    let mut hn = one;
+    let mut w = w0;
+    let mut znm1 = z;
+    let mut zn = z2;
+    let leps = load(eps);
+    let mut n = 2usize;
+    while n <= NUM {
+        hn = st(F::mul(&h2, &hn, CW));
+        a0[n] = st(F::div(
+            &F::mul(
+                &F::mul(&two, &r0, CW),
+                &F::add(&one, &F::mul(&h, &hn, CW), CW),
+                CW,
+            ),
+            &load(n as f64 + 2.0),
+            CW,
+        ));
+        let np1 = n + 1;
+        s = st(F::add(&s, &hn, CW));
+        a0[np1] = st(F::div(
+            &F::mul(&F::mul(&two, &r1, CW), &s, CW),
+            &load(n as f64 + 3.0),
+            CW,
+        ));
+        for i in n..=np1 {
+            let r = F::mul(&load(-0.5), &load(i as f64 + 1.0), CW);
+            b0[1] = st(F::mul(&r, &a0[1], CW));
+            for m in 2..=i {
+                let mut bsum = zero;
+                for jj in 1..m {
+                    let term = F::mul(
+                        &F::mul(
+                            &F::sub(&F::mul(&load(jj as f64), &r, CW), &load((m - jj) as f64), CW),
+                            &a0[jj],
+                            CW,
+                        ),
+                        &b0[m - jj],
+                        CW,
+                    );
+                    bsum = st(F::add(&bsum, &term, CW));
+                }
+                b0[m] = st(F::add(
+                    &F::mul(&r, &a0[m], CW),
+                    &F::div(&bsum, &load(m as f64), CW),
+                    CW,
+                ));
+            }
+            c[i] = st(F::div(&b0[i], &load(i as f64 + 1.0), CW));
+            let mut dsum = zero;
+            for jj in 1..i {
+                dsum = st(F::add(&dsum, &F::mul(&d[i - jj], &c[jj], CW), CW));
+            }
+            d[i] = ext_chs(&st(F::add(&dsum, &c[i], CW)), CW);
+        }
+        j0 = st(F::add(
+            &F::mul(&e1_c, &znm1, CW),
+            &F::mul(&load(n as f64 - 1.0), &j0, CW),
+            CW,
+        ));
+        j1 = st(F::add(
+            &F::mul(&e1_c, &zn, CW),
+            &F::mul(&load(n as f64), &j1, CW),
+            CW,
+        ));
+        znm1 = st(F::mul(&z2, &znm1, CW));
+        zn = st(F::mul(&z2, &zn, CW));
+        w = st(F::mul(&w0, &w, CW));
+        let t0 = st(F::mul(&F::mul(&d[n], &w, CW), &j0, CW));
+        w = st(F::mul(&w0, &w, CW));
+        let t1 = st(F::mul(&F::mul(&d[np1], &w, CW), &j1, CW));
+        summ = st(F::add(&summ, &F::add(&t0, &t1, CW), CW));
+        let sum_abs = F::add(&ext_abs(&t0, CW), &ext_abs(&t1, CW), CW);
+        let bound = F::mul(&leps, &summ, CW);
+        let gap = F::sub(&bound, &sum_abs, CW);
+        if (gap.0[9] & 0x80 == 0) || gap.0[..8].iter().all(|&byte| byte == 0) {
+            break;
+        }
+        n += 2;
+    }
+    let sa = load(stirling_error(a));
+    let sb = load(stirling_error(b));
+    let sab = load(stirling_error(F::store(&F::add(&la, &lb, CW), CW)));
+    let bc = st(F::sub(&st(F::add(&sa, &sb, CW)), &sab, CW));
+    let u = load(exp_with::<F>(-F::store(&bc, CW), CW));
+    F::store(&F::mul(&F::mul(&F::mul(&e0, &t, CW), &u, CW), &summ, CW), CW)
 }
 
 fn atanh_tail<F: Fpu>(v: &Ext80) -> Ext80 {

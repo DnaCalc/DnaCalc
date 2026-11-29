@@ -1649,4 +1649,29 @@ mod tests {
             0x3fe0_0000_0000_0001
         );
     }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_621_basym_x87_statement_stores_match_excel() {
+        // Large-shape near-median incomplete-beta asymptotic arm (`bratio_basym`,
+        // min(a0, b0) > 10_000 and lambda <= 0.03 * min_ab): archived witnesses from
+        // FDIST seed 3021470577776706471 (dc-j9k.621, dc-j9k.622) and F.DIST.RT seed
+        // 2199956880560526117.
+        let cases: &[(u64, u64, u64, u64)] = &[
+            (0x3ff0_28f5_c28f_5c29, 0x413d_0263_0000_0000, 0x4127_f726_0000_0000, 0x3e75_6731_5fd5_1072),
+            (0x3ff0_0000_0000_0000, 0x413d_0263_0000_0000, 0x4127_f726_0000_0000, 0x3fe0_00db_bf9e_1893),
+            (0x3ff0_0000_0000_0291, 0x413d_0263_0000_0000, 0x4127_f726_0000_0000, 0x3fe0_00db_bf99_e1cf),
+            (0x3ff0_0000_0000_0000, 0x4202_a05f_2000_0000, 0x4202_a05f_2000_0000, 0x3fe0_0000_0000_0000),
+            (0x3ff0_0000_0000_0000, 0x4202_a05f_1fff_fe9b, 0x4202_a05f_2000_0000, 0x3fdf_ffff_ffff_fffe),
+        ];
+        for &(x, d1, d2, excel) in cases {
+            let got = f_dist_rt_kernel(f64::from_bits(x), f64::from_bits(d1), f64::from_bits(d2))
+                .unwrap()
+                .to_bits();
+            assert_eq!(
+                got, excel,
+                "F.DIST.RT/FDIST({x:#018x}, {d1:#018x}, {d2:#018x}) got {got:#018x}, expected {excel:#018x}"
+            );
+        }
+    }
 }

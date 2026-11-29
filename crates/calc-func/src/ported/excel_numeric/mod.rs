@@ -79,10 +79,10 @@ mod soft87;
 /// describe: written clean-room under dc-96l.3 from Intel's documented instruction set.
 mod x87_chains;
 pub(crate) use x87_chains::{
-    excel_beta_bgrat, excel_beta_fraction, excel_beta_power_series, excel_beta_up_sum,
-    excel_deviance_in_series, excel_deviance_series, excel_exp, excel_exp_compensated,
-    excel_exp_of_sum, excel_exp_running, excel_exp_rz, excel_gamma_fraction, excel_log,
-    excel_log1p_times, excel_log10, excel_pow_x87_direct, excel_rlog1, excel_root_x87,
+    excel_beta_basym, excel_beta_bgrat, excel_beta_fraction, excel_beta_power_series,
+    excel_beta_up_sum, excel_deviance_in_series, excel_deviance_series, excel_exp,
+    excel_exp_compensated, excel_exp_of_sum, excel_exp_running, excel_exp_rz, excel_gamma_fraction,
+    excel_log, excel_log1p_times, excel_log10, excel_pow_x87_direct, excel_rlog1, excel_root_x87,
     excel_stirling_series, excel_stirling_step,
 };
 
@@ -1432,5 +1432,23 @@ mod tests {
         assert_eq!(excel_exp(710.0), f64::INFINITY); // overflow
         assert_eq!(excel_exp(-746.0), 0.0); // underflow to 0
         assert!(excel_exp(f64::NAN).is_nan());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_basym_soft_matches_native() {
+        let eps = 2.220_446_049_250_313e-16;
+        let samples: &[(f64, f64, f64)] = &[
+            (392_649.5, 950_577.5, 2_774.265_028_519_062),
+            (392_649.5, 950_577.5, 0.0),
+            (392_649.5, 950_577.5, 4.101_007_882_277_966e-8),
+            (5.0e9, 5.0e9, 0.0),
+            (5.0e9, 4_999_999_999.5, 0.25),
+        ];
+        for &(a, b, lam) in samples {
+            let soft = x87_chains::beta_basym::<Soft>(a, b, lam, eps).to_bits();
+            let native = x87_chains::beta_basym::<Native>(a, b, lam, eps).to_bits();
+            assert_eq!(soft, native, "a={a} b={b} lam={lam}: soft={soft:#018x} native={native:#018x}");
+        }
     }
 }

@@ -128,6 +128,15 @@ finished hypothesis, never a training signal.
     `0.5 + (0.5 - small) = 0x3fdffffffffffffe`. Excel's `FDIST(1, 1, 1)` and `F.DIST.RT(1, 1, 1)` both
     equal `0x3fdffffffffffffe`, proving `f_tails` switches strictly at `n > d2` (`12/12` `d1 * f == d2`
     bank controls exact, `FDIST` full bank `+1 / -0`, `dc-j9k.652`, `cb29`).
+28. **C statement-level x87 stores across helper returns (`rlog1` in `ST(0)`).** In TOMS 708 `basym`
+    (`min(a0, b0) > 10_000`, `lambda <= 0.03 * min_ab`), `a * rlog1(-lambda/a) + b * rlog1(lambda/b)`
+    cancels ~8 bits when `x ≈ 1`. Storing `rlog1` and the two products to `binary64` before adding
+    drops `f` by 1 ULP (`0x402b794a7f199ddb` vs `...ddc`, magnifying to `+10` ULP in `exp(-f)` on
+    `FDIST(1.01, 1901155, 785299)`), while keeping the entire subroutine in 80-bit registers misses
+    other witnesses by `-1..-2` ULP. Returning `Ext80` from `rlog1_ext` (`ST(0)` on x86 C ABI) and
+    storing each C assignment to `binary64`—including `E0 * t * u * summ` as one register product with
+    17-digit `E0 = 2/sqrt(pi)` and `E1 = 1/(2*sqrt(2))`—matches all `5/5` recorded `basym` witnesses
+    at `0` ULP with `Soft == Native` (`dc-j9k.621`, `cb29`).
 
 ## Traps we fell into
 
