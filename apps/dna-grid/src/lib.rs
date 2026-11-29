@@ -12,7 +12,7 @@ use calc_skin::{
     ModelChange, Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Stamp,
     Target, UnderlineStyle, WorksheetGeometry, address, query,
 };
-use dna_formula_ui::formula_field::{FormulaAssist, PointClick, TextBinding, caret_at_pointer};
+use dna_formula_ui::formula_field::{FormulaAssist, PointBand, PointClick, TextBinding, caret_at_pointer};
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
@@ -1102,13 +1102,55 @@ fn select_heading(session: Session, args: &serde_json::Value) -> Result<(), Stri
     Ok(())
 }
 
+fn targets_divider(target: Option<leptos::web_sys::EventTarget>) -> bool {
+    target.and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
+        .is_some_and(|target| target.closest(".dna-axis-divider").ok().flatten().is_some())
+}
+
+fn point_gesture(event: &leptos::ev::PointerEvent) -> PointClick {
+    if event.ctrl_key() || event.meta_key() {
+        PointClick::Append
+    } else if event.shift_key() {
+        PointClick::Extend
+    } else {
+        PointClick::Replace
+    }
+}
+
+fn heading_point_down(
+    session: Session,
+    edit: StoredValue<Option<FormulaAssist>, LocalStorage>,
+    drag: RwSignal<bool>,
+    event: leptos::ev::PointerEvent,
+    band: PointBand,
+) {
+    if session.mode() != InputMode::Point || event.button() != 0
+        || event.pointer_type() != "mouse" || targets_divider(event.target())
+    {
+        return;
+    }
+    event.prevent_default();
+    drag.set(edit.get_value().is_some_and(|editor| editor.point_band(band, point_gesture(&event))));
+}
+
+fn heading_point_enter(
+    edit: StoredValue<Option<FormulaAssist>, LocalStorage>,
+    drag: RwSignal<bool>,
+    event: leptos::ev::PointerEvent,
+    band: PointBand,
+) {
+    if event.buttons() & 1 != 0 && drag.get_untracked()
+        && let Some(editor) = edit.get_value()
+    {
+        editor.point_band(band, PointClick::Extend);
+    }
+}
+
 fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Option<(bool, u32)>) {
     if event.button() != 0 || session.mode() != InputMode::Ready {
         return;
     }
-    if event.target().and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
-        .is_some_and(|target| target.closest(".dna-axis-divider").ok().flatten().is_some())
-    {
+    if targets_divider(event.target()) {
         return;
     }
     if event.ctrl_key() || event.meta_key() || event.shift_key()
@@ -1297,6 +1339,16 @@ fn worksheet(
                         style:inset-inline-start=pinned_left(column)
                         on:click=move |event| {
                             if editable { heading_click(session, event, Some((false, column))); }
+                        }
+                        on:pointerdown=move |event| {
+                            if editable {
+                                heading_point_down(session, mounted_editor, pointing_drag, event, PointBand::Column(column));
+                            }
+                        }
+                        on:pointerenter=move |event| {
+                            if editable {
+                                heading_point_enter(mounted_editor, pointing_drag, event, PointBand::Column(column));
+                            }
                         }>
                         {address::column_letters(column)}
                         {editable.then(|| autofit_divider(session, false, column))}
@@ -1410,14 +1462,7 @@ fn worksheet(
                                         event.prevent_default();
                                         pointing_drag.set(false);
                                         if let Some(editor) = mounted_editor.get_value() {
-                                            let gesture = if event.ctrl_key() || event.meta_key() {
-                                                PointClick::Append
-                                            } else if event.shift_key() {
-                                                PointClick::Extend
-                                            } else {
-                                                PointClick::Replace
-                                            };
-                                            pointing_drag.set(editor.point_click(row, column, gesture));
+                                            pointing_drag.set(editor.point_click(row, column, point_gesture(&event)));
                                         }
                                         return;
                                     }
@@ -1520,6 +1565,16 @@ fn worksheet(
                             style:inset-block-start=pinned_top
                             on:click=move |event| {
                                 if editable { heading_click(session, event, Some((true, row))); }
+                            }
+                            on:pointerdown=move |event| {
+                                if editable {
+                                    heading_point_down(session, mounted_editor, pointing_drag, event, PointBand::Row(row));
+                                }
+                            }
+                            on:pointerenter=move |event| {
+                                if editable {
+                                    heading_point_enter(mounted_editor, pointing_drag, event, PointBand::Row(row));
+                                }
                             }>
                             {row}
                             {editable.then(|| autofit_divider(session, true, row))}

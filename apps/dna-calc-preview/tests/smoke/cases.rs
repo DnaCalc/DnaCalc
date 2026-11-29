@@ -4445,6 +4445,36 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("dragging out an inner rectangle leaves revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Point mode picks whole worksheet bands from headings without blurring the editor",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Into("[data-cell=F2] [data-dna-editor] textarea", "=SUM("),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Click("[aria-label='Worksheet'] thead tr th:nth-child(2)"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A:A")),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Drag("[aria-label='Worksheet'] thead tr th:nth-child(2)", "[aria-label='Worksheet'] thead tr th:nth-child(3)"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A:B")),
+            Action::CtrlClick("[aria-rowindex='5'] th[scope='row']"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A:B,5:5")),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Wait(Check::Js("referencing the whole bands leaves model revision zero", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "F2"),
+            Check::Value("formula-bar", ""),
+            Check::Js("cancelling the draft leaves model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5372,7 +5402,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const DESELECT_DRAG: usize = DIALOGS - 1;
+const POINT_HEADINGS: usize = DIALOGS - 1;
+const DESELECT_DRAG: usize = POINT_HEADINGS - 1;
 const DESELECT_CLICK: usize = DESELECT_DRAG - 1;
 const HEADER_SELECTION: usize = DESELECT_CLICK - 1;
 const ROW_RESIZE: usize = HEADER_SELECTION - 1;
@@ -6359,6 +6390,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-deselect-drag",
         start: DESELECT_DRAG,
+        end: POINT_HEADINGS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-headings",
+        start: POINT_HEADINGS,
         end: DIALOGS,
         core: 1,
         setup: &[],

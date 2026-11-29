@@ -28,6 +28,7 @@ use calc_fml::assist::{self, CallSite, HighlightRun, TokenRole};
 use calc_fml::parse_formula;
 use calc_fml::syntax::TextSpan;
 use calc_func::{FunctionCallTarget, help};
+use calc_skin::address::column_letters;
 use leptos::prelude::*;
 use std::rc::Rc;
 use wasm_bindgen::{JsCast, JsValue};
@@ -224,6 +225,20 @@ pub enum PointClick {
     Append,
 }
 
+/// A worksheet heading used to pick an entire row or column in a formula.
+#[derive(Clone, Copy)]
+pub enum PointBand {
+    Row(u32),
+    Column(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PointShape {
+    Cells,
+    Rows,
+    Columns,
+}
+
 /// Point mode: the grid the field points into, and the cell a first arrow key moves from.
 #[derive(Clone)]
 struct PointConfig {
@@ -239,6 +254,18 @@ struct Pointing {
     span: TextSpan,
     anchor: (u32, u32),
     cursor: (u32, u32),
+    shape: PointShape,
+}
+
+impl Pointing {
+    fn bounds(self) -> (u32, u32, u32, u32) {
+        (
+            self.anchor.0.min(self.cursor.0),
+            self.anchor.1.min(self.cursor.1),
+            self.anchor.0.max(self.cursor.0),
+            self.anchor.1.max(self.cursor.1),
+        )
+    }
 }
 
 /// The handles of the state only some owners use.
@@ -986,14 +1013,19 @@ impl FormulaAssist {
 
     /// The cells (first row, first column, last row, last column) the pointed reference spans.
     pub fn pointed_cells(self) -> Option<(u32, u32, u32, u32)> {
-        self.pointing().get().map(|p| {
-            (
-                p.anchor.0.min(p.cursor.0),
-                p.anchor.1.min(p.cursor.1),
-                p.anchor.0.max(p.cursor.0),
-                p.anchor.1.max(p.cursor.1),
-            )
-        })
+        let point = self.pointing().get()?;
+        let (top, left, bottom, right) = point.bounds();
+        match point.shape {
+            PointShape::Cells => Some((top, left, bottom, right)),
+            PointShape::Rows => {
+                let config = self.point().try_get_value().flatten()?;
+                Some((top, 1, bottom, config.columns))
+            }
+            PointShape::Columns => {
+                let config = self.point().try_get_value().flatten()?;
+                Some((1, left, config.rows, right))
+            }
+        }
     }
 
     fn pointing_at(self, config: &PointConfig, start: usize, end: usize) -> Option<Pointing> {
@@ -1023,29 +1055,47 @@ impl FormulaAssist {
         }
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
-        let (anchor, cursor, span) = match self.pointing_at(&config, start, end) {
-            Some(p) => (p.anchor, p.cursor, p.span),
+        let (anchor, cursor, span, shape) = match self.pointing_at(&config, start, end) {
+            Some(p) => (p.anchor, p.cursor, p.span, p.shape),
             None if (config.enabled.is_some() || self.point_armed().get_untracked())
                 && !ev.shift_key()
                 && expects_reference(&text, start, end) =>
             {
                 let origin = (config.origin)();
-                (origin, origin, TextSpan::new(start, end - start))
+                (origin, origin, TextSpan::new(start, end - start), PointShape::Cells)
             }
             None => return false,
         };
+        if matches!(shape, PointShape::Rows) && row == 0
+            || matches!(shape, PointShape::Columns) && column == 0
+        {
+            return false;
+        }
         let moved = (
             (i64::from(cursor.0) + row).clamp(1, i64::from(config.rows)) as u32,
             (i64::from(cursor.1) + column).clamp(1, i64::from(config.columns)) as u32,
         );
         let anchor = if ev.shift_key() { anchor } else { moved };
         ev.prevent_default();
-        self.point_to(&text, span, anchor, moved, false);
+        self.point_to(&text, Pointing { span, anchor, cursor: moved, shape }, false);
         true
     }
 
     /// Insert, extend or append a clicked reference. Return `true` when the field took the click.
     pub fn point_click(self, row: u32, column: u32, gesture: PointClick) -> bool {
+        self.point_click_at((row, column), PointShape::Cells, gesture)
+    }
+
+    /// Insert, extend or append a whole-band reference from a worksheet heading.
+    pub fn point_band(self, band: PointBand, gesture: PointClick) -> bool {
+        let (cell, shape) = match band {
+            PointBand::Row(row) => ((row, 1), PointShape::Rows),
+            PointBand::Column(column) => ((1, column), PointShape::Columns),
+        };
+        self.point_click_at(cell, shape, gesture)
+    }
+
+    fn point_click_at(self, cell: (u32, u32), shape: PointShape, gesture: PointClick) -> bool {
         let Some(field) = self.field.get_untracked() else {
             return false;
         };
@@ -1066,11 +1116,11 @@ impl FormulaAssist {
         }
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
-        let cell = (row, column);
         let (span, anchor, prepend_comma) = match self.pointing_at(&config, start, end) {
             Some(p) => match gesture {
                 PointClick::Replace => (p.span, cell, false),
-                PointClick::Extend => (p.span, p.anchor, false),
+                PointClick::Extend if p.shape == shape => (p.span, p.anchor, false),
+                PointClick::Extend => return false,
                 PointClick::Append => (TextSpan::new(p.span.end(), 0), cell, true),
             },
             None if expects_reference(&text, start, end) => {
@@ -1078,28 +1128,21 @@ impl FormulaAssist {
             }
             None => return false,
         };
-        self.point_to(&text, span, anchor, cell, prepend_comma);
+        self.point_to(&text, Pointing { span, anchor, cursor: cell, shape }, prepend_comma);
         true
     }
 
-    /// Writes the reference for the cells `anchor` to `cursor` over `span` of `text`, with the
-    /// caret after it, and remembers where it is.
-    fn point_to(
-        self,
-        text: &str,
-        span: TextSpan,
-        anchor: (u32, u32),
-        cursor: (u32, u32),
-        prepend_comma: bool,
-    ) {
-        let address = |(row, column): (u32, u32)| crate::display::address(row, column);
-        let reference = if anchor == cursor {
-            address(cursor)
-        } else {
-            let first = (anchor.0.min(cursor.0), anchor.1.min(cursor.1));
-            let last = (anchor.0.max(cursor.0), anchor.1.max(cursor.1));
-            format!("{}:{}", address(first), address(last))
+    /// Writes a worksheet reference and remembers its editable extent.
+    fn point_to(self, text: &str, point: Pointing, prepend_comma: bool) {
+        let (top, left, bottom, right) = point.bounds();
+        let address = crate::display::address;
+        let reference = match point.shape {
+            PointShape::Cells if point.anchor == point.cursor => address(top, left),
+            PointShape::Cells => format!("{}:{}", address(top, left), address(bottom, right)),
+            PointShape::Rows => format!("{top}:{bottom}"),
+            PointShape::Columns => format!("{}:{}", column_letters(left), column_letters(right)),
         };
+        let span = point.span;
         let units: Vec<u16> = text.encode_utf16().collect();
         let start = span.start.min(units.len());
         let end = span.end().min(units.len()).max(start);
@@ -1115,8 +1158,7 @@ impl FormulaAssist {
         self.place(String::from_utf16_lossy(&out), stop);
         self.pointing().set(Some(Pointing {
             span: TextSpan::new(reference_start, stop - reference_start),
-            anchor,
-            cursor,
+            ..point
         }));
     }
 
