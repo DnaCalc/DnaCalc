@@ -726,3 +726,25 @@ fn ispmt_flushes_subnormal_intermediates_to_zero() {
         );
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.601): YIELDMAT (and PRICEMAT) Actual/Actual multi-year basis
+/// averages real calendar year lengths (1900 = 365 days), matching `excel_actual_actual_year`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn yieldmat_actual_actual_uses_real_1900_year_length() {
+    for rate in ["0x3e7ad7f29abcaf48", "0x3e7ad7f29abcb267"] {
+        let args = [
+            serde_json::json!("0x40e61d8000000000"),
+            serde_json::json!("0x4141e9b100000000"),
+            serde_json::json!("0x0000000000000000"),
+            serde_json::json!(rate),
+            serde_json::json!("0x4049000000000000"),
+            serde_json::json!("0x3ff0000000000000"),
+        ];
+        assert_eq!(
+            witness_call::calculate("YIELDMAT", &args, None, None, true),
+            "0x3f24d129ff48cca4",
+            "{rate}"
+        );
+    }
+}
