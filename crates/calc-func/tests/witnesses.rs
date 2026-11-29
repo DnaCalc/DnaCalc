@@ -706,3 +706,23 @@ fn oddlyield_serial_60_quarterly_matches_excel() {
         "0x3f81a503fe6f3caa"
     );
 }
+
+/// Excel 16.0.20625 (dc-j9k.603): ISPMT flushes subnormal stored intermediates (e.g.
+/// `present_value * (period_index - periods)` below `f64::MIN_POSITIVE`) to 0.0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ispmt_flushes_subnormal_intermediates_to_zero() {
+    for pv in ["0x3e7ad7f29abcaf48", "0x3e2ad7f29abcaf48"] {
+        let args = [
+            serde_json::json!("0xbfb999999999999a"),
+            serde_json::json!("0x0000000000000000"),
+            serde_json::json!("0x0010000000000001"),
+            serde_json::json!(pv),
+        ];
+        assert_eq!(
+            witness_call::calculate("ISPMT", &args, None, None, true),
+            "0x0000000000000000",
+            "{pv}"
+        );
+    }
+}
