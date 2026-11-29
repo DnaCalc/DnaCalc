@@ -214,8 +214,8 @@ query!(
     Geometry { sheet: Sheet } => WorksheetGeometry, |q: &Geometry| WorkbookQuery::Geometry { sheet: q.sheet });
 
 query!(
-    AutoFitColumnContentsFor { area: Area } => Vec<crate::AutoFitColumnSample>,
-    |q: &AutoFitColumnContentsFor| WorkbookQuery::AutoFitColumnContents { area: q.area });
+    AutoFitContentsFor { area: Area, rows: bool } => crate::AutoFitContents,
+    |q: &AutoFitContentsFor| WorkbookQuery::AutoFitContents { area: q.area, rows: q.rows });
 query!(
     Formula { at: Key } => FormulaFacts, |q: &Formula| WorkbookQuery::Formula { at: q.at });
 query!(

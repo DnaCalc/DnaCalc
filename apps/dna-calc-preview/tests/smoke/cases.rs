@@ -4073,6 +4073,51 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("reading the source does not write to the workbook", "__dnaProbe().stamp.model === 4"),
         ],
     },
+    Case {
+        name: "Classic Home AutoFit Row Height fits two lines and undoes the height",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hoh"),
+            Action::Wait(Check::Rendered("[data-dialog='row-height'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "16"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='row-height']")),
+            Action::Wait(Check::Js("the row height is authored", "__dnaProbe().stamp.model === 1")),
+            Action::Keys("grid", "North"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North")),
+            Action::Keys("[data-cell=B2] textarea", "\u{e00a}\u{e007}\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North\n")),
+            Action::Keys("[data-cell=B2] textarea", "South\u{e007}"),
+            Action::Wait(Check::Js("the entry is committed", "__dnaProbe().stamp.model === 2")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Js("the authored height clips the second line", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                const text = cell.querySelector('.dna-wrapped-text');
+                if (!text) return false;
+                window.classicPreFitRowHeight = cell.getBoundingClientRect().height;
+                return text.scrollHeight > text.clientHeight;
+            })()"#)),
+            Action::Keys("grid", "\u{e03a}hoa"),
+            Action::Wait(Check::Js("the fitted row displays both lines", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                const text = cell.querySelector('.dna-wrapped-text');
+                return cell.getBoundingClientRect().height > window.classicPreFitRowHeight
+                    && text.scrollHeight <= text.clientHeight;
+            })()"#)),
+            Action::Wait(Check::Js("the fitted height is one edit", "__dnaProbe().stamp.model === 3")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "North\nSouth"),
+            Check::Js("Undo restores the row height and keeps the two lines", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                const text = cell.querySelector('.dna-wrapped-text');
+                return cell.getBoundingClientRect().height === window.classicPreFitRowHeight
+                    && text.scrollHeight > text.clientHeight && __dnaProbe().stamp.model === 4;
+            })()"#),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5000,7 +5045,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const AUTOFIT_WIDE_COLUMNS: usize = DIALOGS - 1;
+const AUTOFIT_ROWS: usize = DIALOGS - 1;
+const AUTOFIT_WIDE_COLUMNS: usize = AUTOFIT_ROWS - 1;
 const AUTOFIT_COLUMNS: usize = AUTOFIT_WIDE_COLUMNS - 1;
 const AUTHORED_COLUMN_WIDTH: usize = AUTOFIT_COLUMNS - 1;
 const FONT_SHORTCUTS: usize = AUTHORED_COLUMN_WIDTH - 1;
@@ -5899,6 +5945,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-autofit-wide-columns",
         start: AUTOFIT_WIDE_COLUMNS,
+        end: AUTOFIT_ROWS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-autofit-rows",
+        start: AUTOFIT_ROWS,
         end: DIALOGS,
         core: 1,
         setup: &[],

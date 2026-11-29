@@ -612,6 +612,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable")
     };
+    let autofit = |id, label: &'static str, rows| {
+        ViewCommand::new(view, id, label, &[], move |_| autofit::fit(session, rows, label))
+            .when("mode:ready && writable")
+    };
     let border = |id, label, chords: &[&'static str], change: fn(Area) -> ModelChange| {
         ViewCommand::new(view, id, label, chords, move |_| {
             let batch = range_batch(session, label, "Select one worksheet range to format.", change)?;
@@ -839,9 +843,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         visibility("grid.hide-rows", "Hide Rows", &["Ctrl+9"], true, true),
         visibility("grid.unhide-rows", "Unhide Rows", &["Ctrl+Shift+("], true, false),
         visibility("grid.unhide-columns", "Unhide Columns", &["Ctrl+Shift+)"], false, false),
-        ViewCommand::new(view, "grid.autofit-columns", "AutoFit Column Width", &[], move |_| {
-            autofit::columns(session)
-        }).when("mode:ready && writable"),
+        autofit("grid.autofit-columns", "AutoFit Column Width", false),
+        autofit("grid.autofit-rows", "AutoFit Row Height", true),
         ViewCommand::new(view, "grid.toggle-gridlines", "Toggle Gridlines", &[], move |_| {
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
                 return Err("No worksheet is selected.".into());

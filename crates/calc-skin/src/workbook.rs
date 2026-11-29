@@ -290,8 +290,9 @@ pub enum WorkbookQuery {
     Geometry {
         sheet: Sheet,
     },
-    AutoFitColumnContents {
+    AutoFitContents {
         area: Area,
+        rows: bool,
     },
     Formula {
         at: Key,
@@ -427,13 +428,23 @@ pub struct WorksheetGeometry {
     pub table_bounds: Vec<(Area, Option<Area>)>,
 }
 
-/// A displayed cell whose contents contribute to AutoFit Column Width.
+/// Displayed contents and the sheet's default height for an AutoFit query.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct AutoFitColumnSample {
-    pub column: u32,
+pub struct AutoFitContents {
+    pub default_row_height: f64,
+    pub samples: Vec<AutoFitSample>,
+}
+
+/// A displayed cell whose contents contribute to the size of a row or column.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AutoFitSample {
+    pub band: u32,
     pub text: String,
     pub font: CellFontEffects,
     pub borders: CellBorders,
+    /// The current column width in CSS pixels when this sample wraps during row fitting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrap_width: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
