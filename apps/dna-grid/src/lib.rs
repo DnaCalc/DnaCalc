@@ -10,7 +10,7 @@ use calc_skin::metrics::{self, GridMetrics, SheetBands};
 use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, CellFormatting, Change, FillDirection, FreezeBand, Interest,
     ModelChange, Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Stamp,
-    Target, WorksheetGeometry, address, query,
+    Target, UnderlineStyle, WorksheetGeometry, address, query,
 };
 use dna_formula_ui::formula_field::{FormulaAssist, PointClick, TextBinding, caret_at_pointer};
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
@@ -171,7 +171,11 @@ fn format_batch(stamp: Stamp, label: &str, areas: Vec<Area>, format: CellFormatt
     }
 }
 
-fn toggle_wrap_text(session: Session) -> Result<(), String> {
+fn toggle_cell_format(
+    session: Session,
+    label: &'static str,
+    toggle: fn(&CellFormatting) -> Option<CellFormatting>,
+) -> Result<(), String> {
     let (Some(selection), Some(stamp)) = (session.selection(), session.stamp()) else {
         return Err("Select worksheet cells to format.".into());
     };
@@ -192,14 +196,13 @@ fn toggle_wrap_text(session: Session) -> Result<(), String> {
             Ok(_) => return,
             Err(reason) => return session.refuse(reason),
         };
-        let Some(wrap) = answer.body.common.wrap else {
+        let Some(format) = toggle(&answer.body.common) else {
             return session.refuse(Refusal::NotModelled {
                 owner: "dc-s2xup".into(),
-                what: "Wrap Text for a mixed-format selection".into(),
+                what: format!("{label} for a mixed-format selection"),
             });
         };
-        let format = CellFormatting { wrap: Some(!wrap), ..Default::default() };
-        session.submit(format_batch(stamp, "Wrap Text", areas, format));
+        session.submit(format_batch(stamp, label, areas, format));
     });
     Ok(())
 }
@@ -629,6 +632,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         }).when("mode:ready && writable")
     };
+    let format_toggle = |id, label, chords: &[&'static str], toggle| {
+        ViewCommand::new(view, id, label, chords, move |_| toggle_cell_format(session, label, toggle))
+            .when("mode:ready && writable")
+    };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
         navigation("grid.move-up", "Move up", "ArrowUp", Direction::Up, false, false),
@@ -699,8 +706,25 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         number_format("grid.format-currency", "Apply Currency Format", "Ctrl+Shift+$", "$#,##0.00_);($#,##0.00)"),
         number_format("grid.format-date", "Apply Date Format", "Ctrl+Shift+#", "d-mmm-yy"),
         number_format("grid.format-time", "Apply Time Format", "Ctrl+Shift+@", "h:mm AM/PM"),
-        ViewCommand::new(view, "grid.wrap-text", "Wrap Text", &[], move |_| toggle_wrap_text(session))
-            .when("mode:ready && writable"),
+        format_toggle("grid.wrap-text", "Wrap Text", &[], |current| {
+            Some(CellFormatting { wrap: Some(!current.wrap?), ..Default::default() })
+        }),
+        format_toggle("grid.bold", "Bold", &["Ctrl+b", "Ctrl+2"], |current| {
+            Some(CellFormatting { bold: Some(!current.bold?), ..Default::default() })
+        }),
+        format_toggle("grid.italic", "Italic", &["Ctrl+i", "Ctrl+3"], |current| {
+            Some(CellFormatting { italic: Some(!current.italic?), ..Default::default() })
+        }),
+        format_toggle("grid.underline", "Underline", &["Ctrl+u", "Ctrl+4"], |current| {
+            let underline = match current.underline? {
+                UnderlineStyle::None => UnderlineStyle::Single,
+                _ => UnderlineStyle::None,
+            };
+            Some(CellFormatting { underline: Some(underline), ..Default::default() })
+        }),
+        format_toggle("grid.strikethrough", "Strikethrough", &["Ctrl+5"], |current| {
+            Some(CellFormatting { strikethrough: Some(!current.strikethrough?), ..Default::default() })
+        }),
         ViewCommand::new(view, "grid.commit-selection", "Enter in Selection", &["Ctrl+Enter"], move |_| {
             tab_run.set_value(None);
             session.commit_edit_selection();
@@ -1173,10 +1197,17 @@ fn worksheet(
                         let wrap = cell.is_some_and(|cell| {
                             cell.wrap_text && (displays_formula || matches!(cell.shown.value, RawValue::Text(_)))
                         });
+                        let font = cell.map(|cell| cell.font_effects).unwrap_or_default();
+                        let double = matches!(font.underline, Some(UnderlineStyle::Double | UnderlineStyle::DoubleAccounting));
+                        let accounting = matches!(font.underline, Some(UnderlineStyle::SingleAccounting | UnderlineStyle::DoubleAccounting));
+                        let separate_strike = (double && font.strikethrough).then_some("line-through");
                         let entry = if wrap {
                             view! {
-                                <span class="dna-wrapped-text" style:max-block-size=row_height.clone()>{text}</span>
+                                <span class="dna-wrapped-text" style:max-block-size=row_height.clone()
+                                    style:text-decoration-line=separate_strike>{text}</span>
                             }.into_any()
+                        } else if separate_strike.is_some() {
+                            view! { <span style:text-decoration-line=separate_strike>{text}</span> }.into_any()
                         } else {
                             text.into_any()
                         };
@@ -1199,6 +1230,17 @@ fn worksheet(
                         });
                         let number = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Number { .. }));
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
+                        // Tachys supports at most 26 attributes per element.
+                        let cell_classes = [
+                            number.then_some("dna-number "),
+                            error.then_some("dna-error "),
+                            font.bold.then_some("dna-font-bold "),
+                            font.italic.then_some("dna-font-italic "),
+                            font.underline.is_some().then_some("dna-font-underline "),
+                            (font.strikethrough && !double).then_some("dna-font-strike "),
+                            double.then_some("dna-font-double-underline "),
+                            accounting.then_some("dna-font-accounting-underline "),
+                        ].into_iter().flatten().collect::<String>();
                         let filter_header = geometry.as_ref().is_some_and(|geometry| {
                             geometry.auto_filter_areas.iter().any(|Area(first, last)| {
                                 row == first.2 && (first.3..=last.3).contains(&column)
@@ -1223,9 +1265,9 @@ fn worksheet(
                         view! {
                             <td role="gridcell" aria-colindex=column
                                 aria-selected=move || is_selected().to_string()
+                                class=cell_classes
                                 class:dna-selected=is_selected
                                 class:dna-active=move || active.get() == Some(key)
-                                class:dna-number=number class:dna-error=error
                                 class:dna-frozen-row=row <= frozen_rows
                                 class:dna-frozen-column=column <= frozen_columns
                                 class:dna-frozen-row-edge=Some(row) == pane_row_edge

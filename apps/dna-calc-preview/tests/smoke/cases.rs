@@ -3937,6 +3937,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the view changes leave the formula edit as the only model write", "__dnaProbe().stamp.model === 1 && __dnaProbe().stamp.view === 2"),
         ],
     },
+    Case {
+        name: "Classic font shortcuts render Bold, Italic, Underline and Strikethrough",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=1+2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+            Action::Click("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", "b"),
+            Action::Wait(Check::Js("bold paints the cell text", "getComputedStyle(document.querySelector('[data-cell=B2]')).fontWeight === '700'")),
+            Action::KeyChord("\u{e009}", "i"),
+            Action::Wait(Check::Js("italic paints the cell text", "getComputedStyle(document.querySelector('[data-cell=B2]')).fontStyle === 'italic'")),
+            Action::KeyChord("\u{e009}", "u"),
+            Action::Wait(Check::Js("underline paints the cell text", "getComputedStyle(document.querySelector('[data-cell=B2]')).textDecorationLine.includes('underline')")),
+            Action::KeyChord("\u{e009}", "5"),
+            Action::Wait(Check::Js("strike and underline are both visible", "((line) => line.includes('underline') && line.includes('line-through'))(getComputedStyle(document.querySelector('[data-cell=B2]')).textDecorationLine)")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("Undo keeps the underline", "getComputedStyle(document.querySelector('[data-cell=B2]')).textDecorationLine === 'underline'")),
+            Action::Keys("grid", "\u{e03a}h1"),
+            Action::Wait(Check::Js("Home Bold toggles the same authored property", "getComputedStyle(document.querySelector('[data-cell=B2]')).fontWeight === '400'")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "3"),
+            Check::Value("formula-bar", "=1+2"),
+            Check::Js("the formula and five style actions account for every edit", "__dnaProbe().stamp.model === 7"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -4864,7 +4892,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const SHOW_FORMULAS: usize = DIALOGS - 1;
+const FONT_SHORTCUTS: usize = DIALOGS - 1;
+const SHOW_FORMULAS: usize = FONT_SHORTCUTS - 1;
 const COLUMN_SPACE: usize = SHOW_FORMULAS - 2;
 const HOME_CLEAR: usize = COLUMN_SPACE - 1;
 const HOME_AXIS: usize = HOME_CLEAR - 1;
@@ -5731,6 +5760,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-show-formulas",
         start: SHOW_FORMULAS,
+        end: FONT_SHORTCUTS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-font-shortcuts",
+        start: FONT_SHORTCUTS,
         end: DIALOGS,
         core: 1,
         setup: &[],

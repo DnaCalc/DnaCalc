@@ -865,6 +865,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         style,
         borders: cell_borders(host, style),
         wrap_text,
+        font_effects: crate::cell_format::font_effects(host, style),
         conditional_fill: None,
     }
 }

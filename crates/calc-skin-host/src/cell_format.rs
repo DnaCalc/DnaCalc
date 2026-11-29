@@ -251,26 +251,41 @@ fn stroke(host: &HostState, edge: Option<&BorderEdge>) -> Option<EdgeStroke> {
 }
 
 struct Records<'a> {
-    font: Font,
+    font: Option<&'a Font>,
     fill: Option<&'a Fill>,
 }
 
 fn records(host: &HostState, style: u32) -> Records<'_> {
     let table = host.styles();
-    let format = table.cell_formats.get(style as usize).cloned().unwrap_or_default();
-    let parent = format.xf_id.and_then(|id| table.cell_style_formats.get(id as usize));
-    let font = format.font_id.or_else(|| parent.and_then(|parent| parent.font_id)).unwrap_or(0);
-    let fill = format.fill_id.or_else(|| parent.and_then(|parent| parent.fill_id)).unwrap_or(0);
+    let format = table.cell_formats.get(style as usize);
+    let parent = format.and_then(|format| format.xf_id).and_then(|id| table.cell_style_formats.get(id as usize));
+    let font = format.and_then(|format| format.font_id).or_else(|| parent.and_then(|parent| parent.font_id)).unwrap_or(0);
+    let fill = format.and_then(|format| format.fill_id).or_else(|| parent.and_then(|parent| parent.fill_id)).unwrap_or(0);
     Records {
-        font: table.fonts.get(font as usize).cloned().unwrap_or_default(),
+        font: table.fonts.get(font as usize),
         fill: table.fills.get(fill as usize),
     }
+}
+
+fn underline_style(font: &Font) -> Option<UnderlineStyle> {
+    let name = font.underline.as_deref().unwrap_or("none");
+    UNDERLINE.into_iter().find(|value| underline(*value) == name)
+}
+
+pub(crate) fn font_effects(host: &HostState, style: u32) -> CellFontEffects {
+    records(host, style).font.map_or_else(CellFontEffects::default, |font| CellFontEffects {
+        bold: font.bold,
+        italic: font.italic,
+        underline: underline_style(font).filter(|style| *style != UnderlineStyle::None),
+        strikethrough: font.strike,
+    })
 }
 
 /// The format of one cell, every property stated. Borders are read per area, not here.
 fn properties(host: &HostState, at: CellKey) -> CellFormatting {
     let style = host.cell_style(at);
     let Records { font, fill } = records(host, style);
+    let font = font.cloned().unwrap_or_default();
     let alignment = host.cell_alignment(at).cloned().unwrap_or_default();
     let orientation = alignment.text_rotation.as_deref().unwrap_or("0").parse::<i16>().ok().and_then(|value| {
         match value {
@@ -291,7 +306,6 @@ fn properties(host: &HostState, at: CellKey) -> CellFormatting {
         (Some(fill), "solid") => (color(host, fill.fg_color.as_ref()), Some(FormatColor::Automatic)),
         (Some(fill), _) => (color(host, fill.bg_color.as_ref()), color(host, fill.fg_color.as_ref())),
     };
-    let underline_name = font.underline.as_deref().unwrap_or("none");
     CellFormatting {
         number_format: Some(host.number_format(at).unwrap_or("General").into()),
         horizontal: {
@@ -314,7 +328,7 @@ fn properties(host: &HostState, at: CellKey) -> CellFormatting {
         font_size: Some(font.size.clone().unwrap_or_else(|| "11".into())),
         bold: Some(font.bold),
         italic: Some(font.italic),
-        underline: UNDERLINE.into_iter().find(|value| underline(*value) == underline_name),
+        underline: underline_style(&font),
         font_color: color(host, font.color.as_ref()),
         strikethrough: Some(font.strike),
         superscript: Some(font.vert_align.as_deref() == Some("superscript")),
@@ -496,7 +510,7 @@ pub(crate) fn facts(
         sample_text: sample_text(host, value.as_ref(), &code),
         custom_formats: host.styles().number_formats.iter().map(|format| format.code.clone()).collect(),
         normal_font: {
-            let font = records(host, 0).font;
+            let font = records(host, 0).font.cloned().unwrap_or_default();
             (font.name.unwrap_or_else(|| "Calibri".into()), font.size.unwrap_or_else(|| "11".into()))
         },
         date1904: host.declared_date1904(),

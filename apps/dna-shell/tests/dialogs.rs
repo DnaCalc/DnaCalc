@@ -347,6 +347,50 @@ fn home_clear_contents_preserves_format_and_undoes_as_one_edit() {
     assert_eq!(page.shown(page.at(2, 3)), "3");
 }
 
+/// Native-only: drives the Classic font shortcuts through the workbook style service.
+#[test]
+fn classic_font_shortcuts_toggle_authored_effects_and_undo_one_effect() {
+    use calc_skin::UnderlineStyle;
+
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=1+2");
+    enter(&page, 2, 3, "Word");
+    let selected = select(&page, (2, 2), (2, 3));
+    let before = session.stamp().unwrap().model;
+
+    for key in ["Ctrl+b", "Ctrl+i", "Ctrl+u", "Ctrl+5"] {
+        assert!(page.press(key, Focus::Stage), "{key} was unhandled");
+    }
+    let common = format_of(&page, selected).common;
+    assert_eq!((common.bold, common.italic, common.underline, common.strikethrough),
+        (Some(true), Some(true), Some(UnderlineStyle::Single), Some(true)));
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 4);
+    assert_eq!(page.shown(page.at(2, 2)), "3");
+    assert_eq!(page.shown(page.at(2, 3)), "Word");
+
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    let common = format_of(&page, selected).common;
+    assert_eq!((common.bold, common.italic, common.underline, common.strikethrough),
+        (Some(true), Some(true), Some(UnderlineStyle::Single), Some(false)));
+
+    for alias in ["Ctrl+2", "Ctrl+3", "Ctrl+4"] {
+        assert!(page.press(alias, Focus::Stage));
+    }
+    let common = format_of(&page, selected).common;
+    assert_eq!((common.bold, common.italic, common.underline),
+        (Some(false), Some(false), Some(UnderlineStyle::None)));
+
+    for tip in ["1", "2", "3"] {
+        for key in ["F10", "h", tip] {
+            assert!(page.press(key, Focus::Stage));
+        }
+    }
+    let common = format_of(&page, selected).common;
+    assert_eq!((common.bold, common.italic, common.underline, common.strikethrough),
+        (Some(true), Some(true), Some(UnderlineStyle::Single), Some(false)));
+}
+
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
 #[test]
 fn go_to_moves_the_selection_and_go_to_special_selects_the_cells_of_a_kind() {

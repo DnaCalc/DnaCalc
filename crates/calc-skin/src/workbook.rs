@@ -1,5 +1,5 @@
 use crate::grid::{Area, Key, Sheet};
-use crate::{AnchorId, Bound, DocId, RawValue, Selection, SelectionCause, SourceRef, Target, ViewId};
+use crate::{AnchorId, Bound, DocId, RawValue, Selection, SelectionCause, SourceRef, Target, UnderlineStyle, ViewId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -459,9 +459,27 @@ pub struct WorkbookCell {
     /// The worksheet's authored Wrap Text setting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrap_text: bool,
+    #[serde(default, skip_serializing_if = "CellFontEffects::is_empty")]
+    pub font_effects: CellFontEffects,
     /// The solid fill produced by the worksheet's conditional formatting, when a rule applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditional_fill: Option<[u8; 3]>,
+}
+
+/// Authored font effects shown in a worksheet cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CellFontEffects {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: Option<UnderlineStyle>,
+    pub strikethrough: bool,
+}
+
+impl CellFontEffects {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// The supported strokes on the four sides of a cell.
