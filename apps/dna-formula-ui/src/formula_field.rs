@@ -1092,11 +1092,10 @@ impl FormulaAssist {
         }
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
+        let ready_to_pick = config.keyboard_enabled.is_some() || (!extend && self.point_armed().get_untracked());
         let (anchor, cursor, span, shape) = match self.pointing_at(&config, start, end) {
             Some(p) => (p.anchor, p.cursor, p.span, p.shape),
-            None if (config.keyboard_enabled.is_some() || self.point_armed().get_untracked())
-                && !extend
-                && expects_reference(&text, start, end) =>
+            None if ready_to_pick && expects_reference(&text, start, end) =>
             {
                 let origin = (config.origin)();
                 (origin, origin, TextSpan::new(start, end - start), PointShape::Cells)

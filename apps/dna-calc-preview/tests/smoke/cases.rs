@@ -5224,6 +5224,30 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("one formula commit authors one revision", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    Case {
+        name: "Classic Shift+Right starts a pointed range at the formula's active cell",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("formula-bar", "\u{e011}\u{e010}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("formula-bar", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("formula-bar", "\u{e008}\u{e014}\u{e000}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(F2:G2")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("formula-bar", ""),
+            Check::Value("name-box", "F2"),
+            Check::Js("extending the reference leaves revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6151,7 +6175,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const CROSS_POINT_COMMIT: usize = DIALOGS - 1;
+const FIRST_POINT_RANGE: usize = DIALOGS - 1;
+const CROSS_POINT_COMMIT: usize = FIRST_POINT_RANGE - 1;
 const CROSS_POINT_ESCAPE: usize = CROSS_POINT_COMMIT - 1;
 const BAR_POINT_ARROW: usize = CROSS_POINT_ESCAPE - 1;
 const BAR_POINT_BANDS: usize = BAR_POINT_ARROW - 1;
@@ -7341,6 +7366,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-cross-sheet-point-commit",
         start: CROSS_POINT_COMMIT,
+        end: FIRST_POINT_RANGE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-first-range",
+        start: FIRST_POINT_RANGE,
         end: DIALOGS,
         core: 1,
         setup: &[],
