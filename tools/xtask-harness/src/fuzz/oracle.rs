@@ -355,6 +355,19 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
 
 /// Convert a Touchstone result to a witness or a terminal unread/crashed outcome.
 fn answer_to_encoded(answer: &Answer, placed_spill: bool) -> Result<String, RowOutcome> {
+    // In spill mode Touchstone wraps every non-error cell in an Answer::Array (even 1x1).
+    // A bare scalar indicates the batch was evaluated on the scalar sheet (anchor-only read),
+    // never a valid spill answer.
+    if placed_spill
+        && matches!(
+            answer,
+            Answer::Number(_) | Answer::Boolean(_) | Answer::Text(_) | Answer::Blank
+        )
+    {
+        return Err(RowOutcome::Unread {
+            reason: "Excel spill read returned bare scalar".to_owned(),
+        });
+    }
     match answer {
         Answer::Number(bits) => Ok(format!("0x{bits:016x}")),
         Answer::Boolean(b) => Ok(if *b { "logical:True" } else { "logical:False" }.to_owned()),
@@ -2598,6 +2611,34 @@ mod tests {
         assert_eq!(
             decoded.as_array().unwrap().get(0, 0).unwrap().as_error(),
             Some(WorksheetErrorCode::Spill)
+        );
+    }
+
+    #[test]
+    fn spill_mode_rejects_bare_scalar_reply_as_unread() {
+        for bare in [
+            Answer::Number(1.0_f64.to_bits()),
+            Answer::Boolean(true),
+            Answer::Text("a".to_owned()),
+            Answer::Blank,
+        ] {
+            assert!(
+                matches!(
+                    answer_to_encoded(&bare, true),
+                    Err(RowOutcome::Unread { .. })
+                ),
+                "spill mode must not treat bare scalar {bare:?} as a spill answer"
+            );
+        }
+        // A legitimate 1x1 spill matrix still projects to its scalar cell.
+        let one_by_one = Answer::Array {
+            rows: 1,
+            cols: 1,
+            cells: vec![Answer::Number(1.0_f64.to_bits())],
+        };
+        assert_eq!(
+            answer_to_encoded(&one_by_one, true).unwrap(),
+            hex_f64(1.0)
         );
     }
 
