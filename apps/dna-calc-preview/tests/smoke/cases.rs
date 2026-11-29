@@ -3338,6 +3338,107 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic drags the border of a draft reference without moving or committing the edit cell",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Into("formula-bar", "=SUM(B1:C2)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "0")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(B1:C2)")),
+            Action::Wait(Check::Focused("[data-cell=C3] textarea")),
+            Action::Wait(Check::Rendered("[data-cell=B1] [data-reference-edge=top]", true)),
+            Action::Wait(Check::Js("the reference edge is positioned inside its own cell", r#"
+                (() => {
+                    const cell = document.querySelector('[data-cell=B1]');
+                    const edge = cell?.querySelector('[data-reference-edge=top]');
+                    if (!edge) return false;
+                    const bounds = cell.getBoundingClientRect();
+                    const grab = edge.getBoundingClientRect();
+                    return grab.width > 0 && grab.left >= bounds.left - 1 && grab.right <= bounds.right + 1
+                        && Math.abs(grab.top - bounds.top) <= 2;
+                })()
+            "#)),
+            Action::Drag("[data-cell=B1] [data-reference-edge=top]", "[data-cell=D4]"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(D4:E5)")),
+            Action::Wait(Check::Focused("[data-cell=C3] textarea")),
+            Action::Wait(Check::Rendered("[data-cell=E5] .dna-formula-reference-bottom", true)),
+            Action::Wait(Check::Absent("[data-cell=B1] [data-dnacalc=formula-reference]")),
+            Action::Wait(Check::Js("dragging a reference remains a draft at C3",
+                "__dnaProbe().stamp.model === 1 && __dnaProbe().active[2] === 3 && __dnaProbe().active[3] === 3")),
+            Action::Keys("[data-cell=C3] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "=SUM(B1:C2)"),
+            Check::Value("name-box", "C3"),
+            Check::Text("mode", "Ready"),
+            Check::Js("Escape leaves the original formula and model revision",
+                "__dnaProbe().stamp.model === 1 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic resizes a draft reference from either corner without editing the workbook",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Into("formula-bar", "=SUM(B1:C2)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "0")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(B1:C2)")),
+            Action::Wait(Check::Focused("[data-cell=C3] textarea")),
+            Action::Wait(Check::Rendered("[data-cell=C2] [data-reference-corner=bottom-end]", true)),
+            Action::Drag("[data-cell=C2] [data-reference-corner=bottom-end]", "[data-cell=E5]"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(B1:E5)")),
+            Action::Wait(Check::Rendered("[data-cell=B1] [data-reference-corner=top-start]", true)),
+            Action::Drag("[data-cell=B1] [data-reference-corner=top-start]", "[data-cell=A1]"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(A1:E5)")),
+            Action::Wait(Check::Focused("[data-cell=C3] textarea")),
+            Action::Wait(Check::Js("the two corner resizes remain a draft at C3",
+                "__dnaProbe().stamp.model === 1 && __dnaProbe().active[2] === 3 && __dnaProbe().active[3] === 3")),
+            Action::Keys("[data-cell=C3] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "=SUM(B1:C2)"),
+            Check::Value("name-box", "C3"),
+            Check::Text("mode", "Ready"),
+            Check::Js("Escape leaves revision one", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
+        name: "Classic Range Finder keeps the sheet qualifier and mixed anchors during move and resize",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Into("formula-bar", "=SUM(Sheet1!$B1:C$2)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "0")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(Sheet1!$B1:C$2)")),
+            Action::Wait(Check::Focused("[data-cell=C3] textarea")),
+            Action::Wait(Check::Rendered("[data-cell=B1] [data-reference-edge=top]", true)),
+            Action::Drag("[data-cell=B1] [data-reference-edge=top]", "[data-cell=D4]"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(Sheet1!$D4:E$5)")),
+            Action::Wait(Check::Rendered("[data-cell=E5] [data-reference-corner=bottom-end]", true)),
+            Action::Wait(Check::Js("the corner receives a press above the extended inline editor",
+                "(() => {const e=document.querySelector('[data-cell=E5] [data-reference-corner=bottom-end]'),r=e.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===e})()")),
+            Action::Drag("[data-cell=E5] [data-reference-corner=bottom-end]", "[data-cell=F6]"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(Sheet1!$D4:F$6)")),
+            Action::Wait(Check::Focused("[data-cell=C3] textarea")),
+            Action::Keys("[data-cell=C3] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "=SUM(Sheet1!$B1:C$2)"),
+            Check::Value("name-box", "C3"),
+            Check::Text("mode", "Ready"),
+            Check::Js("neither gesture makes a workbook edit", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
         name: "Classic Point mode inserts a cell or a dragged range without moving the edit cell",
         actions: &[
             Action::Click("[data-cell=A1]"),
@@ -7509,7 +7610,10 @@ const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
-const SCROLL_LOCK_KEYS: usize = POINT_MOUSE - 1;
+const REFERENCE_ANCHORS: usize = POINT_MOUSE - 1;
+const REFERENCE_CORNER_RESIZE: usize = REFERENCE_ANCHORS - 1;
+const REFERENCE_BORDER_MOVE: usize = REFERENCE_CORNER_RESIZE - 1;
+const SCROLL_LOCK_KEYS: usize = REFERENCE_BORDER_MOVE - 1;
 const VIEWPORT_FROZEN_KEYS: usize = SCROLL_LOCK_KEYS - 1;
 const VIEWPORT_PAGE_KEYS: usize = VIEWPORT_FROZEN_KEYS - 1;
 const POINT_MARKS_CARET: usize = VIEWPORT_PAGE_KEYS - 1;
@@ -8176,6 +8280,27 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-scroll-lock-navigation",
         start: SCROLL_LOCK_KEYS,
+        end: REFERENCE_BORDER_MOVE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-reference-border-move",
+        start: REFERENCE_BORDER_MOVE,
+        end: REFERENCE_CORNER_RESIZE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-reference-corner-resize",
+        start: REFERENCE_CORNER_RESIZE,
+        end: REFERENCE_ANCHORS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-reference-anchors",
+        start: REFERENCE_ANCHORS,
         end: POINT_MOUSE,
         core: 1,
         setup: &[],

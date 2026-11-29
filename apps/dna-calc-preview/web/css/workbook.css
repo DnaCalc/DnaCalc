@@ -123,6 +123,7 @@
 .dna-sheet-picture { overflow: hidden; background: transparent; }
 .dna-sheet-object img { display: block; position: absolute; max-width: none; max-height: none; pointer-events: none; }
 
+.dna-sheet td:has(> .dna-formula-reference):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-formula-reference {
     position: absolute;
     inset: 0;
@@ -154,10 +155,51 @@
     border-style: dashed;
     z-index: 2;
 }
+/* A handle can cross the inline edit box, which extends beyond its cell. */
+.dna-formula-reference:has(> .dna-formula-reference-grab) { z-index: 4; }
+.dna-formula-reference[data-active="true"]:has(> .dna-formula-reference-grab) { z-index: 5; }
 .dna-formula-reference-top { border-block-start-width: 2px; }
 .dna-formula-reference-bottom { border-block-end-width: 2px; }
 .dna-formula-reference-start { border-inline-start-width: 2px; }
 .dna-formula-reference-end { border-inline-end-width: 2px; }
+.dna-formula-reference-grab {
+    position: absolute;
+    pointer-events: auto;
+    cursor: move;
+}
+.dna-formula-reference-grab[data-reference-edge="top"],
+.dna-formula-reference-grab[data-reference-edge="bottom"] {
+    inset-inline: 0;
+    block-size: 4px;
+}
+.dna-formula-reference-grab[data-reference-edge="top"] { inset-block-start: -2px; }
+.dna-formula-reference-grab[data-reference-edge="bottom"] { inset-block-end: -2px; }
+.dna-formula-reference-grab[data-reference-edge="start"],
+.dna-formula-reference-grab[data-reference-edge="end"] {
+    inset-block: 0;
+    inline-size: 4px;
+}
+.dna-formula-reference-grab[data-reference-edge="start"] { inset-inline-start: -2px; }
+.dna-formula-reference-grab[data-reference-edge="end"] { inset-inline-end: -2px; }
+.dna-formula-reference-corner {
+    position: absolute;
+    z-index: 1;
+    inline-size: 7px;
+    block-size: 7px;
+    border: 1px solid var(--dna-paper);
+    background: currentColor;
+    pointer-events: auto;
+}
+.dna-formula-reference-corner[data-reference-corner^="top"] { inset-block-start: -2px; }
+.dna-formula-reference-corner[data-reference-corner^="bottom"] { inset-block-end: -2px; }
+.dna-formula-reference-corner[data-reference-corner$="start"] { inset-inline-start: -2px; }
+.dna-formula-reference-corner[data-reference-corner$="end"] { inset-inline-end: -2px; }
+.dna-formula-reference-corner:is([data-reference-corner="top-start"], [data-reference-corner="bottom-end"]) {
+    cursor: nwse-resize;
+}
+.dna-formula-reference-corner:is([data-reference-corner="top-end"], [data-reference-corner="bottom-start"]) {
+    cursor: nesw-resize;
+}
 .dna-formula-reference[data-label]::after {
     content: attr(data-label);
     position: absolute;
@@ -322,13 +364,12 @@
     color: var(--dna-ink);
     white-space: nowrap;
 }
-.dna-sheet thead { position: sticky; top: 0; z-index: 1; }
-.dna-sheet tbody th { position: sticky; inset-inline-start: 0; }
-.dna-sheet-paned :is(.dna-frozen-row, .dna-frozen-column) { position: sticky; z-index: 1; }
+.dna-sheet thead { position: sticky; top: 0; z-index: 9; }
+.dna-sheet tbody th { position: sticky; inset-inline-start: 0; z-index: 8; }
+.dna-sheet-paned :is(.dna-frozen-row, .dna-frozen-column) { position: sticky; z-index: 6; }
 .dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column) { background: var(--dna-sheet-cell-fill, var(--dna-paper)); }
-.dna-sheet-paned td.dna-frozen-row.dna-frozen-column { z-index: 2; }
-.dna-sheet-paned tbody th { z-index: 3; }
-.dna-sheet-paned thead { z-index: 4; }
+.dna-sheet-paned td.dna-frozen-row.dna-frozen-column,
+.dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column):has(> .dna-inline-editor) { z-index: 7; }
 .dna-sheet-paned .dna-sheet-corner { position: sticky; inset-inline-start: 0; z-index: 2; }
 .dna-sheet .dna-sheet-paned .dna-frozen-column-edge { border-inline-end-color: var(--dna-ink-2); }
 .dna-sheet .dna-sheet-paned .dna-frozen-row-edge { border-block-end-color: var(--dna-ink-2); }
