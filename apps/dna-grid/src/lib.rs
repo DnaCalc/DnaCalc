@@ -49,6 +49,13 @@ struct SelectionDrag {
     subtract_from: Option<Key>,
 }
 
+#[derive(Clone, Copy)]
+struct HeadingDrag {
+    sheet: Sheet,
+    rows: bool,
+    anchor: u32,
+}
+
 /// The page of the sheet that holds `at`: the area the grid watches and draws.
 pub fn page_of(at: Key) -> Area {
     let Key(sheet, generation, row, column) = at;
@@ -1119,20 +1126,25 @@ fn InlineCellEditor(
 
 fn select_heading(session: Session, args: &serde_json::Value) -> Result<(), String> {
     let at = session.active().ok_or("No worksheet cell is selected.")?;
-    let (heading, action) = if args.is_null() {
-        (None, "replace".to_owned())
+    let (heading, action, drag_end) = if args.is_null() {
+        (None, "replace".to_owned(), None)
     } else {
-        serde_json::from_value::<(Option<(bool, u32)>, String)>(args.clone())
+        serde_json::from_value::<(Option<(bool, u32)>, String, Option<u32>)>(args.clone())
             .map_err(|_| "Choose a worksheet heading.")?
     };
-    let extend = action == "extend";
+    let edge = |index, origin, limit| match action.as_str() {
+        "extend" => Ok(origin),
+        "drag" => drag_end.filter(|index| (1..=limit).contains(index))
+            .ok_or_else(|| "Choose the heading at the end of the drag.".to_owned()),
+        _ => Ok(index),
+    };
     let (top, left, bottom, right) = match heading {
         Some((true, row)) if (1..=LAST_ROW).contains(&row) => {
-            let anchor = if extend { at.2 } else { row };
+            let anchor = edge(row, at.2, LAST_ROW)?;
             (row.min(anchor), 1, row.max(anchor), LAST_COLUMN)
         }
         Some((false, column)) if (1..=LAST_COLUMN).contains(&column) => {
-            let anchor = if extend { at.3 } else { column };
+            let anchor = edge(column, at.3, LAST_COLUMN)?;
             (1, column.min(anchor), LAST_ROW, column.max(anchor))
         }
         None if action == "replace" => (1, 1, LAST_ROW, LAST_COLUMN),
@@ -1141,10 +1153,20 @@ fn select_heading(session: Session, args: &serde_json::Value) -> Result<(), Stri
     let first = Key(at.0, at.1, top, left);
     let last = Key(at.0, at.1, bottom, right);
     let area = Area(first, last);
-    let active = if contains_cell(&[area], at) { at } else { first };
+    let active = if action == "drag" {
+        match heading {
+            Some((true, row)) if at.2 != row => Key(at.0, at.1, row, 1),
+            Some((false, column)) if at.3 != column => Key(at.0, at.1, 1, column),
+            _ => at,
+        }
+    } else if contains_cell(&[area], at) {
+        at
+    } else {
+        first
+    };
     session.local::<AddSelection>().0.set(None);
     match action.as_str() {
-        "replace" | "extend" => select_areas(session, active, vec![area]),
+        "replace" | "extend" | "drag" => select_areas(session, active, vec![area]),
         "append" | "toggle" => {
             let previous = selected_areas(session);
             let span = area.area().expect("validated worksheet coordinates");
@@ -1213,6 +1235,44 @@ fn heading_point_enter(
     }
 }
 
+fn heading_ready_down(
+    session: Session,
+    drag: RwSignal<Option<HeadingDrag>>,
+    event: leptos::ev::PointerEvent,
+    rows: bool,
+    index: u32,
+) {
+    drag.set(None);
+    if event.button() != 0 || event.pointer_type() != "mouse"
+        || event.ctrl_key() || event.meta_key() || event.shift_key() || event.alt_key()
+        || session.adding_selection() || session.extending_selection() || targets_divider(event.target())
+    {
+        return;
+    }
+    if let Some(at) = session.active() {
+        drag.set(Some(HeadingDrag { sheet: Sheet(at.0, at.1), rows, anchor: index }));
+    }
+}
+
+fn heading_ready_enter(
+    session: Session,
+    drag: RwSignal<Option<HeadingDrag>>,
+    event: leptos::ev::PointerEvent,
+    rows: bool,
+    index: u32,
+) {
+    let Some(drag) = drag.get_untracked() else { return };
+    if event.buttons() & 1 == 0 || drag.rows != rows
+        || !session.active().is_some_and(|at| drag.sheet == Sheet(at.0, at.1))
+    {
+        return;
+    }
+    let _ = session.run(&Invocation {
+        command: CommandId::new("grid.select-heading"),
+        args: serde_json::json!([[rows, drag.anchor], "drag", index]),
+    });
+}
+
 fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Option<(bool, u32)>) {
     if event.button() != 0 || session.mode() != InputMode::Ready {
         return;
@@ -1239,7 +1299,7 @@ fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Optio
     }
     let _ = session.run(&Invocation {
         command: CommandId::new("grid.select-heading"),
-        args: serde_json::json!([heading, action]),
+        args: serde_json::json!([heading, action, null]),
     });
 }
 
@@ -1286,9 +1346,11 @@ fn worksheet(
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
     let pointing_drag = RwSignal::new(false);
+    let heading_drag = RwSignal::new(None);
     let end_drag = move |_: leptos::ev::PointerEvent| {
         dragging.set(None);
         pointing_drag.set(false);
+        heading_drag.set(None);
     };
     let scroll = session.local::<ViewportScroll>();
     if editable {
@@ -1349,7 +1411,10 @@ fn worksheet(
             role="region" aria-label="Worksheet grid"
             on:pointerup=end_drag
             on:pointercancel=end_drag
-            on:pointerleave=move |_| pointing_drag.set(false)
+            on:pointerleave=move |_| {
+                pointing_drag.set(false);
+                heading_drag.set(None);
+            }
             on:scroll=move |_| {
                 if editable && let Some(viewport) = focus.get_untracked() {
                     scroll.scrolled.set(viewport.scroll_top() != 0 || viewport.scroll_left() != 0);
@@ -1419,12 +1484,16 @@ fn worksheet(
                             if editable { heading_click(session, event, Some((false, column))); }
                         }
                         on:pointerdown=move |event| {
-                            if editable {
+                            if editable && session.mode() == InputMode::Ready {
+                                heading_ready_down(session, heading_drag, event, false, column);
+                            } else if editable {
                                 heading_point_down(session, mounted_editor, pointing_drag, event, PointBand::Column(column));
                             }
                         }
                         on:pointerenter=move |event| {
-                            if editable {
+                            if editable && session.mode() == InputMode::Ready {
+                                heading_ready_enter(session, heading_drag, event, false, column);
+                            } else if editable {
                                 heading_point_enter(mounted_editor, pointing_drag, event, PointBand::Column(column));
                             }
                         }>
@@ -1647,12 +1716,16 @@ fn worksheet(
                                 if editable { heading_click(session, event, Some((true, row))); }
                             }
                             on:pointerdown=move |event| {
-                                if editable {
+                                if editable && session.mode() == InputMode::Ready {
+                                    heading_ready_down(session, heading_drag, event, true, row);
+                                } else if editable {
                                     heading_point_down(session, mounted_editor, pointing_drag, event, PointBand::Row(row));
                                 }
                             }
                             on:pointerenter=move |event| {
-                                if editable {
+                                if editable && session.mode() == InputMode::Ready {
+                                    heading_ready_enter(session, heading_drag, event, true, row);
+                                } else if editable {
                                     heading_point_enter(mounted_editor, pointing_drag, event, PointBand::Row(row));
                                 }
                             }>

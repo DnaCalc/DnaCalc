@@ -4655,6 +4655,38 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the pointing and Escape leave revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic dragging column headings selects every column between the endpoints",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Drag("[aria-label='Worksheet'] thead tr th:nth-child(3)", "[aria-label='Worksheet'] thead tr th:nth-child(5)"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=B1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=C3]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A1]", "aria-selected", "false"),
+            Check::Attr("[data-cell=E10]", "aria-selected", "false"),
+            Check::Js("the heading drag keeps model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic dragging row headings selects every row between the endpoints",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Drag("[aria-rowindex='8'] th[scope='row']", "[aria-rowindex='5'] th[scope='row']"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A5]", "aria-selected", "true"),
+            Check::Attr("[data-cell=C6]", "aria-selected", "true"),
+            Check::Attr("[data-cell=E8]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A4]", "aria-selected", "false"),
+            Check::Attr("[data-cell=E9]", "aria-selected", "false"),
+            Check::Js("the heading drag keeps model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5582,7 +5614,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const POINT_ENTER_KEYS: usize = DIALOGS - 1;
+const HEADING_DRAG_ROWS: usize = DIALOGS - 1;
+const HEADING_DRAG_COLUMNS: usize = HEADING_DRAG_ROWS - 1;
+const POINT_ENTER_KEYS: usize = HEADING_DRAG_COLUMNS - 1;
 const POINT_ENTER_HEADING: usize = POINT_ENTER_KEYS - 1;
 const MERGED_ARROWS_VERTICAL: usize = POINT_ENTER_HEADING - 1;
 const MERGED_ARROWS_HORIZONTAL: usize = MERGED_ARROWS_VERTICAL - 1;
@@ -6626,6 +6660,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-enter-point",
         start: POINT_ENTER_HEADING,
+        end: HEADING_DRAG_COLUMNS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-heading-drag",
+        start: HEADING_DRAG_COLUMNS,
         end: DIALOGS,
         core: 1,
         setup: &[],
