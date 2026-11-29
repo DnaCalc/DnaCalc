@@ -672,6 +672,32 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.copy-formula-above", "Copy the formula from above", &["Ctrl+'"], move |_| {
+            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+                return Err("No worksheet cell is selected.".into());
+            };
+            if at.2 == 1 {
+                return Ok(());
+            }
+            let view = session.view();
+            let revision = |stamp: calc_skin::Stamp| (stamp.workbook, stamp.model);
+            session.ask_once(query::Formula { at: step(at, -1, 0) }, move |result| {
+                if session.active() != Some(at) || session.view() != view || session.mode() != InputMode::Ready
+                    || session.stamp().map(revision) != Some(revision(stamp))
+                {
+                    return;
+                }
+                match result {
+                    Ok(answer) if revision(answer.stamp) == revision(stamp) && !answer.body.input.is_empty() => {
+                        session.begin_edit(at, Some(answer.body.input));
+                    }
+                    Ok(_) => {}
+                    Err(reason) => session.refuse(reason),
+                }
+            });
+            Ok(())
+        })
+        .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.toggle-point-mode", "Toggle formula pointing", &["F2"], move |_| {
             session.toggle_point_mode();
             Ok(())

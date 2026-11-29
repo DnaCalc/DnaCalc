@@ -3308,6 +3308,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo restores the Date format", "__dnaProbe().stamp.model === 6"),
         ],
     },
+    Case {
+        name: "Classic Ctrl+Apostrophe stages the formula from above without moving its references",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "14"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "14")),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "=A1*3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "42")),
+            Action::Click("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", "'"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=A1*3")),
+            Action::Wait(Check::Js("copy remains a draft", "__dnaProbe().stamp.model === 2")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::KeyChord("\u{e009}", "'"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=A1*3")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B1]", "42"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
+            Check::Js("the accepted copy is one edit", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4236,7 +4265,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const CURRENCY_DATE_TIME: usize = DIALOGS - 1;
+const COPY_FORMULA_ABOVE: usize = DIALOGS - 1;
+const CURRENCY_DATE_TIME: usize = COPY_FORMULA_ABOVE - 1;
 const NUMBER_SHORTCUTS: usize = CURRENCY_DATE_TIME - 1;
 const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
@@ -4911,6 +4941,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-currency-date-time",
         start: CURRENCY_DATE_TIME,
+        end: COPY_FORMULA_ABOVE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-copy-formula-above",
+        start: COPY_FORMULA_ABOVE,
         end: DIALOGS,
         core: 1,
         setup: &[],
