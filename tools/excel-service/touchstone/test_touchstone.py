@@ -278,7 +278,33 @@ class BatcherTests(unittest.TestCase):
             kinds.append((bool(batch.groups[0].get("spill")), batch.calls))
             self.assertEqual({bool(g.get("spill")) for g in batch.groups}, {kinds[-1][0]})
         self.assertTrue(all(calls <= batcher.MAX_SPILL_CALLS for spill_kind, calls in kinds if spill_kind))
+        self.assertEqual(sum(calls for spill_kind, calls in kinds if spill_kind), 1500)
+        self.assertEqual(sum(calls for spill_kind, calls in kinds if not spill_kind), 50)
         self.assertEqual(sum(calls for _, calls in kinds), 1550)
+
+    def test_split_spill_item_preserves_spill_flag_in_sweep_and_isolation(self):
+        b = batcher.Batcher()
+        b.costs["TOCOL"] = 250_000.0  # room = 3 < 8 calls per sweep batch -> forces split_item
+        spill = protocol.with_positions([{"f": "TOCOL", "k": "a2x2", "n": 8, "v": [ONE] * 32, "spill": True}])
+        b.add_piece(batcher.Piece(FakeConn("a"), "r1", 0, spill, True, "sweep"))
+        seen = 0
+        while not b.sweep.empty():
+            batch = b.next_batch(sweep_queue=b.sweep)
+            self.assertIsNotNone(batch)
+            for g in batch.groups:
+                self.assertTrue(g.get("spill"), f"split sweep group lost spill flag: {g}")
+            seen += batch.calls
+        self.assertEqual(seen, 8)
+
+        b_iso = batcher.Batcher()
+        b_iso.isolate.add("TOCOL")
+        b_iso.add_piece(batcher.Piece(FakeConn("a"), "r2", 0,
+                        protocol.with_positions([{"f": "TOCOL", "k": "a2x2", "n": 3, "v": [ONE] * 12, "spill": True}]),
+                        True, "bulk"))
+        for _ in range(3):
+            batch = b_iso.next_batch(allow_isolated=True)
+            self.assertEqual(batch.calls, 1)
+            self.assertTrue(batch.groups[0].get("spill"))
 
     def test_interactive_goes_first_and_alone(self):
         b = batcher.Batcher()

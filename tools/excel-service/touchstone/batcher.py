@@ -309,6 +309,8 @@ def split_item(item, head_calls):
     for g in (head, tail):
         if "x" in group:
             g["x"] = group["x"]
+        if group.get("spill"):
+            g["spill"] = True
     if "o" in group:
         head["o"] = group["o"]
         tail["o"] = group["o"] + head_calls
