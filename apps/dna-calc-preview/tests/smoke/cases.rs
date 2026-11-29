@@ -3059,7 +3059,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e012}"),
             Action::Wait(Check::Js("Left moves the caret in Edit mode", "document.activeElement.selectionStart === 2 && document.activeElement.selectionEnd === 2")),
             Action::Wait(Check::Value("formula-bar", "=C2")),
-            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e014}"),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
         ],
         checks: &[

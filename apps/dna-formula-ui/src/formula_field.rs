@@ -22,6 +22,7 @@
 
 use crate::editor::{
     BracketPair, Popup, PopupKey, bracket_pair_at, expects_reference, insert_call, popup_key,
+    reference_span,
 };
 use calc_fml::assist::{self, CallSite, HighlightRun, TokenRole};
 use calc_fml::parse_formula;
@@ -426,9 +427,13 @@ impl FormulaAssist {
         if self.composing.get_untracked() {
             return;
         }
-        let completion = self
-            .scope()
-            .with_untracked(|scope| assist::complete_in(&text, at, scope));
+        let inside_reference = !text_changed && reference_span(&text, at, at)
+            .is_some_and(|span| span.start < at && at < span.end());
+        let completion = if inside_reference {
+            None
+        } else {
+            self.scope().with_untracked(|scope| assist::complete_in(&text, at, scope))
+        };
         let prefix_now = completion.as_ref().map(|c| c.prefix.clone());
         if self.dismissed.get_untracked() != prefix_now {
             self.dismissed.set(None);
