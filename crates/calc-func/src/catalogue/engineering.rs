@@ -350,7 +350,10 @@ ported_shared_family! {
     }
     54 imsum |s, a, sv| {
         fold_complexes(s, a, sv, ParsedComplex::new(0.0, 0.0, None), |acc, z| {
-            let sum = acc.add(z);
+            // Live Excel 16.0.20625.20108 (dc-j9k.336/.642): every component is the x87 sum stored to
+            // binary64, RN53(RN64(running + argument)); 2,036 of 2,036 recorded sums agree.
+            use crate::ported::excel_numeric::excel_x87_add;
+            let sum = ParsedComplex::new(excel_x87_add(acc.re, z.re), excel_x87_add(acc.im, z.im), None);
             if sum.re.is_finite() && sum.im.is_finite() { Ok(sum) } else { Err(WorksheetErrorCode::Num) }
         })
     }

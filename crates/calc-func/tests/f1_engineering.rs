@@ -2605,3 +2605,27 @@ fn convert_logical_arguments_are_value_in_argument_order() {
     error(call("CONVERT", vec![n(1.0), n(5.0), t("m")]), NA);
     error(call("CONVERT", vec![n(1.0), t("m"), n(5.0)]), NA);
 }
+
+/// Excel 16.0.20625.20108 (dc-j9k.336, dc-j9k.642; fuzz clusters, and 2,036 sums of a 2^53 history): IMSUM adds each
+/// argument as the x87 double-rounded sum RN53(RN64(running + argument)); the text is then rounded to 15 digits.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imsum_double_rounds_each_running_sum() {
+    use f1_support::{call, n, text};
+    let cases: &[(&[u64], &str)] = &[
+        (&[0x4025_ffff_0000_0000, 0x4078_9000_0000_0002, 0x4074_b000_0000_0002, 0x406f_bfff_ffff_fffe, 0x406c_c000_0000_0001, 0x4340_0000_0000_0000, 0x405c_7fff_ffff_ffff, 0x4055_bfff_fffe_0000, 0x4340_0000_0000_0000, 0x4068_e000_0000_0008, 0x4062_4000_0040_0000], "18014398509483800"),
+        (&[0x4025_ffff_0000_0000, 0x4078_9000_0000_0002, 0x4074_b000_0000_0002, 0x406f_bfff_ffff_fffe, 0x406c_c000_0000_0001, 0x4340_0000_0000_0000, 0x405c_7fff_ff94_a035, 0x4055_bfff_fffe_0000, 0x4340_0000_0000_0000, 0x4068_e000_0000_0008, 0x4062_4000_0040_0000], "18014398509483800"),
+        (&[0x4025_ffff_0000_0000, 0x4078_9000_0000_0002, 0x4074_b000_0000_0002, 0x406f_bfff_ffff_fffe, 0x406c_c000_0000_0001, 0x4340_0000_0000_0000, 0x405c_7fff_ffff_ffff, 0x4055_bfff_fffe_0000, 0x4340_0000_0000_0000, 0x4068_e000_0000_0008, 0x4062_4000_0040_0004], "18014398509483800"),
+        (&[0x4025_ffff_0000_0000, 0x4078_9000_0000_0002, 0x4074_b000_0000_0002, 0x406f_b7df_3b64_5a1b, 0x406c_c000_0000_0001, 0x4340_0000_0000_0000, 0x405c_7fff_ffff_ffff, 0x4055_bfff_fffe_0000, 0x4340_0000_0000_0000, 0x4068_e000_0000_0008, 0x4062_4000_0040_0000], "18014398509483800"),
+        (&[0x406e_dfff_ffff_fffe, 0x4027_ffff_ffff_fffc, 0x4075_c000_0000_0000, 0x4066_9fff_ffff_fffc, 0x4077_1fff_f000_0000, 0x433f_ffff_ffff_fffc, 0x4071_9fff_ffff_fffc, 0x406b_5fff_fff0_0000, 0xc32f_ffff_ffff_ffff, 0x4077_f000_0000_0001], "4503599627372540"),
+        (&[0x406e_dfff_ffff_fffe, 0x4027_ffff_ffff_fffc, 0x4075_c000_0000_0000, 0x4066_9fff_ffff_fffc, 0x4077_1fff_f000_0000, 0x433f_ffff_ffff_fffc, 0x4071_9fff_ffff_fffc, 0x406b_5fff_fff0_0000, 0xc32f_ffff_ffff_ffff, 0x4077_efff_ffe5_280e], "4503599627372540"),
+        (&[0x406e_dfff_ffff_fffe, 0x4027_ffff_ffff_fffc, 0x4075_c000_0000_0000, 0x4066_a051_eb85_1eb4, 0x4077_1fff_f000_0000, 0x433f_ffff_ffff_fffc, 0x4071_9fff_ffff_fffc, 0x406b_5fff_fff0_0000, 0xc32f_ffff_ffff_ffff, 0x4077_f000_0000_0001], "4503599627372540"),
+        (&[0x406e_dfff_ffff_fffe, 0x4027_ffff_ffff_fffc, 0x4075_c000_0000_0000, 0x4066_9fff_ffff_fffc, 0x4077_1fff_efff_fece, 0x433f_ffff_ffff_fffc, 0x4071_9fff_ffff_fffc, 0x406b_5fff_fff0_0000, 0xc32f_ffff_ffff_ffff, 0x4077_f000_0000_0001], "4503599627372540"),
+        (&[0x406e_dfff_ffff_fffe, 0x4027_ffff_ffff_fffc, 0x4075_c000_0000_0000, 0x4066_9fff_ffff_fffc, 0x4077_1fff_f000_0000, 0x433f_ffff_ffff_fffc, 0x4071_9fff_ffff_fffc, 0x406b_5fff_ffef_fff0, 0xc32f_ffff_ffff_ffff, 0x4077_f000_0000_0001], "4503599627372540"),
+        (&[0x406e_dfff_ffff_fffe, 0x4027_ffff_ffff_fffc, 0x4075_bffb_e76c_8b44, 0x4066_9fff_ffff_fffc, 0x4077_1fff_f000_0000, 0x433f_ffff_ffff_fffc, 0x4071_9fff_ffff_fffc, 0x406b_5fff_fff0_0000, 0xc32f_ffff_ffff_ffff, 0x4077_f000_0000_0001], "4503599627372540"),
+    ];
+    for (bits, expected) in cases {
+        let args = bits.iter().map(|b| n(f64::from_bits(*b))).collect();
+        text(call("IMSUM", args), expected);
+    }
+}
