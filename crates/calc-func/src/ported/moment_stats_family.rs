@@ -31,6 +31,7 @@ fn stored_moments(values: &[f64]) -> (f64, f64, bool) {
     let sumsq = values.iter().fold(0.0, |sum, &value| {
         let delta = latch(sub(value, avg));
         let sq = latch(mul(delta, delta));
+        let sq = if sq.is_subnormal() { 0.0 } else { sq };
         latch(add(sum, sq))
     });
     (avg, sumsq, overflowed)
@@ -232,5 +233,44 @@ mod tests {
             f64::from_bits(0x3f50624dd2f1a9fc),
         ];
         assert_eq!(skew_kernel(&rep_577), Err(WorksheetErrorCode::Num));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_5ab9a_dc_yk472_moment_overflow_bands_and_subnormal_squares_match_excel() {
+        // dc-5ab9a: Excel 16.0.20625 KURT(1, 2, 3, x) and SKEW(1, 2, 3, x) alternating bands:
+        // x <= 1e154 finite; 1.585e154 #DIV/0!; 2.0e154..2.8e154 #NUM!; 3.16e154, 3.55e154 #DIV/0!;
+        // 3.98e154..5.0e154 #NUM!; >= 5.62e154 #DIV/0!.
+        assert!(kurt_kernel(&[1.0, 2.0, 3.0, 1e154]).is_ok());
+        assert!(skew_kernel(&[1.0, 2.0, 3.0, 1e154]).is_ok());
+        for (x, expected) in [
+            (1.585e154, Err(WorksheetErrorCode::Div0)),
+            (2.0e154, Err(WorksheetErrorCode::Num)),
+            (2.8e154, Err(WorksheetErrorCode::Num)),
+            (3.16e154, Err(WorksheetErrorCode::Div0)),
+            (3.55e154, Err(WorksheetErrorCode::Div0)),
+            (3.98e154, Err(WorksheetErrorCode::Num)),
+            (5.0e154, Err(WorksheetErrorCode::Num)),
+            (5.62e154, Err(WorksheetErrorCode::Div0)),
+        ] {
+            assert_eq!(kurt_kernel(&[1.0, 2.0, 3.0, x]), expected, "KURT(1,2,3,{x:e})");
+            assert_eq!(skew_kernel(&[1.0, 2.0, 3.0, x]), expected, "SKEW(1,2,3,{x:e})");
+        }
+        // dc-yk472: Excel 16.0.20625 [a, -a, b] overflow bands for SKEW.P and SKEW.
+        for (vals, expected) in [
+            ([1e154, -1e154, 1.0], Err(WorksheetErrorCode::Num)),
+            ([1e154, -1e154, 0.0], Err(WorksheetErrorCode::Div0)),
+            ([1e155, -1e155, 1e155], Err(WorksheetErrorCode::Div0)),
+            ([1e154, -1e154, 1e154], Err(WorksheetErrorCode::Num)),
+        ] {
+            assert_eq!(skew_p_kernel(&vals), expected, "SKEW.P({vals:?})");
+            assert_eq!(skew_kernel(&vals), expected, "SKEW({vals:?})");
+        }
+        // dc-yk472: Excel 16.0.20625 flushes subnormal squared deviations (delta^2) to 0.0.
+        let got = skew_p_kernel(&[1e-154, 2e-154, 5e-154]).unwrap().to_bits();
+        assert_eq!(
+            got, 0x3fe2_48d2_df7b_d583,
+            "SKEW.P(1e-154, 2e-154, 5e-154) got {got:#018x}, expected 0x3fe248d2df7bd583"
+        );
     }
 }
