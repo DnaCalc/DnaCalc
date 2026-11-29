@@ -19,6 +19,7 @@ mod embedded;
 mod engine;
 #[cfg(windows)]
 mod fetch;
+mod carrier;
 mod file_import;
 mod origin;
 

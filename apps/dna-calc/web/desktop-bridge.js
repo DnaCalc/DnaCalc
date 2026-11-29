@@ -84,9 +84,20 @@
   }
 
   function DesktopWorker(url, options) {
+    if (
+      NativeWorker &&
+      window.__dnaExtensionWorker &&
+      String(url) === String(window.__dnaExtensionWorker)
+    ) {
+      return new NativeWorker(url, options);
+    }
     var self = this;
     var channel = channels++;
     var prefix = channel === 0 ? "" : "@" + channel + CHANNEL_MARK;
+    var isSkinV1 = Boolean(
+      (options && options.name === "dnacalc-skin-v1") ||
+      (window.__dnaClassicWorker && String(url) === String(window.__dnaClassicWorker))
+    );
     this._prefix = prefix;
     this._onmessage = null;
     this._onerror = null;
@@ -119,8 +130,8 @@
       host.addEventListener("close", this._disconnected);
       host.addEventListener("error", this._disconnected);
     }
-    // The shell answers with Started once it listens, as the browser worker does.
-    host.postMessage(prefix + "hello");
+    // Legacy pages wait for Started; level-1 skin pages start a SkinHost channel directly.
+    host.postMessage(prefix + (isSkinV1 ? "hello:skin-v1" : "hello"));
   }
   // `onmessage` and `onerror` are accessors on the prototype, as on a browser Worker, so a subclass
   // may override them and reach this slot through `super`.

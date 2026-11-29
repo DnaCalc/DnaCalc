@@ -26,6 +26,9 @@ mod references;
 mod survey;
 mod validation;
 mod validation_rule;
+mod wire_session;
+
+pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 
 use calc_host::value::{CellKey, GridArea, Selection as HostSelection};
 use calc_host::{
@@ -464,6 +467,11 @@ impl SkinHost {
                 macro_ended: false,
             }),
         }
+    }
+
+    /// Whether the workbook still has pending calculation slices to advance.
+    pub fn has_pending_calculation(&self) -> bool {
+        self.state.borrow().session.has_pending_calculation()
     }
 
     /// Drive one host calculation slice. A carrier calls this while work remains.

@@ -25,6 +25,7 @@ mod browser {
             .ok_or("No workbook worker URL")?;
         let options = WorkerOptions::new();
         options.set_type(WorkerType::Module);
+        options.set_name("dnacalc-skin-v1");
         let worker = Worker::new_with_options(&script, &options)?;
         let ready = document.document_element().ok_or("No document root")?;
         let root: web_sys::HtmlElement = root.dyn_into()?;

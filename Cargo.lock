@@ -1443,6 +1443,8 @@ dependencies = [
  "calc-macro-security",
  "calc-object-model",
  "calc-platform-desktop",
+ "calc-skin",
+ "calc-skin-host",
  "calc-value",
  "calc-vba",
  "calc-xll-abi",

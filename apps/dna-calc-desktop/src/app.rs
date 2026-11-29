@@ -8,6 +8,7 @@
 //! and a fetch route without a cross-origin restriction. No behaviour lives here that a native UI
 //! would have to redo. The window chain, the WebView2 host and its bridge are
 //! `calc-platform-desktop`'s; the add-in set is `calc-addin-host`'s.
+use crate::carrier::{CHANNEL_MARK, SkinCarrier, channel_of, is_skin_handshake};
 use crate::fetch::ThreadedFetch;
 use crate::file_import::LocalFiles;
 use calc_addin_host::{AddinHost, Document};
@@ -193,6 +194,10 @@ struct App {
     /// starts one, as a browser page may): each its own server, as each browser worker is its own
     /// module instance. They carry no add-ins, fetch route or RTD. Keyed by the bridge's channel.
     extras: RefCell<std::collections::BTreeMap<u32, Server>>,
+    /// Level-1 `calc-skin` channels (the new page's primary and auxiliary workers).
+    skin: RefCell<SkinCarrier>,
+    skin_tick: Cell<Instant>,
+    rtd: Rc<dyn calc_host::RtdConnector>,
     /// The file named on the command line, given to the first worker the page starts.
     opening: RefCell<Option<calc_platform_desktop::origin::OpenedFile>>,
     /// The macro security level in force (dc-15dk), given to every worker the page starts, and the
@@ -212,18 +217,6 @@ const ADDIN_FILES: [calc_platform_desktop::dialogs::FileFilter<'static>; 2] = [
         patterns: "*.*",
     },
 ];
-
-/// The bridge prefixes every message of a worker other than the page's first with `@N` and U+0002
-/// (channel N); the first worker's messages carry no prefix.
-const CHANNEL_MARK: char = '\u{2}';
-
-fn channel_of(message: &str) -> (u32, &str) {
-    message
-        .strip_prefix('@')
-        .and_then(|rest| rest.split_once(CHANNEL_MARK))
-        .and_then(|(channel, rest)| Some((channel.parse().ok()?, rest)))
-        .unwrap_or((0, message))
-}
 
 /// Stores a changed macro security level in the per-user `settings` folder; a level the flag or the
 /// variable pins is shown and never stored. Whether it wrote.
@@ -331,11 +324,69 @@ impl App {
         }
     }
 
+    fn open_skin_primary(&self) -> Result<calc_skin_host::WireSession, String> {
+        let opened = self.opening.borrow_mut().take();
+        let mut session = match opened {
+            Some(opened) => {
+                let mut session = calc_host::HostSession::open_named(
+                    std::sync::Arc::new(calc_host::MemorySource::new(opened.bytes)),
+                    &calc_host::OpenPolicy::default(),
+                    calc_host::HostOptions::default(),
+                    &opened.name,
+                )
+                .map_err(|error| format!("open startup workbook: {error:?}"))?;
+                session.set_file_location(opened.path.to_string_lossy().into_owned());
+                session
+            }
+            None => calc_host::HostSession::open(
+                std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+                &calc_host::OpenPolicy::default(),
+                calc_host::HostOptions::default(),
+            )
+            .map_err(|error| format!("open blank workbook: {error:?}"))?,
+        };
+        session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
+        session.set_fetch_route(self.fetch.clone());
+        session.set_import_route(Rc::new(LocalFiles));
+        session.set_rtd_connector(self.rtd.clone());
+        if let Some(functions) = self.functions.borrow().clone() {
+            session.set_user_functions(functions);
+        }
+        Ok(calc_skin_host::WireSession::new(session))
+    }
+
+    fn post_skin_packets(&self, channel: u32, packets: Vec<(String, Option<Vec<u8>>)>) {
+        for (control, bytes) in packets {
+            self.post_to(channel, &control, bytes.as_deref());
+        }
+    }
+
     /// One request from the page, answered as the browser worker answers it: events first, then
     /// the reply.
     fn request(&self, message: &str) {
         let (channel, message) = channel_of(message);
         if channel != 0 {
+            if is_skin_handshake(message) {
+                self.extras.borrow_mut().remove(&channel);
+                if let Err(why) = self.skin.borrow_mut().open_extra(channel) {
+                    eprintln!("dna-calc-desktop: {why}");
+                }
+                return;
+            }
+            if message == "hello" {
+                self.skin.borrow_mut().close_extra(channel);
+                return self.extra_request(channel, message);
+            }
+            if message == "bye" {
+                self.skin.borrow_mut().close_extra(channel);
+                self.extras.borrow_mut().remove(&channel);
+                return;
+            }
+            let (text, bytes) = split_message(message);
+            if let Some(packets) = self.skin.borrow_mut().handle_message(channel, text, bytes) {
+                self.post_skin_packets(channel, packets);
+                return;
+            }
             return self.extra_request(channel, message);
         }
         if let Some(token) = message.strip_prefix("ribbon:") {
@@ -344,7 +395,29 @@ impl App {
             }
             return;
         }
+        if is_skin_handshake(message) {
+            self.ribbon_revision.set(None);
+            self.extras.borrow_mut().clear();
+            match self.open_skin_primary() {
+                Ok(wire) => {
+                    self.skin.borrow_mut().set_primary(wire);
+                    self.skin_tick.set(Instant::now());
+                }
+                Err(why) => {
+                    eprintln!("dna-calc-desktop: {why}");
+                    let envelope = calc_skin::Envelope::new(
+                        0,
+                        calc_skin::Message::Failure(calc_skin::Refusal::Transport(why)),
+                    );
+                    if let Ok(text) = serde_json::to_string(&envelope) {
+                        self.post(&text, None);
+                    }
+                }
+            }
+            return;
+        }
         if message == "hello" {
+            self.skin.borrow_mut().clear_primary();
             self.ribbon_revision.set(None);
             // A page that loads starts its own worker, as in a browser: a new server. Workers the
             // previous page started are gone with it.
@@ -390,6 +463,18 @@ impl App {
             return;
         }
         let (text, bytes) = split_message(message);
+        if !self.skin.borrow().has_primary() && calc_skin_host::is_skin_control(text) {
+            if let Ok(wire) = self.open_skin_primary() {
+                self.skin.borrow_mut().set_primary(wire);
+                self.skin_tick.set(Instant::now());
+            }
+        }
+        if self.skin.borrow().has_primary() {
+            if let Some(packets) = self.skin.borrow_mut().handle_message(0, text, bytes) {
+                self.post_skin_packets(0, packets);
+            }
+            return;
+        }
         let mut request = PageMessage::decode(text, bytes);
         let has_startup_file = self.opening.borrow().is_some();
         let mut open_origin = None;
@@ -601,7 +686,13 @@ impl App {
     fn publish_addins(&self) -> Result<(), String> {
         let table = self.addins.borrow().callables()?;
         *self.functions.borrow_mut() = Some(table.clone());
-        self.server.borrow_mut().set_user_functions(table);
+        self.server.borrow_mut().set_user_functions(table.clone());
+        if let Some(skin) = self.skin.borrow().primary() {
+            skin.host()
+                .with_session(calc_skin::SelectionCause::Open, |session| {
+                    session.set_user_functions(table);
+                });
+        }
         self.bind_sheets();
         Ok(())
     }
@@ -653,7 +744,33 @@ impl App {
 
     /// The fetches that finished: each resumes its waiting cell.
     fn fetched(&self) {
-        for (request, kind, reply) in self.fetch.take() {
+        let completed = self.fetch.take();
+        if self.skin.borrow().has_primary() {
+            let packets = {
+                let carrier = self.skin.borrow();
+                if let Some(skin) = carrier.primary() {
+                    skin.host()
+                        .with_session(calc_skin::SelectionCause::Open, |session| {
+                            for (request, kind, reply) in completed {
+                                let token = session
+                                    .host()
+                                    .pending_async()
+                                    .into_iter()
+                                    .find(|token| token.request == request);
+                                if let Some(token) = token {
+                                    session.complete_async(&token, reply.into_value(kind));
+                                }
+                            }
+                        });
+                    skin.drain_packets()
+                } else {
+                    Vec::new()
+                }
+            };
+            self.post_skin_packets(0, packets);
+            return;
+        }
+        for (request, kind, reply) in completed {
             self.server
                 .borrow_mut()
                 .complete_fetch(request, reply.into_value(kind));
@@ -739,27 +856,62 @@ impl App {
         self.update_ribbon(None);
         self.web.sync_parent();
         if let Ok(addins) = self.addins.try_borrow() {
-            for returned in addins.take_async_returns() {
-                let mut server = self.server.borrow_mut();
-                let token = server
-                    .pending_async()
-                    .into_iter()
-                    .find(|token| token.request == returned.request);
-                if let Some(token) = token {
-                    let value = returned.value.unwrap_or_else(|_| {
-                        calc_value::CalcValue::error(calc_value::WorksheetErrorCode::Value)
-                    });
-                    server.complete_async(&token, value);
+            if let Some(skin) = self.skin.borrow().primary() {
+                let async_returns = addins.take_async_returns();
+                let evaluating = skin.host().has_pending_calculation();
+                let rtd_inputs = addins.poll_rtd(evaluating).unwrap_or_default();
+                if !async_returns.is_empty() || !rtd_inputs.is_empty() {
+                    skin.host()
+                        .with_session(calc_skin::SelectionCause::Open, |session| {
+                            for returned in async_returns {
+                                let token = session
+                                    .host()
+                                    .pending_async()
+                                    .into_iter()
+                                    .find(|token| token.request == returned.request);
+                                if let Some(token) = token {
+                                    let value = returned.value.unwrap_or_else(|_| {
+                                        calc_value::CalcValue::error(
+                                            calc_value::WorksheetErrorCode::Value,
+                                        )
+                                    });
+                                    session.complete_async(&token, value);
+                                }
+                            }
+                            for input in rtd_inputs {
+                                session.update_rtd(
+                                    input.topic,
+                                    input.lease,
+                                    input.sequence,
+                                    input.value,
+                                );
+                            }
+                        });
+                    self.post_skin_packets(0, skin.drain_packets());
                 }
-            }
-            let evaluating = self.server.borrow().has_pending_calculation();
-            for input in addins.poll_rtd(evaluating).unwrap_or_default() {
-                self.server.borrow_mut().update_rtd(
-                    input.topic,
-                    input.lease,
-                    input.sequence,
-                    input.value,
-                );
+            } else {
+                for returned in addins.take_async_returns() {
+                    let mut server = self.server.borrow_mut();
+                    let token = server
+                        .pending_async()
+                        .into_iter()
+                        .find(|token| token.request == returned.request);
+                    if let Some(token) = token {
+                        let value = returned.value.unwrap_or_else(|_| {
+                            calc_value::CalcValue::error(calc_value::WorksheetErrorCode::Value)
+                        });
+                        server.complete_async(&token, value);
+                    }
+                }
+                let evaluating = self.server.borrow().has_pending_calculation();
+                for input in addins.poll_rtd(evaluating).unwrap_or_default() {
+                    self.server.borrow_mut().update_rtd(
+                        input.topic,
+                        input.lease,
+                        input.sequence,
+                        input.value,
+                    );
+                }
             }
         }
         let started = Instant::now();
@@ -770,6 +922,10 @@ impl App {
         }
         self.flush_events();
         self.tick_extras();
+        let elapsed = self.skin_tick.replace(Instant::now()).elapsed();
+        for (channel, control, bytes) in self.skin.borrow().tick(elapsed, Duration::from_millis(6)) {
+            self.post_to(channel, &control, bytes.as_deref());
+        }
     }
 }
 
@@ -854,7 +1010,7 @@ Open the download page now?"
     let automation;
     let automation_observer;
     let server = Rc::new(RefCell::new(server));
-    let addins = {
+    let (addins, rtd) = {
         let sheets: Vec<(calc_value::SheetId, String)> = server
             .borrow()
             .book()
@@ -890,14 +1046,14 @@ Open the download page now?"
             }
         }
         set.enable_async_continuations()?;
-        let rtd = set.enable_rtd()?;
-        server.borrow_mut().set_rtd_connector(rtd);
+        let rtd: Rc<dyn calc_host::RtdConnector> = set.enable_rtd()?;
+        server.borrow_mut().set_rtd_connector(rtd.clone());
         if !o.xlls.is_empty() {
             let table = set.callables()?;
             server.borrow_mut().set_user_functions(table.clone());
             functions = Some(table);
         }
-        set
+        (set, rtd)
     };
     // Declared after the shell so that it drops first: the add-ins close while their windows exist.
     let app = Rc::new(App {
@@ -924,6 +1080,9 @@ Open the download page now?"
         quit: Cell::new(false),
         functions: RefCell::new(functions),
         extras: RefCell::new(Default::default()),
+        skin: RefCell::new(SkinCarrier::new()),
+        skin_tick: Cell::new(Instant::now()),
+        rtd,
         opening: RefCell::new(opening),
         macro_policy: Cell::new(macro_policy),
         settings,

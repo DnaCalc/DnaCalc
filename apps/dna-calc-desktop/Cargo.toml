@@ -25,10 +25,8 @@ calc-addin-host = { path = "../../crates/calc-addin-host" }
 calc-xll-host = { path = "../../crates/calc-xll-host" }
 calc-xll-abi = { path = "../../crates/calc-xll-abi" }
 calc-value = { path = "../../crates/calc-value" }
-calc-host = { path = "../../crates/calc-host" }
 calc-chart-render = { path = "../../crates/calc-chart-render" }
 calc-vba = { path = "../../crates/calc-vba" }
-serde_json = "=1.0.154"
 dna-calc-protocol = { path = "../dna-calc-protocol" }
 
 [target.'cfg(windows)'.dev-dependencies]
@@ -38,4 +36,8 @@ calc-xll-shim = { path = "../../platform/calc-xll-shim" }
 # calc-platform-desktop refuses wasm32 with its own compile_error!, which would stop cargo before this package's own refusal
 # (the architecture check wasm-refusal wants it from this package's sources), so wasm32 does not reach it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+calc-host = { path = "../../crates/calc-host" }
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
+calc-skin = { path = "../../crates/calc-skin" }
+calc-skin-host = { path = "../../crates/calc-skin-host" }
+serde_json = "=1.0.154"
