@@ -3644,6 +3644,27 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the edit was never committed", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Shift+Backspace keeps just the active cell from a selection",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=D4]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::CtrlClick("[data-cell=D4]"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Wait(Check::Rendered("[data-cell=D4].dna-active", true)),
+            Action::Keys("grid", "\u{e008}\u{e003}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "false")),
+            Action::Wait(Check::Rendered("[data-cell=D4].dna-active", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=D4]"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e008}\u{e003}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "false")),
+        ],
+        checks: &[
+            Check::Rendered("[data-cell=B2].dna-active", true),
+            Check::Js("the selection change leaves the model at revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4572,7 +4593,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const DELETE_LINE_END: usize = DIALOGS - 1;
+const COLLAPSE_SELECTION: usize = DIALOGS - 1;
+const DELETE_LINE_END: usize = COLLAPSE_SELECTION - 1;
 const WRAP_KEY_TIP: usize = DELETE_LINE_END - 1;
 const WRAPPED_WORD: usize = WRAP_KEY_TIP - 1;
 const DOUBLE_CLICK_CARET: usize = WRAPPED_WORD - 1;
@@ -5343,6 +5365,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-delete-line-end",
         start: DELETE_LINE_END,
+        end: COLLAPSE_SELECTION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-collapse-selection",
+        start: COLLAPSE_SELECTION,
         end: DIALOGS,
         core: 1,
         setup: &[],
