@@ -519,6 +519,9 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         number_format("grid.format-number", "Apply Number Format", "Ctrl+Shift+!", "#,##0.00"),
         number_format("grid.format-percentage", "Apply Percentage Format", "Ctrl+Shift+%", "0%"),
         number_format("grid.format-scientific", "Apply Scientific Format", "Ctrl+Shift+^", "0.00E+00"),
+        number_format("grid.format-currency", "Apply Currency Format", "Ctrl+Shift+$", "$#,##0.00_);($#,##0.00)"),
+        number_format("grid.format-date", "Apply Date Format", "Ctrl+Shift+#", "d-mmm-yy"),
+        number_format("grid.format-time", "Apply Time Format", "Ctrl+Shift+@", "h:mm AM/PM"),
         ViewCommand::new(view, "grid.commit-selection", "Enter in Selection", &["Ctrl+Enter"], move |_| {
             tab_run.set_value(None);
             session.commit_edit_selection();

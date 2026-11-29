@@ -3278,6 +3278,36 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo restores the prior format", "__dnaProbe().stamp.model === 6"),
         ],
     },
+    Case {
+        name: "Classic Currency, Date and Time shortcuts format worksheet numbers",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "-12.5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "-12.5")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e009}\u{e008}$\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "($12.50)")),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "44927.5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "44927.5")),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "\u{e009}\u{e008}#\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "1-Jan-23")),
+            Action::Keys("grid", "\u{e009}\u{e008}@\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "12:00 PM")),
+            Action::Wait(Check::Js("two entries and three format transactions", "__dnaProbe().stamp.model === 5")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C2]", "1-Jan-23"),
+            Check::Text("[data-cell=B2]", "($12.50)"),
+            Check::Attr("[data-cell=C2]", "data-provenance", "literal"),
+            Check::Value("name-box", "C2"),
+            Check::Js("Undo restores the Date format", "__dnaProbe().stamp.model === 6"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4206,7 +4236,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const NUMBER_SHORTCUTS: usize = DIALOGS - 1;
+const CURRENCY_DATE_TIME: usize = DIALOGS - 1;
+const NUMBER_SHORTCUTS: usize = CURRENCY_DATE_TIME - 1;
 const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
@@ -4873,6 +4904,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-number-shortcuts",
         start: NUMBER_SHORTCUTS,
+        end: CURRENCY_DATE_TIME,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-currency-date-time",
+        start: CURRENCY_DATE_TIME,
         end: DIALOGS,
         core: 1,
         setup: &[],
