@@ -923,3 +923,27 @@ fn power_log_product_overflow_returns_zero_for_negative_exp_and_num_for_positive
     assert_eq!(witness_call::calculate("IMPOWER", &args, None, None, true), "error:Num");
     assert_eq!(witness_call::calculate("POWER", &args, None, None, true), "error:Num");
 }
+
+/// Excel 16.0.20625 (dc-j9k.615): PV treats a subnormal growth factor `(1+r)^n < DBL_MIN`
+/// as zero at the division (DAZ), returning `#DIV/0!` rather than overflowing to `#NUM!`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn pv_subnormal_growth_factor_returns_div0() {
+    for (rate, pmt, timing) in [
+        ("0xbfb9930be0ded289", "0xc1c9ae417f4763c5", "0x3ff0000000000000"),
+        ("0xbfb999999999999a", "0xc1c9ae417f4763c5", "0x0000000000000000"),
+    ] {
+        let args = [
+            serde_json::json!(rate),
+            serde_json::json!("0x40bb973a19c8fbc0"),
+            serde_json::json!(pmt),
+            serde_json::json!("0x3fe0000000000000"),
+            serde_json::json!(timing),
+        ];
+        assert_eq!(
+            witness_call::calculate("PV", &args, None, None, true),
+            "error:Div0",
+            "{rate} {timing}"
+        );
+    }
+}
