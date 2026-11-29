@@ -228,11 +228,19 @@ impl WorkbookEvents {
                     Err(ProcedureError::Backend(why)) => Outcome::Failed(why),
                 };
                 let outcome = match dialogs.iter().find(|dialog| dialog.answer.is_none()) {
-                    Some(dialog) => Outcome::NotAvailableHere {
-                        member: dialog.member.to_owned(),
-                        capability: Need::Dialog,
-                        route: None,
-                    },
+                    Some(dialog) => {
+                        let (capability, route) = match dialog.member {
+                            "GetOpenFilename" | "GetSaveAsFilename" => {
+                                (Need::FileDialog, Some("DNA Calc desktop"))
+                            }
+                            _ => (Need::Dialog, None),
+                        };
+                        Outcome::NotAvailableHere {
+                            member: dialog.member.to_owned(),
+                            capability,
+                            route,
+                        }
+                    }
                     None => outcome,
                 };
                 InvocationRecord {

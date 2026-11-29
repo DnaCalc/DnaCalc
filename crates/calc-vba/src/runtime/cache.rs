@@ -135,6 +135,11 @@ impl OwnedSession {
             .as_ref()
             .and_then(|host| host.current_directory())
     }
+    pub(crate) fn windows_path_for_host(&self, path: &std::path::Path) -> Option<String> {
+        self.spreadsheet
+            .as_ref()
+            .and_then(|host| host.windows_path_for_host(path))
+    }
 }
 type SplitModule = (
     calcvba_host::Module,

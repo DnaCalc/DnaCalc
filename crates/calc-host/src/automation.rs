@@ -69,6 +69,34 @@ pub trait AutomationHost: ApplicationHost {
         None
     }
 
+    /// Answer `Application.GetOpenFilename` with a Windows persona path (`Some`), Cancel
+    /// (`None`), or an unavailability or access error.
+    fn get_open_filename(
+        &self,
+        _title: Option<&str>,
+        _multi_select: bool,
+    ) -> Result<Option<String>, AutoError> {
+        Err(AutoError::NotAvailableHere {
+            capability: calc_object_model::descriptor::Need::FileDialog,
+            route: Some("DNA Calc desktop"),
+            subject: "_Application.GetOpenFilename".into(),
+        })
+    }
+
+    /// Answer `Application.GetSaveAsFilename` with a Windows persona path (`Some`), Cancel
+    /// (`None`), or an unavailability or access error.
+    fn get_save_as_filename(
+        &self,
+        _initial_filename: Option<&str>,
+        _title: Option<&str>,
+    ) -> Result<Option<String>, AutoError> {
+        Err(AutoError::NotAvailableHere {
+            capability: calc_object_model::descriptor::Need::FileDialog,
+            route: Some("DNA Calc desktop"),
+            subject: "_Application.GetSaveAsFilename".into(),
+        })
+    }
+
     /// Facilities this application can provide to its object-model callers.
     fn host_profile(&self) -> crate::portability::HostProfile {
         crate::portability::HostProfile::new(crate::portability::HostKind::local())
@@ -202,6 +230,8 @@ pub struct WorkbookAutomation {
     display_alerts: Cell<bool>,
     /// `Application.StatusBar`: the text set, or None for the default status.
     status_bar: RefCell<Option<String>>,
+    /// `Application.DefaultFilePath` assigned in this session; `None` falls back to the host.
+    default_file_path: RefCell<Option<String>>,
     /// Tracker identities are interned. Every acquired wrapper owns one reference; views own
     /// their own acquisition too. The model drops its lease when the projection releases it.
     ranges: RefCell<HashMap<StoredReference, RangeLeases>>,
@@ -373,6 +403,7 @@ impl WorkbookAutomation {
             multithreaded: Cell::new((true, 0, 1)),
             display_alerts: Cell::new(true),
             status_bar: RefCell::new(None),
+            default_file_path: RefCell::new(None),
             ranges: RefCell::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),

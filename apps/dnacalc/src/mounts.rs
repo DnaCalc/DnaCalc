@@ -197,7 +197,21 @@ fn host_path(path: &Path, config: &Path, home: Option<&Path>) -> Result<PathBuf,
     Ok(config.parent().unwrap_or_else(|| Path::new("")).join(path))
 }
 
-pub(crate) fn configure(cli: &Cli) -> Result<(FileSession, String), Failure> {
+pub(crate) fn canonical_host_path(raw: &str) -> Option<PathBuf> {
+    let absolute = std::path::absolute(Path::new(raw)).ok()?;
+    if let Ok(canonical) = std::fs::canonicalize(&absolute) {
+        return Some(canonical);
+    }
+    let parent = absolute.parent()?;
+    let name = absolute.file_name()?;
+    let canonical_parent = std::fs::canonicalize(parent).ok()?;
+    Some(canonical_parent.join(name))
+}
+
+pub(crate) fn configure(
+    cli: &Cli,
+    answers: Option<&calc_host_vba::DialogAnswers>,
+) -> Result<(FileSession, String), Failure> {
     let home = home_path();
     let user = home_component(home.as_deref());
     let unguarded = cli.level == MacroSecurity::Unguarded;
@@ -256,7 +270,56 @@ pub(crate) fn configure(cli: &Cli) -> Result<(FileSession, String), Failure> {
                 Mode::Read
             },
         };
-        files = FileSession::new(add_mount(policy, mount)?);
+        policy = add_mount(policy, mount)?;
+        files = FileSession::new(policy.clone());
+    }
+    if let Some(answers) = answers {
+        let mut picked_dirs: std::collections::BTreeMap<PathBuf, Mode> =
+            std::collections::BTreeMap::new();
+        for (raw, mode) in answers
+            .file_open
+            .values()
+            .flatten()
+            .map(|path| (path.as_str(), Mode::Read))
+            .chain(
+                answers
+                    .file_save
+                    .values()
+                    .flatten()
+                    .map(|path| (path.as_str(), Mode::ReadWrite)),
+            )
+        {
+            let Some(host) = canonical_host_path(raw) else {
+                continue;
+            };
+            if files.windows_path(&host).is_some() {
+                continue;
+            }
+            let Some(parent) = host.parent().filter(|dir| dir.is_dir()) else {
+                continue;
+            };
+            picked_dirs
+                .entry(parent.to_path_buf())
+                .and_modify(|existing| {
+                    if matches!(mode, Mode::ReadWrite) {
+                        *existing = Mode::ReadWrite;
+                    }
+                })
+                .or_insert(mode);
+        }
+        if !picked_dirs.is_empty() {
+            for (index, (host, mode)) in picked_dirs.into_iter().enumerate() {
+                policy = add_mount(
+                    policy,
+                    Mount {
+                        windows: format!(r"C:\Users\{user}\Picked\{}", index + 1),
+                        host,
+                        mode,
+                    },
+                )?;
+            }
+            files = FileSession::new(policy);
+        }
     }
     let full_name = files.windows_path(&workbook).ok_or_else(|| {
         fail(format!(

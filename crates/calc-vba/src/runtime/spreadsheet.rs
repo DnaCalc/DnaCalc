@@ -344,6 +344,13 @@ impl SpreadsheetHost {
             .and_then(|value| value.as_bstr().map(|path| path.as_str().to_owned()))
     }
 
+    pub(crate) fn windows_path_for_host(&self, path: &std::path::Path) -> Option<String> {
+        if !self.has_mounted_files && !cfg!(windows) {
+            return None;
+        }
+        self.base.fs().windows_path_for_host(path)
+    }
+
     pub(crate) fn new(
         com: bool,
         types_only: Arc<crate::typelib_table::TypeLibraryTable>,

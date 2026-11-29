@@ -617,6 +617,11 @@ impl HostSession {
         self.cancel_calculation();
         self.host.set_application(Some(application));
     }
+
+    /// Update the session's configured `Application.DefaultFilePath` in Windows persona form.
+    pub fn set_default_file_path(&mut self, directory: Option<String>) {
+        self.host.default_file_path = directory;
+    }
     /// Returns the supplied native location, or the workbook name when no location was supplied.
     pub fn file_full_name(&self) -> &str {
         self.file_location.as_deref().unwrap_or_else(|| {

@@ -15,6 +15,14 @@ fn excel_no_args(call: &Call<'_>) -> Result<(), AutoError> {
     if call.args.is_empty() { Ok(()) } else { Err(excel_error()) }
 }
 
+fn optional_dialog_text(value: &AutoValue) -> Result<Option<String>, AutoError> {
+    match value {
+        AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(false) => Ok(None),
+        AutoValue::Text(_) => Ok(value.as_text()),
+        _ => Err(geometry::type_mismatch()),
+    }
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_application(handlers: &mut Handlers<Self>) {
         handlers.on("Application", "ScreenUpdating", InvokeKind::Get, Self::get_screen_updating);
@@ -32,6 +40,9 @@ impl WorkbookAutomation {
         handlers.on("Application", "OperatingSystem", InvokeKind::Get, Self::get_operating_system);
         handlers.on("Application", "PathSeparator", InvokeKind::Get, Self::get_path_separator);
         handlers.on("Application", "DefaultFilePath", InvokeKind::Get, Self::get_default_file_path);
+        handlers.on("Application", "DefaultFilePath", InvokeKind::Put, Self::put_default_file_path);
+        handlers.on("Application", "GetOpenFilename", InvokeKind::Method, Self::get_open_filename);
+        handlers.on("Application", "GetSaveAsFilename", InvokeKind::Method, Self::get_save_as_filename);
         handlers.on("Application", "CalculateBeforeSave", InvokeKind::Get, Self::get_calculate_before_save);
         handlers.on("Application", "CalculateBeforeSave", InvokeKind::Put, Self::put_calculate_before_save);
         handlers.on("Workbook", "PrecisionAsDisplayed", InvokeKind::Put, Self::put_precision_as_displayed);
@@ -97,8 +108,82 @@ impl WorkbookAutomation {
 
     fn get_default_file_path(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        self.host.default_file_path().map(AutoValue::text)
-            .ok_or_else(|| AutoError::not_modelled(call.label(), "dc-0uw7j"))
+        if let Some(path) = self.default_file_path.borrow().as_deref() {
+            return Ok(AutoValue::text(path));
+        }
+        if let Some(path) = self.host.default_file_path() {
+            return Ok(AutoValue::text(path));
+        }
+        if let Ok(Some(path)) = self.session_read(
+            "Application.DefaultFilePath",
+            |s| s.host().default_file_path.clone(),
+            |_| None,
+        ) {
+            return Ok(AutoValue::text(&path));
+        }
+        Err(AutoError::not_modelled(call.label(), "dc-0uw7j"))
+    }
+
+    fn put_default_file_path(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_write(|session| {
+            if call.args.len() != 1 {
+                return Err(excel_error());
+            }
+            let text = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return Err(AutoError::excel(
+                    1004,
+                    "Unable to set the DefaultFilePath property of the Application class",
+                ));
+            }
+            let normalized = if trimmed.len() > 3 && trimmed.ends_with('\\') {
+                trimmed.trim_end_matches('\\').to_owned()
+            } else {
+                trimmed.to_owned()
+            };
+            session.set_default_file_path(Some(normalized.clone()));
+            *self.default_file_path.borrow_mut() = Some(normalized);
+            Ok(AutoValue::Empty)
+        })
+    }
+
+    fn get_open_filename(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_write(|_| {
+            if call.args.len() > 5 {
+                return Err(geometry::bad_count());
+            }
+            let title = optional_dialog_text(call.arg(2))?;
+            let multi_select = match call.arg(4) {
+                AutoValue::Missing | AutoValue::Empty => false,
+                other => geometry::boolean(other)?,
+            };
+            match self.host.get_open_filename(title.as_deref(), multi_select)? {
+                None => Ok(AutoValue::Bool(false)),
+                Some(path) if multi_select => Ok(AutoValue::Array(Box::new(AutoArray::vector(
+                    1,
+                    vec![AutoValue::text(&path)],
+                )))),
+                Some(path) => Ok(AutoValue::text(&path)),
+            }
+        })
+    }
+
+    fn get_save_as_filename(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_write(|_| {
+            if call.args.len() > 5 {
+                return Err(geometry::bad_count());
+            }
+            let initial = optional_dialog_text(call.arg(0))?;
+            let title = optional_dialog_text(call.arg(3))?;
+            match self
+                .host
+                .get_save_as_filename(initial.as_deref(), title.as_deref())?
+            {
+                None => Ok(AutoValue::Bool(false)),
+                Some(path) => Ok(AutoValue::text(&path)),
+            }
+        })
     }
 
     /// Reads a setting: from the session, or inside a worksheet function call from the settings

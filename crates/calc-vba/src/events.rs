@@ -63,6 +63,10 @@ impl LoadedProject {
     pub fn current_directory(&self) -> Option<String> {
         self.session.current_directory()
     }
+    /// Express a host-selected path in the VBA file facet's Windows namespace, if mounted (dc-0uw7j).
+    pub fn windows_path_for_host(&self, path: &std::path::Path) -> Option<String> {
+        self.session.windows_path_for_host(path)
+    }
 }
 
 /// Which document events a project's handlers receive.

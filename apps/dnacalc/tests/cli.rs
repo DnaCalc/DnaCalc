@@ -624,3 +624,189 @@ fn skin_validate_checks_reserved_and_overlapping_keys_and_page_bindings() {
     assert_eq!(code, 2);
     assert!(text.contains("Sheet1!B3: Source missing"), "{text}");
 }
+
+#[cfg(not(windows))]
+#[test]
+fn headless_file_dialogs_reverse_map_mounted_paths_and_support_cancel() {
+    let book = dialog_workbook(
+        "file-dialog-persona.xlsm",
+        r#"Public Function PickAndSave() As String
+    Dim openPath As Variant
+    Dim savePath As Variant
+    Dim cancelled As Variant
+    Dim line As String
+    Application.DefaultFilePath = "D:\Models\Out"
+    openPath = Application.GetOpenFilename("Text,*.txt", , "Pick Source")
+    cancelled = Application.GetOpenFilename("Text,*.txt", , "Skip Source")
+    savePath = Application.GetSaveAsFilename("out.txt", "Text,*.txt", , "Pick Output")
+    Open CStr(openPath) For Input As #1
+    Line Input #1, line
+    Close #1
+    Open CStr(savePath) For Output As #2
+    Print #2, line & "|saved"
+    Close #2
+    PickAndSave = Application.DefaultFilePath & "|" & CStr(openPath) & "|" & CStr(VarType(cancelled)) & "|" & CStr(cancelled) & "|" & CStr(savePath) & "|" & line
+End Function
+
+Public Function UnansweredPicker() As String
+    On Error Resume Next
+    UnansweredPicker = CStr(Application.GetOpenFilename(, , "NoAnswer"))
+End Function
+"#,
+    );
+    let folder = Path::new(&book).parent().unwrap();
+    let input = folder.join("dialog-input.txt");
+    let output = folder.join("dialog-output.txt");
+    let _ = std::fs::remove_file(&output);
+    std::fs::write(&input, b"from-host-file\r\n").unwrap();
+
+    let config = temp("file-dialog-mounts.toml");
+    std::fs::write(
+        &config,
+        format!("[[mount]]\nwindows = 'D:\\Models'\nhost = '{}'\nmode = 'read-write'\n", folder.display()),
+    )
+    .unwrap();
+    let answers = temp("file-dialog-answers.json");
+    std::fs::write(
+        &answers,
+        serde_json::json!({
+            "file_open": {
+                "Pick Source": input.to_str().unwrap(),
+                "Skip Source": Value::Null,
+            },
+            "file_save": {
+                "Pick Output": output.to_str().unwrap(),
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let (report, code, text) = dnacalc(&[
+        "run", &book, "--mounts", &config, "--answers", &answers,
+        "--macro", "Dialogs.PickAndSave", "--macro-level", "guarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(
+        report["result"]["value"],
+        r"D:\Models\Out|D:\Models\dialog-input.txt|11|False|D:\Models\dialog-output.txt|from-host-file",
+    );
+    assert_eq!(std::fs::read_to_string(&output).unwrap().trim(), "from-host-file|saved");
+    let dialogs = report["invocation"]["dialogs"].as_array().unwrap();
+    assert_eq!(dialogs.len(), 3);
+    assert_eq!(dialogs[0]["member"], "GetOpenFilename");
+    assert_eq!(dialogs[0]["answer"], r"D:\Models\dialog-input.txt");
+    assert_eq!(dialogs[1]["member"], "GetOpenFilename");
+    assert_eq!(dialogs[1]["answer"], false);
+    assert_eq!(dialogs[2]["member"], "GetSaveAsFilename");
+    assert_eq!(dialogs[2]["answer"], r"D:\Models\dialog-output.txt");
+
+    let (report, code, text) = dnacalc(&[
+        "run", &book, "--mounts", &config, "--macro", "Dialogs.UnansweredPicker",
+        "--macro-level", "guarded", "--json",
+    ]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(report["invocation"]["outcome"]["kind"], "not-available-here");
+    assert_eq!(report["invocation"]["outcome"]["need"], "ui.filedialog");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn picked_file_outside_mounts_creates_session_mount_and_multiselect_returns_array() {
+    let book = dialog_workbook(
+        "file-dialog-session-mount.xlsm",
+        r#"Public Function UseSessionMounts() As String
+    Dim picks As Variant
+    Dim savePath As Variant
+    Dim line As String
+    Dim writeErr As Long
+    Dim emptyPathErr As Long
+    Application.DefaultFilePath = "D:\Book\Sub\"
+    On Error Resume Next
+    Application.DefaultFilePath = ""
+    emptyPathErr = Err.Number
+    Err.Clear
+    On Error GoTo 0
+    picks = Application.GetOpenFilename("Text,*.txt", , "External Read", , True)
+    Open CStr(picks(1)) For Input As #1
+    Line Input #1, line
+    Close #1
+    On Error Resume Next
+    Open CStr(picks(1)) For Output As #2
+    writeErr = Err.Number
+    Err.Clear
+    On Error GoTo 0
+    savePath = Application.GetSaveAsFilename("out.txt", "Text,*.txt", , "External Save")
+    Open CStr(savePath) For Output As #3
+    Print #3, line & "|written"
+    Close #3
+    UseSessionMounts = Application.DefaultFilePath & "|" & CStr(emptyPathErr) & "|" & CStr(LBound(picks)) & ":" & CStr(UBound(picks)) & "|" & CStr(writeErr) & "|" & line
+End Function
+"#,
+    );
+    let folder = Path::new(&book).parent().unwrap();
+    let read_dir = folder.join("picked-read-only");
+    let write_dir = folder.join("picked-read-write");
+    std::fs::create_dir_all(&read_dir).unwrap();
+    std::fs::create_dir_all(&write_dir).unwrap();
+    let read_file = read_dir.join("source.txt");
+    let save_file = write_dir.join("target.txt");
+    let _ = std::fs::remove_file(&save_file);
+    std::fs::write(&read_file, b"session-grant\r\n").unwrap();
+
+    // Only mount a private C: root and the workbook folder (not picked-read-only or picked-read-write).
+    let book_dir = folder.join("book-only");
+    std::fs::create_dir_all(&book_dir).unwrap();
+    let private_c = folder.join("private-c-session");
+    std::fs::create_dir_all(&private_c).unwrap();
+    let isolated_book = book_dir.join("isolated.xlsm");
+    std::fs::copy(&book, &isolated_book).unwrap();
+
+    let config = temp("file-dialog-session-mounts.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[[mount]]\nwindows = 'C:\\'\nhost = '{}'\nmode = 'read-write'\n[[mount]]\nwindows = 'D:\\Book'\nhost = '{}'\nmode = 'read'\n",
+            private_c.display(),
+            book_dir.display(),
+        ),
+    )
+    .unwrap();
+    let answers = temp("file-dialog-session-answers.json");
+    std::fs::write(
+        &answers,
+        serde_json::json!({
+            "file_open": {
+                "External Read": read_file.to_str().unwrap(),
+            },
+            "file_save": {
+                "External Save": save_file.to_str().unwrap(),
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let (report, code, text) = dnacalc(&[
+        "run",
+        isolated_book.to_str().unwrap(),
+        "--mounts",
+        &config,
+        "--answers",
+        &answers,
+        "--macro",
+        "Dialogs.UseSessionMounts",
+        "--macro-level",
+        "guarded",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(
+        report["result"]["value"],
+        r"D:\Book\Sub|1004|1:1|75|session-grant",
+    );
+    assert_eq!(
+        std::fs::read_to_string(&save_file).unwrap().trim(),
+        "session-grant|written"
+    );
+}

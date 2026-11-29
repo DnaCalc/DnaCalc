@@ -171,6 +171,8 @@ fn invocation_json(record: &calc_host_vba::InvocationRecord) -> Value {
                 let answer = match &call.answer {
                     Some(DialogAnswer::Button(value)) => json!(value),
                     Some(DialogAnswer::Text(value)) => json!(value),
+                    Some(DialogAnswer::File(Some(path))) => json!(path),
+                    Some(DialogAnswer::File(None)) => json!(false),
                     None => Value::Null,
                 };
                 json!({"member": call.member, "prompt": call.prompt, "answer": answer})
@@ -201,10 +203,43 @@ fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure> {
         .transpose()
         .map_err(|error| fail(format!("invalid inputbox answers in {path}: {error}")))?
         .unwrap_or_default();
+    let file_open = normalize_file_answers(
+        fields
+            .remove("file_open")
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|error| fail(format!("invalid file_open answers in {path}: {error}")))?
+            .unwrap_or_default(),
+    );
+    let file_save = normalize_file_answers(
+        fields
+            .remove("file_save")
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|error| fail(format!("invalid file_save answers in {path}: {error}")))?
+            .unwrap_or_default(),
+    );
     if let Some(name) = fields.keys().next() {
         return Err(fail(format!("unknown answers field {name:?} in {path}")));
     }
-    Ok(DialogAnswers { msgbox, inputbox })
+    Ok(DialogAnswers {
+        msgbox,
+        inputbox,
+        file_open,
+        file_save,
+    })
+}
+
+fn normalize_file_answers(
+    mut map: std::collections::BTreeMap<String, Option<String>>,
+) -> std::collections::BTreeMap<String, Option<String>> {
+    #[cfg(not(windows))]
+    for value in map.values_mut().flatten() {
+        if let Some(canonical) = crate::mounts::canonical_host_path(value) {
+            *value = canonical.to_string_lossy().into_owned();
+        }
+    }
+    map
 }
 
 pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
@@ -221,7 +256,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
             "the macro level is off, so the file's VBA project does not run and {name} is not called; pass --macro-level guarded or unguarded"
         )));
     }
-    let mut book = session::open(cli)?;
+    let mut book = session::open_with_answers(cli, Some(&answers))?;
     let Some(project) = book.project.clone() else {
         let why = book.macros["reason"]
             .as_str()
@@ -293,7 +328,7 @@ fn run_all(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> {
             continue;
         }
         let missing = fixture.clone().unwrap_or_default();
-        let mut book = session::open(cli)?;
+        let mut book = session::open_with_answers(cli, Some(answers))?;
         let Some(project) = book.project.clone() else {
             return Err(fail("the project was not admitted on reopening"));
         };

@@ -56,11 +56,21 @@ pub(crate) fn open_session(cli: &Cli) -> Result<HostSession, Failure> {
 
 /// Open the session and admit the workbook's VBA under the selected macro level.
 pub(crate) fn open(cli: &Cli) -> Result<Book, Failure> {
+    open_with_answers(cli, None)
+}
+
+/// Open the session with any headless dialog answers so picked files outside configured mounts
+/// receive a session mount (dc-0uw7j).
+pub(crate) fn open_with_answers(
+    cli: &Cli,
+    answers: Option<&calc_host_vba::DialogAnswers>,
+) -> Result<Book, Failure> {
     let mut session = open_session(cli)?;
     #[cfg(not(windows))]
-    let (files, name) = crate::mounts::configure(cli)?;
+    let (files, name) = crate::mounts::configure(cli, answers)?;
     #[cfg(windows)]
     let name = {
+        let _ = answers;
         if cli.mounts.is_some() {
             return Err(fail("--mounts is available on macOS and Linux"));
         }
@@ -71,7 +81,23 @@ pub(crate) fn open(cli: &Cli) -> Result<Book, Failure> {
     };
     session.set_file_location(name.clone());
     #[cfg(not(windows))]
-    session.set_current_directory(files.current_directory());
+    {
+        session.set_default_file_path(files.default_directory());
+        session.set_current_directory(files.current_directory());
+    }
+    #[cfg(windows)]
+    {
+        let current = std::env::current_dir()
+            .ok()
+            .map(|dir| dir.to_string_lossy().replace('/', "\\"));
+        let default = std::env::var_os("USERPROFILE")
+            .map(|home| std::path::PathBuf::from(home).join("Documents"))
+            .filter(|dir| dir.is_dir())
+            .map(|dir| dir.to_string_lossy().replace('/', "\\"))
+            .or_else(|| current.clone());
+        session.set_default_file_path(default);
+        session.set_current_directory(current);
+    }
     let has_project = session
         .host()
         .loaded()

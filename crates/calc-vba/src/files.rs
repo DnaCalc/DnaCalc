@@ -57,6 +57,10 @@ impl FileSession {
         answer.as_bstr().map(|path| path.as_str().to_owned())
     }
 
+    pub fn default_directory(&self) -> Option<String> {
+        self.default_directory.clone()
+    }
+
     /// Provide the file facet while the workbook project is prepared.
     pub fn with<T>(&self, prepare: impl FnOnce() -> T) -> T {
         FILES.set(self, prepare)

@@ -97,9 +97,62 @@ impl ApplicationHost for VbaAutomationHost {
     }
 }
 
+impl VbaAutomationHost {
+    fn translate_picked_path(&self, raw: &str) -> Result<String, String> {
+        let mapped = self
+            .owner
+            .borrow()
+            .upgrade()
+            .and_then(|owner| owner.project.windows_path_for_host(std::path::Path::new(raw)));
+        if let Some(windows) = mapped {
+            return Ok(windows);
+        }
+        #[cfg(windows)]
+        {
+            return Ok(raw.replace('/', "\\"));
+        }
+        #[cfg(not(windows))]
+        {
+            Err(format!("picked path {raw:?} is outside the mounted Windows namespace"))
+        }
+    }
+}
+
 impl AutomationHost for VbaAutomationHost {
     fn default_file_path(&self) -> Option<&str> {
         self.default_file_path.as_deref()
+    }
+
+    fn get_open_filename(
+        &self,
+        title: Option<&str>,
+        _multi_select: bool,
+    ) -> Result<Option<String>, AutoError> {
+        match calc_vba::dialog::file_open(title, |raw| self.translate_picked_path(raw)) {
+            Some(Ok(picked)) => Ok(picked),
+            Some(Err(reason)) => Err(AutoError::excel(75, reason)),
+            None => Err(AutoError::NotAvailableHere {
+                capability: calc_object_model::descriptor::Need::FileDialog,
+                route: Some("DNA Calc desktop"),
+                subject: "_Application.GetOpenFilename".into(),
+            }),
+        }
+    }
+
+    fn get_save_as_filename(
+        &self,
+        _initial_filename: Option<&str>,
+        title: Option<&str>,
+    ) -> Result<Option<String>, AutoError> {
+        match calc_vba::dialog::file_save(title, |raw| self.translate_picked_path(raw)) {
+            Some(Ok(picked)) => Ok(picked),
+            Some(Err(reason)) => Err(AutoError::excel(75, reason)),
+            None => Err(AutoError::NotAvailableHere {
+                capability: calc_object_model::descriptor::Need::FileDialog,
+                route: Some("DNA Calc desktop"),
+                subject: "_Application.GetSaveAsFilename".into(),
+            }),
+        }
     }
 
     fn with_invocation(

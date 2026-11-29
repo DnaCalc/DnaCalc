@@ -7,7 +7,7 @@ use calc_func::value::{CellKey, ReferenceLike};
 use calc_func::{UserFunction, UserFunctionContext};
 pub use calcvba_host::Backend;
 mod descriptor;
-mod dialog;
+pub mod dialog;
 mod msforms_constants;
 pub mod events;
 #[cfg(not(target_arch = "wasm32"))]

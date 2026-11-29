@@ -1,16 +1,20 @@
-//! Explicit answers for two VBA dialogs during a headless command.
+//! Explicit answers for VBA and file dialogs during a headless command.
 
 use calcvba_oxir::OxTy;
 use calcvba_runtime::Variant;
 use std::{cell::RefCell, collections::BTreeMap};
 
-/// Exact prompt text and the response the operator supplies for each dialog.
+/// Exact prompt or title text and the response the operator supplies for each dialog.
 #[derive(Default)]
 pub struct DialogAnswers {
     /// VBA button result by `MsgBox` prompt.
     pub msgbox: BTreeMap<String, i32>,
     /// Text response by `InputBox` prompt.
     pub inputbox: BTreeMap<String, String>,
+    /// File path (or `None` for Cancel) by `Application.GetOpenFilename` title (`""` when omitted).
+    pub file_open: BTreeMap<String, Option<String>>,
+    /// File path (or `None` for Cancel) by `Application.GetSaveAsFilename` title (`""` when omitted).
+    pub file_save: BTreeMap<String, Option<String>>,
 }
 
 /// The response that the command supplied to VBA.
@@ -20,6 +24,8 @@ pub enum DialogAnswer {
     Button(i32),
     /// Text typed into a VBA `InputBox`.
     Text(String),
+    /// A picked path in Windows persona form, or `None` when the dialog was cancelled.
+    File(Option<String>),
 }
 
 /// One dialog attempted during the command. A missing answer leaves the call unavailable.
@@ -94,7 +100,7 @@ fn answer(
         let result = match &answer {
             Some(DialogAnswer::Button(value)) => Some(Variant::from_i32(*value)),
             Some(DialogAnswer::Text(value)) => Some(Variant::from_string(value.as_str())),
-            None => None,
+            Some(DialogAnswer::File(_)) | None => None,
         };
         attempts.borrow_mut().push(DialogCall {
             member,
@@ -103,4 +109,95 @@ fn answer(
         });
         result
     })
+}
+
+/// Answer `Application.GetOpenFilename` from the active headless [`DialogAnswers`], if set.
+pub fn file_open(
+    title: Option<&str>,
+    translate: impl FnOnce(&str) -> Result<String, String>,
+) -> Option<Result<Option<String>, String>> {
+    file_answer("GetOpenFilename", title, |answers| &answers.file_open, translate)
+}
+
+/// Answer `Application.GetSaveAsFilename` from the active headless [`DialogAnswers`], if set.
+pub fn file_save(
+    title: Option<&str>,
+    translate: impl FnOnce(&str) -> Result<String, String>,
+) -> Option<Result<Option<String>, String>> {
+    file_answer("GetSaveAsFilename", title, |answers| &answers.file_save, translate)
+}
+
+fn file_answer(
+    member: &'static str,
+    title: Option<&str>,
+    table: impl FnOnce(&DialogAnswers) -> &BTreeMap<String, Option<String>>,
+    translate: impl FnOnce(&str) -> Result<String, String>,
+) -> Option<Result<Option<String>, String>> {
+    if !ACTIVE.is_set() {
+        return None;
+    }
+    ACTIVE.with(|(answers, attempts)| {
+        let map = table(answers);
+        let key = title.unwrap_or("");
+        let entry = map.get(key).or_else(|| title.and_then(|_| map.get("")));
+        let (recorded, result) = match entry {
+            Some(None) => (Some(DialogAnswer::File(None)), Some(Ok(None))),
+            Some(Some(raw)) => match translate(raw) {
+                Ok(mapped) => (
+                    Some(DialogAnswer::File(Some(mapped.clone()))),
+                    Some(Ok(Some(mapped))),
+                ),
+                Err(reason) => (None, Some(Err(reason))),
+            },
+            None => (None, None),
+        };
+        attempts.borrow_mut().push(DialogCall {
+            member,
+            prompt: title.map(str::to_owned),
+            answer: recorded,
+        });
+        result
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn file_dialog_answers_record_mapped_path_cancel_and_missing() {
+        let mut answers = DialogAnswers::default();
+        answers
+            .file_open
+            .insert("Open".into(), Some("/host/a.txt".into()));
+        answers.file_open.insert("Cancel".into(), None);
+        answers
+            .file_save
+            .insert(String::new(), Some("/host/out.txt".into()));
+
+        let ((open, cancel, save, missing), calls) = answers.capture(|| {
+            let open = file_open(Some("Open"), |raw| Ok(format!(r"D:\Mapped\{raw}")));
+            let cancel = file_open(Some("Cancel"), |_| unreachable!("cancel skips translate"));
+            let save = file_save(Some("Any Title"), |raw| Ok(format!(r"D:\Save\{raw}")));
+            let missing = file_open(Some("Missing"), |_| unreachable!());
+            (open, cancel, save, missing)
+        });
+
+        assert_eq!(open, Some(Ok(Some(r"D:\Mapped\/host/a.txt".into()))));
+        assert_eq!(cancel, Some(Ok(None)));
+        assert_eq!(save, Some(Ok(Some(r"D:\Save\/host/out.txt".into()))));
+        assert_eq!(missing, None);
+        assert_eq!(calls.len(), 4);
+        assert_eq!(
+            calls[0].answer,
+            Some(DialogAnswer::File(Some(r"D:\Mapped\/host/a.txt".into())))
+        );
+        assert_eq!(calls[1].answer, Some(DialogAnswer::File(None)));
+        assert_eq!(
+            calls[2].answer,
+            Some(DialogAnswer::File(Some(r"D:\Save\/host/out.txt".into())))
+        );
+        assert_eq!(calls[3].answer, None);
+    }
 }
