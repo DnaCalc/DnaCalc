@@ -27,10 +27,17 @@ pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), St
     Ok(())
 }
 
-pub(super) fn cycle(session: Session, forward: bool) -> Result<(), String> {
-    let Some(Selection { target: SourceRef::Object { sheet, .. }, .. }) = session.selection() else {
-        return Err("Select a worksheet chart first.".into());
-    };
+#[derive(Clone, Copy)]
+pub(super) enum Traversal {
+    First,
+    Next,
+    Previous,
+}
+
+pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), String> {
+    let selection = session.selection().ok_or("Select a worksheet cell first.")?;
+    let active = selection.active.ok_or("Select a worksheet cell first.")?;
+    let sheet = Sheet(active.0, active.1);
     let stamp = session.stamp().ok_or("Open the chart's workbook first.")?;
     let view = session.view();
     session.ask_once(query::Objects { sheet }, move |answer| {
@@ -39,17 +46,37 @@ pub(super) fn cycle(session: Session, forward: bool) -> Result<(), String> {
         {
             return;
         }
-        let Some(mut selection) = session.selection() else { return };
-        if !matches!(selection.target, SourceRef::Object { sheet: current, .. } if current == sheet) {
+        let Some(mut current) = session.selection() else { return };
+        if current.active != Some(active) {
+            return;
+        }
+        let can_traverse = match direction {
+            Traversal::First => current.target == selection.target && session.mode() == InputMode::Ready,
+            Traversal::Next | Traversal::Previous => {
+                session.mode() == InputMode::Object
+                    && matches!(current.target, SourceRef::Object { sheet: current_sheet, .. } if current_sheet == sheet)
+            }
+        };
+        if !can_traverse {
             return;
         }
         match answer {
             Ok(answer) => {
                 let charts = answer.body.charts;
-                if let Some(index) = charts.iter().position(|chart| chart.source == selection.target) {
-                    let step = if forward { 1 } else { charts.len() - 1 };
-                    selection.target = charts[(index + step) % charts.len()].source.clone();
-                    session.select(selection);
+                let chart = match direction {
+                    Traversal::First => charts.first(),
+                    Traversal::Next | Traversal::Previous => charts.iter()
+                        .position(|chart| chart.source == current.target)
+                        .map(|index| {
+                            let step = if matches!(direction, Traversal::Next) { 1 } else { charts.len() - 1 };
+                            &charts[(index + step) % charts.len()]
+                        }),
+                };
+                if let Some(chart) = chart {
+                    current.target = chart.source.clone();
+                    current.grouped.clear();
+                    current.item = None;
+                    session.select(current);
                 }
             }
             Err(reason) => session.refuse(reason),

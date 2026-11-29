@@ -3879,6 +3879,50 @@ fn classic_chart_selection_keeps_the_active_cell_and_model() {
     assert_eq!(session.stamp().unwrap().model, model);
 }
 
+/// Native-only: drives the chart shortcut and AltGr through the live Classic keymap.
+#[test]
+fn classic_object_shortcut_respects_altgr_and_keeps_the_selected_cell() {
+    let page = Page::open();
+    let session = page.session;
+    let initial = session.selection().unwrap();
+    assert!(page.press("Ctrl+Alt+5", Focus::Stage));
+    assert_eq!(session.mode(), InputMode::Ready);
+    assert_eq!(session.selection().unwrap(), initial);
+
+    session.open(
+        "Charts.xlsx".into(),
+        include_bytes!("../../../crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx").to_vec(),
+    );
+    page.settle();
+    let sheet = session.summary().unwrap().sheets[0].sheet;
+    let active = Key(sheet.0, sheet.1, 3, 3);
+    session.select_cell(active);
+    page.settle();
+    let model = session.stamp().unwrap().model;
+
+    assert!(session.key(&KeyInput {
+        key: "[".into(),
+        ctrl: true,
+        alt: true,
+        shift: false,
+        meta: false,
+        alt_graph: true,
+        composing: false,
+    }, Focus::Stage));
+    assert_eq!(session.edit().unwrap().text, "[");
+    assert!(page.press("Escape", Focus::Stage));
+
+    assert!(page.press("Ctrl+Alt+5", Focus::Stage));
+    assert_eq!(session.mode(), InputMode::Object);
+    assert_eq!(session.selection().unwrap().target, calc_skin::SourceRef::Object {
+        sheet,
+        name: "Chart 1".into(),
+    });
+    assert!(page.press("Escape", Focus::Stage));
+    assert_eq!(session.active(), Some(active));
+    assert_eq!(session.stamp().unwrap().model, model);
+}
+
 /// Native-only: compares a live formula and a bound line chart from the reopened workbook.
 #[test]
 fn app_pins_live_values_and_line_chart_without_editing_the_workbook() {
