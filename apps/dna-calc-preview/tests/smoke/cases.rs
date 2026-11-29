@@ -5306,6 +5306,39 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic right-click selects a worksheet checkbox and dismisses its object menu without operating it",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "form-controls.xlsx")),
+            Action::Wait(Check::Text("[data-cell=B2]", "TRUE")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Rendered("[data-worksheet-control='Check Box 2']", true)),
+            Action::ContextClick("[data-worksheet-control='Check Box 2']", false),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-object-menu]", true)),
+            Action::Wait(Check::Attr("[data-worksheet-control='Check Box 2']", "data-object-selected", "true")),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Wait(Check::Text("[data-cell=B2]", "TRUE")),
+            Action::Keys("[data-dnacalc=worksheet-object-menu] [role=menuitem]", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-object-menu]")),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::KeyChord("\u{e008}", "\u{e03a}"),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-object-menu]", true)),
+            Action::Click("[data-dnacalc=worksheet-object-menu] [role=menuitem]"),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-object-menu]")),
+            Action::Wait(Check::Rendered("[data-dnacalc=selection-pane]", true)),
+            Action::Wait(Check::Attr("[data-object-name='Check Box 2']", "aria-pressed", "true")),
+            Action::Click("[data-dnacalc=selection-pane-close]"),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Focused("grid"),
+            Check::Attr("[data-worksheet-control='Check Box 2']", "aria-checked", "true"),
+            Check::Value("name-box", "A1"),
+            Check::Js("the object menu leaves the revision at zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic clips a worksheet chart across all four frozen panes when scrolling",
         actions: &[
             Action::Window(960, 660),
@@ -7325,7 +7358,8 @@ const HANDLE_FORMULA: usize = HANDLE_SERIES - 1;
 const MERGED_ENTER: usize = HANDLE_FORMULA - 1;
 const MERGED_TAB: usize = MERGED_ENTER - 1;
 const FROZEN_CHART: usize = MERGED_TAB - 1;
-const OBJECT_PANE: usize = FROZEN_CHART - 1;
+const OBJECT_CONTEXT: usize = FROZEN_CHART - 1;
+const OBJECT_PANE: usize = OBJECT_CONTEXT - 1;
 const OBJECT_CHECKBOX: usize = OBJECT_PANE - 1;
 const OBJECT_PICTURE_TAB: usize = OBJECT_CHECKBOX - 1;
 const OBJECT_PICTURE: usize = OBJECT_PICTURE_TAB - 1;
@@ -8531,6 +8565,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-object-selection-pane",
         start: OBJECT_PANE,
+        end: OBJECT_CONTEXT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-object-context",
+        start: OBJECT_CONTEXT,
         end: FROZEN_CHART,
         core: 1,
         setup: &[],

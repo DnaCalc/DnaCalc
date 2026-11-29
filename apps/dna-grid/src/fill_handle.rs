@@ -384,7 +384,7 @@ pub(super) fn menu(session: Session) -> impl IntoView {
     });
     move || menu.get().map(|menu| {
         view! {
-            <div class="dna-fill-menu" role="menu" aria-label="Fill Handle"
+            <div class="dna-worksheet-menu" role="menu" aria-label="Fill Handle"
                 data-dnacalc=MENU_COMPONENT data-dna-key-component=MENU_COMPONENT
                 style:left=format!("clamp(0px, {}px, max(0px, calc(100vw - 13rem)))", menu.x)
                 style:top=format!("clamp(0px, {}px, max(0px, calc(100vh - 10rem)))", menu.y)>

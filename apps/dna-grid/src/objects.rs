@@ -410,6 +410,7 @@ pub(super) fn layer(
                 // An object remains one keyboard and screen reader target across clipped panes.
                 let primary = named.insert(name.clone());
                 let target = object.source.clone();
+                let context_target = target.clone();
                 let title = object.title.clone();
                 let picture = object.visual.picture();
                 let checkbox = object.visual.checkbox();
@@ -454,6 +455,7 @@ pub(super) fn layer(
                         style:left=move || pixels(left - column.scroll(scroll.get().0))
                         style:top=move || pixels(top - row.scroll(scroll.get().1))
                         style:width=pixels(width) style:height=pixels(height) style:transform=transform
+                        on:contextmenu=move |event| super::object_menu::on_context(session, &context_target, event)
                         on:click=move |event: leptos::ev::MouseEvent| {
                             let invocation = match checkbox.filter(|_| !event.ctrl_key()) {
                                 Some(checkbox) => Invocation {

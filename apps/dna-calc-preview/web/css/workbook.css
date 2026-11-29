@@ -380,7 +380,7 @@
     pointer-events: none;
 }
 
-.dna-fill-menu {
+.dna-worksheet-menu {
     position: fixed;
     z-index: 40;
     display: grid;
@@ -390,7 +390,7 @@
     background: var(--dna-paper);
     color: var(--dna-ink-1);
 }
-.dna-fill-menu button { text-align: start; padding: 0.3rem 0.55rem; }
+.dna-worksheet-menu button { text-align: start; padding: 0.3rem 0.55rem; }
 
 .dna-sheet td:has(> .dna-inline-editor) { overflow: visible; z-index: 3; }
 .dna-sheet td:has(> .dna-inline-editor):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
