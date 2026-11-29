@@ -3773,6 +3773,84 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic direct editing preference sends F2 to Formula Bar and double-click to precedents",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "editing directly"),
+            Action::Wait(Check::Rendered("[data-command='grid.in-cell-editing-off']", true)),
+            Action::Click("[data-command='grid.in-cell-editing-off']"),
+            Action::Wait(Check::Js("turning off the preference leaves the workbook at revision zero",
+                "localStorage.getItem('dnacalc.classic.edit-directly-in-cells') === 'off' && __dnaProbe().stamp.model === 0")),
+            Action::Reload,
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Into("formula-bar", "=SUM(A1:B2)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "0")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1:B2)")),
+            Action::Wait(Check::Absent("[data-cell=C3] textarea")),
+            Action::Wait(Check::Js("F2 places the uncommitted caret at the end",
+                "document.activeElement.selectionStart === 11 && document.activeElement.selectionEnd === 11 && __dnaProbe().stamp.model === 1")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::DoubleClick("[data-cell=C3]"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "false")),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "editing directly"),
+            Action::Wait(Check::Rendered("[data-command='grid.in-cell-editing-on']", true)),
+            Action::Click("[data-command='grid.in-cell-editing-on']"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Absent("[data-cell=C3] textarea"),
+            Check::Js("precedent selection and both preference changes are independent of the workbook",
+                "__dnaProbe().stamp.model === 1 && localStorage.getItem('dnacalc.classic.edit-directly-in-cells') === null"),
+        ],
+    },
+    Case {
+        name: "Classic F2 keeps an off-screen cell in Formula Bar without moving the viewport",
+        actions: &[
+            Action::Window(960, 660),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Wait(Check::Js("direct cell editing is enabled by default",
+                "localStorage.getItem('dnacalc.classic.edit-directly-in-cells') === null")),
+            Action::Click("[data-cell=C3]"),
+            Action::Into("formula-bar", "=SUM(A1:B2)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "0")),
+            Action::Click("[data-cell=C3]"),
+            Action::ScrollGrid(0, 360),
+            Action::Wait(Check::Js("C3 is above the painted viewport", r#"
+                (() => {
+                    const grid = document.querySelector('[data-dnacalc=grid]');
+                    const cell = document.querySelector('[data-cell=C3]');
+                    if (!grid || !cell) return false;
+                    window.offscreenScroll = grid.scrollTop;
+                    return window.offscreenScroll > 50
+                        && cell.getBoundingClientRect().bottom < grid.getBoundingClientRect().top;
+                })()
+            "#)),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1:B2)")),
+            Action::Wait(Check::Absent("[data-cell=C3] textarea")),
+        ],
+        checks: &[
+            Check::Value("name-box", "C3"),
+            Check::Js("F2 keeps the viewport and model revision",
+                "document.querySelector('[data-dnacalc=grid]').scrollTop === window.offscreenScroll && __dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
         name: "Classic Wrap Text keeps a long word on one line inside a narrow column",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=B2]", true)),
@@ -7414,7 +7492,9 @@ const COLLAPSE_SELECTION: usize = SELECT_VISIBLE - 1;
 const DELETE_LINE_END: usize = COLLAPSE_SELECTION - 1;
 const WRAP_KEY_TIP: usize = DELETE_LINE_END - 1;
 const WRAPPED_WORD: usize = WRAP_KEY_TIP - 1;
-const DOUBLE_CLICK_CARET: usize = WRAPPED_WORD - 1;
+const OFFSCREEN_F2: usize = WRAPPED_WORD - 1;
+const DIRECT_EDITING_PREFERENCE: usize = OFFSCREEN_F2 - 1;
+const DOUBLE_CLICK_CARET: usize = DIRECT_EDITING_PREFERENCE - 1;
 const WRAPPED_DISPLAY: usize = DOUBLE_CLICK_CARET - 1;
 const RESUME_RECOVERED: usize = WRAPPED_DISPLAY - 1;
 const ALT_ENTER_BAR: usize = RESUME_RECOVERED - 1;
@@ -8201,6 +8281,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-double-click-caret",
         start: DOUBLE_CLICK_CARET,
+        end: DIRECT_EDITING_PREFERENCE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-direct-editing-preference",
+        start: DIRECT_EDITING_PREFERENCE,
+        end: OFFSCREEN_F2,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-offscreen-f2",
+        start: OFFSCREEN_F2,
         end: WRAPPED_WORD,
         core: 1,
         setup: &[],

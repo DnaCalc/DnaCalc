@@ -19,36 +19,6 @@ struct Drag {
 #[derive(Clone, Copy, Default)]
 struct RangeDrag(RwSignal<Option<Drag>>);
 
-#[cfg(target_arch = "wasm32")]
-const OVERWRITE_ALERT_STORAGE: &str = "dnacalc.classic.alert-before-overwriting";
-
-#[derive(Clone, Copy)]
-struct OverwriteAlert(RwSignal<bool>);
-
-impl Default for OverwriteAlert {
-    fn default() -> Self {
-        #[cfg(target_arch = "wasm32")]
-        let enabled = web_sys::window().and_then(|window| window.local_storage().ok().flatten())
-            .and_then(|storage| storage.get_item(OVERWRITE_ALERT_STORAGE).ok().flatten())
-            .as_deref() != Some("off");
-        #[cfg(not(target_arch = "wasm32"))]
-        let enabled = true;
-        Self(RwSignal::new(enabled))
-    }
-}
-
-pub(super) fn set_overwrite_alert(session: Session, enabled: bool) {
-    session.local::<OverwriteAlert>().0.set(enabled);
-    #[cfg(target_arch = "wasm32")]
-    if let Some(storage) = web_sys::window().and_then(|window| window.local_storage().ok().flatten()) {
-        if enabled {
-            let _ = storage.remove_item(OVERWRITE_ALERT_STORAGE);
-        } else {
-            let _ = storage.set_item(OVERWRITE_ALERT_STORAGE, "off");
-        }
-    }
-}
-
 fn source(session: Session) -> Option<Area> {
     match super::selected_areas(session).as_slice() {
         [area] => Some(*area),
@@ -177,7 +147,7 @@ pub(super) fn address_of(Area(first, last): Area) -> String {
 pub(super) fn commit(session: Session, invocation: &Invocation, copy: bool) -> Result<(), String> {
     let to: Area = serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a worksheet destination.")?;
     let label = if copy { "Copy Cells" } else { "Move Cells" };
-    let alert_before_overwriting = session.local::<OverwriteAlert>().0.get_untracked();
+    let alert_before_overwriting = super::preferences::overwrite_alert(session).enabled();
     let batch = super::range_batch(session, label, "Select one worksheet range.", |from| {
         if copy {
             ModelChange::CopyRange { from, to, alert_before_overwriting }

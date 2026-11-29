@@ -81,6 +81,7 @@ struct Inner {
 
 struct OpeningEdit {
     at: Key,
+    surface: EditSurface,
     hit: Option<(String, u32)>,
 }
 
@@ -398,14 +399,21 @@ impl Session {
         };
         match entry {
             Live::Ready(answer) => {
-                let caret = opening.take().and_then(|edit| edit.hit)
+                let Some(request) = opening.take() else { return };
+                let caret = request.hit
                     .filter(|(text, _)| *text == answer.body.input)
                     .map(|(_, offset)| offset);
                 let resume = client.held_edit(at).is_some_and(|draft| {
                     draft.recovered || self.notebook_profile(&self.view.get_untracked())
                 });
                 let began = if resume {
-                    client.resume_edit(at)
+                    let mut resumed = client.resume_edit(at);
+                    if request.surface == EditSurface::FormulaBar {
+                        resumed.edit |= client.move_draft_to_formula_bar().edit;
+                    }
+                    resumed
+                } else if request.surface == EditSurface::FormulaBar {
+                    client.open_formula_bar_edit(at, &answer.body.input)
                 } else {
                     client.open_cell_edit(at, &answer.body.input, caret)
                 };
@@ -719,18 +727,24 @@ impl Session {
         self.dismiss_key_tips();
         match text {
             Some(text) => self.update(|client| client.begin_edit(at, Some(text), "")),
-            None => self.open_edit_at(at, None),
+            None => self.open_edit_at(at, EditSurface::Cell, None),
         }
+    }
+
+    /// Opens the existing entry in the Formula Bar.
+    pub fn begin_edit_on_formula_bar(self, at: Key) {
+        self.dismiss_key_tips();
+        self.open_edit_at(at, EditSurface::FormulaBar, None);
     }
 
     /// Opens an entry at the clicked offset when the visible text is the entry itself.
     pub fn begin_edit_at_caret(self, at: Key, displayed: String, offset: u32) {
         self.dismiss_key_tips();
-        self.open_edit_at(at, Some((displayed, offset)));
+        self.open_edit_at(at, EditSurface::Cell, Some((displayed, offset)));
     }
 
-    fn open_edit_at(self, at: Key, hit: Option<(String, u32)>) {
-        self.inner().opening.replace(Some(OpeningEdit { at, hit }));
+    fn open_edit_at(self, at: Key, surface: EditSurface, hit: Option<(String, u32)>) {
+        self.inner().opening.replace(Some(OpeningEdit { at, surface, hit }));
         self.update(|client| {
             if client.active() == Some(at) {
                 Changes::default()

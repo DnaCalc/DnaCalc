@@ -710,6 +710,10 @@ impl Client {
         self.begin_draft(at, None, current, EditSurface::Cell, caret)
     }
 
+    pub fn open_formula_bar_edit(&mut self, at: Key, current: &str) -> Changes {
+        self.begin_draft(at, None, current, EditSurface::FormulaBar, None)
+    }
+
     pub fn begin_formula_bar_edit(&mut self, at: Key, text: String) -> Changes {
         self.begin_draft(at, Some(text), "", EditSurface::FormulaBar, None)
     }
