@@ -1674,4 +1674,24 @@ mod tests {
             );
         }
     }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_649_finv_cluster_resolved_rows_match_excel() {
+        // Both 5..32ulp archived rows from FINV seed 4863917340318405495 (state 00003357),
+        // resolved by backward bup summation (4b0af1900) inside beta_newton_lower.
+        let cases: &[(u64, u64, u64, u64)] = &[
+            (0x3fd3_f53e_8230_17ca, 0x4028_0000_0000_0000, 0x4059_90cc_cccc_cccd, 0x3ff2_c82c_729e_eaef),
+            (0x3fd3_f51e_8230_17ca, 0x4028_0000_0000_0000, 0x4059_5000_0000_0000, 0x3ff2_c916_d16b_0d93),
+        ];
+        for &(p, d1, d2, excel) in cases {
+            let got = f_inv_rt_kernel(f64::from_bits(p), f64::from_bits(d1), f64::from_bits(d2))
+                .unwrap()
+                .to_bits();
+            assert_eq!(
+                got, excel,
+                "FINV({p:#018x}, {d1:#018x}, {d2:#018x}) got {got:#018x}, expected {excel:#018x}"
+            );
+        }
+    }
 }
