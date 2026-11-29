@@ -221,6 +221,12 @@ impl PasteMode {
     }
 }
 
+#[derive(Clone, Copy)]
+struct FillSeries {
+    down: bool,
+    invert: bool,
+}
+
 /// An immutable copy of authored content, cell formats and current values. It stays in the host;
 /// the page receives only a clipboard token and a text export.
 #[derive(Clone, Debug)]
@@ -391,7 +397,7 @@ impl CopySnapshot {
             cut,
             Some(self),
             mode,
-            series,
+            series.map(|down| FillSeries { down, invert: false }),
             false,
             transpose,
             true,
@@ -406,6 +412,17 @@ impl CopySnapshot {
         down: bool,
         series: bool,
     ) -> Result<Vec<CellEdit>, CopyRefusal> {
+        self.fill_edits_with_modifier(host, to, down, series, false)
+    }
+
+    pub(crate) fn fill_edits_with_modifier(
+        &self,
+        host: &HostState,
+        to: GridArea,
+        down: bool,
+        series: bool,
+        invert: bool,
+    ) -> Result<Vec<CellEdit>, CopyRefusal> {
         check_destination(host, to, PasteMode::All)?;
         copy_edits_from(
             host,
@@ -414,7 +431,7 @@ impl CopySnapshot {
             false,
             Some(self),
             PasteMode::All,
-            series.then_some(down),
+            series.then_some(FillSeries { down, invert }),
             true,
             false,
             true,
@@ -720,7 +737,7 @@ fn copy_edits_from(
     cut: bool,
     snapshot: Option<&CopySnapshot>,
     mode: PasteMode,
-    series: Option<bool>,
+    series: Option<FillSeries>,
     partial: bool,
     transpose: bool,
     include_metadata: bool,
@@ -912,7 +929,7 @@ fn copy_edits_from(
                 });
                 continue;
             }
-            if let (Some(down), Some(snapshot)) = (series, snapshot) {
+            if let (Some(FillSeries { down, invert }), Some(snapshot)) = (series, snapshot) {
                 let n = if down { source_rows } else { source_cols };
                 let seed_at = |i| {
                     CellKey::new(
@@ -935,9 +952,9 @@ fn copy_edits_from(
                     _ => None,
                 };
                 if let Some(first) = number(0) {
-                    let step = if n > 1 {
+                    let step = if n > 1 && !invert {
                         number(1).map(|v| v - first)
-                    } else if snapshot.dates.contains(&source) {
+                    } else if n == 1 && snapshot.dates.contains(&source) != invert {
                         Some(1.0)
                     } else {
                         None
@@ -963,7 +980,7 @@ fn copy_edits_from(
                         continue;
                     }
                 }
-                if let Some((prefix, suffix, width, first)) =
+                if !invert && let Some((prefix, suffix, width, first)) =
                     numbered_text(source_model.cell(seed_at(0)))
                 {
                     let step = if n > 1 {

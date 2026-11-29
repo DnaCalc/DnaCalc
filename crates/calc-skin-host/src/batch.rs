@@ -4,7 +4,7 @@ use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
     Axis, CellEdit, CommandError, HostSession, IntentError, PasteArithmetic as HostPasteArithmetic,
     PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions,
-    prepare_column_visibility, prepare_filter_toggle, prepare_paste, prepare_paste_column_widths,
+    prepare_column_visibility, prepare_fill_handle, prepare_filter_toggle, prepare_paste, prepare_paste_column_widths,
     prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows,
     search::entry_text,
 };
@@ -843,13 +843,14 @@ pub(crate) fn prepare(
                     }
                     edits.extend(plan.into_edits(host).map_err(excel)?);
                 }
-                ModelChange::ExtendFill { from, to } => {
+                ModelChange::ExtendFill { from, to, invert_series } => {
                     require_current_model(request, base.model)?;
                     let from = grid_area(*from)?;
                     let to = grid_area(*to)?;
                     let down = fill_axis(from, to)?;
                     let host = state.session.host();
-                    let plan = fill_plan(host, from, to, down, true)?;
+                    let plan = prepare_fill_handle(host, from, to, down, *invert_series)
+                        .map_err(|reason| Refusal::Excel { reason })?;
                     areas.push(to);
                     if !ranges_with_metadata.contains(&to) {
                         ranges_with_metadata.push(to);

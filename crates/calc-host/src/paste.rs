@@ -424,6 +424,29 @@ pub fn prepare_paste_oriented(
     mode: PasteMode,
     transpose: bool,
 ) -> Result<PastePlan, String> {
+    prepare_paste_plan(host, source, to, mode, transpose, false)
+}
+
+/// Prepare a Fill Handle drag, with the default copy or series behavior inverted by Control.
+pub fn prepare_fill_handle(
+    host: &HostState,
+    from: GridArea,
+    to: GridArea,
+    down: bool,
+    invert_series: bool,
+) -> Result<PastePlan, String> {
+    let source = PasteSource::Fill { from, down, series: true };
+    prepare_paste_plan(host, source, to, PasteMode::All, false, invert_series)
+}
+
+fn prepare_paste_plan(
+    host: &HostState,
+    source: PasteSource<'_>,
+    to: GridArea,
+    mode: PasteMode,
+    transpose: bool,
+    invert_fill: bool,
+) -> Result<PastePlan, String> {
     let flash = matches!(&source, PasteSource::FlashFill);
     let mode = match &source {
         PasteSource::FlashFill => PasteMode::Values,
@@ -468,7 +491,7 @@ pub fn prepare_paste_oriented(
         PasteSource::Fill { from, down, series } => {
             let snapshot = crate::CopySnapshot::capture(host, from).map_err(|e| e.to_string())?;
             let edits = snapshot
-                .fill_edits(host, to, down, series)
+                .fill_edits_with_modifier(host, to, down, series, invert_fill)
                 .map_err(|e| e.to_string())?;
             (edits, to)
         }

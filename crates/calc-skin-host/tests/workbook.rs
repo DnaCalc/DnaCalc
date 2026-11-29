@@ -3976,13 +3976,30 @@ fn fill_handle_uses_the_adjacent_seed_rectangle_and_undoes_once() {
     assert!(matches!(operator.commit(revised(2, original, ModelChange::ExtendFill {
         from,
         to: Area(at(5), at(6)),
+        invert_series: false,
     })), Err(Refusal::Invalid { .. })));
     assert_eq!(stamp().model, original.model);
 
-    operator.commit(revised(3, original, ModelChange::ExtendFill { from, to: Area(at(1), at(1)) })).unwrap();
+    let original_fill: ModelChange = serde_json::from_value(serde_json::json!({
+        "ExtendFill": { "from": from, "to": Area(at(1), at(1)) },
+    })).unwrap();
+    operator.commit(revised(3, original, original_fill)).unwrap();
     let cells = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(1), at(3))) })
         .cells.into_iter().map(|cell| (cell.at, cell.text)).collect::<Vec<_>>();
     assert_eq!(cells(), [(at(1), "1".into()), (at(2), "3".into()), (at(3), "5".into())]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(cells(), [(at(2), "3".into()), (at(3), "5".into())]);
+
+    operator.commit(revised(4, stamp(), ModelChange::ExtendFill {
+        from, to: Area(at(1), at(1)), invert_series: true,
+    })).unwrap();
+    assert_eq!(cells(), [(at(1), "5".into()), (at(2), "3".into()), (at(3), "5".into())]);
+    operator.run(Operation::Undo).unwrap();
+
+    operator.commit(revised(5, stamp(), ModelChange::ExtendFill {
+        from: Area(at(2), at(2)), to: Area(at(1), at(1)), invert_series: true,
+    })).unwrap();
+    assert_eq!(cells(), [(at(1), "2".into()), (at(2), "3".into()), (at(3), "5".into())]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!(cells(), [(at(2), "3".into()), (at(3), "5".into())]);
 }

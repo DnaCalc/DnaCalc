@@ -5447,6 +5447,53 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("pointing to the edge leaves revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Ctrl Fill Handle repeats two numeric seeds and undoes in one step",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=E2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "5")),
+            Action::Drag("[data-cell=B2]", "[data-cell=C2]"),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Wait(Check::Rendered("fill-handle", true)),
+            Action::CtrlDrag("fill-handle", "[data-cell=E2]"),
+            Action::Wait(Check::Text("[data-cell=D2]", "3")),
+            Action::Wait(Check::Text("[data-cell=E2]", "5")),
+            Action::Wait(Check::Js("both destinations are one edit", "__dnaProbe().stamp.model === 3")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "3"),
+            Check::Text("[data-cell=C2]", "5"),
+            Check::Text("[data-cell=D2]", ""),
+            Check::Text("[data-cell=E2]", ""),
+        ],
+    },
+    Case {
+        name: "Classic Ctrl Fill Handle extends a single numeric seed with step one",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B4]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "10"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "10")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Rendered("fill-handle", true)),
+            Action::CtrlDrag("fill-handle", "[data-cell=B4]"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "10"),
+            Check::Text("[data-cell=B3]", "11"),
+            Check::Text("[data-cell=B4]", "12"),
+            Check::Js("the series authors one revision", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6374,7 +6421,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const POINT_DATA_EDGE_CELL: usize = DIALOGS - 1;
+const FILL_HANDLE_CTRL_SERIES: usize = DIALOGS - 1;
+const FILL_HANDLE_CTRL_COPY: usize = FILL_HANDLE_CTRL_SERIES - 1;
+const POINT_DATA_EDGE_CELL: usize = FILL_HANDLE_CTRL_COPY - 1;
 const POINT_DATA_EDGE_BAR: usize = POINT_DATA_EDGE_CELL - 1;
 const POINT_SHEET_SCROLL: usize = POINT_DATA_EDGE_BAR - 1;
 const INLINE_CROSS_POINT_ESCAPE: usize = POINT_SHEET_SCROLL - 1;
@@ -7620,6 +7669,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-data-edge-cell",
         start: POINT_DATA_EDGE_CELL,
+        end: FILL_HANDLE_CTRL_COPY,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-ctrl-copy",
+        start: FILL_HANDLE_CTRL_COPY,
+        end: FILL_HANDLE_CTRL_SERIES,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-ctrl-series",
+        start: FILL_HANDLE_CTRL_SERIES,
         end: DIALOGS,
         core: 1,
         setup: &[],

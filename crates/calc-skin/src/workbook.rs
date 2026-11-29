@@ -678,6 +678,8 @@ pub enum ModelChange {
     ExtendFill {
         from: Area,
         to: Area,
+        #[serde(default)]
+        invert_series: bool,
     },
     FillSeries {
         selected: Area,

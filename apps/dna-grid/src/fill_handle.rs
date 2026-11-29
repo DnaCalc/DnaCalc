@@ -112,13 +112,14 @@ fn finish(session: Session, event: PointerEvent) {
     let Some(to) = destination(&event, drag.from) else {
         return;
     };
-    if event.ctrl_key() {
-        super::refuse_selection(session, "Changing Fill Handle series behavior with Ctrl");
-        return;
-    }
+    let args = if event.ctrl_key() {
+        serde_json::json!((to, true))
+    } else {
+        serde_json::json!(to)
+    };
     let _ = session.run(&Invocation {
         command: CommandId::new("grid.fill-handle"),
-        args: serde_json::json!(to),
+        args,
     });
 }
 
@@ -134,12 +135,15 @@ pub(super) fn cancel_active(session: Session) -> bool {
 }
 
 pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), String> {
-    let to = serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose an area to fill.")?;
+    let (to, invert_series): (Area, bool) = serde_json::from_value::<Area>(invocation.args.clone())
+        .map(|to| (to, false))
+        .or_else(|_| serde_json::from_value(invocation.args.clone()))
+        .map_err(|_| "Choose an area to fill.")?;
     let from = source(session).ok_or("Select one worksheet range to extend.")?;
     let active = session.active().ok_or("Select a worksheet cell.")?;
     let view = session.view();
     let batch = super::range_batch(session, "Fill Handle", "Select one worksheet range to extend.",
-        |from| ModelChange::ExtendFill { from, to })?;
+        |from| ModelChange::ExtendFill { from, to, invert_series })?;
     let workbook = batch.workbook;
     let Area(Key(slot, generation, top, left), Key(_, _, bottom, right)) = from;
     let extended = Area(
