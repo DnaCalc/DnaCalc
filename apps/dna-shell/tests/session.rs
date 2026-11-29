@@ -1925,6 +1925,67 @@ fn classic_shift_space_selects_every_column_of_the_selected_rows() {
     assert_eq!(session.stamp().unwrap().model, revision);
 }
 
+/// Native-only: drives Ctrl+Space through the shell workbook service.
+#[test]
+fn classic_ctrl_space_expands_a_worksheet_rectangle_to_full_columns() {
+    use calc_host::value::MAX_ROWS;
+    use calc_skin::{Selection, SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    let (first, active) = (page.at(2, 2), page.at(3, 3));
+    session.select(Selection {
+        seq: 0,
+        target: SourceRef::Cells { sheet: page.sheet, areas: vec![Area(first, active)] },
+        active: Some(active),
+        grouped: Vec::new(),
+        item: None,
+    });
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+ ", Focus::Stage));
+    assert_eq!(session.mode(), InputMode::Ready);
+    let selection = session.selection().unwrap();
+    assert_eq!(selection.active, Some(active));
+    assert_eq!(selection.target, SourceRef::Cells {
+        sheet: page.sheet,
+        areas: vec![Area(page.at(1, 2), page.at(MAX_ROWS, 3))],
+    });
+    assert_eq!(session.stamp().unwrap().model, revision);
+}
+
+/// Native-only: opens the table fixture through the shell workbook service.
+#[test]
+fn classic_ctrl_space_expands_a_table_column_in_three_presses() {
+    use calc_host::value::MAX_ROWS;
+    use calc_skin::{SourceRef, grid::Area};
+
+    let bytes = include_bytes!("../../../crates/calc-host/tests/fixtures/pivot/m5-structure/base-table.xlsx");
+    let workbook = HostSession::open(
+        Arc::new(MemorySource::new(bytes.to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let page = Page::from_workbook(workbook);
+    let session = page.session;
+    let active = page.at(5, 3);
+    session.select_cell(active);
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+
+    for (first, last) in [(3, 14), (2, 14), (1, MAX_ROWS)] {
+        assert!(page.press("Ctrl+ ", Focus::Stage));
+        assert_eq!(session.mode(), InputMode::Ready);
+        let selection = session.selection().unwrap();
+        assert_eq!(selection.active, Some(active));
+        assert_eq!(selection.target, SourceRef::Cells {
+            sheet: page.sheet,
+            areas: vec![Area(page.at(first, 3), page.at(last, 3))],
+        });
+    }
+    assert_eq!(session.stamp().unwrap().model, revision);
+}
+
 /// Native-only: drives workbook sheet keys with a hidden worksheet between visible tabs.
 #[test]
 fn classic_sheet_keys_skip_hidden_worksheets_and_keep_the_view() {

@@ -417,6 +417,9 @@ pub struct WorksheetGeometry {
     pub show_grid_lines: Option<bool>,
     #[serde(default)]
     pub auto_filter_areas: Vec<Area>,
+    /// Each table's full rectangle and its data body, excluding headers and totals.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub table_bounds: Vec<(Area, Option<Area>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

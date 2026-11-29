@@ -119,6 +119,25 @@ fn selected_areas(session: Session) -> Vec<Area> {
     }
 }
 
+/// Ctrl+Space grows a table column through the data body and the full table before the sheet.
+fn column_selection_rows(selected: Area, geometry: &WorksheetGeometry) -> (u32, u32) {
+    let sheet_rows = (1, LAST_ROW);
+    let Some(selected) = selected.area() else { return sheet_rows };
+    let Some((whole, data)) = geometry.table_bounds.iter().find(|(whole, _)| {
+        whole.area().is_some_and(|table| table.contains(selected.first()) && table.contains(selected.last()))
+    }) else {
+        return sheet_rows;
+    };
+    let selected = (selected.first().row(), selected.last().row());
+    let whole = (whole.0.2, whole.1.2);
+    if selected == whole {
+        return sheet_rows;
+    }
+    data.map(|Area(first, last)| (first.2, last.2))
+        .filter(|rows| *rows != selected)
+        .unwrap_or(whole)
+}
+
 fn range_batch(
     session: Session,
     label: &str,
@@ -399,6 +418,48 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         Live::Ready(answer) => worksheet_metrics(&answer.body),
         _ => GridMetrics::default(),
     });
+    let select_bands = |id, label, chord, rows| {
+        ViewCommand::new(view, id, label, &[chord], move |_| {
+            let Some(mut selection) = session.selection() else {
+                return Err("Select worksheet cells first.".into());
+            };
+            let SourceRef::Cells { areas, .. } = &mut selection.target else {
+                return Err("Select worksheet cells first.".into());
+            };
+            let [selected] = areas.as_mut_slice() else {
+                refuse_selection(session, if rows {
+                    "Selecting entire rows from disjoint areas"
+                } else {
+                    "Selecting entire columns from disjoint areas"
+                });
+                return Ok(());
+            };
+            if rows {
+                selected.0.3 = 1;
+                selected.1.3 = LAST_COLUMN;
+            } else {
+                let geometry = match session.worksheet_geometry() {
+                    Live::Ready(answer) => answer.body,
+                    Live::Refused(reason) => {
+                        session.refuse(reason);
+                        return Ok(());
+                    }
+                    _ => return Err("The worksheet is still loading.".into()),
+                };
+                let (first, last) = column_selection_rows(*selected, &geometry);
+                selected.0.2 = first;
+                selected.1.2 = last;
+                if let Some(active) = selection.active.as_mut() {
+                    active.2 = active.2.clamp(first, last);
+                }
+            }
+            tab_run.set_value(None);
+            session.local::<AddSelection>().0.set(None);
+            session.select(selection);
+            Ok(())
+        })
+        .when("mode:ready")
+    };
     let navigation = |id, label, chord, direction, extend, data_edge| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
             let anchor = session.active().ok_or("No cell is selected.")?;
@@ -593,25 +654,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready"),
-        ViewCommand::new(view, "grid.select-rows", "Select entire rows", &["Shift+Space"], move |_| {
-            let Some(mut selection) = session.selection() else {
-                return Err("Select worksheet cells first.".into());
-            };
-            let SourceRef::Cells { areas, .. } = &mut selection.target else {
-                return Err("Select worksheet cells first.".into());
-            };
-            let [Area(first, last)] = areas.as_mut_slice() else {
-                refuse_selection(session, "Selecting entire rows from disjoint areas");
-                return Ok(());
-            };
-            first.3 = 1;
-            last.3 = LAST_COLUMN;
-            tab_run.set_value(None);
-            session.local::<AddSelection>().0.set(None);
-            session.select(selection);
-            Ok(())
-        })
-        .when("mode:ready"),
+        select_bands("grid.select-rows", "Select entire rows", "Shift+Space", true),
+        select_bands("grid.select-columns", "Select entire columns", "Ctrl+Space", false),
         ViewCommand::new(view, "grid.select-visible", "Visible Cells Only", &["Alt+;"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<AddSelection>().0.set(None);

@@ -3825,8 +3825,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("switching worksheets leaves the model at revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
-    // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
-    // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
         name: "Classic Home key tips insert and delete entire worksheet rows and columns",
         actions: &[
@@ -3875,6 +3873,49 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("re-entry keeps the authored percent format", "__dnaProbe().stamp.model === 4"),
         ],
     },
+    Case {
+        name: "Classic Ctrl+Space expands a rectangular worksheet selection to entire columns",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=C3]"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::KeyChord("\u{e009}", " "),
+            Action::Wait(Check::Attr("[data-cell=C1]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=B4]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A2]", "aria-selected", "false"),
+            Check::Attr("[data-cell=D2]", "aria-selected", "false"),
+            Check::Rendered("[data-cell=B2].dna-active", true),
+            Check::Js("selecting columns leaves the model at revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Ctrl+Space selects table data, then the full table column, then the sheet column",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/m5-structure/base-table.xlsx"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button:nth-child(1)", "Src")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=C5]", "Gamma")),
+            Action::Click("[data-cell=C5]"),
+            Action::KeyChord("\u{e009}", " "),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "false")),
+            Action::KeyChord("\u{e009}", " "),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=C1]", "aria-selected", "false")),
+            Action::KeyChord("\u{e009}", " "),
+            Action::Wait(Check::Attr("[data-cell=C1]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=B5]", "aria-selected", "false"),
+            Check::Rendered("[data-cell=C5].dna-active", true),
+            Check::Js("column selection leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
         actions: &[
@@ -4801,7 +4842,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const HOME_CLEAR: usize = DIALOGS - 1;
+const COLUMN_SPACE: usize = DIALOGS - 2;
+const HOME_CLEAR: usize = COLUMN_SPACE - 1;
 const HOME_AXIS: usize = HOME_CLEAR - 1;
 const SHEET_KEYS: usize = HOME_AXIS - 1;
 const FIND_REPEAT: usize = SHEET_KEYS - 1;
@@ -5652,8 +5694,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-home-clear",
         start: HOME_CLEAR,
-        end: DIALOGS,
+        end: COLUMN_SPACE,
         core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-column-space",
+        start: COLUMN_SPACE,
+        end: DIALOGS,
+        core: 2,
         setup: &[],
     },
     CaseGroup {

@@ -1507,6 +1507,14 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> Result<Value, Re
     let view = host.sheet_view(id);
     let definitions = host.model().definitions();
     let panes = definitions.frozen_panes(id);
+    let tables = definitions.tables().iter().filter(|table| table.sheet == id);
+    let table_bounds = tables.clone().map(|table| {
+        let whole = Area::of(table.area);
+        let Area(mut first, mut last) = whole;
+        first.2 = first.2.saturating_add(table.header_rows);
+        last.2 = last.2.saturating_sub(table.totals_rows);
+        (whole, (first.2 <= last.2).then_some(Area(first, last)))
+    }).collect();
     query::Geometry::encode(&WorksheetGeometry {
         rows: size
             .into_iter()
@@ -1529,9 +1537,9 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> Result<Value, Re
         zoom: view.as_ref().and_then(|v| v.zoom).unwrap_or(100),
         show_grid_lines: view.and_then(|v| v.show_grid_lines),
         auto_filter_areas: definitions.auto_filter(id).into_iter().chain(
-            definitions.tables().iter().filter(|table| table.sheet == id)
-                .filter_map(|table| table.filter.as_ref())
+            tables.filter_map(|table| table.filter.as_ref())
         ).map(|filter| Area::of(filter.area)).collect(),
+        table_bounds,
     })
 }
 
