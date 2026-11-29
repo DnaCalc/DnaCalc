@@ -593,6 +593,25 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready"),
+        ViewCommand::new(view, "grid.select-rows", "Select entire rows", &["Shift+Space"], move |_| {
+            let Some(mut selection) = session.selection() else {
+                return Err("Select worksheet cells first.".into());
+            };
+            let SourceRef::Cells { areas, .. } = &mut selection.target else {
+                return Err("Select worksheet cells first.".into());
+            };
+            let [Area(first, last)] = areas.as_mut_slice() else {
+                refuse_selection(session, "Selecting entire rows from disjoint areas");
+                return Ok(());
+            };
+            first.3 = 1;
+            last.3 = LAST_COLUMN;
+            tab_run.set_value(None);
+            session.local::<AddSelection>().0.set(None);
+            session.select(selection);
+            Ok(())
+        })
+        .when("mode:ready"),
         ViewCommand::new(view, "grid.select-visible", "Visible Cells Only", &["Alt+;"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<AddSelection>().0.set(None);

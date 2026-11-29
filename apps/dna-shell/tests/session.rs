@@ -1896,6 +1896,35 @@ fn classic_arrow_then_typing_uses_the_destination_before_the_worker_replies() {
     assert_eq!(session.stamp().unwrap().model, revision);
 }
 
+/// Native-only: drives Shift+Space through the Classic command table and workbook service.
+#[test]
+fn classic_shift_space_selects_every_column_of_the_selected_rows() {
+    use calc_host::value::MAX_COLUMNS;
+    use calc_skin::{Selection, SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    let (first, active) = (page.at(2, 2), page.at(3, 3));
+    session.select(Selection {
+        seq: 0,
+        target: SourceRef::Cells { sheet: page.sheet, areas: vec![Area(first, active)] },
+        active: Some(active),
+        grouped: Vec::new(),
+        item: None,
+    });
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+    assert!(page.press("Shift+ ", Focus::Stage));
+    assert_eq!(session.mode(), InputMode::Ready);
+    let selection = session.selection().unwrap();
+    assert_eq!(selection.active, Some(active));
+    assert_eq!(selection.target, SourceRef::Cells {
+        sheet: page.sheet,
+        areas: vec![Area(page.at(2, 1), page.at(3, MAX_COLUMNS))],
+    });
+    assert_eq!(session.stamp().unwrap().model, revision);
+}
+
 /// Native-only: drives Classic row visibility through the shell and real worksheet geometry.
 #[test]
 fn classic_visibility_hides_and_unhides_disjoint_rows_in_one_edit_each() {

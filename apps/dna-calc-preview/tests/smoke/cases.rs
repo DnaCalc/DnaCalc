@@ -3762,6 +3762,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("only the two visibility edits changed the model", "__dnaProbe().stamp.model === 2"),
         ],
     },
+    Case {
+        name: "Classic Shift+Space expands selected cells to full worksheet rows",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=C3]"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::KeyChord("\u{e008}", " "),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A1]", "aria-selected", "false"),
+            Check::Attr("[data-cell=D4]", "aria-selected", "false"),
+            Check::Rendered("[data-cell=B2].dna-active", true),
+            Check::Js("selecting rows leaves the model at revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4690,7 +4707,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const ARROW_HIDDEN: usize = DIALOGS - 1;
+const SELECT_ROWS: usize = DIALOGS - 1;
+const ARROW_HIDDEN: usize = SELECT_ROWS - 1;
 const CYCLE_AREAS: usize = ARROW_HIDDEN - 1;
 const SELECT_VISIBLE_WIDE: usize = CYCLE_AREAS - 1;
 const SELECT_VISIBLE: usize = SELECT_VISIBLE_WIDE - 1;
@@ -5501,6 +5519,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-arrow-hidden",
         start: ARROW_HIDDEN,
+        end: SELECT_ROWS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-select-rows",
+        start: SELECT_ROWS,
         end: DIALOGS,
         core: 1,
         setup: &[],
