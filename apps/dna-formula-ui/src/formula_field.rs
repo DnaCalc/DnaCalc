@@ -959,6 +959,12 @@ impl FormulaAssist {
         })
     }
 
+    fn pointing_at(self, config: &PointConfig, start: usize, end: usize) -> Option<Pointing> {
+        self.pointing().get_untracked().filter(|p| {
+            config.enabled.is_none() || (start == end && end == p.span.end())
+        })
+    }
+
     /// An arrow key in point mode: moves the pointed cell (Shift extends a range), starting a
     /// reference where the caret expects one. `true` when it took the key.
     fn point_keydown(self, ev: &leptos::ev::KeyboardEvent) -> bool {
@@ -980,10 +986,7 @@ impl FormulaAssist {
         }
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
-        let pointing = self.pointing().get_untracked().filter(|p| {
-            config.enabled.is_none() || (start == end && end == p.span.end())
-        });
-        let (anchor, cursor, span) = match pointing {
+        let (anchor, cursor, span) = match self.pointing_at(&config, start, end) {
             Some(p) => (p.anchor, p.cursor, Some(p.span)),
             None if (config.enabled.is_some() || self.point_armed().get_untracked())
                 && !ev.shift_key()
@@ -1030,7 +1033,7 @@ impl FormulaAssist {
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
         let cell = (row, column);
-        match self.pointing().get_untracked() {
+        match self.pointing_at(&config, start, end) {
             Some(p) => {
                 let anchor = if extend { p.anchor } else { cell };
                 self.point_to(&text, Some(p.span), anchor, cell);

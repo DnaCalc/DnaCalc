@@ -675,7 +675,10 @@ pub fn picker(session: Session) -> impl IntoView {
 }
 
 #[component]
-fn InlineCellEditor(session: Session) -> impl IntoView {
+fn InlineCellEditor(
+    session: Session,
+    mounted_editor: StoredValue<Option<FormulaAssist>, LocalStorage>,
+) -> impl IntoView {
     let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
         session.edit_text(text);
     });
@@ -684,8 +687,13 @@ fn InlineCellEditor(session: Session) -> impl IntoView {
         move || session.edit().map_or((1, 1), |draft| (draft.at.2, draft.at.3)),
         Signal::derive(move || session.mode() == InputMode::Point),
     );
+    mounted_editor.set_value(Some(assist));
+    on_cleanup(move || {
+        mounted_editor.try_set_value(None);
+    });
     view! {
         <div class="dna-inline-editor" data-dna-editor="true"
+            on:pointerdown=|event| event.stop_propagation()
             on:click=|event| event.stop_propagation()
             on:dblclick=|event| event.stop_propagation()>
             {assist.anchored_field(Signal::derive(Vec::new), None, 1, "")}
@@ -710,8 +718,14 @@ fn worksheet(
             .filter(|draft| matches!(draft.mode, InputMode::Edit | InputMode::Point))
             .map(|draft| draft.at)
     });
+    let mounted_editor = StoredValue::<Option<FormulaAssist>, LocalStorage>::new_local(None);
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
+    let pointing_drag = RwSignal::new(false);
+    let end_drag = move |_: leptos::ev::PointerEvent| {
+        dragging.set(None);
+        pointing_drag.set(false);
+    };
     let scroll = session.local::<ViewportScroll>();
     if editable {
         scroll.scrolled.set(false);
@@ -769,8 +783,9 @@ fn worksheet(
         <div class="dna-sheet" data-dnacalc="grid" tabindex="0" node_ref=focus
             data-provenance-tints=move || provenance_tints().to_string()
             role="region" aria-label="Worksheet grid"
-            on:pointerup=move |_| dragging.set(None)
-            on:pointercancel=move |_| dragging.set(None)
+            on:pointerup=end_drag
+            on:pointercancel=end_drag
+            on:pointerleave=move |_| pointing_drag.set(false)
             on:scroll=move |_| {
                 if editable && let Some(viewport) = focus.get_untracked() {
                     scroll.scrolled.set(viewport.scroll_top() != 0 || viewport.scroll_left() != 0);
@@ -913,7 +928,24 @@ fn worksheet(
                                 data-filter-header=filter_header.to_string()
                                 title=filter_header.then_some("AutoFilter is enabled for this column")
                                 on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                                    if event.button() != 0 || event.pointer_type() != "mouse" || session.mode() != InputMode::Ready {
+                                    if event.button() != 0 || event.pointer_type() != "mouse" {
+                                        return;
+                                    }
+                                    let mode = session.mode();
+                                    if editable && mode == InputMode::Point {
+                                        event.prevent_default();
+                                        pointing_drag.set(false);
+                                        if event.ctrl_key() || event.meta_key() {
+                                            session.refuse(Refusal::NotModelled {
+                                                owner: "dc-s2xup".into(),
+                                                what: "Appending a formula reference with Ctrl+Click".into(),
+                                            });
+                                        } else if let Some(editor) = mounted_editor.get_value() {
+                                            pointing_drag.set(editor.point_click(row, column, event.shift_key()));
+                                        }
+                                        return;
+                                    }
+                                    if mode != InputMode::Ready {
                                         return;
                                     }
                                     dragged_addition.set(false);
@@ -940,6 +972,12 @@ fn worksheet(
                                     if event.buttons() & 1 == 0 {
                                         return;
                                     }
+                                    if pointing_drag.get_untracked() {
+                                        if let Some(editor) = mounted_editor.get_value() {
+                                            editor.point_click(row, column, true);
+                                        }
+                                        return;
+                                    }
                                     if let Some(drag) = dragging.get_untracked() {
                                         if let Some(previous) = drag.previous {
                                             dragged_addition.set(true);
@@ -952,6 +990,9 @@ fn worksheet(
                                     }
                                 }
                                 on:click=move |event: leptos::ev::MouseEvent| {
+                                    if editable && session.mode() == InputMode::Point {
+                                        return;
+                                    }
                                     if let Some(grid) = focus.get() { let _ = grid.focus(); }
                                     if dragged_addition.get_untracked() {
                                         dragged_addition.set(false);
@@ -971,14 +1012,14 @@ fn worksheet(
                                     }
                                 }
                                 on:dblclick=move |_| {
-                                    if editable {
+                                    if editable && session.mode() != InputMode::Point {
                                         session.begin_edit(key, None);
                                     }
                                 }
                             >
                                 {text}
                                 {move || (inline_edit.get() == Some(key)).then(|| {
-                                    view! { <InlineCellEditor session=session/> }.into_any()
+                                    view! { <InlineCellEditor session=session mounted_editor=mounted_editor/> }.into_any()
                                 })}
                             </td>
                         }
