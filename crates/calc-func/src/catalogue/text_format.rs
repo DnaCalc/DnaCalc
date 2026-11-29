@@ -383,18 +383,14 @@ fn binary_flag(site: &Site<'_>, a: &[CalcValue], index: usize, tolerant: bool) -
     }
 }
 
-/// A logical flag read as Excel reads a logical argument: any non-zero number is TRUE (TEXTSPLIT's
-/// ignore_empty and match_mode, fuzz sweep dc-j9k.192-.197: -2, -1, 332 and 2.0000000000000004 all
-/// split rather than #VALUE!).
+/// A logical flag read as Excel reads a logical argument: any non-zero number is TRUE, while
+/// numeric text such as `"0.5"` is `#VALUE!` (TEXTSPLIT's `ignore_empty`, Excel 16.0.20625,
+/// ww21, dc-j9k.226; fuzz sweep dc-j9k.192-.197).
 fn logical_flag(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<bool> {
     if !given(a, index) {
         return Ok(false);
     }
-    let n = num(site, a, index)?;
-    if !n.is_finite() {
-        return fail(WorksheetErrorCode::Value);
-    }
-    Ok(n != 0.0)
+    flag(site, a, index)
 }
 
 /// The texts a delimiter argument gives: a single text, or each cell of an array or reference.
