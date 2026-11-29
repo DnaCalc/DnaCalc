@@ -183,6 +183,7 @@ pub const SETS: &[(&str, &str)] = &[
     ("MINA.json", include_str!("MINA.json")),
     ("MINUTE.json", include_str!("MINUTE.json")),
     ("MINVERSE.json", include_str!("MINVERSE.json")),
+    ("MIRR.json", include_str!("MIRR.json")),
     ("MOD.json", include_str!("MOD.json")),
     ("MONTH.json", include_str!("MONTH.json")),
     ("MROUND.json", include_str!("MROUND.json")),
