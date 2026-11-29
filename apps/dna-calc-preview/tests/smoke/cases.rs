@@ -3123,6 +3123,54 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic marks the caret reference separately from earlier Point references",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Rendered("[data-cell=A1] [data-label='①'][data-active='true']", true)),
+            Action::Keys("formula-bar", "\u{e014}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(B1")),
+            Action::Wait(Check::Rendered("[data-cell=B1] [data-label='①'][data-active='true']", true)),
+            Action::CtrlClick("[data-cell=C3]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(B1,C3")),
+            Action::Wait(Check::Rendered("[data-cell=B1] [data-label='①'][data-active='false']", true)),
+            Action::Wait(Check::Rendered("[data-cell=C3] [data-label='②'][data-active='true']", true)),
+            Action::Wait(Check::Count("[data-dnacalc='formula-reference'][data-active='true']", 1)),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='formula-reference']"),
+            Check::Value("name-box", "F2"),
+            Check::Text("mode", "Ready"),
+            Check::Js("the palette itself never authored a cell", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic gives five typed references distinct marks and follows the editing caret",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM(A1,B1,C1,D1,E1)"),
+            Action::Wait(Check::Count("[data-dnacalc='formula-reference']", 5)),
+            Action::Wait(Check::Count("[data-dnacalc='formula-reference'][data-active='true']", 0)),
+            Action::Wait(Check::Js("the five passive slots have distinct labels and colors",
+                "(() => {const refs=[...document.querySelectorAll('[data-dnacalc=formula-reference]')]; return refs.map(n=>n.dataset.label).join('') === '①②③④⑤' && new Set(refs.map(n=>getComputedStyle(n).color)).size === 5;})()")),
+            Action::Keys("formula-bar", concat!("\u{e011}", "\u{e014}\u{e014}\u{e014}",
+                "\u{e014}\u{e014}\u{e014}", "\u{e014}\u{e014}\u{e014}")),
+            Action::Wait(Check::Rendered("[data-cell=B1] [data-label='②'][data-active='true']", true)),
+            Action::Wait(Check::Count("[data-dnacalc='formula-reference'][data-active='true']", 1)),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='formula-reference']"),
+            Check::Value("name-box", "F2"),
+            Check::Js("caret navigation left the model alone", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic Point mode inserts a cell or a dragged range without moving the edit cell",
         actions: &[
             Action::Click("[data-cell=A1]"),
@@ -7011,7 +7059,9 @@ const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
-const ANCHOR_F4: usize = POINT_MOUSE - 2;
+const POINT_MARKS_CARET: usize = POINT_MOUSE - 1;
+const POINT_MARKS: usize = POINT_MARKS_CARET - 1;
+const ANCHOR_F4: usize = POINT_MARKS - 2;
 const POINT_F2: usize = ANCHOR_F4 - 1;
 const INLINE_F2: usize = POINT_F2 - 1;
 const REVEAL_ACTIVE: usize = INLINE_F2 - 1;
@@ -7638,6 +7688,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-anchor-f4-bar",
         start: ANCHOR_F4 + 1,
+        end: POINT_MARKS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-palette",
+        start: POINT_MARKS,
+        end: POINT_MARKS_CARET,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-palette-caret",
+        start: POINT_MARKS_CARET,
         end: POINT_MOUSE,
         core: 1,
         setup: &[],

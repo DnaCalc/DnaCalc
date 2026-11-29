@@ -22,6 +22,7 @@ mod axis_resize;
 mod fill_handle;
 mod objects;
 mod point_edge;
+mod point_marks;
 mod range_drag;
 mod trace;
 
@@ -1257,7 +1258,7 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist) {
 
 fn formula_bar_pointing(
     session: Session,
-    mounted_editor: StoredValue<Option<FormulaAssist>, LocalStorage>,
+    mounted_editor: RwSignal<Option<FormulaAssist>, LocalStorage>,
     point_viewport: StoredValue<Option<PointViewport>, LocalStorage>,
 ) -> FormulaAssist {
     let bridge = session.local::<dna_kit::formula_bar::FormulaBar>();
@@ -1271,7 +1272,7 @@ fn formula_bar_pointing(
         let selected = bridge.point_sheet()?;
         session.summary()?.sheets.into_iter().find(|sheet| sheet.sheet == selected).map(|sheet| sheet.name)
     });
-    let focused_cell = move || mounted_editor.get_value().filter(|cell| cell.has_focus());
+    let focused_cell = move || mounted_editor.get_untracked().filter(|cell| cell.has_focus());
     let grid = session.local::<autofit::GridElement>().0;
     bridge.set_sheet_picker(move |move_focus| {
         let cell = focused_cell();
@@ -1330,20 +1331,20 @@ fn formula_bar_pointing(
 
 #[derive(Clone, Copy)]
 struct PointFields {
-    cell: StoredValue<Option<FormulaAssist>, LocalStorage>,
+    cell: RwSignal<Option<FormulaAssist>, LocalStorage>,
     bar: Option<FormulaAssist>,
 }
 
 impl PointFields {
     fn pick(self, gesture: impl Fn(FormulaAssist) -> bool) -> bool {
-        self.cell.get_value().is_some_and(&gesture) || self.bar.is_some_and(gesture)
+        self.cell.get_untracked().is_some_and(&gesture) || self.bar.is_some_and(gesture)
     }
 }
 
 #[component]
 fn InlineCellEditor(
     session: Session,
-    mounted_editor: StoredValue<Option<FormulaAssist>, LocalStorage>,
+    mounted_editor: RwSignal<Option<FormulaAssist>, LocalStorage>,
 ) -> impl IntoView {
     let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
         session.edit_text(text);
@@ -1352,9 +1353,13 @@ fn InlineCellEditor(
     assist.use_part_keymap();
     assist.record_bound_edits();
     enable_worksheet_pointing(session, assist);
-    mounted_editor.set_value(Some(assist));
+    if let Some(draft) = untrack(|| session.edit()) {
+        let at = draft.initial_caret.map_or(draft.text.encode_utf16().count(), |at| at as usize);
+        assist.caret.set(at);
+    }
+    mounted_editor.set(Some(assist));
     on_cleanup(move || {
-        mounted_editor.try_set_value(None);
+        mounted_editor.try_set(None);
     });
     view! {
         <div class="dna-inline-editor" data-dna-editor="true"
@@ -1631,12 +1636,28 @@ fn worksheet(
             .filter(|draft| draft.surface == EditSurface::Cell)
             .map(|draft| draft.at)
     });
-    let mounted_editor = StoredValue::<Option<FormulaAssist>, LocalStorage>::new_local(None);
+    let mounted_editor = RwSignal::<Option<FormulaAssist>, LocalStorage>::new_local(None);
     let point_viewport = StoredValue::new_local(None);
     let point_fields = PointFields {
         cell: mounted_editor,
         bar: editable.then(|| formula_bar_pointing(session, mounted_editor, point_viewport)),
     };
+    let point_marks = Memo::new(move |_| {
+        let Some(bridge) = bridge else {
+            return Vec::new();
+        };
+        let caret = mounted_editor.get().map_or_else(|| {
+            let at = bridge.caret();
+            if let Some(bar) = point_fields.bar {
+                // A point command can move the field before the browser's select event.
+                bar.caret.track();
+                bar.selection().0
+            } else {
+                at
+            }
+        }, |editor| editor.caret.get());
+        point_marks::draft_marks(session, caret)
+    });
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
     let pointing_drag = RwSignal::new(false);
@@ -2046,6 +2067,7 @@ fn worksheet(
                                 }
                             >
                                 {entry}
+                                {move || point_marks.with(|marks| point_marks::cell_marks(key, marks))}
                                 {move || (fill_corner.get() == Some(key)).then(|| fill_handle::handle(session))}
                                 {move || fill_preview.get().filter(|target| contains_cell(&[target.area()], key)).map(|target| {
                                     let (class, marker) = match target {

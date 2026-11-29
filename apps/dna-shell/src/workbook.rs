@@ -763,6 +763,7 @@ pub fn workbook(
                         let _ = input.focus();
                         let end = input.value().encode_utf16().count() as u32;
                         let _ = input.set_selection_range(end, end);
+                        formula_bar.update_caret();
                     }
                 } else if let Some(stage) = stage_node.get_untracked() {
                     let _ = stage.focus();
@@ -912,8 +913,12 @@ pub fn workbook(
                     prop:readOnly=move || session.summary().is_some_and(|book| book.capabilities.read_only)
                     on:input=move |event| {
                         let field: leptos::web_sys::HtmlTextAreaElement = event_target(&event);
+                        formula_bar.update_caret();
                         session.edit_text(field.value());
-                    }/>
+                    }
+                    on:keyup=move |_| formula_bar.update_caret()
+                    on:click=move |_| formula_bar.update_caret()
+                    on:select=move |_| formula_bar.update_caret()/>
                 {move || session.edit().map(|draft| {
                     view! { <span class="dna-book-seam">{format!("Model change · {}", a1(draft.at))}</span> }
                 })}

@@ -12,6 +12,78 @@
 use calc_fml::assist::{Completion, Proposal};
 use calc_fml::syntax::{TextSpan, TokenKind, lex};
 
+use calc_fml::reference::{
+    ExternalBookRef, FormulaAnchor, NameDefinition, NameScope, ReferenceCatalog, ReferenceNotation,
+    SheetTarget, TableLookup, bind_references,
+};
+use calc_fml::syntax::parse_formula;
+use calc_func::value::{CellKey, SheetId, fold_workbook_name};
+use calc_skin::grid::{Area, Key, Sheet};
+
+struct ReferenceSheets<'a>(&'a [(Sheet, String)]);
+
+impl ReferenceCatalog for ReferenceSheets<'_> {
+    fn sheet_named(&self, name: &str) -> Option<SheetId> {
+        let sought = fold_workbook_name(name);
+        self.0.iter().find(|(_, label)| fold_workbook_name(label) == sought)
+            .map(|(sheet, _)| sheet.id())
+    }
+
+    fn defined_name(&self, _: &str, _: NameScope) -> NameDefinition {
+        NameDefinition::NotModelled
+    }
+
+    fn table(&self, _: &str) -> TableLookup {
+        TableLookup::NotModelled
+    }
+
+    fn table_containing(&self, _: CellKey) -> TableLookup {
+        TableLookup::NotModelled
+    }
+
+    fn sheet_span(&self, first: SheetId, last: SheetId) -> Option<Vec<SheetId>> {
+        let index = |target| self.0.iter().position(|(sheet, _)| sheet.id() == target);
+        let (first, last) = (index(first)?, index(last)?);
+        Some(self.0[first.min(last)..=first.max(last)].iter().map(|(sheet, _)| sheet.id()).collect())
+    }
+
+    fn unknown_calls_are_names(&self) -> bool { false }
+    fn workbook_name(&self) -> Option<&str> { None }
+    fn external_sheet(&self, _: &ExternalBookRef, _: &str) -> Option<SheetId> { None }
+    fn external_function_target(&self, _: &ExternalBookRef) -> Option<String> { None }
+}
+
+/// A directly placed grid reference in an authored draft, with its UTF-16 source span.
+pub fn draft_grid_references(
+    text: &str,
+    at: Key,
+    sheets: &[(Sheet, String)],
+) -> Vec<(TextSpan, Vec<Area>)> {
+    let Some(at) = at.cell().filter(|_| text.trim_start().starts_with('=')) else {
+        return Vec::new();
+    };
+    let anchor = FormulaAnchor::new(at);
+    let catalog = ReferenceSheets(sheets);
+    bind_references(&parse_formula(text), ReferenceNotation::A1, anchor, &catalog)
+        .into_iter()
+        .filter_map(|site| {
+            let operand = site.binding.ok()?;
+            let areas: Vec<_> = match operand.sheet {
+                SheetTarget::Span { first, last } => catalog.sheet_span(first, last)?
+                    .into_iter()
+                    .filter_map(|sheet| {
+                        let mut on_sheet = operand;
+                        on_sheet.sheet = SheetTarget::Sheet(sheet);
+                        on_sheet.instantiate(anchor).ok().map(Area::of)
+                    })
+                    .collect(),
+                _ => vec![Area::of(operand.instantiate(anchor).ok()?)],
+            };
+            (!areas.is_empty()).then_some((site.span, areas))
+        })
+        .collect()
+}
+
 pub use calc_skin::editor::{TextHistory, replace_text};
 
 /// Pure completion presentation stored by Calc's model through its open view-state registry.

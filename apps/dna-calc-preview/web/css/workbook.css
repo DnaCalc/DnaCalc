@@ -101,6 +101,58 @@
 }
 .dna-sheet-chart img { display: block; width: 100%; height: 100%; pointer-events: none; }
 
+.dna-formula-reference {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    color: var(--dna-reference-ink, var(--dna-accent-ink));
+    border: 0 solid currentColor;
+    box-sizing: border-box;
+    z-index: 1;
+}
+.dna-formula-reference[data-slot="1"] {
+    --dna-reference-ink: var(--dna-petrol-500, var(--dna-prov-const));
+    border-style: dashed;
+}
+.dna-formula-reference[data-slot="2"] {
+    --dna-reference-ink: var(--dna-value-ink);
+    border-style: dotted;
+}
+.dna-formula-reference[data-slot="3"] {
+    --dna-reference-ink: var(--dna-reference-slate, #4a5d7a);
+    border-style: double;
+}
+.dna-formula-reference[data-slot="4"] {
+    --dna-reference-ink: var(--dna-reference-plum, #6e4775);
+    border-block-style: dashed;
+    border-inline-style: dotted;
+}
+.dna-formula-reference[data-active="true"] {
+    --dna-reference-ink: var(--dna-amber-ink, #8a5a00);
+    border-style: dashed;
+    z-index: 2;
+}
+.dna-formula-reference-top { border-block-start-width: 2px; }
+.dna-formula-reference-bottom { border-block-end-width: 2px; }
+.dna-formula-reference-start { border-inline-start-width: 2px; }
+.dna-formula-reference-end { border-inline-end-width: 2px; }
+.dna-formula-reference[data-label]::after {
+    content: attr(data-label);
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 1px;
+    background: var(--dna-paper);
+    line-height: 1;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+[data-dna-theme="cockpit-dark"] {
+    --dna-reference-slate: #a8bedf;
+    --dna-reference-plum: #d6a8de;
+    --dna-amber-ink: #ffd04d;
+}
+
 .dna-sheet-traces { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .dna-sheet-trace-arrow {
     position: absolute;

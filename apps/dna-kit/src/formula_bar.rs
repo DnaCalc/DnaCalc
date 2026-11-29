@@ -15,6 +15,7 @@ pub struct FormulaBar {
     point_key: StoredValue<Option<PointKey>, LocalStorage>,
     sheet_picker: StoredValue<Option<SheetPicker>, LocalStorage>,
     point_sheet: RwSignal<Option<Sheet>>,
+    caret: RwSignal<usize>,
 }
 
 impl Default for FormulaBar {
@@ -24,11 +25,24 @@ impl Default for FormulaBar {
             point_key: StoredValue::new_local(None),
             sheet_picker: StoredValue::new_local(None),
             point_sheet: RwSignal::new(None),
+            caret: RwSignal::new(0),
         }
     }
 }
 
 impl FormulaBar {
+    pub fn caret(self) -> usize {
+        self.caret.get()
+    }
+
+    pub fn update_caret(self) {
+        if let Some(at) = self.field.get_untracked()
+            .and_then(|field| field.selection_start().ok().flatten())
+        {
+            self.caret.set(at as usize);
+        }
+    }
+
     pub fn set_point_key(self, point: impl Fn(&KeyInput) -> bool + 'static) {
         self.point_key.set_value(Some(Rc::new(point)));
     }
