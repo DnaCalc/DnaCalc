@@ -83,6 +83,10 @@ fn worksheet_metrics(geometry: &WorksheetGeometry) -> GridMetrics {
     }))
 }
 
+fn worksheet_display_zoom(zoom: u16) -> f64 {
+    if zoom == 0 { 1.0 } else { f64::from(zoom) / 100.0 }
+}
+
 fn column_display_scale(show_formulas: bool) -> f64 {
     if show_formulas { 2.0 } else { 1.0 }
 }
@@ -1452,7 +1456,7 @@ fn worksheet(
                 let window = window.body;
                 let hide_gridlines = geometry.as_ref().is_some_and(|g| g.show_grid_lines == Some(false));
                 let show_formulas = geometry.as_ref().is_some_and(|g| g.show_formulas);
-                let layout = geometry.as_ref().map(|g| worksheet_metrics(g).scaled(f64::from(g.zoom) / 100.))
+                let layout = geometry.as_ref().map(|g| worksheet_metrics(g).scaled(worksheet_display_zoom(g.zoom)))
                     .unwrap_or_default();
                 let column_scale = column_display_scale(show_formulas);
                 let column_width = |column| layout.width(column) * column_scale;

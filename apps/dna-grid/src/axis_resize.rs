@@ -34,7 +34,7 @@ impl Drag {
             (0.0, 0.0)
         } else if self.rows {
             let points = (pixels * 0.75).min(409.0);
-            (points, (points / 0.75).floor())
+            (points, (points / 0.75).floor() * self.scale)
         } else {
             let chars = ((pixels - 5.0) / 7.0).clamp(1.0, 255.0);
             (chars, (chars * 7.0 + 5.0).round() * self.scale)
@@ -74,10 +74,12 @@ pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u3
     } else {
         bounds.width()
     };
-    let scale = if !rows && let Live::Ready(answer) = session.worksheet_geometry() {
-        super::column_display_scale(answer.body.show_formulas)
-    } else {
-        1.0
+    let scale = match session.worksheet_geometry() {
+        Live::Ready(answer) => {
+            let zoom = super::worksheet_display_zoom(answer.body.zoom);
+            if rows { zoom } else { zoom * super::column_display_scale(answer.body.show_formulas) }
+        }
+        _ => 1.0,
     };
     let cursor = (event.client_x(), event.client_y());
     let pointer = event.pointer_id();

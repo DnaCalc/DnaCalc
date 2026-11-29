@@ -4687,6 +4687,82 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the heading drag keeps model revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic dragging a column divider follows the pointer at 150 percent worksheet zoom",
+        actions: &[
+            Action::WritePlainSession("AxisZoom.xlsx", "A1+A2"),
+            Action::ViewDownloadFixtureFor("AxisZoom.xlsx", r#"<sheetViews><sheetView zoomScale="150" workbookViewId="0"/></sheetViews>"#),
+            Action::UploadDownloadTo("view.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "view.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North region totals"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North region totals")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}how"),
+            Action::Wait(Check::Rendered("[data-dialog='column-width'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("measure the authored column before dragging", r#"(() => {
+                window.axisZoomSize = document.querySelector('[data-cell=B2]')?.getBoundingClientRect().width;
+                return window.axisZoomSize > 30 && __dnaProbe().stamp.model === 2;
+            })()"#)),
+            Action::Click("[data-cell=C3]"),
+            Action::ResizeHeader("[data-axis='column'][data-band='2']", false, 30, false),
+            Action::Wait(Check::Js("one edit changes the displayed width by 30 pixels at 150 percent", r#"(() => {
+                const size = document.querySelector('[data-cell=B2]')?.getBoundingClientRect().width;
+                return Math.abs(size - window.axisZoomSize - 30) <= 1 && __dnaProbe().stamp.model === 3;
+            })()"#)),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Value("name-box", "C3"),
+            Check::Text("[data-cell=B2]", "North region totals"),
+            Check::Js("Undo restores the original displayed width", r#"(() => {
+                const size = document.querySelector('[data-cell=B2]')?.getBoundingClientRect().width;
+                return Math.abs(size - window.axisZoomSize) <= 1 && __dnaProbe().stamp.model === 4;
+            })()"#),
+        ],
+    },
+    Case {
+        name: "Classic dragging a row divider follows the pointer at 150 percent worksheet zoom",
+        actions: &[
+            Action::WritePlainSession("AxisZoom.xlsx", "A1+A2"),
+            Action::ViewDownloadFixtureFor("AxisZoom.xlsx", r#"<sheetViews><sheetView zoomScale="150" workbookViewId="0"/></sheetViews>"#),
+            Action::UploadDownloadTo("view.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "view.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North region totals"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North region totals")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hoh"),
+            Action::Wait(Check::Rendered("[data-dialog='row-height'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "16"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("measure the authored row before dragging", r#"(() => {
+                window.axisZoomSize = document.querySelector('[data-cell=B2]')?.getBoundingClientRect().height;
+                return window.axisZoomSize > 30 && __dnaProbe().stamp.model === 2;
+            })()"#)),
+            Action::Click("[data-cell=C3]"),
+            Action::ResizeHeader("[data-axis='row'][data-band='2']", true, 30, false),
+            Action::Wait(Check::Js("one edit changes the displayed height by 30 pixels at 150 percent", r#"(() => {
+                const size = document.querySelector('[data-cell=B2]')?.getBoundingClientRect().height;
+                return Math.abs(size - window.axisZoomSize - 30) <= 1 && __dnaProbe().stamp.model === 3;
+            })()"#)),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Value("name-box", "C3"),
+            Check::Text("[data-cell=B2]", "North region totals"),
+            Check::Js("Undo restores the original displayed height", r#"(() => {
+                const size = document.querySelector('[data-cell=B2]')?.getBoundingClientRect().height;
+                return Math.abs(size - window.axisZoomSize) <= 1 && __dnaProbe().stamp.model === 4;
+            })()"#),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5614,7 +5690,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const HEADING_DRAG_ROWS: usize = DIALOGS - 1;
+const ZOOM_ROW_RESIZE: usize = DIALOGS - 1;
+const ZOOM_COL_RESIZE: usize = ZOOM_ROW_RESIZE - 1;
+const HEADING_DRAG_ROWS: usize = ZOOM_COL_RESIZE - 1;
 const HEADING_DRAG_COLUMNS: usize = HEADING_DRAG_ROWS - 1;
 const POINT_ENTER_KEYS: usize = HEADING_DRAG_COLUMNS - 1;
 const POINT_ENTER_HEADING: usize = POINT_ENTER_KEYS - 1;
@@ -6667,6 +6745,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-heading-drag",
         start: HEADING_DRAG_COLUMNS,
+        end: ZOOM_COL_RESIZE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-zoom-column-resize",
+        start: ZOOM_COL_RESIZE,
+        end: ZOOM_ROW_RESIZE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-zoom-row-resize",
+        start: ZOOM_ROW_RESIZE,
         end: DIALOGS,
         core: 1,
         setup: &[],
