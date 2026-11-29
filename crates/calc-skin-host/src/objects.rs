@@ -170,6 +170,9 @@ fn drawing(
             .frame_place(sheet.id(), &shape.anchor, shape.edit_as.as_deref())
             .map(frame),
         hidden: shape.hidden,
+        rotation: shape.rotation,
+        flip_horizontal: shape.flip_horizontal,
+        flip_vertical: shape.flip_vertical,
         geometry: shape.geometry.clone(),
         text: shape.text.clone(),
         picture,

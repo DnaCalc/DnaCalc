@@ -5010,6 +5010,53 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic displays an authored cropped PNG and selects it as a worksheet object",
+        actions: &[
+            Action::Window(1280, 1000),
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "pictures-paint.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Js("the cropped raster is loaded and clipped in its own frame",
+                "(() => {const p=document.querySelector(\"[data-worksheet-picture='Pic PNG crop']\"); const i=p?.querySelector('img'); return i?.naturalWidth > 0 && i.offsetWidth > p.clientWidth && i.offsetHeight > p.clientHeight;})()")),
+            Action::Click("[data-worksheet-picture='Pic PNG crop']"),
+            Action::Wait(Check::Attr("[data-worksheet-picture='Pic PNG crop']", "aria-pressed", "true")),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "C3"),
+            Check::Attr("[data-worksheet-picture='Pic PNG crop']", "aria-pressed", "false"),
+            Check::Js("worksheet pictures select without writing cells", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Tab traverses retained pictures in Object mode",
+        actions: &[
+            Action::Window(1280, 1000),
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "pictures-paint.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Rendered("[data-worksheet-picture='Pic PNG']", true)),
+            Action::Keys("grid", "\u{e009}\u{e00a}5\u{e000}"),
+            Action::Wait(Check::Attr("[data-worksheet-picture='Pic PNG']", "aria-pressed", "true")),
+            Action::Keys("grid", "\u{e004}"),
+            Action::Wait(Check::Attr("[data-worksheet-picture='Pic JPEG']", "aria-pressed", "true")),
+            Action::Keys("grid", "\u{e008}\u{e004}\u{e000}"),
+            Action::Wait(Check::Attr("[data-worksheet-picture='Pic PNG']", "aria-pressed", "true")),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "C3"),
+            Check::Count("[data-worksheet-picture][aria-pressed='true']", 0),
+            Check::Js("object keyboard selection leaves the workbook revision unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic clips a worksheet chart across all four frozen panes when scrolling",
         actions: &[
             Action::Window(960, 660),
@@ -6994,7 +7041,9 @@ const HANDLE_FORMULA: usize = HANDLE_SERIES - 1;
 const MERGED_ENTER: usize = HANDLE_FORMULA - 1;
 const MERGED_TAB: usize = MERGED_ENTER - 1;
 const FROZEN_CHART: usize = MERGED_TAB - 1;
-const OBJECT_ENTRY: usize = FROZEN_CHART - 1;
+const OBJECT_PICTURE_TAB: usize = FROZEN_CHART - 1;
+const OBJECT_PICTURE: usize = OBJECT_PICTURE_TAB - 1;
+const OBJECT_ENTRY: usize = OBJECT_PICTURE - 1;
 const OBJECT_MULTI: usize = OBJECT_ENTRY - 1;
 const OBJECT_ALL: usize = OBJECT_MULTI - 1;
 const OBJECT_TAB: usize = OBJECT_ALL - 1;
@@ -8136,6 +8185,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-object-entry",
         start: OBJECT_ENTRY,
+        end: OBJECT_PICTURE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-object-picture",
+        start: OBJECT_PICTURE,
+        end: OBJECT_PICTURE_TAB,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-object-picture-tab",
+        start: OBJECT_PICTURE_TAB,
         end: FROZEN_CHART,
         core: 1,
         setup: &[],

@@ -110,6 +110,13 @@ pub struct DrawingObject {
     pub kind: DrawingKind,
     pub frame: Option<ObjectFrame>,
     pub hidden: bool,
+    /// The retained drawing rotation in 60,000ths of a degree.
+    #[serde(default)]
+    pub rotation: i64,
+    #[serde(default)]
+    pub flip_horizontal: bool,
+    #[serde(default)]
+    pub flip_vertical: bool,
     pub geometry: Option<String>,
     pub text: Option<Vec<String>>,
     pub picture: Option<PictureObject>,

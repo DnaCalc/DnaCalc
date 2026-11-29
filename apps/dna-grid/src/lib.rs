@@ -853,23 +853,23 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             select_heading(session, &invocation.args)
         })
         .when("mode:ready"),
-        ViewCommand::new(view, "grid.select-object", "Select Worksheet Chart", &[], move |invocation| {
+        ViewCommand::new(view, "grid.select-object", "Select Worksheet Object", &[], move |invocation| {
             objects::select(session, invocation)
         })
         .when("!editing"),
-        ViewCommand::new(view, "grid.first-object", "Select First Worksheet Chart", &["Ctrl+Alt+5"], move |_| {
+        ViewCommand::new(view, "grid.first-object", "Select First Worksheet Object", &["Ctrl+Alt+5"], move |_| {
             objects::traverse(session, objects::Traversal::First)
         })
         .when("mode:ready"),
-        ViewCommand::new(view, "grid.next-object", "Select Next Worksheet Chart", &["Tab"], move |_| {
+        ViewCommand::new(view, "grid.next-object", "Select Next Worksheet Object", &["Tab"], move |_| {
             objects::traverse(session, objects::Traversal::Next)
         })
         .when("mode:object"),
-        ViewCommand::new(view, "grid.previous-object", "Select Previous Worksheet Chart", &["Shift+Tab"], move |_| {
+        ViewCommand::new(view, "grid.previous-object", "Select Previous Worksheet Object", &["Shift+Tab"], move |_| {
             objects::traverse(session, objects::Traversal::Previous)
         })
         .when("mode:object"),
-        ViewCommand::new(view, "grid.select-all-objects", "Select All Worksheet Charts", &["Ctrl+a"], move |_| {
+        ViewCommand::new(view, "grid.select-all-objects", "Select All Worksheet Objects", &["Ctrl+a"], move |_| {
             objects::traverse(session, objects::Traversal::All)
         })
         .when("mode:object"),
@@ -2139,7 +2139,7 @@ fn worksheet(
                         let watch = worksheet_objects?;
                         let query = Some(query::Objects { sheet: Sheet(first.0, first.1) });
                         match watch.at(query) {
-                            Live::Ready(answer) if !answer.body.charts.is_empty() => {
+                            Live::Ready(answer) if !answer.body.charts.is_empty() || !answer.body.drawings.is_empty() => {
                                 let viewport = objects::Viewport {
                                     page: Area(first, last),
                                     layout: &chart_layout,
@@ -2148,7 +2148,7 @@ fn worksheet(
                                     frozen_columns,
                                     scroll: chart_scroll,
                                 };
-                                Some(objects::layer(session, focus, viewport, answer.body.charts))
+                                Some(objects::layer(session, focus, viewport, answer.body))
                             }
                             _ => None,
                         }

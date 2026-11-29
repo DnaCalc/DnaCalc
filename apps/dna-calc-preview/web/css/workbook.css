@@ -86,8 +86,8 @@
 }
 .dna-sheet table { table-layout: fixed; border-spacing: 0; border-collapse: separate; user-select: none; }
 .dna-sheet-content { position: relative; inline-size: max-content; min-inline-size: 100%; }
-.dna-sheet-charts { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
-.dna-sheet-chart {
+.dna-sheet-objects { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
+.dna-sheet-object {
     position: absolute;
     display: block;
     padding: 0;
@@ -95,11 +95,12 @@
     background: var(--dna-paper);
     pointer-events: auto;
 }
-.dna-sheet-chart[aria-pressed="true"] {
+.dna-sheet-object[aria-pressed="true"] {
     outline: 2px solid var(--dna-accent-ink);
     outline-offset: -2px;
 }
-.dna-sheet-chart img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.dna-sheet-picture { overflow: hidden; background: transparent; }
+.dna-sheet-object img { display: block; position: absolute; max-width: none; max-height: none; pointer-events: none; }
 
 .dna-formula-reference {
     position: absolute;

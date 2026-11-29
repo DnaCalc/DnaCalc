@@ -1,8 +1,8 @@
-//! Worksheet chart frames taken from the workbook's object query.
+//! Worksheet frames taken from the workbook's object query.
 
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::metrics::GridMetrics;
-use calc_skin::{ChartObject, ObjectCorner, ObjectFrame, Selection, SourceRef, query};
+use calc_skin::{DrawingKind, ObjectCorner, ObjectFrame, Selection, SourceRef, WorksheetObjects, query};
 use dna_kit::{InputMode, Invocation, Session, commands::CommandId};
 use leptos::prelude::*;
 use std::collections::BTreeSet;
@@ -14,12 +14,12 @@ pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), St
     let (target, toggle): (SourceRef, bool) = serde_json::from_value::<SourceRef>(invocation.args.clone())
         .map(|target| (target, false))
         .or_else(|_| serde_json::from_value(invocation.args.clone()))
-        .map_err(|_| "Choose a worksheet chart.")?;
+        .map_err(|_| "Choose a worksheet object.")?;
     let SourceRef::Object { sheet, name } = target else {
-        return Err("Choose a worksheet chart.".into());
+        return Err("Choose a worksheet object.".into());
     };
     let active = session.active().filter(|at| Sheet(at.0, at.1) == sheet)
-        .ok_or("Open the chart's worksheet first.")?;
+        .ok_or("Open the object's worksheet first.")?;
     let mut names = session.selection()
         .and_then(|current| {
             let (owner, names) = current.target.object_names()?;
@@ -65,7 +65,7 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
     let selection = session.selection().ok_or("Select a worksheet cell first.")?;
     let active = selection.active.ok_or("Select a worksheet cell first.")?;
     let sheet = Sheet(active.0, active.1);
-    let stamp = session.stamp().ok_or("Open the chart's workbook first.")?;
+    let stamp = session.stamp().ok_or("Open the object's workbook first.")?;
     let view = session.view();
     session.ask_once(query::Objects { sheet }, move |answer| {
         if session.view() != view
@@ -89,11 +89,11 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
         }
         match answer {
             Ok(answer) => {
-                let charts = answer.body.charts;
+                let objects = paintable(answer.body, sheet);
                 let target = match direction {
-                    Traversal::First => charts.first().map(|chart| chart.source.clone()),
+                    Traversal::First => objects.first().map(|object| object.source.clone()),
                     Traversal::All => {
-                        let names: Vec<_> = charts.iter().filter_map(|chart| match &chart.source {
+                        let names: Vec<_> = objects.iter().filter_map(|object| match &object.source {
                             SourceRef::Object { sheet: owner, name } if *owner == sheet => Some(name.clone()),
                             _ => None,
                         }).collect();
@@ -101,12 +101,12 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
                     }
                     Traversal::Next | Traversal::Previous => current.target.object_names()
                         .and_then(|(_, names)| names.last())
-                        .and_then(|last| charts.iter().position(|chart| {
-                            matches!(&chart.source, SourceRef::Object { name, .. } if name == last)
+                        .and_then(|last| objects.iter().position(|object| {
+                            matches!(&object.source, SourceRef::Object { name, .. } if name == last)
                         }))
                         .map(|index| {
-                            let step = if matches!(direction, Traversal::Next) { 1 } else { charts.len() - 1 };
-                            charts[(index + step) % charts.len()].source.clone()
+                            let step = if matches!(direction, Traversal::Next) { 1 } else { objects.len() - 1 };
+                            objects[(index + step) % objects.len()].source.clone()
                         }),
                 };
                 if let Some(target) = target {
@@ -143,6 +143,112 @@ fn frame(rectangle: ObjectFrame, layout: &GridMetrics, column_scale: f64) -> (f6
             let scale = layout.scale;
             (x * scale, y * scale, width * scale, height * scale)
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PictureStyle {
+    crop: [i64; 4],
+    degrees: f64,
+    flip_horizontal: bool,
+    flip_vertical: bool,
+}
+
+struct PaintedObject {
+    source: SourceRef,
+    bounds: ObjectFrame,
+    description: String,
+    title: String,
+    url: String,
+    picture: Option<PictureStyle>,
+}
+
+fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
+    objects.charts.into_iter().map(|chart| {
+        let title = if chart.image.uses_saved_values {
+            format!("{}. Uses saved chart data", chart.image.label)
+        } else {
+            chart.image.label.clone()
+        };
+        PaintedObject {
+            source: chart.source,
+            bounds: chart.frame,
+            description: chart.image.label,
+            title,
+            url: chart.image.data_url,
+            picture: None,
+        }
+    }).chain(objects.drawings.into_iter().filter_map(|shape| {
+        if shape.hidden || shape.kind != DrawingKind::Picture {
+            return None;
+        }
+        let data = shape.picture?;
+        let description = data.description.filter(|text| !text.is_empty())
+            .unwrap_or_else(|| shape.name.clone());
+        Some(PaintedObject {
+            source: SourceRef::Object { sheet, name: shape.name.clone() },
+            bounds: shape.frame?,
+            description,
+            title: shape.name,
+            url: data.data_url?,
+            picture: Some(PictureStyle {
+                crop: data.crop,
+                degrees: shape.rotation as f64 / 60_000.0,
+                flip_horizontal: shape.flip_horizontal,
+                flip_vertical: shape.flip_vertical,
+            }),
+        })
+    })).collect()
+}
+
+#[derive(Clone, Copy)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl Rect {
+    fn centered(self, width: f64, height: f64) -> Self {
+        Self {
+            x: self.x + (self.width - width) * 0.5,
+            y: self.y + (self.height - height) * 0.5,
+            width,
+            height,
+        }
+    }
+
+    fn unturned(self, degrees: f64) -> Self {
+        if (45.0..135.0).contains(&degrees.rem_euclid(180.0)) {
+            self.centered(self.height, self.width)
+        } else {
+            self
+        }
+    }
+
+    fn turned_extent(self, degrees: f64) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        self.centered(
+            self.width * cos.abs() + self.height * sin.abs(),
+            self.width * sin.abs() + self.height * cos.abs(),
+        )
+    }
+}
+
+impl PictureStyle {
+    fn transform(self) -> String {
+        let horizontal = if self.flip_horizontal { -1 } else { 1 };
+        let vertical = if self.flip_vertical { -1 } else { 1 };
+        format!("rotate({}deg) scale({horizontal},{vertical})", self.degrees)
+    }
+
+    fn crop_box(self) -> [String; 4] {
+        let [left, top, right, bottom] = self.crop.map(|unit| unit as f64 / 100_000.0);
+        let width = (1.0 - left - right).max(0.001);
+        let height = (1.0 - top - bottom).max(0.001);
+        [-left / width, -top / height, 1.0 / width, 1.0 / height]
+            .map(|part| format!("{}%", 100.0 * part))
     }
 }
 
@@ -198,16 +304,21 @@ pub(super) fn layer(
     session: Session,
     focus: NodeRef<leptos::html::Div>,
     viewport: Viewport<'_>,
-    charts: Vec<ChartObject>,
+    objects: WorksheetObjects,
 ) -> AnyView {
     let Viewport { page: Area(first, last), layout, column_scale, frozen_rows, frozen_columns, scroll } = viewport;
     let columns = pane_axes(first.3, last.3, frozen_columns, layout.header_w,
         |index| layout.col_start(index) * column_scale);
     let rows = pane_axes(first.2, last.2, frozen_rows, layout.header_h, |index| layout.row_start(index));
-    let charts: Vec<_> = charts.into_iter().filter_map(|chart| {
-        let bounds @ (x, y, width, height) = frame(chart.frame, layout, column_scale);
-        ([x, y, width, height].iter().all(|value| value.is_finite())
-            && width > 0.0 && height > 0.0).then_some((chart, bounds))
+    let objects: Vec<_> = paintable(objects, Sheet(first.0, first.1)).into_iter().filter_map(|object| {
+        let (x, y, width, height) = frame(object.bounds, layout, column_scale);
+        if ![x, y, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 || height <= 0.0 {
+            return None;
+        }
+        let anchor = Rect { x, y, width, height };
+        let degrees = object.picture.map_or(0.0, |picture| picture.degrees);
+        let placed = anchor.unturned(degrees);
+        Some((object, placed, placed.turned_extent(degrees)))
     }).collect();
     let mut named = BTreeSet::new();
     let mut panes = Vec::new();
@@ -219,26 +330,30 @@ pub(super) fn layer(
                 (false, true) => "left",
                 (false, false) => "body",
             };
-            let fragments: Vec<_> = charts.iter().filter_map(|(chart, bounds)| {
-                let (x, y, width, height) = *bounds;
-                let SourceRef::Object { sheet, name } = &chart.source else { return None };
+            let fragments: Vec<_> = objects.iter().filter_map(|(object, placed, outline)| {
+                let SourceRef::Object { sheet, name } = &object.source else { return None };
                 let (sheet, selected) = (*sheet, name.clone());
-                let left = x - column.origin;
-                let top = y - row.origin;
-                if left >= column.extent || top >= row.extent || left + width <= 0.0 || top + height <= 0.0 {
+                let visual_left = outline.x - column.origin;
+                let visual_top = outline.y - row.origin;
+                if visual_left >= column.extent || visual_top >= row.extent
+                    || visual_left + outline.width <= 0.0 || visual_top + outline.height <= 0.0
+                {
                     return None;
                 }
-                // A chart remains one keyboard and screen reader target across clipped panes.
+                // An object remains one keyboard and screen reader target across clipped panes.
                 let primary = named.insert(name.clone());
-                let target = chart.source.clone();
-                let label = chart.image.label.clone();
-                let title = if chart.image.uses_saved_values {
-                    format!("{label}. Uses saved chart data")
-                } else {
-                    label.clone()
-                };
+                let target = object.source.clone();
+                let title = object.title.clone();
+                let is_picture = object.picture.is_some();
+                let (left, top) = (placed.x - column.origin, placed.y - row.origin);
+                let (width, height) = (placed.width, placed.height);
+                let transform = object.picture.map(PictureStyle::transform);
+                let [image_left, image_top, image_width, image_height] = object.picture
+                    .map(PictureStyle::crop_box).unwrap_or_else(|| ["0%", "0%", "100%", "100%"].map(String::from));
                 Some(view! {
-                    <button type="button" class="dna-sheet-chart" data-worksheet-chart=name.clone() title=title
+                    <button type="button" class="dna-sheet-object" class:dna-sheet-picture=is_picture
+                        data-worksheet-chart=(!is_picture).then_some(name.clone())
+                        data-worksheet-picture=is_picture.then_some(name.clone()) title=title
                         aria-hidden=(!primary).then_some("true") tabindex=(!primary).then_some("-1")
                         aria-pressed=move || session.selection().is_some_and(|selection| {
                             selection.target.object_names()
@@ -246,7 +361,7 @@ pub(super) fn layer(
                         }).to_string()
                         style:left=move || pixels(left - column.scroll(scroll.get().0))
                         style:top=move || pixels(top - row.scroll(scroll.get().1))
-                        style:width=pixels(width) style:height=pixels(height)
+                        style:width=pixels(width) style:height=pixels(height) style:transform=transform
                         on:click=move |event: leptos::ev::MouseEvent| {
                             if session.run(&Invocation {
                                 command: CommandId::new("grid.select-object"),
@@ -255,7 +370,8 @@ pub(super) fn layer(
                                 let _ = grid.focus();
                             }
                         }>
-                        <img src=chart.image.data_url.clone() alt=label draggable="false"/>
+                        <img src=object.url.clone() alt=object.description.clone() draggable="false"
+                            style:left=image_left style:top=image_top style:width=image_width style:height=image_height/>
                     </button>
                 })
             }).collect();
@@ -263,7 +379,7 @@ pub(super) fn layer(
                 continue;
             }
             panes.push(view! {
-                <div class="dna-sheet-charts" data-object-pane=pane
+                <div class="dna-sheet-objects" data-object-pane=pane
                     style:left=move || pixels(column.offset + f64::from(scroll.get().0))
                     style:top=move || pixels(row.offset + f64::from(scroll.get().1))
                     style:width=move || pixels((column.extent - column.scroll(scroll.get().0)).max(0.0))

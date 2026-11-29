@@ -121,11 +121,14 @@ impl State {
         self.session.host().skin_stamp()
     }
 
-    fn has_charts(&self, sheet: Sheet, names: &[String]) -> bool {
-        let charts = self.session.host().model().definitions().charts(sheet.id());
+    fn has_objects(&self, sheet: Sheet, names: &[String]) -> bool {
+        let host = self.session.host();
+        let charts = host.model().definitions().charts(sheet.id());
+        let shapes = host.shapes(sheet.id());
         let mut seen = BTreeSet::new();
         !names.is_empty() && names.iter().all(|name| {
-            seen.insert(name) && charts.iter().any(|chart| chart.name == *name)
+            seen.insert(name) && (charts.iter().any(|chart| chart.name == *name)
+                || shapes.iter().any(|shape| shape.name == *name && !shape.hidden))
         })
     }
 
@@ -157,7 +160,7 @@ impl State {
         let revision = self.stamp().model;
         if revision != before.model {
             if self.object_selection.as_ref().and_then(SourceRef::object_names)
-                .is_some_and(|(sheet, names)| !self.has_charts(sheet, names))
+                .is_some_and(|(sheet, names)| !self.has_objects(sheet, names))
             {
                 self.update_selection(SelectionCause::History);
             }
@@ -621,16 +624,16 @@ impl Connection {
         let objects = target.object_names();
         let (areas, active) = if let Some((owner, names)) = objects {
             let sheet = query::checked_sheet(state.session.host(), owner)?;
-            if !state.has_charts(owner, names)
+            if !state.has_objects(owner, names)
                 || matches!(target, SourceRef::Objects { .. }) && names.len() < 2
             {
-                return Err(invalid("Choose available worksheet charts"));
+                return Err(invalid("Choose available worksheet objects"));
             }
             let cell = active.map(cell).transpose()?
                 .or_else(|| state.selection.active.filter(|cell| cell.sheet() == sheet))
                 .unwrap_or_else(|| CellKey::new(sheet, 1, 1).expect("A1 is in every worksheet"));
             if cell.sheet() != sheet {
-                return Err(invalid("The active cell is outside the chart's worksheet"));
+                return Err(invalid("The active cell is outside the object's worksheet"));
             }
             let areas = if state.selection.active == Some(cell) && !state.selection.areas.is_empty() {
                 state.selection.areas.clone()
