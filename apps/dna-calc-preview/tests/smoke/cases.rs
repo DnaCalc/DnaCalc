@@ -3281,6 +3281,63 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Scroll Lock pans with arrows and page keys while the active cell stays put",
+        actions: &[
+            Action::Window(960, 660),
+            Action::Wait(Check::Rendered("[data-cell=B4]", true)),
+            Action::Click("[data-cell=B4]"),
+            Action::Wait(Check::Js("capture the worksheet body origin", CLASSIC_VIEWPORT_POINT)),
+            // The WebDriver keyboard table has no Scroll Lock key.
+            Action::Wait(Check::Js("send the Scroll Lock key to the focused worksheet", r#"
+                (() => {
+                    const grid = document.querySelector('[data-dnacalc=grid]');
+                    if (!grid || grid !== document.activeElement) return false;
+                    grid.dispatchEvent(new KeyboardEvent('keydown', {
+                        key: 'ScrollLock', code: 'ScrollLock', bubbles: true, cancelable: true,
+                    }));
+                    return true;
+                })()
+            "#)),
+            Action::Wait(Check::Text("scroll-lock", "SCRL")),
+            Action::Keys("grid", "\u{e015}\u{e015}\u{e015}"),
+            Action::Wait(Check::Js("the three arrows scroll without changing B4", r#"
+                (() => {
+                    const point = window.pagePoint();
+                    return point && point.y > window.pageOrigin.y
+                        && point.x === window.pageOrigin.x && __dnaProbe().active[2] === 4
+                        && __dnaProbe().active[3] === 2;
+                })()
+            "#)),
+            Action::Wait(Check::Js("record the viewport after three arrows", "!!(window.lockedOrigin = window.pagePoint())")),
+            Action::Keys("grid", "\u{e00f}"),
+            Action::Wait(Check::Js("PageDown scrolls one body height and keeps B4", r#"
+                (() => {
+                    const point = window.pagePoint();
+                    return point && Math.abs(point.y - window.lockedOrigin.y - window.lockedOrigin.h) <= 2
+                        && __dnaProbe().active[2] === 4 && __dnaProbe().active[3] === 2;
+                })()
+            "#)),
+            Action::Keys("grid", "\u{e00e}"),
+            Action::Wait(Check::Js("PageUp restores the locked viewport", "window.pagePoint()?.y === window.lockedOrigin.y")),
+            Action::Wait(Check::Js("release Scroll Lock", r#"
+                (() => {
+                    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+                        key: 'ScrollLock', code: 'ScrollLock', bubbles: true, cancelable: true,
+                    }));
+                    return true;
+                })()
+            "#)),
+            Action::Wait(Check::Absent("scroll-lock")),
+            Action::Keys("grid", "\u{e014}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "C4"),
+            Check::Text("mode", "Ready"),
+            Check::Focused("grid"),
+            Check::Js("Scroll Lock and its navigation leave the model revision at zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic Point mode inserts a cell or a dragged range without moving the edit cell",
         actions: &[
             Action::Click("[data-cell=A1]"),
@@ -7338,7 +7395,8 @@ const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
-const VIEWPORT_FROZEN_KEYS: usize = POINT_MOUSE - 1;
+const SCROLL_LOCK_KEYS: usize = POINT_MOUSE - 1;
+const VIEWPORT_FROZEN_KEYS: usize = SCROLL_LOCK_KEYS - 1;
 const VIEWPORT_PAGE_KEYS: usize = VIEWPORT_FROZEN_KEYS - 1;
 const POINT_MARKS_CARET: usize = VIEWPORT_PAGE_KEYS - 1;
 const POINT_MARKS: usize = POINT_MARKS_CARET - 1;
@@ -7997,6 +8055,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-viewport-frozen-page-keys",
         start: VIEWPORT_FROZEN_KEYS,
+        end: SCROLL_LOCK_KEYS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-scroll-lock-navigation",
+        start: SCROLL_LOCK_KEYS,
         end: POINT_MOUSE,
         core: 1,
         setup: &[],

@@ -1,7 +1,7 @@
 //! Worksheet paging uses the visible body of the worksheet, beyond its pinned headings and panes.
 use calc_skin::{
     WorkbookId, WorksheetGeometry,
-    grid::{Area, Key},
+    grid::{Area, Direction, Key},
     metrics::{GridMetrics, Sizes},
 };
 use dna_kit::{Live, Session, ViewCommand};
@@ -10,11 +10,25 @@ use leptos::{
     web_sys::HtmlElement,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 struct Page {
     workbook: WorkbookId,
     area: Area,
-    scroll: (i32, i32),
+    scroll: (f64, f64),
+    stationary: Option<Key>,
+}
+
+impl Page {
+    fn painted_scroll(self) -> (i32, i32) {
+        (self.scroll.0.round() as i32, self.scroll.1.round() as i32)
+    }
+
+    fn apply(self, grid: &HtmlElement) {
+        align_pinned_rows(grid);
+        let (left, top) = self.painted_scroll();
+        grid.set_scroll_left(left);
+        grid.set_scroll_top(top);
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -30,9 +44,10 @@ pub(super) fn projected(session: Session, at: Key) -> Area {
             session
                 .stamp()
                 .is_some_and(|stamp| stamp.workbook == page.workbook)
-                && at
-                    .cell()
-                    .is_some_and(|cell| page.area.area().is_some_and(|area| area.contains(cell)))
+                && (page.stationary == Some(at)
+                    || at.cell().is_some_and(|cell| {
+                        page.area.area().is_some_and(|area| area.contains(cell))
+                    }))
         })
         .map_or_else(|| super::page_of(at), |page| page.area)
 }
@@ -57,9 +72,7 @@ pub(super) fn restore(session: Session, area: Area) {
                 .0
                 .get_untracked()
             {
-                align_pinned_rows(&grid);
-                grid.set_scroll_left(page.scroll.0);
-                grid.set_scroll_top(page.scroll.1);
+                page.apply(&grid);
                 viewport.pending.try_set(None);
             }
         });
@@ -103,6 +116,12 @@ enum Axis {
 }
 
 #[derive(Clone, Copy)]
+enum Distance {
+    Band,
+    Viewport,
+}
+
+#[derive(Clone, Copy)]
 struct BandMeasurement<'a> {
     axis: Axis,
     measures: &'a GridMetrics,
@@ -135,14 +154,15 @@ impl BandMeasurement<'_> {
         }
     }
 
-    fn page(
+    fn project(
         self,
         client: i32,
         heading: i32,
-        offset: i32,
+        offset: f64,
         active: u32,
         forward: bool,
-    ) -> Option<(u32, u32, i32, u32)> {
+        distance: Distance,
+    ) -> Option<(u32, u32, f64, u32)> {
         let first_scrolling = self.freeze.saturating_add(1).min(self.limit);
         let origin = self.start(first_scrolling);
         let available = f64::from(client.saturating_sub(heading)) - origin;
@@ -150,11 +170,20 @@ impl BandMeasurement<'_> {
             return None;
         }
         let maximum = (self.start(self.limit + 1) - available).max(origin);
-        let current = (self.start(self.first.max(first_scrolling)) + f64::from(offset))
-            .clamp(origin, maximum);
-        let distance = if forward { available } else { -available };
-        let desired = (current + distance).clamp(origin, maximum);
+        let current = (self.start(self.first.max(first_scrolling)) + offset).clamp(origin, maximum);
         let before = self.at(current).max(first_scrolling);
+        let desired = match distance {
+            Distance::Viewport => current + if forward { available } else { -available },
+            Distance::Band => {
+                let neighbor = if forward {
+                    before.saturating_add(1)
+                } else {
+                    before.saturating_sub(1)
+                };
+                self.start(self.visible(neighbor.clamp(first_scrolling, self.limit), forward))
+            }
+        }
+        .clamp(origin, maximum);
         let first = self.at(desired).max(first_scrolling);
         let last = first
             .saturating_add(self.initial_bands - 1)
@@ -163,7 +192,7 @@ impl BandMeasurement<'_> {
         let relative = self.start(active) - self.start(before);
         let active = self.at(self.start(first) + relative).clamp(first, last);
         let active = self.visible(active, forward).clamp(first, last);
-        let residual = (desired - self.start(first)).round() as i32;
+        let residual = desired - self.start(first);
         Some((first, last, residual, active))
     }
 }
@@ -203,7 +232,17 @@ fn measure_rows(grid: &HtmlElement, geometry: &WorksheetGeometry, measures: &mut
     }
 }
 
-fn pan(session: Session, axis: Axis, forward: bool) -> Result<(), String> {
+pub(super) fn scroll_band(session: Session, direction: Direction) -> Result<(), String> {
+    let (axis, forward) = match direction {
+        Direction::Up => (Axis::Row, false),
+        Direction::Down => (Axis::Row, true),
+        Direction::Left => (Axis::Column, false),
+        Direction::Right => (Axis::Column, true),
+    };
+    pan(session, axis, forward, Distance::Band)
+}
+
+fn pan(session: Session, axis: Axis, forward: bool, distance: Distance) -> Result<(), String> {
     let at = session.active().ok_or("Select a worksheet cell first.")?;
     let workbook = session
         .stamp()
@@ -224,11 +263,31 @@ fn pan(session: Session, axis: Axis, forward: bool) -> Result<(), String> {
         .ok_or("Open the worksheet grid first.")?;
     let Area(first, last) = projected(session, at);
     let model = session.local::<Paging>();
-    let pending = model.pending.get_untracked();
-    let previous =
-        pending.filter(|page| page.workbook == workbook && page.area == Area(first, last));
-    let (left, top) = previous.map_or_else(
-        || (grid.scroll_left(), grid.scroll_top()),
+    let matches = |page: &Page| page.workbook == workbook && page.area == Area(first, last);
+    let pending = model.pending.get_untracked().filter(matches);
+    let (left, top) = pending.map_or_else(
+        || {
+            let (left, top) = (grid.scroll_left(), grid.scroll_top());
+            model.current.get_untracked().filter(matches).map_or(
+                (f64::from(left), f64::from(top)),
+                |page| {
+                    // Keep the logical subpixel offset across keys until the user scrolls.
+                    let (expected_left, expected_top) = page.painted_scroll();
+                    (
+                        if left == expected_left {
+                            page.scroll.0
+                        } else {
+                            f64::from(left)
+                        },
+                        if top == expected_top {
+                            page.scroll.1
+                        } else {
+                            f64::from(top)
+                        },
+                    )
+                },
+            )
+        },
         |page| page.scroll,
     );
     let mut measures =
@@ -260,7 +319,7 @@ fn pan(session: Session, axis: Axis, forward: bool) -> Result<(), String> {
                     head.offset_height()
                 });
             let Some((start, end, residual, next)) =
-                bands.page(grid.client_height(), heading, top, at.2, forward)
+                bands.project(grid.client_height(), heading, top, at.2, forward, distance)
             else {
                 return Ok(());
             };
@@ -283,7 +342,7 @@ fn pan(session: Session, axis: Axis, forward: bool) -> Result<(), String> {
             let heading = lookup_heading("tbody th")
                 .map_or(measures.header_w.round() as i32, |head| head.offset_width());
             let Some((start, end, residual, next)) =
-                bands.page(grid.client_width(), heading, left, at.3, forward)
+                bands.project(grid.client_width(), heading, left, at.3, forward, distance)
             else {
                 return Ok(());
             };
@@ -294,21 +353,23 @@ fn pan(session: Session, axis: Axis, forward: bool) -> Result<(), String> {
             )
         }
     };
+    let locked = session.scroll_lock();
     let page = Page {
         workbook,
         area,
         scroll,
+        stationary: locked.then_some(at),
     };
     if area != Area(first, last) {
         model.pending.set(Some(page));
     } else {
         model.pending.set(None);
-        align_pinned_rows(&grid);
-        grid.set_scroll_left(scroll.0);
-        grid.set_scroll_top(scroll.1);
+        page.apply(&grid);
     }
     model.current.set(Some(page));
-    super::select_cell_or_merge(session, target, &geometry.merges);
+    if !locked {
+        super::select_cell_or_merge(session, target, &geometry.merges);
+    }
     Ok(())
 }
 
@@ -333,7 +394,7 @@ pub(super) fn commands(view: &calc_skin::ViewId, session: Session) -> [ViewComma
     ]
     .map(|(id, label, chord, axis, forward)| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
-            pan(session, axis, forward)
+            pan(session, axis, forward, Distance::Viewport)
         })
         .when("mode:ready")
     })

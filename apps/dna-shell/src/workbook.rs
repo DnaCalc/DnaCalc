@@ -1038,6 +1038,9 @@ pub fn workbook(
                 {move || session.end_mode().then(|| view! {
                     <span data-dnacalc="end-mode" title="End Mode">"END"</span>
                 })}
+                {move || session.scroll_lock().then(|| view! {
+                    <span data-dnacalc="scroll-lock" title="Scroll Lock">"SCRL"</span>
+                })}
                 <span data-dnacalc="calculation" data-running=move || calc_status.get().map(|status| {
                     (status.activity == query::CalcActivity::Pending && status.mode != query::CalcMode::Manual).to_string()
                 })>{move || calc_status.get().map(|status| status.word())}</span>

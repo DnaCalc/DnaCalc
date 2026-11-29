@@ -884,6 +884,15 @@ impl Session {
         self.update(Client::toggle_end_mode);
     }
 
+    pub fn scroll_lock(self) -> bool {
+        self.navigation_flags.track();
+        self.peek(Client::scroll_lock)
+    }
+
+    pub fn toggle_scroll_lock(self) {
+        self.update(Client::toggle_scroll_lock);
+    }
+
     pub fn consume_end_mode(self) -> bool {
         let active = self.peek(Client::end_mode);
         if active {

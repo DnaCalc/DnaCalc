@@ -173,6 +173,7 @@ struct NavigationFlags {
     extend: bool,
     add: bool,
     end: bool,
+    scroll_lock: bool,
 }
 
 #[derive(Default)]
@@ -516,9 +517,25 @@ impl Client {
         }
     }
 
-    /// Releases the navigation flags when leaving the current view.
+    pub fn scroll_lock(&self) -> bool {
+        self.navigation.scroll_lock
+    }
+
+    pub fn toggle_scroll_lock(&mut self) -> Changes {
+        if self.stamp().is_none() {
+            return Changes::default();
+        }
+        self.navigation.scroll_lock = !self.navigation.scroll_lock;
+        Changes { navigation_flags: true, ..Changes::default() }
+    }
+
+    /// Releases the selection flags. Scroll Lock persists when a selection, view or workbook changes.
     pub fn reset_navigation_flags(&mut self) -> Changes {
-        let NavigationFlags { extend, add, end } = std::mem::take(&mut self.navigation);
+        let scroll_lock = self.navigation.scroll_lock;
+        let NavigationFlags { extend, add, end, .. } = std::mem::replace(
+            &mut self.navigation,
+            NavigationFlags { scroll_lock, ..NavigationFlags::default() },
+        );
         Changes {
             navigation_flags: extend || add || end,
             ..Changes::default()

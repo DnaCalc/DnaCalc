@@ -636,10 +636,13 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready")
     };
-    let navigation = |id, label, chord, direction, extend, data_edge| {
+    let navigation = |id, label, chord, direction, extend: bool, data_edge: bool| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
             let anchor = session.active().ok_or("No cell is selected.")?;
             tab_run.set_value(None);
+            if session.scroll_lock() && !extend && !data_edge {
+                return paging::scroll_band(session, direction);
+            }
             let to_edge = session.consume_end_mode() || data_edge;
             if session.adding_selection() {
                 if to_edge {
@@ -916,6 +919,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 active,
                 kind: calc_skin::SpecialCells::VisibleCellsOnly,
             });
+            Ok(())
+        })
+        .when("mode:ready"),
+        ViewCommand::new(view, "grid.scroll-lock", "Scroll Lock", &["ScrollLock"], move |_| {
+            session.toggle_scroll_lock();
             Ok(())
         })
         .when("mode:ready"),
