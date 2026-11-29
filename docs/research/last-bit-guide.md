@@ -274,6 +274,14 @@ into the function's research folder when it lands.
   array arguments through `invoke`) and a Python driver that asks Touchstone and compares per row.
   Temporary env-var switches inside the kernel (offsets, store masks, form numbers) let one build
   test dozens of variants; remove them before the commit.
+- **Paired t is built from the two samples' moments (dc-j9k.329).** Fresh paired T.TEST rows missed
+  Excel on 20-25% (1-15 ULP) while y = 0 rows were 99.9% exact: the tell was a control population
+  where one input is trivial (y = 0, y constant). The statistic is `(mean x - mean y) /
+  sqrt(((vx - 2 cov) + vy) / n)` (`vx`, `vy` sample variances, `cov` the centered cross sum over
+  n - 1), not the mean and variance of the differences. Enumerated 36 variants (4 mean forms, 9
+  variance/se forms) on 6,000 rows over integer and random doubles, n = 3, 5, 6: 5,991 of 6,000 for
+  this one, next best 5,858; the old form about 4,700. Bank T.TEST 2,950 and TTEST 2,951 stay exact.
+  Constant-difference and identical samples still give #DIV/0! in both (1,500 edge rows).
 
 ## Reviews
 
