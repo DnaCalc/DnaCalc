@@ -211,6 +211,10 @@ pub(super) fn toggle_checkbox(session: Session, invocation: &Invocation) -> Resu
     Ok(())
 }
 
+pub(super) fn pane_targets(objects: WorksheetObjects, sheet: Sheet) -> Vec<(SourceRef, String)> {
+    paintable(objects, sheet).into_iter().map(|object| (object.source, object.title)).collect()
+}
+
 fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
     objects.charts.into_iter().map(|chart| {
         let title = if chart.image.uses_saved_values {

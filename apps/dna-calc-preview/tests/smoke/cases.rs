@@ -5087,6 +5087,33 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic selects a worksheet checkbox from the Selection Pane without operating it",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "form-controls.xlsx")),
+            Action::Wait(Check::Text("[data-cell=B2]", "TRUE")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e00a}", "\u{e03a}"),
+            Action::Wait(Check::Rendered("[data-dnacalc=selection-pane]", true)),
+            Action::Wait(Check::Attr("[data-object-name='Check Box 2']", "aria-pressed", "false")),
+            Action::Click("[data-object-name='Check Box 2']"),
+            Action::Wait(Check::Attr("[data-object-name='Check Box 2']", "aria-pressed", "true")),
+            Action::Wait(Check::Attr("[data-worksheet-control='Check Box 2']", "data-object-selected", "true")),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Wait(Check::Text("[data-cell=B2]", "TRUE")),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Click("[data-dnacalc=selection-pane-close]"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=selection-pane]"),
+            Check::Attr("[data-worksheet-control='Check Box 2']", "aria-checked", "true"),
+            Check::Value("name-box", "A1"),
+            Check::Focused("grid"),
+            Check::Js("selecting from the pane leaves the revision at zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic clips a worksheet chart across all four frozen panes when scrolling",
         actions: &[
             Action::Window(960, 660),
@@ -7106,7 +7133,8 @@ const HANDLE_FORMULA: usize = HANDLE_SERIES - 1;
 const MERGED_ENTER: usize = HANDLE_FORMULA - 1;
 const MERGED_TAB: usize = MERGED_ENTER - 1;
 const FROZEN_CHART: usize = MERGED_TAB - 1;
-const OBJECT_CHECKBOX: usize = FROZEN_CHART - 1;
+const OBJECT_PANE: usize = FROZEN_CHART - 1;
+const OBJECT_CHECKBOX: usize = OBJECT_PANE - 1;
 const OBJECT_PICTURE_TAB: usize = OBJECT_CHECKBOX - 1;
 const OBJECT_PICTURE: usize = OBJECT_PICTURE_TAB - 1;
 const OBJECT_ENTRY: usize = OBJECT_PICTURE - 1;
@@ -8272,6 +8300,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-object-checkbox",
         start: OBJECT_CHECKBOX,
+        end: OBJECT_PANE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-object-selection-pane",
+        start: OBJECT_PANE,
         end: FROZEN_CHART,
         core: 1,
         setup: &[],

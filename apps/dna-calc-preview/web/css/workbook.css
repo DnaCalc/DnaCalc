@@ -175,6 +175,34 @@
     --dna-amber-ink: #ffd04d;
 }
 
+.dna-selection-pane {
+    width: min(17rem, 32vw);
+    max-height: 100%;
+    overflow: auto;
+    border-inline-start: 1px solid var(--dna-line);
+    background: var(--dna-paper);
+}
+.dna-selection-pane header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.4rem 0.55rem;
+    border-block-end: 1px solid var(--dna-line);
+}
+.dna-selection-pane h2 { margin: 0; font-size: 1rem; }
+.dna-selection-pane ul { margin: 0; padding: 0.25rem; list-style: none; }
+.dna-selection-pane li > button {
+    display: block;
+    width: 100%;
+    border: 0;
+    text-align: start;
+    background: transparent;
+}
+.dna-selection-pane li > button[aria-pressed="true"] {
+    font-weight: 700;
+    background: var(--dna-accent-soft);
+}
+
 .dna-sheet-traces { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .dna-sheet-trace-arrow {
     position: absolute;

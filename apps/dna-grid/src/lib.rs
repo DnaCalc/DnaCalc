@@ -24,6 +24,7 @@ mod objects;
 mod point_edge;
 mod point_marks;
 mod range_drag;
+mod selection_pane;
 mod trace;
 
 const PAGE_ROWS: u32 = 36;
@@ -81,6 +82,11 @@ struct HeadingToggle {
 struct HeadingDragState {
     current: RwSignal<Option<HeadingDrag>>,
     moved: RwSignal<bool>,
+}
+
+/// The Selection Pane's placement in the shared workbook shell.
+pub fn selection_dock() -> dna_kit::view::DockSpec {
+    selection_pane::spec()
 }
 
 /// The page of the sheet that holds `at`: the area the grid watches and draws.
@@ -1216,6 +1222,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
     ];
     commands.extend(trace::commands(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
+    commands.extend(selection_pane::commands(view, session));
     commands
 }
 

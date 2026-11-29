@@ -34,6 +34,10 @@ impl View for Classic {
         commands
     }
 
+    fn dock(&self) -> Option<dna_kit::view::DockSpec> {
+        Some(dna_grid::selection_dock())
+    }
+
     fn mount(&self, session: Session) -> MountedView {
         use leptos::prelude::*;
         // A column: a docked dialog (Find and Replace) takes a strip above the grid.
