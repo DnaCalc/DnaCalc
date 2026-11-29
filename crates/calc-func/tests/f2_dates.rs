@@ -1992,3 +1992,44 @@ fn dc_j9k_574_575_database_field_index_snaps_within_excel_eps() {
         Value,
     );
 }
+
+/// Excel 16.0.20625 (ww21, dc-j9k.226): TEXTSPLIT's `ignore_empty` is a logical flag
+/// (numeric 2, 0.5, -1 act TRUE; text "0.5" returns #VALUE!), while `match_mode` is a
+/// truncated 0/1 numeric flag (numeric 0.5 and text "0.5" act case-sensitive; 2 and -1
+/// return #VALUE!).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_226_textsplit_ignore_empty_and_match_mode_flags() {
+    let e = host();
+    // ignore_empty numeric 2, 0.5, -1 -> TRUE (drops middle empty cell)
+    for flag in [2.0, 0.5, -1.0] {
+        let value = c(&e, "TEXTSPLIT", vec![t("a,,B"), t(","), missing(), n(flag)]).unwrap();
+        let arr = value.as_array().expect("2-cell row");
+        assert_eq!(arr.shape().cols, 2, "ignore_empty={flag}");
+        assert_eq!(arr.get(0, 0).unwrap().as_text().unwrap().to_string_lossy(), "a");
+        assert_eq!(arr.get(0, 1).unwrap().as_text().unwrap().to_string_lossy(), "B");
+    }
+    // ignore_empty = 0 -> FALSE (retains middle empty cell)
+    let kept = c(&e, "TEXTSPLIT", vec![t("a,,B"), t(","), missing(), n(0.0)]).unwrap();
+    assert_eq!(kept.as_array().unwrap().shape().cols, 3);
+    // ignore_empty = "0.5" (numeric text) -> #VALUE!
+    error(
+        c(&e, "TEXTSPLIT", vec![t("a,,B"), t(","), missing(), t("0.5")]),
+        Value,
+    );
+    // match_mode numeric 0.5 and text "0.5" -> 0 (case-sensitive: splits on "b", not "B")
+    for mode in [n(0.5), t("0.5")] {
+        let value = c(&e, "TEXTSPLIT", vec![t("a,b,B"), t("b"), missing(), b(false), mode]).unwrap();
+        let arr = value.as_array().expect("2-cell row");
+        assert_eq!(arr.shape().cols, 2);
+        assert_eq!(arr.get(0, 0).unwrap().as_text().unwrap().to_string_lossy(), "a,");
+        assert_eq!(arr.get(0, 1).unwrap().as_text().unwrap().to_string_lossy(), ",B");
+    }
+    // match_mode 2 and -1 -> #VALUE!
+    for bad in [2.0, -1.0] {
+        error(
+            c(&e, "TEXTSPLIT", vec![t("a,,B"), t(","), missing(), b(false), n(bad)]),
+            Value,
+        );
+    }
+}
