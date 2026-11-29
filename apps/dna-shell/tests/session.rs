@@ -296,6 +296,18 @@ fn a_person_moves_types_commits_and_undoes_through_commands() {
     assert_eq!(page.shown(page.at(2, 2)), "42");
 }
 
+/// Native-only: checks the shell's key routing for worksheet and formula-bar focus.
+#[test]
+fn classic_scroll_shortcut_leaves_control_backspace_to_the_formula_bar() {
+    let page = Page::open();
+    let session = page.session;
+    let selection = session.selection();
+    assert_eq!(session.mode(), dna_kit::InputMode::Ready);
+    assert!(!page.press("Ctrl+Backspace", Focus::Editor));
+    assert!(page.press("Ctrl+Backspace", Focus::Stage));
+    assert_eq!(session.selection(), selection);
+}
+
 /// Native-only: links calc-host and calc-engine, which the page packages do not build for the browser tests.
 #[test]
 fn keys_in_another_field_stay_that_fields() {

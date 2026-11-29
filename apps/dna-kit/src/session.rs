@@ -1254,7 +1254,7 @@ impl Session {
             Focus::Editor
                 if (input.ctrl || input.meta)
                     && !input.alt
-                    && matches!(input.key.as_str(), "c" | "C" | "v" | "V" | "x" | "X") =>
+                    && matches!(input.key.as_str(), "c" | "C" | "v" | "V" | "x" | "X" | "Backspace") =>
             {
                 return false;
             }

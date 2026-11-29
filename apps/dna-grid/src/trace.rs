@@ -200,7 +200,7 @@ fn arrows(
                     return None;
                 }
                 let selector = format!("[data-cell='{}']", cell_address(at));
-                let mut element = content
+                let element = content
                     .query_selector(&selector)
                     .ok()
                     .flatten()?
@@ -210,17 +210,13 @@ fn arrows(
                     .class_name()
                     .split_ascii_whitespace()
                     .any(|class| class == "dna-error");
-                let mut x = f64::from(element.offset_width()) / 2.0;
-                let mut y = f64::from(element.offset_height()) / 2.0;
-                loop {
-                    x += f64::from(element.offset_left());
-                    y += f64::from(element.offset_top());
-                    let parent = element.offset_parent()?;
-                    if parent.is_same_node(Some(content.as_ref())) {
-                        return Some(Position { x, y, error });
-                    }
-                    element = parent.dyn_into().ok()?;
-                }
+                let (width, height) = (element.offset_width(), element.offset_height());
+                let (left, top) = super::offset_within(element, &content)?;
+                Some(Position {
+                    x: left + f64::from(width) / 2.0,
+                    y: top + f64::from(height) / 2.0,
+                    error,
+                })
             };
             let worksheet_icon = |cell: Position| {
                 let dx = if cell.x + 42.0 < f64::from(content.offset_width()) {

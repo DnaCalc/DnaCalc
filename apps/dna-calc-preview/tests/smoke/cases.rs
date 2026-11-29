@@ -2980,6 +2980,36 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the model is still at revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Ctrl+Backspace shows the active cell without changing its selection",
+        actions: &[
+            Action::Window(640, 540),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e008}\u{e014}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::ScrollGrid(270, 180),
+            Action::Wait(Check::Js("the active cell scrolled away", r#"(() => {
+                const grid = document.querySelector('[data-dnacalc=grid]').getBoundingClientRect();
+                const cell = document.querySelector('[data-cell=B2]').getBoundingClientRect();
+                return cell.right < grid.left && cell.bottom < grid.top;
+            })()"#)),
+            Action::Keys("grid", "\u{e009}\u{e003}\u{e000}"),
+            Action::Wait(Check::Js("the entire active cell came into view below the heading", r#"(() => {
+                const sheet = document.querySelector('[data-dnacalc=grid]');
+                const grid = sheet.getBoundingClientRect();
+                const cell = sheet.querySelector('[data-cell=B2]').getBoundingClientRect();
+                const heading = sheet.querySelector('thead th').getBoundingClientRect();
+                return cell.left >= grid.left && cell.top >= heading.bottom
+                    && cell.right <= grid.right && cell.bottom <= grid.bottom;
+            })()"#)),
+        ],
+        checks: &[
+            Check::Value("name-box", "B2"),
+            Check::Attr("[data-cell=B2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=C2]", "aria-selected", "true"),
+            Check::Js("scrolling is view-only", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -3908,7 +3938,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const CORNER_CYCLE: usize = DIALOGS - 1;
+const REVEAL_ACTIVE: usize = DIALOGS - 1;
+const CORNER_CYCLE: usize = REVEAL_ACTIVE - 1;
 const ADD_SELECTION: usize = CORNER_CYCLE - 2;
 const BEFORE_EXTENSIONS: usize = ADD_SELECTION - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
@@ -4496,6 +4527,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-corner-cycle",
         start: CORNER_CYCLE,
+        end: REVEAL_ACTIVE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-reveal-active",
+        start: REVEAL_ACTIVE,
         end: DIALOGS,
         core: 1,
         setup: &[],

@@ -12,7 +12,7 @@ use calc_skin::{
     Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Target, address, query,
 };
 use dna_kit::{InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
-use leptos::prelude::*;
+use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
 mod trace;
@@ -23,7 +23,10 @@ const LAST_ROW: u32 = 1_048_576;
 const LAST_COLUMN: u32 = 16_384;
 
 #[derive(Clone, Copy, Default)]
-struct ViewportScroll(RwSignal<bool>);
+struct ViewportScroll {
+    scrolled: RwSignal<bool>,
+    reveal_active: RwSignal<Option<Key>>,
+}
 
 #[derive(Clone)]
 struct AdditionalRange {
@@ -204,6 +207,29 @@ fn visible_bands(first: u32, last: u32, frozen: u32) -> Vec<(u32, u32)> {
     }
 }
 
+fn scroll_delta(start: f64, end: f64, visible_start: f64, visible_end: f64) -> i32 {
+    if start < visible_start {
+        (start - visible_start).floor() as i32
+    } else if end > visible_end {
+        (end - visible_end).min(start - visible_start).ceil() as i32
+    } else {
+        0
+    }
+}
+
+fn offset_within(mut element: HtmlElement, container: &HtmlElement) -> Option<(f64, f64)> {
+    let (mut left, mut top) = (0.0, 0.0);
+    loop {
+        left += f64::from(element.offset_left());
+        top += f64::from(element.offset_top());
+        let parent = element.offset_parent()?;
+        if parent.is_same_node(Some(container.as_ref())) {
+            return Some((left, top));
+        }
+        element = parent.dyn_into().ok()?;
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Walk {
     Down,
@@ -375,7 +401,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             };
             let Area(first, _) = page_of(at);
             let off_origin = (first.2, first.3) != (1, 1)
-                || session.local::<ViewportScroll>().0.get_untracked();
+                || session.local::<ViewportScroll>().scrolled.get_untracked();
             let workbook = stamp.workbook;
             let operation = match band {
                 Some(band) => Operation::FreezeLeadingBand { workbook, at, band, off_origin },
@@ -448,6 +474,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         boundary("grid.row-start", "Go to the start of the row", "Home", SheetBoundary::RowStart),
         boundary("grid.sheet-start", "Go to the start of the worksheet", "Ctrl+Home", SheetBoundary::SheetStart),
         boundary("grid.used-end", "Go to the last used cell", "Ctrl+End", SheetBoundary::UsedEnd),
+        ViewCommand::new(view, "grid.reveal-active", "Scroll to the active cell", &["Ctrl+Backspace"], move |_| {
+            let active = session.active().ok_or("No worksheet cell is selected.")?;
+            session.local::<ViewportScroll>().reveal_active.set(Some(active));
+            Ok(())
+        }).when("mode:ready"),
         navigation("grid.data-edge-up", "Go to the data edge above", "Ctrl+ArrowUp", Direction::Up, false, true),
         navigation("grid.data-edge-down", "Go to the data edge below", "Ctrl+ArrowDown", Direction::Down, false, true),
         navigation("grid.data-edge-left", "Go to the data edge to the left", "Ctrl+ArrowLeft", Direction::Left, false, true),
@@ -644,9 +675,58 @@ fn worksheet(
     let selected = Memo::new(move |_| selected_areas(session));
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
-    let scroll = session.local::<ViewportScroll>().0;
+    let scroll = session.local::<ViewportScroll>();
     if editable {
-        scroll.set(false);
+        scroll.scrolled.set(false);
+        Effect::new(move |_| {
+            let Some(target) = scroll.reveal_active.get() else {
+                return;
+            };
+            scroll.reveal_active.set(None);
+            if session.active() != Some(target) {
+                return;
+            }
+            let (Some(grid), Some(content)) = (focus.get_untracked(), content.get_untracked()) else {
+                return;
+            };
+            let element = |selector| content.query_selector(selector).ok().flatten()?
+                .dyn_into::<HtmlElement>().ok();
+            let Some(cell) = element("td.dna-active") else {
+                return;
+            };
+            let Some((left, top)) = offset_within(cell.clone(), &content) else {
+                return;
+            };
+            let table = element("table");
+            let pane_inset = |attr, heading| table.as_ref()
+                .and_then(|table| table.get_attribute(attr))
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(heading);
+            if !cell.matches(".dna-frozen-row").unwrap_or(false) {
+                let scroll_top = f64::from(grid.scroll_top());
+                let heading = element("thead").map_or(0.0, |heading| f64::from(heading.offset_height()));
+                let inset = pane_inset("data-pane-top", heading);
+                let delta = scroll_delta(
+                    top, top + f64::from(cell.offset_height()), scroll_top + inset,
+                    scroll_top + f64::from(grid.client_height()),
+                );
+                if delta != 0 {
+                    grid.set_scroll_top(grid.scroll_top().saturating_add(delta));
+                }
+            }
+            if !cell.matches(".dna-frozen-column").unwrap_or(false) {
+                let scroll_left = f64::from(grid.scroll_left());
+                let heading = element("tbody th").map_or(0.0, |heading| f64::from(heading.offset_width()));
+                let inset = pane_inset("data-pane-left", heading);
+                let delta = scroll_delta(
+                    left, left + f64::from(cell.offset_width()), scroll_left + inset,
+                    scroll_left + f64::from(grid.client_width()),
+                );
+                if delta != 0 {
+                    grid.set_scroll_left(grid.scroll_left().saturating_add(delta));
+                }
+            }
+        });
     }
     view! {
         <div class="dna-sheet" data-dnacalc="grid" tabindex="0" node_ref=focus
@@ -656,7 +736,7 @@ fn worksheet(
             on:pointercancel=move |_| dragging.set(None)
             on:scroll=move |_| {
                 if editable && let Some(viewport) = focus.get_untracked() {
-                    scroll.set(viewport.scroll_top() != 0 || viewport.scroll_left() != 0);
+                    scroll.scrolled.set(viewport.scroll_top() != 0 || viewport.scroll_left() != 0);
                 }
             }
         >
@@ -868,7 +948,9 @@ fn worksheet(
                 }).collect_view();
                 view! {
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
-                        class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned style:width=table_width>
+                        class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned style:width=table_width
+                        data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
+                        data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>
                         {column_widths}
                         <thead><tr style:height=paned.then(|| pixels(layout.header_h))>
                             <th class="dna-sheet-corner" aria-label="Row headings"></th>{headings}
