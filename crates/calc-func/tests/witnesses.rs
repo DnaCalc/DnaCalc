@@ -1047,3 +1047,41 @@ fn dc_j9k_108_bond_sibling_date_and_logical_admissions() {
         );
     }
 }
+
+/// Excel 16.0.20625.20108 (cb30, dc-j9k.625): `HYPGEOM.DIST` 5..32 ULP sweep cluster
+/// (Sweep 00001831 C01 minimal and worst representatives) matches Excel at 0 ULP.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_625_hypgeom_dist_5_to_32_ulp_cluster() {
+    use serde_json::json;
+    for (args, expected) in [
+        // fuzz-HYPGEOM.DIST-r00-000076 (minimal_rep, was +5 ULP)
+        (
+            vec![
+                json!("0x4010000000000000"),
+                json!("0x4024000000000000"),
+                json!("0x413c08ef00000000"),
+                json!("0x41459b8b80000000"),
+                json!("0x0000000000000000"),
+            ],
+            "0x3fb1e36d016f7008",
+        ),
+        // fuzz-HYPGEOM.DIST-r01-000131 (worst_rep, fractional s below 4 -> 3, was -17 ULP)
+        (
+            vec![
+                json!("0x400ffffffffffe8b"),
+                json!("0x4024000000000000"),
+                json!("0x413c08ef00000000"),
+                json!("0x41459b8b80000000"),
+                json!("0x0000000000000000"),
+            ],
+            "0x3f9623c5b18a00db",
+        ),
+    ] {
+        assert_eq!(
+            witness_call::calculate("HYPGEOM.DIST", &args, None, None, true),
+            expected,
+            "HYPGEOM.DIST({args:?})"
+        );
+    }
+}
