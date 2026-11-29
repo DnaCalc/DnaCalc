@@ -31,13 +31,9 @@ pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), St
     } else {
         names.push(name);
     }
-    let target = match names.as_slice() {
-        [] => {
-            session.select_cell(active);
-            return Ok(());
-        }
-        [name] => SourceRef::Object { sheet, name: name.clone() },
-        _ => SourceRef::Objects { sheet, names },
+    let Some(target) = object_selection(sheet, names) else {
+        session.select_cell(active);
+        return Ok(());
     };
     session.select(Selection {
         seq: 0,
@@ -49,11 +45,20 @@ pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), St
     Ok(())
 }
 
+fn object_selection(sheet: Sheet, names: Vec<String>) -> Option<SourceRef> {
+    match names.as_slice() {
+        [] => None,
+        [name] => Some(SourceRef::Object { sheet, name: name.clone() }),
+        _ => Some(SourceRef::Objects { sheet, names }),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Traversal {
     First,
     Next,
     Previous,
+    All,
 }
 
 pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), String> {
@@ -74,7 +79,7 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
         }
         let can_traverse = match direction {
             Traversal::First => current.target == selection.target && session.mode() == InputMode::Ready,
-            Traversal::Next | Traversal::Previous => {
+            Traversal::Next | Traversal::Previous | Traversal::All => {
                 session.mode() == InputMode::Object
                     && current.target.object_names().is_some_and(|(owner, _)| owner == sheet)
             }
@@ -85,8 +90,15 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
         match answer {
             Ok(answer) => {
                 let charts = answer.body.charts;
-                let chart = match direction {
-                    Traversal::First => charts.first(),
+                let target = match direction {
+                    Traversal::First => charts.first().map(|chart| chart.source.clone()),
+                    Traversal::All => {
+                        let names: Vec<_> = charts.iter().filter_map(|chart| match &chart.source {
+                            SourceRef::Object { sheet: owner, name } if *owner == sheet => Some(name.clone()),
+                            _ => None,
+                        }).collect();
+                        object_selection(sheet, names)
+                    }
                     Traversal::Next | Traversal::Previous => current.target.object_names()
                         .and_then(|(_, names)| names.last())
                         .and_then(|last| charts.iter().position(|chart| {
@@ -94,11 +106,11 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
                         }))
                         .map(|index| {
                             let step = if matches!(direction, Traversal::Next) { 1 } else { charts.len() - 1 };
-                            &charts[(index + step) % charts.len()]
+                            charts[(index + step) % charts.len()].source.clone()
                         }),
                 };
-                if let Some(chart) = chart {
-                    current.target = chart.source.clone();
+                if let Some(target) = target {
+                    current.target = target;
                     current.grouped.clear();
                     current.item = None;
                     session.select(current);

@@ -4887,6 +4887,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Ctrl+A selects all charts in Object mode",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "charts.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Rendered("[data-worksheet-chart='Chart 1']", true)),
+            Action::Click("[data-worksheet-chart='Chart 1']"),
+            Action::Wait(Check::Attr("[data-worksheet-chart='Chart 1']", "aria-pressed", "true")),
+            Action::KeyChord("\u{e009}", "a"),
+            Action::Wait(Check::Count("[data-worksheet-chart][aria-pressed='true']", 6)),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Count("[data-worksheet-chart][aria-pressed='true']", 0),
+            Check::Text("mode", "Ready"),
+            Check::Js("object selection keeps C3 at revision zero",
+                "__dnaProbe().active?.slice(2).join(',') === '3,3' && __dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic Ctrl-click toggles charts in a single Object selection",
         actions: &[
             Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
@@ -6926,7 +6948,8 @@ const MERGED_TAB: usize = MERGED_ENTER - 1;
 const FROZEN_CHART: usize = MERGED_TAB - 1;
 const OBJECT_ENTRY: usize = FROZEN_CHART - 1;
 const OBJECT_MULTI: usize = OBJECT_ENTRY - 1;
-const OBJECT_TAB: usize = OBJECT_MULTI - 1;
+const OBJECT_ALL: usize = OBJECT_MULTI - 1;
+const OBJECT_TAB: usize = OBJECT_ALL - 1;
 const SELECT_CHART: usize = OBJECT_TAB - 1;
 const HEADING_CTRL_ROWS: usize = SELECT_CHART - 1;
 const HEADING_CTRL_COLUMNS: usize = HEADING_CTRL_ROWS - 1;
@@ -8028,6 +8051,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-object-tab",
         start: OBJECT_TAB,
+        end: OBJECT_ALL,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-object-all",
+        start: OBJECT_ALL,
         end: OBJECT_MULTI,
         core: 1,
         setup: &[],
