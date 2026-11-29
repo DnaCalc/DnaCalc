@@ -159,6 +159,16 @@ finished hypothesis, never a training signal.
     before multiplying `w`) took `54/61 -> 61/61` on the scan, `22/22` on interior CDF rows, and both full
     witness banks to `100%` exact (`HYPGEOM.DIST` `3,572 -> 4,033 / 4,033`, `HYPGEOMDIST` `2,950 -> 2,954 /
     2,954`, `0` regressions; `dc-j9k.626`, `cb30`).
+31. **Unify an overflow-boundary intermediate with the finite path instead of guarding around a rewrite.**
+    `dc-j9k.500` had shown that `MIRR` overflows `#NUM!` when `positive_time_zero * growth` overflows even
+    when `(-positive_npv) * growth` stays finite, and added a guard while keeping `(-positive_npv) *
+    crt_pow(1 + r, n)` on the finite path. Two-flow `MIRR([-100, 110], fr, rr)` probes (no root step) still
+    shifted by `±16` ULP with `rr` (`0x3fb9999999999990` at `rr = 0.1`, `0x3fb99999999999b0` at `rr ≈
+    2.24`), and multi-flow rows missed by up to `512` ULP (`dc-j9k.647`, 9-bit `- 1` cancellation on a 1-ULP
+    `root` miss) and `32` ULP at `n = 101`. Using the positive discount loop's own `terminal_power` for
+    `growth` (matching the finance loop's `terminal_power`) and computing `-((positive_time_zero *
+    terminal_power) / reinvest_base)` directly took all `25/25` sweep/bank mismatch cases to `0` ULP and
+    the full `MIRR` witness bank from `3,458 / 3,475` to `3,475 / 3,475` exact (`0` regressions; `cb30`).
 
 ## Traps we fell into
 

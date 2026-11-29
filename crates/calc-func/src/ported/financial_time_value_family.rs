@@ -716,18 +716,18 @@ fn discounted_npv(
     zero_finance_divisor_at: Option<usize>,
 ) -> Result<f64, FinancialError> {
     discounted_npv_of(base, cashflows.map(Some), defer_final_overflow, zero_finance_divisor_at)
-        .map(|(value, _)| value)
+        .map(|(value, _, _)| value)
 }
 
 /// [`discounted_npv`] over flows of which only the `Some` ones are divided (MIRR's positive stream
 /// skips the flows that are not positive, so an unusable divisor at one of them is not read).
-/// The second result is the stored time-zero sum before the final division by the base.
+/// Also returns the stored time-zero sum before dividing by `base`, and `terminal_power`.
 fn discounted_npv_of(
     base: f64,
     cashflows: impl Iterator<Item = Option<f64>>,
     defer_final_overflow: bool,
     zero_finance_divisor_at: Option<usize>,
-) -> Result<(f64, f64), FinancialError> {
+) -> Result<(f64, f64, f64), FinancialError> {
     if base == 0.0 {
         return Err(FinancialError::Div0);
     }
@@ -743,7 +743,7 @@ fn discounted_npv_of(
     }
     let result = financial_daz(excel_x87_div(discounted.total, base));
     if result.is_finite() || defer_final_overflow {
-        Ok((result, discounted.total))
+        Ok((result, discounted.total, discounted.terminal_power))
     } else {
         Err(FinancialError::Num)
     }
@@ -1169,7 +1169,7 @@ pub fn mirr(
         || (zero_finance_divisor_at.is_some()
             && reinvest_rate == (-1.0_f64).next_down()
             && cashflows.len() <= 16);
-    let (positive_npv, positive_time_zero) = discounted_npv_of(
+    let (positive_npv, positive_time_zero, growth) = discounted_npv_of(
         reinvest_base,
         cashflows
             .iter()
@@ -1179,8 +1179,7 @@ pub fn mirr(
     )?;
     // The reinvestment compounding overflows after the positive stream and before the finance
     // discounts (Excel 20625, MIRR with reinvestment rate -1e241, every sign pattern, dc-j9k.499).
-    let growth = crt_pow(reinvest_base, cashflows.len() as f64);
-    if growth.is_infinite() {
+    if !growth.is_finite() {
         return Err(FinancialError::Num);
     }
     let finance_base = excel_x87_add(1.0, finance_rate);
@@ -1205,9 +1204,10 @@ pub fn mirr(
     if finance_pv == 0.0 {
         return Err(FinancialError::Div0);
     }
-    // Excel 20625 (dc-j9k.500) checks the product of the stored time-zero sum and growth
-    // after the finance divisor. The normalized product can still be finite at this boundary.
-    if !excel_x87_mul(positive_time_zero, growth).is_finite() {
+    // Excel 20625 (dc-j9k.500, dc-j9k.647) compounds the stored time-zero sum by the positive
+    // loop's terminal power before dividing by reinvest_base.
+    let compounded = excel_x87_mul(positive_time_zero, growth);
+    if !compounded.is_finite() {
         return Err(FinancialError::Num);
     }
     let grown_positive = if scaled_positive && !positive_npv.is_finite() {
@@ -1224,7 +1224,7 @@ pub fn mirr(
         }
         -total
     } else {
-        excel_x87_mul(-positive_npv, growth)
+        -financial_daz(excel_x87_div(compounded, reinvest_base))
     };
     let ratio = financial_daz(excel_x87_div(grown_positive, finance_pv));
     let periods = cashflows.len() - 1;
@@ -2926,6 +2926,45 @@ mod tests {
                 Some(f64::from_bits(0x3fdb8281c1f808b2)),
             ),
             Err(FinancialError::Div0)
+        );
+    }
+
+    /// Excel 16.0.20625.20108 via Touchstone (dc-j9k.647, cb30): `MIRR` compounds the stored
+    /// time-zero positive sum by the positive loop's `terminal_power` before dividing by
+    /// `reinvest_base` (`-((positive_time_zero * terminal_power) / reinvest_base)`).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_647_mirr_terminal_power_and_time_zero_compounding_match_excel() {
+        // dc-j9k.647 representative (5 flows, was -512 ULP under crt_pow & -positive_npv * growth).
+        let got_647 = mirr(
+            &[
+                f64::from_bits(0xc0869be179d8e7b7),
+                f64::from_bits(0xc07418cb74c544f8),
+                f64::from_bits(0x40888264faeb6732),
+                f64::from_bits(0x40301ab78922e2e0),
+                f64::from_bits(0x40875d9642553c90),
+            ],
+            f64::from_bits(0xbfdcc6c1c7ad497a),
+            f64::from_bits(0xbfc4085e47dc6d6a),
+        )
+        .unwrap()
+        .to_bits();
+        assert_eq!(got_647, 0x3f620ee17aaf8200);
+
+        // Two-flow [-100, 110] discriminators separating ((tz * b^2) / b) from (tz / b) * b^2.
+        assert_eq!(
+            mirr(&[-100.0, 110.0], -1.0, 0.1).unwrap().to_bits(),
+            0x3fb9999999999990
+        );
+        assert_eq!(
+            mirr(
+                &[-100.0, 110.0],
+                f64::from_bits(0x401996ea3f0aa65a),
+                f64::from_bits(0x4001ec18a1c79cc2),
+            )
+            .unwrap()
+            .to_bits(),
+            0x3fb99999999999b0
         );
     }
 }
