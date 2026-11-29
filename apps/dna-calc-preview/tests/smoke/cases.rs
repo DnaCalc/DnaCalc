@@ -4792,6 +4792,50 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the point draft and its cancellation leave revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Ctrl drag adds and subtracts whole column bands",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B1]", true)),
+            Action::Click("[aria-label='Worksheet'] thead tr th:nth-child(3)"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::CtrlDrag("[aria-label='Worksheet'] thead tr th:nth-child(5)", "[aria-label='Worksheet'] thead tr th:nth-child(7)"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=D10]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=E10]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=F10]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=C1]", "aria-selected", "false")),
+            Action::CtrlDrag("[aria-label='Worksheet'] thead tr th:nth-child(6)", "[aria-label='Worksheet'] thead tr th:nth-child(7)"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=B1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=E1]", "aria-selected", "false"),
+            Check::Attr("[data-cell=F10]", "aria-selected", "false"),
+            Check::Js("the column gestures keep revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Ctrl drag adds and subtracts whole row bands",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A5]", true)),
+            Action::Click("[aria-rowindex='5'] th[scope='row']"),
+            Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "true")),
+            Action::CtrlDrag("[aria-rowindex='7'] th[scope='row']", "[aria-rowindex='9'] th[scope='row']"),
+            Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=A7]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=F8]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=F9]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=A6]", "aria-selected", "false")),
+            Action::CtrlDrag("[aria-rowindex='9'] th[scope='row']", "[aria-rowindex='8'] th[scope='row']"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A5]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A7]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A8]", "aria-selected", "false"),
+            Check::Attr("[data-cell=F9]", "aria-selected", "false"),
+            Check::Js("the row gestures keep revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5719,7 +5763,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const EDIT_POINT: usize = DIALOGS - 1;
+const HEADING_CTRL_ROWS: usize = DIALOGS - 1;
+const HEADING_CTRL_COLUMNS: usize = HEADING_CTRL_ROWS - 1;
+const EDIT_POINT: usize = HEADING_CTRL_COLUMNS - 1;
 const ZOOM_ROW_RESIZE: usize = EDIT_POINT - 1;
 const ZOOM_COL_RESIZE: usize = ZOOM_ROW_RESIZE - 1;
 const HEADING_DRAG_ROWS: usize = ZOOM_COL_RESIZE - 1;
@@ -6796,6 +6842,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-edit-point",
         start: EDIT_POINT,
+        end: HEADING_CTRL_COLUMNS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-control-heading-drag",
+        start: HEADING_CTRL_COLUMNS,
         end: DIALOGS,
         core: 1,
         setup: &[],

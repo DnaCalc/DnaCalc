@@ -49,11 +49,25 @@ struct SelectionDrag {
     subtract_from: Option<Key>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct HeadingDrag {
     sheet: Sheet,
     rows: bool,
     anchor: u32,
+    toggle: Option<HeadingToggle>,
+}
+
+#[derive(Clone)]
+struct HeadingToggle {
+    active: Key,
+    areas: Vec<Area>,
+    subtract: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct HeadingDragState {
+    current: RwSignal<Option<HeadingDrag>>,
+    moved: RwSignal<bool>,
 }
 
 /// The page of the sheet that holds `at`: the area the grid watches and draws.
@@ -1129,6 +1143,21 @@ fn InlineCellEditor(
     }.into_any()
 }
 
+fn heading_area(at: Key, rows: bool, first: u32, last: u32) -> Area {
+    let (first, last) = (first.min(last), first.max(last));
+    if rows {
+        Area(Key(at.0, at.1, first, 1), Key(at.0, at.1, last, LAST_COLUMN))
+    } else {
+        Area(Key(at.0, at.1, 1, first), Key(at.0, at.1, LAST_ROW, last))
+    }
+}
+
+fn covers_area(areas: &[Area], next: Area) -> bool {
+    next.area().is_some_and(|span| areas.iter().filter_map(|area| area.area()).any(|area| {
+        area.contains(span.first()) && area.contains(span.last())
+    }))
+}
+
 fn select_heading(session: Session, args: &serde_json::Value) -> Result<(), String> {
     let at = session.active().ok_or("No worksheet cell is selected.")?;
     let (heading, action, drag_end) = if args.is_null() {
@@ -1143,21 +1172,16 @@ fn select_heading(session: Session, args: &serde_json::Value) -> Result<(), Stri
             .ok_or_else(|| "Choose the heading at the end of the drag.".to_owned()),
         _ => Ok(index),
     };
-    let (top, left, bottom, right) = match heading {
+    let area = match heading {
         Some((true, row)) if (1..=LAST_ROW).contains(&row) => {
-            let anchor = edge(row, at.2, LAST_ROW)?;
-            (row.min(anchor), 1, row.max(anchor), LAST_COLUMN)
+            heading_area(at, true, row, edge(row, at.2, LAST_ROW)?)
         }
         Some((false, column)) if (1..=LAST_COLUMN).contains(&column) => {
-            let anchor = edge(column, at.3, LAST_COLUMN)?;
-            (1, column.min(anchor), LAST_ROW, column.max(anchor))
+            heading_area(at, false, column, edge(column, at.3, LAST_COLUMN)?)
         }
-        None if action == "replace" => (1, 1, LAST_ROW, LAST_COLUMN),
+        None if action == "replace" => Area(Key(at.0, at.1, 1, 1), Key(at.0, at.1, LAST_ROW, LAST_COLUMN)),
         _ => return Err("Choose a worksheet heading.".into()),
     };
-    let first = Key(at.0, at.1, top, left);
-    let last = Key(at.0, at.1, bottom, right);
-    let area = Area(first, last);
     let active = if action == "drag" {
         match heading {
             Some((true, row)) if at.2 != row => Key(at.0, at.1, row, 1),
@@ -1167,17 +1191,26 @@ fn select_heading(session: Session, args: &serde_json::Value) -> Result<(), Stri
     } else if contains_cell(&[area], at) {
         at
     } else {
-        first
+        area.0
     };
     session.local::<AddSelection>().0.set(None);
+    if action == "drag"
+        && let Some(original) = session.local::<HeadingDragState>().current.get_untracked()
+            .filter(|drag| drag.sheet == Sheet(at.0, at.1) && Some((drag.rows, drag.anchor)) == heading)
+            .and_then(|drag| drag.toggle)
+    {
+        if original.subtract {
+            subtract_selection(session, original.active, &original.areas, area);
+        } else if let Some(areas) = add_disjoint_rectangle(session, original.areas, area) {
+            select_areas(session, active, areas);
+        }
+        return Ok(());
+    }
     match action.as_str() {
         "replace" | "extend" | "drag" => select_areas(session, active, vec![area]),
         "append" | "toggle" => {
             let previous = selected_areas(session);
-            let span = area.area().expect("validated worksheet coordinates");
-            if action == "toggle" && previous.iter().filter_map(|area| area.area()).any(|area| {
-                area.contains(span.first()) && area.contains(span.last())
-            }) {
+            if action == "toggle" && covers_area(&previous, area) {
                 subtract_selection(session, at, &previous, area);
             } else if let Some(areas) = add_disjoint_rectangle(session, previous, area) {
                 select_areas(session, active, areas);
@@ -1238,36 +1271,46 @@ fn heading_point_enter(
 
 fn heading_ready_down(
     session: Session,
-    drag: RwSignal<Option<HeadingDrag>>,
+    state: HeadingDragState,
     event: leptos::ev::PointerEvent,
     rows: bool,
     index: u32,
 ) {
-    drag.set(None);
+    state.current.set(None);
+    state.moved.set(false);
+    let control = event.ctrl_key() || event.meta_key();
     if event.button() != 0 || event.pointer_type() != "mouse"
-        || event.ctrl_key() || event.meta_key() || event.shift_key() || event.alt_key()
-        || session.adding_selection() || session.extending_selection() || targets_divider(event.target())
+        || event.shift_key() || event.alt_key()
+        || (!control && (session.adding_selection() || session.extending_selection()))
+        || targets_divider(event.target())
     {
         return;
     }
     if let Some(at) = session.active() {
-        drag.set(Some(HeadingDrag { sheet: Sheet(at.0, at.1), rows, anchor: index }));
+        let toggle = control.then(|| {
+            let areas = selected_areas(session);
+            let subtract = covers_area(&areas, heading_area(at, rows, index, index));
+            HeadingToggle { active: at, areas, subtract }
+        });
+        state.current.set(Some(HeadingDrag { sheet: Sheet(at.0, at.1), rows, anchor: index, toggle }));
     }
 }
 
 fn heading_ready_enter(
     session: Session,
-    drag: RwSignal<Option<HeadingDrag>>,
+    state: HeadingDragState,
     event: leptos::ev::PointerEvent,
     rows: bool,
     index: u32,
 ) {
-    let Some(drag) = drag.get_untracked() else { return };
+    let Some(drag) = state.current.get_untracked() else { return };
     if event.buttons() & 1 == 0 || drag.rows != rows
         || !session.active().is_some_and(|at| drag.sheet == Sheet(at.0, at.1))
+        || (index == drag.anchor && !state.moved.get_untracked())
     {
         return;
     }
+    state.moved.set(true);
     let _ = session.run(&Invocation {
         command: CommandId::new("grid.select-heading"),
         args: serde_json::json!([[rows, drag.anchor], "drag", index]),
@@ -1280,6 +1323,13 @@ fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Optio
     }
     if targets_divider(event.target()) {
         return;
+    }
+    if heading.is_some() {
+        let moved = session.local::<HeadingDragState>().moved;
+        if moved.get_untracked() {
+            moved.set(false);
+            return;
+        }
     }
     let toggle = event.ctrl_key() || event.meta_key();
     let action = if toggle && event.shift_key() {
@@ -1347,11 +1397,15 @@ fn worksheet(
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
     let pointing_drag = RwSignal::new(false);
-    let heading_drag = RwSignal::new(None);
+    let heading_drag = if editable {
+        session.local::<HeadingDragState>()
+    } else {
+        HeadingDragState::default()
+    };
     let end_drag = move |_: leptos::ev::PointerEvent| {
         dragging.set(None);
         pointing_drag.set(false);
-        heading_drag.set(None);
+        heading_drag.current.set(None);
     };
     let scroll = session.local::<ViewportScroll>();
     if editable {
@@ -1414,7 +1468,7 @@ fn worksheet(
             on:pointercancel=end_drag
             on:pointerleave=move |_| {
                 pointing_drag.set(false);
-                heading_drag.set(None);
+                heading_drag.current.set(None);
             }
             on:scroll=move |_| {
                 if editable && let Some(viewport) = focus.get_untracked() {
