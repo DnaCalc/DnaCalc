@@ -94,8 +94,7 @@ pub struct CaseGroup {
 /// the full suite unless `--suite core` is also supplied.
 #[derive(Default, Clone)]
 pub(crate) struct SmokeSelection {
-    /// `--desktop EXE` (OneCalc, DNA Calc): drive the page inside the WebView2 of the desktop exe, attached
-    /// to over its DevTools port, instead of the headless browsers.
+    /// `--desktop EXE`: drive the application's WebView2 through its DevTools port.
     desktop: Option<PathBuf>,
     /// The DevTools address of that running WebView2 (set by the run itself).
     attach: Option<String>,
@@ -452,7 +451,7 @@ pub fn run(raw: &[String]) -> ExitCode {
                     ("--bundle", Some(dir)) => bundle_dir = Some(PathBuf::from(dir)),
                     ("--url", Some(page)) => url = Some(page.clone()),
                     ("--browser", Some(name)) => only = Some(name.clone()),
-                    ("--desktop", Some(exe)) if matches!(app.key, "onecalc" | "calc") => {
+                    ("--desktop", Some(exe)) => {
                         selection.desktop = Some(PathBuf::from(exe))
                     }
                     ("--skin", Some(path)) if matches!(app.key, "calc" | "classic-preview") => {
@@ -4382,7 +4381,7 @@ fn smoke_selected(
             }
         };
         // DNA Calc saves through a download; the desktop exe writes it here instead of asking.
-        let save_dir = (app.key == "calc").then(|| {
+        let save_dir = matches!(app.key, "calc" | "classic-preview").then(|| {
             ws.root
                 .join("target/app-smoke-downloads")
                 .join(format!("desktop-{}", std::process::id()))
@@ -4405,6 +4404,9 @@ fn smoke_selected(
         ]);
         if let Some(dir) = &save_dir {
             command.arg("--save-dir").arg(dir).arg("--no-print-ui");
+        }
+        if app.key == "classic-preview" {
+            command.args(["--macros", "off"]);
         }
         let child = match command.stdin(Stdio::null()).spawn() {
             Ok(child) => child,
