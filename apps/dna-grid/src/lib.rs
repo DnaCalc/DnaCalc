@@ -199,16 +199,28 @@ fn selected_areas(session: Session) -> Vec<Area> {
     }
 }
 
+fn containing_table(selected: Area, geometry: &WorksheetGeometry) -> Option<&(Area, Option<Area>)> {
+    let selected = selected.area()?;
+    geometry.table_bounds.iter().find(|(whole, _)| {
+        whole.area().is_some_and(|table| table.contains(selected.first()) && table.contains(selected.last()))
+    })
+}
+
+/// Shift+Space selects the row within the table, then the complete worksheet row.
+fn row_selection_columns(selected: Area, geometry: &WorksheetGeometry) -> (u32, u32) {
+    let columns = (selected.0.3.min(selected.1.3), selected.0.3.max(selected.1.3));
+    containing_table(selected, geometry).map(|(whole, _)| (whole.0.3, whole.1.3))
+        .filter(|span| *span != columns)
+        .unwrap_or((1, LAST_COLUMN))
+}
+
 /// Ctrl+Space grows a table column through the data body and the full table before the sheet.
 fn column_selection_rows(selected: Area, geometry: &WorksheetGeometry) -> (u32, u32) {
     let sheet_rows = (1, LAST_ROW);
-    let Some(selected) = selected.area() else { return sheet_rows };
-    let Some((whole, data)) = geometry.table_bounds.iter().find(|(whole, _)| {
-        whole.area().is_some_and(|table| table.contains(selected.first()) && table.contains(selected.last()))
-    }) else {
+    let Some((whole, data)) = containing_table(selected, geometry) else {
         return sheet_rows;
     };
-    let selected = (selected.first().row(), selected.last().row());
+    let selected = (selected.0.2.min(selected.1.2), selected.0.2.max(selected.1.2));
     let whole = (whole.0.2, whole.1.2);
     if selected == whole {
         return sheet_rows;
@@ -596,18 +608,19 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 });
                 return Ok(());
             };
+            let geometry = match session.worksheet_geometry() {
+                Live::Ready(answer) => answer.body,
+                Live::Refused(reason) => {
+                    session.refuse(reason);
+                    return Ok(());
+                }
+                _ => return Err("The worksheet is still loading.".into()),
+            };
             if rows {
-                selected.0.3 = 1;
-                selected.1.3 = LAST_COLUMN;
+                let (first, last) = row_selection_columns(*selected, &geometry);
+                selected.0.3 = first;
+                selected.1.3 = last;
             } else {
-                let geometry = match session.worksheet_geometry() {
-                    Live::Ready(answer) => answer.body,
-                    Live::Refused(reason) => {
-                        session.refuse(reason);
-                        return Ok(());
-                    }
-                    _ => return Err("The worksheet is still loading.".into()),
-                };
                 let (first, last) = column_selection_rows(*selected, &geometry);
                 selected.0.2 = first;
                 selected.1.2 = last;

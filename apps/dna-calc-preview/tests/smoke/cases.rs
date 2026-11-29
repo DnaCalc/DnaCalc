@@ -3966,6 +3966,31 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Shift+Space selects the table row before the worksheet row",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/m5-structure/base-table.xlsx"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button:nth-child(1)", "Src")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=C5]", "Gamma")),
+            Action::Click("[data-cell=C5]"),
+            Action::KeyChord("\u{e008}", " "),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=E5]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "false")),
+            Action::Wait(Check::Attr("[data-cell=F5]", "aria-selected", "false")),
+            Action::Wait(Check::Rendered("[data-cell=C5].dna-active", true)),
+            Action::KeyChord("\u{e008}", " "),
+            Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=F5]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=C4]", "aria-selected", "false"),
+            Check::Value("name-box", "C5"),
+            Check::Js("both row selections leave the workbook revision unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic Show Formulas switches the worksheet display through Ctrl+grave and the Formulas key tip",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=B2]", true)),
@@ -7173,7 +7198,8 @@ const AUTOFIT_COLUMNS: usize = AUTOFIT_WIDE_COLUMNS - 1;
 const AUTHORED_COLUMN_WIDTH: usize = AUTOFIT_COLUMNS - 1;
 const FONT_SHORTCUTS: usize = AUTHORED_COLUMN_WIDTH - 1;
 const SHOW_FORMULAS: usize = FONT_SHORTCUTS - 1;
-const COLUMN_SPACE: usize = SHOW_FORMULAS - 2;
+const TABLE_ROW_SPACE: usize = SHOW_FORMULAS - 1;
+const COLUMN_SPACE: usize = TABLE_ROW_SPACE - 2;
 const HOME_CLEAR: usize = COLUMN_SPACE - 1;
 const HOME_AXIS: usize = HOME_CLEAR - 1;
 const SHEET_KEYS: usize = HOME_AXIS - 1;
@@ -8048,8 +8074,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-column-space",
         start: COLUMN_SPACE,
-        end: SHOW_FORMULAS,
+        end: TABLE_ROW_SPACE,
         core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-table-row-space",
+        start: TABLE_ROW_SPACE,
+        end: SHOW_FORMULAS,
+        core: 1,
         setup: &[],
     },
     CaseGroup {
