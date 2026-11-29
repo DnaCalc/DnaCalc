@@ -51,6 +51,7 @@ fn guarded_compile_audit(
         com: true,
         unavailable: vec![],
         msforms: false,
+        types_only: Default::default(),
     };
     let loaded = load_file_project_with(
         &[module(
@@ -798,5 +799,168 @@ fn standalone_invocation_model_checks_host_availability() {
             ),
             "{backend:?}: {err:?}"
         );
+    }
+}
+
+/// dc-9brxh (owner decision 2 + ww27 Excel observation: unrelated proc returns 2703):
+/// A project listing an unknown type library compiles so independent procedures run;
+/// only a procedure naming the unknown library's types is refused when invoked.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn unknown_reference_runs_unrelated_procedure_and_refuses_only_the_procedure_that_names_it() {
+    let references = ProjectReferences::of_source_libraries(&[(
+        "MissingControls".into(),
+        Some("{1967BEAC-A012-4000-8000-000000000001}".into()),
+    )]);
+    let modules = [module(
+        "Api",
+        ModuleKind::Standard,
+        r#"Option Explicit
+Public Function Unrelated() As Long
+    Unrelated = 2703
+End Function
+Public Sub UsesMissing()
+    Dim widget As MissingControls.Widget
+    Set widget = New MissingControls.Widget
+End Sub
+"#,
+    )];
+    for backend in backends() {
+        let loaded = load_project_with_references(&modules, &references, 10_000, Some(backend))
+            .unwrap_or_else(|e| panic!("{backend:?}: project with unknown reference should load: {e}"));
+        let ok = loaded
+            .run_procedure_recorded("Api", "Unrelated", &[], 10_000)
+            .0
+            .unwrap_or_else(|e| panic!("{backend:?}: unrelated proc should run: {e:?}"));
+        assert_eq!(ok, ProcedureResult::Number(2703.0), "{backend:?}");
+        let err = loaded
+            .run_procedure_recorded("Api", "UsesMissing", &[], 10_000)
+            .0
+            .unwrap_err();
+        let detail = format!("{err:?}");
+        assert!(
+            detail.contains("MissingControls"),
+            "{backend:?}: expected error naming MissingControls, got {detail}"
+        );
+    }
+}
+
+/// dc-9brxh (`PORTABLE_EXECUTION.md` 5.2, 5.3): A `TypesOnly` descriptor in `tools/com-descriptor`
+/// `LibraryFile` JSON format lets early-bound declarations and enum constants compile and run on
+/// every host, while creating an instance (`New`) off Windows raises VBA error 429.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn types_only_descriptor_compiles_early_bound_and_raises_429_on_activation() {
+    const WORD_JSON: &str = r#"{
+        "library": {
+            "name": "Word",
+            "guid": "{00020905-0000-0000-C000-000000000046}",
+            "version": "8.7",
+            "lcid": 0,
+            "source_file": "MSWORD.OLB",
+            "file_version": "16.0"
+        },
+        "types": [
+            {
+                "name": "_Application",
+                "guid": "{00020970-0000-0000-C000-000000000046}",
+                "kind": "interface",
+                "dual": true,
+                "members": [
+                    {
+                        "name": "Name",
+                        "dispid": 0,
+                        "invoke": "get",
+                        "params": [{"name": "prop", "type": "BSTR*", "flags": ["out", "retval"]}],
+                        "return": "HRESULT"
+                    }
+                ]
+            },
+            {
+                "name": "Application",
+                "guid": "{000209FF-0000-0000-C000-000000000046}",
+                "kind": "coclass",
+                "interfaces": [{"name": "_Application", "default": true}]
+            }
+        ],
+        "enums": [
+            {
+                "name": "WdSaveOptions",
+                "members": [
+                    {"name": "wdDoNotSaveChanges", "value": 0},
+                    {"name": "wdSaveChanges", "value": -1}
+                ]
+            }
+        ]
+    }"#;
+
+    let references = ProjectReferences::of_source_libraries(&[(
+        "Word".into(),
+        Some("{00020905-0000-0000-C000-000000000046}".into()),
+    )])
+    .with_types_only_json(WORD_JSON)
+    .expect("valid LibraryFile JSON");
+
+    let modules = [module(
+        "Api",
+        ModuleKind::Standard,
+        r#"Option Explicit
+Public Function SaveFlag() As Long
+    SaveFlag = Word.wdSaveChanges
+End Function
+Public Function DeclOnly() As Long
+    Dim app As Word.Application
+    DeclOnly = 7
+End Function
+Public Function CreateCaught() As Long
+    On Error Resume Next
+    Dim app As Word.Application
+    Set app = New Word.Application
+    CreateCaught = Err.Number
+End Function
+Public Sub CreateUncaught()
+    Dim app As Word.Application
+    Set app = New Word.Application
+End Sub
+"#,
+    )];
+    for backend in backends() {
+        let loaded = load_project_with_references(&modules, &references, 10_000, Some(backend))
+            .unwrap_or_else(|e| panic!("{backend:?}: types-only project should compile: {e}"));
+        assert_eq!(
+            loaded
+                .run_procedure_recorded("Api", "SaveFlag", &[], 10_000)
+                .0
+                .unwrap(),
+            ProcedureResult::Number(-1.0),
+            "{backend:?}"
+        );
+        assert_eq!(
+            loaded
+                .run_procedure_recorded("Api", "DeclOnly", &[], 10_000)
+                .0
+                .unwrap(),
+            ProcedureResult::Number(7.0),
+            "{backend:?}"
+        );
+        #[cfg(not(windows))]
+        {
+            assert_eq!(
+                loaded
+                    .run_procedure_recorded("Api", "CreateCaught", &[], 10_000)
+                    .0
+                    .unwrap(),
+                ProcedureResult::Number(429.0),
+                "{backend:?}"
+            );
+            let err = loaded
+                .run_procedure_recorded("Api", "CreateUncaught", &[], 10_000)
+                .0
+                .unwrap_err();
+            assert!(
+                matches!(err, ProcedureError::Runtime { number: 429, .. }),
+                "{backend:?}: expected runtime error 429, got {err:?}"
+            );
+        }
     }
 }

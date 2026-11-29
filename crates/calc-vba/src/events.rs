@@ -91,29 +91,59 @@ pub struct ProjectReferences {
     /// Whether the project lists the MSForms library, which DNA Calc's descriptor supplies on
     /// every platform (dc-1jia7).
     pub(crate) msforms: bool,
+    /// Loaded `TypesOnly` descriptors keyed by library GUID (dc-9brxh).
+    pub(crate) types_only: std::sync::Arc<crate::typelib_table::TypeLibraryTable>,
 }
 impl ProjectReferences {
     pub fn none() -> Self {
         Self::default()
     }
-    /// The references of an Office project read from its blob. Only a native Windows build
-    /// reads registered type libraries. Elsewhere compilation can use the built-in objects, and
-    /// reports the unavailable references if their types are needed.
+    /// Attach a `tools/com-descriptor` `LibraryFile` JSON as a `TypesOnly` library so
+    /// early-bound code compiles against its types and creation raises VBA error 429 off Windows.
+    pub fn with_types_only_json(mut self, json: &str) -> Result<Self, String> {
+        let mut table = (*self.types_only).clone();
+        table.add_types_only_json(json)?;
+        self.types_only = std::sync::Arc::new(table);
+        Ok(self)
+    }
+    /// The references of an Office project read from its blob. Native Windows reads registered
+    /// type libraries; non-Windows hosts resolve implemented portable libraries and loaded
+    /// `TypesOnly` descriptors, while keeping unknown references in the manifest so CalcVBA's
+    /// lazy unknown-reference refusal lets independent modules compile and run (dc-9brxh).
     pub fn of(project: &crate::office::OfficeProject) -> Result<Self, String> {
+        let compiler = project.compiler_references()?;
         if !cfg!(all(windows, not(target_arch = "wasm32"))) {
-            // A reference to another VBA project is refused on every platform.
-            project.compiler_references()?;
+            let libraries: Vec<String> = project
+                .references()
+                .iter()
+                .filter(|reference| {
+                    crate::typelib_table::is_portable_catalog_library(
+                        reference.guid().as_deref(),
+                        Some(reference.name()),
+                    )
+                })
+                .map(|reference| reference.name().to_owned())
+                .collect();
+            let unavailable: Vec<String> = project
+                .com_references()
+                .iter()
+                .filter(|reference| {
+                    !crate::typelib_table::is_implemented_library(
+                        reference.guid().as_deref(),
+                        Some(reference.name()),
+                    )
+                })
+                .map(|reference| reference.name().to_owned())
+                .collect();
             return Ok(Self {
-                unavailable: project
-                    .com_references()
-                    .iter()
-                    .map(|reference| reference.name().to_owned())
-                    .collect(),
+                compiler,
+                libraries,
+                com: false,
+                unavailable,
                 msforms: project.lists_msforms(),
-                ..Self::none()
+                types_only: std::sync::Arc::new(crate::typelib_table::TypeLibraryTable::new()),
             });
         }
-        let compiler = project.compiler_references()?;
         let libraries: Vec<String> = project
             .references()
             .iter()
@@ -136,24 +166,30 @@ impl ProjectReferences {
             com: !project.com_references().is_empty(),
             unavailable: Vec::new(),
             msforms: project.lists_msforms(),
+            types_only: std::sync::Arc::new(crate::typelib_table::TypeLibraryTable::new()),
         })
     }
 }
 
 impl ProjectReferences {
-    /// The references a source project names (name and GUID of each type library). The Scripting
-    /// library is served by the engine on every platform (its Dictionary, dc-tey4.4); any other
-    /// library cannot be resolved without a registered type library and is named if needed.
+    /// The references a source project names (name and GUID of each type library). Implemented
+    /// portable libraries (`MSForms`, `Scripting`, `VBScript_RegExp_55`, `stdole`) and any loaded
+    /// `TypesOnly` descriptors resolve on every platform; unknown libraries stay in `compiler` so
+    /// independent procedures still run while procedures naming them fail at entry (dc-9brxh).
     pub fn of_source_libraries(libraries: &[(String, Option<String>)]) -> Self {
         let mut out = Self::none();
         for (name, guid) in libraries {
             if name.eq_ignore_ascii_case("MSForms")
                 || guid
                     .as_deref()
-                    .is_some_and(|g| g.to_ascii_uppercase().contains(crate::office::MSFORMS_LIBRARY))
+                    .is_some_and(|g| {
+                        let upper = g.to_ascii_uppercase();
+                        upper.contains(crate::office::MSFORMS_LIBRARY)
+                            || upper.contains(crate::typelib_table::MSFORMS_ALT_LIBRARY)
+                    })
             {
                 out.msforms = true;
-            } else if name.eq_ignore_ascii_case("Scripting") {
+            } else {
                 out.compiler.push(calcvba_symbol::manifest::ProjectReference::TypeLibrary {
                     name: name.clone(),
                     guid: guid.clone(),
@@ -162,8 +198,17 @@ impl ProjectReferences {
                     lcid: None,
                     import_lib: None,
                 });
-            } else {
-                out.unavailable.push(name.clone());
+                if crate::typelib_table::is_portable_catalog_library(
+                    guid.as_deref(),
+                    Some(name.as_str()),
+                ) {
+                    out.libraries.push(name.clone());
+                } else if !crate::typelib_table::is_implemented_library(
+                    guid.as_deref(),
+                    Some(name.as_str()),
+                ) {
+                    out.unavailable.push(name.clone());
+                }
             }
         }
         out

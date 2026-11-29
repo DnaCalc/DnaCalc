@@ -18,6 +18,7 @@ pub mod policy;
 pub mod portability;
 mod projection;
 mod runtime;
+pub mod typelib_table;
 pub use dialog::{DialogAnswer, DialogAnswers, DialogCall};
 pub use office::{
     OfficeModule, OfficeModuleKind, OfficeProject, OfficeReadLimits, OfficeReference,
