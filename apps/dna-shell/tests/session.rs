@@ -1684,6 +1684,84 @@ fn classic_visible_cells_intersects_the_selection_with_visible_rows_and_columns(
     assert_eq!(session.stamp().unwrap().model, revision);
 }
 
+/// Native-only: drives the chord in a worksheet with a filter and collapsed outlines.
+#[test]
+fn classic_visible_cells_skips_filtered_rows_and_collapsed_outline_detail() {
+    use calc_host::value::{CellKey, GridArea};
+    use calc_host::{FilterChange, FilterCriteria, OutlineChange, WorkbookCommand};
+    use calc_skin::{Selection, SourceRef, grid::Area};
+
+    let mut workbook = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let id = workbook.host().sheets()[0].id();
+    let cell = |row| CellKey::new(id, row, 1).unwrap();
+    for (row, text) in [(1, "Region"), (2, "North"), (3, "South"), (4, "North"), (5, "North")] {
+        let receipt = workbook.dispatch(SkinIntent::EnterCell { at: cell(row), text: text.into() });
+        assert!(receipt.accepted(), "{receipt:?}");
+    }
+    let revision = workbook.host().revision().get();
+    let receipt = workbook.dispatch(SkinIntent::Command(WorkbookCommand::AutoFilter {
+        sheet: id,
+        revision,
+        change: FilterChange::EnableColumn {
+            column: 1,
+            area: GridArea::new(cell(1), cell(5)).unwrap(),
+            criteria: Some(FilterCriteria::Values { values: vec!["North".into()], blank: false }),
+        },
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+
+    let change_outline = |workbook: &mut HostSession, rows, change| {
+        let revision = workbook.host().revision().get();
+        let receipt = workbook.dispatch(SkinIntent::Command(WorkbookCommand::Outline {
+            sheet: id, rows, revision, change,
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    for (rows, index) in [(true, 4), (false, 2)] {
+        change_outline(&mut workbook, rows, OutlineChange::Group { first: index, last: index });
+        change_outline(&mut workbook, rows, OutlineChange::Detail {
+            first: index, last: index, level: Some(1), show: false,
+        });
+    }
+
+    let page = Page::from_workbook(workbook);
+    let session = page.session;
+    let (first, last) = (page.at(2, 1), page.at(5, 3));
+    session.select(Selection {
+        seq: 0,
+        target: SourceRef::Cells {
+            sheet: page.sheet,
+            areas: vec![Area(first, last)],
+        },
+        active: Some(first),
+        grouped: Vec::new(),
+        item: None,
+    });
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+    assert!(page.press("Alt+;", Focus::Stage));
+    let selection = session.selection().unwrap();
+    assert_eq!(selection.active, Some(first));
+    assert_eq!(
+        selection.target,
+        SourceRef::Cells {
+            sheet: page.sheet,
+            areas: vec![
+                Area(page.at(2, 1), page.at(2, 1)),
+                Area(page.at(2, 3), page.at(2, 3)),
+                Area(page.at(5, 1), page.at(5, 1)),
+                Area(page.at(5, 3), page.at(5, 3)),
+            ],
+        }
+    );
+    assert_eq!(session.stamp().unwrap().model, revision);
+}
+
 /// Native-only: drives Classic row visibility through the shell and real worksheet geometry.
 #[test]
 fn classic_visibility_hides_and_unhides_disjoint_rows_in_one_edit_each() {

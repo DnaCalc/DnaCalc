@@ -226,6 +226,7 @@ pub(crate) fn find(
         }
         SpecialCells::VisibleCellsOnly => {
             let definitions = host.model().definitions();
+            let layout = definitions.visible_axis_layouts();
             let mut areas = Vec::new();
             for area in &selected {
                 let (top, left, bottom, right) = bounds(*area);
@@ -261,7 +262,7 @@ pub(crate) fn find(
                     rows.push((from, bottom));
                 }
                 let columns = bands(left, right, &|column| {
-                    definitions.axis_layouts().get(sheet, Axis::Columns, column).hidden()
+                    layout.get(sheet, Axis::Columns, column).hidden()
                 });
                 work(u64::from(right - left + 1) + hidden.len() as u64)?;
                 for (first_row, last_row) in &rows {
