@@ -353,11 +353,28 @@ fn events(
     Ok(())
 }
 
+enum Channel {
+    Legacy(Server),
+    Skin(calc_skin_host::WireSession),
+}
+
+fn post_packets(
+    socket: &mut WebSocket<TcpStream>,
+    channel: u32,
+    packets: Vec<(String, Option<Vec<u8>>)>,
+) -> Result<(), String> {
+    for (control, bytes) in packets {
+        post(socket, channel, &control, bytes.as_deref())?;
+    }
+    Ok(())
+}
+
 fn worker(mut socket: WebSocket<TcpStream>) -> Result<(), String> {
     // The page worker samples its owner's clock on open and Calculate Now. Install the
     // runner's existing UTC clock on this thread, before constructing any channel's Server.
     dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
-    let mut channels = BTreeMap::<u32, Server>::new();
+    let mut channels = BTreeMap::<u32, Channel>::new();
+    let mut last_tick = std::time::Instant::now();
     loop {
         match socket.read() {
             Ok(Message::Text(text)) => {
@@ -368,10 +385,14 @@ fn worker(mut socket: WebSocket<TcpStream>) -> Result<(), String> {
                     }
                     None => (0, text.as_str()),
                 };
-                if text == "hello" {
+                if text == calc_skin_host::SKIN_HANDSHAKE {
+                    let skin = calc_skin_host::WireSession::open_blank()
+                        .map_err(|err| format!("{err:?}"))?;
+                    channels.insert(channel, Channel::Skin(skin));
+                } else if text == "hello" {
                     let mut server = Server::new();
                     server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
-                    channels.insert(channel, server);
+                    channels.insert(channel, Channel::Legacy(server));
                     post(
                         &mut socket,
                         channel,
@@ -380,17 +401,33 @@ fn worker(mut socket: WebSocket<TcpStream>) -> Result<(), String> {
                     )?;
                 } else if text == "bye" {
                     channels.remove(&channel);
-                } else if let Some(server) = channels.get_mut(&channel) {
-                    let (text, bytes) = match text.split_once('\u{1}') {
+                } else {
+                    let (control, bytes) = match text.split_once('\u{1}') {
                         Some((text, bytes)) => (
                             text,
                             Some(STANDARD.decode(bytes).map_err(|_| "invalid binary frame")?),
                         ),
                         None => (text, None),
                     };
-                    let (reply, bytes) = server::answer_text(server, text, bytes);
-                    events(&mut socket, channel, server)?;
-                    post(&mut socket, channel, &reply, bytes.as_deref())?;
+                    if !matches!(channels.get(&channel), Some(Channel::Skin(_)))
+                        && calc_skin_host::is_skin_control(control)
+                    {
+                        let skin = calc_skin_host::WireSession::open_blank()
+                            .map_err(|err| format!("{err:?}"))?;
+                        channels.insert(channel, Channel::Skin(skin));
+                    }
+                    match channels.get_mut(&channel) {
+                        Some(Channel::Skin(skin)) => {
+                            let out = skin.handle_text(control, bytes);
+                            post_packets(&mut socket, channel, out)?;
+                        }
+                        Some(Channel::Legacy(server)) => {
+                            let (reply, bytes) = server::answer_text(server, control, bytes);
+                            events(&mut socket, channel, server)?;
+                            post(&mut socket, channel, &reply, bytes.as_deref())?;
+                        }
+                        None => {}
+                    }
                 }
             }
             Ok(Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed) => return Ok(()),
@@ -404,10 +441,22 @@ fn worker(mut socket: WebSocket<TcpStream>) -> Result<(), String> {
             }
             _ => return Err("invalid browser socket message".into()),
         }
-        for (&channel, server) in &mut channels {
-            if server.has_pending_calculation() {
-                server.advance_calculation();
-                events(&mut socket, channel, server)?;
+        let elapsed = last_tick.elapsed();
+        last_tick = std::time::Instant::now();
+        for (&channel, entry) in &mut channels {
+            match entry {
+                Channel::Legacy(server) => {
+                    if server.has_pending_calculation() {
+                        server.advance_calculation();
+                        events(&mut socket, channel, server)?;
+                    }
+                }
+                Channel::Skin(skin) => {
+                    let packets = skin.tick(elapsed);
+                    if !packets.is_empty() {
+                        post_packets(&mut socket, channel, packets)?;
+                    }
+                }
             }
         }
     }
@@ -664,6 +713,116 @@ mod tests {
                 .send(Message::Text(format!("{prefix}bye").into()))
                 .unwrap();
         }
+        socket.close(None).unwrap();
+        thread.join().unwrap();
+    }
+
+    /// Native-only: level-1 skin pages talk calc-skin envelopes and binary tile frames over the native carrier.
+    #[test]
+    fn websocket_level_one_skin_packets_decode_with_schema_stamp_and_tiles() {
+        let runner = runner();
+        let thread = start(&runner);
+        let mut request = format!(
+            "ws://{}{}socket",
+            runner.policy.authority, runner.policy.prefix
+        )
+        .into_client_request()
+        .unwrap();
+        request
+            .headers_mut()
+            .insert("Origin", runner.policy.origin.parse().unwrap());
+        let (mut socket, _) = tungstenite::connect(request)
+            .unwrap_or_else(|_| panic!("local WebSocket handshake failed"));
+        if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_mut() {
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+        }
+        // First reproduce what happens when a level-1 skin packet is sent on a fresh channel:
+        // every packet the native carrier returns must decode through calc_skin::decode (schema: 1).
+        socket
+            .send(Message::Text("hello:skin-v1".into()))
+            .unwrap();
+        let budget = calc_skin::Budget {
+            cells: 1024,
+            nodes: 1024,
+            edges: 1024,
+            bytes: 256 * 1024,
+            millis: 1000,
+        };
+        let ask = calc_skin::Envelope::new(
+            1,
+            calc_skin::Message::WorkbookRequest(calc_skin::WorkbookRequest::Ask {
+                query: calc_skin::WorkbookQuery::Summary,
+                budget: budget.clone(),
+            }),
+        );
+        socket
+            .send(Message::Text(serde_json::to_string(&ask).unwrap().into()))
+            .unwrap();
+        let read_packet = |socket: &mut WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>| {
+            let Message::Text(raw) = socket.read().expect("expected carrier packet") else {
+                panic!("expected text frame");
+            };
+            let (control, bytes) = match raw.split_once('\u{1}') {
+                Some((control, bytes)) => (control, Some(STANDARD.decode(bytes).unwrap())),
+                None => (raw.as_str(), None),
+            };
+            calc_skin::decode(control.as_bytes(), bytes)
+                .unwrap_or_else(|err| panic!("failed to decode carrier packet `{control}`: {err:?}"))
+        };
+        let reply = read_packet(&mut socket);
+        assert_eq!(reply.envelope.schema, calc_skin::SCHEMA_VERSION);
+        assert_eq!(reply.envelope.request, 1);
+        let summary: calc_skin::WorkbookSummary = match reply.envelope.message {
+            calc_skin::Message::WorkbookReply(calc_skin::WorkbookReply::Answer(answer)) => {
+                serde_json::from_value(answer.body).unwrap()
+            }
+            other => panic!("expected Summary answer, got {other:?}"),
+        };
+        let sheet = summary.sheets[0].sheet;
+        let watch = calc_skin::Envelope::new(
+            2,
+            calc_skin::Message::WorkbookRequest(calc_skin::WorkbookRequest::Watch {
+                query: calc_skin::WorkbookQuery::Cells {
+                    interest: calc_skin::Interest::Area(calc_skin::grid::Area(
+                        calc_skin::grid::Key(sheet.0, sheet.1, 1, 1),
+                        calc_skin::grid::Key(sheet.0, sheet.1, 4, 4),
+                    )),
+                },
+                budget,
+            }),
+        );
+        socket
+            .send(Message::Text(serde_json::to_string(&watch).unwrap().into()))
+            .unwrap();
+        let mut saw_watching = false;
+        let mut saw_tile = false;
+        let mut saw_frame = false;
+        for _ in 0..8 {
+            let packet = read_packet(&mut socket);
+            match packet.envelope.message {
+                calc_skin::Message::WorkbookReply(calc_skin::WorkbookReply::Watching(_)) => {
+                    saw_watching = true;
+                }
+                calc_skin::Message::Tile(_) => {
+                    assert!(
+                        packet.bytes.as_ref().is_some_and(|b| !b.is_empty()),
+                        "tile packet must carry binary bytes"
+                    );
+                    saw_tile = true;
+                }
+                calc_skin::Message::Frame(_) => {
+                    saw_frame = true;
+                }
+                other => panic!("unexpected packet: {other:?}"),
+            }
+            if saw_watching && saw_tile && saw_frame {
+                break;
+            }
+        }
+        assert!(saw_watching && saw_tile && saw_frame, "missing reply/tile/frame: watching={saw_watching} tile={saw_tile} frame={saw_frame}");
+        socket.send(Message::Text("bye".into())).unwrap();
         socket.close(None).unwrap();
         thread.join().unwrap();
     }

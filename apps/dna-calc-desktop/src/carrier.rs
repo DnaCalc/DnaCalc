@@ -1,0 +1,323 @@
+//! Desktop bridge routing for level-1 `calc-skin` channels alongside the legacy worker.
+//!
+//! Compiled on Linux as well as Windows so the desktop carrier's packet framing and
+//! `calc_skin::decode` agreement are verified without a Windows desktop session.
+
+#![cfg_attr(not(windows), allow(dead_code))]
+
+use calc_skin_host::{SKIN_HANDSHAKE, WireSession, is_skin_control};
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+/// The bridge prefixes every message of a worker other than the page's first with `@N` and U+0002
+/// (channel N); the first worker's messages carry no prefix.
+pub const CHANNEL_MARK: char = '\u{2}';
+
+/// Splits an optional `@channel\u{2}` prefix from a desktop-bridge message.
+pub fn channel_of(message: &str) -> (u32, &str) {
+    message
+        .strip_prefix('@')
+        .and_then(|rest| rest.split_once(CHANNEL_MARK))
+        .and_then(|(channel, rest)| Some((channel.parse().ok()?, rest)))
+        .unwrap_or((0, message))
+}
+
+/// Whether `message` asks the desktop host to open a level-1 `calc-skin` channel.
+pub fn is_skin_handshake(message: &str) -> bool {
+    message == SKIN_HANDSHAKE
+}
+
+/// Level-1 `calc-skin` channels hosted by the desktop bridge (channel 0 plus auxiliary workers).
+#[derive(Default)]
+pub struct SkinCarrier {
+    primary: Option<WireSession>,
+    extras: BTreeMap<u32, WireSession>,
+}
+
+impl SkinCarrier {
+    /// Creates an empty carrier with no active level-1 channels yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Replaces the primary channel (channel 0) with `session` and clears prior auxiliary workers.
+    pub fn set_primary(&mut self, session: WireSession) {
+        self.extras.clear();
+        self.primary = Some(session);
+    }
+
+    /// Clears the primary level-1 channel and auxiliary workers (when a legacy page reconnects).
+    pub fn clear_primary(&mut self) {
+        self.primary = None;
+        self.extras.clear();
+    }
+
+    /// Whether channel 0 is currently a level-1 `calc-skin` session.
+    pub fn has_primary(&self) -> bool {
+        self.primary.is_some()
+    }
+
+    /// Returns the active primary level-1 session, if any.
+    pub fn primary(&self) -> Option<&WireSession> {
+        self.primary.as_ref()
+    }
+
+    /// Opens an auxiliary level-1 channel with a fresh blank workbook.
+    pub fn open_extra(&mut self, channel: u32) -> Result<(), String> {
+        let session = WireSession::open_blank().map_err(|err| format!("{err:?}"))?;
+        self.extras.insert(channel, session);
+        Ok(())
+    }
+
+    /// Closes an auxiliary level-1 channel if present.
+    pub fn close_extra(&mut self, channel: u32) -> bool {
+        self.extras.remove(&channel).is_some()
+    }
+
+    /// Routes one decoded `(control, bytes)` message if `channel` is a level-1 channel or if
+    /// `control` carries a level-1 `calc_skin` envelope header (`"schema": <u32>`).
+    ///
+    /// Returns `None` when the message belongs to the legacy `dna-calc-protocol` worker.
+    pub fn handle_message(
+        &mut self,
+        channel: u32,
+        control: &str,
+        bytes: Option<Vec<u8>>,
+    ) -> Option<Vec<(String, Option<Vec<u8>>)>> {
+        if channel == 0 {
+            if self.primary.is_none() && is_skin_control(control) {
+                match WireSession::open_blank() {
+                    Ok(session) => self.primary = Some(session),
+                    Err(reason) => {
+                        let envelope =
+                            calc_skin::Envelope::new(0, calc_skin::Message::Failure(reason));
+                        return Some(vec![(
+                            serde_json::to_string(&envelope).expect("failure envelope encodes"),
+                            None,
+                        )]);
+                    }
+                }
+            }
+            return self
+                .primary
+                .as_ref()
+                .map(|skin| skin.handle_text(control, bytes));
+        }
+        if !self.extras.contains_key(&channel) && is_skin_control(control) {
+            if let Ok(session) = WireSession::open_blank() {
+                self.extras.insert(channel, session);
+            }
+        }
+        self.extras
+            .get(&channel)
+            .map(|skin| skin.handle_text(control, bytes))
+    }
+
+    /// Advances the model clock and bounded calculation slices on every active level-1 channel,
+    /// returning `(channel, control_json, Option<bytes>)` packets ready to post.
+    pub fn tick(&self, elapsed: Duration, slice_budget: Duration) -> Vec<(u32, String, Option<Vec<u8>>)> {
+        let mut out = Vec::new();
+        let drive = |channel: u32,
+                     skin: &WireSession,
+                     out: &mut Vec<(u32, String, Option<Vec<u8>>)>| {
+            let ticked = skin.advance_model_clock(elapsed);
+            let started = Instant::now();
+            let mut worked = ticked;
+            while skin.host().has_pending_calculation() {
+                worked = true;
+                skin.advance();
+                if started.elapsed() >= slice_budget {
+                    break;
+                }
+            }
+            if worked {
+                for (control, bytes) in skin.drain_packets() {
+                    out.push((channel, control, bytes));
+                }
+            }
+        };
+        if let Some(primary) = &self.primary {
+            drive(0, primary, &mut out);
+        }
+        for (&channel, extra) in &self.extras {
+            drive(channel, extra, &mut out);
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_skin::grid::{Area, Key};
+    use calc_skin::{
+        Budget, Envelope, Interest, Message, Refusal, WorkbookQuery, WorkbookReply,
+        WorkbookRequest, WorkbookSummary, decode,
+    };
+
+    fn budget() -> Budget {
+        Budget {
+            cells: 1024,
+            nodes: 1024,
+            edges: 1024,
+            bytes: 256 * 1024,
+            millis: 1000,
+        }
+    }
+
+    /// Native-only: reproduces the legacy missing-schema mismatch and proves the desktop
+    /// level-1 carrier emits schema-1 replies, binary tiles and frames that `calc_skin::decode`
+    /// accepts.
+    #[test]
+    fn desktop_carrier_agrees_with_level_one_decoder_for_summary_tiles_and_open() {
+        let ask = serde_json::to_string(&Envelope::new(
+            1,
+            Message::WorkbookRequest(WorkbookRequest::Ask {
+                query: WorkbookQuery::Summary,
+                budget: budget(),
+            }),
+        ))
+        .unwrap();
+
+        // Reproduce the pre-fix failure: feeding a level-1 packet to the legacy worker yields
+        // a legacy Failed envelope that calc_skin::decode rejects with `missing field `schema``.
+        let mut legacy = dna_calc_worker::server::Server::new();
+        let (legacy_reply, legacy_bytes) =
+            dna_calc_worker::server::answer_text(&mut legacy, &ask, None);
+        let legacy_err = decode(legacy_reply.as_bytes(), legacy_bytes).unwrap_err();
+        match legacy_err {
+            Refusal::Transport(message) => {
+                assert!(
+                    message.contains("missing field `schema`"),
+                    "unexpected legacy decode error: {message}"
+                );
+            }
+            other => panic!("expected Transport(missing field `schema`), got {other:?}"),
+        }
+
+        // Now drive the level-1 desktop carrier with handshake + Ask + Watch + Open.
+        let mut carrier = SkinCarrier::new();
+        assert!(is_skin_handshake("hello:skin-v1"));
+        assert!(!is_skin_handshake("hello"));
+        carrier.set_primary(WireSession::open_blank().unwrap());
+
+        let summary_out = carrier
+            .handle_message(0, &ask, None)
+            .expect("primary skin channel answers Ask");
+        let reply = decode(summary_out[0].0.as_bytes(), summary_out[0].1.clone()).unwrap();
+        assert_eq!(reply.envelope.schema, calc_skin::SCHEMA_VERSION);
+        assert_eq!(reply.envelope.request, 1);
+        let summary: WorkbookSummary = match reply.envelope.message {
+            Message::WorkbookReply(WorkbookReply::Answer(answer)) => {
+                serde_json::from_value(answer.body).unwrap()
+            }
+            other => panic!("expected Summary answer, got {other:?}"),
+        };
+        let sheet = summary.sheets[0].sheet;
+
+        let watch = serde_json::to_string(&Envelope::new(
+            2,
+            Message::WorkbookRequest(WorkbookRequest::Watch {
+                query: WorkbookQuery::Cells {
+                    interest: Interest::Area(Area(
+                        Key(sheet.0, sheet.1, 1, 1),
+                        Key(sheet.0, sheet.1, 4, 4),
+                    )),
+                },
+                budget: budget(),
+            }),
+        ))
+        .unwrap();
+        let watch_packets: Vec<_> = carrier
+            .handle_message(0, &watch, None)
+            .expect("primary skin channel answers Watch")
+            .into_iter()
+            .map(|(control, bytes)| decode(control.as_bytes(), bytes).unwrap())
+            .collect();
+        assert!(watch_packets.iter().any(|p| matches!(
+            p.envelope.message,
+            Message::WorkbookReply(WorkbookReply::Watching(_))
+        )));
+        assert!(watch_packets.iter().any(|p| matches!(
+            p.envelope.message,
+            Message::Tile(_)
+        ) && p.bytes.as_ref().is_some_and(|b| !b.is_empty())));
+        assert!(watch_packets
+            .iter()
+            .any(|p| matches!(p.envelope.message, Message::Frame(_))));
+
+        // Open a real .xlsx file through the carrier (bytes arrive via the desktop bridge upload).
+        let bytes = include_bytes!("../../../crates/calc-host/tests/fixtures/dc_gf0/cut-base.xlsx");
+        let open = serde_json::to_string(&Envelope::new(
+            3,
+            Message::WorkbookRequest(WorkbookRequest::Open {
+                name: "cut-base.xlsx".into(),
+            }),
+        ))
+        .unwrap();
+        let open_packets: Vec<_> = carrier
+            .handle_message(0, &open, Some(bytes.to_vec()))
+            .expect("primary skin channel answers Open")
+            .into_iter()
+            .map(|(control, bytes)| decode(control.as_bytes(), bytes).unwrap())
+            .collect();
+        assert!(open_packets.iter().any(|p| matches!(
+            p.envelope.message,
+            Message::WorkbookReply(WorkbookReply::Stamp(_))
+        )));
+    }
+
+    /// Native-only: even without an explicit `hello:skin-v1` handshake, a level-1 envelope
+    /// routes to the skin carrier rather than producing a schema-less legacy failure.
+    #[test]
+    fn level_one_envelope_without_handshake_still_decodes_with_schema() {
+        let mut carrier = SkinCarrier::new();
+        assert_eq!(
+            carrier.handle_message(0, r#"{"id":1,"request":"Ping"}"#, None),
+            None
+        );
+        let ask = serde_json::to_string(&Envelope::new(
+            1,
+            Message::WorkbookRequest(WorkbookRequest::Ask {
+                query: WorkbookQuery::Summary,
+                budget: budget(),
+            }),
+        ))
+        .unwrap();
+        let out = carrier
+            .handle_message(0, &ask, None)
+            .expect("level-1 envelope upgrades channel");
+        let reply = decode(out[0].0.as_bytes(), out[0].1.clone()).unwrap();
+        assert_eq!(reply.envelope.schema, calc_skin::SCHEMA_VERSION);
+        assert!(matches!(
+            reply.envelope.message,
+            Message::WorkbookReply(WorkbookReply::Answer(_))
+        ));
+    }
+
+    /// Native-only: auxiliary level-1 channels decode independently and respect channel prefixes.
+    #[test]
+    fn auxiliary_skin_channel_and_channel_prefix_routing() {
+        let (channel, rest) = channel_of("@2\u{2}hello:skin-v1");
+        assert_eq!((channel, rest), (2, "hello:skin-v1"));
+        assert!(is_skin_handshake(rest));
+
+        let mut carrier = SkinCarrier::new();
+        carrier.open_extra(2).unwrap();
+        let ask = serde_json::to_string(&Envelope::new(
+            1,
+            Message::WorkbookRequest(WorkbookRequest::Ask {
+                query: WorkbookQuery::Summary,
+                budget: budget(),
+            }),
+        ))
+        .unwrap();
+        let out = carrier
+            .handle_message(2, &ask, None)
+            .expect("extra channel answers");
+        let reply = decode(out[0].0.as_bytes(), out[0].1.clone()).unwrap();
+        assert_eq!(reply.envelope.schema, calc_skin::SCHEMA_VERSION);
+        assert!(carrier.close_extra(2));
+        assert!(!carrier.close_extra(2));
+    }
+}
