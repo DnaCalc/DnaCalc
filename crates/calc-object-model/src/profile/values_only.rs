@@ -2,7 +2,7 @@
 
 use super::ApplicationHost;
 use crate::geometry::{bad_count, boolean, type_mismatch};
-use crate::policy::PolicyChecker;
+use crate::policy::{HostKind, HostProfile, PolicyChecker};
 use crate::{
     AutoError, AutoValue, Call, Descriptor, Handlers, InvokeKind, ObjectKey, ObjectModel, ObjectRef,
 };
@@ -173,6 +173,8 @@ impl<H: ApplicationHost> ValuesOnly<H> {
             Self::application_member,
             Self::creator,
         );
+        let local = HostProfile::new(HostKind::local());
+        let policy = policy.with_default_provisions(move |need| local.provision(need));
         Self {
             host,
             handlers,
@@ -182,6 +184,10 @@ impl<H: ApplicationHost> ValuesOnly<H> {
     /// Borrow the attached application services.
     pub fn host(&self) -> &H {
         &self.host
+    }
+    /// Borrow the execution policy and host provision checker.
+    pub fn policy(&self) -> &PolicyChecker {
+        &self.policy
     }
     /// Borrow the handler table for inspection or composition with another profile.
     pub fn handlers(&self) -> &Handlers<Self> {

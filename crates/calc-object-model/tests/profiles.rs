@@ -739,3 +739,142 @@ fn values_only_inline_ranges_have_no_geometry_path_without_a_workbook() {
         );
     }
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn values_only_checks_local_host_availability_before_not_modelled() {
+    let model = ValuesOnly::new(Host::default());
+    let app = model.application();
+    let xll = invoke(
+        &model,
+        &app,
+        "RegisterXLL",
+        InvokeKind::Method,
+        vec![AutoValue::text("demo.xll")],
+    );
+    let keys = invoke(
+        &model,
+        &app,
+        "SendKeys",
+        InvokeKind::Method,
+        vec![AutoValue::text("a")],
+    );
+    #[cfg(windows)]
+    {
+        assert!(!matches!(xll, Err(AutoError::NotAvailableHere { .. })), "{xll:?}");
+        assert!(!matches!(keys, Err(AutoError::NotAvailableHere { .. })), "{keys:?}");
+    }
+    #[cfg(not(windows))]
+    {
+        assert!(
+            matches!(
+                xll,
+                Err(AutoError::NotAvailableHere {
+                    capability: calc_object_model::descriptor::Need::Xll,
+                    route: Some("DNA Calc on Windows"),
+                    ..
+                })
+            ),
+            "{xll:?}"
+        );
+        assert!(
+            matches!(
+                keys,
+                Err(AutoError::NotAvailableHere {
+                    capability: calc_object_model::descriptor::Need::Keys,
+                    route: Some("DNA Calc on Windows"),
+                    ..
+                })
+            ),
+            "{keys:?}"
+        );
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn values_only_respects_all_seven_host_profiles() {
+    use calc_object_model::{
+        descriptor::Need,
+        policy::{HostKind, HostProfile, MacroSecurity, PolicyChecker, check_availability},
+    };
+
+    let dde_err = check_availability(&[Need::Dde], |n| HostProfile::LINUX.provision(n)).unwrap_err();
+    assert_eq!(dde_err.capability, Need::Dde);
+    assert_eq!(dde_err.route, Some("DNA Calc on Windows"));
+    let mail_err = check_availability(&[Need::Mail], |n| HostProfile::LINUX.provision(n)).unwrap_err();
+    assert_eq!(mail_err.capability, Need::Mail);
+    assert_eq!(mail_err.route, Some("DNA Calc on Windows"));
+
+    for kind in HostKind::ALL {
+        let profile = HostProfile::new(kind);
+        let policy = PolicyChecker::new(|| MacroSecurity::Unguarded, |_| {})
+            .with_provisions(move |need| profile.provision(need));
+        let model = ValuesOnly::with_policy(Host::default(), policy);
+        let app = model.application();
+
+        // Provided on every host: Application.Name (no rejected needs).
+        assert_eq!(
+            invoke(&model, &app, "Name", InvokeKind::Get, vec![])
+                .unwrap()
+                .as_text()
+                .as_deref(),
+            Some("Microsoft Excel"),
+            "{kind:?}"
+        );
+
+        // Windows-only member: RegisterXLL is provided on Windows and refused elsewhere.
+        let xll = invoke(
+            &model,
+            &app,
+            "RegisterXLL",
+            InvokeKind::Method,
+            vec![AutoValue::text("demo.xll")],
+        );
+        if kind == HostKind::Windows {
+            assert!(
+                !matches!(xll, Err(AutoError::NotAvailableHere { .. })),
+                "{kind:?}: {xll:?}"
+            );
+        } else {
+            assert!(
+                matches!(
+                    xll,
+                    Err(AutoError::NotAvailableHere {
+                        capability: Need::Xll,
+                        route: Some("DNA Calc on Windows"),
+                        ..
+                    })
+                ),
+                "{kind:?}: {xll:?}"
+            );
+        }
+
+        // Dialogs (FileDialog): provided on Windows/macOS/Linux/WebHosted/WebWasm, refused on Server/Wasi.
+        let file_dialog = invoke(
+            &model,
+            &app,
+            "FileDialog",
+            InvokeKind::Get,
+            vec![AutoValue::I4(1)],
+        );
+        if matches!(kind, HostKind::Server | HostKind::Wasi) {
+            assert!(
+                matches!(
+                    file_dialog,
+                    Err(AutoError::NotAvailableHere {
+                        capability: Need::FileDialog,
+                        route: Some("DNA Calc desktop"),
+                        ..
+                    })
+                ),
+                "{kind:?}: {file_dialog:?}"
+            );
+        } else {
+            assert!(
+                !matches!(file_dialog, Err(AutoError::NotAvailableHere { .. })),
+                "{kind:?}: {file_dialog:?}"
+            );
+        }
+    }
+}

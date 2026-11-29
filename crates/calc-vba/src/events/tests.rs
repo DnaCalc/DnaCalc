@@ -760,3 +760,43 @@ fn a_userform_module_compiles_with_its_default_instance_and_form_members() {
         assert!(loaded.functions().contains("Open1"), "{backend:?}");
     }
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn standalone_invocation_model_checks_host_availability() {
+    for backend in backends() {
+        let loaded = load_project(
+            &[module(
+                "Api",
+                ModuleKind::Standard,
+                "Public Sub LoadAddin()\n    Application.RegisterXLL \"demo.xll\"\nEnd Sub\n",
+            )],
+            1000,
+            Some(backend),
+        )
+        .unwrap_or_else(|e| panic!("{backend:?}: {e}"));
+        let err = loaded
+            .run_procedure_recorded("Api", "LoadAddin", &[], 1000)
+            .0
+            .unwrap_err();
+        #[cfg(windows)]
+        assert!(
+            !matches!(err, ProcedureError::NotAvailableHere { .. }),
+            "{backend:?}: {err:?}"
+        );
+        #[cfg(not(windows))]
+        assert!(
+            matches!(
+                err,
+                ProcedureError::NotAvailableHere {
+                    facility: calc_object_model::policy::Unavailable {
+                        capability: calc_object_model::descriptor::Need::Xll,
+                        route: Some("DNA Calc on Windows"),
+                    },
+                    ..
+                }
+            ),
+            "{backend:?}: {err:?}"
+        );
+    }
+}

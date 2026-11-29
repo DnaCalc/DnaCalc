@@ -175,7 +175,7 @@ impl InvocationModel {
     }
 
     fn delegate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.fallback.invoke(target, call)
+        self.fallback.handlers().dispatch(&self.fallback, target, call, OWNER)
     }
 
     fn not_modelled_member(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -615,6 +615,7 @@ impl ObjectModel for InvocationModel {
     }
 
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.fallback.policy().check(call)?;
         if let Some(handler) = self.handlers.get(call.interface, call.member) {
             handler(self, target, call)
         } else {
