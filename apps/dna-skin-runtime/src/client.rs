@@ -105,7 +105,7 @@ pub struct Changes {
     pub selection: bool,
     pub edit: bool,
     pub navigation_flags: bool,
-    pub committed: bool,
+    pub committed: Option<Stamp>,
     pub seam: bool,
     pub notice: bool,
     pub look: bool,
@@ -122,7 +122,7 @@ impl Changes {
         self.selection |= other.selection;
         self.edit |= other.edit;
         self.navigation_flags |= other.navigation_flags;
-        self.committed |= other.committed;
+        self.committed = other.committed.or(self.committed);
         self.seam |= other.seam;
         self.notice |= other.notice;
         self.look |= other.look;
@@ -1101,7 +1101,7 @@ impl Client {
                 let mut changes = self.say("");
                 changes.seam = true;
                 changes.edit = edit && self.edit.take().is_some();
-                changes.committed = true;
+                changes.committed = Some(stamp);
                 changes
             }
             (Pending::Commit { .. }, Err(reason)) => {

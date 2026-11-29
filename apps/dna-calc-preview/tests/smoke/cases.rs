@@ -3392,6 +3392,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("F9 and Escape leave the workbook unchanged", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Ready F4 repeats the last number format on the new selection",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "0.4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "0.4")),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "0.25"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "0.25")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e009}\u{e008}%\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "40%")),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "\u{e034}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "25%")),
+            Action::Wait(Check::Value("formula-bar", "0.25")),
+            Action::Wait(Check::Js("the repeat is one edit", "__dnaProbe().stamp.model === 4")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "40%"),
+            Check::Text("[data-cell=C2]", "0.25"),
+            Check::Value("name-box", "C2"),
+            Check::Js("Undo only restores the repeated format", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4320,7 +4349,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const F9_SELECTION_BAR: usize = DIALOGS - 1;
+const REPEAT_NUMBER_FORMAT: usize = DIALOGS - 1;
+const F9_SELECTION_BAR: usize = REPEAT_NUMBER_FORMAT - 1;
 const F9_SELECTION: usize = F9_SELECTION_BAR - 1;
 const COPY_FORMULA_ABOVE: usize = F9_SELECTION - 1;
 const CURRENCY_DATE_TIME: usize = COPY_FORMULA_ABOVE - 1;
@@ -5019,6 +5049,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-f9-selection-bar",
         start: F9_SELECTION_BAR,
+        end: REPEAT_NUMBER_FORMAT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-repeat-number-format",
+        start: REPEAT_NUMBER_FORMAT,
         end: DIALOGS,
         core: 1,
         setup: &[],

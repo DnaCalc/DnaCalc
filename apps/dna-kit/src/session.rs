@@ -70,7 +70,7 @@ struct Inner {
     opening: Cell<Option<Key>>,
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
-    after_commit: RefCell<Option<Box<dyn FnOnce()>>>,
+    after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
     alt_tap: Cell<bool>,
     editor_selection: RefCell<Option<EditorSelection>>,
@@ -219,10 +219,8 @@ impl Session {
                 tick(signal);
             }
         }
-        if changes.committed {
-            if let Some(continuation) = continuation {
-                continuation();
-            }
+        if let (Some(stamp), Some(continuation)) = (changes.committed, continuation) {
+            continuation(stamp);
         }
         let completions = inner.client.borrow_mut().take_completions();
         for complete in completions {
@@ -810,7 +808,7 @@ impl Session {
         if !matches!(self.seam(), Seam::Idle) || self.edit().is_none() {
             return;
         }
-        self.inner().after_commit.replace(Some(Box::new(after)));
+        self.inner().after_commit.replace(Some(Box::new(move |_| after())));
         self.commit_edit();
     }
 
@@ -821,6 +819,11 @@ impl Session {
 
     /// Runs the continuation after a successful commit through the same seam.
     pub fn submit_then(self, batch: Batch, after: impl FnOnce() + 'static) {
+        self.submit_then_with_stamp(batch, move |_| after());
+    }
+
+    /// Supplies the accepted revision, even if the frame for it is still in transit.
+    pub fn submit_then_with_stamp(self, batch: Batch, after: impl FnOnce(Stamp) + 'static) {
         if !matches!(self.seam(), Seam::Idle) {
             return;
         }

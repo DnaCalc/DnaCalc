@@ -313,6 +313,7 @@ impl Walk {
 /// grid returns these from `View::commands`.
 pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     let tab_run = StoredValue::new(None);
+    let last_number_format = StoredValue::new(None::<(calc_skin::Stamp, &'static str)>);
     let navigation = |id, label, chord, direction, extend, data_edge| {
         let (rows, columns) = match direction {
             Direction::Up => (-1, 0),
@@ -451,12 +452,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable")
     };
-    let number_format = |id, label, chord, code: &'static str| {
+    let number_format = |id: &'static str, label, chord, code: &'static str| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
             let areas = selected_areas(session);
             let stamp = session.stamp().filter(|_| !areas.is_empty())
                 .ok_or("Select worksheet cells to format.")?;
-            session.submit(Batch {
+            let batch = Batch {
                 id: String::new(),
                 workbook: Some(stamp.workbook),
                 base: Some(stamp.model),
@@ -470,6 +471,9 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                         ..Default::default()
                     }),
                 })],
+            };
+            session.submit_then_with_stamp(batch, move |accepted| {
+                last_number_format.set_value(Some((accepted, id)));
             });
             Ok(())
         }).when("mode:ready && writable")
@@ -704,6 +708,23 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("editing && writable")
         .in_editor(),
+        ViewCommand::new(view, "grid.repeat-number-format", "Repeat the last number format", &["F4"], move |_| {
+            let Some(current) = session.stamp() else {
+                return Ok(());
+            };
+            match last_number_format.get_value() {
+                Some((applied, command)) if (applied.workbook, applied.model) == (current.workbook, current.model) => {
+                    let _ = session.command(command);
+                }
+                _ if current.model != calc_skin::Revision(0) => session.refuse(Refusal::NotModelled {
+                    owner: "dc-s2xup".into(),
+                    what: "F4 Repeat for this worksheet edit".into(),
+                }),
+                _ => {}
+            }
+            Ok(())
+        })
+        .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.anchor-reference", "Cycle reference anchors", &["F4"], move |_| {
             session.transform_draft(dna_formula_ui::editor::cycle_anchors);
             Ok(())
