@@ -136,7 +136,9 @@ pub fn pv(
         excel_x87_div(excel_x87_sub(factor, 1.0), periodic_rate),
         timing.factor(periodic_rate),
     );
-    if factor == 0.0 {
+    // Excel 16.0.20625 (dc-j9k.615): a subnormal growth factor is flushed to zero (DAZ) at
+    // the division, returning #DIV/0! rather than overflowing the quotient to #NUM!.
+    if financial_daz(factor) == 0.0 {
         return Err(FinancialError::Div0);
     }
     let result = -excel_x87_div(
