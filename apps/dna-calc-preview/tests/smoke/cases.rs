@@ -4118,6 +4118,85 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             })()"#),
         ],
     },
+    Case {
+        name: "Classic double-clicking a column divider fits that column and preserves the selection",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North region totals"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North region totals")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}how"),
+            Action::Wait(Check::Rendered("[data-dialog='column-width'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the original column is too narrow", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                return cell.getBoundingClientRect().width === 33 && cell.scrollWidth > cell.clientWidth;
+            })()"#)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::DoubleClick("[data-axis='column'][data-band='2']"),
+            Action::Wait(Check::Js("the divider fits the displayed entry", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                return cell.getBoundingClientRect().width > 33 && cell.scrollWidth <= cell.clientWidth;
+            })()"#)),
+        ],
+        checks: &[
+            Check::Value("name-box", "C3"),
+            Check::Text("[data-cell=B2]", "North region totals"),
+            Check::Js("the divider records one width edit", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
+    Case {
+        name: "Classic double-clicking a row divider fits both lines and preserves the selection",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hoh"),
+            Action::Wait(Check::Rendered("[data-dialog='row-height'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "16"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='row-height']")),
+            Action::Wait(Check::Js("the row height is authored", "__dnaProbe().stamp.model === 1")),
+            Action::Keys("grid", "North"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North")),
+            Action::Keys("[data-cell=B2] textarea", "\u{e00a}\u{e007}\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North\n")),
+            Action::Keys("[data-cell=B2] textarea", "South\u{e007}"),
+            Action::Wait(Check::Js("the entry is committed", "__dnaProbe().stamp.model === 2")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Js("the authored height clips the second line", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                const text = cell.querySelector('.dna-wrapped-text');
+                if (!text) return false;
+                window.classicPreFitRowHeight = cell.getBoundingClientRect().height;
+                return text.scrollHeight > text.clientHeight;
+            })()"#)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::DoubleClick("[data-axis='row'][data-band='2']"),
+            Action::Wait(Check::Js("the fitted row displays both lines", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                const text = cell.querySelector('.dna-wrapped-text');
+                return cell.getBoundingClientRect().height > window.classicPreFitRowHeight
+                    && text.scrollHeight <= text.clientHeight;
+            })()"#)),
+            Action::Wait(Check::Js("the fitted height is one edit", "__dnaProbe().stamp.model === 3")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Value("name-box", "C3"),
+            Check::Js("Undo restores the row height and keeps the two lines", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                const text = cell.querySelector('.dna-wrapped-text');
+                return cell.getBoundingClientRect().height === window.classicPreFitRowHeight
+                    && text.scrollHeight > text.clientHeight && text.textContent === 'North\nSouth'
+                    && __dnaProbe().stamp.model === 4;
+            })()"#),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5045,7 +5124,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const AUTOFIT_ROWS: usize = DIALOGS - 1;
+const AUTOFIT_ROW_DIVIDER: usize = DIALOGS - 1;
+const AUTOFIT_DIVIDERS: usize = AUTOFIT_ROW_DIVIDER - 1;
+const AUTOFIT_ROWS: usize = AUTOFIT_DIVIDERS - 1;
 const AUTOFIT_WIDE_COLUMNS: usize = AUTOFIT_ROWS - 1;
 const AUTOFIT_COLUMNS: usize = AUTOFIT_WIDE_COLUMNS - 1;
 const AUTHORED_COLUMN_WIDTH: usize = AUTOFIT_COLUMNS - 1;
@@ -5952,6 +6033,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-autofit-rows",
         start: AUTOFIT_ROWS,
+        end: AUTOFIT_DIVIDERS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-autofit-dividers",
+        start: AUTOFIT_DIVIDERS,
+        end: AUTOFIT_ROW_DIVIDER,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-autofit-row-divider",
+        start: AUTOFIT_ROW_DIVIDER,
         end: DIALOGS,
         core: 1,
         setup: &[],

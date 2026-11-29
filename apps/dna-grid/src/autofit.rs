@@ -1,5 +1,6 @@
 //! Measures the displayed text of occupied cells, including cells outside the viewport.
 
+use calc_skin::grid::{Area, Key};
 use calc_skin::{AutoFitContents, Batch, Change, ModelChange, Refusal, SourceRef, query};
 use dna_kit::{InputMode, Session};
 use leptos::{
@@ -13,19 +14,34 @@ use web_sys::HtmlElement;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct GridElement(pub NodeRef<Div>);
 
-pub(crate) fn fit(session: Session, rows: bool, label: &'static str) -> Result<(), String> {
+pub(crate) fn fit(
+    session: Session,
+    rows: bool,
+    label: &'static str,
+    args: &serde_json::Value,
+) -> Result<(), String> {
     let (Some(selection), Some(stamp)) = (session.selection(), session.stamp()) else {
         return Err("Select one worksheet range to fit.".into());
     };
     let SourceRef::Cells { sheet, areas } = &selection.target else {
         return Err("Select one worksheet range to fit.".into());
     };
-    let (sheet, [area]) = (*sheet, areas.as_slice()) else {
-        return Err("Select one worksheet range to fit.".into());
+    let sheet = *sheet;
+    let area = if args.is_null() {
+        let [area] = areas.as_slice() else {
+            return Err("Select one worksheet range to fit.".into());
+        };
+        *area
+    } else {
+        let last_band = if rows { super::LAST_ROW } else { super::LAST_COLUMN };
+        let index = args.as_u64().and_then(|value| u32::try_from(value).ok())
+            .filter(|index| (1..=last_band).contains(index))
+            .ok_or("Choose a worksheet divider.")?;
+        divider_area(sheet, areas, rows, index)
     };
     let view = session.view();
     session.ask_once(
-        query::AutoFitContentsFor { area: *area, rows },
+        query::AutoFitContentsFor { area, rows },
         move |result| {
             if session.stamp() != Some(stamp)
                 || session.view() != view
@@ -69,6 +85,26 @@ pub(crate) fn fit(session: Session, rows: bool, label: &'static str) -> Result<(
         },
     );
     Ok(())
+}
+
+fn divider_area(sheet: calc_skin::grid::Sheet, areas: &[Area], rows: bool, index: u32) -> Area {
+    let (mut first, mut last) = (index, index);
+    if let [Area(start, end)] = areas {
+        let (start, end, whole) = if rows {
+            (start.2, end.2, start.3 == 1 && end.3 == super::LAST_COLUMN)
+        } else {
+            (start.3, end.3, start.2 == 1 && end.2 == super::LAST_ROW)
+        };
+        if whole && (start..=end).contains(&index) {
+            (first, last) = (start, end);
+        }
+    }
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    if rows {
+        Area(at(first, 1), at(last, super::LAST_COLUMN))
+    } else {
+        Area(at(1, first), at(super::LAST_ROW, last))
+    }
 }
 
 fn measure(grid: &HtmlElement, rows: bool, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {

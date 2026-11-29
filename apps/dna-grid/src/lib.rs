@@ -613,7 +613,9 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         .when("mode:ready && writable")
     };
     let autofit = |id, label: &'static str, rows| {
-        ViewCommand::new(view, id, label, &[], move |_| autofit::fit(session, rows, label))
+        ViewCommand::new(view, id, label, &[], move |invocation| {
+            autofit::fit(session, rows, label, &invocation.args)
+        })
             .when("mode:ready && writable")
     };
     let border = |id, label, chords: &[&'static str], change: fn(Area) -> ModelChange| {
@@ -1039,6 +1041,24 @@ fn InlineCellEditor(
     }.into_any()
 }
 
+fn autofit_divider(session: Session, rows: bool, index: u32) -> impl IntoView {
+    let (axis, command) = if rows {
+        ("row", "grid.autofit-rows")
+    } else {
+        ("column", "grid.autofit-columns")
+    };
+    view! {
+        <span class="dna-axis-divider" data-axis=axis data-band=index
+            aria-hidden="true"
+            on:dblclick=move |event: leptos::ev::MouseEvent| {
+                if event.button() != 0 { return; }
+                event.stop_propagation();
+                let _ = session.run(&Invocation { command: CommandId::new(command), args: serde_json::json!(index) });
+            }>
+        </span>
+    }
+}
+
 fn worksheet(
     session: Session,
     editable: bool,
@@ -1187,7 +1207,10 @@ fn worksheet(
                     view! { <th scope="col" style:width=pixels(column_width(column))
                         class:dna-frozen-column=column <= frozen_columns
                         class:dna-frozen-column-edge=Some(column) == pane_column_edge
-                        style:inset-inline-start=pinned_left(column)>{address::column_letters(column)}</th> }
+                        style:inset-inline-start=pinned_left(column)>
+                        {address::column_letters(column)}
+                        {editable.then(|| autofit_divider(session, false, column))}
+                    </th> }
                 }).collect_view();
                 let rows = row_bands.iter().copied().flat_map(|(a, b)| a..=b)
                     .filter(|&row| layout.height(row) > 0.).map(|row| {
@@ -1393,7 +1416,10 @@ fn worksheet(
                     }).collect_view();
                     view! { <tr aria-rowindex=row style:height=row_height>
                         <th scope="row" class:dna-frozen-row=row <= frozen_rows
-                            class:dna-frozen-row-edge=Some(row) == pane_row_edge style:inset-block-start=pinned_top>{row}</th>
+                            class:dna-frozen-row-edge=Some(row) == pane_row_edge style:inset-block-start=pinned_top>
+                            {row}
+                            {editable.then(|| autofit_divider(session, true, row))}
+                        </th>
                         {contents}</tr> }
                 }).collect_view();
                 view! {

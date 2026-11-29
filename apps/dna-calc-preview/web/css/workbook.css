@@ -177,9 +177,23 @@
     border-block-end-color: transparent;
 }
 .dna-sheet th {
+    position: relative;
     background: var(--dna-paper-2);
     color: var(--dna-ink-2);
     font-weight: 500;
+}
+.dna-axis-divider { position: absolute; }
+.dna-axis-divider[data-axis="column"] {
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: 5px;
+    cursor: col-resize;
+}
+.dna-axis-divider[data-axis="row"] {
+    inset-inline: 0;
+    inset-block-end: 0;
+    block-size: 5px;
+    cursor: row-resize;
 }
 .dna-sheet thead { position: sticky; top: 0; z-index: 1; }
 .dna-sheet tbody th { position: sticky; inset-inline-start: 0; }
