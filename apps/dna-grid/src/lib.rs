@@ -451,6 +451,29 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable")
     };
+    let number_format = |id, label, chord, code: &'static str| {
+        ViewCommand::new(view, id, label, &[chord], move |_| {
+            let areas = selected_areas(session);
+            let stamp = session.stamp().filter(|_| !areas.is_empty())
+                .ok_or("Select worksheet cells to format.")?;
+            session.submit(Batch {
+                id: String::new(),
+                workbook: Some(stamp.workbook),
+                base: Some(stamp.model),
+                expects: Vec::new(),
+                selection_seq: None,
+                label: Some(label.into()),
+                changes: vec![Change::Model(ModelChange::FormatCells {
+                    areas,
+                    format: Box::new(calc_skin::CellFormatting {
+                        number_format: Some(code.into()),
+                        ..Default::default()
+                    }),
+                })],
+            });
+            Ok(())
+        }).when("mode:ready && writable")
+    };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
         navigation("grid.move-up", "Move up", "ArrowUp", Direction::Up, false, false),
@@ -492,6 +515,13 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         walk("grid.walk-up", "Commit and move up", "Shift+Enter", Walk::Up),
         walk("grid.walk-right", "Commit and move right", "Tab", Walk::Right),
         walk("grid.walk-left", "Commit and move left", "Shift+Tab", Walk::Left),
+        number_format("grid.format-general", "Apply General Format", "Ctrl+Shift+~", "General"),
+        number_format("grid.format-number", "Apply Number Format", "Ctrl+Shift+!", "#,##0.00"),
+        number_format("grid.format-percentage", "Apply Percentage Format", "Ctrl+Shift+%", "0%"),
+        number_format("grid.format-scientific", "Apply Scientific Format", "Ctrl+Shift+^", "0.00E+00"),
+        number_format("grid.format-currency", "Apply Currency Format", "Ctrl+Shift+$", "$#,##0.00_);($#,##0.00)"),
+        number_format("grid.format-date", "Apply Date Format", "Ctrl+Shift+#", "d-mmm-yy"),
+        number_format("grid.format-time", "Apply Time Format", "Ctrl+Shift+@", "h:mm AM/PM"),
         ViewCommand::new(view, "grid.commit-selection", "Enter in Selection", &["Ctrl+Enter"], move |_| {
             tab_run.set_value(None);
             session.commit_edit_selection();
@@ -642,6 +672,32 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.copy-formula-above", "Copy the formula from above", &["Ctrl+'"], move |_| {
+            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+                return Err("No worksheet cell is selected.".into());
+            };
+            if at.2 == 1 {
+                return Ok(());
+            }
+            let view = session.view();
+            let revision = |stamp: calc_skin::Stamp| (stamp.workbook, stamp.model);
+            session.ask_once(query::Formula { at: step(at, -1, 0) }, move |result| {
+                if session.active() != Some(at) || session.view() != view || session.mode() != InputMode::Ready
+                    || session.stamp().map(revision) != Some(revision(stamp))
+                {
+                    return;
+                }
+                match result {
+                    Ok(answer) if revision(answer.stamp) == revision(stamp) && !answer.body.input.is_empty() => {
+                        session.begin_edit(at, Some(answer.body.input));
+                    }
+                    Ok(_) => {}
+                    Err(reason) => session.refuse(reason),
+                }
+            });
+            Ok(())
+        })
+        .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.toggle-point-mode", "Toggle formula pointing", &["F2"], move |_| {
             session.toggle_point_mode();
             Ok(())
@@ -650,6 +706,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         .in_editor(),
         ViewCommand::new(view, "grid.anchor-reference", "Cycle reference anchors", &["F4"], move |_| {
             session.transform_draft(dna_formula_ui::editor::cycle_anchors);
+            Ok(())
+        })
+        .when("editing && writable")
+        .in_editor(),
+        ViewCommand::new(view, "grid.evaluate-selection", "Evaluate formula selection", &["F9"], move |_| {
+            session.evaluate_draft_selection();
             Ok(())
         })
         .when("editing && writable")
@@ -690,6 +752,8 @@ fn InlineCellEditor(
         session.edit_text(text);
     });
     let assist = FormulaAssist::new(text);
+    assist.use_part_keymap();
+    assist.record_bound_edits();
     assist.enable_worksheet_pointing_while(
         move || session.edit().map_or((1, 1), |draft| (draft.at.2, draft.at.3)),
         Signal::derive(move || session.mode() == InputMode::Point),

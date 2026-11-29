@@ -509,6 +509,7 @@ fn focus_of(event: &leptos::ev::KeyboardEvent) -> Focus {
     }
 }
 
+#[derive(Clone)]
 enum EditorField {
     FormulaBar(leptos::web_sys::HtmlInputElement),
     Inline(leptos::web_sys::HtmlTextAreaElement),
@@ -765,11 +766,10 @@ pub fn workbook(
                 let selection = field.selection()?;
                 Some((field, selection))
             }) {
-                let (handled, replacement) = session.key_from_editor(&input, component.as_deref(), selection);
-                if let Some(replacement) = replacement {
+                session.key_from_editor(&input, component.as_deref(), selection, move |replacement| {
+                    let field = field.clone();
                     request_animation_frame(move || field.set_selection(replacement));
-                }
-                handled
+                })
             } else {
                 session.key_in_component(&input, focus, component.as_deref())
             };

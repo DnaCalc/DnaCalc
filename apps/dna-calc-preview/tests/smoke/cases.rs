@@ -3041,6 +3041,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic F2 switches the in-cell formula between Edit and Point",
         actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C2]", true)),
             Action::Click("[data-cell=C2]"),
             Action::Into("formula-bar", "7"),
             Action::Keys("formula-bar", "\u{e007}"),
@@ -3249,6 +3250,137 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=C2]", "9"),
             Check::Value("name-box", "C3"),
             Check::Js("the grid draft and formula-bar draft are the two commits", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    Case {
+        name: "Classic number-format shortcuts retain the entry and support Undo",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "0.4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "0.4")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e009}\u{e008}%\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "40%")),
+            Action::Keys("grid", "\u{e009}\u{e008}!\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "0.40")),
+            Action::Keys("grid", "\u{e009}\u{e008}^\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "4.00E-01")),
+            Action::Keys("grid", "\u{e009}\u{e008}~\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "0.4")),
+            Action::Wait(Check::Js("each shortcut is one transaction", "__dnaProbe().stamp.model === 5")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "4.00E-01"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "literal"),
+            Check::Value("formula-bar", "0.4"),
+            Check::Value("name-box", "B2"),
+            Check::Js("Undo restores the prior format", "__dnaProbe().stamp.model === 6"),
+        ],
+    },
+    Case {
+        name: "Classic Currency, Date and Time shortcuts format worksheet numbers",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "-12.5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "-12.5")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e009}\u{e008}$\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "($12.50)")),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "44927.5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "44927.5")),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "\u{e009}\u{e008}#\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "1-Jan-23")),
+            Action::Keys("grid", "\u{e009}\u{e008}@\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "12:00 PM")),
+            Action::Wait(Check::Js("two entries and three format transactions", "__dnaProbe().stamp.model === 5")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C2]", "1-Jan-23"),
+            Check::Text("[data-cell=B2]", "($12.50)"),
+            Check::Attr("[data-cell=C2]", "data-provenance", "literal"),
+            Check::Value("name-box", "C2"),
+            Check::Js("Undo restores the Date format", "__dnaProbe().stamp.model === 6"),
+        ],
+    },
+    Case {
+        name: "Classic Ctrl+Apostrophe stages the formula from above without moving its references",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "14"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "14")),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "=A1*3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "42")),
+            Action::Click("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", "'"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=A1*3")),
+            Action::Wait(Check::Js("copy remains a draft", "__dnaProbe().stamp.model === 2")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::KeyChord("\u{e009}", "'"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=A1*3")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B1]", "42"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
+            Check::Js("the accepted copy is one edit", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
+    Case {
+        name: "Classic F9 replaces the selected part of an in-cell formula draft",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=(2+3)*4"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e011}\u{e014}\u{e008}\u{e014}\u{e014}\u{e014}\u{e014}\u{e014}\u{e000}"),
+            Action::Wait(Check::Js("the expression is selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '(2+3)'")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e039}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=5*4")),
+            Action::Wait(Check::Js("evaluation keeps the literal selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '5'")),
+            Action::Wait(Check::Js("F9 does not author the draft", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=(2+3)*4")),
+            Action::Wait(Check::Js("Ctrl+Z only undoes the F9 replacement", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "20"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
+            Check::Js("Enter authors the draft once", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
+        name: "Classic F9 evaluates a formula-bar selection and Escape cancels the draft",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=2+3*4"),
+            Action::Keys("formula-bar", "\u{e011}\u{e014}\u{e014}\u{e014}\u{e008}\u{e014}\u{e014}\u{e014}\u{e000}"),
+            Action::Wait(Check::Js("the expression is selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '3*4'")),
+            Action::Keys("formula-bar", "\u{e039}"),
+            Action::Wait(Check::Value("formula-bar", "=2+12")),
+            Action::Wait(Check::Js("evaluation keeps the literal selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '12'")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Value("formula-bar", ""),
+            Check::Text("mode", "Ready"),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Js("F9 and Escape leave the workbook unchanged", "__dnaProbe().stamp.model === 0"),
         ],
     },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
@@ -4179,7 +4311,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const STAGE_ENTRY: usize = DIALOGS - 1;
+const F9_SELECTION_BAR: usize = DIALOGS - 1;
+const F9_SELECTION: usize = F9_SELECTION_BAR - 1;
+const COPY_FORMULA_ABOVE: usize = F9_SELECTION - 1;
+const CURRENCY_DATE_TIME: usize = COPY_FORMULA_ABOVE - 1;
+const NUMBER_SHORTCUTS: usize = CURRENCY_DATE_TIME - 1;
+const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
@@ -4838,6 +4975,41 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-stage-entry",
         start: STAGE_ENTRY,
+        end: NUMBER_SHORTCUTS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-number-shortcuts",
+        start: NUMBER_SHORTCUTS,
+        end: CURRENCY_DATE_TIME,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-currency-date-time",
+        start: CURRENCY_DATE_TIME,
+        end: COPY_FORMULA_ABOVE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-copy-formula-above",
+        start: COPY_FORMULA_ABOVE,
+        end: F9_SELECTION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-f9-selection",
+        start: F9_SELECTION,
+        end: F9_SELECTION_BAR,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-f9-selection-bar",
+        start: F9_SELECTION_BAR,
         end: DIALOGS,
         core: 1,
         setup: &[],
