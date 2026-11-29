@@ -1,16 +1,20 @@
 //! The Bridge textarea and the active view's optional reference movement.
 
 use crate::KeyInput;
+use calc_skin::grid::Sheet;
 use leptos::prelude::*;
 use std::rc::Rc;
 
 type PointKey = Rc<dyn Fn(&KeyInput) -> bool>;
+type SheetPicker = Rc<dyn Fn() -> bool>;
 
 /// The shell mounts the textarea. A worksheet view can attach the reference editor it uses.
 #[derive(Clone, Copy)]
 pub struct FormulaBar {
     pub field: NodeRef<leptos::html::Textarea>,
     point_key: StoredValue<Option<PointKey>, LocalStorage>,
+    sheet_picker: StoredValue<Option<SheetPicker>, LocalStorage>,
+    point_sheet: RwSignal<Option<Sheet>>,
 }
 
 impl Default for FormulaBar {
@@ -18,6 +22,8 @@ impl Default for FormulaBar {
         Self {
             field: NodeRef::new(),
             point_key: StoredValue::new_local(None),
+            sheet_picker: StoredValue::new_local(None),
+            point_sheet: RwSignal::new(None),
         }
     }
 }
@@ -29,6 +35,31 @@ impl FormulaBar {
 
     pub fn clear_point_key(self) {
         self.point_key.try_set_value(None);
+    }
+
+    pub fn set_sheet_picker(self, can_pick: impl Fn() -> bool + 'static) {
+        self.sheet_picker.set_value(Some(Rc::new(can_pick)));
+    }
+
+    pub fn clear_sheet_picker(self) {
+        self.sheet_picker.try_set_value(None);
+        self.point_sheet.try_set(None);
+    }
+
+    pub fn can_point_on_sheet(self) -> bool {
+        self.sheet_picker.try_get_value().flatten().is_some_and(|can_pick| can_pick())
+    }
+
+    /// The worksheet shown for picking a reference in an open draft.
+    pub fn point_sheet(self) -> Option<Sheet> {
+        self.point_sheet.get()
+    }
+
+    /// Show a reference worksheet while leaving the draft's active cell in place.
+    pub fn show_point_sheet(self, sheet: Option<Sheet>) {
+        if self.point_sheet.get_untracked() != sheet {
+            self.point_sheet.set(sheet);
+        }
     }
 
     pub(crate) fn point(self, key: &KeyInput) -> bool {

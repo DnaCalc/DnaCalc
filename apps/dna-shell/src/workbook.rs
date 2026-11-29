@@ -153,6 +153,13 @@ fn visible_worksheet(sheet: &SheetSummary) -> bool {
 }
 
 fn select_worksheet(session: Session, sheet: Sheet) {
+    let bar = session.local::<dna_kit::formula_bar::FormulaBar>();
+    if let Some(draft) = session.edit() && bar.can_point_on_sheet() {
+        let origin = Sheet(draft.at.0, draft.at.1);
+        bar.show_point_sheet((sheet != origin).then_some(sheet));
+        session.start_pointing_from_draft();
+        return;
+    }
     session.select_cell(Key(sheet.0, sheet.1, 1, 1));
 }
 
@@ -720,7 +727,8 @@ pub fn workbook(
 
     let search = NodeRef::<leptos::html::Input>::new();
     let search_text = RwSignal::new(String::new());
-    let formula_input = session.local::<dna_kit::formula_bar::FormulaBar>().field;
+    let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
+    let formula_input = formula_bar.field;
     let stage_node = NodeRef::<leptos::html::Main>::new();
     // A draft that starts on the stage moves the caret into the editor; when it ends the keys
     // go back to the stage.
@@ -774,7 +782,7 @@ pub fn workbook(
         }
         (editing, trying)
     });
-    let sheet = move || session.active().map(|at| Sheet(at.0, at.1));
+    let sheet = move || formula_bar.point_sheet().or_else(|| session.active().map(|at| Sheet(at.0, at.1)));
     let comparison = session.following::<calc_skin::query::CompareCells>();
     let switcher = specs.iter().map(|spec| {
         let id = spec.id.clone();
@@ -977,6 +985,11 @@ pub fn workbook(
                         let id = entry.sheet;
                         view! {
                             <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
+                                on:pointerdown=move |event: leptos::ev::PointerEvent| {
+                                    if event.button() == 0 && formula_bar.can_point_on_sheet() {
+                                        event.prevent_default();
+                                    }
+                                }
                                 on:click=move |_| select_worksheet(session, id)>{entry.name}</button>
                         }
                     }).collect_view()}

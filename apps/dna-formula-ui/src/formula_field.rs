@@ -248,6 +248,7 @@ struct PointConfig {
     keyboard_enabled: Option<Signal<bool>>,
     pointer_enabled: Option<Signal<bool>>,
     picked: Option<Rc<dyn Fn()>>,
+    sheet_name: Option<Rc<dyn Fn() -> Option<String>>>,
 }
 
 /// The reference point mode last wrote: where it is in the text, and the cells it spans.
@@ -988,6 +989,7 @@ impl FormulaAssist {
             keyboard_enabled: None,
             pointer_enabled: None,
             picked: None,
+            sheet_name: None,
         }));
     }
 
@@ -1011,12 +1013,32 @@ impl FormulaAssist {
             keyboard_enabled: Some(keyboard_enabled),
             pointer_enabled: Some(pointer_enabled),
             picked: Some(Rc::new(picked)),
+            sheet_name: None,
         }));
         Effect::new(move |_| {
             if !keyboard_enabled.get() {
                 self.pointing().set(None);
             }
         });
+    }
+
+    /// Qualify reference gestures when they land on another worksheet.
+    pub fn set_pointing_sheet_name(self, name: impl Fn() -> Option<String> + 'static) {
+        self.point().update_value(|config| {
+            if let Some(config) = config {
+                config.sheet_name = Some(Rc::new(name));
+            }
+        });
+    }
+
+    /// Whether the caret can accept a reference or replace the current pointed reference.
+    pub fn can_pick_reference(self) -> bool {
+        let Some(config) = self.point().try_get_value().flatten() else {
+            return false;
+        };
+        let (start, end) = self.selection();
+        self.pointing_at(&config, start, end).is_some()
+            || expects_reference(&self.text.get_untracked(), start, end)
     }
 
     /// The cells (first row, first column, last row, last column) the pointed reference spans.
@@ -1167,6 +1189,10 @@ impl FormulaAssist {
             out.push(u16::from(b','));
         }
         let reference_start = out.len();
+        if let Some(sheet) = config.sheet_name.as_ref().and_then(|name| name()) {
+            out.extend(calc_skin::address::quoted_sheet(&sheet).encode_utf16());
+            out.push(u16::from(b'!'));
+        }
         out.extend(reference.encode_utf16());
         let stop = out.len();
         out.extend_from_slice(&units[end..]);

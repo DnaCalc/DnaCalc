@@ -1145,8 +1145,15 @@ pub fn picker(session: Session) -> impl IntoView {
 }
 
 fn enable_worksheet_pointing(session: Session, assist: FormulaAssist) {
+    let bridge = session.local::<dna_kit::formula_bar::FormulaBar>();
     assist.enable_worksheet_pointing_while(
-        move || session.edit().map_or((1, 1), |draft| (draft.at.2, draft.at.3)),
+        move || {
+            if bridge.point_sheet().is_some() {
+                (1, 1)
+            } else {
+                session.edit().map_or((1, 1), |draft| (draft.at.2, draft.at.3))
+            }
+        },
         Signal::derive(move || matches!(session.mode(), InputMode::Enter | InputMode::Point)),
         Signal::derive(move || session.mode().editing()),
         move || {
@@ -1165,6 +1172,18 @@ fn formula_bar_pointing(session: Session) -> FormulaAssist {
     let mut assist = FormulaAssist::new(text);
     assist.field = bridge.field;
     enable_worksheet_pointing(session, assist);
+    assist.set_pointing_sheet_name(move || {
+        let selected = bridge.point_sheet()?;
+        session.summary()?.sheets.into_iter().find(|sheet| sheet.sheet == selected).map(|sheet| sheet.name)
+    });
+    bridge.set_sheet_picker(move || {
+        session.mode().editing() && assist.has_focus() && assist.can_pick_reference()
+    });
+    Effect::new(move |_| {
+        if session.edit().is_none() && bridge.point_sheet().is_some() {
+            bridge.show_point_sheet(None);
+        }
+    });
     bridge.set_point_key(move |input| {
         if input.ctrl || input.alt || input.meta || input.alt_graph || input.composing || !assist.has_focus() {
             return false;
@@ -1175,7 +1194,10 @@ fn formula_bar_pointing(session: Session) -> FormulaAssist {
         }
         picked
     });
-    on_cleanup(move || bridge.clear_point_key());
+    on_cleanup(move || {
+        bridge.clear_point_key();
+        bridge.clear_sheet_picker();
+    });
     assist
 }
 
@@ -1457,7 +1479,13 @@ fn worksheet(
     let focus = if editable { session.local::<autofit::GridElement>().0 } else { NodeRef::new() };
     let content = NodeRef::<leptos::html::Div>::new();
     let active = Memo::new(move |_| session.active());
-    let page = Memo::new(move |_| active.get().map(page_of));
+    let bridge = editable.then(|| session.local::<dna_kit::formula_bar::FormulaBar>());
+    let point_sheet = move || bridge.and_then(|bar| bar.point_sheet());
+    let page = Memo::new(move |_| {
+        point_sheet().map(|Sheet(slot, generation)| Key(slot, generation, 1, 1))
+            .or_else(|| active.get()).map(page_of)
+    });
+    let point_geometry = editable.then(|| session.following::<query::Geometry>());
     let cells = session.following::<query::Cells>();
     let worksheet_objects = editable.then(|| session.following::<query::Objects>());
     let chart_scroll = RwSignal::new((0, 0));
@@ -1561,7 +1589,15 @@ fn worksheet(
             <div class="dna-sheet-content" node_ref=content>
             {move || {
                 let area = page.get();
-                let geometry = session.worksheet_geometry();
+                let reference_sheet = point_sheet();
+                let geometry = point_geometry.map(|watch| {
+                    watch.at(reference_sheet.map(|sheet| query::Geometry { sheet }))
+                });
+                let geometry = if reference_sheet.is_some() {
+                    geometry.unwrap_or(Live::Idle)
+                } else {
+                    session.worksheet_geometry()
+                };
                 let Some(Area(first, last)) = area else {
                     cells.at(None);
                     return view! { <p class="dna-sheet-loading">"Loading worksheet…"</p> }.into_any();
