@@ -812,19 +812,6 @@ pub fn gamma_inv_kernel(
         });
     }
     use crate::ported::excel_numeric::excel_x87_mul;
-    // Unified 7-term Goldstein (Algorithm 451) across all large shapes 2*alpha in [5e10, 2^1000)
-    // (Carbon cb20 / dc-j9k.71).
-    if (5e10..f64::from_bits(0x7e70_0000_0000_0000)).contains(&(2.0 * alpha))
-        && let Ok(z) = crate::ported::normal_log_family::norm_s_inv_kernel(probability)
-        && let Some(unit) = goldstein_initial_unit(z, alpha)
-    {
-        let result = excel_x87_mul(beta, unit);
-        return if result.is_finite() {
-            Ok(flush_subnormal(result))
-        } else {
-            Err(WorksheetErrorCode::Num)
-        };
-    }
     // Scale only after the independently measured unit result has been stored.
     if (2.0_f64.powi(-40)..2.0_f64.powi(40)).contains(&beta)
         && let Some(factor) = large_shape_inverse_factor(probability, alpha)
