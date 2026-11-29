@@ -1085,3 +1085,58 @@ fn dc_j9k_625_hypgeom_dist_5_to_32_ulp_cluster() {
         );
     }
 }
+
+/// Excel 16.0.20625.20108 (cb30, dc-j9k.502): `MIRR` 5..32 ULP sweep clusters
+/// (Sweep 00000906 C04 minimal/worst and Sweep 00003030 C02) match Excel at 0 ULP.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_502_mirr_5_to_32_ulp_cluster() {
+    use serde_json::json;
+    for (args, expected) in [
+        // Sweep 00000906 C04 minimal_rep (finance_rate = -1.0, 6 flows, was -8 ULP)
+        (
+            vec![
+                json!([
+                    ["0xc0f86a0000000000"],
+                    ["0x40e30b0000000000"],
+                    ["0x40dd4c0000000000"],
+                    ["0x40d4820000000000"],
+                    ["0x40e2110000000000"],
+                    ["0x40e6760000000000"]
+                ]),
+                json!("0xbff0000000000000"),
+                json!("0x3fbeb851eb851eb8"),
+            ],
+            "0x3fc57e3684a10a28",
+        ),
+        // Sweep 00000906 C04 worst_rep (4 flows, was -9 ULP)
+        (
+            vec![
+                json!([
+                    ["0xbfec8081e7c88787"],
+                    ["0x419325e14bc6ade7"],
+                    ["0x40941b1d6d25ecec"],
+                    ["0x419bf6ab02ee8baa"]
+                ]),
+                json!("0xc0d5863a8cb1830b"),
+                json!("0x3f34a1c8141971f8"),
+            ],
+            "0x4082e36177d2f671",
+        ),
+        // Sweep 00003030 C02 minimal_rep (2 flows [-100, 110], was -16 ULP)
+        (
+            vec![
+                json!([["0xc059000000000000"], ["0x405b800000000000"]]),
+                json!("0x401996ea3f0aa65a"),
+                json!("0x4001ec18a1c79cc2"),
+            ],
+            "0x3fb99999999999b0",
+        ),
+    ] {
+        assert_eq!(
+            witness_call::calculate("MIRR", &args, None, None, true),
+            expected,
+            "MIRR({args:?})"
+        );
+    }
+}
