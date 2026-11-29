@@ -3409,6 +3409,36 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Range Finder keeps the sheet qualifier and mixed anchors during move and resize",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Into("formula-bar", "=SUM(Sheet1!$B1:C$2)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "0")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(Sheet1!$B1:C$2)")),
+            Action::Wait(Check::Focused("[data-cell=C3] textarea")),
+            Action::Wait(Check::Rendered("[data-cell=B1] [data-reference-edge=top]", true)),
+            Action::Drag("[data-cell=B1] [data-reference-edge=top]", "[data-cell=D4]"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(Sheet1!$D4:E$5)")),
+            Action::Wait(Check::Rendered("[data-cell=E5] [data-reference-corner=bottom-end]", true)),
+            Action::Wait(Check::Js("the corner receives a press above the extended inline editor",
+                "(() => {const e=document.querySelector('[data-cell=E5] [data-reference-corner=bottom-end]'),r=e.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===e})()")),
+            Action::Drag("[data-cell=E5] [data-reference-corner=bottom-end]", "[data-cell=F6]"),
+            Action::Wait(Check::Value("[data-cell=C3] textarea", "=SUM(Sheet1!$D4:F$6)")),
+            Action::Wait(Check::Focused("[data-cell=C3] textarea")),
+            Action::Keys("[data-cell=C3] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "=SUM(Sheet1!$B1:C$2)"),
+            Check::Value("name-box", "C3"),
+            Check::Text("mode", "Ready"),
+            Check::Js("neither gesture makes a workbook edit", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
         name: "Classic Point mode inserts a cell or a dragged range without moving the edit cell",
         actions: &[
             Action::Click("[data-cell=A1]"),
@@ -7580,7 +7610,8 @@ const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
-const REFERENCE_CORNER_RESIZE: usize = POINT_MOUSE - 1;
+const REFERENCE_ANCHORS: usize = POINT_MOUSE - 1;
+const REFERENCE_CORNER_RESIZE: usize = REFERENCE_ANCHORS - 1;
 const REFERENCE_BORDER_MOVE: usize = REFERENCE_CORNER_RESIZE - 1;
 const SCROLL_LOCK_KEYS: usize = REFERENCE_BORDER_MOVE - 1;
 const VIEWPORT_FROZEN_KEYS: usize = SCROLL_LOCK_KEYS - 1;
@@ -8263,6 +8294,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-reference-corner-resize",
         start: REFERENCE_CORNER_RESIZE,
+        end: REFERENCE_ANCHORS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-reference-anchors",
+        start: REFERENCE_ANCHORS,
         end: POINT_MOUSE,
         core: 1,
         setup: &[],

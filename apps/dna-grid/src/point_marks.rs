@@ -16,7 +16,7 @@ pub(super) struct Mark {
     slot: usize,
     current: bool,
     span: (usize, usize),
-    movable: bool,
+    spelling: Option<ReferenceSpelling>,
 }
 
 struct Drag {
@@ -40,23 +40,82 @@ impl Default for ReferenceDrag {
     }
 }
 
-fn address(Area(first, last): Area) -> String {
-    let start = calc_skin::address::address(first.2, first.3);
-    if first == last {
-        start
-    } else {
-        format!("{start}:{}", calc_skin::address::address(last.2, last.3))
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct EndpointSpelling {
+    fixed_row: bool,
+    fixed_column: bool,
+}
+
+impl EndpointSpelling {
+    fn read(text: &str, at: Key) -> Option<Self> {
+        let text = text.trim();
+        if calc_skin::address::parse_address(text) != Some((at.2, at.3)) {
+            return None;
+        }
+        let fixed_column = text.starts_with('$');
+        let fixed_row = text.strip_prefix('$').unwrap_or(text).contains('$');
+        Some(Self {
+            fixed_row,
+            fixed_column,
+        })
+    }
+
+    fn write(self, at: Key) -> String {
+        let column = if self.fixed_column { "$" } else { "" };
+        let row = if self.fixed_row { "$" } else { "" };
+        format!(
+            "{column}{}{row}{}",
+            calc_skin::address::column_letters(at.3),
+            at.2
+        )
     }
 }
 
-fn movable_reference(text: &[u16], span: (usize, usize), area: Area, at: Key) -> bool {
-    let Area(first, last) = area;
-    (first.0, first.1) == (at.0, at.1)
-        && (first.2, last.2) != (1, super::LAST_ROW)
-        && (first.3, last.3) != (1, super::LAST_COLUMN)
-        && text.get(span.0..span.1).is_some_and(|source| {
-            String::from_utf16_lossy(source).eq_ignore_ascii_case(&address(area))
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ReferenceSpelling {
+    qualifier_units: usize,
+    first: EndpointSpelling,
+    last: Option<EndpointSpelling>,
+}
+
+impl ReferenceSpelling {
+    fn read(text: &[u16], span: (usize, usize), Area(first, last): Area, at: Key) -> Option<Self> {
+        if (first.0, first.1) != (at.0, at.1)
+            || (first.2, last.2) == (1, super::LAST_ROW)
+            || (first.3, last.3) == (1, super::LAST_COLUMN)
+        {
+            return None;
+        }
+        let source = String::from_utf16_lossy(text.get(span.0..span.1)?);
+        let (qualifier_units, coordinates) = source
+            .rsplit_once('!')
+            .map_or((0, source.as_str()), |(qualifier, coordinates)| {
+                (qualifier.encode_utf16().count() + 1, coordinates)
+            });
+        let (first_text, last_text) = coordinates
+            .split_once(':')
+            .map_or((coordinates, None), |(first, last)| (first, Some(last)));
+        let first_style = EndpointSpelling::read(first_text, first)?;
+        let last_style = match last_text {
+            Some(last_text) => Some(EndpointSpelling::read(last_text, last)?),
+            None if first == last => None,
+            None => return None,
+        };
+        Some(Self {
+            qualifier_units,
+            first: first_style,
+            last: last_style,
         })
+    }
+
+    fn write(self, Area(first, last): Area) -> String {
+        let start = self.first.write(first);
+        if first == last && self.last.is_none() {
+            start
+        } else {
+            format!("{start}:{}", self.last.unwrap_or(self.first).write(last))
+        }
+    }
 }
 
 pub(super) fn draft_marks(session: Session, caret: usize) -> Vec<Mark> {
@@ -97,7 +156,9 @@ pub(super) fn draft_marks(session: Session, caret: usize) -> Vec<Mark> {
                 slot: index % 5,
                 current: Some(index) == current,
                 span,
-                movable: single && movable_reference(text, span, area, draft.at),
+                spelling: single
+                    .then(|| ReferenceSpelling::read(text, span, area, draft.at))
+                    .flatten(),
             })
         })
         .collect()
@@ -140,7 +201,9 @@ pub(super) fn begin(
         return false;
     };
     let Some(&original) = marks.iter().find(|mark| {
-        mark.movable && mark.span.0 == start && super::contains_cell(&[mark.area], grabbed)
+        mark.spelling.is_some()
+            && mark.span.0 == start
+            && super::contains_cell(&[mark.area], grabbed)
     }) else {
         return false;
     };
@@ -243,9 +306,16 @@ pub(super) fn finish(session: Session, event: &leptos::ev::PointerEvent, apply: 
         && let Some(at) = hovered_cell(event, sheet)
     {
         let to = destination(&drag, at);
-        if to != drag.original.area {
+        if to != drag.original.area
+            && let Some(spelling) = drag.original.spelling
+        {
             let (start, end) = drag.original.span;
-            let (text, caret) = replace_text(&drag.text, start, end, &address(to));
+            let (text, caret) = replace_text(
+                &drag.text,
+                start + spelling.qualifier_units,
+                end,
+                &spelling.write(to),
+            );
             drag.editor.place(text, caret);
         }
     }
@@ -281,7 +351,8 @@ pub(super) fn sheet_badges(marks: &[Mark]) -> Vec<ReferenceBadge> {
 }
 
 pub(super) fn cell_marks(cell: Key, marks: &[Mark]) -> AnyView {
-    marks.iter().copied().filter_map(|Mark { area: Area(first, last), slot, current, span, movable }| {
+    marks.iter().copied().filter_map(|Mark { area: Area(first, last), slot, current, span, spelling }| {
+        let movable = spelling.is_some();
         if (cell.0, cell.1) != (first.0, first.1)
             || !(first.2..=last.2).contains(&cell.2)
             || !(first.3..=last.3).contains(&cell.3)
