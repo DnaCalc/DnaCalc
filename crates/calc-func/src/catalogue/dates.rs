@@ -330,7 +330,10 @@ ported_shared_family! {
         serial_out(s, k::edate(start, months))
     }
     15 eomonth_fn |s, a, sv| {
-        let start = strict_date_arg(s, a, 0)?;
+        // Live Excel (16.0.20625, dc-j9k.109): an out-of-range start_date returns #NUM! before
+        // evaluating months (logical, nonnumeric text, or worksheet error); valid starts still
+        // propagate months errors.
+        let start = super::kit::checked_date_serial(strict_date_arg(s, a, 0)?)?;
         let months = strict_num(s, a, 1)?;
         serial_out(s, k::eomonth(start, months))
     }

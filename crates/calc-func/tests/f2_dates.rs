@@ -1477,6 +1477,35 @@ fn workday_zero_day_bypasses_holidays_and_nonzero_checks_them() {
     );
 }
 
+/// Live Excel (16.0.20625, dc-j9k.109): EOMONTH checks start_date range (`0 <= start < 2958466`)
+/// before evaluating `months`, so an out-of-range start_date returns `#NUM!` ahead of a logical,
+/// nonnumeric text, or worksheet error in `months`; valid starts still propagate `months` errors.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn eomonth_checks_start_date_range_before_months() {
+    let env = host();
+    let eo = |args: Vec<CalcValue>| c(&env, "EOMONTH", args);
+    for start in [
+        -1e12,
+        -3.0,
+        -0.25,
+        f64::from_bits(0x8010000000000001),
+        2_958_466.0,
+        2_958_831.0,
+    ] {
+        for months in [b(true), b(false), t("bad"), e(Ref), e(NA)] {
+            error(eo(vec![n(start), months]), Num);
+        }
+    }
+    for start in [0.0, 60.0, 45_000.0, 2_958_465.75] {
+        error(eo(vec![n(start), b(true)]), Value);
+        error(eo(vec![n(start), b(false)]), Value);
+        error(eo(vec![n(start), t("bad")]), Value);
+        error(eo(vec![n(start), e(Ref)]), Ref);
+        error(eo(vec![n(start), e(NA)]), NA);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn host_facts() {
