@@ -178,6 +178,25 @@
 }
 .dna-formula-reference-grab[data-reference-edge="start"] { inset-inline-start: -2px; }
 .dna-formula-reference-grab[data-reference-edge="end"] { inset-inline-end: -2px; }
+.dna-formula-reference-corner {
+    position: absolute;
+    z-index: 1;
+    inline-size: 7px;
+    block-size: 7px;
+    border: 1px solid var(--dna-paper);
+    background: currentColor;
+    pointer-events: auto;
+}
+.dna-formula-reference-corner[data-reference-corner^="top"] { inset-block-start: -2px; }
+.dna-formula-reference-corner[data-reference-corner^="bottom"] { inset-block-end: -2px; }
+.dna-formula-reference-corner[data-reference-corner$="start"] { inset-inline-start: -2px; }
+.dna-formula-reference-corner[data-reference-corner$="end"] { inset-inline-end: -2px; }
+.dna-formula-reference-corner:is([data-reference-corner="top-start"], [data-reference-corner="bottom-end"]) {
+    cursor: nwse-resize;
+}
+.dna-formula-reference-corner:is([data-reference-corner="top-end"], [data-reference-corner="bottom-start"]) {
+    cursor: nesw-resize;
+}
 .dna-formula-reference[data-label]::after {
     content: attr(data-label);
     position: absolute;

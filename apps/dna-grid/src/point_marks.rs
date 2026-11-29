@@ -22,6 +22,7 @@ pub(super) struct Mark {
 struct Drag {
     pointer: i32,
     grabbed: Key,
+    fixed: Option<Key>,
     original: Mark,
     preview: Area,
     at: Key,
@@ -118,11 +119,19 @@ pub(super) fn begin(
     {
         return false;
     }
-    let Some(start) = event
+    let Some(handle) = event
         .target()
         .and_then(|node| node.dyn_into::<Element>().ok())
-        .and_then(|node| node.closest("[data-reference-edge]").ok().flatten())
-        .and_then(|edge| edge.get_attribute("data-reference-start"))
+        .and_then(|node| {
+            node.closest("[data-reference-edge], [data-reference-corner]")
+                .ok()
+                .flatten()
+        })
+    else {
+        return false;
+    };
+    let Some(start) = handle
+        .get_attribute("data-reference-start")
         .and_then(|start| start.parse::<usize>().ok())
     else {
         return false;
@@ -142,6 +151,9 @@ pub(super) fn begin(
     session.local::<ReferenceDrag>().0.set(Some(Drag {
         pointer,
         grabbed,
+        fixed: handle
+            .has_attribute("data-reference-corner")
+            .then(|| original.area.opposite(grabbed)),
         original,
         preview: original.area,
         at: draft.at,
@@ -163,6 +175,9 @@ fn still_editing(session: Session, drag: &Drag) -> bool {
 }
 
 fn destination(drag: &Drag, at: Key) -> Area {
+    if let Some(fixed) = drag.fixed {
+        return super::rectangle(fixed, at);
+    }
     let Area(first, last) = drag.original.area;
     let offset = |current, grabbed, first, last, limit| {
         (i64::from(current) - i64::from(grabbed))
@@ -290,7 +305,14 @@ pub(super) fn cell_marks(cell: Key, marks: &[Mark]) -> AnyView {
                     <span class="dna-formula-reference-grab" data-reference-edge=edge
                         data-reference-start=span.0></span>
                 })).collect_view()}
-            </span>
+                        {[
+                            (top && start, "top-start"), (top && end, "top-end"),
+                            (bottom && start, "bottom-start"), (bottom && end, "bottom-end"),
+                        ].into_iter().filter_map(|(visible, corner)| (movable && visible).then(|| view! {
+                            <span class="dna-formula-reference-corner" data-reference-corner=corner
+                                data-reference-start=span.0></span>
+                        })).collect_view()}
+                    </span>
         })
     }).collect_view().into_any()
 }
