@@ -333,6 +333,49 @@ fn subtract_selection(session: Session, active: Key, previous: &[Area], removed:
     select_areas(session, active, remaining);
 }
 
+/// Look for the stroke on the outside of the selected rectangle at the pointer.
+fn selected_border(session: Session, at: Key, event: &leptos::ev::MouseEvent) -> Option<Direction> {
+    if event.button() != 0 || event.ctrl_key() || event.meta_key() || event.alt_key()
+        || session.mode() != InputMode::Ready
+    {
+        return None;
+    }
+    let areas = selected_areas(session);
+    let [Area(first, last)] = areas.as_slice() else { return None; };
+    if !contains_cell(&areas, at) {
+        return None;
+    }
+    let target = event.target()?.dyn_into::<leptos::web_sys::Element>().ok()?;
+    if target.closest("[data-dnacalc=fill-handle]").ok()?.is_some() {
+        return None;
+    }
+    let bounds = target.closest("td[data-cell]").ok()??.get_bounding_client_rect();
+    let x = f64::from(event.client_x());
+    let y = f64::from(event.client_y());
+    [
+        (at.2 == first.2, y - bounds.top(), Direction::Up),
+        (at.2 == last.2, bounds.bottom() - y, Direction::Down),
+        (at.3 == first.3, x - bounds.left(), Direction::Left),
+        (at.3 == last.3, bounds.right() - x, Direction::Right),
+    ].into_iter()
+        .filter(|(on_border, distance, _)| *on_border && (0.0..=3.0).contains(distance))
+        .min_by(|left, right| left.1.total_cmp(&right.1))
+        .map(|(_, _, direction)| direction)
+}
+
+fn data_edge_command(direction: Direction, extend: bool) -> &'static str {
+    match (direction, extend) {
+        (Direction::Up, false) => "grid.data-edge-up",
+        (Direction::Down, false) => "grid.data-edge-down",
+        (Direction::Left, false) => "grid.data-edge-left",
+        (Direction::Right, false) => "grid.data-edge-right",
+        (Direction::Up, true) => "grid.extend-edge-up",
+        (Direction::Down, true) => "grid.extend-edge-down",
+        (Direction::Left, true) => "grid.extend-edge-left",
+        (Direction::Right, true) => "grid.extend-edge-right",
+    }
+}
+
 fn extend_selection(session: Session, at: Key) {
     session.local::<AddSelection>().0.set(None);
     let sheet = Sheet(at.0, at.1);
@@ -826,14 +869,14 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             session.local::<ViewportScroll>().reveal_active.set(Some(active));
             Ok(())
         }).when("mode:ready"),
-        navigation("grid.data-edge-up", "Go to the data edge above", "Ctrl+ArrowUp", Direction::Up, false, true),
-        navigation("grid.data-edge-down", "Go to the data edge below", "Ctrl+ArrowDown", Direction::Down, false, true),
-        navigation("grid.data-edge-left", "Go to the data edge to the left", "Ctrl+ArrowLeft", Direction::Left, false, true),
-        navigation("grid.data-edge-right", "Go to the data edge to the right", "Ctrl+ArrowRight", Direction::Right, false, true),
-        navigation("grid.extend-edge-up", "Extend to the data edge above", "Ctrl+Shift+ArrowUp", Direction::Up, true, true),
-        navigation("grid.extend-edge-down", "Extend to the data edge below", "Ctrl+Shift+ArrowDown", Direction::Down, true, true),
-        navigation("grid.extend-edge-left", "Extend to the data edge to the left", "Ctrl+Shift+ArrowLeft", Direction::Left, true, true),
-        navigation("grid.extend-edge-right", "Extend to the data edge to the right", "Ctrl+Shift+ArrowRight", Direction::Right, true, true),
+        navigation(data_edge_command(Direction::Up, false), "Go to the data edge above", "Ctrl+ArrowUp", Direction::Up, false, true),
+        navigation(data_edge_command(Direction::Down, false), "Go to the data edge below", "Ctrl+ArrowDown", Direction::Down, false, true),
+        navigation(data_edge_command(Direction::Left, false), "Go to the data edge to the left", "Ctrl+ArrowLeft", Direction::Left, false, true),
+        navigation(data_edge_command(Direction::Right, false), "Go to the data edge to the right", "Ctrl+ArrowRight", Direction::Right, false, true),
+        navigation(data_edge_command(Direction::Up, true), "Extend to the data edge above", "Ctrl+Shift+ArrowUp", Direction::Up, true, true),
+        navigation(data_edge_command(Direction::Down, true), "Extend to the data edge below", "Ctrl+Shift+ArrowDown", Direction::Down, true, true),
+        navigation(data_edge_command(Direction::Left, true), "Extend to the data edge to the left", "Ctrl+Shift+ArrowLeft", Direction::Left, true, true),
+        navigation(data_edge_command(Direction::Right, true), "Extend to the data edge to the right", "Ctrl+Shift+ArrowRight", Direction::Right, true, true),
         walk("grid.walk-down", "Commit and move down", "Enter", Walk::Down),
         walk("grid.walk-up", "Commit and move up", "Shift+Enter", Walk::Up),
         walk("grid.walk-right", "Commit and move right", "Tab", Walk::Right),
@@ -1914,6 +1957,9 @@ fn worksheet(
                                         dragged_addition.set(false);
                                         return;
                                     }
+                                    if editable && selected_border(session, key, &event).is_some() {
+                                        return;
+                                    }
                                     let add = event.ctrl_key() || event.meta_key() || session.adding_selection();
                                     let extend = event.shift_key() || (!add && session.extending_selection());
                                     if extend && session.mode() == InputMode::Ready {
@@ -1929,7 +1975,12 @@ fn worksheet(
                                 }
                                 on:dblclick=move |event| {
                                     if editable && session.mode() != InputMode::Point {
-                                        if let Some((displayed, offset)) = caret_at_pointer(&event) {
+                                        if let Some(direction) = selected_border(session, key, &event) {
+                                            let _ = session.run(&Invocation {
+                                                command: CommandId::new(data_edge_command(direction, event.shift_key())),
+                                                args: serde_json::Value::Null,
+                                            });
+                                        } else if let Some((displayed, offset)) = caret_at_pointer(&event) {
                                             session.begin_edit_at_caret(key, displayed, offset);
                                         } else {
                                             session.begin_edit(key, None);

@@ -5611,6 +5611,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=C3]", "40"),
         ],
     },
+    Case {
+        name: "Classic selection border double-click follows worksheet data edges",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B5]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "10"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "10")),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "20"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "20")),
+            Action::Click("[data-cell=B4]"),
+            Action::Into("formula-bar", "30"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "30")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::DoubleClickEdge("[data-cell=B2]", true),
+            Action::Wait(Check::Value("name-box", "B4")),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::ShiftDoubleClickEdge("[data-cell=B2]", true),
+            Action::Wait(Check::Attr("[data-cell=B4]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Value("name-box", "B2"),
+            Check::Text("mode", "Ready"),
+            Check::Attr("[data-cell=B2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B3]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B5]", "aria-selected", "false"),
+            Check::Focused("grid"),
+            Check::Js("border gestures change selection only", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6538,7 +6574,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const FILL_HANDLE_SHIFT: usize = DIALOGS - 1;
+const BORDER_DATA_EDGE: usize = DIALOGS - 1;
+const FILL_HANDLE_SHIFT: usize = BORDER_DATA_EDGE - 1;
 const FILL_HANDLE_INWARD: usize = FILL_HANDLE_SHIFT - 1;
 const FILL_HANDLE_CTRL_SERIES: usize = FILL_HANDLE_INWARD - 1;
 const FILL_HANDLE_CTRL_COPY: usize = FILL_HANDLE_CTRL_SERIES - 1;
@@ -7824,6 +7861,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-fill-handle-shift",
         start: FILL_HANDLE_SHIFT,
+        end: BORDER_DATA_EDGE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-border-data-edge",
+        start: BORDER_DATA_EDGE,
         end: DIALOGS,
         core: 1,
         setup: &[],

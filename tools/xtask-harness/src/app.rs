@@ -1403,6 +1403,7 @@ pub enum Action {
     Reload,
     /// Two real clicks on a trailing row or column header boundary.
     DoubleClickEdge(&'static str, bool),
+    ShiftDoubleClickEdge(&'static str, bool),
     CtrlClick(&'static str),
     /// Click the element with Shift held.
     ShiftClick(&'static str),
@@ -2784,7 +2785,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             ]}]}))?;
             Ok(())
         }
-        Action::DoubleClickEdge(name, rows) => {
+        Action::DoubleClickEdge(name, rows) | Action::ShiftDoubleClickEdge(name, rows) => {
             let selector = serde_json::to_string(&select(app, name)).unwrap();
             session.script(&format!(r#"window.__dcResizeTrace=[];
                 var selector={selector},node=document.querySelector(selector),grid=node.closest('[data-dnacalc=grid]');
@@ -2803,11 +2804,18 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                     "Math.round(r.top+r.height/2)"
                 }
             ))?;
-            session.post("/actions",json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
+            let mut actions = vec![json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
                 {"type":"pointerMove","duration":0,"origin":"viewport","x":xy[0],"y":xy[1]},
                 {"type":"pointerDown","button":0},{"type":"pointerUp","button":0},
                 {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}
-            ]}]}))?;
+            ]})];
+            if matches!(action, Action::ShiftDoubleClickEdge(..)) {
+                actions.push(json!({"type":"key","id":"modifiers","actions":[
+                    {"type":"keyDown","value":"\u{E008}"},{"type":"pause"},{"type":"pause"},
+                    {"type":"pause"},{"type":"pause"},{"type":"keyUp","value":"\u{E008}"}
+                ]}));
+            }
+            session.post("/actions",json!({"actions":actions}))?;
             Ok(())
         }
         Action::ContextClick(name, shift) => {
