@@ -252,6 +252,7 @@ enum PointShape {
 
 /// Point mode: the grid the field points into, and the cell a first arrow key moves from.
 type PickedCellRange = dyn Fn((u32, u32, u32, u32)) -> Option<String>;
+type PointingSheetNames = dyn Fn() -> Option<(String, Option<String>)>;
 
 #[derive(Clone)]
 struct PointConfig {
@@ -261,7 +262,7 @@ struct PointConfig {
     keyboard_enabled: Option<Signal<bool>>,
     pointer_enabled: Option<Signal<bool>>,
     picked: Option<Rc<dyn Fn()>>,
-    sheet_name: Option<Rc<dyn Fn() -> Option<String>>>,
+    sheet_names: Option<Rc<PointingSheetNames>>,
     cell_range: Option<Rc<PickedCellRange>>,
 }
 
@@ -1003,7 +1004,7 @@ impl FormulaAssist {
             keyboard_enabled: None,
             pointer_enabled: None,
             picked: None,
-            sheet_name: None,
+            sheet_names: None,
             cell_range: None,
         }));
     }
@@ -1028,7 +1029,7 @@ impl FormulaAssist {
             keyboard_enabled: Some(keyboard_enabled),
             pointer_enabled: Some(pointer_enabled),
             picked: Some(Rc::new(picked)),
-            sheet_name: None,
+            sheet_names: None,
             cell_range: None,
         }));
         Effect::new(move |_| {
@@ -1038,13 +1039,27 @@ impl FormulaAssist {
         });
     }
 
-    /// Qualify reference gestures when they land on another worksheet.
-    pub fn set_pointing_sheet_name(self, name: impl Fn() -> Option<String> + 'static) {
+    /// The reference's first worksheet and optional final worksheet, supplied by the tab picker.
+    pub fn set_pointing_sheet_names(
+        self,
+        names: impl Fn() -> Option<(String, Option<String>)> + 'static,
+    ) {
         self.point().update_value(|config| {
             if let Some(config) = config {
-                config.sheet_name = Some(Rc::new(name));
+                config.sheet_names = Some(Rc::new(names));
             }
         });
+    }
+
+    /// Apply the tab picker's worksheet span to the reference at the active pointing caret.
+    pub fn refresh_pointed_reference(self) {
+        let Some(config) = self.point().try_get_value().flatten() else {
+            return;
+        };
+        let (start, end) = self.selection();
+        if let Some(point) = self.pointing_at(&config, start, end) {
+            self.point_to(&config, &self.text.get_untracked(), point, false);
+        }
     }
 
     /// Let the worksheet owner spell an exact cell range as a structured reference.
@@ -1270,8 +1285,13 @@ impl FormulaAssist {
             out.push(u16::from(b','));
         }
         let reference_start = out.len();
-        if qualify && let Some(sheet) = config.sheet_name.as_ref().and_then(|name| name()) {
-            out.extend(calc_skin::address::quoted_sheet(&sheet).encode_utf16());
+        if qualify && let Some((first, last)) = config.sheet_names.as_ref().and_then(|names| names()) {
+            use calc_fml::reference::{format_sheet_qualifier, format_sheet_span_qualifier};
+            let qualifier = last.as_deref().map_or_else(
+                || format_sheet_qualifier(&first),
+                |last| format_sheet_span_qualifier(&first, last),
+            );
+            out.extend(qualifier.encode_utf16());
             out.push(u16::from(b'!'));
         }
         out.extend(reference.encode_utf16());

@@ -476,6 +476,9 @@
     margin-inline-start: 0.3em;
 }
 .dna-sheet-reference::after { content: attr(data-label); }
+.dna-book-sheets [data-point-span="true"] {
+    background: color-mix(in srgb, var(--dna-accent-ink) 12%, var(--dna-paper));
+}
 .dna-book-sheets [aria-current="true"] { border-block-end: 2px solid var(--dna-accent-ink); }
 .dna-book-strip {
     min-height: 1.625rem;

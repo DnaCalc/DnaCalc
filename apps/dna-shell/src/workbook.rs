@@ -152,16 +152,19 @@ fn visible_worksheet(sheet: &SheetSummary) -> bool {
     sheet.visible && sheet.worksheet
 }
 
-fn select_worksheet(session: Session, sheet: Sheet) {
+fn select_worksheet(session: Session, sheet: Sheet, extend_reference: bool) {
     let bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     if let Some(draft) = session.edit() {
         let origin = Sheet(draft.at.0, draft.at.1);
         let point_sheet = (sheet != origin).then_some(sheet);
-        if bar.point_sheet() == point_sheet {
+        let anchor = bar.point_span().map(|(anchor, _)| anchor)
+            .or_else(|| bar.point_sheet()).unwrap_or(origin);
+        let span = (extend_reference && anchor != sheet).then_some((anchor, sheet));
+        if bar.point_sheet() == point_sheet && bar.point_span() == span {
             return;
         }
         if bar.prepare_sheet_pick() {
-            bar.show_point_sheet(point_sheet);
+            bar.show_point_sheet(point_sheet, span);
             session.start_pointing_from_draft();
             return;
         }
@@ -341,7 +344,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             book.sheets[..index].iter().rev().find(|sheet| visible_worksheet(sheet))
         };
         if let Some(next) = next {
-            select_worksheet(session, next.sheet);
+            select_worksheet(session, next.sheet, false);
         }
         Ok(())
     };
@@ -798,6 +801,11 @@ pub fn workbook(
         (editing, trying)
     });
     let sheet = move || formula_bar.point_sheet().or_else(|| session.active().map(|at| Sheet(at.0, at.1)));
+    let reference_tabs = Memo::new(move |_| {
+        let Some(book) = session.summary() else { return Vec::new() };
+        formula_bar.point_sheet_extent(&book.sheets).unwrap_or_default()
+            .iter().map(|sheet| sheet.sheet).collect::<Vec<_>>()
+    });
     let comparison = session.following::<calc_skin::query::CompareCells>();
     let switcher = specs.iter().map(|spec| {
         let id = spec.id.clone();
@@ -1007,6 +1015,7 @@ pub fn workbook(
                         });
                         view! {
                             <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
+                                data-point-span=move || reference_tabs.with(|tabs| tabs.contains(&id)).then_some("true")
                                 aria-description=move || badges.with(|badges| (!badges.is_empty()).then(|| {
                                     let numbers = badges.iter().map(|badge| (badge.slot + 1).to_string()).collect::<Vec<_>>();
                                     format!("Formula references {}", numbers.join(", "))
@@ -1016,7 +1025,7 @@ pub fn workbook(
                                         event.prevent_default();
                                     }
                                 }
-                                on:click=move |_| select_worksheet(session, id)>
+                                on:click=move |event: leptos::ev::MouseEvent| select_worksheet(session, id, event.shift_key())>
                                 {entry.name}
                                 {move || badges.get().into_iter().map(|badge| view! {
                                     <span class="dna-sheet-reference" data-dnacalc="sheet-reference"

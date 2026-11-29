@@ -1348,7 +1348,7 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, tables: Me
     );
     let use_table_names = preferences::table_names(session);
     assist.set_pointing_cell_range(move |(top, left, bottom, right)| {
-        if !use_table_names.enabled() {
+        if !use_table_names.enabled() || bridge.point_span().is_some() {
             return None;
         }
         let at = session.edit()?.at;
@@ -1371,9 +1371,13 @@ fn formula_bar_pointing(
     let mut assist = FormulaAssist::new(text);
     assist.field = bridge.field;
     enable_worksheet_pointing(session, assist, tables);
-    assist.set_pointing_sheet_name(move || {
+    assist.set_pointing_sheet_names(move || {
+        let sheets = session.summary()?.sheets;
+        if let Some(span) = bridge.point_sheet_extent(&sheets) {
+            return Some((span.first()?.name.clone(), Some(span.last()?.name.clone())));
+        }
         let selected = bridge.point_sheet()?;
-        session.summary()?.sheets.into_iter().find(|sheet| sheet.sheet == selected).map(|sheet| sheet.name)
+        sheets.into_iter().find(|sheet| sheet.sheet == selected).map(|sheet| (sheet.name, None))
     });
     let focused_cell = move || mounted_editor.get_untracked().filter(|cell| cell.has_focus());
     let grid = session.local::<autofit::GridElement>().0;
@@ -1403,9 +1407,18 @@ fn formula_bar_pointing(
         true
     });
     Effect::new(move |_| {
-        if session.edit().is_none() && bridge.point_sheet().is_some() {
-            bridge.show_point_sheet(None);
+        if session.edit().is_none() && (bridge.point_sheet().is_some() || bridge.point_span().is_some()) {
+            bridge.show_point_sheet(None, None);
         }
+    });
+    Effect::new(move |previous: Option<Option<(Sheet, Sheet)>>| {
+        let span = bridge.point_span();
+        if previous != Some(span) && (span.is_some() || previous.flatten().is_some())
+            && session.mode().editing() && assist.has_focus()
+        {
+            assist.refresh_pointed_reference();
+        }
+        span
     });
     let point_edge = point_edge::PointEdge::new(session, bridge);
     bridge.set_point_key(move |input| {

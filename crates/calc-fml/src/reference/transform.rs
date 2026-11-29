@@ -529,7 +529,7 @@ fn transform(
                     };
                     let (a, b) = (renamed(&first), renamed(&last));
                     if (a.as_str(), b.as_str()) != (first.as_str(), last.as_str()) {
-                        replacements.push((token.span(), span_text(&a, &b)));
+                        replacements.push((token.span(), format_sheet_span_qualifier(&a, &b)));
                     }
                 } else if catalog.sheet_named(&written) == Some(*sheet) {
                     replacements.push((token.span(), format_sheet_qualifier(name)));
@@ -1347,9 +1347,9 @@ fn quoted_span(token: &Token) -> Option<(String, String)> {
     Some((first.to_owned(), last.to_owned()))
 }
 
-/// A run of sheets as a qualifier writes it: `First:Last`, quoted whole when either name needs
-/// quotes.
-fn span_text(first: &str, last: &str) -> String {
+/// Format an A1 sheet span without the trailing `!`. Quote the whole span when either sheet
+/// name needs quotes.
+pub fn format_sheet_span_qualifier(first: &str, last: &str) -> String {
     let plain = format_sheet_qualifier(first) == first && format_sheet_qualifier(last) == last;
     if plain {
         format!("{first}:{last}")
@@ -1386,7 +1386,7 @@ fn sheet_removal(
                         // A quoted run of sheets (`'Q1 Data:Q3 Data'!A1`).
                         match span_without(&first, &last, removed, order, catalog) {
                             SpanAfter::Unchanged => {}
-                            SpanAfter::Ends(a, b) => out.push((token.span(), span_text(&a, &b))),
+                            SpanAfter::Ends(a, b) => out.push((token.span(), format_sheet_span_qualifier(&a, &b))),
                             SpanAfter::Gone => out.push((
                                 TextSpan::covering(token.span(), bang.span()),
                                 "#REF!".to_owned(),

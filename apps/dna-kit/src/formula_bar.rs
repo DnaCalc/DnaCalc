@@ -1,7 +1,7 @@
 //! The Bridge textarea and the active view's optional reference movement.
 
 use crate::KeyInput;
-use calc_skin::grid::Sheet;
+use calc_skin::{SheetSummary, grid::Sheet};
 use leptos::prelude::*;
 use std::rc::Rc;
 
@@ -17,13 +17,19 @@ pub struct ReferenceBadge {
     pub current: bool,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct PointWorksheet {
+    shown: Option<Sheet>,
+    span: Option<(Sheet, Sheet)>,
+}
+
 /// The shell mounts the textarea. A worksheet view can attach the reference editor it uses.
 #[derive(Clone, Copy)]
 pub struct FormulaBar {
     pub field: NodeRef<leptos::html::Textarea>,
     point_key: StoredValue<Option<PointKey>, LocalStorage>,
     sheet_picker: StoredValue<Option<SheetPicker>, LocalStorage>,
-    point_sheet: RwSignal<Option<Sheet>>,
+    point_sheet: RwSignal<PointWorksheet>,
     caret: RwSignal<usize>,
     reference_badges: RwSignal<Vec<ReferenceBadge>>,
 }
@@ -34,7 +40,7 @@ impl Default for FormulaBar {
             field: NodeRef::new(),
             point_key: StoredValue::new_local(None),
             sheet_picker: StoredValue::new_local(None),
-            point_sheet: RwSignal::new(None),
+            point_sheet: RwSignal::new(PointWorksheet::default()),
             caret: RwSignal::new(0),
             reference_badges: RwSignal::new(Vec::new()),
         }
@@ -83,7 +89,7 @@ impl FormulaBar {
 
     pub fn clear_sheet_picker(self) {
         self.sheet_picker.try_set_value(None);
-        self.point_sheet.try_set(None);
+        self.point_sheet.try_set(PointWorksheet::default());
     }
 
     pub fn can_point_on_sheet(self) -> bool {
@@ -97,13 +103,27 @@ impl FormulaBar {
 
     /// The worksheet shown for picking a reference in an open draft.
     pub fn point_sheet(self) -> Option<Sheet> {
-        self.point_sheet.get()
+        self.point_sheet.get().shown
     }
 
-    /// Show a reference worksheet while leaving the draft's active cell in place.
-    pub fn show_point_sheet(self, sheet: Option<Sheet>) {
-        if self.point_sheet.get_untracked() != sheet {
-            self.point_sheet.set(sheet);
+    /// The anchor tab and endpoint tab of the current reference gesture.
+    pub fn point_span(self) -> Option<(Sheet, Sheet)> {
+        self.point_sheet.get().span
+    }
+
+    /// The tabs in that span, in workbook order, including hidden sheets between endpoints.
+    pub fn point_sheet_extent(self, sheets: &[SheetSummary]) -> Option<&[SheetSummary]> {
+        let (anchor, end) = self.point_span()?;
+        let position = |target| sheets.iter().position(|sheet| sheet.sheet == target);
+        let (first, last) = (position(anchor)?, position(end)?);
+        Some(&sheets[first.min(last)..=first.max(last)])
+    }
+
+    /// Show a reference worksheet or span while leaving the draft's active cell in place.
+    pub fn show_point_sheet(self, shown: Option<Sheet>, span: Option<(Sheet, Sheet)>) {
+        let next = PointWorksheet { shown, span };
+        if self.point_sheet.get_untracked() != next {
+            self.point_sheet.set(next);
         }
     }
 

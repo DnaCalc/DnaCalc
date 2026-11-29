@@ -6103,6 +6103,41 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Shift-click extends a pointed reference across worksheet tabs",
+        actions: &[
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Js("the operation starts at Inputs F2 at revision zero",
+                "__dnaProbe().stamp.model === 0 && (window.pointOrigin = __dnaProbe().active.join(','))")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Text("[data-cell=B2]", "1000")),
+            Action::Click("[data-cell=B4]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B4")),
+            Action::ShiftClick("[aria-label='Worksheets'] button:nth-child(3)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(3)", "aria-current", "true")),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly:Summary!B4")),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "data-point-span", "true")),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(3)", "data-point-span", "true")),
+            Action::Wait(Check::Rendered("[aria-label='Worksheets'] button:nth-child(2) [data-dnacalc=sheet-reference]", true)),
+            Action::Wait(Check::Rendered("[data-cell=B4] [data-dnacalc=formula-reference]", true)),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Js("the worksheet range updates only the original draft",
+                "__dnaProbe().active.join(',') === window.pointOrigin && __dnaProbe().stamp.model === 0")),
+            Action::Keys("formula-bar", ")\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true"),
+            Check::Text("[data-cell=F2]", "1440000"),
+            Check::Attr("[data-cell=F2]", "data-provenance", "calculated"),
+            Check::Js("the span formula commits once at the original cell", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
         name: "Classic Formula Bar points and extends to real worksheet data edges",
         actions: &[
             Action::WriteCast("Budget"),
@@ -7586,7 +7621,8 @@ const FILL_HANDLE_CTRL_SERIES: usize = FILL_HANDLE_INWARD - 1;
 const FILL_HANDLE_CTRL_COPY: usize = FILL_HANDLE_CTRL_SERIES - 1;
 const POINT_DATA_EDGE_CELL: usize = FILL_HANDLE_CTRL_COPY - 1;
 const POINT_DATA_EDGE_BAR: usize = POINT_DATA_EDGE_CELL - 1;
-const POINT_SHEET_SCROLL: usize = POINT_DATA_EDGE_BAR - 1;
+const POINT_SHEET_SPAN: usize = POINT_DATA_EDGE_BAR - 1;
+const POINT_SHEET_SCROLL: usize = POINT_SHEET_SPAN - 1;
 const INLINE_CROSS_POINT_ESCAPE: usize = POINT_SHEET_SCROLL - 1;
 const INLINE_CROSS_POINT_COMMIT: usize = INLINE_CROSS_POINT_ESCAPE - 1;
 const POINT_SHEET_KEYS: usize = INLINE_CROSS_POINT_COMMIT - 1;
@@ -8984,6 +9020,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-sheet-scroll",
         start: POINT_SHEET_SCROLL,
+        end: POINT_SHEET_SPAN,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-sheet-span",
+        start: POINT_SHEET_SPAN,
         end: POINT_DATA_EDGE_BAR,
         core: 1,
         setup: &[],
