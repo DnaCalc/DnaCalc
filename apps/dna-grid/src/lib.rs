@@ -533,6 +533,17 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready"),
+        ViewCommand::new(view, "grid.select-visible", "Visible Cells Only", &["Alt+;"], move |_| {
+            let active = session.active().ok_or("No worksheet cell is selected.")?;
+            session.local::<AddSelection>().0.set(None);
+            session.select_special(query::SpecialCellsOf {
+                areas: selected_areas(session),
+                active,
+                kind: calc_skin::SpecialCells::VisibleCellsOnly,
+            });
+            Ok(())
+        })
+        .when("mode:ready"),
         ViewCommand::new(view, "grid.end-mode", "End Mode", &["End"], move |_| {
             session.toggle_end_mode();
             Ok(())

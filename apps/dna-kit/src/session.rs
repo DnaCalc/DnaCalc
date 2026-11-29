@@ -10,7 +10,7 @@
 //! that watch.
 
 use crate::view::{DockSide, View, ViewCommand};
-use calc_skin::grid::{Area, Key};
+use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
     Answer, Batch, Budget, Coverage, DockPanel, FormulaOperation, FormulaPort, FormulaQuery, FormulaReply,
@@ -641,6 +641,33 @@ impl Session {
 
     pub fn select_cell(self, at: Key) {
         self.update(|client| client.select_cell(at));
+    }
+
+    /// Selects the worksheet cells returned by Go To Special or a selection command.
+    pub fn select_special(self, request: query::SpecialCellsOf) {
+        let (Some(mut selection), Some(stamp)) = (self.selection(), self.stamp()) else {
+            return;
+        };
+        let view = self.view();
+        self.ask_once(request, move |answer| {
+            if self.view() != view
+                || !self.selection().is_some_and(|current| {
+                    current.target == selection.target && current.active == selection.active
+                })
+                || !self.stamp().is_some_and(|current| current.workbook == stamp.workbook && current.model == stamp.model)
+            {
+                return;
+            }
+            match answer {
+                Ok(found) => {
+                    let active = found.body.active;
+                    selection.target = SourceRef::Cells { sheet: Sheet(active.0, active.1), areas: found.body.areas };
+                    selection.active = Some(active);
+                    self.select(selection);
+                }
+                Err(reason) => self.refuse(reason),
+            }
+        });
     }
 
     pub fn go_to(self, address: String) {

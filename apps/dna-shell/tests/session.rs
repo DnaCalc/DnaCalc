@@ -1650,6 +1650,40 @@ fn classic_home_hide_columns_updates_worksheet_geometry_and_undo() {
     assert!(!hidden(2) && !hidden(4));
 }
 
+/// Native-only: sends the visible-selection chord to the real worksheet service.
+#[test]
+fn classic_visible_cells_intersects_the_selection_with_visible_rows_and_columns() {
+    use calc_skin::{Selection, SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    session.select_cell(page.at(3, 3));
+    page.settle();
+    assert!(page.press("Ctrl+9", Focus::Stage));
+    session.select_cell(page.at(2, 3));
+    page.settle();
+    assert!(page.press("Ctrl+0", Focus::Stage));
+
+    let (hidden, left, right) = (page.at(3, 2), page.at(4, 2), page.at(4, 4));
+    session.select(Selection {
+        seq: 0,
+        target: SourceRef::Cells { sheet: page.sheet, areas: vec![Area(hidden, right)] },
+        active: Some(hidden),
+        grouped: Vec::new(),
+        item: None,
+    });
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+    assert!(page.press("Alt+;", Focus::Stage));
+    let selection = session.selection().unwrap();
+    assert_eq!(selection.active, Some(left));
+    assert_eq!(selection.target, SourceRef::Cells {
+        sheet: page.sheet,
+        areas: vec![Area(left, left), Area(right, right)],
+    });
+    assert_eq!(session.stamp().unwrap().model, revision);
+}
+
 /// Native-only: drives Classic row visibility through the shell and real worksheet geometry.
 #[test]
 fn classic_visibility_hides_and_unhides_disjoint_rows_in_one_edit_each() {

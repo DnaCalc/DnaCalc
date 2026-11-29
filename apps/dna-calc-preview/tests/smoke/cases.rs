@@ -3665,6 +3665,31 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the selection change leaves the model at revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Alt+Semicolon selects the visible cells of the current range",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "\u{e03a}hour"),
+            Action::Wait(Check::Absent("[data-cell=B3]")),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "\u{e03a}houc"),
+            Action::Wait(Check::Absent("[data-cell=C2]")),
+            Action::Into("name-box", "B3:D4"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Js("the range starts on a hidden row", "__dnaProbe().active?.slice(2).join() === '3,2'")),
+            Action::Keys("grid", ""),
+            Action::Wait(Check::Focused("grid")),
+            Action::KeyChord("\u{e00a}", ";"),
+            Action::Wait(Check::Js("the active cell is the first visible result", "__dnaProbe().active?.slice(2).join() === '4,2'")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=B4]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D4]", "aria-selected", "true"),
+            Check::Attr("[data-cell=E4]", "aria-selected", "false"),
+            Check::Js("only the two visibility edits changed the model", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4593,7 +4618,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const COLLAPSE_SELECTION: usize = DIALOGS - 1;
+const SELECT_VISIBLE: usize = DIALOGS - 1;
+const COLLAPSE_SELECTION: usize = SELECT_VISIBLE - 1;
 const DELETE_LINE_END: usize = COLLAPSE_SELECTION - 1;
 const WRAP_KEY_TIP: usize = DELETE_LINE_END - 1;
 const WRAPPED_WORD: usize = WRAP_KEY_TIP - 1;
@@ -5372,6 +5398,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-collapse-selection",
         start: COLLAPSE_SELECTION,
+        end: SELECT_VISIBLE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-select-visible",
+        start: SELECT_VISIBLE,
         end: DIALOGS,
         core: 1,
         setup: &[],

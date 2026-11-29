@@ -399,20 +399,8 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::GoTo(address) => session.go_to(address),
         Commit::Press(_) => {}
-        Commit::SelectSpecial { areas, active, kind } => {
-            let sheet = target.sheet;
-            session.ask_once(calc_skin::query::SpecialCellsOf { areas, active, kind }, move |answer| match answer {
-                Ok(found) => {
-                    if let Some(mut selection) = session.selection() {
-                        selection.target = SourceRef::Cells { sheet, areas: found.body.areas };
-                        selection.active = Some(found.body.active);
-                        session.select(selection);
-                    }
-                }
-                // "No cells were found." is the workbook's answer, shown as Excel's alert is.
-                Err(reason) => session.refuse(reason),
-            });
-        }
+        Commit::SelectSpecial { areas, active, kind } =>
+            session.select_special(calc_skin::query::SpecialCellsOf { areas, active, kind }),
     }
     Ok(())
 }
