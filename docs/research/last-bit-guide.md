@@ -282,6 +282,18 @@ into the function's research folder when it lands.
   variance/se forms) on 6,000 rows over integer and random doubles, n = 3, 5, 6: 5,991 of 6,000 for
   this one, next best 5,858; the old form about 4,700. Bank T.TEST 2,950 and TTEST 2,951 stay exact.
   Constant-difference and identical samples still give #DIV/0! in both (1,500 edge rows).
+- **EXP misses are extended-precision ties (dc-j9k.62, .72, .80).** One sentence found it: take
+  every miss of a leaf (36 of 400,000 random arguments, 3 of 60,000, 11 bank rows) and compute the
+  pipeline's last extended value exactly. Every one of the 46 distinct arguments has low 11
+  significand bits 0x400 (a tie) or 0x3ff/0x401 on the correctly rounded 64-bit `(2^f - 1) + 1`;
+  Excel's store goes the other way from ours (+1 and -1 about equally, no relation to the sign of the
+  exact residue). So Excel's extended F2XM1 or add differs from the correctly rounded value by one
+  extended ulp in roughly 9% of arguments, visible only on a midpoint (9e-5 of arguments). Native x87
+  here (AMD EPYC) and the soft backend agree on all 46: a Zen 2 F2XM1 model cannot be read from this
+  host; the step for the Ryzen is in the lane's RUN-ON-WINDOWS.txt. Consequence: the 1e-4 tails of
+  GAMMA (8 of 10 bank-miss inputs differ at EXP(f ln x)), WEIBULL and POISSON are this leaf. Method
+  worth reusing: for a rare-miss leaf, print the low bits of the exact extended intermediate for
+  every miss before building any model.
 
 ## Reviews
 
