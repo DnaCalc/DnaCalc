@@ -10,11 +10,11 @@ use calc_skin::metrics::{self, GridMetrics, SheetBands};
 use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, CellFormatting, Change, FillDirection, FreezeBand, Interest,
     ModelChange, Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Stamp,
-    Target, UnderlineStyle, WorksheetGeometry, address, query,
+    Target, UnderlineStyle, WorkbookId, WorksheetGeometry, address, query,
 };
 use dna_formula_ui::formula_field::{FormulaAssist, PointBand, PointClick, TextBinding, caret_at_pointer};
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
-use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
+use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
 mod autofit;
@@ -32,6 +32,14 @@ const LAST_COLUMN: u32 = 16_384;
 struct ViewportScroll {
     scrolled: RwSignal<bool>,
     reveal_active: RwSignal<Option<Key>>,
+}
+
+#[derive(Clone, Copy)]
+struct PointViewport {
+    workbook: WorkbookId,
+    sheet: Sheet,
+    left: i32,
+    top: i32,
 }
 
 #[derive(Clone)]
@@ -1167,6 +1175,7 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist) {
 fn formula_bar_pointing(
     session: Session,
     mounted_editor: StoredValue<Option<FormulaAssist>, LocalStorage>,
+    point_viewport: StoredValue<Option<PointViewport>, LocalStorage>,
 ) -> FormulaAssist {
     let bridge = session.local::<dna_kit::formula_bar::FormulaBar>();
     let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
@@ -1179,21 +1188,29 @@ fn formula_bar_pointing(
         let selected = bridge.point_sheet()?;
         session.summary()?.sheets.into_iter().find(|sheet| sheet.sheet == selected).map(|sheet| sheet.name)
     });
+    let grid = session.local::<autofit::GridElement>().0;
     bridge.set_sheet_picker(move |move_focus| {
-        if !session.mode().editing() {
-            return false;
+        let cell = mounted_editor.get_value().filter(|cell| cell.has_focus());
+        let can_pick = session.mode().editing() && cell.map_or_else(
+            || assist.has_focus() && assist.can_pick_reference(),
+            |cell| cell.can_pick_reference(),
+        );
+        if !move_focus || !can_pick {
+            return can_pick;
         }
-        if assist.has_focus() {
-            return assist.can_pick_reference();
-        }
-        let Some(cell) = mounted_editor.get_value().filter(|cell| cell.has_focus() && cell.can_pick_reference()) else {
-            return false;
-        };
-        if move_focus {
+        if let Some(cell) = cell {
             if !cell.transfer_point_focus(assist) {
                 return false;
             }
             session.move_draft_to_formula_bar();
+        }
+        if bridge.point_sheet().is_none()
+            && let (Some(grid), Some(draft), Some(stamp)) = (grid.get_untracked(), session.edit(), session.stamp())
+        {
+            point_viewport.set_value(Some(PointViewport {
+                workbook: stamp.workbook, sheet: Sheet(draft.at.0, draft.at.1),
+                left: grid.scroll_left(), top: grid.scroll_top(),
+            }));
         }
         true
     });
@@ -1519,9 +1536,10 @@ fn worksheet(
             .map(|draft| draft.at)
     });
     let mounted_editor = StoredValue::<Option<FormulaAssist>, LocalStorage>::new_local(None);
+    let point_viewport = StoredValue::new_local(None);
     let point_fields = PointFields {
         cell: mounted_editor,
-        bar: editable.then(|| formula_bar_pointing(session, mounted_editor)),
+        bar: editable.then(|| formula_bar_pointing(session, mounted_editor, point_viewport)),
     };
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
@@ -1643,6 +1661,22 @@ fn worksheet(
                 let Live::Ready(window) = cells.at(Some(query::Cells { interest })) else {
                     return view! { <p class="dna-sheet-loading">"Loading worksheet…"</p> }.into_any();
                 };
+                if reference_sheet.is_none() && point_viewport.get_value().is_some() {
+                    // The loading placeholder can clamp scroll to zero. Restore after the home grid mounts.
+                    request_animation_frame(move || {
+                        let Some(grid) = focus.try_get_untracked().flatten() else { return; };
+                        if untrack(point_sheet).is_some() {
+                            return;
+                        }
+                        let Some(origin) = point_viewport.try_update_value(Option::take).flatten() else { return; };
+                        if session.stamp().is_some_and(|stamp| stamp.workbook == origin.workbook)
+                            && active.get_untracked().is_some_and(|at| Sheet(at.0, at.1) == origin.sheet)
+                        {
+                            grid.set_scroll_left(origin.left);
+                            grid.set_scroll_top(origin.top);
+                        }
+                    });
+                }
                 let window = window.body;
                 let hide_gridlines = geometry.as_ref().is_some_and(|g| g.show_grid_lines == Some(false));
                 let show_formulas = geometry.as_ref().is_some_and(|g| g.show_formulas);

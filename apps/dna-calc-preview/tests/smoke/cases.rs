@@ -5348,6 +5348,52 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Escape preserves the authored revision", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic cross-sheet Point restores both home scroll axes on Escape and Enter",
+        actions: &[
+            Action::Window(960, 660),
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::ScrollGrid(90, 54),
+            Action::Wait(Check::Js("the home sheet has scrolled in both directions", concat!(
+                "(() => { const grid = document.querySelector('[data-dnacalc=grid]');",
+                " window.pointScroll = [grid.scrollLeft, grid.scrollTop];",
+                " return pointScroll.every(offset => offset > 0); })()",
+            ))),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Text("[data-cell=B1]", "Jan")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "Base")),
+            Action::Wait(Check::Js("Escape restores both offsets at revision zero", concat!(
+                "(() => { const grid = document.querySelector('[data-dnacalc=grid]');",
+                " return grid.scrollLeft === pointScroll[0] && grid.scrollTop === pointScroll[1]",
+                " && __dnaProbe().stamp.model === 0; })()",
+            ))),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Text("[data-cell=B1]", "Jan")),
+            Action::Wait(Check::Text("[data-cell=B2]", "1000")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B2")),
+            Action::Keys("formula-bar", ")\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true"),
+            Check::Text("[data-cell=F2]", "1000"),
+            Check::Js("Enter restores both offsets after one edit", concat!(
+                "(() => { const grid = document.querySelector('[data-dnacalc=grid]');",
+                " return grid.scrollLeft === pointScroll[0] && grid.scrollTop === pointScroll[1]",
+                " && __dnaProbe().stamp.model === 1; })()",
+            )),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6275,7 +6321,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const INLINE_CROSS_POINT_ESCAPE: usize = DIALOGS - 1;
+const POINT_SHEET_SCROLL: usize = DIALOGS - 1;
+const INLINE_CROSS_POINT_ESCAPE: usize = POINT_SHEET_SCROLL - 1;
 const INLINE_CROSS_POINT_COMMIT: usize = INLINE_CROSS_POINT_ESCAPE - 1;
 const POINT_SHEET_KEYS: usize = INLINE_CROSS_POINT_COMMIT - 1;
 const FIRST_POINT_RANGE: usize = POINT_SHEET_KEYS - 1;
@@ -7497,6 +7544,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-inline-cross-sheet-point-escape",
         start: INLINE_CROSS_POINT_ESCAPE,
+        end: POINT_SHEET_SCROLL,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-sheet-scroll",
+        start: POINT_SHEET_SCROLL,
         end: DIALOGS,
         core: 1,
         setup: &[],
