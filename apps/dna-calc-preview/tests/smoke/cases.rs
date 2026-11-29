@@ -4521,6 +4521,33 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("row header modifiers leave model revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Escape cancels a live column resize before pointer release",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North region totals"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North region totals")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}how"),
+            Action::Wait(Check::Rendered("[data-dialog='column-width'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the column is four characters wide",
+                "document.querySelector('[data-cell=B2]').getBoundingClientRect().width === 33 && __dnaProbe().stamp.model === 2")),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::ResizeHeader("[data-axis='column'][data-band='2']", false, 40, true),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='resize-preview']"),
+            Check::Value("name-box", "C3"),
+            Check::Text("[data-cell=B2]", "North region totals"),
+            Check::Js("Escape keeps the original width and model revision",
+                "document.querySelector('[data-cell=B2]').getBoundingClientRect().width === 33 && __dnaProbe().stamp.model === 2"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5448,7 +5475,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const HEADING_ROWS: usize = DIALOGS - 1;
+const AXIS_RESIZE_CANCEL: usize = DIALOGS - 1;
+const HEADING_ROWS: usize = AXIS_RESIZE_CANCEL - 1;
 const HEADING_COLUMNS: usize = HEADING_ROWS - 1;
 const POINT_HEADINGS: usize = HEADING_COLUMNS - 1;
 const DESELECT_DRAG: usize = POINT_HEADINGS - 1;
@@ -6459,6 +6487,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-row-heading-modifiers",
         start: HEADING_ROWS,
+        end: AXIS_RESIZE_CANCEL,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-axis-resize-cancel",
+        start: AXIS_RESIZE_CANCEL,
         end: DIALOGS,
         core: 1,
         setup: &[],

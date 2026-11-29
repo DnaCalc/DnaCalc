@@ -51,7 +51,7 @@ impl View for Classic {
     }
 
     fn cancel_interaction(&self, session: Session) -> bool {
-        dna_kit::dialog::close(session)
+        dna_kit::dialog::close(session) || dna_grid::cancel_interaction(session)
     }
 }
 

@@ -118,6 +118,10 @@ pub(crate) fn cancel(session: Session, event: PointerEvent) {
     }
 }
 
+pub(crate) fn cancel_active(session: Session) -> bool {
+    session.local::<Resize>().0.try_update(Option::take).flatten().is_some()
+}
+
 pub(crate) fn finish(session: Session, event: PointerEvent) {
     let state = session.local::<Resize>().0;
     let Some(mut drag) = state
@@ -204,7 +208,7 @@ pub(crate) fn tooltip(session: Session) -> impl IntoView {
             let left = format!("{}px", drag.cursor.0.saturating_add(10));
             let top = format!("{}px", drag.cursor.1.saturating_add(10));
             Some(view! {
-                <span class="dna-axis-resize-tooltip" role="status"
+                <span class="dna-axis-resize-tooltip" data-dnacalc="resize-preview" role="status"
                     style:left=left style:top=top>
                     {format!("{label} {size:.2} ({pixels:.0} pixels)")}
                 </span>

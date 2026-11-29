@@ -1039,6 +1039,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
     commands
 }
 
+/// Close a worksheet gesture through the shell's Escape command.
+pub fn cancel_interaction(session: Session) -> bool {
+    axis_resize::cancel_active(session)
+}
+
 pub fn mount(session: Session) -> impl IntoView {
     mount_with_tints(session, || false)
 }
