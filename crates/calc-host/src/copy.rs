@@ -221,10 +221,17 @@ impl PasteMode {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FillSeriesModifier {
+    Default,
+    Invert,
+    Force,
+}
+
 #[derive(Clone, Copy)]
 struct FillSeries {
     down: bool,
-    invert: bool,
+    modifier: FillSeriesModifier,
 }
 
 /// An immutable copy of authored content, cell formats and current values. It stays in the host;
@@ -397,7 +404,7 @@ impl CopySnapshot {
             cut,
             Some(self),
             mode,
-            series.map(|down| FillSeries { down, invert: false }),
+            series.map(|down| FillSeries { down, modifier: FillSeriesModifier::Default }),
             false,
             transpose,
             true,
@@ -412,7 +419,7 @@ impl CopySnapshot {
         down: bool,
         series: bool,
     ) -> Result<Vec<CellEdit>, CopyRefusal> {
-        self.fill_edits_with_modifier(host, to, down, series, false)
+        self.fill_edits_with_modifier(host, to, down, series, FillSeriesModifier::Default)
     }
 
     pub(crate) fn fill_edits_with_modifier(
@@ -421,7 +428,7 @@ impl CopySnapshot {
         to: GridArea,
         down: bool,
         series: bool,
-        invert: bool,
+        modifier: FillSeriesModifier,
     ) -> Result<Vec<CellEdit>, CopyRefusal> {
         check_destination(host, to, PasteMode::All)?;
         copy_edits_from(
@@ -431,7 +438,7 @@ impl CopySnapshot {
             false,
             Some(self),
             PasteMode::All,
-            series.then_some(FillSeries { down, invert }),
+            series.then_some(FillSeries { down, modifier }),
             true,
             false,
             true,
@@ -929,7 +936,8 @@ fn copy_edits_from(
                 });
                 continue;
             }
-            if let (Some(FillSeries { down, invert }), Some(snapshot)) = (series, snapshot) {
+            if let (Some(FillSeries { down, modifier }), Some(snapshot)) = (series, snapshot) {
+                let invert = modifier == FillSeriesModifier::Invert;
                 let n = if down { source_rows } else { source_cols };
                 let seed_at = |i| {
                     CellKey::new(
@@ -954,7 +962,9 @@ fn copy_edits_from(
                 if let Some(first) = number(0) {
                     let step = if n > 1 && !invert {
                         number(1).map(|v| v - first)
-                    } else if n == 1 && snapshot.dates.contains(&source) != invert {
+                    } else if n == 1 && (modifier == FillSeriesModifier::Force
+                        || snapshot.dates.contains(&source) != invert)
+                    {
                         Some(1.0)
                     } else {
                         None

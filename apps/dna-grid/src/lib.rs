@@ -1206,6 +1206,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         .when("mode:ready && writable"),
     ];
     commands.extend(trace::commands(view, session));
+    commands.extend(fill_handle::menu_commands(view, session));
     commands
 }
 
@@ -1702,6 +1703,8 @@ fn worksheet(
         <div class="dna-sheet" data-dnacalc="grid" tabindex="0" node_ref=focus
             data-provenance-tints=move || provenance_tints().to_string()
             role="region" aria-label="Worksheet grid"
+            on:pointerdown=move |event| { if editable { fill_handle::outside_menu(session, &event); } }
+            on:contextmenu=move |event| { if editable { fill_handle::suppress_context_menu(session, &event); } }
             on:pointermove=move |event| { if editable { range_drag::update(session, &event); } }
             on:pointerup=move |event| {
                 if editable { range_drag::finish(session, &event); }
@@ -2129,6 +2132,7 @@ fn worksheet(
             {editable.then(|| trace::layer(session, content, page))}
             </div>
             {editable.then(|| axis_resize::tooltip(session))}
+            {editable.then(|| fill_handle::menu(session))}
             {move || move_preview.get().map(|preview| view! {
                 <output class="dna-move-address" aria-label={if preview.copy { "Copy destination" } else { "Move destination" }}>
                     {range_drag::address_of(preview.target)}

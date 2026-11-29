@@ -4,7 +4,8 @@ use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
     Axis, CellEdit, CommandError, HostSession, IntentError, PasteArithmetic as HostPasteArithmetic,
     PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions,
-    prepare_column_visibility, prepare_fill_handle, prepare_filter_toggle, prepare_paste, prepare_paste_column_widths,
+    prepare_column_visibility, prepare_fill_handle, prepare_fill_handle_choice, prepare_filter_toggle, prepare_paste,
+    prepare_paste_column_widths,
     prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows,
     search::entry_text,
 };
@@ -897,14 +898,21 @@ pub(crate) fn prepare(
                     }
                     edits.extend(plan.into_edits(host).map_err(excel)?);
                 }
-                ModelChange::ExtendFill { from, to, invert_series } => {
+                ModelChange::ExtendFill { from, to, .. } | ModelChange::ExtendFillWithChoice { from, to, .. } => {
                     require_current_model(request, base.model)?;
                     let from = grid_area(*from)?;
                     let to = grid_area(*to)?;
                     let down = fill_axis(from, to)?;
                     let host = state.session.host();
-                    let plan = prepare_fill_handle(host, from, to, down, *invert_series)
-                        .map_err(|reason| Refusal::Excel { reason })?;
+                    let plan = match change {
+                        ModelChange::ExtendFill { invert_series, .. } => {
+                            prepare_fill_handle(host, from, to, down, *invert_series)
+                        }
+                        ModelChange::ExtendFillWithChoice { choice, .. } => {
+                            prepare_fill_handle_choice(host, from, to, down, *choice)
+                        }
+                        _ => unreachable!("only Fill Handle commands enter this arm"),
+                    }.map_err(|reason| Refusal::Excel { reason })?;
                     areas.push(to);
                     if !ranges_with_metadata.contains(&to) {
                         ranges_with_metadata.push(to);

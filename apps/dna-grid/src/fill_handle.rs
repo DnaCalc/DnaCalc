@@ -1,12 +1,13 @@
 //! A pointer drag from the corner of one worksheet selection.
 
-use calc_skin::{DeleteShift, InsertShift, ModelChange, Stamp, grid::{Area, Key, Sheet}};
-use dna_kit::{InputMode, Invocation, Seam, Session, commands::CommandId};
-use leptos::{ev::PointerEvent, prelude::*, wasm_bindgen::JsCast, web_sys::Element};
+use calc_skin::{DeleteShift, FillHandleChoice, InsertShift, ModelChange, Stamp, grid::{Area, Key, Sheet}};
+use dna_kit::{InputMode, Invocation, Seam, Session, ViewCommand, commands::CommandId};
+use leptos::{ev::{MouseEvent, PointerEvent}, prelude::*, wasm_bindgen::JsCast, web_sys::{Element, HtmlElement}};
 
 #[derive(Clone, Copy)]
 struct Drag {
     pointer: i32,
+    button: i16,
     stamp: Stamp,
     from: Area,
     target: Option<FillTarget>,
@@ -29,6 +30,22 @@ impl FillTarget {
 #[derive(Clone, Copy, Default)]
 struct FillDrag(RwSignal<Option<Drag>>);
 
+#[derive(Clone, Copy)]
+struct Menu {
+    stamp: Stamp,
+    from: Area,
+    to: Area,
+    x: i32,
+    y: i32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct FillMenu(RwSignal<Option<Menu>>);
+
+const MENU_COMPONENT: &str = "fill-handle-menu";
+const COPY: &str = "grid.fill-handle-copy";
+const SERIES: &str = "grid.fill-handle-series";
+
 fn source(session: Session) -> Option<Area> {
     match super::selected_areas(session).as_slice() {
         [area] => Some(*area),
@@ -48,6 +65,7 @@ pub(super) fn corner(session: Session) -> Option<Key> {
 
 pub(super) fn preview(session: Session) -> Option<FillTarget> {
     session.local::<FillDrag>().0.get().and_then(|drag| drag.target)
+        .or_else(|| session.local::<FillMenu>().0.get().map(|menu| FillTarget::Extend(menu.to)))
 }
 
 fn handle_element(event: &PointerEvent) -> Option<Element> {
@@ -90,7 +108,10 @@ fn destination(event: &PointerEvent, Area(first, last): Area) -> Option<FillTarg
 }
 
 fn begin(session: Session, event: PointerEvent) {
-    if event.button() != 0 || event.pointer_type() != "mouse" || corner(session).is_none() {
+    let button = event.button();
+    if !matches!(button, 0 | 2) || button == 2 && event.shift_key()
+        || event.pointer_type() != "mouse" || corner(session).is_none()
+    {
         return;
     }
     let (Some(from), Some(stamp), Some(handle)) = (source(session), session.stamp(), handle_element(&event)) else {
@@ -102,7 +123,8 @@ fn begin(session: Session, event: PointerEvent) {
     }
     event.prevent_default();
     event.stop_propagation();
-    session.local::<FillDrag>().0.set(Some(Drag { pointer, stamp, from, target: None }));
+    session.local::<FillMenu>().0.set(None);
+    session.local::<FillDrag>().0.set(Some(Drag { pointer, button, stamp, from, target: None }));
 }
 
 fn update(session: Session, event: PointerEvent) {
@@ -129,6 +151,14 @@ fn finish(session: Session, event: PointerEvent) {
     let Some(target) = destination(&event, drag.from) else {
         return;
     };
+    if drag.button == 2 {
+        if let FillTarget::Extend(to) = target {
+            session.local::<FillMenu>().0.set(Some(Menu {
+                stamp: drag.stamp, from: drag.from, to, x: event.client_x(), y: event.client_y(),
+            }));
+        }
+        return;
+    }
     let args = match target {
         FillTarget::Extend(to) if event.shift_key() => serde_json::json!({ "insert_at": to }),
         FillTarget::Extend(to) if event.ctrl_key() => serde_json::json!((to, true)),
@@ -149,8 +179,40 @@ fn cancel(session: Session, event: PointerEvent) {
     }
 }
 
+fn focus_grid(session: Session) {
+    if let Some(grid) = session.local::<super::autofit::GridElement>().0.try_get_untracked().flatten() {
+        let _ = grid.focus();
+    }
+}
+
+fn close_menu(session: Session) -> Option<Menu> {
+    let menu = session.local::<FillMenu>().0.try_update(Option::take).flatten()?;
+    focus_grid(session);
+    Some(menu)
+}
+
 pub(super) fn cancel_active(session: Session) -> bool {
-    session.local::<FillDrag>().0.try_update(Option::take).flatten().is_some()
+    close_menu(session).is_some()
+        || session.local::<FillDrag>().0.try_update(Option::take).flatten().is_some()
+}
+
+pub(super) fn suppress_context_menu(session: Session, event: &MouseEvent) {
+    if !event.shift_key() && (session.local::<FillMenu>().0.get_untracked().is_some()
+        || session.local::<FillDrag>().0.get_untracked().is_some_and(|drag| drag.button == 2))
+    {
+        event.prevent_default();
+    }
+}
+
+pub(super) fn outside_menu(session: Session, event: &PointerEvent) {
+    if session.local::<FillMenu>().0.get_untracked().is_none() {
+        return;
+    }
+    let inside = event.target().and_then(|target| target.dyn_into::<Element>().ok())
+        .and_then(|target| target.closest("[data-dnacalc=fill-handle-menu]").ok().flatten()).is_some();
+    if !inside {
+        close_menu(session);
+    }
 }
 
 fn keep_after_clear(Area(first, last): Area, Area(cleared, end): Area) -> Result<Area, String> {
@@ -213,6 +275,10 @@ pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
             ModelChange::ClearContents { areas: vec![tail] }
         };
         (change, kept)
+    } else if let Some(value) = invocation.args.get("choice") {
+        let (to, choice): (Area, FillHandleChoice) = serde_json::from_value(value.clone())
+            .map_err(|_| "Choose an area and fill pattern.")?;
+        (ModelChange::ExtendFillWithChoice { from, to, choice }, expanded_selection(from, to))
     } else {
         let (to, invert_series): (Area, bool) = serde_json::from_value::<Area>(invocation.args.clone())
             .map(|to| (to, false))
@@ -233,6 +299,68 @@ pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
     Ok(())
 }
 
+fn choose(session: Session, choice: FillHandleChoice) -> Result<(), String> {
+    let menu = close_menu(session).ok_or("Right-drag the Fill Handle first.")?;
+    if session.stamp() != Some(menu.stamp) || source(session) != Some(menu.from) {
+        return Err("The selection changed. Right-drag the Fill Handle again.".into());
+    }
+    commit(session, &Invocation {
+        command: CommandId::new("grid.fill-handle"),
+        args: serde_json::json!({ "choice": (menu.to, choice) }),
+    })
+}
+
+pub(super) fn menu_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
+    vec![
+        ViewCommand::new(view, COPY, "Copy Cells", &[], move |_| choose(session, FillHandleChoice::Copy))
+            .when("mode:ready && writable"),
+        ViewCommand::new(view, SERIES, "Fill Series", &[], move |_| choose(session, FillHandleChoice::Series))
+            .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.apply-fill-choice", "Apply Fill Choice", &["Enter", "Space"], move |_| {
+            let current = document().active_element().and_then(|node| node.get_attribute("data-command"));
+            match current.as_deref() {
+                Some(COPY) => choose(session, FillHandleChoice::Copy),
+                Some(SERIES) => choose(session, FillHandleChoice::Series),
+                _ => Ok(()),
+            }
+        }).when("mode:ready && writable").in_component(MENU_COMPONENT),
+        ViewCommand::new(view, "grid.focus-fill-choice", "Move Between Fill Choices", &["ArrowDown", "ArrowUp"], move |_| {
+            if session.local::<FillMenu>().0.get_untracked().is_none() {
+                return Ok(());
+            }
+            let current = document().active_element().and_then(|node| node.get_attribute("data-command"));
+            let next = if current.as_deref() == Some(COPY) { SERIES } else { COPY };
+            if let Some(button) = document().query_selector(&format!("[data-command='{next}']")).ok().flatten()
+                .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+            {
+                let _ = button.focus();
+            }
+            Ok(())
+        }).when("mode:ready").in_component(MENU_COMPONENT),
+    ]
+}
+
+pub(super) fn menu(session: Session) -> impl IntoView {
+    let first = NodeRef::<leptos::html::Button>::new();
+    Effect::new(move |_| {
+        if let Some(button) = first.get() { let _ = button.focus(); }
+    });
+    move || session.local::<FillMenu>().0.get().map(|menu| {
+        let invoke = move |command| { let _ = session.command(command); };
+        view! {
+            <div class="dna-fill-menu" role="menu" aria-label="Fill Handle"
+                data-dnacalc=MENU_COMPONENT data-dna-key-component=MENU_COMPONENT
+                style:left=format!("clamp(0px, {}px, max(0px, calc(100vw - 12rem)))", menu.x)
+                style:top=format!("clamp(0px, {}px, max(0px, calc(100vh - 5rem)))", menu.y)>
+                <button type="button" role="menuitem" data-command=COPY node_ref=first
+                    on:click=move |_| invoke(COPY)>"Copy Cells"</button>
+                <button type="button" role="menuitem" data-command=SERIES
+                    on:click=move |_| invoke(SERIES)>"Fill Series"</button>
+            </div>
+        }
+    })
+}
+
 pub(super) fn handle(session: Session) -> impl IntoView {
     view! {
         <button type="button" tabindex="-1" aria-hidden="true" class="dna-fill-handle"
@@ -242,7 +370,10 @@ pub(super) fn handle(session: Session) -> impl IntoView {
             on:pointerup=move |event| finish(session, event)
             on:pointercancel=move |event| cancel(session, event)
             on:lostpointercapture=move |event| cancel(session, event)
-            on:click=|event| event.stop_propagation()>
+            on:click=|event| event.stop_propagation()
+            on:contextmenu=|event: MouseEvent| {
+                if !event.shift_key() { event.prevent_default(); }
+            }>
         </button>
     }
 }

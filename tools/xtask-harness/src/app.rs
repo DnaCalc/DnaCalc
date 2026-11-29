@@ -1450,6 +1450,7 @@ pub enum Action {
     /// A real pointer drag between two rendered elements while Control is held.
     CtrlDrag(&'static str, &'static str),
     ShiftDrag(&'static str, &'static str),
+    RightDrag(&'static str, &'static str),
     DragToCell(&'static str, u32, &'static str),
     /// Drag the existing selection border, with optional Ctrl-copy or Escape cancellation.
     DragSelectionToCell(u32, &'static str, bool, bool),
@@ -2841,7 +2842,8 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             ]}]}))?;
             Ok(())
         }
-        Action::Drag(from, to) | Action::CtrlDrag(from, to) | Action::ShiftDrag(from, to) => {
+        Action::Drag(from, to) | Action::CtrlDrag(from, to)
+        | Action::ShiftDrag(from, to) | Action::RightDrag(from, to) => {
             let point = |name: &str| -> Result<Value, String> {
                 if let Some(rect) = renderer::cell_rect(app, session, name)? {
                     if rect["reachable"] != true {
@@ -2861,11 +2863,12 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             let mut start = point(from)?;
             start["duration"] = json!(0);
             let end = point(to)?;
+            let button = if matches!(action, Action::RightDrag(..)) { 2 } else { 0 };
             let mut actions = vec![json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
                 start,
-                {"type":"pointerDown","button":0},
+                {"type":"pointerDown","button":button},
                 end,
-                {"type":"pointerUp","button":0}
+                {"type":"pointerUp","button":button}
             ]})];
             let modifier = match action {
                 Action::CtrlDrag(..) => Some("\u{E009}"),

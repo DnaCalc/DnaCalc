@@ -833,6 +833,8 @@ pub enum ModelChange {
         #[serde(default = "alert_before_overwriting_default")]
         alert_before_overwriting: bool,
     },
+    /// Apply the explicitly chosen Copy Cells or Fill Series path to an adjoining area.
+    ExtendFillWithChoice { from: Area, to: Area, choice: FillHandleChoice },
 }
 
 fn alert_before_overwriting_default() -> bool {
@@ -940,6 +942,13 @@ pub enum FillDirection {
     Right,
     Up,
     Left,
+}
+
+/// Pattern selected from the Fill Handle menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FillHandleChoice {
+    Copy,
+    Series,
 }
 
 /// Options from Classic's Fill Series dialog.

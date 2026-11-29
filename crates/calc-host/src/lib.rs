@@ -177,7 +177,7 @@ pub use actions::{
 pub use paste::{
     SeriesRefusal, SeriesStep, prepare_numeric_series,
     PasteArithmetic, PasteCellOptions, PasteOptionsRefusal, PastePlan, PasteSource, matrix_shape,
-    prepare_fill_handle, prepare_paste, prepare_paste_column_widths, prepare_paste_oriented,
+    prepare_fill_handle, prepare_fill_handle_choice, prepare_paste, prepare_paste_column_widths, prepare_paste_oriented,
 };
 pub mod conditional;
 mod copy;
