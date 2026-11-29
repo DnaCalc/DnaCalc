@@ -701,7 +701,8 @@ pub fn workbook(
                     if let Some(input) = inline {
                         let _ = input.focus();
                         let end = input.value().encode_utf16().count() as u32;
-                        let _ = input.set_selection_range(end, end);
+                        let caret = session.edit().and_then(|draft| draft.initial_caret).unwrap_or(end).min(end);
+                        let _ = input.set_selection_range(caret, caret);
                     } else if let Some(input) = formula_input.get_untracked() {
                         let _ = input.focus();
                         let end = input.value().encode_utf16().count() as u32;

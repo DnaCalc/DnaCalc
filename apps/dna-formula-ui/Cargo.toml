@@ -25,7 +25,7 @@ calc-fml = { path = "../../crates/calc-fml" }
 calc-func = { path = "../../crates/calc-func" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 wasm-bindgen = "=0.2.117"
-web-sys = { version = "=0.3.94", features = ["Blob", "BlobPropertyBag", "DataTransfer", "DragEvent", "File", "FileList", "Url", "HtmlAnchorElement", "HtmlInputElement", "Location", "HtmlDialogElement", "HtmlElement", "HtmlTextAreaElement", "KeyboardEvent", "console", "Document", "Element", "Storage", "Window"] }
+web-sys = { version = "=0.3.94", features = ["Blob", "BlobPropertyBag", "CaretPosition", "DataTransfer", "DragEvent", "File", "FileList", "Url", "HtmlAnchorElement", "HtmlInputElement", "Location", "HtmlDialogElement", "HtmlElement", "HtmlTextAreaElement", "KeyboardEvent", "Node", "console", "Document", "Element", "Storage", "Window"] }
 
 # The theme switch's choices are checked against Strand's themes. Test-only.
 [dev-dependencies]

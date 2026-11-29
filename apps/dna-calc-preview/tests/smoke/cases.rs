@@ -3537,6 +3537,24 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             ),
         ],
     },
+    Case {
+        name: "Classic double-click places the in-cell edit caret under the pointer",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "ABCDEFGHIJKL\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "ABCDEFGHIJKL")),
+            Action::Wait(Check::Js("the centre of B2 is over the middle of its text", "(() => { const b = document.querySelector('[data-cell=B2]').getBoundingClientRect(); const p = document.caretPositionFromPoint(Math.floor(b.x + b.width / 2), Math.floor(b.y + b.height / 2)); return p?.offset > 0 && p.offset < 12 && (window.classicClickedCaret = p.offset); })()")),
+            Action::DoubleClick("[data-cell=B2]"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "ABCDEFGHIJKL")),
+            Action::Wait(Check::Js("the edit caret matches the click", "document.activeElement.matches('[data-cell=B2] textarea') && document.activeElement.selectionStart === window.classicClickedCaret && document.activeElement.selectionEnd === window.classicClickedCaret")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "ABCDEFGHIJKL"),
+            Check::Js("double-click and Escape keep the committed model", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4465,7 +4483,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const WRAPPED_DISPLAY: usize = DIALOGS - 1;
+const DOUBLE_CLICK_CARET: usize = DIALOGS - 1;
+const WRAPPED_DISPLAY: usize = DOUBLE_CLICK_CARET - 1;
 const RESUME_RECOVERED: usize = WRAPPED_DISPLAY - 1;
 const ALT_ENTER_BAR: usize = RESUME_RECOVERED - 1;
 const ALT_ENTER: usize = ALT_ENTER_BAR - 1;
@@ -5204,6 +5223,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-wrapped-display",
         start: WRAPPED_DISPLAY,
+        end: DOUBLE_CLICK_CARET,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-double-click-caret",
+        start: DOUBLE_CLICK_CARET,
         end: DIALOGS,
         core: 1,
         setup: &[],

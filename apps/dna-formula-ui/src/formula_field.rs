@@ -30,6 +30,22 @@ use calc_fml::syntax::TextSpan;
 use calc_func::{FunctionCallTarget, help};
 use leptos::prelude::*;
 use std::rc::Rc;
+use wasm_bindgen::{JsCast, JsValue};
+
+/// The visible text under a pointer and its UTF-16 caret offset within the target.
+pub fn caret_at_pointer(event: &leptos::ev::MouseEvent) -> Option<(String, u32)> {
+    let document = document();
+    if !js_sys::Reflect::has(document.as_ref(), &JsValue::from_str("caretPositionFromPoint")).ok()? {
+        return None;
+    }
+    let hit = document.caret_position_from_point(event.client_x() as f32, event.client_y() as f32)?;
+    let node = hit.offset_node()?;
+    let target = event.target()?.dyn_into::<web_sys::Node>().ok()?;
+    if !target.contains(Some(&node)) {
+        return None;
+    }
+    Some((node.node_value()?, hit.offset()))
+}
 
 /// A text field can edit either an ordinary signal or one field of a portable model.
 /// The binding holds reactive accessors; the owning application retains the text.

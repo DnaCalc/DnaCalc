@@ -73,6 +73,8 @@ pub struct EditSession {
     /// `Enter` when typing replaced the cell, `Edit` when the existing entry was opened.
     pub mode: InputMode,
     pub surface: EditSurface,
+    /// The UTF-16 caret offset when a pointer opened the draft over its text.
+    pub initial_caret: Option<u32>,
     /// Recovered drafts are available to worksheet editors after the workbook reopens.
     pub recovered: bool,
     workbook: WorkbookId,
@@ -394,6 +396,7 @@ impl Client {
                 text,
                 mode: InputMode::Edit,
                 surface: EditSurface::Cell,
+                initial_caret: None,
                 recovered: true,
                 workbook: stamp.workbook,
                 base: stamp.model,
@@ -676,14 +679,25 @@ impl Client {
     /// Starts a draft at `at`. `text` replaces the entry (typing into a cell); `None` opens
     /// `current`, the cell's entry, for editing.
     pub fn begin_edit(&mut self, at: Key, text: Option<String>, current: &str) -> Changes {
-        self.begin_draft(at, text, current, EditSurface::Cell)
+        self.begin_draft(at, text, current, EditSurface::Cell, None)
+    }
+
+    pub fn open_cell_edit(&mut self, at: Key, current: &str, caret: Option<u32>) -> Changes {
+        self.begin_draft(at, None, current, EditSurface::Cell, caret)
     }
 
     pub fn begin_formula_bar_edit(&mut self, at: Key, text: String) -> Changes {
-        self.begin_draft(at, Some(text), "", EditSurface::FormulaBar)
+        self.begin_draft(at, Some(text), "", EditSurface::FormulaBar, None)
     }
 
-    fn begin_draft(&mut self, at: Key, text: Option<String>, current: &str, surface: EditSurface) -> Changes {
+    fn begin_draft(
+        &mut self,
+        at: Key,
+        text: Option<String>,
+        current: &str,
+        surface: EditSurface,
+        initial_caret: Option<u32>,
+    ) -> Changes {
         let Some(stamp) = self.stamp() else {
             return Changes::default();
         };
@@ -703,6 +717,7 @@ impl Client {
                 InputMode::Edit
             },
             surface,
+            initial_caret,
             recovered: false,
             text: text.unwrap_or_else(|| current.to_owned()),
             workbook: stamp.workbook,

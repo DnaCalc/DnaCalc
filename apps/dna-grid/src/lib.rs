@@ -11,7 +11,7 @@ use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, Change, FillDirection, FreezeBand, Interest, ModelChange,
     Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Target, address, query,
 };
-use dna_formula_ui::formula_field::{FormulaAssist, PointClick, TextBinding};
+use dna_formula_ui::formula_field::{FormulaAssist, PointClick, TextBinding, caret_at_pointer};
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
@@ -1127,9 +1127,13 @@ fn worksheet(
                                         session.select_cell(key);
                                     }
                                 }
-                                on:dblclick=move |_| {
+                                on:dblclick=move |event| {
                                     if editable && session.mode() != InputMode::Point {
-                                        session.begin_edit(key, None);
+                                        if let Some((displayed, offset)) = caret_at_pointer(&event) {
+                                            session.begin_edit_at_caret(key, displayed, offset);
+                                        } else {
+                                            session.begin_edit(key, None);
+                                        }
                                     }
                                 }
                             >

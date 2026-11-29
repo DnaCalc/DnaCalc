@@ -67,7 +67,7 @@ struct Inner {
     /// The watch on the active cell's entry, which the editor shows and F2 opens.
     entry: Cell<Option<(Key, Watch<query::Formula>)>>,
     /// A cell whose entry was asked to open before it arrived.
-    opening: Cell<Option<Key>>,
+    opening: RefCell<Option<OpeningEdit>>,
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
@@ -76,6 +76,11 @@ struct Inner {
     editor_selection: RefCell<Option<EditorSelection>>,
     /// The crash-recovery journal of this session, when the host gave it a store.
     journal: RefCell<Option<dna_skin_runtime::journal::Writer>>,
+}
+
+struct OpeningEdit {
+    at: Key,
+    hit: Option<(String, u32)>,
 }
 
 struct OpeningViews {
@@ -137,7 +142,7 @@ impl Session {
                 initial_view: view.clone(),
                 opening_views: RefCell::default(),
                 entry: Cell::new(None),
-                opening: Cell::new(None),
+                opening: RefCell::new(None),
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
                 after_commit: RefCell::new(None),
@@ -188,8 +193,8 @@ impl Session {
         }
         self.record(&inner, &changes);
         self.flush(&inner);
-        if let Some(at) = inner.opening.get() {
-            self.open_entry(&inner, at, &mut changes);
+        if inner.opening.borrow().is_some() {
+            self.open_entry(&inner, &mut changes);
             self.flush(&inner);
         }
         let continuation = (changes.seam && self.peek(|client| matches!(client.seam(), Seam::Idle)))
@@ -361,33 +366,37 @@ impl Session {
         }));
     }
 
-    /// Opens the entry of `at` for editing once it is known. The request is dropped when the
+    /// Opens the requested entry for editing once it is known. The request is dropped when the
     /// selection has moved on.
-    fn open_entry(self, inner: &Inner, at: Key, changes: &mut Changes) {
+    fn open_entry(self, inner: &Inner, changes: &mut Changes) {
+        let mut opening = inner.opening.borrow_mut();
+        let Some(at) = opening.as_ref().map(|edit| edit.at) else { return };
         let mut client = inner.client.borrow_mut();
         let entry = match inner.entry.get() {
             Some((held, watch)) if held == at && client.active() == Some(at) => client.read(watch),
             _ => {
-                inner.opening.set(None);
+                opening.take();
                 return;
             }
         };
         match entry {
             Live::Ready(answer) => {
-                inner.opening.set(None);
+                let caret = opening.take().and_then(|edit| edit.hit)
+                    .filter(|(text, _)| *text == answer.body.input)
+                    .map(|(_, offset)| offset);
                 let resume = client.held_edit(at).is_some_and(|draft| {
                     draft.recovered || self.notebook_profile(&self.view.get_untracked())
                 });
                 let began = if resume {
                     client.resume_edit(at)
                 } else {
-                    client.begin_edit(at, None, &answer.body.input)
+                    client.open_cell_edit(at, &answer.body.input, caret)
                 };
                 changes.edit |= began.edit;
                 changes.selection |= began.selection;
             }
             Live::Refused(reason) => {
-                inner.opening.set(None);
+                opening.take();
                 changes.notice |= client.refuse(reason).notice;
             }
             Live::Idle | Live::Loading | Live::Outdated => (),
@@ -654,17 +663,25 @@ impl Session {
         self.dismiss_key_tips();
         match text {
             Some(text) => self.update(|client| client.begin_edit(at, Some(text), "")),
-            None => {
-                self.inner().opening.set(Some(at));
-                self.update(|client| {
-                    if client.active() == Some(at) {
-                        Changes::default()
-                    } else {
-                        client.select_cell(at)
-                    }
-                });
-            }
+            None => self.open_edit_at(at, None),
         }
+    }
+
+    /// Opens an entry at the clicked offset when the visible text is the entry itself.
+    pub fn begin_edit_at_caret(self, at: Key, displayed: String, offset: u32) {
+        self.dismiss_key_tips();
+        self.open_edit_at(at, Some((displayed, offset)));
+    }
+
+    fn open_edit_at(self, at: Key, hit: Option<(String, u32)>) {
+        self.inner().opening.replace(Some(OpeningEdit { at, hit }));
+        self.update(|client| {
+            if client.active() == Some(at) {
+                Changes::default()
+            } else {
+                client.select_cell(at)
+            }
+        });
     }
 
     /// The editor's text changed. With no draft this starts one at the active cell.
@@ -806,7 +823,7 @@ impl Session {
     }
 
     pub fn cancel(self) {
-        self.inner().opening.set(None);
+        self.inner().opening.take();
         if self.notebook_profile(&self.view.get_untracked()) {
             self.update(Client::hold_edit);
         } else {
