@@ -641,6 +641,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("editing && writable")
         .in_editor(),
+        ViewCommand::new(view, "grid.anchor-reference", "Cycle reference anchors", &["F4"], move |_| {
+            session.transform_draft(dna_formula_ui::editor::cycle_anchors);
+            Ok(())
+        })
+        .when("editing && writable")
+        .in_editor(),
         ViewCommand::new(view, "grid.clear-and-edit", "Clear and edit the cell", &["Backspace"], move |_| {
             let at = session.active().ok_or("No cell is selected.")?;
             session.begin_edit(at, Some(String::new()));

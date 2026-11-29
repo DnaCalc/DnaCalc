@@ -18,9 +18,7 @@
 //! `src/dnaonecalc-host/src/ui/editor/render_projection.rs`, whose runs must reproduce the field's
 //! text exactly so the caret does not drift), so DNA Calc uses the same field (dc-rif).
 //!
-//! No reactive effect writes a signal: the popup is reconciled in the event handlers that change
-//! the text or the caret, so a panic can only come from a memo or a view, where the browser smoke
-//! test sees it.
+//! The popup is reconciled in the event handlers that change the text or the caret.
 
 use crate::editor::{
     BracketPair, Popup, PopupKey, bracket_pair_at, expects_reference, insert_call, popup_key,
@@ -982,7 +980,10 @@ impl FormulaAssist {
         }
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
-        let (anchor, cursor, span) = match self.pointing().get_untracked() {
+        let pointing = self.pointing().get_untracked().filter(|p| {
+            config.enabled.is_none() || (start == end && end == p.span.end())
+        });
+        let (anchor, cursor, span) = match pointing {
             Some(p) => (p.anchor, p.cursor, Some(p.span)),
             None if (config.enabled.is_some() || self.point_armed().get_untracked())
                 && !ev.shift_key()

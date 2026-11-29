@@ -509,6 +509,37 @@ fn focus_of(event: &leptos::ev::KeyboardEvent) -> Focus {
     }
 }
 
+enum EditorField {
+    FormulaBar(leptos::web_sys::HtmlInputElement),
+    Inline(leptos::web_sys::HtmlTextAreaElement),
+}
+
+impl EditorField {
+    fn at(event: &leptos::ev::KeyboardEvent) -> Option<Self> {
+        let target = event.target()?;
+        match target.dyn_into::<leptos::web_sys::HtmlInputElement>() {
+            Ok(input) => Some(Self::FormulaBar(input)),
+            Err(target) => target.dyn_into().ok().map(Self::Inline),
+        }
+    }
+
+    fn selection(&self) -> Option<(usize, usize)> {
+        let (start, end) = match self {
+            Self::FormulaBar(field) => (field.selection_start(), field.selection_end()),
+            Self::Inline(field) => (field.selection_start(), field.selection_end()),
+        };
+        Some((start.ok()?? as usize, end.ok()?? as usize))
+    }
+
+    fn set_selection(self, (start, end): (usize, usize)) {
+        let (start, end) = (start as u32, end as u32);
+        let _ = match self {
+            Self::FormulaBar(field) => field.set_selection_range(start, end),
+            Self::Inline(field) => field.set_selection_range(start, end),
+        };
+    }
+}
+
 fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
     event
         .target()?
@@ -728,7 +759,21 @@ pub fn workbook(
             let focus = focus_of(&event);
             let path = (focus == Focus::KeyTip).then(|| session.key_tip_path()).flatten();
             let component = keyboard_component(&event);
-            if session.key_in_component(&key_input(&event), focus, component.as_deref()) {
+            let input = key_input(&event);
+            let editor = if focus == Focus::Editor { EditorField::at(&event) } else { None };
+            let handled = if let Some((field, selection)) = editor.and_then(|field| {
+                let selection = field.selection()?;
+                Some((field, selection))
+            }) {
+                let (handled, replacement) = session.key_from_editor(&input, component.as_deref(), selection);
+                if let Some(replacement) = replacement {
+                    request_animation_frame(move || field.set_selection(replacement));
+                }
+                handled
+            } else {
+                session.key_in_component(&input, focus, component.as_deref())
+            };
+            if handled {
                 event.prevent_default();
                 if let Some(path) = path {
                     tip_path_changed(session, chrome.tips, stage_node, path);

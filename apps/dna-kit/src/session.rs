@@ -46,6 +46,12 @@ pub enum Focus {
     ActionField,
 }
 
+#[derive(Clone, Copy)]
+struct EditorSelection {
+    bounds: (usize, usize),
+    changed: bool,
+}
+
 struct Inner {
     client: RefCell<Client>,
     send: Box<dyn Fn(Packet)>,
@@ -66,6 +72,7 @@ struct Inner {
     after_commit: RefCell<Option<Box<dyn FnOnce()>>>,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
     alt_tap: Cell<bool>,
+    editor_selection: Cell<Option<EditorSelection>>,
     /// The crash-recovery journal of this session, when the host gave it a store.
     journal: RefCell<Option<dna_skin_runtime::journal::Writer>>,
 }
@@ -134,6 +141,7 @@ impl Session {
                 after_commit: RefCell::new(None),
                 macro_view: RefCell::new(None),
                 alt_tap: Cell::new(false),
+                editor_selection: Cell::new(None),
                 journal: RefCell::new(None),
             })),
             stamp: RwSignal::new(0),
@@ -667,6 +675,28 @@ impl Session {
 
     pub fn toggle_point_mode(self) {
         self.update(Client::toggle_point_mode);
+    }
+
+    /// Rewrite the draft at the editor's UTF-16 selection, or at its end when invoked without an editor.
+    pub fn transform_draft(
+        self,
+        transform: impl FnOnce(&str, usize, usize) -> Option<(String, usize, usize)>,
+    ) {
+        let Some(text) = self.peek(|client| client.edit().map(|edit| edit.text.clone())) else {
+            return;
+        };
+        let inner = self.inner();
+        let selection = inner.editor_selection.get();
+        let (start, end) = selection.map_or_else(|| {
+            let end = text.encode_utf16().count();
+            (end, end)
+        }, |selection| selection.bounds);
+        if let Some((text, start, end)) = transform(&text, start, end) {
+            self.edit_text(text);
+            if selection.is_some() {
+                inner.editor_selection.set(Some(EditorSelection { bounds: (start, end), changed: true }));
+            }
+        }
     }
 
     pub fn extending_selection(self) -> bool {
@@ -1233,6 +1263,20 @@ impl Session {
     /// A key press. `true` when the session took it and the browser must not.
     pub fn key(self, input: &KeyInput, focus: Focus) -> bool {
         self.key_in_component(input, focus, None)
+    }
+
+    /// Dispatch an editor key with the current selection and return any new selection the command requested.
+    pub fn key_from_editor(
+        self,
+        input: &KeyInput,
+        component: Option<&str>,
+        bounds: (usize, usize),
+    ) -> (bool, Option<(usize, usize)>) {
+        let inner = self.inner();
+        inner.editor_selection.set(Some(EditorSelection { bounds, changed: false }));
+        let handled = self.key_in_component(input, Focus::Editor, component);
+        let replacement = inner.editor_selection.take().filter(|selection| selection.changed);
+        (handled, replacement.map(|selection| selection.bounds))
     }
 
     /// Resolve a key from a view's named keyboard component through the shared map.
