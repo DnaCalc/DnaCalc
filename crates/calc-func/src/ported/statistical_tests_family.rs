@@ -97,13 +97,24 @@ pub(crate) fn t_test_paired_kernel(
     if pairs.len() < 2 {
         return Err(WorksheetErrorCode::Div0);
     }
-    let diffs: Vec<f64> = pairs.iter().map(|(x, y)| x - y).collect();
-    let mean = sample_mean(&diffs)?;
-    let se = (sample_variance(&diffs)? / diffs.len() as f64).sqrt();
+    // Excel 16.0.20625 (lx5, dc-j9k.329): the paired statistic is built from the two samples'
+    // own moments, not from the differences: the difference of the two stored means over
+    // `sqrt(((vx - 2 cov) + vy) / n)`, `vx`, `vy` the sample variances and `cov` the centered
+    // cross sum over `n - 1`. 5,991 of 6,000 fresh random rows (integer and double data,
+    // n = 3, 5, 6); the mean and variance of the differences held 4,700.
+    let xs: Vec<f64> = pairs.iter().map(|p| p.0).collect();
+    let ys: Vec<f64> = pairs.iter().map(|p| p.1).collect();
+    let n = xs.len() as f64;
+    let (mx, my) = (sample_mean(&xs)?, sample_mean(&ys)?);
+    let cross: f64 = xs.iter().zip(&ys).map(|(x, y)| (x - mx) * (y - my)).sum();
+    let cov = cross / (n - 1.0);
+    let var = ((sample_variance(&xs)? - 2.0 * cov) + sample_variance(&ys)?).max(0.0);
+    let mean = mx - my;
+    let se = (var / n).sqrt();
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    t_probability((mean / se).abs(), (diffs.len() - 1) as f64, tails)
+    t_probability((mean / se).abs(), (xs.len() - 1) as f64, tails)
 }
 
 pub(crate) fn t_test_equal_variance_kernel(
@@ -276,6 +287,28 @@ mod tests {
             let v2 = fb(a2);
             let got = f_test_kernel(&v1, &v2).unwrap().to_bits();
             assert_eq!(got, excel, "{label}: got {got:#018x}, expected {excel:#018x}");
+        }
+    }
+
+    /// Excel 16.0.20625 (lx5, dc-j9k.329), `T.TEST(x, y, 2, 1)` on random samples where the
+    /// statistic built from the differences missed by 1 to 15 ULP: Excel forms the difference
+    /// of the two means over `sqrt(((vx - 2 cov) + vy) / n)`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn paired_statistic_uses_the_samples_own_moments() {
+        let rows: [(&[f64], &[f64], u64); 8] = [
+        (&[f64::from_bits(0xc03f2698052e88a0), f64::from_bits(0xc0485d50b591bb7a), f64::from_bits(0xc03c58e3dfb051f0)], &[f64::from_bits(0xc03487fbb3cef8b8), f64::from_bits(0x404175e5e541478c), f64::from_bits(0xc035b9e5702fdafa)], 0x3fd3eca992f311d0),
+        (&[f64::from_bits(0x4039f3448fc662d4), f64::from_bits(0xc02580b05a102518), f64::from_bits(0x4036d55825ce8c2c)], &[f64::from_bits(0x40424c26761d0ce8), f64::from_bits(0xc03f77b8009874bf), f64::from_bits(0xc043ff8d7ef3e22c)], 0x3fd7ccb7c9061676),
+        (&[f64::from_bits(0x4024000000000000), f64::from_bits(0x4020000000000000), f64::from_bits(0xc036000000000000), f64::from_bits(0xc034000000000000), f64::from_bits(0x4024000000000000)], &[f64::from_bits(0xc010000000000000), f64::from_bits(0x0000000000000000), f64::from_bits(0xc030000000000000), f64::from_bits(0x4018000000000000), f64::from_bits(0x403a000000000000)], 0x3fe0a85ac914d20d),
+        (&[f64::from_bits(0x4024000000000000), f64::from_bits(0x4022000000000000), f64::from_bits(0x0000000000000000), f64::from_bits(0x403c000000000000), f64::from_bits(0x4028000000000000)], &[f64::from_bits(0x4024000000000000), f64::from_bits(0x4014000000000000), f64::from_bits(0xc01c000000000000), f64::from_bits(0x402a000000000000), f64::from_bits(0xbff0000000000000)], 0x3fa8e60fe007260c),
+        (&[f64::from_bits(0xc02273fff8809a28), f64::from_bits(0xc00f6704b5240ae0), f64::from_bits(0x403501990763fb1c), f64::from_bits(0xc03965d9b461069c), f64::from_bits(0xc040eac59659a2d4), f64::from_bits(0xc038f4bbb1f280ad)], &[f64::from_bits(0xc02adf975278e5ec), f64::from_bits(0x40070e34da2472c0), f64::from_bits(0x4034c21f289d7130), f64::from_bits(0x40318cb768a26e30), f64::from_bits(0x40454eb8b1960f24), f64::from_bits(0x40397f8d687b6734)], 0x3fb5a047baebdc1f),
+        (&[f64::from_bits(0xc04062e9d05b4c86), f64::from_bits(0xc033796c9b506907), f64::from_bits(0x40316253b9bf0694), f64::from_bits(0xc020679fd1c2e768), f64::from_bits(0xc03355cd8adc5ceb), f64::from_bits(0xc025c88b012e28b0)], &[f64::from_bits(0xbff5e5b2da1ea7e0), f64::from_bits(0x4033044c8e16c49c), f64::from_bits(0x4046a0ddc10f99ce), f64::from_bits(0x403ba1eb568d2210), f64::from_bits(0xc04177b637c50b06), f64::from_bits(0x402e5b015d72c658)], 0x3fa06423d44353a7),
+        (&[f64::from_bits(0xc024000000000000), f64::from_bits(0xc03a000000000000), f64::from_bits(0xc02e000000000000)], &[f64::from_bits(0x403e000000000000), f64::from_bits(0x403e000000000000), f64::from_bits(0x4031000000000000)], 0x3f9ae6c98fe2913d),
+        (&[f64::from_bits(0x4010000000000000), f64::from_bits(0x403d000000000000), f64::from_bits(0x4038000000000000)], &[f64::from_bits(0xc039000000000000), f64::from_bits(0xc035000000000000), f64::from_bits(0xc018000000000000)], 0x3fa13b5d774db15d),
+        ];
+        for (x, y, bits) in rows {
+            let pairs: Vec<(f64, f64)> = x.iter().copied().zip(y.iter().copied()).collect();
+            assert_eq!(t_test_paired_kernel(&pairs, 2).unwrap().to_bits(), bits, "{x:?} {y:?}");
         }
     }
 }
