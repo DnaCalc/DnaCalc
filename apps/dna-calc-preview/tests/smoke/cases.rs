@@ -5394,6 +5394,59 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             )),
         ],
     },
+    Case {
+        name: "Classic Formula Bar points and extends to real worksheet data edges",
+        actions: &[
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
+            Action::Wait(Check::Text("[data-cell=B2]", "1000")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("formula-bar", "\u{e009}\u{e008}\u{e014}\u{e000}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(B2:C2")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("formula-bar", "\u{e009}\u{e014}\u{e000}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(XFD2")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "B2"),
+            Check::Value("formula-bar", "1000"),
+            Check::Js("pointing to the edge leaves revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic an in-cell Point moves to the end of data and extends back through the run",
+        actions: &[
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
+            Action::Wait(Check::Text("[data-cell=B2]", "1000")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "=SUM("),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e009}\u{e015}\u{e000}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(B13")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e009}\u{e008}\u{e013}\u{e000}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(B1:B13")),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "B2"),
+            Check::Value("formula-bar", "1000"),
+            Check::Js("pointing to the edge leaves revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6321,7 +6374,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const POINT_SHEET_SCROLL: usize = DIALOGS - 1;
+const POINT_DATA_EDGE_CELL: usize = DIALOGS - 1;
+const POINT_DATA_EDGE_BAR: usize = POINT_DATA_EDGE_CELL - 1;
+const POINT_SHEET_SCROLL: usize = POINT_DATA_EDGE_BAR - 1;
 const INLINE_CROSS_POINT_ESCAPE: usize = POINT_SHEET_SCROLL - 1;
 const INLINE_CROSS_POINT_COMMIT: usize = INLINE_CROSS_POINT_ESCAPE - 1;
 const POINT_SHEET_KEYS: usize = INLINE_CROSS_POINT_COMMIT - 1;
@@ -7551,6 +7606,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-sheet-scroll",
         start: POINT_SHEET_SCROLL,
+        end: POINT_DATA_EDGE_BAR,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-data-edge-bar",
+        start: POINT_DATA_EDGE_BAR,
+        end: POINT_DATA_EDGE_CELL,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-data-edge-cell",
+        start: POINT_DATA_EDGE_CELL,
         end: DIALOGS,
         core: 1,
         setup: &[],

@@ -28,10 +28,21 @@ use calc_fml::assist::{self, CallSite, HighlightRun, TokenRole};
 use calc_fml::parse_formula;
 use calc_fml::syntax::TextSpan;
 use calc_func::{FunctionCallTarget, help};
-use calc_skin::address::column_letters;
+use calc_skin::{address::column_letters, grid::Direction};
 use leptos::prelude::*;
 use std::rc::Rc;
 use wasm_bindgen::{JsCast, JsValue};
+
+/// The worksheet direction that a browser arrow key names.
+pub fn point_arrow_direction(key: &str) -> Option<Direction> {
+    match key {
+        "ArrowUp" => Some(Direction::Up),
+        "ArrowDown" => Some(Direction::Down),
+        "ArrowLeft" => Some(Direction::Left),
+        "ArrowRight" => Some(Direction::Right),
+        _ => None,
+    }
+}
 
 /// The visible text under a pointer and its UTF-16 caret offset within the target.
 pub fn caret_at_pointer(event: &leptos::ev::MouseEvent) -> Option<(String, u32)> {
@@ -1077,43 +1088,77 @@ impl FormulaAssist {
 
     /// Move or extend the reference from the shared worksheet editor.
     pub fn point_arrow(self, key: &str, extend: bool) -> bool {
-        let (row, column) = match key {
-            "ArrowUp" => (-1i64, 0i64),
-            "ArrowDown" => (1, 0),
-            "ArrowLeft" => (0, -1),
-            "ArrowRight" => (0, 1),
-            _ => return false,
-        };
-        let Some(config) = self.point().try_get_value().flatten() else {
+        let Some(direction) = point_arrow_direction(key) else {
             return false;
         };
+        let Some((config, text, point)) = self.point_move(direction, extend) else {
+            return false;
+        };
+        let (row, column) = match direction {
+            Direction::Up => (-1i64, 0i64),
+            Direction::Down => (1, 0),
+            Direction::Left => (0, -1),
+            Direction::Right => (0, 1),
+        };
+        let moved = (
+            (i64::from(point.cursor.0) + row).clamp(1, i64::from(config.rows)) as u32,
+            (i64::from(point.cursor.1) + column).clamp(1, i64::from(config.columns)) as u32,
+        );
+        self.move_point_to(&config, &text, point, moved, extend);
+        true
+    }
+
+    /// The reference cursor to start the worksheet's Ctrl+arrow data-edge query from.
+    pub fn point_edge_origin(self, direction: Direction, extend: bool) -> Option<(u32, u32)> {
+        self.point_move(direction, extend).map(|(_, _, point)| point.cursor)
+    }
+
+    /// Apply a queried data edge if the reference cursor still matches its starting point.
+    pub fn point_edge(
+        self,
+        direction: Direction,
+        extend: bool,
+        from: (u32, u32),
+        to: (u32, u32),
+    ) -> bool {
+        let Some((config, text, point)) = self.point_move(direction, extend) else {
+            return false;
+        };
+        if point.cursor != from {
+            return false;
+        }
+        self.move_point_to(&config, &text, point, to, extend);
+        true
+    }
+
+    fn point_move(self, direction: Direction, extend: bool) -> Option<(PointConfig, String, Pointing)> {
+        let config = self.point().try_get_value().flatten()?;
         if config.keyboard_enabled.is_some_and(|enabled| !enabled.get_untracked()) {
-            return false;
+            return None;
         }
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
         let ready_to_pick = config.keyboard_enabled.is_some() || (!extend && self.point_armed().get_untracked());
-        let (anchor, cursor, span, shape) = match self.pointing_at(&config, start, end) {
-            Some(p) => (p.anchor, p.cursor, p.span, p.shape),
-            None if ready_to_pick && expects_reference(&text, start, end) =>
-            {
+        let point = match self.pointing_at(&config, start, end) {
+            Some(point) => point,
+            None if ready_to_pick && expects_reference(&text, start, end) => {
                 let origin = (config.origin)();
-                (origin, origin, TextSpan::new(start, end - start), PointShape::Cells)
+                Pointing { anchor: origin, cursor: origin, span: TextSpan::new(start, end - start), shape: PointShape::Cells }
             }
-            None => return false,
+            None => return None,
         };
-        if matches!(shape, PointShape::Rows) && row == 0
-            || matches!(shape, PointShape::Columns) && column == 0
+        if matches!((point.shape, direction),
+            (PointShape::Rows, Direction::Left | Direction::Right)
+            | (PointShape::Columns, Direction::Up | Direction::Down))
         {
-            return false;
+            return None;
         }
-        let moved = (
-            (i64::from(cursor.0) + row).clamp(1, i64::from(config.rows)) as u32,
-            (i64::from(cursor.1) + column).clamp(1, i64::from(config.columns)) as u32,
-        );
-        let anchor = if extend { anchor } else { moved };
-        self.point_to(&config, &text, Pointing { span, anchor, cursor: moved, shape }, false);
-        true
+        Some((config, text, point))
+    }
+
+    fn move_point_to(self, config: &PointConfig, text: &str, point: Pointing, to: (u32, u32), extend: bool) {
+        let anchor = if extend { point.anchor } else { to };
+        self.point_to(config, text, Pointing { anchor, cursor: to, ..point }, false);
     }
 
     /// Whether this editor's textarea currently has the caret.

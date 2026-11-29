@@ -5,7 +5,7 @@
 //! query's answer type: `session.watch(query::History)` yields `HistoryList`, never JSON to index
 //! by field name. The host encodes each answer from the same type, so the two sides cannot drift.
 
-use crate::grid::{Area, Key, Sheet};
+use crate::grid::{Area, Direction, Key, Sheet};
 use crate::{
     Answer, CellWindow, Contributions, Dependencies, DependencyDirection, DependencyGrouping,
     Evidence, HistoryEntry, Interest, InventoryItem, InventoryKind, Issues,
@@ -86,6 +86,10 @@ query!(
     /// The unambiguous scalar references in this exact worksheet formula.
     ReferenceOperandsOf { at: Key } => crate::ReferenceOperands,
     |q: &ReferenceOperandsOf| WorkbookQuery::ReferenceOperands { at: q.at });
+query!(
+    /// The Excel data-edge destination on the source worksheet, with no selection change.
+    DataEdgeFrom { at: Key, direction: Direction } => Key,
+    |q: &DataEdgeFrom| WorkbookQuery::DataEdge { at: q.at, direction: q.direction });
 query!(
     /// Certain signals of worksheet inputs, including workbook validation and protection.
     InputCandidates { scope: SourceRef } => Vec<crate::InputCandidate>,

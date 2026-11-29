@@ -375,6 +375,7 @@ pub(crate) fn invalidated(
                     .is_none_or(|at| intersects(&[GridArea::cell(at)], false))
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
+        WorkbookQuery::DataEdge { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -1049,6 +1050,14 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         })?,
         WorkbookQuery::ReferenceOperands { at } => {
             query::ReferenceOperandsOf::encode(&crate::references::operands(host, cell(*at)?, &mut meter)?)?
+        }
+        WorkbookQuery::DataEdge { at, direction } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            meter.work(1, 0, 0)?;
+            let destination = calc_host::data_edge(host, at, *direction);
+            meter.check()?;
+            query::DataEdgeFrom::encode(&Key::of(destination))?
         }
         WorkbookQuery::InputCandidates { scope } => {
             query::InputCandidates::encode(&structure::inputs(state, scope, &mut meter)?)?

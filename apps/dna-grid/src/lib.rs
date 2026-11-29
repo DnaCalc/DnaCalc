@@ -21,6 +21,7 @@ mod autofit;
 mod axis_resize;
 mod fill_handle;
 mod objects;
+mod point_edge;
 mod trace;
 
 const PAGE_ROWS: u32 = 36;
@@ -1188,9 +1189,10 @@ fn formula_bar_pointing(
         let selected = bridge.point_sheet()?;
         session.summary()?.sheets.into_iter().find(|sheet| sheet.sheet == selected).map(|sheet| sheet.name)
     });
+    let focused_cell = move || mounted_editor.get_value().filter(|cell| cell.has_focus());
     let grid = session.local::<autofit::GridElement>().0;
     bridge.set_sheet_picker(move |move_focus| {
-        let cell = mounted_editor.get_value().filter(|cell| cell.has_focus());
+        let cell = focused_cell();
         let can_pick = session.mode().editing() && cell.map_or_else(
             || assist.has_focus() && assist.can_pick_reference(),
             |cell| cell.can_pick_reference(),
@@ -1219,8 +1221,16 @@ fn formula_bar_pointing(
             bridge.show_point_sheet(None);
         }
     });
+    let point_edge = point_edge::PointEdge::new(session, bridge);
     bridge.set_point_key(move |input| {
-        if input.ctrl || input.alt || input.meta || input.alt_graph || input.composing || !assist.has_focus() {
+        if input.alt || input.meta || input.alt_graph || input.composing {
+            return false;
+        }
+        if input.ctrl {
+            let editor = focused_cell().or_else(|| assist.has_focus().then_some(assist));
+            return editor.is_some_and(|editor| point_edge.key(editor, input));
+        }
+        if !assist.has_focus() {
             return false;
         }
         let picked = assist.point_arrow(&input.key, input.shift);

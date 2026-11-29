@@ -233,6 +233,7 @@ pub enum WorkbookQuery {
     ReferenceOperands {
         at: Key,
     },
+    DataEdge { at: Key, direction: crate::grid::Direction },
     InputCandidates {
         scope: SourceRef,
     },

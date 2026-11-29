@@ -471,6 +471,11 @@ impl Session {
         self.peek(|client| client.edit().cloned())
     }
 
+    /// A page-local revision for discarding asynchronous work when the draft changes.
+    pub fn draft_revision(self) -> u64 {
+        self.edit.get()
+    }
+
     pub fn mode(self) -> InputMode {
         self.edit.track();
         self.selection.track();
