@@ -1872,6 +1872,66 @@ fn file_project_discovers_described_procedures_in_xml_and_binary() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_vba_property_is_not_a_worksheet_function() {
+    for option in ["", "Option Private Module\n"] {
+        let source = format!(
+            "{option}Option Explicit\n\
+             Public Property Get RiffMasterVolume() As Double\n\
+             RiffMasterVolume = 0\n\
+             End Property\n\
+             Public Property Get RiffBusVolume(ByVal bus As Long) As Double\n\
+             RiffBusVolume = 0\n\
+             End Property\n\
+             Public Function RiffPlay(ByVal buffer As Long) As Long\n\
+             RiffPlay = -1\n\
+             End Function"
+        );
+        let bytes = calc_doc::source_vba_package_for_sheets(
+            &["Probe"],
+            &[
+                calc_doc::SourceModule {
+                    name: "Riff",
+                    kind: calc_doc::SourceModuleKind::Standard,
+                    source: &source,
+                },
+                calc_doc::SourceModule {
+                    name: "Wrappers",
+                    kind: calc_doc::SourceModuleKind::Standard,
+                    source: "Option Explicit\nPublic Function WrapVolume() As Double\nWrapVolume = Riff.RiffMasterVolume\nEnd Function",
+                },
+            ],
+        )
+        .unwrap();
+        for backend in backends() {
+            let mut session = opened(&bytes, "riff-probe.xlsm");
+            enter(&mut session, 1, 1, "=RiffMasterVolume()");
+            drain(&mut session);
+            calc_host_vba::activate_file_project(
+                &grant(),
+                &mut session,
+                "riff-probe.xlsm",
+                100_000,
+                Some(backend),
+            )
+            .unwrap();
+            enter(&mut session, 2, 1, "=WrapVolume()");
+            enter(&mut session, 3, 1, "=RiffPlay(0)");
+            enter(&mut session, 4, 1, "=IFERROR(RiffBusVolume(3),19)");
+            drain(&mut session);
+            full(&mut session);
+            assert_eq!(
+                value(&session, 1, 1).as_error(),
+                Some(calc_value::WorksheetErrorCode::Name)
+            );
+            assert_eq!(value(&session, 2, 1).as_number(), Some(0.));
+            assert_eq!(value(&session, 3, 1).as_number(), Some(-1.));
+            assert_eq!(value(&session, 4, 1).as_number(), Some(19.));
+        }
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn file_project_sources_compile_with_their_exported_attributes() {
     for (bytes, name) in [
         (

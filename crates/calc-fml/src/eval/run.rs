@@ -5107,6 +5107,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
                 provider: None,
                 name: name.into(),
                 bound: binding,
+                non_function: self.run.functions.is_some_and(|f| f.is_non_function(name)),
             };
             if !effects.callable_reads.contains(&proof) {
                 effects.callable_reads.push(proof);

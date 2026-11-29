@@ -323,8 +323,21 @@ fn load_project_impl(
                 format!("document project (dc-hsa5.12): {e}; VBA references {} cannot be resolved on this platform (dc-0f1k.4)", references.unavailable.join(", "))
             }
         })?;
-    crate::prepare_project(module, max_steps, backend, profile, model)
-        .map_err(|e| format!("document project (dc-hsa5.12): {e}"))
+    let mut project = crate::prepare_project(module, max_steps, backend, profile, model)
+        .map_err(|e| format!("document project (dc-hsa5.12): {e}"))?;
+    if private_worksheet_lookup {
+        for procedure in calcvba_host_api::Session::procedures(&*project.session) {
+            if procedure.kind == calcvba_host_api::ProcedureKind::PropertyGet
+                && modules.iter().any(|module| {
+                    module.kind == ModuleKind::Standard
+                        && module.name.eq_ignore_ascii_case(&procedure.module)
+                })
+            {
+                project.functions.declare_non_function(&procedure.name);
+            }
+        }
+    }
+    Ok(project)
 }
 
 /// An Office project compiled for an application that has the project's workbook (an add-in or
