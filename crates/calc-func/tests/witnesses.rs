@@ -975,3 +975,43 @@ fn ppmt_large_rate_uses_direct_principal_without_pmt_overflow() {
         );
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.653, dc-j9k.631): CHISQ.INV.RT and CHIINV do not short-circuit
+/// at `df >= 5e10`; they flow through `gamma_halley_unit`, which returns Goldstein's starting
+/// value when `gamma_dist_kernel(x, df/2, 1, false) == 0.0` (e.g. `p = 0.99999, df = 5e10` or
+/// `p = 1 - 2^-53, df = 1e11`), and iterates to `#NUM!` when the density at Goldstein's start
+/// is still normal (e.g. `p >= 0.999999999999, df = 5e10`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chisq_inv_rt_and_chiinv_5e10_near_one_run_halley() {
+    // dc-j9k.653 (CHISQ.INV.RT) & dc-j9k.631 (CHIINV): density at Goldstein start is normal -> #NUM!
+    for (func, p, df) in [
+        ("CHISQ.INV.RT", "0x3feffffffffffffc", "0x42274876e8000000"),
+        ("CHISQ.INV.RT", "0x3feffffffffffffa", "0x42274876e8000000"),
+        ("CHISQ.INV.RT", "0x3feffffffffffc59", "0x42274876e8000000"),
+        ("CHISQ.INV.RT", "0x3fefffffffffffec", "0x42274876e8000000"),
+        ("CHISQ.INV.RT", "0x3feffffffffffffe", "0x42274876e8000000"),
+        ("CHISQ.INV.RT", "0x3feffffffffffffc", "0x42274876e8010000"),
+        ("CHIINV", "0x3fefffffffffdcd1", "0x42274876e8000002"),
+    ] {
+        let args = [serde_json::json!(p), serde_json::json!(df)];
+        assert_eq!(
+            witness_call::calculate(func, &args, None, None, true),
+            "error:Num",
+            "{func}({p}, {df})"
+        );
+    }
+    // Recorded Excel controls where density at Goldstein start underflows to 0.0 -> Goldstein value:
+    for (func, p, df, expected) in [
+        ("CHISQ.INV.RT", "0x3fefffeb074a771d", "0x42274876e8000000", "0x422749e35b3dda3c"), // p=0.99999, df=5e10
+        ("CHIINV", "0x3fefffffffffffff", "0x42374876e8000000", "0x423749d47dcdbca7"), // p=1-2^-53, df=1e11
+        ("CHIINV", "0x3fefffffffffffff", "0x4202a05f20080000", "0x42029fd1680c37c8"), // p=1-2^-53, df=1e10+1
+    ] {
+        let args = [serde_json::json!(p), serde_json::json!(df)];
+        assert_eq!(
+            witness_call::calculate(func, &args, None, None, true),
+            expected,
+            "{func}({p}, {df})"
+        );
+    }
+}
