@@ -748,3 +748,51 @@ fn yieldmat_actual_actual_uses_real_1900_year_length() {
         );
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.444): ODDLPRICE with last_interest=59/60, quarterly, basis 0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn oddlprice_serial_59_60_quarterly_matches_excel() {
+    let cases = [
+        (
+            [
+                "0x41405cb980000000",
+                "0x4145e74a80000000",
+                "0x404d800000000000",
+                "0x3fd84d9c81d008c8",
+                "0x3fe50549b7e893b3",
+                "0x4127ef085ea010d0",
+                "0x4010000000000000",
+            ],
+            "0xc10b1dbe404cfb62",
+        ),
+        (
+            [
+                "0x41405cb980000000",
+                "0x4145e74a80000000",
+                "0x404d800000000000",
+                "0x3fd84d9c81d008c8",
+                "0x3fa50549b7e893b3",
+                "0x4127ef085ea010d0",
+                "0x4010000000000000",
+            ],
+            "0xc1099ca3410f4b60",
+        ),
+        (
+            [
+                "0x41405cb980000000",
+                "0x4145e74a80000000",
+                "0x404e000000000000",
+                "0x3fd84d9c81d008c8",
+                "0x3fe50549b7e893b3",
+                "0x4127ef085ea010d0",
+                "0x4010000000000000",
+            ],
+            "0xc10b1dbe404cfb62",
+        ),
+    ];
+    for (args, expected) in cases {
+        let jargs: Vec<_> = args.into_iter().map(|s| serde_json::json!(s)).collect();
+        assert_eq!(witness_call::calculate("ODDLPRICE", &jargs, None, None, true), expected);
+    }
+}
