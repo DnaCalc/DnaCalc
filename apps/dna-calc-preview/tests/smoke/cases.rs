@@ -2958,6 +2958,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the drag keeps the model at revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Ctrl+period cycles the active cell clockwise inside a rectangle",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e008}\u{e014}\u{e014}\u{e015}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e009}.\u{e000}"),
+            Action::Wait(Check::Value("name-box", "D2")),
+            Action::Keys("grid", "\u{e009}.\u{e000}"),
+            Action::Wait(Check::Value("name-box", "D3")),
+            Action::Keys("grid", "\u{e009}.\u{e000}"),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::Keys("grid", "\u{e009}.\u{e000}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "B2"),
+            Check::Attr("[data-cell=B2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D3]", "aria-selected", "true"),
+            Check::Attr("[data-cell=E3]", "aria-selected", "false"),
+            Check::Js("the model is still at revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -3865,7 +3887,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 27;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const BEFORE_EXTENSIONS: usize = DIALOGS - 1;
+const CORNER_CYCLE: usize = DIALOGS - 1;
+const ADD_SELECTION: usize = CORNER_CYCLE - 2;
+const BEFORE_EXTENSIONS: usize = ADD_SELECTION - 1;
 const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
 
 const BORDER_RECTANGLE: &[Action] = &[
@@ -4430,6 +4454,27 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "extensions",
         start: BEFORE_EXTENSIONS,
+        end: ADD_SELECTION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-add-mode",
+        start: ADD_SELECTION,
+        end: ADD_SELECTION + 1,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-add-drag",
+        start: ADD_SELECTION + 1,
+        end: CORNER_CYCLE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-corner-cycle",
+        start: CORNER_CYCLE,
         end: DIALOGS,
         core: 1,
         setup: &[],
@@ -4585,20 +4630,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-fill-series-autofill",
         start: DIALOGS + 26,
         end: DIALOGS + 27,
-        core: 1,
-        setup: &[],
-    },
-    CaseGroup {
-        name: "classic-add-mode",
-        start: DIALOGS - 2,
-        end: DIALOGS - 1,
-        core: 1,
-        setup: &[],
-    },
-    CaseGroup {
-        name: "classic-add-drag",
-        start: DIALOGS - 1,
-        end: DIALOGS,
         core: 1,
         setup: &[],
     },

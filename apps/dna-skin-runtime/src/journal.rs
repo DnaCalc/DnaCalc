@@ -1,13 +1,14 @@
 //! The crash-recovery journal: what was committed since the workbook was opened, and the drafts
 //! that were not.
 //!
-//! The journal is local to the person's machine and never part of a workbook file. It is an
-//! append-only text of one JSON record per line, so that a record is durable the moment its
-//! line is written and a torn last line costs that record alone. After an abnormal exit the
-//! journal is read back as a [`Recovered`] and replayed once: each committed step is sent again
-//! in its original order with its original command identity, and each reply must report the
-//! revision the step produced the first time. Text that was never committed comes back as held
-//! drafts and is not applied.
+//! The journal stays on the person's machine, outside the workbook file. Each JSON record is
+//! appended durably on its own line, so a torn last line costs that record alone. Periodic
+//! compaction keeps the committed steps and the latest draft and selection records.
+//!
+//! After an abnormal exit, the journal is read back as a [`Recovered`]. Each committed step is
+//! replayed once in its original order with its original command identity. Each reply must
+//! report the revision the step produced the first time. Uncommitted text comes back as held
+//! drafts.
 
 use calc_skin::grid::Key;
 use calc_skin::{Batch, Change, ModelChange, Operation, Selection, Stamp, WorkbookId};
@@ -15,6 +16,8 @@ use serde::{Deserialize, Serialize};
 
 /// The record schema. A journal written by another schema is not replayed.
 pub const SCHEMA: u32 = 1;
+
+const STATE_RECORDS_BEFORE_COMPACTION: usize = 32;
 
 /// The workbook the steps were made on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,7 +83,7 @@ pub enum Slot {
 /// carries on without recovery.
 pub trait JournalStore {
     fn text(&self, slot: Slot) -> Option<String>;
-    /// Replaces a journal, or forgets it.
+    /// Replaces a journal atomically, or forgets it. A failed replacement leaves the old text.
     fn set_text(&self, slot: Slot, text: Option<&str>) -> Result<(), String>;
     /// Adds one line to the current journal.
     fn append(&self, line: &str) -> Result<(), String>;
@@ -173,8 +176,9 @@ pub struct Writer {
     drafts: Vec<Draft>,
     /// The selection to record with the next entry or drafts: a move alone writes nothing.
     selection: Option<Selection>,
-    /// Lines written. None before the first record: a blank workbook's journal begins with it.
+    /// Lines written. Zero until a blank workbook first records work.
     lines: usize,
+    state_records: usize,
 }
 
 impl Writer {
@@ -185,6 +189,7 @@ impl Writer {
             drafts: Vec::new(),
             selection: None,
             lines: 0,
+            state_records: 0,
         }
     }
 
@@ -214,6 +219,7 @@ impl Writer {
 
     fn begin(&mut self, base: Base, at: Stamp) {
         self.lines = 0;
+        self.state_records = 0;
         let Some(line) = Self::line(&Record::Opened { schema: SCHEMA, base, at }) else { return };
         match self.store.set_text(Slot::Current, Some(&format!("{line}\n"))) {
             Ok(()) => self.lines = 1,
@@ -239,8 +245,50 @@ impl Writer {
     pub fn adopt(&mut self, lines: usize, drafts: Vec<Draft>) {
         self.failed = None;
         self.lines = lines;
+        self.state_records = 0;
         self.drafts = drafts;
         self.selection = None;
+    }
+
+    fn compact(&mut self) {
+        self.state_records = 0;
+        let Some(text) = self.store.text(Slot::Current) else {
+            return;
+        };
+        let mut lines = text.lines();
+        let Some(header) = lines.next() else {
+            return;
+        };
+        if !matches!(
+            serde_json::from_str::<Record>(header),
+            Ok(Record::Opened { schema: SCHEMA, .. })
+        ) {
+            return;
+        }
+        let mut compacted = format!("{header}\n");
+        let mut latest_drafts = None;
+        let mut latest_selection = None;
+        for line in lines {
+            match serde_json::from_str::<Record>(line) {
+                Ok(Record::Drafts(_)) => latest_drafts = Some(line),
+                Ok(Record::Selection(_)) => latest_selection = Some(line),
+                Ok(Record::Entry(_)) => {
+                    compacted.push_str(line);
+                    compacted.push('\n');
+                }
+                _ => return,
+            }
+        }
+        for line in [latest_selection, latest_drafts].into_iter().flatten() {
+            compacted.push_str(line);
+            compacted.push('\n');
+        }
+        // The append already succeeded, so recovery can use the old text if replacement fails.
+        if compacted.len() < text.len()
+            && self.store.set_text(Slot::Current, Some(&compacted)).is_ok()
+        {
+            self.lines = compacted.lines().count();
+        }
     }
 
     fn append(&mut self, record: &Record, at: Stamp) {
@@ -256,19 +304,26 @@ impl Writer {
             }
         }
         let mut text = String::new();
-        let mut count = 0;
+        let mut selection_lines = 0;
         if let Some(selection) = self.selection.take()
             && let Some(line) = Self::line(&Record::Selection(Box::new(selection)))
         {
             text.push_str(&line);
             text.push('\n');
-            count += 1;
+            selection_lines = 1;
         }
         let Some(line) = Self::line(record) else { return };
         text.push_str(&line);
         text.push('\n');
         match self.store.append(&text) {
-            Ok(()) => self.lines += count + 1,
+            Ok(()) => {
+                self.lines += selection_lines + 1;
+                self.state_records +=
+                    selection_lines + usize::from(matches!(record, Record::Drafts(_)));
+                if self.state_records >= STATE_RECORDS_BEFORE_COMPACTION {
+                    self.compact();
+                }
+            }
             Err(reason) => self.fail(reason),
         }
     }
@@ -642,6 +697,56 @@ mod tests {
         assert_eq!(Recovered::read(&current(&store)).unwrap().summary(), "Unsaved edits recovered (0 committed changes, 1 held draft)");
         writer.drafts(Vec::new(), stamp(1, 0));
         assert_eq!(Recovered::read(&current(&store)), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn editing_a_draft_does_not_accumulate_obsolete_journal_state() {
+        let store = Rc::new(MemoryStore::default());
+        let mut writer = Writer::new(store.clone());
+        let committed = Key(0, 1, 1, 1);
+        let held = Key(0, 1, 2, 1);
+        let editing = Key(0, 1, 3, 1);
+        let first = enter(1, 1, 0, committed, "41");
+        let second = enter(2, 1, 1, committed, "42");
+        writer.committed(&first, stamp(1, 1));
+        let held = Draft { at: held, text: "=A1+1".into() };
+        for i in 1..=256 {
+            let model = if i <= 128 { 1 } else { 2 };
+            writer.selected(&Selection {
+                seq: i,
+                target: SourceRef::Cells {
+                    sheet: Sheet(0, 1),
+                    areas: vec![Area(editing, editing)],
+                },
+                active: Some(editing),
+                grouped: Vec::new(),
+                item: None,
+            });
+            writer.drafts(
+                vec![
+                    held.clone(),
+                    Draft { at: editing, text: format!("=A1+{i}") },
+                ],
+                stamp(1, model),
+            );
+            if i == 128 {
+                writer.committed(&second, stamp(1, 2));
+            }
+        }
+        let text = current(&store);
+        let recovered = Recovered::read(&text).unwrap();
+        assert_eq!(
+            recovered.entries,
+            [
+                Entry { step: Step::Commit(first), after: stamp(1, 1) },
+                Entry { step: Step::Commit(second), after: stamp(1, 2) },
+            ],
+        );
+        assert_eq!(recovered.drafts, [held, Draft { at: editing, text: "=A1+256".into() }]);
+        assert_eq!(recovered.selection.unwrap().seq, 256);
+        let lines = text.lines().count();
+        assert!(lines <= 40, "obsolete draft and selection records accumulated: {lines} lines");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

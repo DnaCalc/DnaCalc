@@ -1357,6 +1357,35 @@ fn classic_control_arrows_traverse_data_runs_without_editing_the_workbook() {
     assert_eq!(session.stamp().unwrap().model, model);
 }
 
+/// Native-only: drives the Classic command and checks host-confirmed selection changes.
+#[test]
+fn classic_control_period_cycles_the_active_cell_around_one_selection() {
+    let page = Page::open();
+    let session = page.session;
+    let top_left = page.at(2, 2);
+    session.select_cell(top_left);
+    page.settle();
+    for key in ["Shift+ArrowRight", "Shift+ArrowRight", "Shift+ArrowDown"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    let selected = session.selection().unwrap().target;
+    let model = session.stamp().unwrap().model;
+    for corner in [page.at(2, 4), page.at(3, 4), page.at(3, 2), top_left] {
+        assert!(page.press("Ctrl+.", Focus::Stage));
+        assert_eq!(session.active(), Some(corner));
+        assert_eq!(session.selection().unwrap().target, selected);
+    }
+    assert_eq!(session.stamp().unwrap().model, model);
+
+    assert!(page.press("ArrowUp", Focus::Stage));
+    assert!(page.press("Shift+ArrowRight", Focus::Stage));
+    assert!(page.press("Shift+ArrowRight", Focus::Stage));
+    for corner in [page.at(1, 4), page.at(1, 2)] {
+        assert!(page.press("Ctrl+.", Focus::Stage));
+        assert_eq!(session.active(), Some(corner));
+    }
+}
+
 /// Native-only: F8 latches rectangular expansion in the Classic command table.
 #[test]
 fn classic_extend_mode_retains_its_anchor_and_exits_on_escape() {
