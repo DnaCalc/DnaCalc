@@ -577,3 +577,18 @@ fn impower_off_axis_matches_excel() {
         assert_eq!(witness_call::calculate("IMPOWER", &args, None, None, true), expected, "{z} {n}");
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.645): IMPOWER flushes subnormal `scale * cos` / `scale * sin` parts
+/// to 0.0 before complex formatting, so a subnormal imaginary part is omitted rather than
+/// formatted as `+0i`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn impower_flushes_subnormal_components_before_formatting() {
+    for (z, n, expected) in [
+        ("0xc000000000000000", "0xc08f400000000000", "text:9.33263618503219E-302"),
+        ("0xc000000000000000", "0xc08f3fffffffff4d", "text:9.33263618516439E-302"),
+    ] {
+        let args = [serde_json::json!(z), serde_json::json!(n)];
+        assert_eq!(witness_call::calculate("IMPOWER", &args, None, None, true), expected, "{z} {n}");
+    }
+}

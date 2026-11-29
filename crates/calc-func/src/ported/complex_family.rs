@@ -564,11 +564,13 @@ impl ParsedComplex {
         if angle.abs() > 134_217_727.0 {
             return Err(WorksheetErrorCode::Num);
         }
-        // Excel's circular argument reduction on and off the axes (dc-j9k.595).
+        // Excel's circular argument reduction on and off the axes (dc-j9k.595), flushing
+        // subnormal products to 0 before complex formatting (dc-j9k.645).
         let (sine, cosine) = complex_circular_parts(angle);
+        let flush = |x: f64| if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x };
         Ok(Self::new(
-            scale * cosine,
-            scale * sine,
+            flush(scale * cosine),
+            flush(scale * sine),
             None,
         ))
     }
