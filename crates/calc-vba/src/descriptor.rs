@@ -146,6 +146,7 @@ pub(crate) struct DescriptorTypeLibResolver {
 /// CalcVBA's catalogue resolver.
 pub(crate) struct WithReferences<'a> {
     pub(crate) own: &'a dyn TypeLibResolver,
+    pub(crate) types_only: &'a crate::typelib_table::TypeLibraryTable,
     pub(crate) libraries: &'a [String],
 }
 
@@ -191,6 +192,8 @@ impl TypeLibResolver for WithReferences<'_> {
     ) -> Option<ComInterfaceIid> {
         if Self::is_own_library(request) {
             self.own.interface_iid(request, blob)
+        } else if self.types_only.matches_request(request) {
+            self.types_only.interface_iid(request)
         } else if self.is_catalog_library(request) {
             calcvba_symbol::CatalogTypeLibResolver.interface_iid(request, blob)
         } else {
@@ -201,6 +204,8 @@ impl TypeLibResolver for WithReferences<'_> {
     fn resolve(&self, request: &TypeLibResolveRequest) -> Option<TypeLibMetadataBlob> {
         if Self::is_own_library(request) {
             self.own.resolve(request)
+        } else if self.types_only.matches_request(request) {
+            self.types_only.resolve(request)
         } else if self.is_catalog_library(request) {
             calcvba_symbol::CatalogTypeLibResolver.resolve(request)
         } else {
@@ -405,128 +410,190 @@ impl DescriptorTypeLibResolver {
         library: &str,
         request: &TypeLibResolveRequest,
     ) -> Option<TypeLibMetadataBlob> {
-        let descriptor = Descriptor::get();
-        let coclass_names = Self::library_coclasses(descriptor, library);
-        let is_excel = library.eq_ignore_ascii_case("Excel");
-        let app_objects = if is_excel {
-            vec![TypeLibAppObject {
-                coclass: "Global".into(),
-                clsid: GLOBAL_GUID_TEXT.into(),
-                creatable: false,
-            }]
-        } else {
-            vec![]
-        };
-        let Some(requested) = request.requested_coclass.as_deref() else {
-            let mut enum_type_names = Self::enum_type_names(descriptor, library);
-            if is_excel {
-                // These names were available to existing projects before the type-library export.
-                enum_type_names.extend(["XlReadingOrder".into(), "XlFormatFromRightOrBelow".into()]);
-            }
-            return Some(TypeLibMetadataBlob {
-                constants: library_constants(descriptor, library),
-                identity: Self::library_identity(descriptor, library, &request.reference_name, None),
-                activation_prog_id: None,
-                member_name_to_token: vec![],
-                members: vec![],
-                events: vec![],
-                coclass_names,
-                enum_type_names,
-                coclass_prog_ids: vec![],
-                app_objects,
-                extensible: false,
-            });
-        };
+        resolve_library_from_descriptor(
+            Descriptor::get(),
+            library,
+            request,
+            self.has_workbook,
+            self.events,
+            false,
+        )
+    }
+}
 
-        if is_excel && requested.eq_ignore_ascii_case("Global") {
-            let app_id = descriptor.default_interface(descriptor.id("Application")?);
-            let global_iid = bytes_to_com_iid(global_iid_bytes());
-            let mut members = Vec::new();
-            let mut seen = HashSet::new();
-            for member in descriptor.members(app_id) {
-                if member.dispid == 0 {
-                    continue;
-                }
-                if !self.has_workbook && member.name.eq_ignore_ascii_case("ThisWorkbook") {
-                    continue;
-                }
-                if !seen.insert((member.dispid, member.invoke)) {
-                    continue;
-                }
-                let mut meta = member_to_metadata(descriptor, app_id, member);
-                meta.interface_iid = Some(global_iid);
-                meta.is_dual = false;
-                meta.source_typekind = Some(SourceTypeKind::Dispatch);
-                meta.vtable_slot = None;
-                meta.vtable_slot_bound = Some(7);
-                members.push(meta);
-            }
-            members.extend(application_alias_metadata(descriptor, Some(global_iid)));
-            let member_name_to_token = unique_name_tokens(&members);
-            return Some(TypeLibMetadataBlob {
-                constants: vec![],
-                identity: Self::library_identity(
-                    descriptor,
-                    library,
-                    &request.reference_name,
-                    Some("Global"),
-                ),
-                activation_prog_id: None,
-                member_name_to_token,
-                members,
-                events: vec![],
-                coclass_names,
-                coclass_prog_ids: vec![],
-                enum_type_names: Vec::new(),
-                app_objects,
-                extensible: false,
-            });
-        }
+pub(crate) fn interface_iid_from_descriptor(
+    descriptor: &Descriptor,
+    library: &str,
+    request: &TypeLibResolveRequest,
+) -> Option<ComInterfaceIid> {
+    let requested = request.requested_coclass.as_deref()?;
+    if library.eq_ignore_ascii_case("Excel") && requested.eq_ignore_ascii_case("Global") {
+        return Some(bytes_to_com_iid(global_iid_bytes()));
+    }
+    let id = descriptor.id_in(library, requested)?;
+    let iface = descriptor.default_interface(id);
+    Guid::parse(&descriptor.ty(iface).guid).map(guid_to_com_iid)
+}
 
-        let id = descriptor.id_in(library, requested)?;
-        let requested_ty = descriptor.ty(id);
-        let iface_id = descriptor.default_interface(id);
-        let mut members = Vec::new();
-        let mut seen = HashSet::new();
-        for member in descriptor.members(iface_id) {
-            if !seen.insert((member.dispid, member.invoke)) {
-                continue;
-            }
-            members.push(member_to_metadata(descriptor, iface_id, member));
+pub(crate) fn resolve_library_from_descriptor(
+    descriptor: &Descriptor,
+    library: &str,
+    request: &TypeLibResolveRequest,
+    has_workbook: bool,
+    events_mode: crate::events::DocumentEvents,
+    types_only: bool,
+) -> Option<TypeLibMetadataBlob> {
+    let coclass_names = DescriptorTypeLibResolver::library_coclasses(descriptor, library);
+    let coclass_prog_ids: Vec<(String, String)> = if types_only {
+        coclass_names
+            .iter()
+            .filter_map(|name| {
+                let id = descriptor.id_in(library, name)?;
+                (descriptor.ty(id).kind == TypeKind::Coclass)
+                    .then(|| (name.clone(), format!("{library}.{name}")))
+            })
+            .collect()
+    } else {
+        vec![]
+    };
+    let is_excel = !types_only && library.eq_ignore_ascii_case("Excel");
+    let app_objects = if is_excel {
+        vec![TypeLibAppObject {
+            coclass: "Global".into(),
+            clsid: GLOBAL_GUID_TEXT.into(),
+            creatable: false,
+        }]
+    } else {
+        vec![]
+    };
+    let Some(requested) = request.requested_coclass.as_deref() else {
+        let mut enum_type_names = DescriptorTypeLibResolver::enum_type_names(descriptor, library);
+        if is_excel {
+            // These names were available to existing projects before the type-library export.
+            enum_type_names.extend(["XlReadingOrder".into(), "XlFormatFromRightOrBelow".into()]);
         }
-        if descriptor.id("Application").map(|app| descriptor.default_interface(app)) == Some(iface_id) {
-            let iid = Guid::parse(&descriptor.ty(iface_id).guid).map(guid_to_com_iid);
-            members.extend(application_alias_metadata(descriptor, iid));
-        }
-        let mut events = coclass_events(descriptor, requested_ty, self.events);
-        if library.eq_ignore_ascii_case("MSForms") && requested_ty.name.eq_ignore_ascii_case("UserForm") {
-            let iid = Guid::parse(&descriptor.ty(iface_id).guid).map(guid_to_com_iid);
-            let source = descriptor
-                .id_in("MSForms", "FormEvents")
-                .map(|id| descriptor.ty(id).guid.clone());
-            members.extend(userform_vbe_members(iid));
-            events.extend(userform_vbe_events(source));
-        }
-        let member_name_to_token = unique_name_tokens(&members);
-        Some(TypeLibMetadataBlob {
-            constants: vec![],
-            identity: Self::library_identity(
+        return Some(TypeLibMetadataBlob {
+            constants: library_constants(descriptor, library),
+            identity: DescriptorTypeLibResolver::library_identity(
                 descriptor,
                 library,
                 &request.reference_name,
-                Some(&requested_ty.name),
+                None,
+            ),
+            activation_prog_id: None,
+            member_name_to_token: vec![],
+            members: vec![],
+            events: vec![],
+            coclass_names,
+            enum_type_names,
+            coclass_prog_ids,
+            app_objects,
+            extensible: false,
+        });
+    };
+
+    if is_excel && requested.eq_ignore_ascii_case("Global") {
+        let app_id = descriptor.default_interface(descriptor.id("Application")?);
+        let global_iid = bytes_to_com_iid(global_iid_bytes());
+        let mut members = Vec::new();
+        let mut seen = HashSet::new();
+        for member in descriptor.members(app_id) {
+            if member.dispid == 0 {
+                continue;
+            }
+            if !has_workbook && member.name.eq_ignore_ascii_case("ThisWorkbook") {
+                continue;
+            }
+            if !seen.insert((member.dispid, member.invoke)) {
+                continue;
+            }
+            let mut meta = member_to_metadata(descriptor, app_id, member);
+            meta.interface_iid = Some(global_iid);
+            meta.is_dual = false;
+            meta.source_typekind = Some(SourceTypeKind::Dispatch);
+            meta.vtable_slot = None;
+            meta.vtable_slot_bound = Some(7);
+            members.push(meta);
+        }
+        members.extend(application_alias_metadata(descriptor, Some(global_iid)));
+        let member_name_to_token = unique_name_tokens(&members);
+        return Some(TypeLibMetadataBlob {
+            constants: vec![],
+            identity: DescriptorTypeLibResolver::library_identity(
+                descriptor,
+                library,
+                &request.reference_name,
+                Some("Global"),
             ),
             activation_prog_id: None,
             member_name_to_token,
             members,
-            events,
+            events: vec![],
             coclass_names,
-            enum_type_names: Vec::new(),
             coclass_prog_ids: vec![],
+            enum_type_names: Vec::new(),
             app_objects,
             extensible: false,
-        })
+        });
     }
+
+    let id = descriptor.id_in(library, requested)?;
+    let requested_ty = descriptor.ty(id);
+    let iface_id = descriptor.default_interface(id);
+    let mut members = Vec::new();
+    let mut seen = HashSet::new();
+    for member in descriptor.members(iface_id) {
+        if !seen.insert((member.dispid, member.invoke)) {
+            continue;
+        }
+        members.push(member_to_metadata(descriptor, iface_id, member));
+    }
+    if !types_only
+        && descriptor
+            .id("Application")
+            .map(|app| descriptor.default_interface(app))
+            == Some(iface_id)
+    {
+        let iid = Guid::parse(&descriptor.ty(iface_id).guid).map(guid_to_com_iid);
+        members.extend(application_alias_metadata(descriptor, iid));
+    }
+    let mut events = if types_only {
+        vec![]
+    } else {
+        coclass_events(descriptor, requested_ty, events_mode)
+    };
+    if !types_only
+        && library.eq_ignore_ascii_case("MSForms")
+        && requested_ty.name.eq_ignore_ascii_case("UserForm")
+    {
+        let iid = Guid::parse(&descriptor.ty(iface_id).guid).map(guid_to_com_iid);
+        let source = descriptor
+            .id_in("MSForms", "FormEvents")
+            .map(|id| descriptor.ty(id).guid.clone());
+        members.extend(userform_vbe_members(iid));
+        events.extend(userform_vbe_events(source));
+    }
+    let activation_prog_id = (types_only && requested_ty.kind == TypeKind::Coclass)
+        .then(|| format!("{library}.{}", requested_ty.name));
+    let member_name_to_token = unique_name_tokens(&members);
+    Some(TypeLibMetadataBlob {
+        constants: vec![],
+        identity: DescriptorTypeLibResolver::library_identity(
+            descriptor,
+            library,
+            &request.reference_name,
+            Some(&requested_ty.name),
+        ),
+        activation_prog_id,
+        member_name_to_token,
+        members,
+        events,
+        coclass_names,
+        enum_type_names: Vec::new(),
+        coclass_prog_ids,
+        app_objects,
+        extensible: false,
+    })
 }
 
 impl TypeLibResolver for DescriptorTypeLibResolver {

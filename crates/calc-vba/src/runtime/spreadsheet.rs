@@ -278,6 +278,8 @@ pub(crate) struct SpreadsheetHost {
     com: Option<Arc<dyn HostServices>>,
     /// Native Declare is available only while loading a Windows project in Full mode.
     native_dynlink: Option<Arc<dyn HostServices>>,
+    /// Loaded `TypesOnly` descriptors whose coclass creation raises VBA error 429 off Windows.
+    types_only: Arc<crate::typelib_table::TypeLibraryTable>,
     /// What the project's own source activates late-bound (refused).
     late: super::late_binding::LateBinding,
 }
@@ -344,6 +346,7 @@ impl SpreadsheetHost {
 
     pub(crate) fn new(
         com: bool,
+        types_only: Arc<crate::typelib_table::TypeLibraryTable>,
         late: super::late_binding::LateBinding,
         model: Rc<dyn ObjectModel>,
         external_model: bool,
@@ -368,6 +371,7 @@ impl SpreadsheetHost {
                 .build()
         });
         Self {
+            types_only,
             late,
             base,
             has_mounted_files,
@@ -856,18 +860,23 @@ impl ComHal for SpreadsheetHost {
     }
 
     fn create_object_variant(&self, name: Variant) -> HalResult<Variant> {
+        let prog_id = name.as_bstr().map(|s| s.as_str().to_owned());
         if let Some(com) = self.com.as_ref() {
             // Owner rule: early-bound COM through imported type libraries first, never late
             // binding as a start. `New X` of an imported class compiles to this activation with the
             // class's ProgID; an explicit CreateObject or GetObject in the project's source is late
             // binding and is refused (see late_binding.rs).
-            if name
-                .as_bstr()
-                .is_some_and(|s| self.late.refuses(&s.as_str()))
-            {
+            if prog_id.as_deref().is_some_and(|s| self.late.refuses(s)) {
                 return self.unsupported(CREATE_OBJECT_REFUSAL);
             }
             com.com().create_object_variant(name)
+        } else if prog_id
+            .as_deref()
+            .is_some_and(|s| self.types_only.is_types_only_prog_id(s))
+        {
+            // Types-only library: early-bound types compiled against the descriptor, and creating
+            // an instance raises Excel's ActiveX error 429 (PORTABLE_EXECUTION.md 5.2, dc-9brxh).
+            Err(fault(429, "ActiveX component can't create object"))
         } else {
             self.unsupported("CreateObject of a class that is not an imported type library class (only the injected spreadsheet Application is available; DNA binds COM early)")
         }
@@ -1023,6 +1032,7 @@ mod tests {
     fn test_host() -> SpreadsheetHost {
         SpreadsheetHost::new(
             false,
+            Default::default(),
             Default::default(),
             Rc::new(invocation_model::InvocationModel::new(false)),
             false,

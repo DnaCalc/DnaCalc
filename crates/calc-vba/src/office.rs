@@ -230,12 +230,17 @@ impl OfficeProject {
                 }
             })
             .collect();
+        #[cfg(not(target_arch = "wasm32"))]
         let mut object_model_needs = Vec::new();
+        #[cfg(target_arch = "wasm32")]
+        let object_model_needs = Vec::new();
+        let table = crate::typelib_table::TypeLibraryTable::new();
         let analysis = source
             .to_manifest()
             .map_err(|error| error.to_string())
             .and_then(|manifest| {
                 let mut report = check_project(std::slice::from_ref(&manifest), host)?;
+                apply_typelib_table(&mut report, &table, host);
                 crate::portability::remap_report_findings(&mut report, provision);
                 #[cfg(not(target_arch = "wasm32"))]
                 if report.analysis_complete {
@@ -252,6 +257,7 @@ impl OfficeProject {
                 source.properties.constants.clear();
                 let manifest = source.to_manifest().map_err(|error| error.to_string())?;
                 let mut report = check_project(std::slice::from_ref(&manifest), host)?;
+                apply_typelib_table(&mut report, &table, host);
                 crate::portability::remap_report_findings(&mut report, provision);
                 report.analysis_complete = false;
                 report.parse_errors.push(ParseIssue {
@@ -348,15 +354,81 @@ impl OfficeProject {
     }
 }
 
+fn apply_typelib_table(
+    report: &mut PortabilityReport,
+    table: &crate::typelib_table::TypeLibraryTable,
+    host: PortabilityHost,
+) {
+    for reference in &mut report.references {
+        if reference.state == TypeLibraryState::Implemented {
+            continue;
+        }
+        // Keep CalcVBA's dictionary-only refinement for Scripting so FileSystemObject off
+        // Windows stays flagged until replaced.
+        let is_scripting = reference
+            .guid
+            .as_deref()
+            .is_some_and(|g| {
+                crate::typelib_table::normalize_guid(g)
+                    == crate::typelib_table::SCRIPTING_LIBRARY
+            })
+            || reference.name.eq_ignore_ascii_case("Scripting");
+        if is_scripting {
+            continue;
+        }
+        let state = table.classify(reference.guid.as_deref(), Some(reference.name.as_str()));
+        if state != reference.state {
+            reference.state = state;
+            for finding in &mut report.findings {
+                if finding.feature == "Early-bound reference"
+                    && finding
+                        .detail
+                        .as_deref()
+                        .is_some_and(|d| d.starts_with(&reference.name))
+                {
+                    finding.verdict = match state {
+                        TypeLibraryState::Implemented => {
+                            if host == PortabilityHost::Windows {
+                                PortabilitySupport::Native
+                            } else {
+                                PortabilitySupport::Replace
+                            }
+                        }
+                        TypeLibraryState::TypesOnly => {
+                            if host == PortabilityHost::Windows {
+                                PortabilitySupport::Native
+                            } else {
+                                PortabilitySupport::Reject
+                            }
+                        }
+                        TypeLibraryState::Unknown => PortabilitySupport::Reject,
+                    };
+                }
+            }
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn bind_portability_effects(
     manifest: &sym::SymbolProjectManifest,
     report: &mut PortabilityReport,
     provision: &dyn Fn(calc_object_model::descriptor::Need) -> calc_object_model::policy::Provision,
 ) -> Vec<ObjectModelNeed> {
-    let resolver = crate::descriptor::DescriptorTypeLibResolver {
+    let own = crate::descriptor::DescriptorTypeLibResolver {
         has_workbook: true,
         events: crate::events::DocumentEvents::All,
+    };
+    let table = crate::typelib_table::TypeLibraryTable::new();
+    let libraries = vec![
+        "stdole".to_owned(),
+        "Scripting".to_owned(),
+        "VBScript_RegExp_55".to_owned(),
+    ];
+    let resolver = crate::descriptor::WithReferences {
+        own: &own,
+        types_only: &table,
+        libraries: &libraries,
     };
     let Ok(units) = calcvba_bind::bind_projects_with_source_procedures(
         std::slice::from_ref(manifest),

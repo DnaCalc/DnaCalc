@@ -97,6 +97,8 @@ pub struct Module {
     event_project: bool,
     /// Whether the project reaches platform COM objects through its references.
     com: bool,
+    /// Loaded `TypesOnly` descriptors for this project (dc-9brxh).
+    types_only: Arc<crate::typelib_table::TypeLibraryTable>,
     /// The ProgIDs the project's source activates late-bound.
     late: late_binding::LateBinding,
 }
@@ -267,19 +269,28 @@ impl Module {
         };
         let chained = crate::descriptor::WithReferences {
             own,
+            types_only: &references.types_only,
             libraries: &references.libraries,
         };
         let resolver: &dyn calcvba_symbol::TypeLibResolver = &chained;
         if events {
             validate_project_modules(&manifest, resolver, automatic_events)?;
         }
-        let mut engine =
-            calcvba_host::Module::load_project(&manifest, resolver).map_err(engine_error)?;
+        let mut engine = calcvba_host::Module::load_project_with_portability(
+            &manifest,
+            resolver,
+            calcvba_host::portability::Mode::WindowsFaithful,
+        )
+        .map_err(engine_error)?;
         let entries = if private_worksheet_lookup {
             let entries = worksheet::private_entries(&mut manifest, &engine)?;
             if !entries.bridges.is_empty() {
-                engine =
-                    calcvba_host::Module::load_project(&manifest, resolver).map_err(engine_error)?;
+                engine = calcvba_host::Module::load_project_with_portability(
+                    &manifest,
+                    resolver,
+                    calcvba_host::portability::Mode::WindowsFaithful,
+                )
+                .map_err(engine_error)?;
             }
             entries
         } else {
@@ -368,6 +379,7 @@ impl Module {
             spreadsheet_objects,
             event_project: events && automatic_events,
             com: references.com,
+            types_only: references.types_only.clone(),
             late,
         })
     }

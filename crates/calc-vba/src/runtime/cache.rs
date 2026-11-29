@@ -153,6 +153,7 @@ fn split_module(
             .unwrap_or_else(|| std::rc::Rc::new(crate::invocation_model::InvocationModel::new(values_only)));
         Arc::new(spreadsheet::SpreadsheetHost::new(
             module.com,
+            module.types_only.clone(),
             module.late.clone(),
             resolved,
             external,

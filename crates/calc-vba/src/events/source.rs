@@ -805,6 +805,15 @@ impl super::LoadedProject {
             calcvba_runtime::VarType::String => {
                 ProcedureResult::Text(value.as_bstr().map(|s| s.to_string()).unwrap_or_default())
             }
+            calcvba_runtime::VarType::Byte => {
+                ProcedureResult::Number(f64::from(value.as_u8().unwrap_or(0)))
+            }
+            calcvba_runtime::VarType::Integer => {
+                ProcedureResult::Number(f64::from(value.as_i16().unwrap_or(0)))
+            }
+            calcvba_runtime::VarType::Long => {
+                ProcedureResult::Number(f64::from(value.as_i32().unwrap_or(0)))
+            }
             other => match value.as_f64() {
                 Some(n) if !matches!(other, calcvba_runtime::VarType::Error) => {
                     ProcedureResult::Number(n)
