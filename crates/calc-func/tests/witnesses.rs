@@ -796,3 +796,71 @@ fn oddlprice_serial_59_60_quarterly_matches_excel() {
         assert_eq!(witness_call::calculate("ODDLPRICE", &jargs, None, None, true), expected);
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.170, dc-j9k.171): all 5 negative fractional-period RATE sweep rows
+/// from seed 9263716721810018933 match Excel bit-exact after a17b99fc9.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_negative_half_period_seed_rows_match_excel() {
+    let cases = [
+        (
+            [
+                "0xbfe0000000000000",
+                "0xc0012a4bd446d9c6",
+                "0xbfba436d5d1a78f3",
+                "0xbfef0c29fcea645e",
+                "0x0000000000000000",
+                "0x0000000000000000",
+            ],
+            "0xbe70bc3b81fdca90",
+        ),
+        (
+            [
+                "0xbfe0000000000000",
+                "0xc0012a4bd446d9c6",
+                "0xbfba436d5d1a78f3",
+                "0xbfef0c29fcea645e",
+                "0x3ff0000000000000",
+                "0x0000000000000000",
+            ],
+            "0xbe93bd4670d419ba",
+        ),
+        (
+            [
+                "0xbfe0000000000000",
+                "0xc0012a4bd446d9c6",
+                "0xbfba436d5d1a78f3",
+                "0xbfef0c29fcea645e",
+                "0x0000000000000000",
+                "0xbf847ae147ae147b",
+            ],
+            "0x3e58d76e16e0a8e7",
+        ),
+        (
+            [
+                "0xbfe0000000000000",
+                "0xc0012a4bd446d9c6",
+                "0xbfba436d5d1a78f3",
+                "0xbfef0c29fcea60c0",
+                "0x0000000000000000",
+                "0x0000000000000000",
+            ],
+            "0xbe495287396a8379",
+        ),
+        (
+            [
+                "0xbfe0000000000000",
+                "0xc0012a4bd446d9c6",
+                "0xbfba436d5d1a78f2",
+                "0xbfef0c29fcea645e",
+                "0x0000000000000000",
+                "0x0000000000000000",
+            ],
+            "0xbe70bc3b81fdca90",
+        ),
+    ];
+    for (args, expected) in cases {
+        let jargs: Vec<_> = args.into_iter().map(|s| serde_json::json!(s)).collect();
+        assert_eq!(witness_call::calculate("RATE", &jargs, None, None, true), expected);
+    }
+}
