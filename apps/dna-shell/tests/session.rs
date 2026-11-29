@@ -3861,6 +3861,14 @@ fn classic_chart_selection_keeps_the_active_cell_and_model() {
     assert_eq!(session.active(), Some(active));
     assert_eq!(session.stamp().unwrap().model, model);
 
+    assert!(page.press("Tab", Focus::Stage));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Object {
+        sheet,
+        name: "Chart 2".into(),
+    });
+    assert!(page.press("Shift+Tab", Focus::Stage));
+    assert_eq!(session.selection().unwrap().target, chart);
+
     assert!(page.press("Escape", Focus::Stage));
     assert_eq!(session.mode(), InputMode::Ready);
     assert_eq!(session.selection().unwrap().target, SourceRef::Cells {

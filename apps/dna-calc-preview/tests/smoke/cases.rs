@@ -4860,6 +4860,30 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("leaving Object keeps the workbook at revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Tab and Shift+Tab cycle worksheet charts in Object mode",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "charts.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Wait(Check::Rendered("[data-worksheet-chart='Chart 1']", true)),
+            Action::Click("[data-worksheet-chart='Chart 1']"),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Wait(Check::Attr("[data-worksheet-chart='Chart 1']", "aria-pressed", "true")),
+            Action::Keys("grid", "\u{e004}"),
+            Action::Wait(Check::Attr("[data-worksheet-chart='Chart 1']", "aria-pressed", "false")),
+            Action::Wait(Check::Attr("[data-worksheet-chart='Chart 2']", "aria-pressed", "true")),
+            Action::Keys("grid", "\u{e008}\u{e004}\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Object"),
+            Check::Attr("[data-worksheet-chart='Chart 1']", "aria-pressed", "true"),
+            Check::Attr("[data-worksheet-chart='Chart 2']", "aria-pressed", "false"),
+            Check::Js("cycling objects keeps C3 at revision zero", "__dnaProbe().stamp.model === 0 && __dnaProbe().active.slice(2).join(',') === '3,3'"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5787,7 +5811,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const SELECT_CHART: usize = DIALOGS - 1;
+const OBJECT_TAB: usize = DIALOGS - 1;
+const SELECT_CHART: usize = OBJECT_TAB - 1;
 const HEADING_CTRL_ROWS: usize = SELECT_CHART - 1;
 const HEADING_CTRL_COLUMNS: usize = HEADING_CTRL_ROWS - 1;
 const EDIT_POINT: usize = HEADING_CTRL_COLUMNS - 1;
@@ -6881,6 +6906,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-object-chart",
         start: SELECT_CHART,
+        end: OBJECT_TAB,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-object-tab",
+        start: OBJECT_TAB,
         end: DIALOGS,
         core: 1,
         setup: &[],

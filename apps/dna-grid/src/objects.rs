@@ -2,7 +2,7 @@
 
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::metrics::GridMetrics;
-use calc_skin::{ChartObject, ObjectCorner, ObjectFrame, Selection, SourceRef};
+use calc_skin::{ChartObject, ObjectCorner, ObjectFrame, Selection, SourceRef, query};
 use dna_kit::{InputMode, Invocation, Session, commands::CommandId};
 use leptos::prelude::*;
 
@@ -23,6 +23,37 @@ pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), St
         active: Some(active),
         grouped: Vec::new(),
         item: None,
+    });
+    Ok(())
+}
+
+pub(super) fn cycle(session: Session, forward: bool) -> Result<(), String> {
+    let Some(Selection { target: SourceRef::Object { sheet, .. }, .. }) = session.selection() else {
+        return Err("Select a worksheet chart first.".into());
+    };
+    let stamp = session.stamp().ok_or("Open the chart's workbook first.")?;
+    let view = session.view();
+    session.ask_once(query::Objects { sheet }, move |answer| {
+        if session.view() != view
+            || !session.stamp().is_some_and(|current| current.workbook == stamp.workbook && current.model == stamp.model)
+        {
+            return;
+        }
+        let Some(mut selection) = session.selection() else { return };
+        if !matches!(selection.target, SourceRef::Object { sheet: current, .. } if current == sheet) {
+            return;
+        }
+        match answer {
+            Ok(answer) => {
+                let charts = answer.body.charts;
+                if let Some(index) = charts.iter().position(|chart| chart.source == selection.target) {
+                    let step = if forward { 1 } else { charts.len() - 1 };
+                    selection.target = charts[(index + step) % charts.len()].source.clone();
+                    session.select(selection);
+                }
+            }
+            Err(reason) => session.refuse(reason),
+        }
     });
     Ok(())
 }

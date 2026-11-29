@@ -751,6 +751,14 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             objects::select(session, invocation)
         })
         .when("!editing"),
+        ViewCommand::new(view, "grid.next-object", "Select Next Worksheet Chart", &["Tab"], move |_| {
+            objects::cycle(session, true)
+        })
+        .when("mode:object"),
+        ViewCommand::new(view, "grid.previous-object", "Select Previous Worksheet Chart", &["Shift+Tab"], move |_| {
+            objects::cycle(session, false)
+        })
+        .when("mode:object"),
         ViewCommand::new(view, "grid.select-all", "Select Region or Worksheet", &["Ctrl+a"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<AddSelection>().0.set(None);
