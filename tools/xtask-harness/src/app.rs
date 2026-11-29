@@ -46,6 +46,8 @@
 //! shown (a number, one more for each skin, so each edit changes the cell) and the time until the
 //! page's work for it is done is printed (dc-gf0): both measured in the page, from just before
 //! the click or the Enter key to the first timer task that finds the skin's mark there.
+//! Classic preview's `--workbook` compares the worker's open reply with the model revision shown
+//! in the mounted Classic grid. Repeat the flag to open several workbooks in the same browser run.
 //!
 //! Exit code: 0 when every case passed in every browser run, 1 otherwise, 2 for a usage error.
 
@@ -342,7 +344,7 @@ pub fn run_onecalc(raw: &[String]) -> ExitCode {
 
 /// What `--workbook` asks of a smoke run.
 pub(crate) struct WorkbookRun {
-    path: PathBuf,
+    paths: Vec<PathBuf>,
     /// The sheet, the cell and the text to enter.
     edit: Option<(String, String, String)>,
     /// Where to write Chrome's CPU profile of the open (`--profile`), through the DevTools
@@ -416,7 +418,7 @@ pub fn run(raw: &[String]) -> ExitCode {
             let mut bundle_dir = None;
             let mut url: Option<String> = None;
             let mut only: Option<String> = None;
-            let mut workbook: Option<PathBuf> = None;
+            let mut workbooks = Vec::new();
             let mut edit = None;
             let mut profile = None;
             let mut skins = false;
@@ -457,7 +459,7 @@ pub fn run(raw: &[String]) -> ExitCode {
                         skin = Some(PathBuf::from(path));
                     }
                     ("--workbook", Some(path)) if matches!(app.key, "calc" | "classic-preview") => {
-                        workbook = Some(PathBuf::from(path))
+                        workbooks.push(PathBuf::from(path))
                     }
                     ("--profile", Some(path)) if app.key == "calc" => {
                         profile = Some(PathBuf::from(path))
@@ -469,24 +471,24 @@ pub fn run(raw: &[String]) -> ExitCode {
                     _ => return usage(raw),
                 }
             }
-            if app.key == "classic-preview" && skin.is_none() && workbook.is_some() {
+            if app.key == "classic-preview" && edit.is_some() {
                 return usage(raw);
             }
             if skin.is_some()
-                && (workbook.is_none() || edit.is_some() || skins || renderer_report.is_some()
+                && (workbooks.is_empty() || edit.is_some() || skins || renderer_report.is_some()
                     || profile.is_some() || selection.desktop.is_some() || selection.renderer.is_some()
                     || selection.list || selection.suite.is_some() || !selection.groups.is_empty()
                     || !selection.cases.is_empty())
             {
                 return usage(raw);
             }
-            if (edit.is_some() && workbook.is_none())
+            if (edit.is_some() && workbooks.is_empty())
                 || (skins && edit.is_none())
-                || (renderer_report.is_some() && (workbook.is_none() || skins))
+                || (renderer_report.is_some() && (workbooks.is_empty() || skins))
             {
                 return usage(raw);
             }
-            if workbook.as_deref() == Some(Path::new("@renderer-grid")) {
+            if workbooks.last().map(PathBuf::as_path) == Some(Path::new("@renderer-grid")) {
                 let source = ws
                     .root
                     .join("crates/calc-doc/tests/fixtures/dc_5sr/features.xlsx");
@@ -495,7 +497,7 @@ pub fn run(raw: &[String]) -> ExitCode {
                     .and_then(|b| calc_cases::fixtures::renderer_grid(&b));
                 let path = ws.root.join("target/renderer-grid.xlsx");
                 match generated.and_then(|b| fs::write(&path, b).map_err(|e| e.to_string())) {
-                    Ok(()) => workbook = Some(path),
+                    Ok(()) => *workbooks.last_mut().expect("renderer path was supplied") = path,
                     Err(e) => {
                         eprintln!("renderer fixture: {e}");
                         return ExitCode::from(1);
@@ -507,8 +509,11 @@ pub fn run(raw: &[String]) -> ExitCode {
             } else {
                 app
             };
-            let workbook = workbook.map(|path| WorkbookRun {
-                path,
+            if app.key != "classic-preview" || skin.is_some() {
+                workbooks = workbooks.pop().into_iter().collect();
+            }
+            let workbook = (!workbooks.is_empty()).then_some(WorkbookRun {
+                paths: workbooks,
                 edit,
                 profile,
                 skins,
@@ -3405,10 +3410,93 @@ fn freeze_read(session: &Session) -> String {
     }
 }
 
+fn run_preview_workbook(
+    app: &App,
+    session: &Session,
+    browser: &str,
+    path: &Path,
+) -> Result<(), String> {
+    let name = path.file_name().ok_or("The workbook path has no file name")?;
+    let name = serde_json::to_string(&name.to_string_lossy()).map_err(|e| e.to_string())?;
+    session.script(r#"
+        const worker = window.__dnaWorker;
+        if (!worker) throw Error('Classic workbook worker is missing');
+        const envelope = data => {
+            const text = Array.isArray(data) ? data[0] : data;
+            return typeof text === 'string' ? JSON.parse(text) : null;
+        };
+        const post = worker.postMessage;
+        let request;
+        worker.postMessage = function (data, ...args) {
+            const packet = envelope(data);
+            if (packet?.message?.WorkbookRequest?.Open) request = packet.request;
+            return post.call(this, data, ...args);
+        };
+        window.__dcWorkbookOpen = null;
+        worker.addEventListener('message', function opened(event) {
+            if (request === undefined) return;
+            const packet = envelope(event.data);
+            if (packet?.request !== request) return;
+            window.__dcWorkbookOpen = packet.message;
+            worker.postMessage = post;
+            worker.removeEventListener('message', opened);
+        });
+        return true;
+    "#)?;
+    upload(app, session, "open-file", path)?;
+    let started = Instant::now();
+    let probe = format!(r#"
+        const page = window.__dnaProbe?.();
+        return {{
+            open: window.__dcWorkbookOpen,
+            shown: page?.stamp,
+            view: page?.view,
+            ready: document.querySelector('.dna-book-title')?.textContent === {name}
+                && document.querySelector('[data-dnacalc=grid] [role=gridcell]') !== null,
+        }};
+    "#);
+    loop {
+        let evidence = session.script(&probe)?;
+        if let Some(failure) = evidence["open"].get("Failure") {
+            return Err(format!("The workbook did not open: {failure}"));
+        }
+        if evidence["ready"] == json!(true)
+            && !evidence["shown"].is_null()
+            && let Some(opened) = evidence["open"]["WorkbookReply"].get("Stamp")
+        {
+            let before: calc_skin::Stamp = serde_json::from_value(opened.clone())
+                .map_err(|e| format!("Invalid workbook open stamp: {e}"))?;
+            let after: calc_skin::Stamp = serde_json::from_value(evidence["shown"].clone())
+                .map_err(|e| format!("Invalid Classic model stamp: {e}"))?;
+            if before.workbook == after.workbook {
+                if evidence["view"] != json!("classic") {
+                    return Err(format!("The workbook opened in view {}", evidence["view"]));
+                }
+                if before.model != after.model {
+                    return Err(format!("Opening Classic changed model revision {} → {}", before.model.0, after.model.0));
+                }
+                let faults = faults(app, session)?;
+                if !faults.is_empty() {
+                    return Err(format!("Classic reported faults during workbook open: {faults:?}"));
+                }
+                println!("{} WORKBOOK {browser} {} model {} → {} in {:.3} s",
+                    app.label, path.display(), before.model.0, after.model.0, started.elapsed().as_secs_f64());
+                return Ok(());
+            }
+        }
+        if started.elapsed() > WORKBOOK_SETTLE {
+            return Err("The open reply and Classic grid did not resolve to the same workbook".into());
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn run_workbook(app: &App, session: &Session, browser: &str, run: &WorkbookRun) -> Vec<String> {
+    let Some(path) = run.paths.first() else {
+        return vec!["There is no workbook to open".to_owned()];
+    };
     let mut failures = Vec::new();
-    let name = run
-        .path
+    let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -3439,7 +3527,7 @@ fn run_workbook(app: &App, session: &Session, browser: &str, run: &WorkbookRun) 
         Ok(value) => value,
         Err(e) => return vec![format!("the current workbook paint could not be read: {e}")],
     };
-    if let Err(e) = upload(app, session, "open-file", &run.path) {
+    if let Err(e) = upload(app, session, "open-file", path) {
         return vec![format!("the workbook was not chosen: {e}")];
     }
     let started = Instant::now();
@@ -3580,7 +3668,7 @@ fn run_workbook(app: &App, session: &Session, browser: &str, run: &WorkbookRun) 
     }
     let started = Instant::now();
     if let Some(dir) = &run.renderer_report {
-        return match renderer::finish(session, browser, &run.path, dir) {
+        return match renderer::finish(session, browser, path, dir) {
             Ok(()) => faults(app, session).unwrap_or_else(|e| vec![e]),
             Err(e) => vec![e],
         };
@@ -4080,28 +4168,34 @@ fn run_browser(
             );
         }
         if let Some(run) = workbook {
-            let started = Instant::now();
-            start_group(app, &session, page)?;
-            let failures = if let Some(manifest) = &run.skin {
-                run_skin_workbook(ws, &session, browser.name, &run.path, manifest)
-                    .err().into_iter().collect()
-            } else {
-                run_workbook(app, &session, browser.name, run)
-            };
-            if failures.is_empty() {
-                passed += 1;
-            } else {
-                failed += 1;
-                for failure in failures {
-                    println!("    {failure}");
+            for path in &run.paths {
+                let started = Instant::now();
+                start_group(app, &session, page)?;
+                let failures = if let Some(manifest) = &run.skin {
+                    run_skin_workbook(ws, &session, browser.name, path, manifest)
+                        .err().into_iter().collect()
+                } else if app.key == "classic-preview" {
+                    run_preview_workbook(app, &session, browser.name, path)
+                        .err().into_iter().collect()
+                } else {
+                    run_workbook(app, &session, browser.name, run)
+                };
+                if failures.is_empty() {
+                    passed += 1;
+                } else {
+                    failed += 1;
+                    for failure in failures {
+                        println!("    {failure}");
+                    }
                 }
+                println!(
+                    "{} GROUP {} workbook: {:.3} s ({})",
+                    app.label,
+                    browser.name,
+                    started.elapsed().as_secs_f64(),
+                    path.display()
+                );
             }
-            println!(
-                "{} GROUP {} workbook: {:.3} s",
-                app.label,
-                browser.name,
-                started.elapsed().as_secs_f64()
-            );
         }
         Ok((passed, failed, skipped))
     })();
@@ -4421,16 +4515,17 @@ fn smoke_selected(
             summary.join("; ")
         );
     } else {
+        let workbooks = match workbook.map_or(0, |run| run.paths.len()) {
+            0 => String::new(),
+            1 => " and the workbook".to_owned(),
+            count => format!(" and {count} workbooks"),
+        };
         println!(
             "{} RESULT {}: {} cases per browser{}; {}",
             app.label,
             if all_passed { "passed" } else { "failed" },
             count,
-            if workbook.is_some() {
-                " and the workbook"
-            } else {
-                ""
-            },
+            workbooks,
             summary.join("; ")
         );
     }
