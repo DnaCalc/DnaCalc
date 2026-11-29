@@ -753,6 +753,11 @@ impl Session {
         self.update(Client::toggle_point_mode);
     }
 
+    /// Keep native Formula Bar caret movement in Edit.
+    pub fn start_caret_edit(self) {
+        self.update(Client::start_caret_edit);
+    }
+
     /// Takes an accepted reference pick in a formula draft into Point.
     pub fn start_pointing_from_draft(self) {
         self.update(Client::start_pointing_from_draft);
@@ -1435,7 +1440,8 @@ impl Session {
     ) -> bool {
         let inner = self.inner();
         inner.editor_selection.replace(Some(EditorSelection { bounds, place: Rc::new(place) }));
-        let handled = self.key_in_component(input, Focus::Editor, component);
+        let handled = self.key_in_component(input, Focus::Editor, component)
+            || self.local::<crate::formula_bar::FormulaBar>().point(input);
         inner.editor_selection.take();
         handled
     }

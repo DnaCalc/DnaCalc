@@ -720,7 +720,7 @@ pub fn workbook(
 
     let search = NodeRef::<leptos::html::Input>::new();
     let search_text = RwSignal::new(String::new());
-    let formula_input = NodeRef::<leptos::html::Textarea>::new();
+    let formula_input = session.local::<dna_kit::formula_bar::FormulaBar>().field;
     let stage_node = NodeRef::<leptos::html::Main>::new();
     // A draft that starts on the stage moves the caret into the editor; when it ends the keys
     // go back to the stage.

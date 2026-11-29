@@ -1144,6 +1144,53 @@ pub fn picker(session: Session) -> impl IntoView {
     worksheet(session, false, || false)
 }
 
+fn enable_worksheet_pointing(session: Session, assist: FormulaAssist) {
+    assist.enable_worksheet_pointing_while(
+        move || session.edit().map_or((1, 1), |draft| (draft.at.2, draft.at.3)),
+        Signal::derive(move || matches!(session.mode(), InputMode::Enter | InputMode::Point)),
+        Signal::derive(move || session.mode().editing()),
+        move || {
+            if matches!(session.mode(), InputMode::Enter | InputMode::Edit) {
+                session.start_pointing_from_draft();
+            }
+        },
+    );
+}
+
+fn formula_bar_pointing(session: Session) -> FormulaAssist {
+    let bridge = session.local::<dna_kit::formula_bar::FormulaBar>();
+    let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
+        session.edit_text(text);
+    });
+    let mut assist = FormulaAssist::new(text);
+    assist.field = bridge.field;
+    enable_worksheet_pointing(session, assist);
+    bridge.set_point_key(move |input| {
+        if input.ctrl || input.alt || input.meta || input.alt_graph || input.composing || !assist.has_focus() {
+            return false;
+        }
+        let picked = assist.point_arrow(&input.key, input.shift);
+        if !picked && matches!(input.key.as_str(), "Home" | "End" | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight") {
+            session.start_caret_edit();
+        }
+        picked
+    });
+    on_cleanup(move || bridge.clear_point_key());
+    assist
+}
+
+#[derive(Clone, Copy)]
+struct PointFields {
+    cell: StoredValue<Option<FormulaAssist>, LocalStorage>,
+    bar: Option<FormulaAssist>,
+}
+
+impl PointFields {
+    fn pick(self, gesture: impl Fn(FormulaAssist) -> bool) -> bool {
+        self.cell.get_value().is_some_and(&gesture) || self.bar.is_some_and(gesture)
+    }
+}
+
 #[component]
 fn InlineCellEditor(
     session: Session,
@@ -1155,16 +1202,7 @@ fn InlineCellEditor(
     let assist = FormulaAssist::new(text);
     assist.use_part_keymap();
     assist.record_bound_edits();
-    assist.enable_worksheet_pointing_while(
-        move || session.edit().map_or((1, 1), |draft| (draft.at.2, draft.at.3)),
-        Signal::derive(move || matches!(session.mode(), InputMode::Enter | InputMode::Point)),
-        Signal::derive(move || session.mode().editing()),
-        move || {
-            if matches!(session.mode(), InputMode::Enter | InputMode::Edit) {
-                session.start_pointing_from_draft();
-            }
-        },
-    );
+    enable_worksheet_pointing(session, assist);
     mounted_editor.set_value(Some(assist));
     on_cleanup(move || {
         mounted_editor.try_set_value(None);
@@ -1274,7 +1312,7 @@ fn point_gesture(event: &leptos::ev::PointerEvent) -> PointClick {
 
 fn heading_point_down(
     session: Session,
-    edit: StoredValue<Option<FormulaAssist>, LocalStorage>,
+    fields: PointFields,
     drag: RwSignal<bool>,
     event: leptos::ev::PointerEvent,
     band: PointBand,
@@ -1285,7 +1323,7 @@ fn heading_point_down(
     {
         return;
     }
-    let picked = edit.get_value().is_some_and(|editor| editor.point_band(band, point_gesture(&event)));
+    let picked = fields.pick(|editor| editor.point_band(band, point_gesture(&event)));
     drag.set(picked);
     if picked || mode == InputMode::Point {
         event.prevent_default();
@@ -1293,15 +1331,13 @@ fn heading_point_down(
 }
 
 fn heading_point_enter(
-    edit: StoredValue<Option<FormulaAssist>, LocalStorage>,
+    fields: PointFields,
     drag: RwSignal<bool>,
     event: leptos::ev::PointerEvent,
     band: PointBand,
 ) {
-    if event.buttons() & 1 != 0 && drag.get_untracked()
-        && let Some(editor) = edit.get_value()
-    {
-        editor.point_band(band, PointClick::Extend);
+    if event.buttons() & 1 != 0 && drag.get_untracked() {
+        fields.pick(|editor| editor.point_band(band, PointClick::Extend));
     }
 }
 
@@ -1437,6 +1473,7 @@ fn worksheet(
             .map(|draft| draft.at)
     });
     let mounted_editor = StoredValue::<Option<FormulaAssist>, LocalStorage>::new_local(None);
+    let point_fields = PointFields { cell: mounted_editor, bar: editable.then(|| formula_bar_pointing(session)) };
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
     let pointing_drag = RwSignal::new(false);
@@ -1587,14 +1624,14 @@ fn worksheet(
                             if editable && session.mode() == InputMode::Ready {
                                 heading_ready_down(session, heading_drag, event, false, column);
                             } else if editable {
-                                heading_point_down(session, mounted_editor, pointing_drag, event, PointBand::Column(column));
+                                heading_point_down(session, point_fields, pointing_drag, event, PointBand::Column(column));
                             }
                         }
                         on:pointerenter=move |event| {
                             if editable && session.mode() == InputMode::Ready {
                                 heading_ready_enter(session, heading_drag, event, false, column);
                             } else if editable {
-                                heading_point_enter(mounted_editor, pointing_drag, event, PointBand::Column(column));
+                                heading_point_enter(point_fields, pointing_drag, event, PointBand::Column(column));
                             }
                         }>
                         {address::column_letters(column)}
@@ -1706,7 +1743,7 @@ fn worksheet(
                                     }
                                     let mode = session.mode();
                                     if editable && mode.editing() {
-                                        let picked = mounted_editor.get_value().is_some_and(|editor| {
+                                        let picked = point_fields.pick(|editor| {
                                             editor.point_click(row, column, point_gesture(&event))
                                         });
                                         pointing_drag.set(picked);
@@ -1750,9 +1787,7 @@ fn worksheet(
                                         return;
                                     }
                                     if pointing_drag.get_untracked() {
-                                        if let Some(editor) = mounted_editor.get_value() {
-                                            editor.point_click(row, column, PointClick::Extend);
-                                        }
+                                        point_fields.pick(|editor| editor.point_click(row, column, PointClick::Extend));
                                         return;
                                     }
                                     if let Some(drag) = dragging.get_untracked() {
@@ -1823,14 +1858,14 @@ fn worksheet(
                                 if editable && session.mode() == InputMode::Ready {
                                     heading_ready_down(session, heading_drag, event, true, row);
                                 } else if editable {
-                                    heading_point_down(session, mounted_editor, pointing_drag, event, PointBand::Row(row));
+                                    heading_point_down(session, point_fields, pointing_drag, event, PointBand::Row(row));
                                 }
                             }
                             on:pointerenter=move |event| {
                                 if editable && session.mode() == InputMode::Ready {
                                     heading_ready_enter(session, heading_drag, event, true, row);
                                 } else if editable {
-                                    heading_point_enter(mounted_editor, pointing_drag, event, PointBand::Row(row));
+                                    heading_point_enter(point_fields, pointing_drag, event, PointBand::Row(row));
                                 }
                             }>
                             {row}

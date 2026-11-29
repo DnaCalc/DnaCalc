@@ -1045,10 +1045,17 @@ impl FormulaAssist {
     /// An arrow key in point mode: moves the pointed cell (Shift extends a range), starting a
     /// reference where the caret expects one. `true` when it took the key.
     fn point_keydown(self, ev: &leptos::ev::KeyboardEvent) -> bool {
-        if ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
-            return false;
+        let handled = !ev.ctrl_key() && !ev.meta_key() && !ev.alt_key()
+            && self.point_arrow(&ev.key(), ev.shift_key());
+        if handled {
+            ev.prevent_default();
         }
-        let (row, column) = match ev.key().as_str() {
+        handled
+    }
+
+    /// Move or extend the reference from the shared worksheet editor.
+    pub fn point_arrow(self, key: &str, extend: bool) -> bool {
+        let (row, column) = match key {
             "ArrowUp" => (-1i64, 0i64),
             "ArrowDown" => (1, 0),
             "ArrowLeft" => (0, -1),
@@ -1066,7 +1073,7 @@ impl FormulaAssist {
         let (anchor, cursor, span, shape) = match self.pointing_at(&config, start, end) {
             Some(p) => (p.anchor, p.cursor, p.span, p.shape),
             None if (config.keyboard_enabled.is_some() || self.point_armed().get_untracked())
-                && !ev.shift_key()
+                && !extend
                 && expects_reference(&text, start, end) =>
             {
                 let origin = (config.origin)();
@@ -1083,10 +1090,17 @@ impl FormulaAssist {
             (i64::from(cursor.0) + row).clamp(1, i64::from(config.rows)) as u32,
             (i64::from(cursor.1) + column).clamp(1, i64::from(config.columns)) as u32,
         );
-        let anchor = if ev.shift_key() { anchor } else { moved };
-        ev.prevent_default();
+        let anchor = if extend { anchor } else { moved };
         self.point_to(&config, &text, Pointing { span, anchor, cursor: moved, shape }, false);
         true
+    }
+
+    /// Whether this editor's textarea currently has the caret.
+    pub fn has_focus(self) -> bool {
+        self.field.get_untracked().is_some_and(|field| {
+            let element: &web_sys::Element = field.as_ref();
+            document().active_element().is_some_and(|active| active.is_same_node(Some(element)))
+        })
     }
 
     /// Insert, extend or append a clicked reference. Return `true` when the field took the click.
@@ -1104,22 +1118,13 @@ impl FormulaAssist {
     }
 
     fn point_click_at(self, cell: (u32, u32), shape: PointShape, gesture: PointClick) -> bool {
-        let Some(field) = self.field.get_untracked() else {
-            return false;
-        };
         let Some(config) = self.point().try_get_value().flatten() else {
             return false;
         };
         if config.pointer_enabled.is_some_and(|enabled| !enabled.get_untracked()) {
             return false;
         }
-        let focused = leptos::prelude::document()
-            .active_element()
-            .is_some_and(|active| {
-                let element: &web_sys::Element = field.as_ref();
-                active.is_same_node(Some(element))
-            });
-        if !focused {
+        if !self.has_focus() {
             return false;
         }
         let text = self.text.get_untracked();

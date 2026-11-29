@@ -795,6 +795,15 @@ impl Client {
         Some(evaluated.selection)
     }
 
+    /// Native caret motion leaves formula Enter mode for Edit.
+    pub fn start_caret_edit(&mut self) -> Changes {
+        let Some(edit) = self.edit.as_mut().filter(|edit| edit.mode == InputMode::Enter) else {
+            return Changes::default();
+        };
+        edit.mode = InputMode::Edit;
+        Changes { edit: true, ..Changes::default() }
+    }
+
     /// Takes a reference pick in an edited formula into Point without committing the draft.
     pub fn start_pointing_from_draft(&mut self) -> Changes {
         let Some(edit) = self.edit.as_mut() else {

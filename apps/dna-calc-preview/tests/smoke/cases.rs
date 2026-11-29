@@ -5092,6 +5092,71 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("one fill produces one authored revision", "__dnaProbe().stamp.model === 3"),
         ],
     },
+    Case {
+        name: "Classic Formula Bar stays focused while picking and moving a cell reference",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Keys("formula-bar", "\u{e014}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(B1")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("formula-bar", ""),
+            Check::Value("name-box", "F2"),
+            Check::Js("Formula Bar pointing leaves revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Formula Bar picks whole bands and appends a new area with Ctrl+click",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Click("[aria-label='Worksheet'] thead tr th:nth-child(2)"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A:A")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::CtrlClick("[aria-rowindex='5'] th[scope='row']"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A:A,5:5")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("formula-bar", ""),
+            Check::Value("name-box", "F2"),
+            Check::Js("Formula Bar pointing leaves revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic an arrow starts Point from the Formula Bar after an operator",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("formula-bar", "\u{e014}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(G2")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("formula-bar", ""),
+            Check::Value("name-box", "F2"),
+            Check::Js("Formula Bar pointing leaves revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6019,7 +6084,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const HANDLE_SERIES: usize = DIALOGS - 1;
+const BAR_POINT_ARROW: usize = DIALOGS - 1;
+const BAR_POINT_BANDS: usize = BAR_POINT_ARROW - 1;
+const BAR_POINT_CELL: usize = BAR_POINT_BANDS - 1;
+const HANDLE_SERIES: usize = BAR_POINT_CELL - 1;
 const HANDLE_FORMULA: usize = HANDLE_SERIES - 1;
 const MERGED_ENTER: usize = HANDLE_FORMULA - 1;
 const MERGED_TAB: usize = MERGED_ENTER - 1;
@@ -7169,6 +7237,27 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-fill-handle-series",
         start: HANDLE_SERIES,
+        end: BAR_POINT_CELL,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-formula-bar-point",
+        start: BAR_POINT_CELL,
+        end: BAR_POINT_BANDS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-formula-bar-point-bands",
+        start: BAR_POINT_BANDS,
+        end: BAR_POINT_ARROW,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-formula-bar-point-arrow",
+        start: BAR_POINT_ARROW,
         end: DIALOGS,
         core: 1,
         setup: &[],
