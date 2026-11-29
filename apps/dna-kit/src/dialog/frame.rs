@@ -197,34 +197,42 @@ impl Host {
     }
 }
 
+pub(crate) fn open_with_target(
+    session: Session,
+    family: &'static Family,
+    resolve: impl FnOnce() -> Result<Target, String>,
+) -> Result<(), String> {
+    if !matches!(session.seam(), Seam::Idle) {
+        return Err("Finish reviewing the current edit first.".into());
+    }
+    let target = resolve()?;
+    let host = session.local::<Host>();
+    close(session);
+    let mut state = State::new((family.spec)(&target), []);
+    if let Some((_, tab)) = host.last_tab.get_untracked().into_iter().find(|(id, _)| *id == family.id)
+        && let Some(index) = state.spec.tabs.iter().position(|candidate| candidate.id == tab)
+    {
+        state.show(index);
+    }
+    host.state.set(Some(state));
+    host.ready.set(false);
+    host.failure.set(None);
+    (family.begin)(session, &target);
+    host.target.set(Some(target));
+    host.family.set(Some(Open { family }));
+    session.dismiss_key_tips();
+    poll(session);
+    Ok(())
+}
+
 /// The open commands of these families, with OK and Cancel.
 pub fn commands(view: &ViewId, session: Session, families: &'static [&'static Family]) -> Vec<ViewCommand> {
-    let host = session.local::<Host>();
     let mut commands: Vec<_> = families
         .iter()
         .copied()
         .map(|family| {
             ViewCommand::new(view, family.command, family.label, family.chords, move |_| {
-                if !matches!(session.seam(), Seam::Idle) {
-                    return Err("Finish reviewing the current edit first.".into());
-                }
-                let target = (family.target)(session)?;
-                close(session);
-                let mut state = State::new((family.spec)(&target), []);
-                if let Some((_, tab)) = host.last_tab.get_untracked().into_iter().find(|(id, _)| *id == family.id)
-                    && let Some(index) = state.spec.tabs.iter().position(|candidate| candidate.id == tab)
-                {
-                    state.show(index);
-                }
-                host.state.set(Some(state));
-                host.ready.set(false);
-                host.failure.set(None);
-                (family.begin)(session, &target);
-                host.target.set(Some(target));
-                host.family.set(Some(Open { family }));
-                session.dismiss_key_tips();
-                poll(session);
-                Ok(())
+                open_with_target(session, family, || (family.target)(session))
             })
             .when(family.when)
         })

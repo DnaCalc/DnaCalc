@@ -46,11 +46,18 @@ struct Menu {
 struct FillMenu(RwSignal<Option<Menu>>);
 
 const MENU_COMPONENT: &str = "fill-handle-menu";
-const MENU_ITEMS: [(FillHandleChoice, &str, &str); 4] = [
-    (FillHandleChoice::Copy, "grid.fill-handle-copy", "Copy Cells"),
-    (FillHandleChoice::Series, "grid.fill-handle-series", "Fill Series"),
-    (FillHandleChoice::FormatsOnly, "grid.fill-handle-formats", "Fill Formatting Only"),
-    (FillHandleChoice::WithoutFormatting, "grid.fill-handle-without-formats", "Fill Without Formatting"),
+#[derive(Clone, Copy)]
+enum MenuAction {
+    Fill(FillHandleChoice),
+    SeriesDialog,
+}
+
+const MENU_ITEMS: [(MenuAction, &str, &str); 5] = [
+    (MenuAction::Fill(FillHandleChoice::Copy), "grid.fill-handle-copy", "Copy Cells"),
+    (MenuAction::Fill(FillHandleChoice::Series), "grid.fill-handle-series", "Fill Series"),
+    (MenuAction::Fill(FillHandleChoice::FormatsOnly), "grid.fill-handle-formats", "Fill Formatting Only"),
+    (MenuAction::Fill(FillHandleChoice::WithoutFormatting), "grid.fill-handle-without-formats", "Fill Without Formatting"),
+    (MenuAction::SeriesDialog, "grid.fill-handle-series-dialog", "Series…"),
 ];
 
 fn source(session: Session) -> Option<Area> {
@@ -306,15 +313,23 @@ pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
     Ok(())
 }
 
-fn choose(session: Session, choice: FillHandleChoice) -> Result<(), String> {
+fn choose(session: Session, action: MenuAction) -> Result<(), String> {
     let menu = close_menu(session).ok_or("Right-drag the Fill Handle first.")?;
     if session.stamp() != Some(menu.stamp) || source(session) != Some(menu.from) {
         return Err("The selection changed. Right-drag the Fill Handle again.".into());
     }
-    commit(session, &Invocation {
-        command: CommandId::new("grid.fill-handle"),
-        args: serde_json::json!({ "choice": (menu.to, choice) }),
-    })
+    match action {
+        MenuAction::Fill(choice) => commit(session, &Invocation {
+            command: CommandId::new("grid.fill-handle"),
+            args: serde_json::json!({ "choice": (menu.to, choice) }),
+        }),
+        MenuAction::SeriesDialog => {
+            let direction = insert_direction(menu.from, menu.to).ok_or("Drag to an adjacent worksheet area.")?;
+            dna_kit::dialogs::fill_series::open_for_fill_handle(
+                session, expanded_selection(menu.from, menu.to), direction == InsertShift::Down,
+            )
+        }
+    }
 }
 
 fn focus_item(command: &str) {

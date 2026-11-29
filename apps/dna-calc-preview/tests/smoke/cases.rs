@@ -5885,6 +5885,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::RightDrag("fill-handle", "[data-cell=B5]"),
             Action::Wait(Check::Focused("[data-command='grid.fill-handle-copy']")),
             Action::Keys("[data-command='grid.fill-handle-copy']", "\u{e013}"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-series-dialog']")),
+            Action::Keys("[data-command='grid.fill-handle-series-dialog']", "\u{e013}"),
             Action::Wait(Check::Focused("[data-command='grid.fill-handle-without-formats']")),
             Action::Keys("[data-command='grid.fill-handle-without-formats']", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=B4]", "18")),
@@ -5901,6 +5903,69 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=B5]", "100"),
             Check::Rendered("[data-cell=B4].dna-font-italic", true),
             Check::Js("both choices undo independently", "__dnaProbe().stamp.model === 10"),
+        ],
+    },
+    Case {
+        name: "Classic right-drag Series opens the shared dialog over the proposed range",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B5]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "10"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "10")),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "14"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "14")),
+            Action::Drag("[data-cell=B2]", "[data-cell=B3]"),
+            Action::Wait(Check::Rendered("[data-cell=B3] [data-dnacalc='fill-handle']", true)),
+            Action::RightDrag("fill-handle", "[data-cell=B5]"),
+            Action::Wait(Check::Rendered("[data-command='grid.fill-handle-series-dialog']", true)),
+            Action::Click("[data-command='grid.fill-handle-series-dialog']"),
+            Action::Wait(Check::Rendered("[data-dialog='fill-series'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Absent("[data-dnacalc=fill-handle-menu]")),
+            Action::Wait(Check::Js("the dialog opens with columns chosen at revision 2",
+                "__dnaProbe().dialog.fields['series.axis'] === 'columns' && __dnaProbe().stamp.model === 2")),
+            Action::Wait(Check::Attr("[data-cell=B4]", "aria-selected", "false")),
+            Action::Into("[data-field='series.step']", "4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("[data-cell=B4]", "18")),
+            Action::Wait(Check::Text("[data-cell=B5]", "22")),
+            Action::Wait(Check::Js("the dialog authored one edit", "__dnaProbe().stamp.model === 3")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dialog='fill-series']"),
+            Check::Text("[data-cell=B2]", "10"),
+            Check::Text("[data-cell=B3]", "14"),
+            Check::Text("[data-cell=B4]", ""),
+            Check::Text("[data-cell=B5]", ""),
+            Check::Js("one Undo restored the target", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
+        name: "Classic right-drag Series keeps the vertical gesture when the target is square",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=D4]", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=D3]"),
+            Action::Wait(Check::Rendered("[data-cell=D3] [data-dnacalc='fill-handle']", true)),
+            Action::RightDrag("fill-handle", "[data-cell=D4]"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-copy']")),
+            Action::Keys("[data-command='grid.fill-handle-copy']", "\u{e013}"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-series-dialog']")),
+            Action::Keys("[data-command='grid.fill-handle-series-dialog']", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='fill-series'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("a downward drag chooses columns for a square range",
+                "__dnaProbe().dialog.fields['series.axis'] === 'columns' && __dnaProbe().stamp.model === 0")),
+            Action::Keys("dialog-cancel", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dialog='fill-series']"),
+            Check::Attr("[data-cell=B2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D3]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D4]", "aria-selected", "false"),
+            Check::Js("Escape keeps the seed selection and the workbook",
+                "__dnaProbe().active.slice(2).join(',') === '2,2' && __dnaProbe().stamp.model === 0"),
         ],
     },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
@@ -6830,7 +6895,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const FILL_HANDLE_FORMAT: usize = DIALOGS - 1;
+const FILL_HANDLE_SERIES_CANCEL: usize = DIALOGS - 1;
+const FILL_HANDLE_SERIES_DIALOG: usize = FILL_HANDLE_SERIES_CANCEL - 1;
+const FILL_HANDLE_FORMAT: usize = FILL_HANDLE_SERIES_DIALOG - 1;
 const FILL_HANDLE_RIGHT: usize = FILL_HANDLE_FORMAT - 1;
 const BORDER_OVERWRITE_ALERT: usize = FILL_HANDLE_RIGHT - 1;
 const BORDER_COPY: usize = BORDER_OVERWRITE_ALERT - 1;
@@ -8164,6 +8231,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-fill-handle-format",
         start: FILL_HANDLE_FORMAT,
+        end: FILL_HANDLE_SERIES_DIALOG,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-series-dialog",
+        start: FILL_HANDLE_SERIES_DIALOG,
+        end: FILL_HANDLE_SERIES_CANCEL,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-series-cancel",
+        start: FILL_HANDLE_SERIES_CANCEL,
         end: DIALOGS,
         core: 1,
         setup: &[],

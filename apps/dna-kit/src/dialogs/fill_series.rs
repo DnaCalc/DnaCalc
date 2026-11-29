@@ -1,6 +1,6 @@
 //! Classic's Fill Series dialog submits one authored change for the selected cells.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
 use crate::{Live, Session};
 use calc_skin::grid::Area;
 use calc_skin::{FillSeriesKind, FillSeriesOptions, ModelChange, SeriesDateUnit};
@@ -41,6 +41,23 @@ fn target(session: Session) -> Result<Target, String> {
         return Err("Select one rectangular range for the series.".into());
     }
     Ok(target)
+}
+
+/// Open the same dialog over the seed and destination of a Fill Handle drag.
+pub fn open_for_fill_handle(session: Session, expanded: Area, down: bool) -> Result<(), String> {
+    dialog::open_with_target(session, &FAMILY, || {
+        let mut target = target(session)?;
+        let selection = target.areas[0].area().ok_or("Select a valid worksheet range.")?;
+        let area = expanded.area().ok_or("Choose a valid area to fill.")?;
+        if area.intersection(selection) != Some(selection) {
+            return Err("The fill area must include the selected seed cells.".into());
+        }
+        target.areas[0] = expanded;
+        Ok(target)
+    })?;
+    let axis = if down { "columns" } else { "rows" };
+    dialog::change(session, AXIS, Value::Choice(Some(axis.into())));
+    Ok(())
 }
 
 fn spec(_: &Target) -> Spec {
