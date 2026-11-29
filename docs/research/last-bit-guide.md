@@ -294,6 +294,17 @@ into the function's research folder when it lands.
   GAMMA (8 of 10 bank-miss inputs differ at EXP(f ln x)), WEIBULL and POISSON are this leaf. Method
   worth reusing: for a rare-miss leaf, print the low bits of the exact extended intermediate for
   every miss before building any model.
+- **log1p next to 2^-52 (dc-j9k.222, PMT/PPMT/IPMT).** Probing with rows where two candidate models
+  *differ* (the other rows prove nothing) located the regime in minutes: scan u = f * 2^-52 over f,
+  ask Excel through 40 PMT rows per f, keep the rows where the stored-`2 + u` and extended-`2 + u`
+  forms disagree, and count which one Excel follows. Then a per-f offset read-back on the logarithm
+  (40 of 40 for one unique ulp offset at every f) showed that where both models coincide *both* can
+  be wrong: Excel's quotient `u / (2 + u)` is stored rounding toward zero for 0.5005 T < u <= T and
+  -1.0005 T < u < -0.5005 T (T = 2^-52), to nearest for T < u < 1.0005 T, and the stored sum applies
+  elsewhere (7,950 of 7,950 rows over 53 f values, 600 of 600 at u = T for each of PMT, PPMT, IPMT).
+  The edges 1.0005 = 1 + 2^-11 are bracketed between 1.0004 and 1.001, not found. Lesson: after a
+  two-model scan, re-ask with the winner and list every f that still fails; the coincidence zones hid
+  a third behaviour here.
 
 ## Reviews
 

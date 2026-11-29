@@ -1224,3 +1224,22 @@ fn dc_j9k_633_hypgeomdist_coercion_and_sweep_clusters() {
         );
     }
 }
+
+/// dc-j9k.653 follow-up (review nr3): GAMMA.INV shares CHISQ.INV.RT's Halley route below
+/// `2*alpha < 2^1000`; with p = 1e-12 and alpha = 2.5e10 the density at Goldstein's start is
+/// normal, so Halley exhausts to `#NUM!` as CHISQ.INV.RT does at p = 1 - 1e-12, df = 5e10.
+/// (Excel unread for GAMMA.INV here: probe in rv9/RUN-ON-WINDOWS.txt.) Controls keep their values.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_inv_huge_alpha_runs_halley_like_chisq_inv_rt() {
+    let hex = |v: f64| serde_json::json!(format!("{:#018x}", v.to_bits()));
+    for (p, alpha, expected) in [
+        (1e-12, 2.5e10, "error:Num"),
+        (0.3, 2.5e10, "0x42274a077592a303"),
+        (0.999999, 2.5e10, "0x42274a3a66bba333"),
+        (0.5, 1e12, "0x427d1c8fa6a7c7ac"),
+    ] {
+        let args = [hex(p), hex(alpha), hex(2.0)];
+        assert_eq!(witness_call::calculate("GAMMA.INV", &args, None, None, true), expected, "p={p} alpha={alpha}");
+    }
+}
