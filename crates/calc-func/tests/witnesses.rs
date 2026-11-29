@@ -1178,3 +1178,49 @@ fn dc_j9k_627_hypgeom_dist_2_to_4_ulp_cluster() {
         );
     }
 }
+
+/// Excel 16.0.20625.20108 (cb30, dc-j9k.633): `HYPGEOMDIST` 2..4 ULP logical-coercion cluster
+/// (Sweep 00001955 C04, plus C01 24 ULP and C02 68 ULP) matches Excel at 0 ULP.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_633_hypgeomdist_coercion_and_sweep_clusters() {
+    use serde_json::json;
+    for (args, expected) in [
+        // Sweep 00001955 C04 (dc-j9k.633: false -> 0, q = 1 - p vs (N - n)/N, was -2 ULP)
+        (
+            vec![
+                json!(false),
+                json!("0x4056000000000000"),
+                json!("0x3ff0000000000000"),
+                json!("0x405b400000000000"),
+            ],
+            "0x3fc8a919d5b98a95",
+        ),
+        // Sweep 00001955 C01 (was -24 ULP)
+        (
+            vec![
+                json!("0x4000000000000000"),
+                json!("0x4010000000000000"),
+                json!("0x4059000000000000"),
+                json!("0x41dfffffffbfffef"),
+            ],
+            "0x3d0d00ffd4b88227",
+        ),
+        // Sweep 00001955 C02 (was +68 ULP)
+        (
+            vec![
+                json!("0x4000000000000000"),
+                json!("0x4059000000000000"),
+                json!("0x411d76cc00000000"),
+                json!("0x4133a8b400000000"),
+            ],
+            "0x3c60a528354a0c81",
+        ),
+    ] {
+        assert_eq!(
+            witness_call::calculate("HYPGEOMDIST", &args, None, None, true),
+            expected,
+            "HYPGEOMDIST({args:?})"
+        );
+    }
+}
