@@ -1,7 +1,7 @@
 //! Bounded workbook search and atomic literal replacement, shared by host clients.
-use crate::value::{CellKey, GridArea};
+use crate::value::{CellKey, GridArea, SheetId};
 use crate::{CellEdit, CellInput, HostState, ProjectedCell, ProjectionRequest};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Where to look for matching cells.
@@ -227,8 +227,49 @@ pub fn entry_text(input: Option<&CellInput>) -> String {
 pub fn find(
     host: &HostState,
     options: &SearchOptions,
-    mut text_for: impl FnMut(&ProjectedCell) -> String,
+    text_for: impl FnMut(&ProjectedCell) -> String,
 ) -> Result<SearchMatches, String> {
+    let (candidates, partial) = candidate_cells(host, options, |sheet| {
+        if options.formulas {
+            host.input_cells(sheet)
+                .into_iter()
+                .map(GridArea::cell)
+                .collect()
+        } else {
+            host.occupied_areas(sheet)
+        }
+    })?;
+    match_cells(host, options, candidates, partial, text_for)
+}
+
+/// Search legacy note text, including notes attached to otherwise empty cells.
+pub fn find_notes(host: &HostState, options: &SearchOptions) -> Result<SearchMatches, String> {
+    let definitions = host.model().definitions();
+    let mut texts = BTreeMap::new();
+    let (candidates, partial) = candidate_cells(host, options, |sheet| {
+        definitions
+            .review_notes(sheet)
+            .iter()
+            .filter(|note| {
+                !note.compatibility
+                    && !note.source.as_ref().is_some_and(|source| source.threaded())
+            })
+            .map(|note| {
+                texts.insert(note.at, note.text.as_str());
+                GridArea::cell(note.at)
+            })
+            .collect()
+    })?;
+    match_cells(host, options, candidates, partial, |cell| {
+        texts.get(&cell.at()).copied().unwrap_or_default().to_owned()
+    })
+}
+
+fn candidate_cells(
+    host: &HostState,
+    options: &SearchOptions,
+    mut areas_for_sheet: impl FnMut(SheetId) -> Vec<GridArea>,
+) -> Result<(Vec<CellKey>, bool), String> {
     if options.areas.len() > 1024 {
         return Err("Search supports at most1024 selection areas".into());
     }
@@ -247,14 +288,7 @@ pub fn find(
             continue;
         }
         let mut cells = BTreeSet::new();
-        let areas = if options.formulas {
-            host.input_cells(entry.id())
-                .into_iter()
-                .map(GridArea::cell)
-                .collect()
-        } else {
-            host.occupied_areas(entry.id())
-        };
+        let areas = areas_for_sheet(entry.id());
         let areas = areas.into_iter().flat_map(|area| {
             if options.scope != SearchScope::Selection {
                 return vec![area];
@@ -313,6 +347,16 @@ pub fn find(
             break 'sheets;
         }
     }
+    Ok((candidates, partial))
+}
+
+fn match_cells(
+    host: &HostState,
+    options: &SearchOptions,
+    candidates: Vec<CellKey>,
+    mut partial: bool,
+    mut text_for: impl FnMut(&ProjectedCell) -> String,
+) -> Result<SearchMatches, String> {
     let page = crate::project(host, &ProjectionRequest { cells: candidates })
         .map_err(|e| e.to_string())?;
     let (mut rows, mut scanned, mut characters) = (Vec::new(), 0usize, 0usize);

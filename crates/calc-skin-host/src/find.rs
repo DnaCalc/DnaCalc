@@ -27,9 +27,6 @@ fn search(state: &State, scope: &FindScope, options: &FindOptions) -> Result<Sea
     if areas.iter().any(|area| area.sheet() != sheet) {
         return Err(invalid("Search the selection on one worksheet"));
     }
-    if options.look_in == FindLookIn::Notes {
-        return Err(unavailable(OWNER, "Find: Look in Notes"));
-    }
     let several = areas.len() > 1 || areas.first().is_some_and(|area| area.first() != area.last());
     Ok(SearchOptions {
         sheet,
@@ -50,10 +47,15 @@ fn search(state: &State, scope: &FindScope, options: &FindOptions) -> Result<Sea
 pub(crate) fn find(state: &State, scope: &FindScope, options: &FindOptions) -> Result<FindMatches, Refusal> {
     let host = state.session.host();
     let search = search(state, scope, options)?;
-    let values = options.look_in == FindLookIn::Values;
-    let found = calc_host::search::find(host, &search, |projected| {
-        if values { crate::query::show_cell(state, projected).text } else { entry_text(projected.input()) }
-    })
+    let found = match options.look_in {
+        FindLookIn::Notes => calc_host::search::find_notes(host, &search),
+        FindLookIn::Values => calc_host::search::find(host, &search, |projected| {
+            crate::query::show_cell(state, projected).text
+        }),
+        FindLookIn::Formulas => calc_host::search::find(host, &search, |projected| {
+            entry_text(projected.input())
+        }),
+    }
     .map_err(|reason| Refusal::Excel { reason })?;
     let mut cells: Vec<FindMatch> = found
         .rows

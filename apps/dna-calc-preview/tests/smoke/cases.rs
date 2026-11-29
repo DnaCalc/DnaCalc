@@ -3882,10 +3882,31 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=A4]", ""),
         ],
     },
+    Case {
+        name: "Classic Find lists text from a workbook note",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/dc_5sr/features.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "features.xlsx")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Js("the workbook is open", "(window.findNotesStamp = __dnaProbe().stamp) !== null")),
+            Action::Keys("grid", "\u{e009}f\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='find.look-in']", "notes"),
+            Action::Into("[data-field='find.what']", "a comm?nt"),
+            Action::Click("[data-field='find.all']"),
+            Action::Wait(Check::Text("dialog-message", "1 cell(s) found")),
+            Action::Click("[data-dnacalc='find-result']"),
+        ],
+        checks: &[
+            Check::Count("[data-dnacalc='find-result']", 1),
+            Check::Value("name-box", "A1"),
+            Check::Js("the note search leaves the workbook revision intact", "__dnaProbe().stamp.model === window.findNotesStamp.model"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 27;
+const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 const CORNER_CYCLE: usize = DIALOGS - 1;
 const ADD_SELECTION: usize = CORNER_CYCLE - 2;
@@ -4630,6 +4651,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "dialog-fill-series-autofill",
         start: DIALOGS + 26,
         end: DIALOGS + 27,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-find-notes",
+        start: DIALOGS + 27,
+        end: PREVIEW_CASES.len(),
         core: 1,
         setup: &[],
     },

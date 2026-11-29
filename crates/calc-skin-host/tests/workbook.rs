@@ -3662,10 +3662,8 @@ fn find_lists_matches_in_search_order_and_replace_rewrites_entries_in_one_edit()
     let column = FindScope { sheet, areas: vec![Area(key(1, 1), key(2, 1))] };
     assert_eq!(cells(find(&column, options("total")).unwrap()), ["$A$1", "$A$2"]);
     assert!(find(&cell, options("absent")).unwrap().cells.is_empty());
-    assert!(matches!(
-        find(&cell, FindOptions { look_in: FindLookIn::Notes, ..options("total") }),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
-    ));
+    assert!(find(&cell, FindOptions { look_in: FindLookIn::Notes, ..options("total") })
+        .unwrap().cells.is_empty(), "Notes skips matching cell entries");
 
     let inputs = || {
         let window = ask(&operator, query::Cells { interest: Interest::Area(Area(key(1, 1), key(5, 4))) });
@@ -3702,6 +3700,55 @@ fn find_lists_matches_in_search_order_and_replace_rewrites_entries_in_one_edit()
     stale.base = Some(Revision(0));
     assert!(matches!(operator.commit(stale), Err(Refusal::Conflict { .. })));
     assert_eq!(inputs(), ["sum", "Total cost", "=LEN(\"total\")", "subtotal", "other"]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
+    use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
+
+    let (host, sheet) = workbook();
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    for (at, text, threaded) in [
+        (key(4, 2), "North budget", false),
+        (key(3, 5), "north BUDGET", false),
+        (key(2, 2), "North budget", true),
+    ] {
+        let receipt = host.with_session(SelectionCause::Open, |session| {
+            session.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
+                at: at.cell().unwrap(),
+                revision: session.host().revision().get(),
+                action: ReviewAction::Create {
+                    parent: None,
+                    threaded,
+                    author: "Scratch author".into(),
+                    text: text.into(),
+                    timestamp: "2026-11-29T00:00:00Z".into(),
+                },
+            }))
+        });
+        assert!(receipt.accepted(), "{receipt:?}");
+    }
+    let operator = port(&host);
+    operator.commit(batch(1, vec![enter(key(1, 1), "North budget")])).unwrap();
+    let search = |areas, order, match_case, text: &str| {
+        ask(&operator, query::FindIn {
+            scope: FindScope { sheet, areas },
+            options: FindOptions {
+                text: text.into(),
+                within: FindWithin::Sheet,
+                order,
+                look_in: FindLookIn::Notes,
+                match_case,
+                entire_cell: true,
+            },
+        }).cells.into_iter().map(|found| found.at).collect::<Vec<_>>()
+    };
+    let one_cell = vec![Area(key(1, 1), key(1, 1))];
+    assert_eq!(search(one_cell.clone(), FindOrder::ByRows, false, "North*b?dget"), [key(3, 5), key(4, 2)]);
+    assert_eq!(search(one_cell.clone(), FindOrder::ByColumns, false, "North*b?dget"), [key(4, 2), key(3, 5)]);
+    assert_eq!(search(one_cell, FindOrder::ByRows, true, "North budget"), [key(4, 2)]);
+    assert_eq!(search(vec![Area(key(1, 1), key(4, 2))], FindOrder::ByRows, false, "North budget"), [key(4, 2)]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
