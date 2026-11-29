@@ -246,6 +246,7 @@ struct PointConfig {
     columns: u32,
     origin: Rc<dyn Fn() -> (u32, u32)>,
     enabled: Option<Signal<bool>>,
+    picked: Option<Rc<dyn Fn()>>,
 }
 
 /// The reference point mode last wrote: where it is in the text, and the cells it spans.
@@ -984,6 +985,7 @@ impl FormulaAssist {
             columns,
             origin: Rc::new(origin),
             enabled: None,
+            picked: None,
         }));
     }
 
@@ -992,17 +994,19 @@ impl FormulaAssist {
         self.enable_point_mode(calc_func::value::MAX_ROWS, calc_func::value::MAX_COLUMNS, origin);
     }
 
-    /// Let the worksheet owner decide when its formula editor is in Point mode.
+    /// Let the worksheet owner enable reference picking and respond to the first accepted pick.
     pub fn enable_worksheet_pointing_while(
         self,
         origin: impl Fn() -> (u32, u32) + 'static,
         enabled: Signal<bool>,
+        picked: impl Fn() + 'static,
     ) {
         self.point().set_value(Some(PointConfig {
             rows: calc_func::value::MAX_ROWS,
             columns: calc_func::value::MAX_COLUMNS,
             origin: Rc::new(origin),
             enabled: Some(enabled),
+            picked: Some(Rc::new(picked)),
         }));
         Effect::new(move |_| {
             if !enabled.get() {
@@ -1077,7 +1081,7 @@ impl FormulaAssist {
         );
         let anchor = if ev.shift_key() { anchor } else { moved };
         ev.prevent_default();
-        self.point_to(&text, Pointing { span, anchor, cursor: moved, shape }, false);
+        self.point_to(&config, &text, Pointing { span, anchor, cursor: moved, shape }, false);
         true
     }
 
@@ -1128,12 +1132,15 @@ impl FormulaAssist {
             }
             None => return false,
         };
-        self.point_to(&text, Pointing { span, anchor, cursor: cell, shape }, prepend_comma);
+        self.point_to(&config, &text, Pointing { span, anchor, cursor: cell, shape }, prepend_comma);
         true
     }
 
     /// Writes a worksheet reference and remembers its editable extent.
-    fn point_to(self, text: &str, point: Pointing, prepend_comma: bool) {
+    fn point_to(self, config: &PointConfig, text: &str, point: Pointing, prepend_comma: bool) {
+        if let Some(picked) = config.picked.as_ref() {
+            picked();
+        }
         let (top, left, bottom, right) = point.bounds();
         let address = crate::display::address;
         let reference = match point.shape {

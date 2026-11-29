@@ -4608,6 +4608,53 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("navigation leaves the merge edit revision fixed", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    Case {
+        name: "Classic a heading starts Point from a formula being entered",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Keys("grid", "=SUM("),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Click("[aria-label='Worksheet'] thead tr th:nth-child(2)"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A:A")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::CtrlClick("[data-cell=C5]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A:A,C5")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "F2"),
+            Check::Value("formula-bar", ""),
+            Check::Js("the pointing and Escape leave revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic an arrow starts Point from an operator in a formula being entered",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Keys("grid", "=SUM("),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e014}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(G2")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e008}\u{e014}\u{e000}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(G2:H2")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "F2"),
+            Check::Value("formula-bar", ""),
+            Check::Js("the pointing and Escape leave revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5535,7 +5582,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const MERGED_ARROWS_VERTICAL: usize = DIALOGS - 1;
+const POINT_ENTER_KEYS: usize = DIALOGS - 1;
+const POINT_ENTER_HEADING: usize = POINT_ENTER_KEYS - 1;
+const MERGED_ARROWS_VERTICAL: usize = POINT_ENTER_HEADING - 1;
 const MERGED_ARROWS_HORIZONTAL: usize = MERGED_ARROWS_VERTICAL - 1;
 const AXIS_RESIZE_CANCEL: usize = MERGED_ARROWS_HORIZONTAL - 1;
 const HEADING_ROWS: usize = AXIS_RESIZE_CANCEL - 1;
@@ -6570,6 +6619,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-merged-arrows-vertical",
         start: MERGED_ARROWS_VERTICAL,
+        end: POINT_ENTER_HEADING,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-enter-point",
+        start: POINT_ENTER_HEADING,
         end: DIALOGS,
         core: 1,
         setup: &[],

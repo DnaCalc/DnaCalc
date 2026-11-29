@@ -1096,7 +1096,12 @@ fn InlineCellEditor(
     assist.record_bound_edits();
     assist.enable_worksheet_pointing_while(
         move || session.edit().map_or((1, 1), |draft| (draft.at.2, draft.at.3)),
-        Signal::derive(move || session.mode() == InputMode::Point),
+        Signal::derive(move || can_point(session.mode())),
+        move || {
+            if session.mode() == InputMode::Enter {
+                session.start_pointing_from_entry();
+            }
+        },
     );
     mounted_editor.set_value(Some(assist));
     on_cleanup(move || {
@@ -1161,6 +1166,10 @@ fn targets_divider(target: Option<leptos::web_sys::EventTarget>) -> bool {
         .is_some_and(|target| target.closest(".dna-axis-divider").ok().flatten().is_some())
 }
 
+fn can_point(mode: InputMode) -> bool {
+    matches!(mode, InputMode::Enter | InputMode::Point)
+}
+
 fn point_gesture(event: &leptos::ev::PointerEvent) -> PointClick {
     if event.ctrl_key() || event.meta_key() {
         PointClick::Append
@@ -1178,13 +1187,17 @@ fn heading_point_down(
     event: leptos::ev::PointerEvent,
     band: PointBand,
 ) {
-    if session.mode() != InputMode::Point || event.button() != 0
+    let mode = session.mode();
+    if !can_point(mode) || event.button() != 0
         || event.pointer_type() != "mouse" || targets_divider(event.target())
     {
         return;
     }
-    event.prevent_default();
-    drag.set(edit.get_value().is_some_and(|editor| editor.point_band(band, point_gesture(&event))));
+    let picked = edit.get_value().is_some_and(|editor| editor.point_band(band, point_gesture(&event)));
+    drag.set(picked);
+    if picked || mode == InputMode::Point {
+        event.prevent_default();
+    }
 }
 
 fn heading_point_enter(
@@ -1523,13 +1536,15 @@ fn worksheet(
                                         return;
                                     }
                                     let mode = session.mode();
-                                    if editable && mode == InputMode::Point {
-                                        event.prevent_default();
-                                        pointing_drag.set(false);
-                                        if let Some(editor) = mounted_editor.get_value() {
-                                            pointing_drag.set(editor.point_click(row, column, point_gesture(&event)));
+                                    if editable && can_point(mode) {
+                                        let picked = mounted_editor.get_value().is_some_and(|editor| {
+                                            editor.point_click(row, column, point_gesture(&event))
+                                        });
+                                        pointing_drag.set(picked);
+                                        if picked || mode == InputMode::Point {
+                                            event.prevent_default();
+                                            return;
                                         }
-                                        return;
                                     }
                                     if mode != InputMode::Ready {
                                         return;
