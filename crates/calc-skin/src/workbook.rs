@@ -944,11 +944,13 @@ pub enum FillDirection {
     Left,
 }
 
-/// Pattern selected from the Fill Handle menu.
+/// Pattern or content choice selected from the Fill Handle menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FillHandleChoice {
     Copy,
     Series,
+    FormatsOnly,
+    WithoutFormatting,
 }
 
 /// Options from Classic's Fill Series dialog.

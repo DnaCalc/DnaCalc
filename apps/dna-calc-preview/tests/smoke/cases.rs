@@ -5842,6 +5842,67 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Fill Series writes one edit after Undo", "__dnaProbe().stamp.model === 5"),
         ],
     },
+    Case {
+        name: "Classic right-drag Fill Handle separates formatting from cell entries",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B5]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "10"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "10")),
+            Action::Click("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", "b"),
+            Action::Wait(Check::Rendered("[data-cell=B2].dna-font-bold", true)),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "14"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "14")),
+            Action::Click("[data-cell=B4]"),
+            Action::Into("formula-bar", "99"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "99")),
+            Action::Click("[data-cell=B4]"),
+            Action::KeyChord("\u{e009}", "i"),
+            Action::Wait(Check::Rendered("[data-cell=B4].dna-font-italic", true)),
+            Action::Click("[data-cell=B5]"),
+            Action::Into("formula-bar", "100"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B5]", "100")),
+            Action::Drag("[data-cell=B2]", "[data-cell=B3]"),
+            Action::Wait(Check::Rendered("[data-cell=B3] [data-dnacalc='fill-handle']", true)),
+            Action::RightDrag("fill-handle", "[data-cell=B5]"),
+            Action::Wait(Check::Rendered("[data-command='grid.fill-handle-formats']", true)),
+            Action::Click("[data-command='grid.fill-handle-formats']"),
+            Action::Wait(Check::Rendered("[data-cell=B4].dna-font-bold", true)),
+            Action::Wait(Check::Rendered("[data-cell=B4].dna-font-italic", false)),
+            Action::Wait(Check::Text("[data-cell=B4]", "99")),
+            Action::Wait(Check::Text("[data-cell=B5]", "100")),
+            Action::Wait(Check::Js("the format-only choice writes one edit", "__dnaProbe().stamp.model === 7")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Rendered("[data-cell=B4].dna-font-italic", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=B3]"),
+            Action::Wait(Check::Rendered("[data-cell=B3] [data-dnacalc='fill-handle']", true)),
+            Action::RightDrag("fill-handle", "[data-cell=B5]"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-copy']")),
+            Action::Keys("[data-command='grid.fill-handle-copy']", "\u{e013}"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-without-formats']")),
+            Action::Keys("[data-command='grid.fill-handle-without-formats']", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "18")),
+            Action::Wait(Check::Text("[data-cell=B5]", "22")),
+            Action::Wait(Check::Rendered("[data-cell=B4].dna-font-italic", true)),
+            Action::Wait(Check::Rendered("[data-cell=B4].dna-font-bold", false)),
+            Action::Wait(Check::Js("the fill writes one edit", "__dnaProbe().stamp.model === 9")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "10"),
+            Check::Text("[data-cell=B3]", "14"),
+            Check::Text("[data-cell=B4]", "99"),
+            Check::Text("[data-cell=B5]", "100"),
+            Check::Rendered("[data-cell=B4].dna-font-italic", true),
+            Check::Js("both choices undo independently", "__dnaProbe().stamp.model === 10"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6769,7 +6830,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const FILL_HANDLE_RIGHT: usize = DIALOGS - 1;
+const FILL_HANDLE_FORMAT: usize = DIALOGS - 1;
+const FILL_HANDLE_RIGHT: usize = FILL_HANDLE_FORMAT - 1;
 const BORDER_OVERWRITE_ALERT: usize = FILL_HANDLE_RIGHT - 1;
 const BORDER_COPY: usize = BORDER_OVERWRITE_ALERT - 1;
 const BORDER_MOVE: usize = BORDER_COPY - 1;
@@ -8095,6 +8157,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-fill-handle-right",
         start: FILL_HANDLE_RIGHT,
+        end: FILL_HANDLE_FORMAT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-format",
+        start: FILL_HANDLE_FORMAT,
         end: DIALOGS,
         core: 1,
         setup: &[],

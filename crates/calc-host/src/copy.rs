@@ -229,6 +229,18 @@ pub(crate) enum FillSeriesModifier {
 }
 
 #[derive(Clone, Copy)]
+pub(crate) struct FillMode {
+    pub(crate) paste: PasteMode,
+    pub(crate) modifier: FillSeriesModifier,
+}
+
+impl Default for FillMode {
+    fn default() -> Self {
+        Self { paste: PasteMode::All, modifier: FillSeriesModifier::Default }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct FillSeries {
     down: bool,
     modifier: FillSeriesModifier,
@@ -419,26 +431,26 @@ impl CopySnapshot {
         down: bool,
         series: bool,
     ) -> Result<Vec<CellEdit>, CopyRefusal> {
-        self.fill_edits_with_modifier(host, to, down, series, FillSeriesModifier::Default)
+        self.fill_edits_with_mode(host, to, down, series, FillMode::default())
     }
 
-    pub(crate) fn fill_edits_with_modifier(
+    pub(crate) fn fill_edits_with_mode(
         &self,
         host: &HostState,
         to: GridArea,
         down: bool,
         series: bool,
-        modifier: FillSeriesModifier,
+        mode: FillMode,
     ) -> Result<Vec<CellEdit>, CopyRefusal> {
-        check_destination(host, to, PasteMode::All)?;
+        check_destination(host, to, mode.paste.base())?;
         copy_edits_from(
             host,
             self.from,
             to,
             false,
             Some(self),
-            PasteMode::All,
-            series.then_some(FillSeries { down, modifier }),
+            mode.paste,
+            series.then_some(FillSeries { down, modifier: mode.modifier }),
             true,
             false,
             true,

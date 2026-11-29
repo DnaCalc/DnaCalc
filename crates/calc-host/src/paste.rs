@@ -1,6 +1,6 @@
 //! Paste preparation and revision-bound plans. Preview tokens belong to the transport;
 //! only the host can construct a plan and the host checks its revision when applying it.
-use crate::copy::FillSeriesModifier;
+use crate::copy::{FillMode, FillSeriesModifier};
 use crate::value::{CellKey, CoreRef, GridArea, WorksheetErrorCode};
 use crate::{
     CellEdit, CellInput, CopyRefusal, CopySnapshot, FiniteNumber, HostState, PasteMode,
@@ -426,7 +426,7 @@ pub fn prepare_paste_oriented(
     mode: PasteMode,
     transpose: bool,
 ) -> Result<PastePlan, String> {
-    prepare_paste_plan(host, source, to, mode, transpose, FillSeriesModifier::Default)
+    prepare_paste_plan(host, source, to, mode, transpose, FillMode::default())
 }
 
 /// Prepare a Fill Handle drag, with the default copy or series behavior inverted by Control.
@@ -439,10 +439,11 @@ pub fn prepare_fill_handle(
 ) -> Result<PastePlan, String> {
     let source = PasteSource::Fill { from, down, series: true };
     let modifier = if invert_series { FillSeriesModifier::Invert } else { FillSeriesModifier::Default };
-    prepare_paste_plan(host, source, to, PasteMode::All, false, modifier)
+    let mode = FillMode { modifier, ..FillMode::default() };
+    prepare_paste_plan(host, source, to, PasteMode::All, false, mode)
 }
 
-/// Prepare the Copy Cells or Fill Series choice using the normal Fill Handle planner.
+/// Prepare an explicit menu choice through the normal Fill Handle planner.
 pub fn prepare_fill_handle_choice(
     host: &HostState,
     from: GridArea,
@@ -450,10 +451,15 @@ pub fn prepare_fill_handle_choice(
     down: bool,
     choice: FillHandleChoice,
 ) -> Result<PastePlan, String> {
-    let series = choice == FillHandleChoice::Series;
+    let default = FillMode::default();
+    let (series, mode) = match choice {
+        FillHandleChoice::Copy => (false, default),
+        FillHandleChoice::Series => (true, FillMode { modifier: FillSeriesModifier::Force, ..default }),
+        FillHandleChoice::FormatsOnly => (false, FillMode { paste: PasteMode::Formats, ..default }),
+        FillHandleChoice::WithoutFormatting => (true, FillMode { paste: PasteMode::Formulas, ..default }),
+    };
     let source = PasteSource::Fill { from, down, series };
-    let modifier = if series { FillSeriesModifier::Force } else { FillSeriesModifier::Default };
-    prepare_paste_plan(host, source, to, PasteMode::All, false, modifier)
+    prepare_paste_plan(host, source, to, mode.paste, false, mode)
 }
 
 fn prepare_paste_plan(
@@ -462,7 +468,7 @@ fn prepare_paste_plan(
     to: GridArea,
     mode: PasteMode,
     transpose: bool,
-    fill_modifier: FillSeriesModifier,
+    fill_mode: FillMode,
 ) -> Result<PastePlan, String> {
     let flash = matches!(&source, PasteSource::FlashFill);
     let mode = match &source {
@@ -508,7 +514,7 @@ fn prepare_paste_plan(
         PasteSource::Fill { from, down, series } => {
             let snapshot = crate::CopySnapshot::capture(host, from).map_err(|e| e.to_string())?;
             let edits = snapshot
-                .fill_edits_with_modifier(host, to, down, series, fill_modifier)
+                .fill_edits_with_mode(host, to, down, series, fill_mode)
                 .map_err(|e| e.to_string())?;
             (edits, to)
         }

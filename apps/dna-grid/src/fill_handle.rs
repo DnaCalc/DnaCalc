@@ -2,7 +2,10 @@
 
 use calc_skin::{DeleteShift, FillHandleChoice, InsertShift, ModelChange, Stamp, grid::{Area, Key, Sheet}};
 use dna_kit::{InputMode, Invocation, Seam, Session, ViewCommand, commands::CommandId};
-use leptos::{ev::{MouseEvent, PointerEvent}, prelude::*, wasm_bindgen::JsCast, web_sys::{Element, HtmlElement}};
+use leptos::{
+    ev::{MouseEvent, PointerEvent}, leptos_dom::helpers::request_animation_frame, prelude::*,
+    wasm_bindgen::JsCast, web_sys::{Element, HtmlElement},
+};
 
 #[derive(Clone, Copy)]
 struct Drag {
@@ -43,8 +46,12 @@ struct Menu {
 struct FillMenu(RwSignal<Option<Menu>>);
 
 const MENU_COMPONENT: &str = "fill-handle-menu";
-const COPY: &str = "grid.fill-handle-copy";
-const SERIES: &str = "grid.fill-handle-series";
+const MENU_ITEMS: [(FillHandleChoice, &str, &str); 4] = [
+    (FillHandleChoice::Copy, "grid.fill-handle-copy", "Copy Cells"),
+    (FillHandleChoice::Series, "grid.fill-handle-series", "Fill Series"),
+    (FillHandleChoice::FormatsOnly, "grid.fill-handle-formats", "Fill Formatting Only"),
+    (FillHandleChoice::WithoutFormatting, "grid.fill-handle-without-formats", "Fill Without Formatting"),
+];
 
 fn source(session: Session) -> Option<Area> {
     match super::selected_areas(session).as_slice() {
@@ -310,52 +317,66 @@ fn choose(session: Session, choice: FillHandleChoice) -> Result<(), String> {
     })
 }
 
+fn focus_item(command: &str) {
+    if let Some(button) = document().query_selector(&format!("[data-command='{command}']")).ok().flatten()
+        .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+    {
+        let _ = button.focus();
+    }
+}
+
 pub(super) fn menu_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
-    vec![
-        ViewCommand::new(view, COPY, "Copy Cells", &[], move |_| choose(session, FillHandleChoice::Copy))
-            .when("mode:ready && writable"),
-        ViewCommand::new(view, SERIES, "Fill Series", &[], move |_| choose(session, FillHandleChoice::Series))
-            .when("mode:ready && writable"),
-        ViewCommand::new(view, "grid.apply-fill-choice", "Apply Fill Choice", &["Enter", "Space"], move |_| {
-            let current = document().active_element().and_then(|node| node.get_attribute("data-command"));
-            match current.as_deref() {
-                Some(COPY) => choose(session, FillHandleChoice::Copy),
-                Some(SERIES) => choose(session, FillHandleChoice::Series),
-                _ => Ok(()),
-            }
-        }).when("mode:ready && writable").in_component(MENU_COMPONENT),
-        ViewCommand::new(view, "grid.focus-fill-choice", "Move Between Fill Choices", &["ArrowDown", "ArrowUp"], move |_| {
-            if session.local::<FillMenu>().0.get_untracked().is_none() {
-                return Ok(());
-            }
-            let current = document().active_element().and_then(|node| node.get_attribute("data-command"));
-            let next = if current.as_deref() == Some(COPY) { SERIES } else { COPY };
-            if let Some(button) = document().query_selector(&format!("[data-command='{next}']")).ok().flatten()
-                .and_then(|element| element.dyn_into::<HtmlElement>().ok())
-            {
-                let _ = button.focus();
+    let mut commands: Vec<_> = MENU_ITEMS.into_iter().map(|(choice, command, label)| {
+        ViewCommand::new(view, command, label, &[], move |_| choose(session, choice))
+            .when("mode:ready && writable")
+    }).collect();
+    commands.push(ViewCommand::new(view, "grid.apply-fill-choice", "Apply Fill Choice", &["Enter", "Space"], move |_| {
+        let current = document().active_element().and_then(|node| node.get_attribute("data-command"));
+        if let Some((choice, _, _)) = MENU_ITEMS.iter()
+            .find(|(_, command, _)| current.as_deref() == Some(*command))
+        {
+            choose(session, *choice)
+        } else {
+            Ok(())
+        }
+    }).when("mode:ready && writable").in_component(MENU_COMPONENT));
+    commands.extend([
+        ("grid.focus-fill-choice", "Next Fill Choice", "ArrowDown", 1),
+        ("grid.previous-fill-choice", "Previous Fill Choice", "ArrowUp", MENU_ITEMS.len() - 1),
+    ].map(|(id, label, key, step)| {
+        ViewCommand::new(view, id, label, &[key], move |_| {
+            if session.local::<FillMenu>().0.get_untracked().is_some() {
+                let current = document().active_element()
+                    .and_then(|node| node.get_attribute("data-command"));
+                let next = MENU_ITEMS.iter().position(|(_, command, _)| current.as_deref() == Some(*command))
+                    .map_or(0, |index| (index + step) % MENU_ITEMS.len());
+                focus_item(MENU_ITEMS[next].1);
             }
             Ok(())
-        }).when("mode:ready").in_component(MENU_COMPONENT),
-    ]
+        }).when("mode:ready").in_component(MENU_COMPONENT)
+    }));
+    commands
 }
 
 pub(super) fn menu(session: Session) -> impl IntoView {
-    let first = NodeRef::<leptos::html::Button>::new();
+    let menu = session.local::<FillMenu>().0;
     Effect::new(move |_| {
-        if let Some(button) = first.get() { let _ = button.focus(); }
+        if menu.get().is_some() {
+            request_animation_frame(move || {
+                if menu.try_get_untracked().flatten().is_some() { focus_item(MENU_ITEMS[0].1); }
+            });
+        }
     });
-    move || session.local::<FillMenu>().0.get().map(|menu| {
-        let invoke = move |command| { let _ = session.command(command); };
+    move || menu.get().map(|menu| {
         view! {
             <div class="dna-fill-menu" role="menu" aria-label="Fill Handle"
                 data-dnacalc=MENU_COMPONENT data-dna-key-component=MENU_COMPONENT
-                style:left=format!("clamp(0px, {}px, max(0px, calc(100vw - 12rem)))", menu.x)
-                style:top=format!("clamp(0px, {}px, max(0px, calc(100vh - 5rem)))", menu.y)>
-                <button type="button" role="menuitem" data-command=COPY node_ref=first
-                    on:click=move |_| invoke(COPY)>"Copy Cells"</button>
-                <button type="button" role="menuitem" data-command=SERIES
-                    on:click=move |_| invoke(SERIES)>"Fill Series"</button>
+                style:left=format!("clamp(0px, {}px, max(0px, calc(100vw - 13rem)))", menu.x)
+                style:top=format!("clamp(0px, {}px, max(0px, calc(100vh - 10rem)))", menu.y)>
+                {MENU_ITEMS.into_iter().map(|(_, command, label)| view! {
+                    <button type="button" role="menuitem" data-command=command
+                        on:click=move |_| { let _ = session.command(command); }>{label}</button>
+                }).collect_view()}
             </div>
         }
     })
