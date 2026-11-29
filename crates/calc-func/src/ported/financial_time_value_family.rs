@@ -803,7 +803,7 @@ fn end_payment_quotient(
     }
     let log_growth = alnrel(periodic_rate);
     let em = crate::ported::excel_numeric::excel_expm1_spilled(-excel_x87_mul(periods, log_growth));
-    if em == 0.0 || !em.is_finite() {
+    if em.abs() < f64::MIN_POSITIVE || !em.is_finite() {
         return None;
     }
     let quotient = excel_underflow_to_zero(discounted_balance(present_value, future_value, em));
@@ -966,27 +966,37 @@ pub fn ppmt(
     future_value: f64,
     timing: PaymentTiming,
 ) -> Result<f64, FinancialError> {
-    let payment = pmt(periodic_rate, periods, present_value, future_value, timing)?;
-    // IPMT's checks (period range, rate) and its zero-rate case apply to PPMT too.
-    let interest = ipmt(
+    validate_finite(&[
         periodic_rate,
         period_index,
         periods,
         present_value,
         future_value,
-        timing,
-    )?;
-    if periodic_rate == 0.0
-        || (period_index <= 1.0 && matches!(timing, PaymentTiming::BeginningOfPeriod))
-    {
-        return Ok(payment - interest);
+    ])?;
+    if periods == 0.0 || period_index < 1.0 || period_index - 1.0 >= periods {
+        return Err(FinancialError::Num);
     }
-    // dc-j9k.12: payments at the end of a period take Excel's own pieces: the principal is
-    // RN(RN(RN(q - fv) * u) * rate) with u = exp(-(m * L)), not a payment less interest.
+    if periodic_rate == 0.0 {
+        return pmt(periodic_rate, periods, present_value, future_value, timing);
+    }
+    if 1.0 + periodic_rate <= 0.0 {
+        return Err(FinancialError::Num);
+    }
+    if matches!(timing, PaymentTiming::BeginningOfPeriod)
+        && excel_x87_add(1.0, excel_x87_recip(periodic_rate)) == 0.0
+    {
+        return Err(FinancialError::Num);
+    }
+    if period_index <= 1.0 && matches!(timing, PaymentTiming::BeginningOfPeriod) {
+        return pmt(periodic_rate, periods, present_value, future_value, timing);
+    }
+    // dc-j9k.12 / dc-j9k.607: payments take Excel's own pieces directly from the stored
+    // quotient (`RN(RN(quotient * u) * rate)` with `u = exp(-(m * L))`), without requiring
+    // PMT or IPMT (`quotient * rate`) to remain finite first.
     // Catalogue oracle, bank and fresh Excel rows: 138 of 138 with fv 0, 25 of 27 with fv.
     // For positive beginning payments the same stored component takes the
-    // reciprocal coefficient already shared by PMT/IPMT. R35's576 independent
-    // end/beginning pairs distinguish that finish; all1152 fresh public calls match.
+    // reciprocal coefficient already shared by PMT/IPMT. R35's 576 independent
+    // end/beginning pairs distinguish that finish; all 1152 fresh public calls match.
     if let Some((log_growth, quotient)) =
         end_payment_quotient(periodic_rate, periods, present_value, future_value)
     {
@@ -1006,6 +1016,16 @@ pub fn ppmt(
             Err(FinancialError::Num)
         };
     }
+    let payment = pmt(periodic_rate, periods, present_value, future_value, timing)?;
+    // IPMT's checks (period range, rate) and its zero-rate case apply to PPMT too.
+    let _ = ipmt(
+        periodic_rate,
+        period_index,
+        periods,
+        present_value,
+        future_value,
+        timing,
+    )?;
     // Excel does not subtract the interest from the payment, which cancels when the interest
     // is nearly the whole payment (dc-j9k: PPMT(0.1809,1,375,57755.66,635.76) is -8.79e-24 in
     // Excel, and payment - interest gave noise of order 1e-12). The principal is the payment

@@ -947,3 +947,31 @@ fn pv_subnormal_growth_factor_returns_div0() {
         );
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.607): PPMT computes the discounted principal directly from the
+/// stored quotient without requiring PMT or IPMT to stay finite (`quotient * rate` may
+/// overflow even while `(quotient * exp(-m * L)) * rate` underflows to `0`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ppmt_large_rate_uses_direct_principal_without_pmt_overflow() {
+    for (rate, per, nper, pv) in [
+        ("0x7feffffffffffffd", "0x4059500000000000", "0x5490000000000000", "0x5730000000000000"),
+        ("0x7fefffffffffffff", "0x4059500000000000", "0x5490000000000000", "0x5730000000000000"),
+        ("0x7fefffffffffffff", "0x4159500000000000", "0x5490000000000000", "0x5730000000000000"),
+        ("0x7fafffffffffffff", "0x4059500000000000", "0x5490000000000000", "0x5730000000000000"),
+        ("0x7fefffffffffffff", "0x5069500000000000", "0x5490000000000000", "0x5730000000000000"),
+        ("0x7fefffffffffffff", "0x4059500000000000", "0x5490000000000000", "0x57b0000000000000"),
+    ] {
+        let args = [
+            serde_json::json!(rate),
+            serde_json::json!(per),
+            serde_json::json!(nper),
+            serde_json::json!(pv),
+        ];
+        assert_eq!(
+            witness_call::calculate("PPMT", &args, None, None, true),
+            "0x0000000000000000",
+            "{rate} {per} {nper} {pv}"
+        );
+    }
+}
