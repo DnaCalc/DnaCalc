@@ -3614,6 +3614,36 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo restores the previous format", "__dnaProbe().stamp.model === 4"),
         ],
     },
+    Case {
+        name: "Classic Ctrl+Delete removes text to the end of the current editor line",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "A"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "A")),
+            Action::Into("[data-cell=B2] textarea", "Alpha beta gamma"),
+            Action::Keys("[data-cell=B2] textarea", "\u{e00a}\u{e007}\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "Alpha beta gamma\n")),
+            Action::Keys("[data-cell=B2] textarea", "Tail"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "Alpha beta gamma\nTail")),
+            Action::Wait(Check::Js(
+                "position the editing caret after Alpha",
+                r#"(() => {
+                    const field = document.activeElement;
+                    if (!field.matches('[data-cell=B2] textarea')) return false;
+                    field.setSelectionRange(5, 5);
+                    return field.selectionStart === 5 && field.selectionEnd === 5;
+                })()"#,
+            )),
+            Action::Keys("[data-cell=B2] textarea", "\u{e009}\u{e017}\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "Alpha\nTail")),
+            Action::Keys("[data-cell=B2] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", ""),
+            Check::Js("the edit was never committed", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4542,7 +4572,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const WRAP_KEY_TIP: usize = DIALOGS - 1;
+const DELETE_LINE_END: usize = DIALOGS - 1;
+const WRAP_KEY_TIP: usize = DELETE_LINE_END - 1;
 const WRAPPED_WORD: usize = WRAP_KEY_TIP - 1;
 const DOUBLE_CLICK_CARET: usize = WRAPPED_WORD - 1;
 const WRAPPED_DISPLAY: usize = DOUBLE_CLICK_CARET - 1;
@@ -5305,6 +5336,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-wrap-key-tip",
         start: WRAP_KEY_TIP,
+        end: DELETE_LINE_END,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-delete-line-end",
+        start: DELETE_LINE_END,
         end: DIALOGS,
         core: 1,
         setup: &[],

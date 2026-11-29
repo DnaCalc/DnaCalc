@@ -748,6 +748,23 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("editing && writable")
         .in_editor(),
+        ViewCommand::new(view, "grid.delete-line-end", "Delete to end of line", &["Ctrl+Delete"], move |_| {
+            session.transform_draft(|text, start, end| {
+                let end = if start == end {
+                    end + text.encode_utf16().skip(end).take_while(|&unit| unit != u16::from(b'\n')).count()
+                } else {
+                    end
+                };
+                if start == end {
+                    return None;
+                }
+                let (text, caret) = calc_skin::editor::replace_text(text, start, end, "");
+                Some((text, caret, caret))
+            });
+            Ok(())
+        })
+        .when("editing && writable")
+        .in_editor(),
         ViewCommand::new(view, "grid.repeat-number-format", "Repeat the last number format", &["F4"], move |_| {
             let Some(current) = session.stamp() else {
                 return Ok(());

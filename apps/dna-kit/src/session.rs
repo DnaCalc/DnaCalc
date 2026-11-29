@@ -1412,7 +1412,8 @@ impl Session {
             }
             Focus::Editor
                 if !input.alt
-                    && (matches!(input.key.as_str(), "Backspace" | "Delete")
+                    && (input.key == "Backspace"
+                        || (input.key == "Delete" && !input.ctrl)
                         || ((input.ctrl || input.meta)
                             && matches!(input.key.as_str(), "c" | "C" | "v" | "V" | "x" | "X"))) =>
             {
