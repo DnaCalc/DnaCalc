@@ -5494,6 +5494,43 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the series authors one revision", "__dnaProbe().stamp.model === 2"),
         ],
     },
+    Case {
+        name: "Classic dragging the Fill Handle inward clears only the tail and keeps its format",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B4]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "10"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "10")),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "20"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "20")),
+            Action::Click("[data-cell=B4]"),
+            Action::Into("formula-bar", "30"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "30")),
+            Action::Click("[data-cell=B4]"),
+            Action::KeyChord("\u{e009}", "b"),
+            Action::Wait(Check::Rendered("[data-cell=B4].dna-font-bold", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=B4]"),
+            Action::Wait(Check::Attr("[data-cell=B4]", "aria-selected", "true")),
+            Action::Drag("fill-handle", "[data-cell=B3]"),
+            Action::Wait(Check::Text("[data-cell=B4]", "")),
+            Action::Wait(Check::Rendered("[data-cell=B4].dna-font-bold", true)),
+            Action::Wait(Check::Attr("[data-cell=B3]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=B4]", "aria-selected", "false")),
+            Action::Wait(Check::Js("one clear authors one revision", "__dnaProbe().stamp.model === 5")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Value("name-box", "B2"),
+            Check::Text("[data-cell=B2]", "10"),
+            Check::Text("[data-cell=B3]", "20"),
+            Check::Text("[data-cell=B4]", "30"),
+            Check::Rendered("[data-cell=B4].dna-font-bold", true),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6421,7 +6458,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const FILL_HANDLE_CTRL_SERIES: usize = DIALOGS - 1;
+const FILL_HANDLE_INWARD: usize = DIALOGS - 1;
+const FILL_HANDLE_CTRL_SERIES: usize = FILL_HANDLE_INWARD - 1;
 const FILL_HANDLE_CTRL_COPY: usize = FILL_HANDLE_CTRL_SERIES - 1;
 const POINT_DATA_EDGE_CELL: usize = FILL_HANDLE_CTRL_COPY - 1;
 const POINT_DATA_EDGE_BAR: usize = POINT_DATA_EDGE_CELL - 1;
@@ -7683,6 +7721,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-fill-handle-ctrl-series",
         start: FILL_HANDLE_CTRL_SERIES,
+        end: FILL_HANDLE_INWARD,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-inward",
+        start: FILL_HANDLE_INWARD,
         end: DIALOGS,
         core: 1,
         setup: &[],

@@ -1939,8 +1939,12 @@ fn worksheet(
                             >
                                 {entry}
                                 {move || (fill_corner.get() == Some(key)).then(|| fill_handle::handle(session))}
-                                {move || fill_preview.get().filter(|target| contains_cell(&[*target], key)).map(|_| {
-                                    view! { <span class="dna-fill-preview" data-dnacalc="fill-preview" aria-hidden="true"></span> }
+                                {move || fill_preview.get().filter(|target| contains_cell(&[target.area()], key)).map(|target| {
+                                    let (class, marker) = match target {
+                                        fill_handle::FillTarget::Extend(_) => ("dna-fill-preview", "fill-preview"),
+                                        fill_handle::FillTarget::Clear(_) => ("dna-fill-clear-preview", "fill-clear-preview"),
+                                    };
+                                    view! { <span class=class data-dnacalc=marker aria-hidden="true"></span> }
                                 })}
                                 {move || (inline_edit.get() == Some(key)).then(|| {
                                     view! { <InlineCellEditor session=session mounted_editor=mounted_editor/> }.into_any()
