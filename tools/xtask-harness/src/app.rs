@@ -2716,7 +2716,22 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 ],
             }],
         })).map(|_| ()),
-        Action::Click(name) => act_click(app, session, name),
+        Action::Click(name) => match act_click(app, session, name) {
+            // A Classic group can reach its first worksheet cell while the worker is loading it.
+            // Wait for the actual rendered cell before issuing another WebDriver click.
+            Err(reason) if app.key == "classic-preview" && name.starts_with("[data-cell=")
+                && reason.contains("no such element") =>
+            {
+                let started = Instant::now();
+                if let Some(error) = wait_for(app, session, &Check::Rendered(name, true), settle()) {
+                    return Err(format!("{reason}; {error}"));
+                }
+                println!("{} SMOKE waited for {name} to render ({:.0} ms)",
+                    app.label, started.elapsed().as_secs_f64() * 1000.0);
+                act_click(app, session, name)
+            }
+            result => result,
+        },
         Action::CtrlClick(name) | Action::ShiftClick(name) => {
             let modifier = if matches!(action, Action::CtrlClick(_)) { "\u{E009}" } else { "\u{E008}" };
             if renderer::cell_rect(app, session, name)?.is_some() {
