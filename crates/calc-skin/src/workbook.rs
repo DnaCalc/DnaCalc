@@ -820,9 +820,23 @@ pub enum ModelChange {
         extent: Area,
     },
     /// Cut the selected rectangle to another rectangle of the same size on its worksheet.
-    MoveRange { from: Area, to: Area },
+    MoveRange {
+        from: Area,
+        to: Area,
+        #[serde(default = "alert_before_overwriting_default")]
+        alert_before_overwriting: bool,
+    },
     /// Copy a worksheet rectangle and translate its relative references.
-    CopyRange { from: Area, to: Area },
+    CopyRange {
+        from: Area,
+        to: Area,
+        #[serde(default = "alert_before_overwriting_default")]
+        alert_before_overwriting: bool,
+    },
+}
+
+fn alert_before_overwriting_default() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

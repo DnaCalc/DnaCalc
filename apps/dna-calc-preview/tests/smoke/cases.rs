@@ -5745,6 +5745,54 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("one Undo reverts the copied range", "__dnaProbe().stamp.model === 7"),
         ],
     },
+    Case {
+        name: "Classic border dragging honors the personal cell overwrite alert setting",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=D2]", true)),
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "overwrite"),
+            Action::Wait(Check::Rendered("[data-command='grid.overwrite-alerts-off']", true)),
+            Action::Click("[data-command='grid.overwrite-alerts-off']"),
+            Action::Wait(Check::Js("the personal preference is stored",
+                "localStorage.getItem('dnacalc.classic.alert-before-overwriting') === 'off'")),
+            Action::Reload,
+            Action::Wait(Check::Rendered("[data-cell=D2]", true)),
+            Action::Wait(Check::Js("the preference edit kept workbook revision zero",
+                "__dnaProbe().stamp.model === 0 && localStorage.getItem('dnacalc.classic.alert-before-overwriting') === 'off'")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "10"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "10")),
+            Action::Click("[data-cell=D2]"),
+            Action::Into("formula-bar", "99"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D2]", "99")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::DragSelectionToCell(2, "D", false, false),
+            Action::Wait(Check::Text("[data-cell=D2]", "10")),
+            Action::Wait(Check::Absent("[data-dnacalc=seam-review]")),
+            Action::Wait(Check::Js("one edit replaced the occupied cell", "__dnaProbe().stamp.model === 3")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=D2]", "99")),
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "overwrite"),
+            Action::Wait(Check::Rendered("[data-command='grid.overwrite-alerts-on']", true)),
+            Action::Click("[data-command='grid.overwrite-alerts-on']"),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::DragSelectionToCell(2, "D", false, false),
+            Action::Wait(Check::TextContains("seam-review", "Replace 1 occupied destination cell")),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=seam-review]"),
+            Check::Text("[data-cell=B2]", "10"),
+            Check::Text("[data-cell=D2]", "99"),
+            Check::Js("the preview made no edit after Undo and the default is restored",
+                "__dnaProbe().stamp.model === 4 && localStorage.getItem('dnacalc.classic.alert-before-overwriting') === null"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6672,7 +6720,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const BORDER_COPY: usize = DIALOGS - 1;
+const BORDER_OVERWRITE_ALERT: usize = DIALOGS - 1;
+const BORDER_COPY: usize = BORDER_OVERWRITE_ALERT - 1;
 const BORDER_MOVE: usize = BORDER_COPY - 1;
 const BORDER_DATA_EDGE: usize = BORDER_MOVE - 1;
 const FILL_HANDLE_SHIFT: usize = BORDER_DATA_EDGE - 1;
@@ -7982,6 +8031,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-border-copy",
         start: BORDER_COPY,
+        end: BORDER_OVERWRITE_ALERT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-border-overwrite-alert",
+        start: BORDER_OVERWRITE_ALERT,
         end: DIALOGS,
         core: 1,
         setup: &[],

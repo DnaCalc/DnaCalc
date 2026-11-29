@@ -542,9 +542,10 @@ pub(crate) fn prepare(
                             let (moving, paste) = plan_spill_move(state, *anchor, *from, *to)?;
                             (moving, paste, Some((*from, *to)))
                         }
-                        ModelChange::MoveRange { from, to } | ModelChange::CopyRange { from, to } => {
+                        ModelChange::MoveRange { from, to, alert_before_overwriting }
+                        | ModelChange::CopyRange { from, to, alert_before_overwriting } => {
                             let (source, paste, occupied) = plan_range_transfer(state, *from, *to, cutting)?;
-                            if occupied > 0 {
+                            if *alert_before_overwriting && occupied > 0 {
                                 let noun = if occupied == 1 { "cell" } else { "cells" };
                                 warnings.push(format!("Replace {occupied} occupied destination {noun}?"));
                             }

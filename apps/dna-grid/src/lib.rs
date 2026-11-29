@@ -836,6 +836,16 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             range_drag::commit(session, invocation, true)
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.overwrite-alerts-on", "Turn On Cell Overwrite Alerts", &[], move |_| {
+            range_drag::set_overwrite_alert(session, true);
+            Ok(())
+        })
+        .when("mode:ready"),
+        ViewCommand::new(view, "grid.overwrite-alerts-off", "Turn Off Cell Overwrite Alerts", &[], move |_| {
+            range_drag::set_overwrite_alert(session, false);
+            Ok(())
+        })
+        .when("mode:ready"),
         select_bands("grid.select-rows", "Select entire rows", "Shift+Space", true),
         select_bands("grid.select-columns", "Select entire columns", "Ctrl+Space", false),
         ViewCommand::new(view, "grid.select-heading", "Select Worksheet from Header", &[], move |invocation| {
