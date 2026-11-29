@@ -1107,10 +1107,11 @@ fn InlineCellEditor(
     assist.record_bound_edits();
     assist.enable_worksheet_pointing_while(
         move || session.edit().map_or((1, 1), |draft| (draft.at.2, draft.at.3)),
-        Signal::derive(move || can_point(session.mode())),
+        Signal::derive(move || matches!(session.mode(), InputMode::Enter | InputMode::Point)),
+        Signal::derive(move || session.mode().editing()),
         move || {
-            if session.mode() == InputMode::Enter {
-                session.start_pointing_from_entry();
+            if matches!(session.mode(), InputMode::Enter | InputMode::Edit) {
+                session.start_pointing_from_draft();
             }
         },
     );
@@ -1192,10 +1193,6 @@ fn targets_divider(target: Option<leptos::web_sys::EventTarget>) -> bool {
         .is_some_and(|target| target.closest(".dna-axis-divider").ok().flatten().is_some())
 }
 
-fn can_point(mode: InputMode) -> bool {
-    matches!(mode, InputMode::Enter | InputMode::Point)
-}
-
 fn point_gesture(event: &leptos::ev::PointerEvent) -> PointClick {
     if event.ctrl_key() || event.meta_key() {
         PointClick::Append
@@ -1214,7 +1211,7 @@ fn heading_point_down(
     band: PointBand,
 ) {
     let mode = session.mode();
-    if !can_point(mode) || event.button() != 0
+    if !mode.editing() || event.button() != 0
         || event.pointer_type() != "mouse" || targets_divider(event.target())
     {
         return;
@@ -1609,7 +1606,7 @@ fn worksheet(
                                         return;
                                     }
                                     let mode = session.mode();
-                                    if editable && can_point(mode) {
+                                    if editable && mode.editing() {
                                         let picked = mounted_editor.get_value().is_some_and(|editor| {
                                             editor.point_click(row, column, point_gesture(&event))
                                         });

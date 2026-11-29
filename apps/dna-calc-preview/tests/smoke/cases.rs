@@ -4763,6 +4763,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             })()"#),
         ],
     },
+    Case {
+        name: "Classic Edit keeps arrow caret motion and starts Point when a heading is picked",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "=SUM("),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e012}"),
+            Action::Wait(Check::Js("Left moves the caret inside the draft", "document.activeElement.selectionStart === 4")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e014}"),
+            Action::Wait(Check::Js("Right returns the caret to the end", "document.activeElement.selectionStart === 5")),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Wait(Check::Value("formula-bar", "=SUM(")),
+            Action::Click("[aria-label='Worksheet'] thead tr th:nth-child(2)"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A:A")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "F2"),
+            Check::Value("formula-bar", ""),
+            Check::Js("the point draft and its cancellation leave revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5690,7 +5719,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const ZOOM_ROW_RESIZE: usize = DIALOGS - 1;
+const EDIT_POINT: usize = DIALOGS - 1;
+const ZOOM_ROW_RESIZE: usize = EDIT_POINT - 1;
 const ZOOM_COL_RESIZE: usize = ZOOM_ROW_RESIZE - 1;
 const HEADING_DRAG_ROWS: usize = ZOOM_COL_RESIZE - 1;
 const HEADING_DRAG_COLUMNS: usize = HEADING_DRAG_ROWS - 1;
@@ -6759,6 +6789,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-zoom-row-resize",
         start: ZOOM_ROW_RESIZE,
+        end: EDIT_POINT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-edit-point",
+        start: EDIT_POINT,
         end: DIALOGS,
         core: 1,
         setup: &[],

@@ -752,9 +752,9 @@ impl Session {
         self.update(Client::toggle_point_mode);
     }
 
-    /// Takes an accepted reference pick into Point while the formula is being entered.
-    pub fn start_pointing_from_entry(self) {
-        self.update(Client::start_pointing_from_entry);
+    /// Takes an accepted reference pick in a formula draft into Point.
+    pub fn start_pointing_from_draft(self) {
+        self.update(Client::start_pointing_from_draft);
     }
 
     /// Rewrite the draft at the editor's UTF-16 selection, or at its end when invoked without an editor.

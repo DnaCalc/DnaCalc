@@ -788,12 +788,14 @@ impl Client {
         Some(evaluated.selection)
     }
 
-    /// Takes a reference pick in a formula entry into Point without committing the draft.
-    pub fn start_pointing_from_entry(&mut self) -> Changes {
+    /// Takes a reference pick in an edited formula into Point without committing the draft.
+    pub fn start_pointing_from_draft(&mut self) -> Changes {
         let Some(edit) = self.edit.as_mut() else {
             return Changes::default();
         };
-        if edit.mode != InputMode::Enter || !edit.text.trim_start().starts_with('=') {
+        if !matches!(edit.mode, InputMode::Enter | InputMode::Edit)
+            || !edit.text.trim_start().starts_with('=')
+        {
             return Changes::default();
         }
         edit.mode = InputMode::Point;

@@ -245,7 +245,8 @@ struct PointConfig {
     rows: u32,
     columns: u32,
     origin: Rc<dyn Fn() -> (u32, u32)>,
-    enabled: Option<Signal<bool>>,
+    keyboard_enabled: Option<Signal<bool>>,
+    pointer_enabled: Option<Signal<bool>>,
     picked: Option<Rc<dyn Fn()>>,
 }
 
@@ -984,7 +985,8 @@ impl FormulaAssist {
             rows,
             columns,
             origin: Rc::new(origin),
-            enabled: None,
+            keyboard_enabled: None,
+            pointer_enabled: None,
             picked: None,
         }));
     }
@@ -998,18 +1000,20 @@ impl FormulaAssist {
     pub fn enable_worksheet_pointing_while(
         self,
         origin: impl Fn() -> (u32, u32) + 'static,
-        enabled: Signal<bool>,
+        keyboard_enabled: Signal<bool>,
+        pointer_enabled: Signal<bool>,
         picked: impl Fn() + 'static,
     ) {
         self.point().set_value(Some(PointConfig {
             rows: calc_func::value::MAX_ROWS,
             columns: calc_func::value::MAX_COLUMNS,
             origin: Rc::new(origin),
-            enabled: Some(enabled),
+            keyboard_enabled: Some(keyboard_enabled),
+            pointer_enabled: Some(pointer_enabled),
             picked: Some(Rc::new(picked)),
         }));
         Effect::new(move |_| {
-            if !enabled.get() {
+            if !keyboard_enabled.get() {
                 self.pointing().set(None);
             }
         });
@@ -1034,7 +1038,7 @@ impl FormulaAssist {
 
     fn pointing_at(self, config: &PointConfig, start: usize, end: usize) -> Option<Pointing> {
         self.pointing().get_untracked().filter(|p| {
-            config.enabled.is_none() || (start == end && end == p.span.end())
+            config.keyboard_enabled.is_none() || (start == end && end == p.span.end())
         })
     }
 
@@ -1054,14 +1058,14 @@ impl FormulaAssist {
         let Some(config) = self.point().try_get_value().flatten() else {
             return false;
         };
-        if config.enabled.is_some_and(|enabled| !enabled.get_untracked()) {
+        if config.keyboard_enabled.is_some_and(|enabled| !enabled.get_untracked()) {
             return false;
         }
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
         let (anchor, cursor, span, shape) = match self.pointing_at(&config, start, end) {
             Some(p) => (p.anchor, p.cursor, p.span, p.shape),
-            None if (config.enabled.is_some() || self.point_armed().get_untracked())
+            None if (config.keyboard_enabled.is_some() || self.point_armed().get_untracked())
                 && !ev.shift_key()
                 && expects_reference(&text, start, end) =>
             {
@@ -1106,7 +1110,7 @@ impl FormulaAssist {
         let Some(config) = self.point().try_get_value().flatten() else {
             return false;
         };
-        if config.enabled.is_some_and(|enabled| !enabled.get_untracked()) {
+        if config.pointer_enabled.is_some_and(|enabled| !enabled.get_untracked()) {
             return false;
         }
         let focused = leptos::prelude::document()
