@@ -463,6 +463,13 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let sab = load(stirling_error(F::store(&F::add(&la, &lb, CW), CW)));
     let bc = st(F::sub(&st(F::add(&sa, &sb, CW)), &sab, CW));
     let u = load(exp_with::<F>(-F::store(&bc, CW), CW));
+    // Excel 16.0.20625 (dc-j9k.567 / dc-iqqk2): when the pre-E0 product `t * u * summ`
+    // underflows into the binary64 subnormal range (`< DBL_MIN`, i.e. CDF < `E0 * DBL_MIN`),
+    // Excel flushes it to 0.0 before scaling by E0 = 2/sqrt(pi).
+    let raw = F::store(&F::mul(&F::mul(&t, &u, CW), &summ, CW), CW);
+    if raw.is_subnormal() {
+        return 0.0;
+    }
     F::store(&F::mul(&F::mul(&F::mul(&e0, &t, CW), &u, CW), &summ, CW), CW)
 }
 
