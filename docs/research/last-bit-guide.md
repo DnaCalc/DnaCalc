@@ -145,6 +145,20 @@ finished hypothesis, never a training signal.
     `5..32ulp` `F.TEST` rows (`dc-j9k.641`), both `dc-j9k.333`/`.332` rows, `38/75` `F.TEST`/`FTEST`
     sweep rows (`17/75 -> 55/75`, max `8u -> 2u`), and `F.TEST` full bank `+1 / -0` (`2924 -> 2925/2927`,
     worst `2u -> 1u`; `cb29`).
+30. **Solve `DBL_MIN` flush boundaries for unexposed internal parameters, and test C `*=` with a
+    separated tail sum.** `HYPGEOM.DIST(s, n, k, N, FALSE)` matched `(BINOM.DIST(s, k, n/N) /
+    BINOM.DIST(n, N, n/N)) * BINOM.DIST(n-s, N-k, n/N)` at `s == 0` and `s == n` while diverging by up to
+    `1,032` ULP in the interior (`dc-j9k.48`, `dc-j9k.626`). Sweeping `N` with fixed ratios `s/N, n/N, k/N`
+    exposed a sharp `O(100)`-ULP regime step (`N = 4892 -> 4896` at `p = 1/2`), where solving
+    `B(n; N, P) == DBL_MIN` across `p = 1/4, 1/3, 1/2, 2/3` read out the exact internal saddle-point
+    probability `P = max(s, n - s) / N`, `q = 1 - P`, flushing subnormal leaves and falling back to
+    `P = n / N` when `BINOM.DIST(n, N, P, FALSE) == 0.0` (`20/20` orbit discriminators for `(a / c) * b`).
+    In `HYPGEOM.DIST(..., TRUE)`, scanning `s = 0..70` showed `±100`-ULP jumps tracking `PMF(s)`'s noise
+    up to the mean `s * N <= n * k` and `1 - PMF(s + 1) * ...` above it; keeping `st` separate from `1.0`
+    (`pmf * (1 + st)`) and evaluating the C compound assignment `w *= (num) / (den)` (RHS quotient rounded
+    before multiplying `w`) took `54/61 -> 61/61` on the scan, `22/22` on interior CDF rows, and both full
+    witness banks to `100%` exact (`HYPGEOM.DIST` `3,572 -> 4,033 / 4,033`, `HYPGEOMDIST` `2,950 -> 2,954 /
+    2,954`, `0` regressions; `dc-j9k.626`, `cb30`).
 
 ## Traps we fell into
 

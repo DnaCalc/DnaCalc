@@ -508,7 +508,9 @@ pub fn poisson_dist_kernel(x: f64, mean: f64, cumulative: bool) -> R {
 }
 
 /// The hypergeometric mass: `s` successes in a sample of `n` from `big_n` holding `k` successes,
-/// as `b(s; k, n/N) b(n - s; N - k, n/N) / b(n; N, n/N)`.
+/// as `(BINOM.DIST(s, k, p, FALSE) / BINOM.DIST(n, N, p, FALSE)) * BINOM.DIST(n - s, N - k, p, FALSE)`
+/// at `p = max(s, n - s) / N`, `q = 1 - p`, falling back to `p = n / N`, `q = 1 - p` when
+/// `BINOM.DIST(n, N, p, FALSE)` flushes below `DBL_MIN` to `0.0` (Excel 16.0.20625.20108, dc-j9k.626).
 fn hypergeom_mass(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
     if s < 0.0 || s > n || s > k || n - s > big_n - k {
         return 0.0;
@@ -520,55 +522,84 @@ fn hypergeom_mass(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
             0.0
         };
     }
-    let p = n / big_n;
-    let q = (big_n - n) / big_n;
-    let a = binom_mass(s, k, p, q);
-    let b = binom_mass(n - s, big_n - k, p, q);
-    let c = binom_mass(n, big_n, p, q);
+    let flush = |v: f64| if v.is_subnormal() { 0.0 } else { v };
+    let mut p = excel_x87_div(s.max(n - s), big_n);
+    let mut q = excel_x87_sub(1.0, p);
+    let mut c = flush(binom_mass(n, big_n, p, q));
+    if c == 0.0 {
+        p = excel_x87_div(n, big_n);
+        q = excel_x87_sub(1.0, p);
+        c = flush(binom_mass(n, big_n, p, q));
+        if c == 0.0 {
+            return 0.0;
+        }
+    }
+    let a = flush(binom_mass(s, k, p, q));
+    let b = flush(binom_mass(n - s, big_n - k, p, q));
     excel_x87_mul(excel_x87_div(a, c), b)
 }
 
-/// Terms the one-by-one cumulative sum may take before the ratio route replaces it. One mass costs
-/// about 1.5 microseconds (measured, release build, 2026-11-11: N = 2*10^6, s = N/2 took 1.54 s),
-/// so the limit is about 0.2 s per cell; no banked row has so large a count.
-const HYPGEOM_SUM_LIMIT: f64 = 131072.0;
-
-/// The cumulative for a count past `HYPGEOM_SUM_LIMIT`, in work proportional to the standard
-/// deviation instead of `s`: the tail from `s` by the mass ratio recurrence, away from the mode
-/// until the terms are below 1e-18 of the sum (they fall off like a Gaussian), as `1 - upper`
-/// when `s` is at or above the mode. Not bit-matched to the one-by-one sum, which this replaces
-/// only where that sum takes over 0.2 s a cell.
-fn hypergeom_cumulative_by_ratios(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
+/// Excel's cumulative hypergeometric distribution (`HYPGEOM.DIST(..., TRUE)`), measured on
+/// Excel 16.0.20625.20108 (dc-j9k.626, cb30):
+/// - At or below the mean (`s * N <= n * k`), steps downward from `s` with
+///   `w *= (i * (N - k - n + i)) / ((k - i + 1) * (n - i + 1))`, accumulating the tail `st += w`
+///   apart from `1.0` until convergence, and returns `hypergeom_mass(s, n, k, N) * (1 + st)`.
+/// - Above the mean (`s * N > n * k`), steps upward from `s + 1` with
+///   `w *= ((k - i) * (n - i)) / ((i + 1) * (N - k - n + i + 1))`, accumulating `st += w` until
+///   convergence, and returns `1 - hypergeom_mass(s + 1, n, k, N) * (1 + st)`.
+/// Because `ratio < 1` strictly on both sides of `n * k / N`, the loop converges in `O(sqrt(N))`
+/// steps (`<= ~2,000` even near `N = 2^31`).
+fn hypergeom_cumulative(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
     let lo = (n + k - big_n).max(0.0);
     let hi = n.min(k);
-    let mode = (((n + 1.0) * (k + 1.0)) / (big_n + 2.0)).floor();
-    let mut sum = 0.0;
-    if s >= mode {
-        let mut i = s + 1.0;
-        if i <= hi {
-            let mut m = hypergeom_mass(i, n, k, big_n);
-            while m > 0.0 {
-                sum += m;
-                if i >= hi || m < 1e-18 * sum {
-                    break;
-                }
-                m *= (k - i) * (n - i) / ((i + 1.0) * (big_n - k - n + i + 1.0));
-                i += 1.0;
-            }
-        }
-        return (1.0 - sum).max(0.0);
+    if s < lo {
+        return 0.0;
     }
-    let mut i = s;
-    let mut m = hypergeom_mass(i, n, k, big_n);
-    while m > 0.0 {
-        sum += m;
-        if i <= lo || m < 1e-18 * sum {
+    if (s as i128) * (big_n as i128) <= (n as i128) * (k as i128) {
+        let ps = hypergeom_mass(s, n, k, big_n);
+        if ps == 0.0 {
+            return 0.0;
+        }
+        let mut w = 1.0;
+        let mut st = 0.0;
+        let mut i = s;
+        while i > lo {
+            let ratio = excel_x87_div(
+                excel_x87_mul(i, big_n - k - n + i),
+                excel_x87_mul(k - i + 1.0, n - i + 1.0),
+            );
+            w = excel_x87_mul(w, ratio);
+            let prev = st;
+            st = excel_x87_add(st, w);
+            if st == prev {
+                break;
+            }
+            i -= 1.0;
+        }
+        return excel_x87_mul(ps, excel_x87_add(1.0, st)).min(1.0);
+    }
+    let s1 = s + 1.0;
+    let psp1 = hypergeom_mass(s1, n, k, big_n);
+    if psp1 == 0.0 {
+        return 1.0;
+    }
+    let mut w = 1.0;
+    let mut st = 0.0;
+    let mut i = s1;
+    while i < hi {
+        let ratio = excel_x87_div(
+            excel_x87_mul(k - i, n - i),
+            excel_x87_mul(i + 1.0, big_n - k - n + i + 1.0),
+        );
+        w = excel_x87_mul(w, ratio);
+        let prev = st;
+        st = excel_x87_add(st, w);
+        if st == prev {
             break;
         }
-        m *= i * (big_n - k - n + i) / ((k - i + 1.0) * (n - i + 1.0));
-        i -= 1.0;
+        i += 1.0;
     }
-    sum
+    excel_x87_sub(1.0, excel_x87_mul(psp1, excel_x87_add(1.0, st))).max(0.0)
 }
 
 /// `HYPGEOM.DIST(sample_s, number_sample, population_s, number_pop, cumulative)`.
@@ -606,16 +637,7 @@ pub fn hypergeom_dist_kernel(
     if s > n.min(k) || (s == n.min(k) && s > 0.0) {
         return Ok(1.0);
     }
-    if s + 1.0 > HYPGEOM_SUM_LIMIT {
-        return finite(hypergeom_cumulative_by_ratios(s, n, k, big_n));
-    }
-    let mut sum = 0.0;
-    let mut i = 0.0;
-    while i <= s {
-        sum += hypergeom_mass(i, n, k, big_n);
-        i += 1.0;
-    }
-    finite(sum.min(1.0))
+    finite(hypergeom_cumulative(s, n, k, big_n))
 }
 
 /// The negative binomial mass of `f` failures before the `s`-th success, with `n = s + f`: the
@@ -852,7 +874,7 @@ mod tests {
             let slow: f64 = (0..=(s as u64))
                 .map(|i| hypergeom_mass(i as f64, nn, k, bn))
                 .sum();
-            let fast = hypergeom_cumulative_by_ratios(s, nn, k, bn);
+            let fast = hypergeom_cumulative(s, nn, k, bn);
             assert!((slow.min(1.0) - fast).abs() < 1e-12, "{s} {nn} {k} {bn}: {slow} {fast}");
         }
     }
@@ -1111,5 +1133,42 @@ mod tests {
             ),
             0
         );
+    }
+
+    /// Excel 16.0.20625.20108 via Touchstone (dc-j9k.626, cb30): `HYPGEOM.DIST` / `HYPGEOMDIST`
+    /// evaluates `(BINOM.DIST(s, k, p, FALSE) / BINOM.DIST(n, N, p, FALSE)) * BINOM.DIST(n-s, N-k, p, FALSE)`
+    /// at `p = max(s, n - s) / N`, `q = 1 - p`, with each `BINOM.DIST` leaf flushing subnormals to
+    /// `0.0` and falling back to `p = n / N`, `q = 1 - p` when `BINOM.DIST(n, N, p, FALSE) == 0.0`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_626_hypergeom_saddle_point_and_fallback_match_excel() {
+        let rows: &[(&str, f64, f64, f64, f64, bool, u64)] = &[
+            // dc-j9k.626 representative (was +44 ULP under p = n / N).
+            ("dc-j9k.626", 4.0, 80.0, 1_837_295.0, 2_832_151.0, false, 0x39e4deef47be4cf7),
+            // Orbit triplet separating p = max(s, n - s) / N and (a / c) * b.
+            ("orbit-240", 240.0, 800.0, 300.0, 1000.0, false, 0x3fb19709a9b0298a),
+            ("orbit-60", 60.0, 200.0, 300.0, 1000.0, false, 0x3fb19709a9b0281c),
+            ("orbit-140", 140.0, 700.0, 200.0, 1000.0, false, 0x3fb19709a9b0285e),
+            // Exact DBL_MIN fallback boundary on c = BINOM.DIST(n, N, p, FALSE):
+            // at N = 4892, c > DBL_MIN keeps p = 1/4; at N = 4896, c flushes to 0 and falls back to p = 1/2.
+            ("c-above-dbl-min", 1223.0, 2446.0, 2446.0, 4892.0, false, 0x3f975bfc6f4d358e),
+            ("c-flushed-fallback", 1224.0, 2448.0, 2448.0, 4896.0, false, 0x3f97598b24011404),
+            // Numerator leaf underflow when c > DBL_MIN does not trigger fallback.
+            ("a-flushed-zero", 615.0, 2440.0, 2440.0, 4880.0, false, 0x0000000000000000),
+            ("a-above-dbl-min", 620.0, 2440.0, 2440.0, 4880.0, false, 0x0804ab1576f8102f),
+            // Cumulative outward ratio tail around the mean s * N <= n * k.
+            ("cdf-mean-60", 60.0, 200.0, 300.0, 1000.0, true, 0x3fe12fd02ab09627),
+            ("cdf-above-mean-61", 61.0, 200.0, 300.0, 1000.0, true, 0x3fe3587a7a73140a),
+            ("cdf-large-49999", 49999.0, 99999.0, 100000.0, 200000.0, true, 0x3fdffffffffffffe),
+        ];
+        for &(label, s, n, k, big_n, cum, exp) in rows {
+            let got = hypergeom_dist_kernel(s, n, k, big_n, cum)
+                .unwrap()
+                .to_bits();
+            assert_eq!(
+                got, exp,
+                "HYPGEOM.DIST({s}, {n}, {k}, {big_n}, {cum}) [{label}] got {got:#018x}, expected {exp:#018x}"
+            );
+        }
     }
 }
