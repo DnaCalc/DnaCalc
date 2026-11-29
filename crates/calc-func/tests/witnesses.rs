@@ -592,3 +592,117 @@ fn impower_flushes_subnormal_components_before_formatting() {
         assert_eq!(witness_call::calculate("IMPOWER", &args, None, None, true), expected, "{z} {n}");
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.628): TREND/LINEST/LOGEST/GROWTH accept ASCII spelled logicals
+/// ("TRUE"/"FALSE", case-insensitive) in their boolean flag positions via standard logical
+/// coercion, while rejecting other text with #VALUE!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn trend_and_linest_accept_spelled_logical_text_flags() {
+    let rep_args = [
+        serde_json::json!([["0xc068b4019b7b26f5"], ["0x408efe54ef0386b2"]]),
+        serde_json::json!([["0xc087da202a45c690"], ["0xc0631d9b21135968"]]),
+        serde_json::json!([["0xc0779745c863d088"], ["0xc08a4b4fd8f1fa2e"], ["0xc0502403ab12c588"]]),
+        serde_json::json!("FALSE"),
+    ];
+    let expected = r#"array:{"array":{"rows":3,"columns":1,"cells":[{"number":"3fe088145deb82ac"},{"number":"3ff26d086c4a0c04"},{"number":"3fb69f19662fffc1"}]}}"#;
+    assert_eq!(witness_call::calculate("TREND", &rep_args, None, None, true), expected);
+
+    let rep_lower = [rep_args[0].clone(), rep_args[1].clone(), rep_args[2].clone(), serde_json::json!("false")];
+    assert_eq!(witness_call::calculate("TREND", &rep_lower, None, None, true), expected);
+
+    let y = serde_json::json!([["0x4000000000000000"], ["0x4010000000000000"]]);
+    let x = serde_json::json!([["0x3ff0000000000000"], ["0x4000000000000000"]]);
+    assert_eq!(
+        witness_call::calculate("LINEST", &[y.clone(), x.clone(), serde_json::json!("TRUE")], None, None, true),
+        witness_call::calculate("LINEST", &[y.clone(), x.clone(), serde_json::json!(true)], None, None, true),
+    );
+    assert_eq!(
+        witness_call::calculate("LINEST", &[y.clone(), x.clone(), serde_json::json!("FALSE"), serde_json::json!("TRUE")], None, None, true),
+        witness_call::calculate("LINEST", &[y.clone(), x.clone(), serde_json::json!(false), serde_json::json!(true)], None, None, true),
+    );
+    assert_eq!(
+        witness_call::calculate("TREND", &[y.clone(), x.clone(), x.clone(), serde_json::json!("0")], None, None, true),
+        "error:Value",
+    );
+    assert_eq!(
+        witness_call::calculate("TREND", &[y, x.clone(), x, serde_json::json!("abc")], None, None, true),
+        "error:Value",
+    );
+}
+
+/// Excel 16.0.20625 (dc-j9k.646, dc-j9k.634): ACCRINT treats any non-zero numeric `calc_method`
+/// (including fractional values in (-1, 0) U (0, 1) such as 0.005, 0.5, -0.5) as TRUE, without
+/// truncating toward zero first.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_fractional_calc_method_is_true() {
+    let cases = [
+        // dc-j9k.646 representative (calc_method = 0.005, omitted basis)
+        (
+            vec![
+                serde_json::json!("0x40c3fa8000000000"),
+                serde_json::json!("0x40dbedc000000000"),
+                serde_json::json!("0x40cbbb8000000000"),
+                serde_json::json!("0x3fd44368231ae8d2"),
+                serde_json::json!("0x40bc7e3b0483f9f8"),
+                serde_json::json!("0x3ff0000000000000"),
+                serde_json::Value::Null,
+                serde_json::json!("0x3f747ae147ae147b"),
+            ],
+            "0x40d883a0d3576308",
+        ),
+        // dc-j9k.634 representative (calc_method = -0.5, basis = 0)
+        (
+            vec![
+                serde_json::json!("0x411f0b4000000000"),
+                serde_json::json!("0x4136660700000000"),
+                serde_json::json!("0x4131828d00000000"),
+                serde_json::json!("0x3fe6b4eb398d2e0c"),
+                serde_json::json!("0x411684ac8b72e79e"),
+                serde_json::json!("0x4010000000000000"),
+                serde_json::json!("0x0000000000000000"),
+                serde_json::json!("0xbfe0000000000000"),
+            ],
+            "0x41bb4bbc82fc273f",
+        ),
+        // seed 15493621199296574740 sweep-ACCRINT-00003 (calc_method = +0.5, basis = 3)
+        (
+            vec![
+                serde_json::json!("0x41308fe26afc0f6c"),
+                serde_json::json!("0x413c2f6f00000000"),
+                serde_json::json!("0x41364ce900000000"),
+                serde_json::json!("0x3fecf996585f68c1"),
+                serde_json::json!("0x4101e97315b7310e"),
+                serde_json::json!("0x3ff0000000000000"),
+                serde_json::json!("0x4008000000000000"),
+                serde_json::json!("0x3fe0000000000000"),
+            ],
+            "0x41a04c0951aa627b",
+        ),
+    ];
+    for (args, expected) in cases {
+        assert_eq!(witness_call::calculate("ACCRINT", &args, None, None, true), expected);
+    }
+}
+
+/// Excel 16.0.20625 (dc-j9k.620): ODDLYIELD with last_interest=60 (1900-02-29), quarterly,
+/// basis 3 matches Excel bit-exact after 20eb612e7 separated coupon counting from accrual dates.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn oddlyield_serial_60_quarterly_matches_excel() {
+    let args = [
+        serde_json::json!("0x40e347a000000000"),
+        serde_json::json!("0x40e624e000000000"),
+        serde_json::json!("0x404e000000000000"),
+        serde_json::json!("0x3ff0000000000000"),
+        serde_json::json!("0x4058f835d68b70ca"),
+        serde_json::json!("0x3ff0000000000000"),
+        serde_json::json!("0x4010000000000000"),
+        serde_json::json!("0x4008000000000000"),
+    ];
+    assert_eq!(
+        witness_call::calculate("ODDLYIELD", &args, None, None, true),
+        "0x3f81a503fe6f3caa"
+    );
+}

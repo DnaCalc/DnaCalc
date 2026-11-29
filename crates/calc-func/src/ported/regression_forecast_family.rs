@@ -119,11 +119,13 @@ fn bool_flag_from_eval_or_default(
 ) -> Result<bool, WorksheetErrorCode> {
     match value {
         None => Ok(default),
-        Some(value) if matches!(value.core_ref(), CoreRef::Logical(_)) => match value.core_ref() {
+        Some(value) => match value.core_ref() {
             CoreRef::Logical(flag) => Ok(flag),
-            _ => unreachable!("guarded logical"),
+            CoreRef::Text(text) => {
+                crate::coerce::spelled_logical(text).ok_or(WorksheetErrorCode::Value)
+            }
+            _ => Ok(numeric_scalar_from_eval(&value)? != 0.0),
         },
-        Some(other) => Ok(numeric_scalar_from_eval(&other)? != 0.0),
     }
 }
 
