@@ -260,7 +260,9 @@ ported_shared_family! {
         let par = if given(a, 4) { num_without_logical(s, a, 4)? } else { 1000.0 };
         let frequency = bond_frequency(s, a, 5)?;
         let basis = if given(a, 6) { num_without_logical(s, a, 6)? } else { 0.0 };
-        let calc_method = if given(a, 7) { num(s, a, 7)?.trunc() != 0.0 } else { true };
+        // Excel 20625 (dc-j9k.646, dc-j9k.634): any non-zero numeric calc_method (including
+        // fractions in (-1, 0) U (0, 1)) is TRUE; do not truncate toward zero.
+        let calc_method = if given(a, 7) { num(s, a, 7)? != 0.0 } else { true };
         bond_out(s, bond::accrint_kernel(issue, first, settlement, rate, Some(par), frequency, Some(basis), Some(calc_method)))
     }
     // ACCRINTM takes 4 or 5 arguments (dc-mx3x, Excel 16.0.20527, 2026-11-07, Formula2 and Formula
