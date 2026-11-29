@@ -239,7 +239,6 @@ impl Session {
     /// drafts as they now stand, and the selection they were made at.
     fn record(self, inner: &Inner, changes: &Changes) {
         use dna_skin_runtime::client::Accepted;
-        use dna_skin_runtime::journal::Draft;
         let mut client = inner.client.borrow_mut();
         let accepted = client.take_accepted();
         let mut journal = inner.journal.borrow_mut();
@@ -259,8 +258,7 @@ impl Session {
         if changes.edit
             && let Some(stamp) = client.stamp()
         {
-            let drafts = client.drafts().into_iter().map(|(at, text)| Draft { at, text }).collect();
-            writer.drafts(drafts, stamp);
+            writer.drafts(client.drafts(), stamp);
         }
     }
 
@@ -325,7 +323,7 @@ impl Session {
     }
 
     /// Puts recovered text back as held drafts, unapplied.
-    pub fn restore_drafts(self, drafts: Vec<(Key, String)>) {
+    pub fn restore_drafts(self, drafts: Vec<dna_skin_runtime::journal::Draft>) {
         // The restored drafts are already in the journal: they are not recorded again.
         let inner = self.inner();
         let changes = inner.client.borrow_mut().restore_drafts(drafts);
@@ -689,6 +687,24 @@ impl Session {
         self,
         transform: impl FnOnce(&str, usize, usize) -> Option<(String, usize, usize)>,
     ) {
+        self.transform_draft_with(transform, |text| self.edit_text(text));
+    }
+
+    pub fn insert_draft_line_break(self) {
+        if !matches!(self.seam(), Seam::Idle) {
+            return;
+        }
+        self.transform_draft_with(|text, start, end| {
+            let (text, caret) = calc_skin::editor::replace_text(text, start, end, "\n");
+            Some((text, caret, caret))
+        }, |text| self.update(|client| client.edit_with_line_break(text)));
+    }
+
+    fn transform_draft_with(
+        self,
+        transform: impl FnOnce(&str, usize, usize) -> Option<(String, usize, usize)>,
+        update: impl FnOnce(String),
+    ) {
         let Some(text) = self.peek(|client| client.edit().map(|edit| edit.text.clone())) else {
             return;
         };
@@ -698,7 +714,7 @@ impl Session {
             (end, end)
         }, |selection| selection.bounds);
         if let Some((text, start, end)) = transform(&text, start, end) {
-            self.edit_text(text);
+            update(text);
             if let Some(selection) = selection {
                 (selection.place)((start, end));
             }

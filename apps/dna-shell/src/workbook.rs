@@ -511,23 +511,23 @@ fn focus_of(event: &leptos::ev::KeyboardEvent) -> Focus {
 
 #[derive(Clone)]
 enum EditorField {
-    FormulaBar(leptos::web_sys::HtmlInputElement),
-    Inline(leptos::web_sys::HtmlTextAreaElement),
+    Input(leptos::web_sys::HtmlInputElement),
+    TextArea(leptos::web_sys::HtmlTextAreaElement),
 }
 
 impl EditorField {
     fn at(event: &leptos::ev::KeyboardEvent) -> Option<Self> {
         let target = event.target()?;
         match target.dyn_into::<leptos::web_sys::HtmlInputElement>() {
-            Ok(input) => Some(Self::FormulaBar(input)),
-            Err(target) => target.dyn_into().ok().map(Self::Inline),
+            Ok(input) => Some(Self::Input(input)),
+            Err(target) => target.dyn_into().ok().map(Self::TextArea),
         }
     }
 
     fn selection(&self) -> Option<(usize, usize)> {
         let (start, end) = match self {
-            Self::FormulaBar(field) => (field.selection_start(), field.selection_end()),
-            Self::Inline(field) => (field.selection_start(), field.selection_end()),
+            Self::Input(field) => (field.selection_start(), field.selection_end()),
+            Self::TextArea(field) => (field.selection_start(), field.selection_end()),
         };
         Some((start.ok()?? as usize, end.ok()?? as usize))
     }
@@ -535,8 +535,8 @@ impl EditorField {
     fn set_selection(self, (start, end): (usize, usize)) {
         let (start, end) = (start as u32, end as u32);
         let _ = match self {
-            Self::FormulaBar(field) => field.set_selection_range(start, end),
-            Self::Inline(field) => field.set_selection_range(start, end),
+            Self::Input(field) => field.set_selection_range(start, end),
+            Self::TextArea(field) => field.set_selection_range(start, end),
         };
     }
 }
@@ -686,7 +686,7 @@ pub fn workbook(
 
     let search = NodeRef::<leptos::html::Input>::new();
     let search_text = RwSignal::new(String::new());
-    let formula_input = NodeRef::<leptos::html::Input>::new();
+    let formula_input = NodeRef::<leptos::html::Textarea>::new();
     let stage_node = NodeRef::<leptos::html::Main>::new();
     // A draft that starts on the stage moves the caret into the editor; when it ends the keys
     // go back to the stage.
@@ -849,10 +849,14 @@ pub fn workbook(
                         if event.key() == "Enter" { session.go_to(event_target_value(&event)); }
                     }/>
                 <span class="dna-book-fx" aria-hidden="true">"ƒx"</span>
-                <input class="dna-book-formula" aria-label="Formula bar" data-dnacalc="formula-bar" node_ref=formula_input
+                <textarea class="dna-book-formula" aria-label="Formula bar" data-dnacalc="formula-bar" node_ref=formula_input
+                    rows="1" wrap="off"
                     prop:value=move || session.entry()
                     prop:readOnly=move || session.summary().is_some_and(|book| book.capabilities.read_only)
-                    on:input=move |event| session.edit_text(event_target_value(&event))/>
+                    on:input=move |event| {
+                        let field: leptos::web_sys::HtmlTextAreaElement = event_target(&event);
+                        session.edit_text(field.value());
+                    }/>
                 {move || session.edit().map(|draft| {
                     view! { <span class="dna-book-seam">{format!("Model change · {}", a1(draft.at))}</span> }
                 })}

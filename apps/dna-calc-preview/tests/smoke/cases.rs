@@ -3421,6 +3421,56 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo only restores the repeated format", "__dnaProbe().stamp.model === 5"),
         ],
     },
+    Case {
+        name: "Classic Alt+Enter inserts a worksheet line break and sets Wrap Text in one edit",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "North"),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "North")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e00a}\u{e007}\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "North\n")),
+            Action::Wait(Check::Js("the line break only changes the draft", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "South\u{e007}"),
+            Action::Wait(Check::Js("accepting the entry changes the workbook once", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e009}1\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='alignment']"),
+            Action::Wait(Check::Js("the workbook format enables Wrap Text", "__dnaProbe().dialog.fields['align.wrap'] === true")),
+            Action::Keys("[data-field='align.wrap']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "North\nSouth")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Keys("grid", "\u{e009}1\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='alignment']"),
+        ],
+        checks: &[
+            Check::Js("Undo restores the entry and the format", "__dnaProbe().stamp.model === 2 && __dnaProbe().dialog.fields['align.wrap'] === false"),
+        ],
+    },
+    Case {
+        name: "Classic Alt+Enter keeps the line break when typing continues in the Formula Bar",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("formula-bar", "East"),
+            Action::Wait(Check::Value("formula-bar", "East")),
+            Action::Keys("formula-bar", "\u{e00a}\u{e007}\u{e000}"),
+            Action::Wait(Check::Value("formula-bar", "East\n")),
+            Action::Keys("formula-bar", "West\u{e007}"),
+            Action::Wait(Check::Js("accepting the formula bar draft changes the workbook once", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-cell=B2]"),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "East\nWest"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4349,7 +4399,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const REPEAT_NUMBER_FORMAT: usize = DIALOGS - 1;
+const ALT_ENTER_BAR: usize = DIALOGS - 1;
+const ALT_ENTER: usize = ALT_ENTER_BAR - 1;
+const REPEAT_NUMBER_FORMAT: usize = ALT_ENTER - 1;
 const F9_SELECTION_BAR: usize = REPEAT_NUMBER_FORMAT - 1;
 const F9_SELECTION: usize = F9_SELECTION_BAR - 1;
 const COPY_FORMULA_ABOVE: usize = F9_SELECTION - 1;
@@ -5056,6 +5108,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-repeat-number-format",
         start: REPEAT_NUMBER_FORMAT,
+        end: ALT_ENTER,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-alt-enter",
+        start: ALT_ENTER,
+        end: ALT_ENTER_BAR,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-alt-enter-bar",
+        start: ALT_ENTER_BAR,
         end: DIALOGS,
         core: 1,
         setup: &[],

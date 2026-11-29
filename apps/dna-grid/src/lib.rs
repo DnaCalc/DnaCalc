@@ -708,6 +708,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("editing && writable")
         .in_editor(),
+        ViewCommand::new(view, "grid.insert-line-break", "Insert a line break", &["Alt+Enter"], move |_| {
+            session.insert_draft_line_break();
+            Ok(())
+        })
+        .when("editing && writable")
+        .in_editor(),
         ViewCommand::new(view, "grid.repeat-number-format", "Repeat the last number format", &["F4"], move |_| {
             let Some(current) = session.stamp() else {
                 return Ok(());

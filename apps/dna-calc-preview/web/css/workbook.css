@@ -34,7 +34,7 @@
     border-block-end: 1px solid var(--dna-line);
     background: var(--dna-paper-2);
 }
-.dna-workbook :is(button, input), .dna-workbook .dna-page select {
+.dna-workbook :is(button, input, .dna-book-formula), .dna-workbook .dna-page select {
     font: inherit;
     border: 1px solid var(--dna-line);
     border-radius: var(--dna-radius-chip);
@@ -68,12 +68,12 @@
     color: var(--dna-chrome-ink);
     text-align: center;
 }
-.dna-workbook :is(button, input, .dna-sheet):focus-visible {
+.dna-workbook :is(button, input, .dna-book-formula, .dna-sheet):focus-visible {
     outline: 2px solid var(--dna-accent-ink);
     outline-offset: -2px;
 }
 .dna-book-name { inline-size: 7rem; }
-.dna-book-formula { flex: 1 1 8rem; min-width: 4rem; font-family: monospace !important; }
+.dna-book-formula { flex: 1 1 8rem; min-width: 4rem; font-family: monospace !important; resize: none; }
 .dna-book-fx { font-family: Georgia, serif; font-style: italic; color: var(--dna-ink-2); }
 .dna-book-search[hidden] { display: none; }
 .dna-book-seam { color: var(--dna-ink-2); white-space: nowrap; }

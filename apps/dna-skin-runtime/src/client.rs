@@ -10,13 +10,14 @@
 //! moved, so a toolkit binding (dna-kit's `Session`) can update exactly those signals.
 
 use crate::commands::InputMode;
+use crate::journal::Draft;
 use crate::workbook::FrameStore;
 use crate::workbook_tiles::TileFrames;
 use crate::Live;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
-    Answer, Batch, Budget, Change, Envelope, FormulaOperation, FormulaQuery,
+    Answer, Batch, Budget, CellFormatting, Change, Envelope, FormulaOperation, FormulaQuery,
     Event, FormulaReply, Frame, LookOffer, Message, ModelChange, Operation, Packet, Preview, PreviewDepth, Refusal,
     Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookReply, WorkbookRequest,
 };
@@ -76,6 +77,7 @@ pub struct EditSession {
     base: Revision,
     original: String,
     evaluated: Option<DraftEvaluation>,
+    wrap_on_commit: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -319,12 +321,16 @@ impl Client {
     }
 
     /// The text typed and not committed: the active draft and the held ones.
-    pub fn drafts(&self) -> Vec<(Key, String)> {
+    pub fn drafts(&self) -> Vec<Draft> {
         self.held
             .values()
             .chain(self.edit.as_ref())
-            .filter(|draft| draft.text != draft.original)
-            .map(|draft| (draft.at, draft.text.clone()))
+            .filter(|draft| draft.text != draft.original || (draft.wrap_on_commit && draft.text.contains('\n')))
+            .map(|draft| Draft {
+                at: draft.at,
+                text: draft.text.clone(),
+                wrap_on_commit: draft.wrap_on_commit,
+            })
             .collect()
     }
 
@@ -376,11 +382,11 @@ impl Client {
     }
 
     /// Puts recovered text back as held drafts. Nothing is applied: each waits to be resumed.
-    pub fn restore_drafts(&mut self, drafts: Vec<(Key, String)>) -> Changes {
+    pub fn restore_drafts(&mut self, drafts: Vec<Draft>) -> Changes {
         let Some(stamp) = self.stamp() else {
             return Changes::default();
         };
-        for (at, text) in drafts {
+        for Draft { at, text, wrap_on_commit } in drafts {
             self.held.insert(at, EditSession {
                 at,
                 text,
@@ -390,6 +396,7 @@ impl Client {
                 base: stamp.model,
                 original: String::new(),
                 evaluated: None,
+                wrap_on_commit,
             });
         }
         Changes { edit: true, ..Changes::default() }
@@ -698,6 +705,7 @@ impl Client {
             base: stamp.model,
             original: current.to_owned(),
             evaluated: None,
+            wrap_on_commit: false,
         });
         changes.edit = true;
         changes
@@ -714,6 +722,16 @@ impl Client {
             }
             _ => Changes::default(),
         }
+    }
+
+    /// A manual line break also requests Wrap Text when the draft is accepted.
+    pub fn edit_with_line_break(&mut self, text: String) -> Changes {
+        let Some(edit) = self.edit.as_mut() else {
+            return Changes::default();
+        };
+        edit.text = text;
+        edit.wrap_on_commit = true;
+        Changes { edit: true, ..Changes::default() }
     }
 
     /// Keep the text and selection that the latest F9 replacement can restore.
@@ -798,7 +816,7 @@ impl Client {
             return self.cancel();
         };
         let mut changes = self.cancel();
-        if draft.text != draft.original {
+        if draft.text != draft.original || (draft.wrap_on_commit && draft.text.contains('\n')) {
             self.held.insert(draft.at, draft);
         }
         changes.edit = true;
@@ -822,14 +840,28 @@ impl Client {
         if !matches!(self.seam(), Seam::Idle | Seam::Queued) {
             return Changes::default();
         }
-        let change = if fill_selection {
+        let wrapped = edit.wrap_on_commit && edit.text.contains('\n');
+        let (change, wrap_areas) = if fill_selection {
             let Some(SourceRef::Cells { areas, .. }) = self.selection().map(|selection| &selection.target) else {
                 return self.refuse(Refusal::StaleSelection);
             };
-            ModelChange::EnterSelection { at: edit.at, areas: areas.clone(), text: edit.text }
+            (
+                ModelChange::EnterSelection { at: edit.at, areas: areas.clone(), text: edit.text },
+                wrapped.then(|| areas.clone()),
+            )
         } else {
-            ModelChange::Enter { at: edit.at, text: edit.text }
+            (
+                ModelChange::Enter { at: edit.at, text: edit.text },
+                wrapped.then(|| vec![Area(edit.at, edit.at)]),
+            )
         };
+        let mut changes = vec![Change::Model(change)];
+        if let Some(areas) = wrap_areas {
+            changes.push(Change::Model(ModelChange::FormatCells {
+                areas,
+                format: Box::new(CellFormatting { wrap: Some(true), ..Default::default() }),
+            }));
+        }
         let batch = Batch {
             id: String::new(),
             workbook: Some(edit.workbook),
@@ -837,7 +869,7 @@ impl Client {
             expects: vec![cell_source(edit.at)],
             selection_seq: None,
             label: fill_selection.then(|| "Enter Selection".into()),
-            changes: vec![Change::Model(change)],
+            changes,
         };
         self.start(batch, Submission::Draft)
     }

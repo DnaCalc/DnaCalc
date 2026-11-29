@@ -1026,7 +1026,16 @@ pub(crate) fn prepare(
                 }
                 ModelChange::FormatCells { areas: selected, format } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    // A manual line break wraps only the cells this same batch enters.
+                    let wraps_entry = **format == (CellFormatting { wrap: Some(true), ..Default::default() })
+                        && match request.changes.as_slice() {
+                            [Change::Model(ModelChange::Enter { at, .. }), _] => {
+                                selected.as_slice() == [Area(*at, *at)]
+                            }
+                            [Change::Model(ModelChange::EnterSelection { areas, .. }), _] => selected == areas,
+                            _ => false,
+                        };
+                    if request.changes.len() != 1 && !wraps_entry {
                         return Err(invalid("Apply Format Cells as one workbook change"));
                     }
                     let (prepared, touched) = crate::cell_format::prepare(state, selected, format)?;

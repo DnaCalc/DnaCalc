@@ -156,7 +156,7 @@ fn finish(session: Session, recovered: &Recovered, now: Option<Stamp>, replayed:
             let _ = store.set_text(Slot::Recovered, None);
             session.adopt_journal(lines, recovered.drafts.clone());
         }
-        session.restore_drafts(recovered.drafts.iter().map(|draft| (draft.at, draft.text.clone())).collect());
+        session.restore_drafts(recovered.drafts.clone());
         if stopped.is_none()
             && let Some(selection) = recovered.selection.clone()
         {
