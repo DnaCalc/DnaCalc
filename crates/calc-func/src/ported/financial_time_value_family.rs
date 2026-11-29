@@ -1254,8 +1254,10 @@ pub fn fvschedule(principal: f64, schedule: &[f64]) -> Result<f64, FinancialErro
     validate_finite(&[principal])?;
     validate_finite(schedule)?;
     let mut result = principal;
+    // Live Excel 16.0.20625.20108 (dc-j9k.640): the factor is the x87 sum stored to binary64
+    // (1 + (2^-53 + 2^-64) stays 1), and each running product is RN53(RN64(product * factor)).
     for rate in schedule {
-        result *= 1.0 + rate;
+        result = excel_x87_mul(result, excel_x87_add(1.0, *rate));
     }
     // Live Excel (dc-j9k.330): an overflowing running product (or an infinity times zero) is 0.
     if result.is_finite() {

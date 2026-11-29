@@ -512,6 +512,38 @@ fn fvschedule_rejects_logical_principal() {
     }
 }
 
+/// Excel 16.0.20625.20108 (dc-j9k.640): each growth factor is the x87 sum `1 + rate` stored to binary64,
+/// and the running product is stored after every step as `RN53(RN64(product * factor))`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fvschedule_uses_x87_factor_and_product_steps() {
+    let schedule = |bits: &[u64]| arr(vec![bits.iter().map(|b| f64::from_bits(*b)).collect()]);
+    // Live Excel answers: the factor 1 + (2^-53 + 2^-64) is a double-rounding tie that stays 1.
+    exact(call("FVSCHEDULE", vec![n(1.0), schedule(&[0x3ca0_0200_0000_0000, 0])]), 1.0);
+    exact(call("FVSCHEDULE", vec![n(1.0), schedule(&[0xbc90_0200_0000_0000, 0])]), 1.0);
+    exact(
+        call("FVSCHEDULE", vec![n(1.0), schedule(&[0x3ca0_2000_0000_0000, 0])]),
+        f64::from_bits(0x3ff0_0000_0000_0001),
+    );
+    // The fuzz representative (dc-j9k.640).
+    exact(
+        call(
+            "FVSCHEDULE",
+            vec![
+                n(f64::from_bits(0x8080_0000_0000_0000)),
+                schedule(&[
+                    0xc340_0000_0000_0000,
+                    0x41c0_0000_0000_0000,
+                    0x3cd2_03af_9ee7_5616,
+                    0x4024_0000_0000_0000,
+                    0x3f84_7ae1_47ae_147b,
+                ]),
+            ],
+        ),
+        f64::from_bits(0x05d6_3851_ec36_e14f),
+    );
+}
+
 /// Excel 20527 coerces a one-cell text reference but rejects text in array schedules.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
