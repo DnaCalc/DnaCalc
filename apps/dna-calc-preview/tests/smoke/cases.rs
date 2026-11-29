@@ -4197,6 +4197,102 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             })()"#),
         ],
     },
+    Case {
+        name: "Classic Ctrl+A expands the current region and then selects the worksheet",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North")),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "12"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "12")),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "South"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "South")),
+            Action::Click("[data-cell=C3]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "7")),
+            Action::Click("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", "a"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "false")),
+            Action::Wait(Check::Attr("[data-cell=E5]", "aria-selected", "false")),
+            Action::KeyChord("\u{e009}", "a"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=E5]", "aria-selected", "true"),
+            Check::Value("name-box", "B2"),
+            Check::Js("selecting the region and sheet leaves the four authored entries",
+                "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
+        name: "Classic Ctrl+A selects the table body, the whole table and then the worksheet",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/m5-structure/base-table.xlsx"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button:nth-child(1)", "Src")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=C5]", "Gamma")),
+            Action::Click("[data-cell=C5]"),
+            Action::KeyChord("\u{e009}", "a"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "false")),
+            Action::KeyChord("\u{e009}", "a"),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=C1]", "aria-selected", "false")),
+            Action::KeyChord("\u{e009}", "a"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=C1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Value("name-box", "C5"),
+            Check::Js("selection leaves the workbook at its opened revision", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Ctrl+A selects draft text and the idle Formula Bar text",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "North totals"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North totals")),
+            Action::Wait(Check::Focused("[data-cell=B2] textarea")),
+            Action::KeyChord("\u{e009}", "a"),
+            Action::Wait(Check::Js("the whole draft is selected in the editor", r#"(() => {
+                const editor = document.querySelector('[data-cell=B2] textarea');
+                return editor.selectionStart === 0 && editor.selectionEnd === editor.value.length;
+            })()"#)),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "false")),
+            Action::Keys("[data-cell=B2] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-cell=B2] textarea")),
+            Action::Wait(Check::Js("cancelling the draft preserves the opened revision", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("grid", "North\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North")),
+            Action::Click("[data-cell=B2]"),
+            Action::Click("formula-bar"),
+            Action::Wait(Check::Js("the Formula Bar has focus before a draft starts",
+                "__dnaProbe().mode === 'Ready' && __dnaProbe().draft === null")),
+            Action::KeyChord("\u{e009}", "a"),
+            Action::Wait(Check::Js("the whole Formula Bar entry is selected", r#"(() => {
+                const editor = document.querySelector('[data-dnacalc=formula-bar]');
+                return editor.value === 'North' && editor.selectionStart === 0 && editor.selectionEnd === 5;
+            })()"#)),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "false")),
+            Action::Keys("formula-bar", "West\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "West"),
+            Check::Js("the entry and replacement are two commits", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5124,7 +5220,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const AUTOFIT_ROW_DIVIDER: usize = DIALOGS - 1;
+const SELECT_EDITOR_TEXT: usize = DIALOGS - 1;
+const CURRENT_TABLE: usize = SELECT_EDITOR_TEXT - 1;
+const CURRENT_REGION: usize = CURRENT_TABLE - 1;
+const AUTOFIT_ROW_DIVIDER: usize = CURRENT_REGION - 1;
 const AUTOFIT_DIVIDERS: usize = AUTOFIT_ROW_DIVIDER - 1;
 const AUTOFIT_ROWS: usize = AUTOFIT_DIVIDERS - 1;
 const AUTOFIT_WIDE_COLUMNS: usize = AUTOFIT_ROWS - 1;
@@ -6047,6 +6146,27 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-autofit-row-divider",
         start: AUTOFIT_ROW_DIVIDER,
+        end: CURRENT_REGION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-current-region",
+        start: CURRENT_REGION,
+        end: CURRENT_TABLE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-current-table",
+        start: CURRENT_TABLE,
+        end: SELECT_EDITOR_TEXT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-select-editor-text",
+        start: SELECT_EDITOR_TEXT,
         end: DIALOGS,
         core: 1,
         setup: &[],

@@ -670,6 +670,17 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         .when("mode:ready"),
         select_bands("grid.select-rows", "Select entire rows", "Shift+Space", true),
         select_bands("grid.select-columns", "Select entire columns", "Ctrl+Space", false),
+        ViewCommand::new(view, "grid.select-all", "Select Region or Worksheet", &["Ctrl+a"], move |_| {
+            let active = session.active().ok_or("No worksheet cell is selected.")?;
+            session.local::<AddSelection>().0.set(None);
+            session.select_special(query::SpecialCellsOf {
+                areas: selected_areas(session),
+                active,
+                kind: calc_skin::SpecialCells::CurrentRegionOrSheet,
+            });
+            Ok(())
+        })
+        .when("mode:ready"),
         ViewCommand::new(view, "grid.select-visible", "Visible Cells Only", &["Alt+;"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<AddSelection>().0.set(None);

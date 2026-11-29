@@ -36,8 +36,8 @@ pub enum Focus {
     Stage,
     /// A Deck key tip button. Letters still choose paths, and Enter activates the focused button.
     KeyTip,
-    /// The session's editor (the formula bar, an in-cell editor). Text and native clipboard
-    /// shortcuts stay with the editor, including when it has focus before opening a draft.
+    /// The session's editor (the formula bar, an in-cell editor). Native text selection and
+    /// clipboard shortcuts stay with the editor, including before a draft opens.
     Editor,
     /// Another text field (the Name Box, the search field). Only chords with Alt reach the
     /// keymap, so typing and the field's own Enter, arrows and Ctrl+Z stay the field's.
@@ -1465,7 +1465,8 @@ impl Session {
                     && (input.key == "Backspace"
                         || (input.key == "Delete" && !input.ctrl)
                         || ((input.ctrl || input.meta)
-                            && matches!(input.key.as_str(), "c" | "C" | "v" | "V" | "x" | "X"))) =>
+                            && (matches!(input.key.as_str(), "c" | "C" | "v" | "V" | "x" | "X")
+                                || (!input.shift && input.key.eq_ignore_ascii_case("a"))))) =>
             {
                 return false;
             }

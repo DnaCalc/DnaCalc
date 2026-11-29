@@ -29,6 +29,8 @@ pub enum SpecialCells {
     Formulas(ValueKinds),
     Blanks,
     CurrentRegion,
+    /// Ctrl+A expands the worksheet selection through its region or table.
+    CurrentRegionOrSheet,
     CurrentArray,
     Objects,
     RowDifferences,

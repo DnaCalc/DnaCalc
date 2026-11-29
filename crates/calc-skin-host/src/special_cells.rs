@@ -231,6 +231,31 @@ pub(crate) fn find(
             found(rectangles(sheet, &cells))
         }
         SpecialCells::CurrentRegion => found(vec![calc_host::current_region(host.model(), at)]),
+        SpecialCells::CurrentRegionOrSheet => {
+            let full = GridArea::full_sheet(sheet);
+            if selected.as_slice() == [full] {
+                return found(vec![full]);
+            }
+            let expanded = if let Some(table) = host.model().definitions().tables().iter()
+                .find(|table| table.area.contains(at))
+            {
+                let (first, last) = (table.area.first(), table.area.last());
+                let top = first.row().saturating_add(table.header_rows);
+                let bottom = last.row().saturating_sub(table.totals_rows);
+                let data = (top <= bottom).then(|| span(sheet, (top, bottom), (first.column(), last.column()))).flatten();
+                if selected.as_slice() == [table.area] {
+                    full
+                } else if let Some(data) = data.filter(|data| selected.as_slice() != [*data]) {
+                    data
+                } else {
+                    table.area
+                }
+            } else {
+                let region = calc_host::current_region(host.model(), at);
+                if selected.as_slice() == [region] { full } else { region }
+            };
+            found(vec![expanded])
+        }
         SpecialCells::CurrentArray => {
             let array = host.model().array_containing(at).map(|array| array.area());
             let spill = || {

@@ -783,6 +783,7 @@ fn the_formula_editor_keeps_native_clipboard_chords_before_a_draft_starts() {
     let page = Page::open();
     let session = page.session;
     assert_eq!(session.mode(), InputMode::Ready);
+    assert!(!page.press("Ctrl+a", Focus::Editor));
     assert!(!page.press("Ctrl+c", Focus::Editor));
     assert!(!page.press("Ctrl+Shift+v", Focus::Editor));
     assert!(session.notice().is_empty());
