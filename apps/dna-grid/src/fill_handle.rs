@@ -1,6 +1,6 @@
 //! A pointer drag from the corner of one worksheet selection.
 
-use calc_skin::{ModelChange, Stamp, grid::{Area, Key}};
+use calc_skin::{DeleteShift, InsertShift, ModelChange, Stamp, grid::{Area, Key}};
 use dna_kit::{InputMode, Invocation, Seam, Session, commands::CommandId};
 use leptos::{ev::PointerEvent, prelude::*, wasm_bindgen::JsCast, web_sys::Element};
 
@@ -116,8 +116,7 @@ fn update(session: Session, event: PointerEvent) {
     let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
         return;
     };
-    let next = destination(&event, drag.from)
-        .filter(|target| !event.shift_key() || matches!(target, FillTarget::Extend(_)));
+    let next = destination(&event, drag.from);
     if next != drag.target {
         drag.target = next;
         state.set(Some(drag));
@@ -137,12 +136,10 @@ fn finish(session: Session, event: PointerEvent) {
         return;
     };
     let args = match target {
+        FillTarget::Extend(to) if event.shift_key() => serde_json::json!({ "insert_at": to }),
         FillTarget::Extend(to) if event.ctrl_key() => serde_json::json!((to, true)),
         FillTarget::Extend(to) => serde_json::json!(to),
-        FillTarget::Clear(_) if event.shift_key() => {
-            super::refuse_selection(session, "Shifting worksheet cells with the Fill Handle");
-            return;
-        }
+        FillTarget::Clear(to) if event.shift_key() => serde_json::json!({ "delete_tail": to }),
         FillTarget::Clear(to) => serde_json::json!({ "clear_tail": to }),
     };
     let _ = session.run(&Invocation {
@@ -175,24 +172,59 @@ fn keep_after_clear(Area(first, last): Area, Area(cleared, end): Area) -> Result
     Err("Drag inside the selected range to clear its trailing cells.".into())
 }
 
+fn insert_direction(from: Area, to: Area) -> Option<InsertShift> {
+    let source = from.area()?;
+    let destination = to.area()?;
+    if source.sheet() != destination.sheet() {
+        return None;
+    }
+    let (first, last) = (source.first(), source.last());
+    let (start, end) = (destination.first(), destination.last());
+    if (start.column(), end.column()) == (first.column(), last.column())
+        && (end.row() + 1 == first.row() || last.row() + 1 == start.row())
+    {
+        Some(InsertShift::Down)
+    } else if (start.row(), end.row()) == (first.row(), last.row())
+        && (end.column() + 1 == first.column() || last.column() + 1 == start.column())
+    {
+        Some(InsertShift::Right)
+    } else {
+        None
+    }
+}
+
+fn expanded_selection(Area(Key(slot, generation, top, left), Key(_, _, bottom, right)): Area, to: Area) -> Area {
+    Area(
+        Key(slot, generation, top.min(to.0.2), left.min(to.0.3)),
+        Key(slot, generation, bottom.max(to.1.2), right.max(to.1.3)),
+    )
+}
+
 pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), String> {
     let from = source(session).ok_or("Select one worksheet range.")?;
     let active = session.active().ok_or("Select a worksheet cell.")?;
     let view = session.view();
-    let (change, selection) = if let Some(value) = invocation.args.get("clear_tail") {
-        let tail: Area = serde_json::from_value(value.clone()).map_err(|_| "Choose a tail to clear.")?;
-        (ModelChange::ClearContents { areas: vec![tail] }, keep_after_clear(from, tail)?)
+    let delete_tail = invocation.args.get("delete_tail");
+    let (change, selection) = if let Some(value) = invocation.args.get("insert_at") {
+        let to: Area = serde_json::from_value(value.clone()).map_err(|_| "Choose cells to insert.")?;
+        let shift = insert_direction(from, to).ok_or("Drag to an adjacent worksheet area.")?;
+        (ModelChange::InsertCells { selected: to, shift }, expanded_selection(from, to))
+    } else if let Some(value) = invocation.args.get("clear_tail").or(delete_tail) {
+        let tail: Area = serde_json::from_value(value.clone()).map_err(|_| "Choose a tail to remove.")?;
+        let kept = keep_after_clear(from, tail)?;
+        let change = if delete_tail.is_some() {
+            let shift = if tail.0.2 > from.0.2 { DeleteShift::Up } else { DeleteShift::Left };
+            ModelChange::DeleteCells { selected: tail, shift }
+        } else {
+            ModelChange::ClearContents { areas: vec![tail] }
+        };
+        (change, kept)
     } else {
         let (to, invert_series): (Area, bool) = serde_json::from_value::<Area>(invocation.args.clone())
             .map(|to| (to, false))
             .or_else(|_| serde_json::from_value(invocation.args.clone()))
             .map_err(|_| "Choose an area to fill.")?;
-        let Area(Key(slot, generation, top, left), Key(_, _, bottom, right)) = from;
-        let expanded = Area(
-            Key(slot, generation, top.min(to.0.2), left.min(to.0.3)),
-            Key(slot, generation, bottom.max(to.1.2), right.max(to.1.3)),
-        );
-        (ModelChange::ExtendFill { from, to, invert_series }, expanded)
+        (ModelChange::ExtendFill { from, to, invert_series }, expanded_selection(from, to))
     };
     let batch = super::range_batch(session, "Fill Handle", "Select one worksheet range.", |_| change)?;
     let workbook = batch.workbook;

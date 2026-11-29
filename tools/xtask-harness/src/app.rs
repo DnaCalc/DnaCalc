@@ -1448,6 +1448,7 @@ pub enum Action {
     Drag(&'static str, &'static str),
     /// A real pointer drag between two rendered elements while Control is held.
     CtrlDrag(&'static str, &'static str),
+    ShiftDrag(&'static str, &'static str),
     DragToCell(&'static str, u32, &'static str),
     /// Drag the existing selection border, with optional Ctrl-copy or Escape cancellation.
     DragSelectionToCell(u32, &'static str, bool, bool),
@@ -2832,7 +2833,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             ]}]}))?;
             Ok(())
         }
-        Action::Drag(from, to) | Action::CtrlDrag(from, to) => {
+        Action::Drag(from, to) | Action::CtrlDrag(from, to) | Action::ShiftDrag(from, to) => {
             let point = |name: &str| -> Result<Value, String> {
                 if let Some(rect) = renderer::cell_rect(app, session, name)? {
                     if rect["reachable"] != true {
@@ -2858,10 +2859,15 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 end,
                 {"type":"pointerUp","button":0}
             ]})];
-            if matches!(action, Action::CtrlDrag(..)) {
+            let modifier = match action {
+                Action::CtrlDrag(..) => Some("\u{E009}"),
+                Action::ShiftDrag(..) => Some("\u{E008}"),
+                _ => None,
+            };
+            if let Some(modifier) = modifier {
                 actions.push(json!({"type":"key","id":"modifiers","actions":[
-                    {"type":"keyDown","value":"\u{E009}"},{"type":"pause"},{"type":"pause"},{"type":"pause"},
-                    {"type":"keyUp","value":"\u{E009}"}
+                    {"type":"keyDown","value":modifier},{"type":"pause"},{"type":"pause"},{"type":"pause"},
+                    {"type":"keyUp","value":modifier}
                 ]}));
             }
             session.post("/actions", json!({"actions":actions}))?;
