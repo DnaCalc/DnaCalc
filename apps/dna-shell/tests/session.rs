@@ -1828,6 +1828,74 @@ fn classic_cycles_the_active_cell_between_disjoint_areas() {
     assert_eq!(session.stamp().unwrap().model, revision);
 }
 
+/// Native-only: drives arrows through the shell over authored hidden worksheet axes.
+#[test]
+fn classic_arrows_skip_hidden_rows_and_columns() {
+    use calc_skin::{SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    session.select_cell(page.at(3, 2));
+    page.settle();
+    assert!(page.press("Ctrl+9", Focus::Stage));
+    session.select_cell(page.at(2, 3));
+    page.settle();
+    assert!(page.press("Ctrl+0", Focus::Stage));
+    session.select_cell(page.at(2, 2));
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+
+    for (key, row, column) in [
+        ("ArrowDown", 4, 2),
+        ("ArrowRight", 4, 4),
+        ("ArrowUp", 2, 4),
+        ("ArrowLeft", 2, 2),
+    ] {
+        assert!(page.press(key, Focus::Stage));
+        assert_eq!(session.active(), Some(page.at(row, column)), "{key}");
+    }
+    let start = page.at(2, 2);
+    assert!(page.press("Shift+ArrowDown", Focus::Stage));
+    assert_eq!(session.active(), Some(start));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet,
+        areas: vec![Area(start, page.at(4, 2))],
+    });
+    assert!(page.press("Shift+ArrowUp", Focus::Stage));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet,
+        areas: vec![Area(start, start)],
+    });
+    assert_eq!(session.stamp().unwrap().model, revision);
+}
+
+/// Native-only: sends an arrow and the next typed key before settling the workbook port.
+#[test]
+fn classic_arrow_then_typing_uses_the_destination_before_the_worker_replies() {
+    let page = Page::open();
+    let session = page.session;
+    session.select_cell(page.at(2, 2));
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+    let key = |key: &str| session.key(&KeyInput {
+        key: key.into(),
+        ctrl: false,
+        alt: false,
+        shift: false,
+        meta: false,
+        alt_graph: false,
+        composing: false,
+    }, Focus::Stage);
+
+    assert!(key("ArrowDown"));
+    assert!(key("x"));
+    page.settle();
+    let draft = session.edit().unwrap();
+    assert_eq!(draft.at, page.at(3, 2));
+    assert_eq!(draft.text, "x");
+    assert_eq!(session.stamp().unwrap().model, revision);
+}
+
 /// Native-only: drives Classic row visibility through the shell and real worksheet geometry.
 #[test]
 fn classic_visibility_hides_and_unhides_disjoint_rows_in_one_edit_each() {

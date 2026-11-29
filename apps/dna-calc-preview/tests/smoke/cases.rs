@@ -3736,6 +3736,32 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the navigation leaves the model at revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic arrows skip hidden rows and columns",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B3]", true)),
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "\u{e03a}hour"),
+            Action::Wait(Check::Absent("[data-cell=B3]")),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "\u{e03a}houc"),
+            Action::Wait(Check::Absent("[data-cell=C2]")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e015}\u{e015}x"),
+            Action::Wait(Check::Value("[data-cell=B5] [data-dna-editor] textarea", "x")),
+            Action::Keys("[data-cell=B5] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Rendered("[data-cell=B5].dna-active", true)),
+            Action::Keys("grid", "\u{e014}"),
+            Action::Wait(Check::Rendered("[data-cell=D5].dna-active", true)),
+            Action::Keys("grid", "\u{e013}\u{e013}"),
+            Action::Wait(Check::Rendered("[data-cell=D2].dna-active", true)),
+            Action::Keys("grid", "\u{e012}"),
+        ],
+        checks: &[
+            Check::Rendered("[data-cell=B2].dna-active", true),
+            Check::Js("only the two visibility edits changed the model", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4664,7 +4690,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const CYCLE_AREAS: usize = DIALOGS - 1;
+const ARROW_HIDDEN: usize = DIALOGS - 1;
+const CYCLE_AREAS: usize = ARROW_HIDDEN - 1;
 const SELECT_VISIBLE_WIDE: usize = CYCLE_AREAS - 1;
 const SELECT_VISIBLE: usize = SELECT_VISIBLE_WIDE - 1;
 const COLLAPSE_SELECTION: usize = SELECT_VISIBLE - 1;
@@ -5467,6 +5494,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-cycle-areas",
         start: CYCLE_AREAS,
+        end: ARROW_HIDDEN,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-arrow-hidden",
+        start: ARROW_HIDDEN,
         end: DIALOGS,
         core: 1,
         setup: &[],

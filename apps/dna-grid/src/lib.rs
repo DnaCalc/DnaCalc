@@ -6,10 +6,11 @@
 //! its motion and its edit keys are commands ([`commands`]) the keymap resolves.
 
 use calc_skin::grid::{Area, Direction, Key, Sheet};
-use calc_skin::metrics::{self, SheetBands};
+use calc_skin::metrics::{self, GridMetrics, SheetBands};
 use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, CellFormatting, Change, FillDirection, FreezeBand, Interest,
-    ModelChange, Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Stamp, Target, address, query,
+    ModelChange, Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Stamp,
+    Target, WorksheetGeometry, address, query,
 };
 use dna_formula_ui::formula_field::{FormulaAssist, PointClick, TextBinding, caret_at_pointer};
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
@@ -61,12 +62,47 @@ pub fn page_of(at: Key) -> Area {
     )
 }
 
-/// One step from `at`, staying on the sheet.
+fn worksheet_metrics(geometry: &WorksheetGeometry) -> GridMetrics {
+    metrics::sheet_metrics(Some(SheetBands {
+        rows: &geometry.rows,
+        columns: &geometry.columns,
+        default_row_height: Some(geometry.default_row_height),
+        default_column_width: Some(geometry.default_column_width),
+        default_digit_px: Some(geometry.default_digit_px),
+        ..Default::default()
+    }))
+}
+
+/// One coordinate step from `at`, staying on the sheet.
 fn step(at: Key, rows: i64, columns: i64) -> Key {
     let Key(sheet, generation, row, column) = at;
     let row = (i64::from(row) + rows).clamp(1, i64::from(LAST_ROW)) as u32;
     let column = (i64::from(column) + columns).clamp(1, i64::from(LAST_COLUMN)) as u32;
     Key(sheet, generation, row, column)
+}
+
+/// One step along a visible worksheet axis, retaining the cell at the sheet edge.
+fn visible_step(at: Key, direction: Direction, layout: &GridMetrics) -> Key {
+    let Key(sheet, generation, row, column) = at;
+    let vertical = matches!(direction, Direction::Up | Direction::Down);
+    let forward = matches!(direction, Direction::Down | Direction::Right);
+    let (index, limit) = if vertical { (row, LAST_ROW) } else { (column, LAST_COLUMN) };
+    let start = if forward { index.saturating_add(1) } else { index.saturating_sub(1) };
+    if !(1..=limit).contains(&start) {
+        return at;
+    }
+    let (next, visible) = if vertical {
+        let next = layout.visible_row(start, forward, limit);
+        (next, layout.height(next) > 0.0)
+    } else {
+        let next = layout.visible_col(start, forward, limit);
+        (next, layout.width(next) > 0.0)
+    };
+    let in_direction = if forward { next >= start } else { next <= start };
+    if !visible || !in_direction {
+        return at;
+    }
+    if vertical { Key(sheet, generation, next, column) } else { Key(sheet, generation, row, next) }
 }
 
 fn rectangle(anchor: Key, to: Key) -> Area {
@@ -204,7 +240,7 @@ fn extend_selection(session: Session, at: Key) {
     select_areas(session, active, areas);
 }
 
-fn add_selection_step(session: Session, active: Key, rows: i64, columns: i64, extend: bool) {
+fn add_selection_step(session: Session, active: Key, direction: Direction, layout: &GridMetrics, extend: bool) {
     let pending = session.local::<AddSelection>().0;
     let mut range = pending.get_untracked().filter(|range| range.anchor == active)
         .unwrap_or_else(|| AdditionalRange {
@@ -212,7 +248,7 @@ fn add_selection_step(session: Session, active: Key, rows: i64, columns: i64, ex
             anchor: active,
             cursor: active,
         });
-    range.cursor = step(range.cursor, rows, columns);
+    range.cursor = visible_step(range.cursor, direction, layout);
     if !extend {
         range.anchor = range.cursor;
     }
@@ -359,13 +395,11 @@ impl Walk {
 pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     let tab_run = StoredValue::new(None);
     let last_number_format = StoredValue::new(None::<(calc_skin::Stamp, &'static str)>);
+    let axes = Memo::new(move |_| match session.worksheet_geometry() {
+        Live::Ready(answer) => worksheet_metrics(&answer.body),
+        _ => GridMetrics::default(),
+    });
     let navigation = |id, label, chord, direction, extend, data_edge| {
-        let (rows, columns) = match direction {
-            Direction::Up => (-1, 0),
-            Direction::Down => (1, 0),
-            Direction::Left => (0, -1),
-            Direction::Right => (0, 1),
-        };
         ViewCommand::new(view, id, label, &[chord], move |_| {
             let anchor = session.active().ok_or("No cell is selected.")?;
             tab_run.set_value(None);
@@ -374,7 +408,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 if to_edge {
                     refuse_selection(session, "Data-edge navigation in Add to Selection mode");
                 } else {
-                    add_selection_step(session, anchor, rows, columns, extend);
+                    axes.with_untracked(|layout| add_selection_step(session, anchor, direction, layout, extend));
                 }
                 return Ok(());
             }
@@ -386,9 +420,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                     [selected] => selected.opposite(anchor),
                     _ => anchor,
                 };
-                select_range(session, anchor, step(from, rows, columns));
+                let to = axes.with_untracked(|layout| visible_step(from, direction, layout));
+                select_range(session, anchor, to);
             } else {
-                session.select_cell(step(anchor, rows, columns));
+                let to = axes.with_untracked(|layout| visible_step(anchor, direction, layout));
+                session.select_cell(to);
             }
             Ok(())
         })
@@ -908,7 +944,6 @@ fn worksheet(
     let active = Memo::new(move |_| session.active());
     let page = Memo::new(move |_| active.get().map(page_of));
     let cells = session.following::<query::Cells>();
-    let geometry = session.following::<query::Geometry>();
     let selected = Memo::new(move |_| selected_areas(session));
     let inline_edit = Memo::new(move |_| {
         editable.then(|| session.edit()).flatten()
@@ -992,7 +1027,7 @@ fn worksheet(
             <div class="dna-sheet-content" node_ref=content>
             {move || {
                 let area = page.get();
-                let geometry = geometry.at(area.map(|Area(first, _)| query::Geometry { sheet: Sheet(first.0, first.1) }));
+                let geometry = session.worksheet_geometry();
                 let Some(Area(first, last)) = area else {
                     cells.at(None);
                     return view! { <p class="dna-sheet-loading">"Loading worksheet…"</p> }.into_any();
@@ -1019,17 +1054,8 @@ fn worksheet(
                 };
                 let window = window.body;
                 let hide_gridlines = geometry.as_ref().is_some_and(|g| g.show_grid_lines == Some(false));
-                let layout = geometry.as_ref().map(|g| {
-                    metrics::sheet_metrics(Some(SheetBands {
-                        rows: &g.rows,
-                        columns: &g.columns,
-                        default_row_height: Some(g.default_row_height),
-                        default_column_width: Some(g.default_column_width),
-                        base_column_width: None,
-                        default_digit_px: Some(g.default_digit_px),
-                        ..Default::default()
-                    })).scaled(f64::from(g.zoom) / 100.)
-                }).unwrap_or_default();
+                let layout = geometry.as_ref().map(|g| worksheet_metrics(g).scaled(f64::from(g.zoom) / 100.))
+                    .unwrap_or_default();
                 let cells: BTreeMap<_, _> = window.cells.iter().map(|cell| (cell.at, cell)).collect();
                 let columns: Vec<_> = column_bands.into_iter().flat_map(|(a, b)| a..=b)
                     .filter(|&column| layout.width(column) > 0.).collect();

@@ -15,7 +15,7 @@ use calc_skin::query::{self, Query};
 use calc_skin::{
     Answer, Batch, Budget, Coverage, DockPanel, FormulaOperation, FormulaPort, FormulaQuery, FormulaReply,
     LookOffer, Operation, Packet, Refusal, Selection, SkinManifest, SourceRef, Stamp, Target, ViewId,
-    ViewRequest, WorkbookId, WorkbookSummary,
+    ViewRequest, WorkbookId, WorkbookSummary, WorksheetGeometry,
 };
 use dna_skin_runtime::Live;
 use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
@@ -66,6 +66,7 @@ struct Inner {
     opening_views: RefCell<Option<OpeningViews>>,
     /// The watch on the active cell's entry, which the editor shows and F2 opens.
     entry: Cell<Option<(Key, Watch<query::Formula>)>>,
+    geometry: Cell<Option<(Sheet, Watch<query::Geometry>)>>,
     /// A cell whose entry was asked to open before it arrived.
     opening: RefCell<Option<OpeningEdit>>,
     notebook_profile: RefCell<Option<ViewId>>,
@@ -94,6 +95,7 @@ pub struct Session {
     inner: StoredValue<Rc<Inner>, LocalStorage>,
     stamp: RwSignal<u64>,
     selection: RwSignal<u64>,
+    geometry: RwSignal<u64>,
     edit: RwSignal<u64>,
     navigation_flags: RwSignal<u64>,
     seam: RwSignal<u64>,
@@ -142,6 +144,7 @@ impl Session {
                 initial_view: view.clone(),
                 opening_views: RefCell::default(),
                 entry: Cell::new(None),
+                geometry: Cell::new(None),
                 opening: RefCell::new(None),
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
@@ -153,6 +156,7 @@ impl Session {
             })),
             stamp: RwSignal::new(0),
             selection: RwSignal::new(0),
+            geometry: RwSignal::new(0),
             edit: RwSignal::new(0),
             navigation_flags: RwSignal::new(0),
             seam: RwSignal::new(0),
@@ -188,9 +192,7 @@ impl Session {
     fn update(self, call: impl FnOnce(&mut Client) -> Changes) {
         let inner = self.inner();
         let mut changes = call(&mut inner.client.borrow_mut());
-        if changes.selection || changes.stamp {
-            self.aim_entry(&inner);
-        }
+        let geometry_changed = (changes.selection || changes.stamp) && self.aim_cell_watches(&inner);
         self.record(&inner, &changes);
         self.flush(&inner);
         if inner.opening.borrow().is_some() {
@@ -214,6 +216,7 @@ impl Session {
         for (moved, signal) in [
             (changes.stamp, self.stamp),
             (changes.selection, self.selection),
+            (geometry_changed, self.geometry),
             (changes.edit, self.edit),
             (changes.navigation_flags, self.navigation_flags),
             (changes.seam, self.seam),
@@ -347,23 +350,37 @@ impl Session {
         }
     }
 
-    /// Keeps the entry watch on the active cell.
-    fn aim_entry(self, inner: &Inner) {
+    /// Follows the active cell's entry and the geometry of its worksheet.
+    fn aim_cell_watches(self, inner: &Inner) -> bool {
         let mut client = inner.client.borrow_mut();
         let active = client.active();
         let held = inner.entry.get();
-        if held.map(|(at, _)| at) == active {
-            return;
+        if held.map(|(at, _)| at) != active {
+            if let Some((_, watch)) = held {
+                client.unwatch(watch);
+                inner.ticks.borrow_mut().remove(&watch.key());
+            }
+            inner.entry.set(active.map(|at| {
+                let watch = client.watch(query::Formula { at });
+                inner.ticks.borrow_mut().insert(watch.key(), ArcRwSignal::new(0));
+                (at, watch)
+            }));
         }
-        if let Some((_, watch)) = held {
+        let sheet = active.map(|at| Sheet(at.0, at.1));
+        let held_geometry = inner.geometry.get();
+        if held_geometry.map(|(sheet, _)| sheet) == sheet {
+            return false;
+        }
+        if let Some((_, watch)) = held_geometry {
             client.unwatch(watch);
             inner.ticks.borrow_mut().remove(&watch.key());
         }
-        inner.entry.set(active.map(|at| {
-            let watch = client.watch(query::Formula { at });
+        inner.geometry.set(sheet.map(|sheet| {
+            let watch = client.watch(query::Geometry { sheet });
             inner.ticks.borrow_mut().insert(watch.key(), ArcRwSignal::new(0));
-            (at, watch)
+            (sheet, watch)
         }));
+        true
     }
 
     /// Opens the requested entry for editing once it is known. The request is dropped when the
@@ -441,6 +458,12 @@ impl Session {
     pub fn active(self) -> Option<Key> {
         self.selection.track();
         self.peek(Client::active)
+    }
+
+    /// The active worksheet geometry shared by grid rendering and keyboard navigation.
+    pub fn worksheet_geometry(self) -> Live<Answer<WorksheetGeometry>> {
+        self.geometry.track();
+        self.inner().geometry.get().map_or(Live::Idle, |(_, watch)| self.read(watch))
     }
 
     pub fn edit(self) -> Option<EditSession> {
