@@ -288,6 +288,36 @@ fn insert_and_delete_ask_how_to_shift_and_act_at_once_on_whole_rows() {
     assert_eq!((page.shown(page.at(1, 1)), page.shown(page.at(2, 1)), page.shown(page.at(4, 3))), ("1".into(), "2".into(), "3".into()));
 }
 
+/// Native-only: drives Home key tips against the worksheet service and its edit history.
+#[test]
+fn home_key_tips_insert_and_delete_entire_rows_and_columns() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "North");
+    enter(&page, 2, 5, "East");
+    let before = session.stamp().unwrap().model;
+
+    for (keys, north, east) in [
+        (["h", "i", "r"], (3, 2), (3, 5)),
+        (["h", "d", "r"], (2, 2), (2, 5)),
+        (["h", "i", "c"], (2, 3), (2, 6)),
+        (["h", "d", "c"], (2, 2), (2, 5)),
+    ] {
+        select(&page, (2, 2), (2, 2));
+        assert!(page.press("F10", Focus::Stage));
+        for key in keys {
+            assert!(page.press(key, Focus::Stage));
+        }
+        assert_eq!(dialog::open(session), None);
+        assert_eq!(page.shown(page.at(north.0, north.1)), "North");
+        assert_eq!(page.shown(page.at(east.0, east.1)), "East");
+    }
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 4);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(page.at(2, 3)), "North");
+    assert_eq!(page.shown(page.at(2, 6)), "East");
+}
+
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
 #[test]
 fn go_to_moves_the_selection_and_go_to_special_selects_the_cells_of_a_kind() {

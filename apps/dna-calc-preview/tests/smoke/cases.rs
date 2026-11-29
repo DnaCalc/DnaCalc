@@ -3828,6 +3828,32 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
+        name: "Classic Home key tips insert and delete entire worksheet rows and columns",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hir"),
+            Action::Wait(Check::Text("[data-cell=B3]", "North")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hdr"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hic"),
+            Action::Wait(Check::Text("[data-cell=C2]", "North")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hdc"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='dialog']"),
+            Check::Js("each axis command makes one edit", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
+    Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
@@ -4753,7 +4779,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const SHEET_KEYS: usize = DIALOGS - 1;
+const HOME_AXIS: usize = DIALOGS - 1;
+const SHEET_KEYS: usize = HOME_AXIS - 1;
 const FIND_REPEAT: usize = SHEET_KEYS - 1;
 const SELECT_ROWS: usize = FIND_REPEAT - 1;
 const ARROW_HIDDEN: usize = SELECT_ROWS - 1;
@@ -5588,6 +5615,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-sheet-keys",
         start: SHEET_KEYS,
+        end: HOME_AXIS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-home-axis",
+        start: HOME_AXIS,
         end: DIALOGS,
         core: 1,
         setup: &[],

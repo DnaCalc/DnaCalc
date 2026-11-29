@@ -12,6 +12,10 @@ pub const INSERT: &str = "classic.insert";
 pub const DELETE: &str = "classic.delete";
 pub const INSERT_CELLS: &str = "classic.insert-cells";
 pub const DELETE_CELLS: &str = "classic.delete-cells";
+pub const INSERT_ROWS: &str = "classic.insert-rows";
+pub const INSERT_COLUMNS: &str = "classic.insert-columns";
+pub const DELETE_ROWS: &str = "classic.delete-rows";
+pub const DELETE_COLUMNS: &str = "classic.delete-columns";
 
 const MAX_ROWS: u32 = 1_048_576;
 const MAX_COLUMNS: u32 = 16_384;
@@ -141,7 +145,7 @@ fn delete(target: &Target, shift: DeleteShift) -> calc_skin::Batch {
     target.batch("Delete", ModelChange::DeleteCells { selected: target.areas[0], shift })
 }
 
-/// `Ctrl+Shift+=` and `Ctrl+-`: at once on whole rows or columns, the dialog otherwise.
+/// Insert and Delete shortcuts and the ribbon's explicit whole-row and whole-column commands.
 pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
     vec![
         ViewCommand::new(view, INSERT, "Insert", &["Ctrl+Shift+=", "Ctrl+Shift++", "Ctrl++"], move |_| {
@@ -167,6 +171,26 @@ pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
             } else {
                 session.command(DELETE_CELLS).map_err(|error| format!("{error:?}"))?;
             }
+            Ok(())
+        })
+        .when("mode:ready && writable"),
+        ViewCommand::new(view, INSERT_ROWS, "Insert Sheet Rows", &[], move |_| {
+            session.submit(insert(&one_area(session)?, InsertShift::EntireRow));
+            Ok(())
+        })
+        .when("mode:ready && writable"),
+        ViewCommand::new(view, INSERT_COLUMNS, "Insert Sheet Columns", &[], move |_| {
+            session.submit(insert(&one_area(session)?, InsertShift::EntireColumn));
+            Ok(())
+        })
+        .when("mode:ready && writable"),
+        ViewCommand::new(view, DELETE_ROWS, "Delete Sheet Rows", &[], move |_| {
+            session.submit(delete(&one_area(session)?, DeleteShift::EntireRow));
+            Ok(())
+        })
+        .when("mode:ready && writable"),
+        ViewCommand::new(view, DELETE_COLUMNS, "Delete Sheet Columns", &[], move |_| {
+            session.submit(delete(&one_area(session)?, DeleteShift::EntireColumn));
             Ok(())
         })
         .when("mode:ready && writable"),
