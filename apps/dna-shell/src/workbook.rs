@@ -318,30 +318,38 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         session.bind(Layer::Shell, When::ALWAYS, chord, CommandId::new(command));
     }
     session.bind(Layer::Shell, When::ALWAYS, "F1", CommandId::new("shell.help"));
-    for (id, label, forward, chords) in [
-        ("sheet.next", "Next worksheet", true, ["Ctrl+PageDown", "Ctrl+Alt+PageDown"]),
-        ("sheet.previous", "Previous worksheet", false, ["Ctrl+PageUp", "Ctrl+Alt+PageUp"]),
+    let step_sheet = move |forward| {
+        let bar = session.local::<dna_kit::formula_bar::FormulaBar>();
+        if session.mode().editing() && !bar.can_point_on_sheet() {
+            return Err("Move the caret to where the formula can accept a worksheet reference.".into());
+        }
+        let active = session.active().ok_or("Select a worksheet cell.")?;
+        let book = session.summary().ok_or("The workbook is unavailable.")?;
+        let current = bar.point_sheet().unwrap_or(Sheet(active.0, active.1));
+        let Some(index) = book.sheets.iter().position(|sheet| sheet.sheet == current) else {
+            return Ok(());
+        };
+        let next = if forward {
+            book.sheets[index + 1..].iter().find(|sheet| visible_worksheet(sheet))
+        } else {
+            book.sheets[..index].iter().rev().find(|sheet| visible_worksheet(sheet))
+        };
+        if let Some(next) = next {
+            select_worksheet(session, next.sheet);
+        }
+        Ok(())
+    };
+    for (id, pointing, label, forward, chords) in [
+        ("sheet.next", "sheet.next-reference", "Next worksheet", true, ["Ctrl+PageDown", "Ctrl+Alt+PageDown"]),
+        ("sheet.previous", "sheet.previous-reference", "Previous worksheet", false, ["Ctrl+PageUp", "Ctrl+Alt+PageUp"]),
     ] {
-        let when = "mode:ready";
-        session.register(spec(id, label, when), move |_| {
-            let active = session.active().ok_or("Select a worksheet cell.")?;
-            let book = session.summary().ok_or("The workbook is unavailable.")?;
-            let current = Sheet(active.0, active.1);
-            let Some(index) = book.sheets.iter().position(|sheet| sheet.sheet == current) else {
-                return Ok(());
-            };
-            let next = if forward {
-                book.sheets[index + 1..].iter().find(|sheet| visible_worksheet(sheet))
-            } else {
-                book.sheets[..index].iter().rev().find(|sheet| visible_worksheet(sheet))
-            };
-            if let Some(next) = next {
-                select_worksheet(session, next.sheet);
-            }
-            Ok(())
-        });
+        let ready = "mode:ready";
+        let edit = "view:classic && editing";
+        session.register(spec(id, label, ready), move |_| step_sheet(forward));
+        session.register(spec(pointing, label, edit), move |_| step_sheet(forward));
         for chord in chords {
-            session.bind(Layer::Shell, When::parse(when).unwrap(), chord, CommandId::new(id));
+            session.bind(Layer::Shell, When::parse(ready).unwrap(), chord, CommandId::new(id));
+            session.bind(Layer::Editor, When::parse(edit).unwrap(), chord, CommandId::new(pointing));
         }
     }
     for (id, label, forward, chords) in [

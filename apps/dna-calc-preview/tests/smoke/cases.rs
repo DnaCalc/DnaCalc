@@ -5248,6 +5248,38 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("extending the reference leaves revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic worksheet keys browse reference sheets without moving the formula draft",
+        actions: &[
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("formula-bar", "\u{e009}\u{e00a}\u{e00f}\u{e000}"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=B1]", "Jan")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B2")),
+            Action::Keys("formula-bar", "\u{e009}\u{e00a}\u{e00e}\u{e000}"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=B1]", "Base")),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B2")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "F2"),
+            Check::Value("formula-bar", ""),
+            Check::Js("the sheet chords leave revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6175,7 +6207,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const FIRST_POINT_RANGE: usize = DIALOGS - 1;
+const POINT_SHEET_KEYS: usize = DIALOGS - 1;
+const FIRST_POINT_RANGE: usize = POINT_SHEET_KEYS - 1;
 const CROSS_POINT_COMMIT: usize = FIRST_POINT_RANGE - 1;
 const CROSS_POINT_ESCAPE: usize = CROSS_POINT_COMMIT - 1;
 const BAR_POINT_ARROW: usize = CROSS_POINT_ESCAPE - 1;
@@ -7373,6 +7406,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-first-range",
         start: FIRST_POINT_RANGE,
+        end: POINT_SHEET_KEYS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-sheet-keys",
+        start: POINT_SHEET_KEYS,
         end: DIALOGS,
         core: 1,
         setup: &[],
