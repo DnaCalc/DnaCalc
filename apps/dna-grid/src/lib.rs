@@ -1405,6 +1405,7 @@ fn worksheet(
     let page = Memo::new(move |_| active.get().map(page_of));
     let cells = session.following::<query::Cells>();
     let worksheet_objects = editable.then(|| session.following::<query::Objects>());
+    let chart_scroll = RwSignal::new((0, 0));
     let selected = Memo::new(move |_| selected_areas(session));
     let inline_edit = Memo::new(move |_| {
         editable.then(|| session.edit()).flatten()
@@ -1490,7 +1491,9 @@ fn worksheet(
             }
             on:scroll=move |_| {
                 if editable && let Some(viewport) = focus.get_untracked() {
-                    scroll.scrolled.set(viewport.scroll_top() != 0 || viewport.scroll_left() != 0);
+                    let position = (viewport.scroll_left(), viewport.scroll_top());
+                    scroll.scrolled.set(position != (0, 0));
+                    chart_scroll.set(position);
                 }
             }
         >
@@ -1826,10 +1829,18 @@ fn worksheet(
                     </table>
                     {move || {
                         let watch = worksheet_objects?;
-                        let query = (!paned).then_some(query::Objects { sheet: Sheet(first.0, first.1) });
+                        let query = Some(query::Objects { sheet: Sheet(first.0, first.1) });
                         match watch.at(query) {
                             Live::Ready(answer) if !answer.body.charts.is_empty() => {
-                                Some(objects::layer(session, focus, Area(first, last), &chart_layout, column_scale, answer.body.charts))
+                                let viewport = objects::Viewport {
+                                    page: Area(first, last),
+                                    layout: &chart_layout,
+                                    column_scale,
+                                    frozen_rows,
+                                    frozen_columns,
+                                    scroll: chart_scroll,
+                                };
+                                Some(objects::layer(session, focus, viewport, answer.body.charts))
                             }
                             _ => None,
                         }

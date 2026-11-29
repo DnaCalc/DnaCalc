@@ -4906,6 +4906,67 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("keyboard object traversal keeps revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic clips a worksheet chart across all four frozen panes when scrolling",
+        actions: &[
+            Action::Window(960, 660),
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "charts.xlsx")),
+            Action::Wait(Check::Js("Chart 1 is initially rendered",
+                "document.querySelector(\"[data-worksheet-chart='Chart 1'] img\")?.naturalWidth > 0")),
+            Action::Into("name-box", "J8"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "J8")),
+            Action::Keys("grid", "\u{e03a}wff"),
+            Action::Wait(Check::Count("[data-worksheet-chart='Chart 1']", 4)),
+            Action::Wait(Check::Js(
+                "all four chart images are present at the freeze boundary",
+                concat!(
+                    "(() => { const panes = ['corner', 'top', 'left', 'body'];",
+                    " const chart = pane => document.querySelector(\"[data-object-pane='\" + pane",
+                    " + \"'] [data-worksheet-chart='Chart 1']\");",
+                    " if (!panes.every(pane => chart(pane)?.querySelector('img')?.naturalWidth > 0)) return false;",
+                    " window.chartPanePositions = panes.map(pane => {const r=chart(pane).getBoundingClientRect(); return [r.x,r.y];});",
+                    " return true; })()",
+                ),
+            )),
+            Action::ScrollGrid(120, 90),
+        ],
+        checks: &[
+            Check::Value("name-box", "J8"),
+            Check::Count("[data-worksheet-chart='Chart 1']:not([aria-hidden='true'])", 1),
+            Check::Js(
+                "the pinned chart portions stay fixed while the body portions scroll",
+                concat!(
+                    "(() => { const grid = document.querySelector('[data-dnacalc=grid]');",
+                    " const origins = window.chartPanePositions || [];",
+                    " if (!grid.scrollLeft || !grid.scrollTop || origins.length !== 4) return false;",
+                    " return ['corner','top','left','body'].every((pane,i) => {",
+                    " const r = document.querySelector(\"[data-object-pane='\" + pane",
+                    " + \"'] [data-worksheet-chart='Chart 1']\").getBoundingClientRect();",
+                    " const dx = pane === 'top' || pane === 'body' ? grid.scrollLeft : 0;",
+                    " const dy = pane === 'left' || pane === 'body' ? grid.scrollTop : 0;",
+                    " return Math.abs(r.x + dx - origins[i][0]) < 2 && Math.abs(r.y + dy - origins[i][1]) < 2;",
+                    " }); })()",
+                ),
+            ),
+            Check::Js(
+                "the visible chart fragment receives pointer hits in every pane",
+                concat!(
+                    "['corner','top','left','body'].every(pane => {",
+                    " const chart = document.querySelector(\"[data-object-pane='\" + pane",
+                    " + \"'] [data-worksheet-chart='Chart 1']\");",
+                    " const a = chart.getBoundingClientRect(), b = chart.parentElement.getBoundingClientRect();",
+                    " const left = Math.max(a.left,b.left), right = Math.min(a.right,b.right);",
+                    " const top = Math.max(a.top,b.top), bottom = Math.min(a.bottom,b.bottom);",
+                    " return right > left && bottom > top && document.elementFromPoint(",
+                    " (left+right)/2, (top+bottom)/2)?.closest('[data-worksheet-chart]') === chart;",
+                    " })",
+                ),
+            ),
+            Check::Js("scrolling keeps the freeze as the only edit", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5833,7 +5894,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const OBJECT_ENTRY: usize = DIALOGS - 1;
+const FROZEN_CHART: usize = DIALOGS - 1;
+const OBJECT_ENTRY: usize = FROZEN_CHART - 1;
 const OBJECT_TAB: usize = OBJECT_ENTRY - 1;
 const SELECT_CHART: usize = OBJECT_TAB - 1;
 const HEADING_CTRL_ROWS: usize = SELECT_CHART - 1;
@@ -6943,6 +7005,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-object-entry",
         start: OBJECT_ENTRY,
+        end: FROZEN_CHART,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-frozen-chart",
+        start: FROZEN_CHART,
         end: DIALOGS,
         core: 1,
         setup: &[],

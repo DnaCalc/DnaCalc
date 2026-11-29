@@ -5,6 +5,7 @@ use calc_skin::metrics::GridMetrics;
 use calc_skin::{ChartObject, ObjectCorner, ObjectFrame, Selection, SourceRef, query};
 use dna_kit::{InputMode, Invocation, Session, commands::CommandId};
 use leptos::prelude::*;
+use std::collections::BTreeSet;
 
 pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), String> {
     if !matches!(session.mode(), InputMode::Ready | InputMode::Object) {
@@ -109,60 +110,129 @@ fn frame(rectangle: ObjectFrame, layout: &GridMetrics, column_scale: f64) -> (f6
     }
 }
 
+pub(super) struct Viewport<'a> {
+    pub page: Area,
+    pub layout: &'a GridMetrics,
+    pub column_scale: f64,
+    pub frozen_rows: u32,
+    pub frozen_columns: u32,
+    pub scroll: RwSignal<(i32, i32)>,
+}
+
+#[derive(Clone, Copy)]
+struct PaneAxis {
+    origin: f64,
+    extent: f64,
+    offset: f64,
+    frozen: bool,
+}
+
+impl PaneAxis {
+    // Only the contents of a scrolling pane move inside its visible clip.
+    fn scroll(self, position: i32) -> f64 {
+        if self.frozen { 0.0 } else { f64::from(position) }
+    }
+}
+
+fn pane_axes(
+    first: u32,
+    last: u32,
+    frozen: u32,
+    heading: f64,
+    at: impl Fn(u32) -> f64,
+) -> Vec<PaneAxis> {
+    let pinned_extent = at(frozen + 1);
+    let mut panes = Vec::with_capacity(2);
+    if pinned_extent > 0.0 {
+        panes.push(PaneAxis { origin: 0.0, extent: pinned_extent, offset: heading, frozen: true });
+    }
+    let origin = at(first.max(frozen + 1));
+    let extent = at(last + 1) - origin;
+    if extent > 0.0 {
+        panes.push(PaneAxis { origin, extent, offset: heading + pinned_extent, frozen: false });
+    }
+    panes
+}
+
+fn pixels(length: f64) -> String {
+    format!("{length}px")
+}
+
 pub(super) fn layer(
     session: Session,
     focus: NodeRef<leptos::html::Div>,
-    page: Area,
-    layout: &GridMetrics,
-    column_scale: f64,
+    viewport: Viewport<'_>,
     charts: Vec<ChartObject>,
 ) -> AnyView {
-    let Area(first, last) = page;
-    let origin_x = layout.col_start(first.3) * column_scale;
-    let origin_y = layout.row_start(first.2);
-    let visible_width = layout.col_start(last.3 + 1) * column_scale - origin_x;
-    let visible_height = layout.row_start(last.2 + 1) - origin_y;
-    let pixels = |length: f64| format!("{length}px");
-    let charts = charts.into_iter().filter_map(|chart| {
-        let SourceRef::Object { name, .. } = &chart.source else { return None };
-        let (x, y, width, height) = frame(chart.frame, layout, column_scale);
-        let left = x - origin_x;
-        let top = y - origin_y;
-        if ![left, top, width, height].iter().all(|value| value.is_finite())
-            || width <= 0.0 || height <= 0.0 || left >= visible_width || top >= visible_height
-            || left + width <= 0.0 || top + height <= 0.0
-        {
-            return None;
+    let Viewport { page: Area(first, last), layout, column_scale, frozen_rows, frozen_columns, scroll } = viewport;
+    let columns = pane_axes(first.3, last.3, frozen_columns, layout.header_w,
+        |index| layout.col_start(index) * column_scale);
+    let rows = pane_axes(first.2, last.2, frozen_rows, layout.header_h, |index| layout.row_start(index));
+    let charts: Vec<_> = charts.into_iter().filter_map(|chart| {
+        let bounds @ (x, y, width, height) = frame(chart.frame, layout, column_scale);
+        ([x, y, width, height].iter().all(|value| value.is_finite())
+            && width > 0.0 && height > 0.0).then_some((chart, bounds))
+    }).collect();
+    let mut named = BTreeSet::new();
+    let mut panes = Vec::new();
+    for row in rows {
+        for &column in &columns {
+            let pane = match (row.frozen, column.frozen) {
+                (true, true) => "corner",
+                (true, false) => "top",
+                (false, true) => "left",
+                (false, false) => "body",
+            };
+            let fragments: Vec<_> = charts.iter().filter_map(|(chart, bounds)| {
+                let (x, y, width, height) = *bounds;
+                let SourceRef::Object { name, .. } = &chart.source else { return None };
+                let left = x - column.origin;
+                let top = y - row.origin;
+                if left >= column.extent || top >= row.extent || left + width <= 0.0 || top + height <= 0.0 {
+                    return None;
+                }
+                // A chart remains one keyboard and screen reader target across clipped panes.
+                let primary = named.insert(name.clone());
+                let selected = chart.source.clone();
+                let target = chart.source.clone();
+                let label = chart.image.label.clone();
+                let title = if chart.image.uses_saved_values {
+                    format!("{label}. Uses saved chart data")
+                } else {
+                    label.clone()
+                };
+                Some(view! {
+                    <button type="button" class="dna-sheet-chart" data-worksheet-chart=name.clone() title=title
+                        aria-hidden=(!primary).then_some("true") tabindex=(!primary).then_some("-1")
+                        aria-pressed=move || session.selection().is_some_and(|selection| selection.target == selected).to_string()
+                        style:left=move || pixels(left - column.scroll(scroll.get().0))
+                        style:top=move || pixels(top - row.scroll(scroll.get().1))
+                        style:width=pixels(width) style:height=pixels(height)
+                        on:click=move |_| {
+                            if session.run(&Invocation {
+                                command: CommandId::new("grid.select-object"),
+                                args: serde_json::json!(target),
+                            }).is_ok() && let Some(grid) = focus.get_untracked() {
+                                let _ = grid.focus();
+                            }
+                        }>
+                        <img src=chart.image.data_url.clone() alt=label draggable="false"/>
+                    </button>
+                })
+            }).collect();
+            if fragments.is_empty() {
+                continue;
+            }
+            panes.push(view! {
+                <div class="dna-sheet-charts" data-object-pane=pane
+                    style:left=move || pixels(column.offset + f64::from(scroll.get().0))
+                    style:top=move || pixels(row.offset + f64::from(scroll.get().1))
+                    style:width=move || pixels((column.extent - column.scroll(scroll.get().0)).max(0.0))
+                    style:height=move || pixels((row.extent - row.scroll(scroll.get().1)).max(0.0))>
+                    {fragments.collect_view()}
+                </div>
+            });
         }
-        let name = name.clone();
-        let selected = chart.source.clone();
-        let target = chart.source;
-        let label = chart.image.label;
-        let title = if chart.image.uses_saved_values {
-            format!("{label}. Uses saved chart data")
-        } else {
-            label.clone()
-        };
-        Some(view! {
-            <button type="button" class="dna-sheet-chart" data-worksheet-chart=name title=title
-                aria-pressed=move || session.selection().is_some_and(|selection| selection.target == selected).to_string()
-                style:left=pixels(left) style:top=pixels(top)
-                style:width=pixels(width) style:height=pixels(height)
-                on:click=move |_| {
-                    if session.run(&Invocation {
-                        command: CommandId::new("grid.select-object"),
-                        args: serde_json::json!(target),
-                    }).is_ok() && let Some(grid) = focus.get_untracked() {
-                        let _ = grid.focus();
-                    }
-                }>
-                <img src=chart.image.data_url alt=label draggable="false"/>
-            </button>
-        })
-    }).collect_view();
-    view! {
-        <div class="dna-sheet-charts" style:left=pixels(layout.header_w) style:top=pixels(layout.header_h)>
-            {charts}
-        </div>
-    }.into_any()
+    }
+    panes.collect_view().into_any()
 }
