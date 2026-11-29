@@ -1097,13 +1097,14 @@ pub fn ispmt(
         return Err(FinancialError::Div0);
     }
     // Excel stores the scaled period difference before applying the rate,
-    // then stores that product before the division. Dividing the period index
-    // first loses cancellation bits; combining rate and value first also
-    // changes the result. Negative period counts remain in the same formula.
-    let difference = excel_x87_sub(period_index, periods);
-    let scaled = excel_x87_mul(present_value, difference);
-    let interest = excel_x87_mul(scaled, periodic_rate);
-    let result = excel_x87_div(interest, periods);
+    // then stores that product before the division, flushing subnormal stored
+    // intermediates to 0.0 (dc-j9k.603). Dividing the period index first loses
+    // cancellation bits; combining rate and value first also changes the
+    // result. Negative period counts remain in the same formula.
+    let difference = excel_underflow_to_zero(excel_x87_sub(period_index, periods));
+    let scaled = excel_underflow_to_zero(excel_x87_mul(present_value, difference));
+    let interest = excel_underflow_to_zero(excel_x87_mul(scaled, periodic_rate));
+    let result = excel_underflow_to_zero(excel_x87_div(interest, periods));
     if result.is_finite() {
         Ok(result)
     } else {

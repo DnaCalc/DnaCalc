@@ -706,3 +706,220 @@ fn oddlyield_serial_60_quarterly_matches_excel() {
         "0x3f81a503fe6f3caa"
     );
 }
+
+/// Excel 16.0.20625 (dc-j9k.603): ISPMT flushes subnormal stored intermediates (e.g.
+/// `present_value * (period_index - periods)` below `f64::MIN_POSITIVE`) to 0.0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ispmt_flushes_subnormal_intermediates_to_zero() {
+    for pv in ["0x3e7ad7f29abcaf48", "0x3e2ad7f29abcaf48"] {
+        let args = [
+            serde_json::json!("0xbfb999999999999a"),
+            serde_json::json!("0x0000000000000000"),
+            serde_json::json!("0x0010000000000001"),
+            serde_json::json!(pv),
+        ];
+        assert_eq!(
+            witness_call::calculate("ISPMT", &args, None, None, true),
+            "0x0000000000000000",
+            "{pv}"
+        );
+    }
+}
+
+/// Excel 16.0.20625 (dc-j9k.601): YIELDMAT (and PRICEMAT) Actual/Actual multi-year basis
+/// averages real calendar year lengths (1900 = 365 days), matching `excel_actual_actual_year`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn yieldmat_actual_actual_uses_real_1900_year_length() {
+    for rate in ["0x3e7ad7f29abcaf48", "0x3e7ad7f29abcb267"] {
+        let args = [
+            serde_json::json!("0x40e61d8000000000"),
+            serde_json::json!("0x4141e9b100000000"),
+            serde_json::json!("0x0000000000000000"),
+            serde_json::json!(rate),
+            serde_json::json!("0x4049000000000000"),
+            serde_json::json!("0x3ff0000000000000"),
+        ];
+        assert_eq!(
+            witness_call::calculate("YIELDMAT", &args, None, None, true),
+            "0x3f24d129ff48cca4",
+            "{rate}"
+        );
+    }
+}
+
+/// Excel 16.0.20625 (dc-j9k.444): ODDLPRICE with last_interest=59/60, quarterly, basis 0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn oddlprice_serial_59_60_quarterly_matches_excel() {
+    let cases = [
+        (
+            [
+                "0x41405cb980000000",
+                "0x4145e74a80000000",
+                "0x404d800000000000",
+                "0x3fd84d9c81d008c8",
+                "0x3fe50549b7e893b3",
+                "0x4127ef085ea010d0",
+                "0x4010000000000000",
+            ],
+            "0xc10b1dbe404cfb62",
+        ),
+        (
+            [
+                "0x41405cb980000000",
+                "0x4145e74a80000000",
+                "0x404d800000000000",
+                "0x3fd84d9c81d008c8",
+                "0x3fa50549b7e893b3",
+                "0x4127ef085ea010d0",
+                "0x4010000000000000",
+            ],
+            "0xc1099ca3410f4b60",
+        ),
+        (
+            [
+                "0x41405cb980000000",
+                "0x4145e74a80000000",
+                "0x404e000000000000",
+                "0x3fd84d9c81d008c8",
+                "0x3fe50549b7e893b3",
+                "0x4127ef085ea010d0",
+                "0x4010000000000000",
+            ],
+            "0xc10b1dbe404cfb62",
+        ),
+    ];
+    for (args, expected) in cases {
+        let jargs: Vec<_> = args.into_iter().map(|s| serde_json::json!(s)).collect();
+        assert_eq!(witness_call::calculate("ODDLPRICE", &jargs, None, None, true), expected);
+    }
+}
+
+/// Excel 16.0.20625 (dc-j9k.170, dc-j9k.171): all 5 negative fractional-period RATE sweep rows
+/// from seed 9263716721810018933 match Excel bit-exact after a17b99fc9.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_negative_half_period_seed_rows_match_excel() {
+    let cases = [
+        (
+            [
+                "0xbfe0000000000000",
+                "0xc0012a4bd446d9c6",
+                "0xbfba436d5d1a78f3",
+                "0xbfef0c29fcea645e",
+                "0x0000000000000000",
+                "0x0000000000000000",
+            ],
+            "0xbe70bc3b81fdca90",
+        ),
+        (
+            [
+                "0xbfe0000000000000",
+                "0xc0012a4bd446d9c6",
+                "0xbfba436d5d1a78f3",
+                "0xbfef0c29fcea645e",
+                "0x3ff0000000000000",
+                "0x0000000000000000",
+            ],
+            "0xbe93bd4670d419ba",
+        ),
+        (
+            [
+                "0xbfe0000000000000",
+                "0xc0012a4bd446d9c6",
+                "0xbfba436d5d1a78f3",
+                "0xbfef0c29fcea645e",
+                "0x0000000000000000",
+                "0xbf847ae147ae147b",
+            ],
+            "0x3e58d76e16e0a8e7",
+        ),
+        (
+            [
+                "0xbfe0000000000000",
+                "0xc0012a4bd446d9c6",
+                "0xbfba436d5d1a78f3",
+                "0xbfef0c29fcea60c0",
+                "0x0000000000000000",
+                "0x0000000000000000",
+            ],
+            "0xbe495287396a8379",
+        ),
+        (
+            [
+                "0xbfe0000000000000",
+                "0xc0012a4bd446d9c6",
+                "0xbfba436d5d1a78f2",
+                "0xbfef0c29fcea645e",
+                "0x0000000000000000",
+                "0x0000000000000000",
+            ],
+            "0xbe70bc3b81fdca90",
+        ),
+    ];
+    for (args, expected) in cases {
+        let jargs: Vec<_> = args.into_iter().map(|s| serde_json::json!(s)).collect();
+        assert_eq!(witness_call::calculate("RATE", &jargs, None, None, true), expected);
+    }
+}
+
+/// Excel 16.0.20625 (dc-j9k.644): SERIESSUM returns #NUM! when the running exponent
+/// `n + k * m` overflows to +/-infinity before evaluating a term.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn seriessum_overflowing_exponent_returns_num() {
+    let coeffs = serde_json::json!([
+        ["0xc059000000000000"],
+        ["0x4076800000000000"],
+        ["0x54b249ad2594c37d"],
+        ["0x7fefffffffffffff"],
+        ["0x4340000000000000"],
+        ["0x3ff0000000000000"]
+    ]);
+    for (n, m) in [
+        ("0xbfb999999999999a", "0xffefffbfffffffff"),
+        ("0xbfb999999999999a", "0xffefffffffffffff"),
+        ("0xbfc999999999999a", "0xffefffffffffffff"),
+    ] {
+        let args = [
+            serde_json::json!("0x3ffffffffffffffe"),
+            serde_json::json!(n),
+            serde_json::json!(m),
+            coeffs.clone(),
+        ];
+        assert_eq!(
+            witness_call::calculate("SERIESSUM", &args, None, None, true),
+            "error:Num",
+            "{n} {m}"
+        );
+    }
+}
+
+/// Excel 16.0.20625 (dc-j9k.637, IMPOWER sweep 00003021): when `|y| * ln(x)` overflows binary64
+/// (including to `-inf` for `0 < x < 1`), Excel treats the positive power `x^|y|` as `+inf`,
+/// yielding `0.0` (`1 / +inf`) for `y < 0` and `#NUM!` for `y > 0`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn power_log_product_overflow_returns_zero_for_negative_exp_and_num_for_positive() {
+    for (x, y) in [
+        ("0x0d10000000000000", "0xffa0000000000000"),
+        ("0x0510000000000000", "0xffa0000000000000"),
+        ("0x0d10000000000000", "0xff70000000000000"),
+    ] {
+        let args = [serde_json::json!(x), serde_json::json!(y)];
+        assert_eq!(
+            witness_call::calculate("POWER", &args, None, None, true),
+            "0x0000000000000000",
+            "{x} {y}"
+        );
+    }
+    // Positive exponent counterpart confirmed by IMPOWER sweep 00003021 (0.001, DBL_MAX):
+    let args = [
+        serde_json::json!("0x3f50624dd2f1a9fc"),
+        serde_json::json!("0x7fefffffffffffff"),
+    ];
+    assert_eq!(witness_call::calculate("IMPOWER", &args, None, None, true), "error:Num");
+    assert_eq!(witness_call::calculate("POWER", &args, None, None, true), "error:Num");
+}

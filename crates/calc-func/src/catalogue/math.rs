@@ -225,6 +225,9 @@ ported_shared_family! {
         for cell in &coefficients.cells {
             reject_logical(cell)?;
             let c = s.number_argument(3, cell)?;
+            if !exponent.is_finite() {
+                return fail(WorksheetErrorCode::Num);
+            }
             // SERIESSUM shares the integer power graph but discards a
             // fractional power of a negative base. It does not accept POWER's
             // odd-root extension. The power is stored (and tiny values flushed)

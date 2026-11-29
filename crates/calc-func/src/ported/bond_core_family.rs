@@ -191,61 +191,19 @@ fn d360eu(s: i64, e: i64) -> Result<f64, BondCoreEvalError> {
     }
     Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
 }
-fn less_or_equal_to_a_year_apart(s: i64, e: i64) -> Result<bool, BondCoreEvalError> {
-    let (sy, sm, sd) = ymd_from_excel_serial(WorkbookDateSystem::System1900, s as f64)
-        .ok_or(derr(WorksheetErrorCode::Value))?;
-    let (ey, em, ed) = ymd_from_excel_serial(WorkbookDateSystem::System1900, e as f64)
-        .ok_or(derr(WorksheetErrorCode::Value))?;
-    Ok((ey - sy) < 1 || ((ey - sy) == 1 && (em < sm || (em == sm && ed <= sd))))
-}
-fn consider_as_bisestile(s: i64, e: i64) -> Result<bool, BondCoreEvalError> {
-    let (sy, _sm, _sd) = ymd_from_excel_serial(WorkbookDateSystem::System1900, s as f64)
-        .ok_or(derr(WorksheetErrorCode::Value))?;
-    let (ey, em, ed) = ymd_from_excel_serial(WorkbookDateSystem::System1900, e as f64)
-        .ok_or(derr(WorksheetErrorCode::Value))?;
-    if sy == ey {
-        return Ok(dyear(sy) == 366.0);
-    }
-    if em == 2 && ed == 29 {
-        return Ok(true);
-    }
-    for year in sy..=ey {
-        if dyear(year) == 366.0 {
-            let feb29 = excel_serial_from_ymd(WorkbookDateSystem::System1900, year, 2, 29)
-                .ok_or(derr(WorksheetErrorCode::Value))? as i64;
-            if s <= feb29 && feb29 <= e {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
-}
 fn days_in_year_for_mat(s: i64, e: i64, b: DayCountBasis) -> Result<f64, BondCoreEvalError> {
     match b {
         DayCountBasis::Us30_360 | DayCountBasis::Actual360 | DayCountBasis::European30_360 => {
             Ok(360.0)
         }
         DayCountBasis::Actual365 => Ok(365.0),
-        DayCountBasis::ActualActual => {
-            if !less_or_equal_to_a_year_apart(s, e)? {
-                let (sy, _, _) = ymd_from_excel_serial(WorkbookDateSystem::System1900, s as f64)
-                    .ok_or(derr(WorksheetErrorCode::Value))?;
-                let (ey, _, _) = ymd_from_excel_serial(WorkbookDateSystem::System1900, e as f64)
-                    .ok_or(derr(WorksheetErrorCode::Value))?;
-                let tot_years = (ey - sy) + 1;
-                let start_of_issue_year =
-                    excel_serial_from_ymd(WorkbookDateSystem::System1900, sy, 1, 1)
-                        .ok_or(derr(WorksheetErrorCode::Value))? as i64;
-                let start_after_end_year =
-                    excel_serial_from_ymd(WorkbookDateSystem::System1900, ey + 1, 1, 1)
-                        .ok_or(derr(WorksheetErrorCode::Value))? as i64;
-                Ok(act(start_of_issue_year, start_after_end_year) / tot_years as f64)
-            } else if consider_as_bisestile(s, e)? {
-                Ok(366.0)
-            } else {
-                Ok(365.0)
-            }
-        }
+        // Excel's actual/actual year length uses real calendar years (1900 = 365 days),
+        // shared with YIELDDISC, ACCRINTM and YEARFRAC (dc-j9k.601).
+        DayCountBasis::ActualActual => Ok(
+            crate::ported::day_count_common::excel_actual_actual_year(s, e)
+                .map_err(derr)?
+                .1,
+        ),
     }
 }
 fn yf(s: i64, e: i64, b: DayCountBasis) -> Result<f64, BondCoreEvalError> {

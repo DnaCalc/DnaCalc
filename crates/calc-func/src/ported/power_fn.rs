@@ -1,4 +1,6 @@
-use crate::ported::excel_numeric::{excel_pow_chain, excel_sqrt_staged, excel_x87_recip};
+use crate::ported::excel_numeric::{
+    excel_exp, excel_log, excel_sqrt_staged, excel_x87_mul, excel_x87_recip,
+};
 use crate::value::WorksheetErrorCode;
 
 fn exact_integer_magnitude(power: f64) -> Option<u32> {
@@ -160,7 +162,15 @@ pub(crate) fn power_kernel_with_pos_overflow(
     let p = if magnitude == 0.5 {
         excel_sqrt_staged(base)
     } else {
-        excel_pow_chain(base, magnitude)
+        // Excel 16.0.20625 (dc-j9k.637, IMPOWER sweep 00003021): when `|y| * ln(|x|)` overflows
+        // binary64 (even to `-inf` for `0 < |x| < 1`), the positive power overflows to `+inf`
+        // rather than underflowing to 0, giving `#NUM!` for `y > 0` and `1/+inf = 0` for `y < 0`.
+        let t = excel_x87_mul(magnitude, excel_log(base));
+        if !t.is_finite() {
+            f64::INFINITY
+        } else {
+            excel_exp(t)
+        }
     };
 
     if power > 0.0 {
