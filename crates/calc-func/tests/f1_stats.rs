@@ -2545,6 +2545,56 @@ fn student_t_tail_flushes_measured_subnormal_results() {
     error(call("T.DIST.2T", vec![n(1e200), n(2.0)]), Num);
 }
 
+/// Excel 16.0.20625 (lx5, dc-j9k.329): the incomplete beta power series for `b = 1/2` multiplies
+/// each term by `x * (0.5 + (0.5 - b/n))` (the factor formed first, then the running product),
+/// every operation stored. The earlier `((n - b) x) / n` factor missed these rows by 1 or 2 ULP.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_power_series_term_factor_matches_excel_on_half_shape_rows() {
+    let beta_rows: [(u64, u64, u64); 9] = [
+        (0x3fe5801b710018ab, 0x4000000000000000, 0x3fce0c85e2c4704c),
+        (0x3fe5fe29c5c39a53, 0x402a000000000000, 0x3f603243e498326d),
+        (0x3fe374da7c4c0843, 0x4034800000000000, 0x3eddd4769d938868),
+        (0x3fe382557ca67f4c, 0x4037000000000000, 0x3ec160e8a628936f),
+        (0x3fe51a2f402fd0c4, 0x403b800000000000, 0x3ebfc7710f6a60ff),
+        (0x3fe3c4a4b4634638, 0x403f000000000000, 0x3e6c0789c345bb4a),
+        (0x3fe48b1461ec7028, 0x4041800000000000, 0x3e5e88119c826eb2),
+        (0x3fe555c6bc53bb51, 0x4043c00000000000, 0x3e52112b2b506545),
+        (0x3fe45c5c384ff621, 0x4046800000000000, 0x3deb613e3905522c),
+    ];
+    for (x, a, excel) in beta_rows {
+        let got = call(
+            "BETA.DIST",
+            vec![n(f64::from_bits(x)), n(f64::from_bits(a)), n(0.5), CalcValue::logical(true)],
+        );
+        exact(got, f64::from_bits(excel));
+    }
+    let t_rows: [(u64, u64, u64); 6] = [
+        (0x402270b592857054, 0x404c000000000000, 0x3d6c062b3324c99c),
+        (0x400d95e956948ea3, 0x4034000000000000, 0x3f57513ad312645e),
+        (0x401133ba84982dae, 0x402e000000000000, 0x3f44ae74ad38d3c2),
+        (0x401117082f5fe368, 0x4041800000000000, 0x3f227954cf78de4e),
+        (0x401012608359a1fa, 0x402c000000000000, 0x3f54d1190ad0f488),
+        (0x4010df560c445051, 0x403e000000000000, 0x3f2b658b7ddee5cb),
+    ];
+    for (t, df, excel) in t_rows {
+        let got = call("T.DIST.2T", vec![n(f64::from_bits(t)), n(f64::from_bits(df))]);
+        exact(got, f64::from_bits(excel));
+    }
+    // The fuzz representatives of dc-j9k.602, .635, .605 and .616 (Excel 16.0.20625).
+    let rt = |t: u64, df: u64| call("T.DIST.RT", vec![n(f64::from_bits(t)), n(f64::from_bits(df))]);
+    exact(rt(0x3ff0000000000000, 0x4014000000000000), f64::from_bits(0x3fc73ef47a38e412));
+    exact(rt(0x3ff0000000000000, 0x4008000000000000), f64::from_bits(0x3fc9062e2bc50596));
+    exact(
+        call("TDIST", vec![n(2.0), n(f64::from_bits(0x4039000000000000)), n(2.0)]),
+        f64::from_bits(0x3facea6b71e2d8bd),
+    );
+    exact(
+        call("T.INV.2T", vec![n(f64::from_bits(0x3fd9212c3a2cfbb4)), n(3.0)]),
+        f64::from_bits(0x3fefdf6cf41196fb),
+    );
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn student_t_inverse_preserves_small_probability_and_signed_two_tail_domain() {

@@ -251,6 +251,30 @@ into the function's research folder when it lands.
 - **CHIINV at large df:** preimage test for a stored cube x = st(df * st(st(c*c)*c)) and its orders,
   with a shifted null, before extending any fitted formula.
 
+## Findings from the Student t leaves (lx5, 2026-11-29)
+
+- **bpser's term factor (dc-j9k.329).** BETA.DIST(x, a, 1/2) and the Student t tails missed Excel by
+  1 to 3 ULP on 1-4% of rows with 0.4 < x < 0.7 (long series), none below. Read as a sum problem
+  first (the needed `+1` offset on the stored sum, 93 of 123 misses), then tried store policies and
+  term-factor shapes over one public function with the wrapper removed: the factor
+  `x * (0.5 + (0.5 - b/n))` formed first and multiplied into the running term, every operation
+  stored, with the sum started from the stored `1/a`, matches 11,986 of 12,000 random rows (the
+  old `((n - b) x) / n` 11,877; TOMS' own `c*(0.5+(0.5-b/n))*x` 11,878; an extended-precision
+  running sum 5,769). The 14 left are all at x > 0.7 (bup and bgrat arms). Full bank
+  4,790,869 -> 4,790,934 of 4,794,330, no row lost (BETA.DIST +23, BETA.INV +12, FDIST +9,
+  BETAINV +4, TDIST +3, T.DIST +3, T.DIST.2T +5, T.DIST.RT +4, T.INV +1, F.DIST +1).
+- **Method.** (1) Run the wrapper against its public inner function (T.DIST.2T against
+  BETA.DIST(z, v/2, 0.5)): same miss rate means the inner kernel, not the wrapper. (2) Bin misses by
+  input region before reading bits (x below 0.4 exact, 0.4-0.7 missing: it is the number of terms).
+  (3) A uniform offset on `ln B` fixed 82 of 209 but broke 294 of 600 good rows, and per-df the best
+  offset was 0 everywhere: an offset that helps some rows and breaks others is not the right
+  intermediate. (4) A store-policy mask over the series' seven intermediates (128 variants) moved at
+  most 24 rows; the term-factor *shape* was what mattered. Try shapes before store points.
+- **Scratch probe.** `crates/calc-func/examples/lx5_probe.rs` (not committed; any function with
+  array arguments through `invoke`) and a Python driver that asks Touchstone and compares per row.
+  Temporary env-var switches inside the kernel (offsets, store masks, form numbers) let one build
+  test dozens of variants; remove them before the commit.
+
 ## Reviews
 
 When a hard function is stuck, or right after a breakthrough, a short bounded fresh-eyes review

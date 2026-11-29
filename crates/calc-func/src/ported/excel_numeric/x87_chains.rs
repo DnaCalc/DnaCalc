@@ -819,7 +819,7 @@ mod tests {
 /// - The prefactor is EXP of the stored `a LN(x) - ln_beta`, with `a LN(x)` stored first and what
 ///   the stored difference dropped put back as the last factor `1 + dropped`.
 /// - The sum starts from the stored `1/a` and takes the terms `t_n / (a + n)` in order, with
-///   `t_n = t_(n-1) (n - b) x / n`; every operation is stored. It stops at a term of at most
+///   `t_n = t_(n-1) (x (0.5 + (0.5 - b/n)))`; every operation is stored. It stops at a term of at most
 ///   `2^-53 / a`.
 /// - The answer is `(EXP * sum) * (1 + dropped)`, each product stored.
 /// - When `flush_subnormal_scaled` is true (direct `bpser`/`bpser_sym` exits), Excel flushes a
@@ -851,11 +851,13 @@ fn beta_power_series<F: Fpu>(
     let stop = 1.110_223_024_625_156_5e-16 * reciprocal;
     let (mut sum, mut t, mut n) = (reciprocal, 1.0_f64, 1.0_f64);
     loop {
-        let u = st(&F::div(
-            &load(st(&F::mul(&load(st(&F::sub(&load(n), &load(b), CW))), &load(x), CW))),
-            &load(n),
-            CW,
-        ));
+        // The term factor is formed first, `x * (0.5 + (0.5 - b/n))`, then multiplied into the
+        // running term (lx5, dc-j9k.329: 11,986 of 12,000 BETA.DIST(x, a, 0.5) rows against
+        // 11,877 for `((n - b) x) / n`; every remaining miss is at x > 0.7, another arm).
+        let bn = st(&F::div(&load(b), &load(n), CW));
+        let half_rest = st(&F::sub(&load(0.5), &load(bn), CW));
+        let ratio = st(&F::add(&load(0.5), &load(half_rest), CW));
+        let u = st(&F::mul(&load(x), &load(ratio), CW));
         t = st(&F::mul(&load(t), &load(u), CW));
         let v = st(&F::div(&load(t), &load(st(&F::add(&load(a), &load(n), CW))), CW));
         sum = st(&F::add(&load(sum), &load(v), CW));
