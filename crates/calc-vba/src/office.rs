@@ -97,10 +97,18 @@ pub struct OfficeProject {
     references: Vec<OfficeReference>,
 }
 
+pub use crate::portability::ObjectModelNeed;
 pub use calcvba_symbol::portability::{
-    Host as PortabilityHost, Report as PortabilityReport,
-    TypeLibraryFinding as PortabilityReference, TypeLibraryState,
+    EntryStatus as PortabilityEntryStatus, Host as PortabilityHost, Report as PortabilityReport,
+    Support as PortabilitySupport, TypeLibraryFinding as PortabilityReference, TypeLibraryState,
 };
+
+/// Joined CalcVBA static report and DnaCalc object-model descriptor needs for one host profile.
+#[derive(Debug)]
+pub struct PortabilityAnalysis {
+    pub vba: PortabilityReport,
+    pub object_model_needs: Vec<ObjectModelNeed>,
+}
 
 /// The size limits CalcVBA reads a project blob under (the whole blob, the `dir` stream, the
 /// module count, each module's and all modules' source).
@@ -185,6 +193,18 @@ impl OfficeProject {
 
     /// Analyse this workbook's source and references without resolving native libraries or running VBA.
     pub fn portability_report(&self, host: PortabilityHost) -> Result<PortabilityReport, String> {
+        Ok(self
+            .portability_analysis(host, &|_| calc_object_model::policy::Provision::Native)?
+            .vba)
+    }
+
+    /// Analyse this workbook's source, references, and object-model descriptor needs against a
+    /// target host's facility provisions without resolving native libraries or running VBA.
+    pub fn portability_analysis(
+        &self,
+        host: PortabilityHost,
+        provision: &dyn Fn(calc_object_model::descriptor::Need) -> calc_object_model::policy::Provision,
+    ) -> Result<PortabilityAnalysis, String> {
         use calcvba_symbol::portability::{ParseIssue, check_project};
 
         let mut source = self.project.clone();
@@ -210,19 +230,18 @@ impl OfficeProject {
                 }
             })
             .collect();
+        let mut object_model_needs = Vec::new();
         let analysis = source
             .to_manifest()
             .map_err(|error| error.to_string())
             .and_then(|manifest| {
-                let report = check_project(std::slice::from_ref(&manifest), host)?;
+                let mut report = check_project(std::slice::from_ref(&manifest), host)?;
+                crate::portability::remap_report_findings(&mut report, provision);
                 #[cfg(not(target_arch = "wasm32"))]
-                let report = {
-                    let mut report = report;
-                    if report.analysis_complete {
-                        bind_portability_effects(&manifest, &mut report);
-                    }
-                    report
-                };
+                if report.analysis_complete {
+                    object_model_needs =
+                        bind_portability_effects(&manifest, &mut report, provision);
+                }
                 Ok(report)
             });
         let mut report = match analysis {
@@ -233,6 +252,7 @@ impl OfficeProject {
                 source.properties.constants.clear();
                 let manifest = source.to_manifest().map_err(|error| error.to_string())?;
                 let mut report = check_project(std::slice::from_ref(&manifest), host)?;
+                crate::portability::remap_report_findings(&mut report, provision);
                 report.analysis_complete = false;
                 report.parse_errors.push(ParseIssue {
                     project: manifest.project_name.clone(),
@@ -244,7 +264,10 @@ impl OfficeProject {
             }
         };
         report.references.extend(unknown);
-        Ok(report)
+        Ok(PortabilityAnalysis {
+            vba: report,
+            object_model_needs,
+        })
     }
 
     /// The same project with the code of `name` replaced (or a standard or class module of that
@@ -326,7 +349,11 @@ impl OfficeProject {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn bind_portability_effects(manifest: &sym::SymbolProjectManifest, report: &mut PortabilityReport) {
+fn bind_portability_effects(
+    manifest: &sym::SymbolProjectManifest,
+    report: &mut PortabilityReport,
+    provision: &dyn Fn(calc_object_model::descriptor::Need) -> calc_object_model::policy::Provision,
+) -> Vec<ObjectModelNeed> {
     let resolver = crate::descriptor::DescriptorTypeLibResolver {
         has_workbook: true,
         events: crate::events::DocumentEvents::All,
@@ -335,20 +362,26 @@ fn bind_portability_effects(manifest: &sym::SymbolProjectManifest, report: &mut 
         std::slice::from_ref(manifest),
         &resolver,
     ) else {
-        return;
+        return Vec::new();
     };
     let Ok(programs) = units
         .iter()
         .map(|unit| calcvba_oxir::elaborate::elaborate(&unit.core))
         .collect::<Result<Vec<_>, _>>()
     else {
-        return;
+        return Vec::new();
     };
     let program_refs: Vec<_> = programs.iter().collect();
-    let effects = calcvba_engine::portability::check_programs(
+    let mut effects = calcvba_engine::portability::check_programs(
         &program_refs,
         report.host,
         Default::default(),
+    );
+    let object_model_needs = crate::portability::join_descriptor_effects(
+        &program_refs,
+        report,
+        &mut effects,
+        provision,
     );
     let mut originals = std::collections::BTreeMap::new();
     let mut offset = 0;
@@ -367,6 +400,7 @@ fn bind_portability_effects(manifest: &sym::SymbolProjectManifest, report: &mut 
         })
         .collect();
     report.effects_complete = effects.effects_complete;
+    object_model_needs
 }
 
 #[cfg(test)]

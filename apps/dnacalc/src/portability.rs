@@ -1,8 +1,9 @@
-//! Static workbook portability through CalcVBA's source and bound procedure analysis.
+//! Static workbook portability joining CalcVBA analysis with DnaCalc's descriptor needs overlay.
 
 use crate::{Cli, Failure, fail, session};
 use calc_host::portability::HostKind;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 pub(crate) fn inspect(cli: &Cli) -> Result<(Value, u8), Failure> {
     let kinds = match cli.portability_host.as_deref() {
@@ -18,18 +19,57 @@ pub(crate) fn inspect(cli: &Cli) -> Result<(Value, u8), Failure> {
     let session = session::open_session(cli)?;
     let reports = calc_host_vba::file_portability(session.host(), &kinds)
         .map_err(|error| fail(error.to_string()))?;
+
+    let mut summary_members: BTreeMap<String, (Vec<&'static str>, Vec<&'static str>)> =
+        BTreeMap::new();
+    for analysis in reports.iter().flatten() {
+        for need in &analysis.object_model_needs {
+            summary_members
+                .entry(need.member.clone())
+                .or_insert_with(|| (need.needs.clone(), need.reach.clone()));
+        }
+    }
+    let summary_object_model_needs: Vec<_> = summary_members
+        .into_iter()
+        .map(|(member, (needs, reach))| json!({ "member": member, "needs": needs, "reach": reach }))
+        .collect();
+
     let profiles: Vec<_> = kinds
         .into_iter()
         .zip(reports)
-        .map(|(kind, report)| {
-            let review = calc_host_vba::portability_review(report.as_ref());
-            let unknown_references: Vec<_> = report.as_ref().into_iter()
-                .flat_map(calc_host_vba::dormant_references).collect();
+        .map(|(kind, analysis)| {
+            let review = calc_host_vba::portability_review(analysis.as_ref());
+            let (runs, may_stop, cannot_run) = calc_host_vba::portability_counts(analysis.as_ref());
+            let unknown_references: Vec<_> = analysis
+                .as_ref()
+                .into_iter()
+                .flat_map(|item| calc_host_vba::dormant_references(&item.vba))
+                .collect();
+            let object_model_needs: Vec<_> = analysis
+                .as_ref()
+                .into_iter()
+                .flat_map(|item| item.object_model_needs.iter())
+                .map(|need| {
+                    json!({
+                        "member": need.member,
+                        "needs": need.needs,
+                        "reach": need.reach,
+                        "verdict": need.verdict,
+                    })
+                })
+                .collect();
+            let vba = analysis.as_ref().map(|item| &item.vba);
             json!({
                 "host": kind.key(),
                 "review": review,
+                "counts": {
+                    "runs": runs,
+                    "may_stop": may_stop,
+                    "cannot_run": cannot_run,
+                },
                 "unknown_references": unknown_references,
-                "vba": report,
+                "object_model_needs": object_model_needs,
+                "vba": vba,
             })
         })
         .collect();
@@ -40,7 +80,7 @@ pub(crate) fn inspect(cli: &Cli) -> Result<(Value, u8), Failure> {
             "workbook": cli.book,
             "macro_level": cli.level.key(),
             "formula_needs": "pending (dc-xy16l)",
-            "object_model_needs": "pending (dc-4hzu2)",
+            "object_model_needs": summary_object_model_needs,
             "profiles": profiles,
         }),
         0,
@@ -49,10 +89,11 @@ pub(crate) fn inspect(cli: &Cli) -> Result<(Value, u8), Failure> {
 
 pub(crate) fn text(report: &Value) -> String {
     let mut lines = vec![report["workbook"].as_str().unwrap_or_default().to_owned()];
-    lines.push("VBA source analysis. Formula and object-model needs are pending.".into());
+    lines.push("VBA and object-model descriptor analysis. Formula needs are pending.".into());
     for profile in report["profiles"].as_array().into_iter().flatten() {
         let host = profile["host"].as_str().unwrap_or_default();
-        lines.push(format!("Host {host}"));
+        let review = profile["review"].as_str().unwrap_or_default().replace('_', " ");
+        lines.push(format!("Host {host} ({review})"));
         let vba = &profile["vba"];
         if vba.is_null() {
             lines.push("  No VBA project".into());
@@ -71,6 +112,15 @@ pub(crate) fn text(report: &Value) -> String {
                     .trim_end()
                     .to_owned(),
             );
+        }
+        for need in profile["object_model_needs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let member = need["member"].as_str().unwrap_or_default();
+            let verdict = need["verdict"].as_str().unwrap_or_default();
+            lines.push(format!("  Host member {member}  {verdict}"));
         }
         for entry in vba["procedures"].as_array().into_iter().flatten() {
             let module = entry["module"].as_str().unwrap_or_default();

@@ -1297,6 +1297,15 @@ pub struct PortabilityBadge {
     pub review: String,
     /// Every unresolvable reference, including references currently unused.
     pub unknown_references: Vec<DormantReference>,
+    /// Procedure count predicted to run on this host.
+    #[serde(default)]
+    pub runs: usize,
+    /// Procedure count that may stop on this host.
+    #[serde(default)]
+    pub may_stop: usize,
+    /// Procedure count that cannot run on this host.
+    #[serde(default)]
+    pub cannot_run: usize,
     /// Why the report could not be produced, if applicable.
     pub error: Option<String>,
 }

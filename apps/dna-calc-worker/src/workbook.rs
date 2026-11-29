@@ -434,27 +434,34 @@ impl Workbook {
                 return None;
             }
             let host = calc_host::portability::HostKind::local();
-            let report = match calc_host_vba::file_portability(self.host(), &[host]) {
+            let analysis = match calc_host_vba::file_portability(self.host(), &[host]) {
                 Ok(mut reports) => reports.pop().flatten()?,
                 Err(error) => {
                     return Some(PortabilityBadge {
                         host: host.key().to_owned(),
                         review: "unavailable".to_owned(),
                         unknown_references: Vec::new(),
+                        runs: 0,
+                        may_stop: 0,
+                        cannot_run: 0,
                         error: Some(error.to_string()),
                     });
                 }
             };
+            let (runs, may_stop, cannot_run) = calc_host_vba::portability_counts(Some(&analysis));
             Some(PortabilityBadge {
                 host: host.key().to_owned(),
-                review: calc_host_vba::portability_review(Some(&report)).to_owned(),
-                unknown_references: calc_host_vba::dormant_references(&report)
+                review: calc_host_vba::portability_review(Some(&analysis)).to_owned(),
+                unknown_references: calc_host_vba::dormant_references(&analysis.vba)
                     .map(|reference| DormantReference {
                         project: reference.project.clone(),
                         name: reference.name.clone(),
                         guid: reference.guid.clone(),
                     })
                     .collect(),
+                runs,
+                may_stop,
+                cannot_run,
                 error: None,
             })
         })

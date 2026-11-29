@@ -98,6 +98,99 @@ fn portability_lists_dormant_references_without_blocking_independent_entries() {
 }
 
 #[test]
+fn portability_joins_descriptor_needs_and_host_profiles_per_entry() {
+    let book = dialog_workbook(
+        "portability-descriptor-needs.xlsm",
+        r#"Public Sub PureCell()
+    Range("A1").Value = 42
+End Sub
+
+Public Sub AlwaysXll()
+    Application.RegisterXLL "demo.xll"
+End Sub
+
+Public Sub MaybeXll(ByVal flag As Boolean)
+    If flag Then
+        Application.RegisterXLL "demo.xll"
+    End If
+End Sub
+
+Public Sub CallsAlwaysXll()
+    AlwaysXll
+End Sub
+
+Public Sub ShowsDialog()
+    MsgBox "hello"
+End Sub
+
+Public Sub AsksForFile()
+    Dim picked As Variant
+    picked = Application.GetOpenFilename
+End Sub
+"#,
+    );
+    let (report, code, text) = dnacalc(&["portability", &book, "--host", "all", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        report["object_model_needs"].is_array(),
+        "expected joined object_model_needs array, got: {report}"
+    );
+    let profiles = report["profiles"].as_array().unwrap();
+    assert_eq!(profiles.len(), 7);
+
+    let status = |host: &str, proc_name: &str| -> String {
+        let profile = profiles
+            .iter()
+            .find(|p| p["host"] == host)
+            .unwrap_or_else(|| panic!("missing host {host}"));
+        profile["vba"]["procedures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["procedure"] == proc_name)
+            .unwrap_or_else(|| panic!("missing procedure {proc_name} on {host}: {profile}"))["status"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    for host in ["windows", "macos", "linux", "server", "web-hosted", "web-wasm", "wasi"] {
+        assert_eq!(status(host, "PureCell"), "runs", "PureCell on {host}");
+    }
+    assert_eq!(status("windows", "AlwaysXll"), "runs");
+    assert_eq!(status("windows", "MaybeXll"), "runs");
+    assert_eq!(status("windows", "CallsAlwaysXll"), "runs");
+    for host in ["macos", "linux", "server", "web-hosted", "web-wasm", "wasi"] {
+        assert_eq!(status(host, "AlwaysXll"), "cannot_run", "AlwaysXll on {host}");
+        assert_eq!(status(host, "MaybeXll"), "may_stop", "MaybeXll on {host}");
+        assert_eq!(status(host, "CallsAlwaysXll"), "cannot_run", "CallsAlwaysXll on {host}");
+    }
+    for host in ["windows", "macos", "linux", "web-hosted"] {
+        assert_eq!(status(host, "ShowsDialog"), "runs", "ShowsDialog on {host}");
+        assert_eq!(status(host, "AsksForFile"), "runs", "AsksForFile on {host}");
+    }
+    assert_eq!(status("web-wasm", "AsksForFile"), "runs");
+    for host in ["server", "wasi"] {
+        assert_eq!(status(host, "ShowsDialog"), "cannot_run", "ShowsDialog on {host}");
+        assert_eq!(status(host, "AsksForFile"), "cannot_run", "AsksForFile on {host}");
+    }
+    assert_eq!(status("web-wasm", "ShowsDialog"), "cannot_run");
+
+    let windows = profiles.iter().find(|p| p["host"] == "windows").unwrap();
+    let linux = profiles.iter().find(|p| p["host"] == "linux").unwrap();
+    assert_eq!(windows["review"], "runs", "{windows}");
+    assert_eq!(linux["review"], "some_cannot_run", "{linux}");
+    assert!(
+        linux["object_model_needs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|need| need["member"] == "_Application.RegisterXLL (Method)" && need["verdict"] == "reject"),
+        "{linux}"
+    );
+}
+
+#[test]
 fn help_names_every_command_and_option() {
     let (_, code, text) = dnacalc(&["--help"]);
     assert_eq!(code, 0);

@@ -1142,11 +1142,24 @@ pub fn app_with_transport(
             >
                 <details>
                     <summary>{move || controller.portability_badge().map(|badge| {
-                        match badge.unknown_references.len() {
-                            0 if badge.error.is_some() => "VBA portability · report unavailable".to_owned(),
-                            0 => "VBA portability · partial report".to_owned(),
-                            1 => "VBA portability · 1 dormant reference".to_owned(),
-                            count => format!("VBA portability · {count} dormant references"),
+                        let total = badge.runs + badge.may_stop + badge.cannot_run;
+                        match badge.review.as_str() {
+                            "unavailable" => "VBA portability · report unavailable".to_owned(),
+                            "unknown_references" => match badge.unknown_references.len() {
+                                1 => "VBA portability · 1 dormant reference".to_owned(),
+                                count => format!("VBA portability · {count} dormant references"),
+                            },
+                            "cannot_run" => "VBA portability · cannot run here".to_owned(),
+                            "some_cannot_run" => format!(
+                                "VBA portability · some macros cannot run here ({} of {total})",
+                                badge.cannot_run
+                            ),
+                            "may_stop" => "VBA portability · some macros may stop here".to_owned(),
+                            "runs_with_emulation" => {
+                                "VBA portability · runs here with emulation".to_owned()
+                            }
+                            "runs" => "VBA portability · runs here".to_owned(),
+                            _ => "VBA portability · partial report".to_owned(),
                         }
                     })}</summary>
                     <div>{move || controller.portability_badge().map(|badge| {

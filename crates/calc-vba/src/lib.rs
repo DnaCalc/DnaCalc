@@ -15,6 +15,7 @@ pub mod files;
 mod invocation_model;
 pub mod office;
 pub mod policy;
+pub mod portability;
 mod projection;
 mod runtime;
 pub use dialog::{DialogAnswer, DialogAnswers, DialogCall};

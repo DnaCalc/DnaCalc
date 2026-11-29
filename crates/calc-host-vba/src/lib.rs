@@ -186,12 +186,13 @@ pub fn file_module_source(host: &HostState, name: &str) -> Result<Option<String>
     }))
 }
 
-/// Inspect the saved workbook's VBA source for the requested profiles.
+/// Inspect the saved workbook's VBA source and object-model descriptor needs for the requested
+/// host profiles.
 pub fn file_portability(
     host: &HostState,
     kinds: &[calc_host::portability::HostKind],
-) -> Result<Vec<Option<calc_vba::office::PortabilityReport>>, FileProjectError> {
-    use calc_host::portability::HostKind;
+) -> Result<Vec<Option<calc_vba::office::PortabilityAnalysis>>, FileProjectError> {
+    use calc_host::portability::{HostKind, HostProfile};
     use calc_vba::office::PortabilityHost;
 
     let project = read_file_project(host)?;
@@ -205,8 +206,12 @@ pub fn file_portability(
                 HostKind::WebWasm => PortabilityHost::Browser,
                 HostKind::Wasi => PortabilityHost::Wasi,
             };
-            project.as_ref()
-                .map(|(project, _)| project.portability_report(dialect_host))
+            let profile = HostProfile::new(*kind);
+            project
+                .as_ref()
+                .map(|(project, _)| {
+                    project.portability_analysis(dialect_host, &|need| profile.provision(need))
+                })
                 .transpose()
                 .map_err(FileProjectError::Preparation)
         })
@@ -222,12 +227,65 @@ pub fn dormant_references(
     })
 }
 
+/// Procedure status counts `(runs, may_stop, cannot_run)` from a portability analysis.
+pub fn portability_counts(
+    analysis: Option<&calc_vba::office::PortabilityAnalysis>,
+) -> (usize, usize, usize) {
+    use calc_vba::office::PortabilityEntryStatus;
+    let Some(analysis) = analysis else {
+        return (0, 0, 0);
+    };
+    let (mut runs, mut may_stop, mut cannot_run) = (0, 0, 0);
+    for entry in &analysis.vba.procedures {
+        match entry.status {
+            PortabilityEntryStatus::Runs => runs += 1,
+            PortabilityEntryStatus::MayStop => may_stop += 1,
+            PortabilityEntryStatus::CannotRun => cannot_run += 1,
+        }
+    }
+    (runs, may_stop, cannot_run)
+}
+
 /// The workbook review shown in the CLI and the workbook's portability badge.
-pub fn portability_review(report: Option<&calc_vba::office::PortabilityReport>) -> &'static str {
-    if report.is_some_and(|report| dormant_references(report).next().is_some()) {
-        "unknown_references"
+pub fn portability_review(
+    analysis: Option<&calc_vba::office::PortabilityAnalysis>,
+) -> &'static str {
+    use calc_vba::office::PortabilitySupport;
+    let Some(analysis) = analysis else {
+        return "no_vba";
+    };
+    if dormant_references(&analysis.vba).next().is_some() {
+        return "unknown_references";
+    }
+    if !analysis.vba.analysis_complete || !analysis.vba.effects_complete {
+        return "partial_report";
+    }
+    let (runs, may_stop, cannot_run) = portability_counts(Some(analysis));
+    let total = runs + may_stop + cannot_run;
+    if total > 0 && cannot_run == total {
+        "cannot_run"
+    } else if cannot_run > 0 {
+        "some_cannot_run"
+    } else if may_stop > 0 {
+        "may_stop"
+    } else if analysis.object_model_needs.iter().any(|need| {
+        matches!(
+            need.verdict,
+            PortabilitySupport::Shim | PortabilitySupport::Replace | PortabilitySupport::Mediated
+        )
+    }) || analysis.vba.procedures.iter().any(|proc| {
+        proc.may.iter().any(|effect| {
+            matches!(
+                effect.verdict,
+                PortabilitySupport::Shim
+                    | PortabilitySupport::Replace
+                    | PortabilitySupport::Mediated
+            )
+        })
+    }) {
+        "runs_with_emulation"
     } else {
-        "partial_report"
+        "runs"
     }
 }
 

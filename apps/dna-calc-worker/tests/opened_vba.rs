@@ -57,6 +57,59 @@ fn workbook_summary_lists_every_dormant_reference() {
     assert_eq!(summary["portability"]["unknown_references"], badge["unknown_references"]);
 }
 
+/// Native-only: bound descriptor portability analysis requires native calcvba-bind/calcvba-engine (dc-8svfs.1).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn workbook_badge_reports_runs_and_some_cannot_run_from_descriptor_needs() {
+    use dna_calc_worker::{
+        server::Server,
+        wire::{Reply, Request},
+    };
+
+    let mut server = Server::new();
+    server.set_open_origin(FileOrigin::Local);
+    let pure = vba_project::replace_sources(
+        LOCAL,
+        &[("Module1", "Public Sub PureCell()\r\nRange(\"A1\").Value = 42\r\nEnd Sub\r\n")],
+    );
+    let Reply::Done { outcome, .. } = server
+        .execute_current(Request::Open { name: "pure.xlsm".into() }, Some(pure))
+        .reply
+        .unwrap()
+    else {
+        panic!("pure workbook did not open");
+    };
+    let badge = outcome.summary.portability.expect("portability badge");
+    assert_eq!(badge.review, "runs", "{badge:?}");
+    let pure_runs = badge.runs;
+    assert!(pure_runs >= 1, "{badge:?}");
+    assert_eq!(badge.cannot_run, 0);
+
+    let mixed = vba_project::replace_sources(
+        LOCAL,
+        &[(
+            "Module1",
+            "Public Sub PureCell()\r\nRange(\"A1\").Value = 42\r\nEnd Sub\r\nPublic Sub AlwaysXll()\r\nApplication.RegisterXLL \"demo.xll\"\r\nEnd Sub\r\n",
+        )],
+    );
+    let Reply::Done { outcome, .. } = server
+        .execute_current(Request::Open { name: "mixed.xlsm".into() }, Some(mixed))
+        .reply
+        .unwrap()
+    else {
+        panic!("mixed workbook did not open");
+    };
+    let badge = outcome.summary.portability.expect("portability badge");
+    #[cfg(windows)]
+    assert_eq!(badge.review, "runs", "{badge:?}");
+    #[cfg(not(windows))]
+    {
+        assert_eq!(badge.review, "some_cannot_run", "{badge:?}");
+        assert_eq!(badge.runs, pure_runs);
+        assert_eq!(badge.cannot_run, 1);
+    }
+}
+
 fn drain(book: &mut Workbook) {
     for _ in 0..1000 {
         if !book.has_pending_calculation() {
