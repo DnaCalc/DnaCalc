@@ -2925,7 +2925,16 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::DragSelectionToCell(row, col, copy, cancel) => {
-            let xy = session.script(&format!("var s=document.querySelector('[data-dnacalc=selection]').getBoundingClientRect();var c=document.querySelector('[data-dnacalc=column-header][data-column=\"{col}\"]').getBoundingClientRect();var r=document.querySelector('[data-dnacalc=row-header][data-row=\"{row}\"]').getBoundingClientRect();return [Math.round(s.left+4),Math.round(s.top+3),Math.round(c.left+c.width/2),Math.round(r.top+r.height/2)];"))?;
+            let xy = if app.key == "classic-preview" {
+                session.script(&format!(concat!(
+                    "const origin = document.querySelector('td.dna-active').getBoundingClientRect();",
+                    "const target = document.querySelector('[data-cell={col}{row}]').getBoundingClientRect();",
+                    "return [Math.ceil(origin.left)+1, Math.round(origin.top+origin.height/2),",
+                    "Math.round(target.left+target.width/2), Math.round(target.top+target.height/2)];",
+                ), col = col, row = row))?
+            } else {
+                session.script(&format!("var s=document.querySelector('[data-dnacalc=selection]').getBoundingClientRect();var c=document.querySelector('[data-dnacalc=column-header][data-column=\"{col}\"]').getBoundingClientRect();var r=document.querySelector('[data-dnacalc=row-header][data-row=\"{row}\"]').getBoundingClientRect();return [Math.round(s.left+4),Math.round(s.top+3),Math.round(c.left+c.width/2),Math.round(r.top+r.height/2)];"))?
+            };
             let modifier = if *copy {
                 json!({"type":"keyDown","value":"\u{E009}"})
             } else {

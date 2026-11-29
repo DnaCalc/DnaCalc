@@ -22,6 +22,7 @@ mod axis_resize;
 mod fill_handle;
 mod objects;
 mod point_edge;
+mod range_drag;
 mod trace;
 
 const PAGE_ROWS: u32 = 36;
@@ -361,6 +362,21 @@ fn selected_border(session: Session, at: Key, event: &leptos::ev::MouseEvent) ->
         .filter(|(on_border, distance, _)| *on_border && (0.0..=3.0).contains(distance))
         .min_by(|left, right| left.1.total_cmp(&right.1))
         .map(|(_, _, direction)| direction)
+}
+
+fn pointer_cell(
+    viewport: &leptos::web_sys::Element,
+    event: &leptos::ev::PointerEvent,
+    sheet: Sheet,
+) -> Option<Key> {
+    let cell = document().element_from_point(event.client_x() as f32, event.client_y() as f32)?
+        .closest("td[data-cell]").ok()??;
+    if !viewport.contains(Some(&cell)) {
+        return None;
+    }
+    let row = cell.parent_element()?.get_attribute("aria-rowindex")?.parse().ok()?;
+    let column = cell.get_attribute("aria-colindex")?.parse().ok()?;
+    Some(Key(sheet.0, sheet.1, row, column))
 }
 
 fn data_edge_command(direction: Direction, extend: bool) -> &'static str {
@@ -812,6 +828,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             fill_handle::commit(session, invocation)
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.move-range", "Move Selected Cells", &[], move |invocation| {
+            range_drag::commit(session, invocation)
+        })
+        .when("mode:ready && writable"),
         select_bands("grid.select-rows", "Select entire rows", "Shift+Space", true),
         select_bands("grid.select-columns", "Select entire columns", "Ctrl+Space", false),
         ViewCommand::new(view, "grid.select-heading", "Select Worksheet from Header", &[], move |invocation| {
@@ -1177,7 +1197,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
 
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
-    axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
+    axis_resize::cancel_active(session) || fill_handle::cancel_active(session) || range_drag::cancel_active(session)
 }
 
 pub fn mount(session: Session) -> impl IntoView {
@@ -1580,8 +1600,12 @@ fn worksheet(
     let selected = Memo::new(move |_| selected_areas(session));
     let fill_corner = Memo::new(move |_| editable.then(|| fill_handle::corner(session)).flatten());
     let fill_preview = Memo::new(move |_| editable.then(|| fill_handle::preview(session)).flatten());
+    let move_preview = Memo::new(move |_| editable.then(|| range_drag::preview(session)).flatten());
     if editable {
-        on_cleanup(move || { fill_handle::cancel_active(session); });
+        on_cleanup(move || {
+            fill_handle::cancel_active(session);
+            range_drag::cancel_active(session);
+        });
     }
     let inline_edit = Memo::new(move |_| {
         editable.then(|| session.edit()).flatten()
@@ -1664,8 +1688,18 @@ fn worksheet(
         <div class="dna-sheet" data-dnacalc="grid" tabindex="0" node_ref=focus
             data-provenance-tints=move || provenance_tints().to_string()
             role="region" aria-label="Worksheet grid"
-            on:pointerup=end_drag
-            on:pointercancel=end_drag
+            on:pointermove=move |event| { if editable { range_drag::update(session, &event); } }
+            on:pointerup=move |event| {
+                if editable { range_drag::finish(session, &event); }
+                end_drag(event);
+            }
+            on:pointercancel=move |event| {
+                if editable { range_drag::cancel_pointer(session, &event); }
+                end_drag(event);
+            }
+            on:lostpointercapture=move |event| {
+                if editable { range_drag::cancel_pointer(session, &event); }
+            }
             on:pointerleave=move |_| {
                 pointing_drag.set(false);
                 heading_drag.current.set(None);
@@ -1854,6 +1888,8 @@ fn worksheet(
                             Provenance::Refused { .. } => "refused",
                             Provenance::External { .. } => "external",
                         }).unwrap_or("empty");
+                        let occupied = cell.is_some_and(|cell| !cell.input.is_empty()
+                            || !matches!(cell.shown.value, RawValue::Blank));
                         let location = format!("{}{row}", address::column_letters(column));
                         let is_selected = move || active.get() == Some(key)
                             || selected.with(|areas| areas.iter().any(|Area(first, last)| {
@@ -1896,7 +1932,7 @@ fn worksheet(
                                             return;
                                         }
                                     }
-                                    if mode != InputMode::Ready {
+                                    if mode != InputMode::Ready || editable && range_drag::begin(session, key, &event) {
                                         return;
                                     }
                                     dragged_addition.set(false);
@@ -1997,6 +2033,15 @@ fn worksheet(
                                     };
                                     view! { <span class=class data-dnacalc=marker aria-hidden="true"></span> }
                                 })}
+                                {move || move_preview.get().filter(|(_, target)| contains_cell(&[*target], key))
+                                    .map(|(source, Area(first, last))| view! {
+                                        <span class="dna-move-preview" data-dnacalc="move-preview" aria-hidden="true"
+                                            data-occupied=(occupied && !contains_cell(&[source], key)).to_string()
+                                            class:dna-move-top=key.2 == first.2
+                                            class:dna-move-bottom=key.2 == last.2
+                                            class:dna-move-start=key.3 == first.3
+                                            class:dna-move-end=key.3 == last.3></span>
+                                    })}
                                 {move || (inline_edit.get() == Some(key)).then(|| {
                                     view! { <InlineCellEditor session=session mounted_editor=mounted_editor/> }.into_any()
                                 })}
@@ -2069,6 +2114,9 @@ fn worksheet(
             {editable.then(|| trace::layer(session, content, page))}
             </div>
             {editable.then(|| axis_resize::tooltip(session))}
+            {move || move_preview.get().map(|(_, target)| view! {
+                <output class="dna-move-address" aria-label="Move destination">{range_drag::address_of(target)}</output>
+            })}
         </div>
     }
 }

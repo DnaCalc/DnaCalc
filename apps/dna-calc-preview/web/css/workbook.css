@@ -257,6 +257,26 @@
         var(--dna-sheet-cell-fill, var(--dna-paper));
 }
 
+.dna-sheet:has(.dna-move-preview) { cursor: move; }
+.dna-sheet td:has(> .dna-move-preview):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
+.dna-move-preview { position: absolute; inset: 0; pointer-events: none; }
+.dna-move-preview[data-occupied=true] { background: color-mix(in srgb, var(--dna-ink-3) 22%, transparent); }
+.dna-move-top { border-block-start: 2px solid var(--dna-accent-ink); }
+.dna-move-bottom { border-block-end: 2px solid var(--dna-accent-ink); }
+.dna-move-start { border-inline-start: 2px solid var(--dna-accent-ink); }
+.dna-move-end { border-inline-end: 2px solid var(--dna-accent-ink); }
+.dna-move-address {
+    position: sticky;
+    inset-inline-start: 0.5rem;
+    inset-block-end: 0.5rem;
+    display: block;
+    inline-size: max-content;
+    padding: 0.125rem 0.375rem;
+    color: var(--dna-paper);
+    background: var(--dna-ink-1);
+    pointer-events: none;
+}
+
 .dna-sheet td:has(> .dna-inline-editor) { overflow: visible; z-index: 3; }
 .dna-sheet td:has(> .dna-inline-editor):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-inline-editor {

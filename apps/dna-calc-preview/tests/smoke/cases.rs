@@ -5647,6 +5647,58 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("border gestures change selection only", "__dnaProbe().stamp.model === 3"),
         ],
     },
+    Case {
+        name: "Classic selection border move reviews an overwrite and rewrites the dependent formula once",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=E2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "10"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "10")),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "20"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "20")),
+            Action::Click("[data-cell=D2]"),
+            Action::Into("formula-bar", "99"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D2]", "99")),
+            Action::Click("[data-cell=E2]"),
+            Action::Into("formula-bar", "=B2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=E2]", "10")),
+            Action::Drag("[data-cell=B2]", "[data-cell=B3]"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "aria-selected", "true")),
+            Action::DragSelectionToCell(2, "D", false, true),
+            Action::Wait(Check::Absent("[data-dnacalc=move-preview]")),
+            Action::Wait(Check::Js("Escape while dragging preserves revision 4", "__dnaProbe().stamp.model === 4")),
+            Action::DragSelectionToCell(2, "D", false, false),
+            Action::Wait(Check::TextContains("seam-review", "Replace 1 occupied destination cell")),
+            Action::Wait(Check::Text("[data-cell=D2]", "99")),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=seam-review]")),
+            Action::Wait(Check::Js("canceling the overwrite preserves revision 4", "__dnaProbe().stamp.model === 4")),
+            Action::DragSelectionToCell(2, "D", false, false),
+            Action::Wait(Check::TextContains("seam-review", "Replace 1 occupied destination cell")),
+            Action::Click("[data-command='edit.apply-review']"),
+            Action::Wait(Check::Text("[data-cell=D2]", "10")),
+            Action::Wait(Check::Text("[data-cell=D3]", "20")),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::Wait(Check::Js("moving the range is one workbook revision", "__dnaProbe().stamp.model === 5")),
+            Action::Click("[data-cell=E2]"),
+            Action::Wait(Check::Value("formula-bar", "=D2")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "10"),
+            Check::Text("[data-cell=B3]", "20"),
+            Check::Text("[data-cell=D2]", "99"),
+            Check::Text("[data-cell=D3]", ""),
+            Check::Text("[data-cell=E2]", "10"),
+            Check::Js("Undo reverts the whole move", "__dnaProbe().stamp.model === 6"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6574,7 +6626,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const BORDER_DATA_EDGE: usize = DIALOGS - 1;
+const BORDER_MOVE: usize = DIALOGS - 1;
+const BORDER_DATA_EDGE: usize = BORDER_MOVE - 1;
 const FILL_HANDLE_SHIFT: usize = BORDER_DATA_EDGE - 1;
 const FILL_HANDLE_INWARD: usize = FILL_HANDLE_SHIFT - 1;
 const FILL_HANDLE_CTRL_SERIES: usize = FILL_HANDLE_INWARD - 1;
@@ -7868,6 +7921,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-border-data-edge",
         start: BORDER_DATA_EDGE,
+        end: BORDER_MOVE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-border-move",
+        start: BORDER_MOVE,
         end: DIALOGS,
         core: 1,
         setup: &[],

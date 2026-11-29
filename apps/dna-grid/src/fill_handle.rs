@@ -1,6 +1,6 @@
 //! A pointer drag from the corner of one worksheet selection.
 
-use calc_skin::{DeleteShift, InsertShift, ModelChange, Stamp, grid::{Area, Key}};
+use calc_skin::{DeleteShift, InsertShift, ModelChange, Stamp, grid::{Area, Key, Sheet}};
 use dna_kit::{InputMode, Invocation, Seam, Session, commands::CommandId};
 use leptos::{ev::PointerEvent, prelude::*, wasm_bindgen::JsCast, web_sys::Element};
 
@@ -56,13 +56,7 @@ fn handle_element(event: &PointerEvent) -> Option<Element> {
 
 fn destination(event: &PointerEvent, Area(first, last): Area) -> Option<FillTarget> {
     let viewport = handle_element(event)?.closest("[data-dnacalc=grid]").ok()??;
-    let cell = document().element_from_point(event.client_x() as f32, event.client_y() as f32)?
-        .closest("td[data-cell]").ok()??;
-    if !viewport.contains(Some(&cell)) {
-        return None;
-    }
-    let row: u32 = cell.parent_element()?.get_attribute("aria-rowindex")?.parse().ok()?;
-    let column: u32 = cell.get_attribute("aria-colindex")?.parse().ok()?;
+    let Key(_, _, row, column) = super::pointer_cell(&viewport, event, Sheet(first.0, first.1))?;
     let distance = |index: u32, first: u32, last: u32| first.saturating_sub(index).max(index.saturating_sub(last));
     let rows = distance(row, first.2, last.2);
     let columns = distance(column, first.3, last.3);
