@@ -665,6 +665,10 @@ impl Session {
         });
     }
 
+    pub fn toggle_point_mode(self) {
+        self.update(Client::toggle_point_mode);
+    }
+
     pub fn extending_selection(self) -> bool {
         self.navigation_flags.track();
         self.peek(Client::extending_selection)

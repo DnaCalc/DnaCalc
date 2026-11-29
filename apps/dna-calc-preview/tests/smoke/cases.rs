@@ -3038,6 +3038,37 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the initial entry and last edit are the only model changes", "__dnaProbe().stamp.model === 2"),
         ],
     },
+    Case {
+        name: "Classic F2 switches the in-cell formula between Edit and Point",
+        actions: &[
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "7")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "="),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e014}"),
+            Action::Wait(Check::Value("formula-bar", "=C2")),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e012}"),
+            Action::Wait(Check::Js("Left moves the caret in Edit mode", "document.activeElement.selectionStart === 2 && document.activeElement.selectionEnd === 2")),
+            Action::Wait(Check::Value("formula-bar", "=C2")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e014}"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "7"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
+            Check::Value("name-box", "B3"),
+            Check::Js("the seed and the edited formula are the two commits", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -3966,7 +3997,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const INLINE_F2: usize = DIALOGS - 1;
+const POINT_F2: usize = DIALOGS - 1;
+const INLINE_F2: usize = POINT_F2 - 1;
 const REVEAL_ACTIVE: usize = INLINE_F2 - 1;
 const CORNER_CYCLE: usize = REVEAL_ACTIVE - 1;
 const ADD_SELECTION: usize = CORNER_CYCLE - 2;
@@ -4570,6 +4602,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-inline-f2",
         start: INLINE_F2,
+        end: POINT_F2,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-f2",
+        start: POINT_F2,
         end: DIALOGS,
         core: 1,
         setup: &[],
