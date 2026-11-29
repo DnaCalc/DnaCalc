@@ -1794,6 +1794,40 @@ fn classic_visible_cells_can_select_across_an_entire_row() {
     assert_eq!(session.stamp().unwrap().model, revision);
 }
 
+/// Native-only: sends Classic's area navigation chords through the real shell and worksheet port.
+#[test]
+fn classic_cycles_the_active_cell_between_disjoint_areas() {
+    use calc_skin::{Selection, SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    let (left, middle, right) = (page.at(2, 2), page.at(5, 6), page.at(8, 10));
+    let target = SourceRef::Cells {
+        sheet: page.sheet,
+        areas: vec![Area(left, page.at(3, 3)), Area(middle, page.at(6, 7)), Area(right, page.at(9, 11))],
+    };
+    session.select(Selection {
+        seq: 0,
+        target: target.clone(),
+        active: Some(page.at(6, 7)),
+        grouped: Vec::new(),
+        item: None,
+    });
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+
+    assert!(page.press("Ctrl+Alt+ArrowRight", Focus::Stage));
+    assert_eq!(session.active(), Some(right));
+    assert_eq!(session.selection().unwrap().target, target);
+    assert!(page.press("Ctrl+Alt+ArrowLeft", Focus::Stage));
+    assert_eq!(session.active(), Some(middle));
+    assert_eq!(session.selection().unwrap().target, target);
+    assert!(page.press("Ctrl+Alt+ArrowLeft", Focus::Stage));
+    assert_eq!(session.active(), Some(left));
+    assert_eq!(session.selection().unwrap().target, target);
+    assert_eq!(session.stamp().unwrap().model, revision);
+}
+
 /// Native-only: drives Classic row visibility through the shell and real worksheet geometry.
 #[test]
 fn classic_visibility_hides_and_unhides_disjoint_rows_in_one_edit_each() {

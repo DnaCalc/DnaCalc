@@ -3711,6 +3711,31 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("only the visibility edit changed the model", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    Case {
+        name: "Classic Control Alt arrows move the active cell between selected areas",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=J7]", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=C3]"),
+            Action::CtrlClick("[data-cell=F5]"),
+            Action::CtrlClick("[data-cell=J7]"),
+            Action::Wait(Check::Rendered("[data-cell=J7].dna-active", true)),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e009}\u{e00a}\u{e012}\u{e000}"),
+            Action::Wait(Check::Rendered("[data-cell=F5].dna-active", true)),
+            Action::Keys("grid", "\u{e009}\u{e00a}\u{e012}\u{e000}"),
+            Action::Wait(Check::Rendered("[data-cell=B2].dna-active", true)),
+            Action::Keys("grid", "\u{e009}\u{e00a}\u{e014}\u{e000}"),
+            Action::Wait(Check::Rendered("[data-cell=F5].dna-active", true)),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=B2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=C3]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D4]", "aria-selected", "false"),
+            Check::Attr("[data-cell=F5]", "aria-selected", "true"),
+            Check::Attr("[data-cell=J7]", "aria-selected", "true"),
+            Check::Js("the navigation leaves the model at revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4639,7 +4664,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const SELECT_VISIBLE_WIDE: usize = DIALOGS - 1;
+const CYCLE_AREAS: usize = DIALOGS - 1;
+const SELECT_VISIBLE_WIDE: usize = CYCLE_AREAS - 1;
 const SELECT_VISIBLE: usize = SELECT_VISIBLE_WIDE - 1;
 const COLLAPSE_SELECTION: usize = SELECT_VISIBLE - 1;
 const DELETE_LINE_END: usize = COLLAPSE_SELECTION - 1;
@@ -5434,6 +5460,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-select-visible-wide",
         start: SELECT_VISIBLE_WIDE,
+        end: CYCLE_AREAS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-cycle-areas",
+        start: CYCLE_AREAS,
         end: DIALOGS,
         core: 1,
         setup: &[],

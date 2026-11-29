@@ -411,6 +411,28 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready")
     };
+    let cycle_areas = |id, label, chord, forward| {
+        ViewCommand::new(view, id, label, &[chord], move |_| {
+            let Some(mut selection) = session.selection() else { return Ok(()) };
+            let (SourceRef::Cells { areas, .. }, Some(active)) = (&selection.target, selection.active.and_then(Key::cell))
+            else {
+                return Ok(());
+            };
+            if areas.len() < 2 {
+                return Ok(());
+            }
+            let Some(current) = areas.iter().position(|area| area.area().is_some_and(|range| range.contains(active))) else {
+                return Ok(());
+            };
+            let offset = if forward { 1 } else { areas.len() - 1 };
+            selection.active = Some(areas[(current + offset) % areas.len()].0);
+            tab_run.set_value(None);
+            session.local::<AddSelection>().0.set(None);
+            session.select(selection);
+            Ok(())
+        })
+        .when("mode:ready")
+    };
     let walk = |id, label, chord, direction: Walk| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
             if session.mode().editing() {
@@ -515,6 +537,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         navigation("grid.move-up", "Move up", "ArrowUp", Direction::Up, false, false),
         navigation("grid.move-left", "Move left", "ArrowLeft", Direction::Left, false, false),
         navigation("grid.move-right", "Move right", "ArrowRight", Direction::Right, false, false),
+        cycle_areas("grid.next-area", "Move to the next selected area", "Ctrl+Alt+ArrowRight", true),
+        cycle_areas("grid.previous-area", "Move to the previous selected area", "Ctrl+Alt+ArrowLeft", false),
         ViewCommand::new(view, "grid.extend-selection", "Extend Selection", &["F8"], move |_| {
             session.toggle_extend_selection();
             Ok(())
