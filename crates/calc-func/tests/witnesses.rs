@@ -592,3 +592,41 @@ fn impower_flushes_subnormal_components_before_formatting() {
         assert_eq!(witness_call::calculate("IMPOWER", &args, None, None, true), expected, "{z} {n}");
     }
 }
+
+/// Excel 16.0.20625 (dc-j9k.628): TREND/LINEST/LOGEST/GROWTH accept ASCII spelled logicals
+/// ("TRUE"/"FALSE", case-insensitive) in their boolean flag positions via standard logical
+/// coercion, while rejecting other text with #VALUE!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn trend_and_linest_accept_spelled_logical_text_flags() {
+    let rep_args = [
+        serde_json::json!([["0xc068b4019b7b26f5"], ["0x408efe54ef0386b2"]]),
+        serde_json::json!([["0xc087da202a45c690"], ["0xc0631d9b21135968"]]),
+        serde_json::json!([["0xc0779745c863d088"], ["0xc08a4b4fd8f1fa2e"], ["0xc0502403ab12c588"]]),
+        serde_json::json!("FALSE"),
+    ];
+    let expected = r#"array:{"array":{"rows":3,"columns":1,"cells":[{"number":"3fe088145deb82ac"},{"number":"3ff26d086c4a0c04"},{"number":"3fb69f19662fffc1"}]}}"#;
+    assert_eq!(witness_call::calculate("TREND", &rep_args, None, None, true), expected);
+
+    let rep_lower = [rep_args[0].clone(), rep_args[1].clone(), rep_args[2].clone(), serde_json::json!("false")];
+    assert_eq!(witness_call::calculate("TREND", &rep_lower, None, None, true), expected);
+
+    let y = serde_json::json!([["0x4000000000000000"], ["0x4010000000000000"]]);
+    let x = serde_json::json!([["0x3ff0000000000000"], ["0x4000000000000000"]]);
+    assert_eq!(
+        witness_call::calculate("LINEST", &[y.clone(), x.clone(), serde_json::json!("TRUE")], None, None, true),
+        witness_call::calculate("LINEST", &[y.clone(), x.clone(), serde_json::json!(true)], None, None, true),
+    );
+    assert_eq!(
+        witness_call::calculate("LINEST", &[y.clone(), x.clone(), serde_json::json!("FALSE"), serde_json::json!("TRUE")], None, None, true),
+        witness_call::calculate("LINEST", &[y.clone(), x.clone(), serde_json::json!(false), serde_json::json!(true)], None, None, true),
+    );
+    assert_eq!(
+        witness_call::calculate("TREND", &[y.clone(), x.clone(), x.clone(), serde_json::json!("0")], None, None, true),
+        "error:Value",
+    );
+    assert_eq!(
+        witness_call::calculate("TREND", &[y, x.clone(), x, serde_json::json!("abc")], None, None, true),
+        "error:Value",
+    );
+}
