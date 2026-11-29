@@ -369,10 +369,13 @@ impl Workbook {
             )
             .map_err(OpenRefused::Package)?;
         }
-        if !unsaved {
-            if let Some(location) = location {
-                session.set_file_location(location);
-            }
+        if !unsaved && let Some(location) = location {
+            session.set_file_location(location);
+        } else {
+            // Unsaved workbooks (new blank or template instances) and browser opens without a
+            // local directory carry a file name with no folder so CELL("filename") returns ""
+            // as Excel does (dc-xy16l, ww27).
+            session.set_file_location(name.clone());
         }
         session.set_workbook_event_observer(observer);
         sample_browser_clock(&mut session);

@@ -129,6 +129,9 @@ mod registry;
 pub use unheld::{binding_form, binding_spelling};
 pub use registry::{DECLARATION_COUNT, DeclarationRef, declaration, declarations, named};
 
+pub mod host_reach;
+pub use host_reach::{FormulaHostNeed, host_needs_for_call, host_needs_for_declaration};
+
 mod declarations;
 pub use declarations::*;
 

@@ -742,3 +742,80 @@ fn dc_711ye__shapes_of_a_missing_name_raises_the_item_not_found_error() {
         }
     }
 }
+
+/// Native-only: mounts a temporary host directory in FileSession to verify VBA ChDir updates INFO("directory").
+/// dc-xy16l (ww27 Excel observation): `INFO("directory")` tracks `ChDir` with a trailing backslash.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn info_directory_tracks_vba_chdir_with_trailing_backslash() {
+    use calc_host_vba::files::{FileSession, HostPolicy, WindowsMountAccess};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let root = std::env::temp_dir().join(format!(
+        "dnacalc-chdir-info-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let sub = root.join("Sub");
+    std::fs::create_dir_all(&sub).unwrap();
+
+    let source = r#"
+Public Sub MoveDir()
+    ChDir "D:\Models\Sub"
+End Sub
+"#;
+    let policy = HostPolicy {
+        allow_process_spawn: false,
+        allow_dynamic_link: false,
+        allow_com_activation: false,
+        allow_interaction: false,
+        windows_faithful: true,
+        ..HostPolicy::native()
+    }
+    .with_windows_drive_mount(r"D:\Models", &root, WindowsMountAccess::Read)
+    .unwrap();
+    let mut files = FileSession::new(policy);
+    files.set_default_directory(r"D:\Models".into()).unwrap();
+
+    let (mut session, owner) = files.with(|| {
+        project_with(source, calc_macro_security::VbaPolicy::Guarded, calc_vba::Backend::Interpreter)
+    });
+    session.set_current_directory(files.current_directory());
+
+    let sheet = session.host().sheets()[0].id();
+    let b1 = calc_value::CellKey::new(sheet, 1, 2).unwrap();
+    session.dispatch(calc_host::SkinIntent::EnterCell {
+        at: b1,
+        text: r#"=INFO("directory")"#.into(),
+    });
+    while session.has_pending_calculation() {
+        session.advance_calculation();
+    }
+    let read_b1 = |session: &calc_host::HostSession| -> String {
+        let page = calc_host::project(
+            session.host(),
+            &calc_host::ProjectionRequest { cells: vec![b1] },
+        )
+        .unwrap();
+        match page.cells()[0].value() {
+            calc_host::ProjectedValue::Calculated { value, .. } => {
+                value.as_text().unwrap().to_string_lossy()
+            }
+            other => panic!("expected calculated INFO(\"directory\"), got {other:?}"),
+        }
+    };
+    assert_eq!(read_b1(&session), r"D:\Models\");
+
+    let run = owner.run_procedure(&mut session, "MoveDir", &[]);
+    assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Empty), "{run:?}");
+    session.dispatch(calc_host::SkinIntent::Calculate {
+        scope: calc_host::CalcScope::Workbook,
+        selection: calc_host::EvalSelection::ForceAll,
+    });
+    while session.has_pending_calculation() {
+        session.advance_calculation();
+    }
+    assert_eq!(read_b1(&session), r"D:\Models\Sub\");
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -266,6 +266,8 @@ pub(crate) fn worksheet_function_call_active() -> bool {
 /// `Send + Sync`) and forwards non-DNA COM references to Windows COM when enabled.
 pub(crate) struct SpreadsheetHost {
     base: Arc<dyn HostServices>,
+    /// Whether `base` came from a mounted [`crate::files::FileSession`].
+    has_mounted_files: bool,
     /// Thread-local handle to this session's `Rc<dyn ObjectModel>` (`projection::SESSION_MODELS`).
     model_id: u64,
     /// `true` when the caller supplied an external `ObjectModel` (`WorkbookAutomation`); `false`
@@ -329,6 +331,17 @@ impl SpreadsheetHost {
         )
     }
 
+    pub(crate) fn current_directory(&self) -> Option<String> {
+        if !self.has_mounted_files && !cfg!(windows) {
+            return None;
+        }
+        self.base
+            .fs()
+            .cur_dir_variant(Variant::from_string(""))
+            .ok()
+            .and_then(|value| value.as_bstr().map(|path| path.as_str().to_owned()))
+    }
+
     pub(crate) fn new(
         com: bool,
         late: super::late_binding::LateBinding,
@@ -345,6 +358,7 @@ impl SpreadsheetHost {
         let mounted_host = crate::files::current_host();
         #[cfg(target_arch = "wasm32")]
         let mounted_host = None;
+        let has_mounted_files = mounted_host.is_some();
         let base = mounted_host.unwrap_or_else(|| {
             HostBuilder::new()
                 .policy(HostPolicy {
@@ -356,6 +370,7 @@ impl SpreadsheetHost {
         Self {
             late,
             base,
+            has_mounted_files,
             model_id,
             external_model,
             com: if com {

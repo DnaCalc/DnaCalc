@@ -405,11 +405,20 @@ impl WorkbookEvents {
     pub fn functions(&self) -> calc_host::CallableTable {
         self.project.functions()
     }
+    /// Synchronize the workbook session's `INFO("directory")` fact from VBA's file facet
+    /// after any macro or document event runs (dc-xy16l).
+    pub(crate) fn sync_current_directory(&self, session: &mut calc_host::HostSession) {
+        if let Some(directory) = self.project.current_directory() {
+            session.set_current_directory(Some(directory));
+        }
+    }
+
     pub fn install_with_registry(
         self: Rc<Self>,
         session: &mut calc_host::HostSession,
         functions: calc_host::CallableTable,
     ) {
+        self.sync_current_directory(session);
         session.set_user_functions(functions);
         session.set_workbook_event_handler(Some(self));
     }
@@ -604,6 +613,7 @@ impl WorkbookEventHandler for WorkbookEvents {
                 .with_event_session(session, self.file_project, || {
                     source.open_model(self.max_steps)
                 })?;
+            self.sync_current_directory(session);
         }
         Ok(())
     }

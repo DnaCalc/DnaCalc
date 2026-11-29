@@ -182,6 +182,7 @@ impl WorkbookEvents {
                     Some(answers) => answers.capture(execute),
                     None => (execute(), vec![]),
                 };
+                self.sync_current_directory(session);
                 let audit = self.audit.as_ref().map(|a| a.drain()).unwrap_or_default();
                 let mut denials: Vec<Denial> = audit
                     .records

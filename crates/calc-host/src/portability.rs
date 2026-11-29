@@ -1,6 +1,329 @@
 //! Host provisions shared by availability checks and portability reports.
 
+use crate::{CellInput, HostState};
+use calc_fml::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, parse_formula};
+use std::collections::BTreeMap;
+
+pub use calc_catalogue::FormulaHostNeed;
 pub use calc_object_model::{
     descriptor::Need,
     policy::{HostKind, HostProfile, Provision},
 };
+
+/// One host-reach formula feature found in a workbook's cells, defined names or external links
+/// (PORTABLE_EXECUTION.md 7.3, dc-xy16l).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkbookFormulaNeed {
+    /// Canonical feature label (e.g. `CELL("filename")`, `INFO("directory")`, `RTD`, `ExternalLink`).
+    pub feature: String,
+    /// Host facilities required by this feature.
+    pub needs: Vec<FormulaHostNeed>,
+    /// Number of formula sites (or external link entries) referencing this feature.
+    pub occurrences: usize,
+    /// First location where the feature appeared (`Sheet1!A1`, `Name:Foo`, `ExternalBook[1]`).
+    pub sample_location: String,
+}
+
+impl WorkbookFormulaNeed {
+    /// Worst-case provision across all needs of this feature for `profile`.
+    pub fn provision(&self, profile: &HostProfile) -> Provision {
+        self.needs
+            .iter()
+            .map(|need| formula_need_provision(*need, profile))
+            .min()
+            .unwrap_or(Provision::Native)
+    }
+
+    /// Execution-policy capability keys implicated by this feature (`GUARDED_EXECUTION.md` 4.1).
+    pub fn reach_keys(&self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        for need in &self.needs {
+            if let Some(key) = need.reach_key()
+                && !out.contains(&key)
+            {
+                out.push(key);
+            }
+        }
+        out
+    }
+}
+
+/// Map a worksheet-function host need to a host profile's provision (`PORTABLE_EXECUTION.md` 7.3).
+pub fn formula_need_provision(need: FormulaHostNeed, profile: &HostProfile) -> Provision {
+    match need {
+        FormulaHostNeed::WindowsPath => profile.provision(Need::WindowsPath),
+        FormulaHostNeed::FileTree => profile.provision(Need::FileTree),
+        FormulaHostNeed::Identity => profile.provision(Need::Identity),
+        FormulaHostNeed::Clock => profile.provision(Need::Clock),
+        FormulaHostNeed::Network => profile.provision(Need::Network),
+        FormulaHostNeed::OpenExternal => profile.provision(Need::OpenExternal),
+        FormulaHostNeed::OsCom => profile.provision(Need::OsCom),
+        FormulaHostNeed::NativeCode => profile.provision(Need::Dll),
+        FormulaHostNeed::Dde => profile.provision(Need::Dde),
+        // External cloud services (STOCKHISTORY/PY/COPILOT/TRANSLATE/DETECTLANGUAGE) and external
+        // OLAP data connections are refused on every host, Windows included.
+        FormulaHostNeed::DataConnection | FormulaHostNeed::ExternalService => Provision::Reject,
+    }
+}
+
+/// Scan every formula cell, defined name and external workbook link in `host` for host-reach
+/// worksheet functions and links (PORTABLE_EXECUTION.md 7.3, dc-xy16l).
+pub fn scan_workbook_formulas(host: &HostState) -> Vec<WorkbookFormulaNeed> {
+    let mut found: BTreeMap<String, WorkbookFormulaNeed> = BTreeMap::new();
+    let mut record = |feature: String, needs: &[FormulaHostNeed], location: &str| {
+        if needs.is_empty() {
+            return;
+        }
+        let entry = found.entry(feature.clone()).or_insert_with(|| WorkbookFormulaNeed {
+            feature,
+            needs: needs.to_vec(),
+            occurrences: 0,
+            sample_location: location.to_owned(),
+        });
+        entry.occurrences += 1;
+        for need in needs {
+            if !entry.needs.contains(need) {
+                entry.needs.push(*need);
+            }
+        }
+    };
+
+    for sheet in host.model().sheets() {
+        let sheet_name = sheet.name().text().to_string_lossy();
+        if let Some(cells) = host.model().sheet_cells(sheet.id()) {
+            for (cell, input) in cells {
+                let CellInput::Formula(formula) = input else {
+                    continue;
+                };
+                let location = format!(
+                    "{sheet_name}!{}{}",
+                    column_letters(cell.column()),
+                    cell.row()
+                );
+                let rendered = formula.rendered().to_string_lossy();
+                scan_formula_text(&rendered, &location, &mut record);
+            }
+        }
+    }
+
+    for defined in host.model().definitions().names() {
+        let location = format!("Name:{}", defined.name);
+        scan_formula_text(&defined.formula, &location, &mut record);
+    }
+
+    for (index, book) in host.model().definitions().external_books() {
+        let target = book
+            .target
+            .as_deref()
+            .or(book.absolute_target.as_deref())
+            .or(book.file_name.as_deref())
+            .unwrap_or("");
+        let lower = target.to_ascii_lowercase();
+        let needs: &[FormulaHostNeed] =
+            if lower.starts_with("http://") || lower.starts_with("https://") {
+                &[FormulaHostNeed::Network]
+            } else {
+                &[FormulaHostNeed::FileTree, FormulaHostNeed::WindowsPath]
+            };
+        let location = format!("ExternalBook[{index}]");
+        record("ExternalLink".to_owned(), needs, &location);
+    }
+
+    found.into_values().collect()
+}
+
+fn scan_formula_text(
+    text: &str,
+    location: &str,
+    record: &mut impl FnMut(String, &[FormulaHostNeed], &str),
+) {
+    let tree = parse_formula(text);
+    let mut stack: Vec<&SyntaxNode> = vec![tree.root()];
+    while let Some(node) = stack.pop() {
+        match node.kind() {
+            SyntaxKind::CallExpr => {
+                if let Some(name) = call_name(node) {
+                    let first_str = first_string_literal_arg(node);
+                    let needs = calc_catalogue::host_needs_for_call(&name, first_str.as_deref());
+                    if !needs.is_empty() {
+                        let bare = calc_catalogue::file_unprefixed(&name).to_ascii_uppercase();
+                        let label = if matches!(bare.as_str(), "CELL" | "INFO") {
+                            match first_str {
+                                Some(arg) => format!("{bare}({:?})", arg.trim().to_ascii_lowercase()),
+                                None => format!("{bare}(<dynamic>)"),
+                            }
+                        } else {
+                            bare
+                        };
+                        record(label, needs, location);
+                    }
+                }
+            }
+            SyntaxKind::QualifiedReferenceExpr => {
+                let raw = node.text();
+                if let Some((qualifier, _)) = raw.split_once('!') {
+                    if qualifier.contains('|') {
+                        record("DDE".to_owned(), &[FormulaHostNeed::Dde], location);
+                    } else if qualifier.contains('[') && qualifier.contains(']') {
+                        let lower = qualifier.to_ascii_lowercase();
+                        let needs: &[FormulaHostNeed] =
+                            if lower.contains("http://") || lower.contains("https://") {
+                                &[FormulaHostNeed::Network]
+                            } else {
+                                &[FormulaHostNeed::FileTree, FormulaHostNeed::WindowsPath]
+                            };
+                        record("ExternalLink".to_owned(), needs, location);
+                    }
+                }
+            }
+            _ => {}
+        }
+        for child in node.children().iter().rev() {
+            if let SyntaxChild::Node(inner) = child {
+                stack.push(inner);
+            }
+        }
+    }
+}
+
+fn call_name(call: &SyntaxNode) -> Option<String> {
+    for child in call.children() {
+        match child {
+            SyntaxChild::Token(token) => {
+                let text = token.text().trim();
+                if !text.is_empty() && text != "(" {
+                    return Some(text.to_owned());
+                }
+            }
+            SyntaxChild::Node(node) if node.kind() != SyntaxKind::ArgumentList => {
+                let text = node.text();
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn first_string_literal_arg(call: &SyntaxNode) -> Option<String> {
+    let args = call
+        .child_nodes()
+        .find(|child| child.kind() == SyntaxKind::ArgumentList)?;
+    let first = args.child_nodes().next()?;
+    let literal = match first.kind() {
+        SyntaxKind::StringLiteralExpr => first,
+        SyntaxKind::GroupingExpr => first
+            .child_nodes()
+            .find(|child| child.kind() == SyntaxKind::StringLiteralExpr)?,
+        _ => return None,
+    };
+    let text = literal.text();
+    let inner = text.trim().strip_prefix('"')?.strip_suffix('"')?;
+    Some(inner.replace("\"\"", "\""))
+}
+
+fn column_letters(mut column: u32) -> String {
+    let mut letters = Vec::new();
+    while column > 0 {
+        column -= 1;
+        letters.push(b'A' + (column % 26) as u8);
+        column /= 26;
+    }
+    letters.reverse();
+    String::from_utf8(letters).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        FormulaHostNeed, HostKind, HostProfile, Provision, formula_need_provision,
+        scan_workbook_formulas,
+    };
+    use crate::{HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent, blank_package};
+    use calc_value::CellKey;
+    use std::sync::Arc;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn scan_workbook_formulas_classifies_host_reach_and_maps_all_seven_hosts() {
+        let source = Arc::new(MemorySource::new(blank_package()).named("Scan.xlsx"));
+        let mut session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default())
+            .expect("blank opens");
+        let sheet = session.host().sheets()[0].id();
+        let formulas = [
+            (1, r#"=SUM(1, 2)"#),
+            (2, r#"=CELL("row", A1)"#),
+            (3, r#"=CELL("filename", A1)"#),
+            (4, r#"=INFO("directory")"#),
+            (5, r#"=INFO("osversion")"#),
+            (6, r#"=WEBSERVICE("https://example.com")"#),
+            (7, r#"=RTD("demo.rtd",,"topic")"#),
+            (8, r#"=STOCKHISTORY("MSFT")"#),
+            (9, r#"=IMPORTCSV("C:\Data\in.csv")"#),
+            (10, r#"=[1]Sheet1!A1"#),
+        ];
+        for (row, text) in formulas {
+            session.dispatch(SkinIntent::EnterCell {
+                at: CellKey::new(sheet, row, 1).unwrap(),
+                text: text.into(),
+            });
+        }
+
+        let found = scan_workbook_formulas(session.host());
+        let by_feature = |name: &str| {
+            found
+                .iter()
+                .find(|item| item.feature == name)
+                .unwrap_or_else(|| panic!("missing feature {name} in {found:?}"))
+        };
+
+        // Pure formulas (SUM, CELL("row")) add no host-reach needs.
+        assert!(found.iter().all(|item| !item.feature.contains("SUM") && !item.feature.contains("row")));
+
+        assert_eq!(by_feature(r#"CELL("filename")"#).needs, vec![FormulaHostNeed::WindowsPath]);
+        assert_eq!(by_feature(r#"INFO("directory")"#).needs, vec![FormulaHostNeed::WindowsPath]);
+        assert_eq!(by_feature(r#"INFO("osversion")"#).needs, vec![FormulaHostNeed::Identity]);
+        assert_eq!(by_feature("WEBSERVICE").needs, vec![FormulaHostNeed::Network]);
+        assert_eq!(by_feature("RTD").needs, vec![FormulaHostNeed::OsCom]);
+        assert_eq!(by_feature("STOCKHISTORY").needs, vec![FormulaHostNeed::ExternalService]);
+        assert_eq!(
+            by_feature("IMPORTCSV").needs,
+            vec![FormulaHostNeed::FileTree, FormulaHostNeed::WindowsPath]
+        );
+        assert_eq!(
+            by_feature("ExternalLink").needs,
+            vec![FormulaHostNeed::FileTree, FormulaHostNeed::WindowsPath]
+        );
+
+        // Verify per-host provisions across all 7 host kinds.
+        for kind in HostKind::ALL {
+            let profile = HostProfile::new(kind);
+            assert_eq!(
+                by_feature("STOCKHISTORY").provision(&profile),
+                Provision::Reject,
+                "cloud services reject on every host including Windows ({kind:?})"
+            );
+            assert_eq!(
+                by_feature("RTD").provision(&profile),
+                if kind == HostKind::Windows {
+                    Provision::Native
+                } else {
+                    Provision::Reject
+                },
+                "{kind:?}"
+            );
+            assert_eq!(
+                formula_need_provision(FormulaHostNeed::Network, &profile),
+                match kind {
+                    HostKind::WebWasm => Provision::Mediated,
+                    HostKind::Wasi => Provision::Reject,
+                    _ => Provision::Native,
+                },
+                "{kind:?}"
+            );
+        }
+    }
+}

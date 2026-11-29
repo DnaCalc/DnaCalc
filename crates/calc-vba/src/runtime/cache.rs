@@ -130,6 +130,11 @@ impl OwnedSession {
             },
         )
     }
+    pub(crate) fn current_directory(&self) -> Option<String> {
+        self.spreadsheet
+            .as_ref()
+            .and_then(|host| host.current_directory())
+    }
 }
 type SplitModule = (
     calcvba_host::Module,

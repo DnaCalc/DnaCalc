@@ -1526,3 +1526,45 @@ fn dc_mkdhw_calculated_save_raises_after_save() {
     book.finish_calculated_save_as(save, None).unwrap();
     assert_eq!(d1_text(&book), "True:calc.xlsm");
 }
+
+/// dc-xy16l (ww27 Excel observation): `CELL("filename")` and `CELL("filename", A1)` are both
+/// empty text on an unsaved workbook.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn unsaved_workbook_cell_filename_returns_empty_for_both_reference_forms() {
+    let mut book = dna_calc_worker::workbook::Workbook::new_blank();
+    let sheet = book.host().model().sheets()[0].id();
+    let a1 = calc_value::CellKey::new(sheet, 1, 1).unwrap();
+    let a2 = calc_value::CellKey::new(sheet, 2, 1).unwrap();
+    book.dispatch(calc_host::SkinIntent::EnterCell {
+        at: a1,
+        text: r#"=CELL("filename")"#.into(),
+    });
+    book.dispatch(calc_host::SkinIntent::EnterCell {
+        at: a2,
+        text: r#"=CELL("filename", B2)"#.into(),
+    });
+    for _ in 0..1000 {
+        if !book.has_pending_calculation() {
+            break;
+        }
+        book.advance_calculation();
+    }
+    let page = calc_host::project(
+        book.host(),
+        &calc_host::ProjectionRequest { cells: vec![a1, a2] },
+    )
+    .unwrap();
+    for cell in page.cells() {
+        match cell.value() {
+            calc_host::ProjectedValue::Calculated { value, .. } => {
+                assert_eq!(
+                    value.as_text().map(|t| t.to_string_lossy()),
+                    Some(String::new()),
+                    "{cell:?}"
+                );
+            }
+            other => panic!("expected empty calculated text for unsaved CELL(\"filename\"), got {other:?}"),
+        }
+    }
+}

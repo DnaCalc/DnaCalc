@@ -194,6 +194,10 @@ impl DeclarationRef {
         self.context_facilities()
             .is_some_and(|facilities| facilities.contains(&facility))
     }
+    /// Host facilities this declaration may require (PORTABLE_EXECUTION.md 7.3, dc-xy16l).
+    pub fn host_needs(self) -> &'static [crate::FormulaHostNeed] {
+        crate::host_needs_for_declaration(self)
+    }
     /// How the entry is implemented or deferred.
     pub const fn implementation(self) -> Implementation {
         match self {

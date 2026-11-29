@@ -57,6 +57,12 @@ impl LoadedProject {
     pub fn reset(&self) -> Result<(), String> {
         calcvba_host_api::Session::reset(&*self.session).map_err(|e| e.to_string())
     }
+    /// The VBA file facet's current Windows directory when a mounted file session (or native
+    /// Windows host) is active, so the workbook host can keep `INFO("directory")` synchronized
+    /// after `ChDir` / `ChDrive` (dc-xy16l).
+    pub fn current_directory(&self) -> Option<String> {
+        self.session.current_directory()
+    }
 }
 
 /// Which document events a project's handlers receive.
