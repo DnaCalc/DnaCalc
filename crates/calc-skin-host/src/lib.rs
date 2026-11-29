@@ -121,10 +121,12 @@ impl State {
         self.session.host().skin_stamp()
     }
 
-    fn has_chart(&self, source: &SourceRef) -> bool {
-        let SourceRef::Object { sheet, name } = source else { return false };
-        self.session.host().model().definitions().charts(sheet.id())
-            .iter().any(|chart| chart.name == *name)
+    fn has_charts(&self, sheet: Sheet, names: &[String]) -> bool {
+        let charts = self.session.host().model().definitions().charts(sheet.id());
+        let mut seen = BTreeSet::new();
+        !names.is_empty() && names.iter().all(|name| {
+            seen.insert(name) && charts.iter().any(|chart| chart.name == *name)
+        })
     }
 
     fn update_selection(&mut self, cause: SelectionCause) {
@@ -154,7 +156,9 @@ impl State {
     fn record_touch(&mut self, before: Stamp, areas: Option<Vec<GridArea>>, pending: Vec<CellKey>) {
         let revision = self.stamp().model;
         if revision != before.model {
-            if self.object_selection.as_ref().is_some_and(|source| !self.has_chart(source)) {
+            if self.object_selection.as_ref().and_then(SourceRef::object_names)
+                .is_some_and(|(sheet, names)| !self.has_charts(sheet, names))
+            {
                 self.update_selection(SelectionCause::History);
             }
             self.touches.push_back(Touch {
@@ -614,10 +618,13 @@ impl Connection {
         active: Option<Key>,
         cause: SelectionCause,
     ) -> Result<(), Refusal> {
-        let (areas, active) = if let SourceRef::Object { sheet, .. } = &target {
-            let sheet = query::checked_sheet(state.session.host(), *sheet)?;
-            if !state.has_chart(&target) {
-                return Err(invalid("The worksheet chart is unavailable"));
+        let objects = target.object_names();
+        let (areas, active) = if let Some((owner, names)) = objects {
+            let sheet = query::checked_sheet(state.session.host(), owner)?;
+            if !state.has_charts(owner, names)
+                || matches!(target, SourceRef::Objects { .. }) && names.len() < 2
+            {
+                return Err(invalid("Choose available worksheet charts"));
             }
             let cell = active.map(cell).transpose()?
                 .or_else(|| state.selection.active.filter(|cell| cell.sheet() == sheet))
@@ -653,7 +660,7 @@ impl Connection {
             return Err(batch::refusal(error));
         }
         state.update_selection(cause);
-        if matches!(target, SourceRef::Object { .. }) {
+        if objects.is_some() {
             state.object_selection = Some(target);
         }
         Ok(())

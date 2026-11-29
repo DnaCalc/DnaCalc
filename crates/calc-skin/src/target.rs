@@ -21,7 +21,7 @@ pub enum TablePart {
     Columns { first: String, last: String },
 }
 
-/// An Excel workbook entity. Session sheet identities can be checked against a host's summary.
+/// An Excel workbook source or selection of worksheet objects.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SourceRef {
     Cells { sheet: Sheet, areas: Vec<Area> },
@@ -31,6 +31,18 @@ pub enum SourceRef {
     Object { sheet: Sheet, name: String },
     Sheet(Sheet),
     Workbook,
+    /// An ordered selection of distinct objects on one worksheet.
+    Objects { sheet: Sheet, names: Vec<String> },
+}
+
+impl SourceRef {
+    pub fn object_names(&self) -> Option<(Sheet, &[String])> {
+        match self {
+            Self::Object { sheet, name } => Some((*sheet, std::slice::from_ref(name))),
+            Self::Objects { sheet, names } => Some((*sheet, names)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

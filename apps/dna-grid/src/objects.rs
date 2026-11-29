@@ -11,13 +11,34 @@ pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), St
     if !matches!(session.mode(), InputMode::Ready | InputMode::Object) {
         return Err("Finish the current worksheet interaction first.".into());
     }
-    let target: SourceRef = serde_json::from_value(invocation.args.clone())
+    let (target, toggle): (SourceRef, bool) = serde_json::from_value::<SourceRef>(invocation.args.clone())
+        .map(|target| (target, false))
+        .or_else(|_| serde_json::from_value(invocation.args.clone()))
         .map_err(|_| "Choose a worksheet chart.")?;
-    let SourceRef::Object { sheet, .. } = &target else {
+    let SourceRef::Object { sheet, name } = target else {
         return Err("Choose a worksheet chart.".into());
     };
-    let active = session.active().filter(|at| Sheet(at.0, at.1) == *sheet)
+    let active = session.active().filter(|at| Sheet(at.0, at.1) == sheet)
         .ok_or("Open the chart's worksheet first.")?;
+    let mut names = session.selection()
+        .and_then(|current| {
+            let (owner, names) = current.target.object_names()?;
+            (toggle && owner == sheet).then(|| names.to_vec())
+        })
+        .unwrap_or_default();
+    if let Some(index) = names.iter().position(|selected| selected == &name) {
+        names.remove(index);
+    } else {
+        names.push(name);
+    }
+    let target = match names.as_slice() {
+        [] => {
+            session.select_cell(active);
+            return Ok(());
+        }
+        [name] => SourceRef::Object { sheet, name: name.clone() },
+        _ => SourceRef::Objects { sheet, names },
+    };
     session.select(Selection {
         seq: 0,
         target,
@@ -55,7 +76,7 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
             Traversal::First => current.target == selection.target && session.mode() == InputMode::Ready,
             Traversal::Next | Traversal::Previous => {
                 session.mode() == InputMode::Object
-                    && matches!(current.target, SourceRef::Object { sheet: current_sheet, .. } if current_sheet == sheet)
+                    && current.target.object_names().is_some_and(|(owner, _)| owner == sheet)
             }
         };
         if !can_traverse {
@@ -66,8 +87,11 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
                 let charts = answer.body.charts;
                 let chart = match direction {
                     Traversal::First => charts.first(),
-                    Traversal::Next | Traversal::Previous => charts.iter()
-                        .position(|chart| chart.source == current.target)
+                    Traversal::Next | Traversal::Previous => current.target.object_names()
+                        .and_then(|(_, names)| names.last())
+                        .and_then(|last| charts.iter().position(|chart| {
+                            matches!(&chart.source, SourceRef::Object { name, .. } if name == last)
+                        }))
                         .map(|index| {
                             let step = if matches!(direction, Traversal::Next) { 1 } else { charts.len() - 1 };
                             &charts[(index + step) % charts.len()]
@@ -185,7 +209,8 @@ pub(super) fn layer(
             };
             let fragments: Vec<_> = charts.iter().filter_map(|(chart, bounds)| {
                 let (x, y, width, height) = *bounds;
-                let SourceRef::Object { name, .. } = &chart.source else { return None };
+                let SourceRef::Object { sheet, name } = &chart.source else { return None };
+                let (sheet, selected) = (*sheet, name.clone());
                 let left = x - column.origin;
                 let top = y - row.origin;
                 if left >= column.extent || top >= row.extent || left + width <= 0.0 || top + height <= 0.0 {
@@ -193,7 +218,6 @@ pub(super) fn layer(
                 }
                 // A chart remains one keyboard and screen reader target across clipped panes.
                 let primary = named.insert(name.clone());
-                let selected = chart.source.clone();
                 let target = chart.source.clone();
                 let label = chart.image.label.clone();
                 let title = if chart.image.uses_saved_values {
@@ -204,14 +228,17 @@ pub(super) fn layer(
                 Some(view! {
                     <button type="button" class="dna-sheet-chart" data-worksheet-chart=name.clone() title=title
                         aria-hidden=(!primary).then_some("true") tabindex=(!primary).then_some("-1")
-                        aria-pressed=move || session.selection().is_some_and(|selection| selection.target == selected).to_string()
+                        aria-pressed=move || session.selection().is_some_and(|selection| {
+                            selection.target.object_names()
+                                .is_some_and(|(owner, names)| owner == sheet && names.contains(&selected))
+                        }).to_string()
                         style:left=move || pixels(left - column.scroll(scroll.get().0))
                         style:top=move || pixels(top - row.scroll(scroll.get().1))
                         style:width=pixels(width) style:height=pixels(height)
-                        on:click=move |_| {
+                        on:click=move |event: leptos::ev::MouseEvent| {
                             if session.run(&Invocation {
                                 command: CommandId::new("grid.select-object"),
-                                args: serde_json::json!(target),
+                                args: serde_json::json!((&target, event.ctrl_key())),
                             }).is_ok() && let Some(grid) = focus.get_untracked() {
                                 let _ = grid.focus();
                             }

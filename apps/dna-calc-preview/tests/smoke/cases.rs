@@ -4887,6 +4887,37 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Ctrl-click toggles charts in a single Object selection",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "charts.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Wait(Check::Rendered("[data-worksheet-chart='Chart 1']", true)),
+            Action::Click("[data-worksheet-chart='Chart 1']"),
+            Action::Wait(Check::Attr("[data-worksheet-chart='Chart 1']", "aria-pressed", "true")),
+            Action::Wait(Check::Rendered("[data-worksheet-chart='Chart 2']", true)),
+            Action::CtrlClick("[data-worksheet-chart='Chart 2']"),
+            Action::Wait(Check::Attr("[data-worksheet-chart='Chart 2']", "aria-pressed", "true")),
+            Action::Wait(Check::Attr("[data-worksheet-chart='Chart 1']", "aria-pressed", "true")),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Wait(Check::Js("both selections leave C3 and the model in place",
+                "__dnaProbe().active.slice(2).join(',') === '3,3' && __dnaProbe().stamp.model === 0")),
+            Action::CtrlClick("[data-worksheet-chart='Chart 2']"),
+            Action::Wait(Check::Attr("[data-worksheet-chart='Chart 2']", "aria-pressed", "false")),
+            Action::Wait(Check::Attr("[data-worksheet-chart='Chart 1']", "aria-pressed", "true")),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "C3"),
+            Check::Focused("grid"),
+            Check::Count("[data-worksheet-chart][aria-pressed='true']", 0),
+            Check::Js("toggling and leaving objects is selection only", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic Ctrl+Alt+5 enters Object mode from the selected cell",
         actions: &[
             Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
@@ -6479,7 +6510,8 @@ const MERGED_ENTER: usize = HANDLE_FORMULA - 1;
 const MERGED_TAB: usize = MERGED_ENTER - 1;
 const FROZEN_CHART: usize = MERGED_TAB - 1;
 const OBJECT_ENTRY: usize = FROZEN_CHART - 1;
-const OBJECT_TAB: usize = OBJECT_ENTRY - 1;
+const OBJECT_MULTI: usize = OBJECT_ENTRY - 1;
+const OBJECT_TAB: usize = OBJECT_MULTI - 1;
 const SELECT_CHART: usize = OBJECT_TAB - 1;
 const HEADING_CTRL_ROWS: usize = SELECT_CHART - 1;
 const HEADING_CTRL_COLUMNS: usize = HEADING_CTRL_ROWS - 1;
@@ -7581,6 +7613,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-object-tab",
         start: OBJECT_TAB,
+        end: OBJECT_MULTI,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-object-multi",
+        start: OBJECT_MULTI,
         end: OBJECT_ENTRY,
         core: 1,
         setup: &[],

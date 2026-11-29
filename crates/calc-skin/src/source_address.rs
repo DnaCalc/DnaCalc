@@ -253,7 +253,7 @@ impl SourceRef {
                 format!("{}!\"{}\"", label(*sheet)?, name.replace('"', "\"\""))
             }
             Self::Sheet(sheet) => format!("{}!", label(*sheet)?),
-            Self::Workbook => return None,
+            Self::Objects { .. } | Self::Workbook => return None,
         })
     }
 }

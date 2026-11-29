@@ -3869,6 +3869,22 @@ fn classic_chart_selection_keeps_the_active_cell_and_model() {
     assert!(page.press("Shift+Tab", Focus::Stage));
     assert_eq!(session.selection().unwrap().target, chart);
 
+    let chart_two = SourceRef::Object { sheet, name: "Chart 2".into() };
+    session.run(&Invocation {
+        command: CommandId::new("grid.select-object"),
+        args: serde_json::json!((chart_two, true)),
+    }).unwrap();
+    page.settle();
+    assert_eq!(session.mode(), InputMode::Object);
+    assert_eq!(session.selection().unwrap().target, SourceRef::Objects {
+        sheet,
+        names: vec!["Chart 1".into(), "Chart 2".into()],
+    });
+    assert_eq!(session.active(), Some(active));
+    assert_eq!(session.stamp().unwrap().model, model);
+    assert!(page.press("Shift+Tab", Focus::Stage));
+    assert_eq!(session.selection().unwrap().target, chart);
+
     assert!(page.press("Escape", Focus::Stage));
     assert_eq!(session.mode(), InputMode::Ready);
     assert_eq!(session.selection().unwrap().target, SourceRef::Cells {

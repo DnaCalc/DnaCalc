@@ -456,7 +456,7 @@ impl Client {
         if let Some(edit) = &self.edit {
             return edit.mode;
         }
-        if self.selection().is_some_and(|selection| matches!(selection.target, SourceRef::Object { .. })) {
+        if self.selection().is_some_and(|selection| selection.target.object_names().is_some()) {
             InputMode::Object
         } else {
             InputMode::Ready
