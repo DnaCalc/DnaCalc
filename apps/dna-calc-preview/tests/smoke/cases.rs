@@ -3555,6 +3555,43 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("double-click and Escape keep the committed model", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    Case {
+        name: "Classic Wrap Text keeps a long word on one line inside a narrow column",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hoh"),
+            Action::Wait(Check::Rendered("[data-dialog='row-height'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "45"),
+            Action::Keys("[data-field='size']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dialog='row-height']")),
+            Action::Keys("grid", "S"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "S")),
+            Action::Into("[data-cell=B2] textarea", "SupercalifragilisticexpialidociousSupercalifragilisticexpialidocious"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "SupercalifragilisticexpialidociousSupercalifragilisticexpialidocious")),
+            Action::Keys("[data-cell=B2] textarea", "\u{e00a}\u{e007}\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "SupercalifragilisticexpialidociousSupercalifragilisticexpialidocious\n")),
+            Action::Keys("[data-cell=B2] textarea", "Tail\u{e007}"),
+            Action::Wait(Check::Js("the long word is committed", "__dnaProbe().stamp.model === 2")),
+            Action::Wait(Check::Absent("[data-cell=B2] textarea")),
+        ],
+        checks: &[
+            Check::Js(
+                "every character of the overflowing word lies on the same line",
+                r#"(() => {
+                    const span = document.querySelector('[data-cell=B2] .dna-wrapped-text');
+                    if (!span) return false;
+                    const text = document.createTreeWalker(span, NodeFilter.SHOW_TEXT).nextNode();
+                    if (!text || !text.data.includes('\n')) return false;
+                    const range = document.createRange();
+                    range.setStart(text, 0);
+                    range.setEnd(text, text.data.indexOf('\n'));
+                    const lines = Array.from(range.getClientRects());
+                    return lines.length === 1 && lines[0].width > span.getBoundingClientRect().width;
+                })()"#,
+            ),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4483,7 +4520,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const DOUBLE_CLICK_CARET: usize = DIALOGS - 1;
+const WRAPPED_WORD: usize = DIALOGS - 1;
+const DOUBLE_CLICK_CARET: usize = WRAPPED_WORD - 1;
 const WRAPPED_DISPLAY: usize = DOUBLE_CLICK_CARET - 1;
 const RESUME_RECOVERED: usize = WRAPPED_DISPLAY - 1;
 const ALT_ENTER_BAR: usize = RESUME_RECOVERED - 1;
@@ -5230,6 +5268,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-double-click-caret",
         start: DOUBLE_CLICK_CARET,
+        end: WRAPPED_WORD,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-wrapped-long-word",
+        start: WRAPPED_WORD,
         end: DIALOGS,
         core: 1,
         setup: &[],

@@ -150,7 +150,6 @@
 .dna-sheet .dna-wrapped-text {
     display: block;
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
     overflow: hidden;
 }
 .dna-sheet td[data-filter-header="true"]::after {
