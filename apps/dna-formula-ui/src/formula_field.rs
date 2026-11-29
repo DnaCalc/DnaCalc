@@ -811,9 +811,9 @@ impl FormulaAssist {
                         if key.chars().count() == 1
                             || matches!(
                                 key.as_str(),
-                                "Backspace" | "Delete" | "Enter" | "Home" | "End" | "PageUp"
-                                | "PageDown" | "Tab" | "Insert"
+                                "Backspace" | "Delete" | "Enter" | "Home" | "End" | "Tab" | "Insert"
                             )
+                            || matches!(key.as_str(), "PageUp" | "PageDown") && !ev.ctrl_key()
                         {
                             self.pointing().set(None);
                         }
@@ -1122,6 +1122,22 @@ impl FormulaAssist {
             let element: &web_sys::Element = field.as_ref();
             document().active_element().is_some_and(|active| active.is_same_node(Some(element)))
         })
+    }
+
+    /// Hand the active draft's caret and pointed span to another mounted editor of the same text.
+    pub fn transfer_point_focus(self, target: Self) -> bool {
+        let Some(field) = target.field.get_untracked() else {
+            return false;
+        };
+        let (start, end) = self.selection();
+        field.set_value(&self.text.get_untracked());
+        if field.focus().is_err() {
+            return false;
+        }
+        let _ = field.set_selection_range(start as u32, end as u32);
+        target.caret.set(end);
+        target.pointing().set(self.pointing().get_untracked());
+        true
     }
 
     /// Insert, extend or append a clicked reference. Return `true` when the field took the click.

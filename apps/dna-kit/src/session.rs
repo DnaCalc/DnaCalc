@@ -749,6 +749,10 @@ impl Session {
         });
     }
 
+    pub fn move_draft_to_formula_bar(self) {
+        self.update(Client::move_draft_to_formula_bar);
+    }
+
     pub fn toggle_point_mode(self) {
         self.update(Client::toggle_point_mode);
     }

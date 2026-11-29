@@ -5280,6 +5280,74 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the sheet chords leave revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic an in-cell formula follows a worksheet tab and commits at its original cell",
+        actions: &[
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Keys("grid", "=SUM("),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Js("the draft begins at Inputs F2",
+                "__dnaProbe().stamp.model === 0 && (window.pointOrigin = __dnaProbe().active.join(','))")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=B2]", "1000")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B2")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Js("the draft remains at the original workbook cell",
+                "__dnaProbe().active.join(',') === window.pointOrigin && __dnaProbe().stamp.model === 0")),
+            Action::Keys("formula-bar", ")\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true"),
+            Check::Text("[data-cell=F2]", "1000"),
+            Check::Js("the original cell authors one revision", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
+        name: "Classic an in-cell pointed reference remains replaceable after a worksheet chord",
+        actions: &[
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Keys("grid", "=SUM("),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Wait(Check::Js("the draft begins at Inputs F2",
+                "__dnaProbe().stamp.model === 0 && (window.pointOrigin = __dnaProbe().active.join(','))")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e009}\u{e00a}\u{e00f}\u{e000}"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=B2]", "1000")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B2")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Js("the draft remains at the original workbook cell",
+                "__dnaProbe().active.join(',') === window.pointOrigin && __dnaProbe().stamp.model === 0")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true"),
+            Check::Value("name-box", "F2"),
+            Check::Value("formula-bar", ""),
+            Check::Js("Escape preserves the authored revision", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -6207,7 +6275,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const POINT_SHEET_KEYS: usize = DIALOGS - 1;
+const INLINE_CROSS_POINT_ESCAPE: usize = DIALOGS - 1;
+const INLINE_CROSS_POINT_COMMIT: usize = INLINE_CROSS_POINT_ESCAPE - 1;
+const POINT_SHEET_KEYS: usize = INLINE_CROSS_POINT_COMMIT - 1;
 const FIRST_POINT_RANGE: usize = POINT_SHEET_KEYS - 1;
 const CROSS_POINT_COMMIT: usize = FIRST_POINT_RANGE - 1;
 const CROSS_POINT_ESCAPE: usize = CROSS_POINT_COMMIT - 1;
@@ -7413,6 +7483,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-sheet-keys",
         start: POINT_SHEET_KEYS,
+        end: INLINE_CROSS_POINT_COMMIT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-inline-cross-sheet-point-commit",
+        start: INLINE_CROSS_POINT_COMMIT,
+        end: INLINE_CROSS_POINT_ESCAPE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-inline-cross-sheet-point-escape",
+        start: INLINE_CROSS_POINT_ESCAPE,
         end: DIALOGS,
         core: 1,
         setup: &[],

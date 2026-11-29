@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use std::rc::Rc;
 
 type PointKey = Rc<dyn Fn(&KeyInput) -> bool>;
-type SheetPicker = Rc<dyn Fn() -> bool>;
+type SheetPicker = Rc<dyn Fn(bool) -> bool>;
 
 /// The shell mounts the textarea. A worksheet view can attach the reference editor it uses.
 #[derive(Clone, Copy)]
@@ -37,8 +37,9 @@ impl FormulaBar {
         self.point_key.try_set_value(None);
     }
 
-    pub fn set_sheet_picker(self, can_pick: impl Fn() -> bool + 'static) {
-        self.sheet_picker.set_value(Some(Rc::new(can_pick)));
+    /// The view checks the focused editor, then hands it to the Bridge if `move_focus` is requested.
+    pub fn set_sheet_picker(self, pick: impl Fn(bool) -> bool + 'static) {
+        self.sheet_picker.set_value(Some(Rc::new(pick)));
     }
 
     pub fn clear_sheet_picker(self) {
@@ -47,7 +48,12 @@ impl FormulaBar {
     }
 
     pub fn can_point_on_sheet(self) -> bool {
-        self.sheet_picker.try_get_value().flatten().is_some_and(|can_pick| can_pick())
+        self.sheet_picker.try_get_value().flatten().is_some_and(|pick| pick(false))
+    }
+
+    /// Prepare the focused editor to continue its draft on the reference worksheet.
+    pub fn prepare_sheet_pick(self) -> bool {
+        self.sheet_picker.try_get_value().flatten().is_some_and(|pick| pick(true))
     }
 
     /// The worksheet shown for picking a reference in an open draft.

@@ -154,11 +154,17 @@ fn visible_worksheet(sheet: &SheetSummary) -> bool {
 
 fn select_worksheet(session: Session, sheet: Sheet) {
     let bar = session.local::<dna_kit::formula_bar::FormulaBar>();
-    if let Some(draft) = session.edit() && bar.can_point_on_sheet() {
+    if let Some(draft) = session.edit() {
         let origin = Sheet(draft.at.0, draft.at.1);
-        bar.show_point_sheet((sheet != origin).then_some(sheet));
-        session.start_pointing_from_draft();
-        return;
+        let point_sheet = (sheet != origin).then_some(sheet);
+        if bar.point_sheet() == point_sheet {
+            return;
+        }
+        if bar.prepare_sheet_pick() {
+            bar.show_point_sheet(point_sheet);
+            session.start_pointing_from_draft();
+            return;
+        }
     }
     session.select_cell(Key(sheet.0, sheet.1, 1, 1));
 }

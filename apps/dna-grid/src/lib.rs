@@ -1164,7 +1164,10 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist) {
     );
 }
 
-fn formula_bar_pointing(session: Session) -> FormulaAssist {
+fn formula_bar_pointing(
+    session: Session,
+    mounted_editor: StoredValue<Option<FormulaAssist>, LocalStorage>,
+) -> FormulaAssist {
     let bridge = session.local::<dna_kit::formula_bar::FormulaBar>();
     let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
         session.edit_text(text);
@@ -1176,8 +1179,23 @@ fn formula_bar_pointing(session: Session) -> FormulaAssist {
         let selected = bridge.point_sheet()?;
         session.summary()?.sheets.into_iter().find(|sheet| sheet.sheet == selected).map(|sheet| sheet.name)
     });
-    bridge.set_sheet_picker(move || {
-        session.mode().editing() && assist.has_focus() && assist.can_pick_reference()
+    bridge.set_sheet_picker(move |move_focus| {
+        if !session.mode().editing() {
+            return false;
+        }
+        if assist.has_focus() {
+            return assist.can_pick_reference();
+        }
+        let Some(cell) = mounted_editor.get_value().filter(|cell| cell.has_focus() && cell.can_pick_reference()) else {
+            return false;
+        };
+        if move_focus {
+            if !cell.transfer_point_focus(assist) {
+                return false;
+            }
+            session.move_draft_to_formula_bar();
+        }
+        true
     });
     Effect::new(move |_| {
         if session.edit().is_none() && bridge.point_sheet().is_some() {
@@ -1501,7 +1519,10 @@ fn worksheet(
             .map(|draft| draft.at)
     });
     let mounted_editor = StoredValue::<Option<FormulaAssist>, LocalStorage>::new_local(None);
-    let point_fields = PointFields { cell: mounted_editor, bar: editable.then(|| formula_bar_pointing(session)) };
+    let point_fields = PointFields {
+        cell: mounted_editor,
+        bar: editable.then(|| formula_bar_pointing(session, mounted_editor)),
+    };
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
     let pointing_drag = RwSignal::new(false);

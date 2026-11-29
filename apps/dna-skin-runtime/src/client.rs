@@ -58,7 +58,7 @@ impl<Q> Watch<Q> {
     }
 }
 
-/// The surface where a worksheet draft started.
+/// The surface where the current worksheet draft is edited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditSurface {
     Cell,
@@ -735,6 +735,15 @@ impl Client {
         });
         changes.edit = true;
         changes
+    }
+
+    /// Continue the open in-cell draft in the Formula Bar.
+    pub fn move_draft_to_formula_bar(&mut self) -> Changes {
+        let Some(edit) = self.edit.as_mut().filter(|edit| edit.surface == EditSurface::Cell) else {
+            return Changes::default();
+        };
+        edit.surface = EditSurface::FormulaBar;
+        Changes { edit: true, ..Changes::default() }
     }
 
     pub fn edit_text(&mut self, text: String) -> Changes {
