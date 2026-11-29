@@ -2689,6 +2689,7 @@ Private Sub Worksheet_Change(ByVal Target As Excel.Range)
  History = History & ":" & xlWhole & ":" & xlPart & ":" & xlAscending & ":" & xlDescending
  History = History & ":" & xlSheetVisible & ":" & xlSheetHidden & ":" & xlSheetVeryHidden
  History = History & ":" & xlPasteAll & ":" & xlPasteValues & ":" & xlPasteFormulas & ":" & xlPasteFormats
+ History = History & ":" & xlSparkColumn & ":" & msoPictureBlackAndWhite
 End Sub
 "#;
     for backend in backends() {
@@ -2704,7 +2705,7 @@ End Sub
         );
         assert_eq!(
             trace,
-            "1:2:-4121:-4162:-4159:-4161:1:2:1:2:-1:0:2:-4104:-4163:-4123:-4122",
+            "1:2:-4121:-4162:-4159:-4161:1:2:1:2:-1:0:2:-4104:-4163:-4123:-4122:2:3",
             "{backend:?}"
         );
     }

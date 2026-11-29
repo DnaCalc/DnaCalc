@@ -345,17 +345,10 @@ impl DescriptorTypeLibResolver {
                 }
             }
         }
-        let extras: &[&str] = if library.eq_ignore_ascii_case("Excel") {
-            EXCEL_CONSTANT_ONLY_ENUMS
-        } else if library.eq_ignore_ascii_case("Office") {
-            OFFICE_CONSTANT_ONLY_ENUMS
-        } else if library.eq_ignore_ascii_case("MSForms") {
-            crate::msforms_constants::MSFORMS_ENUM_NAMES
-        } else {
-            &[]
-        };
-        for &name in extras {
-            names.insert(name.to_owned());
+        if library.eq_ignore_ascii_case("MSForms") {
+            names.extend(
+                crate::msforms_constants::MSFORMS_ENUM_NAMES.iter().map(|name| (*name).to_owned()),
+            );
         }
         names.into_iter().collect()
     }
@@ -425,6 +418,11 @@ impl DescriptorTypeLibResolver {
             vec![]
         };
         let Some(requested) = request.requested_coclass.as_deref() else {
+            let mut enum_type_names = Self::enum_type_names(descriptor, library);
+            if is_excel {
+                // These names were available to existing projects before the type-library export.
+                enum_type_names.extend(["XlReadingOrder".into(), "XlFormatFromRightOrBelow".into()]);
+            }
             return Some(TypeLibMetadataBlob {
                 constants: library_constants(descriptor, library),
                 identity: Self::library_identity(descriptor, library, &request.reference_name, None),
@@ -433,7 +431,7 @@ impl DescriptorTypeLibResolver {
                 members: vec![],
                 events: vec![],
                 coclass_names,
-                enum_type_names: Self::enum_type_names(descriptor, library),
+                enum_type_names,
                 coclass_prog_ids: vec![],
                 app_objects,
                 extensible: false,
@@ -1024,532 +1022,17 @@ fn map_type_ref(
     }
 }
 
-/// XlCVError and standard Excel enum constants referenced by VBA projects (pending enum export
-/// in `tools/com-descriptor`).
-pub(crate) const XL_CV_ERROR: [(&str, i64); 7] = [
-    ("xlErrNull", 2000),
-    ("xlErrDiv0", 2007),
-    ("xlErrValue", 2015),
-    ("xlErrRef", 2023),
-    ("xlErrName", 2029),
-    ("xlErrNum", 2036),
-    ("xlErrNA", 2042),
-];
-
-const EXCEL_ENUM_CONSTANTS: &[(&str, i64)] = &[
-    // XlCalculation
-    ("xlCalculationAutomatic", -4105),
-    ("xlCalculationManual", -4135),
-    ("xlCalculationSemiautomatic", 2),
-    // XlReferenceStyle
-    ("xlA1", 1),
-    ("xlR1C1", -4150),
-    // XlListObjectSourceType
-    ("xlSrcExternal", 0),
-    ("xlSrcRange", 1),
-    ("xlSrcXml", 2),
-    ("xlSrcQuery", 3),
-    ("xlSrcModel", 4),
-    // XlYesNoGuess
-    ("xlGuess", 0),
-    ("xlYes", 1),
-    ("xlNo", 2),
-    // XlRowCol
-    ("xlRows", 1),
-    ("xlColumns", 2),
-    // XlRangeValueDataType
-    ("xlRangeValueDefault", 10),
-    ("xlRangeValueXMLSpreadsheet", 11),
-    ("xlRangeValueMSPersistXML", 12),
-    // Common XlChartType values
-    ("xlColumnClustered", 51),
-    ("xlColumnStacked", 52),
-    ("xlColumnStacked100", 53),
-    ("xlBarClustered", 57),
-    ("xlBarStacked", 58),
-    ("xlLine", 4),
-    ("xlLineMarkers", 65),
-    ("xlPie", 5),
-    ("xlXYScatter", -4169),
-    ("xlXYScatterLines", 74),
-    ("xlArea", 1),
-    // XlFileFormat / XlWBATemplate / XlThreadMode
-    ("xlOpenXMLWorkbook", 51),
-    ("xlOpenXMLWorkbookMacroEnabled", 52),
-    ("xlOpenXMLAddIn", 55),
-    ("xlWBATWorksheet", -4167),
-    ("xlThreadModeAutomatic", 0),
-    ("xlThreadModeManual", 1),
-    // Common XlConstants
-    ("xlAutomatic", -4105),
-    ("xlNone", -4142),
-    ("xlSolid", 1),
-];
-
-/// Excel enumeration members the host members already implemented take, with the values Microsoft documents
-/// for each enumeration (dc-oxh8w.71). The whole set belongs to the typelib export of `tools/com-descriptor`
-/// (open: dc-md2j3); a name missing from here resolves nowhere, and in a module without
-/// Option Explicit reads as Empty.
-const EXCEL_ENUM_CONSTANTS_DOCUMENTED: &[(&str, i64)] = &[
-    // dc-cmruz: members the corpus macro projects name (values as Microsoft documents each enumeration)
-    // XlOrder, xlTopToBottom / xlLeftToRight
-    ("xlTopToBottom", 1),
-    ("xlLeftToRight", 2),
-    ("xlDownThenOver", 1),
-    ("xlOverThenDown", 2),
-    // XlBordersIndex diagonals
-    ("xlDiagonalDown", 5),
-    ("xlDiagonalUp", 6),
-    // XlUnderlineStyle
-    ("xlUnderlineStyleNone", -4142),
-    ("xlUnderlineStyleSingle", 2),
-    ("xlUnderlineStyleDouble", -4119),
-    ("xlUnderlineStyleSingleAccounting", 4),
-    ("xlUnderlineStyleDoubleAccounting", 5),
-    // XlThemeColor, XlThemeFont
-    ("xlThemeColorDark1", 1),
-    ("xlThemeColorLight1", 2),
-    ("xlThemeColorDark2", 3),
-    ("xlThemeColorLight2", 4),
-    ("xlThemeColorAccent1", 5),
-    ("xlThemeColorAccent2", 6),
-    ("xlThemeColorAccent3", 7),
-    ("xlThemeColorAccent4", 8),
-    ("xlThemeColorAccent5", 9),
-    ("xlThemeColorAccent6", 10),
-    ("xlThemeColorHyperlink", 11),
-    ("xlThemeColorFollowedHyperlink", 12),
-    ("xlThemeFontNone", 0),
-    ("xlThemeFontMajor", 1),
-    ("xlThemeFontMinor", 2),
-    // XlCellType (the rest of the enumeration)
-    ("xlCellTypeComments", -4144),
-    ("xlCellTypeAllFormatConditions", -4172),
-    ("xlCellTypeSameFormatConditions", -4173),
-    ("xlCellTypeAllValidation", -4174),
-    ("xlCellTypeSameValidation", -4175),
-    // XlLinkType
-    ("xlLinkTypeExcelLinks", 1),
-    ("xlLinkTypeOLELinks", 2),
-    // XlSortDataOption, XlSortOn
-    ("xlSortNormal", 0),
-    ("xlSortTextAsNumbers", 1),
-    ("xlSortOnValues", 0),
-    ("xlSortOnCellColor", 1),
-    ("xlSortOnFontColor", 2),
-    ("xlSortOnIcon", 3),
-    // XlDVType, XlDVAlertStyle
-    ("xlValidateInputOnly", 0),
-    ("xlValidateWholeNumber", 1),
-    ("xlValidateDecimal", 2),
-    ("xlValidateList", 3),
-    ("xlValidateDate", 4),
-    ("xlValidateTime", 5),
-    ("xlValidateTextLength", 6),
-    ("xlValidateCustom", 7),
-    ("xlValidAlertStop", 1),
-    ("xlValidAlertWarning", 2),
-    ("xlValidAlertInformation", 3),
-    // XlFormatConditionOperator, XlFormatConditionType
-    ("xlBetween", 1),
-    ("xlNotBetween", 2),
-    ("xlEqual", 3),
-    ("xlNotEqual", 4),
-    ("xlGreater", 5),
-    ("xlLess", 6),
-    ("xlGreaterEqual", 7),
-    ("xlLessEqual", 8),
-    ("xlCellValue", 1),
-    ("xlExpression", 2),
-    // XlTextQualifier, XlColumnDataType (xlSkipColumn)
-    ("xlTextQualifierDoubleQuote", 1),
-    ("xlTextQualifierSingleQuote", 2),
-    ("xlTextQualifierNone", -4142),
-    ("xlSkipColumn", 9),
-    // XlCellInsertionMode
-    ("xlOverwriteCells", 0),
-    ("xlInsertDeleteCells", 1),
-    ("xlInsertEntireRows", 2),
-    // XlPlatform, XlReadingOrder, XlEnableCancelKey, XlMousePointer
-    ("xlMacintosh", 1),
-    ("xlWindows", 2),
-    ("xlMSDOS", 3),
-    ("xlContext", -5002),
-    ("xlLTR", -5003),
-    ("xlRTL", -5004),
-    ("xlDisabled", 0),
-    ("xlInterrupt", 1),
-    ("xlErrorHandler", 2),
-    ("xlDefault", -4143),
-    ("xlWait", 2),
-    // XlBuiltInDialog
-    ("xlDialogSaveAs", 5),
-    ("xlDialogPrint", 8),
-    ("xlDialogPrinterSetup", 9),
-    ("xlDialogPrintPreview", 222),
-    // XlPrintLocation, XlPrintErrors
-    ("xlPrintSheetEnd", 1),
-    ("xlPrintInPlace", 16),
-    ("xlPrintNoComments", -4142),
-    ("xlPrintErrorsDisplayed", 0),
-    ("xlPrintErrorsBlank", 1),
-    ("xlPrintErrorsDash", 2),
-    ("xlPrintErrorsNA", 3),
-    // XlConsolidationFunction, XlPivotFieldOrientation, XlPivotTableSourceType, XlPivotTableVersionList
-    ("xlSum", -4157),
-    ("xlCount", -4112),
-    ("xlHidden", 0),
-    ("xlRowField", 1),
-    ("xlColumnField", 2),
-    ("xlPageField", 3),
-    ("xlDataField", 4),
-    ("xlDatabase", 1),
-    ("xlPivotTableVersion10", 1),
-    // XlSummaryRow, XlSummaryColumn
-    ("xlSummaryAbove", 0),
-    ("xlSummaryBelow", 1),
-    ("xlSummaryOnLeft", -4131),
-    ("xlSummaryOnRight", -4152),
-    // XlPlacement, XlCopyPictureFormat, XlPictureAppearance
-    ("xlMoveAndSize", 1),
-    ("xlMove", 2),
-    ("xlFreeFloating", 3),
-    ("xlBitmap", 2),
-    ("xlPicture", -4147),
-    ("xlScreen", 1),
-    ("xlPrinter", 2),
-    // XlFileFormat (more), XlFixedFormatType
-    ("xlCSVUTF8", 62),
-    ("xlDBF3", 8),
-    ("xlTypePDF", 0),
-    ("xlTypeXPS", 1),
-    // XlApplicationInternational (separators), XlMarkerStyle, XlChartType, XlTrendlineType, XlDataLabelsShowNone
-    ("xlListSeparator", 5),
-    ("xlMarkerStyleNone", -4142),
-    ("xlMarkerStyleCircle", 8),
-    ("xlXYScatterSmooth", 72),
-    ("xlLinear", -4132),
-    ("xlDataLabelsShowNone", -4142),
-    // XlPasteType (more), XlSheetVisibility alias
-    ("xlPasteAllMergingConditionalFormats", 14),
-    ("xlVeryHidden", 2),
-    // XlFormatFromRightOrBelow members of the insert-format enumeration
-    ("xlFormatFromLeftOrAbove", 0),
-    ("xlFormatFromRightOrBelow", 1),
-    // XlFilterAction
-    ("xlFilterInPlace", 1),
-    ("xlFilterCopy", 2),
-    // XlDirection
-    ("xlDown", -4121),
-    ("xlToLeft", -4159),
-    ("xlToRight", -4161),
-    ("xlUp", -4162),
-    // XlLookAt, XlFindLookIn, XlSearchOrder, XlSearchDirection, XlSearchWithin
-    ("xlWhole", 1),
-    ("xlPart", 2),
-    ("xlFormulas", -4123),
-    ("xlValues", -4163),
-    ("xlComments", -4144),
-    ("xlByRows", 1),
-    ("xlByColumns", 2),
-    ("xlNext", 1),
-    ("xlPrevious", 2),
-    ("xlWithinSheet", 1),
-    ("xlWithinWorkbook", 2),
-    // XlSortOrder, XlSortOrientation, XlSortMethod
-    ("xlAscending", 1),
-    ("xlDescending", 2),
-    ("xlSortColumns", 1),
-    ("xlSortRows", 2),
-    ("xlPinYin", 1),
-    ("xlStroke", 2),
-    // XlSheetVisibility, XlSheetType
-    ("xlSheetVisible", -1),
-    ("xlSheetHidden", 0),
-    ("xlSheetVeryHidden", 2),
-    ("xlWorksheet", -4167),
-    ("xlChart", -4109),
-    ("xlDialogSheet", -4116),
-    ("xlExcel4MacroSheet", 3),
-    ("xlExcel4IntlMacroSheet", 4),
-    // XlPasteType, XlPasteSpecialOperation
-    ("xlPasteAll", -4104),
-    ("xlPasteValues", -4163),
-    ("xlPasteFormulas", -4123),
-    ("xlPasteFormats", -4122),
-    ("xlPasteComments", -4144),
-    ("xlPasteValidation", 6),
-    ("xlPasteAllExceptBorders", 7),
-    ("xlPasteColumnWidths", 8),
-    ("xlPasteAllUsingSourceTheme", 13),
-    ("xlPasteSpecialOperationNone", -4142),
-    ("xlPasteSpecialOperationAdd", 2),
-    ("xlPasteSpecialOperationSubtract", 3),
-    ("xlPasteSpecialOperationMultiply", 4),
-    ("xlPasteSpecialOperationDivide", 5),
-    // XlCutCopyMode
-    ("xlCopy", 1),
-    ("xlCut", 2),
-    // XlCellType
-    ("xlCellTypeBlanks", 4),
-    ("xlCellTypeConstants", 2),
-    ("xlCellTypeFormulas", -4123),
-    ("xlCellTypeLastCell", 11),
-    ("xlCellTypeVisible", 12),
-    // XlHAlign, XlVAlign, XlOrientation
-    ("xlHAlignGeneral", 1),
-    ("xlHAlignCenter", -4108),
-    ("xlHAlignLeft", -4131),
-    ("xlHAlignRight", -4152),
-    ("xlHAlignFill", 5),
-    ("xlHAlignJustify", -4130),
-    ("xlHAlignDistributed", -4117),
-    ("xlHAlignCenterAcrossSelection", 7),
-    ("xlVAlignTop", -4160),
-    ("xlVAlignCenter", -4108),
-    ("xlVAlignBottom", -4107),
-    ("xlVAlignJustify", -4130),
-    ("xlVAlignDistributed", -4117),
-    ("xlHorizontal", -4128),
-    ("xlVertical", -4166),
-    ("xlUpward", -4171),
-    ("xlDownward", -4170),
-    // XlBordersIndex, XlLineStyle, XlBorderWeight
-    ("xlEdgeLeft", 7),
-    ("xlEdgeTop", 8),
-    ("xlEdgeBottom", 9),
-    ("xlEdgeRight", 10),
-    ("xlInsideVertical", 11),
-    ("xlInsideHorizontal", 12),
-    ("xlContinuous", 1),
-    ("xlDash", -4115),
-    ("xlDot", -4118),
-    ("xlDashDot", 4),
-    ("xlDashDotDot", 5),
-    ("xlSlantDashDot", 13),
-    ("xlDouble", -4119),
-    ("xlLineStyleNone", -4142),
-    ("xlHairline", 1),
-    ("xlThin", 2),
-    ("xlMedium", -4138),
-    ("xlThick", 4),
-    // XlDeleteShiftDirection, XlInsertShiftDirection
-    ("xlShiftUp", -4162),
-    ("xlShiftToLeft", -4159),
-    ("xlShiftDown", -4121),
-    ("xlShiftToRight", -4161),
-    // XlWindowState, XlWindowView, XlEnableSelection
-    ("xlMaximized", -4137),
-    ("xlMinimized", -4140),
-    ("xlNormal", -4143),
-    ("xlNormalView", 1),
-    ("xlPageBreakPreview", 2),
-    ("xlPageLayoutView", 3),
-    ("xlNoRestrictions", 0),
-    ("xlUnlockedCells", 1),
-    ("xlNoSelection", -4142),
-    // XlConstants
-    ("xlCenter", -4108),
-    ("xlLeft", -4131),
-    ("xlRight", -4152),
-    ("xlTop", -4160),
-    ("xlBottom", -4107),
-    ("xlOn", 1),
-    ("xlOff", -4146),
-    ("xlAll", -4104),
-    ("xlManual", -4135),
-    ("xlGeneral", 1),
-    // XlAutoFillType
-    ("xlFillDefault", 0),
-    ("xlFillCopy", 1),
-    ("xlFillSeries", 2),
-    ("xlFillFormats", 3),
-    ("xlFillValues", 4),
-    ("xlFillDays", 5),
-    ("xlFillWeekdays", 6),
-    ("xlFillMonths", 7),
-    ("xlFillYears", 8),
-    ("xlLinearTrend", 9),
-    ("xlGrowthTrend", 10),
-    ("xlFlashFill", 11),
-    // XlAutoFilterOperator
-    ("xlAnd", 1),
-    ("xlOr", 2),
-    ("xlTop10Items", 3),
-    ("xlBottom10Items", 4),
-    ("xlTop10Percent", 5),
-    ("xlBottom10Percent", 6),
-    ("xlFilterValues", 7),
-    // XlPageOrientation, XlPaperSize
-    ("xlPortrait", 1),
-    ("xlLandscape", 2),
-    ("xlPaperLetter", 1),
-    ("xlPaperLegal", 5),
-    ("xlPaperA4", 9),
-    // XlReferenceType
-    ("xlAbsolute", 1),
-    ("xlAbsRowRelColumn", 2),
-    ("xlRelRowAbsColumn", 3),
-    ("xlRelative", 4),
-    // XlCalculationState, XlFileAccess, XlTextParsingType, XlColumnDataType
-    ("xlDone", 0),
-    ("xlCalculating", 1),
-    ("xlPending", 2),
-    ("xlReadWrite", 2),
-    ("xlReadOnly", 3),
-    ("xlDelimited", 1),
-    ("xlFixedWidth", 2),
-    ("xlGeneralFormat", 1),
-    ("xlTextFormat", 2),
-    // XlFileFormat
-    ("xlWorkbookNormal", -4143),
-    ("xlCSV", 6),
-    ("xlTextWindows", 20),
-    ("xlTextMSDOS", 21),
-    ("xlUnicodeText", 42),
-    ("xlHtml", 44),
-    ("xlExcel12", 50),
-    ("xlWorkbookDefault", 51),
-    ("xlOpenXMLTemplate", 54),
-    ("xlExcel8", 56),
-    ("xlCurrentPlatformText", -4158),
-    // XlUpdateLinks, XlDisplayBlanksAs, XlPageBreak
-    ("xlUpdateLinksUserSetting", 1),
-    ("xlUpdateLinksNever", 2),
-    ("xlUpdateLinksAlways", 3),
-    ("xlNotPlotted", 1),
-    ("xlZero", 2),
-    ("xlInterpolated", 3),
-    ("xlPageBreakManual", -4135),
-    ("xlPageBreakAutomatic", -4105),
-    ("xlPageBreakNone", -4142),
-    // XlAxisType, XlAxisGroup, XlLegendPosition
-    ("xlCategory", 1),
-    ("xlValue", 2),
-    ("xlSeriesAxis", 3),
-    ("xlPrimary", 1),
-    ("xlSecondary", 2),
-    ("xlLegendPositionBottom", -4107),
-    ("xlLegendPositionCorner", 2),
-    ("xlLegendPositionLeft", -4131),
-    ("xlLegendPositionRight", -4152),
-    ("xlLegendPositionTop", -4160),
-];
-
-const OFFICE_ENUM_CONSTANTS: &[(&str, i64)] = &[
-    // MsoTriState
-    ("msoTrue", -1),
-    ("msoFalse", 0),
-    ("msoCTrue", 1),
-    ("msoTriStateToggle", -3),
-    ("msoTriStateMixed", -2),
-    // MsoAutoShapeType
-    ("msoShapeRectangle", 1),
-    ("msoShapeRoundedRectangle", 5),
-    ("msoShapeOval", 9),
-    ("msoShapeDiamond", 4),
-    ("msoShapeIsoscelesTriangle", 7),
-    ("msoShapeRightArrow", 33),
-    // MsoShapeType
-    ("msoAutoShape", 1),
-    ("msoChart", 3),
-    ("msoLine", 9),
-    ("msoPicture", 13),
-    ("msoTextBox", 17),
-    // MsoConnectorType
-    ("msoConnectorStraight", 1),
-    ("msoConnectorElbow", 2),
-    ("msoConnectorCurve", 3),
-    // MsoTextOrientation
-    ("msoTextOrientationHorizontal", 1),
-    ("msoTextOrientationUpward", 2),
-    ("msoTextOrientationDownward", 3),
-    ("msoTextOrientationVerticalFarEast", 4),
-    ("msoTextOrientationVertical", 5),
-    // MsoAutomationSecurity
-    ("msoAutomationSecurityLow", 1),
-    ("msoAutomationSecurityByUI", 2),
-    ("msoAutomationSecurityForceDisable", 3),
-];
-
-/// Excel enumerations whose constants are exposed above but that do not appear in any descriptor
-/// member signature (`excel.json`), pending full enum export in `tools/com-descriptor` (dc-md2j3).
-const EXCEL_CONSTANT_ONLY_ENUMS: &[&str] = &[
-    "Constants",
-    "XlApplicationInternational",
-    "XlBuiltInDialog",
-    "XlCVError",
-    "XlCellInsertionMode",
-    "XlColumnDataType",
-    "XlDVAlertStyle",
-    "XlDVType",
-    "XlDeleteShiftDirection",
-    "XlFindLookIn",
-    "XlFormatConditionOperator",
-    "XlFormatFromRightOrBelow",
-    "XlInsertShiftDirection",
-    "XlLineStyle",
-    "XlLookAt",
-    "XlPivotFieldOrientation",
-    "XlPivotTableSourceType",
-    "XlPivotTableVersionList",
-    "XlPlatform",
-    "XlRangeValueDataType",
-    "XlReadingOrder",
-    "XlReferenceType",
-    "XlSearchOrder",
-    "XlSearchWithin",
-    "XlSortOn",
-    "XlSummaryColumn",
-    "XlThemeColor",
-    "XlTrendlineType",
-    "XlUnderlineStyle",
-    "XlWBATemplate",
-];
-
-/// Office enumerations whose constants are exposed above but that do not appear in any descriptor
-/// member signature (`office.json`).
-const OFFICE_CONSTANT_ONLY_ENUMS: &[&str] = &[
-    "MsoAutoShapeType",
-    "MsoAutomationSecurity",
-    "MsoConnectorType",
-    "MsoShapeType",
-    "MsoTextOrientation",
-    "MsoTriState",
-];
-
 fn library_constants(descriptor: &Descriptor, library: &str) -> Vec<TypeLibConstantMetadata> {
     let enums = descriptor.enumerations(library);
-    if !enums.is_empty() {
-        return enums.iter()
-            .flat_map(|enumeration| &enumeration.members)
-            .map(|member| TypeLibConstantMetadata {
-                owner: library.into(),
-                name: member.name.clone(),
-                value: ComDefaultValue::Int(member.value),
-            })
-            .collect();
+    if enums.is_empty() && library.eq_ignore_ascii_case("MSForms") {
+        return msforms_constants();
     }
-
-    // Compatibility for the checked-in libraries which predate enum export (dc-md2j3).
-    if library.eq_ignore_ascii_case("Excel") {
-        excel_constants()
-    } else if library.eq_ignore_ascii_case("MSForms") {
-        msforms_constants()
-    } else {
-        office_constants()
-    }
-}
-
-fn excel_constants() -> Vec<TypeLibConstantMetadata> {
-    XL_CV_ERROR
-        .iter()
-        .chain(EXCEL_ENUM_CONSTANTS.iter())
-        .chain(EXCEL_ENUM_CONSTANTS_DOCUMENTED.iter())
-        .map(|&(name, value)| TypeLibConstantMetadata {
-            owner: "Excel".into(),
-            name: name.into(),
-            value: ComDefaultValue::Int(value),
+    enums.iter()
+        .flat_map(|enumeration| &enumeration.members)
+        .map(|member| TypeLibConstantMetadata {
+            owner: library.into(),
+            name: member.name.clone(),
+            value: ComDefaultValue::Int(member.value),
         })
         .collect()
 }
@@ -1559,17 +1042,6 @@ fn msforms_constants() -> Vec<TypeLibConstantMetadata> {
         .iter()
         .map(|&(name, value)| TypeLibConstantMetadata {
             owner: "MSForms".into(),
-            name: name.into(),
-            value: ComDefaultValue::Int(value),
-        })
-        .collect()
-}
-
-fn office_constants() -> Vec<TypeLibConstantMetadata> {
-    OFFICE_ENUM_CONSTANTS
-        .iter()
-        .map(|&(name, value)| TypeLibConstantMetadata {
-            owner: "Office".into(),
             name: name.into(),
             value: ComDefaultValue::Int(value),
         })
@@ -1607,9 +1079,7 @@ mod tests {
         }
     }
 
-    /// dc-y7tqj (rw12 finding 22d): `enum_type_names` must be scoped per library (no Office/Mso
-    /// leaks into Excel, no Excel/Xl leaks into Office, no dotted `Office.*` names) and include
-    /// constant-only enums exposed by each library.
+    /// dc-y7tqj: each library exposes its own enum types, including enums used only for constants.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_y7tqj_enum_type_names_scoped_per_library_and_include_constant_only_enums() {
@@ -1671,11 +1141,12 @@ mod tests {
             );
         }
         let office = resolver.resolve_descriptor_library("Office", &req("Office")).expect("Office typelib");
-        assert!(
-            office.enum_type_names.iter().all(|n| !n.contains('.') && !n.starts_with("Xl")),
-            "Office enum_type_names leaked Excel/dotted entries: {:?}",
-            office.enum_type_names.iter().filter(|n| n.contains('.') || n.starts_with("Xl")).collect::<Vec<_>>()
-        );
+        let exported_office_names: Vec<_> = Descriptor::get()
+            .enumerations("Office")
+            .iter()
+            .map(|enumeration| enumeration.name.clone())
+            .collect();
+        assert_eq!(office.enum_type_names, exported_office_names);
         for expected in [
             "MsoTriState",
             "MsoAutomationSecurity",
