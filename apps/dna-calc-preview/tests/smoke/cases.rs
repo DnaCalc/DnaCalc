@@ -3690,6 +3690,27 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("only the two visibility edits changed the model", "__dnaProbe().stamp.model === 2"),
         ],
     },
+    Case {
+        name: "Classic Alt+Semicolon selects through XFD after excluding a hidden column",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C2]", true)),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "\u{e03a}houc"),
+            Action::Wait(Check::Absent("[data-cell=C2]")),
+            Action::Into("name-box", "C2:XFD2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Js("the selection starts on hidden column C", "__dnaProbe().active?.slice(2).join() === '2,3'")),
+            Action::Keys("grid", ""),
+            Action::Wait(Check::Focused("grid")),
+            Action::KeyChord("\u{e00a}", ";"),
+            Action::Wait(Check::Rendered("[data-cell=D2].dna-active", true)),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=D2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B2]", "aria-selected", "false"),
+            Check::Js("only the visibility edit changed the model", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4618,7 +4639,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const SELECT_VISIBLE: usize = DIALOGS - 1;
+const SELECT_VISIBLE_WIDE: usize = DIALOGS - 1;
+const SELECT_VISIBLE: usize = SELECT_VISIBLE_WIDE - 1;
 const COLLAPSE_SELECTION: usize = SELECT_VISIBLE - 1;
 const DELETE_LINE_END: usize = COLLAPSE_SELECTION - 1;
 const WRAP_KEY_TIP: usize = DELETE_LINE_END - 1;
@@ -5405,6 +5427,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-select-visible",
         start: SELECT_VISIBLE,
+        end: SELECT_VISIBLE_WIDE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-select-visible-wide",
+        start: SELECT_VISIBLE_WIDE,
         end: DIALOGS,
         core: 1,
         setup: &[],

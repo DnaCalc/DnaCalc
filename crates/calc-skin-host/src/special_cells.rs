@@ -76,6 +76,29 @@ fn bounds(area: GridArea) -> (u32, u32, u32, u32) {
     (area.first().row(), area.first().column(), area.last().row(), area.last().column())
 }
 
+/// Visible runs around ordered hidden indices within the bounds.
+fn visible_bands(
+    first: u32,
+    last: u32,
+    hidden: impl Iterator<Item = u32>,
+    work: &mut impl FnMut(u64) -> Result<(), Refusal>,
+) -> Result<Vec<(u32, u32)>, Refusal> {
+    let mut bands = Vec::new();
+    let mut start = first;
+    for index in hidden {
+        work(1)?;
+        if start < index {
+            bands.push((start, index - 1));
+        }
+        start = index + 1;
+    }
+    if start <= last {
+        bands.push((start, last));
+    }
+    work(0)?;
+    Ok(bands)
+}
+
 pub(crate) fn find(
     state: &State,
     selected: &[Area],
@@ -227,44 +250,18 @@ pub(crate) fn find(
         SpecialCells::VisibleCellsOnly => {
             let definitions = host.model().definitions();
             let layout = definitions.visible_axis_layouts();
+            let hidden_columns: Vec<_> = layout.bands(sheet, Axis::Columns)
+                .filter_map(|(column, format)| format.hidden().then_some(column))
+                .collect();
             let mut areas = Vec::new();
             for area in &selected {
                 let (top, left, bottom, right) = bounds(*area);
-                let hidden: BTreeSet<u32> = definitions.hidden_rows(sheet, top, bottom).map(|(row, _)| row).collect();
-                let bands = |first: u32, last: u32, hidden: &dyn Fn(u32) -> bool| {
-                    let mut bands: Vec<(u32, u32)> = Vec::new();
-                    let mut start = None;
-                    for index in first..=last {
-                        match (hidden(index), start) {
-                            (false, None) => start = Some(index),
-                            (true, Some(from)) => {
-                                bands.push((from, index - 1));
-                                start = None;
-                            }
-                            _ => {}
-                        }
-                    }
-                    if let Some(from) = start {
-                        bands.push((from, last));
-                    }
-                    bands
-                };
-                // Rows are hidden sparsely: walk the hidden ones, not every row of the sheet.
-                let mut rows = Vec::new();
-                let mut from = top;
-                for row in &hidden {
-                    if *row > from {
-                        rows.push((from, row - 1));
-                    }
-                    from = row + 1;
-                }
-                if from <= bottom {
-                    rows.push((from, bottom));
-                }
-                let columns = bands(left, right, &|column| {
-                    layout.get(sheet, Axis::Columns, column).hidden()
-                });
-                work(u64::from(right - left + 1) + hidden.len() as u64)?;
+                let hidden_rows = definitions.hidden_rows(sheet, top, bottom).map(|(row, _)| row);
+                let rows = visible_bands(top, bottom, hidden_rows, &mut work)?;
+                let first_hidden = hidden_columns.partition_point(|&column| column < left);
+                let after_hidden = hidden_columns.partition_point(|&column| column <= right);
+                let hidden = hidden_columns[first_hidden..after_hidden].iter().copied();
+                let columns = visible_bands(left, right, hidden, &mut work)?;
                 for (first_row, last_row) in &rows {
                     for (first_column, last_column) in &columns {
                         areas.extend(span(sheet, (*first_row, *last_row), (*first_column, *last_column)));
