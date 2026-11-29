@@ -228,6 +228,40 @@ fn payment_kernels_keep_the_low_bit_of_the_smallest_normal_rates() {
     }
 }
 
+/// Excel 16.0.20625 (lx5, dc-j9k.222): at a rate next to 2^-52 the annuity logarithm divides by the
+/// unstored `2 + rate` (the sum is a tie in binary64), so PMT, PPMT and IPMT read back the
+/// logarithm with its `-rate^2/2` term. 600 of 600 PMT, PPMT and IPMT random rows at 0x3cb0...,
+/// where the stored `2 + rate` held 69, 69 and 441.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn annuity_logarithm_at_the_two_to_minus_52_tie_matches_excel() {
+    let rate = 0x3cb0000000000000_u64;
+    let pmt: [(u64, u64, u64, u64, u64); 6] = [
+        (0x4026800000000000, 0x4024000000000000, 0x4024000000000000, 0xbff0000000000000, 0xbffc71c71c71c71c),
+        (0x403f000000000000, 0x406c4dc28f5c28f6, 0xc04748f5c28f5c29, 0, 0xc017352e9352e959),
+        (0x402a000000000000, 0x4086e8f5c28f5c29, 0xc058ad70a3d70a3d, 0, 0xc048667f9b2ce60f),
+        (0x4041000000000000, 0xc05223d70a3d70a4, 0x4034f0a3d70a3d71, 0, 0x3ff84ab1177de47b),
+        (0x4037000000000000, 0x405b228f5c28f5c3, 0x4037547ae147ae14, 0, 0xc016ef14ecdb0c12),
+        (0x4010000000000000, 0x407c86147ae147ae, 0xc05087ae147ae148, 0, 0xc0586428f5c28f61),
+    ];
+    for (nper, pv, fv, ty, bits) in pmt {
+        let args = [rate, nper, pv, fv, ty].map(|b| n(f64::from_bits(b)));
+        exact(call("PMT", args.to_vec()), f64::from_bits(bits));
+    }
+    let ppmt = |a: [u64; 6]| call("PPMT", a.map(|b| n(f64::from_bits(b))).to_vec());
+    exact(ppmt([rate, 0x4000000000000000, 0x4014000000000000, 0x4059000000000000, 0, 0]), f64::from_bits(0xc033ffffffffffff));
+    exact(
+        ppmt([rate, 0x4008000000000000, 0x4028000000000000, 0xc06f500000000000, 0x4024000000000000, 0x3ff0000000000000]),
+        f64::from_bits(0x40340aaaaaaaaaa5),
+    );
+    let ipmt = |a: [u64; 6]| call("IPMT", a.map(|b| n(f64::from_bits(b))).to_vec());
+    exact(ipmt([rate, 0x4000000000000000, 0x4014000000000000, 0x4059000000000000, 0, 0]), f64::from_bits(0xbd14000000000001));
+    exact(
+        ipmt([rate, 0x4008000000000000, 0x4028000000000000, 0xc06f500000000000, 0x4024000000000000, 0x3ff0000000000000]),
+        f64::from_bits(0x3d2a4d5555555555),
+    );
+}
+
 /// Carbon cb19 (dc-j9k.90 / dc-j9k.12): Excel 16.0.20527.20196 bit-exact controls for the unified
 /// PC=64 PMT quotient body, shared `excel_log1p_times(1.0, rate)` in `alnrel`, and PC=64 stored
 /// exponent products across PMT, IPMT, PPMT, CUMPRINC and CUMIPMT.
