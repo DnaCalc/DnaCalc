@@ -3965,6 +3965,36 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the formula and five style actions account for every edit", "__dnaProbe().stamp.model === 7"),
         ],
     },
+    Case {
+        name: "Classic keeps the authored worksheet column width when a displayed entry is wider",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North region totals"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North region totals")),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "East"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "East")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}how"),
+            Action::Wait(Check::Rendered("[data-dialog='column-width'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='column-width']")),
+            Action::Wait(Check::Js("two entries and one width edit are committed", "__dnaProbe().stamp.model === 3")),
+        ],
+        checks: &[
+            Check::Js("a four-character column measures 33 CSS pixels and clips the entry", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                return Math.abs(cell.getBoundingClientRect().width - 33) < 1 && cell.scrollWidth > cell.clientWidth;
+            })()"#),
+            Check::Text("[data-cell=B2]", "North region totals"),
+            Check::Value("formula-bar", "North region totals"),
+            Check::Text("[data-cell=C2]", "East"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -4892,7 +4922,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const FONT_SHORTCUTS: usize = DIALOGS - 1;
+const AUTHORED_COLUMN_WIDTH: usize = DIALOGS - 1;
+const FONT_SHORTCUTS: usize = AUTHORED_COLUMN_WIDTH - 1;
 const SHOW_FORMULAS: usize = FONT_SHORTCUTS - 1;
 const COLUMN_SPACE: usize = SHOW_FORMULAS - 2;
 const HOME_CLEAR: usize = COLUMN_SPACE - 1;
@@ -5767,6 +5798,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-font-shortcuts",
         start: FONT_SHORTCUTS,
+        end: AUTHORED_COLUMN_WIDTH,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-authored-column-width",
+        start: AUTHORED_COLUMN_WIDTH,
         end: DIALOGS,
         core: 1,
         setup: &[],

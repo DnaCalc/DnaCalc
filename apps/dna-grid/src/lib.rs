@@ -1168,15 +1168,14 @@ fn worksheet(
                 let pixels = |dimension| format!("{dimension}px");
                 let pinned_left = |column| (column <= frozen_columns)
                     .then(|| pixels(layout.header_w + layout.col_start(column) * column_scale));
-                let explicit_widths = paned || show_formulas;
-                let table_width = explicit_widths.then(|| pixels(layout.header_w + columns.iter()
-                    .map(|&column| column_width(column)).sum::<f64>()));
-                let column_widths = explicit_widths.then(|| {
+                let table_width = pixels(layout.header_w + columns.iter()
+                    .map(|&column| column_width(column)).sum::<f64>());
+                let column_widths = {
                     let widths = columns.iter().map(|&column| {
                         view! { <col style:width=pixels(column_width(column))/> }
                     }).collect_view();
                     view! { <colgroup><col style:width=pixels(layout.header_w)/>{widths}</colgroup> }
-                });
+                };
                 let headings = columns.iter().copied().map(|column| {
                     view! { <th scope="col" style:width=pixels(column_width(column))
                         class:dna-frozen-column=column <= frozen_columns
@@ -1393,7 +1392,7 @@ fn worksheet(
                 view! {
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned
-                        class:dna-sheet-show-formulas=show_formulas style:width=table_width
+                        style:width=table_width
                         data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>
                         {column_widths}
