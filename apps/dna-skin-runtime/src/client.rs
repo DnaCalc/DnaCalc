@@ -453,7 +453,14 @@ impl Client {
     }
 
     pub fn mode(&self) -> InputMode {
-        self.edit.as_ref().map_or(InputMode::Ready, |edit| edit.mode)
+        if let Some(edit) = &self.edit {
+            return edit.mode;
+        }
+        if self.selection().is_some_and(|selection| matches!(selection.target, SourceRef::Object { .. })) {
+            InputMode::Object
+        } else {
+            InputMode::Ready
+        }
     }
 
     /// Whether plain navigation extends the current selection.
@@ -823,6 +830,9 @@ impl Client {
             return changes;
         }
         changes.merge(self.say(""));
+        if self.mode() == InputMode::Object && let Some(active) = self.active() {
+            changes.merge(self.select_cell(active));
+        }
         changes.edit = self.edit.take().is_some();
         changes.seam = self.seam.take().is_some();
         changes

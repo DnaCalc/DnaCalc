@@ -473,6 +473,7 @@ impl Session {
 
     pub fn mode(self) -> InputMode {
         self.edit.track();
+        self.selection.track();
         let view = self.view();
         self.tip_path.track();
         self.mode_in(&view)

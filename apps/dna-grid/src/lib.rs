@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 
 mod autofit;
 mod axis_resize;
+mod objects;
 mod trace;
 
 const PAGE_ROWS: u32 = 36;
@@ -746,6 +747,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             select_heading(session, &invocation.args)
         })
         .when("mode:ready"),
+        ViewCommand::new(view, "grid.select-object", "Select Worksheet Chart", &[], move |invocation| {
+            objects::select(session, invocation)
+        })
+        .when("!editing"),
         ViewCommand::new(view, "grid.select-all", "Select Region or Worksheet", &["Ctrl+a"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<AddSelection>().0.set(None);
@@ -1387,6 +1392,7 @@ fn worksheet(
     let active = Memo::new(move |_| session.active());
     let page = Memo::new(move |_| active.get().map(page_of));
     let cells = session.following::<query::Cells>();
+    let worksheet_objects = editable.then(|| session.following::<query::Objects>());
     let selected = Memo::new(move |_| selected_areas(session));
     let inline_edit = Memo::new(move |_| {
         editable.then(|| session.edit()).flatten()
@@ -1789,6 +1795,7 @@ fn worksheet(
                         </th>
                         {contents}</tr> }
                 }).collect_view();
+                let chart_layout = layout.clone();
                 view! {
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned
@@ -1805,6 +1812,16 @@ fn worksheet(
                         </tr></thead>
                         <tbody>{rows}</tbody>
                     </table>
+                    {move || {
+                        let watch = worksheet_objects?;
+                        let query = (!paned).then_some(query::Objects { sheet: Sheet(first.0, first.1) });
+                        match watch.at(query) {
+                            Live::Ready(answer) if !answer.body.charts.is_empty() => {
+                                Some(objects::layer(session, focus, Area(first, last), &chart_layout, column_scale, answer.body.charts))
+                            }
+                            _ => None,
+                        }
+                    }}
                 }.into_any()
             }}
             {editable.then(|| trace::layer(session, content, page))}

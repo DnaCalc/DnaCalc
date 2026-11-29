@@ -94,6 +94,8 @@ struct State {
     macros: macros::MacroSession,
     selection_seq: u64,
     selection: HostSelection,
+    // The selected chart and the underlying worksheet cursor remain distinct.
+    object_selection: Option<SourceRef>,
     selection_cause: SelectionCause,
     selection_sender: Option<u64>,
     touches: VecDeque<Touch>,
@@ -119,8 +121,15 @@ impl State {
         self.session.host().skin_stamp()
     }
 
+    fn has_chart(&self, source: &SourceRef) -> bool {
+        let SourceRef::Object { sheet, name } = source else { return false };
+        self.session.host().model().definitions().charts(sheet.id())
+            .iter().any(|chart| chart.name == *name)
+    }
+
     fn update_selection(&mut self, cause: SelectionCause) {
         self.selection = self.session.selection().clone();
+        self.object_selection = None;
         self.selection_seq += 1;
         self.selection_cause = cause;
         self.selection_sender = None;
@@ -130,9 +139,11 @@ impl State {
         let active = self.selection.active;
         Selection {
             seq: self.selection_seq,
-            target: active.map_or(SourceRef::Workbook, |at| SourceRef::Cells {
-                sheet: Sheet::of(at.sheet()),
-                areas: self.selection.areas.iter().copied().map(Area::of).collect(),
+            target: self.object_selection.clone().unwrap_or_else(|| {
+                active.map_or(SourceRef::Workbook, |at| SourceRef::Cells {
+                    sheet: Sheet::of(at.sheet()),
+                    areas: self.selection.areas.iter().copied().map(Area::of).collect(),
+                })
             }),
             active: active.map(Key::of),
             grouped: Vec::new(),
@@ -143,6 +154,9 @@ impl State {
     fn record_touch(&mut self, before: Stamp, areas: Option<Vec<GridArea>>, pending: Vec<CellKey>) {
         let revision = self.stamp().model;
         if revision != before.model {
+            if self.object_selection.as_ref().is_some_and(|source| !self.has_chart(source)) {
+                self.update_selection(SelectionCause::History);
+            }
             self.touches.push_back(Touch {
                 revision,
                 areas: if revision.0 == before.model.0 + 1 {
@@ -401,6 +415,7 @@ impl SkinHost {
             next_connection: Cell::new(1),
             state: Rc::new(RefCell::new(State {
                 selection: session.selection().clone(),
+                object_selection: None,
                 session,
                 host_profile,
                 macros: Default::default(),
@@ -599,7 +614,26 @@ impl Connection {
         active: Option<Key>,
         cause: SelectionCause,
     ) -> Result<(), Refusal> {
-        let areas = query::source_areas(state, &target)?;
+        let (areas, active) = if let SourceRef::Object { sheet, .. } = &target {
+            let sheet = query::checked_sheet(state.session.host(), *sheet)?;
+            if !state.has_chart(&target) {
+                return Err(invalid("The worksheet chart is unavailable"));
+            }
+            let cell = active.map(cell).transpose()?
+                .or_else(|| state.selection.active.filter(|cell| cell.sheet() == sheet))
+                .unwrap_or_else(|| CellKey::new(sheet, 1, 1).expect("A1 is in every worksheet"));
+            if cell.sheet() != sheet {
+                return Err(invalid("The active cell is outside the chart's worksheet"));
+            }
+            let areas = if state.selection.active == Some(cell) && !state.selection.areas.is_empty() {
+                state.selection.areas.clone()
+            } else {
+                vec![GridArea::cell(cell)]
+            };
+            (areas, Some(Key::of(cell)))
+        } else {
+            (query::source_areas(state, &target)?, active)
+        };
         let first = areas.first().ok_or_else(|| invalid("Selection is empty"))?;
         if areas.iter().any(|area| area.sheet() != first.sheet()) {
             return Err(invalid("Selection areas must share one worksheet"));
@@ -619,6 +653,9 @@ impl Connection {
             return Err(batch::refusal(error));
         }
         state.update_selection(cause);
+        if matches!(target, SourceRef::Object { .. }) {
+            state.object_selection = Some(target);
+        }
         Ok(())
     }
 }

@@ -3831,6 +3831,46 @@ fn app_print_key_opens_the_executive_summary_and_escape_closes_it() {
     assert_eq!(session.stamp(), before);
 }
 
+/// Native-only: selects a chart through the real workbook carrier and returns with Escape.
+#[test]
+fn classic_chart_selection_keeps_the_active_cell_and_model() {
+    use calc_skin::SourceRef;
+    use dna_kit::{InputMode, Invocation, commands::CommandId};
+
+    let page = Page::open();
+    let session = page.session;
+    session.open(
+        "Charts.xlsx".into(),
+        include_bytes!("../../../crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx").to_vec(),
+    );
+    page.settle();
+    let sheet = session.summary().unwrap().sheets[0].sheet;
+    let active = Key(sheet.0, sheet.1, 3, 3);
+    session.select_cell(active);
+    page.settle();
+    let model = session.stamp().unwrap().model;
+    let chart = SourceRef::Object { sheet, name: "Chart 1".into() };
+
+    session.run(&Invocation {
+        command: CommandId::new("grid.select-object"),
+        args: serde_json::json!(chart),
+    }).unwrap();
+    page.settle();
+    assert_eq!(session.mode(), InputMode::Object);
+    assert_eq!(session.selection().unwrap().target, chart);
+    assert_eq!(session.active(), Some(active));
+    assert_eq!(session.stamp().unwrap().model, model);
+
+    assert!(page.press("Escape", Focus::Stage));
+    assert_eq!(session.mode(), InputMode::Ready);
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet,
+        areas: vec![calc_skin::grid::Area(active, active)],
+    });
+    assert_eq!(session.active(), Some(active));
+    assert_eq!(session.stamp().unwrap().model, model);
+}
+
 /// Native-only: compares a live formula and a bound line chart from the reopened workbook.
 #[test]
 fn app_pins_live_values_and_line_chart_without_editing_the_workbook() {
