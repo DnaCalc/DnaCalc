@@ -18,9 +18,7 @@
 //! `src/dnaonecalc-host/src/ui/editor/render_projection.rs`, whose runs must reproduce the field's
 //! text exactly so the caret does not drift), so DNA Calc uses the same field (dc-rif).
 //!
-//! No reactive effect writes a signal: the popup is reconciled in the event handlers that change
-//! the text or the caret, so a panic can only come from a memo or a view, where the browser smoke
-//! test sees it.
+//! The popup is reconciled in the event handlers that change the text or the caret.
 
 use crate::editor::{
     BracketPair, Popup, PopupKey, bracket_pair_at, expects_reference, insert_call, popup_key,
@@ -207,6 +205,7 @@ struct PointConfig {
     rows: u32,
     columns: u32,
     origin: Rc<dyn Fn() -> (u32, u32)>,
+    enabled: Option<Signal<bool>>,
 }
 
 /// The reference point mode last wrote: where it is in the text, and the cells it spans.
@@ -920,12 +919,32 @@ impl FormulaAssist {
             rows,
             columns,
             origin: Rc::new(origin),
+            enabled: None,
         }));
     }
 
     /// Start keyboard range pointing on a full Excel worksheet.
     pub fn enable_worksheet_pointing(self, origin: impl Fn() -> (u32, u32) + 'static) {
         self.enable_point_mode(calc_func::value::MAX_ROWS, calc_func::value::MAX_COLUMNS, origin);
+    }
+
+    /// Let the worksheet owner decide when its formula editor is in Point mode.
+    pub fn enable_worksheet_pointing_while(
+        self,
+        origin: impl Fn() -> (u32, u32) + 'static,
+        enabled: Signal<bool>,
+    ) {
+        self.point().set_value(Some(PointConfig {
+            rows: calc_func::value::MAX_ROWS,
+            columns: calc_func::value::MAX_COLUMNS,
+            origin: Rc::new(origin),
+            enabled: Some(enabled),
+        }));
+        Effect::new(move |_| {
+            if !enabled.get() {
+                self.pointing().set(None);
+            }
+        });
     }
 
     /// The cells (first row, first column, last row, last column) the pointed reference spans.
@@ -956,11 +975,17 @@ impl FormulaAssist {
         let Some(config) = self.point().try_get_value().flatten() else {
             return false;
         };
+        if config.enabled.is_some_and(|enabled| !enabled.get_untracked()) {
+            return false;
+        }
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
-        let (anchor, cursor, span) = match self.pointing().get_untracked() {
+        let pointing = self.pointing().get_untracked().filter(|p| {
+            config.enabled.is_none() || (start == end && end == p.span.end())
+        });
+        let (anchor, cursor, span) = match pointing {
             Some(p) => (p.anchor, p.cursor, Some(p.span)),
-            None if self.point_armed().get_untracked()
+            None if (config.enabled.is_some() || self.point_armed().get_untracked())
                 && !ev.shift_key()
                 && expects_reference(&text, start, end) =>
             {
@@ -987,7 +1012,10 @@ impl FormulaAssist {
         let Some(field) = self.field.get_untracked() else {
             return false;
         };
-        if self.point().try_get_value().flatten().is_none() {
+        let Some(config) = self.point().try_get_value().flatten() else {
+            return false;
+        };
+        if config.enabled.is_some_and(|enabled| !enabled.get_untracked()) {
             return false;
         }
         let focused = leptos::prelude::document()

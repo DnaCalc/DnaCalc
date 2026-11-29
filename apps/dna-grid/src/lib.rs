@@ -11,6 +11,7 @@ use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, Change, FillDirection, FreezeBand, Interest, ModelChange,
     Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Target, address, query,
 };
+use dna_formula_ui::formula_field::{FormulaAssist, TextBinding};
 use dna_kit::{InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
@@ -634,6 +635,18 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.toggle-point-mode", "Toggle formula pointing", &["F2"], move |_| {
+            session.toggle_point_mode();
+            Ok(())
+        })
+        .when("editing && writable")
+        .in_editor(),
+        ViewCommand::new(view, "grid.anchor-reference", "Cycle reference anchors", &["F4"], move |_| {
+            session.transform_draft(dna_formula_ui::editor::cycle_anchors);
+            Ok(())
+        })
+        .when("editing && writable")
+        .in_editor(),
         ViewCommand::new(view, "grid.clear-and-edit", "Clear and edit the cell", &["Backspace"], move |_| {
             let at = session.active().ok_or("No cell is selected.")?;
             session.begin_edit(at, Some(String::new()));
@@ -661,6 +674,25 @@ pub fn picker(session: Session) -> impl IntoView {
     worksheet(session, false, || false)
 }
 
+#[component]
+fn InlineCellEditor(session: Session) -> impl IntoView {
+    let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
+        session.edit_text(text);
+    });
+    let assist = FormulaAssist::new(text);
+    assist.enable_worksheet_pointing_while(
+        move || session.edit().map_or((1, 1), |draft| (draft.at.2, draft.at.3)),
+        Signal::derive(move || session.mode() == InputMode::Point),
+    );
+    view! {
+        <div class="dna-inline-editor" data-dna-editor="true"
+            on:click=|event| event.stop_propagation()
+            on:dblclick=|event| event.stop_propagation()>
+            {assist.anchored_field(Signal::derive(Vec::new), None, 1, "")}
+        </div>
+    }.into_any()
+}
+
 fn worksheet(
     session: Session,
     editable: bool,
@@ -673,6 +705,11 @@ fn worksheet(
     let cells = session.following::<query::Cells>();
     let geometry = session.following::<query::Geometry>();
     let selected = Memo::new(move |_| selected_areas(session));
+    let inline_edit = Memo::new(move |_| {
+        editable.then(|| session.edit()).flatten()
+            .filter(|draft| matches!(draft.mode, InputMode::Edit | InputMode::Point))
+            .map(|draft| draft.at)
+    });
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
     let scroll = session.local::<ViewportScroll>();
@@ -938,7 +975,12 @@ fn worksheet(
                                         session.begin_edit(key, None);
                                     }
                                 }
-                            >{text}</td>
+                            >
+                                {text}
+                                {move || (inline_edit.get() == Some(key)).then(|| {
+                                    view! { <InlineCellEditor session=session/> }.into_any()
+                                })}
+                            </td>
                         }
                     }).collect_view();
                     view! { <tr aria-rowindex=row style:height=row_height>

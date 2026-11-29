@@ -3010,6 +3010,116 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("scrolling is view-only", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic F2 edits the existing formula inside its cell",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=21*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=21*2")),
+            Action::Wait(Check::Js("the in-cell formula field has focus and the caret is at the end", "document.activeElement.matches('[data-cell=B2] [data-dna-editor] textarea') && document.activeElement.selectionStart === document.activeElement.value.length")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=20*3"),
+            Action::Wait(Check::Value("formula-bar", "=20*3")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=21*2")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=20*3"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Absent("[data-cell=B2] [data-dna-editor] textarea"),
+            Check::Text("[data-cell=B2]", "60"),
+            Check::Value("name-box", "B3"),
+            Check::Js("the initial entry and last edit are the only model changes", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    Case {
+        name: "Classic F2 switches the in-cell formula between Edit and Point",
+        actions: &[
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "7")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "="),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e014}"),
+            Action::Wait(Check::Value("formula-bar", "=C2")),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e012}"),
+            Action::Wait(Check::Js("Left moves the caret in Edit mode", "document.activeElement.selectionStart === 2 && document.activeElement.selectionEnd === 2")),
+            Action::Wait(Check::Value("formula-bar", "=C2")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e014}"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "7"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
+            Check::Value("name-box", "B3"),
+            Check::Js("the seed and the edited formula are the two commits", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    Case {
+        name: "Classic F4 cycles selected formula references and keeps the draft",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=SUM(A1:C1)+5"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e011}\u{e014}\u{e014}\u{e014}\u{e014}\u{e014}\u{e008}\u{e014}\u{e014}\u{e014}\u{e014}\u{e014}\u{e000}"),
+            Action::Wait(Check::Js("both endpoints are selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === 'A1:C1'")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e034}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM($A$1:$C$1)+5")),
+            Action::Wait(Check::Js("the references stay selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '$A$1:$C$1'")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e034}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A$1:C$1)+5")),
+            Action::Wait(Check::Js("the references stay selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === 'A$1:C$1'")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e034}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM($A1:$C1)+5")),
+            Action::Wait(Check::Js("the references stay selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '$A1:$C1'")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e034}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1:C1)+5")),
+            Action::Wait(Check::Js("the references stay selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === 'A1:C1'")),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Wait(Check::Js("cycling anchors leaves the workbook revision unchanged", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e010}"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "5"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
+            Check::Js("Enter commits the formula once", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
+        name: "Classic F4 uses the formula bar's selection in the same draft",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=A1+4"),
+            Action::Keys("formula-bar", "\u{e011}\u{e014}\u{e008}\u{e014}\u{e014}\u{e000}"),
+            Action::Wait(Check::Js("A1 is selected in the formula bar", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === 'A1'")),
+            Action::Keys("formula-bar", "\u{e034}"),
+            Action::Wait(Check::Value("formula-bar", "=$A$1+4")),
+            Action::Wait(Check::Js("the anchored reference remains selected", "document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) === '$A$1'")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "B2"),
+            Check::Value("formula-bar", ""),
+            Check::Js("Escape discards the draft", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -3938,7 +4048,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const REVEAL_ACTIVE: usize = DIALOGS - 1;
+const ANCHOR_F4: usize = DIALOGS - 2;
+const POINT_F2: usize = ANCHOR_F4 - 1;
+const INLINE_F2: usize = POINT_F2 - 1;
+const REVEAL_ACTIVE: usize = INLINE_F2 - 1;
 const CORNER_CYCLE: usize = REVEAL_ACTIVE - 1;
 const ADD_SELECTION: usize = CORNER_CYCLE - 2;
 const BEFORE_EXTENSIONS: usize = ADD_SELECTION - 1;
@@ -4534,6 +4647,34 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-reveal-active",
         start: REVEAL_ACTIVE,
+        end: INLINE_F2,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-inline-f2",
+        start: INLINE_F2,
+        end: POINT_F2,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-f2",
+        start: POINT_F2,
+        end: ANCHOR_F4,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-anchor-f4",
+        start: ANCHOR_F4,
+        end: ANCHOR_F4 + 1,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-anchor-f4-bar",
+        start: ANCHOR_F4 + 1,
         end: DIALOGS,
         core: 1,
         setup: &[],

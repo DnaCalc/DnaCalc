@@ -688,6 +688,19 @@ impl Client {
         }
     }
 
+    /// Switch the current formula draft between caret editing and reference pointing.
+    pub fn toggle_point_mode(&mut self) -> Changes {
+        let Some(edit) = self.edit.as_mut() else {
+            return Changes::default();
+        };
+        edit.mode = match edit.mode {
+            InputMode::Edit if edit.text.starts_with('=') => InputMode::Point,
+            InputMode::Point => InputMode::Edit,
+            _ => return Changes::default(),
+        };
+        Changes { edit: true, ..Changes::default() }
+    }
+
     /// Esc: drops the draft and any change waiting or under review. A change the host is already
     /// working on cannot be cancelled here.
     pub fn cancel(&mut self) -> Changes {

@@ -1398,6 +1398,52 @@ fn classic_control_period_cycles_the_active_cell_around_one_selection() {
     }
 }
 
+/// Native-only: drives the workbook page's key dispatch against CalcHost.
+#[test]
+fn classic_f2_toggles_point_mode_on_the_existing_formula_draft() {
+    let page = Page::open();
+    let session = page.session;
+    let at = page.at(2, 2);
+    session.select_cell(at);
+    page.settle();
+    assert!(page.press("F2", Focus::Stage));
+    session.edit_text("=1+".into());
+    let stamp = session.stamp().unwrap();
+    let selection = session.selection();
+    assert_eq!(session.mode(), dna_kit::InputMode::Edit);
+    assert!(page.press("F2", Focus::Editor));
+    assert_eq!(session.mode(), dna_kit::InputMode::Point);
+    assert_eq!(session.edit().unwrap().at, at);
+    assert_eq!(session.entry(), "=1+");
+    assert!(page.press("F2", Focus::Editor));
+    assert_eq!(session.mode(), dna_kit::InputMode::Edit);
+    assert_eq!(session.entry(), "=1+");
+    assert_eq!(session.selection(), selection);
+    assert_eq!(session.stamp(), Some(stamp));
+}
+
+/// Native-only: dispatches Classic's in-edit anchor chord with a workbook-backed draft.
+#[test]
+fn classic_f4_cycles_formula_anchors_without_committing() {
+    let page = Page::open();
+    let session = page.session;
+    let at = page.at(2, 2);
+    session.select_cell(at);
+    page.settle();
+    assert!(page.press("F2", Focus::Stage));
+    session.edit_text("=A1".into());
+    let stamp = session.stamp();
+    for expected in ["=$A$1", "=A$1", "=$A1", "=A1"] {
+        assert!(page.press("F4", Focus::Editor));
+        assert_eq!(session.entry(), expected);
+        assert_eq!(session.stamp(), stamp);
+    }
+    assert!(page.press("Escape", Focus::Editor));
+    assert_eq!(session.active(), Some(at));
+    assert_eq!(session.entry(), "");
+    assert_eq!(session.stamp(), stamp);
+}
+
 /// Native-only: F8 latches rectangular expansion in the Classic command table.
 #[test]
 fn classic_extend_mode_retains_its_anchor_and_exits_on_escape() {
