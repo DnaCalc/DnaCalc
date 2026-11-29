@@ -675,6 +675,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         .when("mode:ready"),
         select_bands("grid.select-rows", "Select entire rows", "Shift+Space", true),
         select_bands("grid.select-columns", "Select entire columns", "Ctrl+Space", false),
+        ViewCommand::new(view, "grid.select-heading", "Select Worksheet from Header", &[], move |invocation| {
+            select_heading(session, &invocation.args)
+        })
+        .when("mode:ready"),
         ViewCommand::new(view, "grid.select-all", "Select Region or Worksheet", &["Ctrl+a"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<AddSelection>().0.set(None);
@@ -1061,6 +1065,45 @@ fn InlineCellEditor(
     }.into_any()
 }
 
+fn select_heading(session: Session, args: &serde_json::Value) -> Result<(), String> {
+    let at = session.active().ok_or("No worksheet cell is selected.")?;
+    let heading = serde_json::from_value::<Option<(bool, u32)>>(args.clone())
+        .map_err(|_| "Choose a worksheet heading.")?;
+    let (top, left, bottom, right) = match heading {
+        Some((true, row)) if (1..=LAST_ROW).contains(&row) => (row, 1, row, LAST_COLUMN),
+        Some((false, column)) if (1..=LAST_COLUMN).contains(&column) => (1, column, LAST_ROW, column),
+        None => (1, 1, LAST_ROW, LAST_COLUMN),
+        _ => return Err("Choose a worksheet heading.".into()),
+    };
+    let first = Key(at.0, at.1, top, left);
+    let last = Key(at.0, at.1, bottom, right);
+    let active = if (top..=bottom).contains(&at.2) && (left..=right).contains(&at.3) { at } else { first };
+    session.local::<AddSelection>().0.set(None);
+    select_areas(session, active, vec![Area(first, last)]);
+    Ok(())
+}
+
+fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Option<(bool, u32)>) {
+    if event.button() != 0 || session.mode() != InputMode::Ready {
+        return;
+    }
+    if event.target().and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
+        .is_some_and(|target| target.closest(".dna-axis-divider").ok().flatten().is_some())
+    {
+        return;
+    }
+    if event.ctrl_key() || event.meta_key() || event.shift_key()
+        || session.adding_selection() || session.extending_selection()
+    {
+        refuse_selection(session, "Selecting worksheet headings with a selection modifier");
+        return;
+    }
+    let _ = session.run(&Invocation {
+        command: CommandId::new("grid.select-heading"),
+        args: serde_json::json!(heading),
+    });
+}
+
 fn autofit_divider(session: Session, rows: bool, index: u32) -> impl IntoView {
     let (axis, command) = if rows {
         ("row", "grid.autofit-rows")
@@ -1232,7 +1275,10 @@ fn worksheet(
                     view! { <th scope="col" style:width=pixels(column_width(column))
                         class:dna-frozen-column=column <= frozen_columns
                         class:dna-frozen-column-edge=Some(column) == pane_column_edge
-                        style:inset-inline-start=pinned_left(column)>
+                        style:inset-inline-start=pinned_left(column)
+                        on:click=move |event| {
+                            if editable { heading_click(session, event, Some((false, column))); }
+                        }>
                         {address::column_letters(column)}
                         {editable.then(|| autofit_divider(session, false, column))}
                     </th> }
@@ -1441,7 +1487,11 @@ fn worksheet(
                     }).collect_view();
                     view! { <tr aria-rowindex=row style:height=row_height>
                         <th scope="row" class:dna-frozen-row=row <= frozen_rows
-                            class:dna-frozen-row-edge=Some(row) == pane_row_edge style:inset-block-start=pinned_top>
+                            class:dna-frozen-row-edge=Some(row) == pane_row_edge
+                            style:inset-block-start=pinned_top
+                            on:click=move |event| {
+                                if editable { heading_click(session, event, Some((true, row))); }
+                            }>
                             {row}
                             {editable.then(|| autofit_divider(session, true, row))}
                         </th>
@@ -1455,7 +1505,11 @@ fn worksheet(
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>
                         {column_widths}
                         <thead><tr style:height=paned.then(|| pixels(layout.header_h))>
-                            <th class="dna-sheet-corner" aria-label="Row headings"></th>{headings}
+                            <th class="dna-sheet-corner" aria-label="Row headings"
+                                title=editable.then_some("Select all cells")
+                                on:click=move |event| {
+                                    if editable { heading_click(session, event, None); }
+                                }></th>{headings}
                         </tr></thead>
                         <tbody>{rows}</tbody>
                     </table>

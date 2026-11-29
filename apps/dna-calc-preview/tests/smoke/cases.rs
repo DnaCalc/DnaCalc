@@ -4381,6 +4381,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             })()"#),
         ],
     },
+    Case {
+        name: "Classic heading clicks select a whole column, row and worksheet",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Click("[aria-label='Worksheet'] thead tr th:nth-child(3)"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=B10]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "false")),
+            Action::Click("[aria-rowindex='5'] th[scope='row']"),
+            Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=E5]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "false")),
+            Action::Click("[aria-label='Row headings']"),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=E5]", "aria-selected", "true"),
+            Check::Js("the heading selections leave the model at revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5308,7 +5330,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const ROW_RESIZE: usize = DIALOGS - 1;
+const HEADER_SELECTION: usize = DIALOGS - 1;
+const ROW_RESIZE: usize = HEADER_SELECTION - 1;
 const AXIS_RESIZE: usize = ROW_RESIZE - 1;
 const SELECT_EDITOR_TEXT: usize = AXIS_RESIZE - 1;
 const CURRENT_TABLE: usize = SELECT_EDITOR_TEXT - 1;
@@ -6271,6 +6294,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-axis-resize-row",
         start: ROW_RESIZE,
+        end: HEADER_SELECTION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-header-selection",
+        start: HEADER_SELECTION,
         end: DIALOGS,
         core: 1,
         setup: &[],
