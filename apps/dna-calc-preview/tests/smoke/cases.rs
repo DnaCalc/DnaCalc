@@ -1,6 +1,32 @@
 //! Classic preview cases driven through the real worker exchange.
 use super::*;
 
+const CLASSIC_VIEWPORT_POINT: &str = r#"
+    (() => {
+        window.pagePoint = () => {
+            const grid = document.querySelector('[data-dnacalc=grid]');
+            const head = grid.querySelector('thead');
+            const row = grid.querySelector('tbody tr');
+            const cell = row?.querySelector('[data-cell]');
+            if (!head || !cell) return null;
+            const rowNumber = Number(cell.dataset.cell.match(/\d+$/)?.[0]);
+            const letters = cell.dataset.cell.match(/^[A-Z]+/)?.[0];
+            if (!rowNumber || !letters) return null;
+            const colNumber = [...letters].reduce((n, c) => 26*n + c.charCodeAt(0) - 64, 0);
+            const rowSize = row.getBoundingClientRect().height;
+            const colSize = cell.getBoundingClientRect().width;
+            return {
+                x: (colNumber-1) * colSize + grid.scrollLeft,
+                y: (rowNumber-1) * rowSize + grid.scrollTop,
+                w: grid.clientWidth - row.querySelector('th').offsetWidth,
+                h: grid.clientHeight - head.offsetHeight,
+            };
+        };
+        window.pageOrigin = window.pagePoint();
+        return !!window.pageOrigin;
+    })()
+"#;
+
 macro_rules! horizontal_border_case {
     ($name:literal, $tip:literal, $has_top:literal, $width:literal, $line:literal) => {
         Case {
@@ -3168,6 +3194,90 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc='formula-reference']"),
             Check::Value("name-box", "F2"),
             Check::Js("caret navigation left the model alone", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic page keys move the active cell and the worksheet body by one viewport",
+        actions: &[
+            Action::Window(960, 660),
+            Action::Wait(Check::Rendered("[data-cell=B4]", true)),
+            Action::Click("[data-cell=B4]"),
+            Action::Wait(Check::Js("capture the unpinned grid's first bands and dimensions", CLASSIC_VIEWPORT_POINT)),
+            Action::Keys("grid", "\u{e00f}"),
+            Action::Wait(Check::Js("PageDown advances the vertical viewport and active row", r#"
+                (() => {
+                    const point = window.pagePoint();
+                    const origin = window.pageOrigin;
+                    return point && Math.abs(point.y - origin.y - origin.h) <= 2
+                        && point.x === origin.x && __dnaProbe().active[2] > 4 && __dnaProbe().active[3] === 2;
+                })()
+            "#)),
+            Action::Keys("grid", "\u{e00e}"),
+            Action::Wait(Check::Value("name-box", "B4")),
+            Action::Wait(Check::Js("PageUp restores both viewport origins",
+                "window.pagePoint()?.y === window.pageOrigin.y && window.pagePoint()?.x === window.pageOrigin.x")),
+            Action::KeyChord("\u{e00a}", "\u{e00f}"),
+            Action::Wait(Check::Js("Alt+PageDown advances the horizontal viewport and active column", r#"
+                (() => {
+                    const point = window.pagePoint();
+                    const origin = window.pageOrigin;
+                    return point && Math.abs(point.x - origin.x - origin.w) <= 2
+                        && point.y === origin.y && __dnaProbe().active[2] === 4 && __dnaProbe().active[3] > 2;
+                })()
+            "#)),
+            Action::KeyChord("\u{e00a}", "\u{e00e}"),
+            Action::Wait(Check::Value("name-box", "B4")),
+            Action::Wait(Check::Js("Alt+PageUp restores both viewport origins",
+                "window.pagePoint()?.x === window.pageOrigin.x && window.pagePoint()?.y === window.pageOrigin.y")),
+        ],
+        checks: &[
+            Check::Focused("grid"),
+            Check::Js("viewport paging is selection only", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic page keys keep both frozen bands pinned while moving the active cell",
+        actions: &[
+            Action::Window(960, 660),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}wff"),
+            Action::Wait(Check::Rendered("[data-cell=A1].dna-frozen-row.dna-frozen-column", true)),
+            Action::Click("[data-cell=C4]"),
+            Action::Wait(Check::Js("remember the frozen corner and model revision", r#"
+                (() => {
+                    const cell = document.querySelector('[data-cell=A1].dna-frozen-row.dna-frozen-column');
+                    if (!cell) return false;
+                    window.frozenPageCorner = () => {
+                        const corner = document.querySelector('[data-cell=A1].dna-frozen-row.dna-frozen-column');
+                        if (!corner) return null;
+                        const { left, top } = corner.getBoundingClientRect();
+                        return { left, top };
+                    };
+                    window.frozenPageOrigin = window.frozenPageCorner();
+                    window.frozenPageModel = __dnaProbe().stamp.model;
+                    return true;
+                })()
+            "#)),
+            Action::Keys("grid", "\u{e00f}"),
+            Action::Wait(Check::Js("PageDown moves only the active row and retains A1", r#"
+                JSON.stringify(window.frozenPageCorner()) === JSON.stringify(window.frozenPageOrigin)
+                    && __dnaProbe().active[2] > 4 && __dnaProbe().active[3] === 3
+            "#)),
+            Action::Keys("grid", "\u{e00e}"),
+            Action::Wait(Check::Value("name-box", "C4")),
+            Action::KeyChord("\u{e00a}", "\u{e00f}"),
+            Action::Wait(Check::Js("Alt+PageDown moves only the active column and retains A1", r#"
+                JSON.stringify(window.frozenPageCorner()) === JSON.stringify(window.frozenPageOrigin)
+                    && __dnaProbe().active[2] === 4 && __dnaProbe().active[3] > 3
+            "#)),
+            Action::KeyChord("\u{e00a}", "\u{e00e}"),
+            Action::Wait(Check::Value("name-box", "C4")),
+        ],
+        checks: &[
+            Check::Rendered("[data-cell=A1].dna-frozen-row.dna-frozen-column", true),
+            Check::Focused("grid"),
+            Check::Js("paging leaves the pane edit at the same revision", "__dnaProbe().stamp.model === window.frozenPageModel"),
         ],
     },
     Case {
@@ -7228,7 +7338,9 @@ const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
-const POINT_MARKS_CARET: usize = POINT_MOUSE - 1;
+const VIEWPORT_FROZEN_KEYS: usize = POINT_MOUSE - 1;
+const VIEWPORT_PAGE_KEYS: usize = VIEWPORT_FROZEN_KEYS - 1;
+const POINT_MARKS_CARET: usize = VIEWPORT_PAGE_KEYS - 1;
 const POINT_MARKS: usize = POINT_MARKS_CARET - 1;
 const ANCHOR_F4: usize = POINT_MARKS - 2;
 const POINT_F2: usize = ANCHOR_F4 - 1;
@@ -7871,6 +7983,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-palette-caret",
         start: POINT_MARKS_CARET,
+        end: VIEWPORT_PAGE_KEYS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-viewport-page-keys",
+        start: VIEWPORT_PAGE_KEYS,
+        end: VIEWPORT_FROZEN_KEYS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-viewport-frozen-page-keys",
+        start: VIEWPORT_FROZEN_KEYS,
         end: POINT_MOUSE,
         core: 1,
         setup: &[],

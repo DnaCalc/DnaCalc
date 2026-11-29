@@ -21,6 +21,7 @@ mod autofit;
 mod axis_resize;
 mod fill_handle;
 mod objects;
+mod paging;
 mod point_edge;
 mod point_marks;
 mod range_drag;
@@ -745,7 +746,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
                 return Err("No worksheet cell is selected.".into());
             };
-            let Area(first, _) = page_of(at);
+            let Area(first, _) = paging::projected(session, at);
             let off_origin = (first.2, first.3) != (1, 1)
                 || session.local::<ViewportScroll>().scrolled.get_untracked();
             let workbook = stamp.workbook;
@@ -1235,6 +1236,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
     ];
     commands.extend(trace::commands(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
+    commands.extend(paging::commands(view, session));
     commands.extend(selection_pane::commands(view, session));
     commands
 }
@@ -1638,8 +1640,12 @@ fn worksheet(
     let bridge = editable.then(|| session.local::<dna_kit::formula_bar::FormulaBar>());
     let point_sheet = move || bridge.and_then(|bar| bar.point_sheet());
     let page = Memo::new(move |_| {
-        point_sheet().map(|Sheet(slot, generation)| Key(slot, generation, 1, 1))
-            .or_else(|| active.get()).map(page_of)
+        if let Some(Sheet(slot, generation)) = point_sheet() {
+            return Some(page_of(Key(slot, generation, 1, 1)));
+        }
+        active.get().map(|at| {
+            if editable { paging::projected(session, at) } else { page_of(at) }
+        })
     });
     let point_geometry = editable.then(|| session.following::<query::Geometry>());
     let cells = session.following::<query::Cells>();
@@ -1820,6 +1826,9 @@ fn worksheet(
                 let Live::Ready(window) = cells.at(Some(query::Cells { interest })) else {
                     return view! { <p class="dna-sheet-loading">"Loading worksheet…"</p> }.into_any();
                 };
+                if editable && reference_sheet.is_none() {
+                    paging::restore(session, Area(first, last));
+                }
                 if reference_sheet.is_none() && point_viewport.get_value().is_some() {
                     // The loading placeholder can clamp scroll to zero. Restore after the home grid mounts.
                     request_animation_frame(move || {
