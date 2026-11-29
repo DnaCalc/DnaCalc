@@ -7,7 +7,7 @@
 
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::query::{self, Census};
-use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, SourceRef, ViewId, address};
+use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, SheetSummary, SourceRef, ViewId, address};
 use dna_kit::commands::{CommandId, CommandSpec, Layer, When};
 use dna_kit::{
     DockSide, Fit, Focus, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
@@ -146,6 +146,14 @@ fn spec(id: &'static str, label: &'static str, when: &str) -> CommandSpec {
         label: label.into(),
         enabled: When::parse(when).expect("a built-in condition parses"),
     }
+}
+
+fn visible_worksheet(sheet: &SheetSummary) -> bool {
+    sheet.visible && sheet.worksheet
+}
+
+fn select_worksheet(session: Session, sheet: Sheet) {
+    session.select_cell(Key(sheet.0, sheet.1, 1, 1));
 }
 
 /// Registers the shell's defaults and then the view commands. Called before [`workbook`] draws.
@@ -303,6 +311,32 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         session.bind(Layer::Shell, When::ALWAYS, chord, CommandId::new(command));
     }
     session.bind(Layer::Shell, When::ALWAYS, "F1", CommandId::new("shell.help"));
+    for (id, label, forward, chords) in [
+        ("sheet.next", "Next worksheet", true, ["Ctrl+PageDown", "Ctrl+Alt+PageDown"]),
+        ("sheet.previous", "Previous worksheet", false, ["Ctrl+PageUp", "Ctrl+Alt+PageUp"]),
+    ] {
+        let when = "mode:ready";
+        session.register(spec(id, label, when), move |_| {
+            let active = session.active().ok_or("Select a worksheet cell.")?;
+            let book = session.summary().ok_or("The workbook is unavailable.")?;
+            let current = Sheet(active.0, active.1);
+            let Some(index) = book.sheets.iter().position(|sheet| sheet.sheet == current) else {
+                return Ok(());
+            };
+            let next = if forward {
+                book.sheets[index + 1..].iter().find(|sheet| visible_worksheet(sheet))
+            } else {
+                book.sheets[..index].iter().rev().find(|sheet| visible_worksheet(sheet))
+            };
+            if let Some(next) = next {
+                select_worksheet(session, next.sheet);
+            }
+            Ok(())
+        });
+        for chord in chords {
+            session.bind(Layer::Shell, When::parse(when).unwrap(), chord, CommandId::new(id));
+        }
+    }
     for (id, label, forward, chords) in [
         ("deck.next-tip", "Next key tip", true, ["Tab", "ArrowRight", "ArrowDown"]),
         ("deck.previous-tip", "Previous key tip", false, ["Shift+Tab", "ArrowLeft", "ArrowUp"]),
@@ -939,11 +973,11 @@ pub fn workbook(
             </main>
             <nav class="dna-book-sheets" aria-label="Worksheets">
                 {move || session.summary().into_iter().flat_map(|book| book.sheets)
-                    .filter(|sheet| sheet.visible && sheet.worksheet).map(|entry| {
+                    .filter(visible_worksheet).map(|entry| {
                         let id = entry.sheet;
                         view! {
                             <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
-                                on:click=move |_| session.select_cell(Key(id.0, id.1, 1, 1))>{entry.name}</button>
+                                on:click=move |_| select_worksheet(session, id)>{entry.name}</button>
                         }
                     }).collect_view()}
             </nav>

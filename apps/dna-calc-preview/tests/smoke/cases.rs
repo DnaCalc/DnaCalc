@@ -3807,6 +3807,24 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("repeating Find leaves both entries unchanged", "__dnaProbe().stamp.model === 2"),
         ],
     },
+    Case {
+        name: "Classic browser sheet keys switch tabs with the Classic view pinned",
+        actions: &[
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Js("the Budget workbook is open", "document.querySelector('.dna-book-title').textContent.includes('Budget')")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Keys("grid", "\u{e009}\u{e00a}\u{e00f}\u{e000}"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Keys("grid", "\u{e009}\u{e00a}\u{e00e}\u{e000}"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+        ],
+        checks: &[
+            Check::Js("Classic stays selected through the tab switches", "__dnaProbe().view === 'classic'"),
+            Check::Js("switching worksheets leaves the model at revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4735,7 +4753,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const FIND_REPEAT: usize = DIALOGS - 1;
+const SHEET_KEYS: usize = DIALOGS - 1;
+const FIND_REPEAT: usize = SHEET_KEYS - 1;
 const SELECT_ROWS: usize = FIND_REPEAT - 1;
 const ARROW_HIDDEN: usize = SELECT_ROWS - 1;
 const CYCLE_AREAS: usize = ARROW_HIDDEN - 1;
@@ -5562,6 +5581,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-find-repeat",
         start: FIND_REPEAT,
+        end: SHEET_KEYS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-keys",
+        start: SHEET_KEYS,
         end: DIALOGS,
         core: 1,
         setup: &[],

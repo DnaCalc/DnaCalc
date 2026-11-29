@@ -1925,6 +1925,45 @@ fn classic_shift_space_selects_every_column_of_the_selected_rows() {
     assert_eq!(session.stamp().unwrap().model, revision);
 }
 
+/// Native-only: drives workbook sheet keys with a hidden worksheet between visible tabs.
+#[test]
+fn classic_sheet_keys_skip_hidden_worksheets_and_keep_the_view() {
+    use calc_host::{SheetChange, WorkbookCommand};
+
+    let mut workbook = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    for name in ["Hidden", "Last"] {
+        assert!(workbook.dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
+            sheet: None,
+            change: SheetChange::Add { name: name.into() },
+        })).accepted());
+    }
+    let hidden = workbook.host().sheets()[1].id();
+    let last = Sheet::of(workbook.host().sheets()[2].id());
+    assert!(workbook.dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
+        sheet: Some(hidden),
+        change: SheetChange::Hide,
+    })).accepted());
+
+    let page = Page::from_workbook(workbook);
+    let session = page.session;
+    session.select_cell(page.at(1, 1));
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+    let view = session.view();
+    assert!(page.press("Ctrl+PageDown", Focus::Stage));
+    assert_eq!(session.active(), Some(Key(last.0, last.1, 1, 1)));
+    assert!(page.press("Ctrl+PageDown", Focus::Stage));
+    assert_eq!(session.active(), Some(Key(last.0, last.1, 1, 1)));
+    assert!(page.press("Ctrl+Alt+PageUp", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(1, 1)));
+    assert_eq!(session.view(), view);
+    assert_eq!(session.stamp().unwrap().model, revision);
+}
+
 /// Native-only: drives Classic row visibility through the shell and real worksheet geometry.
 #[test]
 fn classic_visibility_hides_and_unhides_disjoint_rows_in_one_edit_each() {
