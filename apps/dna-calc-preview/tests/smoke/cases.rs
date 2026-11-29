@@ -2984,6 +2984,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic Ctrl+Backspace shows the active cell without changing its selection",
         actions: &[
             Action::Window(640, 540),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
             Action::Click("[data-cell=B2]"),
             Action::Keys("grid", "\u{e008}\u{e014}\u{e000}"),
             Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
@@ -3013,6 +3014,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic F2 edits the existing formula inside its cell",
         actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
             Action::Click("[data-cell=B2]"),
             Action::Into("formula-bar", "=21*2"),
             Action::Keys("formula-bar", "\u{e007}"),
