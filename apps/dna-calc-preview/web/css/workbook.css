@@ -123,6 +123,7 @@
 .dna-sheet-picture { overflow: hidden; background: transparent; }
 .dna-sheet-object img { display: block; position: absolute; max-width: none; max-height: none; pointer-events: none; }
 
+.dna-sheet td:has(> .dna-formula-reference):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-formula-reference {
     position: absolute;
     inset: 0;
@@ -158,6 +159,25 @@
 .dna-formula-reference-bottom { border-block-end-width: 2px; }
 .dna-formula-reference-start { border-inline-start-width: 2px; }
 .dna-formula-reference-end { border-inline-end-width: 2px; }
+.dna-formula-reference-grab {
+    position: absolute;
+    pointer-events: auto;
+    cursor: move;
+}
+.dna-formula-reference-grab[data-reference-edge="top"],
+.dna-formula-reference-grab[data-reference-edge="bottom"] {
+    inset-inline: 0;
+    block-size: 4px;
+}
+.dna-formula-reference-grab[data-reference-edge="top"] { inset-block-start: -2px; }
+.dna-formula-reference-grab[data-reference-edge="bottom"] { inset-block-end: -2px; }
+.dna-formula-reference-grab[data-reference-edge="start"],
+.dna-formula-reference-grab[data-reference-edge="end"] {
+    inset-block: 0;
+    inline-size: 4px;
+}
+.dna-formula-reference-grab[data-reference-edge="start"] { inset-inline-start: -2px; }
+.dna-formula-reference-grab[data-reference-edge="end"] { inset-inline-end: -2px; }
 .dna-formula-reference[data-label]::after {
     content: attr(data-label);
     position: absolute;

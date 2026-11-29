@@ -392,11 +392,22 @@ fn pointer_cell(
     event: &leptos::ev::PointerEvent,
     sheet: Sheet,
 ) -> Option<Key> {
-    let cell = document().element_from_point(event.client_x() as f32, event.client_y() as f32)?
-        .closest("td[data-cell]").ok()??;
-    if !viewport.contains(Some(&cell)) {
-        return None;
-    }
+    let (x, y) = (event.client_x() as f32, event.client_y() as f32);
+    let covering_cell = |element: leptos::web_sys::Element| {
+        let cell = element.closest("td[data-cell]").ok()??;
+        let bounds = cell.get_bounding_client_rect();
+        let (x, y) = (f64::from(x), f64::from(y));
+        (viewport.contains(Some(&cell))
+            && bounds.left() <= x && x < bounds.right()
+            && bounds.top() <= y && y < bounds.bottom()).then_some(cell)
+    };
+    let document = document();
+    let cell = document.element_from_point(x, y).and_then(covering_cell).or_else(|| {
+        // An in-cell editor can extend over a neighbor while keeping its original cell as ancestor.
+        document.elements_from_point(x, y).iter()
+            .filter_map(|element| element.dyn_into::<leptos::web_sys::Element>().ok())
+            .find_map(covering_cell)
+    })?;
     let row = cell.parent_element()?.get_attribute("aria-rowindex")?.parse().ok()?;
     let column = cell.get_attribute("aria-colindex")?.parse().ok()?;
     Some(Key(sheet.0, sheet.1, row, column))
@@ -1692,6 +1703,7 @@ fn worksheet(
             fill_handle::cancel_active(session);
             range_drag::cancel_active(session);
             object_menu::cancel(session);
+            point_marks::clear_drag(session);
         });
     }
     let inline_edit = Memo::new(move |_| {
@@ -1804,17 +1816,27 @@ fn worksheet(
                 }
             }
             on:contextmenu=move |event| { if editable { fill_handle::suppress_context_menu(session, &event); } }
-            on:pointermove=move |event| { if editable { range_drag::update(session, &event); } }
+            on:pointermove=move |event| {
+                if editable && !point_marks::move_border(session, &event) {
+                    range_drag::update(session, &event);
+                }
+            }
             on:pointerup=move |event| {
-                if editable { range_drag::finish(session, &event); }
+                if editable && !point_marks::finish(session, &event, true) {
+                    range_drag::finish(session, &event);
+                }
                 end_drag(event);
             }
             on:pointercancel=move |event| {
-                if editable { range_drag::cancel_pointer(session, &event); }
+                if editable && !point_marks::finish(session, &event, false) {
+                    range_drag::cancel_pointer(session, &event);
+                }
                 end_drag(event);
             }
             on:lostpointercapture=move |event| {
-                if editable { range_drag::cancel_pointer(session, &event); }
+                if editable && !point_marks::finish(session, &event, false) {
+                    range_drag::cancel_pointer(session, &event);
+                }
             }
             on:pointerleave=move |_| {
                 pointing_drag.set(false);
@@ -2042,6 +2064,13 @@ fn worksheet(
                                     }
                                     let mode = session.mode();
                                     if editable && mode.editing() {
+                                        if let Some(viewport) = focus.get_untracked()
+                                            && point_marks.with_untracked(|marks| point_fields.pick(|editor| {
+                                                point_marks::begin(session, editor, key, &viewport, &event, marks)
+                                            }))
+                                        {
+                                            return;
+                                        }
                                         let picked = point_fields.pick(|editor| {
                                             editor.point_click(row, column, point_gesture(&event))
                                         });

@@ -1,7 +1,13 @@
-use calc_skin::grid::{Area, Key, Sheet};
-use dna_formula_ui::editor::draft_grid_references;
+use calc_skin::{
+    Stamp,
+    grid::{Area, Key, Sheet},
+};
+use dna_formula_ui::{
+    editor::{draft_grid_references, replace_text},
+    formula_field::FormulaAssist,
+};
 use dna_kit::{Session, formula_bar::ReferenceBadge};
-use leptos::prelude::*;
+use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::Element};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -9,6 +15,47 @@ pub(super) struct Mark {
     area: Area,
     slot: usize,
     current: bool,
+    span: (usize, usize),
+    movable: bool,
+}
+
+struct Drag {
+    pointer: i32,
+    grabbed: Key,
+    original: Mark,
+    preview: Area,
+    at: Key,
+    text: String,
+    stamp: Stamp,
+    editor: FormulaAssist,
+}
+
+#[derive(Clone, Copy)]
+struct ReferenceDrag(RwSignal<Option<Drag>, LocalStorage>);
+
+impl Default for ReferenceDrag {
+    fn default() -> Self {
+        Self(RwSignal::new_local(None))
+    }
+}
+
+fn address(Area(first, last): Area) -> String {
+    let start = calc_skin::address::address(first.2, first.3);
+    if first == last {
+        start
+    } else {
+        format!("{start}:{}", calc_skin::address::address(last.2, last.3))
+    }
+}
+
+fn movable_reference(text: &[u16], span: (usize, usize), area: Area, at: Key) -> bool {
+    let Area(first, last) = area;
+    (first.0, first.1) == (at.0, at.1)
+        && (first.2, last.2) != (1, super::LAST_ROW)
+        && (first.3, last.3) != (1, super::LAST_COLUMN)
+        && text.get(span.0..span.1).is_some_and(|source| {
+            String::from_utf16_lossy(source).eq_ignore_ascii_case(&address(area))
+        })
 }
 
 pub(super) fn draft_marks(session: Session, caret: usize) -> Vec<Mark> {
@@ -18,25 +65,195 @@ pub(super) fn draft_marks(session: Session, caret: usize) -> Vec<Mark> {
     if !draft.text.trim_start().starts_with('=') {
         return Vec::new();
     }
-    let sheets: Vec<_> = session.summary().into_iter().flat_map(|book| book.sheets)
-        .map(|sheet| (sheet.sheet, sheet.name)).collect();
+    let sheets: Vec<_> = session
+        .summary()
+        .into_iter()
+        .flat_map(|book| book.sheets)
+        .map(|sheet| (sheet.sheet, sheet.name))
+        .collect();
     let references = draft_grid_references(&draft.text, draft.at, &sheets);
-    let current = references.iter().position(|(span, _)| (span.start..=span.end()).contains(&caret));
-    references.into_iter().enumerate()
-        .flat_map(|(index, (_, areas))| areas.into_iter().map(move |area| Mark {
-            area,
-            slot: index % 5,
-            current: Some(index) == current,
-        }))
+    let current = references
+        .iter()
+        .position(|(span, _)| (span.start..=span.end()).contains(&caret));
+    let text: Vec<_> = draft.text.encode_utf16().collect();
+    let preview = session.local::<ReferenceDrag>().0.with(|current| {
+        current
+            .as_ref()
+            .filter(|drag| drag.at == draft.at && drag.text == draft.text)
+            .map(|drag| (drag.original, drag.preview))
+    });
+    references
+        .into_iter()
+        .enumerate()
+        .flat_map(|(index, (span, areas))| {
+            let span = (span.start, span.end());
+            let single = areas.len() == 1;
+            let text = text.as_slice();
+            areas.into_iter().map(move |area| Mark {
+                area: preview
+                    .filter(|(original, _)| original.span == span && original.area == area)
+                    .map_or(area, |(_, destination)| destination),
+                slot: index % 5,
+                current: Some(index) == current,
+                span,
+                movable: single && movable_reference(text, span, area, draft.at),
+            })
+        })
         .collect()
+}
+
+pub(super) fn begin(
+    session: Session,
+    editor: FormulaAssist,
+    grabbed: Key,
+    viewport: &Element,
+    event: &leptos::ev::PointerEvent,
+    marks: &[Mark],
+) -> bool {
+    if event.ctrl_key()
+        || event.shift_key()
+        || event.alt_key()
+        || event.meta_key()
+        || !editor.has_focus()
+    {
+        return false;
+    }
+    let Some(start) = event
+        .target()
+        .and_then(|node| node.dyn_into::<Element>().ok())
+        .and_then(|node| node.closest("[data-reference-edge]").ok().flatten())
+        .and_then(|edge| edge.get_attribute("data-reference-start"))
+        .and_then(|start| start.parse::<usize>().ok())
+    else {
+        return false;
+    };
+    let Some((draft, stamp)) = session.edit().zip(session.stamp()) else {
+        return false;
+    };
+    let Some(&original) = marks.iter().find(|mark| {
+        mark.movable && mark.span.0 == start && super::contains_cell(&[mark.area], grabbed)
+    }) else {
+        return false;
+    };
+    let pointer = event.pointer_id();
+    if viewport.set_pointer_capture(pointer).is_err() {
+        return false;
+    }
+    session.local::<ReferenceDrag>().0.set(Some(Drag {
+        pointer,
+        grabbed,
+        original,
+        preview: original.area,
+        at: draft.at,
+        text: draft.text,
+        stamp,
+        editor,
+    }));
+    event.prevent_default();
+    true
+}
+
+fn still_editing(session: Session, drag: &Drag) -> bool {
+    session.stamp().is_some_and(|stamp| {
+        (stamp.workbook, stamp.model) == (drag.stamp.workbook, drag.stamp.model)
+    }) && session
+        .edit()
+        .is_some_and(|draft| draft.at == drag.at && draft.text == drag.text)
+        && drag.editor.has_focus()
+}
+
+fn destination(drag: &Drag, at: Key) -> Area {
+    let Area(first, last) = drag.original.area;
+    let offset = |current, grabbed, first, last, limit| {
+        (i64::from(current) - i64::from(grabbed))
+            .clamp(1 - i64::from(first), i64::from(limit) - i64::from(last))
+    };
+    let rows = offset(at.2, drag.grabbed.2, first.2, last.2, super::LAST_ROW);
+    let columns = offset(at.3, drag.grabbed.3, first.3, last.3, super::LAST_COLUMN);
+    Area(
+        super::step(first, rows, columns),
+        super::step(last, rows, columns),
+    )
+}
+
+fn hovered_cell(event: &leptos::ev::PointerEvent, sheet: Sheet) -> Option<Key> {
+    let viewport = event.current_target()?.dyn_into::<Element>().ok()?;
+    super::pointer_cell(&viewport, event, sheet)
+}
+
+pub(super) fn move_border(session: Session, event: &leptos::ev::PointerEvent) -> bool {
+    let state = session.local::<ReferenceDrag>().0;
+    let Some((sheet, valid)) = state.with_untracked(|drag| {
+        drag.as_ref()
+            .filter(|drag| drag.pointer == event.pointer_id())
+            .map(|drag| {
+                (
+                    Sheet(drag.grabbed.0, drag.grabbed.1),
+                    still_editing(session, drag),
+                )
+            })
+    }) else {
+        return false;
+    };
+    if !valid {
+        state.set(None);
+        return true;
+    }
+    if let Some(at) = hovered_cell(event, sheet) {
+        state.update(|drag| {
+            if let Some(drag) = drag {
+                drag.preview = destination(drag, at);
+            }
+        });
+    }
+    true
+}
+
+pub(super) fn finish(session: Session, event: &leptos::ev::PointerEvent, apply: bool) -> bool {
+    let state = session.local::<ReferenceDrag>().0;
+    let Some(drag) = state
+        .try_update(|drag| {
+            drag.as_ref()
+                .is_some_and(|drag| drag.pointer == event.pointer_id())
+                .then(|| drag.take())
+                .flatten()
+        })
+        .flatten()
+    else {
+        return false;
+    };
+    let sheet = Sheet(drag.grabbed.0, drag.grabbed.1);
+    if apply
+        && still_editing(session, &drag)
+        && let Some(at) = hovered_cell(event, sheet)
+    {
+        let to = destination(&drag, at);
+        if to != drag.original.area {
+            let (start, end) = drag.original.span;
+            let (text, caret) = replace_text(&drag.text, start, end, &address(to));
+            drag.editor.place(text, caret);
+        }
+    }
+    true
+}
+
+pub(super) fn clear_drag(session: Session) {
+    session.local::<ReferenceDrag>().0.try_set(None);
 }
 
 const CORNERS: [&str; 5] = ["①", "②", "③", "④", "⑤"];
 
 pub(super) fn sheet_badges(marks: &[Mark]) -> Vec<ReferenceBadge> {
     let mut badges = BTreeMap::<_, ReferenceBadge>::new();
-    for &Mark { area: Area(first, _), slot, current } in marks {
-        badges.entry((first.0, first.1, slot))
+    for &Mark {
+        area: Area(first, _),
+        slot,
+        current,
+        ..
+    } in marks
+    {
+        badges
+            .entry((first.0, first.1, slot))
             .and_modify(|badge| badge.current |= current)
             .or_insert(ReferenceBadge {
                 sheet: Sheet(first.0, first.1),
@@ -49,7 +266,7 @@ pub(super) fn sheet_badges(marks: &[Mark]) -> Vec<ReferenceBadge> {
 }
 
 pub(super) fn cell_marks(cell: Key, marks: &[Mark]) -> AnyView {
-    marks.iter().copied().filter_map(|Mark { area: Area(first, last), slot, current }| {
+    marks.iter().copied().filter_map(|Mark { area: Area(first, last), slot, current, span, movable }| {
         if (cell.0, cell.1) != (first.0, first.1)
             || !(first.2..=last.2).contains(&cell.2)
             || !(first.3..=last.3).contains(&cell.3)
@@ -66,7 +283,14 @@ pub(super) fn cell_marks(cell: Key, marks: &[Mark]) -> AnyView {
                 data-slot=slot data-active=current.to_string() data-label=(top && start).then_some(CORNERS[slot])
                 class:dna-formula-reference-top=top class:dna-formula-reference-bottom=bottom
                 class:dna-formula-reference-start=start class:dna-formula-reference-end=end
-                aria-hidden="true"></span>
+                aria-hidden="true">
+                {[
+                    (top, "top"), (bottom, "bottom"), (start, "start"), (end, "end"),
+                ].into_iter().filter_map(|(visible, edge)| (movable && visible).then(|| view! {
+                    <span class="dna-formula-reference-grab" data-reference-edge=edge
+                        data-reference-start=span.0></span>
+                })).collect_view()}
+            </span>
         })
     }).collect_view().into_any()
 }
