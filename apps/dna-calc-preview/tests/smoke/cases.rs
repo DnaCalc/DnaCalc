@@ -4967,6 +4967,66 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("scrolling keeps the freeze as the only edit", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    Case {
+        name: "Classic Tab and Shift+Tab traverse a horizontal merged cell in one step",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C2]", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=C2]"),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='alignment']"),
+            Action::Click("[data-field='align.merge']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the merge is one model edit", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e004}"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e004}"),
+            Action::Wait(Check::Value("name-box", "D2")),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "false")),
+            Action::Keys("grid", "\u{e008}\u{e004}\u{e000}"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e008}\u{e004}\u{e000}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "A2"),
+            Check::Attr("[data-cell=C2]", "aria-selected", "false"),
+            Check::Js("navigation leaves the merge edit revision fixed", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
+        name: "Classic Enter and Shift+Enter traverse a vertical merged cell in one step",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B5]", true)),
+            Action::Drag("[data-cell=B4]", "[data-cell=B5]"),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='alignment']"),
+            Action::Click("[data-field='align.merge']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the merge is one model edit", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "B4")),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "B6")),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "false")),
+            Action::Keys("grid", "\u{e008}\u{e007}\u{e000}"),
+            Action::Wait(Check::Value("name-box", "B4")),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e008}\u{e007}\u{e000}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "B3"),
+            Check::Attr("[data-cell=B5]", "aria-selected", "false"),
+            Check::Js("navigation leaves the merge edit revision fixed", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5894,7 +5954,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const FROZEN_CHART: usize = DIALOGS - 1;
+const MERGED_ENTER: usize = DIALOGS - 1;
+const MERGED_TAB: usize = MERGED_ENTER - 1;
+const FROZEN_CHART: usize = MERGED_TAB - 1;
 const OBJECT_ENTRY: usize = FROZEN_CHART - 1;
 const OBJECT_TAB: usize = OBJECT_ENTRY - 1;
 const SELECT_CHART: usize = OBJECT_TAB - 1;
@@ -7012,6 +7074,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-frozen-chart",
         start: FROZEN_CHART,
+        end: MERGED_TAB,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merged-tab",
+        start: MERGED_TAB,
+        end: MERGED_ENTER,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merged-enter",
+        start: MERGED_ENTER,
         end: DIALOGS,
         core: 1,
         setup: &[],

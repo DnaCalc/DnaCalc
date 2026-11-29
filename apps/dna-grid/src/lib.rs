@@ -143,7 +143,7 @@ fn merge_at(merges: &[Area], at: Key) -> Option<Area> {
     merges.iter().copied().find(|area| area.area().is_some_and(|area| area.contains(cell)))
 }
 
-fn select_next_cell(session: Session, at: Key, direction: Direction, layout: &GridMetrics, merges: &[Area]) {
+fn next_cell(at: Key, direction: Direction, layout: &GridMetrics, merges: &[Area]) -> Key {
     let mut edge = at;
     if let Some(Area(first, last)) = merge_at(merges, at) {
         match direction {
@@ -154,11 +154,16 @@ fn select_next_cell(session: Session, at: Key, direction: Direction, layout: &Gr
         }
     }
     let next = visible_step(edge, direction, layout);
-    let destination = if next == edge { at } else { next };
-    if let Some(area) = merge_at(merges, destination) {
+    if next == edge { at } else { next }
+}
+
+fn select_cell_or_merge(session: Session, at: Key, merges: &[Area]) -> Key {
+    if let Some(area) = merge_at(merges, at) {
         select_areas(session, area.0, vec![area]);
+        area.0
     } else {
-        session.select_cell(destination);
+        session.select_cell(at);
+        at
     }
 }
 
@@ -434,11 +439,20 @@ impl Walk {
         }
     }
 
-    fn in_selection(self, selection: &mut Selection) -> bool {
+    fn direction(self) -> Direction {
+        match self {
+            Self::Down => Direction::Down,
+            Self::Up => Direction::Up,
+            Self::Right => Direction::Right,
+            Self::Left => Direction::Left,
+        }
+    }
+
+    fn in_selection(self, selection: &mut Selection, merges: &[Area]) -> bool {
         let (Some(from), SourceRef::Cells { areas, .. }) = (selection.active, &selection.target) else {
             return false;
         };
-        if matches!(areas.as_slice(), [Area(first, last)] if first == last) {
+        if matches!(areas.as_slice(), [area] if area.0 == area.1 || merges.contains(area)) {
             return false;
         }
         let Some((index, &Area(first, last))) = areas.iter().enumerate().find(|(_, area)| {
@@ -462,26 +476,20 @@ impl Walk {
         true
     }
 
-    fn navigate(self, session: Session, tab_run: StoredValue<Option<TabRun>>) {
+    fn navigate(self, session: Session, tab_run: StoredValue<Option<TabRun>>, layout: &GridMetrics, merges: &[Area]) {
         if let Some(mut selection) = session.selection() {
-            if self.in_selection(&mut selection) {
+            if self.in_selection(&mut selection, merges) {
                 tab_run.set_value(None);
                 session.select(selection);
             } else if let (Some(at), Some(stamp)) = (selection.active, session.stamp()) {
                 let workbook = stamp.workbook;
                 let run = tab_run.get_value().filter(|run| (run.workbook, run.current) == (workbook, at));
                 let start_column = run.map_or(at.3, |run| run.start_column);
-                let mut to = self.step(at);
-                match self {
-                    Self::Right | Self::Left => {
-                        tab_run.set_value(Some(TabRun { workbook, current: to, start_column }));
-                    }
-                    Self::Down | Self::Up => {
-                        tab_run.set_value(None);
-                        to.3 = start_column;
-                    }
-                }
-                session.select_cell(to);
+                let horizontal = matches!(self, Self::Right | Self::Left);
+                let from = if horizontal { at } else { Key(at.0, at.1, at.2, start_column) };
+                let destination = next_cell(from, self.direction(), layout, merges);
+                let current = select_cell_or_merge(session, destination, merges);
+                tab_run.set_value(horizontal.then_some(TabRun { workbook, current, start_column }));
             }
         }
     }
@@ -562,7 +570,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 let to = axes.with_untracked(|(layout, _)| visible_step(from, direction, layout));
                 select_range(session, anchor, to);
             } else {
-                axes.with_untracked(|(layout, merges)| select_next_cell(session, anchor, direction, layout, merges));
+                axes.with_untracked(|(layout, merges)| {
+                    let at = next_cell(anchor, direction, layout, merges);
+                    select_cell_or_merge(session, at, merges);
+                });
             }
             Ok(())
         })
@@ -609,19 +620,22 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
     };
     let walk = |id, label, chord, direction: Walk| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
+            let advance = move || axes.with_untracked(|(layout, merges)| {
+                direction.navigate(session, tab_run, layout, merges);
+            });
             if session.mode().editing() {
                 let selection = session.selection();
                 let view = session.view();
                 session.commit_edit_then(move || {
                     if session.selection() == selection && session.view() == view {
-                        direction.navigate(session, tab_run);
+                        advance();
                     }
                 });
             } else if matches!(direction, Walk::Down) && session.consume_end_mode() {
                 tab_run.set_value(None);
                 session.navigate(Target::Boundary(SheetBoundary::RowEnd));
             } else {
-                direction.navigate(session, tab_run);
+                advance();
             }
             Ok(())
         })
