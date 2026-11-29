@@ -199,6 +199,14 @@ struct PartUndo {
     end: usize,
 }
 
+/// How a worksheet click changes the reference in a formula draft.
+#[derive(Clone, Copy)]
+pub enum PointClick {
+    Replace,
+    Extend,
+    Append,
+}
+
 /// Point mode: the grid the field points into, and the cell a first arrow key moves from.
 #[derive(Clone)]
 struct PointConfig {
@@ -987,13 +995,13 @@ impl FormulaAssist {
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
         let (anchor, cursor, span) = match self.pointing_at(&config, start, end) {
-            Some(p) => (p.anchor, p.cursor, Some(p.span)),
+            Some(p) => (p.anchor, p.cursor, p.span),
             None if (config.enabled.is_some() || self.point_armed().get_untracked())
                 && !ev.shift_key()
                 && expects_reference(&text, start, end) =>
             {
                 let origin = (config.origin)();
-                (origin, origin, Some(TextSpan::new(start, end - start)))
+                (origin, origin, TextSpan::new(start, end - start))
             }
             None => return false,
         };
@@ -1003,15 +1011,12 @@ impl FormulaAssist {
         );
         let anchor = if ev.shift_key() { anchor } else { moved };
         ev.prevent_default();
-        self.point_to(&text, span, anchor, moved);
+        self.point_to(&text, span, anchor, moved, false);
         true
     }
 
-    /// A click on a cell of the owner's grid while the field is being edited: inserts the cell's
-    /// reference where the caret expects one, or replaces the reference point mode wrote (Shift
-    /// extends it to a range). `true` when the click was taken, so the owner keeps the focus in
-    /// the field.
-    pub fn point_click(self, row: u32, column: u32, extend: bool) -> bool {
+    /// Insert, extend or append a clicked reference. Return `true` when the field took the click.
+    pub fn point_click(self, row: u32, column: u32, gesture: PointClick) -> bool {
         let Some(field) = self.field.get_untracked() else {
             return false;
         };
@@ -1033,24 +1038,31 @@ impl FormulaAssist {
         let text = self.text.get_untracked();
         let (start, end) = self.selection();
         let cell = (row, column);
-        match self.pointing_at(&config, start, end) {
-            Some(p) => {
-                let anchor = if extend { p.anchor } else { cell };
-                self.point_to(&text, Some(p.span), anchor, cell);
-                true
-            }
+        let (span, anchor, prepend_comma) = match self.pointing_at(&config, start, end) {
+            Some(p) => match gesture {
+                PointClick::Replace => (p.span, cell, false),
+                PointClick::Extend => (p.span, p.anchor, false),
+                PointClick::Append => (TextSpan::new(p.span.end(), 0), cell, true),
+            },
             None if expects_reference(&text, start, end) => {
-                self.point_to(&text, Some(TextSpan::new(start, end - start)), cell, cell);
-                true
+                (TextSpan::new(start, end - start), cell, false)
             }
-            None => false,
-        }
+            None => return false,
+        };
+        self.point_to(&text, span, anchor, cell, prepend_comma);
+        true
     }
 
     /// Writes the reference for the cells `anchor` to `cursor` over `span` of `text`, with the
     /// caret after it, and remembers where it is.
-    fn point_to(self, text: &str, span: Option<TextSpan>, anchor: (u32, u32), cursor: (u32, u32)) {
-        let span = span.unwrap_or_else(|| TextSpan::new(self.caret.get_untracked(), 0));
+    fn point_to(
+        self,
+        text: &str,
+        span: TextSpan,
+        anchor: (u32, u32),
+        cursor: (u32, u32),
+        prepend_comma: bool,
+    ) {
         let address = |(row, column): (u32, u32)| crate::display::address(row, column);
         let reference = if anchor == cursor {
             address(cursor)
@@ -1063,13 +1075,17 @@ impl FormulaAssist {
         let start = span.start.min(units.len());
         let end = span.end().min(units.len()).max(start);
         let mut out = units[..start].to_vec();
+        if prepend_comma {
+            out.push(u16::from(b','));
+        }
+        let reference_start = out.len();
         out.extend(reference.encode_utf16());
         let stop = out.len();
         out.extend_from_slice(&units[end..]);
         self.popup.set(Popup::Hidden);
         self.place(String::from_utf16_lossy(&out), stop);
         self.pointing().set(Some(Pointing {
-            span: TextSpan::new(start, stop - start),
+            span: TextSpan::new(reference_start, stop - reference_start),
             anchor,
             cursor,
         }));

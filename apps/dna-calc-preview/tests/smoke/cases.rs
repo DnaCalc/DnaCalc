@@ -3154,6 +3154,39 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Enter commits the formula once", "__dnaProbe().stamp.model === 3"),
         ],
     },
+    Case {
+        name: "Classic Ctrl+Click appends a reference to the Point draft",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "7")),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "5")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=SUM("),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1")),
+            Action::CtrlClick("[data-cell=A3]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1,A3")),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Js("appending changes only the draft", "__dnaProbe().stamp.model === 2")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", ")\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "12"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
+            Check::Value("name-box", "B3"),
+            Check::Js("Enter commits the formula once", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4082,7 +4115,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const POINT_MOUSE: usize = DIALOGS - 1;
+const POINT_APPEND: usize = DIALOGS - 1;
+const POINT_MOUSE: usize = POINT_APPEND - 1;
 const ANCHOR_F4: usize = POINT_MOUSE - 2;
 const POINT_F2: usize = ANCHOR_F4 - 1;
 const INLINE_F2: usize = POINT_F2 - 1;
@@ -4717,6 +4751,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-mouse",
         start: POINT_MOUSE,
+        end: POINT_APPEND,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-append",
+        start: POINT_APPEND,
         end: DIALOGS,
         core: 1,
         setup: &[],

@@ -11,7 +11,7 @@ use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, Change, FillDirection, FreezeBand, Interest, ModelChange,
     Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Target, address, query,
 };
-use dna_formula_ui::formula_field::{FormulaAssist, TextBinding};
+use dna_formula_ui::formula_field::{FormulaAssist, PointClick, TextBinding};
 use dna_kit::{InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
@@ -935,13 +935,15 @@ fn worksheet(
                                     if editable && mode == InputMode::Point {
                                         event.prevent_default();
                                         pointing_drag.set(false);
-                                        if event.ctrl_key() || event.meta_key() {
-                                            session.refuse(Refusal::NotModelled {
-                                                owner: "dc-s2xup".into(),
-                                                what: "Appending a formula reference with Ctrl+Click".into(),
-                                            });
-                                        } else if let Some(editor) = mounted_editor.get_value() {
-                                            pointing_drag.set(editor.point_click(row, column, event.shift_key()));
+                                        if let Some(editor) = mounted_editor.get_value() {
+                                            let gesture = if event.ctrl_key() || event.meta_key() {
+                                                PointClick::Append
+                                            } else if event.shift_key() {
+                                                PointClick::Extend
+                                            } else {
+                                                PointClick::Replace
+                                            };
+                                            pointing_drag.set(editor.point_click(row, column, gesture));
                                         }
                                         return;
                                     }
@@ -974,7 +976,7 @@ fn worksheet(
                                     }
                                     if pointing_drag.get_untracked() {
                                         if let Some(editor) = mounted_editor.get_value() {
-                                            editor.point_click(row, column, true);
+                                            editor.point_click(row, column, PointClick::Extend);
                                         }
                                         return;
                                     }

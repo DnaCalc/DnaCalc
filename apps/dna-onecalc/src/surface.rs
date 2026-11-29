@@ -41,7 +41,7 @@ use calc_fml::FormatProfile;
 use calc_fml::syntax::TextSpan;
 use calc_func::help;
 use dna_formula_ui::editor::browse;
-use dna_formula_ui::formula_field::{FormulaAssist, TextBinding};
+use dna_formula_ui::formula_field::{FormulaAssist, PointClick, TextBinding};
 use dna_formula_ui::theme;
 use leptos::mount::mount_to;
 use leptos::prelude::*;
@@ -1021,7 +1021,8 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                                 type="text"
                                 data-onecalc="grid-cell"
                                 on:mousedown=move |ev: leptos::ev::MouseEvent| {
-                                    if assist.point_click(row, column, ev.shift_key()) {
+                                    let gesture = if ev.shift_key() { PointClick::Extend } else { PointClick::Replace };
+                                    if assist.point_click(row, column, gesture) {
                                         ev.prevent_default();
                                     }
                                 }
