@@ -1015,3 +1015,35 @@ fn chisq_inv_rt_and_chiinv_5e10_near_one_run_halley() {
         );
     }
 }
+
+/// Excel 16.0.20625.20108 (nl27, dc-j9k.108): PRICE, DURATION, MDURATION, and YIELDMAT
+/// map finite out-of-range dates to `#NUM!`, reject logicals as `#VALUE!`, and YIELDMAT
+/// admits serial 0 (all 513/513 banked nl27 rows match on master).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_108_bond_sibling_date_and_logical_admissions() {
+    use serde_json::json;
+    let cases: &[(&str, Vec<serde_json::Value>, &str)] = &[
+        // nl27-PRICE-00001 (out-of-range negative settlement -> #NUM!)
+        ("PRICE", vec![json!("0xc059000000000000"), json!("0x3f50624dd2f1a9fc"), json!("0x5180000000000000"), json!("0x404e000000000000"), json!("0x1ef0000000000000"), json!("0x3ddb7cdfd9d7bdbb")], "error:Num"),
+        // nl27-DURATION-00001 (logical maturity -> #VALUE!)
+        ("DURATION", vec![json!("0x40a3e00000000000"), json!(true), json!("0x3fa2b26f35059ca0"), json!("0x3fe2166412e9e79c"), json!("0x4004000000000000")], "error:Value"),
+        // nl27-DURATION-00002 (out-of-range maturity -> #NUM!)
+        ("DURATION", vec![json!("0x3f1a36e2eb1c432d"), json!("0xc059000000000000"), json!("0x3fa999999999999a"), json!("0xbfe0000000000000"), json!("0x1320000000000000")], "error:Num"),
+        // nl27-MDURATION-00001 (out-of-range settlement -> #NUM!)
+        ("MDURATION", vec![json!("0xc340000000000000"), json!("0x4330000000000000"), json!("0xc000000000000000"), json!("0x408f400000000000"), json!("0x3ff0000000000000"), json!("0xd4b249ad2594c37d")], "error:Num"),
+        // nl27-MDURATION-00003 (logical yield -> #VALUE!)
+        ("MDURATION", vec![json!("0x40ec4ca000000000"), json!("0x40d5860000000000"), json!("0x3fe8814713ef6530"), json!(true), json!("0xc000000000000000"), json!("0x3feccccccccccccd")], "error:Value"),
+        // nl27-YIELDMAT-00001 (logical basis -> #VALUE!)
+        ("YIELDMAT", vec![json!("0x404e000000000001"), json!("0x414692407fffffff"), json!("0x404e000000000000"), json!("0x3fbbc7c725bc7504"), json!("0x4062b485c75e100f"), json!(false)], "error:Value"),
+        // nl27-YIELDMAT-00010 (boundary date returning 0.0)
+        ("YIELDMAT", vec![json!("0x4146924000000000"), json!("0x4146924080000000"), json!("0x40e624e000000000"), json!("0x01a56e1fc2f8f359"), json!("0x4059000000000000")], "0x0000000000000000"),
+    ];
+    for (func, args, expected) in cases {
+        assert_eq!(
+            witness_call::calculate(func, args, None, None, true),
+            *expected,
+            "{func}({args:?})"
+        );
+    }
+}

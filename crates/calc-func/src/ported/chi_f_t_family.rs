@@ -1686,4 +1686,26 @@ mod tests {
             );
         }
     }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_567_f_inv_rt_near_dbl_min_matches_excel() {
+        // Excel 16.0.20625 (dc-j9k.567, dc-iqqk2): F.INV.RT(p, 1e10, 1e10) near DBL_MIN.
+        let d = 0x4202_a05f_2000_0000_u64; // 1e10
+        let cases: &[(u64, u64)] = &[
+            (0x0010_0000_0000_0000, 0x3ff0_0312_eda2_3c40),
+            (0x0010_0000_0000_0003, 0x3ff0_0312_eda2_3c40),
+            (0x0010_0000_000f_4240, 0x3ff0_0312_eda2_3c40),
+            (0x0010_0100_0000_0000, 0x3ff0_0312_ed99_4a5e),
+        ];
+        for &(p, excel) in cases {
+            let got = f_inv_rt_kernel(f64::from_bits(p), f64::from_bits(d), f64::from_bits(d))
+                .unwrap()
+                .to_bits();
+            assert_eq!(
+                got, excel,
+                "F.INV.RT({p:#018x}, 1e10, 1e10) got {got:#018x}, expected {excel:#018x}"
+            );
+        }
+    }
 }
