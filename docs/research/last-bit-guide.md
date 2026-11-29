@@ -305,6 +305,18 @@ into the function's research folder when it lands.
   The edges 1.0005 = 1 + 2^-11 are bracketed between 1.0004 and 1.001, not found. Lesson: after a
   two-model scan, re-ask with the winner and list every f that still fails; the coincidence zones hid
   a third behaviour here.
+- **BINOM.DIST mass misses at large n (dc-j9k.76, lx6).** Fresh Excel 20625: n 100..1500, 20,000 rows
+  19,984 exact; n 30..1500, 100,000 rows 99,912 exact (88 misses, all 2^k ulps of the exponent, k = 0..3).
+  The size of each miss is one ulp of the stored product `2x * atanh(v)` (|.| 128..256) in the
+  deviance series; the other deviance is in series too, with u = |x-np|/(x+np) of 0.1..0.2 on 63 of 88.
+  Thirteen staging variants of the tail loop and the sum (store or keep in registers: w, power, term,
+  tail, sum, the three products, the sum of near; later stop; ext-equal stop) were scored on all
+  100,000 rows: none fixes a miss without breaking more (best: tail unstored fixes 37, breaks 172;
+  w unstored 25 / 48; stores of `near` change nothing). Termination is not the cause. Next idea:
+  the series is not Excel's literal loop above u ~ 0.1 (Excel's own routine, 0.2 range), so fit the
+  term count by u before more staging variants. Rows: ~/codex-runs/lx6/bank-rows/.
+- **POISSON.DIST (lx6).** k 30..120: mass (FALSE) 19,974 of 20,000, misses the same exponent-ulp
+  class as BINOM; cumulative 19,736 of 20,000 (249 are +-1 ulp, 1.3%, the sum arm, dc-j9k.42's).
 
 ## Reviews
 
