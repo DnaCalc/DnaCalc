@@ -112,6 +112,30 @@ fn visible_step(at: Key, direction: Direction, layout: &GridMetrics) -> Key {
     if vertical { Key(sheet, generation, next, column) } else { Key(sheet, generation, row, next) }
 }
 
+fn merge_at(merges: &[Area], at: Key) -> Option<Area> {
+    let cell = at.cell()?;
+    merges.iter().copied().find(|area| area.area().is_some_and(|area| area.contains(cell)))
+}
+
+fn select_next_cell(session: Session, at: Key, direction: Direction, layout: &GridMetrics, merges: &[Area]) {
+    let mut edge = at;
+    if let Some(Area(first, last)) = merge_at(merges, at) {
+        match direction {
+            Direction::Up => edge.2 = first.2,
+            Direction::Down => edge.2 = last.2,
+            Direction::Left => edge.3 = first.3,
+            Direction::Right => edge.3 = last.3,
+        }
+    }
+    let next = visible_step(edge, direction, layout);
+    let destination = if next == edge { at } else { next };
+    if let Some(area) = merge_at(merges, destination) {
+        select_areas(session, area.0, vec![area]);
+    } else {
+        session.select_cell(destination);
+    }
+}
+
 fn rectangle(anchor: Key, to: Key) -> Area {
     Area(
         Key(anchor.0, anchor.1, anchor.2.min(to.2), anchor.3.min(to.3)),
@@ -443,8 +467,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
     let tab_run = StoredValue::new(None);
     let last_number_format = StoredValue::new(None::<(calc_skin::Stamp, &'static str)>);
     let axes = Memo::new(move |_| match session.worksheet_geometry() {
-        Live::Ready(answer) => worksheet_metrics(&answer.body),
-        _ => GridMetrics::default(),
+        Live::Ready(answer) => (worksheet_metrics(&answer.body), answer.body.merges),
+        _ => (GridMetrics::default(), Vec::new()),
     });
     let select_bands = |id, label, chord, rows| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
@@ -497,7 +521,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 if to_edge {
                     refuse_selection(session, "Data-edge navigation in Add to Selection mode");
                 } else {
-                    axes.with_untracked(|layout| add_selection_step(session, anchor, direction, layout, extend));
+                    axes.with_untracked(|(layout, _)| add_selection_step(session, anchor, direction, layout, extend));
                 }
                 return Ok(());
             }
@@ -509,11 +533,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                     [selected] => selected.opposite(anchor),
                     _ => anchor,
                 };
-                let to = axes.with_untracked(|layout| visible_step(from, direction, layout));
+                let to = axes.with_untracked(|(layout, _)| visible_step(from, direction, layout));
                 select_range(session, anchor, to);
             } else {
-                let to = axes.with_untracked(|layout| visible_step(anchor, direction, layout));
-                session.select_cell(to);
+                axes.with_untracked(|(layout, merges)| select_next_cell(session, anchor, direction, layout, merges));
             }
             Ok(())
         })

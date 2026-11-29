@@ -4548,6 +4548,66 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "document.querySelector('[data-cell=B2]').getBoundingClientRect().width === 33 && __dnaProbe().stamp.model === 2"),
         ],
     },
+    Case {
+        name: "Classic arrows traverse a horizontal merged cell as one selection",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C2]", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=C2]"),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='alignment']"),
+            Action::Click("[data-field='align.merge']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the merge is one model edit", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e014}"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e014}"),
+            Action::Wait(Check::Value("name-box", "D2")),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "false")),
+            Action::Keys("grid", "\u{e012}"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e012}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "A2"),
+            Check::Attr("[data-cell=C2]", "aria-selected", "false"),
+            Check::Js("navigation leaves the merge edit revision fixed", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
+        name: "Classic arrows traverse a vertical merged cell as one selection",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B5]", true)),
+            Action::Drag("[data-cell=B4]", "[data-cell=B5]"),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='alignment']"),
+            Action::Click("[data-field='align.merge']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the merge is one model edit", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "\u{e015}"),
+            Action::Wait(Check::Value("name-box", "B4")),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e015}"),
+            Action::Wait(Check::Value("name-box", "B6")),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "false")),
+            Action::Keys("grid", "\u{e013}"),
+            Action::Wait(Check::Value("name-box", "B4")),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e013}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "B3"),
+            Check::Attr("[data-cell=B5]", "aria-selected", "false"),
+            Check::Js("navigation leaves the merge edit revision fixed", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5475,7 +5535,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const AXIS_RESIZE_CANCEL: usize = DIALOGS - 1;
+const MERGED_ARROWS_VERTICAL: usize = DIALOGS - 1;
+const MERGED_ARROWS_HORIZONTAL: usize = MERGED_ARROWS_VERTICAL - 1;
+const AXIS_RESIZE_CANCEL: usize = MERGED_ARROWS_HORIZONTAL - 1;
 const HEADING_ROWS: usize = AXIS_RESIZE_CANCEL - 1;
 const HEADING_COLUMNS: usize = HEADING_ROWS - 1;
 const POINT_HEADINGS: usize = HEADING_COLUMNS - 1;
@@ -6494,6 +6556,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-axis-resize-cancel",
         start: AXIS_RESIZE_CANCEL,
+        end: MERGED_ARROWS_HORIZONTAL,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merged-arrows",
+        start: MERGED_ARROWS_HORIZONTAL,
+        end: MERGED_ARROWS_VERTICAL,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merged-arrows-vertical",
+        start: MERGED_ARROWS_VERTICAL,
         end: DIALOGS,
         core: 1,
         setup: &[],
