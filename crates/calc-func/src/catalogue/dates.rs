@@ -198,6 +198,15 @@ fn workday(
         let mask = weekend(site, a, 2, true)?;
         return serial_out(site, k::workday(start, days, mask, &holidays));
     }
+    if !days.is_finite() {
+        return fail(W::Num);
+    }
+    // Live Excel (16.0.20625, dc-j9k.130, dc-j9k.131): nonnegative zero-day offsets (0 <= days < 1)
+    // return the truncated start without reading holidays; negative fractional offsets still visit
+    // holidays.
+    if days.floor() == 0.0 {
+        return serial_out(site, Ok(start.trunc()));
+    }
     let mask = WeekendMask::saturday_sunday();
     let holidays = holidays(site, a, 2, sv)?;
     serial_out(site, k::workday(start, days, mask, &holidays))

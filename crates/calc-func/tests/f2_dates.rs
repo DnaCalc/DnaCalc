@@ -1428,6 +1428,55 @@ fn workday_intl_1904_system_checks_target_against_1904_origin() {
     error(w(vec![n(1.0), n(-1.0), t("abc")]), Value);
 }
 
+/// Live Excel (16.0.20625, dc-j9k.130, dc-j9k.131): plain WORKDAY returns the truncated start
+/// without reading holidays whenever `0 <= days < 1` (`days.floor() == 0.0`), while negative
+/// fractional offsets and nonzero integer offsets still validate holidays.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn workday_zero_day_bypasses_holidays_and_nonzero_checks_them() {
+    let env = host();
+    let w = |args: Vec<CalcValue>| c(&env, "WORKDAY", args);
+    // dc-j9k.131 representative and ordered-131-WORKDAY controls.
+    for start in [90.0, 90.75] {
+        for days in [0.0, 0.25, 0.999_999_999_999, 0.999_999_999_999_999_9] {
+            for hols in [
+                arr(vec![vec![-10.0], vec![2.0]]),
+                arr(vec![vec![-1e-12], vec![2.0]]),
+                arr(vec![vec![2_958_466.0], vec![2.0]]),
+            ] {
+                exact(w(vec![n(start), n(days), hols]), 90.0);
+            }
+        }
+    }
+    // ordered-130-WORKDAY controls: scalar/array invalid numeric and typed-error holidays bypassed.
+    for (start, expected) in [(60.75, 60.0), (45_000.75, 45_000.0)] {
+        for days in [0.0, 0.25, 0.9999] {
+            for hols in [
+                n(-0.25),
+                arr(vec![vec![-0.25]]),
+                n(2_958_466.0),
+                arr(vec![vec![2_958_466.0]]),
+                e(Ref),
+            ] {
+                exact(w(vec![n(start), n(days), hols]), expected);
+            }
+        }
+    }
+    // Negative fractional offsets still visit holidays.
+    error(w(vec![n(60.75), n(-0.25), n(-0.25)]), Num);
+    error(w(vec![n(60.75), n(-0.25), e(Ref)]), Ref);
+    error(w(vec![n(60.75), n(-0.25), t("bad")]), Value);
+    // dc-j9k.130 representative: negative fractional holiday rejected as #NUM!.
+    error(
+        w(vec![
+            n(f64::from_bits(0x412b918600000000)),
+            n(f64::from_bits(0x4122cf8e00000000)),
+            arr(vec![vec![f64::from_bits(0xbfc9ccc6525c0fc3)]]),
+        ]),
+        Num,
+    );
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn host_facts() {
