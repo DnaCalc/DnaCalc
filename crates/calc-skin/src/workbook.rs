@@ -580,6 +580,12 @@ pub enum ModelChange {
         at: Key,
         text: String,
     },
+    /// Enter one draft across selected cells, relocating formula references from `at`.
+    EnterSelection {
+        at: Key,
+        areas: Vec<Area>,
+        text: String,
+    },
     /// An App input may change a scalar literal only while both binding identities agree.
     EnterBound {
         bound: Bound,

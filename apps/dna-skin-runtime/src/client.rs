@@ -744,23 +744,37 @@ impl Client {
 
     /// Enter: sends the draft through the seam.
     pub fn commit_edit(&mut self) -> Changes {
+        self.commit_draft(false)
+    }
+
+    /// Ctrl+Enter: apply the draft to the worksheet selection in one transaction.
+    pub fn commit_edit_selection(&mut self) -> Changes {
+        self.commit_draft(true)
+    }
+
+    fn commit_draft(&mut self, fill_selection: bool) -> Changes {
         let Some(edit) = self.edit.clone() else {
             return Changes::default();
         };
         if !matches!(self.seam(), Seam::Idle | Seam::Queued) {
             return Changes::default();
         }
+        let change = if fill_selection {
+            let Some(SourceRef::Cells { areas, .. }) = self.selection().map(|selection| &selection.target) else {
+                return self.refuse(Refusal::StaleSelection);
+            };
+            ModelChange::EnterSelection { at: edit.at, areas: areas.clone(), text: edit.text }
+        } else {
+            ModelChange::Enter { at: edit.at, text: edit.text }
+        };
         let batch = Batch {
             id: String::new(),
             workbook: Some(edit.workbook),
             base: Some(edit.base),
             expects: vec![cell_source(edit.at)],
             selection_seq: None,
-            label: None,
-            changes: vec![Change::Model(ModelChange::Enter {
-                at: edit.at,
-                text: edit.text,
-            })],
+            label: fill_selection.then(|| "Enter Selection".into()),
+            changes: vec![Change::Model(change)],
         };
         self.start(batch, Submission::Draft)
     }
@@ -798,7 +812,14 @@ impl Client {
                 ..Changes::default()
             };
         };
-        if submission == Submission::Draft && selection.active != self.edit.as_ref().map(|e| e.at) {
+        let changed_fill_target = matches!(
+            batch.changes.as_slice(),
+            [Change::Model(ModelChange::EnterSelection { areas, .. })]
+                if !matches!(&selection.target, SourceRef::Cells { areas: confirmed, .. } if confirmed == areas)
+        );
+        if submission == Submission::Draft
+            && (selection.active != self.edit.as_ref().map(|e| e.at) || changed_fill_target)
+        {
             self.seam = None;
             let mut changes = self.refuse(Refusal::StaleSelection);
             changes.seam = true;

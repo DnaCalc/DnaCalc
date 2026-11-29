@@ -549,6 +549,34 @@ pub(crate) fn prepare(
                     edits.extend(prepare_entry(&state.session, at, text)?);
                     areas.push(GridArea::cell(at));
                 }
+                ModelChange::EnterSelection { at, areas: selected, text } => {
+                    let at = cell(*at)?;
+                    let targets = selected.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
+                    if targets.iter().any(|area| area.sheet() != at.sheet())
+                        || !targets.iter().any(|area| area.contains(at))
+                    {
+                        return Err(invalid("The selection must contain the draft's cell on the same worksheet"));
+                    }
+                    let entries = state.session.prepare_entries(at, text, &targets).map_err(|error| {
+                        match error {
+                            IntentError::Validation(failure) => Refusal::Validation {
+                                target: SourceRef::Cells { sheet: Sheet::of(at.sheet()), areas: selected.clone() },
+                                reason: failure.to_string(),
+                            },
+                            other => refusal(other),
+                        }
+                    })?;
+                    for entry in &entries {
+                        let at = match entry {
+                            CellEdit::Set { at, .. } => *at,
+                            CellEdit::Clear { area } => area.first(),
+                            _ => return Err(invalid("The selection entry produced an unsupported edit")),
+                        };
+                        rules(&state.session, at)?;
+                    }
+                    edits.extend(entries);
+                    areas.extend(targets);
+                }
                 ModelChange::EnterBound { bound, text } => {
                     let at = crate::query::bound_cell(state, bound)?;
                     edits.extend(prepare_literal(&state.session, at, text)?);

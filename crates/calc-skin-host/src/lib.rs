@@ -333,7 +333,7 @@ impl State {
                 Change::Model(ModelChange::EnterBound { bound, .. }) => {
                     expects.push(batch::source_area(GridArea::cell(query::bound_cell(self, bound)?)));
                 }
-                Change::Model(ModelChange::ClearContents { areas }) => {
+                Change::Model(ModelChange::ClearContents { areas } | ModelChange::EnterSelection { areas, .. }) => {
                     for area in areas {
                         expects.push(batch::source_area(grid_area(*area)?));
                     }

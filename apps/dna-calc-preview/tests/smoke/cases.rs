@@ -3187,6 +3187,38 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Enter commits the formula once", "__dnaProbe().stamp.model === 3"),
         ],
     },
+    Case {
+        name: "Classic Ctrl+Enter fills the selected cells with relocated references in one edit",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "7")),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "5")),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "\u{e008}\u{e015}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Into("formula-bar", "=A1+$A$1"),
+            Action::Keys("formula-bar", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "14")),
+            Action::Wait(Check::Text("[data-cell=B2]", "12")),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Wait(Check::Value("name-box", "B1")),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Wait(Check::Js("the selection was filled in one commit", "__dnaProbe().stamp.model === 3")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B1]", ""),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Text("[data-cell=A1]", "7"),
+            Check::Text("[data-cell=A2]", "5"),
+            Check::Js("one Undo restores the selection contents", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -4115,7 +4147,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const POINT_APPEND: usize = DIALOGS - 1;
+const ENTER_SELECTION: usize = DIALOGS - 1;
+const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
 const ANCHOR_F4: usize = POINT_MOUSE - 2;
 const POINT_F2: usize = ANCHOR_F4 - 1;
@@ -4758,6 +4791,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-append",
         start: POINT_APPEND,
+        end: ENTER_SELECTION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-enter-selection",
+        start: ENTER_SELECTION,
         end: DIALOGS,
         core: 1,
         setup: &[],

@@ -1769,6 +1769,47 @@ fn classic_commit_keys_walk_inside_a_selection_and_wrap() {
     assert_eq!(session.selection().unwrap().target, selection);
 }
 
+/// Native-only: drives Classic's Ctrl+Enter through the workbook host and undo history.
+#[test]
+fn classic_ctrl_enter_rebases_and_fills_disjoint_selection_in_one_edit() {
+    use calc_skin::{Selection, SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    for (row, value) in [(1, "7"), (2, "5")] {
+        session.begin_edit(page.at(row, 1), Some(value.into()));
+        session.commit_edit();
+        page.settle();
+    }
+    let active = page.at(1, 2);
+    let areas = vec![Area(active, page.at(2, 2)), Area(page.at(1, 4), page.at(2, 4))];
+    let target = SourceRef::Cells { sheet: page.sheet, areas };
+    session.select(Selection {
+        seq: 0,
+        target: target.clone(),
+        active: Some(active),
+        grouped: Vec::new(),
+        item: None,
+    });
+    page.settle();
+    session.edit_text("=A1+$A$1".into());
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+Enter", Focus::Editor));
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert_eq!(session.active(), Some(active));
+    assert_eq!(session.selection().unwrap().target, target);
+    assert!(session.edit().is_none());
+    assert_eq!(page.shown(page.at(1, 2)), "14");
+    assert_eq!(page.shown(page.at(2, 2)), "12");
+    assert_eq!(page.shown(page.at(1, 4)), "7");
+    assert_eq!(page.shown(page.at(2, 4)), "7");
+    assert_eq!(page.shown(page.at(2, 3)), "");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    for (row, column) in [(1, 2), (2, 2), (1, 4), (2, 4)] {
+        assert_eq!(page.shown(page.at(row, column)), "");
+    }
+}
+
 /// Native-only: drives the real workbook host through packets.
 #[test]
 fn classic_enter_returns_to_the_start_column_of_a_tab_run() {

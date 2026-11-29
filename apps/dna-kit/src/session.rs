@@ -747,6 +747,10 @@ impl Session {
         self.update(Client::commit_edit);
     }
 
+    pub fn commit_edit_selection(self) {
+        self.update(Client::commit_edit_selection);
+    }
+
     /// Runs a navigation or other follow-up only after the carrier confirms the edit.
     pub fn commit_edit_then(self, after: impl FnOnce() + 'static) {
         if !matches!(self.seam(), Seam::Idle) || self.edit().is_none() {
