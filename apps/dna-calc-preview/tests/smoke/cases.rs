@@ -4293,6 +4293,94 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the entry and replacement are two commits", "__dnaProbe().stamp.model === 2"),
         ],
     },
+    Case {
+        name: "Classic dragging a column divider changes its width in one edit",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North region totals"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North region totals")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}how"),
+            Action::Wait(Check::Rendered("[data-dialog='column-width'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("capture the existing width and pointer displacement", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                const grip = document.querySelector("[data-axis='column'][data-band='2']");
+                const target = document.querySelector('[data-cell=C2]');
+                const middle = node => { const box = node.getBoundingClientRect(); return Math.floor(box.x + box.width / 2); };
+                window.classicResizeDelta = middle(target) - middle(grip);
+                return cell.getBoundingClientRect().width === 33 && window.classicResizeDelta > 10;
+            })()"#)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Drag("[data-axis='column'][data-band='2']", "[data-cell=C2]"),
+            Action::Wait(Check::Js("the column follows the divider displacement", r#"(() => {
+                const width = document.querySelector('[data-cell=B2]').getBoundingClientRect().width;
+                return Math.abs(width - 33 - window.classicResizeDelta) <= 1 && __dnaProbe().stamp.model === 3;
+            })()"#)),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Value("name-box", "C3"),
+            Check::Text("[data-cell=B2]", "North region totals"),
+            Check::Js("Undo restores the width in one edit",
+                "document.querySelector('[data-cell=B2]').getBoundingClientRect().width === 33 && __dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
+        name: "Classic dragging a row divider fits both lines at the chosen height",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hoh"),
+            Action::Wait(Check::Rendered("[data-dialog='row-height'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "16"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the row height is authored", "__dnaProbe().stamp.model === 1")),
+            Action::Keys("grid", "North"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North")),
+            Action::Keys("[data-cell=B2] textarea", "\u{e00a}\u{e007}\u{e000}"),
+            Action::Wait(Check::Value("[data-cell=B2] textarea", "North\n")),
+            Action::Keys("[data-cell=B2] textarea", "South\u{e007}"),
+            Action::Wait(Check::Js("the entry is committed", "__dnaProbe().stamp.model === 2")),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Wait(Check::Js("capture the row height and pointer displacement", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                const text = cell.querySelector('.dna-wrapped-text');
+                const grip = document.querySelector("[data-axis='row'][data-band='2']");
+                const target = document.querySelector('[data-cell=C5]');
+                const middle = node => { const box = node.getBoundingClientRect(); return Math.floor(box.y + box.height / 2); };
+                window.classicRowResize = {
+                    height: cell.getBoundingClientRect().height,
+                    delta: middle(target) - middle(grip),
+                };
+                return !!text && text.scrollHeight > text.clientHeight && window.classicRowResize.delta > 20;
+            })()"#)),
+            Action::Drag("[data-axis='row'][data-band='2']", "[data-cell=C5]"),
+            Action::Wait(Check::Js("the row follows the divider displacement", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                const text = cell.querySelector('.dna-wrapped-text');
+                const expected = window.classicRowResize.height + window.classicRowResize.delta;
+                return Math.abs(cell.getBoundingClientRect().height - expected) <= 1
+                    && text.scrollHeight <= text.clientHeight && __dnaProbe().stamp.model === 3;
+            })()"#)),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Value("name-box", "C3"),
+            Check::Js("Undo restores the row height and keeps the two lines", r#"(() => {
+                const cell = document.querySelector('[data-cell=B2]');
+                const text = cell.querySelector('.dna-wrapped-text');
+                return cell.getBoundingClientRect().height === window.classicRowResize.height
+                    && text.scrollHeight > text.clientHeight && text.textContent === 'North\nSouth'
+                    && __dnaProbe().stamp.model === 4;
+            })()"#),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -5220,7 +5308,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const SELECT_EDITOR_TEXT: usize = DIALOGS - 1;
+const ROW_RESIZE: usize = DIALOGS - 1;
+const AXIS_RESIZE: usize = ROW_RESIZE - 1;
+const SELECT_EDITOR_TEXT: usize = AXIS_RESIZE - 1;
 const CURRENT_TABLE: usize = SELECT_EDITOR_TEXT - 1;
 const CURRENT_REGION: usize = CURRENT_TABLE - 1;
 const AUTOFIT_ROW_DIVIDER: usize = CURRENT_REGION - 1;
@@ -6167,6 +6257,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-select-editor-text",
         start: SELECT_EDITOR_TEXT,
+        end: AXIS_RESIZE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-axis-resize",
+        start: AXIS_RESIZE,
+        end: ROW_RESIZE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-axis-resize-row",
+        start: ROW_RESIZE,
         end: DIALOGS,
         core: 1,
         setup: &[],

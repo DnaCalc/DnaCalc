@@ -18,6 +18,7 @@ use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
 mod autofit;
+mod axis_resize;
 mod trace;
 
 const PAGE_ROWS: u32 = 36;
@@ -72,6 +73,10 @@ fn worksheet_metrics(geometry: &WorksheetGeometry) -> GridMetrics {
         default_digit_px: Some(geometry.default_digit_px),
         ..Default::default()
     }))
+}
+
+fn column_display_scale(show_formulas: bool) -> f64 {
+    if show_formulas { 2.0 } else { 1.0 }
 }
 
 /// One coordinate step from `at`, staying on the sheet.
@@ -858,6 +863,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         visibility("grid.unhide-columns", "Unhide Columns", &["Ctrl+Shift+)"], false, false),
         autofit("grid.autofit-columns", "AutoFit Column Width", false),
         autofit("grid.autofit-rows", "AutoFit Row Height", true),
+        ViewCommand::new(view, "grid.resize-axis", "Resize a worksheet row or column", &[], move |invocation| {
+            axis_resize::commit(session, invocation)
+        })
+        .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.toggle-gridlines", "Toggle Gridlines", &[], move |_| {
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
                 return Err("No worksheet is selected.".into());
@@ -1061,6 +1070,11 @@ fn autofit_divider(session: Session, rows: bool, index: u32) -> impl IntoView {
     view! {
         <span class="dna-axis-divider" data-axis=axis data-band=index
             aria-hidden="true"
+            on:pointerdown=move |event| axis_resize::begin(session, event, rows, index)
+            on:pointermove=move |event| axis_resize::update(session, event)
+            on:pointerup=move |event| axis_resize::finish(session, event)
+            on:pointercancel=move |event| axis_resize::cancel(session, event)
+            on:lostpointercapture=move |event| axis_resize::cancel(session, event)
             on:dblclick=move |event: leptos::ev::MouseEvent| {
                 if event.button() != 0 { return; }
                 event.stop_propagation();
@@ -1193,7 +1207,7 @@ fn worksheet(
                 let show_formulas = geometry.as_ref().is_some_and(|g| g.show_formulas);
                 let layout = geometry.as_ref().map(|g| worksheet_metrics(g).scaled(f64::from(g.zoom) / 100.))
                     .unwrap_or_default();
-                let column_scale = if show_formulas { 2.0 } else { 1.0 };
+                let column_scale = column_display_scale(show_formulas);
                 let column_width = |column| layout.width(column) * column_scale;
                 let cells: BTreeMap<_, _> = window.cells.iter().map(|cell| (cell.at, cell)).collect();
                 let columns: Vec<_> = column_bands.into_iter().flat_map(|(a, b)| a..=b)
@@ -1449,6 +1463,7 @@ fn worksheet(
             }}
             {editable.then(|| trace::layer(session, content, page))}
             </div>
+            {editable.then(|| axis_resize::tooltip(session))}
         </div>
     }
 }

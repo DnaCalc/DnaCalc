@@ -87,7 +87,7 @@ pub(crate) fn fit(
     Ok(())
 }
 
-fn divider_area(sheet: calc_skin::grid::Sheet, areas: &[Area], rows: bool, index: u32) -> Area {
+pub(crate) fn divider_area(sheet: calc_skin::grid::Sheet, areas: &[Area], rows: bool, index: u32) -> Area {
     let (mut first, mut last) = (index, index);
     if let [Area(start, end)] = areas {
         let (start, end, whole) = if rows {

@@ -195,6 +195,16 @@
     block-size: 5px;
     cursor: row-resize;
 }
+.dna-axis-resize-tooltip {
+    position: fixed;
+    z-index: 5;
+    pointer-events: none;
+    padding: var(--dna-gap-1) var(--dna-gap-2);
+    border: 1px solid var(--dna-line);
+    background: var(--dna-paper);
+    color: var(--dna-ink);
+    white-space: nowrap;
+}
 .dna-sheet thead { position: sticky; top: 0; z-index: 1; }
 .dna-sheet tbody th { position: sticky; inset-inline-start: 0; }
 .dna-sheet-paned :is(.dna-frozen-row, .dna-frozen-column) { position: sticky; z-index: 1; }
