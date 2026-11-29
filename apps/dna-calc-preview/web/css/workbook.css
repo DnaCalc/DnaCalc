@@ -176,6 +176,20 @@
     background: color-mix(in srgb, var(--dna-accent-ink) 12%, var(--dna-sheet-cell-fill, var(--dna-paper)));
 }
 .dna-sheet .dna-active { outline: 2px solid var(--dna-accent-ink); outline-offset: -2px; }
+.dna-sheet td:has(> .dna-inline-editor) { overflow: visible; z-index: 2; }
+.dna-sheet td:has(> .dna-inline-editor):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
+.dna-inline-editor {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    min-inline-size: max(100%, 18ch);
+}
+.dna-inline-editor .oc-editor { min-height: 0; border-radius: 0; font: inherit; }
+.dna-inline-editor :is(.oc-editor pre, .oc-editor textarea, .oc-mirror) {
+    min-height: 0;
+    padding: 0 var(--dna-gap-1);
+}
+.dna-inline-editor textarea { resize: none; }
 .dna-sheet .dna-number { text-align: end; }
 .dna-sheet .dna-error { color: var(--dna-red-ink); }
 .dna-sheet[data-provenance-tints="true"] [data-provenance="literal"] {

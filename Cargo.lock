@@ -1579,6 +1579,7 @@ name = "dna-grid"
 version = "0.1.0"
 dependencies = [
  "calc-skin",
+ "dna-formula-ui",
  "dna-kit",
  "leptos",
  "serde_json",

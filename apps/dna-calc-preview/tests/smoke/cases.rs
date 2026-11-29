@@ -3010,6 +3010,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("scrolling is view-only", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic F2 edits the existing formula inside its cell",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=21*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=21*2")),
+            Action::Wait(Check::Js("the in-cell formula field has focus and the caret is at the end", "document.activeElement.matches('[data-cell=B2] [data-dna-editor] textarea') && document.activeElement.selectionStart === document.activeElement.value.length")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=20*3"),
+            Action::Wait(Check::Value("formula-bar", "=20*3")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=21*2")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=20*3"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Absent("[data-cell=B2] [data-dna-editor] textarea"),
+            Check::Text("[data-cell=B2]", "60"),
+            Check::Value("name-box", "B3"),
+            Check::Js("the initial entry and last edit are the only model changes", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
     // Classic's dialogs on the one dialog frame (lane m3d). They follow every other case, so a
     // new case in the suite above does not move them; DIALOG_CASES counts them.
     Case {
@@ -3938,7 +3966,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const REVEAL_ACTIVE: usize = DIALOGS - 1;
+const INLINE_F2: usize = DIALOGS - 1;
+const REVEAL_ACTIVE: usize = INLINE_F2 - 1;
 const CORNER_CYCLE: usize = REVEAL_ACTIVE - 1;
 const ADD_SELECTION: usize = CORNER_CYCLE - 2;
 const BEFORE_EXTENSIONS: usize = ADD_SELECTION - 1;
@@ -4534,6 +4563,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-reveal-active",
         start: REVEAL_ACTIVE,
+        end: INLINE_F2,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-inline-f2",
+        start: INLINE_F2,
         end: DIALOGS,
         core: 1,
         setup: &[],

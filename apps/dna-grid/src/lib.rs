@@ -11,6 +11,7 @@ use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, Change, FillDirection, FreezeBand, Interest, ModelChange,
     Operation, Provenance, RawValue, Refusal, Selection, SheetBoundary, SourceRef, Target, address, query,
 };
+use dna_formula_ui::formula_field::{FormulaAssist, TextBinding};
 use dna_kit::{InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
@@ -661,6 +662,21 @@ pub fn picker(session: Session) -> impl IntoView {
     worksheet(session, false, || false)
 }
 
+#[component]
+fn InlineCellEditor(session: Session) -> impl IntoView {
+    let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
+        session.edit_text(text);
+    });
+    let assist = FormulaAssist::new(text);
+    view! {
+        <div class="dna-inline-editor" data-dna-editor="true"
+            on:click=|event| event.stop_propagation()
+            on:dblclick=|event| event.stop_propagation()>
+            {assist.anchored_field(Signal::derive(Vec::new), None, 1, "")}
+        </div>
+    }.into_any()
+}
+
 fn worksheet(
     session: Session,
     editable: bool,
@@ -673,6 +689,11 @@ fn worksheet(
     let cells = session.following::<query::Cells>();
     let geometry = session.following::<query::Geometry>();
     let selected = Memo::new(move |_| selected_areas(session));
+    let inline_edit = Memo::new(move |_| {
+        editable.then(|| session.edit()).flatten()
+            .filter(|draft| draft.mode == InputMode::Edit)
+            .map(|draft| draft.at)
+    });
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
     let scroll = session.local::<ViewportScroll>();
@@ -938,7 +959,12 @@ fn worksheet(
                                         session.begin_edit(key, None);
                                     }
                                 }
-                            >{text}</td>
+                            >
+                                {text}
+                                {move || (inline_edit.get() == Some(key)).then(|| {
+                                    view! { <InlineCellEditor session=session/> }.into_any()
+                                })}
+                            </td>
                         }
                     }).collect_view();
                     view! { <tr aria-rowindex=row style:height=row_height>
