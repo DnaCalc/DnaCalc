@@ -587,6 +587,7 @@ struct Local {
 struct CopiedCells {
     workbook: WorkbookId,
     id: u64,
+    areas: Vec<GridArea>,
     snapshot: CopySnapshot,
 }
 
@@ -1134,23 +1135,28 @@ impl WorkbookPort for Connection {
                 };
                 SkinIntent::Command(calc_host::WorkbookCommand::FreezePanes { sheet, rows, columns })
             }
-            Operation::CopyCells { workbook, copy, from } => {
+            operation @ (Operation::CopyCells { .. } | Operation::CopyAreas { .. }) => {
+                let (workbook, copy, from) = match operation {
+                    Operation::CopyCells { workbook, copy, from } => (workbook, copy, vec![from]),
+                    Operation::CopyAreas { workbook, copy, from } => (workbook, copy, from),
+                    _ => unreachable!("only clipboard capture enters this arm"),
+                };
                 if workbook != before.workbook {
                     return Err(Refusal::StaleSelection);
                 }
-                let from = grid_area(from)?;
+                let areas = from.into_iter().map(grid_area).collect::<Result<Vec<_>, _>>()?;
                 let mut local = self.local.borrow_mut();
                 if let Some(previous) = local.copied.as_ref().filter(|c| c.workbook == workbook) {
-                    if copy == previous.id && from == previous.snapshot.area() {
+                    if copy == previous.id && areas == previous.areas {
                         return Ok(before);
                     }
                     if copy <= previous.id {
                         return Err(invalid("The clipboard request has expired."));
                     }
                 }
-                let snapshot = CopySnapshot::capture(state.session.host(), from)
+                let snapshot = CopySnapshot::capture_areas(state.session.host(), &areas)
                     .map_err(|error| Refusal::Excel { reason: error.to_string() })?;
-                local.copied = Some(CopiedCells { workbook, id: copy, snapshot });
+                local.copied = Some(CopiedCells { workbook, id: copy, areas, snapshot });
                 return Ok(before);
             }
         };

@@ -7,9 +7,10 @@ use crate::{Live, Session, ViewCommand};
 use calc_skin::grid::{Area, Key};
 use calc_skin::{
     Batch, ModelChange, Operation, PasteArithmetic, PasteContents, PastePart, Refusal, Revision,
-    SourceRef, ViewId, WorkbookId,
+    ViewId, WorkbookId,
 };
 use leptos::prelude::*;
+use std::sync::Arc;
 
 pub const OPEN: &str = "classic.paste-special";
 pub const SELECT_VALUES: &str = "classic.select-paste-special-values";
@@ -43,11 +44,11 @@ impl Destination {
 #[derive(Clone, Copy, Default)]
 struct Clipboard(RwSignal<ClipboardState>);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct CopySource {
     workbook: WorkbookId,
     id: u64,
-    area: Area,
+    areas: Arc<[Area]>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -58,7 +59,7 @@ struct CutSource {
     area: Area,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 struct ClipboardState {
     sequence: u64,
     last_cut: u64,
@@ -83,7 +84,7 @@ impl Clipboard {
             return Err("Paste the cut cells or press Esc before using Paste Special.".into());
         }
         self.0.with_untracked(|state| {
-            [state.pending, state.copied].into_iter().flatten()
+            [state.pending.as_ref(), state.copied.as_ref()].into_iter().flatten()
                 .find(|copy| copy.workbook == workbook).map(|copy| copy.id)
         })
             .ok_or_else(|| "Copy worksheet cells before pasting.".into())
@@ -98,27 +99,32 @@ impl Clipboard {
         Ok(Destination { target, copy })
     }
 
-    fn copy(self, session: Session, workbook: WorkbookId, area: Area) -> Result<(), String> {
+    fn copy(self, session: Session) -> Result<(), String> {
+        let Target { workbook, areas, .. } = Target::selection(session)?;
         let id = self.next_id()?;
-        let copy = CopySource { workbook, id, area };
+        let copy = CopySource { workbook, id, areas: Arc::from(areas.as_slice()) };
+        let operation = match areas.as_slice() {
+            [from] => Operation::CopyCells { workbook, copy: id, from: *from },
+            _ => Operation::CopyAreas { workbook, copy: id, from: areas },
+        };
         self.0.update(|state| {
             state.sequence = id;
-            state.pending = Some(copy);
-            state.outline = Some(copy);
+            state.pending = Some(copy.clone());
+            state.outline = Some(copy.clone());
             state.cut = None;
         });
         session.operate_then(
-            Operation::CopyCells { workbook, copy: id, from: area },
+            operation,
             Some("Copied worksheet cells.".into()),
             move |result| self.0.update(|state| {
                 let accepted = result.is_ok_and(|stamp| stamp.workbook == workbook);
-                if accepted && id > state.last_cut && state.copied.is_none_or(|older| older.id < id) {
-                    state.copied = Some(copy);
+                if accepted && id > state.last_cut && state.copied.as_ref().is_none_or(|older| older.id < id) {
+                    state.copied = Some(copy.clone());
                 }
-                if state.pending == Some(copy) {
+                if state.pending.as_ref() == Some(&copy) {
                     state.pending = None;
                 }
-                if !accepted && state.outline == Some(copy) {
+                if !accepted && state.outline.as_ref() == Some(&copy) {
                     state.outline = None;
                 }
             }),
@@ -191,14 +197,15 @@ impl Clipboard {
 }
 
 /// The outline around the cut range or the last accepted copy range.
-pub fn clipboard_outline(session: Session) -> Option<Area> {
+pub fn clipboard_outline(session: Session) -> Option<Arc<[Area]>> {
     let stamp = session.stamp()?;
     session.local::<Clipboard>().0.with(|state| {
         if let Some(cut) = state.cut.filter(|cut| cut.workbook == stamp.workbook && cut.revision == stamp.model) {
-            return Some(cut.area);
+            return Some(Arc::from([cut.area]));
         }
-        let outline = state.outline?;
-        (outline.workbook == stamp.workbook && state.copied == Some(outline)).then_some(outline.area)
+        let outline = state.outline.as_ref()?;
+        (outline.workbook == stamp.workbook && state.copied.as_ref() == Some(outline))
+            .then(|| Arc::clone(&outline.areas))
     })
 }
 
@@ -217,7 +224,7 @@ pub fn cancel_clipboard(session: Session) -> bool {
             state.cut = None;
             return true;
         }
-        if workbook.is_some_and(|book| state.outline.is_some_and(|copy| copy.workbook == book)) {
+        if workbook.is_some_and(|book| state.outline.as_ref().is_some_and(|copy| copy.workbook == book)) {
             state.outline = None;
             true
         } else {
@@ -233,7 +240,7 @@ pub fn paste_once(session: Session) -> Result<bool, String> {
         return Ok(true);
     }
     let Some(workbook) = session.stamp().map(|stamp| stamp.workbook) else { return Ok(false) };
-    let Some(outline) = clipboard.0.with_untracked(|state| state.outline)
+    let Some(outline) = clipboard.0.with_untracked(|state| state.outline.clone())
         .filter(|copy| copy.workbook == workbook)
     else {
         return Ok(false);
@@ -241,7 +248,7 @@ pub fn paste_once(session: Session) -> Result<bool, String> {
     let to = clipboard.destination(session)?;
     session.submit_then(to.batch("Paste", PASTE_ALL), move || {
         clipboard.0.update(|state| {
-            if state.outline == Some(outline) {
+            if state.outline.as_ref() == Some(&outline) {
                 state.outline = None;
             }
         });
@@ -258,16 +265,6 @@ fn paste_batch(target: &Target, copy: u64, label: &str, contents: PasteContents)
             contents,
         },
     )
-}
-
-fn single_range(session: Session) -> Result<Area, String> {
-    if let Some(selection) = session.selection()
-        && let SourceRef::Cells { areas, .. } = selection.target
-        && let [area] = areas.as_slice()
-    {
-        return Ok(*area);
-    }
-    Err("Select one rectangular range of worksheet cells.".into())
 }
 
 pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 12] {
@@ -304,14 +301,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 12] {
             "classic.copy-cells",
             "Copy cells",
             &["Ctrl+C"],
-            move |_| {
-                let workbook = session
-                    .stamp()
-                    .ok_or("The workbook is unavailable.")?
-                    .workbook;
-                let from = single_range(session)?;
-                clipboard.copy(session, workbook, from)
-            },
+            move |_| clipboard.copy(session),
         )
         .when("mode:ready"),
         ViewCommand::new(view, "classic.cut-cells", "Cut cells", &["Ctrl+X"], move |_| {

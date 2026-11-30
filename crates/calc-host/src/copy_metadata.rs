@@ -1,4 +1,5 @@
 //! Clipboard metadata follows the same authored batch and formula transforms as cell content.
+use crate::copy::CopyShape;
 use crate::{CellEdit, CopyRefusal, HostState, PasteMode};
 use calc_doc_model::{
     ConditionalRuleSource, FormulaText, ModelRoot, ReviewNote, ReviewSource, Validation,
@@ -130,13 +131,14 @@ fn map_area(a: GridArea, from: GridArea, tile: CellKey, transpose: bool) -> Grid
 }
 fn copied_areas(
     source: &[GridArea],
-    from: GridArea,
+    shape: &CopyShape,
     to: GridArea,
     transpose: bool,
 ) -> Result<Vec<GridArea>, CopyRefusal> {
+    let from = shape.compact();
     let mut clipped = source
         .iter()
-        .filter_map(|a| a.intersection(from))
+        .filter_map(|area| shape.project(*area))
         .collect::<Vec<_>>();
     clipped.sort_by_key(|a| {
         (
@@ -245,17 +247,18 @@ fn valid_texts(
 pub(crate) fn append(
     host: &HostState,
     source: &Arc<ModelRoot>,
-    from: GridArea,
+    shape: &CopyShape,
     to: GridArea,
     mode: PasteMode,
     cut: bool,
     transpose: bool,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), CopyRefusal> {
+    let from = shape.bounds;
     let merging = mode == PasteMode::AllMergingConditionalFormats;
     let mode = mode.base();
     if matches!(mode, PasteMode::Values | PasteMode::Formulas)
-        || (from == to && source.revision() == host.model().revision())
+        || (!shape.is_packed() && from == to && source.revision() == host.model().revision())
     {
         return Ok(());
     }
@@ -398,7 +401,7 @@ pub(crate) fn append(
         .iter()
         .filter(|_| cf_on)
     {
-        let target = copied_areas(&original.areas, from, to, transpose)?;
+        let target = copied_areas(&original.areas, shape, to, transpose)?;
         if target.is_empty() {
             continue;
         }
@@ -479,7 +482,7 @@ pub(crate) fn append(
     if dv_on {
         for original in source.definitions().validations(from.sheet()) {
             let source_areas = areas(original, from.sheet());
-            let target = copied_areas(&source_areas, from, to, transpose)?;
+            let target = copied_areas(&source_areas, shape, to, transpose)?;
             if target.is_empty() {
                 continue;
             }
@@ -516,7 +519,7 @@ pub(crate) fn append(
         }
     }
     if matches!(mode, PasteMode::All | PasteMode::Comments) {
-        append_notes(host, source, from, to, cut, transpose, edits)?;
+        append_notes(host, source, shape, to, cut, transpose, edits)?;
     }
     for (sheet, mut rules) in cf {
         if rules.len() > 1024 {
@@ -564,12 +567,13 @@ pub(crate) fn append(
 fn append_notes(
     host: &HostState,
     source: &ModelRoot,
-    from: GridArea,
+    shape: &CopyShape,
     to: GridArea,
     cut: bool,
     transpose: bool,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), CopyRefusal> {
+    let from = shape.bounds;
     let mut all: BTreeMap<_, _> = host
         .model()
         .sheets()
@@ -591,7 +595,7 @@ fn append_notes(
         .definitions()
         .review_notes(from.sheet())
         .iter()
-        .filter(|n| from.contains(n.at))
+        .filter_map(|note| shape.project(GridArea::cell(note.at)).map(|area| (note, area.first())))
         .collect::<Vec<_>>();
     let mut used: BTreeSet<String> = host
         .loaded()
@@ -639,16 +643,13 @@ fn append_notes(
         )
         .map_err(|_| refusal("The target review part cannot be edited"))
     };
-    let (rows, cols) = if transpose {
-        (from.column_count(), from.row_count())
-    } else {
-        (from.row_count(), from.column_count())
-    };
+    let (height, width) = shape.size();
+    let (rows, cols) = if transpose { (width, height) } else { (height, width) };
     for row in (to.first().row()..=to.last().row()).step_by(rows as usize) {
         for col in (to.first().column()..=to.last().column()).step_by(cols as usize) {
             let tile = CellKey::new(to.sheet(), row, col).unwrap();
             let mut ids = BTreeMap::new();
-            for note in &source_notes {
+            for (note, _) in &source_notes {
                 if let Some(ReviewSource::Thread { id, .. }) = &note.source {
                     ids.insert(
                         id.to_ascii_lowercase(),
@@ -656,19 +657,14 @@ fn append_notes(
                     );
                 }
             }
-            for original in &source_notes {
-                let target_row = row
-                    + if transpose {
-                        original.at.column() - from.first().column()
-                    } else {
-                        original.at.row() - from.first().row()
-                    };
-                let target_col = col
-                    + if transpose {
-                        original.at.row() - from.first().row()
-                    } else {
-                        original.at.column() - from.first().column()
-                    };
+            for (original, compact) in &source_notes {
+                let row_offset = compact.row() - from.first().row();
+                let column_offset = compact.column() - from.first().column();
+                let (target_row, target_col) = if transpose {
+                    (row + column_offset, col + row_offset)
+                } else {
+                    (row + row_offset, col + column_offset)
+                };
                 if target_row > to.last().row() || target_col > to.last().column() {
                     continue;
                 }
