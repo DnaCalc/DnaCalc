@@ -38,8 +38,9 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 11] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 12] = [
     ("Budget", budget),
+    ("ClassicTable", classic_table),
     ("Sales", sales),
     ("SalesNotebook", sales_notebook),
     ("SalesBlocked", sales_blocked),
@@ -176,6 +177,43 @@ impl Fixture {
 
 fn excel_text(text: &str) -> ExcelText {
     ExcelText::from_utf16_code_units(text.encode_utf16().collect())
+}
+
+fn classic_table() -> BuildResult {
+    let mut w = Fixture::new(&["Src"])?;
+    let headers = ["Region", "Product", "Amount", "Units"];
+    for (column, title) in headers.iter().enumerate() {
+        w.text(0, 2, column as u32 + 2, title);
+    }
+    let regions = ["Harbor", "Hill", "Valley"];
+    let products = ["Birch", "Maple", "Cedar", "Oak"];
+    for row in 3..=14 {
+        let index = (row - 3) as usize;
+        w.text(0, row, 2, regions[index % regions.len()]);
+        w.text(0, row, 3, products[index % products.len()]);
+        w.number(0, row, 4, f64::from(row * 10));
+        w.number(0, row, 5, f64::from(row - 2));
+    }
+    let first = w.at(0, 2, 2);
+    w.edits.push(WorkbookOp::SetTables(vec![Table {
+        id: 1,
+        style: TableStyle::default(),
+        filter: None,
+        totals_functions: Vec::new(),
+        totals_labels: Vec::new(),
+        opaque: false,
+        axis_opaque: false,
+        column_formulas: Vec::new(),
+        name: "EntryTable".into(),
+        display_name: "EntryTable".into(),
+        part: "xl/tables/table1.xml".into(),
+        sheet: first.sheet(),
+        area: GridArea::new(first, w.at(0, 14, 5))?,
+        header_rows: 1,
+        totals_rows: 0,
+        columns: headers.into_iter().map(str::to_owned).collect(),
+    }]));
+    w.finish()
 }
 
 fn budget() -> BuildResult {
