@@ -3053,9 +3053,10 @@ fn maximum_length_formulas() {
         ),
         (
             "intersection chain",
-            format!("=1{}", " 1".repeat(4095)),
-            4096,
-            0,
+            // References, not constants: entry refuses an intersection of constants (dc-ctfy6).
+            format!("=A1{}  ", " A1".repeat(2729)),
+            2730,
+            2730,
             "compiled",
         ),
         (
