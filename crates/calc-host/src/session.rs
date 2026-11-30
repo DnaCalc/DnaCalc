@@ -1404,12 +1404,12 @@ impl HostSession {
             }
             SkinIntent::EnterCell { at, text } => self
                 .prepare_cell_entry(at, &text)
-                .and_then(|edits| self.enter(edits, &mut receipt)),
+                .and_then(|edits| self.edit(edits, &mut receipt)),
             SkinIntent::EnterCellAndLayout { at, text, layout } => self
                 .prepare_entries(at, &text, &[GridArea::cell(at)])
                 .and_then(|mut edits| {
                     edits.extend(layout.into_iter().map(CellEdit::Layout));
-                    self.enter(edits, &mut receipt)
+                    self.edit(edits, &mut receipt)
                 }),
             SkinIntent::EnterEntries { entries } => {
                 let mut edits = Ok(Vec::new());
@@ -1426,12 +1426,12 @@ impl HostSession {
                         }
                     }
                 }
-                edits.and_then(|edits| self.enter(edits, &mut receipt))
+                edits.and_then(|edits| self.edit(edits, &mut receipt))
             }
             SkinIntent::EnterSelection { text } => match self.selection.active {
                 Some(at) => self
                     .prepare_entries(at, &text, &self.selection.areas)
-                    .and_then(|edits| self.enter(edits, &mut receipt)),
+                    .and_then(|edits| self.edit(edits, &mut receipt)),
                 None => Err(IntentError::EmptySelection),
             },
             SkinIntent::Edit { edits } => match history {
@@ -2076,55 +2076,6 @@ impl HostSession {
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         self.edit_coordinates(edits, None, None, receipt)
-    }
-
-    /// A cell entry. Under Manual calculation Excel calculates each formula as it is entered,
-    /// from the values its precedents hold at that moment (stale ones included), and nothing
-    /// that depends on it (Excel 16.0.20625.20108, engine cases manual-entry, manual-range-ops;
-    /// dc-hpng4). The entered cells are calculated row by row, each to its end.
-    fn enter(
-        &mut self,
-        edits: Vec<CellEdit>,
-        receipt: &mut IntentReceipt,
-    ) -> Result<(), IntentError> {
-        let mut entered: Vec<CellKey> = edits
-            .iter()
-            .filter_map(|edit| match edit {
-                CellEdit::Set {
-                    at,
-                    input: calc_doc_model::CellInput::Formula(_),
-                } => Some(*at),
-                CellEdit::SetArray { array, .. } => Some(array.area().first()),
-                _ => None,
-            })
-            .collect();
-        self.edit(edits, receipt)?;
-        if self.host.calc_mode() != CalcMode::Manual || entered.is_empty() {
-            return Ok(());
-        }
-        entered.sort();
-        entered.dedup();
-        for at in entered {
-            let budget = self.recalc_budget;
-            self.recalc_budget = WorkBudget::UNLIMITED;
-            let requested = self.request_calculation(
-                calc_engine::CalcScope::Range(vec![GridArea::cell(at)]),
-                calc_engine::EvalSelection::FormulaEntry,
-                false,
-                receipt,
-            );
-            while requested.is_ok()
-                && self.host.work.is_some()
-                && !matches!(
-                    receipt.recalc,
-                    Some(HostProgress::Waiting { .. } | HostProgress::Failed(_) | HostProgress::Cancelled)
-                )
-            {
-                self.recalculate(receipt);
-            }
-            self.recalc_budget = budget;
-        }
-        Ok(())
     }
 
     fn edit_coordinates(
