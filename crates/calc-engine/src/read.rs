@@ -1843,6 +1843,21 @@ impl ReferenceReader for WorkbookReader<'_> {
 
     fn read_fact(&mut self, _fact: calc_fml::FactRead) {}
 
+    /// Whether the workbook holds a cell, constant or formula, in these rows of `sheet` (dc-nvvb9:
+    /// COUNTBLANK's 16-row blocks). It reads no value and records no dependency, as Excel's own
+    /// count comes from its sheet storage, not from the formula's references.
+    fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
+        if self.external_sheet(sheet).is_some() {
+            return None;
+        }
+        let area = GridArea::new(
+            CellKey::new(sheet, first_row, 1).ok()?,
+            CellKey::new(sheet, last_row, calc_value::MAX_COLUMNS).ok()?,
+        )
+        .ok()?;
+        Some(self.view.inputs.cells(area)?.next().is_some())
+    }
+
     fn read_cell(
         &mut self,
         request: calc_fml::ReadRequest,
