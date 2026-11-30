@@ -240,7 +240,13 @@ fn binom_exponent_checked(x: f64, n: f64, p: f64, q: f64) -> R {
     let d1 = deviance_checked(x, excel_x87_mul(n, p))?;
     let lc = excel_x87_sub(lc, d1);
     let lc = excel_x87_sub(lc, stirling_error(n - x));
-    let d2 = deviance_checked(n - x, excel_x87_mul(n, q))?;
+    // Excel 16.0.20625 (fc5, dc-j9k.659): the second call answers #NUM!, not #DIV/0!, once `n - x`
+    // reaches half of DBL_MAX (0x7fdfffffffffffff; one ULP below it is still #DIV/0!). The first
+    // call keeps #DIV/0! at that size.
+    let d2 = match deviance_checked(n - x, excel_x87_mul(n, q)) {
+        Err(WorksheetErrorCode::Div0) if n - x >= f64::MAX / 2.0 => return Err(NUM),
+        other => other?,
+    };
     let lc = excel_x87_sub(lc, d2);
     if lc.is_finite() {
         Ok(lc)

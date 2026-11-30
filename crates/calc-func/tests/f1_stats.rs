@@ -8367,6 +8367,30 @@ fn dc_j9k_571_572_beta_dist_deviance_div0_and_num_overflow() {
     error(beta(1e-7, 5.73e307, 5.73e307, false), Num);
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.655/.659-.661): the second deviance call of the beta
+/// density (`n - k` = the second shape `b`, against `n * y`) answers #NUM!, not #DIV/0!, from
+/// `b = 0x7fdfffffffffffff` (half of DBL_MAX) upward; one ULP below, the series sum's overflow is
+/// still #DIV/0!. The first call (the first shape) keeps #DIV/0! at the same size.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_659_beta_second_shape_half_of_dbl_max_is_num_not_div0() {
+    let b = f64::from_bits;
+    let unit = 2.0_f64.powi(1021);
+    let cdf = |x: f64, a: f64, bb: f64| call("BETADIST", vec![n(x), n(a), n(bb)]);
+    let pdf = |x: f64, a: f64, bb: f64| call("BETA.DIST", vec![n(x), n(a), n(bb), f1_support::b(false)]);
+    for x in [0.3, 0.3226] {
+        error(cdf(x, 2.5 * unit, b(0x7fdf_ffff_ffff_fffe)), Div0);
+        error(cdf(x, 2.5 * unit, b(0x7fdf_ffff_ffff_ffff)), Num);
+        error(cdf(x, 2.5 * unit, b(0x7fe0_0000_0000_0000)), Num);
+    }
+    error(pdf(0.3, 2.5 * unit, b(0x7fdf_ffff_ffff_fffe)), Div0);
+    error(pdf(0.3, 2.5 * unit, b(0x7fdf_ffff_ffff_ffff)), Num);
+    // The first shape at the same size stays #DIV/0! (live Excel).
+    error(pdf(0.7, b(0x7fdf_ffff_ffff_ffff), 2.5 * unit), Div0);
+    // dc-j9k.659 sweep representative.
+    error(cdf(b(0x3fd4_99df_588b_2726), b(0x7fd4_0d3a_3bc9_1779), b(0x7fe0_daed_8476_88c6)), Num);
+}
+
 /// Excel 20527 (dc-j9k.309, .354): a significance of 309 or more places is #DIV/0! (10^309
 /// overflows) in PERCENTRANK, PERCENTRANK.INC and PERCENTRANK.EXC, after the out-of-range
 /// (#N/A) and the single-member checks; 308 places still answer.
