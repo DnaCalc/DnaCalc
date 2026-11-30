@@ -312,6 +312,7 @@ dependencies = [
  "calc-fml",
  "calc-func",
  "calc-vba",
+ "calcvba-ovba",
  "encoding_rs",
  "miniz_oxide 0.8.9",
  "quick-xml",
@@ -827,6 +828,15 @@ dependencies = [
  "codepage",
  "encoding_rs",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "calcvba-ovba"
+version = "0.1.2"
+source = "git+https://github.com/DnaCalc/CalcVBA.git?rev=b126eb0d80176472d349c974748d93fce0066300#b126eb0d80176472d349c974748d93fce0066300"
+dependencies = [
+ "codepage",
+ "encoding_rs",
 ]
 
 [[package]]
