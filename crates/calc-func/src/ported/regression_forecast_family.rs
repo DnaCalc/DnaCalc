@@ -124,6 +124,15 @@ fn bool_flag_from_eval_or_default(
             CoreRef::Text(text) => {
                 crate::coerce::spelled_logical(text).ok_or(WorksheetErrorCode::Value)
             }
+            // Excel 16.0.20625 (dc-pzqok): a 1x1 array of text is coerced like the scalar.
+            CoreRef::Array(array) if array.shape().rows == 1 && array.shape().cols == 1 => {
+                match array.get(0, 0).expect("single-cell array").core_ref() {
+                    CoreRef::Text(text) => {
+                        crate::coerce::spelled_logical(text).ok_or(WorksheetErrorCode::Value)
+                    }
+                    _ => Ok(numeric_scalar_from_eval(&value)? != 0.0),
+                }
+            }
             _ => Ok(numeric_scalar_from_eval(&value)? != 0.0),
         },
     }
@@ -1431,6 +1440,43 @@ mod tests {
         match value.core_ref() {
             CoreRef::Number(n) => n,
             other => panic!("expected scalar, got {other:?}"),
+        }
+    }
+
+    /// Excel 16.0.20625 (ww29 rv9, dc-pzqok): a 1x1 array holding the text "FALSE" or "TRUE" is coerced as the
+    /// const flag, like the scalar, in TREND, LINEST, GROWTH and LOGEST.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn const_flag_as_one_by_one_text_array_is_coerced() {
+        let flag = |t: &str| {
+            CalcValue::array(
+                CalcArray::from_rows(vec![vec![CalcValue::text(crate::value::ExcelText::from_interop_assignment(t))]])
+                    .unwrap(),
+            )
+        };
+        let y = col(&[1.5, 3.0, 2.0, 7.0]);
+        let x = col(&[1.0, 2.0, 3.0, 4.0]);
+        let first = |v: CalcValue| match v.core_ref() {
+            CoreRef::Number(n) => n.to_bits(),
+            CoreRef::Array(a) => match a.get(0, 0).unwrap().core_ref() {
+                CoreRef::Number(n) => n.to_bits(),
+                other => panic!("cell {other:?}"),
+            },
+            other => panic!("result {other:?}"),
+        };
+        let at = |f: fn(&[CalcValue]) -> Result<CalcValue, WorksheetErrorCode>, args: Vec<CalcValue>| {
+            first(f(&args).expect("coerced flag"))
+        };
+        let new_x = num(5.0);
+        for (t, trend, linest, growth, logest) in [
+            ("FALSE", 0x401baaaaaaaaaaaa_u64, 0x3ff6222222222222_u64, 0x401ff129820b706a_u64, 0x3ff83e1fda670e53_u64),
+            ("TRUE", 0x401d000000000000, 0x3ff8cccccccccccd, 0x40202a725cde2cb8, 0x3ff863db0dee8881),
+        ] {
+            let f = || flag(t);
+            assert_eq!(at(eval_trend_surface, vec![y.clone(), x.clone(), new_x.clone(), f()]), trend, "TREND {t}");
+            assert_eq!(at(eval_linest_surface, vec![y.clone(), x.clone(), f()]), linest, "LINEST {t}");
+            assert_eq!(at(eval_growth_surface, vec![y.clone(), x.clone(), new_x.clone(), f()]), growth, "GROWTH {t}");
+            assert_eq!(at(eval_logest_surface, vec![y.clone(), x.clone(), f()]), logest, "LOGEST {t}");
         }
     }
 
