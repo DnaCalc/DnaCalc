@@ -251,8 +251,7 @@ pub fn find_notes(host: &HostState, options: &SearchOptions) -> Result<SearchMat
             .review_notes(sheet)
             .iter()
             .filter(|note| {
-                !note.compatibility
-                    && !note.source.as_ref().is_some_and(|source| source.threaded())
+                !note.compatibility && !note.source.as_ref().is_some_and(|source| source.threaded())
             })
             .map(|note| {
                 texts.insert(note.at, note.text.as_str());
@@ -261,7 +260,11 @@ pub fn find_notes(host: &HostState, options: &SearchOptions) -> Result<SearchMat
             .collect()
     })?;
     match_cells(host, options, candidates, partial, |cell| {
-        texts.get(&cell.at()).copied().unwrap_or_default().to_owned()
+        texts
+            .get(&cell.at())
+            .copied()
+            .unwrap_or_default()
+            .to_owned()
     })
 }
 

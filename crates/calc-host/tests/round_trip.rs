@@ -1365,25 +1365,82 @@ fn dc_j9k_57__overflow_sort_group_criteria_top_binade_text_and_custom_formats() 
     assert!(
         book.dispatch(SkinIntent::Edit {
             edits: vec![
-                CellEdit::Set { at: at(s, "A1"), input: number(f64::MAX) },
-                CellEdit::Set { at: at(s, "A2"), input: number(-f64::MAX) },
-                CellEdit::Set { at: at(s, "A3"), input: number(step(f64::MAX, -1)) },
-                CellEdit::Set { at: at(s, "A4"), input: number(1.5e308) },
-                CellEdit::Set { at: at(s, "A5"), input: number(step(1.5e308, 1)) },
-                CellEdit::Set { at: at(s, "A6"), input: number(step(p1023, -1)) },
-                CellEdit::Set { at: at(s, "A7"), input: number(p1023) },
-                CellEdit::Set { at: at(s, "A8"), input: number(step(p1023, 1)) },
-                CellEdit::Set { at: at(s, "A9"), input: number(step(p1023, 2)) },
-                CellEdit::Set { at: at(s, "A10"), input: number(step(p1023, 3)) },
-                CellEdit::Set { at: at(s, "A11"), input: number(-step(p1023, -1)) },
-                CellEdit::Set { at: at(s, "A12"), input: number(-p1023) },
-                CellEdit::Set { at: at(s, "C3"), input: number(1.0) },
-                CellEdit::Set { at: at(s, "D1"), input: number(10.0) },
-                CellEdit::Set { at: at(s, "D2"), input: number(20.0) },
-                CellEdit::Set { at: at(s, "D3"), input: number(30.0) },
-                CellEdit::Set { at: at(s, "D4"), input: number(40.0) },
-                CellEdit::Set { at: at(s, "D5"), input: number(50.0) },
-                CellEdit::Set { at: at(s, "D6"), input: number(60.0) },
+                CellEdit::Set {
+                    at: at(s, "A1"),
+                    input: number(f64::MAX)
+                },
+                CellEdit::Set {
+                    at: at(s, "A2"),
+                    input: number(-f64::MAX)
+                },
+                CellEdit::Set {
+                    at: at(s, "A3"),
+                    input: number(step(f64::MAX, -1))
+                },
+                CellEdit::Set {
+                    at: at(s, "A4"),
+                    input: number(1.5e308)
+                },
+                CellEdit::Set {
+                    at: at(s, "A5"),
+                    input: number(step(1.5e308, 1))
+                },
+                CellEdit::Set {
+                    at: at(s, "A6"),
+                    input: number(step(p1023, -1))
+                },
+                CellEdit::Set {
+                    at: at(s, "A7"),
+                    input: number(p1023)
+                },
+                CellEdit::Set {
+                    at: at(s, "A8"),
+                    input: number(step(p1023, 1))
+                },
+                CellEdit::Set {
+                    at: at(s, "A9"),
+                    input: number(step(p1023, 2))
+                },
+                CellEdit::Set {
+                    at: at(s, "A10"),
+                    input: number(step(p1023, 3))
+                },
+                CellEdit::Set {
+                    at: at(s, "A11"),
+                    input: number(-step(p1023, -1))
+                },
+                CellEdit::Set {
+                    at: at(s, "A12"),
+                    input: number(-p1023)
+                },
+                CellEdit::Set {
+                    at: at(s, "C3"),
+                    input: number(1.0)
+                },
+                CellEdit::Set {
+                    at: at(s, "D1"),
+                    input: number(10.0)
+                },
+                CellEdit::Set {
+                    at: at(s, "D2"),
+                    input: number(20.0)
+                },
+                CellEdit::Set {
+                    at: at(s, "D3"),
+                    input: number(30.0)
+                },
+                CellEdit::Set {
+                    at: at(s, "D4"),
+                    input: number(40.0)
+                },
+                CellEdit::Set {
+                    at: at(s, "D5"),
+                    input: number(50.0)
+                },
+                CellEdit::Set {
+                    at: at(s, "D6"),
+                    input: number(60.0)
+                },
             ]
         })
         .accepted()
@@ -1433,13 +1490,25 @@ fn dc_j9k_57__overflow_sort_group_criteria_top_binade_text_and_custom_formats() 
         ("H18", "=TEXT(B1,\"0.0E+00%\")"),
         ("H19", "=TEXT(B1,\"\")"),
         ("H20", "=TEXT(B1,\";;;\")"),
-        ("H21", "=TEXT(B1,\"\"\"pos\"\"0.00E+00;\"\"neg\"\"0.00E+00;\"\"zero\"\"0.00E+00;\"\"txt\"\"@\")"),
-        ("H22", "=TEXT(B4,\"\"\"pos\"\"0.00E+00;\"\"neg\"\"0.00E+00;\"\"zero\"\"0.00E+00;\"\"txt\"\"@\")"),
-        ("H23", "=TEXT(B1,\"\"\"pos\"\";\"\"neg\"\";\"\"zero\"\";\"\"txt\"\"\")"),
+        (
+            "H21",
+            "=TEXT(B1,\"\"\"pos\"\"0.00E+00;\"\"neg\"\"0.00E+00;\"\"zero\"\"0.00E+00;\"\"txt\"\"@\")",
+        ),
+        (
+            "H22",
+            "=TEXT(B4,\"\"\"pos\"\"0.00E+00;\"\"neg\"\"0.00E+00;\"\"zero\"\"0.00E+00;\"\"txt\"\"@\")",
+        ),
+        (
+            "H23",
+            "=TEXT(B1,\"\"\"pos\"\";\"\"neg\"\";\"\"zero\"\";\"\"txt\"\"\")",
+        ),
         ("H24", "=TEXT(B4,\"\"\"p\"\"0.0E+00;\"\"n\"\"0.0E+00\")"),
         ("H25", "=TEXT(B1,\"General;General;General;@\")"),
         ("H26", "=TEXT(B4,\"\"\"p\"\"General;\"\"n\"\"General\")"),
-        ("H27", "=TEXT(B4,\"\"\"p\"\"General;\"\"n\"\"General;\"\"z\"\"General\")"),
+        (
+            "H27",
+            "=TEXT(B4,\"\"\"p\"\"General;\"\"n\"\"General;\"\"z\"\"General\")",
+        ),
         ("H28", "=TEXT(B1,\"\"\"x\"\"General\"\"y\"\"\")"),
         ("H29", "=TEXT(B1,\"\"\"x\"\"@\")"),
         ("H30", "=TEXT(B1,\";;General;\")"),
@@ -1482,21 +1551,21 @@ fn dc_j9k_57__overflow_sort_group_criteria_top_binade_text_and_custom_formats() 
         ("I26", "=SMALL(C1:C6,1)"),
         ("I27", "=MEDIAN(C1:C6)"),
         // 4. Top-binade near-tie comparisons & overflow vs DBL_MAX
-        ("J1", "=A7=A6"),  // 2^1023 = 2^1023-1 -> TRUE
-        ("J2", "=A6=A7"),  // 2^1023-1 = 2^1023 -> FALSE
-        ("J3", "=A8=A6"),  // 2^1023+1 = 2^1023-1 -> TRUE
-        ("J4", "=A9=A6"),  // 2^1023+2 = 2^1023-1 -> TRUE
-        ("J5", "=A10=A6"), // 2^1023+3 = 2^1023-1 -> FALSE
-        ("J6", "=A7=A8"),  // 2^1023 = 2^1023+1 -> FALSE
-        ("J7", "=A8=A7"),  // 2^1023+1 = 2^1023 -> FALSE
+        ("J1", "=A7=A6"),   // 2^1023 = 2^1023-1 -> TRUE
+        ("J2", "=A6=A7"),   // 2^1023-1 = 2^1023 -> FALSE
+        ("J3", "=A8=A6"),   // 2^1023+1 = 2^1023-1 -> TRUE
+        ("J4", "=A9=A6"),   // 2^1023+2 = 2^1023-1 -> TRUE
+        ("J5", "=A10=A6"),  // 2^1023+3 = 2^1023-1 -> FALSE
+        ("J6", "=A7=A8"),   // 2^1023 = 2^1023+1 -> FALSE
+        ("J7", "=A8=A7"),   // 2^1023+1 = 2^1023 -> FALSE
         ("J8", "=A12=A11"), // -2^1023 = -(2^1023-1) -> TRUE
         ("J9", "=A11=A12"), // -(2^1023-1) = -2^1023 -> FALSE
-        ("J10", "=A4=A5"), // 1.5e308 = 1.5e308+1 -> FALSE
-        ("J11", "=A1=A3"), // DBL_MAX = DBL_MAX-1 -> FALSE
-        ("J12", "=B3=A1"), // ROUND(DBL_MAX,0) = DBL_MAX -> FALSE
-        ("J13", "=B3>A1"), // ROUND(DBL_MAX,0) > DBL_MAX -> TRUE
-        ("J14", "=B6=A2"), // ROUND(-DBL_MAX,0) = -DBL_MAX -> FALSE
-        ("J15", "=B6<A2"), // ROUND(-DBL_MAX,0) < -DBL_MAX -> TRUE
+        ("J10", "=A4=A5"),  // 1.5e308 = 1.5e308+1 -> FALSE
+        ("J11", "=A1=A3"),  // DBL_MAX = DBL_MAX-1 -> FALSE
+        ("J12", "=B3=A1"),  // ROUND(DBL_MAX,0) = DBL_MAX -> FALSE
+        ("J13", "=B3>A1"),  // ROUND(DBL_MAX,0) > DBL_MAX -> TRUE
+        ("J14", "=B6=A2"),  // ROUND(-DBL_MAX,0) = -DBL_MAX -> FALSE
+        ("J15", "=B6<A2"),  // ROUND(-DBL_MAX,0) < -DBL_MAX -> TRUE
         // 5. Array sorting, UNIQUE, GROUPBY spills
         ("K1", "=SORT(C1:C6)"),
         ("L1", "=UNIQUE(E1:E4)"),
@@ -1511,7 +1580,9 @@ fn dc_j9k_57__overflow_sort_group_criteria_top_binade_text_and_custom_formats() 
     let text_eq = |cell: &str, expected: &str| {
         assert_eq!(
             session_calculated(&book, at(s, cell)),
-            Some(CalcValue::text(calc_value::ExcelText::from_interop_assignment(expected))),
+            Some(CalcValue::text(
+                calc_value::ExcelText::from_interop_assignment(expected)
+            )),
             "{cell}: {:?}",
             session_value(&book, at(s, cell))
         );
@@ -1689,7 +1760,10 @@ fn dc_j9k_57__overflow_sort_group_criteria_top_binade_text_and_custom_formats() 
     assert!(nan_book.dispatch(SkinIntent::Recalculate).accepted());
     for cell in ["A1", "A2", "A3", "A4", "A5", "A6"] {
         assert!(
-            matches!(session_value(&nan_book, at(ns, cell)), ProjectedValue::NotModeled { .. }),
+            matches!(
+                session_value(&nan_book, at(ns, cell)),
+                ProjectedValue::NotModeled { .. }
+            ),
             "unqualified NaN must stay refused in {cell}: {:?}",
             session_value(&nan_book, at(ns, cell))
         );
@@ -6059,7 +6133,10 @@ fn contract_p06_manual_save_preserves_permitted_scalar_caches_with_dirty_metadat
     );
     book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
     // The saved calcOnSave is the workbook's own setting, not a constant: this save keeps caches, so it is off.
-    assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(false)).accepted());
+    assert!(
+        book.dispatch(SkinIntent::SetCalculateBeforeSave(false))
+            .accepted()
+    );
     assert!(enter(&mut book, at(s, "A1"), "5").accepted());
     book.take_calculation_events();
     let saved = book.prepare_save(&SavePolicy::default()).unwrap();
@@ -6267,7 +6344,10 @@ fn contract_p06_handlers_precede_the_pin_and_copy_skips_them() {
                 book.advance_calculation();
             }
             enter(&mut book, at(s, "A1"), "5");
-            assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(calculate_before_save)).accepted());
+            assert!(
+                book.dispatch(SkinIntent::SetCalculateBeforeSave(calculate_before_save))
+                    .accepted()
+            );
             let mut handler = Handler { sheet: s, calls: 0 };
             let plan = book
                 .prepare_save_with_context(
@@ -6734,7 +6814,10 @@ fn contract_p02_manual_range_followup_demand_survives_the_p06_save_metadata() {
         assert!(enter(&mut book, at(s, address), text).accepted());
     }
     // This test is about a save that does not calculate: CalculateBeforeSave off (dc-oxh8w.66).
-    assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(false)).accepted());
+    assert!(
+        book.dispatch(SkinIntent::SetCalculateBeforeSave(false))
+            .accepted()
+    );
     book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
     assert!(
         book.dispatch(SkinIntent::CalculateRange {
@@ -8033,7 +8116,10 @@ End Function
         let check = |book: &mut HostSession, intent, expected: [f64; 3]| {
             assert!(book.dispatch(intent).accepted());
             while book.has_pending_calculation() {
-                assert!(!matches!(book.advance_calculation(), HostProgress::Failed(_)));
+                assert!(!matches!(
+                    book.advance_calculation(),
+                    HostProgress::Failed(_)
+                ));
             }
             for (cell, count) in ["B1", "B2", "B3"].into_iter().zip(expected) {
                 assert_eq!(
@@ -8055,7 +8141,10 @@ End Function
         book.set_user_functions(calc_fml::CallableTable::new());
         assert!(book.dispatch(SkinIntent::Recalculate).accepted());
         while book.has_pending_calculation() {
-            assert!(!matches!(book.advance_calculation(), HostProgress::Failed(_)));
+            assert!(!matches!(
+                book.advance_calculation(),
+                HostProgress::Failed(_)
+            ));
         }
         for cell in ["B1", "B2", "B3"] {
             assert_eq!(
@@ -9421,7 +9510,9 @@ mod async_contract {
                     assert!(
                         book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet {
                             sheet: None,
-                            change: calc_host::SheetChange::Add { name: "Later".into() },
+                            change: calc_host::SheetChange::Add {
+                                name: "Later".into()
+                            },
                         }))
                         .accepted()
                     );
@@ -9483,7 +9574,10 @@ mod async_contract {
             D::Rejected(_)
         ));
         assert_eq!(book.host().revision(), before);
-        assert_eq!(calculated(book.host(), at(s, "B1")), Some(CalcValue::number(777.0)));
+        assert_eq!(
+            calculated(book.host(), at(s, "B1")),
+            Some(CalcValue::number(777.0))
+        );
         assert_eq!(counts.borrow().suffix, 0);
         assert!(book.dispatch(SkinIntent::Undo).accepted());
         let undone = book.host().revision();
@@ -9721,7 +9815,8 @@ mod async_contract {
                 assert_eq!(functions.bindings().max_parallel_calls(handle), parallel);
                 book.set_user_functions(functions);
                 book.set_calculation_budget(WorkBudget::evaluations(1));
-                for (address, text) in [("A1", "1"), ("C1", "=A1+10"), ("B1", "=UncalcedRead(C1)")] {
+                for (address, text) in [("A1", "1"), ("C1", "=A1+10"), ("B1", "=UncalcedRead(C1)")]
+                {
                     enter(&mut book, at(s, address), text);
                 }
                 book.dispatch(SkinIntent::Recalculate);
@@ -10096,8 +10191,7 @@ mod async_contract {
                 .collect::<std::collections::BTreeMap<_, _>>(),
             "one entry per call; ConnectData's value is not an update"
         );
-        let ProjectedValue::Calculated { calculation, .. } = value(book.host(), at(s, "B1"))
-        else {
+        let ProjectedValue::Calculated { calculation, .. } = value(book.host(), at(s, "B1")) else {
             panic!("calculated")
         };
         assert_eq!(
@@ -10259,12 +10353,17 @@ mod async_contract {
         }
         book.dispatch(SkinIntent::Recalculate);
         drain(&mut book);
-        let shown = |address: &str| calculated(book.host(), at(s, address)).and_then(|v| v.as_error());
+        let shown =
+            |address: &str| calculated(book.host(), at(s, address)).and_then(|v| v.as_error());
         assert_eq!(shown("B1"), Some(E::NA));
         assert_eq!(shown("B2"), Some(E::NA));
         assert_eq!(shown("B3"), Some(E::Div0));
         assert_eq!(shown("B4"), Some(E::Num));
-        assert_eq!(calculated(book.host(), at(s, "B5")), None, "an array argument is not modelled");
+        assert_eq!(
+            calculated(book.host(), at(s, "B5")),
+            None,
+            "an array argument is not modelled"
+        );
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -10721,6 +10820,54 @@ mod async_contract {
             Some(CalcValue::number(3.))
         );
         assert_eq!(state.borrow().entered, vec![3.]);
+    }
+    /// dc-cou15 (state model E3 Continuation.tla, ContinuationFindingRandom.cfg): a formula that is
+    /// refused in place while parked (a concurrent scalar callback's hidden read) must not leave its
+    /// random stream for the next formula. C1's RAND draws the same value with or without the
+    /// refused formulas before it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_refused_parked_callback_leaves_its_random_stream_to_nobody() {
+        let draw = |refused: bool| {
+            let mut book = session(&calc_host::blank_package());
+            let s = book.host().sheets()[0].id();
+            book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
+            let state = Rc::new(RefCell::new(PoolProbeState {
+                release: true,
+                ..Default::default()
+            }));
+            let mut functions = calc_fml::CallableTable::new();
+            functions
+                .register("HiddenPoolRead", Rc::new(HiddenPoolRead(at(s, "D1"), 2)))
+                .unwrap();
+            functions
+                .register(
+                    "PoolProbe",
+                    Rc::new(PoolProbe {
+                        state,
+                        limit: 2,
+                        serialized: false,
+                    }),
+                )
+                .unwrap();
+            book.set_user_functions(functions);
+            if refused {
+                enter(&mut book, at(s, "B1"), "=HiddenPoolRead()");
+                enter(&mut book, at(s, "D1"), "=PoolProbe(3)");
+            }
+            enter(&mut book, at(s, "C1"), "=RAND()");
+            book.set_calculation_budget(WorkBudget::evaluations(1));
+            book.dispatch(SkinIntent::Recalculate);
+            drain(&mut book);
+            if refused {
+                assert!(matches!(
+                    value(book.host(), at(s, "B1")),
+                    ProjectedValue::NotModeled { .. }
+                ));
+            }
+            calculated(book.host(), at(s, "C1")).expect("C1 is calculated")
+        };
+        assert_eq!(draw(true), draw(false));
     }
     /// dc-hsa5.19 (Fable D5): whether a user function's hidden read of a cell this recalculation
     /// has yet to calculate is a refusal must not depend on the pool that runs scalar callbacks.
@@ -11421,7 +11568,11 @@ fn dc_mx3x_1__rejected_group_formulas_keep_individual_cached_values() {
             r#"<f t="shared" si="0"/>"#,
         ),
     ] {
-        for caches in [[Some(21), Some(22), Some(23)], [None, Some(22), None], [None; 3]] {
+        for caches in [
+            [Some(21), Some(22), Some(23)],
+            [None, Some(22), None],
+            [None; 3],
+        ] {
             let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
                 let mut data = String::from("<sheetData>");
                 for (i, cache) in caches.into_iter().enumerate() {
@@ -14003,8 +14154,18 @@ fn dc_971p_64__sort_keeps_manually_hidden_rows_in_place() {
         }
         assert!(host.sheet_geometry(sheet).unwrap().rows[&3].hidden);
     };
-    let original = [("5", "five"), ("99", "hidden"), ("1", "one"), ("3", "three")];
-    let sorted = [("1", "one"), ("99", "hidden"), ("3", "three"), ("5", "five")];
+    let original = [
+        ("5", "five"),
+        ("99", "hidden"),
+        ("1", "one"),
+        ("3", "three"),
+    ];
+    let sorted = [
+        ("1", "one"),
+        ("99", "hidden"),
+        ("3", "three"),
+        ("5", "five"),
+    ];
     let revision = book.host().revision().get();
     let receipt = book.dispatch(SkinIntent::Command(W::SortRows {
         area: GridArea::new(at(sheet, "A1"), at(sheet, "B5")).unwrap(),
@@ -14064,7 +14225,14 @@ fn dc_971p_64__sort_under_an_active_table_filter_keeps_filtered_rows_in_place() 
     assert!(filtered.accepted(), "{filtered:?}");
     let hidden = |b: &HostSession| {
         let table = &b.host().model().definitions().tables()[0];
-        table.filter.as_ref().unwrap().filtered_rows.iter().copied().collect::<Vec<_>>()
+        table
+            .filter
+            .as_ref()
+            .unwrap()
+            .filtered_rows
+            .iter()
+            .copied()
+            .collect::<Vec<_>>()
     };
     assert_eq!(hidden(&book), vec![2]);
     let rows = |b: &HostSession| {
@@ -14081,7 +14249,10 @@ fn dc_971p_64__sort_under_an_active_table_filter_keeps_filtered_rows_in_place() 
     let revision = book.host().revision().get();
     let sorted = book.dispatch(SkinIntent::Command(W::SortRows {
         area: GridArea::new(at(s, "A1"), at(s, "B5")).unwrap(),
-        keys: vec![SortKey { column: 1, descending: false }],
+        keys: vec![SortKey {
+            column: 1,
+            descending: false,
+        }],
         header: true,
         revision,
     }));
@@ -14090,7 +14261,15 @@ fn dc_971p_64__sort_under_an_active_table_filter_keeps_filtered_rows_in_place() 
     assert_eq!(keys, [5., 1., 3., 9.].map(|v| Some(number(v))).to_vec());
     // Each label travelled with its key.
     let labels: Vec<_> = rows(&book).into_iter().map(|(_, l)| l).collect();
-    assert_eq!(labels, [before[0].1.clone(), before[3].1.clone(), before[1].1.clone(), before[2].1.clone()]);
+    assert_eq!(
+        labels,
+        [
+            before[0].1.clone(),
+            before[3].1.clone(),
+            before[1].1.clone(),
+            before[2].1.clone()
+        ]
+    );
     assert_eq!(hidden(&book), vec![2]);
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(rows(&book), before);
@@ -14874,7 +15053,10 @@ fn dc_971p_37__above_and_below_average_filter_rows_save_and_reopen() {
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
-    assert!(xml.contains("<dynamicFilter type=\"belowAverage\""), "{xml}");
+    assert!(
+        xml.contains("<dynamicFilter type=\"belowAverage\""),
+        "{xml}"
+    );
     let book = session(&saved);
     let filter = book.host().model().definitions().auto_filter(s).unwrap();
     assert!(!filter.unsupported);
@@ -14967,9 +15149,16 @@ fn dc_971p_37__date_period_filters_follow_the_clock_save_and_reopen() {
     assert!(result.accepted());
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
-    assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains("<dynamicFilter type=\"thisWeek\""));
+    assert!(
+        part_text(&saved, "xl/worksheets/sheet1.xml").contains("<dynamicFilter type=\"thisWeek\"")
+    );
     let reopened = session(&saved);
-    let filter = reopened.host().model().definitions().auto_filter(s).unwrap();
+    let filter = reopened
+        .host()
+        .model()
+        .definitions()
+        .auto_filter(s)
+        .unwrap();
     assert!(!filter.unsupported);
     assert_eq!(
         filter.columns.get(&1),
@@ -15065,7 +15254,14 @@ fn gr2__sort_under_an_autofilter_with_unread_settings_refuses() {
     });
     let mut book = session(&bytes);
     let s = book.host().sheets()[0].id();
-    assert!(book.host().model().definitions().auto_filter(s).unwrap().unsupported);
+    assert!(
+        book.host()
+            .model()
+            .definitions()
+            .auto_filter(s)
+            .unwrap()
+            .unsupported
+    );
     for (address, input) in [("A1", "h"), ("A2", "3"), ("A3", "1"), ("A4", "2")] {
         assert!(enter(&mut book, at(s, address), input).accepted());
     }
@@ -15889,7 +16085,12 @@ fn dc_971p_38__shifted_source_formula_attributes_and_filter_ranges_refuse_atomic
     assert_eq!(book.host().model().cell(at(s, "A2")), Some(&number(1.)));
     assert_eq!(book.host().model().cell(at(s, "A3")), Some(&number(2.)));
     assert_eq!(
-        book.host().model().definitions().auto_filter(s).unwrap().area,
+        book.host()
+            .model()
+            .definitions()
+            .auto_filter(s)
+            .unwrap()
+            .area,
         area
     );
     let mut saved = Vec::new();
@@ -15899,7 +16100,14 @@ fn dc_971p_38__shifted_source_formula_attributes_and_filter_ranges_refuse_atomic
     // themselves, as in Excel.
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
-    for (row, input) in [(1, "Header"), (2, "5"), (3, "3"), (4, "9"), (5, "1"), (6, "7")] {
+    for (row, input) in [
+        (1, "Header"),
+        (2, "5"),
+        (3, "3"),
+        (4, "9"),
+        (5, "1"),
+        (6, "7"),
+    ] {
         assert!(enter(&mut book, at(s, &format!("A{row}")), input).accepted());
         if row > 1 {
             assert!(enter(&mut book, at(s, &format!("B{row}")), &format!("=A{row}*10")).accepted());
@@ -16020,29 +16228,35 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
     use calc_host::SaveViews;
     let views = |sheet_views: &'static str| {
         package_with_part("xl/worksheets/sheet1.xml", move |xml| {
-            let start = xml.find("<sheetViews").map_or_else(
-                || xml.find("<sheetData").unwrap(),
-                |i| i,
-            );
+            let start = xml
+                .find("<sheetViews")
+                .map_or_else(|| xml.find("<sheetData").unwrap(), |i| i);
             let end = xml
                 .find("</sheetViews>")
                 .map(|i| i + "</sheetViews>".len())
-                .or_else(|| xml.find("<sheetViews").and_then(|_| xml[start..].find("/>").map(|j| start + j + 2)))
+                .or_else(|| {
+                    xml.find("<sheetViews")
+                        .and_then(|_| xml[start..].find("/>").map(|j| start + j + 2))
+                })
                 .unwrap_or(start);
             format!("{}{sheet_views}{}", &xml[..start], &xml[end..])
         })
     };
     let wrap = |selection: &str| {
-        format!(
-            "<sheetViews><sheetView workbookViewId=\"0\">{selection}</sheetView></sheetViews>"
-        )
+        format!("<sheetViews><sheetView workbookViewId=\"0\">{selection}</sheetView></sheetViews>")
     };
     let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
     // Active cell C2 at the top-left corner of C2:E4; the same range with E4 active; a range the
     // active cell is not a corner of; several areas.
     let cases = [
-        ("<selection activeCell=\"C2\" sqref=\"C2:E4\"/>", Some((2, 3, 4, 5))),
-        ("<selection activeCell=\"E4\" sqref=\"C2:E4\"/>", Some((2, 3, 4, 5))),
+        (
+            "<selection activeCell=\"C2\" sqref=\"C2:E4\"/>",
+            Some((2, 3, 4, 5)),
+        ),
+        (
+            "<selection activeCell=\"E4\" sqref=\"C2:E4\"/>",
+            Some((2, 3, 4, 5)),
+        ),
         ("<selection activeCell=\"D3\" sqref=\"C2:E4\"/>", None),
         ("<selection activeCell=\"C2\" sqref=\"C2:E4 G7\"/>", None),
         ("<selection activeCell=\"C2\" sqref=\"C2\"/>", None),
@@ -16056,7 +16270,10 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
         // Saved without a view, the file's own selection element survives.
         let mut saved = Vec::new();
         book.save(&SavePolicy::default(), &mut saved).unwrap();
-        assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains(selection), "{selection}");
+        assert!(
+            part_text(&saved, "xl/worksheets/sheet1.xml").contains(selection),
+            "{selection}"
+        );
     }
     // A new range with the active cell at a corner is written and read back.
     let bytes = views(leak(wrap("<selection activeCell=\"C2\" sqref=\"C2:E4\"/>")));
@@ -16078,8 +16295,14 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
     book.save(&policy, &mut saved).unwrap();
     assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains("sqref=\"B6:D9\""));
     let reopened = session(&saved);
-    assert_eq!(reopened.host().sheet_view(s).unwrap().selection, Some((6, 2, 9, 4)));
-    assert_eq!(reopened.host().sheet_view(s).unwrap().active_cell, Some((9, 2)));
+    assert_eq!(
+        reopened.host().sheet_view(s).unwrap().selection,
+        Some((6, 2, 9, 4))
+    );
+    assert_eq!(
+        reopened.host().sheet_view(s).unwrap().active_cell,
+        Some((9, 2))
+    );
     // Moving only the active cell writes a single-cell selection, not the old range.
     let mut view = book.host().sheet_view(s).unwrap();
     view.active_cell = Some((20, 20));
@@ -16097,7 +16320,10 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
     book.save(&policy, &mut saved).unwrap();
     let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
     assert!(xml.contains("sqref=\"T20\""), "{xml}");
-    assert_eq!(session(&saved).host().sheet_view(s).unwrap().selection, None);
+    assert_eq!(
+        session(&saved).host().sheet_view(s).unwrap().selection,
+        None
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -23599,7 +23825,10 @@ fn dc_bctq__manual_insertion_retains_historical_values_without_freshness_proofs(
     book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
     // The workbook's CalculateBeforeSave is off, so the Manual save keeps the held values (it is on by default,
     // and a Manual save then calculates first: dc-oxh8w.66).
-    assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(false)).accepted());
+    assert!(
+        book.dispatch(SkinIntent::SetCalculateBeforeSave(false))
+            .accepted()
+    );
     enter(&mut book, at(s, "A1"), "9");
     let receipt = book.dispatch(SkinIntent::Command(C::InsertTemplate {
         bytes: bytes.clone().into(),
@@ -26809,7 +27038,10 @@ fn dc_971p_65__printing_view_and_partial_pivot_breaks_round_trip() {
     assert!(xml.contains(r#"view="pageLayout""#), "{xml}");
     let reopened = session(&saved);
     assert_eq!(reopened.host().sheet_view(sheet).unwrap().mode, Some(mode));
-    assert_eq!(reopened.host().model().definitions().page_setup(sheet), setup);
+    assert_eq!(
+        reopened.host().model().definitions().page_setup(sheet),
+        setup
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -29648,7 +29880,10 @@ fn dc_1nbp_20__a_rule_resets_only_the_subscriptions_that_meet_its_areas() {
         let log = near_log.borrow();
         assert_eq!(log.len(), near_before + 1);
         let delta = log.last().unwrap();
-        assert!(!delta.reset, "a subscription outside the rule's areas is not reset");
+        assert!(
+            !delta.reset,
+            "a subscription outside the rule's areas is not reset"
+        );
         assert_eq!(delta.cells.len(), 1);
     }
     assert!(
@@ -29706,7 +29941,10 @@ fn dc_1nbp_20__a_one_cell_edit_with_a_rule_outside_the_interest_publishes_one_ce
                 .sum::<usize>()
         })
         .sum();
-    eprintln!("DBG20 deltas {} cells {published} debug-bytes {bytes}", log.len() - before);
+    eprintln!(
+        "DBG20 deltas {} cells {published} debug-bytes {bytes}",
+        log.len() - before
+    );
     assert!(log[before..].iter().all(|d| !d.reset));
     assert_eq!(published, 1);
 }
@@ -29807,11 +30045,21 @@ fn dc_1nbp_17__remove_writes_ref_error_for_series_and_refuses_owned_objects() {
     assert!(!xml.contains("Extra"), "{xml}");
     // The rewriter's text for a removed sheet, as for a cell formula (`#REF!A1`): the chart's own
     // spelling is the open question of probe E6 (~/codex-runs/p10g/windows).
-    assert!(xml.contains("<c:f>#REF!$B$1</c:f>") && xml.contains("<c:f>#REF!$A$2:$A$7</c:f>"), "{xml}");
+    assert!(
+        xml.contains("<c:f>#REF!$B$1</c:f>") && xml.contains("<c:f>#REF!$A$2:$A$7</c:f>"),
+        "{xml}"
+    );
     assert!(part_text(&saved, "xl/charts/chart2.xml").contains("<c:f>Data!"));
     let reopened = session(&saved);
     assert_eq!(reopened.host().sheets().len(), 1);
-    assert_eq!(reopened.host().charts(reopened.host().sheets()[0].id()).0.len(), 6);
+    assert_eq!(
+        reopened
+            .host()
+            .charts(reopened.host().sheets()[0].id())
+            .0
+            .len(),
+        6
+    );
 }
 
 /// A table keeps its place through a rename of its sheet and its calculated-column formula
@@ -29834,7 +30082,10 @@ fn dc_1nbp_17__rename_keeps_tables_and_rewrites_column_formulas() {
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let reopened = session(&saved);
-    assert_eq!(reopened.host().sheets()[0].name().text().to_string_lossy(), "Ledger");
+    assert_eq!(
+        reopened.host().sheets()[0].name().text().to_string_lossy(),
+        "Ledger"
+    );
     let tables = reopened.host().model().definitions().tables();
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].name, "Sales");
@@ -29876,11 +30127,16 @@ fn dc_1nbp_14__calc_on_save_is_read_from_the_workbook_and_honoured_on_manual_sav
             disabled_sheets: &[],
             before_save: None,
         };
-        let image = book.prepare_save_with_context(&SavePolicy::default(), context).unwrap();
+        let image = book
+            .prepare_save_with_context(&SavePolicy::default(), context)
+            .unwrap();
         let mut saved = Vec::new();
         image.write(&mut saved).unwrap();
         let xml = part_text(&saved, "xl/workbook.xml");
-        assert!(xml.contains(&format!("calcOnSave=\"{}\"", u8::from(expected))), "{attribute}: {xml}");
+        assert!(
+            xml.contains(&format!("calcOnSave=\"{}\"", u8::from(expected))),
+            "{attribute}: {xml}"
+        );
         let reopened = session(&saved);
         assert_eq!(reopened.host().calculate_before_save(), expected);
         let r = reopened.host().sheets()[0].id();
@@ -29888,7 +30144,11 @@ fn dc_1nbp_14__calc_on_save_is_read_from_the_workbook_and_honoured_on_manual_sav
             panic!("file cache");
         };
         let want = if expected { 10.0 } else { 2.0 };
-        assert_eq!(cache.value(), &cached_of(&CalcValue::number(want)), "{attribute}");
+        assert_eq!(
+            cache.value(),
+            &cached_of(&CalcValue::number(want)),
+            "{attribute}"
+        );
     }
 }
 
@@ -29897,12 +30157,20 @@ fn dc_1nbp_14__calc_on_save_is_read_from_the_workbook_and_honoured_on_manual_sav
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_40__precision_as_displayed_is_read_from_the_workbook() {
-    for (attribute, expected) in [("", false), (" fullPrecision=\"1\"", false), (" fullPrecision=\"0\"", true)] {
+    for (attribute, expected) in [
+        ("", false),
+        (" fullPrecision=\"1\"", false),
+        (" fullPrecision=\"0\"", true),
+    ] {
         let bytes = package_with_part("xl/workbook.xml", |xml| {
             xml.replace("<calcPr ", &format!("<calcPr{attribute} "))
         });
         let book = session(&bytes);
-        assert_eq!(book.host().precision_as_displayed(), expected, "{attribute}");
+        assert_eq!(
+            book.host().precision_as_displayed(),
+            expected,
+            "{attribute}"
+        );
     }
 }
 
@@ -29935,13 +30203,23 @@ fn dc_1nbp_15__undo_and_table_rebuild_keep_published_results_as_stale() {
         book.advance_calculation();
     }
     for (address, expected) in [("B1", 10.0), ("C1", 11.0)] {
-        assert_eq!(calculated(book.host(), at(s, address)), Some(CalcValue::number(expected)));
+        assert_eq!(
+            calculated(book.host(), at(s, address)),
+            Some(CalcValue::number(expected))
+        );
     }
     let stale = |book: &HostSession, address: &str, expected: f64| {
         let ProjectedValue::Stale(held) = value(book.host(), at(s, address)) else {
-            panic!("{address} shows no previous value: {:?}", value(book.host(), at(s, address)));
+            panic!(
+                "{address} shows no previous value: {:?}",
+                value(book.host(), at(s, address))
+            );
         };
-        assert_eq!(held.last_value(), Some(&CalcValue::number(expected)), "{address}");
+        assert_eq!(
+            held.last_value(),
+            Some(&CalcValue::number(expected)),
+            "{address}"
+        );
     };
     // A row inserted above and then undone.
     let insert = book.dispatch(SkinIntent::EditAxis(
@@ -30775,12 +31053,18 @@ fn dc_971p_6__superscript_and_subscript_exclude_each_other_and_survive_a_save() 
     let script = |book: &HostSession| {
         let table = book.host().styles().clone();
         let format = &table.cell_formats[book.host().cell_style(a1) as usize];
-        format.font_id.and_then(|id| table.fonts[id as usize].vert_align.clone())
+        format
+            .font_id
+            .and_then(|id| table.fonts[id as usize].vert_align.clone())
     };
     let apply = |book: &mut HostSession, superscript: Option<bool>, subscript: Option<bool>| {
         book.dispatch(SkinIntent::Command(WorkbookCommand::FormatCells {
             areas: vec![GridArea::cell(a1)],
-            patch: FormatPatch { superscript, subscript, ..Default::default() },
+            patch: FormatPatch {
+                superscript,
+                subscript,
+                ..Default::default()
+            },
         }))
     };
     assert_eq!(script(&book), None);
@@ -30803,7 +31087,13 @@ fn dc_971p_6__superscript_and_subscript_exclude_each_other_and_survive_a_save() 
     let table = reopened.styles().clone();
     let r = reopened.sheets()[0].id();
     let format = &table.cell_formats[reopened.cell_style(at(r, "A1")) as usize];
-    assert_eq!(format.font_id.and_then(|id| table.fonts[id as usize].vert_align.clone()).as_deref(), Some("subscript"));
+    assert_eq!(
+        format
+            .font_id
+            .and_then(|id| table.fonts[id as usize].vert_align.clone())
+            .as_deref(),
+        Some("subscript")
+    );
     assert!(apply(&mut book, None, Some(false)).accepted());
     assert_eq!(script(&book), None);
 }
@@ -30816,7 +31106,8 @@ fn dc_971p_6__superscript_and_subscript_exclude_each_other_and_survive_a_save() 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_6__fc1_font_superscript_and_subscript_states_follow_excels_steps() {
     use calc_host::{FormatPatch, WorkbookCommand};
-    let log = std::str::from_utf8(include_bytes!("fixtures/excel-answers/fc1-superscript.txt")).unwrap();
+    let log =
+        std::str::from_utf8(include_bytes!("fixtures/excel-answers/fc1-superscript.txt")).unwrap();
     let mut book = session(&calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
     let (a1, a2) = (at(sheet, "A1"), at(sheet, "A2"));
@@ -30825,34 +31116,56 @@ fn dc_971p_6__fc1_font_superscript_and_subscript_states_follow_excels_steps() {
     let state = |book: &HostSession, cell: CellKey| {
         let table = book.host().styles().clone();
         let format = &table.cell_formats[book.host().cell_style(cell) as usize];
-        let script = format.font_id.and_then(|id| table.fonts[id as usize].vert_align.clone());
-        (script.as_deref() == Some("superscript"), script.as_deref() == Some("subscript"))
+        let script = format
+            .font_id
+            .and_then(|id| table.fonts[id as usize].vert_align.clone());
+        (
+            script.as_deref() == Some("superscript"),
+            script.as_deref() == Some("subscript"),
+        )
     };
-    let apply = |book: &mut HostSession, area: GridArea, superscript: Option<bool>, subscript: Option<bool>| {
-        assert!(book
-            .dispatch(SkinIntent::Command(WorkbookCommand::FormatCells {
+    let apply = |book: &mut HostSession,
+                 area: GridArea,
+                 superscript: Option<bool>,
+                 subscript: Option<bool>| {
+        assert!(
+            book.dispatch(SkinIntent::Command(WorkbookCommand::FormatCells {
                 areas: vec![area],
-                patch: FormatPatch { superscript, subscript, ..Default::default() },
+                patch: FormatPatch {
+                    superscript,
+                    subscript,
+                    ..Default::default()
+                },
             }))
-            .accepted());
+            .accepted()
+        );
     };
     let both = GridArea::new(a1, a2).unwrap();
-    let steps = log.lines().filter(|l| !l.starts_with("ERR") && !l.is_empty()).collect::<Vec<_>>();
+    let steps = log
+        .lines()
+        .filter(|l| !l.starts_with("ERR") && !l.is_empty())
+        .collect::<Vec<_>>();
     assert_eq!(steps.len(), 8);
     for line in steps {
         let f: Vec<&str> = line.split('\t').collect();
         match f[0] {
             "initial" => {}
             "A1 superscript on" => apply(&mut book, GridArea::cell(a1), Some(true), None),
-            "A1 subscript on (superscript was on)" => apply(&mut book, GridArea::cell(a1), None, Some(true)),
-            "A1 superscript off (subscript was on)" => apply(&mut book, GridArea::cell(a1), Some(false), None),
+            "A1 subscript on (superscript was on)" => {
+                apply(&mut book, GridArea::cell(a1), None, Some(true))
+            }
+            "A1 superscript off (subscript was on)" => {
+                apply(&mut book, GridArea::cell(a1), Some(false), None)
+            }
             "A1 subscript off" => apply(&mut book, GridArea::cell(a1), None, Some(false)),
             "A1 superscript on then subscript off" => {
                 apply(&mut book, GridArea::cell(a1), Some(true), None);
                 apply(&mut book, GridArea::cell(a1), None, Some(false));
             }
             "A1:A2 superscript on" => apply(&mut book, both, Some(true), None),
-            "A2 subscript on (A1 superscript, A2 was superscript)" => apply(&mut book, GridArea::cell(a2), None, Some(true)),
+            "A2 subscript on (A1 superscript, A2 was superscript)" => {
+                apply(&mut book, GridArea::cell(a2), None, Some(true))
+            }
             other => panic!("{other}"),
         }
         let truth = |text: &str| text.ends_with("True");
@@ -30862,10 +31175,26 @@ fn dc_971p_6__fc1_font_superscript_and_subscript_states_follow_excels_steps() {
         // Excel keeps one vertical alignment per font: a range whose cells differ in it reads Null for both properties
         // (A1 superscript beside a plain A2 reads Null for Subscript too).
         let same = (up, down) == (second_up, second_down);
-        let read = |one: bool, _: bool| if same { one.to_string() } else { "Null".to_string() };
+        let read = |one: bool, _: bool| {
+            if same {
+                one.to_string()
+            } else {
+                "Null".to_string()
+            }
+        };
         let expect = |text: &str| text.rsplit(':').next().unwrap().to_lowercase();
-        assert_eq!(read(up, second_up).to_lowercase(), expect(f[3]), "{}: A1:A2 Superscript", f[0]);
-        assert_eq!(read(down, second_down).to_lowercase(), expect(f[4]), "{}: A1:A2 Subscript", f[0]);
+        assert_eq!(
+            read(up, second_up).to_lowercase(),
+            expect(f[3]),
+            "{}: A1:A2 Superscript",
+            f[0]
+        );
+        assert_eq!(
+            read(down, second_down).to_lowercase(),
+            expect(f[4]),
+            "{}: A1:A2 Subscript",
+            f[0]
+        );
     }
 }
 
@@ -30879,13 +31208,21 @@ fn dc_oxh8w_66__plain_save_passes_calculate_before_save() {
         let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
             xml.replace("<sheetData/>", r#"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1"><f>A1*2</f><v>2</v></c></row></sheetData>"#)
         });
-        let bytes = package_with_part_from(&bytes, "xl/workbook.xml", |xml| xml.replace("<calcPr ", "<calcPr calcMode=\"manual\" "));
+        let bytes = package_with_part_from(&bytes, "xl/workbook.xml", |xml| {
+            xml.replace("<calcPr ", "<calcPr calcMode=\"manual\" ")
+        });
         let mut book = session(&bytes);
-        assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(on)).accepted());
+        assert!(
+            book.dispatch(SkinIntent::SetCalculateBeforeSave(on))
+                .accepted()
+        );
         let mut saved = Vec::new();
         book.save(&SavePolicy::default(), &mut saved).unwrap();
         let xml = part_text(&saved, "xl/workbook.xml");
-        assert!(xml.contains(&format!("calcOnSave=\"{}\"", u8::from(on))), "{on}: {xml}");
+        assert!(
+            xml.contains(&format!("calcOnSave=\"{}\"", u8::from(on))),
+            "{on}: {xml}"
+        );
         let reopened = session(&saved);
         let r = reopened.host().sheets()[0].id();
         let ProjectedValue::FileCached(cache) = value(reopened.host(), at(r, "B1")) else {
@@ -30905,17 +31242,27 @@ fn dc_e6b0j__manual_save_with_a_refused_cell_calculates_the_rest_and_keeps_the_r
     let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
         xml.replace("<sheetData/>", r#"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1"><f>A1*2</f><v>2</v></c><c r="C1"><f>NOW()</f><v>1.25</v></c></row></sheetData>"#)
     });
-    let bytes = package_with_part_from(&bytes, "xl/workbook.xml", |xml| xml.replace("<calcPr ", "<calcPr calcMode=\"manual\" "));
+    let bytes = package_with_part_from(&bytes, "xl/workbook.xml", |xml| {
+        xml.replace("<calcPr ", "<calcPr calcMode=\"manual\" ")
+    });
     let mut book = session(&bytes);
-    assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(true)).accepted());
+    assert!(
+        book.dispatch(SkinIntent::SetCalculateBeforeSave(true))
+            .accepted()
+    );
     let mut saved = Vec::new();
-    book.save(&SavePolicy::default(), &mut saved).expect("Excel saves; so does DNA Calc");
+    book.save(&SavePolicy::default(), &mut saved)
+        .expect("Excel saves; so does DNA Calc");
     let reopened = session(&saved);
     let r = reopened.host().sheets()[0].id();
-    let ProjectedValue::FileCached(cache) = value(reopened.host(), at(r, "B1")) else { panic!("B1 file cache") };
+    let ProjectedValue::FileCached(cache) = value(reopened.host(), at(r, "B1")) else {
+        panic!("B1 file cache")
+    };
     assert_eq!(cache.value(), &cached_of(&CalcValue::number(10.0)));
     let c1 = value(reopened.host(), at(r, "C1"));
-    let ProjectedValue::FileCached(cache) = c1 else { panic!("C1 file cache: {c1:?}") };
+    let ProjectedValue::FileCached(cache) = c1 else {
+        panic!("C1 file cache: {c1:?}")
+    };
     assert_eq!(cache.value(), &cached_of(&CalcValue::number(1.25)));
 }
 
@@ -30927,17 +31274,27 @@ fn dc_iq8o8__replaced_refused_formula_does_not_inherit_the_old_file_cache() {
     let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
         xml.replace("<sheetData/>", r#"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="C1"><f>NOW()</f><v>1.25</v></c></row></sheetData>"#)
     });
-    let bytes = package_with_part_from(&bytes, "xl/workbook.xml", |xml| xml.replace("<calcPr ", "<calcPr calcMode=\"manual\" "));
+    let bytes = package_with_part_from(&bytes, "xl/workbook.xml", |xml| {
+        xml.replace("<calcPr ", "<calcPr calcMode=\"manual\" ")
+    });
     let mut book = session(&bytes);
-    assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(true)).accepted());
+    assert!(
+        book.dispatch(SkinIntent::SetCalculateBeforeSave(true))
+            .accepted()
+    );
     let r = book.host().sheets()[0].id();
     enter(&mut book, at(r, "C1"), "=NOW()+1");
     let mut saved = Vec::new();
-    book.save(&SavePolicy::default(), &mut saved).expect("saves");
+    book.save(&SavePolicy::default(), &mut saved)
+        .expect("saves");
     let reopened = session(&saved);
     let c1 = value(reopened.host(), at(r, "C1"));
     if let ProjectedValue::FileCached(cache) = &c1 {
-        assert_ne!(cache.value(), &cached_of(&CalcValue::number(1.25)), "old formula's cache leaked: {c1:?}");
+        assert_ne!(
+            cache.value(),
+            &cached_of(&CalcValue::number(1.25)),
+            "old formula's cache leaked: {c1:?}"
+        );
     }
 }
 
@@ -30949,22 +31306,34 @@ fn dc_n9otb__second_save_keeps_the_unedited_refused_formulas_file_cache() {
     let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
         xml.replace("<sheetData/>", r#"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="C1"><f>NOW()</f><v>1.25</v></c></row></sheetData>"#)
     });
-    let bytes = package_with_part_from(&bytes, "xl/workbook.xml", |xml| xml.replace("<calcPr ", "<calcPr calcMode=\"manual\" "));
+    let bytes = package_with_part_from(&bytes, "xl/workbook.xml", |xml| {
+        xml.replace("<calcPr ", "<calcPr calcMode=\"manual\" ")
+    });
     let mut book = session(&bytes);
-    assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(true)).accepted());
+    assert!(
+        book.dispatch(SkinIntent::SetCalculateBeforeSave(true))
+            .accepted()
+    );
     let r = book.host().sheets()[0].id();
     for round in 1..=3 {
         let reopened = saved_and_reopened(&mut book);
         let c1 = value(reopened.host(), at(r, "C1"));
-        let ProjectedValue::FileCached(cache) = &c1 else { panic!("save {round}: C1 lost its file cache: {c1:?}") };
-        assert_eq!(cache.value(), &cached_of(&CalcValue::number(1.25)), "save {round}");
+        let ProjectedValue::FileCached(cache) = &c1 else {
+            panic!("save {round}: C1 lost its file cache: {c1:?}")
+        };
+        assert_eq!(
+            cache.value(),
+            &cached_of(&CalcValue::number(1.25)),
+            "save {round}"
+        );
     }
 }
 
 /// Reopens `book` saved under the default policy.
 fn saved_and_reopened(book: &mut HostSession) -> HostSession {
     let mut saved = Vec::new();
-    book.save(&SavePolicy::default(), &mut saved).expect("saves");
+    book.save(&SavePolicy::default(), &mut saved)
+        .expect("saves");
     session(&saved)
 }
 
@@ -30973,19 +31342,36 @@ fn saved_and_reopened(book: &mut HostSession) -> HostSession {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_iq8o8__precision_and_calculate_before_save_puts_are_saved_in_automatic_mode() {
-    let bytes = package_with_part("xl/workbook.xml", |xml| xml.replace("<calcPr ", "<calcPr fullPrecision=\"0\" calcOnSave=\"0\" "));
+    let bytes = package_with_part("xl/workbook.xml", |xml| {
+        xml.replace("<calcPr ", "<calcPr fullPrecision=\"0\" calcOnSave=\"0\" ")
+    });
     let mut book = session(&bytes);
     assert!(book.host().precision_as_displayed() && !book.host().calculate_before_save());
     assert!(book.dispatch(SkinIntent::SetFullPrecision).accepted());
-    assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(true)).accepted());
+    assert!(
+        book.dispatch(SkinIntent::SetCalculateBeforeSave(true))
+            .accepted()
+    );
     let reopened = saved_and_reopened(&mut book);
-    assert!(!reopened.host().precision_as_displayed(), "fullPrecision put back to True was not saved");
-    assert!(reopened.host().calculate_before_save(), "calcOnSave put to True was not saved");
+    assert!(
+        !reopened.host().precision_as_displayed(),
+        "fullPrecision put back to True was not saved"
+    );
+    assert!(
+        reopened.host().calculate_before_save(),
+        "calcOnSave put to True was not saved"
+    );
 
     let mut book = session(&fixture());
     assert!(book.host().calculate_before_save());
-    assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(false)).accepted());
-    assert!(!saved_and_reopened(&mut book).host().calculate_before_save(), "calcOnSave put to False was not saved");
+    assert!(
+        book.dispatch(SkinIntent::SetCalculateBeforeSave(false))
+            .accepted()
+    );
+    assert!(
+        !saved_and_reopened(&mut book).host().calculate_before_save(),
+        "calcOnSave put to False was not saved"
+    );
 }
 
 /// A Manual workbook that keeps the default CalculateBeforeSave saves it as it was: the save's calculation state
@@ -30993,12 +31379,20 @@ fn dc_iq8o8__precision_and_calculate_before_save_puts_are_saved_in_automatic_mod
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_iq8o8__manual_save_keeps_the_workbooks_calculate_before_save() {
-    let bytes = package_with_part("xl/workbook.xml", |xml| xml.replace("<calcPr ", "<calcPr calcMode=\"manual\" "));
+    let bytes = package_with_part("xl/workbook.xml", |xml| {
+        xml.replace("<calcPr ", "<calcPr calcMode=\"manual\" ")
+    });
     let mut book = session(&bytes);
     assert!(book.host().calculate_before_save());
-    assert!(saved_and_reopened(&mut book).host().calculate_before_save(), "calcOnSave default lost on save");
+    assert!(
+        saved_and_reopened(&mut book).host().calculate_before_save(),
+        "calcOnSave default lost on save"
+    );
     let mut book = session(&bytes);
-    assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(false)).accepted());
+    assert!(
+        book.dispatch(SkinIntent::SetCalculateBeforeSave(false))
+            .accepted()
+    );
     assert!(!saved_and_reopened(&mut book).host().calculate_before_save());
 }
 
@@ -31138,7 +31532,10 @@ fn skin_preview_stages_the_same_writes_as_commit_without_advancing_history() {
     assert_eq!(session.history_depth(), (0, 0));
     assert!(session.host().model().cell(a1).is_none());
     assert!(session.host().model().cell(b1).is_none());
-    assert_eq!(staged.cell(a1), Some(&CellInput::Number(FiniteNumber::new(21.0).unwrap())));
+    assert_eq!(
+        staged.cell(a1),
+        Some(&CellInput::Number(FiniteNumber::new(21.0).unwrap()))
+    );
     assert!(matches!(staged.cell(b1), Some(CellInput::Formula(_))));
 
     let receipt = session.dispatch(SkinIntent::Edit { edits });

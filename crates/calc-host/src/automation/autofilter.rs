@@ -8,7 +8,9 @@
 //! with xlFilterValues, or the item count of xlTop10Items and its three siblings; Criteria2 joins a
 //! second comparison by xlAnd or xlOr. Colour, dynamic and icon filters refuse typed.
 use super::*;
-use crate::{FilterChange, FilterCriteria, FilterOperator, FilterPredicate, SkinIntent, WorkbookCommand};
+use crate::{
+    FilterChange, FilterCriteria, FilterOperator, FilterPredicate, SkinIntent, WorkbookCommand,
+};
 
 const OWNER: &str = "dc-oxh8w.43";
 const XL_AND: i64 = 1;
@@ -39,7 +41,10 @@ fn predicate(value: &AutoValue) -> Result<FilterPredicate, AutoError> {
         _ => return Err(geometry::type_mismatch()),
     };
     if !matches!(value, AutoValue::Text(_)) {
-        return Ok(FilterPredicate { operator: FilterOperator::Equal, value: text });
+        return Ok(FilterPredicate {
+            operator: FilterOperator::Equal,
+            value: text,
+        });
     }
     // Longest prefixes first.
     for (prefix, operator) in [
@@ -51,29 +56,69 @@ fn predicate(value: &AutoValue) -> Result<FilterPredicate, AutoError> {
         ("=", FilterOperator::Equal),
     ] {
         if let Some(rest) = text.strip_prefix(prefix) {
-            return Ok(FilterPredicate { operator, value: rest.to_owned() });
+            return Ok(FilterPredicate {
+                operator,
+                value: rest.to_owned(),
+            });
         }
     }
-    Ok(FilterPredicate { operator: FilterOperator::Equal, value: text })
+    Ok(FilterPredicate {
+        operator: FilterOperator::Equal,
+        value: text,
+    })
 }
 
 impl WorkbookAutomation {
     pub(super) fn register_autofilter(handlers: &mut Handlers<Self>) {
-        handlers.on("Range", "AutoFilter", InvokeKind::Method, Self::range_auto_filter);
-        handlers.on("Worksheet", "AutoFilterMode", InvokeKind::Get, Self::worksheet_auto_filter_mode);
-        handlers.on("Worksheet", "AutoFilterMode", InvokeKind::Put, Self::worksheet_set_auto_filter_mode);
-        handlers.on("Worksheet", "FilterMode", InvokeKind::Get, Self::worksheet_filter_mode);
-        handlers.on("Worksheet", "ShowAllData", InvokeKind::Method, Self::worksheet_show_all_data);
+        handlers.on(
+            "Range",
+            "AutoFilter",
+            InvokeKind::Method,
+            Self::range_auto_filter,
+        );
+        handlers.on(
+            "Worksheet",
+            "AutoFilterMode",
+            InvokeKind::Get,
+            Self::worksheet_auto_filter_mode,
+        );
+        handlers.on(
+            "Worksheet",
+            "AutoFilterMode",
+            InvokeKind::Put,
+            Self::worksheet_set_auto_filter_mode,
+        );
+        handlers.on(
+            "Worksheet",
+            "FilterMode",
+            InvokeKind::Get,
+            Self::worksheet_filter_mode,
+        );
+        handlers.on(
+            "Worksheet",
+            "ShowAllData",
+            InvokeKind::Method,
+            Self::worksheet_show_all_data,
+        );
     }
 
     fn criterion(call: &Call<'_>) -> Result<Option<FilterCriteria>, AutoError> {
-        let given = |index: usize| !call.arg(index).is_missing() && !matches!(call.arg(index), AutoValue::Empty);
-        let operator = if given(2) { geometry::integer(call.arg(2))? } else { XL_AND };
+        let given = |index: usize| {
+            !call.arg(index).is_missing() && !matches!(call.arg(index), AutoValue::Empty)
+        };
+        let operator = if given(2) {
+            geometry::integer(call.arg(2))?
+        } else {
+            XL_AND
+        };
         if !(XL_AND..=XL_FILTER_NO_ICON).contains(&operator) {
             return Err(error_1004());
         }
         if operator > XL_FILTER_VALUES {
-            return Err(AutoError::not_modelled("Range.AutoFilter colour, icon and dynamic filters", OWNER));
+            return Err(AutoError::not_modelled(
+                "Range.AutoFilter colour, icon and dynamic filters",
+                OWNER,
+            ));
         }
         if !given(1) {
             // A Field alone shows everything in the column.
@@ -86,11 +131,18 @@ impl WorkbookAutomation {
                 if given(3) {
                     predicates.push(predicate(call.arg(3))?);
                 }
-                FilterCriteria::Custom { and: operator == XL_AND || predicates.len() == 1, predicates }
+                FilterCriteria::Custom {
+                    and: operator == XL_AND || predicates.len() == 1,
+                    predicates,
+                }
             }
             XL_TOP10_ITEMS..=XL_BOTTOM10_PERCENT => {
                 let count = match first {
-                    AutoValue::Text(t) => t.to_string_lossy().trim().parse::<f64>().map_err(|_| error_1004())?,
+                    AutoValue::Text(t) => t
+                        .to_string_lossy()
+                        .trim()
+                        .parse::<f64>()
+                        .map_err(|_| error_1004())?,
                     AutoValue::R8(n) => *n,
                     other => geometry::integer(other)? as f64,
                 };
@@ -134,11 +186,20 @@ impl WorkbookAutomation {
             AutoValue::Missing | AutoValue::Empty => None,
             other => Some(geometry::integer(other)?),
         };
-        let criteria = if field.is_some() { Self::criterion(call)? } else { None };
+        let criteria = if field.is_some() {
+            Self::criterion(call)?
+        } else {
+            None
+        };
         self.mutate_range_with_owner(target, call, OWNER, |session, range| {
             let mut area = range.areas()[0];
             let sheet = area.sheet();
-            let existing = session.host().model().definitions().auto_filter(sheet).map(|f| f.area);
+            let existing = session
+                .host()
+                .model()
+                .definitions()
+                .auto_filter(sheet)
+                .map(|f| f.area);
             if area.cell_count() == 1 && existing.is_none() {
                 area = crate::filter::current_region(session.host().model(), area.first());
                 // The widened region is what the filter's header buttons and hidden rows touch.
@@ -172,7 +233,9 @@ impl WorkbookAutomation {
         self.with_target(target, |_, meta| {
             no_args(call)?;
             let sheet = Self::worksheet_sheet(target)?;
-            Ok(AutoValue::Bool(meta.model.definitions().auto_filter(sheet).is_some()))
+            Ok(AutoValue::Bool(
+                meta.model.definitions().auto_filter(sheet).is_some(),
+            ))
         })
     }
 
@@ -182,9 +245,15 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
-            let filtering = meta.model.definitions().auto_filter(sheet).is_some_and(|f| !f.columns.is_empty());
+            let filtering = meta
+                .model
+                .definitions()
+                .auto_filter(sheet)
+                .is_some_and(|f| !f.columns.is_empty());
             // An in-place AdvancedFilter is a filter too (ww24 e/: FilterMode True, AutoFilterMode False).
-            Ok(AutoValue::Bool(filtering || self.in_place_rows(session.host(), sheet).is_some()))
+            Ok(AutoValue::Bool(
+                filtering || self.in_place_rows(session.host(), sheet).is_some(),
+            ))
         })
     }
 
@@ -222,7 +291,9 @@ impl WorkbookAutomation {
                 .is_some_and(|f| !f.columns.is_empty());
             if !filtering {
                 // An in-place AdvancedFilter: show its rows again (ww24 e/).
-                let Some(rows) = self.in_place_rows(session.host(), sheet) else { return Err(error_1004()) };
+                let Some(rows) = self.in_place_rows(session.host(), sheet) else {
+                    return Err(error_1004());
+                };
                 let edits = Self::row_visibility_edits(session.host(), sheet, Vec::new(), &rows);
                 self.in_place.borrow_mut().remove(&sheet);
                 return Ok(SkinIntent::Edit { edits });

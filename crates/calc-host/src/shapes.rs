@@ -209,7 +209,10 @@ impl Stored {
 }
 
 fn contains_kept(shape: &Shape) -> bool {
-    shape.children.iter().any(|c| c.kept.is_some() || contains_kept(c))
+    shape
+        .children
+        .iter()
+        .any(|c| c.kept.is_some() || contains_kept(c))
 }
 
 /// Whether Excel stores the anchor of a shape turned by `rotation` as the shape's box turned a quarter (from 45 up to
@@ -225,24 +228,51 @@ fn swapped((l, t, w, h): (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
 
 /// A top-level shape's anchor rectangle in points: a stored one's as its anchor states it, one this session made as
 /// Excel would anchor its transform.
-fn anchor_rect(host: &HostState, sheet: SheetId, shape: &Shape, stored: bool) -> (f64, f64, f64, f64) {
+fn anchor_rect(
+    host: &HostState,
+    sheet: SheetId,
+    shape: &Shape,
+    stored: bool,
+) -> (f64, f64, f64, f64) {
     if stored {
         host.anchor_rectangle(sheet, &shape.anchor)
     } else {
         let r = host.shape_rectangle(sheet, shape);
-        if quarter(shape.rotation) { swapped(r) } else { r }
+        if quarter(shape.rotation) {
+            swapped(r)
+        } else {
+            r
+        }
     }
 }
 
 /// A top-level shape put at the anchor rectangle `r` (points): its anchor (a stored one keeps its anchor's kind, as
 /// Excel moves a one-cell or absolute object as one) and its transform, the anchor's box unturned.
-fn set_place(host: &HostState, sheet: SheetId, s: &mut Shape, stored: bool, r: (f64, f64, f64, f64)) {
+fn set_place(
+    host: &HostState,
+    sheet: SheetId,
+    s: &mut Shape,
+    stored: bool,
+    r: (f64, f64, f64, f64),
+) {
     let (l, t, w, h) = r;
     let emu = |v: f64| (v * EMU_PER_POINT).round() as i64;
     s.anchor = match (stored, &s.anchor) {
-        (true, ChartAnchor::OneCell { .. }) => ChartAnchor::OneCell { from: host.point_at(sheet, l, t), width: emu(w), height: emu(h) },
-        (true, ChartAnchor::Absolute { .. }) => ChartAnchor::Absolute { x: emu(l), y: emu(t), width: emu(w), height: emu(h) },
-        _ => ChartAnchor::TwoCell { from: host.point_at(sheet, l, t), to: host.point_at(sheet, l + w, t + h) },
+        (true, ChartAnchor::OneCell { .. }) => ChartAnchor::OneCell {
+            from: host.point_at(sheet, l, t),
+            width: emu(w),
+            height: emu(h),
+        },
+        (true, ChartAnchor::Absolute { .. }) => ChartAnchor::Absolute {
+            x: emu(l),
+            y: emu(t),
+            width: emu(w),
+            height: emu(h),
+        },
+        _ => ChartAnchor::TwoCell {
+            from: host.point_at(sheet, l, t),
+            to: host.point_at(sheet, l + w, t + h),
+        },
     };
     let (l, t, w, h) = if quarter(s.rotation) { swapped(r) } else { r };
     s.offset = (emu(l), emu(t));
@@ -297,7 +327,14 @@ impl HostState {
             .map(|s| s.id)
             .chain(charts.iter().filter_map(|c| c.drawing_id))
             // A deleted stored object's identity is not given again: the save matches stored objects by it.
-            .chain(self.loaded().model().definitions().shapes(sheet).iter().map(|s| s.id))
+            .chain(
+                self.loaded()
+                    .model()
+                    .definitions()
+                    .shapes(sheet)
+                    .iter()
+                    .map(|s| s.id),
+            )
             .chain(2..2 + anonymous)
             .collect();
         match self.issued.drawing.get(&sheet) {
@@ -346,8 +383,13 @@ impl HostState {
                 *floor = (*floor).max(top);
             }
         }
-        let loaded: Vec<&calc_doc_model::Table> =
-            self.loaded().model().definitions().tables().iter().collect();
+        let loaded: Vec<&calc_doc_model::Table> = self
+            .loaded()
+            .model()
+            .definitions()
+            .tables()
+            .iter()
+            .collect();
         for table in self.model().definitions().tables() {
             if loaded.iter().any(|t| t.part == table.part) {
                 continue;
@@ -389,7 +431,11 @@ impl HostState {
             })
         };
         let start = self.issued.table_number + 1;
-        let first = if self.issued.table_number == 0 { 1 } else { start };
+        let first = if self.issued.table_number == 0 {
+            1
+        } else {
+            start
+        };
         format!("Table{}", (first..).find(|n| !taken(*n)).unwrap_or(first))
     }
 
@@ -415,12 +461,20 @@ impl HostState {
     /// The width in points of a column: whole pixels of the workbook's default font's digit
     /// width (Aptos Narrow 11 and Calibri 11: 7 px), converted at the pixel density.
     fn column_points(&self, sheet: SheetId, column: u32) -> f64 {
-        let format = self.model().definitions().axis_layouts().get(sheet, calc_doc_model::Axis::Columns, column);
+        let format = self.model().definitions().axis_layouts().get(
+            sheet,
+            calc_doc_model::Axis::Columns,
+            column,
+        );
         self.column_points_of(sheet, format)
     }
 
     /// A column's width in points with the format `format`.
-    pub(crate) fn column_points_of(&self, sheet: SheetId, format: calc_doc_model::AxisFormat) -> f64 {
+    pub(crate) fn column_points_of(
+        &self,
+        sheet: SheetId,
+        format: calc_doc_model::AxisFormat,
+    ) -> f64 {
         // A font the measure does not know falls back to Calibri 11's 7 pixels.
         let mdw = crate::facts::maximum_digit_width_at(self.styles(), DPI).unwrap_or(7.0);
         if format.hidden() {
@@ -476,7 +530,11 @@ impl HostState {
     }
 
     fn row_points(&self, sheet: SheetId, row: u32) -> f64 {
-        let format = self.model().definitions().axis_layouts().get(sheet, calc_doc_model::Axis::Rows, row);
+        let format =
+            self.model()
+                .definitions()
+                .axis_layouts()
+                .get(sheet, calc_doc_model::Axis::Rows, row);
         self.row_points_of(sheet, format)
     }
 
@@ -534,7 +592,9 @@ impl HostState {
 
     /// The top left of the cell at 1-based `row` and `column`, in points from the worksheet's top left.
     pub fn cell_corner(&self, sheet: SheetId, row: u32, column: u32) -> (f64, f64) {
-        let x = (1..column).map(|c| self.column_points(sheet, c)).sum::<f64>();
+        let x = (1..column)
+            .map(|c| self.column_points(sheet, c))
+            .sum::<f64>();
         let y = (1..row).map(|r| self.row_points(sheet, r)).sum::<f64>();
         (x, y)
     }
@@ -543,14 +603,41 @@ impl HostState {
     ///
     /// Cell-based anchors use the sheet’s current column widths and row heights.
     pub fn anchor_rectangle(&self, sheet: SheetId, anchor: &ChartAnchor) -> (f64, f64, f64, f64) {
-        let x = |p: &DrawingPoint| (1..=p.column).map(|c| self.column_points(sheet, c)).sum::<f64>() + p.column_offset as f64 / EMU_PER_POINT;
-        let y = |p: &DrawingPoint| (1..=p.row).map(|r| self.row_points(sheet, r)).sum::<f64>() + p.row_offset as f64 / EMU_PER_POINT;
+        let x = |p: &DrawingPoint| {
+            (1..=p.column)
+                .map(|c| self.column_points(sheet, c))
+                .sum::<f64>()
+                + p.column_offset as f64 / EMU_PER_POINT
+        };
+        let y = |p: &DrawingPoint| {
+            (1..=p.row).map(|r| self.row_points(sheet, r)).sum::<f64>()
+                + p.row_offset as f64 / EMU_PER_POINT
+        };
         match anchor {
-            ChartAnchor::TwoCell { from, to } => (x(from), y(from), x(to) - x(from), y(to) - y(from)),
-            ChartAnchor::OneCell { from, width, height } => (x(from), y(from), *width as f64 / EMU_PER_POINT, *height as f64 / EMU_PER_POINT),
-            ChartAnchor::Absolute { x, y, width, height } => {
-                (*x as f64 / EMU_PER_POINT, *y as f64 / EMU_PER_POINT, *width as f64 / EMU_PER_POINT, *height as f64 / EMU_PER_POINT)
+            ChartAnchor::TwoCell { from, to } => {
+                (x(from), y(from), x(to) - x(from), y(to) - y(from))
             }
+            ChartAnchor::OneCell {
+                from,
+                width,
+                height,
+            } => (
+                x(from),
+                y(from),
+                *width as f64 / EMU_PER_POINT,
+                *height as f64 / EMU_PER_POINT,
+            ),
+            ChartAnchor::Absolute {
+                x,
+                y,
+                width,
+                height,
+            } => (
+                *x as f64 / EMU_PER_POINT,
+                *y as f64 / EMU_PER_POINT,
+                *width as f64 / EMU_PER_POINT,
+                *height as f64 / EMU_PER_POINT,
+            ),
         }
     }
 
@@ -598,10 +685,20 @@ pub(crate) fn connection_site_count(geometry: &str) -> Option<usize> {
 }
 
 /// A shape's box in points, unturned: a stored one's from its anchor, one this session made from its transform.
-fn rectangle(host: &HostState, sheet: SheetId, shapes: &[Shape], index: usize, stored: &Stored) -> (f64, f64, f64, f64) {
+fn rectangle(
+    host: &HostState,
+    sheet: SheetId,
+    shapes: &[Shape],
+    index: usize,
+    stored: &Stored,
+) -> (f64, f64, f64, f64) {
     let shape = &shapes[index];
     let r = anchor_rect(host, sheet, shape, stored.holds(shape));
-    if quarter(shape.rotation) { swapped(r) } else { r }
+    if quarter(shape.rotation) {
+        swapped(r)
+    } else {
+        r
+    }
 }
 
 /// Where connection site `site` (counted from 0, as `stCxn idx`) of `shape` is, in points, its box `rect`: from its
@@ -628,7 +725,9 @@ fn site_unit(shape: &Shape, rect: (f64, f64, f64, f64), site: u32) -> Option<(f6
     } else {
         (rect.2 * EMU_PER_POINT, rect.3 * EMU_PER_POINT)
     };
-    let (mut fx, mut fy) = *calc_doc_model::preset_geometry::connection_sites(&geometry, w_emu, h_emu).get(site as usize)?;
+    let (mut fx, mut fy) =
+        *calc_doc_model::preset_geometry::connection_sites(&geometry, w_emu, h_emu)
+            .get(site as usize)?;
     if shape.flip_horizontal {
         fx = 1.0 - fx;
     }
@@ -659,9 +758,19 @@ fn site_exit(shape: &Shape, rect: (f64, f64, f64, f64), site: u32) -> Option<(i3
 }
 
 /// The connectors glued to the shape `id` (dc-zjsg.5), each rerouted ([`reroute`]). A turned connector is left as it is.
-fn reroute_connectors(host: &HostState, sheet: SheetId, shapes: &mut [Shape], id: u32, originals: &Stored) {
+fn reroute_connectors(
+    host: &HostState,
+    sheet: SheetId,
+    shapes: &mut [Shape],
+    id: u32,
+    originals: &Stored,
+) {
     let glued: Vec<usize> = (0..shapes.len())
-        .filter(|&i| [shapes[i].begin, shapes[i].end].iter().any(|e| e.is_some_and(|e| e.shape == id)))
+        .filter(|&i| {
+            [shapes[i].begin, shapes[i].end]
+                .iter()
+                .any(|e| e.is_some_and(|e| e.shape == id))
+        })
         .collect();
     for index in glued {
         reroute(host, sheet, shapes, index, originals);
@@ -679,12 +788,21 @@ fn turned(v: (f64, f64), rotation: i64) -> (f64, f64) {
 /// adjust values (an elbow's middle leg stays at its share of the box); its box is the one that, turned as the
 /// connector is, runs from the start to the end, and its flips say which corner it starts from. A connector turned a
 /// quarter (the usual elbow between a bottom and a top site) is anchored on that box turned, as Excel stores it.
-fn reroute(host: &HostState, sheet: SheetId, shapes: &mut [Shape], index: usize, originals: &Stored) {
+fn reroute(
+    host: &HostState,
+    sheet: SheetId,
+    shapes: &mut [Shape],
+    index: usize,
+    originals: &Stored,
+) {
     let (l, t, w, h) = rectangle(host, sheet, shapes, index, originals);
     let c = &shapes[index];
     let mut rotation = c.rotation;
     let centre = (l + w / 2.0, t + h / 2.0);
-    let corner = (if c.flip_horizontal { w / 2.0 } else { -w / 2.0 }, if c.flip_vertical { h / 2.0 } else { -h / 2.0 });
+    let corner = (
+        if c.flip_horizontal { w / 2.0 } else { -w / 2.0 },
+        if c.flip_vertical { h / 2.0 } else { -h / 2.0 },
+    );
     let at = |v: (f64, f64)| {
         let v = turned(v, rotation);
         (centre.0 + v.0, centre.1 + v.1)
@@ -694,7 +812,11 @@ fn reroute(host: &HostState, sheet: SheetId, shapes: &mut [Shape], index: usize,
     let end_point = |connection: Option<calc_doc_model::ShapeConnection>| {
         let connection = connection?;
         let target = shapes.iter().position(|s| s.id == connection.shape)?;
-        site_point(&shapes[target], rectangle(host, sheet, shapes, target, originals), connection.site)
+        site_point(
+            &shapes[target],
+            rectangle(host, sheet, shapes, target, originals),
+            connection.site,
+        )
     };
     if let Some(p) = end_point(c.begin) {
         start = p;
@@ -712,8 +834,17 @@ fn reroute(host: &HostState, sheet: SheetId, shapes: &mut [Shape], index: usize,
             let rect = rectangle(host, sheet, shapes, target, originals);
             Some((site_exit(&shapes[target], rect, connection.site)?, rect))
         };
-        if let (Some((d1, ra)), Some((d2, rb)), Some((prefix, class))) = (info(a), info(b), c.geometry.as_deref().and_then(elbow_class)) {
-            let adjust = |name: &str| c.adjust.iter().find(|(n, _)| n == name).map_or(0.5, |(_, v)| *v as f64 / 100_000.0);
+        if let (Some((d1, ra)), Some((d2, rb)), Some((prefix, class))) = (
+            info(a),
+            info(b),
+            c.geometry.as_deref().and_then(elbow_class),
+        ) {
+            let adjust = |name: &str| {
+                c.adjust
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map_or(0.5, |(_, v)| *v as f64 / 100_000.0)
+            };
             let current = [adjust("adj1"), adjust("adj2"), adjust("adj3")];
             let gap = |(a0, a1): (f64, f64), (b0, b1): (f64, f64)| -> Option<f64> {
                 if a1 < b0 - 0.01 {
@@ -724,8 +855,13 @@ fn reroute(host: &HostState, sheet: SheetId, shapes: &mut [Shape], index: usize,
                     None
                 }
             };
-            let gap_mid = (gap((ra.0, ra.0 + ra.2), (rb.0, rb.0 + rb.2)), gap((ra.1, ra.1 + ra.3), (rb.1, rb.1 + rb.3)));
-            if let Some((class, rot, changed)) = elbow_route(start, end, d1, d2, class, rotation, current, gap_mid) {
+            let gap_mid = (
+                gap((ra.0, ra.0 + ra.2), (rb.0, rb.0 + rb.2)),
+                gap((ra.1, ra.1 + ra.3), (rb.1, rb.1 + rb.3)),
+            );
+            if let Some((class, rot, changed)) =
+                elbow_route(start, end, d1, d2, class, rotation, current, gap_mid)
+            {
                 new_class = changed.map(|a| (prefix, class, a));
                 rotation = rot;
             }
@@ -736,7 +872,11 @@ fn reroute(host: &HostState, sheet: SheetId, shapes: &mut [Shape], index: usize,
     let (w, h) = (d.0.abs(), d.1.abs());
     let centre = ((start.0 + end.0) / 2.0, (start.1 + end.1) / 2.0);
     let unturned = (centre.0 - w / 2.0, centre.1 - h / 2.0, w, h);
-    let anchor = if quarter(rotation) { swapped(unturned) } else { unturned };
+    let anchor = if quarter(rotation) {
+        swapped(unturned)
+    } else {
+        unturned
+    };
     let anchor = (anchor.0.max(0.0), anchor.1.max(0.0), anchor.2, anchor.3);
     let stored = originals.holds(&shapes[index]);
     let c = &mut shapes[index];
@@ -744,7 +884,14 @@ fn reroute(host: &HostState, sheet: SheetId, shapes: &mut [Shape], index: usize,
     set_place(host, sheet, c, stored, anchor);
     if let Some((prefix, class, a)) = new_class {
         c.geometry = Some(format!("{prefix}{class}"));
-        c.adjust = (1..class.saturating_sub(1)).map(|i| (format!("adj{i}"), (a[i as usize - 1] * 100_000.0).round() as i64)).collect();
+        c.adjust = (1..class.saturating_sub(1))
+            .map(|i| {
+                (
+                    format!("adj{i}"),
+                    (a[i as usize - 1] * 100_000.0).round() as i64,
+                )
+            })
+            .collect();
     }
     c.flip_horizontal = d.0 < 0.0;
     c.flip_vertical = d.1 < 0.0;
@@ -754,7 +901,11 @@ fn reroute(host: &HostState, sheet: SheetId, shapes: &mut [Shape], index: usize,
 fn elbow_class(geometry: &str) -> Option<(&'static str, u32)> {
     for prefix in ["bentConnector", "curvedConnector"] {
         if let Some(rest) = geometry.strip_prefix(prefix) {
-            return rest.parse().ok().filter(|k| (2..=5).contains(k)).map(|k| (prefix, k));
+            return rest
+                .parse()
+                .ok()
+                .filter(|k| (2..=5).contains(k))
+                .map(|k| (prefix, k));
         }
     }
     None
@@ -766,17 +917,41 @@ fn elbow_path(class: u32, (w, h): (f64, f64), a: [f64; 3]) -> Vec<(f64, f64)> {
     match class {
         2 => vec![(0.0, 0.0), (w, 0.0), (w, h)],
         3 => vec![(0.0, 0.0), (a[0] * w, 0.0), (a[0] * w, h), (w, h)],
-        4 => vec![(0.0, 0.0), (a[0] * w, 0.0), (a[0] * w, a[1] * h), (w, a[1] * h), (w, h)],
-        _ => vec![(0.0, 0.0), (a[0] * w, 0.0), (a[0] * w, a[1] * h), (a[2] * w, a[1] * h), (a[2] * w, h), (w, h)],
+        4 => vec![
+            (0.0, 0.0),
+            (a[0] * w, 0.0),
+            (a[0] * w, a[1] * h),
+            (w, a[1] * h),
+            (w, h),
+        ],
+        _ => vec![
+            (0.0, 0.0),
+            (a[0] * w, 0.0),
+            (a[0] * w, a[1] * h),
+            (a[2] * w, a[1] * h),
+            (a[2] * w, h),
+            (w, h),
+        ],
     }
 }
 
 /// Whether an elbow of `class`, turned `rotation`, drawn from `start` to `end` (flipped as the run needs), leaves the
 /// start in direction `d1`, arrives against `d2` (the direction the end's site faces out) and never doubles back.
-fn elbow_fits(start: (f64, f64), end: (f64, f64), d1: (i32, i32), d2: (i32, i32), class: u32, rotation: i64, a: [f64; 3]) -> bool {
+fn elbow_fits(
+    start: (f64, f64),
+    end: (f64, f64),
+    d1: (i32, i32),
+    d2: (i32, i32),
+    class: u32,
+    rotation: i64,
+    a: [f64; 3],
+) -> bool {
     let run = turned((end.0 - start.0, end.1 - start.1), -rotation);
     let (w, h) = (run.0.abs(), run.1.abs());
-    let flip = (if run.0 < 0.0 { -1.0 } else { 1.0 }, if run.1 < 0.0 { -1.0 } else { 1.0 });
+    let flip = (
+        if run.0 < 0.0 { -1.0 } else { 1.0 },
+        if run.1 < 0.0 { -1.0 } else { 1.0 },
+    );
     let page: Vec<(f64, f64)> = elbow_path(class, (w, h), a)
         .into_iter()
         .map(|(x, y)| {
@@ -793,10 +968,25 @@ fn elbow_fits(start: (f64, f64), end: (f64, f64), d1: (i32, i32), d2: (i32, i32)
         if dx.abs() > 0.01 && dy.abs() > 0.01 {
             return false;
         }
-        directions.push((if dx.abs() > 0.01 { dx.signum() as i32 } else { 0 }, if dy.abs() > 0.01 { dy.signum() as i32 } else { 0 }));
+        directions.push((
+            if dx.abs() > 0.01 {
+                dx.signum() as i32
+            } else {
+                0
+            },
+            if dy.abs() > 0.01 {
+                dy.signum() as i32
+            } else {
+                0
+            },
+        ));
     }
-    let (Some(&first), Some(&last)) = (directions.first(), directions.last()) else { return false };
-    let doubles_back = directions.windows(2).any(|p| p[0].0 == -p[1].0 && p[0].1 == -p[1].1 && (p[0].0 != 0 || p[0].1 != 0));
+    let (Some(&first), Some(&last)) = (directions.first(), directions.last()) else {
+        return false;
+    };
+    let doubles_back = directions
+        .windows(2)
+        .any(|p| p[0].0 == -p[1].0 && p[0].1 == -p[1].1 && (p[0].0 != 0 || p[0].1 != 0));
     first == d1 && last == (-d2.0, -d2.1) && !doubles_back
 }
 
@@ -820,7 +1010,8 @@ fn elbow_route(
     current: [f64; 3],
     gap_mid: (Option<f64>, Option<f64>),
 ) -> Option<(u32, i64, Option<[f64; 3]>)> {
-    let (class, rotation, adjust) = elbow_route_any(start, end, d1, d2, class, rotation, current, gap_mid)?;
+    let (class, rotation, adjust) =
+        elbow_route_any(start, end, d1, d2, class, rotation, current, gap_mid)?;
     // Excel stores a quarter-turned run against the connector's y as flipH and the turn half a turn on (rot 90 -> 270
     // with flipH, dw2 Windows item 4); an unturned horizontal-start connector keeps rot 0 with flipV (dw3 item 4 c4).
     let used = adjust.unwrap_or(current);
@@ -862,12 +1053,24 @@ fn elbow_route_any(
             let run = turned((end.0 - start.0, end.1 - start.1), -r);
             let (w, h) = (run.0.abs(), run.1.abs());
             let (mid_x, mid_y) = if quarter(r) {
-                (share(gap_mid.1, start.1, end.1), share(gap_mid.0, start.0, end.0))
+                (
+                    share(gap_mid.1, start.1, end.1),
+                    share(gap_mid.0, start.0, end.0),
+                )
             } else {
-                (share(gap_mid.0, start.0, end.0), share(gap_mid.1, start.1, end.1))
+                (
+                    share(gap_mid.0, start.0, end.0),
+                    share(gap_mid.1, start.1, end.1),
+                )
             };
             // Each adjust value: mid-gap (or half way), below the start's side of the box, or past the far side. Fewest detours first.
-            let options = |mid: f64, size: f64| if size > 0.5 { vec![mid, -ELBOW_STANDOFF / size, 1.0 + ELBOW_STANDOFF / size] } else { vec![mid] };
+            let options = |mid: f64, size: f64| {
+                if size > 0.5 {
+                    vec![mid, -ELBOW_STANDOFF / size, 1.0 + ELBOW_STANDOFF / size]
+                } else {
+                    vec![mid]
+                }
+            };
             let (ox, oy) = (options(mid_x, w), options(mid_y, h));
             let mut combos: Vec<([f64; 3], usize)> = Vec::new();
             for (ix1, &x1) in ox.iter().enumerate() {
@@ -881,7 +1084,9 @@ fn elbow_route_any(
                             _ => true,
                         };
                         if unused_ok {
-                            let detours = usize::from(ix1 != 0) + usize::from(iy2 != 0) + usize::from(ix3 != 0);
+                            let detours = usize::from(ix1 != 0)
+                                + usize::from(iy2 != 0)
+                                + usize::from(ix3 != 0);
                             combos.push(([x1, y2, x3], detours));
                         }
                     }
@@ -921,7 +1126,15 @@ pub(crate) fn prepare(
     let mut shapes = frame.current(host, host.shapes(sheet));
     // The file's own top-level objects, by identity (a deleted one's identity is never issued again, so one is
     // stored while it is at the top level with its kind): a stored one's rectangle is its anchor's.
-    let originals = Stored(host.loaded().model().definitions().shapes(sheet).iter().map(|s| (s.id, s.kind)).collect());
+    let originals = Stored(
+        host.loaded()
+            .model()
+            .definitions()
+            .shapes(sheet)
+            .iter()
+            .map(|s| (s.id, s.kind))
+            .collect(),
+    );
     let originals = &originals;
     let find = |shapes: &[Shape], id: u32| -> Result<usize, String> {
         let index = shapes
@@ -946,7 +1159,9 @@ pub(crate) fn prepare(
             .ok_or_else(|| refusal("The shape no longer exists"))?;
         let shape = &shapes[index];
         if shape.kept.is_some() || contains_kept(shape) {
-            return Err(refusal("An equation, ink, SmartArt, OLE or ActiveX object is kept as the file stores it"));
+            return Err(refusal(
+                "An equation, ink, SmartArt, OLE or ActiveX object is kept as the file stores it",
+            ));
         }
         if !originals.holds(shape) {
             return Ok(index);
@@ -1001,25 +1216,60 @@ pub(crate) fn prepare(
             (shape.flip_horizontal, shape.flip_vertical) = flips;
             shapes.push(shape);
         }
-        ShapeChange::AddPicture { left, top, width, height, content_type, bytes, description } => {
+        ShapeChange::AddPicture {
+            left,
+            top,
+            width,
+            height,
+            content_type,
+            bytes,
+            description,
+        } => {
             let (left, top, width, height) = (left.get(), top.get(), width.get(), height.get());
-            if ![left, top, width, height].into_iter().all(finite) || left < 0.0 || top < 0.0 || width <= 0.0 || height <= 0.0 {
+            if ![left, top, width, height].into_iter().all(finite)
+                || left < 0.0
+                || top < 0.0
+                || width <= 0.0
+                || height <= 0.0
+            {
                 return Err(refusal("Use a position and size on the worksheet"));
             }
-            if !matches!(content_type.as_str(), "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | "image/tiff" | "image/x-emf" | "image/x-wmf") || bytes.is_empty() {
-                return Err(refusal("Insert a PNG, JPEG, GIF, BMP, TIFF, EMF or WMF picture"));
+            if !matches!(
+                content_type.as_str(),
+                "image/png"
+                    | "image/jpeg"
+                    | "image/gif"
+                    | "image/bmp"
+                    | "image/tiff"
+                    | "image/x-emf"
+                    | "image/x-wmf"
+            ) || bytes.is_empty()
+            {
+                return Err(refusal(
+                    "Insert a PNG, JPEG, GIF, BMP, TIFF, EMF or WMF picture",
+                ));
             }
             let id = next_id();
             let from = host.point_at(sheet, left, top);
             let to = host.point_at(sheet, left + width, top + height);
-            let mut shape = Shape::new(id, format!("Picture {}", id - 1), ShapeKind::Picture, ChartAnchor::TwoCell { from, to });
+            let mut shape = Shape::new(
+                id,
+                format!("Picture {}", id - 1),
+                ShapeKind::Picture,
+                ChartAnchor::TwoCell { from, to },
+            );
             // Excel anchors an inserted picture to move with its cells without sizing with them.
             shape.edit_as = Some("oneCell".into());
             shape.geometry = Some("rect".into());
             shape.offset = (emu_of(left), emu_of(top));
             shape.extent = (emu_of(width), emu_of(height));
             shape.media = Some(calc_doc_model::ShapePicture {
-                image: Some(calc_doc_model::PictureMedia { part: String::new(), content_type, size: bytes.len() as u64, bytes }),
+                image: Some(calc_doc_model::PictureMedia {
+                    part: String::new(),
+                    content_type,
+                    size: bytes.len() as u64,
+                    bytes,
+                }),
                 svg: None,
                 crop: [0; 4],
                 description,
@@ -1097,7 +1347,11 @@ pub(crate) fn prepare(
             let unturned = rectangle(host, sheet, &shapes, index, originals);
             let s = &mut shapes[index];
             s.rotation = rotation;
-            let r = if quarter(rotation) { swapped(unturned) } else { unturned };
+            let r = if quarter(rotation) {
+                swapped(unturned)
+            } else {
+                unturned
+            };
             if r.0 < 0.0 || r.1 < 0.0 {
                 return Err(refusal("The turned shape would leave the worksheet"));
             }
@@ -1109,7 +1363,9 @@ pub(crate) fn prepare(
             let source = shapes[index].clone();
             let stored = originals.holds(&source);
             if stored && source.kind == ShapeKind::Group {
-                return Err(refusal("Duplicating a group the file holds is not modelled (dc-zjsg.4)"));
+                return Err(refusal(
+                    "Duplicating a group the file holds is not modelled (dc-zjsg.4)",
+                ));
             }
             let (dx, dy) = (dx.get(), dy.get());
             if !finite(dx) || !finite(dy) {
@@ -1127,7 +1383,11 @@ pub(crate) fn prepare(
             }
             let mut copy = source.clone();
             renumber(&mut copy, &mut next);
-            copy.copy_of = if stored { Some(source.id) } else { source.copy_of };
+            copy.copy_of = if stored {
+                Some(source.id)
+            } else {
+                source.copy_of
+            };
             // A default name ("Rectangle 3") is renumbered from the copy's identity; one the user gave stays.
             if let Some((base, number)) = source.name.rsplit_once(' ')
                 && number.parse::<u32>().ok() == Some(source.id.saturating_sub(1))
@@ -1136,7 +1396,13 @@ pub(crate) fn prepare(
             }
             copy.begin = None;
             copy.end = None;
-            set_place(host, sheet, &mut copy, false, ((l + dx).max(0.0), (t + dy).max(0.0), w, h));
+            set_place(
+                host,
+                sheet,
+                &mut copy,
+                false,
+                ((l + dx).max(0.0), (t + dy).max(0.0), w, h),
+            );
             if !stored {
                 // The copy's anchor kind is a new object's (two-cell); its transform follows its anchor.
                 copy.edit_as = source.edit_as.clone();
@@ -1157,8 +1423,13 @@ pub(crate) fn prepare(
         }
         ShapeChange::Flip { id, horizontal } => {
             let index = find_movable(&shapes, id, false)?;
-            if !matches!(shapes[index].kind, ShapeKind::Shape | ShapeKind::TextBox | ShapeKind::Picture | ShapeKind::Group) {
-                return Err(refusal("Flip a shape, text box, picture or group; a connector follows its ends"));
+            if !matches!(
+                shapes[index].kind,
+                ShapeKind::Shape | ShapeKind::TextBox | ShapeKind::Picture | ShapeKind::Group
+            ) {
+                return Err(refusal(
+                    "Flip a shape, text box, picture or group; a connector follows its ends",
+                ));
             }
             let s = &mut shapes[index];
             // A flip mirrors the turned shape on the page: its own flip toggles and its turn reverses.
@@ -1171,7 +1442,10 @@ pub(crate) fn prepare(
             reroute_connectors(host, sheet, &mut shapes, id, originals);
         }
         ShapeChange::Order { id, order } => {
-            let index = shapes.iter().position(|s| s.id == id).ok_or_else(|| refusal("The shape no longer exists"))?;
+            let index = shapes
+                .iter()
+                .position(|s| s.id == id)
+                .ok_or_else(|| refusal("The shape no longer exists"))?;
             let last = shapes.len() - 1;
             let to = match order {
                 ShapeOrder::Forward => (index + 1).min(last),
@@ -1180,11 +1454,13 @@ pub(crate) fn prepare(
                 ShapeOrder::Back => 0,
             };
             if to == index {
-                return Err(refusal(if matches!(order, ShapeOrder::Forward | ShapeOrder::Front) {
-                    "The shape is already in front"
-                } else {
-                    "The shape is already at the back"
-                }));
+                return Err(refusal(
+                    if matches!(order, ShapeOrder::Forward | ShapeOrder::Front) {
+                        "The shape is already in front"
+                    } else {
+                        "The shape is already at the back"
+                    },
+                ));
             }
             let shape = shapes.remove(index);
             shapes.insert(to, shape);
@@ -1210,7 +1486,12 @@ pub(crate) fn prepare(
             for &index in &members {
                 let stored = originals.holds(&shapes[index]);
                 let a = anchor_rect(host, sheet, &shapes[index], stored);
-                (x0, y0, x1, y1) = (x0.min(a.0), y0.min(a.1), x1.max(a.0 + a.2), y1.max(a.1 + a.3));
+                (x0, y0, x1, y1) = (
+                    x0.min(a.0),
+                    y0.min(a.1),
+                    x1.max(a.0 + a.2),
+                    y1.max(a.1 + a.3),
+                );
                 let (l, t, w, h) = rectangle(host, sheet, &shapes, index, originals);
                 let mut child = shapes[index].clone();
                 child.offset = (emu(l), emu(t));
@@ -1218,7 +1499,10 @@ pub(crate) fn prepare(
                 children.push(child);
             }
             let id = next_id();
-            let anchor = ChartAnchor::TwoCell { from: host.point_at(sheet, x0, y0), to: host.point_at(sheet, x1, y1) };
+            let anchor = ChartAnchor::TwoCell {
+                from: host.point_at(sheet, x0, y0),
+                to: host.point_at(sheet, x1, y1),
+            };
             for child in &mut children {
                 child.anchor = anchor;
                 child.edit_as = None;
@@ -1245,13 +1529,25 @@ pub(crate) fn prepare(
             // (its own flip toggled and its turn reversed), then turned with the group about the group's centre.
             let centre = (gl + gw / 2.0, gt + gh / 2.0);
             let full = 21_600_000i64;
-            let scale = |extent: i64, space: i64| if space > 0 { extent as f64 / space as f64 } else { 1.0 };
-            let (sx, sy) = (scale(emu_of(gw), group.child_extent.0), scale(emu_of(gh), group.child_extent.1));
+            let scale = |extent: i64, space: i64| {
+                if space > 0 {
+                    extent as f64 / space as f64
+                } else {
+                    1.0
+                }
+            };
+            let (sx, sy) = (
+                scale(emu_of(gw), group.child_extent.0),
+                scale(emu_of(gh), group.child_extent.1),
+            );
             let mut children = group.children.clone();
             for child in &mut children {
                 let l = gl + (child.offset.0 - group.child_offset.0) as f64 * sx / EMU_PER_POINT;
                 let t = gt + (child.offset.1 - group.child_offset.1) as f64 * sy / EMU_PER_POINT;
-                let (w, h) = (child.extent.0 as f64 * sx / EMU_PER_POINT, child.extent.1 as f64 * sy / EMU_PER_POINT);
+                let (w, h) = (
+                    child.extent.0 as f64 * sx / EMU_PER_POINT,
+                    child.extent.1 as f64 * sy / EMU_PER_POINT,
+                );
                 let mut c = (l + w / 2.0, t + h / 2.0);
                 if group.flip_horizontal {
                     c.0 = 2.0 * centre.0 - c.0;
@@ -1269,10 +1565,24 @@ pub(crate) fn prepare(
                     child.rotation = (child.rotation + group.rotation).rem_euclid(full);
                 }
                 let (l, t) = (c.0 - w / 2.0, c.1 - h / 2.0);
-                let r = if quarter(child.rotation) { swapped((l, t, w, h)) } else { (l, t, w, h) };
-                child.anchor = ChartAnchor::TwoCell { from: host.point_at(sheet, r.0.max(0.0), r.1.max(0.0)), to: host.point_at(sheet, (r.0 + r.2).max(0.0), (r.1 + r.3).max(0.0)) };
+                let r = if quarter(child.rotation) {
+                    swapped((l, t, w, h))
+                } else {
+                    (l, t, w, h)
+                };
+                child.anchor = ChartAnchor::TwoCell {
+                    from: host.point_at(sheet, r.0.max(0.0), r.1.max(0.0)),
+                    to: host.point_at(sheet, (r.0 + r.2).max(0.0), (r.1 + r.3).max(0.0)),
+                };
                 // A stored object back at the top level keeps its own anchor's editAs.
-                child.edit_as = match host.loaded().model().definitions().shapes(sheet).iter().find(|s| s.id == child.id && s.kind == child.kind) {
+                child.edit_as = match host
+                    .loaded()
+                    .model()
+                    .definitions()
+                    .shapes(sheet)
+                    .iter()
+                    .find(|s| s.id == child.id && s.kind == child.kind)
+                {
                     Some(stored) => stored.edit_as.clone(),
                     None => group.edit_as.clone(),
                 };
@@ -1298,7 +1608,9 @@ pub(crate) fn prepare(
             let count = match (&shapes[glued].geometry, &shapes[glued].custom_geometry) {
                 (None, Some(custom)) => custom.sites.len(),
                 (geometry, _) => connection_site_count(geometry.as_deref().unwrap_or("rect"))
-                    .ok_or_else(|| refusal("Connection sites of this shape are not modelled (dc-zjsg.5)"))?,
+                    .ok_or_else(|| {
+                        refusal("Connection sites of this shape are not modelled (dc-zjsg.5)")
+                    })?,
             };
             if site == 0 || site as usize > count {
                 return Err(refusal("The connection site does not exist on that shape"));
@@ -1330,7 +1642,13 @@ struct Frame(Vec<calc_doc_model::AxisEdit>);
 
 impl Frame {
     fn new(host: &HostState, sheet: SheetId) -> Frame {
-        Frame(host.axis_edits.iter().filter(|e| e.sheet() == sheet).copied().collect())
+        Frame(
+            host.axis_edits
+                .iter()
+                .filter(|e| e.sheet() == sheet)
+                .copied()
+                .collect(),
+        )
     }
 
     /// Index (0-based) `i` after the edit, a deleted one's corner at the band's end.
@@ -1350,18 +1668,28 @@ impl Frame {
             calc_doc_model::AxisChange::Insert if x <= edit.last() => return None,
             calc_doc_model::AxisChange::Insert => x - edit.count(),
             calc_doc_model::AxisChange::Delete if x < edit.first() => x,
-            calc_doc_model::AxisChange::Delete => x.checked_add(edit.count()).filter(|&b| b <= edit.axis().size())?,
+            calc_doc_model::AxisChange::Delete => x
+                .checked_add(edit.count())
+                .filter(|&b| b <= edit.axis().size())?,
         };
         Some(before - 1)
     }
 
     fn map_point(&self, p: &DrawingPoint, back: bool) -> Option<DrawingPoint> {
         let mut p = p.clone();
-        let edits: Vec<_> = if back { self.0.iter().rev().copied().collect() } else { self.0.clone() };
+        let edits: Vec<_> = if back {
+            self.0.iter().rev().copied().collect()
+        } else {
+            self.0.clone()
+        };
         for edit in edits {
             let rows = edit.axis() == calc_doc_model::Axis::Rows;
             let i = if rows { p.row } else { p.column };
-            let j = if back { Self::backward_index(edit, i)? } else { Self::forward_index(edit, i) };
+            let j = if back {
+                Self::backward_index(edit, i)?
+            } else {
+                Self::forward_index(edit, i)
+            };
             if rows { p.row = j } else { p.column = j }
         }
         Some(p)
@@ -1370,20 +1698,48 @@ impl Frame {
     /// `anchor` moved through the edits (`back`: undone), by the rules the save's anchor pass moves a stored one:
     /// corners each, or the top left with the span kept for a one-cell anchor and an `editAs="oneCell"` one, or not
     /// at all for an absolute one. `None` where an object's corner would lie in inserted cells.
-    fn map_anchor(&self, anchor: &ChartAnchor, edit_as: Option<&str>, back: bool) -> Option<ChartAnchor> {
+    fn map_anchor(
+        &self,
+        anchor: &ChartAnchor,
+        edit_as: Option<&str>,
+        back: bool,
+    ) -> Option<ChartAnchor> {
         Some(match anchor {
             ChartAnchor::Absolute { .. } => anchor.clone(),
-            ChartAnchor::OneCell { from, width, height } => ChartAnchor::OneCell { from: self.map_point(from, back)?, width: *width, height: *height },
-            ChartAnchor::TwoCell { from, to } if edit_as == Some("absolute") => ChartAnchor::TwoCell { from: from.clone(), to: to.clone() },
+            ChartAnchor::OneCell {
+                from,
+                width,
+                height,
+            } => ChartAnchor::OneCell {
+                from: self.map_point(from, back)?,
+                width: *width,
+                height: *height,
+            },
+            ChartAnchor::TwoCell { from, to } if edit_as == Some("absolute") => {
+                ChartAnchor::TwoCell {
+                    from: from.clone(),
+                    to: to.clone(),
+                }
+            }
             ChartAnchor::TwoCell { from, to } if edit_as == Some("oneCell") => {
                 let start = self.map_point(from, back)?;
-                let (rows, columns) = (to.row.saturating_sub(from.row), to.column.saturating_sub(from.column));
+                let (rows, columns) = (
+                    to.row.saturating_sub(from.row),
+                    to.column.saturating_sub(from.column),
+                );
                 ChartAnchor::TwoCell {
-                    to: DrawingPoint { row: start.row + rows, column: start.column + columns, ..to.clone() },
+                    to: DrawingPoint {
+                        row: start.row + rows,
+                        column: start.column + columns,
+                        ..to.clone()
+                    },
                     from: start,
                 }
             }
-            ChartAnchor::TwoCell { from, to } => ChartAnchor::TwoCell { from: self.map_point(from, back)?, to: self.map_point(to, back)? },
+            ChartAnchor::TwoCell { from, to } => ChartAnchor::TwoCell {
+                from: self.map_point(from, back)?,
+                to: self.map_point(to, back)?,
+            },
         })
     }
 
@@ -1395,14 +1751,27 @@ impl Frame {
             return shapes;
         }
         let sheet = self.0[0].sheet();
-        let stored = Stored(host.loaded().model().definitions().shapes(sheet).iter().map(|s| (s.id, s.kind)).collect());
+        let stored = Stored(
+            host.loaded()
+                .model()
+                .definitions()
+                .shapes(sheet)
+                .iter()
+                .map(|s| (s.id, s.kind))
+                .collect(),
+        );
         for s in &mut shapes {
-            let Some(anchor) = self.map_anchor(&s.anchor, s.edit_as.as_deref(), false) else { continue };
+            let Some(anchor) = self.map_anchor(&s.anchor, s.edit_as.as_deref(), false) else {
+                continue;
+            };
             s.anchor = anchor;
             if !stored.holds(s) {
                 let r = host.anchor_rectangle(sheet, &s.anchor);
                 let (l, t, w, h) = if quarter(s.rotation) { swapped(r) } else { r };
-                if matches!(s.anchor, ChartAnchor::TwoCell { .. } | ChartAnchor::OneCell { .. }) {
+                if matches!(
+                    s.anchor,
+                    ChartAnchor::TwoCell { .. } | ChartAnchor::OneCell { .. }
+                ) {
                     (s.offset, s.extent) = ((emu_of(l), emu_of(t)), (emu_of(w), emu_of(h)));
                 }
             }
@@ -1413,14 +1782,22 @@ impl Frame {
     /// The objects `now` (worked on from [`Frame::current`] of `before`) with their anchors as the model holds them:
     /// one at the place it was keeps its anchor as it was, the others have the edits undone. A refusal where an
     /// object's corner lies in cells the session inserted (it has no place in the file's coordinates).
-    fn stored(&self, _host: &HostState, before: &[Shape], mut now: Vec<Shape>) -> Result<Vec<Shape>, String> {
+    fn stored(
+        &self,
+        _host: &HostState,
+        before: &[Shape],
+        mut now: Vec<Shape>,
+    ) -> Result<Vec<Shape>, String> {
         if self.0.is_empty() {
             return Ok(now);
         }
         for s in &mut now {
             let original = before.iter().find(|b| b.id == s.id && b.kind == s.kind);
             if let Some(b) = original
-                && self.map_anchor(&b.anchor, b.edit_as.as_deref(), false).as_ref() == Some(&s.anchor)
+                && self
+                    .map_anchor(&b.anchor, b.edit_as.as_deref(), false)
+                    .as_ref()
+                    == Some(&s.anchor)
             {
                 s.anchor = b.anchor.clone();
                 continue;
@@ -1433,7 +1810,6 @@ impl Frame {
     }
 }
 
-
 /// The shapes and charts of `sheet` after the row and column format edits `edits` (dc-zjsg.4, dc-zjsg.14), as Excel
 /// keeps them: a two-cell anchor whose editAs is `oneCell` (move but don't size) keeps its size from its top-left
 /// corner, one whose editAs is `absolute` (don't move or size) keeps its place and size; their anchors' corners are
@@ -1444,7 +1820,9 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
     let changed: std::collections::BTreeMap<(bool, u32), calc_doc_model::AxisFormat> = edits
         .iter()
         .filter_map(|e| match e {
-            CellEdit::AxisFormat(edit) if edit.sheet() == sheet => Some(((edit.axis() == Axis::Rows, edit.index()), edit.format())),
+            CellEdit::AxisFormat(edit) if edit.sheet() == sheet => {
+                Some(((edit.axis() == Axis::Rows, edit.index()), edit.format()))
+            }
             _ => None,
         })
         .collect();
@@ -1452,10 +1830,30 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
         return Vec::new();
     }
     let layouts = host.model().definitions().axis_layouts();
-    let column_new = |c: u32| host.column_points_of(sheet, changed.get(&(false, c)).copied().unwrap_or_else(|| layouts.get(sheet, Axis::Columns, c)));
-    let row_new = |r: u32| host.row_points_of(sheet, changed.get(&(true, r)).copied().unwrap_or_else(|| layouts.get(sheet, Axis::Rows, r)));
-    let x_new = |p: &DrawingPoint| (1..=p.column).map(column_new).sum::<f64>() + p.column_offset as f64 / EMU_PER_POINT;
-    let y_new = |p: &DrawingPoint| (1..=p.row).map(row_new).sum::<f64>() + p.row_offset as f64 / EMU_PER_POINT;
+    let column_new = |c: u32| {
+        host.column_points_of(
+            sheet,
+            changed
+                .get(&(false, c))
+                .copied()
+                .unwrap_or_else(|| layouts.get(sheet, Axis::Columns, c)),
+        )
+    };
+    let row_new = |r: u32| {
+        host.row_points_of(
+            sheet,
+            changed
+                .get(&(true, r))
+                .copied()
+                .unwrap_or_else(|| layouts.get(sheet, Axis::Rows, r)),
+        )
+    };
+    let x_new = |p: &DrawingPoint| {
+        (1..=p.column).map(column_new).sum::<f64>() + p.column_offset as f64 / EMU_PER_POINT
+    };
+    let y_new = |p: &DrawingPoint| {
+        (1..=p.row).map(row_new).sum::<f64>() + p.row_offset as f64 / EMU_PER_POINT
+    };
     let point_new = |x: f64, y: f64| -> DrawingPoint {
         const EPS: f64 = 0.5 / EMU_PER_POINT;
         let (mut column, mut left) = (0u32, 0.0f64);
@@ -1469,18 +1867,31 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
             row += 1;
         }
         let emu = |v: f64| (v.max(0.0) * EMU_PER_POINT).round() as i64;
-        DrawingPoint { column, column_offset: emu(x - left), row, row_offset: emu(y - top) }
+        DrawingPoint {
+            column,
+            column_offset: emu(x - left),
+            row,
+            row_offset: emu(y - top),
+        }
     };
     // An anchor as the new sizes keep it, or `None` when it stays.
     let keep = |anchor: &ChartAnchor, edit_as: Option<&str>| -> Option<ChartAnchor> {
-        let ChartAnchor::TwoCell { from, .. } = anchor else { return None };
+        let ChartAnchor::TwoCell { from, .. } = anchor else {
+            return None;
+        };
         let (l, t, w, h) = host.anchor_rectangle(sheet, anchor);
         let kept = match edit_as {
             Some("oneCell") => {
                 let (x, y) = (x_new(from), y_new(from));
-                ChartAnchor::TwoCell { from: from.clone(), to: point_new(x + w, y + h) }
+                ChartAnchor::TwoCell {
+                    from: from.clone(),
+                    to: point_new(x + w, y + h),
+                }
             }
-            Some("absolute") => ChartAnchor::TwoCell { from: point_new(l, t), to: point_new(l + w, t + h) },
+            Some("absolute") => ChartAnchor::TwoCell {
+                from: point_new(l, t),
+                to: point_new(l + w, t + h),
+            },
             _ => return None,
         };
         (kept != *anchor).then_some(kept)
@@ -1513,7 +1924,8 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
             if !matches!(c.edit_as.as_deref(), Some("oneCell" | "absolute")) {
                 continue;
             }
-            let Some(current) = frame.map_anchor(&orig.anchor, orig.edit_as.as_deref(), false) else {
+            let Some(current) = frame.map_anchor(&orig.anchor, orig.edit_as.as_deref(), false)
+            else {
                 continue;
             };
             let Some(kept) = keep(&current, orig.edit_as.as_deref()) else {

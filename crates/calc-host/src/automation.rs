@@ -15,8 +15,8 @@ use calc_object_model::profile::{
     worksheet_function,
 };
 use calc_object_model::{
-    AutoArray, AutoError, AutoValue, Call, Descriptor, EventSource, Handlers, InvokeKind, ObjectKey,
-    ObjectModel, ObjectRef,
+    AutoArray, AutoError, AutoValue, Call, Descriptor, EventSource, Handlers, InvokeKind,
+    ObjectKey, ObjectModel, ObjectRef,
 };
 use calc_value::{
     CalcValue, CellKey, CoreRef, GridArea, ReferenceLike, SheetId, WorksheetErrorCode,
@@ -32,31 +32,34 @@ const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
 mod application;
 mod books;
-pub use books::{AppCalculate, BookFactory, BookRunner, BookTarget, opener_events_enabled, set_book_factory, set_book_read_only};
+pub use books::{
+    AppCalculate, BookFactory, BookRunner, BookTarget, opener_events_enabled, set_book_factory,
+    set_book_read_only,
+};
 
 mod cells;
 mod clipboard;
 mod formatting;
-mod window;
 mod protection;
+mod window;
 pub(crate) use protection::ProtectionSave;
 pub(crate) use protection::{style_formula_hidden, style_locked};
-mod find;
 mod advanced_filter;
 mod autofilter;
-mod range_end;
-mod formula;
-mod mutation;
-mod navigation;
-mod select;
-mod print;
-mod report;
 mod chart_axes;
-mod chart_sheets;
 mod chart_export;
 mod chart_format;
 mod chart_labels;
+mod chart_sheets;
+mod find;
+mod formula;
+mod mutation;
+mod navigation;
+mod print;
+mod range_end;
+mod report;
 mod report_draw;
+mod select;
 mod sheet_copy;
 mod structure;
 mod value;
@@ -151,7 +154,10 @@ impl<'a> Frame<'a> {
 scoped_tls_hkt::scoped_thread_local!(static EVENT_SESSION: for<'a> &'a Frame<'a>);
 
 /// The session loan the running event or macro holds for `model`, if any.
-fn event_loan<T>(model: &WorkbookAutomation, use_loan: impl FnOnce(&dyn EventSession) -> T) -> Option<T> {
+fn event_loan<T>(
+    model: &WorkbookAutomation,
+    use_loan: impl FnOnce(&dyn EventSession) -> T,
+) -> Option<T> {
     if !EVENT_SESSION.is_set() {
         return None;
     }
@@ -203,14 +209,25 @@ fn sheet_kinds(host: &crate::HostState, kind: &str) -> Vec<SheetId> {
             .map(|sheet| sheet.id())
             .collect();
     }
-    host.loaded().sheets().iter().filter(|sheet| sheet.preserved_kind() == Some(kind)).map(|sheet| sheet.id()).collect()
+    host.loaded()
+        .sheets()
+        .iter()
+        .filter(|sheet| sheet.preserved_kind() == Some(kind))
+        .map(|sheet| sheet.id())
+        .collect()
 }
 
 /// The chart part of each chart sheet that has one.
 fn chart_parts(host: &crate::HostState) -> Vec<(SheetId, String)> {
     sheet_kinds(host, "chart sheet")
         .into_iter()
-        .filter_map(|id| host.model().definitions().charts(id).first().map(|chart| (id, chart.part.clone())))
+        .filter_map(|id| {
+            host.model()
+                .definitions()
+                .charts(id)
+                .first()
+                .map(|chart| (id, chart.part.clone()))
+        })
         .collect()
 }
 
@@ -316,7 +333,12 @@ impl WorkbookAutomation {
             InvokeKind::Get,
             Self::app_selection,
         );
-        handlers.on("Application", "ActiveCell", InvokeKind::Get, Self::app_active_cell);
+        handlers.on(
+            "Application",
+            "ActiveCell",
+            InvokeKind::Get,
+            Self::app_active_cell,
+        );
         handlers.on(
             "Application",
             "Volatile",
@@ -508,11 +530,19 @@ impl WorkbookAutomation {
         let loan = EventLoan(RefCell::new(session), strict_file_provenance);
         if EVENT_SESSION.is_set() {
             return EVENT_SESSION.with(|outer| {
-                let frame = Frame { model: &**self, loan: &loan, outer: Some(outer) };
+                let frame = Frame {
+                    model: &**self,
+                    loan: &loan,
+                    outer: Some(outer),
+                };
                 EVENT_SESSION.set(&frame, call)
             });
         }
-        let frame = Frame { model: &**self, loan: &loan, outer: None };
+        let frame = Frame {
+            model: &**self,
+            loan: &loan,
+            outer: None,
+        };
         EVENT_SESSION.set(&frame, call)
     }
     /// Whether this workbook's session is lent to a running macro or event, so other workbooks'
@@ -583,9 +613,7 @@ impl WorkbookAutomation {
         let previous = self.snapshot.borrow().clone();
         let (workbook, enabled) = match previous.as_ref() {
             Some(old) => (old.workbook, old.enabled.clone()),
-            None => {
-                (books::next_identity(), Rc::new(Cell::new(true)))
-            }
+            None => (books::next_identity(), Rc::new(Cell::new(true))),
         };
         let active = host
             .loaded()
@@ -599,7 +627,9 @@ impl WorkbookAutomation {
             full_name: full_name.to_owned(),
             active,
             enabled,
-            screen_updating: previous.as_ref().and_then(|state| state.screen_updating.clone()),
+            screen_updating: previous
+                .as_ref()
+                .and_then(|state| state.screen_updating.clone()),
             workbook,
             from_session: false,
             chart_sheets: Rc::new(sheet_kinds(host, "chart sheet")),
@@ -838,7 +868,12 @@ impl WorkbookAutomation {
                     parts.push(&text[start..]);
                     let mut ranges = Vec::new();
                     for part in parts {
-                        ranges.push(self.range_argument(access, meta, &AutoValue::text(part.trim()), sheet)?);
+                        ranges.push(self.range_argument(
+                            access,
+                            meta,
+                            &AutoValue::text(part.trim()),
+                            sheet,
+                        )?);
                     }
                     return geometry::union(&ranges);
                 }
@@ -938,12 +973,16 @@ impl WorkbookAutomation {
             | ("Points", "Count" | "Item" | "_Default")
             | ("Point", "HasDataLabel" | "DataLabel")
             | ("DataLabels", "Font")
-            | ("DataLabel", "Font" | "NumberFormat" | "NumberFormatLinked" | "Text" | "Caption" | "Left" | "Top") => {
-                chart_labels::POINTS
-            }
+            | (
+                "DataLabel",
+                "Font" | "NumberFormat" | "NumberFormatLinked" | "Text" | "Caption" | "Left"
+                | "Top",
+            ) => chart_labels::POINTS,
             _ => OWNER,
         };
-        self.fallback.handlers().dispatch(&self.fallback, target, call, owner)
+        self.fallback
+            .handlers()
+            .dispatch(&self.fallback, target, call, owner)
     }
     fn delegate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, _| self.fallback_member(target, call))
@@ -958,7 +997,11 @@ impl WorkbookAutomation {
                 return routed;
             }
             if let AutoValue::Object(ObjectRef {
-                key: ObjectKey::Range(second) | ObjectKey::RangeView { reference: second, .. },
+                key:
+                    ObjectKey::Range(second)
+                    | ObjectKey::RangeView {
+                        reference: second, ..
+                    },
                 ..
             }) = call.arg(1)
                 && !self.owns_range(second)
@@ -1037,20 +1080,14 @@ impl WorkbookAutomation {
         self.with_target(target, |_, meta| {
             no_args(call)?;
             let id = self.active_book_id(meta.workbook)?;
-            Ok(AutoValue::Object(object(
-                "Sheets",
-                ObjectKey::Sheets(id),
-            )))
+            Ok(AutoValue::Object(object("Sheets", ObjectKey::Sheets(id))))
         })
     }
     fn app_names(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
             let id = self.active_book_id(meta.workbook)?;
-            Ok(AutoValue::Object(object(
-                "Names",
-                ObjectKey::Names(id),
-            )))
+            Ok(AutoValue::Object(object("Names", ObjectKey::Names(id))))
         })
     }
     fn app_cells(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1088,7 +1125,8 @@ impl WorkbookAutomation {
             no_args(call)?;
             // ww24 c/ case7: a chart sheet is active, so nothing is selected (Nothing).
             if let Access::Session(session, _) = access
-                && Self::session_active_sheet(session).is_some_and(|sheet| meta.chart_sheets.contains(&sheet))
+                && Self::session_active_sheet(session)
+                    .is_some_and(|sheet| meta.chart_sheets.contains(&sheet))
             {
                 return Ok(AutoValue::Empty);
             }
@@ -1113,9 +1151,13 @@ impl WorkbookAutomation {
             no_args(call)?;
             // ww24 c/ case7: with a chart sheet active there is no active cell (91).
             if let Access::Session(session, _) = access
-                && Self::session_active_sheet(session).is_some_and(|sheet| meta.chart_sheets.contains(&sheet))
+                && Self::session_active_sheet(session)
+                    .is_some_and(|sheet| meta.chart_sheets.contains(&sheet))
             {
-                return Err(AutoError::excel(91, "Object variable or With block variable not set"));
+                return Err(AutoError::excel(
+                    91,
+                    "Object variable or With block variable not set",
+                ));
             }
             self.active_cell_range(access, meta, "_Application.ActiveCell without a user view")
         })
@@ -1207,10 +1249,10 @@ impl WorkbookAutomation {
             let (held, axis) = match &target.key {
                 ObjectKey::Range(held)
                 | ObjectKey::RangeFormat(held)
-                | ObjectKey::RangeEdge { reference: held, .. }
-                | ObjectKey::Areas(held) => {
-                    (held, RangeAxis::Cells)
+                | ObjectKey::RangeEdge {
+                    reference: held, ..
                 }
+                | ObjectKey::Areas(held) => (held, RangeAxis::Cells),
                 ObjectKey::RangeView { reference, axis } => (reference, *axis),
                 _ => return Err(geometry::type_mismatch()),
             };
@@ -1402,7 +1444,11 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         if let AutoValue::Object(ObjectRef {
-            key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. },
+            key:
+                ObjectKey::Range(held)
+                | ObjectKey::RangeView {
+                    reference: held, ..
+                },
             ..
         }) = call.arg(0)
             && let Some(routed) = self.range_book_call(held, target, call)
@@ -1479,7 +1525,9 @@ impl ObjectModel for WorkbookAutomation {
     fn record_refusal(&self, error: &AutoError) {
         let (reason, owner) = match error {
             AutoError::NotModelled { owner, .. } => ("Automation member is not modelled", *owner),
-            AutoError::NotAvailableHere { .. } => ("Automation facility is not available here", "dc-x8vql"),
+            AutoError::NotAvailableHere { .. } => {
+                ("Automation facility is not available here", "dc-x8vql")
+            }
             _ => return,
         };
         let _ = self.host.with_invocation(&mut |context| {

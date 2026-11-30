@@ -15,7 +15,11 @@ fn area(t: u32, l: u32, b: u32, r: u32) -> Area {
     Area(Key(0, 0, t, l), Key(0, 0, b, r))
 }
 fn set(settings: &mut PageSettings, s: &str, n: &str, v: &str) {
-    settings.sections.entry(s.into()).or_default().insert(n.into(), v.into());
+    settings
+        .sections
+        .entry(s.into())
+        .or_default()
+        .insert(n.into(), v.into());
 }
 
 /// What a case builds: the sheet's size, its columns and rows, the paper and margins, and the print setup.
@@ -56,7 +60,12 @@ impl Layout {
     }
     fn plan(&self) -> Result<PrintPlan, String> {
         let mut s = PageSettings::default();
-        for (name, v) in [("left", self.margins.0), ("right", self.margins.0), ("top", self.margins.1), ("bottom", self.margins.1)] {
+        for (name, v) in [
+            ("left", self.margins.0),
+            ("right", self.margins.0),
+            ("top", self.margins.1),
+            ("bottom", self.margins.1),
+        ] {
             set(&mut s, "pageMargins", name, &v.to_string());
         }
         set(&mut s, "pageSetup", "paperSize", &self.paper.to_string());
@@ -72,8 +81,20 @@ impl Layout {
             set(&mut s, "pageSetup", "fitToHeight", &tall.to_string());
         }
         if self.manual {
-            s.row_breaks.push(PageBreak { id: 30, min: 0, max: 16383, manual: true, pivot: false });
-            s.column_breaks.push(PageBreak { id: 4, min: 0, max: 1048575, manual: true, pivot: false });
+            s.row_breaks.push(PageBreak {
+                id: 30,
+                min: 0,
+                max: 16383,
+                manual: true,
+                pivot: false,
+            });
+            s.column_breaks.push(PageBreak {
+                id: 4,
+                min: 0,
+                max: 1048575,
+                manual: true,
+                pivot: false,
+            });
         }
         let mut g = Geometry::default();
         g.default_row_height = Some(self.points);
@@ -103,7 +124,13 @@ impl Layout {
             }
         }
         let (t, l, b, r) = self.print_area.unwrap_or((1, 1, self.rows, self.columns));
-        paginate(&s, &g, &[area(t, l, b, r)], self.titles.then_some((1, 2)), self.titles.then_some((1, 1)))
+        paginate(
+            &s,
+            &g,
+            &[area(t, l, b, r)],
+            self.titles.then_some((1, 2)),
+            self.titles.then_some((1, 1)),
+        )
     }
 }
 
@@ -112,12 +139,18 @@ fn excel(tag: &str) -> (u32, Vec<String>) {
     let log = std::str::from_utf8(include_bytes!("pb1-excel.txt")).unwrap();
     let mut pages = 0;
     let mut breaks: BTreeMap<(String, u32), String> = BTreeMap::new();
-    for line in log.lines().filter(|l| l.starts_with(tag) && l[tag.len()..].starts_with('\t')) {
+    for line in log
+        .lines()
+        .filter(|l| l.starts_with(tag) && l[tag.len()..].starts_with('\t'))
+    {
         let f: Vec<&str> = line.split('\t').collect();
         match f[1] {
             "pages" => pages = f[2].parse().unwrap(),
             "H" | "V" => {
-                breaks.insert((f[1].to_string(), f[2].parse().unwrap()), format!("{}\t{}\t{}", f[1], f[3], f[4]));
+                breaks.insert(
+                    (f[1].to_string(), f[2].parse().unwrap()),
+                    format!("{}\t{}\t{}", f[1], f[3], f[4]),
+                );
             }
             _ => {}
         }
@@ -141,11 +174,22 @@ fn compare(tag: &str, layout: &Layout) {
     let (excel_pages, excel_breaks) = excel(tag);
     let (pages, breaks) = ours(layout);
     assert_eq!(pages, excel_pages, "{tag}: pages");
-    let of = |list: &[String], kind: &str| list.iter().filter(|b| b.starts_with(kind)).cloned().collect::<Vec<_>>();
+    let of = |list: &[String], kind: &str| {
+        list.iter()
+            .filter(|b| b.starts_with(kind))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     let (excel_h, our_h) = (of(&excel_breaks, "H"), of(&breaks, "H"));
-    assert!(our_h.starts_with(&excel_h), "{tag}: row breaks {our_h:?} against Excel {excel_h:?}");
+    assert!(
+        our_h.starts_with(&excel_h),
+        "{tag}: row breaks {our_h:?} against Excel {excel_h:?}"
+    );
     let (excel_v, our_v) = (of(&excel_breaks, "V"), of(&breaks, "V"));
-    let trailing = format!("V\t{}1\t-4105", calc_skin::address::column_letters(layout.print_area.map_or(layout.columns, |a| a.3) + 1));
+    let trailing = format!(
+        "V\t{}1\t-4105",
+        calc_skin::address::column_letters(layout.print_area.map_or(layout.columns, |a| a.3) + 1)
+    );
     let mut with_trailing = our_v.clone();
     with_trailing.push(trailing);
     assert!(
@@ -193,7 +237,19 @@ pb1! {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_57__pb1_c7_fit_two_wide_pages_and_column_breaks() {
     let (excel_pages, excel_breaks) = excel("c7");
-    let (pages, breaks) = ours(&Layout { fit: Some((2, 0)), ..Layout::new(200, 20) });
+    let (pages, breaks) = ours(&Layout {
+        fit: Some((2, 0)),
+        ..Layout::new(200, 20)
+    });
     assert_eq!(pages, excel_pages);
-    assert_eq!(breaks.iter().filter(|b| b.starts_with('V')).collect::<Vec<_>>(), excel_breaks.iter().filter(|b| b.starts_with('V') && !b.contains("U1")).collect::<Vec<_>>());
+    assert_eq!(
+        breaks
+            .iter()
+            .filter(|b| b.starts_with('V'))
+            .collect::<Vec<_>>(),
+        excel_breaks
+            .iter()
+            .filter(|b| b.starts_with('V') && !b.contains("U1"))
+            .collect::<Vec<_>>()
+    );
 }

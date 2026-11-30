@@ -24,17 +24,35 @@ impl WorkbookAutomation {
             XL_UP => Direction::Up,
             XL_TO_LEFT => Direction::Left,
             XL_TO_RIGHT => Direction::Right,
-            _ => return Err(AutoError::excel(1004, "Application-defined or object-defined error")),
+            _ => {
+                return Err(AutoError::excel(
+                    1004,
+                    "Application-defined or object-defined error",
+                ));
+            }
         };
         let mut landed: Option<CellKey> = None;
         self.with_range(target, |access, _, range, _| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled("Range.End inside a worksheet invocation", "dc-1nbp.6"));
+                return Err(AutoError::not_modelled(
+                    "Range.End inside a worksheet invocation",
+                    "dc-1nbp.6",
+                ));
             };
-            landed = Some(crate::data_edge(session.host(), range.areas()[0].first(), direction));
+            landed = Some(crate::data_edge(
+                session.host(),
+                range.areas()[0].first(),
+                direction,
+            ));
             Ok(AutoValue::Empty)
         })?;
         let at = landed.ok_or_else(geometry::type_mismatch)?;
-        self.with_target(target, |access, _| self.acquire(access, &ReferenceLike::area(GridArea::cell(at)), RangeAxis::Cells))
+        self.with_target(target, |access, _| {
+            self.acquire(
+                access,
+                &ReferenceLike::area(GridArea::cell(at)),
+                RangeAxis::Cells,
+            )
+        })
     }
 }

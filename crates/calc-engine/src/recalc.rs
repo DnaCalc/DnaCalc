@@ -2348,7 +2348,8 @@ fn apply(
                 // Static prerequisites were checked before entry. A callback's
                 // additional prerequisite cannot consume an unreserved worker,
                 // be retried as the same invocation, or be labelled circular.
-                work.local.activation.take();
+                // The activation, its random stream and WEEKNUM state leave together (dc-cou15).
+                work.local = EvalLocal::default();
                 let done = refused(
                     work,
                     NotModeled::Evaluation(EvalFault::NotModelled {

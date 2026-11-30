@@ -7,7 +7,11 @@ impl WorkbookAutomation {
     /// Intern a stable handle for the style at position `pos` in `styles.cell_styles`.
     /// Keyed by `(xf_id, folded_name)`: `cell_style_formats` is append-only, so a deleted style's
     /// handle never aliases a later style even if the same name is added again.
-    fn style_handle(&self, styles: &calc_doc_model::StyleTable, pos: usize) -> Result<u32, AutoError> {
+    fn style_handle(
+        &self,
+        styles: &calc_doc_model::StyleTable,
+        pos: usize,
+    ) -> Result<u32, AutoError> {
         let style = styles.cell_styles.get(pos).ok_or_else(format_error)?;
         let key = (style.xf_id, style.name.to_lowercase());
         let mut handles = self.style_handles.borrow_mut();
@@ -20,7 +24,11 @@ impl WorkbookAutomation {
     }
 
     /// Resolve a stable `ObjectKey::Style { index: handle }` to its current position in `cell_styles`.
-    fn resolve_style_pos(&self, styles: &calc_doc_model::StyleTable, handle: u32) -> Result<usize, AutoError> {
+    fn resolve_style_pos(
+        &self,
+        styles: &calc_doc_model::StyleTable,
+        handle: u32,
+    ) -> Result<usize, AutoError> {
         let handles = self.style_handles.borrow();
         let (xf_id, name_lower) = handles
             .get(handle as usize)
@@ -43,11 +51,21 @@ impl WorkbookAutomation {
         handlers.on("Style", "Delete", InvokeKind::Method, Self::style_delete);
         handlers.on("Style", "Font", InvokeKind::Get, Self::style_font);
         handlers.on("Style", "Interior", InvokeKind::Get, Self::style_interior);
-        handlers.on("Style", "NumberFormat", InvokeKind::Put, Self::style_put_number_format);
+        handlers.on(
+            "Style",
+            "NumberFormat",
+            InvokeKind::Put,
+            Self::style_put_number_format,
+        );
         for member in ["WrapText", "ShrinkToFit", "Locked", "FormulaHidden"] {
             handlers.on("Style", member, InvokeKind::Put, Self::style_put_flag);
         }
-        for member in ["HorizontalAlignment", "VerticalAlignment", "IndentLevel", "Orientation"] {
+        for member in [
+            "HorizontalAlignment",
+            "VerticalAlignment",
+            "IndentLevel",
+            "Orientation",
+        ] {
             handlers.on("Style", member, InvokeKind::Put, Self::style_put_alignment);
         }
         for member in [
@@ -74,10 +92,14 @@ impl WorkbookAutomation {
         format_arity(call, 0)?;
         self.with_range(target, |access, meta, range, _| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled("Range.Style inside a worksheet invocation", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Range.Style inside a worksheet invocation",
+                    OWNER,
+                ));
             };
             let host = session.host();
-            let samples = format_samples(host, range.areas()).map_err(|r| AutoError::not_modelled(r, OWNER))?;
+            let samples = format_samples(host, range.areas())
+                .map_err(|r| AutoError::not_modelled(r, OWNER))?;
             let styles = host.styles();
             let mut uniform = None;
             for at in samples {
@@ -90,7 +112,12 @@ impl WorkbookAutomation {
                     .cell_styles
                     .iter()
                     .position(|s| s.xf_id == parent)
-                    .ok_or_else(|| AutoError::not_modelled("Range.Style of a format without a named style", OWNER))?;
+                    .ok_or_else(|| {
+                        AutoError::not_modelled(
+                            "Range.Style of a format without a named style",
+                            OWNER,
+                        )
+                    })?;
                 if uniform.is_some_and(|prior| prior != index) {
                     return Ok(AutoValue::Null);
                 }
@@ -131,10 +158,16 @@ impl WorkbookAutomation {
                     .iter()
                     .position(|s| s.name.to_lowercase() == name.to_lowercase())
                     .ok_or_else(format_error)?,
-                (None, Some((handle, from))) if from == workbook => self.resolve_style_pos(styles, handle)?,
+                (None, Some((handle, from))) if from == workbook => {
+                    self.resolve_style_pos(styles, handle)?
+                }
                 _ => return Err(format_error()),
             };
-            let xf_id = styles.cell_styles.get(index).ok_or_else(format_error)?.xf_id;
+            let xf_id = styles
+                .cell_styles
+                .get(index)
+                .ok_or_else(format_error)?
+                .xf_id;
             Ok(SkinIntent::Command(WorkbookCommand::FormatCells {
                 areas: range.areas().to_vec(),
                 patch: FormatPatch {
@@ -152,7 +185,10 @@ impl WorkbookAutomation {
         };
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled(format!("{} inside a worksheet invocation", call.label()), OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("{} inside a worksheet invocation", call.label()),
+                    OWNER,
+                ));
             };
             let host = session.host();
             let styles = host.styles();
@@ -160,29 +196,52 @@ impl WorkbookAutomation {
             let style = &styles.cell_styles[pos];
             Ok(match call.member.name.as_str() {
                 "Name" | "NameLocal" | "Value" | "_Default" => AutoValue::text(&style.name),
-                "HorizontalAlignment" | "VerticalAlignment" | "WrapText" | "ShrinkToFit" | "IndentLevel" | "Orientation"
-                | "Locked" | "FormulaHidden" => {
-                    let base = styles.cell_style_formats.get(style.xf_id as usize).ok_or_else(|| {
-                        AutoError::not_modelled(format!("{} of a missing style format", call.label()), STYLE_OWNER)
-                    })?;
+                "HorizontalAlignment"
+                | "VerticalAlignment"
+                | "WrapText"
+                | "ShrinkToFit"
+                | "IndentLevel"
+                | "Orientation"
+                | "Locked"
+                | "FormulaHidden" => {
+                    let base = styles
+                        .cell_style_formats
+                        .get(style.xf_id as usize)
+                        .ok_or_else(|| {
+                            AutoError::not_modelled(
+                                format!("{} of a missing style format", call.label()),
+                                STYLE_OWNER,
+                            )
+                        })?;
                     let alignment = base.alignment.as_ref();
                     match call.member.name.as_str() {
-                        "HorizontalAlignment" => {
-                            AutoValue::I4(format_enum_value(HORIZONTAL, alignment.and_then(|a| a.horizontal.as_deref()), call)?)
-                        }
-                        "VerticalAlignment" => {
-                            AutoValue::I4(format_enum_value(VERTICAL, alignment.and_then(|a| a.vertical.as_deref()), call)?)
-                        }
+                        "HorizontalAlignment" => AutoValue::I4(format_enum_value(
+                            HORIZONTAL,
+                            alignment.and_then(|a| a.horizontal.as_deref()),
+                            call,
+                        )?),
+                        "VerticalAlignment" => AutoValue::I4(format_enum_value(
+                            VERTICAL,
+                            alignment.and_then(|a| a.vertical.as_deref()),
+                            call,
+                        )?),
                         "WrapText" => AutoValue::Bool(alignment.is_some_and(|a| a.wrap_text)),
-                        "ShrinkToFit" => AutoValue::Bool(alignment.is_some_and(|a| a.shrink_to_fit)),
+                        "ShrinkToFit" => {
+                            AutoValue::Bool(alignment.is_some_and(|a| a.shrink_to_fit))
+                        }
                         "IndentLevel" => {
                             let indent = alignment.and_then(|a| a.indent.as_deref()).unwrap_or("0");
                             AutoValue::I4(indent.parse().map_err(|_| {
-                                AutoError::not_modelled(format!("Style.IndentLevel stored as {indent}"), STYLE_OWNER)
+                                AutoError::not_modelled(
+                                    format!("Style.IndentLevel stored as {indent}"),
+                                    STYLE_OWNER,
+                                )
                             })?)
                         }
                         "Orientation" => {
-                            let rotation = alignment.and_then(|a| a.text_rotation.as_deref()).unwrap_or("0");
+                            let rotation = alignment
+                                .and_then(|a| a.text_rotation.as_deref())
+                                .unwrap_or("0");
                             AutoValue::I4(match rotation.parse::<i32>() {
                                 Ok(n @ 0..=90) => n,
                                 Ok(n @ 91..=180) => 90 - n,
@@ -195,8 +254,18 @@ impl WorkbookAutomation {
                                 }
                             })
                         }
-                        "Locked" => AutoValue::Bool(base.protection.as_ref().and_then(|p| p.locked).unwrap_or(true)),
-                        _ => AutoValue::Bool(base.protection.as_ref().and_then(|p| p.hidden).unwrap_or(false)),
+                        "Locked" => AutoValue::Bool(
+                            base.protection
+                                .as_ref()
+                                .and_then(|p| p.locked)
+                                .unwrap_or(true),
+                        ),
+                        _ => AutoValue::Bool(
+                            base.protection
+                                .as_ref()
+                                .and_then(|p| p.hidden)
+                                .unwrap_or(false),
+                        ),
                     }
                 }
                 "BuiltIn" => AutoValue::Bool(style.builtin_id.is_some() && !style.custom_builtin),
@@ -204,7 +273,12 @@ impl WorkbookAutomation {
                     let base = styles
                         .cell_style_formats
                         .get(style.xf_id as usize)
-                        .ok_or_else(|| AutoError::not_modelled("Style.NumberFormat of a missing style format", OWNER))?;
+                        .ok_or_else(|| {
+                            AutoError::not_modelled(
+                                "Style.NumberFormat of a missing style format",
+                                OWNER,
+                            )
+                        })?;
                     let id = base.number_format_id.unwrap_or(0);
                     let code = styles
                         .number_formats
@@ -212,7 +286,12 @@ impl WorkbookAutomation {
                         .find(|n| n.id == id)
                         .map(|n| n.code.as_str())
                         .or_else(|| calc_doc_model::builtin_number_format(id))
-                        .ok_or_else(|| AutoError::not_modelled("Style.NumberFormat for an unknown format ID", OWNER))?;
+                        .ok_or_else(|| {
+                            AutoError::not_modelled(
+                                "Style.NumberFormat for an unknown format ID",
+                                OWNER,
+                            )
+                        })?;
                     AutoValue::text(code)
                 }
             })
@@ -221,16 +300,26 @@ impl WorkbookAutomation {
 
     fn workbook_styles(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
-        self.with_target(target, |_, meta| Ok(AutoValue::Object(object("Styles", ObjectKey::Styles(meta.workbook)))))
+        self.with_target(target, |_, meta| {
+            Ok(AutoValue::Object(object(
+                "Styles",
+                ObjectKey::Styles(meta.workbook),
+            )))
+        })
     }
 
     fn styles_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled("Styles.Count inside a worksheet invocation", STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    "Styles.Count inside a worksheet invocation",
+                    STYLE_OWNER,
+                ));
             };
-            Ok(AutoValue::I4(session.host().styles().cell_styles.len() as i32))
+            Ok(AutoValue::I4(
+                session.host().styles().cell_styles.len() as i32
+            ))
         })
     }
 
@@ -239,22 +328,40 @@ impl WorkbookAutomation {
         format_arity(call, 1)?;
         self.with_target(target, |access, meta| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled("Styles.Item inside a worksheet invocation", STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    "Styles.Item inside a worksheet invocation",
+                    STYLE_OWNER,
+                ));
             };
             let styles = session.host().styles();
             let found = match call.arg(0) {
                 AutoValue::Text(name) => {
                     let name = name.to_string_lossy().to_lowercase();
-                    styles.cell_styles.iter().position(|s| s.name.to_lowercase() == name)
+                    styles
+                        .cell_styles
+                        .iter()
+                        .position(|s| s.name.to_lowercase() == name)
                 }
                 other => {
-                    let n = geometry::integer(other).map_err(|_| AutoError::excel(1004, "Application-defined or object-defined error"))?;
-                    usize::try_from(n - 1).ok().filter(|n| *n < styles.cell_styles.len())
+                    let n = geometry::integer(other).map_err(|_| {
+                        AutoError::excel(1004, "Application-defined or object-defined error")
+                    })?;
+                    usize::try_from(n - 1)
+                        .ok()
+                        .filter(|n| *n < styles.cell_styles.len())
                 }
             };
-            let pos = found.ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?;
+            let pos = found.ok_or_else(|| {
+                AutoError::excel(1004, "Application-defined or object-defined error")
+            })?;
             let index = self.style_handle(styles, pos)?;
-            Ok(AutoValue::Object(object("Style", ObjectKey::Style { workbook: meta.workbook, index })))
+            Ok(AutoValue::Object(object(
+                "Style",
+                ObjectKey::Style {
+                    workbook: meta.workbook,
+                    index,
+                },
+            )))
         })
     }
 
@@ -264,20 +371,30 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let AutoValue::Text(name) = call.arg(0) else {
-            return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+            return Err(AutoError::excel(
+                1004,
+                "Application-defined or object-defined error",
+            ));
         };
         let name = name.to_string_lossy();
         let based_on = match call.arg(1) {
             AutoValue::Missing | AutoValue::Empty => None,
             AutoValue::Object(ObjectRef {
-                key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. },
+                key:
+                    ObjectKey::Range(held)
+                    | ObjectKey::RangeView {
+                        reference: held, ..
+                    },
                 ..
             }) => {
                 let mut cell_style = None;
                 self.with_access(|mut access| {
                     let resolved = self.resolve(&mut access, held)?;
                     let Access::Session(session, _) = access else {
-                        return Err(AutoError::not_modelled("Styles.Add inside a worksheet invocation", STYLE_OWNER));
+                        return Err(AutoError::not_modelled(
+                            "Styles.Add inside a worksheet invocation",
+                            STYLE_OWNER,
+                        ));
                     };
                     cell_style = Some(session.host().cell_style(resolved.areas()[0].first()));
                     Ok(AutoValue::Empty)
@@ -292,19 +409,33 @@ impl WorkbookAutomation {
             let receipt = session.dispatch_from(
                 crate::CommandIngress::Automation,
                 SkinIntent::Command(WorkbookCommand::StyleTable {
-                    change: crate::StyleChange::Add { name: name.clone(), based_on },
+                    change: crate::StyleChange::Add {
+                        name: name.clone(),
+                        based_on,
+                    },
                 }),
             );
             if receipt.error.is_some() {
-                return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                return Err(AutoError::excel(
+                    1004,
+                    "Application-defined or object-defined error",
+                ));
             }
             self.context_changed(session);
             let styles = session.host().styles();
             let handle = self.style_handle(styles, styles.cell_styles.len() - 1)?;
             Ok(AutoValue::I4(handle as i32))
         })?;
-        let AutoValue::I4(index) = index else { return Err(format_error()) };
-        Ok(AutoValue::Object(object("Style", ObjectKey::Style { workbook, index: index as u32 })))
+        let AutoValue::I4(index) = index else {
+            return Err(format_error());
+        };
+        Ok(AutoValue::Object(object(
+            "Style",
+            ObjectKey::Style {
+                workbook,
+                index: index as u32,
+            },
+        )))
     }
 
     fn style_font(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -314,10 +445,16 @@ impl WorkbookAutomation {
         };
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled("Style.Font inside a worksheet invocation", STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    "Style.Font inside a worksheet invocation",
+                    STYLE_OWNER,
+                ));
             };
             self.resolve_style_pos(session.host().styles(), index)?;
-            Ok(AutoValue::Object(object("Font", ObjectKey::Style { workbook, index })))
+            Ok(AutoValue::Object(object(
+                "Font",
+                ObjectKey::Style { workbook, index },
+            )))
         })
     }
 
@@ -328,10 +465,16 @@ impl WorkbookAutomation {
         };
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled("Style.Interior inside a worksheet invocation", STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    "Style.Interior inside a worksheet invocation",
+                    STYLE_OWNER,
+                ));
             };
             self.resolve_style_pos(session.host().styles(), index)?;
-            Ok(AutoValue::Object(object("Interior", ObjectKey::Style { workbook, index })))
+            Ok(AutoValue::Object(object(
+                "Interior",
+                ObjectKey::Style { workbook, index },
+            )))
         })
     }
 
@@ -339,15 +482,21 @@ impl WorkbookAutomation {
         format_arity(call, 0)?;
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled(format!("{} inside a worksheet invocation", call.label()), STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("{} inside a worksheet invocation", call.label()),
+                    STYLE_OWNER,
+                ));
             };
             let host = session.host();
             let styles = host.styles();
             let pos = self.resolve_style_pos(styles, index)?;
             let style = &styles.cell_styles[pos];
-            let base = styles.cell_style_formats.get(style.xf_id as usize).ok_or_else(|| {
-                AutoError::not_modelled("Style.Font of a missing style format", STYLE_OWNER)
-            })?;
+            let base = styles
+                .cell_style_formats
+                .get(style.xf_id as usize)
+                .ok_or_else(|| {
+                    AutoError::not_modelled("Style.Font of a missing style format", STYLE_OWNER)
+                })?;
             let font = match base.font_id {
                 Some(id) => styles.fonts.get(id as usize),
                 None => styles.fonts.first(),
@@ -367,40 +516,64 @@ impl WorkbookAutomation {
             let receipt = session.dispatch_from(
                 crate::CommandIngress::Automation,
                 SkinIntent::Command(WorkbookCommand::StyleTable {
-                    change: crate::StyleChange::Font { index: pos, patch: Box::new(patch.clone()) },
+                    change: crate::StyleChange::Font {
+                        index: pos,
+                        patch: Box::new(patch.clone()),
+                    },
                 }),
             );
             if let Some(error) = receipt.error {
-                return Err(AutoError::not_modelled(format!("Style.Font.{member}: {error:?}"), STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("Style.Font.{member}: {error:?}"),
+                    STYLE_OWNER,
+                ));
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
         })
     }
 
-    pub(super) fn style_interior_get(&self, target: &ObjectRef, call: &Call<'_>, index: u32) -> Reply {
+    pub(super) fn style_interior_get(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        index: u32,
+    ) -> Reply {
         format_arity(call, 0)?;
         let member = call.member.name.as_str();
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled(format!("{} inside a worksheet invocation", call.label()), STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("{} inside a worksheet invocation", call.label()),
+                    STYLE_OWNER,
+                ));
             };
             let host = session.host();
             let styles = host.styles();
             let pos = self.resolve_style_pos(styles, index)?;
             let style = &styles.cell_styles[pos];
-            let base = styles.cell_style_formats.get(style.xf_id as usize).ok_or_else(|| {
-                AutoError::not_modelled("Style.Interior of a missing style format", STYLE_OWNER)
-            })?;
+            let base = styles
+                .cell_style_formats
+                .get(style.xf_id as usize)
+                .ok_or_else(|| {
+                    AutoError::not_modelled("Style.Interior of a missing style format", STYLE_OWNER)
+                })?;
             let fill = match base.fill_id {
                 Some(id) => styles.fills.get(id as usize),
                 None => styles.fills.first(),
             };
-            Ok(AutoValue::I4(super::interior::read_interior_member(host, fill, member)?))
+            Ok(AutoValue::I4(super::interior::read_interior_member(
+                host, fill, member,
+            )?))
         })
     }
 
-    pub(super) fn style_interior_put(&self, target: &ObjectRef, call: &Call<'_>, index: u32) -> Reply {
+    pub(super) fn style_interior_put(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        index: u32,
+    ) -> Reply {
         format_arity(call, 1)?;
         let patch = super::interior::parse_interior_patch(call)?;
         let _ = target;
@@ -410,11 +583,17 @@ impl WorkbookAutomation {
             let receipt = session.dispatch_from(
                 crate::CommandIngress::Automation,
                 SkinIntent::Command(WorkbookCommand::StyleTable {
-                    change: crate::StyleChange::Interior { index: pos, patch: patch.clone() },
+                    change: crate::StyleChange::Interior {
+                        index: pos,
+                        patch: patch.clone(),
+                    },
                 }),
             );
             if let Some(error) = receipt.error {
-                return Err(AutoError::not_modelled(format!("Style.Interior.{member}: {error:?}"), STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("Style.Interior.{member}: {error:?}"),
+                    STYLE_OWNER,
+                ));
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -466,7 +645,10 @@ impl WorkbookAutomation {
                 }),
             );
             if let Some(error) = receipt.error {
-                return Err(AutoError::not_modelled(format!("Style.{member}: {error:?}"), STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("Style.{member}: {error:?}"),
+                    STYLE_OWNER,
+                ));
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -480,17 +662,28 @@ impl WorkbookAutomation {
             return Err(geometry::type_mismatch());
         };
         let AutoValue::Text(code) = call.arg(0) else {
-            return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+            return Err(AutoError::excel(
+                1004,
+                "Application-defined or object-defined error",
+            ));
         };
         let code = code.to_string_lossy();
         self.with_write(|session| {
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
             let receipt = session.dispatch_from(
                 crate::CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::StyleTable { change: crate::StyleChange::NumberFormat { index: pos, code: code.clone() } }),
+                SkinIntent::Command(WorkbookCommand::StyleTable {
+                    change: crate::StyleChange::NumberFormat {
+                        index: pos,
+                        code: code.clone(),
+                    },
+                }),
             );
             if let Some(error) = receipt.error {
-                return Err(AutoError::not_modelled(format!("Style.NumberFormat: {error:?}"), STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("Style.NumberFormat: {error:?}"),
+                    STYLE_OWNER,
+                ));
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -504,7 +697,10 @@ impl WorkbookAutomation {
             return Err(geometry::type_mismatch());
         };
         let AutoValue::Bool(value) = call.arg(0) else {
-            return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+            return Err(AutoError::excel(
+                1004,
+                "Application-defined or object-defined error",
+            ));
         };
         let member = call.member.name.clone();
         self.with_write(|session| {
@@ -512,11 +708,18 @@ impl WorkbookAutomation {
             let receipt = session.dispatch_from(
                 crate::CommandIngress::Automation,
                 SkinIntent::Command(WorkbookCommand::StyleTable {
-                    change: crate::StyleChange::Flag { index: pos, member: member.clone(), value: *value },
+                    change: crate::StyleChange::Flag {
+                        index: pos,
+                        member: member.clone(),
+                        value: *value,
+                    },
                 }),
             );
             if let Some(error) = receipt.error {
-                return Err(AutoError::not_modelled(format!("Style.{member}: {error:?}"), STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("Style.{member}: {error:?}"),
+                    STYLE_OWNER,
+                ));
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -533,7 +736,10 @@ impl WorkbookAutomation {
             let pos = self.resolve_style_pos(styles, index)?;
             let style = &styles.cell_styles[pos];
             if style.name.eq_ignore_ascii_case("Normal") {
-                return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                return Err(AutoError::excel(
+                    1004,
+                    "Application-defined or object-defined error",
+                ));
             }
             if style.builtin_id.is_some() {
                 // Non-Normal built-in style deletion/reset is not yet captured from Excel (dc-lj4j5).
@@ -544,10 +750,15 @@ impl WorkbookAutomation {
             }
             let receipt = session.dispatch_from(
                 crate::CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::StyleTable { change: crate::StyleChange::Remove { index: pos as u32 } }),
+                SkinIntent::Command(WorkbookCommand::StyleTable {
+                    change: crate::StyleChange::Remove { index: pos as u32 },
+                }),
             );
             if let Some(error) = receipt.error {
-                return Err(AutoError::not_modelled(format!("Style.Delete: {error:?}"), STYLE_OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("Style.Delete: {error:?}"),
+                    STYLE_OWNER,
+                ));
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)

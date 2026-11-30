@@ -164,7 +164,10 @@ pub fn step(
             // count (5, 8, 11, 12, 13, 16). A workbook with no formula has no calculation to run.
             let current_demanded = requested
                 || (host.published != Some(current)
-                    && host.sheets().iter().any(|sheet| !host.formula_cells(sheet.id()).is_empty()));
+                    && host
+                        .sheets()
+                        .iter()
+                        .any(|sheet| !host.formula_cells(sheet.id()).is_empty()));
             // L3 (dc-m3u): automatic except tables leaves data tables until a recalculation is
             // asked for.
             let deferred = host.calc_mode() == CalcMode::AutomaticExceptTables && !requested;
@@ -459,7 +462,10 @@ impl HostState {
                 settings: None,
             })
         })?;
-        Some(calc_func::UserView { settings: Some(self.app_settings()), ..view })
+        Some(calc_func::UserView {
+            settings: Some(self.app_settings()),
+            ..view
+        })
     }
     /// The application and workbook settings a worksheet function reads through the object model
     /// (dc-oxh8w.52): the same values the session's own reads answer.
@@ -563,7 +569,10 @@ impl HostState {
             self.engine
                 .invalidate_rtd_topic(&self.model, &topic, lease, sequence);
             self.published = None;
-            let (held, receipt) = self.rtd_receipts.entry(topic.clone()).or_insert((lease, RtdReceipt::default()));
+            let (held, receipt) = self
+                .rtd_receipts
+                .entry(topic.clone())
+                .or_insert((lease, RtdReceipt::default()));
             if *held != lease {
                 *held = lease;
                 *receipt = RtdReceipt::default();
@@ -600,7 +609,11 @@ impl HostState {
         );
         if disposition == RtdDisposition::Accepted {
             self.rtd_inputs = std::rc::Rc::new(next);
-            if self.rtd_receipts.get(&topic).is_some_and(|(held, _)| *held == lease) {
+            if self
+                .rtd_receipts
+                .get(&topic)
+                .is_some_and(|(held, _)| *held == lease)
+            {
                 self.rtd_receipts.remove(&topic);
             }
             self.engine

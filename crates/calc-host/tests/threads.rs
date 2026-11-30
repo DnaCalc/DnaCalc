@@ -401,7 +401,9 @@ fn dc_1nbp_24__user_calls_on_a_parallel_level_match_one_thread() {
             8
         }
         fn call(&self, arguments: &[CalcValue]) -> Result<CalcValue, String> {
-            Ok(CalcValue::number(arguments[0].as_number().unwrap_or(0.0) * 3.0))
+            Ok(CalcValue::number(
+                arguments[0].as_number().unwrap_or(0.0) * 3.0,
+            ))
         }
     }
     let bytes = calc_host::blank_package();
@@ -445,20 +447,31 @@ fn dc_1nbp_24__user_calls_on_a_parallel_level_match_one_thread() {
     // Provenance ids (invocation numbers, callable table identity) differ between two hosts by
     // construction; the values and their kind are what the two runs must share.
     let numbers = |host: &HostState| -> Vec<Option<f64>> {
-        project(host, &ProjectionRequest { cells: cells.clone() })
-            .unwrap()
-            .cells()
-            .iter()
-            .map(|cell| match cell.value() {
-                calc_host::ProjectedValue::Calculated { value, .. } => value.as_number(),
-                other => panic!("not calculated: {other:?}"),
-            })
-            .collect()
+        project(
+            host,
+            &ProjectionRequest {
+                cells: cells.clone(),
+            },
+        )
+        .unwrap()
+        .cells()
+        .iter()
+        .map(|cell| match cell.value() {
+            calc_host::ProjectedValue::Calculated { value, .. } => value.as_number(),
+            other => panic!("not calculated: {other:?}"),
+        })
+        .collect()
     };
     let serial = numbers(&one);
     assert_eq!(serial, numbers(&four));
     assert_eq!(serial[1], Some(6.0));
-    let values = project(&four, &ProjectionRequest { cells: vec![at(2), at(3)] }).unwrap();
+    let values = project(
+        &four,
+        &ProjectionRequest {
+            cells: vec![at(2), at(3)],
+        },
+    )
+    .unwrap();
     for (cell, number) in values.cells().iter().zip([6., 4.]) {
         assert!(
             matches!(cell.value(), calc_host::ProjectedValue::Calculated { value, .. } if value.as_number() == Some(number)),

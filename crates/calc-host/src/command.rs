@@ -10,8 +10,8 @@ use calc_doc_model::{
     WorkbookOp,
 };
 use calc_engine::{CalcTick, FormulaNode, InputSeed, NodeChange, PrepareError};
-use std::{convert::Infallible, fmt, ops::ControlFlow};
 use std::sync::Arc;
+use std::{convert::Infallible, fmt, ops::ControlFlow};
 
 /// One edit of a cell-editing command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -465,7 +465,9 @@ pub fn dispatch_slice(
     base: AuthoredRevision,
     edits: &[CellEdit],
 ) -> Result<CommandReceipt, CommandError> {
-    match stage_slice(host, base, edits, |_| ControlFlow::<Infallible>::Continue(()))? {
+    match stage_slice(host, base, edits, |_| {
+        ControlFlow::<Infallible>::Continue(())
+    })? {
         ControlFlow::Continue(receipt) => Ok(receipt),
         ControlFlow::Break(never) => match never {},
     }
@@ -506,8 +508,13 @@ fn stage_slice<T>(
 
     // Presentation history shares the authored root, while an active calculation keeps its
     // model revision and continues to read the same worksheet data.
-    if batch.operations.iter().all(|op| matches!(op, WorkbookOp::EditView(_))) {
-        let document = calc_doc::prepare_edit(&host.model, &batch).map_err(CommandError::Document)?;
+    if batch
+        .operations
+        .iter()
+        .all(|op| matches!(op, WorkbookOp::EditView(_)))
+    {
+        let document =
+            calc_doc::prepare_edit(&host.model, &batch).map_err(CommandError::Document)?;
         if let ControlFlow::Break(value) = prepared(document.model()) {
             return Ok(ControlFlow::Break(value));
         }
@@ -961,7 +968,10 @@ fn stage_slice<T>(
                 .map_err(|e| CommandError::Document(EditError::SheetOperation(e.to_string())))?;
         }
         if let WorkbookOp::SetCharts { sheet, charts } = op {
-            let new_chart_sheet = host.model.sheet_by_id(*sheet).is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart);
+            let new_chart_sheet = host
+                .model
+                .sheet_by_id(*sheet)
+                .is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart);
             if host
                 .loaded
                 .sheet(*sheet)
@@ -993,7 +1003,9 @@ fn stage_slice<T>(
                 .check_chart_set_on(
                     *sheet,
                     charts,
-                    host.model.sheet_by_id(*sheet).is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart),
+                    host.model
+                        .sheet_by_id(*sheet)
+                        .is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart),
                 )
                 .map_err(|e| CommandError::Document(EditError::SheetOperation(e.to_string())))?;
         }
@@ -1092,7 +1104,9 @@ fn stage_slice<T>(
     let initializes_sheet = batch.operations.len() > 1
         && matches!(
             batch.operations.first(),
-            Some(WorkbookOp::EditSheet(calc_doc_model::SheetEdit::Insert { .. }))
+            Some(WorkbookOp::EditSheet(
+                calc_doc_model::SheetEdit::Insert { .. }
+            ))
         );
     let mut next_identity = None;
     let mut inserted = None;
@@ -1285,7 +1299,9 @@ fn stage_slice<T>(
     let committed = calc_engine::commit_edit(engine);
     host.install_skin_revision(document.into_model());
     if tables_changed || initializes_sheet {
-        host.engine = host.engine.rebuilt_holding_results(&host.model, &|at| Some(at));
+        host.engine = host
+            .engine
+            .rebuilt_holding_results(&host.model, &|at| Some(at));
     }
     if let Some(sheet) = initialized {
         changed_cells.extend(

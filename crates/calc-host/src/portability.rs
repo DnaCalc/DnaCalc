@@ -74,12 +74,14 @@ pub fn scan_workbook_formulas(host: &HostState) -> Vec<WorkbookFormulaNeed> {
         if needs.is_empty() {
             return;
         }
-        let entry = found.entry(feature.clone()).or_insert_with(|| WorkbookFormulaNeed {
-            feature,
-            needs: needs.to_vec(),
-            occurrences: 0,
-            sample_location: location.to_owned(),
-        });
+        let entry = found
+            .entry(feature.clone())
+            .or_insert_with(|| WorkbookFormulaNeed {
+                feature,
+                needs: needs.to_vec(),
+                occurrences: 0,
+                sample_location: location.to_owned(),
+            });
         entry.occurrences += 1;
         for need in needs {
             if !entry.needs.contains(need) {
@@ -149,7 +151,9 @@ fn scan_formula_text(
                         let bare = calc_catalogue::file_unprefixed(&name).to_ascii_uppercase();
                         let label = if matches!(bare.as_str(), "CELL" | "INFO") {
                             match first_str {
-                                Some(arg) => format!("{bare}({:?})", arg.trim().to_ascii_lowercase()),
+                                Some(arg) => {
+                                    format!("{bare}({:?})", arg.trim().to_ascii_lowercase())
+                                }
                                 None => format!("{bare}(<dynamic>)"),
                             }
                         } else {
@@ -281,14 +285,33 @@ mod tests {
         };
 
         // Pure formulas (SUM, CELL("row")) add no host-reach needs.
-        assert!(found.iter().all(|item| !item.feature.contains("SUM") && !item.feature.contains("row")));
+        assert!(
+            found
+                .iter()
+                .all(|item| !item.feature.contains("SUM") && !item.feature.contains("row"))
+        );
 
-        assert_eq!(by_feature(r#"CELL("filename")"#).needs, vec![FormulaHostNeed::WindowsPath]);
-        assert_eq!(by_feature(r#"INFO("directory")"#).needs, vec![FormulaHostNeed::WindowsPath]);
-        assert_eq!(by_feature(r#"INFO("osversion")"#).needs, vec![FormulaHostNeed::Identity]);
-        assert_eq!(by_feature("WEBSERVICE").needs, vec![FormulaHostNeed::Network]);
+        assert_eq!(
+            by_feature(r#"CELL("filename")"#).needs,
+            vec![FormulaHostNeed::WindowsPath]
+        );
+        assert_eq!(
+            by_feature(r#"INFO("directory")"#).needs,
+            vec![FormulaHostNeed::WindowsPath]
+        );
+        assert_eq!(
+            by_feature(r#"INFO("osversion")"#).needs,
+            vec![FormulaHostNeed::Identity]
+        );
+        assert_eq!(
+            by_feature("WEBSERVICE").needs,
+            vec![FormulaHostNeed::Network]
+        );
         assert_eq!(by_feature("RTD").needs, vec![FormulaHostNeed::OsCom]);
-        assert_eq!(by_feature("STOCKHISTORY").needs, vec![FormulaHostNeed::ExternalService]);
+        assert_eq!(
+            by_feature("STOCKHISTORY").needs,
+            vec![FormulaHostNeed::ExternalService]
+        );
         assert_eq!(
             by_feature("IMPORTCSV").needs,
             vec![FormulaHostNeed::FileTree, FormulaHostNeed::WindowsPath]

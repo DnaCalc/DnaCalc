@@ -35,17 +35,27 @@ impl WorkbookAutomation {
     pub(super) fn register_range_merge(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Merge", InvokeKind::Method, Self::range_merge);
         handlers.on("Range", "UnMerge", InvokeKind::Method, Self::range_unmerge);
-        handlers.on("Range", "MergeCells", InvokeKind::Get, Self::range_merge_cells);
-        handlers.on("Range", "MergeCells", InvokeKind::Put, Self::range_put_merge_cells);
-        handlers.on("Range", "MergeArea", InvokeKind::Get, Self::range_merge_area);
+        handlers.on(
+            "Range",
+            "MergeCells",
+            InvokeKind::Get,
+            Self::range_merge_cells,
+        );
+        handlers.on(
+            "Range",
+            "MergeCells",
+            InvokeKind::Put,
+            Self::range_put_merge_cells,
+        );
+        handlers.on(
+            "Range",
+            "MergeArea",
+            InvokeKind::Get,
+            Self::range_merge_area,
+        );
     }
 
-    fn merge_through(
-        &self,
-        target: &ObjectRef,
-        call: &Call<'_>,
-        merge: Option<bool>,
-    ) -> Reply {
+    fn merge_through(&self, target: &ObjectRef, call: &Call<'_>, merge: Option<bool>) -> Reply {
         self.mutate_areas_with_owner(target, call, OWNER, |session, range| {
             let areas = range.areas().to_vec();
             let command = match merge {
@@ -87,12 +97,19 @@ impl WorkbookAutomation {
     fn range_put_merge_cells(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 1)?;
         let merge = flag(call.arg(0)).map_err(|_| {
-            AutoError::excel(1004, "Unable to set the MergeCells property of the Range class")
+            AutoError::excel(
+                1004,
+                "Unable to set the MergeCells property of the Range class",
+            )
         })?;
         self.merge_through(target, call, merge.then_some(false))
     }
 
-    fn merged_sets(&self, target: &ObjectRef, call: &Call<'_>) -> Result<(Vec<GridArea>, Vec<GridArea>), AutoError> {
+    fn merged_sets(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Result<(Vec<GridArea>, Vec<GridArea>), AutoError> {
         let mut out = None;
         self.with_range(target, |access, _, range, _| {
             let Access::Session(session, _) = access else {
@@ -128,13 +145,23 @@ impl WorkbookAutomation {
         format_arity(call, 0)?;
         let (areas, merges) = self.merged_sets(target, call)?;
         let [only] = &areas[..] else {
-            return Err(AutoError::not_modelled("MergeArea of a multi-area range", "dc-oxh8w.39"));
+            return Err(AutoError::not_modelled(
+                "MergeArea of a multi-area range",
+                "dc-oxh8w.39",
+            ));
         };
         if only.first() != only.last() {
-            return Err(AutoError::not_modelled("MergeArea of a multi-cell range", "dc-oxh8w.39"));
+            return Err(AutoError::not_modelled(
+                "MergeArea of a multi-cell range",
+                "dc-oxh8w.39",
+            ));
         }
         let at = *only;
-        let found = merges.iter().find(|m| covered(m, &at) == 1).copied().unwrap_or(at);
+        let found = merges
+            .iter()
+            .find(|m| covered(m, &at) == 1)
+            .copied()
+            .unwrap_or(at);
         self.with_range(target, |access, _, _, _| {
             self.acquire(access, &ReferenceLike::area(found), RangeAxis::Cells)
         })

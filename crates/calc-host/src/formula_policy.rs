@@ -136,10 +136,7 @@ pub(crate) struct MediatedFetchRoute {
 }
 
 impl MediatedFetchRoute {
-    pub(crate) fn new(
-        inner: Rc<dyn FetchRoute>,
-        state: Rc<RefCell<FormulaPolicyState>>,
-    ) -> Self {
+    pub(crate) fn new(inner: Rc<dyn FetchRoute>, state: Rc<RefCell<FormulaPolicyState>>) -> Self {
         Self { inner, state }
     }
 }
@@ -150,10 +147,11 @@ impl FetchRoute for MediatedFetchRoute {
             FetchKind::Text => "WEBSERVICE",
             FetchKind::Picture => "IMAGE",
         };
-        let allowed =
-            self.state
-                .borrow_mut()
-                .decide_and_audit(Capability::Network, route, request.url.clone());
+        let allowed = self.state.borrow_mut().decide_and_audit(
+            Capability::Network,
+            route,
+            request.url.clone(),
+        );
         if allowed {
             self.inner.decide(request)
         } else {
@@ -178,10 +176,7 @@ pub(crate) struct MediatedImportRoute {
 }
 
 impl MediatedImportRoute {
-    pub(crate) fn new(
-        inner: Rc<dyn ImportRoute>,
-        state: Rc<RefCell<FormulaPolicyState>>,
-    ) -> Self {
+    pub(crate) fn new(inner: Rc<dyn ImportRoute>, state: Rc<RefCell<FormulaPolicyState>>) -> Self {
         Self { inner, state }
     }
 }

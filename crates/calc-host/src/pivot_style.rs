@@ -518,10 +518,7 @@ impl HostState {
         {
             look.bold = Some(true);
         }
-        if !light
-            && font == 0
-            && (is_header || muted && is_subtotal || dark && is_total)
-        {
+        if !light && font == 0 && (is_header || muted && is_subtotal || dark && is_total) {
             look.font_color = Some(theme(0, "0"));
         }
         if preset == Preset::Light12 && font == 0 && !is_header && !is_total && !is_subtotal {

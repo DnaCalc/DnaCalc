@@ -12,7 +12,6 @@ use calc_object_model::ReportItem;
 
 const AXES: &str = "dc-oxh8w.3";
 
-
 #[derive(Clone, Copy)]
 enum Scale {
     Minimum,
@@ -34,12 +33,20 @@ impl Scale {
 /// xlCategory is its horizontal value axis and xlValue the vertical one.
 fn axis_of(c: &calc_doc_model::Chart, kind: u8) -> Option<&calc_doc_model::ChartAxis> {
     let plot = c.plots.first()?;
-    let mine: Vec<&calc_doc_model::ChartAxis> =
-        plot.axis_ids.iter().filter_map(|id| c.axes.iter().find(|a| a.id == *id)).collect();
+    let mine: Vec<&calc_doc_model::ChartAxis> = plot
+        .axis_ids
+        .iter()
+        .filter_map(|id| c.axes.iter().find(|a| a.id == *id))
+        .collect();
     if plot.kind == "scatterChart" {
-        let horizontal = |a: &&calc_doc_model::ChartAxis| matches!(a.position.as_deref(), Some("b" | "t"));
-        let found = mine.iter().find(|a| (kind == 1) == horizontal(a) && a.kind == "valAx");
-        return found.copied().or_else(|| mine.get(usize::from(kind) - 1).copied());
+        let horizontal =
+            |a: &&calc_doc_model::ChartAxis| matches!(a.position.as_deref(), Some("b" | "t"));
+        let found = mine
+            .iter()
+            .find(|a| (kind == 1) == horizontal(a) && a.kind == "valAx");
+        return found
+            .copied()
+            .or_else(|| mine.get(usize::from(kind) - 1).copied());
     }
     let wanted = |a: &&calc_doc_model::ChartAxis| match kind {
         1 => matches!(a.kind.as_str(), "catAx" | "dateAx"),
@@ -53,7 +60,10 @@ impl WorkbookAutomation {
     fn axis_key(target: &ObjectRef) -> Result<u8, AutoError> {
         match &target.key {
             ObjectKey::Report {
-                item: ReportItem::Axis(_, kind) | ReportItem::AxisTitle(_, kind) | ReportItem::TickLabels(_, kind),
+                item:
+                    ReportItem::Axis(_, kind)
+                    | ReportItem::AxisTitle(_, kind)
+                    | ReportItem::TickLabels(_, kind),
                 ..
             } => Ok(*kind),
             _ => Err(geometry::type_mismatch()),
@@ -64,29 +74,53 @@ impl WorkbookAutomation {
     /// chart without that axis (a pie) is 1004.
     pub(super) fn chart_axes(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.arg(0).is_missing() {
-            return Err(AutoError::not_modelled("Chart.Axes without a Type (the Axes collection)", AXES));
+            return Err(AutoError::not_modelled(
+                "Chart.Axes without a Type (the Axes collection)",
+                AXES,
+            ));
         }
         if call.args.len() > 2 {
             return Err(geometry::bad_count());
         }
         let kind = geometry::integer(call.arg(0))?;
         if !(1..=3).contains(&kind) {
-            return Err(AutoError::excel(1004, "Unable to get the Axes property of the Chart class"));
+            return Err(AutoError::excel(
+                1004,
+                "Unable to get the Axes property of the Chart class",
+            ));
         }
         if !matches!(call.arg(1), AutoValue::Missing) {
             match geometry::integer(call.arg(1))? {
                 1 => {}
-                2 => return Err(AutoError::not_modelled("Chart.Axes on the secondary axis group", AXES)),
-                _ => return Err(AutoError::excel(1004, "Unable to get the Axes property of the Chart class")),
+                2 => {
+                    return Err(AutoError::not_modelled(
+                        "Chart.Axes on the secondary axis group",
+                        AXES,
+                    ));
+                }
+                _ => {
+                    return Err(AutoError::excel(
+                        1004,
+                        "Unable to get the Axes property of the Chart class",
+                    ));
+                }
             }
         }
         let part = Self::chart_token(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         let found = self.real_chart(target, |c| axis_of(c, kind as u8).is_some())?;
         if !found {
-            return Err(AutoError::excel(1004, "Unable to get the Axes property of the Chart class"));
+            return Err(AutoError::excel(
+                1004,
+                "Unable to get the Axes property of the Chart class",
+            ));
         }
-        Ok(report(workbook, sheet, "Axis", ReportItem::Axis(part, kind as u8)))
+        Ok(report(
+            workbook,
+            sheet,
+            "Axis",
+            ReportItem::Axis(part, kind as u8),
+        ))
     }
 
     /// The axis a macro holds, as the chart stores it now.
@@ -98,7 +132,12 @@ impl WorkbookAutomation {
     ) -> Result<T, AutoError> {
         let kind = Self::axis_key(target)?;
         self.real_chart(target, |c| axis_of(c, kind).map(&read))?
-        .ok_or_else(|| AutoError::excel(1004, format!("Unable to get the {what} property of the Axis class")))
+            .ok_or_else(|| {
+                AutoError::excel(
+                    1004,
+                    format!("Unable to get the {what} property of the Axis class"),
+                )
+            })
     }
 
     fn axis_value(&self, target: &ObjectRef, call: &Call<'_>, scale: Scale) -> Reply {
@@ -131,9 +170,17 @@ impl WorkbookAutomation {
         let (_, sheet, _) = Self::report_key(target)?;
         let part = Self::chart_token(target)?;
         let id = self.axis_read(target, scale.name(), |a| a.id)?;
-        let computed = self.read_host(target, |s, _, _| Ok(crate::chart::axis_scale(s.host(), sheet, &part, id)))?;
+        let computed = self.read_host(target, |s, _, _| {
+            Ok(crate::chart::axis_scale(s.host(), sheet, &part, id))
+        })?;
         let computed = computed.map_err(|e| {
-            AutoError::excel(1004, format!("Unable to get the {} property of the Axis class ({e})", scale.name()))
+            AutoError::excel(
+                1004,
+                format!(
+                    "Unable to get the {} property of the Axis class ({e})",
+                    scale.name()
+                ),
+            )
         })?;
         Ok(match scale {
             Scale::Minimum => computed.minimum,
@@ -165,7 +212,13 @@ impl WorkbookAutomation {
     }
 
     /// Write one scale setting (`Some(number)` explicit, `None` automatic) and keep the others.
-    fn axis_write(&self, target: &ObjectRef, call: &Call<'_>, scale: Scale, value: Option<f64>) -> Reply {
+    fn axis_write(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        scale: Scale,
+        value: Option<f64>,
+    ) -> Reply {
         let (_, sheet, _) = Self::report_key(target)?;
         let part = Self::chart_token(target)?;
         let name = scale.name();
@@ -211,7 +264,10 @@ impl WorkbookAutomation {
     fn axis_put_value(&self, target: &ObjectRef, call: &Call<'_>, scale: Scale) -> Reply {
         let v = number(one_arg(call)?)?;
         if !v.is_finite() || (matches!(scale, Scale::Unit) && v <= 0.0) {
-            return Err(AutoError::excel(1004, "Unable to set the property of the Axis class"));
+            return Err(AutoError::excel(
+                1004,
+                "Unable to set the property of the Axis class",
+            ));
         }
         self.axis_write(target, call, scale, Some(v))
     }
@@ -234,7 +290,10 @@ impl WorkbookAutomation {
         if kind != "valAx" {
             return Err(AutoError::excel(
                 1004,
-                format!("Unable to set the {}IsAuto property of the Axis class", scale.name()),
+                format!(
+                    "Unable to set the {}IsAuto property of the Axis class",
+                    scale.name()
+                ),
             ));
         }
         if auto {
@@ -283,7 +342,11 @@ impl WorkbookAutomation {
 
     pub(super) fn axis_reversed(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(AutoValue::Bool(self.axis_read(target, "ReversePlotOrder", |a| a.reversed)?))
+        Ok(AutoValue::Bool(self.axis_read(
+            target,
+            "ReversePlotOrder",
+            |a| a.reversed,
+        )?))
     }
     pub(super) fn axis_put_reversed(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let on = geometry::boolean(one_arg(call)?)?;
@@ -301,7 +364,13 @@ impl WorkbookAutomation {
 
     // --- titles and tick labels (dc-oxh8w.12) ---------------------------------------------------
 
-    fn axis_labels(&self, target: &ObjectRef, call: &Call<'_>, title: Option<Option<String>>, format: Option<Option<String>>) -> Reply {
+    fn axis_labels(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        title: Option<Option<String>>,
+        format: Option<Option<String>>,
+    ) -> Reply {
         let (_, sheet, _) = Self::report_key(target)?;
         let part = Self::chart_token(target)?;
         let id = self.axis_read(target, "Title", |a| a.id)?;
@@ -321,7 +390,11 @@ impl WorkbookAutomation {
 
     pub(super) fn axis_has_title(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(AutoValue::Bool(self.axis_read(target, "HasTitle", |a| a.title.is_some())?))
+        Ok(AutoValue::Bool(self.axis_read(
+            target,
+            "HasTitle",
+            |a| a.title.is_some(),
+        )?))
     }
     pub(super) fn axis_put_has_title(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let on = geometry::boolean(one_arg(call)?)?;
@@ -329,7 +402,12 @@ impl WorkbookAutomation {
         if on == has {
             return Ok(AutoValue::Empty);
         }
-        self.axis_labels(target, call, Some(on.then(|| "Axis Title".to_owned())), None)
+        self.axis_labels(
+            target,
+            call,
+            Some(on.then(|| "Axis Title".to_owned())),
+            None,
+        )
     }
     pub(super) fn axis_title(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -338,7 +416,12 @@ impl WorkbookAutomation {
         }
         let part = Self::chart_token(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
-        Ok(report(workbook, sheet, "AxisTitle", ReportItem::AxisTitle(part, Self::axis_key(target)?)))
+        Ok(report(
+            workbook,
+            sheet,
+            "AxisTitle",
+            ReportItem::AxisTitle(part, Self::axis_key(target)?),
+        ))
     }
     pub(super) fn axis_title_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -353,7 +436,10 @@ impl WorkbookAutomation {
             return Err(AutoError::excel(-2147024809, "This object has no title."));
         }
         if text.chars().count() > 255 {
-            return Err(AutoError::excel(-2147467259, "Method 'Text' of object 'AxisTitle' failed"));
+            return Err(AutoError::excel(
+                -2147467259,
+                "Method 'Text' of object 'AxisTitle' failed",
+            ));
         }
         self.axis_labels(target, call, Some(Some(text)), None)
     }
@@ -361,7 +447,12 @@ impl WorkbookAutomation {
         no_args(call)?;
         let part = Self::chart_token(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
-        Ok(report(workbook, sheet, "TickLabels", ReportItem::TickLabels(part, Self::axis_key(target)?)))
+        Ok(report(
+            workbook,
+            sheet,
+            "TickLabels",
+            ReportItem::TickLabels(part, Self::axis_key(target)?),
+        ))
     }
     pub(super) fn tick_number_format(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -370,27 +461,49 @@ impl WorkbookAutomation {
     }
     pub(super) fn tick_number_format_linked(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(AutoValue::Bool(self.axis_read(target, "NumberFormatLinked", |a| a.number_format.is_none())?))
+        Ok(AutoValue::Bool(self.axis_read(
+            target,
+            "NumberFormatLinked",
+            |a| a.number_format.is_none(),
+        )?))
     }
     pub(super) fn tick_put_number_format(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let code = super::report::text_arg(one_arg(call)?)?;
         // Excel refuses a code it cannot use: the number format engine must be able to apply it.
         let part = Self::chart_token(target)?;
         let usable = self.read_host(target, |s, sheet, _| {
-            let view = s.host().charts(sheet).0.into_iter().find(|c| c.part == part);
+            let view = s
+                .host()
+                .charts(sheet)
+                .0
+                .into_iter()
+                .find(|c| c.part == part);
             Ok(view.is_some_and(|c| {
                 !code.is_empty()
                     && code.chars().count() <= 255
-                    && calc_func::cell_text(&c.format_profile, c.date_system, &calc_value::CalcValue::number(1.0), &code).is_ok()
+                    && calc_func::cell_text(
+                        &c.format_profile,
+                        c.date_system,
+                        &calc_value::CalcValue::number(1.0),
+                        &code,
+                    )
+                    .is_ok()
             }))
         })?;
         if !usable {
-            return Err(AutoError::excel(1004, "Unable to set the NumberFormat property of the TickLabels class"));
+            return Err(AutoError::excel(
+                1004,
+                "Unable to set the NumberFormat property of the TickLabels class",
+            ));
         }
         // A code put states it: the labels no longer follow the source cells, "General" included.
         self.axis_labels(target, call, None, Some(Some(code)))
     }
-    pub(super) fn tick_put_number_format_linked(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(super) fn tick_put_number_format_linked(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Reply {
         let on = geometry::boolean(one_arg(call)?)?;
         let linked = self.axis_read(target, "NumberFormatLinked", |a| a.number_format.is_none())?;
         if on == linked {

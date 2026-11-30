@@ -116,17 +116,17 @@
 #![warn(missing_docs)]
 
 mod actions;
-mod navigation;
 pub mod automation;
 pub mod c_api_commands;
+mod formula_policy;
+mod navigation;
 mod page_setup;
+pub mod portability;
 pub mod print_members;
 pub mod print_plan;
 pub mod printing;
-pub mod portability;
-mod formula_policy;
-pub use formula_policy::{FormulaAuditRecord, FormulaPolicy};
 pub use calc_doc_model::{PageBreak, PageSetup};
+pub use formula_policy::{FormulaAuditRecord, FormulaPolicy};
 pub use page_setup::{PageSetupChange, print_name, print_references};
 mod outline;
 mod templates;
@@ -136,24 +136,25 @@ mod format;
 mod format_edges;
 pub use filter::current_region;
 pub use filter::{
-    AutoFilter, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, filter_values,
-    filter_header_area, filter_header_values, filter_values_for, prepare_filter_header, prepare_filter_toggle,
+    AutoFilter, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, filter_header_area,
+    filter_header_values, filter_values, filter_values_for, prepare_filter_header,
+    prepare_filter_toggle,
 };
 mod merge;
-mod name_calculation;
 mod model_clock;
+mod name_calculation;
 mod names;
-pub use model_clock::{ClockBalance, ModelClock, ModelClockTick};
+pub use calc_engine::DependencySpelling;
 pub use facts::alignment as style_alignment;
-pub use format_edges::{EdgeChange, EdgeLine, EdgeWeight, EdgesPatch, decompose as decompose_edge};
 pub use format::{
     BorderPatch, FillColor, FormatPatch, InteriorPatch, RangeEdges, border_affected_areas,
     border_for_style, format_regions, format_samples, patched_style, prepare_all_borders,
     prepare_format_cells, prepare_horizontal_borders, prepare_no_borders, prepare_outline_border,
     prepare_side_border, prepare_thick_outline_border,
 };
+pub use format_edges::{EdgeChange, EdgeLine, EdgeWeight, EdgesPatch, decompose as decompose_edge};
+pub use model_clock::{ClockBalance, ModelClock, ModelClockTick};
 pub use name_calculation::{NameCalculation, NameCalculationProgress, NameCalculationResult};
-pub use calc_engine::DependencySpelling;
 pub use names::{NameDiagnosticEvaluation, NameEdit, NameInvocationView, lambda_parameters};
 pub mod chart;
 mod command;
@@ -162,22 +163,23 @@ pub use domain::{CalculationDomain, DomainError, DomainProgress, DomainSaveId, D
 mod envelope;
 mod events;
 pub use envelope::{CommandJournal, CommandRefusal, CommandStamp};
-pub use navigation::{adjacent_column_area, data_edge, sheet_boundary};
 pub use events::{
-    DocumentEvent, MacroObservation, ObservedProvenance, WorkbookEvent, WorkbookEventFailure, WorkbookEventFailures, WorkbookEventHandler,
-    WorkbookEventObserver, WorkbookEventObserverId,
+    DocumentEvent, MacroObservation, ObservedProvenance, WorkbookEvent, WorkbookEventFailure,
+    WorkbookEventFailures, WorkbookEventHandler, WorkbookEventObserver, WorkbookEventObserverId,
 };
+pub use navigation::{adjacent_column_area, data_edge, sheet_boundary};
 mod flash_fill;
 mod paste;
 pub mod search;
 pub use actions::{
-    ChartSeriesSource, ConditionalChange, SheetChange, StyleChange, SortKey, SortOptions, WorkbookCommand,
-    prepare_axis_sizes, prepare_column_visibility, prepare_row_visibility, prepare_sort_rows, stored_axis_size,
+    ChartSeriesSource, ConditionalChange, SheetChange, SortKey, SortOptions, StyleChange,
+    WorkbookCommand, prepare_axis_sizes, prepare_column_visibility, prepare_row_visibility,
+    prepare_sort_rows, stored_axis_size,
 };
 pub use paste::{
-    SeriesRefusal, SeriesStep, prepare_numeric_series,
-    PasteArithmetic, PasteCellOptions, PasteOptionsRefusal, PastePlan, PasteSource, matrix_shape,
-    prepare_fill_handle, prepare_fill_handle_choice, prepare_paste, prepare_paste_column_widths, prepare_paste_oriented,
+    PasteArithmetic, PasteCellOptions, PasteOptionsRefusal, PastePlan, PasteSource, SeriesRefusal,
+    SeriesStep, matrix_shape, prepare_fill_handle, prepare_fill_handle_choice,
+    prepare_numeric_series, prepare_paste, prepare_paste_column_widths, prepare_paste_oriented,
 };
 pub mod conditional;
 mod copy;
@@ -203,12 +205,12 @@ pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destinati
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};
 pub use project::{
-    ProjectedCell, ProjectedSpill, ProjectedValue, ProjectionError, ProjectionPage, ProjectionRequest,
-    StaleCause,
-    StaleValue, project, project_values,
+    ProjectedCell, ProjectedSpill, ProjectedValue, ProjectionError, ProjectionPage,
+    ProjectionRequest, StaleCause, StaleValue, project, project_values,
 };
 pub use recalc::{
-    HostProgress, RecalcFailed, RtdAdmission, RtdDisposition, RtdReceipt, calculate, calculate_full, step,
+    HostProgress, RecalcFailed, RtdAdmission, RtdDisposition, RtdReceipt, calculate,
+    calculate_full, step,
 };
 pub use save::{
     BeforeSaveHandler, BeforeSaveOutcome, ExcelSaveContext, PreparedSave, SaveCachePolicy,
@@ -230,12 +232,14 @@ pub use validation::{
 };
 
 pub use calc_doc::{
-    CalcMode, CellError, EditError, FormulaSourceBudget, LoadError, LoadRepair, MemorySource, OpenError,
-    OpenPolicy, PackageRead, PackageWrite, RegroupedFormulaSources, SaveFormat, SavePolicy,
-    SaveReceipt, SaveRefusal, SaveViews, SpreadsheetFormat, VbaProjectPart, VbaReadError,
-    VbaReadPolicy, WriteError,
+    CalcMode, CellError, EditError, FormulaSourceBudget, LoadError, LoadRepair, MemorySource,
+    OpenError, OpenPolicy, PackageRead, PackageWrite, RegroupedFormulaSources, SaveFormat,
+    SavePolicy, SaveReceipt, SaveRefusal, SaveViews, SpreadsheetFormat, VbaProjectPart,
+    VbaReadError, VbaReadPolicy, WriteError,
 };
-pub use calc_doc::{ColumnSpan, LoadedSheet, LoadedWorkbook, RowFormat, SheetGeometry, SheetView, SheetViewMode};
+pub use calc_doc::{
+    ColumnSpan, LoadedSheet, LoadedWorkbook, RowFormat, SheetGeometry, SheetView, SheetViewMode,
+};
 /// An add-in file's (`.xlam`) VBA project part, for a desktop host that loads VBA add-ins.
 pub use calc_doc::{SessionVba, read_vba_file};
 pub use calc_doc::{
@@ -252,18 +256,18 @@ pub use calc_doc_model::{
     RowHidden, SheetEdit, SheetEntry, SheetKey, SheetName, SheetVisibility, SkinLayoutEdit,
     SourcePart, SplitPanes, Spot, StyleColor, StyleTable, UnloadedCell, ViewKind,
 };
+pub use calc_engine::FormulaResult;
 pub use calc_engine::{
     CacheWithoutFormula, CalcTick, Calculation, LinkedWorkbookSnapshot, NotModeled, PrepareError,
-    Prerequisite, ReadObserver, RecalcFailure, ResultStorageStats, SheetSpan, StartError, Unobserved, ValueChange,
-    ValueDelta, WorkBudget, resolve_reference_text,
+    Prerequisite, ReadObserver, RecalcFailure, ResultStorageStats, SheetSpan, StartError,
+    Unobserved, ValueChange, ValueDelta, WorkBudget, resolve_reference_text,
 };
-pub use calc_engine::FormulaResult;
-pub use calc_skin::{ViewId, ViewRequest};
 pub use calc_fml::reference::CellRun;
 pub use calc_fml::{
     CallableHandle, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
     RtdLease, TopicKey,
 };
+pub use calc_skin::{ViewId, ViewRequest};
 
 /// The existing reference-text binder's typed result, exposed to host consumers.
 pub use calc_fml::reference::TextReference as ReferenceTarget;
@@ -277,7 +281,9 @@ pub use presentation_commands::{
     AUTOFIT_CELLS, autofit_cells, can_edit, prepare_notebook_link, prepare_notebook_order,
 };
 
-pub use calc_engine::contract::{CompletionOutcome, IterationReadKind, IterationStop, RangePostState};
+pub use calc_engine::contract::{
+    CompletionOutcome, IterationReadKind, IterationStop, RangePostState,
+};
 
 pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, ResultDestination};
 
@@ -286,12 +292,14 @@ pub use tables::TableChange;
 mod shapes;
 pub use calc_doc_model::preset_geometry;
 mod sparklines;
-pub use sparklines::{FormControlView, SparklineChange, SparklineView};
 pub use calc_doc_model::{
-    ChartAnchor, ChartErrorBars, ChartTrendline, CustomGeometry, DrawingNode, FormControl, Sparkline, SparklineGroup, GeometryCommand, GeometryPath, LineEnd, PictureMedia, ShapePattern, ShapeStyle, ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeFill, ShapeGradient, ShapeKind, ShapeLine, ShapeShadow,
-    ShapePicture, ShapeTextRun,
+    ChartAnchor, ChartErrorBars, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
+    GeometryCommand, GeometryPath, LineEnd, PictureMedia, Shape, ShapeBody, ShapeColour, ShapeFill,
+    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeShadow, ShapeStyle,
+    ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
 pub use shapes::{Points, ShapeChange, ShapeOrder};
+pub use sparklines::{FormControlView, SparklineChange, SparklineView};
 mod review;
 pub use calc_doc_model::NoteStylePatch;
 pub use review::ReviewAction;
@@ -304,4 +312,7 @@ mod pivot;
 mod pivot_style;
 pub use pivot_style::PivotStyleLook;
 
-pub use pivot::{PivotCacheInspection, inspect_cache as inspect_pivot_cache, source_fields as pivot_source_fields};
+pub use pivot::{
+    PivotCacheInspection, inspect_cache as inspect_pivot_cache,
+    source_fields as pivot_source_fields,
+};

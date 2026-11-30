@@ -196,9 +196,14 @@ fn native_after_calculate_follows_only_a_calculation_that_ran() {
     };
     enter(&mut session, 1, "=1");
     settle(&mut session);
-    let after = |log: &Rc<RefCell<Vec<String>>>| log.borrow().iter().filter(|e| *e == "after").count();
+    let after =
+        |log: &Rc<RefCell<Vec<String>>>| log.borrow().iter().filter(|e| *e == "after").count();
     let at_rest = after(&log);
-    assert!(at_rest >= 1, "an edit that calculated a formula raises it: {:?}", log.borrow());
+    assert!(
+        at_rest >= 1,
+        "an edit that calculated a formula raises it: {:?}",
+        log.borrow()
+    );
     // Ticks with nothing to do raise nothing.
     for _ in 0..50 {
         session.advance_calculation();
@@ -233,12 +238,19 @@ fn native_automation_value_write_raises_after_calculate_once_the_workbook_has_a_
         targets: RefCell::default(),
         switch: RefCell::default(),
     })));
-    assert!(session.dispatch(SkinIntent::SetCalcMode(CalcMode::Automatic)).accepted());
+    assert!(
+        session
+            .dispatch(SkinIntent::SetCalcMode(CalcMode::Automatic))
+            .accepted()
+    );
     let write = |session: &mut HostSession, column: u32, text: &str| {
         let at = cell(session, column);
         let receipt = session.dispatch_from(
             calc_host::CommandIngress::Automation,
-            SkinIntent::EnterCell { at, text: text.into() },
+            SkinIntent::EnterCell {
+                at,
+                text: text.into(),
+            },
         );
         assert!(receipt.accepted());
         while session.has_pending_calculation() {
@@ -249,10 +261,18 @@ fn native_automation_value_write_raises_after_calculate_once_the_workbook_has_a_
     assert_eq!(*log.borrow(), vec!["native 2".to_string()]);
     log.borrow_mut().clear();
     write(&mut session, 3, "=B1+1");
-    assert_eq!(log.borrow().iter().filter(|e| *e == "after").count(), 1, "{:?}", log.borrow());
+    assert_eq!(
+        log.borrow().iter().filter(|e| *e == "after").count(),
+        1,
+        "{:?}",
+        log.borrow()
+    );
     log.borrow_mut().clear();
     write(&mut session, 5, "9");
-    assert_eq!(*log.borrow(), vec!["after".to_string(), "native 5".to_string()]);
+    assert_eq!(
+        *log.borrow(),
+        vec!["after".to_string(), "native 5".to_string()]
+    );
     // With events off (the controller's EnableEvents = False) the write raises nothing; switched on again the next one does.
     log.borrow_mut().clear();
     session.set_workbook_events_enabled(false);
@@ -260,7 +280,10 @@ fn native_automation_value_write_raises_after_calculate_once_the_workbook_has_a_
     assert!(log.borrow().is_empty(), "{:?}", log.borrow());
     session.set_workbook_events_enabled(true);
     write(&mut session, 5, "11");
-    assert_eq!(*log.borrow(), vec!["after".to_string(), "native 5".to_string()]);
+    assert_eq!(
+        *log.borrow(),
+        vec!["after".to_string(), "native 5".to_string()]
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

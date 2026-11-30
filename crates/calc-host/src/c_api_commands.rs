@@ -16,10 +16,10 @@
 //! maps completed member calls to TRUE. The Windows C2 capture records command-specific return
 //! values in Excel. Their replay and the remaining operand translations belong to dc-oxh8w.9.
 
+use calc_fml::reference::{AxisRef, column_letters};
 use calc_object_model::{
     AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef, geometry,
 };
-use calc_fml::reference::{AxisRef, column_letters};
 use calc_value::{MAX_COLUMNS, MAX_ROWS};
 
 /// Owner of every refusal this module raises for an unmeasured form.
@@ -61,15 +61,39 @@ const fn c(
 pub const COMMANDS: &[XlcCommand] = &[
     c(4, "xlcSave", "SAVE", 0, "_Workbook.Save"),
     c(17, "xlcRun", "RUN", 2, "_Application.Run"),
-    c(22, "xlcSetPrintArea", "SET.PRINT.AREA", 1, "PageSetup.PrintArea"),
-    c(31, "xlcCalculateNow", "CALCULATE.NOW", 0, "_Application.Calculate"),
-    c(42, "xlcFormatNumber", "FORMAT.NUMBER", 1, "Range.NumberFormat"),
+    c(
+        22,
+        "xlcSetPrintArea",
+        "SET.PRINT.AREA",
+        1,
+        "PageSetup.PrintArea",
+    ),
+    c(
+        31,
+        "xlcCalculateNow",
+        "CALCULATE.NOW",
+        0,
+        "_Application.Calculate",
+    ),
+    c(
+        42,
+        "xlcFormatNumber",
+        "FORMAT.NUMBER",
+        1,
+        "Range.NumberFormat",
+    ),
     c(47, "xlcColumnWidth", "COLUMN.WIDTH", 5, "Range.ColumnWidth"),
     c(49, "xlcCut", "CUT", 2, "Range.Cut"),
     c(50, "xlcCopy", "COPY", 2, "Range.Copy"),
     c(51, "xlcPaste", "PASTE", 1, "_Worksheet.Paste"),
     c(52, "xlcClear", "CLEAR", 1, "Range.Clear"),
-    c(53, "xlcPasteSpecial", "PASTE.SPECIAL", 7, "Range.PasteSpecial"),
+    c(
+        53,
+        "xlcPasteSpecial",
+        "PASTE.SPECIAL",
+        7,
+        "Range.PasteSpecial",
+    ),
     c(54, "xlcEditDelete", "EDIT.DELETE", 1, "Range.Delete"),
     c(55, "xlcInsert", "INSERT", 2, "Range.Insert"),
     c(61, "xlcDefineName", "DEFINE.NAME", 7, "Names.Add"),
@@ -80,9 +104,21 @@ pub const COMMANDS: &[XlcCommand] = &[
     c(122, "xlcMessage", "MESSAGE", 2, "_Application.StatusBar"),
     c(127, "xlcRowHeight", "ROW.HEIGHT", 4, "Range.RowHeight"),
     c(141, "xlcEcho", "ECHO", 1, "_Application.ScreenUpdating"),
-    c(167, "xlcCalculateDocument", "CALCULATE.DOCUMENT", 0, "_Worksheet.Calculate"),
+    c(
+        167,
+        "xlcCalculateDocument",
+        "CALCULATE.DOCUMENT",
+        0,
+        "_Worksheet.Calculate",
+    ),
     c(354, "xlcWorkbookInsert", "WORKBOOK.INSERT", 1, "Sheets.Add"),
-    c(386, "xlcWorkbookName", "WORKBOOK.NAME", 2, "_Worksheet.Name"),
+    c(
+        386,
+        "xlcWorkbookName",
+        "WORKBOOK.NAME",
+        2,
+        "_Worksheet.Name",
+    ),
 ];
 
 /// The command with this ordinal, when the dispatcher serves it.
@@ -279,7 +315,12 @@ impl Run<'_> {
             .map(|_| ())
     }
 
-    fn method(&self, target: &ObjectRef, member: &str, args: Vec<AutoValue>) -> Result<(), XlcError> {
+    fn method(
+        &self,
+        target: &ObjectRef,
+        member: &str,
+        args: Vec<AutoValue>,
+    ) -> Result<(), XlcError> {
         self.call(target, member, InvokeKind::Method, args)
             .map(|_| ())
     }
@@ -323,7 +364,9 @@ impl Run<'_> {
     fn echo(&self) -> Result<(), XlcError> {
         let app = self.application();
         let on = if self.operand(0).is_missing() {
-            let AutoValue::Bool(current) = self.call(&app, "ScreenUpdating", InvokeKind::Get, vec![])? else {
+            let AutoValue::Bool(current) =
+                self.call(&app, "ScreenUpdating", InvokeKind::Get, vec![])?
+            else {
                 return Err(XlcError::Operand("ScreenUpdating did not answer a Boolean"));
             };
             !current
@@ -392,7 +435,12 @@ impl Run<'_> {
             if matches!(count, AutoValue::I4(1) | AutoValue::R8(1.0)) {
                 return self.put(range, "FormulaR1C1", text);
             }
-            let first = self.call(range, "Item", InvokeKind::Get, vec![AutoValue::I4(1), AutoValue::I4(1)])?;
+            let first = self.call(
+                range,
+                "Item",
+                InvokeKind::Get,
+                vec![AutoValue::I4(1), AutoValue::I4(1)],
+            )?;
             let AutoValue::Object(first) = first else {
                 return Err(XlcError::Operand("Range.Item did not answer a range"));
             };
@@ -428,7 +476,11 @@ impl Run<'_> {
             return Err(refuse("SELECT without a selection"));
         }
         // The C2 capture's cross-sheet SELECT failed without changing the current sheet.
-        if self.operand(0).as_text().is_some_and(|text| text.contains('!')) {
+        if self
+            .operand(0)
+            .as_text()
+            .is_some_and(|text| text.contains('!'))
+        {
             return Err(refuse("SELECT with a sheet-qualified text reference"));
         }
         let range = self.range(0)?;
@@ -576,11 +628,14 @@ impl Run<'_> {
     // SET.PRINT.AREA sets the active worksheet's area, or clears it with empty text.
     fn set_print_area(&self) -> Result<(), XlcError> {
         if self.operand(0).is_missing() {
-            return Err(AutoError::excel(1004, "SET.PRINT.AREA requires a range or empty text").into());
+            return Err(
+                AutoError::excel(1004, "SET.PRINT.AREA requires a range or empty text").into(),
+            );
         }
         let sheet = self.object(&self.application(), "ActiveSheet")?;
         let result = (|| {
-            let address = if matches!(self.operand(0), AutoValue::Text(text) if text.utf16_code_units().is_empty()) {
+            let address = if matches!(self.operand(0), AutoValue::Text(text) if text.utf16_code_units().is_empty())
+            {
                 AutoValue::text("")
             } else {
                 self.with_range_operand(0, |range| {
@@ -607,7 +662,8 @@ impl Run<'_> {
         let old = self.text(0)?;
         let new = self.text(1)?;
         let sheets = self.object(&self.application(), "Sheets")?;
-        let AutoValue::Object(sheet) = self.call(&sheets, "Item", InvokeKind::Get, vec![old])? else {
+        let AutoValue::Object(sheet) = self.call(&sheets, "Item", InvokeKind::Get, vec![old])?
+        else {
             return Err(XlcError::Operand("Sheets.Item did not answer an object"));
         };
         self.put(&sheet, "Name", new)
@@ -666,7 +722,9 @@ fn r1c1_endpoint(text: &str) -> Option<(Option<AxisRef>, Option<AxisRef>)> {
             return None;
         }
         let index = text.parse().ok()?;
-        (1..=limit).contains(&index).then_some(AxisRef::Absolute(index))
+        (1..=limit)
+            .contains(&index)
+            .then_some(AxisRef::Absolute(index))
     }
 
     if let Some(row) = text.strip_prefix(['R', 'r']) {
@@ -676,7 +734,10 @@ fn r1c1_endpoint(text: &str) -> Option<(Option<AxisRef>, Option<AxisRef>)> {
             Some((Some(axis(row, MAX_ROWS)?), None))
         }
     } else {
-        Some((None, Some(axis(text.strip_prefix(['C', 'c'])?, MAX_COLUMNS)?)))
+        Some((
+            None,
+            Some(axis(text.strip_prefix(['C', 'c'])?, MAX_COLUMNS)?),
+        ))
     }
 }
 
@@ -691,11 +752,17 @@ pub(crate) fn r1c1_text_to_a1(
             if qualifier.contains(['[', ']', ':']) {
                 return Err(refuse("a workbook-qualified or 3-D text reference"));
             }
-            let quoted = qualifier.strip_prefix('\'').and_then(|q| q.strip_suffix('\''));
+            let quoted = qualifier
+                .strip_prefix('\'')
+                .and_then(|q| q.strip_suffix('\''));
             let valid = match quoted {
                 Some(sheet) => !sheet.is_empty() && !sheet.replace("''", "").contains('\''),
-                None => !qualifier.is_empty()
-                    && qualifier.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.')),
+                None => {
+                    !qualifier.is_empty()
+                        && qualifier
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+                }
             };
             if !valid {
                 return Err(INVALID_REFERENCE);

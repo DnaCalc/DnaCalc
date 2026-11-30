@@ -50,14 +50,27 @@ struct Strip {
 
 /// The strips Excel changes for one border index of one area, including the neighbours' matching edges.
 fn strips(area: GridArea, edge: i32) -> Result<Vec<Strip>, AutoError> {
-    let (r1, c1, r2, c2) = (area.first().row(), area.first().column(), area.last().row(), area.last().column());
+    let (r1, c1, r2, c2) = (
+        area.first().row(),
+        area.first().column(),
+        area.last().row(),
+        area.last().column(),
+    );
     let mut out = Vec::new();
-    let mut add = |area, edge, primary| out.push(Strip { area, edge, primary });
+    let mut add = |area, edge, primary| {
+        out.push(Strip {
+            area,
+            edge,
+            primary,
+        })
+    };
     if let Some((_, side)) = OUTSIDE_SIDES.iter().find(|(index, _)| *index == edge) {
         let (primary, neighbour) = side_strips(area, *side);
         add(primary, edge, true);
         if let Some((neighbour, side)) = neighbour {
-            let (index, _) = OUTSIDE_SIDES.iter().find(|(_, mapped)| *mapped == side)
+            let (index, _) = OUTSIDE_SIDES
+                .iter()
+                .find(|(_, mapped)| *mapped == side)
                 .expect("each outside side has an Excel index");
             add(neighbour, *index, false);
         }
@@ -110,7 +123,8 @@ fn patch_for(edge: i32, change: &EdgeChange) -> FormatPatch {
 }
 
 fn cell_border(host: &HostState, style: u32) -> Result<Option<&Border>, AutoError> {
-    crate::border_for_style(host.styles(), style).map_err(|reason| AutoError::not_modelled(reason, OWNER))
+    crate::border_for_style(host.styles(), style)
+        .map_err(|reason| AutoError::not_modelled(reason, OWNER))
 }
 
 pub(super) fn side(border: Option<&Border>, edge: i32) -> Option<&BorderEdge> {
@@ -132,13 +146,28 @@ impl WorkbookAutomation {
         handlers.on("Borders", "_Default", InvokeKind::Get, Self::borders_item);
         for interface in ["Borders", "Border"] {
             for member in ["LineStyle", "Weight", "Color", "ColorIndex"] {
-                handlers.on(interface, member, InvokeKind::Get, Self::get_border_property);
-                handlers.on(interface, member, InvokeKind::Put, Self::put_border_property);
+                handlers.on(
+                    interface,
+                    member,
+                    InvokeKind::Get,
+                    Self::get_border_property,
+                );
+                handlers.on(
+                    interface,
+                    member,
+                    InvokeKind::Put,
+                    Self::put_border_property,
+                );
             }
         }
         // ww23: Borders.Count is 6 for a cell and for a range alike.
         handlers.on("Borders", "Count", InvokeKind::Get, Self::borders_count);
-        handlers.on("Range", "BorderAround", InvokeKind::Method, Self::border_around);
+        handlers.on(
+            "Range",
+            "BorderAround",
+            InvokeKind::Method,
+            Self::border_around,
+        );
     }
 
     fn range_borders(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -165,12 +194,17 @@ impl WorkbookAutomation {
     }
 
     fn edge_object(&self, target: &ObjectRef, class: &'static str, edge: i32) -> Reply {
-        let (ObjectKey::RangeEdge { .. } | ObjectKey::Range(_) | ObjectKey::RangeFormat(_)) = target.key else {
+        let (ObjectKey::RangeEdge { .. } | ObjectKey::Range(_) | ObjectKey::RangeFormat(_)) =
+            target.key
+        else {
             return Err(geometry::type_mismatch());
         };
         self.with_range(target, |access, _, range, _| {
             let reference = self.retain_range(access, range)?;
-            Ok(AutoValue::Object(object(class, ObjectKey::RangeEdge { reference, edge })))
+            Ok(AutoValue::Object(object(
+                class,
+                ObjectKey::RangeEdge { reference, edge },
+            )))
         })
     }
 
@@ -178,7 +212,14 @@ impl WorkbookAutomation {
         if super::conditions::is_condition_part(target) {
             return self.condition_border_get(target, call);
         }
-        if matches!(target.key, ObjectKey::Report { item: calc_object_model::ReportItem::ChartBorder(..) | calc_object_model::ReportItem::SeriesBorder(..), .. }) {
+        if matches!(
+            target.key,
+            ObjectKey::Report {
+                item: calc_object_model::ReportItem::ChartBorder(..)
+                    | calc_object_model::ReportItem::SeriesBorder(..),
+                ..
+            }
+        ) {
             return self.chart_border_get(target, call);
         }
         format_arity(call, 0)?;
@@ -188,7 +229,10 @@ impl WorkbookAutomation {
         let member = call.member.name.as_str();
         self.with_range(target, |access, _, range, _| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled(format!("{} inside a worksheet invocation", call.label()), OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("{} inside a worksheet invocation", call.label()),
+                    OWNER,
+                ));
             };
             let host = session.host();
             let mut uniform: Option<i32> = None;
@@ -200,7 +244,8 @@ impl WorkbookAutomation {
                         Err(error) => return Err(error),
                     };
                     for strip in strips.iter().filter(|s| s.primary) {
-                        let samples = format_samples(host, &[strip.area]).map_err(|r| AutoError::not_modelled(r, OWNER))?;
+                        let samples = format_samples(host, &[strip.area])
+                            .map_err(|r| AutoError::not_modelled(r, OWNER))?;
                         for at in samples {
                             let border = cell_border(host, host.cell_style(at))?;
                             let value = edge_property(host, side(border, strip.edge), member)?;
@@ -220,7 +265,14 @@ impl WorkbookAutomation {
         if super::conditions::is_condition_part(target) {
             return self.condition_border_put(target, call);
         }
-        if matches!(target.key, ObjectKey::Report { item: calc_object_model::ReportItem::ChartBorder(..) | calc_object_model::ReportItem::SeriesBorder(..), .. }) {
+        if matches!(
+            target.key,
+            ObjectKey::Report {
+                item: calc_object_model::ReportItem::ChartBorder(..)
+                    | calc_object_model::ReportItem::SeriesBorder(..),
+                ..
+            }
+        ) {
             return self.chart_border_put(target, call);
         }
         format_arity(call, 1)?;
@@ -238,7 +290,10 @@ impl WorkbookAutomation {
             let mut out = Vec::new();
             for edge in edge_list(index) {
                 match strips(area, edge) {
-                    Ok(list) => out.extend(list.into_iter().map(|s| (s.area, patch_for(s.edge, &change)))),
+                    Ok(list) => out.extend(
+                        list.into_iter()
+                            .map(|s| (s.area, patch_for(s.edge, &change))),
+                    ),
                     Err(_) if index == 0 => {}
                     Err(error) => return Err(error),
                 }
@@ -253,17 +308,29 @@ impl WorkbookAutomation {
         }
         let given = |i: usize| !matches!(call.arg(i), AutoValue::Missing | AutoValue::Empty);
         let number = |i: usize| -> Result<i32, AutoError> {
-            let value = super::super::report_draw::number(call.arg(i)).map_err(|_| format_error())?;
+            let value =
+                super::super::report_draw::number(call.arg(i)).map_err(|_| format_error())?;
             if value.fract() != 0.0 || !value.is_finite() || value.abs() > f64::from(i32::MAX) {
                 return Err(format_error());
             }
             Ok(value as i32)
         };
         if given(4) {
-            return Err(AutoError::not_modelled("Range.BorderAround ThemeColor", OWNER));
+            return Err(AutoError::not_modelled(
+                "Range.BorderAround ThemeColor",
+                OWNER,
+            ));
         }
-        let line = if given(0) { pick(LINES, number(0)?)? } else { EdgeLine::Continuous };
-        let weight = if given(1) { pick(WEIGHTS, number(1)?)? } else { EdgeWeight::Thin };
+        let line = if given(0) {
+            pick(LINES, number(0)?)?
+        } else {
+            EdgeLine::Continuous
+        };
+        let weight = if given(1) {
+            pick(WEIGHTS, number(1)?)?
+        } else {
+            EdgeWeight::Thin
+        };
         let color = if given(3) {
             rgb_color(number(3)?)?
         } else if given(2) {
@@ -279,7 +346,11 @@ impl WorkbookAutomation {
         self.write_edges(target, call, move |area| {
             let mut out = Vec::new();
             for edge in [LEFT, TOP, BOTTOM, RIGHT] {
-                out.extend(strips(area, edge)?.into_iter().map(|s| (s.area, patch_for(s.edge, &change))));
+                out.extend(
+                    strips(area, edge)?
+                        .into_iter()
+                        .map(|s| (s.area, patch_for(s.edge, &change))),
+                );
             }
             Ok(out)
         })
@@ -291,9 +362,13 @@ impl WorkbookAutomation {
         call: &Call<'_>,
         plan: impl Fn(GridArea) -> Result<Vec<(GridArea, FormatPatch)>, AutoError>,
     ) -> Reply {
-        let neither = |_: &HostSession, _: Option<ReferenceLike>| -> Result<SkinIntent, AutoError> {
-            Err(AutoError::not_modelled(format!("{} without a range", call.label()), OWNER))
-        };
+        let neither =
+            |_: &HostSession, _: Option<ReferenceLike>| -> Result<SkinIntent, AutoError> {
+                Err(AutoError::not_modelled(
+                    format!("{} without a range", call.label()),
+                    OWNER,
+                ))
+            };
         self.mutate_pre(
             target,
             call,
@@ -309,10 +384,16 @@ impl WorkbookAutomation {
                     patch.validate().map_err(|_| format_error())?;
                     let receipt = session.dispatch_from(
                         crate::CommandIngress::Automation,
-                        SkinIntent::Command(WorkbookCommand::FormatCells { areas: vec![area], patch }),
+                        SkinIntent::Command(WorkbookCommand::FormatCells {
+                            areas: vec![area],
+                            patch,
+                        }),
                     );
                     if let Some(error) = receipt.error {
-                        return Err(AutoError::not_modelled(format!("{}: {error}", call.label()), OWNER));
+                        return Err(AutoError::not_modelled(
+                            format!("{}: {error}", call.label()),
+                            OWNER,
+                        ));
                     }
                 }
                 Ok(PreWrite::Done)
@@ -323,7 +404,11 @@ impl WorkbookAutomation {
 }
 
 pub(super) fn pick<T: Copy>(table: &[(i32, T)], value: i32) -> Result<T, AutoError> {
-    table.iter().find(|(v, _)| *v == value).map(|(_, t)| *t).ok_or_else(format_error)
+    table
+        .iter()
+        .find(|(v, _)| *v == value)
+        .map(|(_, t)| *t)
+        .ok_or_else(format_error)
 }
 
 pub(super) fn rgb_color(rgb: i32) -> Result<FillColor, AutoError> {
@@ -331,7 +416,10 @@ pub(super) fn rgb_color(rgb: i32) -> Result<FillColor, AutoError> {
         return Err(format_error());
     }
     let rgb = rgb as u32;
-    Ok(FillColor::Rgb(format!("{:06X}", (rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16 & 0xFF)))
+    Ok(FillColor::Rgb(format!(
+        "{:06X}",
+        (rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16 & 0xFF
+    )))
 }
 
 pub(super) fn indexed_color(index: i32) -> Result<FillColor, AutoError> {
@@ -342,13 +430,25 @@ pub(super) fn indexed_color(index: i32) -> Result<FillColor, AutoError> {
     }
 }
 
-pub(super) fn edge_property(host: &HostState, edge: Option<&BorderEdge>, member: &str) -> Result<i32, AutoError> {
+pub(super) fn edge_property(
+    host: &HostState,
+    edge: Option<&BorderEdge>,
+    member: &str,
+) -> Result<i32, AutoError> {
     let style = edge.and_then(|e| e.style.as_deref());
-    let (line, weight) = decompose_edge(style)
-        .ok_or_else(|| AutoError::not_modelled(format!("Border style stored as {}", style.unwrap_or("")), OWNER))?;
+    let (line, weight) = decompose_edge(style).ok_or_else(|| {
+        AutoError::not_modelled(
+            format!("Border style stored as {}", style.unwrap_or("")),
+            OWNER,
+        )
+    })?;
     let color = edge.and_then(|e| e.color.as_ref());
     match member {
-        "LineStyle" => Ok(LINES.iter().find(|(_, l)| *l == line).map(|(v, _)| *v).expect("every line has a code")),
+        "LineStyle" => Ok(LINES
+            .iter()
+            .find(|(_, l)| *l == line)
+            .map(|(v, _)| *v)
+            .expect("every line has a code")),
         // A border without a line reports thin, the weight a new line gets.
         "Weight" => Ok(WEIGHTS
             .iter()

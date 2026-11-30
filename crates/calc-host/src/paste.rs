@@ -76,10 +76,19 @@ pub fn prepare_numeric_series(
         for offset in 1..span {
             value = next(value);
             let number = FiniteNumber::new(value).ok_or(SeriesRefusal::NonFinite)?;
-            if stop.is_some_and(|limit| if increasing { value > limit } else { value < limit }) {
+            if stop.is_some_and(|limit| {
+                if increasing {
+                    value > limit
+                } else {
+                    value < limit
+                }
+            }) {
                 break;
             }
-            edits.push(CellEdit::Set { at: at(offset), input: CellInput::Number(number) });
+            edits.push(CellEdit::Set {
+                at: at(offset),
+                input: CellInput::Number(number),
+            });
         }
     }
     if !has_seed {
@@ -586,9 +595,20 @@ pub fn prepare_fill_handle(
     down: bool,
     invert_series: bool,
 ) -> Result<PastePlan, String> {
-    let source = PasteSource::Fill { from, down, series: true };
-    let modifier = if invert_series { FillSeriesModifier::Invert } else { FillSeriesModifier::Default };
-    let mode = FillMode { modifier, ..FillMode::default() };
+    let source = PasteSource::Fill {
+        from,
+        down,
+        series: true,
+    };
+    let modifier = if invert_series {
+        FillSeriesModifier::Invert
+    } else {
+        FillSeriesModifier::Default
+    };
+    let mode = FillMode {
+        modifier,
+        ..FillMode::default()
+    };
     prepare_paste_plan(host, source, to, PasteMode::All, false, mode)
 }
 
@@ -603,9 +623,27 @@ pub fn prepare_fill_handle_choice(
     let default = FillMode::default();
     let (series, mode) = match choice {
         FillHandleChoice::Copy => (false, default),
-        FillHandleChoice::Series => (true, FillMode { modifier: FillSeriesModifier::Force, ..default }),
-        FillHandleChoice::FormatsOnly => (false, FillMode { paste: PasteMode::Formats, ..default }),
-        FillHandleChoice::WithoutFormatting => (true, FillMode { paste: PasteMode::Formulas, ..default }),
+        FillHandleChoice::Series => (
+            true,
+            FillMode {
+                modifier: FillSeriesModifier::Force,
+                ..default
+            },
+        ),
+        FillHandleChoice::FormatsOnly => (
+            false,
+            FillMode {
+                paste: PasteMode::Formats,
+                ..default
+            },
+        ),
+        FillHandleChoice::WithoutFormatting => (
+            true,
+            FillMode {
+                paste: PasteMode::Formulas,
+                ..default
+            },
+        ),
     };
     let source = PasteSource::Fill { from, down, series };
     prepare_paste_plan(host, source, to, mode.paste, false, mode)

@@ -157,7 +157,8 @@ pub struct HostState {
     /// The host's way to read a file IMPORTCSV and IMPORTTEXT name; none gives Excel's unreadable-file result.
     pub(crate) import_route: Option<std::rc::Rc<dyn calc_func::ImportRoute>>,
     /// Execution policy and audit log enforced on formula outside-reach routes (dc-hk7im).
-    pub(crate) formula_policy: std::rc::Rc<std::cell::RefCell<crate::formula_policy::FormulaPolicyState>>,
+    pub(crate) formula_policy:
+        std::rc::Rc<std::cell::RefCell<crate::formula_policy::FormulaPolicyState>>,
     pub(crate) rtd_inputs: std::rc::Rc<calc_fml::rtd::RtdLedger>,
     /// The owner's capability to join or start RTD topics while this host evaluates, and the
     /// provisional values it returned that this host must admit before publishing.
@@ -169,9 +170,11 @@ pub struct HostState {
     pub(crate) rtd_connected: crate::recalc::ConnectedQueue,
     /// Every RTD value admitted since the owner last asked, in admission order.
     pub(crate) rtd_admissions: Vec<crate::RtdAdmission>,
-    pub(crate) rtd_receipts: std::collections::BTreeMap<calc_fml::TopicKey, (calc_fml::RtdLease, crate::RtdReceipt)>,
+    pub(crate) rtd_receipts:
+        std::collections::BTreeMap<calc_fml::TopicKey, (calc_fml::RtdLease, crate::RtdReceipt)>,
     pub(crate) observation_clock: Option<fn() -> Option<u64>>,
-    pub(crate) pivot_refresh_times: std::cell::RefCell<std::collections::VecDeque<crate::pivot::RefreshTime>>,
+    pub(crate) pivot_refresh_times:
+        std::cell::RefCell<std::collections::VecDeque<crate::pivot::RefreshTime>>,
     pub(crate) references: std::rc::Rc<calc_fml::reference::ReferenceTracker>,
     pub(crate) calculation_interest: Vec<calc_doc_model::value::GridArea>,
     pub(crate) full_calculate_requested: bool,
@@ -217,7 +220,8 @@ pub struct HostState {
     /// Worksheet window view overrides changed by automation (dc-p3rg9).
     pub(crate) sheet_view_overrides: std::collections::BTreeMap<SheetId, SheetViewOverride>,
     /// Sheet protection a macro set (`Some`) or removed (`None`), saved as `sheetProtection` (dc-9b7zd).
-    pub(crate) sheet_protection_saves: std::collections::BTreeMap<SheetId, Option<crate::automation::ProtectionSave>>,
+    pub(crate) sheet_protection_saves:
+        std::collections::BTreeMap<SheetId, Option<crate::automation::ProtectionSave>>,
 }
 
 pub(crate) fn next_command_scope() -> u64 {
@@ -271,8 +275,15 @@ impl HostState {
     }
 
     /// Read admission counts without consuming the native event stream.
-    pub fn rtd_receipt(&self, topic: &calc_fml::TopicKey, lease: calc_fml::RtdLease) -> Option<crate::RtdReceipt> {
-        self.rtd_receipts.get(topic).filter(|(held, _)| *held == lease).map(|(_, receipt)| *receipt)
+    pub fn rtd_receipt(
+        &self,
+        topic: &calc_fml::TopicKey,
+        lease: calc_fml::RtdLease,
+    ) -> Option<crate::RtdReceipt> {
+        self.rtd_receipts
+            .get(topic)
+            .filter(|(held, _)| *held == lease)
+            .map(|(_, receipt)| *receipt)
     }
 
     /// The authored formula at a cell in the workbook context's R1C1 notation.
@@ -347,21 +358,19 @@ impl HostState {
     /// Replaces user-function registrations while preserving the host’s installed service routes.
     pub fn set_user_functions(&mut self, mut functions: calc_fml::CallableTable) {
         if let Some(route) = &self.fetch_route {
-            let mediated: std::rc::Rc<dyn calc_func::FetchRoute> = std::rc::Rc::new(
-                crate::formula_policy::MediatedFetchRoute::new(
+            let mediated: std::rc::Rc<dyn calc_func::FetchRoute> =
+                std::rc::Rc::new(crate::formula_policy::MediatedFetchRoute::new(
                     route.clone(),
                     self.formula_policy.clone(),
-                ),
-            );
+                ));
             functions.register_fetch_route(&mediated);
         }
         if let Some(route) = &self.import_route {
-            let mediated: std::rc::Rc<dyn calc_func::ImportRoute> = std::rc::Rc::new(
-                crate::formula_policy::MediatedImportRoute::new(
+            let mediated: std::rc::Rc<dyn calc_func::ImportRoute> =
+                std::rc::Rc::new(crate::formula_policy::MediatedImportRoute::new(
                     route.clone(),
                     self.formula_policy.clone(),
-                ),
-            );
+                ));
             functions.register_import_route(&mediated);
         }
         if self.rtd_connector.is_some() {
@@ -454,7 +463,8 @@ impl HostState {
                     .then(|| (at, cache.clone()))
                 }))
         });
-        let mut engine = EngineState::with_file_caches(&model, caches).map_err(OpenFailure::Caches)?;
+        let mut engine =
+            EngineState::with_file_caches(&model, caches).map_err(OpenFailure::Caches)?;
         // Excel names the first circular cell of the saved calculation chain (dc-y2o.1).
         engine.set_calc_chain(loaded.calc_chain());
         Ok(Self::from_parts(loaded, model, sheet_ids, engine, options))
@@ -537,7 +547,11 @@ impl HostState {
     pub(crate) fn isolated_at(&self, model: Arc<ModelRoot>) -> Self {
         let engine = EngineState::new(&model);
         let mut host = Self::from_parts(
-            self.loaded.clone(), model, IdAllocator::new(), engine, self.options.clone(),
+            self.loaded.clone(),
+            model,
+            IdAllocator::new(),
+            engine,
+            self.options.clone(),
         );
         host.axis_edits = self.axis_edits.clone();
         host.file = self.file.clone();
@@ -708,7 +722,11 @@ impl HostState {
         let has_dirty = self.work.is_none()
             && self.pinned_calculations.get() == 0
             && self.engine.needs_recalc(&self.model);
-        if self.has_pending_calculation() || has_dirty { 2 } else { 0 }
+        if self.has_pending_calculation() || has_dirty {
+            2
+        } else {
+            0
+        }
     }
     /// Drains the recorded calculation event stream.
     pub fn take_calculation_events(&mut self) -> Vec<calc_engine::CalcEvent> {
@@ -757,12 +775,16 @@ impl HostState {
     /// The workbook's CalculateBeforeSave: the `calcOnSave` its file carries, true when it says
     /// nothing (dc-1nbp.14).
     pub fn calculate_before_save(&self) -> bool {
-        self.options.calculate_before_save.unwrap_or_else(|| self.loaded.calc_on_save())
+        self.options
+            .calculate_before_save
+            .unwrap_or_else(|| self.loaded.calc_on_save())
     }
 
     /// `Workbook.PrecisionAsDisplayed`: `calcPr/@fullPrecision` false (dc-oxh8w.40).
     pub fn precision_as_displayed(&self) -> bool {
-        self.options.precision_as_displayed.unwrap_or_else(|| !self.loaded.full_precision())
+        self.options
+            .precision_as_displayed
+            .unwrap_or_else(|| !self.loaded.full_precision())
     }
 
     /// The calculation context every recalculation of this host applies: the date system the
@@ -996,7 +1018,10 @@ impl HostState {
     }
 
     /// Bound formula anchors that read the named participant.
-    pub fn dependency_name_readers(&self, name: calc_value::NameId) -> impl Iterator<Item = CellKey> + '_ {
+    pub fn dependency_name_readers(
+        &self,
+        name: calc_value::NameId,
+    ) -> impl Iterator<Item = CellKey> + '_ {
         self.engine
             .name_dependents(name)
             .into_iter()
@@ -1198,7 +1223,12 @@ impl HostState {
     pub fn source_at_open(&self, at: CellKey) -> Option<CellKey> {
         self.loaded.model().sheet_by_id(at.sheet())?;
         let (mut row, mut column) = (at.row(), at.column());
-        for edit in self.axis_edits.iter().rev().filter(|edit| edit.sheet() == at.sheet()) {
+        for edit in self
+            .axis_edits
+            .iter()
+            .rev()
+            .filter(|edit| edit.sheet() == at.sheet())
+        {
             let position = match edit.axis() {
                 calc_doc_model::Axis::Rows => &mut row,
                 calc_doc_model::Axis::Columns => &mut column,
@@ -1220,9 +1250,7 @@ impl HostState {
         };
         let text = text.text().to_string_lossy();
         let text = text.trim();
-        if !crate::entry::is_plain_number(text)
-            || !text.parse::<f64>().is_ok_and(f64::is_finite)
-        {
+        if !crate::entry::is_plain_number(text) || !text.parse::<f64>().is_ok_and(f64::is_finite) {
             return false;
         }
         let at = cell.at();
@@ -1333,7 +1361,12 @@ impl HostState {
     }
 
     pub(crate) fn set_sheet_zoom(&mut self, sheet: SheetId, zoom: u16) {
-        if self.sheet_view(sheet).and_then(|view| view.zoom).unwrap_or(100) != zoom {
+        if self
+            .sheet_view(sheet)
+            .and_then(|view| view.zoom)
+            .unwrap_or(100)
+            != zoom
+        {
             self.skin_view += 1;
         }
         self.sheet_view_overrides.entry(sheet).or_default().zoom = Some(zoom);
@@ -1343,14 +1376,20 @@ impl HostState {
         if self.sheet_view(sheet).and_then(|view| view.show_grid_lines) != Some(show) {
             self.skin_view += 1;
         }
-        self.sheet_view_overrides.entry(sheet).or_default().show_grid_lines = Some(show);
+        self.sheet_view_overrides
+            .entry(sheet)
+            .or_default()
+            .show_grid_lines = Some(show);
     }
 
     pub(crate) fn set_sheet_formulas(&mut self, sheet: SheetId, show: bool) {
         if self.sheet_view(sheet).and_then(|view| view.show_formulas) != Some(show) {
             self.skin_view += 1;
         }
-        self.sheet_view_overrides.entry(sheet).or_default().show_formulas = Some(show);
+        self.sheet_view_overrides
+            .entry(sheet)
+            .or_default()
+            .show_formulas = Some(show);
     }
 
     /// Returns current review notes and hyperlinks with the loaded review metadata.

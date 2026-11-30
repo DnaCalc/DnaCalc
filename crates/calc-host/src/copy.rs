@@ -212,7 +212,10 @@ impl PasteMode {
 
     /// Whether the mode splices the source's cell format into the destination's own.
     fn splices_formats(self) -> bool {
-        matches!(self, Self::AllExceptBorders | Self::FormulasAndNumberFormats | Self::ValuesAndNumberFormats)
+        matches!(
+            self,
+            Self::AllExceptBorders | Self::FormulasAndNumberFormats | Self::ValuesAndNumberFormats
+        )
     }
 
     /// Whether the mode writes cell contents; the others write formats or metadata only.
@@ -236,7 +239,10 @@ pub(crate) struct FillMode {
 
 impl Default for FillMode {
     fn default() -> Self {
-        Self { paste: PasteMode::All, modifier: FillSeriesModifier::Default }
+        Self {
+            paste: PasteMode::All,
+            modifier: FillSeriesModifier::Default,
+        }
     }
 }
 
@@ -315,8 +321,15 @@ impl CopySnapshot {
     }
 
     /// The format band of the source sheet's column or row `index` when the snapshot was taken.
-    pub fn axis_format(&self, axis: calc_doc_model::Axis, index: u32) -> calc_doc_model::AxisFormat {
-        self.model.definitions().axis_layouts().get(self.from.sheet(), axis, index)
+    pub fn axis_format(
+        &self,
+        axis: calc_doc_model::Axis,
+        index: u32,
+    ) -> calc_doc_model::AxisFormat {
+        self.model
+            .definitions()
+            .axis_layouts()
+            .get(self.from.sheet(), axis, index)
     }
 
     /// Return the worksheet range captured in this snapshot.
@@ -416,7 +429,10 @@ impl CopySnapshot {
             cut,
             Some(self),
             mode,
-            series.map(|down| FillSeries { down, modifier: FillSeriesModifier::Default }),
+            series.map(|down| FillSeries {
+                down,
+                modifier: FillSeriesModifier::Default,
+            }),
             false,
             transpose,
             true,
@@ -450,7 +466,10 @@ impl CopySnapshot {
             false,
             Some(self),
             mode.paste,
-            series.then_some(FillSeries { down, modifier: mode.modifier }),
+            series.then_some(FillSeries {
+                down,
+                modifier: mode.modifier,
+            }),
             true,
             false,
             true,
@@ -859,7 +878,9 @@ fn copy_edits_from(
     }
     let (top, left) = (to.first().row(), to.first().column());
     // The style table the splice appends the mixed formats to, and the mixes made so far.
-    let mut spliced_table = restored.as_ref().map_or_else(|| (**host.styles()).clone(), |(t, _)| t.clone());
+    let mut spliced_table = restored
+        .as_ref()
+        .map_or_else(|| (**host.styles()).clone(), |(t, _)| t.clone());
     let mut mixed: BTreeMap<(u32, u32), u32> = BTreeMap::new();
     let styles_before = spliced_table.cell_formats.len();
     // A cell's format, set only where it changes.
@@ -932,7 +953,10 @@ fn copy_edits_from(
                 };
                 restyle(&mut edits, target, id);
             }
-            if !matches!(mode, PasteMode::All | PasteMode::Values | PasteMode::Formulas) {
+            if !matches!(
+                mode,
+                PasteMode::All | PasteMode::Values | PasteMode::Formulas
+            ) {
                 continue;
             }
             if mode == PasteMode::Values {
@@ -974,8 +998,9 @@ fn copy_edits_from(
                 if let Some(first) = number(0) {
                     let step = if n > 1 && !invert {
                         number(1).map(|v| v - first)
-                    } else if n == 1 && (modifier == FillSeriesModifier::Force
-                        || snapshot.dates.contains(&source) != invert)
+                    } else if n == 1
+                        && (modifier == FillSeriesModifier::Force
+                            || snapshot.dates.contains(&source) != invert)
                     {
                         Some(1.0)
                     } else {
@@ -1002,8 +1027,9 @@ fn copy_edits_from(
                         continue;
                     }
                 }
-                if !invert && let Some((prefix, suffix, width, first)) =
-                    numbered_text(source_model.cell(seed_at(0)))
+                if !invert
+                    && let Some((prefix, suffix, width, first)) =
+                        numbered_text(source_model.cell(seed_at(0)))
                 {
                     let step = if n > 1 {
                         numbered_text(source_model.cell(seed_at(1)))
@@ -1221,7 +1247,11 @@ fn copy_edits_from(
             source_model,
             from,
             to,
-            if spliced_mode == PasteMode::AllMergingConditionalFormats { spliced_mode } else { mode },
+            if spliced_mode == PasteMode::AllMergingConditionalFormats {
+                spliced_mode
+            } else {
+                mode
+            },
             cut,
             transpose,
             &mut edits,
@@ -1232,9 +1262,22 @@ fn copy_edits_from(
 
 /// The cell format that is `dest` with the number format of `source` (and, for all-except-borders, the source's
 /// font, fill, alignment and protection too), added to `table` when it is not there yet.
-fn splice_format(table: &mut calc_doc_model::StyleTable, dest: u32, source: u32, mode: PasteMode) -> u32 {
-    let own = table.cell_formats.get(dest as usize).cloned().unwrap_or_default();
-    let from = table.cell_formats.get(source as usize).cloned().unwrap_or_default();
+fn splice_format(
+    table: &mut calc_doc_model::StyleTable,
+    dest: u32,
+    source: u32,
+    mode: PasteMode,
+) -> u32 {
+    let own = table
+        .cell_formats
+        .get(dest as usize)
+        .cloned()
+        .unwrap_or_default();
+    let from = table
+        .cell_formats
+        .get(source as usize)
+        .cloned()
+        .unwrap_or_default();
     let mut mixed = own.clone();
     mixed.number_format_id = from.number_format_id;
     mixed.apply_number_format = from.apply_number_format;

@@ -61,7 +61,8 @@ fn assert_refused(book: &mut HostSession, intent: SkinIntent, expected: &SaveRef
 fn assert_unrelated_edit_saves(book: &mut HostSession, data: SheetId) {
     assert!(book.dispatch(set(data, 1, 2, 5.0)).accepted());
     let mut bytes = Vec::new();
-    book.save(&SavePolicy::default(), &mut bytes).expect("the save");
+    book.save(&SavePolicy::default(), &mut bytes)
+        .expect("the save");
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes));
     let again = HostSession::open(source, &OpenPolicy::default(), HostOptions::default())
         .expect("it reopens");
@@ -95,16 +96,32 @@ fn dc_1nbp_12__a_chart_or_dialog_sheet_refuses_axis_and_cell_edits_at_edit_time(
     let data = sheet(&book, "Data");
     for (name, kind) in [("Chart1", "chart sheet"), ("Dialog1", "dialog sheet")] {
         let id = sheet(&book, name);
-        let part = book.host().loaded().sheet(id).unwrap().part().name().to_owned();
+        let part = book
+            .host()
+            .loaded()
+            .sheet(id)
+            .unwrap()
+            .part()
+            .name()
+            .to_owned();
         let expected = SaveRefusal::PreservedSheetChanged { part, kind };
         assert_refused(&mut book, set(id, 1, 1, 5.0), &expected);
     }
     // An axis edit of any sheet is refused with the first preserved sheet's part.
     let chart_part = {
         let id = sheet(&book, "Chart1");
-        book.host().loaded().sheet(id).unwrap().part().name().to_owned()
+        book.host()
+            .loaded()
+            .sheet(id)
+            .unwrap()
+            .part()
+            .name()
+            .to_owned()
     };
-    let expected = SaveRefusal::PreservedSheetChanged { part: chart_part, kind: "chart sheet" };
+    let expected = SaveRefusal::PreservedSheetChanged {
+        part: chart_part,
+        kind: "chart sheet",
+    };
     let insert = AxisEdit::new(data, Axis::Rows, AxisChange::Insert, 1, 1).unwrap();
     assert_refused(&mut book, SkinIntent::EditAxis(insert), &expected);
     assert_unrelated_edit_saves(&mut book, data);
@@ -116,8 +133,18 @@ fn dc_1nbp_12__a_sheet_without_a_part_refuses_axis_and_cell_edits_at_edit_time()
     let mut book = session(PARTLESS);
     let one = sheet(&book, "One");
     let two = sheet(&book, "Two");
-    let part = book.host().loaded().sheet(two).unwrap().part().name().to_owned();
-    let expected = SaveRefusal::PreservedSheetChanged { part, kind: "sheet without a part" };
+    let part = book
+        .host()
+        .loaded()
+        .sheet(two)
+        .unwrap()
+        .part()
+        .name()
+        .to_owned();
+    let expected = SaveRefusal::PreservedSheetChanged {
+        part,
+        kind: "sheet without a part",
+    };
     assert_refused(&mut book, set(two, 1, 1, 5.0), &expected);
     let insert = AxisEdit::new(one, Axis::Rows, AxisChange::Insert, 1, 1).unwrap();
     assert_refused(&mut book, SkinIntent::EditAxis(insert), &expected);
@@ -126,5 +153,6 @@ fn dc_1nbp_12__a_sheet_without_a_part_refuses_axis_and_cell_edits_at_edit_time()
 
 fn assert_unrelated_edit_saves_on(book: &mut HostSession, one: SheetId) {
     assert!(book.dispatch(set(one, 1, 1, 9.0)).accepted());
-    book.save(&SavePolicy::default(), &mut Vec::new()).expect("the save");
+    book.save(&SavePolicy::default(), &mut Vec::new())
+        .expect("the save");
 }

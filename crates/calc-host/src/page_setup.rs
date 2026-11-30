@@ -39,9 +39,7 @@ pub fn print_references(
     }
     tokens.push(&text[start..]);
     if quoted || tokens.len() > 128 {
-        return Err(
-            "Print ranges need at most 128 references on this worksheet (dc-971p)".into(),
-        );
+        return Err("Print ranges need at most 128 references on this worksheet (dc-971p)".into());
     }
     let origin = CellKey::new(sheet, 1, 1).map_err(|e| e.to_string())?;
     tokens.into_iter().map(|t|match host.resolve_reference_text(origin,t.trim().trim_start_matches('=')) {

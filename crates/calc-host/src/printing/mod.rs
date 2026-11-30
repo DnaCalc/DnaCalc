@@ -86,9 +86,15 @@ fn rates(geometry: &Geometry) -> Rates {
         None => geometry.default_digit_px == Some(7.),
     };
     if calibri {
-        Rates { row_per_point: CALIBRI_ROW_DEVICE_PER_POINT, column_padding: CALIBRI_COLUMN_PADDING_DEVICE }
+        Rates {
+            row_per_point: CALIBRI_ROW_DEVICE_PER_POINT,
+            column_padding: CALIBRI_COLUMN_PADDING_DEVICE,
+        }
     } else {
-        Rates { row_per_point: ROW_DEVICE_PER_POINT, column_padding: COLUMN_PADDING_DEVICE }
+        Rates {
+            row_per_point: ROW_DEVICE_PER_POINT,
+            column_padding: COLUMN_PADDING_DEVICE,
+        }
     }
 }
 /// Device pixels per point of row height: UI30 P2 puts it between 8.45 and 8.4583 (rows of 8,
@@ -134,7 +140,10 @@ fn device_metrics(m: &GridMetrics, geometry: &Geometry, scale: f64, last_row: u3
             let size = if hidden {
                 0.
             } else {
-                round(column_device(m.col_start(column + 1) - m.col_start(column), rates))
+                round(column_device(
+                    m.col_start(column + 1) - m.col_start(column),
+                    rates,
+                ))
             };
             columns.push((column, size));
         }
@@ -861,8 +870,20 @@ mod tests {
     fn a_plans_breaks_list_as_excels_hpagebreaks_do_with_manual_ones_marked() {
         // The UI27 q4-manual sheet: a stored row break after row 20 (max 15 of 16 columns) and a column break after column 4.
         let mut s = setup();
-        s.row_breaks.push(PageBreak { id: 20, min: 0, max: 15, manual: true, pivot: false });
-        s.column_breaks.push(PageBreak { id: 4, min: 0, max: 119, manual: true, pivot: false });
+        s.row_breaks.push(PageBreak {
+            id: 20,
+            min: 0,
+            max: 15,
+            manual: true,
+            pivot: false,
+        });
+        s.column_breaks.push(PageBreak {
+            id: 4,
+            min: 0,
+            max: 119,
+            manual: true,
+            pivot: false,
+        });
         let plan = paginate(&s, &Geometry::default(), &[area(1, 1, 120, 16)], None, None).unwrap();
         let breaks = plan.breaks();
         // Excel lists the FIRST row of the next page: row 21 and column E (5), both manual; the automatic ones follow.
@@ -872,13 +893,23 @@ mod tests {
         let rows: Vec<u32> = breaks.rows.iter().map(|(r, _)| *r).collect();
         assert!(rows.windows(2).all(|w| w[0] < w[1]));
         // No print area bigger than one page: no break.
-        let single = paginate(&setup(), &Geometry::default(), &[area(1, 1, 5, 3)], None, None).unwrap();
+        let single = paginate(
+            &setup(),
+            &Geometry::default(),
+            &[area(1, 1, 5, 3)],
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(single.breaks(), PlanBreaks::default());
         assert_eq!(single.breaks_text("t"), "t\tpages\t1\n");
         // The text is what PB1.bas writes: tag, H/V, index, the next page's first cell, the break type.
         let text = plan.breaks_text("c11");
         let mut lines = text.lines();
-        assert_eq!(lines.next(), Some(format!("c11\tpages\t{}", plan.pages.len()).as_str()));
+        assert_eq!(
+            lines.next(),
+            Some(format!("c11\tpages\t{}", plan.pages.len()).as_str())
+        );
         assert_eq!(lines.next(), Some("c11\tH\t1\tA21\t-4135"));
         assert!(text.contains("\nc11\tV\t1\tE1\t-4135\n"), "{text}");
         assert!(text.contains("\t-4105"), "{text}");
@@ -892,17 +923,31 @@ mod tests {
             set(&mut s, "pageSetup", "paperSize", code);
             paper(&s)
         };
-        let close = |got: (f64, f64), want: (f64, f64)| (got.0 - want.0).abs() < 1e-6 && (got.1 - want.1).abs() < 1e-6;
+        let close = |got: (f64, f64), want: (f64, f64)| {
+            (got.0 - want.0).abs() < 1e-6 && (got.1 - want.1).abs() < 1e-6
+        };
         // The six measured in UI27.
         assert_eq!(size("1").unwrap(), (8.5 * 96., 11. * 96.));
-        assert!(close(size("9").unwrap(), (210. * 96. / 25.4, 297. * 96. / 25.4)));
+        assert!(close(
+            size("9").unwrap(),
+            (210. * 96. / 25.4, 297. * 96. / 25.4)
+        ));
         // Others of the list: Folio, B4 (JIS), the envelopes, A2 and A6 (inches or millimetres as the list gives).
         assert_eq!(size("14").unwrap(), (8.5 * 96., 13. * 96.));
         // Code 12 is the JIS B4 sheet Excel paged on in PB1 (364 mm tall), not the list's 250 x 354 mm.
-        assert!(close(size("12").unwrap(), (257. * 96. / 25.4, 364. * 96. / 25.4)));
+        assert!(close(
+            size("12").unwrap(),
+            (257. * 96. / 25.4, 364. * 96. / 25.4)
+        ));
         assert_eq!(size("20").unwrap(), (4.125 * 96., 9.5 * 96.));
-        assert!(close(size("66").unwrap(), (420. * 96. / 25.4, 594. * 96. / 25.4)));
-        assert!(close(size("70").unwrap(), (105. * 96. / 25.4, 148. * 96. / 25.4)));
+        assert!(close(
+            size("66").unwrap(),
+            (420. * 96. / 25.4, 594. * 96. / 25.4)
+        ));
+        assert!(close(
+            size("70").unwrap(),
+            (105. * 96. / 25.4, 148. * 96. / 25.4)
+        ));
         // A code no list entry has (or a printer's own paper, 256 and up) is refused, naming what to do.
         assert!(size("256").unwrap_err().contains("custom dimensions"));
         assert!(size("not a number").is_err());
@@ -915,7 +960,10 @@ mod tests {
         let pages = |code: &str| {
             let mut s = setup();
             set(&mut s, "pageSetup", "paperSize", code);
-            paginate(&s, &Geometry::default(), &[area(1, 1, 200, 3)], None, None).unwrap().pages.len()
+            paginate(&s, &Geometry::default(), &[area(1, 1, 200, 3)], None, None)
+                .unwrap()
+                .pages
+                .len()
         };
         assert!(pages("5") <= pages("14") && pages("14") <= pages("1"));
     }
@@ -932,7 +980,10 @@ mod tests {
         assert_eq!(rates(&aptos).row_per_point, ROW_DEVICE_PER_POINT);
         assert_eq!(rates(&aptos).column_padding, COLUMN_PADDING_DEVICE);
         assert_eq!(rates(&calibri).row_per_point, CALIBRI_ROW_DEVICE_PER_POINT);
-        assert_eq!(rates(&calibri).column_padding, CALIBRI_COLUMN_PADDING_DEVICE);
+        assert_eq!(
+            rates(&calibri).column_padding,
+            CALIBRI_COLUMN_PADDING_DEVICE
+        );
     }
 }
 

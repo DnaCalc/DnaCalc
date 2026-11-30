@@ -310,7 +310,11 @@ pub(crate) fn append(
                 continue;
             };
             // Merging keeps the destination rule where it overlaps the paste (Excel ww22).
-            let remaining = if merging && !cut { original.areas.clone() } else { trim(original.areas.clone(), from, to, cut) };
+            let remaining = if merging && !cut {
+                original.areas.clone()
+            } else {
+                trim(original.areas.clone(), from, to, cut)
+            };
             let affected = remaining != original.areas;
             if !cut && !affected {
                 next.push(original.clone());
@@ -388,7 +392,12 @@ pub(crate) fn append(
         .styles()
         .differential_formats
         .len();
-    for original in source.definitions().conditional_rules(from.sheet()).iter().filter(|_| cf_on) {
+    for original in source
+        .definitions()
+        .conditional_rules(from.sheet())
+        .iter()
+        .filter(|_| cf_on)
+    {
         let target = copied_areas(&original.areas, from, to, transpose)?;
         if target.is_empty() {
             continue;
@@ -856,9 +865,7 @@ pub(crate) fn permute_rows(
         }
         let original_areas = areas(original, sheet);
         let Some(origin) = original_areas.first().map(|a| a.first()) else {
-            return Err(refusal(
-                "A validation rule has no complete range (dc-971p)",
-            ));
+            return Err(refusal("A validation rule has no complete range (dc-971p)"));
         };
         let mut target = Vec::new();
         for area in &original_areas {
@@ -1114,9 +1121,7 @@ fn permute_conditional_rows(
                 calc_engine::relocate_formula_losslessly(host.model(), &formula, origin, at)
                     .map(|f| f.text().to_string_lossy())
                     .ok_or_else(|| {
-                        refusal(
-                            "A conditional-format reference would be lost by sorting (dc-971p)",
-                        )
+                        refusal("A conditional-format reference would be lost by sorting (dc-971p)")
                     })
             })?;
             if copied {

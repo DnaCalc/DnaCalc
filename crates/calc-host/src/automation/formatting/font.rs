@@ -113,7 +113,9 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
     let mut patch = FormatPatch::default();
     match call.member.name.as_str() {
         "Bold" => patch.bold = Some(geometry::boolean(call.arg(0)).map_err(|_| format_error())?),
-        "Italic" => patch.italic = Some(geometry::boolean(call.arg(0)).map_err(|_| format_error())?),
+        "Italic" => {
+            patch.italic = Some(geometry::boolean(call.arg(0)).map_err(|_| format_error())?)
+        }
         "Underline" => {
             let keyword = format_enum_keyword(UNDERLINES, call)?;
             if keyword == "singleAccounting" {
@@ -125,14 +127,16 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
             patch.underline_style = Some(keyword);
         }
         "Size" => {
-            let size = super::super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
+            let size =
+                super::super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
             patch.font_size = Some(size.to_string());
         }
         "Name" => {
             let AutoValue::Text(text) = call.arg(0) else {
                 return Err(format_error());
             };
-            patch.font_name = Some(String::from_utf16(text.utf16_code_units()).map_err(|_| format_error())?);
+            patch.font_name =
+                Some(String::from_utf16(text.utf16_code_units()).map_err(|_| format_error())?);
         }
         "Color" => {
             let rgb = integral_format_arg(call)?;
@@ -157,11 +161,7 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
     Ok(patch)
 }
 
-pub(super) fn read_font_member(
-    host: &HostState,
-    font: Option<&Font>,
-    call: &Call<'_>,
-) -> Reply {
+pub(super) fn read_font_member(host: &HostState, font: Option<&Font>, call: &Call<'_>) -> Reply {
     match call.member.name.as_str() {
         "Bold" => Ok(AutoValue::Bool(font.is_some_and(|f| f.bold))),
         "Italic" => Ok(AutoValue::Bool(font.is_some_and(|f| f.italic))),
@@ -184,11 +184,19 @@ pub(super) fn read_font_member(
                 .parse::<f64>()
                 .ok()
                 .filter(|v| v.is_finite() && *v > 0.0)
-                .ok_or_else(|| AutoError::not_modelled(format!("Font.Size stored as {size}"), OWNER))?;
+                .ok_or_else(|| {
+                    AutoError::not_modelled(format!("Font.Size stored as {size}"), OWNER)
+                })?;
             Ok(AutoValue::R8(v))
         }
-        "Color" => Ok(AutoValue::I4(font_color(host, font.and_then(|f| f.color.as_ref()))?)),
-        "ColorIndex" => Ok(AutoValue::I4(font_color_index(host, font.and_then(|f| f.color.as_ref()))?)),
+        "Color" => Ok(AutoValue::I4(font_color(
+            host,
+            font.and_then(|f| f.color.as_ref()),
+        )?)),
+        "ColorIndex" => Ok(AutoValue::I4(font_color_index(
+            host,
+            font.and_then(|f| f.color.as_ref()),
+        )?)),
         _ => unreachable!("registered font property"),
     }
 }

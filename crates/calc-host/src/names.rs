@@ -72,18 +72,25 @@ pub fn lambda_parameters(formula: &str) -> Option<Vec<String>> {
     }
     let arguments: Vec<_> = arguments.child_nodes().collect();
     let (_, parameters) = arguments.split_last()?;
-    parameters.iter().map(|parameter| {
-        if let [SyntaxChild::Token(name)] = parameter.children()
-            && parameter.kind() == SyntaxKind::IdentifierExpr
-        {
-            return Some(name.text().to_owned());
-        }
-        None
-    }).collect()
+    parameters
+        .iter()
+        .map(|parameter| {
+            if let [SyntaxChild::Token(name)] = parameter.children()
+                && parameter.kind() == SyntaxKind::IdentifierExpr
+            {
+                return Some(name.text().to_owned());
+            }
+            None
+        })
+        .collect()
 }
 
 /// Use the workbook's file spelling and keep explicit intersection in a dynamic expression.
-fn authored_dynamic_formula(host: &HostState, text: &str, scope: NameScope) -> Result<String, String> {
+fn authored_dynamic_formula(
+    host: &HostState,
+    text: &str,
+    scope: NameScope,
+) -> Result<String, String> {
     let formula = calc_doc_model::FormulaText::with_form(
         calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()),
         calc_doc_model::FormulaForm::Dynamic,
@@ -123,8 +130,7 @@ fn authored_dynamic_formula(host: &HostState, text: &str, scope: NameScope) -> R
     let links = host.model().definitions().external_file_names();
     let form = calc_doc::file_form_with_lookup(&formula, &lookup, &links)
         .map_err(|_| "The formula cannot be written in Excel form (dc-hsa5.6)")?;
-    String::from_utf16(&form.text)
-        .map_err(|_| "The formula is unreadable (dc-hsa5.6)".into())
+    String::from_utf16(&form.text).map_err(|_| "The formula is unreadable (dc-hsa5.6)".into())
 }
 
 pub(crate) fn prepare(host: &HostState, edit: NameEdit) -> Result<Vec<CellEdit>, String> {
@@ -293,27 +299,40 @@ pub(crate) fn prepare(host: &HostState, edit: NameEdit) -> Result<Vec<CellEdit>,
 impl HostState {
     /// Returns the display formula and name targets with their UTF-16 spans.
     pub fn formula_name_sources(
-        &self, at: CellKey,
+        &self,
+        at: CellKey,
     ) -> Option<(String, Vec<(calc_fml::syntax::TextSpan, NameId)>)> {
-        let (stored, uses) = calc_engine::cell_name_uses(&self.model, at, &self.user_function_bindings())?;
+        let (stored, uses) =
+            calc_engine::cell_name_uses(&self.model, at, &self.user_function_bindings())?;
         let text = calc_fml::assist::display_formula(&stored);
         if text == stored {
-            let links = uses.into_iter().filter_map(|usage| Some((usage.span, usage.resolved?.id))).collect();
+            let links = uses
+                .into_iter()
+                .filter_map(|usage| Some((usage.span, usage.resolved?.id)))
+                .collect();
             return Some((text, links));
         }
         let stored_runs = calc_fml::assist::highlight(&stored);
         let display_runs = calc_fml::assist::highlight(&text);
         let links = if stored_runs.len() == display_runs.len() {
-            uses.into_iter().filter_map(|usage| {
-                let first = stored_runs.iter().position(|run| run.span.start == usage.span.start)?;
-                let last = stored_runs.iter().position(|run| run.span.end() == usage.span.end())?;
-                let span = calc_fml::syntax::TextSpan {
-                    start: display_runs[first].span.start,
-                    len: display_runs[last].span.end() - display_runs[first].span.start,
-                };
-                Some((span, usage.resolved?.id))
-            }).collect()
-        } else { Vec::new() };
+            uses.into_iter()
+                .filter_map(|usage| {
+                    let first = stored_runs
+                        .iter()
+                        .position(|run| run.span.start == usage.span.start)?;
+                    let last = stored_runs
+                        .iter()
+                        .position(|run| run.span.end() == usage.span.end())?;
+                    let span = calc_fml::syntax::TextSpan {
+                        start: display_runs[first].span.start,
+                        len: display_runs[last].span.end() - display_runs[first].span.start,
+                    };
+                    Some((span, usage.resolved?.id))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         Some((text, links))
     }
 
@@ -371,10 +390,15 @@ impl HostState {
 
     /// Scalar worksheet operands from the ordinary formula binder, in source order.
     pub fn scalar_reference_sites(
-        &self, at: CellKey, text: &str,
+        &self,
+        at: CellKey,
+        text: &str,
     ) -> Vec<(calc_fml::syntax::TextSpan, CellKey)> {
         calc_engine::DetachedFormula::scalar_reference_sites(
-            &self.model, at, text, &self.user_function_bindings(),
+            &self.model,
+            at,
+            text,
+            &self.user_function_bindings(),
         )
     }
     /// Explicit diagnostic evaluation, with a real name identity and caller anchor. No
@@ -430,7 +454,11 @@ impl HostState {
         observer: &mut dyn calc_func::ConditionalObserver,
     ) -> Result<calc_value::CalcValue, calc_engine::NotModeled> {
         calc_engine::DetachedFormula::observe_conditional(
-            &self.engine, &self.model, at, &self.options.numeric, observer,
+            &self.engine,
+            &self.model,
+            at,
+            &self.options.numeric,
+            observer,
         )
     }
 

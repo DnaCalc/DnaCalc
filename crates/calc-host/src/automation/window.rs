@@ -71,11 +71,23 @@ impl WorkbookAutomation {
         on("Window", "Type", Get, Self::window_book_member);
         on("Window", "WindowNumber", Get, Self::window_book_member);
         on("Window", "Visible", Get, Self::window_book_member);
-        on("Window", "Activate", InvokeKind::Method, Self::window_book_member);
+        on(
+            "Window",
+            "Activate",
+            InvokeKind::Method,
+            Self::window_book_member,
+        );
         on("Window", "Index", Get, Self::window_index);
         on("Window", "Zoom", Get, Self::window_get);
         on("Window", "Zoom", Put, Self::window_put);
-        for member in ["ScrollRow", "ScrollColumn", "FreezePanes", "Split", "SplitRow", "SplitColumn"] {
+        for member in [
+            "ScrollRow",
+            "ScrollColumn",
+            "FreezePanes",
+            "Split",
+            "SplitRow",
+            "SplitColumn",
+        ] {
             on("Window", member, Get, Self::window_get);
         }
         for member in ["ScrollRow", "ScrollColumn", "FreezePanes", "Split"] {
@@ -92,29 +104,46 @@ impl WorkbookAutomation {
         no_args(call)?;
         self.with_target(target, |_, meta| {
             let id = self.active_book_id(meta.workbook)?;
-            Ok(AutoValue::Object(object("Window", ObjectKey::BookWindow(id))))
+            Ok(AutoValue::Object(object(
+                "Window",
+                ObjectKey::BookWindow(id),
+            )))
         })
     }
 
     fn app_windows(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_target(target, |_, _| Ok(AutoValue::Object(object("Windows", ObjectKey::Windows(0)))))
+        self.with_target(target, |_, _| {
+            Ok(AutoValue::Object(object("Windows", ObjectKey::Windows(0))))
+        })
     }
 
     fn book_windows(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_target(target, |_, meta| Ok(AutoValue::Object(object("Windows", ObjectKey::Windows(meta.workbook)))))
+        self.with_target(target, |_, meta| {
+            Ok(AutoValue::Object(object(
+                "Windows",
+                ObjectKey::Windows(meta.workbook),
+            )))
+        })
     }
 
     fn windows_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         if target.key == ObjectKey::Windows(0) {
-            return self.with_target(target, |_, _| Ok(AutoValue::I4(self.open_books()?.len() as i32)));
+            return self.with_target(target, |_, _| {
+                Ok(AutoValue::I4(self.open_books()?.len() as i32))
+            });
         }
         self.with_target(target, |_, _| Ok(AutoValue::I4(1)))
     }
 
-    fn window_caption_for(&self, id: u64, full_name: &str, holder: Option<&WorkbookAutomation>) -> String {
+    fn window_caption_for(
+        &self,
+        id: u64,
+        full_name: &str,
+        holder: Option<&WorkbookAutomation>,
+    ) -> String {
         let map = holder.unwrap_or(self);
         map.window_captions
             .borrow()
@@ -138,20 +167,31 @@ impl WorkbookAutomation {
                         books
                             .iter()
                             .find(|b| {
-                                let cap = self.window_caption_for(b.id, &b.full_name, b.automation.as_deref());
+                                let cap = self.window_caption_for(
+                                    b.id,
+                                    &b.full_name,
+                                    b.automation.as_deref(),
+                                );
                                 calc_value::workbook_names_equal(&cap, &wanted)
-                                    || calc_value::workbook_names_equal(book_name(&b.full_name), &wanted)
+                                    || calc_value::workbook_names_equal(
+                                        book_name(&b.full_name),
+                                        &wanted,
+                                    )
                             })
                             .map(|b| b.id)
                             .ok_or_else(refused)?
                     }
                     other => {
                         let i = geometry::integer(other).map_err(|_| refused())?;
-                        let idx = usize::try_from(i.checked_sub(1).ok_or_else(refused)?).map_err(|_| refused())?;
+                        let idx = usize::try_from(i.checked_sub(1).ok_or_else(refused)?)
+                            .map_err(|_| refused())?;
                         books.get(idx).map(|b| b.id).ok_or_else(refused)?
                     }
                 };
-                Ok(AutoValue::Object(object("Window", ObjectKey::BookWindow(id))))
+                Ok(AutoValue::Object(object(
+                    "Window",
+                    ObjectKey::BookWindow(id),
+                )))
             });
         }
         self.with_target(target, |_, meta| {
@@ -167,7 +207,10 @@ impl WorkbookAutomation {
             if !matched {
                 return Err(refused());
             }
-            Ok(AutoValue::Object(object("Window", ObjectKey::BookWindow(meta.workbook))))
+            Ok(AutoValue::Object(object(
+                "Window",
+                ObjectKey::BookWindow(meta.workbook),
+            )))
         })
     }
 
@@ -189,7 +232,13 @@ impl WorkbookAutomation {
         match call.member.name.as_str() {
             "Caption" => {
                 let held = self.window_captions.borrow().get(&workbook).cloned();
-                self.with_target(target, |_, meta| Ok(AutoValue::text(&held.clone().unwrap_or_else(|| book_name(&meta.full_name).to_string()))))
+                self.with_target(target, |_, meta| {
+                    Ok(AutoValue::text(
+                        &held
+                            .clone()
+                            .unwrap_or_else(|| book_name(&meta.full_name).to_string()),
+                    ))
+                })
             }
             "Type" | "WindowNumber" => self.with_target(target, |_, _| Ok(AutoValue::I4(1))),
             "Visible" => self.with_target(target, |_, _| Ok(AutoValue::Bool(true))),
@@ -227,7 +276,12 @@ impl WorkbookAutomation {
             return Err(geometry::type_mismatch());
         };
         self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
-        let state = self.window_states.borrow().get(&workbook).copied().unwrap_or(XL_NORMAL);
+        let state = self
+            .window_states
+            .borrow()
+            .get(&workbook)
+            .copied()
+            .unwrap_or(XL_NORMAL);
         Ok(AutoValue::I4(state))
     }
 
@@ -238,7 +292,8 @@ impl WorkbookAutomation {
         let ObjectKey::BookWindow(workbook) = target.key else {
             return Err(geometry::type_mismatch());
         };
-        let state = i32::try_from(geometry::integer(call.arg(0)).map_err(|_| refused())?).map_err(|_| refused())?;
+        let state = i32::try_from(geometry::integer(call.arg(0)).map_err(|_| refused())?)
+            .map_err(|_| refused())?;
         if !matches!(state, XL_NORMAL | XL_MAXIMIZED | XL_MINIMIZED) {
             return Err(refused());
         }
@@ -264,7 +319,9 @@ impl WorkbookAutomation {
                 Access::Invocation(_) => None,
             }
             .or_else(|| meta.active.map(|at| at.sheet()))
-            .ok_or_else(|| AutoError::not_modelled("Window of a workbook without an active sheet", REMAINDER))?;
+            .ok_or_else(|| {
+                AutoError::not_modelled("Window of a workbook without an active sheet", REMAINDER)
+            })?;
             found = Some(sheet);
             Ok(AutoValue::Empty)
         })?;
@@ -275,10 +332,18 @@ impl WorkbookAutomation {
         no_args(call)?;
         let (workbook, sheet) = self.window_sheet(target)?;
         let member = call.member.name.as_str();
-        let held = self.window_views.borrow().get(&(workbook, sheet)).cloned().unwrap_or_default();
+        let held = self
+            .window_views
+            .borrow()
+            .get(&(workbook, sheet))
+            .cloned()
+            .unwrap_or_default();
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled("Window members inside a worksheet invocation", REMAINDER));
+                return Err(AutoError::not_modelled(
+                    "Window members inside a worksheet invocation",
+                    REMAINDER,
+                ));
             };
             let stored = session.host().sheet_view(sheet).unwrap_or_default();
             Ok(match member {
@@ -289,7 +354,10 @@ impl WorkbookAutomation {
                 "Split" => AutoValue::Bool(stored.frozen.is_some() || stored.split.is_some()),
                 "SplitRow" | "SplitColumn" => {
                     if stored.split.is_some() {
-                        return Err(AutoError::not_modelled("Window.SplitRow of a split that is not frozen", REMAINDER));
+                        return Err(AutoError::not_modelled(
+                            "Window.SplitRow of a split that is not frozen",
+                            REMAINDER,
+                        ));
                     }
                     let panes = stored.frozen;
                     let (rows, columns) = panes.map_or((0, 0), |p| (p.rows(), p.columns()));
@@ -301,8 +369,17 @@ impl WorkbookAutomation {
                 "DisplayZeros" => AutoValue::Bool(stored.show_zeros.unwrap_or(true)),
                 "DisplayOutline" => AutoValue::Bool(stored.show_outline_symbols.unwrap_or(true)),
                 flag => {
-                    let default = FLAGS.iter().find(|(n, _)| *n == flag).map(|(_, d)| *d).ok_or_else(refused)?;
-                    AutoValue::Bool(held.flags.iter().find(|(n, _)| *n == flag).map_or(default, |(_, v)| *v))
+                    let default = FLAGS
+                        .iter()
+                        .find(|(n, _)| *n == flag)
+                        .map(|(_, d)| *d)
+                        .ok_or_else(refused)?;
+                    AutoValue::Bool(
+                        held.flags
+                            .iter()
+                            .find(|(n, _)| *n == flag)
+                            .map_or(default, |(_, v)| *v),
+                    )
                 }
             })
         })
@@ -329,16 +406,28 @@ impl WorkbookAutomation {
             }
             "ScrollRow" | "ScrollColumn" => {
                 let n = geometry::integer(value)?;
-                let limit = if member == "ScrollRow" { 1_048_576 } else { 16_384 };
+                let limit = if member == "ScrollRow" {
+                    1_048_576
+                } else {
+                    16_384
+                };
                 if !(1..=limit).contains(&n) {
                     return Err(refused());
                 }
                 let n = n as u32;
                 let row = member == "ScrollRow";
                 return self.with_write(|session| {
-                    let (r, c) = session.host().sheet_view(sheet).and_then(|v| v.top_left).unwrap_or((1, 1));
-                    session.host.sheet_view_overrides.entry(sheet).or_default().top_left =
-                        Some(if row { (n, c) } else { (r, n) });
+                    let (r, c) = session
+                        .host()
+                        .sheet_view(sheet)
+                        .and_then(|v| v.top_left)
+                        .unwrap_or((1, 1));
+                    session
+                        .host
+                        .sheet_view_overrides
+                        .entry(sheet)
+                        .or_default()
+                        .top_left = Some(if row { (n, c) } else { (r, n) });
                     Ok(AutoValue::Empty)
                 });
             }
@@ -354,14 +443,20 @@ impl WorkbookAutomation {
                 let mut state = (false, false);
                 self.with_target(target, |access, _| {
                     let Access::Session(session, _) = access else {
-                        return Err(AutoError::not_modelled("Window members inside a worksheet invocation", REMAINDER));
+                        return Err(AutoError::not_modelled(
+                            "Window members inside a worksheet invocation",
+                            REMAINDER,
+                        ));
                     };
                     let stored = session.host().sheet_view(sheet).unwrap_or_default();
                     state = (stored.frozen.is_some(), stored.split.is_some());
                     Ok(AutoValue::Empty)
                 })?;
                 if state.1 {
-                    return Err(AutoError::not_modelled("Window.Split = False on a non-frozen split", REMAINDER));
+                    return Err(AutoError::not_modelled(
+                        "Window.Split = False on a non-frozen split",
+                        REMAINDER,
+                    ));
                 }
                 if state.0 {
                     return self.freeze_panes(target, sheet, false);
@@ -379,9 +474,7 @@ impl WorkbookAutomation {
                     Ok(AutoValue::Empty)
                 });
             }
-            "DisplayHeadings"
-            | "DisplayZeros"
-            | "DisplayOutline" => {
+            "DisplayHeadings" | "DisplayZeros" | "DisplayOutline" => {
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 return self.with_write(|session| {
                     let entry = session.host.sheet_view_overrides.entry(sheet).or_default();
@@ -395,7 +488,11 @@ impl WorkbookAutomation {
                 });
             }
             flag => {
-                let name = FLAGS.iter().find(|(n, _)| *n == flag).map(|(n, _)| *n).ok_or_else(refused)?;
+                let name = FLAGS
+                    .iter()
+                    .find(|(n, _)| *n == flag)
+                    .map(|(n, _)| *n)
+                    .ok_or_else(refused)?;
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
                 let mut views = self.window_views.borrow_mut();

@@ -12,7 +12,11 @@ fn excel_error() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }
 fn excel_no_args(call: &Call<'_>) -> Result<(), AutoError> {
-    if call.args.is_empty() { Ok(()) } else { Err(excel_error()) }
+    if call.args.is_empty() {
+        Ok(())
+    } else {
+        Err(excel_error())
+    }
 }
 
 fn optional_dialog_text(value: &AutoValue) -> Result<Option<String>, AutoError> {
@@ -25,44 +29,224 @@ fn optional_dialog_text(value: &AutoValue) -> Result<Option<String>, AutoError> 
 
 impl WorkbookAutomation {
     pub(super) fn register_application(handlers: &mut Handlers<Self>) {
-        handlers.on("Application", "ScreenUpdating", InvokeKind::Get, Self::get_screen_updating);
-        handlers.on("Application", "ScreenUpdating", InvokeKind::Put, Self::put_screen_updating);
-        handlers.on("Application", "DisplayAlerts", InvokeKind::Get, Self::get_display_alerts);
-        handlers.on("Application", "DisplayAlerts", InvokeKind::Put, Self::put_display_alerts);
-        handlers.on("Application", "CutCopyMode", InvokeKind::Get, Self::get_cut_copy_mode);
-        handlers.on("Application", "CutCopyMode", InvokeKind::Put, Self::put_cut_copy_mode);
-        handlers.on("Application", "StatusBar", InvokeKind::Get, Self::get_status_bar);
-        handlers.on("Application", "StatusBar", InvokeKind::Put, Self::put_status_bar);
+        handlers.on(
+            "Application",
+            "ScreenUpdating",
+            InvokeKind::Get,
+            Self::get_screen_updating,
+        );
+        handlers.on(
+            "Application",
+            "ScreenUpdating",
+            InvokeKind::Put,
+            Self::put_screen_updating,
+        );
+        handlers.on(
+            "Application",
+            "DisplayAlerts",
+            InvokeKind::Get,
+            Self::get_display_alerts,
+        );
+        handlers.on(
+            "Application",
+            "DisplayAlerts",
+            InvokeKind::Put,
+            Self::put_display_alerts,
+        );
+        handlers.on(
+            "Application",
+            "CutCopyMode",
+            InvokeKind::Get,
+            Self::get_cut_copy_mode,
+        );
+        handlers.on(
+            "Application",
+            "CutCopyMode",
+            InvokeKind::Put,
+            Self::put_cut_copy_mode,
+        );
+        handlers.on(
+            "Application",
+            "StatusBar",
+            InvokeKind::Get,
+            Self::get_status_bar,
+        );
+        handlers.on(
+            "Application",
+            "StatusBar",
+            InvokeKind::Put,
+            Self::put_status_bar,
+        );
         handlers.on("Application", "Build", InvokeKind::Get, Self::get_build);
-        handlers.on("Application", "Calculation", InvokeKind::Get, Self::get_calculation);
-        handlers.on("Application", "Calculation", InvokeKind::Put, Self::put_calculation);
-        handlers.on("Application", "CalculationVersion", InvokeKind::Get, Self::get_calculation_version);
-        handlers.on("Application", "OperatingSystem", InvokeKind::Get, Self::get_operating_system);
-        handlers.on("Application", "PathSeparator", InvokeKind::Get, Self::get_path_separator);
-        handlers.on("Application", "DefaultFilePath", InvokeKind::Get, Self::get_default_file_path);
-        handlers.on("Application", "DefaultFilePath", InvokeKind::Put, Self::put_default_file_path);
-        handlers.on("Application", "GetOpenFilename", InvokeKind::Method, Self::get_open_filename);
-        handlers.on("Application", "GetSaveAsFilename", InvokeKind::Method, Self::get_save_as_filename);
-        handlers.on("Application", "CalculateBeforeSave", InvokeKind::Get, Self::get_calculate_before_save);
-        handlers.on("Application", "CalculateBeforeSave", InvokeKind::Put, Self::put_calculate_before_save);
-        handlers.on("Workbook", "PrecisionAsDisplayed", InvokeKind::Put, Self::put_precision_as_displayed);
-        handlers.on("Application", "Iteration", InvokeKind::Get, Self::get_iteration);
-        handlers.on("Application", "Iteration", InvokeKind::Put, Self::put_iteration);
-        handlers.on("Application", "MaxIterations", InvokeKind::Get, Self::get_max_iterations);
-        handlers.on("Application", "MaxIterations", InvokeKind::Put, Self::put_max_iterations);
-        handlers.on("Application", "MaxChange", InvokeKind::Get, Self::get_max_change);
-        handlers.on("Application", "MaxChange", InvokeKind::Put, Self::put_max_change);
+        handlers.on(
+            "Application",
+            "Calculation",
+            InvokeKind::Get,
+            Self::get_calculation,
+        );
+        handlers.on(
+            "Application",
+            "Calculation",
+            InvokeKind::Put,
+            Self::put_calculation,
+        );
+        handlers.on(
+            "Application",
+            "CalculationVersion",
+            InvokeKind::Get,
+            Self::get_calculation_version,
+        );
+        handlers.on(
+            "Application",
+            "OperatingSystem",
+            InvokeKind::Get,
+            Self::get_operating_system,
+        );
+        handlers.on(
+            "Application",
+            "PathSeparator",
+            InvokeKind::Get,
+            Self::get_path_separator,
+        );
+        handlers.on(
+            "Application",
+            "DefaultFilePath",
+            InvokeKind::Get,
+            Self::get_default_file_path,
+        );
+        handlers.on(
+            "Application",
+            "DefaultFilePath",
+            InvokeKind::Put,
+            Self::put_default_file_path,
+        );
+        handlers.on(
+            "Application",
+            "GetOpenFilename",
+            InvokeKind::Method,
+            Self::get_open_filename,
+        );
+        handlers.on(
+            "Application",
+            "GetSaveAsFilename",
+            InvokeKind::Method,
+            Self::get_save_as_filename,
+        );
+        handlers.on(
+            "Application",
+            "CalculateBeforeSave",
+            InvokeKind::Get,
+            Self::get_calculate_before_save,
+        );
+        handlers.on(
+            "Application",
+            "CalculateBeforeSave",
+            InvokeKind::Put,
+            Self::put_calculate_before_save,
+        );
+        handlers.on(
+            "Workbook",
+            "PrecisionAsDisplayed",
+            InvokeKind::Put,
+            Self::put_precision_as_displayed,
+        );
+        handlers.on(
+            "Application",
+            "Iteration",
+            InvokeKind::Get,
+            Self::get_iteration,
+        );
+        handlers.on(
+            "Application",
+            "Iteration",
+            InvokeKind::Put,
+            Self::put_iteration,
+        );
+        handlers.on(
+            "Application",
+            "MaxIterations",
+            InvokeKind::Get,
+            Self::get_max_iterations,
+        );
+        handlers.on(
+            "Application",
+            "MaxIterations",
+            InvokeKind::Put,
+            Self::put_max_iterations,
+        );
+        handlers.on(
+            "Application",
+            "MaxChange",
+            InvokeKind::Get,
+            Self::get_max_change,
+        );
+        handlers.on(
+            "Application",
+            "MaxChange",
+            InvokeKind::Put,
+            Self::put_max_change,
+        );
         handlers.on("Workbook", "Date1904", InvokeKind::Get, Self::get_date1904);
-        handlers.on("Application", "InchesToPoints", InvokeKind::Method, Self::inches_to_points);
-        handlers.on("Workbook", "PrecisionAsDisplayed", InvokeKind::Get, Self::get_precision_as_displayed);
-        handlers.on("Application", "CalculationState", InvokeKind::Get, Self::get_calculation_state);
-        handlers.on("Application", "MultiThreadedCalculation", InvokeKind::Get, Self::get_multithreaded);
-        handlers.on("MultiThreadedCalculation", "Enabled", InvokeKind::Get, Self::get_mtc_enabled);
-        handlers.on("MultiThreadedCalculation", "Enabled", InvokeKind::Put, Self::put_mtc_enabled);
-        handlers.on("MultiThreadedCalculation", "ThreadMode", InvokeKind::Get, Self::get_mtc_mode);
-        handlers.on("MultiThreadedCalculation", "ThreadMode", InvokeKind::Put, Self::put_mtc_mode);
-        handlers.on("MultiThreadedCalculation", "ThreadCount", InvokeKind::Get, Self::get_mtc_count);
-        handlers.on("MultiThreadedCalculation", "ThreadCount", InvokeKind::Put, Self::put_mtc_count);
+        handlers.on(
+            "Application",
+            "InchesToPoints",
+            InvokeKind::Method,
+            Self::inches_to_points,
+        );
+        handlers.on(
+            "Workbook",
+            "PrecisionAsDisplayed",
+            InvokeKind::Get,
+            Self::get_precision_as_displayed,
+        );
+        handlers.on(
+            "Application",
+            "CalculationState",
+            InvokeKind::Get,
+            Self::get_calculation_state,
+        );
+        handlers.on(
+            "Application",
+            "MultiThreadedCalculation",
+            InvokeKind::Get,
+            Self::get_multithreaded,
+        );
+        handlers.on(
+            "MultiThreadedCalculation",
+            "Enabled",
+            InvokeKind::Get,
+            Self::get_mtc_enabled,
+        );
+        handlers.on(
+            "MultiThreadedCalculation",
+            "Enabled",
+            InvokeKind::Put,
+            Self::put_mtc_enabled,
+        );
+        handlers.on(
+            "MultiThreadedCalculation",
+            "ThreadMode",
+            InvokeKind::Get,
+            Self::get_mtc_mode,
+        );
+        handlers.on(
+            "MultiThreadedCalculation",
+            "ThreadMode",
+            InvokeKind::Put,
+            Self::put_mtc_mode,
+        );
+        handlers.on(
+            "MultiThreadedCalculation",
+            "ThreadCount",
+            InvokeKind::Get,
+            Self::get_mtc_count,
+        );
+        handlers.on(
+            "MultiThreadedCalculation",
+            "ThreadCount",
+            InvokeKind::Put,
+            Self::put_mtc_count,
+        );
     }
 
     /// `Application.InchesToPoints(Inches)`: 72 points to the inch.
@@ -75,7 +259,13 @@ impl WorkbookAutomation {
             AutoValue::I4(v) => f64::from(*v),
             AutoValue::R4(v) => f64::from(*v),
             AutoValue::R8(v) => *v,
-            AutoValue::Bool(v) => if *v { -1.0 } else { 0.0 },
+            AutoValue::Bool(v) => {
+                if *v {
+                    -1.0
+                } else {
+                    0.0
+                }
+            }
             AutoValue::Text(_) => inches
                 .as_text()
                 .and_then(|t| t.trim().parse::<f64>().ok())
@@ -158,7 +348,10 @@ impl WorkbookAutomation {
                 AutoValue::Missing | AutoValue::Empty => false,
                 other => geometry::boolean(other)?,
             };
-            match self.host.get_open_filename(title.as_deref(), multi_select)? {
+            match self
+                .host
+                .get_open_filename(title.as_deref(), multi_select)?
+            {
                 None => Ok(AutoValue::Bool(false)),
                 Some(path) if multi_select => Ok(AutoValue::Array(Box::new(AutoArray::vector(
                     1,
@@ -200,7 +393,10 @@ impl WorkbookAutomation {
                 .and_then(|view| view.settings)
                 .map(|settings| from_snapshot(&settings))
                 .ok_or_else(|| {
-                    AutoError::not_modelled(format!("{what} read inside a worksheet function call"), "dc-1nbp.6")
+                    AutoError::not_modelled(
+                        format!("{what} read inside a worksheet function call"),
+                        "dc-1nbp.6",
+                    )
                 }),
             Access::Session(session, _) => Ok(from_session(session)),
         })
@@ -209,9 +405,11 @@ impl WorkbookAutomation {
     /// `Application.CalculateBeforeSave`: the `calcOnSave` the workbook's file carries.
     fn get_calculate_before_save(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        let value = self.session_read("Application.CalculateBeforeSave", |s| {
-            s.host().calculate_before_save()
-        }, |n| n.calculate_before_save)?;
+        let value = self.session_read(
+            "Application.CalculateBeforeSave",
+            |s| s.host().calculate_before_save(),
+            |n| n.calculate_before_save,
+        )?;
         Ok(AutoValue::Bool(value))
     }
 
@@ -221,7 +419,9 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(excel_error());
             }
-            Ok(SkinIntent::SetCalculateBeforeSave(geometry::boolean(call.arg(0))?))
+            Ok(SkinIntent::SetCalculateBeforeSave(geometry::boolean(
+                call.arg(0),
+            )?))
         })
     }
 
@@ -242,28 +442,44 @@ impl WorkbookAutomation {
         })
     }
 
-    fn iteration_settings(&self, what: &str) -> Result<calc_doc_model::IterationSettings, AutoError> {
+    fn iteration_settings(
+        &self,
+        what: &str,
+    ) -> Result<calc_doc_model::IterationSettings, AutoError> {
         self.session_read(
             what,
             |s| s.host().model().definitions().iteration(),
-            |n| calc_doc_model::IterationSettings::new(n.iteration, n.max_iterations, f64::from_bits(n.max_change_bits)),
+            |n| {
+                calc_doc_model::IterationSettings::new(
+                    n.iteration,
+                    n.max_iterations,
+                    f64::from_bits(n.max_change_bits),
+                )
+            },
         )
     }
 
     fn get_iteration(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        Ok(AutoValue::Bool(self.iteration_settings("Application.Iteration")?.enabled()))
+        Ok(AutoValue::Bool(
+            self.iteration_settings("Application.Iteration")?.enabled(),
+        ))
     }
 
     fn get_max_iterations(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        let count = self.iteration_settings("Application.MaxIterations")?.max_iterations();
+        let count = self
+            .iteration_settings("Application.MaxIterations")?
+            .max_iterations();
         Ok(AutoValue::I4(count as i32))
     }
 
     fn get_max_change(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        Ok(AutoValue::R8(self.iteration_settings("Application.MaxChange")?.max_change()))
+        Ok(AutoValue::R8(
+            self.iteration_settings("Application.MaxChange")?
+                .max_change(),
+        ))
     }
 
     /// An iteration setting changes through the document's one setting, so undo, save and the
@@ -272,7 +488,10 @@ impl WorkbookAutomation {
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
-        change: impl Fn(calc_doc_model::IterationSettings, &AutoValue) -> Result<calc_doc_model::IterationSettings, AutoError>,
+        change: impl Fn(
+            calc_doc_model::IterationSettings,
+            &AutoValue,
+        ) -> Result<calc_doc_model::IterationSettings, AutoError>,
     ) -> Reply {
         self.mutate(target, call, |session, _| {
             if call.args.len() != 1 {
@@ -288,7 +507,11 @@ impl WorkbookAutomation {
     fn put_iteration(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.put_iteration_setting(target, call, |now, value| {
             let enabled = geometry::boolean(value)?;
-            Ok(calc_doc_model::IterationSettings::new(enabled, now.max_iterations(), now.max_change()))
+            Ok(calc_doc_model::IterationSettings::new(
+                enabled,
+                now.max_iterations(),
+                now.max_change(),
+            ))
         })
     }
 
@@ -298,8 +521,17 @@ impl WorkbookAutomation {
             let count = u32::try_from(geometry::integer(value)?)
                 .ok()
                 .filter(|n| (1..=32767).contains(n))
-                .ok_or_else(|| AutoError::excel(1004, "Unable to set the MaxIterations property of the Application class"))?;
-            Ok(calc_doc_model::IterationSettings::new(now.enabled(), count, now.max_change()))
+                .ok_or_else(|| {
+                    AutoError::excel(
+                        1004,
+                        "Unable to set the MaxIterations property of the Application class",
+                    )
+                })?;
+            Ok(calc_doc_model::IterationSettings::new(
+                now.enabled(),
+                count,
+                now.max_change(),
+            ))
         })
     }
 
@@ -318,21 +550,33 @@ impl WorkbookAutomation {
                     "Unable to set the MaxChange property of the Application class",
                 ));
             }
-            Ok(calc_doc_model::IterationSettings::new(now.enabled(), now.max_iterations(), change))
+            Ok(calc_doc_model::IterationSettings::new(
+                now.enabled(),
+                now.max_iterations(),
+                change,
+            ))
         })
     }
 
     /// `Workbook.Date1904`: the date system the loaded file declares.
     fn get_date1904(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        let value = self.session_read("Workbook.Date1904", |s| s.host().declared_date1904(), |n| n.date1904)?;
+        let value = self.session_read(
+            "Workbook.Date1904",
+            |s| s.host().declared_date1904(),
+            |n| n.date1904,
+        )?;
         Ok(AutoValue::Bool(value))
     }
 
     /// `Workbook.PrecisionAsDisplayed`: the file's `fullPrecision`, inverted.
     fn get_precision_as_displayed(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        let value = self.session_read("Workbook.PrecisionAsDisplayed", |s| s.host().precision_as_displayed(), |n| n.precision_as_displayed)?;
+        let value = self.session_read(
+            "Workbook.PrecisionAsDisplayed",
+            |s| s.host().precision_as_displayed(),
+            |n| n.precision_as_displayed,
+        )?;
         Ok(AutoValue::Bool(value))
     }
 
@@ -340,13 +584,20 @@ impl WorkbookAutomation {
     /// call the workbook is calculating, xlCalculating (1) (the documented constant).
     fn get_calculation_state(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        let state = self.session_read("Application.CalculationState", |s| s.host().calculation_state(), |_| 1)?;
+        let state = self.session_read(
+            "Application.CalculationState",
+            |s| s.host().calculation_state(),
+            |_| 1,
+        )?;
         Ok(AutoValue::I4(state))
     }
 
     fn get_multithreaded(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        Ok(AutoValue::Object(object("MultiThreadedCalculation", ObjectKey::MultiThreadedCalculation)))
+        Ok(AutoValue::Object(object(
+            "MultiThreadedCalculation",
+            ObjectKey::MultiThreadedCalculation,
+        )))
     }
 
     fn get_mtc_enabled(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -360,7 +611,8 @@ impl WorkbookAutomation {
                 return Err(excel_error());
             }
             let (_, mode, count) = self.multithreaded.get();
-            self.multithreaded.set((geometry::boolean(call.arg(0))?, mode, count));
+            self.multithreaded
+                .set((geometry::boolean(call.arg(0))?, mode, count));
             Ok(AutoValue::Empty)
         })
     }
@@ -440,7 +692,10 @@ impl WorkbookAutomation {
     fn put_calculation(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.mutate(target, call, |_, _| {
             if call.args.len() != 1 {
-                return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                return Err(AutoError::excel(
+                    1004,
+                    "Application-defined or object-defined error",
+                ));
             }
             let mode = match geometry::integer(call.arg(0)) {
                 Ok(-4105) => calc_doc::CalcMode::Automatic,
@@ -474,7 +729,12 @@ impl WorkbookAutomation {
         let text = match call.arg(0) {
             AutoValue::Text(_) => call.arg(0).as_text(),
             AutoValue::Bool(false) => None,
-            _ => return Err(AutoError::not_modelled("Application.StatusBar coercion", "dc-oxh8w.9")),
+            _ => {
+                return Err(AutoError::not_modelled(
+                    "Application.StatusBar coercion",
+                    "dc-oxh8w.9",
+                ));
+            }
         };
         *self.status_bar.borrow_mut() = text;
         Ok(AutoValue::Empty)
@@ -491,7 +751,12 @@ impl WorkbookAutomation {
         }
         let enabled = geometry::boolean(call.arg(0))?;
         self.screen_updating.set(enabled);
-        if let Some(switch) = self.snapshot.borrow().as_ref().and_then(|state| state.screen_updating.as_ref()) {
+        if let Some(switch) = self
+            .snapshot
+            .borrow()
+            .as_ref()
+            .and_then(|state| state.screen_updating.as_ref())
+        {
             switch.set(enabled);
         }
         Ok(AutoValue::Empty)
@@ -537,7 +802,9 @@ impl WorkbookAutomation {
                 AutoValue::R4(v) if *v == 0.0 => *self.clipboard.borrow_mut() = None,
                 AutoValue::R8(v) if *v == 0.0 => *self.clipboard.borrow_mut() = None,
                 // ww22 (Excel 16.0.20625): True, 1, 2 (also as Double) clear a marked copy or cut and stay off from off.
-                AutoValue::I2(1 | 2) | AutoValue::I4(1 | 2) | AutoValue::Bool(true) => *self.clipboard.borrow_mut() = None,
+                AutoValue::I2(1 | 2) | AutoValue::I4(1 | 2) | AutoValue::Bool(true) => {
+                    *self.clipboard.borrow_mut() = None
+                }
                 AutoValue::R4(v) if *v == 1.0 || *v == 2.0 => *self.clipboard.borrow_mut() = None,
                 AutoValue::R8(v) if *v == 1.0 || *v == 2.0 => *self.clipboard.borrow_mut() = None,
                 _ => return Err(excel_error()),

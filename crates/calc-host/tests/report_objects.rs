@@ -8,8 +8,8 @@
 use calc_doc_model::{ShapeColour, ShapeConnection, ShapeFill, ShapeKind, ShapeLine};
 use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
-    HostOptions, HostSession, MemorySource, OpenPolicy, Points, SavePolicy, ShapeChange, ShapeOrder,
-    SkinIntent, TableChange, WorkbookCommand,
+    HostOptions, HostSession, MemorySource, OpenPolicy, Points, SavePolicy, ShapeChange,
+    ShapeOrder, SkinIntent, TableChange, WorkbookCommand,
 };
 use std::sync::Arc;
 
@@ -233,8 +233,17 @@ fn dc_piw0_3__shapes_and_a_connector_save_and_reload() {
     shape(&mut reloaded, sheet, ShapeChange::Delete { id: 2 });
     assert_eq!(reloaded.host().shapes(sheet).len(), 3);
     let again = reopened(&mut reloaded);
-    let connector = again.host().shapes(sheet).iter().find(|s| s.kind == ShapeKind::Connector).unwrap().clone();
-    assert_eq!((connector.begin, connector.end), (None, Some(ShapeConnection { shape: 3, site: 0 })));
+    let connector = again
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.kind == ShapeKind::Connector)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (connector.begin, connector.end),
+        (None, Some(ShapeConnection { shape: 3, site: 0 }))
+    );
     // A shape added in the session can be deleted again, and undo restores it.
     shape(&mut book, sheet, ShapeChange::Delete { id: 2 });
     assert_eq!(book.host().shapes(sheet).len(), 3);
@@ -478,7 +487,10 @@ fn dc_piw0_2__an_empty_chart_saves_and_reads_back() {
         add(ShapeKind::Shape, "rect", 20.0, 200.0, 100.0, 50.0),
     );
     let chart = &book.host().model().definitions().charts(sheet)[0];
-    assert_eq!((chart.name.as_str(), chart.drawing_id), ("Chart 1", Some(2)));
+    assert_eq!(
+        (chart.name.as_str(), chart.drawing_id),
+        ("Chart 1", Some(2))
+    );
     assert_eq!(book.host().shapes(sheet)[0].id, 3);
     let reloaded = reopened(&mut book);
     let (charts, unread) = reloaded.host().charts(sheet);
@@ -515,7 +527,11 @@ fn elements(xml: &str) -> Vec<String> {
         }
         // Per-chart random identities: axes, the frame's creation GUID.
         for name in ["axId", "crossAx", "creationId"] {
-            let needle = if name == "creationId" { " id=\"" } else { " val=\"" };
+            let needle = if name == "creationId" {
+                " id=\""
+            } else {
+                " val=\""
+            };
             if tag.contains(&format!("<c:{name} ")) || tag.contains(&format!(":{name} ")) {
                 let i = tag.find(needle).unwrap() + needle.len();
                 let close = tag[i..].find('"').unwrap() + i;
@@ -583,7 +599,10 @@ fn dc_piw0__q10_an_empty_macro_chart_saves_as_excel_wrote_it() {
         let b = xml.find("</xdr:to>").unwrap() + "</xdr:to>".len();
         format!("{}{}", &xml[..a], &xml[b..])
     };
-    assert_eq!(elements(&strip_corners(&written_drawing)), elements(&strip_corners(recorded_drawing)));
+    assert_eq!(
+        elements(&strip_corners(&written_drawing)),
+        elements(&strip_corners(recorded_drawing))
+    );
 }
 
 /// The `c:ser` elements of a chart part with Excel's per-chart GUID and the data caches left out:
@@ -625,9 +644,15 @@ fn q0_chart_xml() -> String {
     let mut book = open(aptos_narrow_package());
     let sheet = book.host().sheets()[0].id();
     for (address, text) in [
-        ("A1", "Region"), ("B1", "Q1"), ("C1", "Q2"),
-        ("A2", "North"), ("B2", "10"), ("C2", "20"),
-        ("A3", "South"), ("B3", "30"), ("C3", "40"),
+        ("A1", "Region"),
+        ("B1", "Q1"),
+        ("C1", "Q2"),
+        ("A2", "North"),
+        ("B2", "10"),
+        ("C2", "20"),
+        ("A3", "South"),
+        ("B3", "30"),
+        ("C3", "40"),
     ] {
         enter(&mut book, sheet, address, text);
     }
@@ -640,7 +665,9 @@ fn q0_chart_xml() -> String {
         legend: true,
         unique_start: 2,
     });
-    let part = book.host().model().definitions().charts(sheet)[0].part.clone();
+    let part = book.host().model().definitions().charts(sheet)[0]
+        .part
+        .clone();
     command(&mut book, |b| WorkbookCommand::ChartSource {
         sheet,
         revision: b.host().revision().get(),
@@ -671,7 +698,10 @@ fn q0_chart_xml() -> String {
 fn dc_piw0_9__series_caches_are_what_excel_wrote() {
     let written = q0_chart_xml();
     let recorded = include_str!("fixtures/excel-q0/chart1.xml");
-    let (written, recorded) = (series_elements_with(&written, true), series_elements_with(recorded, true));
+    let (written, recorded) = (
+        series_elements_with(&written, true),
+        series_elements_with(recorded, true),
+    );
     assert_eq!(written, recorded);
 }
 
@@ -683,7 +713,12 @@ fn dc_piw0_9__series_caches_follow_the_cells_at_save() {
     let mut book = open(aptos_narrow_package());
     let sheet = book.host().sheets()[0].id();
     for (address, text) in [
-        ("A1", "Region"), ("B1", "Q1"), ("A2", "North"), ("B2", "=5+5"), ("A3", "South"), ("B3", "30"),
+        ("A1", "Region"),
+        ("B1", "Q1"),
+        ("A2", "North"),
+        ("B2", "=5+5"),
+        ("A3", "South"),
+        ("B3", "30"),
     ] {
         enter(&mut book, sheet, address, text);
     }
@@ -696,7 +731,9 @@ fn dc_piw0_9__series_caches_follow_the_cells_at_save() {
         legend: true,
         unique_start: 2,
     });
-    let part = book.host().model().definitions().charts(sheet)[0].part.clone();
+    let part = book.host().model().definitions().charts(sheet)[0]
+        .part
+        .clone();
     command(&mut book, |b| WorkbookCommand::ChartSource {
         sheet,
         revision: b.host().revision().get(),
@@ -751,9 +788,18 @@ fn plot_children(xml: &str) -> (String, Vec<String>, String) {
     let first_end = xml.find("</c:ser>").unwrap() + "</c:ser>".len();
     let last_end = xml.rfind("</c:ser>").unwrap() + "</c:ser>".len();
     // A pie or doughnut plot has no axes: its tail runs to the end of the plot area.
-    let axes = xml[last_end..].find("<c:axId").or_else(|| xml[last_end..].find("</c:plotArea>")).unwrap() + last_end;
+    let axes = xml[last_end..]
+        .find("<c:axId")
+        .or_else(|| xml[last_end..].find("</c:plotArea>"))
+        .unwrap()
+        + last_end;
     // Each element the writer makes on its own repeats the chart namespace declaration.
-    let bare = |text: &str| text.replace(" xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"", "");
+    let bare = |text: &str| {
+        text.replace(
+            " xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"",
+            "",
+        )
+    };
     (
         bare(&xml[plot..first]),
         series_elements(&xml[first..first_end]),
@@ -779,10 +825,18 @@ fn dc_piw0_10__q17_series_children_follow_the_chart_type() {
         let mut book = open(aptos_narrow_package());
         let sheet = book.host().sheets()[0].id();
         for (address, text) in [
-            ("A1", "Region"), ("B1", "Q1"), ("C1", "Q2"),
-            ("A2", "North"), ("B2", "10"), ("C2", "20"),
-            ("A3", "South"), ("B3", "30"), ("C3", "40"),
-            ("A4", "East"), ("B4", "50"), ("C4", "60"),
+            ("A1", "Region"),
+            ("B1", "Q1"),
+            ("C1", "Q2"),
+            ("A2", "North"),
+            ("B2", "10"),
+            ("C2", "20"),
+            ("A3", "South"),
+            ("B3", "30"),
+            ("C3", "40"),
+            ("A4", "East"),
+            ("B4", "50"),
+            ("C4", "60"),
         ] {
             enter(&mut book, sheet, address, text);
         }
@@ -795,7 +849,9 @@ fn dc_piw0_10__q17_series_children_follow_the_chart_type() {
             legend: true,
             unique_start: 2,
         });
-        let part = book.host().model().definitions().charts(sheet)[0].part.clone();
+        let part = book.host().model().definitions().charts(sheet)[0]
+            .part
+            .clone();
         command(&mut book, |b| WorkbookCommand::ChartSource {
             sheet,
             revision: b.host().revision().get(),
@@ -823,7 +879,11 @@ fn dc_piw0_10__q17_series_children_follow_the_chart_type() {
         let (written_all, recorded_all) = (series_elements(&written), series_elements(recorded));
         let pie = matches!(kind, "pie" | "doughnut");
         if pie {
-            assert_eq!(written.matches("<c:ser>").count(), 2, "{kind}: both series stay in the part");
+            assert_eq!(
+                written.matches("<c:ser>").count(),
+                2,
+                "{kind}: both series stay in the part"
+            );
         }
         let (written, recorded) = (plot_children(&written), plot_children(recorded));
         assert_eq!(written.0, recorded.0, "{kind}: plot head");
@@ -901,11 +961,28 @@ fn dc_zjsg_4__stored_objects_move_resize_and_delete_and_save_as_stored() {
     let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec();
     let mut book = open(bytes.clone());
     let sheet = book.host().sheets()[0].id();
-    let id = |book: &HostSession, name: &str| book.host().shapes(sheet).iter().find(|s| s.name == name).unwrap().id;
+    let id = |book: &HostSession, name: &str| {
+        book.host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap()
+            .id
+    };
     let star = id(&book, "Freeform triangle");
     let gone = id(&book, "Freeform curves");
     // Move the triangle to 96 pt, 30 pt (column C at 48 pt a column, row 3 at 15 pt a row) and make it 60 pt by 45.
-    shape(&mut book, sheet, ShapeChange::Place { id: star, left: Some(pts(96.0)), top: Some(pts(30.0)), width: Some(pts(60.0)), height: Some(pts(45.0)) });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Place {
+            id: star,
+            left: Some(pts(96.0)),
+            top: Some(pts(30.0)),
+            width: Some(pts(60.0)),
+            height: Some(pts(45.0)),
+        },
+    );
     shape(&mut book, sheet, ShapeChange::Delete { id: gone });
     assert_eq!(book.host().shapes(sheet).len(), 19);
     let mut reloaded = reopened(&mut book);
@@ -913,23 +990,57 @@ fn dc_zjsg_4__stored_objects_move_resize_and_delete_and_save_as_stored() {
     assert_eq!(read.len(), 19);
     assert!(read.iter().all(|s| s.name != "Freeform curves"));
     let moved = read.iter().find(|s| s.id == star).unwrap();
-    assert_eq!(reloaded.host().anchor_rectangle(sheet, &moved.anchor), (96.0, 30.0, 60.0, 45.0));
-    assert_eq!((moved.offset, moved.extent), ((96 * 12_700, 30 * 12_700), (60 * 12_700, 45 * 12_700)));
+    assert_eq!(
+        reloaded.host().anchor_rectangle(sheet, &moved.anchor),
+        (96.0, 30.0, 60.0, 45.0)
+    );
+    assert_eq!(
+        (moved.offset, moved.extent),
+        ((96 * 12_700, 30 * 12_700), (60 * 12_700, 45 * 12_700))
+    );
     // Its geometry and every other object are as stored.
     let original = open(bytes);
-    let before: Vec<_> = original.host().shapes(sheet).iter().filter(|s| s.id != gone).cloned().collect();
+    let before: Vec<_> = original
+        .host()
+        .shapes(sheet)
+        .iter()
+        .filter(|s| s.id != gone)
+        .cloned()
+        .collect();
     for (a, b) in read.iter().zip(&before) {
         if a.id == star {
-            assert_eq!((&a.custom_geometry, &a.fill, &a.text), (&b.custom_geometry, &b.fill, &b.text));
+            assert_eq!(
+                (&a.custom_geometry, &a.fill, &a.text),
+                (&b.custom_geometry, &b.fill, &b.text)
+            );
         } else {
             assert_eq!(a, b, "{}", a.name);
         }
     }
     // Undo after reopening is a fresh session; a second move of the reopened shape saves again.
-    shape(&mut reloaded, sheet, ShapeChange::Place { id: star, left: Some(pts(0.0)), top: None, width: None, height: None });
+    shape(
+        &mut reloaded,
+        sheet,
+        ShapeChange::Place {
+            id: star,
+            left: Some(pts(0.0)),
+            top: None,
+            width: None,
+            height: None,
+        },
+    );
     let again = reopened(&mut reloaded);
-    let moved = again.host().shapes(sheet).iter().find(|s| s.id == star).unwrap().clone();
-    assert_eq!(again.host().anchor_rectangle(sheet, &moved.anchor), (0.0, 30.0, 60.0, 45.0));
+    let moved = again
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id == star)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        again.host().anchor_rectangle(sheet, &moved.anchor),
+        (0.0, 30.0, 60.0, 45.0)
+    );
 }
 
 /// dc-zjsg.4: two stored objects deleted one after the other, then a new one added and edited: the second delete
@@ -938,21 +1049,43 @@ fn dc_zjsg_4__stored_objects_move_resize_and_delete_and_save_as_stored() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_zjsg_4__second_stored_delete_and_a_new_shape_after_it() {
-    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
     let sheet = book.host().sheets()[0].id();
-    let id = |book: &HostSession, name: &str| book.host().shapes(sheet).iter().find(|s| s.name == name).unwrap().id;
+    let id = |book: &HostSession, name: &str| {
+        book.host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap()
+            .id
+    };
     let (first, second) = (id(&book, "Freeform curves"), id(&book, "Freeform triangle"));
     shape(&mut book, sheet, ShapeChange::Delete { id: first });
     shape(&mut book, sheet, ShapeChange::Delete { id: second });
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 10.0, 10.0, 40.0, 20.0));
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 10.0, 10.0, 40.0, 20.0),
+    );
     let added = book.host().shapes(sheet).last().unwrap().id;
     assert!(added != first && added != second);
-    shape(&mut book, sheet, ShapeChange::Text { id: added, text: "New".into() });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Text {
+            id: added,
+            text: "New".into(),
+        },
+    );
     assert_eq!(book.host().shapes(sheet).len(), 19);
     let reloaded = reopened(&mut book);
     let read = reloaded.host().shapes(sheet);
     assert_eq!(read.len(), 19);
-    assert!(read.iter().all(|s| s.name != "Freeform curves" && s.name != "Freeform triangle"));
+    assert!(
+        read.iter()
+            .all(|s| s.name != "Freeform curves" && s.name != "Freeform triangle")
+    );
     assert_eq!(read.last().unwrap().text, Some(vec!["New".to_owned()]));
 }
 
@@ -965,24 +1098,86 @@ fn dc_zjsg_4__stored_objects_take_text_fill_outline_turns_order_and_groups() {
     let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec();
     let mut book = open(bytes.clone());
     let sheet = book.host().sheets()[0].id();
-    let id = |book: &HostSession, name: &str| book.host().shapes(sheet).iter().find(|s| s.name == name).unwrap().id;
-    let get = |book: &HostSession, name: &str| book.host().shapes(sheet).iter().find(|s| s.name == name).unwrap().clone();
+    let id = |book: &HostSession, name: &str| {
+        book.host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap()
+            .id
+    };
+    let get = |book: &HostSession, name: &str| {
+        book.host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap()
+            .clone()
+    };
     let original = open(bytes);
     let before = |name: &str| get(&original, name);
     let text = id(&book, "Style accent2");
-    shape(&mut book, sheet, ShapeChange::Text { id: text, text: "New text\rSecond & last".into() });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Text {
+            id: text,
+            text: "New text\rSecond & last".into(),
+        },
+    );
     let filled = id(&book, "Style accent6 line only");
-    shape(&mut book, sheet, ShapeChange::Fill { id: filled, fill: ShapeFill::Solid(ShapeColour::Rgb(0xFF0000)) });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Fill {
+            id: filled,
+            fill: ShapeFill::Solid(ShapeColour::Rgb(0xFF0000)),
+        },
+    );
     let lined = id(&book, "Style accent4 dark text");
-    let line = ShapeLine { weight: Some(25_400), colour: Some(ShapeColour::Rgb(0x0000FF)), ..ShapeLine::default() };
-    shape(&mut book, sheet, ShapeChange::Line { id: lined, line: line.clone() });
+    let line = ShapeLine {
+        weight: Some(25_400),
+        colour: Some(ShapeColour::Rgb(0x0000FF)),
+        ..ShapeLine::default()
+    };
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Line {
+            id: lined,
+            line: line.clone(),
+        },
+    );
     let turned = id(&book, "Rect rot 30");
-    let (l, t, w, h) = book.host().anchor_rectangle(sheet, &before("Rect rot 30").anchor);
-    shape(&mut book, sheet, ShapeChange::Rotate { id: turned, rotation: 90 * 60_000 });
+    let (l, t, w, h) = book
+        .host()
+        .anchor_rectangle(sheet, &before("Rect rot 30").anchor);
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Rotate {
+            id: turned,
+            rotation: 90 * 60_000,
+        },
+    );
     let front = id(&book, "Freeform triangle");
-    shape(&mut book, sheet, ShapeChange::Order { id: front, order: ShapeOrder::Front });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Order {
+            id: front,
+            order: ShapeOrder::Front,
+        },
+    );
     let renamed = id(&book, "Pattern lgGrid");
-    shape(&mut book, sheet, ShapeChange::Name { id: renamed, name: "Grid & lines".into() });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Name {
+            id: renamed,
+            name: "Grid & lines".into(),
+        },
+    );
     let (a, b) = (id(&book, "Pattern pct50"), id(&book, "Pattern ltHorz"));
     shape(&mut book, sheet, ShapeChange::Group { ids: vec![a, b] });
     let count = book.host().shapes(sheet).len();
@@ -996,23 +1191,41 @@ fn dc_zjsg_4__stored_objects_take_text_fill_outline_turns_order_and_groups() {
     let read = reloaded.host().shapes(sheet).to_vec();
     assert_eq!(read.len(), 19);
     let found = |name: &str| read.iter().find(|s| s.name == name).unwrap().clone();
-    assert_eq!(found("Style accent2").text, Some(vec!["New text".to_owned(), "Second & last".to_owned()]));
+    assert_eq!(
+        found("Style accent2").text,
+        Some(vec!["New text".to_owned(), "Second & last".to_owned()])
+    );
     // The stored paragraph and run properties are kept: each paragraph centred, 11 pt.
     let mut body = before("Style accent2").body;
     body.alignment = vec![Some("ctr".into()); 2];
     assert_eq!(found("Style accent2").body, body);
-    assert_eq!(found("Style accent6 line only").fill, ShapeFill::Solid(ShapeColour::Rgb(0xFF0000)));
+    assert_eq!(
+        found("Style accent6 line only").fill,
+        ShapeFill::Solid(ShapeColour::Rgb(0xFF0000))
+    );
     assert_eq!(found("Style accent4 dark text").line, line);
     let r = found("Rect rot 30");
     assert_eq!(r.rotation, 90 * 60_000);
     // A quarter turn stores the box turned: its anchor is the box's width and height swapped about its centre.
     let (l2, t2, w2, h2) = reloaded.host().anchor_rectangle(sheet, &r.anchor);
-    assert!((w2 - h).abs() < 0.5 && (h2 - w).abs() < 0.5, "{w2} {h2} from {w} {h}");
-    assert!((l2 + w2 / 2.0 - (l + w / 2.0)).abs() < 0.5 && (t2 + h2 / 2.0 - (t + h / 2.0)).abs() < 0.5);
+    assert!(
+        (w2 - h).abs() < 0.5 && (h2 - w).abs() < 0.5,
+        "{w2} {h2} from {w} {h}"
+    );
+    assert!(
+        (l2 + w2 / 2.0 - (l + w / 2.0)).abs() < 0.5 && (t2 + h2 / 2.0 - (t + h / 2.0)).abs() < 0.5
+    );
     assert_eq!(read.last().unwrap().name, "Freeform triangle");
     let grid = read.iter().find(|s| s.id == renamed).unwrap();
-    assert_eq!((grid.name.as_str(), &grid.fill), ("Grid & lines", &before("Pattern lgGrid").fill));
-    let group = read.iter().find(|s| s.kind == ShapeKind::Group).unwrap().clone();
+    assert_eq!(
+        (grid.name.as_str(), &grid.fill),
+        ("Grid & lines", &before("Pattern lgGrid").fill)
+    );
+    let group = read
+        .iter()
+        .find(|s| s.kind == ShapeKind::Group)
+        .unwrap()
+        .clone();
     let names: Vec<_> = group.children.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["Pattern pct50", "Pattern ltHorz"]);
     assert_eq!(group.children[0].fill, before("Pattern pct50").fill);
@@ -1021,11 +1234,34 @@ fn dc_zjsg_4__stored_objects_take_text_fill_outline_turns_order_and_groups() {
         assert_eq!(found(name), before(name), "{name}");
     }
     // An arrow-key step: the reopened (stored) "Style accent2" moves 3 pt right and 1.5 pt up.
-    let styled = reloaded.host().shapes(sheet).iter().find(|s| s.name == "Style accent2").unwrap().clone();
+    let styled = reloaded
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.name == "Style accent2")
+        .unwrap()
+        .clone();
     let (sl, st, sw, sh) = reloaded.host().anchor_rectangle(sheet, &styled.anchor);
-    shape(&mut reloaded, sheet, ShapeChange::Nudge { id: styled.id, dx: pts(3.0), dy: pts(-1.5) });
-    let nudged = reloaded.host().shapes(sheet).iter().find(|s| s.id == styled.id).unwrap().clone();
-    assert_eq!(reloaded.host().anchor_rectangle(sheet, &nudged.anchor), (sl + 3.0, st - 1.5, sw, sh));
+    shape(
+        &mut reloaded,
+        sheet,
+        ShapeChange::Nudge {
+            id: styled.id,
+            dx: pts(3.0),
+            dy: pts(-1.5),
+        },
+    );
+    let nudged = reloaded
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id == styled.id)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        reloaded.host().anchor_rectangle(sheet, &nudged.anchor),
+        (sl + 3.0, st - 1.5, sw, sh)
+    );
     // Ungrouped again: both patterns at the top level where the group was, at their own places.
     shape(&mut reloaded, sheet, ShapeChange::Ungroup { id: group.id });
     let again = reopened(&mut reloaded);
@@ -1033,8 +1269,18 @@ fn dc_zjsg_4__stored_objects_take_text_fill_outline_turns_order_and_groups() {
     assert_eq!(read.len(), 20);
     for name in ["Pattern pct50", "Pattern ltHorz"] {
         let now = read.iter().find(|s| s.name == name).unwrap();
-        let (a, b) = (again.host().anchor_rectangle(sheet, &now.anchor), original.host().anchor_rectangle(sheet, &before(name).anchor));
-        assert!([a.0 - b.0, a.1 - b.1, a.2 - b.2, a.3 - b.3].iter().all(|d| d.abs() < 0.5), "{name}: {a:?} {b:?}");
+        let (a, b) = (
+            again.host().anchor_rectangle(sheet, &now.anchor),
+            original
+                .host()
+                .anchor_rectangle(sheet, &before(name).anchor),
+        );
+        assert!(
+            [a.0 - b.0, a.1 - b.1, a.2 - b.2, a.3 - b.3]
+                .iter()
+                .all(|d| d.abs() < 0.5),
+            "{name}: {a:?} {b:?}"
+        );
         assert_eq!(now.fill, before(name).fill);
     }
 }
@@ -1044,18 +1290,43 @@ fn dc_zjsg_4__stored_objects_take_text_fill_outline_turns_order_and_groups() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_zjsg_4__a_new_shape_behind_stored_ones_and_grouped_with_one() {
-    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
     let sheet = book.host().sheets()[0].id();
-    shape(&mut book, sheet, add(ShapeKind::Shape, "ellipse", 20.0, 20.0, 40.0, 30.0));
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "ellipse", 20.0, 20.0, 40.0, 30.0),
+    );
     let added = book.host().shapes(sheet).last().unwrap().id;
-    shape(&mut book, sheet, ShapeChange::Rotate { id: added, rotation: 30 * 60_000 });
-    shape(&mut book, sheet, ShapeChange::Order { id: added, order: ShapeOrder::Back });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Rotate {
+            id: added,
+            rotation: 30 * 60_000,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Order {
+            id: added,
+            order: ShapeOrder::Back,
+        },
+    );
     let reloaded = reopened(&mut book);
     let read = reloaded.host().shapes(sheet);
-    assert_eq!((read[0].geometry.as_deref(), read[0].rotation), (Some("ellipse"), 30 * 60_000));
+    assert_eq!(
+        (read[0].geometry.as_deref(), read[0].rotation),
+        (Some("ellipse"), 30 * 60_000)
+    );
     assert_eq!(read[1].name, "Freeform triangle");
     let mut book = reloaded;
-    let ids: Vec<u32> = book.host().shapes(sheet)[..2].iter().map(|s| s.id).collect();
+    let ids: Vec<u32> = book.host().shapes(sheet)[..2]
+        .iter()
+        .map(|s| s.id)
+        .collect();
     shape(&mut book, sheet, ShapeChange::Group { ids });
     let read = reopened(&mut book).host().shapes(sheet).to_vec();
     assert_eq!(read[0].kind, ShapeKind::Group);
@@ -1069,25 +1340,46 @@ fn dc_zjsg_4__a_new_shape_behind_stored_ones_and_grouped_with_one() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_zjsg_4__an_inserted_picture_saves_and_reopens() {
     let png = include_bytes!("../../calc-doc/tests/fixtures/drawing/pictures/card.png");
-    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
     let sheet = book.host().sheets()[0].id();
-    shape(&mut book, sheet, ShapeChange::AddPicture {
-        left: pts(48.0),
-        top: pts(15.0),
-        width: pts(120.0),
-        height: pts(75.0),
-        content_type: "image/png".into(),
-        bytes: png.to_vec().into(),
-        description: Some("card.png".into()),
-    });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::AddPicture {
+            left: pts(48.0),
+            top: pts(15.0),
+            width: pts(120.0),
+            height: pts(75.0),
+            content_type: "image/png".into(),
+            bytes: png.to_vec().into(),
+            description: Some("card.png".into()),
+        },
+    );
     let reloaded = reopened(&mut book);
     let read = reloaded.host().shapes(sheet);
     assert_eq!(read.len(), 21);
     let picture = read.last().unwrap();
-    assert_eq!((picture.kind, picture.name.as_str(), picture.edit_as.as_deref()), (ShapeKind::Picture, "Picture 21", Some("oneCell")));
+    assert_eq!(
+        (
+            picture.kind,
+            picture.name.as_str(),
+            picture.edit_as.as_deref()
+        ),
+        (ShapeKind::Picture, "Picture 21", Some("oneCell"))
+    );
     let media = picture.media.as_ref().unwrap();
-    assert_eq!((&*media.image.as_ref().unwrap().bytes, media.description.as_deref()), (&png[..], Some("card.png")));
-    assert_eq!(reloaded.host().anchor_rectangle(sheet, &picture.anchor), (48.0, 15.0, 120.0, 75.0));
+    assert_eq!(
+        (
+            &*media.image.as_ref().unwrap().bytes,
+            media.description.as_deref()
+        ),
+        (&png[..], Some("card.png"))
+    );
+    assert_eq!(
+        reloaded.host().anchor_rectangle(sheet, &picture.anchor),
+        (48.0, 15.0, 120.0, 75.0)
+    );
 }
 
 /// dc-zjsg.7: sparklines added, changed and deleted; each save writes the worksheet's sparkline extension from the
@@ -1101,44 +1393,125 @@ fn dc_zjsg_7__sparklines_are_added_changed_and_deleted_and_saved() {
     let sheet = book.host().sheets()[0].id();
     let before = book.host().model().definitions().sparklines(sheet).to_vec();
     let run = |book: &mut HostSession, change: SparklineChange| {
-        command(book, |b| WorkbookCommand::Sparkline { sheet, revision: b.host().revision().get(), change: change.clone() });
+        command(book, |b| WorkbookCommand::Sparkline {
+            sheet,
+            revision: b.host().revision().get(),
+            change: change.clone(),
+        });
     };
     let area = GridArea::new(at(sheet, "A2"), at(sheet, "E2")).unwrap();
-    run(&mut book, SparklineChange::Add { data: area, cell: at(sheet, "G2"), kind: Some("column".into()) });
-    run(&mut book, SparklineChange::Show { cell: at(sheet, "F4"), point: "markers".into(), on: true });
-    run(&mut book, SparklineChange::Kind { cell: at(sheet, "F6"), kind: Some("line".into()) });
-    run(&mut book, SparklineChange::Delete { cell: at(sheet, "F7") });
+    run(
+        &mut book,
+        SparklineChange::Add {
+            data: area,
+            cell: at(sheet, "G2"),
+            kind: Some("column".into()),
+        },
+    );
+    run(
+        &mut book,
+        SparklineChange::Show {
+            cell: at(sheet, "F4"),
+            point: "markers".into(),
+            on: true,
+        },
+    );
+    run(
+        &mut book,
+        SparklineChange::Kind {
+            cell: at(sheet, "F6"),
+            kind: Some("line".into()),
+        },
+    );
+    run(
+        &mut book,
+        SparklineChange::Delete {
+            cell: at(sheet, "F7"),
+        },
+    );
     let reloaded = reopened(&mut book);
-    let groups = reloaded.host().model().definitions().sparklines(sheet).to_vec();
+    let groups = reloaded
+        .host()
+        .model()
+        .definitions()
+        .sparklines(sheet)
+        .to_vec();
     assert_eq!(groups.len(), before.len());
     // F7's group is gone; the new one is last, over Spark!A2:E2 in G2, a column group with Excel's look.
     let new = groups.last().unwrap();
-    assert_eq!((new.kind.as_deref(), new.sparklines[0].data.as_str(), new.sparklines[0].cell.as_str()), (Some("column"), "Spark!A2:E2", "G2"));
-    assert_eq!(new.colour("colorSeries").and_then(|c| c.theme.as_deref()), Some("4"));
+    assert_eq!(
+        (
+            new.kind.as_deref(),
+            new.sparklines[0].data.as_str(),
+            new.sparklines[0].cell.as_str()
+        ),
+        (Some("column"), "Spark!A2:E2", "G2")
+    );
+    assert_eq!(
+        new.colour("colorSeries").and_then(|c| c.theme.as_deref()),
+        Some("4")
+    );
     assert!(groups[1].markers && groups[2].kind.is_none());
     assert_eq!((&groups[0], &groups[3]), (&before[0], &before[4]));
     let views = reloaded.host().sparklines(sheet);
-    let g2 = views.iter().flat_map(|(_, v)| v).find(|v| v.cell == at(sheet, "G2")).unwrap();
-    assert_eq!(g2.values, vec![Some(3.0), Some(5.0), Some(2.0), Some(8.0), Some(6.0)]);
+    let g2 = views
+        .iter()
+        .flat_map(|(_, v)| v)
+        .find(|v| v.cell == at(sheet, "G2"))
+        .unwrap();
+    assert_eq!(
+        g2.values,
+        vec![Some(3.0), Some(5.0), Some(2.0), Some(8.0), Some(6.0)]
+    );
     // A cell that holds one cannot take another; one without cannot be changed.
     let revision = book.host().revision().get();
-    let taken = book.dispatch(SkinIntent::Command(WorkbookCommand::Sparkline { sheet, revision, change: SparklineChange::Add { data: area, cell: at(sheet, "F2"), kind: None } }));
+    let taken = book.dispatch(SkinIntent::Command(WorkbookCommand::Sparkline {
+        sheet,
+        revision,
+        change: SparklineChange::Add {
+            data: area,
+            cell: at(sheet, "F2"),
+            kind: None,
+        },
+    }));
     assert!(!taken.accepted());
     // Every group deleted: the extension goes, the file reopens without sparklines.
     let mut empty = reloaded;
     for cell in ["F2", "F3", "F4", "F5", "F6", "F8", "G2"] {
-        run(&mut empty, SparklineChange::Delete { cell: at(sheet, cell) });
+        run(
+            &mut empty,
+            SparklineChange::Delete {
+                cell: at(sheet, cell),
+            },
+        );
     }
     let none = reopened(&mut empty);
-    assert!(none.host().model().definitions().sparklines(sheet).is_empty());
+    assert!(
+        none.host()
+            .model()
+            .definitions()
+            .sparklines(sheet)
+            .is_empty()
+    );
     // A worksheet without an extension list gets one.
     let mut blank = open(calc_host::blank_package());
     let sheet = blank.host().sheets()[0].id();
     let area = GridArea::new(at(sheet, "A1"), at(sheet, "A3")).unwrap();
-    command(&mut blank, |b| WorkbookCommand::Sparkline { sheet, revision: b.host().revision().get(), change: SparklineChange::Add { data: area, cell: at(sheet, "B1"), kind: None } });
+    command(&mut blank, |b| WorkbookCommand::Sparkline {
+        sheet,
+        revision: b.host().revision().get(),
+        change: SparklineChange::Add {
+            data: area,
+            cell: at(sheet, "B1"),
+            kind: None,
+        },
+    });
     let read = reopened(&mut blank);
     let groups = read.host().model().definitions().sparklines(sheet);
-    assert_eq!((groups.len(), groups[0].sparklines[0].data.as_str()), (1, "Sheet1!A1:A3"));
+    assert_eq!(
+        (groups.len(), groups[0].sparklines[0].data.as_str()),
+        (1, "Sheet1!A1:A3")
+    );
 }
 
 /// dc-zjsg.4: a turned or flipped group taken apart leaves each child where the group showed it: a group of two
@@ -1150,28 +1523,75 @@ fn dc_zjsg_4__a_turned_or_flipped_group_comes_apart_where_it_showed_its_children
     let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
     // A at 100..140 x 100..120, B at 160..200 x 100..120: the group is 100..200 x 100..120, centred at 150, 110.
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 100.0, 100.0, 40.0, 20.0));
-    shape(&mut book, sheet, add(ShapeKind::Shape, "ellipse", 160.0, 100.0, 40.0, 20.0));
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 100.0, 100.0, 40.0, 20.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "ellipse", 160.0, 100.0, 40.0, 20.0),
+    );
     shape(&mut book, sheet, ShapeChange::Group { ids: vec![2, 3] });
     let group = book.host().shapes(sheet)[0].id;
-    shape(&mut book, sheet, ShapeChange::Rotate { id: group, rotation: 90 * 60_000 });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Rotate {
+            id: group,
+            rotation: 90 * 60_000,
+        },
+    );
     let mut flipped = reopened(&mut book);
     shape(&mut book, sheet, ShapeChange::Ungroup { id: group });
     let centre = |b: &HostSession, id: u32| {
-        let s = b.host().shapes(sheet).iter().find(|s| s.id == id).unwrap().clone();
+        let s = b
+            .host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .clone();
         let p = |v: i64| v as f64 / 12_700.0;
-        ((p(s.offset.0) + p(s.extent.0) / 2.0).round(), (p(s.offset.1) + p(s.extent.1) / 2.0).round(), s.rotation, s.flip_horizontal)
+        (
+            (p(s.offset.0) + p(s.extent.0) / 2.0).round(),
+            (p(s.offset.1) + p(s.extent.1) / 2.0).round(),
+            s.rotation,
+            s.flip_horizontal,
+        )
     };
     // Turned a quarter clockwise about (150, 110): A's centre (120, 110) goes to (150, 80), B's (180, 110) to (150, 140).
     assert_eq!(centre(&book, 2), (150.0, 80.0, 90 * 60_000, false));
     assert_eq!(centre(&book, 3), (150.0, 140.0, 90 * 60_000, false));
     let saved = reopened(&mut book);
-    assert_eq!((centre(&saved, 2), centre(&saved, 3)), (centre(&book, 2), centre(&book, 3)));
+    assert_eq!(
+        (centre(&saved, 2), centre(&saved, 3)),
+        (centre(&book, 2), centre(&book, 3))
+    );
     // The reopened group turned back and flipped left to right: A goes right, flipped; B left.
     let stored_group = flipped.host().shapes(sheet)[0].id;
-    shape(&mut flipped, sheet, ShapeChange::Rotate { id: stored_group, rotation: 0 });
-    shape(&mut flipped, sheet, ShapeChange::Flip { id: stored_group, horizontal: true });
-    shape(&mut flipped, sheet, ShapeChange::Ungroup { id: stored_group });
+    shape(
+        &mut flipped,
+        sheet,
+        ShapeChange::Rotate {
+            id: stored_group,
+            rotation: 0,
+        },
+    );
+    shape(
+        &mut flipped,
+        sheet,
+        ShapeChange::Flip {
+            id: stored_group,
+            horizontal: true,
+        },
+    );
+    shape(
+        &mut flipped,
+        sheet,
+        ShapeChange::Ungroup { id: stored_group },
+    );
     assert_eq!(centre(&flipped, 2), (180.0, 110.0, 0, true));
     assert_eq!(centre(&flipped, 3), (120.0, 110.0, 0, true));
     let saved = reopened(&mut flipped);
@@ -1183,25 +1603,66 @@ fn dc_zjsg_4__a_turned_or_flipped_group_comes_apart_where_it_showed_its_children
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_zjsg_4__duplicates_of_stored_and_new_shapes_save_and_reopen() {
-    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
     let sheet = book.host().sheets()[0].id();
-    let triangle = book.host().shapes(sheet).iter().find(|s| s.name == "Freeform triangle").unwrap().clone();
-    shape(&mut book, sheet, ShapeChange::Duplicate { id: triangle.id, dx: pts(12.0), dy: pts(12.0) });
-    shape(&mut book, sheet, add(ShapeKind::Shape, "ellipse", 10.0, 10.0, 40.0, 30.0));
+    let triangle = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.name == "Freeform triangle")
+        .unwrap()
+        .clone();
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Duplicate {
+            id: triangle.id,
+            dx: pts(12.0),
+            dy: pts(12.0),
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "ellipse", 10.0, 10.0, 40.0, 30.0),
+    );
     let oval = book.host().shapes(sheet).last().unwrap().clone();
-    shape(&mut book, sheet, ShapeChange::Duplicate { id: oval.id, dx: pts(12.0), dy: pts(12.0) });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Duplicate {
+            id: oval.id,
+            dx: pts(12.0),
+            dy: pts(12.0),
+        },
+    );
     let reloaded = reopened(&mut book);
     let read = reloaded.host().shapes(sheet);
     assert_eq!(read.len(), 23);
-    let copies: Vec<_> = read.iter().filter(|s| s.name == "Freeform triangle").collect();
+    let copies: Vec<_> = read
+        .iter()
+        .filter(|s| s.name == "Freeform triangle")
+        .collect();
     assert_eq!(copies.len(), 2);
     let copy = copies.iter().find(|s| s.id != triangle.id).unwrap();
-    assert_eq!((&copy.custom_geometry, &copy.fill, &copy.text), (&triangle.custom_geometry, &triangle.fill, &triangle.text));
+    assert_eq!(
+        (&copy.custom_geometry, &copy.fill, &copy.text),
+        (&triangle.custom_geometry, &triangle.fill, &triangle.text)
+    );
     let (l, t, w, h) = book.host().anchor_rectangle(sheet, &triangle.anchor);
     let (l2, t2, w2, h2) = reloaded.host().anchor_rectangle(sheet, &copy.anchor);
-    assert!((l2 - l - 12.0).abs() < 0.01 && (t2 - t - 12.0).abs() < 0.01 && (w2 - w).abs() < 0.01 && (h2 - h).abs() < 0.01);
+    assert!(
+        (l2 - l - 12.0).abs() < 0.01
+            && (t2 - t - 12.0).abs() < 0.01
+            && (w2 - w).abs() < 0.01
+            && (h2 - h).abs() < 0.01
+    );
     let oval_copy = read.last().unwrap();
-    assert_eq!((oval_copy.geometry.as_deref(), oval_copy.name.clone()), (Some("ellipse"), format!("Oval {}", oval_copy.id - 1)));
+    assert_eq!(
+        (oval_copy.geometry.as_deref(), oval_copy.name.clone()),
+        (Some("ellipse"), format!("Oval {}", oval_copy.id - 1))
+    );
     // Identities stay unique in the saved drawing.
     let mut ids: Vec<u32> = read.iter().map(|s| s.id).collect();
     ids.sort_unstable();
@@ -1215,24 +1676,67 @@ fn dc_zjsg_4__duplicates_of_stored_and_new_shapes_save_and_reopen() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_zjsg_4__objects_that_dont_size_with_cells_keep_their_size_when_a_row_grows() {
-    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
     let sheet = book.host().sheets()[0].id();
-    let triangle = book.host().shapes(sheet).iter().find(|s| s.name == "Freeform triangle").unwrap().clone();
+    let triangle = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.name == "Freeform triangle")
+        .unwrap()
+        .clone();
     assert_eq!(triangle.edit_as.as_deref(), Some("oneCell"));
     let before = book.host().anchor_rectangle(sheet, &triangle.anchor);
     // A new shape over the same rows (rows 5 to 8 at 15 pt), moving and sizing with its cells.
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 300.0, before.1, 40.0, 40.0));
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 300.0, before.1, 40.0, 40.0),
+    );
     let added = book.host().shapes(sheet).last().unwrap().clone();
     let added_before = book.host().shape_rectangle(sheet, &added);
     let row = (before.1 / 15.0).floor() as u32 + 2;
-    command(&mut book, |_| WorkbookCommand::AxisFormat { sheet, rows: true, first: row, count: 1, size_bits: Some(30.0f64.to_bits()), hidden: None });
-    let now = book.host().shapes(sheet).iter().find(|s| s.id == triangle.id).unwrap().clone();
+    command(&mut book, |_| WorkbookCommand::AxisFormat {
+        sheet,
+        rows: true,
+        first: row,
+        count: 1,
+        size_bits: Some(30.0f64.to_bits()),
+        hidden: None,
+    });
+    let now = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id == triangle.id)
+        .unwrap()
+        .clone();
     let after = book.host().anchor_rectangle(sheet, &now.anchor);
-    assert!((after.2 - before.2).abs() < 0.01 && (after.3 - before.3).abs() < 0.01 && (after.0 - before.0).abs() < 0.01, "{before:?} {after:?}");
-    let grown = book.host().shapes(sheet).iter().find(|s| s.id == added.id).unwrap().clone();
-    assert!((book.host().anchor_rectangle(sheet, &grown.anchor).3 - added_before.3 - 15.0).abs() < 0.01);
+    assert!(
+        (after.2 - before.2).abs() < 0.01
+            && (after.3 - before.3).abs() < 0.01
+            && (after.0 - before.0).abs() < 0.01,
+        "{before:?} {after:?}"
+    );
+    let grown = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id == added.id)
+        .unwrap()
+        .clone();
+    assert!(
+        (book.host().anchor_rectangle(sheet, &grown.anchor).3 - added_before.3 - 15.0).abs() < 0.01
+    );
     let reloaded = reopened(&mut book);
-    let read = reloaded.host().shapes(sheet).iter().find(|s| s.id == triangle.id).unwrap().clone();
+    let read = reloaded
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id == triangle.id)
+        .unwrap()
+        .clone();
     let reread = reloaded.host().anchor_rectangle(sheet, &read.anchor);
     assert!((reread.3 - before.3).abs() < 0.01, "{reread:?}");
 }
@@ -1241,11 +1745,16 @@ fn dc_zjsg_4__objects_that_dont_size_with_cells_keep_their_size_when_a_row_grows
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_zjsg_4__kept_objects_are_not_edited() {
-    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/kept-objects.xlsx").to_vec());
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/kept-objects.xlsx").to_vec());
     let sheet = book.host().sheets()[0].id();
     for id in [2, 3, 4] {
         let revision = book.host().revision().get();
-        let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Shape { sheet, revision, change: ShapeChange::Delete { id } }));
+        let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Shape {
+            sheet,
+            revision,
+            change: ShapeChange::Delete { id },
+        }));
         assert!(!receipt.accepted(), "{id}");
     }
     assert_eq!(book.host().shapes(sheet).len(), 5);
@@ -1255,9 +1764,17 @@ fn dc_zjsg_4__kept_objects_are_not_edited() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dw3__a_row_resize_with_kept_objects_still_saves() {
-    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/kept-objects.xlsx").to_vec());
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/kept-objects.xlsx").to_vec());
     let sheet = book.host().sheets()[0].id();
-    command(&mut book, |_| WorkbookCommand::AxisFormat { sheet, rows: true, first: 2, count: 3, size_bits: Some(40.0f64.to_bits()), hidden: None });
+    command(&mut book, |_| WorkbookCommand::AxisFormat {
+        sheet,
+        rows: true,
+        first: 2,
+        count: 3,
+        size_bits: Some(40.0f64.to_bits()),
+        hidden: None,
+    });
     let reloaded = reopened(&mut book);
     assert_eq!(reloaded.host().shapes(sheet).len(), 5);
 }
@@ -1298,32 +1815,122 @@ fn dc_zjsg_4__drawings_survive_row_inserts_and_save_moved() {
 fn dc_zjsg_5__a_turned_elbow_connector_is_rerouted_between_its_sites() {
     let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 20.0, 120.0, 100.0, 50.0));
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 20.0, 260.0, 100.0, 50.0));
-    shape(&mut book, sheet, add(ShapeKind::Connector, "bentConnector3", 10.0, 10.0, 10.0, 10.0));
-    shape(&mut book, sheet, ShapeChange::Rotate { id: 4, rotation: 90 * 60_000 });
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 20.0, 120.0, 100.0, 50.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 20.0, 260.0, 100.0, 50.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(
+            ShapeKind::Connector,
+            "bentConnector3",
+            10.0,
+            10.0,
+            10.0,
+            10.0,
+        ),
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Rotate {
+            id: 4,
+            rotation: 90 * 60_000,
+        },
+    );
     // A rectangle's sites (1-based): top, left, bottom, right.
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: true, shape: 2, site: 3 });
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: false, shape: 3, site: 1 });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: true,
+            shape: 2,
+            site: 3,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: false,
+            shape: 3,
+            site: 1,
+        },
+    );
     // Where the connector's path starts and ends on the sheet: its box's corners, flipped and turned about its centre.
     let ends = |b: &HostSession| {
-        let c = b.host().shapes(sheet).iter().find(|s| s.id == 4).unwrap().clone();
+        let c = b
+            .host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == 4)
+            .unwrap()
+            .clone();
         let p = |v: i64| v as f64 / 12_700.0;
         let (w, h) = (p(c.extent.0), p(c.extent.1));
         let centre = (p(c.offset.0) + w / 2.0, p(c.offset.1) + h / 2.0);
-        let corner = (if c.flip_horizontal { w / 2.0 } else { -w / 2.0 }, if c.flip_vertical { h / 2.0 } else { -h / 2.0 });
+        let corner = (
+            if c.flip_horizontal { w / 2.0 } else { -w / 2.0 },
+            if c.flip_vertical { h / 2.0 } else { -h / 2.0 },
+        );
         let (sin, cos) = (c.rotation as f64 / 60_000.0).to_radians().sin_cos();
-        let at = |(x, y): (f64, f64)| ((centre.0 + x * cos - y * sin).round(), (centre.1 + x * sin + y * cos).round());
-        (at(corner), at((-corner.0, -corner.1)), c.rotation, b.host().anchor_rectangle(sheet, &c.anchor))
+        let at = |(x, y): (f64, f64)| {
+            (
+                (centre.0 + x * cos - y * sin).round(),
+                (centre.1 + x * sin + y * cos).round(),
+            )
+        };
+        (
+            at(corner),
+            at((-corner.0, -corner.1)),
+            c.rotation,
+            b.host().anchor_rectangle(sheet, &c.anchor),
+        )
     };
-    assert_eq!(ends(&book), ((70.0, 170.0), (70.0, 260.0), 90 * 60_000, (70.0, 170.0, 0.0, 90.0)));
+    assert_eq!(
+        ends(&book),
+        (
+            (70.0, 170.0),
+            (70.0, 260.0),
+            90 * 60_000,
+            (70.0, 170.0, 0.0, 90.0)
+        )
+    );
     let mut stored = reopened(&mut book);
     // The lower rectangle moves right: its top site is at 250 pt, 260 pt.
-    shape(&mut stored, sheet, ShapeChange::Place { id: 3, left: Some(pts(200.0)), top: None, width: None, height: None });
+    shape(
+        &mut stored,
+        sheet,
+        ShapeChange::Place {
+            id: 3,
+            left: Some(pts(200.0)),
+            top: None,
+            width: None,
+            height: None,
+        },
+    );
     let moved = ends(&stored);
     // Excel (dw2 Windows item 4): the lower shape moved right turns the connector from 90 to 270 degrees, flipped in x.
-    assert_eq!((moved.0, moved.1, moved.2), ((70.0, 170.0), (250.0, 260.0), 270 * 60_000));
-    let c = stored.host().shapes(sheet).iter().find(|s| s.id == 4).unwrap().clone();
+    assert_eq!(
+        (moved.0, moved.1, moved.2),
+        ((70.0, 170.0), (250.0, 260.0), 270 * 60_000)
+    );
+    let c = stored
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id == 4)
+        .unwrap()
+        .clone();
     assert!(c.flip_horizontal && !c.flip_vertical);
     // Anchored on the box from site to site.
     assert_eq!(moved.3, (70.0, 170.0, 180.0, 90.0));
@@ -1339,30 +1946,109 @@ fn dc_zjsg_5__a_turned_elbow_connector_is_rerouted_between_its_sites() {
 fn dw3_dc_zjsg_5__an_elbow_changes_class_when_the_route_needs_it() {
     let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 20.0, 20.0, 100.0, 50.0));
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 220.0, 160.0, 100.0, 50.0));
-    shape(&mut book, sheet, add(ShapeKind::Connector, "bentConnector3", 10.0, 10.0, 10.0, 10.0));
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 20.0, 20.0, 100.0, 50.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 220.0, 160.0, 100.0, 50.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(
+            ShapeKind::Connector,
+            "bentConnector3",
+            10.0,
+            10.0,
+            10.0,
+            10.0,
+        ),
+    );
     // A rectangle's sites (1-based): top, left, bottom, right.
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: true, shape: 2, site: 4 });
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: false, shape: 3, site: 1 });
-    let connector = |b: &HostSession| b.host().shapes(sheet).iter().find(|s| s.id == 4).unwrap().clone();
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: true,
+            shape: 2,
+            site: 4,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: false,
+            shape: 3,
+            site: 1,
+        },
+    );
+    let connector = |b: &HostSession| {
+        b.host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == 4)
+            .unwrap()
+            .clone()
+    };
     let c = connector(&book);
-    assert_eq!((c.geometry.as_deref(), c.rotation), (Some("bentConnector2"), 0));
+    assert_eq!(
+        (c.geometry.as_deref(), c.rotation),
+        (Some("bentConnector2"), 0)
+    );
     let (l, t, w, h) = book.host().anchor_rectangle(sheet, &c.anchor);
-    assert_eq!((l.round(), t.round(), w.round(), h.round()), (120.0, 45.0, 150.0, 115.0));
+    assert_eq!(
+        (l.round(), t.round(), w.round(), h.round()),
+        (120.0, 45.0, 150.0, 115.0)
+    );
     // The same edit on a stored connector: the save rewrites its geometry and adjust values.
     let mut book = reopened(&mut book);
     // The lower shape moves under the first one: right of the start is no longer the way to its top site.
-    shape(&mut book, sheet, ShapeChange::Place { id: 3, left: Some(pts(20.0)), top: None, width: None, height: None });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Place {
+            id: 3,
+            left: Some(pts(20.0)),
+            top: None,
+            width: None,
+            height: None,
+        },
+    );
     let c = connector(&book);
     // Right out of the box, down, back left past the lower shape's top site, down into it: four legs.
-    assert_eq!((c.geometry.as_deref(), c.rotation), (Some("bentConnector4"), 0));
-    assert_eq!(c.adjust.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["adj1", "adj2"]);
+    assert_eq!(
+        (c.geometry.as_deref(), c.rotation),
+        (Some("bentConnector4"), 0)
+    );
+    assert_eq!(
+        c.adjust.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        ["adj1", "adj2"]
+    );
     // Mid-gap y = (70 + 160)/2 = 115 -> (115 - 45) / 115 = 60870 (Excel-measured: dw3 Windows item 4).
-    assert!(c.adjust[0].1 < 0 && (c.adjust[1].1 - 60_870).abs() <= 2, "{:?}", c.adjust);
+    assert!(
+        c.adjust[0].1 < 0 && (c.adjust[1].1 - 60_870).abs() <= 2,
+        "{:?}",
+        c.adjust
+    );
     let again = reopened(&mut book);
-    let read = again.host().shapes(sheet).iter().find(|s| s.id == 4).unwrap().clone();
-    assert_eq!((read.geometry, read.rotation, read.begin, read.end), (c.geometry, c.rotation, c.begin, c.end));
+    let read = again
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id == 4)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (read.geometry, read.rotation, read.begin, read.end),
+        (c.geometry, c.rotation, c.begin, c.end)
+    );
 }
 
 /// dc-zjsg.5 (dw4): curved connectors (curvedConnector2..5) follow the same route-class and turn rules as elbow
@@ -1373,41 +2059,182 @@ fn dw3_dc_zjsg_5__an_elbow_changes_class_when_the_route_needs_it() {
 fn dw4_dc_zjsg_5__a_curved_connector_changes_class_and_turn_when_rerouted() {
     let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 20.0, 20.0, 100.0, 50.0));
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 220.0, 160.0, 100.0, 50.0));
-    shape(&mut book, sheet, add(ShapeKind::Connector, "curvedConnector3", 10.0, 10.0, 10.0, 10.0));
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 20.0, 20.0, 100.0, 50.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 220.0, 160.0, 100.0, 50.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(
+            ShapeKind::Connector,
+            "curvedConnector3",
+            10.0,
+            10.0,
+            10.0,
+            10.0,
+        ),
+    );
     // A rectangle's sites (1-based): top, left, bottom, right.
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: true, shape: 2, site: 4 });
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: false, shape: 3, site: 1 });
-    let connector = |b: &HostSession, id: u32| b.host().shapes(sheet).iter().find(|s| s.id == id).unwrap().clone();
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: true,
+            shape: 2,
+            site: 4,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: false,
+            shape: 3,
+            site: 1,
+        },
+    );
+    let connector = |b: &HostSession, id: u32| {
+        b.host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .clone()
+    };
     let c = connector(&book, 4);
-    assert_eq!((c.geometry.as_deref(), c.rotation), (Some("curvedConnector2"), 0));
+    assert_eq!(
+        (c.geometry.as_deref(), c.rotation),
+        (Some("curvedConnector2"), 0)
+    );
     let (l, t, w, h) = book.host().anchor_rectangle(sheet, &c.anchor);
-    assert_eq!((l.round(), t.round(), w.round(), h.round()), (120.0, 45.0, 150.0, 115.0));
+    assert_eq!(
+        (l.round(), t.round(), w.round(), h.round()),
+        (120.0, 45.0, 150.0, 115.0)
+    );
     let mut book = reopened(&mut book);
-    shape(&mut book, sheet, ShapeChange::Place { id: 3, left: Some(pts(20.0)), top: None, width: None, height: None });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Place {
+            id: 3,
+            left: Some(pts(20.0)),
+            top: None,
+            width: None,
+            height: None,
+        },
+    );
     let c = connector(&book, 4);
-    assert_eq!((c.geometry.as_deref(), c.rotation), (Some("curvedConnector4"), 0));
-    assert_eq!(c.adjust.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["adj1", "adj2"]);
+    assert_eq!(
+        (c.geometry.as_deref(), c.rotation),
+        (Some("curvedConnector4"), 0)
+    );
+    assert_eq!(
+        c.adjust.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        ["adj1", "adj2"]
+    );
     // Mid-gap y = (70 + 160)/2 = 115 -> (115 - 45) / 115 = 60870 (Excel-measured: dw3 Windows item 4).
-    assert!(c.adjust[0].1 < 0 && (c.adjust[1].1 - 60_870).abs() <= 2, "{:?}", c.adjust);
+    assert!(
+        c.adjust[0].1 < 0 && (c.adjust[1].1 - 60_870).abs() <= 2,
+        "{:?}",
+        c.adjust
+    );
     let again = reopened(&mut book);
     let read = connector(&again, 4);
-    assert_eq!((read.geometry, read.rotation, read.adjust, read.begin, read.end), (c.geometry, c.rotation, c.adjust, c.begin, c.end));
+    assert_eq!(
+        (
+            read.geometry,
+            read.rotation,
+            read.adjust,
+            read.begin,
+            read.end
+        ),
+        (c.geometry, c.rotation, c.adjust, c.begin, c.end)
+    );
 
     // Turned curvedConnector3 (bottom -> top, rot 90): moving the lower shape right turns 90 -> 270 with flipH.
     let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 20.0, 120.0, 100.0, 50.0));
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 20.0, 260.0, 100.0, 50.0));
-    shape(&mut book, sheet, add(ShapeKind::Connector, "curvedConnector3", 10.0, 10.0, 10.0, 10.0));
-    shape(&mut book, sheet, ShapeChange::Rotate { id: 4, rotation: 90 * 60_000 });
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: true, shape: 2, site: 3 });
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: false, shape: 3, site: 1 });
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 20.0, 120.0, 100.0, 50.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 20.0, 260.0, 100.0, 50.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(
+            ShapeKind::Connector,
+            "curvedConnector3",
+            10.0,
+            10.0,
+            10.0,
+            10.0,
+        ),
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Rotate {
+            id: 4,
+            rotation: 90 * 60_000,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: true,
+            shape: 2,
+            site: 3,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: false,
+            shape: 3,
+            site: 1,
+        },
+    );
     let mut stored = reopened(&mut book);
-    shape(&mut stored, sheet, ShapeChange::Place { id: 3, left: Some(pts(200.0)), top: None, width: None, height: None });
+    shape(
+        &mut stored,
+        sheet,
+        ShapeChange::Place {
+            id: 3,
+            left: Some(pts(200.0)),
+            top: None,
+            width: None,
+            height: None,
+        },
+    );
     let c = connector(&stored, 4);
-    assert_eq!((c.geometry.as_deref(), c.rotation, c.flip_horizontal, c.flip_vertical), (Some("curvedConnector3"), 270 * 60_000, true, false));
+    assert_eq!(
+        (
+            c.geometry.as_deref(),
+            c.rotation,
+            c.flip_horizontal,
+            c.flip_vertical
+        ),
+        (Some("curvedConnector3"), 270 * 60_000, true, false)
+    );
 }
 
 /// dc-zjsg.5 (dw4): Excel-measured elbow connector routes from dw3 Windows item 4 (c2, c3, c4, c8):
@@ -1419,34 +2246,136 @@ fn dw4_dc_zjsg_5__elbow_reroute_matches_excel_measured_cases_c2_c3_c4_c8() {
     let route = |a: (f64, f64, f64, f64), s1: u32, b: (f64, f64, f64, f64), s2: u32| {
         let mut book = open(calc_host::blank_package());
         let sheet = book.host().sheets()[0].id();
-        shape(&mut book, sheet, add(ShapeKind::Shape, "rect", a.0, a.1, a.2, a.3));
-        shape(&mut book, sheet, add(ShapeKind::Shape, "rect", b.0, b.1, b.2, b.3));
-        shape(&mut book, sheet, add(ShapeKind::Connector, "bentConnector3", 10.0, 10.0, 10.0, 10.0));
-        shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: true, shape: 2, site: s1 });
-        shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: false, shape: 3, site: s2 });
-        book.host().shapes(sheet).iter().find(|s| s.id == 4).unwrap().clone()
+        shape(
+            &mut book,
+            sheet,
+            add(ShapeKind::Shape, "rect", a.0, a.1, a.2, a.3),
+        );
+        shape(
+            &mut book,
+            sheet,
+            add(ShapeKind::Shape, "rect", b.0, b.1, b.2, b.3),
+        );
+        shape(
+            &mut book,
+            sheet,
+            add(
+                ShapeKind::Connector,
+                "bentConnector3",
+                10.0,
+                10.0,
+                10.0,
+                10.0,
+            ),
+        );
+        shape(
+            &mut book,
+            sheet,
+            ShapeChange::Connect {
+                id: 4,
+                begin: true,
+                shape: 2,
+                site: s1,
+            },
+        );
+        shape(
+            &mut book,
+            sheet,
+            ShapeChange::Connect {
+                id: 4,
+                begin: false,
+                shape: 3,
+                site: s2,
+            },
+        );
+        book.host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == 4)
+            .unwrap()
+            .clone()
     };
     let approx = |actual: i64, expected: i64| (actual - expected).abs() <= 2;
 
     // c2: right -> top, B lower left (A 100,40; B 20,150, both 100x40).
     let c2 = route((100.0, 40.0, 100.0, 40.0), 4, (20.0, 150.0, 100.0, 40.0), 1);
-    assert_eq!((c2.geometry.as_deref(), c2.rotation, c2.flip_horizontal, c2.flip_vertical), (Some("bentConnector4"), 0, true, false));
-    assert!(approx(c2.adjust[0].1, -13_846) && approx(c2.adjust[1].1, 61_111), "c2: {:?}", c2.adjust);
+    assert_eq!(
+        (
+            c2.geometry.as_deref(),
+            c2.rotation,
+            c2.flip_horizontal,
+            c2.flip_vertical
+        ),
+        (Some("bentConnector4"), 0, true, false)
+    );
+    assert!(
+        approx(c2.adjust[0].1, -13_846) && approx(c2.adjust[1].1, 61_111),
+        "c2: {:?}",
+        c2.adjust
+    );
 
     // c3: right -> top, B straight below (A 100,40; B 100,150).
-    let c3 = route((100.0, 40.0, 100.0, 40.0), 4, (100.0, 150.0, 100.0, 40.0), 1);
-    assert_eq!((c3.geometry.as_deref(), c3.rotation, c3.flip_horizontal, c3.flip_vertical), (Some("bentConnector4"), 0, true, false));
-    assert!(approx(c3.adjust[0].1, -36_000) && approx(c3.adjust[1].1, 61_111), "c3: {:?}", c3.adjust);
+    let c3 = route(
+        (100.0, 40.0, 100.0, 40.0),
+        4,
+        (100.0, 150.0, 100.0, 40.0),
+        1,
+    );
+    assert_eq!(
+        (
+            c3.geometry.as_deref(),
+            c3.rotation,
+            c3.flip_horizontal,
+            c3.flip_vertical
+        ),
+        (Some("bentConnector4"), 0, true, false)
+    );
+    assert!(
+        approx(c3.adjust[0].1, -36_000) && approx(c3.adjust[1].1, 61_111),
+        "c3: {:?}",
+        c3.adjust
+    );
 
     // c4: right -> top, B upper right (A 100,150; B 300,40).
-    let c4 = route((100.0, 150.0, 100.0, 40.0), 4, (300.0, 40.0, 100.0, 40.0), 1);
-    assert_eq!((c4.geometry.as_deref(), c4.rotation, c4.flip_horizontal, c4.flip_vertical), (Some("bentConnector4"), 0, false, true));
-    assert!(approx(c4.adjust[0].1, 33_333) && approx(c4.adjust[1].1, 113_846), "c4: {:?}", c4.adjust);
+    let c4 = route(
+        (100.0, 150.0, 100.0, 40.0),
+        4,
+        (300.0, 40.0, 100.0, 40.0),
+        1,
+    );
+    assert_eq!(
+        (
+            c4.geometry.as_deref(),
+            c4.rotation,
+            c4.flip_horizontal,
+            c4.flip_vertical
+        ),
+        (Some("bentConnector4"), 0, false, true)
+    );
+    assert!(
+        approx(c4.adjust[0].1, 33_333) && approx(c4.adjust[1].1, 113_846),
+        "c4: {:?}",
+        c4.adjust
+    );
 
     // c8: right -> left, B lower left (A 200,40; B 20,150).
     let c8 = route((200.0, 40.0, 100.0, 40.0), 4, (20.0, 150.0, 100.0, 40.0), 2);
-    assert_eq!((c8.geometry.as_deref(), c8.rotation, c8.flip_horizontal, c8.flip_vertical), (Some("bentConnector5"), 0, true, false));
-    assert!(approx(c8.adjust[0].1, -6_429) && approx(c8.adjust[1].1, 50_000) && approx(c8.adjust[2].1, 106_429), "c8: {:?}", c8.adjust);
+    assert_eq!(
+        (
+            c8.geometry.as_deref(),
+            c8.rotation,
+            c8.flip_horizontal,
+            c8.flip_vertical
+        ),
+        (Some("bentConnector5"), 0, true, false)
+    );
+    assert!(
+        approx(c8.adjust[0].1, -6_429)
+            && approx(c8.adjust[1].1, 50_000)
+            && approx(c8.adjust[2].1, 106_429),
+        "c8: {:?}",
+        c8.adjust
+    );
 }
 
 /// dc-zjsg.4 (dw3): a stored object edited after rows were inserted in the same session: the edit is made where the
@@ -1459,8 +2388,20 @@ fn dw3_dc_zjsg_4__editing_after_a_row_insert_in_the_same_session() {
     let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec();
     let mut book = open(bytes);
     let sheet = book.host().sheets()[0].id();
-    let triangle = book.host().shapes(sheet).iter().find(|s| s.name == "Freeform triangle").unwrap().clone();
-    let other = book.host().shapes(sheet).iter().find(|s| s.id != triangle.id).unwrap().clone();
+    let triangle = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.name == "Freeform triangle")
+        .unwrap()
+        .clone();
+    let other = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id != triangle.id)
+        .unwrap()
+        .clone();
     let before = book.host().anchor_rectangle(sheet, &triangle.anchor);
     let other_before = book.host().anchor_rectangle(sheet, &other.anchor);
     // Two rows inserted at row 2: every object starts below row 3, so each is 30 pt lower now.
@@ -1468,28 +2409,66 @@ fn dw3_dc_zjsg_4__editing_after_a_row_insert_in_the_same_session() {
     assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
     // Move the triangle 20 pt to the right (its top as it is shown now) and add a shape at a place on the new sheet.
     let top_now = before.1 + 30.0;
-    shape(&mut book, sheet, ShapeChange::Place { id: triangle.id, left: Some(pts(before.0 + 20.0)), top: Some(pts(top_now)), width: None, height: None });
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 400.0, 200.0, 40.0, 40.0));
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Place {
+            id: triangle.id,
+            left: Some(pts(before.0 + 20.0)),
+            top: Some(pts(top_now)),
+            width: None,
+            height: None,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 400.0, 200.0, 40.0, 40.0),
+    );
     let added = book.host().shapes(sheet).last().unwrap().id;
     // A place inside the rows inserted this session has no place in the file's rows yet: refused, nothing changed.
     let revision = book.host().revision().get();
     let refused = book.dispatch(SkinIntent::Command(WorkbookCommand::Shape {
         sheet,
         revision,
-        change: ShapeChange::Place { id: added, left: None, top: Some(pts(20.0)), width: None, height: None },
+        change: ShapeChange::Place {
+            id: added,
+            left: None,
+            top: Some(pts(20.0)),
+            width: None,
+            height: None,
+        },
     }));
     assert!(!refused.accepted());
     let reloaded = reopened(&mut book);
     let rect = |b: &HostSession, id: u32| {
-        let s = b.host().shapes(sheet).iter().find(|s| s.id == id).unwrap().clone();
+        let s = b
+            .host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .clone();
         b.host().anchor_rectangle(sheet, &s.anchor)
     };
     let moved = rect(&reloaded, triangle.id);
-    assert!((moved.0 - before.0 - 20.0).abs() < 0.5 && (moved.1 - top_now).abs() < 0.5 && (moved.2 - before.2).abs() < 0.5, "{before:?} {moved:?}");
+    assert!(
+        (moved.0 - before.0 - 20.0).abs() < 0.5
+            && (moved.1 - top_now).abs() < 0.5
+            && (moved.2 - before.2).abs() < 0.5,
+        "{before:?} {moved:?}"
+    );
     let untouched = rect(&reloaded, other.id);
-    assert!((untouched.1 - other_before.1 - 30.0).abs() < 0.5 && (untouched.0 - other_before.0).abs() < 0.5, "{other_before:?} {untouched:?}");
+    assert!(
+        (untouched.1 - other_before.1 - 30.0).abs() < 0.5
+            && (untouched.0 - other_before.0).abs() < 0.5,
+        "{other_before:?} {untouched:?}"
+    );
     let new = rect(&reloaded, added);
-    assert!((new.0 - 400.0).abs() < 0.5 && (new.1 - 200.0).abs() < 0.5, "{new:?}");
+    assert!(
+        (new.0 - 400.0).abs() < 0.5 && (new.1 - 200.0).abs() < 0.5,
+        "{new:?}"
+    );
 }
 
 /// dc-zjsg.4 (dw4): a stored object edited after rows were deleted in the same session (both rows above the shape
@@ -1502,42 +2481,108 @@ fn dw4_dc_zjsg_4__editing_after_a_row_delete_in_the_same_session() {
     let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec();
     let mut book = open(bytes);
     let sheet = book.host().sheets()[0].id();
-    let triangle = book.host().shapes(sheet).iter().find(|s| s.name == "Freeform triangle").unwrap().clone();
-    let other = book.host().shapes(sheet).iter().find(|s| s.id != triangle.id).unwrap().clone();
+    let triangle = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.name == "Freeform triangle")
+        .unwrap()
+        .clone();
+    let other = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id != triangle.id)
+        .unwrap()
+        .clone();
     let before = book.host().anchor_rectangle(sheet, &triangle.anchor);
     let other_before = book.host().anchor_rectangle(sheet, &other.anchor);
     // Delete two rows at row 1: every object starts below row 2, so each moves 30 pt up.
     let edit = AxisEdit::new(sheet, Axis::Rows, AxisChange::Delete, 1, 2).unwrap();
     assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
     let top_now = before.1 - 30.0;
-    shape(&mut book, sheet, ShapeChange::Place { id: triangle.id, left: Some(pts(before.0 + 20.0)), top: Some(pts(top_now)), width: None, height: None });
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 400.0, 15.0, 40.0, 40.0));
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Place {
+            id: triangle.id,
+            left: Some(pts(before.0 + 20.0)),
+            top: Some(pts(top_now)),
+            width: None,
+            height: None,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 400.0, 15.0, 40.0, 40.0),
+    );
     let added = book.host().shapes(sheet).last().unwrap().id;
     let reloaded = reopened(&mut book);
     let rect = |b: &HostSession, id: u32| {
-        let s = b.host().shapes(sheet).iter().find(|s| s.id == id).unwrap().clone();
+        let s = b
+            .host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .clone();
         b.host().anchor_rectangle(sheet, &s.anchor)
     };
     let moved = rect(&reloaded, triangle.id);
-    assert!((moved.0 - before.0 - 20.0).abs() < 0.5 && (moved.1 - top_now).abs() < 0.5 && (moved.2 - before.2).abs() < 0.5, "{before:?} {moved:?}");
+    assert!(
+        (moved.0 - before.0 - 20.0).abs() < 0.5
+            && (moved.1 - top_now).abs() < 0.5
+            && (moved.2 - before.2).abs() < 0.5,
+        "{before:?} {moved:?}"
+    );
     let untouched = rect(&reloaded, other.id);
-    assert!((untouched.1 - (other_before.1 - 30.0)).abs() < 0.5 && (untouched.0 - other_before.0).abs() < 0.5, "{other_before:?} {untouched:?}");
+    assert!(
+        (untouched.1 - (other_before.1 - 30.0)).abs() < 0.5
+            && (untouched.0 - other_before.0).abs() < 0.5,
+        "{other_before:?} {untouched:?}"
+    );
     let new = rect(&reloaded, added);
-    assert!((new.0 - 400.0).abs() < 0.5 && (new.1 - 15.0).abs() < 0.5, "{new:?}");
+    assert!(
+        (new.0 - 400.0).abs() < 0.5 && (new.1 - 15.0).abs() < 0.5,
+        "{new:?}"
+    );
 
     // Deleting rows that overlap a stored shape's top edge, then moving it horizontally.
     let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 40.0, 60.0, 80.0, 60.0));
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 40.0, 60.0, 80.0, 60.0),
+    );
     let mut book = reopened(&mut book);
     let id = book.host().shapes(sheet)[0].id;
     // Rows 5..6 (0-based 4..5, 60..90 pt) overlap the shape's top (60..120 pt).
     let del = AxisEdit::new(sheet, Axis::Rows, AxisChange::Delete, 5, 2).unwrap();
     assert!(book.dispatch(SkinIntent::EditAxis(del)).accepted());
-    shape(&mut book, sheet, ShapeChange::Place { id, left: Some(pts(90.0)), top: None, width: None, height: None });
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Place {
+            id,
+            left: Some(pts(90.0)),
+            top: None,
+            width: None,
+            height: None,
+        },
+    );
     let reloaded = reopened(&mut book);
-    let r = reloaded.host().anchor_rectangle(sheet, &reloaded.host().shapes(sheet)[0].anchor);
-    assert!((r.0 - 90.0).abs() < 0.5 && (r.1 - 60.0).abs() < 0.5 && (r.2 - 80.0).abs() < 0.5 && (r.3 - 30.0).abs() < 0.5, "{r:?}");
+    let r = reloaded
+        .host()
+        .anchor_rectangle(sheet, &reloaded.host().shapes(sheet)[0].anchor);
+    assert!(
+        (r.0 - 90.0).abs() < 0.5
+            && (r.1 - 60.0).abs() < 0.5
+            && (r.2 - 80.0).abs() < 0.5
+            && (r.3 - 30.0).abs() < 0.5,
+        "{r:?}"
+    );
 
     // Deleting two columns opens two blank columns at the sheet's right edge (16383..16384): placing a shape
     // there has no pre-image in the file's columns and must be refused rather than silently shifting left on save.
@@ -1552,7 +2597,10 @@ fn dw4_dc_zjsg_4__editing_after_a_row_delete_in_the_same_session() {
         revision,
         change: add(ShapeKind::Shape, "rect", tail_left, 15.0, 20.0, 20.0),
     }));
-    assert!(!refused.accepted(), "placing in tail columns opened by a delete must be refused");
+    assert!(
+        !refused.accepted(),
+        "placing in tail columns opened by a delete must be refused"
+    );
 }
 
 /// dc-zjsg.4 (dw4): editing stored and new shapes after a chain of axis edits (row insert, row delete, column
@@ -1566,14 +2614,36 @@ fn dw4_dc_zjsg_4__editing_after_an_axis_edit_chain_in_the_same_session() {
     let mut book = open(bytes);
     let sheet = book.host().sheets()[0].id();
     let col_w = book.host().column_left(sheet, 1);
-    let triangle = book.host().shapes(sheet).iter().find(|s| s.name == "Freeform triangle").unwrap().clone();
-    let nudged = book.host().shapes(sheet).iter().find(|s| s.id != triangle.id && s.kept.is_none()).unwrap().clone();
-    let untouched = book.host().shapes(sheet).iter().find(|s| s.id != triangle.id && s.id != nudged.id).unwrap().clone();
+    let triangle = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.name == "Freeform triangle")
+        .unwrap()
+        .clone();
+    let nudged = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id != triangle.id && s.kept.is_none())
+        .unwrap()
+        .clone();
+    let untouched = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id != triangle.id && s.id != nudged.id)
+        .unwrap()
+        .clone();
     let tri_before = book.host().anchor_rectangle(sheet, &triangle.anchor);
     let nudged_before = book.host().anchor_rectangle(sheet, &nudged.anchor);
     let untouched_before = book.host().anchor_rectangle(sheet, &untouched.anchor);
     // Add one shape before the axis chain so both pre-chain and post-chain session shapes are exercised.
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 200.0, 90.0, 50.0, 30.0));
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 200.0, 90.0, 50.0, 30.0),
+    );
     let pre_added = book.host().shapes(sheet).last().unwrap().id;
 
     // Chain: insert 3 rows at row 2, delete 1 row at row 3 (net +2 rows = +30 pt; rows 2..3 still inserted),
@@ -1587,10 +2657,35 @@ fn dw4_dc_zjsg_4__editing_after_an_axis_edit_chain_in_the_same_session() {
     }
 
     // Move triangle (+20 pt right, +15 pt down from its shifted position), nudge `nudged` (+10, -15), add a shape.
-    let tri_target = (tri_before.0 + 2.0 * col_w + 20.0, tri_before.1 + 30.0 + 15.0);
-    shape(&mut book, sheet, ShapeChange::Place { id: triangle.id, left: Some(pts(tri_target.0)), top: Some(pts(tri_target.1)), width: None, height: None });
-    shape(&mut book, sheet, ShapeChange::Nudge { id: nudged.id, dx: pts(10.0), dy: pts(-15.0) });
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 400.0, 200.0, 40.0, 40.0));
+    let tri_target = (
+        tri_before.0 + 2.0 * col_w + 20.0,
+        tri_before.1 + 30.0 + 15.0,
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Place {
+            id: triangle.id,
+            left: Some(pts(tri_target.0)),
+            top: Some(pts(tri_target.1)),
+            width: None,
+            height: None,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Nudge {
+            id: nudged.id,
+            dx: pts(10.0),
+            dy: pts(-15.0),
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 400.0, 200.0, 40.0, 40.0),
+    );
     let post_added = book.host().shapes(sheet).last().unwrap().id;
 
     // Placing into a still-inserted row (row 2 -> 20 pt) or inserted column (col 1 -> 10 pt) is refused.
@@ -1599,26 +2694,60 @@ fn dw4_dc_zjsg_4__editing_after_an_axis_edit_chain_in_the_same_session() {
         let refused = book.dispatch(SkinIntent::Command(WorkbookCommand::Shape {
             sheet,
             revision,
-            change: ShapeChange::Place { id: post_added, left, top, width: None, height: None },
+            change: ShapeChange::Place {
+                id: post_added,
+                left,
+                top,
+                width: None,
+                height: None,
+            },
         }));
-        assert!(!refused.accepted(), "expected refusal for ({left:?}, {top:?})");
+        assert!(
+            !refused.accepted(),
+            "expected refusal for ({left:?}, {top:?})"
+        );
     }
 
     let reloaded = reopened(&mut book);
     let rect = |b: &HostSession, id: u32| {
-        let s = b.host().shapes(sheet).iter().find(|s| s.id == id).unwrap().clone();
+        let s = b
+            .host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .clone();
         b.host().anchor_rectangle(sheet, &s.anchor)
     };
     let tri_after = rect(&reloaded, triangle.id);
-    assert!((tri_after.0 - tri_target.0).abs() < 0.5 && (tri_after.1 - tri_target.1).abs() < 0.5 && (tri_after.2 - tri_before.2).abs() < 0.5, "{tri_before:?} {tri_after:?}");
+    assert!(
+        (tri_after.0 - tri_target.0).abs() < 0.5
+            && (tri_after.1 - tri_target.1).abs() < 0.5
+            && (tri_after.2 - tri_before.2).abs() < 0.5,
+        "{tri_before:?} {tri_after:?}"
+    );
     let nudged_after = rect(&reloaded, nudged.id);
-    assert!((nudged_after.0 - (nudged_before.0 + 2.0 * col_w + 10.0)).abs() < 0.5 && (nudged_after.1 - (nudged_before.1 + 30.0 - 15.0)).abs() < 0.5, "{nudged_before:?} {nudged_after:?}");
+    assert!(
+        (nudged_after.0 - (nudged_before.0 + 2.0 * col_w + 10.0)).abs() < 0.5
+            && (nudged_after.1 - (nudged_before.1 + 30.0 - 15.0)).abs() < 0.5,
+        "{nudged_before:?} {nudged_after:?}"
+    );
     let untouched_after = rect(&reloaded, untouched.id);
-    assert!((untouched_after.0 - (untouched_before.0 + 2.0 * col_w)).abs() < 0.5 && (untouched_after.1 - (untouched_before.1 + 30.0)).abs() < 0.5, "{untouched_before:?} {untouched_after:?}");
+    assert!(
+        (untouched_after.0 - (untouched_before.0 + 2.0 * col_w)).abs() < 0.5
+            && (untouched_after.1 - (untouched_before.1 + 30.0)).abs() < 0.5,
+        "{untouched_before:?} {untouched_after:?}"
+    );
     let pre_after = rect(&reloaded, pre_added);
-    assert!((pre_after.0 - (200.0 + 2.0 * col_w)).abs() < 0.5 && (pre_after.1 - 120.0).abs() < 0.5, "{pre_after:?}");
+    assert!(
+        (pre_after.0 - (200.0 + 2.0 * col_w)).abs() < 0.5 && (pre_after.1 - 120.0).abs() < 0.5,
+        "{pre_after:?}"
+    );
     let post_after = rect(&reloaded, post_added);
-    assert!((post_after.0 - 400.0).abs() < 0.5 && (post_after.1 - 200.0).abs() < 0.5, "{post_after:?}");
+    assert!(
+        (post_after.0 - 400.0).abs() < 0.5 && (post_after.1 - 200.0).abs() < 0.5,
+        "{post_after:?}"
+    );
 }
 
 /// dc-zjsg.6 (dw3): a chart whose anchor says `editAs="oneCell"` keeps its size when a row inside its span is made taller
@@ -1626,13 +2755,26 @@ fn dw4_dc_zjsg_4__editing_after_an_axis_edit_chain_in_the_same_session() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dw3_dc_zjsg_6__a_chart_with_edit_as_one_cell_keeps_its_size() {
-    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-kinds.xlsx").to_vec());
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-kinds.xlsx").to_vec());
     let sheet = book.host().sheets()[0].id();
     let rect = |b: &HostSession, name: &str| {
         let (charts, _) = b.host().charts(sheet);
         let part = charts.iter().find(|c| c.name == name).unwrap().part.clone();
-        let chart = b.host().model().definitions().charts(sheet).iter().find(|c| c.part == part).unwrap().clone();
-        (chart.edit_as.clone(), chart.anchor.clone(), b.host().anchor_rectangle(sheet, &chart.anchor))
+        let chart = b
+            .host()
+            .model()
+            .definitions()
+            .charts(sheet)
+            .iter()
+            .find(|c| c.part == part)
+            .unwrap()
+            .clone();
+        (
+            chart.edit_as.clone(),
+            chart.anchor.clone(),
+            b.host().anchor_rectangle(sheet, &chart.anchor),
+        )
     };
     let (edit_as, anchor, before) = rect(&book, "Column sd");
     assert_eq!(edit_as.as_deref(), Some("oneCell"));
@@ -1643,28 +2785,59 @@ fn dw3_dc_zjsg_6__a_chart_with_edit_as_one_cell_keeps_its_size() {
         other => panic!("{other:?}"),
     };
     for row in [row_of(&anchor), row_of(&plain_anchor)] {
-        command(&mut book, |_| WorkbookCommand::AxisFormat { sheet, rows: true, first: row, count: 1, size_bits: Some(45.0f64.to_bits()), hidden: None });
+        command(&mut book, |_| WorkbookCommand::AxisFormat {
+            sheet,
+            rows: true,
+            first: row,
+            count: 1,
+            size_bits: Some(45.0f64.to_bits()),
+            hidden: None,
+        });
     }
     // The display: the one-cell chart is drawn at its file size from its corner; the plain one spans its cells.
-    let places = |b: &HostSession, name: &str| b.host().charts(sheet).0.iter().find(|c| c.name == name).unwrap().place;
+    let places = |b: &HostSession, name: &str| {
+        b.host()
+            .charts(sheet)
+            .0
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .place
+    };
     match places(&book, "Column sd") {
         calc_host::ChartPlace::Sized { width, height, .. } => {
             let px = 96.0 / 72.0;
-            assert!((height - before.3 * px).abs() < 0.5 && (width - before.2 * px).abs() < 0.5, "{height} {width} {before:?}");
+            assert!(
+                (height - before.3 * px).abs() < 0.5 && (width - before.2 * px).abs() < 0.5,
+                "{height} {width} {before:?}"
+            );
         }
         other => panic!("{other:?}"),
     }
-    assert!(matches!(places(&book, "Column labels"), calc_host::ChartPlace::Cells { .. }));
+    assert!(matches!(
+        places(&book, "Column labels"),
+        calc_host::ChartPlace::Cells { .. }
+    ));
     let _ = plain_before;
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn fitting_two_columns_preserves_a_move_only_chart_width() {
-    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-kinds.xlsx").to_vec());
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-kinds.xlsx").to_vec());
     let sheet = book.host().sheets()[0].id();
-    let chart = |book: &HostSession| book.host().model().definitions().charts(sheet)
-        .iter().find(|chart| chart.edit_as.as_deref() == Some("oneCell")).unwrap().anchor.clone();
+    let chart = |book: &HostSession| {
+        book.host()
+            .model()
+            .definitions()
+            .charts(sheet)
+            .iter()
+            .find(|chart| chart.edit_as.as_deref() == Some("oneCell"))
+            .unwrap()
+            .anchor
+            .clone()
+    };
     let anchor = chart(&book);
     let calc_doc_model::ChartAnchor::TwoCell { from, to } = &anchor else {
         panic!("expected a two-cell chart anchor");
@@ -1676,10 +2849,16 @@ fn fitting_two_columns_preserves_a_move_only_chart_width() {
         sheet,
         rows: false,
         revision: book.host().revision().get(),
-        sizes: vec![(from.column + 2, 4.0f64.to_bits()), (from.column + 3, 15.0f64.to_bits())],
+        sizes: vec![
+            (from.column + 2, 4.0f64.to_bits()),
+            (from.column + 3, 15.0f64.to_bits()),
+        ],
     });
     let fitted = book.host().anchor_rectangle(sheet, &chart(&book)).2;
-    assert!((fitted - width).abs() < 0.01, "fitting changed chart width from {width} to {fitted}");
+    assert!(
+        (fitted - width).abs() < 0.01,
+        "fitting changed chart width from {width} to {fitted}"
+    );
     assert_eq!(book.history_depth().0, original.0 + 1);
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(chart(&book), anchor);
@@ -1694,17 +2873,51 @@ fn dc_zjsg_4__a_stored_object_moved_then_rows_inserted_saves_where_it_is() {
     let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec();
     let mut book = open(bytes);
     let sheet = book.host().sheets()[0].id();
-    let triangle = book.host().shapes(sheet).iter().find(|s| s.name == "Freeform triangle").unwrap().id;
-    shape(&mut book, sheet, ShapeChange::Place { id: triangle, left: Some(pts(96.0)), top: Some(pts(60.0)), width: None, height: None });
-    let before: Vec<_> = book.host().shapes(sheet).iter().map(|s| (s.id, book.host().anchor_rectangle(sheet, &s.anchor))).collect();
+    let triangle = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.name == "Freeform triangle")
+        .unwrap()
+        .id;
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Place {
+            id: triangle,
+            left: Some(pts(96.0)),
+            top: Some(pts(60.0)),
+            width: None,
+            height: None,
+        },
+    );
+    let before: Vec<_> = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .map(|s| (s.id, book.host().anchor_rectangle(sheet, &s.anchor)))
+        .collect();
     let edit = AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 2, 2).unwrap();
     assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
     let reloaded = reopened(&mut book);
     for (id, (l, t, w, h)) in before {
-        let s = reloaded.host().shapes(sheet).iter().find(|s| s.id == id).unwrap();
+        let s = reloaded
+            .host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap();
         let (l2, t2, w2, h2) = reloaded.host().anchor_rectangle(sheet, &s.anchor);
         // Two rows of 15 pt above every object.
-        assert!((l2 - l).abs() < 0.01 && (t2 - t - 30.0).abs() < 0.01 && (w2 - w).abs() < 0.01 && (h2 - h).abs() < 0.01, "{}: {:?}", s.name, ((l, t, w, h), (l2, t2, w2, h2)));
+        assert!(
+            (l2 - l).abs() < 0.01
+                && (t2 - t - 30.0).abs() < 0.01
+                && (w2 - w).abs() < 0.01
+                && (h2 - h).abs() < 0.01,
+            "{}: {:?}",
+            s.name,
+            ((l, t, w, h), (l2, t2, w2, h2))
+        );
     }
 }
 
@@ -1715,35 +2928,129 @@ fn dc_zjsg_4__a_stored_object_moved_then_rows_inserted_saves_where_it_is() {
 fn dc_zjsg_5__a_connector_follows_the_stored_shape_it_is_glued_to() {
     let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 20.0, 120.0, 100.0, 50.0));
-    shape(&mut book, sheet, add(ShapeKind::Shape, "ellipse", 20.0, 220.0, 100.0, 50.0));
-    shape(&mut book, sheet, add(ShapeKind::Connector, "straightConnector1", 10.0, 10.0, 10.0, 10.0));
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: true, shape: 2, site: 3 });
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: false, shape: 3, site: 1 });
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 20.0, 120.0, 100.0, 50.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "ellipse", 20.0, 220.0, 100.0, 50.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(
+            ShapeKind::Connector,
+            "straightConnector1",
+            10.0,
+            10.0,
+            10.0,
+            10.0,
+        ),
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: true,
+            shape: 2,
+            site: 3,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: false,
+            shape: 3,
+            site: 1,
+        },
+    );
     let mut stored = reopened(&mut book);
     let rect_of = |b: &HostSession, id: u32| {
-        let s = b.host().shapes(sheet).iter().find(|s| s.id == id).unwrap().clone();
-        (b.host().anchor_rectangle(sheet, &s.anchor), s.flip_horizontal, s.flip_vertical)
+        let s = b
+            .host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .clone();
+        (
+            b.host().anchor_rectangle(sheet, &s.anchor),
+            s.flip_horizontal,
+            s.flip_vertical,
+        )
     };
-    assert_eq!(rect_of(&stored, 4), ((70.0, 170.0, 0.0, 50.0), false, false));
+    assert_eq!(
+        rect_of(&stored, 4),
+        ((70.0, 170.0, 0.0, 50.0), false, false)
+    );
     // The oval moves to 200 pt, 300 pt: its top site is at 250 pt, 300 pt.
-    shape(&mut stored, sheet, ShapeChange::Place { id: 3, left: Some(pts(200.0)), top: Some(pts(300.0)), width: None, height: None });
-    assert_eq!(rect_of(&stored, 4), ((70.0, 170.0, 180.0, 130.0), false, false));
+    shape(
+        &mut stored,
+        sheet,
+        ShapeChange::Place {
+            id: 3,
+            left: Some(pts(200.0)),
+            top: Some(pts(300.0)),
+            width: None,
+            height: None,
+        },
+    );
+    assert_eq!(
+        rect_of(&stored, 4),
+        ((70.0, 170.0, 180.0, 130.0), false, false)
+    );
     let mut again = reopened(&mut stored);
-    assert_eq!(rect_of(&again, 4), ((70.0, 170.0, 180.0, 130.0), false, false));
+    assert_eq!(
+        rect_of(&again, 4),
+        ((70.0, 170.0, 180.0, 130.0), false, false)
+    );
     // Moved above and left of the rectangle's bottom: the connector runs up and left, flipped both ways.
-    shape(&mut again, sheet, ShapeChange::Place { id: 3, left: Some(pts(0.0)), top: Some(pts(0.0)), width: None, height: None });
+    shape(
+        &mut again,
+        sheet,
+        ShapeChange::Place {
+            id: 3,
+            left: Some(pts(0.0)),
+            top: Some(pts(0.0)),
+            width: None,
+            height: None,
+        },
+    );
     let third = reopened(&mut again);
     assert_eq!(rect_of(&third, 4), ((50.0, 0.0, 20.0, 170.0), true, true));
-    let connector = third.host().shapes(sheet).iter().find(|s| s.id == 4).unwrap().clone();
-    assert_eq!((connector.begin.unwrap().shape, connector.end.unwrap().shape), (2, 3));
+    let connector = third
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id == 4)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (connector.begin.unwrap().shape, connector.end.unwrap().shape),
+        (2, 3)
+    );
     // The stored oval deleted: the stored connector stays where it is, its end unglued, and saves so.
     let mut deleted = third;
     let place = rect_of(&deleted, 4);
     shape(&mut deleted, sheet, ShapeChange::Delete { id: 3 });
     let fourth = reopened(&mut deleted);
-    let connector = fourth.host().shapes(sheet).iter().find(|s| s.id == 4).unwrap().clone();
-    assert_eq!((connector.begin.map(|e| e.shape), connector.end), (Some(2), None));
+    let connector = fourth
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.id == 4)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (connector.begin.map(|e| e.shape), connector.end),
+        (Some(2), None)
+    );
     assert_eq!(rect_of(&fourth, 4), place);
 }
 
@@ -1759,27 +3066,113 @@ fn dc_zjsg_5__a_connector_follows_the_stored_shape_it_is_glued_to() {
 fn dw5_dc_rlkcm__aptos_narrow_default_column_width_matches_excel_48pt_and_elbow_reroute() {
     let mut book = open(aptos_narrow_package());
     let sheet = book.host().sheets()[0].id();
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 100.0, 40.0, 100.0, 40.0));
-    shape(&mut book, sheet, ShapeChange::Name { id: 2, name: "Top".into() });
-    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", 100.0, 200.0, 100.0, 40.0));
-    shape(&mut book, sheet, ShapeChange::Name { id: 3, name: "Bottom".into() });
-    shape(&mut book, sheet, add(ShapeKind::Connector, "bentConnector3", 0.0, 0.0, 10.0, 10.0));
-    shape(&mut book, sheet, ShapeChange::Name { id: 4, name: "Elbow".into() });
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: true, shape: 2, site: 3 });
-    shape(&mut book, sheet, ShapeChange::Connect { id: 4, begin: false, shape: 3, site: 1 });
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 100.0, 40.0, 100.0, 40.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Name {
+            id: 2,
+            name: "Top".into(),
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 100.0, 200.0, 100.0, 40.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Name {
+            id: 3,
+            name: "Bottom".into(),
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Connector, "bentConnector3", 0.0, 0.0, 10.0, 10.0),
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Name {
+            id: 4,
+            name: "Elbow".into(),
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: true,
+            shape: 2,
+            site: 3,
+        },
+    );
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Connect {
+            id: 4,
+            begin: false,
+            shape: 3,
+            site: 1,
+        },
+    );
     let mut stored = reopened(&mut book);
-    let top = stored.host().shapes(sheet).iter().find(|s| s.name == "Top").unwrap().clone();
-    assert_eq!(stored.host().anchor_rectangle(sheet, &top.anchor), (100.0, 40.0, 100.0, 40.0));
+    let top = stored
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.name == "Top")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        stored.host().anchor_rectangle(sheet, &top.anchor),
+        (100.0, 40.0, 100.0, 40.0)
+    );
     assert_eq!(
         top.anchor,
         calc_doc_model::ChartAnchor::TwoCell {
-            from: calc_doc_model::DrawingPoint { column: 2, column_offset: 50_800, row: 2, row_offset: 127_000 },
-            to: calc_doc_model::DrawingPoint { column: 4, column_offset: 101_600, row: 5, row_offset: 63_500 },
+            from: calc_doc_model::DrawingPoint {
+                column: 2,
+                column_offset: 50_800,
+                row: 2,
+                row_offset: 127_000
+            },
+            to: calc_doc_model::DrawingPoint {
+                column: 4,
+                column_offset: 101_600,
+                row: 5,
+                row_offset: 63_500
+            },
         }
     );
-    shape(&mut stored, sheet, ShapeChange::Place { id: 3, left: Some(pts(196.0)), top: Some(pts(200.0)), width: None, height: None });
+    shape(
+        &mut stored,
+        sheet,
+        ShapeChange::Place {
+            id: 3,
+            left: Some(pts(196.0)),
+            top: Some(pts(200.0)),
+            width: None,
+            height: None,
+        },
+    );
     let reloaded = reopened(&mut stored);
-    let elbow = reloaded.host().shapes(sheet).iter().find(|s| s.name == "Elbow").unwrap().clone();
+    let elbow = reloaded
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.name == "Elbow")
+        .unwrap()
+        .clone();
     assert_eq!(elbow.geometry.as_deref(), Some("bentConnector3"));
     assert_eq!(elbow.rotation, 16_200_000);
     assert!(elbow.flip_horizontal);
@@ -1787,7 +3180,10 @@ fn dw5_dc_rlkcm__aptos_narrow_default_column_width_matches_excel_48pt_and_elbow_
     assert_eq!(elbow.offset, (1_752_600, 1_168_400));
     assert_eq!(elbow.extent, (1_524_000, 1_219_200));
     assert_eq!(elbow.adjust, vec![("adj1".into(), 50_000)]);
-    assert_eq!(reloaded.host().anchor_rectangle(sheet, &elbow.anchor), (150.0, 80.0, 96.0, 120.0));
+    assert_eq!(
+        reloaded.host().anchor_rectangle(sheet, &elbow.anchor),
+        (150.0, 80.0, 96.0, 120.0)
+    );
 }
 
 /// dc-zjsg.14 (dw3 `editas/editas-after-row.xlsx`): resizing or hiding a row or column inside a
@@ -1855,15 +3251,31 @@ fn dw5_dc_zjsg_14__one_cell_and_absolute_chart_anchors_rewrite_on_save() {
         sd_after.anchor,
         calc_doc_model::ChartAnchor::TwoCell {
             from: sd_from,
-            to: calc_doc_model::DrawingPoint { row: sd_to.row - 2, row_offset: 0, ..sd_to },
+            to: calc_doc_model::DrawingPoint {
+                row: sd_to.row - 2,
+                row_offset: 0,
+                ..sd_to
+            },
         }
     );
     let sd_rect_after = reloaded.host().anchor_rectangle(sheet, &sd_after.anchor);
-    assert!((sd_rect_after.3 - sd_rect_before.3).abs() < 1e-6, "{sd_rect_before:?} {sd_rect_after:?}");
+    assert!(
+        (sd_rect_after.3 - sd_rect_before.3).abs() < 1e-6,
+        "{sd_rect_before:?} {sd_rect_after:?}"
+    );
     // Plain chart keeps its stored `<xdr:to>` and grows by 30 pt.
-    assert_eq!(plain_after.anchor, calc_doc_model::ChartAnchor::TwoCell { from: plain_from, to: plain_to });
+    assert_eq!(
+        plain_after.anchor,
+        calc_doc_model::ChartAnchor::TwoCell {
+            from: plain_from,
+            to: plain_to
+        }
+    );
     let plain_rect_after = reloaded.host().anchor_rectangle(sheet, &plain_after.anchor);
-    assert!((plain_rect_after.3 - (plain_rect_before.3 + 30.0)).abs() < 1e-6, "{plain_rect_before:?} {plain_rect_after:?}");
+    assert!(
+        (plain_rect_after.3 - (plain_rect_before.3 + 30.0)).abs() < 1e-6,
+        "{plain_rect_before:?} {plain_rect_after:?}"
+    );
     // The saved drawing keeps `editAs="oneCell"` and chart XML part is byte-identical.
     let read_entry = |zip: &[u8], name: &str| -> Vec<u8> {
         let archive = existing_wire_support::parse_zip(zip);
@@ -1888,7 +3300,12 @@ fn dw5_dc_zjsg_14__one_cell_and_absolute_chart_anchors_rewrite_on_save() {
                     if entry.method == 0 {
                         existing_wire_support::RawEntry::stored(&entry.name, payload)
                     } else {
-                        existing_wire_support::RawEntry::deflated(&entry.name, payload, entry.size, entry.crc32)
+                        existing_wire_support::RawEntry::deflated(
+                            &entry.name,
+                            payload,
+                            entry.size,
+                            entry.crc32,
+                        )
                     }
                 }
             })
@@ -1901,7 +3318,10 @@ fn dw5_dc_zjsg_14__one_cell_and_absolute_chart_anchors_rewrite_on_save() {
         "anchor-only edit must not rewrite the chart XML part"
     );
     let drawing_xml = String::from_utf8(read_entry(&saved, "xl/drawings/drawing1.xml")).unwrap();
-    assert!(drawing_xml.contains("<xdr:twoCellAnchor editAs=\"oneCell\">"), "{drawing_xml}");
+    assert!(
+        drawing_xml.contains("<xdr:twoCellAnchor editAs=\"oneCell\">"),
+        "{drawing_xml}"
+    );
     // 2. Undo restores the original anchor, and Redo re-applies it.
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     if plain_from.row != sd_from.row {
@@ -1926,10 +3346,22 @@ fn dw5_dc_zjsg_14__one_cell_and_absolute_chart_anchors_rewrite_on_save() {
         sd_frac.anchor,
         calc_doc_model::ChartAnchor::TwoCell {
             from: sd_from,
-            to: calc_doc_model::DrawingPoint { row: sd_to.row - 1, row_offset: 127_000, ..sd_to },
+            to: calc_doc_model::DrawingPoint {
+                row: sd_to.row - 1,
+                row_offset: 127_000,
+                ..sd_to
+            },
         }
     );
-    assert!((frac_reloaded.host().anchor_rectangle(sheet, &sd_frac.anchor).3 - sd_rect_before.3).abs() < 1e-6);
+    assert!(
+        (frac_reloaded
+            .host()
+            .anchor_rectangle(sheet, &sd_frac.anchor)
+            .3
+            - sd_rect_before.3)
+            .abs()
+            < 1e-6
+    );
     // 4. Hiding a row inside the span expands `<xdr:to>` by 1 row to preserve height; widening a column shrinks `to.col`.
     let mut hide_book = open(source_bytes.to_vec());
     command(&mut hide_book, |_| WorkbookCommand::AxisFormat {
@@ -1950,8 +3382,14 @@ fn dw5_dc_zjsg_14__one_cell_and_absolute_chart_anchors_rewrite_on_save() {
     });
     let hide_reloaded = reopened(&mut hide_book);
     let sd_hide = chart_by_name(&hide_reloaded, "Column sd");
-    let hide_rect = hide_reloaded.host().anchor_rectangle(sheet, &sd_hide.anchor);
-    assert!((hide_rect.3 - sd_rect_before.3).abs() < 1e-6 && (hide_rect.2 - sd_rect_before.2).abs() < 0.5, "{hide_rect:?} {sd_rect_before:?}");
+    let hide_rect = hide_reloaded
+        .host()
+        .anchor_rectangle(sheet, &sd_hide.anchor);
+    assert!(
+        (hide_rect.3 - sd_rect_before.3).abs() < 1e-6
+            && (hide_rect.2 - sd_rect_before.2).abs() < 0.5,
+        "{hide_rect:?} {sd_rect_before:?}"
+    );
     assert_eq!(
         match sd_hide.anchor {
             calc_doc_model::ChartAnchor::TwoCell { to, .. } => to.row,
@@ -1961,13 +3399,20 @@ fn dw5_dc_zjsg_14__one_cell_and_absolute_chart_anchors_rewrite_on_save() {
     );
     // 5. `editAs="oneCell"` on a `chartEx` (Waterfall) and `editAs="absolute"` on a regular chart both rewrite on Save.
     let patched_zip = {
-        let mut drawing = String::from_utf8(read_entry(source_bytes, "xl/drawings/drawing1.xml")).unwrap();
+        let mut drawing =
+            String::from_utf8(read_entry(source_bytes, "xl/drawings/drawing1.xml")).unwrap();
         let wf_at = drawing.find("name=\"Waterfall\"").unwrap();
         let wf_anchor = drawing[..wf_at].rfind("<xdr:twoCellAnchor>").unwrap();
-        drawing.replace_range(wf_anchor..wf_anchor + "<xdr:twoCellAnchor>".len(), "<xdr:twoCellAnchor editAs=\"oneCell\">");
+        drawing.replace_range(
+            wf_anchor..wf_anchor + "<xdr:twoCellAnchor>".len(),
+            "<xdr:twoCellAnchor editAs=\"oneCell\">",
+        );
         let lbl_at = drawing.find("name=\"Column labels\"").unwrap();
         let lbl_anchor = drawing[..lbl_at].rfind("<xdr:twoCellAnchor>").unwrap();
-        drawing.replace_range(lbl_anchor..lbl_anchor + "<xdr:twoCellAnchor>".len(), "<xdr:twoCellAnchor editAs=\"absolute\">");
+        drawing.replace_range(
+            lbl_anchor..lbl_anchor + "<xdr:twoCellAnchor>".len(),
+            "<xdr:twoCellAnchor editAs=\"absolute\">",
+        );
         replace_entry(source_bytes, "xl/drawings/drawing1.xml", drawing.as_bytes())
     };
     let mut cx_book = open(patched_zip);
@@ -2004,20 +3449,37 @@ fn dw5_dc_zjsg_14__one_cell_and_absolute_chart_anchors_rewrite_on_save() {
     assert_ne!(wf_after.anchor, wf_before.anchor);
     assert_ne!(abs_after.anchor, abs_before.anchor);
     let wf_rect_after = cx_reloaded.host().anchor_rectangle(sheet, &wf_after.anchor);
-    let abs_rect_after = cx_reloaded.host().anchor_rectangle(sheet, &abs_after.anchor);
-    assert!((wf_rect_after.3 - wf_rect.3).abs() < 1e-6, "{wf_rect:?} {wf_rect_after:?}");
-    assert!((abs_rect_after.1 - abs_rect.1).abs() < 1e-6 && (abs_rect_after.3 - abs_rect.3).abs() < 1e-6, "{abs_rect:?} {abs_rect_after:?}");
+    let abs_rect_after = cx_reloaded
+        .host()
+        .anchor_rectangle(sheet, &abs_after.anchor);
+    assert!(
+        (wf_rect_after.3 - wf_rect.3).abs() < 1e-6,
+        "{wf_rect:?} {wf_rect_after:?}"
+    );
+    assert!(
+        (abs_rect_after.1 - abs_rect.1).abs() < 1e-6
+            && (abs_rect_after.3 - abs_rect.3).abs() < 1e-6,
+        "{abs_rect:?} {abs_rect_after:?}"
+    );
     // 6. Renaming the frame is saved (dc-oxh8w.59, Excel ww22/ww24); other non-anchor frame changes are still refused.
     let mut renamed = sd_before.clone();
     renamed.name = "Renamed frame".into();
     assert!(
-        cx_reloaded.host().loaded().check_chart_properties(sheet, &renamed).is_ok(),
+        cx_reloaded
+            .host()
+            .loaded()
+            .check_chart_properties(sheet, &renamed)
+            .is_ok(),
         "a frame name edit is patched into the drawing"
     );
     let mut bad = sd_before.clone();
     bad.edit_as = Some("twoCell".into());
     assert!(
-        cx_reloaded.host().loaded().check_chart_properties(sheet, &bad).is_err(),
+        cx_reloaded
+            .host()
+            .loaded()
+            .check_chart_properties(sheet, &bad)
+            .is_err(),
         "non-anchor, non-name frame edits must remain refused"
     );
 }

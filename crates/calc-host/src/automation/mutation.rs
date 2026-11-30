@@ -390,7 +390,12 @@ impl WorkbookAutomation {
             AutoValue::Array(a) => Some(a),
             _ => None,
         };
-        if areas.iter().map(|area| u64::from(area.cell_count())).sum::<u64>() > 1_048_576 {
+        if areas
+            .iter()
+            .map(|area| u64::from(area.cell_count()))
+            .sum::<u64>()
+            > 1_048_576
+        {
             return Err(AutoError::not_modelled(
                 "Range.Value write materialization limit",
                 OWNER,
@@ -417,11 +422,17 @@ impl WorkbookAutomation {
                 ));
             }
             if multi_area
-                && session.host().model().definitions().tables().iter().any(|table| {
-                    areas
-                        .iter()
-                        .any(|area| table.area.intersection(*area).is_some())
-                })
+                && session
+                    .host()
+                    .model()
+                    .definitions()
+                    .tables()
+                    .iter()
+                    .any(|table| {
+                        areas
+                            .iter()
+                            .any(|area| table.area.intersection(*area).is_some())
+                    })
             {
                 return Err(AutoError::not_modelled(
                     "Range.Value array into multiple areas touching a table (E11)",
@@ -503,7 +514,10 @@ impl WorkbookAutomation {
             };
             let receipt = session.dispatch_from(CommandIngress::Automation, intent);
             if let Some(error) = receipt.error {
-                return Err(AutoError::not_modelled(format!("Application.Calculate: {error}"), OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("Application.Calculate: {error}"),
+                    OWNER,
+                ));
             }
             Self::settle_as(session, receipt.recalc, "Application.Calculate")?;
             self.context_changed(session);
@@ -614,7 +628,9 @@ impl WorkbookAutomation {
             let reference = match &target.key {
                 ObjectKey::Range(held)
                 | ObjectKey::RangeFormat(held)
-                | ObjectKey::RangeEdge { reference: held, .. }
+                | ObjectKey::RangeEdge {
+                    reference: held, ..
+                }
                 | ObjectKey::RangeView {
                     reference: held, ..
                 } => Some(self.resolve(&mut Access::Session(session, false), held)?),

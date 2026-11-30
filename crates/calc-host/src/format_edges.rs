@@ -66,7 +66,10 @@ pub struct EdgesPatch {
     pub diagonal_down: Option<EdgeChange>,
 }
 
-pub(crate) fn strips(area: GridArea, side: BorderSide) -> (GridArea, Option<(GridArea, BorderSide)>) {
+pub(crate) fn strips(
+    area: GridArea,
+    side: BorderSide,
+) -> (GridArea, Option<(GridArea, BorderSide)>) {
     let first = area.first();
     let last = area.last();
     let (top, left, bottom, right) = (first.row(), first.column(), last.row(), last.column());
@@ -83,8 +86,12 @@ pub(crate) fn strips(area: GridArea, side: BorderSide) -> (GridArea, Option<(Gri
         ),
         BorderSide::Bottom => (
             span(area, (bottom, bottom), columns),
-            (bottom < MAX_ROWS)
-                .then(|| (span(area, (bottom + 1, bottom + 1), columns), BorderSide::Top)),
+            (bottom < MAX_ROWS).then(|| {
+                (
+                    span(area, (bottom + 1, bottom + 1), columns),
+                    BorderSide::Top,
+                )
+            }),
         ),
         BorderSide::Right => (
             span(area, rows, (right, right)),
@@ -131,12 +138,18 @@ const TABLE: &[(&str, EdgeLine, EdgeWeight)] = &[
 pub fn decompose(style: Option<&str>) -> Option<(EdgeLine, Option<EdgeWeight>)> {
     match style {
         None | Some("none") => Some((EdgeLine::None, None)),
-        Some(s) => TABLE.iter().find(|(name, ..)| *name == s).map(|(_, l, w)| (*l, Some(*w))),
+        Some(s) => TABLE
+            .iter()
+            .find(|(name, ..)| *name == s)
+            .map(|(_, l, w)| (*l, Some(*w))),
     }
 }
 
 fn compose(line: EdgeLine, weight: EdgeWeight) -> Option<&'static str> {
-    TABLE.iter().find(|(_, l, w)| *l == line && *w == weight).map(|(name, ..)| *name)
+    TABLE
+        .iter()
+        .find(|(_, l, w)| *l == line && *w == weight)
+        .map(|(name, ..)| *name)
 }
 
 fn natural_weight(line: EdgeLine) -> EdgeWeight {
@@ -157,8 +170,15 @@ pub(crate) fn apply_edge(edge: &mut Option<BorderEdge>, change: &EdgeChange) -> 
         .and_then(|e| decompose(e.style.as_deref()))
         .filter(|(line, _)| *line != EdgeLine::None);
     if change.line.is_some() || change.weight.is_some() {
-        let line = change.line.or(current.map(|c| c.0)).unwrap_or(EdgeLine::Continuous);
-        let candidates = [change.weight, current.and_then(|c| c.1), Some(natural_weight(line))];
+        let line = change
+            .line
+            .or(current.map(|c| c.0))
+            .unwrap_or(EdgeLine::Continuous);
+        let candidates = [
+            change.weight,
+            current.and_then(|c| c.1),
+            Some(natural_weight(line)),
+        ];
         let found = candidates
             .into_iter()
             .flatten()
@@ -168,7 +188,10 @@ pub(crate) fn apply_edge(edge: &mut Option<BorderEdge>, change: &EdgeChange) -> 
         // continuous at that weight. A line style and a weight set together that do not exist are refused.
         let style = match found {
             Some(style) => style,
-            None if change.line.is_none() => change.weight.and_then(|w| compose(EdgeLine::Continuous, w)).ok_or("Excel has no border with that line style and weight")?,
+            None if change.line.is_none() => change
+                .weight
+                .and_then(|w| compose(EdgeLine::Continuous, w))
+                .ok_or("Excel has no border with that line style and weight")?,
             None => return Err("Excel has no border with that line style and weight".into()),
         };
         let target = edge.get_or_insert_with(BorderEdge::default);

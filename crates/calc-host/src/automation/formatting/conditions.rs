@@ -14,7 +14,9 @@ use super::borders::{
 };
 use super::interior::color_bgr;
 use super::*;
-use crate::{CommandIngress, ConditionalChange, EdgeChange, EdgesPatch, SkinIntent, WorkbookCommand};
+use crate::{
+    CommandIngress, ConditionalChange, EdgeChange, EdgesPatch, SkinIntent, WorkbookCommand,
+};
 use calc_doc_model::{DifferentialFormat, Fill, NumberFormat, StyleColor};
 use calc_object_model::ReportItem;
 
@@ -75,7 +77,10 @@ fn applies_text(areas: &[GridArea]) -> String {
             if a.cell_count() == 1 {
                 first
             } else {
-                format!("{first}:{}", calc_doc::look::a1(a.last().row(), a.last().column()))
+                format!(
+                    "{first}:{}",
+                    calc_doc::look::a1(a.last().row(), a.last().column())
+                )
             }
         })
         .collect::<Vec<_>>()
@@ -92,9 +97,18 @@ fn applies_text_checked(areas: &[GridArea], sheet: SheetId) -> Result<String, Au
 
 /// The positions (in the worksheet's rule list) of the rules touching `areas`, in priority order.
 fn touching(session: &HostSession, sheet: SheetId, areas: &[GridArea]) -> Vec<usize> {
-    let rules = session.host().model().definitions().conditional_rules(sheet);
+    let rules = session
+        .host()
+        .model()
+        .definitions()
+        .conditional_rules(sheet);
     let mut order: Vec<usize> = (0..rules.len())
-        .filter(|&n| rules[n].areas.iter().any(|a| areas.iter().any(|b| a.intersection(*b).is_some())))
+        .filter(|&n| {
+            rules[n]
+                .areas
+                .iter()
+                .any(|a| areas.iter().any(|b| a.intersection(*b).is_some()))
+        })
         .collect();
     order.sort_by_key(|&n| rules[n].priority);
     order
@@ -104,14 +118,27 @@ fn rule_at(
     session: &HostSession,
     sheet: SheetId,
     index: u32,
-) -> Result<(calc_doc_model::ConditionalRuleSource, calc_doc::ConditionalRule), AutoError> {
-    let rules = session.host().model().definitions().conditional_rules(sheet);
+) -> Result<
+    (
+        calc_doc_model::ConditionalRuleSource,
+        calc_doc::ConditionalRule,
+    ),
+    AutoError,
+> {
+    let rules = session
+        .host()
+        .model()
+        .definitions()
+        .conditional_rules(sheet);
     let source = rules.get(index as usize).ok_or_else(refused)?.clone();
     let parsed = crate::conditional_rule(&source).map_err(|_| refused())?;
     Ok((source, parsed))
 }
 
-fn dxf_of(session: &HostSession, rule: &calc_doc::ConditionalRule) -> Result<DifferentialFormat, AutoError> {
+fn dxf_of(
+    session: &HostSession,
+    rule: &calc_doc::ConditionalRule,
+) -> Result<DifferentialFormat, AutoError> {
     let Some(id) = rule.dxf else {
         return Ok(DifferentialFormat::default());
     };
@@ -121,7 +148,12 @@ fn dxf_of(session: &HostSession, rule: &calc_doc::ConditionalRule) -> Result<Dif
         .differential_formats
         .get(id as usize)
         .cloned()
-        .ok_or_else(|| AutoError::not_modelled("a rule whose format is missing from the styles part", REMAINDER))
+        .ok_or_else(|| {
+            AutoError::not_modelled(
+                "a rule whose format is missing from the styles part",
+                REMAINDER,
+            )
+        })
 }
 
 fn condition_index(target: &ObjectRef) -> Result<u32, AutoError> {
@@ -144,8 +176,7 @@ pub(in crate::automation) fn is_condition_part(target: &ObjectRef) -> bool {
     matches!(
         &target.key,
         ObjectKey::Report {
-            item:
-                ReportItem::ConditionInterior(_)
+            item: ReportItem::ConditionInterior(_)
                 | ReportItem::ConditionFont(_)
                 | ReportItem::ConditionBorders(_)
                 | ReportItem::ConditionBorder(..),
@@ -208,44 +239,151 @@ fn subtract_areas(existing: &[GridArea], cuts: &[GridArea]) -> Vec<GridArea> {
 
 impl WorkbookAutomation {
     pub(super) fn register_conditions(handlers: &mut Handlers<Self>) {
-        handlers.on("Range", "FormatConditions", InvokeKind::Get, Self::range_conditions);
-        handlers.on("FormatConditions", "Count", InvokeKind::Get, Self::conditions_count);
-        handlers.on("FormatConditions", "Item", InvokeKind::Method, Self::conditions_item);
-        handlers.on("FormatConditions", "_Default", InvokeKind::Get, Self::conditions_item);
-        handlers.on("FormatConditions", "Add", InvokeKind::Method, Self::conditions_add);
-        handlers.on("FormatConditions", "Delete", InvokeKind::Method, Self::conditions_delete);
+        handlers.on(
+            "Range",
+            "FormatConditions",
+            InvokeKind::Get,
+            Self::range_conditions,
+        );
+        handlers.on(
+            "FormatConditions",
+            "Count",
+            InvokeKind::Get,
+            Self::conditions_count,
+        );
+        handlers.on(
+            "FormatConditions",
+            "Item",
+            InvokeKind::Method,
+            Self::conditions_item,
+        );
+        handlers.on(
+            "FormatConditions",
+            "_Default",
+            InvokeKind::Get,
+            Self::conditions_item,
+        );
+        handlers.on(
+            "FormatConditions",
+            "Add",
+            InvokeKind::Method,
+            Self::conditions_add,
+        );
+        handlers.on(
+            "FormatConditions",
+            "Delete",
+            InvokeKind::Method,
+            Self::conditions_delete,
+        );
         for member in ["Type", "Operator", "Formula1", "Formula2", "Priority"] {
-            handlers.on("FormatCondition", member, InvokeKind::Get, Self::condition_get);
+            handlers.on(
+                "FormatCondition",
+                member,
+                InvokeKind::Get,
+                Self::condition_get,
+            );
         }
-        handlers.on("FormatCondition", "StopIfTrue", InvokeKind::Get, Self::condition_stop);
-        handlers.on("FormatCondition", "StopIfTrue", InvokeKind::Put, Self::condition_put_stop);
-        handlers.on("FormatCondition", "Interior", InvokeKind::Get, Self::condition_interior);
-        handlers.on("FormatCondition", "Font", InvokeKind::Get, Self::condition_font);
-        handlers.on("FormatCondition", "Borders", InvokeKind::Get, Self::condition_borders);
-        handlers.on("FormatCondition", "NumberFormat", InvokeKind::Get, Self::condition_number_format);
-        handlers.on("FormatCondition", "NumberFormat", InvokeKind::Put, Self::condition_put_number_format);
-        handlers.on("FormatCondition", "AppliesTo", InvokeKind::Get, Self::condition_applies_to);
-        handlers.on("FormatCondition", "ModifyAppliesToRange", InvokeKind::Method, Self::condition_modify_applies);
-        handlers.on("FormatCondition", "Priority", InvokeKind::Put, Self::condition_put_priority);
-        handlers.on("FormatCondition", "SetFirstPriority", InvokeKind::Method, Self::condition_set_priority);
-        handlers.on("FormatCondition", "SetLastPriority", InvokeKind::Method, Self::condition_set_priority);
-        handlers.on("FormatCondition", "Delete", InvokeKind::Method, Self::condition_delete);
+        handlers.on(
+            "FormatCondition",
+            "StopIfTrue",
+            InvokeKind::Get,
+            Self::condition_stop,
+        );
+        handlers.on(
+            "FormatCondition",
+            "StopIfTrue",
+            InvokeKind::Put,
+            Self::condition_put_stop,
+        );
+        handlers.on(
+            "FormatCondition",
+            "Interior",
+            InvokeKind::Get,
+            Self::condition_interior,
+        );
+        handlers.on(
+            "FormatCondition",
+            "Font",
+            InvokeKind::Get,
+            Self::condition_font,
+        );
+        handlers.on(
+            "FormatCondition",
+            "Borders",
+            InvokeKind::Get,
+            Self::condition_borders,
+        );
+        handlers.on(
+            "FormatCondition",
+            "NumberFormat",
+            InvokeKind::Get,
+            Self::condition_number_format,
+        );
+        handlers.on(
+            "FormatCondition",
+            "NumberFormat",
+            InvokeKind::Put,
+            Self::condition_put_number_format,
+        );
+        handlers.on(
+            "FormatCondition",
+            "AppliesTo",
+            InvokeKind::Get,
+            Self::condition_applies_to,
+        );
+        handlers.on(
+            "FormatCondition",
+            "ModifyAppliesToRange",
+            InvokeKind::Method,
+            Self::condition_modify_applies,
+        );
+        handlers.on(
+            "FormatCondition",
+            "Priority",
+            InvokeKind::Put,
+            Self::condition_put_priority,
+        );
+        handlers.on(
+            "FormatCondition",
+            "SetFirstPriority",
+            InvokeKind::Method,
+            Self::condition_set_priority,
+        );
+        handlers.on(
+            "FormatCondition",
+            "SetLastPriority",
+            InvokeKind::Method,
+            Self::condition_set_priority,
+        );
+        handlers.on(
+            "FormatCondition",
+            "Delete",
+            InvokeKind::Method,
+            Self::condition_delete,
+        );
     }
 
     fn range_conditions(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
         self.with_range(target, |access, _, range, _| {
             let reference = self.retain_range(access, range)?;
-            Ok(AutoValue::Object(object("FormatConditions", ObjectKey::RangeFormat(reference))))
+            Ok(AutoValue::Object(object(
+                "FormatConditions",
+                ObjectKey::RangeFormat(reference),
+            )))
         })
     }
 
     fn conditions_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
         self.with_range(target, |access, _, range, _| {
-            let Access::Session(session, _) = access else { return Err(refused()) };
+            let Access::Session(session, _) = access else {
+                return Err(refused());
+            };
             let sheet = range.areas()[0].first().sheet();
-            Ok(AutoValue::I4(touching(session, sheet, range.areas()).len() as i32))
+            Ok(AutoValue::I4(
+                touching(session, sheet, range.areas()).len() as i32
+            ))
         })
     }
 
@@ -253,11 +391,21 @@ impl WorkbookAutomation {
         format_arity(call, 1)?;
         let place = geometry::integer(call.arg(0)).map_err(|_| refused())?;
         self.with_range(target, |access, meta, range, _| {
-            let Access::Session(session, _) = access else { return Err(refused()) };
+            let Access::Session(session, _) = access else {
+                return Err(refused());
+            };
             let sheet = range.areas()[0].first().sheet();
             let order = touching(session, sheet, range.areas());
-            let n = usize::try_from(place - 1).ok().and_then(|n| order.get(n)).ok_or_else(refused)?;
-            Ok(report(meta.workbook, sheet, "FormatCondition", ReportItem::FormatCondition(*n as u32)))
+            let n = usize::try_from(place - 1)
+                .ok()
+                .and_then(|n| order.get(n))
+                .ok_or_else(refused)?;
+            Ok(report(
+                meta.workbook,
+                sheet,
+                "FormatCondition",
+                ReportItem::FormatCondition(*n as u32),
+            ))
         })
     }
 
@@ -270,7 +418,11 @@ impl WorkbookAutomation {
         let (kind, operator, formulas) = match kind {
             1 => {
                 let op = geometry::integer(call.arg(1)).map_err(|_| refused())? as i32;
-                let name = OPERATORS.iter().find(|(v, _)| *v == op).ok_or_else(refused)?.1;
+                let name = OPERATORS
+                    .iter()
+                    .find(|(v, _)| *v == op)
+                    .ok_or_else(refused)?
+                    .1;
                 let first = text_of(call.arg(2))?.ok_or_else(refused)?;
                 let mut formulas = vec![first];
                 if op <= 2 {
@@ -278,7 +430,11 @@ impl WorkbookAutomation {
                 }
                 ("cellIs", name, formulas)
             }
-            2 => ("expression", "", vec![text_of(call.arg(2))?.ok_or_else(refused)?]),
+            2 => (
+                "expression",
+                "",
+                vec![text_of(call.arg(2))?.ok_or_else(refused)?],
+            ),
             3..=17 if TYPES.iter().any(|(v, _)| *v == kind) => {
                 return Err(AutoError::not_modelled(
                     format!("FormatConditions.Add of type {kind}"),
@@ -289,16 +445,28 @@ impl WorkbookAutomation {
         };
         let mut found = None;
         self.with_range(target, |access, meta, range, _| {
-            let Access::Session(session, _) = access else { return Err(refused()) };
+            let Access::Session(session, _) = access else {
+                return Err(refused());
+            };
             let sheet = range.areas()[0].first().sheet();
             // The new rule is appended to the worksheet's list: its position is the current length.
-            let next = session.host().model().definitions().conditional_rules(sheet).len();
+            let next = session
+                .host()
+                .model()
+                .definitions()
+                .conditional_rules(sheet)
+                .len();
             found = Some((meta.workbook, sheet, next, applies_text(range.areas())));
             Ok(AutoValue::Empty)
         })?;
         let (workbook, sheet, before, areas) = found.ok_or_else(refused)?;
         self.with_write(|session| {
-            if session.host().loaded().sheet(sheet).is_some_and(|s| s.protected()) {
+            if session
+                .host()
+                .loaded()
+                .sheet(sheet)
+                .is_some_and(|s| s.protected())
+            {
                 return Err(refused());
             }
             self.guard_sheet_contents(session, sheet)?;
@@ -327,16 +495,27 @@ impl WorkbookAutomation {
             self.context_changed(session);
             Ok(AutoValue::Empty)
         })?;
-        Ok(report(workbook, sheet, "FormatCondition", ReportItem::FormatCondition(before as u32)))
+        Ok(report(
+            workbook,
+            sheet,
+            "FormatCondition",
+            ReportItem::FormatCondition(before as u32),
+        ))
     }
 
     fn conditions_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
         let mut plan = None;
         self.with_range(target, |access, _, range, _| {
-            let Access::Session(session, _) = access else { return Err(refused()) };
+            let Access::Session(session, _) = access else {
+                return Err(refused());
+            };
             let sheet = range.areas()[0].first().sheet();
-            let rules = session.host().model().definitions().conditional_rules(sheet);
+            let rules = session
+                .host()
+                .model()
+                .definitions()
+                .conditional_rules(sheet);
             let mut order = touching(session, sheet, range.areas());
             // Apply from the highest position down so earlier positions stay valid after removals.
             order.sort_unstable_by(|a, b| b.cmp(a));
@@ -375,7 +554,12 @@ impl WorkbookAutomation {
     /// Dispatch one change to the rule at `index` as the Automation ingress.
     fn rule_change(&self, sheet: SheetId, index: u32, change: ConditionalChange) -> Reply {
         self.with_write(|session| {
-            if session.host().loaded().sheet(sheet).is_some_and(|s| s.protected()) {
+            if session
+                .host()
+                .loaded()
+                .sheet(sheet)
+                .is_some_and(|s| s.protected())
+            {
                 return Err(refused());
             }
             self.guard_sheet_contents(session, sheet)?;
@@ -390,7 +574,10 @@ impl WorkbookAutomation {
                 }),
             );
             if let Some(error) = receipt.error {
-                return Err(AutoError::not_modelled(format!("FormatCondition: {error:?}"), REMAINDER));
+                return Err(AutoError::not_modelled(
+                    format!("FormatCondition: {error:?}"),
+                    REMAINDER,
+                ));
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -408,30 +595,55 @@ impl WorkbookAutomation {
                     .iter()
                     .find(|(_, name)| *name == rule.kind)
                     .map(|(v, _)| AutoValue::I4(*v))
-                    .ok_or_else(|| AutoError::not_modelled(format!("FormatCondition.Type of a {} rule", rule.kind), REMAINDER)),
+                    .ok_or_else(|| {
+                        AutoError::not_modelled(
+                            format!("FormatCondition.Type of a {} rule", rule.kind),
+                            REMAINDER,
+                        )
+                    }),
                 "Operator" if rule.kind == "cellIs" => rule
                     .operator
                     .as_deref()
                     .and_then(|op| OPERATORS.iter().find(|(_, name)| *name == op))
                     .map(|(v, _)| AutoValue::I4(*v))
-                    .ok_or_else(|| AutoError::not_modelled("FormatCondition.Operator stored as another comparison", REMAINDER)),
+                    .ok_or_else(|| {
+                        AutoError::not_modelled(
+                            "FormatCondition.Operator stored as another comparison",
+                            REMAINDER,
+                        )
+                    }),
                 // ww21 Condition.Expression.Operator: expression rules answer Empty.
                 "Operator" if rule.kind == "expression" => Ok(AutoValue::Empty),
-                "Formula1" | "Formula2" if matches!(rule.kind.as_str(), "cellIs" | "expression") => {
+                "Formula1" | "Formula2"
+                    if matches!(rule.kind.as_str(), "cellIs" | "expression") =>
+                {
                     let place = usize::from(member == "Formula2");
                     match source.formulas.get(place) {
                         Some(f) => Ok(AutoValue::text(&format!("={f}"))),
                         // ww21 Condition.Formula2: an absent second formula answers Empty.
                         None if place == 1 => Ok(AutoValue::Empty),
-                        None => Err(AutoError::not_modelled("FormatCondition.Formula1 of a rule without a formula", REMAINDER)),
+                        None => Err(AutoError::not_modelled(
+                            "FormatCondition.Formula1 of a rule without a formula",
+                            REMAINDER,
+                        )),
                     }
                 }
                 "Priority" => {
-                    let rules = session.host().model().definitions().conditional_rules(sheet);
-                    let rank = rules.iter().filter(|r| r.priority <= source.priority).count();
+                    let rules = session
+                        .host()
+                        .model()
+                        .definitions()
+                        .conditional_rules(sheet);
+                    let rank = rules
+                        .iter()
+                        .filter(|r| r.priority <= source.priority)
+                        .count();
                     Ok(AutoValue::I4(rank as i32))
                 }
-                _ => Err(AutoError::not_modelled(format!("FormatCondition.{member} of a {} rule", rule.kind), REMAINDER)),
+                _ => Err(AutoError::not_modelled(
+                    format!("FormatCondition.{member} of a {} rule", rule.kind),
+                    REMAINDER,
+                )),
             }
         })
     }
@@ -453,7 +665,10 @@ impl WorkbookAutomation {
         self.read_host(target, |session, sheet, _| {
             let (source, rule) = rule_at(session, sheet, index)?;
             if !matches!(rule.kind.as_str(), "cellIs" | "expression") {
-                return Err(AutoError::not_modelled("StopIfTrue of this rule type", REMAINDER));
+                return Err(AutoError::not_modelled(
+                    "StopIfTrue of this rule type",
+                    REMAINDER,
+                ));
             }
             keep = Some(source);
             Ok(AutoValue::Empty)
@@ -463,7 +678,11 @@ impl WorkbookAutomation {
         self.rule_change(
             sheet,
             index,
-            ConditionalChange::Update { applies: areas, formulas: source.formulas.clone(), stop },
+            ConditionalChange::Update {
+                applies: areas,
+                formulas: source.formulas.clone(),
+                stop,
+            },
         )
     }
 
@@ -484,14 +703,23 @@ impl WorkbookAutomation {
         format_arity(call, 1)?;
         let index = condition_index(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
-        let AutoValue::Object(ObjectRef { key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }, .. }) =
-            call.arg(0)
+        let AutoValue::Object(ObjectRef {
+            key:
+                ObjectKey::Range(held)
+                | ObjectKey::RangeView {
+                    reference: held, ..
+                },
+            ..
+        }) = call.arg(0)
         else {
             return Err(refused());
         };
         let areas = self.with_access(|mut access| {
             let resolved = self.resolve(&mut access, held)?;
-            Ok(AutoValue::text(&applies_text_checked(resolved.areas(), sheet)?))
+            Ok(AutoValue::text(&applies_text_checked(
+                resolved.areas(),
+                sheet,
+            )?))
         })?;
         let applies = areas.as_text().ok_or_else(refused)?;
         let mut keep = None;
@@ -500,7 +728,15 @@ impl WorkbookAutomation {
             Ok(AutoValue::Empty)
         })?;
         let source = keep.ok_or_else(refused)?;
-        self.rule_change(sheet, index, ConditionalChange::Update { applies, formulas: source.formulas.clone(), stop: source.stop })
+        self.rule_change(
+            sheet,
+            index,
+            ConditionalChange::Update {
+                applies,
+                formulas: source.formulas.clone(),
+                stop: source.stop,
+            },
+        )
     }
 
     fn condition_put_priority(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -511,7 +747,14 @@ impl WorkbookAutomation {
 
     fn condition_set_priority(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
-        self.condition_move(target, if call.member.name == "SetFirstPriority" { 1 } else { i64::MAX })
+        self.condition_move(
+            target,
+            if call.member.name == "SetFirstPriority" {
+                1
+            } else {
+                i64::MAX
+            },
+        )
     }
 
     /// Move the rule to `rank` among the worksheet's rules; `i64::MAX` means last.
@@ -521,14 +764,23 @@ impl WorkbookAutomation {
         let mut total = 0;
         self.read_host(target, |session, sheet, _| {
             rule_at(session, sheet, index)?;
-            total = session.host().model().definitions().conditional_rules(sheet).len() as i64;
+            total = session
+                .host()
+                .model()
+                .definitions()
+                .conditional_rules(sheet)
+                .len() as i64;
             Ok(AutoValue::Empty)
         })?;
         let rank = if rank == i64::MAX { total } else { rank };
         if !(1..=total).contains(&rank) {
             return Err(refused());
         }
-        self.rule_change(sheet, index, ConditionalChange::Priority { rank: rank as u32 })
+        self.rule_change(
+            sheet,
+            index,
+            ConditionalChange::Priority { rank: rank as u32 },
+        )
     }
 
     fn condition_interior(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -543,17 +795,30 @@ impl WorkbookAutomation {
         format_arity(call, 0)?;
         let index = condition_index(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
-        self.read_host(target, |session, sheet, _| rule_at(session, sheet, index).map(|_| ()))
-            .map(|_| ())?;
-        let item = if interior { ReportItem::ConditionInterior(index) } else { ReportItem::ConditionFont(index) };
-        Ok(report(workbook, sheet, if interior { "Interior" } else { "Font" }, item))
+        self.read_host(target, |session, sheet, _| {
+            rule_at(session, sheet, index).map(|_| ())
+        })
+        .map(|_| ())?;
+        let item = if interior {
+            ReportItem::ConditionInterior(index)
+        } else {
+            ReportItem::ConditionFont(index)
+        };
+        Ok(report(
+            workbook,
+            sheet,
+            if interior { "Interior" } else { "Font" },
+            item,
+        ))
     }
 
     fn condition_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
         let index = condition_index(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
-        self.read_host(target, |session, sheet, _| rule_at(session, sheet, index).map(|_| ()))?;
+        self.read_host(target, |session, sheet, _| {
+            rule_at(session, sheet, index).map(|_| ())
+        })?;
         self.rule_change(sheet, index, ConditionalChange::Remove)
     }
 
@@ -561,8 +826,15 @@ impl WorkbookAutomation {
         format_arity(call, 0)?;
         let index = condition_index(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
-        self.read_host(target, |session, sheet, _| rule_at(session, sheet, index).map(|_| ()))?;
-        Ok(report(workbook, sheet, "Borders", ReportItem::ConditionBorders(index)))
+        self.read_host(target, |session, sheet, _| {
+            rule_at(session, sheet, index).map(|_| ())
+        })?;
+        Ok(report(
+            workbook,
+            sheet,
+            "Borders",
+            ReportItem::ConditionBorders(index),
+        ))
     }
 
     fn condition_number_format(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -590,7 +862,9 @@ impl WorkbookAutomation {
             id = (0..=163)
                 .find(|n| {
                     calc_doc_model::builtin_number_format(*n).is_some_and(|c| {
-                        c == code || (c.eq_ignore_ascii_case("general") && code.eq_ignore_ascii_case("general"))
+                        c == code
+                            || (c.eq_ignore_ascii_case("general")
+                                && code.eq_ignore_ascii_case("general"))
                     })
                 })
                 .or_else(|| {
@@ -601,7 +875,13 @@ impl WorkbookAutomation {
                         .find(|n| n.code == code)
                         .map(|n| n.id)
                 })
-                .or_else(|| styles.number_formats.iter().find(|n| n.code == code).map(|n| n.id))
+                .or_else(|| {
+                    styles
+                        .number_formats
+                        .iter()
+                        .find(|n| n.code == code)
+                        .map(|n| n.id)
+                })
                 .unwrap_or_else(|| {
                     styles
                         .differential_formats
@@ -616,42 +896,71 @@ impl WorkbookAutomation {
             Ok(AutoValue::Empty)
         })?;
         self.condition_edit(target, move |dxf| {
-            dxf.number_format = Some(NumberFormat { id, code: code.clone() });
+            dxf.number_format = Some(NumberFormat {
+                id,
+                code: code.clone(),
+            });
             Ok(())
         })
     }
 
-    pub(in crate::automation) fn condition_borders_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(in crate::automation) fn condition_borders_item(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Reply {
         format_arity(call, 1)?;
-        let ObjectKey::Report { workbook, sheet, item: ReportItem::ConditionBorders(index) } = target.key else {
+        let ObjectKey::Report {
+            workbook,
+            sheet,
+            item: ReportItem::ConditionBorders(index),
+        } = target.key
+        else {
             return Err(geometry::type_mismatch());
         };
         let edge = integral_format_arg(call)?;
         match edge {
             DIAGONAL_DOWN..=RIGHT => {
-                self.read_host(target, |session, sheet, _| rule_at(session, sheet, index).map(|_| ()))?;
-                Ok(report(workbook, sheet, "Border", ReportItem::ConditionBorder(index, edge)))
+                self.read_host(target, |session, sheet, _| {
+                    rule_at(session, sheet, index).map(|_| ())
+                })?;
+                Ok(report(
+                    workbook,
+                    sheet,
+                    "Border",
+                    ReportItem::ConditionBorder(index, edge),
+                ))
             }
-            11 | 12 => Err(AutoError::not_modelled("FormatCondition.Borders inside edges", REMAINDER)),
+            11 | 12 => Err(AutoError::not_modelled(
+                "FormatCondition.Borders inside edges",
+                REMAINDER,
+            )),
             _ => Err(refused()),
         }
     }
 
-    pub(in crate::automation) fn condition_border_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(in crate::automation) fn condition_border_get(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Reply {
         format_arity(call, 0)?;
         let ObjectKey::Report { ref item, .. } = target.key else {
             return Err(geometry::type_mismatch());
         };
         let (index, edges): (u32, &[i32]) = match *item {
             ReportItem::ConditionBorders(n) => (n, &[LEFT, TOP, BOTTOM, RIGHT]),
-            ReportItem::ConditionBorder(n, e) => (n, std::slice::from_ref(match e {
-                DIAGONAL_DOWN => &DIAGONAL_DOWN,
-                DIAGONAL_UP => &DIAGONAL_UP,
-                LEFT => &LEFT,
-                TOP => &TOP,
-                BOTTOM => &BOTTOM,
-                _ => &RIGHT,
-            })),
+            ReportItem::ConditionBorder(n, e) => (
+                n,
+                std::slice::from_ref(match e {
+                    DIAGONAL_DOWN => &DIAGONAL_DOWN,
+                    DIAGONAL_UP => &DIAGONAL_UP,
+                    LEFT => &LEFT,
+                    TOP => &TOP,
+                    BOTTOM => &BOTTOM,
+                    _ => &RIGHT,
+                }),
+            ),
             _ => return Err(geometry::type_mismatch()),
         };
         let member = call.member.name.as_str();
@@ -670,7 +979,11 @@ impl WorkbookAutomation {
         })
     }
 
-    pub(in crate::automation) fn condition_border_put(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(in crate::automation) fn condition_border_put(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Reply {
         format_arity(call, 1)?;
         let ObjectKey::Report { ref item, .. } = target.key else {
             return Err(geometry::type_mismatch());
@@ -708,7 +1021,11 @@ impl WorkbookAutomation {
     }
 
     /// `Interior.Color` and `.ColorIndex` of a rule's format.
-    pub(in crate::automation) fn condition_interior_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(in crate::automation) fn condition_interior_get(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Reply {
         format_arity(call, 0)?;
         let index = condition_index(target)?;
         let member = call.member.name.clone();
@@ -721,16 +1038,26 @@ impl WorkbookAutomation {
                     let bg = dxf.fill.as_ref().and_then(|f| f.bg_color.as_ref());
                     Ok(AutoValue::I4(color_bgr(session.host(), bg, 0)?))
                 }
-                _ => Err(AutoError::not_modelled(format!("FormatCondition.Interior.{member}"), REMAINDER)),
+                _ => Err(AutoError::not_modelled(
+                    format!("FormatCondition.Interior.{member}"),
+                    REMAINDER,
+                )),
             }
         })
     }
 
-    pub(in crate::automation) fn condition_interior_put(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(in crate::automation) fn condition_interior_put(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Reply {
         format_arity(call, 1)?;
         let member = call.member.name.as_str();
         if member != "Color" {
-            return Err(AutoError::not_modelled(format!("FormatCondition.Interior.{member}"), REMAINDER));
+            return Err(AutoError::not_modelled(
+                format!("FormatCondition.Interior.{member}"),
+                REMAINDER,
+            ));
         }
         let rgb = integral_format_arg(call)?;
         if !(0..=0x00FF_FFFF).contains(&rgb) {
@@ -752,7 +1079,11 @@ impl WorkbookAutomation {
     }
 
     /// `Font.Bold`, `.Italic`, `.Underline` and `.Color` of a rule's format.
-    pub(in crate::automation) fn condition_font_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(in crate::automation) fn condition_font_get(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Reply {
         format_arity(call, 0)?;
         let index = condition_index(target)?;
         let member = call.member.name.clone();
@@ -772,12 +1103,19 @@ impl WorkbookAutomation {
                     dxf.font.as_ref().and_then(|f| f.color.as_ref()),
                     0,
                 )?)),
-                _ => Err(AutoError::not_modelled(format!("FormatCondition.Font.{member}"), REMAINDER)),
+                _ => Err(AutoError::not_modelled(
+                    format!("FormatCondition.Font.{member}"),
+                    REMAINDER,
+                )),
             }
         })
     }
 
-    pub(in crate::automation) fn condition_font_put(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(in crate::automation) fn condition_font_put(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Reply {
         format_arity(call, 1)?;
         let member = call.member.name.clone();
         match member.as_str() {
@@ -816,7 +1154,10 @@ impl WorkbookAutomation {
                     Ok(())
                 })
             }
-            _ => Err(AutoError::not_modelled(format!("FormatCondition.Font.{member}"), REMAINDER)),
+            _ => Err(AutoError::not_modelled(
+                format!("FormatCondition.Font.{member}"),
+                REMAINDER,
+            )),
         }
     }
 
@@ -836,6 +1177,10 @@ impl WorkbookAutomation {
         })?;
         let mut dxf = current.ok_or_else(refused)?;
         edit(&mut dxf)?;
-        self.rule_change(sheet, index, ConditionalChange::Format { dxf: Box::new(dxf) })
+        self.rule_change(
+            sheet,
+            index,
+            ConditionalChange::Format { dxf: Box::new(dxf) },
+        )
     }
 }

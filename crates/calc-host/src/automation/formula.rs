@@ -9,8 +9,18 @@ impl WorkbookAutomation {
     pub(super) fn register_formula(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Formula", InvokeKind::Get, Self::range_formula);
         handlers.on("Range", "Formula", InvokeKind::Put, Self::put_formula);
-        handlers.on("Range", "FormulaR1C1", InvokeKind::Get, Self::range_formula_r1c1);
-        handlers.on("Range", "FormulaR1C1", InvokeKind::Put, Self::put_formula_r1c1);
+        handlers.on(
+            "Range",
+            "FormulaR1C1",
+            InvokeKind::Get,
+            Self::range_formula_r1c1,
+        );
+        handlers.on(
+            "Range",
+            "FormulaR1C1",
+            InvokeKind::Put,
+            Self::put_formula_r1c1,
+        );
         handlers.on("Range", "Text", InvokeKind::Get, Self::cells_text);
     }
 
@@ -115,9 +125,7 @@ impl WorkbookAutomation {
             let mut shared: Option<String> = None;
             let width = area.column_count() as usize;
             for (i, cell) in cells.iter().enumerate() {
-                if *strict
-                    && let Some(provenance) = observed_provenance(cell.value())
-                {
+                if *strict && let Some(provenance) = observed_provenance(cell.value()) {
                     session.record_macro_observation(crate::MacroObservation {
                         at: cell.at(),
                         provenance,
@@ -171,7 +179,10 @@ impl WorkbookAutomation {
                 &fallback
             }
         };
-        let fits = host.column_characters(at.sheet(), at.column()).floor().max(0.0) as usize;
+        let fits = host
+            .column_characters(at.sheet(), at.column())
+            .floor()
+            .max(0.0) as usize;
         let general = |value: &CalcValue| -> Result<String, AutoError> {
             Ok(match value.core_ref() {
                 CoreRef::Number(n) => {
@@ -282,7 +293,8 @@ impl WorkbookAutomation {
                     // A 1-D VBA array goes along each row of the range (a column
                     // range gets its first element in every row). A 2-D array goes element by element and
                     // the cells it does not reach get #N/A, as an array entered into a larger range does.
-                    let one_dimensional = matches!(a.shape, calc_object_model::AutoArrayShape::Vector { .. });
+                    let one_dimensional =
+                        matches!(a.shape, calc_object_model::AutoArrayShape::Vector { .. });
                     let mut entries = Vec::with_capacity(area.cell_count() as usize);
                     for row in 0..area.row_count() {
                         for column in 0..area.column_count() {
@@ -377,7 +389,11 @@ fn number_text_15(n: f64) -> String {
     let sign = if n < 0.0 { "-" } else { "" };
     if !(-9..15).contains(&exponent) {
         let (first, rest) = digits.split_at(1);
-        let fraction = if rest.is_empty() { String::new() } else { format!(".{rest}") };
+        let fraction = if rest.is_empty() {
+            String::new()
+        } else {
+            format!(".{rest}")
+        };
         return format!(
             "{sign}{first}{fraction}E{}{:02}",
             if exponent < 0 { '-' } else { '+' },
@@ -439,13 +455,20 @@ fn normalise_formula(text: &str) -> String {
                 }
                 let word: String = chars[start..i].iter().collect();
                 let reference = word.trim_start_matches('$');
-                let letters = reference.chars().take_while(char::is_ascii_alphabetic).count();
+                let letters = reference
+                    .chars()
+                    .take_while(char::is_ascii_alphabetic)
+                    .count();
                 let after = reference[letters..].trim_start_matches('$');
                 let cell_like = (1..=3).contains(&letters)
                     && !after.is_empty()
                     && after.chars().all(|c| c.is_ascii_digit());
                 let function = chars.get(i) == Some(&'(');
-                out.push_str(&if cell_like || function { word.to_ascii_uppercase() } else { word });
+                out.push_str(&if cell_like || function {
+                    word.to_ascii_uppercase()
+                } else {
+                    word
+                });
             }
             c => {
                 out.push(c);
@@ -539,10 +562,19 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn general_shrinks_to_the_column_then_goes_scientific_then_hashes() {
         let third = 1.0 / 3.0;
-        assert_eq!(fit_general(".", third, "0.333333333".into(), 10), "0.33333333");
+        assert_eq!(
+            fit_general(".", third, "0.333333333".into(), 10),
+            "0.33333333"
+        );
         assert_eq!(fit_general(".", third, "0.333333333".into(), 3), "0.3");
         assert_eq!(fit_general(".", 10.0, "10".into(), 8), "10");
-        assert_eq!(fit_general(".", 123456789012.0, "123456789012".into(), 8), "1.23E+11");
-        assert_eq!(fit_general(".", 123456789012.0, "123456789012".into(), 2), "##");
+        assert_eq!(
+            fit_general(".", 123456789012.0, "123456789012".into(), 8),
+            "1.23E+11"
+        );
+        assert_eq!(
+            fit_general(".", 123456789012.0, "123456789012".into(), 2),
+            "##"
+        );
     }
 }
