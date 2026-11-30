@@ -542,6 +542,33 @@ impl FormulaAssist {
         self.restore(next, at);
     }
 
+    /// Replace the Range Finder operand and keep the active pointing cursor on the moved area.
+    pub fn place_reference_range(
+        self,
+        text: String,
+        replaced: (usize, usize),
+        caret: usize,
+        (top, left, bottom, right): (u32, u32, u32, u32),
+    ) {
+        let pointed = self.pointing().get_untracked().filter(|point| {
+            point.shape == PointShape::Cells && (point.span.start, point.span.end()) == replaced
+        });
+        self.place(text, caret);
+        if let Some(point) = pointed {
+            let oriented = |first, last, before_first, before_last| {
+                if before_first <= before_last { (first, last) } else { (last, first) }
+            };
+            let (anchor_row, cursor_row) = oriented(top, bottom, point.anchor.0, point.cursor.0);
+            let (anchor_column, cursor_column) = oriented(left, right, point.anchor.1, point.cursor.1);
+            self.pointing().set(Some(Pointing {
+                span: TextSpan::new(replaced.0, caret - replaced.0),
+                anchor: (anchor_row, anchor_column),
+                cursor: (cursor_row, cursor_column),
+                ..point
+            }));
+        }
+    }
+
     /// Reflects an accepted model edit into the mounted field without writing its journal again.
     pub fn reflect(self, text: &str, at: usize) {
         if let Some(field) = self.field.get_untracked() {

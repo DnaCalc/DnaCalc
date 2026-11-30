@@ -80,8 +80,7 @@ struct ReferenceSpelling {
 
 impl ReferenceSpelling {
     fn read(text: &[u16], span: (usize, usize), Area(first, last): Area, at: Key) -> Option<Self> {
-        if (first.0, first.1) != (at.0, at.1)
-            || (first.2, last.2) == (1, super::LAST_ROW)
+        if (first.2, last.2) == (1, super::LAST_ROW)
             || (first.3, last.3) == (1, super::LAST_COLUMN)
         {
             return None;
@@ -92,6 +91,9 @@ impl ReferenceSpelling {
             .map_or((0, source.as_str()), |(qualifier, coordinates)| {
                 (qualifier.encode_utf16().count() + 1, coordinates)
             });
+        if qualifier_units == 0 && (first.0, first.1) != (at.0, at.1) {
+            return None;
+        }
         let (first_text, last_text) = coordinates
             .split_once(':')
             .map_or((coordinates, None), |(first, last)| (first, Some(last)));
@@ -321,7 +323,10 @@ pub(super) fn finish(session: Session, event: &leptos::ev::PointerEvent, apply: 
                 end,
                 &spelling.write(to),
             );
-            drag.editor.place(text, caret);
+            let Area(first, last) = to;
+            drag.editor.place_reference_range(
+                text, (start, end), caret, (first.2, first.3, last.2, last.3),
+            );
         }
     }
     true

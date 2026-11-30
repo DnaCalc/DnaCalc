@@ -6165,6 +6165,41 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Range Finder moves a worksheet-qualified reference on the displayed sheet",
+        actions: &[
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Js("the reference starts at the Inputs formula cell",
+                "__dnaProbe().stamp.model === 0 && (window.pointOrigin = __dnaProbe().active.join(','))")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Text("[data-cell=B2]", "1000")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B2")),
+            Action::Wait(Check::Rendered("[data-cell=B2] [data-reference-edge=top]", true)),
+            Action::Drag("[data-cell=B2] [data-reference-edge=top]", "[data-cell=B8]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B8")),
+            Action::Wait(Check::Rendered("[data-cell=B8] [data-dnacalc=formula-reference]", true)),
+            Action::Keys("formula-bar", "\u{e008}\u{e015}\u{e000}"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Monthly!B8:B9")),
+            Action::Wait(Check::Rendered("[data-cell=B9] .dna-formula-reference-bottom", true)),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Js("the range edit holds the original selection and revision",
+                "__dnaProbe().active.join(',') === window.pointOrigin && __dnaProbe().stamp.model === 0")),
+            Action::Keys("formula-bar", ")\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true"),
+            Check::Text("[data-cell=F2]", "190000"),
+            Check::Attr("[data-cell=F2]", "data-provenance", "calculated"),
+            Check::Js("the worksheet-qualified reference commits one edit", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
         name: "Classic Formula Bar points and extends to real worksheet data edges",
         actions: &[
             Action::WriteCast("Budget"),
@@ -7648,7 +7683,8 @@ const FILL_HANDLE_CTRL_SERIES: usize = FILL_HANDLE_INWARD - 1;
 const FILL_HANDLE_CTRL_COPY: usize = FILL_HANDLE_CTRL_SERIES - 1;
 const POINT_DATA_EDGE_CELL: usize = FILL_HANDLE_CTRL_COPY - 1;
 const POINT_DATA_EDGE_BAR: usize = POINT_DATA_EDGE_CELL - 1;
-const POINT_SHEET_SPAN: usize = POINT_DATA_EDGE_BAR - 1;
+const MOVE_OTHER_SHEET_REFERENCE: usize = POINT_DATA_EDGE_BAR - 1;
+const POINT_SHEET_SPAN: usize = MOVE_OTHER_SHEET_REFERENCE - 1;
 const POINT_SHEET_SCROLL: usize = POINT_SHEET_SPAN - 1;
 const INLINE_CROSS_POINT_ESCAPE: usize = POINT_SHEET_SCROLL - 1;
 const INLINE_CROSS_POINT_COMMIT: usize = INLINE_CROSS_POINT_ESCAPE - 1;
@@ -9062,6 +9098,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-sheet-span",
         start: POINT_SHEET_SPAN,
+        end: MOVE_OTHER_SHEET_REFERENCE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-move-other-sheet-reference",
+        start: MOVE_OTHER_SHEET_REFERENCE,
         end: POINT_DATA_EDGE_BAR,
         core: 1,
         setup: &[],
