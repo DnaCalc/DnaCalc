@@ -2447,6 +2447,47 @@ class BrokerTests(unittest.TestCase):
         finally:
             temporary.cleanup()
 
+    def test_expire_sweeps_keeps_a_request_that_is_already_being_served(self):
+        import broker as broker_module
+        import batcher as batcher_module
+
+        class DummyConn:
+            origin = "origin-a"
+            def __init__(self):
+                self.sent = []
+            def send(self, kind, body, urgent=False):
+                self.sent.append((kind, body, urgent))
+
+        temporary = tempfile.TemporaryDirectory()
+        try:
+            state = Path(temporary.name)
+            options = SimpleNamespace(
+                state=state, workers=1, local_queue=state / "queue", hosts=[], admission=None,
+                worker_command=[sys.executable, str(HERE / "fake_worker.py")], sweep_orphans=False,
+            )
+            instance = broker_module.Broker(options)
+            instance.prepare()
+            conn = DummyConn()
+            grp = [{"f": "ID", "k": "n", "n": 1, "v": [ONE], "o": 0}]
+            old = time.monotonic() - (broker_module.SWEEP_QUEUE_SECONDS + 5.0)
+            served = batcher_module.Piece(conn, "rid-served", 0, grp, False, "sweep")
+            served.t_received = old
+            served.t_dispatched = old + 1.0       # first piece went to a worker and was answered
+            queued = batcher_module.Piece(conn, "rid-served", 1, grp, True, "sweep")
+            queued.t_received = old
+            request = broker_module.Request()
+            request.priority = "sweep"
+            request.pieces[0], request.pieces[1] = served, queued
+            instance.requests[("origin-a", "rid-served")] = request
+            instance.batcher.add_piece(queued)
+
+            instance.expire_sweeps()
+
+            self.assertIn(("origin-a", "rid-served"), instance.requests)
+            self.assertFalse(any(body.get("code") == "sweep-deferred" for _, body, _ in conn.sent))
+        finally:
+            temporary.cleanup()
+
     def test_answers_arrive_in_request_order_with_the_environment(self):
         broker, state, stop = start_broker()
         try:
