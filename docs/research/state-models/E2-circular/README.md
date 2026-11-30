@@ -27,4 +27,4 @@ of `Held` and `Settings` were first written as `[]<>(pending = {})`, which only 
 under the mutation); they were restated. The others got a mutation. A `DynamicCycle` mutation of the "already queued"
 filter (5129-5133) never failed, because a chain's formulas are never queued when it closes; it was dropped. With the code
 as it is the fallback of `next_node` (4408-4428) is never reached in `DynamicCycle` (checked); the mutations reach it.
-Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (each under 1 s).
+Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (each under 1 s). `*Large.cfg` and `*XL.cfg`: larger bounds, all exit 0 (`HeldXL.cfg`: 8 edits, 155,959 states; `DynamicCycleXL.cfg`: 5 formulas, 8 waits, 3 sweeps, 127,731).

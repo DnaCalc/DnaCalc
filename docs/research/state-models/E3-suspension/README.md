@@ -1,6 +1,6 @@
 # E3: evaluation suspension and continuations
 
-Six models of `docs/architecture/EVALUATOR_SUSPENSION.md` and the code it names, at commit aecb8559e (2026-11-30). Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (each under 2 s).
+Six models of `docs/architecture/EVALUATOR_SUSPENSION.md` and the code it names, at commit aecb8559e (2026-11-30). Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (each under 2 s; `*Large.cfg`, `*XL.cfg`: larger bounds, all exit 0, up to 7,401,301 states in 40 s).
 
 | Model | Covers (code) | Promise | Bounds | Exit, states |
 |---|---|---|---|---|

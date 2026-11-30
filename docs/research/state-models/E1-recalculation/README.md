@@ -27,4 +27,4 @@ publication (`publish_ready`), scoped Manual commands, the dependency index itse
 **Models corrected:** a `Waves` mutation of the "skip evaluated nodes" check did not fail (nothing in the model takes
 nodes out of order) and was replaced; ten promises first had no mutation and got one. In `Waves` the fallback of
 `next_node` (4408-4428) is never reached with the code as it is (checked); only the mutations reach it.
-Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (each under 5 s).
+Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (each under 5 s). `*Large.cfg` and `*XL.cfg`: the code as it is at larger bounds, all exit 0 (`WavesXL.cfg`: 5 formulas, 3 anchors, 3 waves, invariants only, 1,610,152 states in 45 s).
