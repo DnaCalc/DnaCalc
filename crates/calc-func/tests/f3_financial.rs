@@ -595,6 +595,57 @@ fn dated(
     )
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.665): ACCRINT answers when the first interest date is so
+/// early (serials 1 to about 182) that the coupon date one period before it falls before 1900;
+/// serial 0 stays #NUM!. 10 of 34 probed rows were #NUM! here before; the answers below are Excel's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_first_interest_before_the_one_period_epoch_dc_j9k_665() {
+    let acc = |first: f64, freq: f64, basis: f64| {
+        let v = [48920.0, first, 50856.0, 1.07, 152.0, freq, basis].map(n).to_vec();
+        let mut v = v;
+        v.push(calc_func::value::CalcValue::logical(true));
+        dated("ACCRINT", v)
+    };
+    let common = f64::from_bits(0x408a_f72a_1907_f6e6);
+    exact(acc(1.0, 2.0, 4.0), common);
+    exact(acc(2.0, 2.0, 4.0), common);
+    exact(acc(60.0, 2.0, 4.0), common);
+    exact(acc(100.0, 2.0, 4.0), common);
+    exact(acc(59.0, 2.0, 4.0), f64::from_bits(0x408a_fa74_2bc3_234b));
+    exact(acc(2.0, 2.0, 0.0), common);
+    exact(acc(2.0, 2.0, 2.0), common);
+    exact(acc(2.0, 2.0, 3.0), f64::from_bits(0x408a_f1b7_e630_88e8));
+    exact(acc(2.0, 1.0, 4.0), common);
+    exact(acc(2.0, 4.0, 4.0), common);
+    error(acc(0.0, 2.0, 4.0), Num);
+    // The issue stub takes its own period's length: the 30/360 February-August grid has periods of 178
+    // and 182 days (Aug 31 2030 as the first interest date: 10 + 81/178 + 29/180 periods, not 10 + 81/180 + 29/180).
+    let modern = |first: f64, basis: f64| {
+        let mut v = [48920.0, first, 50856.0, 1.07, 152.0, 2.0, basis].map(n).to_vec();
+        v.push(calc_func::value::CalcValue::logical(true));
+        dated("ACCRINT", v)
+    };
+    for first in [47726.0, 47907.0, 48273.0, 47542.0, 46812.0] {
+        exact(modern(first, 4.0), f64::from_bits(0x408a_fa74_2bc3_234b));
+    }
+    exact(modern(47725.0, 0.0), f64::from_bits(0x408a_ecb8_0cc8_7a9d));
+    // act/act on a pre-1900 coupon date is #NUM! (act/360 and the 30/360 bases answer).
+    error(acc(2.0, 2.0, 1.0), Num);
+    // The sweep representative.
+    let rep = [
+        0x40e7_e300_0000_0000_u64,
+        0x4000_0000_0000_0000,
+        0x40e8_d500_0000_0008,
+        0x405a_bfff_ffff_fffc,
+        0x4063_0100_0000_0000,
+        0x4000_0000_0000_0000,
+        0x4010_0000_0000_0080,
+        0x4067_c000_0000_0004,
+    ];
+    exact(dated("ACCRINT", rep.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(0x40f5_1234_bc71_c719));
+}
+
 /// Excel 20527 shares AMOR's argument admission, but fractional periods have
 /// yielded different words for repeated identical AMORDEGRC calls.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

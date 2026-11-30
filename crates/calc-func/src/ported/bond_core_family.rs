@@ -951,7 +951,12 @@ fn change_month_flag(s: i64, months: i64, last_day: bool) -> Option<i64> {
     } else {
         d.min(dim(ty, tm))
     };
-    excel_serial_from_ymd(WorkbookDateSystem::System1900, ty, tm, td).map(|v| v as i64)
+    // Excel 16.0.20625 (fc5, dc-j9k.665): a coupon date before 1900 (one period before a first interest
+    // date of serial 1..182) still counts; serial 0 itself is refused by the caller's own checks.
+    match excel_serial_from_ymd(WorkbookDateSystem::System1900, ty, tm, td) {
+        Some(v) => Some(v as i64),
+        None => Some(crate::ported::coupon_family::excel_serial_from_ymd_unbounded_1900(ty, tm, td)),
+    }
 }
 /// F# `dateDiff360Us` (US 30/360) with the `ModifyStartDate`/`ModifyBothDates` modes.
 fn diff360_us(s: i64, e: i64, modify_both: bool) -> Result<f64, BondCoreEvalError> {
@@ -1114,6 +1119,12 @@ pub fn accrint_kernel(
     let end_flag = is_month_end(first);
     let pcd =
         change_month_flag(first, -num_months, end_flag).ok_or(derr(WorksheetErrorCode::Num))?;
+    // Excel 16.0.20625 (fc5, dc-j9k.665): a first interest date of serial 0, or a coupon date before
+    // 1900 that the act/act basis or calc_method FALSE must read as a serial, is #NUM!; the other
+    // bases count the calendar and answer.
+    if first == 0 || (pcd < 0 && (matches!(basis_, DayCountBasis::ActualActual) || !from_issue)) {
+        return Err(derr(WorksheetErrorCode::Num));
+    }
     let canonical = coup_days_accr(pcd, first, num_months, end_flag, fc, basis_)?;
     // W109 G6-02 publication identification (build 20228/CV2 NoCache): the
     // coupon and accrual fraction are both stored binary64 values, but their
@@ -1198,12 +1209,16 @@ pub fn accrint_kernel(
             if ov_start == p_start && ov_end == p_end && !is_last {
                 terms.push(1.0);
             } else {
-                let denom = if matches!(basis_, DayCountBasis::ActualActual)
-                    && ov_start == issue
-                    && issue > p_start
-                    && !is_last
-                {
-                    act(p_start, p_end)
+                // Excel 16.0.20625 (fc5, dc-j9k.665): the issue stub takes its own period's length on
+                // every basis, as the settlement-before-first branch does (a 30/360 February-August
+                // grid has periods of 178 and 182 days, not 180).
+                let denom = if ov_start == issue && issue > p_start && !is_last {
+                    match basis_ {
+                        DayCountBasis::ActualActual => act(p_start, p_end),
+                        DayCountBasis::Actual365 => 365.0 / fc,
+                        DayCountBasis::Us30_360 | DayCountBasis::Actual360 => diff360_us(p_start, p_end, true)?,
+                        DayCountBasis::European30_360 => days_between_denum(p_start, p_end, basis_)?,
+                    }
                 } else {
                     canonical
                 };
