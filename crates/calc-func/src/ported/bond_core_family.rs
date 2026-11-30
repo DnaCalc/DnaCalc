@@ -958,6 +958,16 @@ fn change_month_flag(s: i64, months: i64, last_day: bool) -> Option<i64> {
         None => Some(crate::ported::coupon_family::excel_serial_from_ymd_unbounded_1900(ty, tm, td)),
     }
 }
+/// A coupon-grid step ACCRINT's walks take: Excel 16.0.20625 (fc6, dc-j9k.694-697) answers #NUM! when the grid
+/// leaves the date range (below serial 0, or past 9999-12-31 = 2958465) while it is stepped toward the issue
+/// or the settlement date.
+fn step_in_range(front: i64, months: i64, last_day: bool) -> Result<i64, BondCoreEvalError> {
+    let next = change_month_flag(front, months, last_day).ok_or(derr(WorksheetErrorCode::Num))?;
+    if !(0..=2_958_465).contains(&next) {
+        return Err(derr(WorksheetErrorCode::Num));
+    }
+    Ok(next)
+}
 /// F# `dateDiff360Us` (US 30/360) with the `ModifyStartDate`/`ModifyBothDates` modes.
 fn diff360_us(s: i64, e: i64, modify_both: bool) -> Result<f64, BondCoreEvalError> {
     let (sy, sm, mut sd) = ymd_from_excel_serial(WorkbookDateSystem::System1900, s as f64)
@@ -1066,10 +1076,10 @@ fn issue_period_grid(
 ) -> Result<(i64, i64), BondCoreEvalError> {
     let mut b1 = first;
     while b1 > issue {
-        b1 = change_month_flag(b1, -num_months, last_day).ok_or(derr(WorksheetErrorCode::Num))?;
+        b1 = step_in_range(b1, -num_months, last_day)?;
     }
     while b1 < issue {
-        b1 = change_month_flag(b1, num_months, last_day).ok_or(derr(WorksheetErrorCode::Num))?;
+        b1 = step_in_range(b1, num_months, last_day)?;
     }
     let b0 = change_month_flag(b1, -num_months, last_day).ok_or(derr(WorksheetErrorCode::Num))?;
     Ok((b0, b1))
@@ -1164,8 +1174,7 @@ pub fn accrint_kernel(
         let mut front = pcd;
         while front > issue {
             let ncd_i = front;
-            let pcd_i = change_month_flag(front, -num_months, end_flag)
-                .ok_or(derr(WorksheetErrorCode::Num))?;
+            let pcd_i = step_in_range(front, -num_months, end_flag)?;
             front = pcd_i;
             if issue <= pcd_i {
                 a += 1.0;
@@ -1195,13 +1204,11 @@ pub fn accrint_kernel(
     // fractional even when settlement lands exactly on the period-end coupon date).
     let mut p_start = first;
     while p_start > issue {
-        p_start = change_month_flag(p_start, -num_months, end_flag)
-            .ok_or(derr(WorksheetErrorCode::Num))?;
+        p_start = step_in_range(p_start, -num_months, end_flag)?;
     }
     let mut terms: Vec<f64> = Vec::new();
     while p_start < settlement {
-        let p_end = change_month_flag(p_start, num_months, end_flag)
-            .ok_or(derr(WorksheetErrorCode::Num))?;
+        let p_end = step_in_range(p_start, num_months, end_flag)?;
         let ov_start = issue.max(p_start);
         let ov_end = settlement.min(p_end);
         if ov_end > ov_start {

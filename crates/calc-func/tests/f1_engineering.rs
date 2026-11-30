@@ -2922,3 +2922,57 @@ fn convert_matches_excel_20625_unit_tables() {
     }
     assert!(mismatches.is_empty(), "{} of {} differ:\n{}", mismatches.len(), rows.len(), mismatches.join("\n"));
 }
+
+/// dc-j9k.693/692/643 (Excel 16.0.20625, clock in 2026): complex coefficients the decimal grammar refuses read as
+/// VALUE reads them: month/day dates of the clock's year, times, percentages, currency, a whole and a fraction.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_coefficients_read_as_value_reads_them() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    use f1_support::{call_in, error, exact, t};
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::CurrentExcelHost)),
+        now: Some(46_357.5),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    let real = |text: &str| call_in(&env, None, None, "IMREAL", vec![t(text)]);
+    for (text, expected) in [
+        ("5/4", 46146.0_f64),
+        ("2/4 ", 46057.0),
+        ("5 /4", 46146.0),
+        ("5/ 4", 46146.0),
+        ("Apr 5", 46117.0),
+        ("jan 5", 46027.0),
+        ("1/2/3", 36925.0),
+        ("-1/2", -46024.0),
+        ("50%", 0.5),
+        ("1 000", 1000.0),
+        ("R5", 5.0),
+        ("(5)", -5.0),
+        ("1 1/2", 1.5),
+        ("5/4i", 0.0),
+        ("5/4+1i", 46146.0),
+        ("1+5/4i", 1.0),
+        ("2/4-3i", 46057.0),
+        ("1/2/3+1i", 36925.0),
+    ] {
+        let got = match real(text) {
+            Ok(v) => match v.core() {
+                calc_func::value::CoreValue::Number(x) => Some(*x),
+                _ => None,
+            },
+            Err(_) => None,
+        };
+        assert_eq!(got.map(f64::to_bits), Some(f64::to_bits(expected)), "{text:?}: {got:?}");
+    }
+    exact(real("12:30"), f64::from_bits(0x3fe0_aaaa_aaaa_aaab));
+    let text_of = |name: &str, arg: &str| match call_in(&env, None, None, name, vec![t(arg)]).unwrap().core() {
+        calc_func::value::CoreValue::Text(x) => String::from_utf16(x.utf16_code_units()).unwrap(),
+        other => format!("{other:?}"),
+    };
+    assert_eq!(text_of("IMCOS", "5/4"), "-0.656604326206134");
+    assert_eq!(text_of("IMTAN", "4/5"), "106.853080228628");
+    for refused in ["2/4\n", "5/4/2026", "$5", "1,000", "5-Apr", "5-4", "2026-05-04", "5/4%", "5 4", "1/2/2003", "\t5/4"] {
+        error(real(refused), calc_func::value::WorksheetErrorCode::Num);
+    }
+}

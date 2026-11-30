@@ -646,6 +646,52 @@ fn accrint_first_interest_before_the_one_period_epoch_dc_j9k_665() {
     exact(dated("ACCRINT", rep.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(0x40f5_1234_bc71_c719));
 }
 
+/// Excel 16.0.20625 (Touchstone, fc6, dc-j9k.694-697): ACCRINT is #NUM! when the coupon grid, stepped from the
+/// first interest date to the period holding the issue date, leaves the date range (below serial 0, or past
+/// 9999-12-31); a grid date exactly at the edge (Jan 15 1900 = 15) still answers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_coupon_grid_leaving_the_date_range_is_num_dc_j9k_694() {
+    let b = f64::from_bits;
+    let acc = |issue: f64, first: f64, settle: f64, freq: f64, basis: f64, calc: Option<bool>| {
+        let mut v = vec![n(issue), n(first), n(settle), n(0.1), n(1000.0), n(freq), n(basis)];
+        if let Some(c) = calc {
+            v.push(calc_func::value::CalcValue::logical(c));
+        }
+        dated("ACCRINT", v)
+    };
+    // The first interest date 2000-01-15 on a quarterly grid reaches 1900-01-15 (serial 15), then 1899-10-15.
+    for basis in [0.0, 1.0, 2.0] {
+        error(acc(14.0, 36540.0, 59.0, 4.0, basis, None), Num);
+        error(acc(14.0, 36540.0, 45000.0, 4.0, basis, None), Num);
+        error(acc(1.0, 36540.0, 45000.0, 4.0, basis, None), Num);
+    }
+    error(acc(14.0, 36540.0, 59.0, 4.0, 0.0, Some(false)), Num);
+    error(acc(14.0, 36540.0, 45000.0, 4.0, 0.0, Some(false)), Num);
+    exact(acc(15.0, 36540.0, 59.0, 4.0, 0.0, None), b(0x4027_e38e_38e3_8d40));
+    exact(acc(15.0, 36540.0, 59.0, 4.0, 1.0, None), b(0x4055_abd3_7a6f_4dd4));
+    exact(acc(15.0, 36540.0, 45000.0, 4.0, 0.0, None), b(0x40c8_0e55_5555_5555));
+    exact(acc(15.0, 36540.0, 45000.0, 4.0, 0.0, Some(false)), b(0x40a2_4b55_5555_5556));
+    exact(acc(15.0, 36540.0, 59.0, 4.0, 0.0, Some(false)), b(0xc0c3_7587_1c71_c71d));
+    // The upper end: the period holding the settlement date ends past 9999-12-31.
+    error(acc(45351.0, 43009.0, 2958400.0, 4.0, 2.0, Some(true)), Num);
+    error(acc(45351.0, 43009.0, 2958465.0, 4.0, 2.0, Some(true)), Num);
+    exact(acc(45351.0, 43009.0, 2958300.0, 4.0, 2.0, Some(true)), b(0x4128_56c5_c71c_71c7));
+    exact(acc(45351.0, 43009.0, 2958300.0, 4.0, 0.0, Some(true)), b(0x4128_56c5_38e3_8e39));
+    // The four sweep representatives.
+    let rep = |bits: &[u64], logical: Option<bool>| {
+        let mut v: Vec<_> = bits.iter().map(|x| n(b(*x))).collect();
+        if let Some(c) = logical {
+            v.push(calc_func::value::CalcValue::logical(c));
+        }
+        dated("ACCRINT", v)
+    };
+    error(rep(&[0x40e6_24e0_0000_0000, 0x40e5_0020_0000_0004, 0x4146_9240_8000_0000, 0x3fb9_9999_9999_999a, 0x408f_4000_0000_0000, 0x4010_0000_0000_0000, 0x4000_0000_0000_0000], Some(true)), Num);
+    error(rep(&[0x3ff0_0000_0000_0000, 0x4145_ef73_0000_0000, 0x404d_8000_0000_0000, 0x3fe1_5b56_b61c_bcb0, 0x3fe0_0000_0000_0000, 0x4010_0000_0000_0000], None), Num);
+    error(rep(&[0x404e_8000_0000_0000, 0x4144_2751_8000_0000, 0x40fe_30a0_0000_0000, 0x3fdb_51da_68ba_2296, 0x408f_4000_0000_0000, 0x3ff0_0000_0000_0000, 0x4010_0000_0000_0000], None), Num);
+    error(rep(&[0, 0x4116_fcc6_0f91_fbf0, 0x40e6_24e0_0000_0000, 0x3ff0_0000_0000_0000, 0x412d_a5d1_2e9e_3b68, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0xbfe0_0000_0000_0000], None), Num);
+}
+
 /// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.663): NPER with a rate so small that 1 + rate is 1 is
 /// #DIV/0! (the logarithm of the base is 0) before the ratio's sign is looked at; 6 of 40 probed rows
 /// were #NUM! here (a non-positive ratio at rates of 1e-17 and 1e-168).
