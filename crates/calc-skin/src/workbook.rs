@@ -828,7 +828,7 @@ pub enum ModelChange {
         new_text: String,
         extent: Area,
     },
-    /// Cut the selected rectangle to another rectangle of the same size on its worksheet.
+    /// Cut the selected rectangle to another rectangle of the same size in the workbook.
     MoveRange {
         from: Area,
         to: Area,

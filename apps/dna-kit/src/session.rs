@@ -1345,6 +1345,11 @@ impl Session {
         }
     }
 
+    /// Record that a mouse gesture used Alt, so releasing it does not open key tips.
+    pub fn use_alt_for_pointer(self) {
+        self.inner().alt_tap.set(false);
+    }
+
     /// Bare Alt activates the Deck only after release, without swallowing Alt chords.
     pub fn key_released(self, input: &KeyInput) {
         if input.key == "Alt" && self.inner().alt_tap.replace(false) {

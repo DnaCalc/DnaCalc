@@ -469,10 +469,10 @@ fn plan_range_transfer(
 ) -> Result<(GridArea, calc_host::PastePlan, usize), Refusal> {
     let moving = grid_area(from)?;
     let destination = grid_area(to)?;
-    if moving.sheet() != destination.sheet() || moving == destination
+    if moving == destination
         || (moving.row_count(), moving.column_count()) != (destination.row_count(), destination.column_count())
     {
-        return Err(invalid("Choose a different position for the whole range on this worksheet"));
+        return Err(invalid("Choose a different position for the whole range"));
     }
     let host = state.session.host();
     let excel = |reason| Refusal::Excel { reason };
