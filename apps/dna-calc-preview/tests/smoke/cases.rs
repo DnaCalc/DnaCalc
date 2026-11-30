@@ -3504,6 +3504,33 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Point writes the spill operator for the complete dynamic array",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "=SEQUENCE(3)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Drag("[data-cell=A1]", "[data-cell=A2]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1:A2")),
+            Action::Drag("[data-cell=A1]", "[data-cell=A3]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1#")),
+            Action::Wait(Check::Rendered("[data-cell=A3] .dna-formula-reference-bottom", true)),
+            Action::Wait(Check::Absent("[data-cell=A3] [data-reference-edge]")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Wait(Check::Js("pointing holds the spill producer's only revision", "__dnaProbe().stamp.model === 1")),
+            Action::Keys("formula-bar", ")\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=F2]", "6"),
+            Check::Attr("[data-cell=F2]", "data-provenance", "calculated"),
+            Check::Js("the consumer formula is the second workbook edit", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    Case {
         name: "Classic Point mode inserts a cell or a dragged range without moving the edit cell",
         actions: &[
             Action::Click("[data-cell=A1]"),
@@ -7711,7 +7738,8 @@ const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
-const POINT_STRUCTURED_CURRENT_ROW: usize = POINT_MOUSE - 1;
+const POINT_SPILL: usize = POINT_MOUSE - 1;
+const POINT_STRUCTURED_CURRENT_ROW: usize = POINT_SPILL - 1;
 const POINT_STRUCTURED: usize = POINT_STRUCTURED_CURRENT_ROW - 1;
 const REFERENCE_ANCHORS: usize = POINT_STRUCTURED - 1;
 const REFERENCE_CORNER_RESIZE: usize = REFERENCE_ANCHORS - 1;
@@ -8418,6 +8446,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-structured-current-row",
         start: POINT_STRUCTURED_CURRENT_ROW,
+        end: POINT_SPILL,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-spill",
+        start: POINT_SPILL,
         end: POINT_MOUSE,
         core: 1,
         setup: &[],

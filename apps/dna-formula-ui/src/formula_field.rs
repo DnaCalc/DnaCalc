@@ -250,10 +250,18 @@ enum PointShape {
     Columns,
 }
 
-/// Point mode: the grid the field points into, and the cell a first arrow key moves from.
-type PickedCellRange = dyn Fn((u32, u32, u32, u32)) -> Option<String>;
+/// A worksheet-specific spelling for an exact pointed rectangle.
+pub enum PointedCellReference {
+    /// A table name resolves directly in the workbook.
+    Table(String),
+    /// A dynamic array uses the address of its anchor and the current worksheet qualifier.
+    Spill(String),
+}
+
+type PickedCellRange = dyn Fn((u32, u32, u32, u32)) -> Option<PointedCellReference>;
 type PointingSheetNames = dyn Fn() -> Option<(String, Option<String>)>;
 
+/// The worksheet or smaller grid a formula field points into.
 #[derive(Clone)]
 struct PointConfig {
     rows: u32,
@@ -1062,10 +1070,10 @@ impl FormulaAssist {
         }
     }
 
-    /// Let the worksheet owner spell an exact cell range as a structured reference.
+    /// Let the worksheet owner recognize an exact table range or dynamic spill.
     pub fn set_pointing_cell_range(
         self,
-        reference: impl Fn((u32, u32, u32, u32)) -> Option<String> + 'static,
+        reference: impl Fn((u32, u32, u32, u32)) -> Option<PointedCellReference> + 'static,
     ) {
         self.point().update_value(|config| {
             if let Some(config) = config {
@@ -1266,16 +1274,19 @@ impl FormulaAssist {
         }
         let (top, left, bottom, right) = point.bounds();
         let address = crate::display::address;
-        let structured = config.cell_range.as_ref()
+        let special = config.cell_range.as_ref()
             .filter(|_| point.shape == PointShape::Cells)
             .and_then(|reference| reference((top, left, bottom, right)));
-        let qualify = structured.is_none();
-        let reference = structured.unwrap_or_else(|| match point.shape {
-            PointShape::Cells if point.anchor == point.cursor => address(top, left),
-            PointShape::Cells => format!("{}:{}", address(top, left), address(bottom, right)),
-            PointShape::Rows => format!("{top}:{bottom}"),
-            PointShape::Columns => format!("{}:{}", column_letters(left), column_letters(right)),
-        });
+        let (reference, qualify) = match special {
+            Some(PointedCellReference::Table(text)) => (text, false),
+            Some(PointedCellReference::Spill(text)) => (text, true),
+            None => (match point.shape {
+                PointShape::Cells if point.anchor == point.cursor => address(top, left),
+                PointShape::Cells => format!("{}:{}", address(top, left), address(bottom, right)),
+                PointShape::Rows => format!("{top}:{bottom}"),
+                PointShape::Columns => format!("{}:{}", column_letters(left), column_letters(right)),
+            }, true),
+        };
         let span = point.span;
         let units: Vec<u16> = text.encode_utf16().collect();
         let start = span.start.min(units.len());

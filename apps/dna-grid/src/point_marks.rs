@@ -118,7 +118,12 @@ impl ReferenceSpelling {
     }
 }
 
-pub(super) fn draft_marks(session: Session, caret: usize, tables: &[TableInfo]) -> Vec<Mark> {
+pub(super) fn draft_marks(
+    session: Session,
+    caret: usize,
+    tables: &[TableInfo],
+    spills: &[Area],
+) -> Vec<Mark> {
     let Some(draft) = session.edit() else {
         return Vec::new();
     };
@@ -131,7 +136,7 @@ pub(super) fn draft_marks(session: Session, caret: usize, tables: &[TableInfo]) 
         .flat_map(|book| book.sheets)
         .map(|sheet| (sheet.sheet, sheet.name))
         .collect();
-    let references = draft_grid_references(&draft.text, draft.at, &sheets, tables);
+    let references = draft_grid_references(&draft.text, draft.at, &sheets, tables, spills);
     let current = references
         .iter()
         .position(|(span, _)| (span.start..=span.end()).contains(&caret));

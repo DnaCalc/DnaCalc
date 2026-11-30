@@ -19,6 +19,7 @@ use calc_fml::reference::{
 use calc_fml::syntax::parse_formula;
 use calc_func::value::{CellKey, SheetId, fold_workbook_name};
 use calc_skin::{TableInfo, grid::{Area, Key, Sheet}};
+use std::collections::BTreeSet;
 
 struct DraftCatalog<'a> {
     sheets: &'a [(Sheet, String)],
@@ -77,16 +78,24 @@ pub fn draft_grid_references(
     at: Key,
     sheets: &[(Sheet, String)],
     tables: &[TableInfo],
+    spills: &[Area],
 ) -> Vec<(TextSpan, Vec<Area>)> {
     let Some(at) = at.cell().filter(|_| text.trim_start().starts_with('=')) else {
         return Vec::new();
     };
     let anchor = FormulaAnchor::new(at);
     let catalog = DraftCatalog { sheets, tables };
-    bind_references(&parse_formula(text), ReferenceNotation::A1, anchor, &catalog)
+    let formula = parse_formula(text);
+    let spill_suffixes: BTreeSet<_> = formula.tokens().into_iter()
+        .filter(|token| token.kind() == TokenKind::Hash)
+        .map(|token| token.span().start)
+        .collect();
+    bind_references(&formula, ReferenceNotation::A1, anchor, &catalog)
         .into_iter()
         .filter_map(|site| {
             let operand = site.binding.ok()?;
+            let spelled_spill = spill_suffixes.contains(&site.span.end());
+            let span = TextSpan::new(site.span.start, site.span.len + usize::from(spelled_spill));
             let areas: Vec<_> = match operand.sheet {
                 SheetTarget::Span { first, last } => catalog.sheet_span(first, last)?
                     .into_iter()
@@ -106,10 +115,16 @@ pub fn draft_grid_references(
                         first.2 = at.row();
                         last.2 = at.row();
                     }
-                    vec![Area(first, last)]
+                    let area = if spelled_spill && first == last {
+                        spills.iter().copied().find(|spill| spill.0 == first)
+                            .unwrap_or(Area(first, last))
+                    } else {
+                        Area(first, last)
+                    };
+                    vec![area]
                 }
             };
-            (!areas.is_empty()).then_some((site.span, areas))
+            (!areas.is_empty()).then_some((span, areas))
         })
         .collect()
 }

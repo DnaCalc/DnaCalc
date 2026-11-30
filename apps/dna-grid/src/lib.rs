@@ -8,12 +8,15 @@
 use calc_skin::grid::{Area, Direction, Key, Sheet};
 use calc_skin::metrics::{self, GridMetrics, SheetBands};
 use calc_skin::{
-    Batch, BorderSide, BorderStroke, CellBorder, CellFormatting, Change, FillDirection, FreezeBand, Interest,
+    Batch, BorderSide, BorderStroke, CellBorder, CellFormatting, CellWindow, Change, FillDirection,
+    FreezeBand, Interest,
     InventoryItem, InventoryKind, ModelChange, Operation, Provenance, RawValue, Refusal, Selection,
-    SheetBoundary, SourceRef, Stamp, TableInfo, Target, UnderlineStyle, WorkbookId, WorksheetGeometry,
+    SheetBoundary, SourceRef, SpillExtent, Stamp, TableInfo, Target, UnderlineStyle, WorkbookId, WorksheetGeometry,
     address, query,
 };
-use dna_formula_ui::formula_field::{FormulaAssist, PointBand, PointClick, TextBinding, caret_at_pointer};
+use dna_formula_ui::formula_field::{
+    FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding, caret_at_pointer,
+};
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
@@ -1328,7 +1331,13 @@ fn table_inventory(session: Session) -> Memo<Vec<TableInfo>> {
     })
 }
 
-fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, tables: Memo<Vec<TableInfo>>) {
+#[derive(Clone, Copy)]
+struct PointReferences {
+    tables: Memo<Vec<TableInfo>>,
+    spills: Memo<Vec<Area>>,
+}
+
+fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, references: PointReferences) {
     let bridge = session.local::<dna_kit::formula_bar::FormulaBar>();
     assist.enable_worksheet_pointing_while(
         move || {
@@ -1348,19 +1357,24 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, tables: Me
     );
     let use_table_names = preferences::table_names(session);
     assist.set_pointing_cell_range(move |(top, left, bottom, right)| {
-        if !use_table_names.enabled() || bridge.point_span().is_some() {
+        if bridge.point_span().is_some() {
             return None;
         }
         let at = session.edit()?.at;
         let Sheet(slot, generation) = bridge.point_sheet().unwrap_or(Sheet(at.0, at.1));
         let area = Area(Key(slot, generation, top, left), Key(slot, generation, bottom, right));
-        tables.with_untracked(|tables| dna_formula_ui::editor::pointed_table_reference(at, area, tables))
+        if references.spills.with_untracked(|spills| spills.contains(&area)) {
+            return Some(PointedCellReference::Spill(format!("{}#", address::address(top, left))));
+        }
+        use_table_names.enabled().then(|| references.tables.with_untracked(|tables| {
+            dna_formula_ui::editor::pointed_table_reference(at, area, tables)
+        })).flatten().map(PointedCellReference::Table)
     });
 }
 
 fn formula_bar_pointing(
     session: Session,
-    tables: Memo<Vec<TableInfo>>,
+    references: PointReferences,
     mounted_editor: RwSignal<Option<FormulaAssist>, LocalStorage>,
     point_viewport: StoredValue<Option<PointViewport>, LocalStorage>,
 ) -> FormulaAssist {
@@ -1370,7 +1384,7 @@ fn formula_bar_pointing(
     });
     let mut assist = FormulaAssist::new(text);
     assist.field = bridge.field;
-    enable_worksheet_pointing(session, assist, tables);
+    enable_worksheet_pointing(session, assist, references);
     assist.set_pointing_sheet_names(move || {
         let sheets = session.summary()?.sheets;
         if let Some(span) = bridge.point_sheet_extent(&sheets) {
@@ -1460,7 +1474,7 @@ impl PointFields {
 #[component]
 fn InlineCellEditor(
     session: Session,
-    tables: Memo<Vec<TableInfo>>,
+    references: PointReferences,
     mounted_editor: RwSignal<Option<FormulaAssist>, LocalStorage>,
 ) -> impl IntoView {
     let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
@@ -1469,7 +1483,7 @@ fn InlineCellEditor(
     let assist = FormulaAssist::new(text);
     assist.use_part_keymap();
     assist.record_bound_edits();
-    enable_worksheet_pointing(session, assist, tables);
+    enable_worksheet_pointing(session, assist, references);
     if let Some(draft) = untrack(|| session.edit()) {
         let at = draft.initial_caret.map_or(draft.text.encode_utf16().count(), |at| at as usize);
         assist.caret.set(at);
@@ -1720,6 +1734,17 @@ fn autofit_divider(session: Session, rows: bool, index: u32) -> impl IntoView {
     }
 }
 
+#[derive(PartialEq)]
+struct VisibleWorksheet {
+    area: Area,
+    geometry: Option<WorksheetGeometry>,
+    frozen_rows: u32,
+    frozen_columns: u32,
+    row_bands: Vec<(u32, u32)>,
+    column_bands: Vec<(u32, u32)>,
+    window: CellWindow,
+}
+
 fn worksheet(
     session: Session,
     editable: bool,
@@ -1740,6 +1765,38 @@ fn worksheet(
     });
     let point_geometry = editable.then(|| session.following::<query::Geometry>());
     let cells = session.following::<query::Cells>();
+    let worksheet_window = Memo::new(move |_| {
+        let reference_sheet = point_sheet();
+        let read = point_geometry.map(|watch| watch.at(reference_sheet.map(|sheet| query::Geometry { sheet })));
+        let geometry = if reference_sheet.is_some() {
+            read.unwrap_or(Live::Idle)
+        } else {
+            session.worksheet_geometry()
+        };
+        let Some(area @ Area(first, last)) = page.get() else {
+            cells.at(None);
+            return None;
+        };
+        let geometry = match geometry { Live::Ready(answer) => Some(answer.body), _ => None };
+        let (frozen_rows, frozen_columns) = geometry.as_ref().map_or((0, 0), |g| {
+            (g.frozen_rows.min(PAGE_ROWS), g.frozen_columns.min(PAGE_COLUMNS))
+        });
+        let row_bands = visible_bands(first.2, last.2, frozen_rows);
+        let column_bands = visible_bands(first.3, last.3, frozen_columns);
+        let mut areas = Vec::new();
+        for &(top, bottom) in &row_bands {
+            for &(left, right) in &column_bands {
+                areas.push(Area(Key(first.0, first.1, top, left), Key(first.0, first.1, bottom, right)));
+            }
+        }
+        let interest = match areas.as_slice() {
+            [only] => Interest::Area(*only),
+            _ => Interest::Areas(areas),
+        };
+        let Live::Ready(window) = cells.at(Some(query::Cells { interest })) else { return None; };
+        Some(VisibleWorksheet { area, geometry, frozen_rows, frozen_columns, row_bands,
+            column_bands, window: window.body })
+    });
     let worksheet_objects = editable.then(|| session.following::<query::Objects>());
     let chart_scroll = RwSignal::new((0, 0));
     let selected = Memo::new(move |_| selected_areas(session));
@@ -1761,13 +1818,21 @@ fn worksheet(
     });
     let mounted_editor = RwSignal::<Option<FormulaAssist>, LocalStorage>::new_local(None);
     let point_viewport = StoredValue::new_local(None);
-    let point_tables = editable.then(|| table_inventory(session));
+    let point_references = editable.then(|| PointReferences {
+        tables: table_inventory(session),
+        spills: Memo::new(move |_| worksheet_window.with(|view| {
+            view.iter().flat_map(|view| &view.window.cells).filter_map(|cell| match cell.spill {
+                Some(SpillExtent::Filled(area)) => Some(area),
+                _ => None,
+            }).collect()
+        })),
+    });
     let point_fields = PointFields {
         cell: mounted_editor,
-        bar: point_tables.map(|tables| formula_bar_pointing(session, tables, mounted_editor, point_viewport)),
+        bar: point_references.map(|references| formula_bar_pointing(session, references, mounted_editor, point_viewport)),
     };
     let point_marks = Memo::new(move |_| {
-        let (Some(bridge), Some(tables)) = (bridge, point_tables) else {
+        let (Some(bridge), Some(references)) = (bridge, point_references) else {
             return Vec::new();
         };
         let caret = mounted_editor.get().map_or_else(|| {
@@ -1780,7 +1845,9 @@ fn worksheet(
                 at
             }
         }, |editor| editor.caret.get());
-        tables.with(|tables| point_marks::draft_marks(session, caret, tables))
+        references.tables.with(|tables| references.spills.with(|spills| {
+            point_marks::draft_marks(session, caret, tables, spills)
+        }))
     });
     if let Some(bridge) = bridge {
         Effect::new(move |_| {
@@ -1900,41 +1967,14 @@ fn worksheet(
             }
         >
             <div class="dna-sheet-content" node_ref=content>
-            {move || {
-                let area = page.get();
+            {move || worksheet_window.with(|shown| {
+                let Some(VisibleWorksheet { area: Area(first, last), geometry, frozen_rows,
+                    frozen_columns, row_bands, column_bands, window }) = shown else {
+                    return view! { <p class="dna-sheet-loading">"Loading worksheet…"</p> }.into_any();
+                };
+                let (first, last) = (*first, *last);
+                let (frozen_rows, frozen_columns) = (*frozen_rows, *frozen_columns);
                 let reference_sheet = point_sheet();
-                let geometry = point_geometry.map(|watch| {
-                    watch.at(reference_sheet.map(|sheet| query::Geometry { sheet }))
-                });
-                let geometry = if reference_sheet.is_some() {
-                    geometry.unwrap_or(Live::Idle)
-                } else {
-                    session.worksheet_geometry()
-                };
-                let Some(Area(first, last)) = area else {
-                    cells.at(None);
-                    return view! { <p class="dna-sheet-loading">"Loading worksheet…"</p> }.into_any();
-                };
-                let geometry = match geometry { Live::Ready(answer) => Some(answer.body), _ => None };
-                // Keep the visible part of each frozen strip when the active cell moves to another page.
-                let (frozen_rows, frozen_columns) = geometry.as_ref().map_or((0, 0), |g| {
-                    (g.frozen_rows.min(PAGE_ROWS), g.frozen_columns.min(PAGE_COLUMNS))
-                });
-                let row_bands = visible_bands(first.2, last.2, frozen_rows);
-                let column_bands = visible_bands(first.3, last.3, frozen_columns);
-                let mut areas = Vec::new();
-                for &(top, bottom) in &row_bands {
-                    for &(left, right) in &column_bands {
-                        areas.push(Area(Key(first.0, first.1, top, left), Key(first.0, first.1, bottom, right)));
-                    }
-                }
-                let interest = match areas.as_slice() {
-                    [only] => Interest::Area(*only),
-                    _ => Interest::Areas(areas),
-                };
-                let Live::Ready(window) = cells.at(Some(query::Cells { interest })) else {
-                    return view! { <p class="dna-sheet-loading">"Loading worksheet…"</p> }.into_any();
-                };
                 if editable && reference_sheet.is_none() {
                     paging::restore(session, Area(first, last));
                 }
@@ -1954,7 +1994,6 @@ fn worksheet(
                         }
                     });
                 }
-                let window = window.body;
                 let hide_gridlines = geometry.as_ref().is_some_and(|g| g.show_grid_lines == Some(false));
                 let show_formulas = geometry.as_ref().is_some_and(|g| g.show_formulas);
                 let layout = geometry.as_ref().map(|g| worksheet_metrics(g).scaled(worksheet_display_zoom(g.zoom)))
@@ -1962,7 +2001,7 @@ fn worksheet(
                 let column_scale = column_display_scale(show_formulas);
                 let column_width = |column| layout.width(column) * column_scale;
                 let cells: BTreeMap<_, _> = window.cells.iter().map(|cell| (cell.at, cell)).collect();
-                let columns: Vec<_> = column_bands.into_iter().flat_map(|(a, b)| a..=b)
+                let columns: Vec<_> = column_bands.iter().copied().flat_map(|(a, b)| a..=b)
                     .filter(|&column| layout.width(column) > 0.).collect();
                 let paned = frozen_rows > 0 || frozen_columns > 0;
                 let pane_row_edge = (frozen_rows > 0)
@@ -2246,8 +2285,8 @@ fn worksheet(
                                             class:dna-move-start=key.3 == first.3
                                             class:dna-move-end=key.3 == last.3></span>
                                     })}
-                                {move || point_tables.filter(|_| inline_edit.get() == Some(key)).map(|tables| {
-                                    view! { <InlineCellEditor session=session tables=tables mounted_editor=mounted_editor/> }.into_any()
+                                {move || point_references.filter(|_| inline_edit.get() == Some(key)).map(|references| {
+                                    view! { <InlineCellEditor session=session references=references mounted_editor=mounted_editor/> }.into_any()
                                 })}
                             </td>
                         }
@@ -2314,7 +2353,7 @@ fn worksheet(
                         }
                     }}
                 }.into_any()
-            }}
+            })}
             {editable.then(|| trace::layer(session, content, page))}
             </div>
             {editable.then(|| axis_resize::tooltip(session))}
