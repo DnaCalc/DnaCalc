@@ -2524,11 +2524,7 @@ pub(super) fn render_axes(
                 } else if let Some(total) = totals.get(&(usize::MAX, entry.path.clone(), m)) {
                     let error = common_error.or_else(|| {
                         if crossed_row_values
-                            && propagates_source_error(
-                                m,
-                                &table.data_fields[m].subtotal,
-                                false,
-                            )
+                            && propagates_source_error(m, &table.data_fields[m].subtotal, false)
                         {
                             total.source_error()
                         } else {

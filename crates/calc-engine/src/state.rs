@@ -1111,7 +1111,12 @@ impl EngineState {
         }
         if self.pending.len() == self.by_anchor.len() {
             // Every live node is already a root. There are no more readers to discover.
-            let mut cells: Vec<_> = self.by_anchor.keys().chain(&self.retired).copied().collect();
+            let mut cells: Vec<_> = self
+                .by_anchor
+                .keys()
+                .chain(&self.retired)
+                .copied()
+                .collect();
             if !self.retired.is_empty() {
                 cells.sort();
             }

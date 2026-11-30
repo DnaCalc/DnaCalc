@@ -861,7 +861,9 @@ fn structural_moves(
                 | SheetEdit::Move { sheet, .. }
                 | SheetEdit::SetVisibility { sheet, .. },
             ) => require_sheet(inputs, operation, *sheet)?,
-            WorkbookOp::EditSheet(SheetEdit::Insert { .. } | SheetEdit::InsertChartSheet { .. })
+            WorkbookOp::EditSheet(
+                SheetEdit::Insert { .. } | SheetEdit::InsertChartSheet { .. },
+            )
             | WorkbookOp::EditSkinLayout(_)
             | WorkbookOp::EditView(_) => {}
         }

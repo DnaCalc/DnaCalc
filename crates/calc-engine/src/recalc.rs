@@ -2813,7 +2813,9 @@ pub fn publish_ready(
     candidates.sort_by_key(|node| work.reference_rank.get(node).copied().unwrap_or(usize::MAX));
     let empty = Progress::new(0);
     let mut changes = Vec::new();
-    let mut differences = state.observe_result_differences.then(ResultDifferences::default);
+    let mut differences = state
+        .observe_result_differences
+        .then(ResultDifferences::default);
     let mut spill_differences = crate::result::SpillDifferences::default();
     let mut spill_changes = Vec::new();
     let mut installed = Vec::new();
@@ -3060,7 +3062,9 @@ pub fn finish(
     // Each change is of a distinct cell: a published node's anchor, or a retired anchor whose
     // published result no live node there replaced. They are sorted by cell at the end.
     let mut changes: Vec<(CellKey, ValueChange)> = Vec::with_capacity(work.progress.scheduled());
-    let mut differences = state.observe_result_differences.then(ResultDifferences::default);
+    let mut differences = state
+        .observe_result_differences
+        .then(ResultDifferences::default);
     let mut spill_differences = crate::result::SpillDifferences::default();
     let mut spill_changes = Vec::new();
     let mut installed = Vec::new();
@@ -5281,6 +5285,18 @@ fn stage(
         for area in before.iter().chain(after.iter()) {
             state.index.dependents_of_area(inputs, *area, &mut readers);
         }
+        // A formula blocked by this anchor's footprint (its extent is not filed in the index
+        // until it publishes) is evaluated again when the footprint changes: dc-wlu0u.
+        for (blocked_at, extent) in &work.blocked_spills {
+            if before
+                .iter()
+                .chain(after.iter())
+                .any(|area| area.intersection(*extent).is_some())
+                && let Some(blocked) = state.node_at(*blocked_at)
+            {
+                readers.insert(blocked);
+            }
+        }
         readers.remove(&node);
         let outside: BTreeSet<_> = readers
             .iter()
@@ -5342,8 +5358,7 @@ pub(crate) struct Observed<'l, 'o> {
 
 impl ReferenceReader for Observed<'_, '_> {
     fn can_reuse_reads(&self) -> bool {
-        self.cells.can_reuse_reads()
-            && (self.silent || self.observer.borrow().can_reuse_reads())
+        self.cells.can_reuse_reads() && (self.silent || self.observer.borrow().can_reuse_reads())
     }
 
     fn pending_producer(&self, at: CellKey) -> bool {
@@ -5784,7 +5799,8 @@ fn evaluate_with(
     // P14/P15 decide the remaining session certificates; no FreshFor claim is attached here.
     if shared.iterates.is_some() || matches!(state.bindings.get(&node), Some(Binding::DataTable(_)))
     {
-        done.result.retain_uncertified_rtd_reads(local.effects.external_inputs());
+        done.result
+            .retain_uncertified_rtd_reads(local.effects.external_inputs());
         return Ok(Attempt::Done(done));
     }
     let at = live_anchor(state, node);

@@ -567,11 +567,17 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
             ExternalBookRef::File(file) => definitions.external_book_named(file)?,
         };
         let book = definitions.external_book(number)?;
-        let upper = |text: &str| text.chars().flat_map(char::to_uppercase).collect::<String>();
+        let upper = |text: &str| {
+            text.chars()
+                .flat_map(char::to_uppercase)
+                .collect::<String>()
+        };
         let wanted = upper(name);
         let index = sheet.and_then(|sheet| {
             let sheet = upper(sheet);
-            book.sheets.iter().position(|held| upper(&held.name) == sheet)
+            book.sheets
+                .iter()
+                .position(|held| upper(&held.name) == sheet)
         });
         let find = |local: Option<usize>| {
             book.defined_names
@@ -1069,9 +1075,13 @@ impl<'a> WorkbookReader<'a> {
         if let Some(evidence) = self.iterative
             && let Some(reader) = self.view.caller.and_then(|id| self.view.state.node(id))
         {
-            evidence.borrow_mut().record(crate::contract::IterationRead {
-                reader: reader.anchor(), source, kind,
-            });
+            evidence
+                .borrow_mut()
+                .record(crate::contract::IterationRead {
+                    reader: reader.anchor(),
+                    source,
+                    kind,
+                });
         }
     }
 
@@ -1418,7 +1428,10 @@ impl<'a> WorkbookReader<'a> {
                     return Err(Unread::Kept);
                 }
                 if result.calculated().is_some()
-                    && self.view.iterates.is_some_and(|iterates| iterates.contains_key(&node))
+                    && self
+                        .view
+                        .iterates
+                        .is_some_and(|iterates| iterates.contains_key(&node))
                 {
                     self.iterative_read(at, crate::contract::IterationReadKind::CurrentPass);
                 }
@@ -2604,7 +2617,9 @@ fn without_file_prefixes(text: &str) -> String {
             quoted = !quoted;
         } else if !quoted
             && let Some(p) = prefixes.iter().find(|p| {
-                rest.len() >= p.len() && rest.is_char_boundary(p.len()) && rest[..p.len()].eq_ignore_ascii_case(p)
+                rest.len() >= p.len()
+                    && rest.is_char_boundary(p.len())
+                    && rest[..p.len()].eq_ignore_ascii_case(p)
             })
         {
             rest = &rest[p.len()..];

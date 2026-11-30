@@ -494,7 +494,9 @@ pub(super) fn field_groups(
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
         ];
         let month = |group: &Group| match &group.key {
-            PivotItem::Text(label) => MONTHS.iter().position(|name| label.eq_ignore_ascii_case(name)),
+            PivotItem::Text(label) => MONTHS
+                .iter()
+                .position(|name| label.eq_ignore_ascii_case(name)),
             _ => None,
         };
         if groups.iter().all(|group| month(group).is_some()) {
