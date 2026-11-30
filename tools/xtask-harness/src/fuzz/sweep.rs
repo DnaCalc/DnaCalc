@@ -239,6 +239,7 @@ fn is_transient_infra_error(error: &str) -> bool {
         || lower == "sweep paused"
         || lower.contains("broken pipe")
         || lower.contains("connection refused")
+        || lower.contains("touchstone connect failed")
 }
 
 fn sanitize_reason(attempts: u64, error: &str) -> String {
@@ -1427,6 +1428,24 @@ mod tests {
         }
         let (count, _, _) = persistent_failures(&run).unwrap();
         assert_eq!(count, 0, "isolation-stalled must not burn persistent_failures");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn sweep_treats_missing_broker_socket_as_transient_infra_error() {
+        // dc-f3iqw: T1 FindingConnect trace; a missing broker socket is infrastructure, not the function's fault.
+        let msg = "touchstone connect failed: No such file or directory (os error 2)";
+        assert!(is_transient_infra_error(msg));
+        let tmp = std::env::temp_dir().join(format!("dnacalc-fuzz-connect-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let run = tmp.join("00000001");
+        for attempt in 1..=3u64 {
+            let dir = run.join(format!("{attempt:08}"));
+            fs::create_dir_all(&dir).unwrap();
+            write_json(&dir.join("interrupted.json"), &json!({"error": msg})).unwrap();
+        }
+        let (count, _, _) = persistent_failures(&run).unwrap();
+        assert_eq!(count, 0);
         let _ = fs::remove_dir_all(&tmp);
     }
 
