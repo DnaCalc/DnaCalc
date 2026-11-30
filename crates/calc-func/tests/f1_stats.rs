@@ -8762,3 +8762,28 @@ fn gamma_dist_overflowing_scaled_coordinate_is_num() {
         error(call("GAMMA.DIST", vec![n(100.0), n(8.6e307), n(1e-300), b(cumulative)]), Div0);
     }
 }
+
+/// dc-j9k.684 (Excel 16.0.20625): inside the last interval of a two- or three-point ascending timeline the
+/// confidence interval is zero, as for four or more points; the interval's ends (within 0.001) and earlier intervals are #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_confint_is_zero_inside_the_last_interval_of_short_histories() {
+    let b = f64::from_bits;
+    let confint = |t: f64, y: &[f64], x: &[f64]| call("FORECAST.ETS.CONFINT", vec![n(t), col(y), col(x)]);
+    // The sweep representative: two points, irregular step, target inside.
+    let y = [b(0x4075_9559_57c8_34a8), b(0x4078_0f8e_1616_cd7c)];
+    let x = [b(0xc057_b8d6_f9e9_c7b0), b(0x4078_754c_fd22_5dd0)];
+    exact(confint(b(0x4049_f0a6_5acc_849a), &y, &x), 0.0);
+    error(confint(-100.0, &y, &x), Num);
+    for (ys, xs) in [(vec![1.0, 3.0], vec![1.0, 2.0]), (vec![1.0, 3.0, 2.0], vec![1.0, 2.0, 3.0])] {
+        let k = xs.len();
+        let (a, c) = (xs[k - 2], xs[k - 1]);
+        for fraction in [0.25, 0.5, 0.9] {
+            exact(confint(a + fraction * (c - a), &ys, &xs), 0.0);
+        }
+        error(confint(c, &ys, &xs), Num);
+        error(confint(a, &ys, &xs), Num);
+        error(confint(xs[0] - 0.5, &ys, &xs), Num);
+    }
+    error(confint(1.5, &[1.0, 3.0, 2.0], &[1.0, 2.0, 3.0]), Num);
+}

@@ -1775,10 +1775,11 @@ pub(super) fn evaluate(
         // On directly observed, ascending timelines Excel returns zero inside
         // the last historical interval. Points near either endpoint snap to
         // the endpoint and return NUM, so keep to the independently measured
-        // interior until the exact snapping boundary is identified.
+        // interior until the exact snapping boundary is identified. Two to twenty observations
+        // (Excel 16.0.20625, fc6, dc-j9k.684: 2- and 3-point histories answer zero as 4-point ones do).
         let fraction = (target - (series.last - series.step)) / series.step;
         if series.ordered && series.directly_observed
-            && (4..=20).contains(&series.values.len()) && season <= 1.0
+            && (2..=20).contains(&series.values.len()) && season <= 1.0
             && (1.0 / 128.0..=127.0 / 128.0).contains(&fraction)
         {
             return site.number(0.0);
