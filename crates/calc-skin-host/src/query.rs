@@ -669,6 +669,11 @@ fn project_window(
     } else {
         0
     };
+    let links: Vec<_> = host.model().definitions().all_review_links()
+        .flat_map(|(_, links)| links)
+        .filter(|link| areas.iter().any(|area| area.intersection(link.area).is_some()))
+        .collect();
+    let mut link_bytes = (budget.bytes / 4).min(1024 * 1024) as usize;
     let cells = page
         .cells()
         .iter()
@@ -697,8 +702,28 @@ fn project_window(
                     pivot_bytes -= bytes;
                     true
                 });
-            (visible || pivot_reference.is_some()).then(|| {
+            let hyperlink = (link_bytes > 0)
+                .then(|| links.iter().find(|link| link.area.contains(at)))
+                .flatten()
+                .and_then(|link| {
+                    let target = match (&link.target, &link.location) {
+                        (Some(address), location) => calc_skin::HyperlinkTarget::External {
+                            address: address.clone(), location: location.clone(),
+                        },
+                        (None, Some(location)) => calc_skin::HyperlinkTarget::Internal(location.clone()),
+                        (None, None) => return None,
+                    };
+                    let hyperlink = calc_skin::CellHyperlink { target, tooltip: link.tooltip.clone() };
+                    let bytes = hyperlink.retained_bytes();
+                    if bytes > link_bytes.min(calc_skin::tiles::MAX_TILE_BYTES / 8) {
+                        return None;
+                    }
+                    link_bytes -= bytes;
+                    Some(hyperlink)
+                });
+            (visible || pivot_reference.is_some() || hyperlink.is_some()).then(|| {
                 let mut cell = show_cell(state, projected);
+                cell.hyperlink = hyperlink;
                 cell.conditional_fill = fill;
                 cell.pivot_reference = pivot_reference;
                 cell
@@ -951,6 +976,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         font_effects: crate::cell_format::font_effects(host, style),
         conditional_fill: None,
         pivot_reference: None,
+        hyperlink: None,
     }
 }
 

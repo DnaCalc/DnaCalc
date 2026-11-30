@@ -15,6 +15,8 @@ use std::sync::Arc;
 pub const OPEN: &str = "classic.paste-special";
 pub const SELECT_VALUES: &str = "classic.select-paste-special-values";
 pub const LINK: &str = "classic.paste-link";
+pub const FORMAT_PAINTER: &str = "classic.format-painter";
+pub const PAINT_FORMATS: &str = "classic.paint-formats";
 
 const PART: FieldId = "paste.part";
 const ARITHMETIC: FieldId = "paste.operation";
@@ -25,6 +27,13 @@ const LINK_REQUESTED: FieldId = "paste.link-requested";
 const COPY: FieldId = "paste.copy";
 const PASTE_ALL: PasteContents = PasteContents::Special {
     part: PastePart::All,
+    transpose: false,
+    skip_blanks: false,
+    arithmetic: None,
+};
+
+const PASTE_FORMATS: PasteContents = PasteContents::Special {
+    part: PastePart::Formats,
     transpose: false,
     skip_blanks: false,
     arithmetic: None,
@@ -49,6 +58,7 @@ struct CopySource {
     workbook: WorkbookId,
     id: u64,
     areas: Arc<[Area]>,
+    formats_only: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,6 +69,13 @@ struct CutSource {
     area: Area,
 }
 
+#[derive(Clone, Copy)]
+struct Painter {
+    workbook: WorkbookId,
+    copy: u64,
+    locked: bool,
+}
+
 #[derive(Default)]
 struct ClipboardState {
     sequence: u64,
@@ -67,6 +84,7 @@ struct ClipboardState {
     copied: Option<CopySource>,
     outline: Option<CopySource>,
     cut: Option<CutSource>,
+    painter: Option<Painter>,
 }
 
 impl Clipboard {
@@ -79,13 +97,20 @@ impl Clipboard {
         self.0.with(|state| state.cut.filter(|cut| cut.workbook == workbook))
     }
 
+    fn painter_for(self, workbook: WorkbookId) -> Option<Painter> {
+        self.0.with(|state| state.painter.filter(|painter| painter.workbook == workbook))
+    }
+
     fn copy_for(self, workbook: WorkbookId) -> Result<u64, String> {
+        if self.painter_for(workbook).is_some() {
+            return Err("Finish Format Painter or press Esc before pasting.".into());
+        }
         if self.cut_for(workbook).is_some() {
             return Err("Paste the cut cells or press Esc before using Paste Special.".into());
         }
         self.0.with_untracked(|state| {
             [state.pending.as_ref(), state.copied.as_ref()].into_iter().flatten()
-                .find(|copy| copy.workbook == workbook).map(|copy| copy.id)
+                .find(|copy| copy.workbook == workbook && !copy.formats_only).map(|copy| copy.id)
         })
             .ok_or_else(|| "Copy worksheet cells before pasting.".into())
     }
@@ -99,10 +124,12 @@ impl Clipboard {
         Ok(Destination { target, copy })
     }
 
-    fn copy(self, session: Session) -> Result<(), String> {
+    fn copy(self, session: Session, paint: Option<bool>) -> Result<(), String> {
         let Target { workbook, areas, .. } = Target::selection(session)?;
         let id = self.next_id()?;
-        let copy = CopySource { workbook, id, areas: Arc::from(areas.as_slice()) };
+        let copy = CopySource {
+            workbook, id, areas: Arc::from(areas.as_slice()), formats_only: paint.is_some(),
+        };
         let operation = match areas.as_slice() {
             [from] => Operation::CopyCells { workbook, copy: id, from: *from },
             _ => Operation::CopyAreas { workbook, copy: id, from: areas },
@@ -112,10 +139,11 @@ impl Clipboard {
             state.pending = Some(copy.clone());
             state.outline = Some(copy.clone());
             state.cut = None;
+            state.painter = paint.map(|locked| Painter { workbook, copy: id, locked });
         });
         session.operate_then(
             operation,
-            Some("Copied worksheet cells.".into()),
+            paint.is_none().then(|| "Copied worksheet cells.".into()),
             move |result| self.0.update(|state| {
                 let accepted = result.is_ok_and(|stamp| stamp.workbook == workbook);
                 if accepted && id > state.last_cut && state.copied.as_ref().is_none_or(|older| older.id < id) {
@@ -124,11 +152,51 @@ impl Clipboard {
                 if state.pending.as_ref() == Some(&copy) {
                     state.pending = None;
                 }
-                if !accepted && state.outline.as_ref() == Some(&copy) {
-                    state.outline = None;
+                if !accepted {
+                    if state.outline.as_ref() == Some(&copy) {
+                        state.outline = None;
+                    }
+                    if state.painter.is_some_and(|painter| painter.copy == id) {
+                        state.painter = None;
+                    }
                 }
             }),
         );
+        Ok(())
+    }
+
+    fn toggle_painter(self, session: Session, locked: bool) -> Result<(), String> {
+        let workbook = session.stamp().ok_or("The workbook is unavailable.")?.workbook;
+        if let Some(painter) = self.painter_for(workbook) {
+            self.0.update(|state| {
+                if locked {
+                    state.painter = Some(Painter { locked, ..painter });
+                } else {
+                    clear_painter(state, painter);
+                }
+            });
+            Ok(())
+        } else {
+            self.copy(session, Some(locked))
+        }
+    }
+
+    fn paint(self, session: Session) -> Result<(), String> {
+        let target = Target::selection(session)?;
+        let Some(painter) = self.painter_for(target.workbook) else {
+            return Err("Choose Format Painter first.".into());
+        };
+        if target.areas.len() != 1 {
+            return Err("Select one rectangular target for Format Painter.".into());
+        }
+        let batch = paste_batch(&target, painter.copy, "Format Painter", PASTE_FORMATS);
+        session.submit_then(batch, move || {
+            self.0.update(|state| {
+                if state.painter.is_some_and(|active| !active.locked) {
+                    clear_painter(state, painter);
+                }
+            });
+        });
         Ok(())
     }
 
@@ -142,6 +210,7 @@ impl Clipboard {
             state.sequence = id;
             state.last_cut = id;
             state.cut = Some(CutSource { workbook, revision, id, area: *area });
+            state.painter = None;
             state.pending = None;
             state.copied = None;
             state.outline = None;
@@ -196,6 +265,23 @@ impl Clipboard {
     }
 }
 
+fn clear_painter(state: &mut ClipboardState, painter: Painter) -> bool {
+    if state.painter.is_none_or(|current| current.copy != painter.copy) {
+        return false;
+    }
+    state.painter = None;
+    if state.outline.as_ref().is_some_and(|outline| outline.id == painter.copy) {
+        state.outline = None;
+    }
+    true
+}
+
+/// Whether the current workbook has an active Format Painter.
+pub fn painter_active(session: Session) -> bool {
+    session.view().0 == "classic" && session.mode() == crate::InputMode::Ready
+        && session.stamp().and_then(|stamp| session.local::<Clipboard>().painter_for(stamp.workbook)).is_some()
+}
+
 /// The outline around the cut range or the last accepted copy range.
 pub fn clipboard_outline(session: Session) -> Option<Arc<[Area]>> {
     let stamp = session.stamp()?;
@@ -209,9 +295,17 @@ pub fn clipboard_outline(session: Session) -> Option<Arc<[Area]>> {
     })
 }
 
-pub fn cut_notice(session: Session) -> Option<&'static str> {
+pub fn clipboard_notice(session: Session) -> Option<&'static str> {
     let stamp = session.stamp()?;
-    let cut = session.local::<Clipboard>().cut_for(stamp.workbook)?;
+    let clipboard = session.local::<Clipboard>();
+    if let Some(painter) = clipboard.painter_for(stamp.workbook) {
+        return Some(if painter.locked {
+            "Format Painter is locked. Click cells to paint or press Esc."
+        } else {
+            "Format Painter. Click the cells to paint."
+        });
+    }
+    let cut = clipboard.cut_for(stamp.workbook)?;
     (cut.revision == stamp.model).then_some("Cut worksheet cells. Choose a destination and paste.")
 }
 
@@ -220,6 +314,9 @@ pub fn cancel_clipboard(session: Session) -> bool {
     let clipboard = session.local::<Clipboard>();
     let workbook = session.stamp().map(|stamp| stamp.workbook);
     clipboard.0.try_update(|state| {
+        if let Some(painter) = state.painter.filter(|painter| Some(painter.workbook) == workbook) {
+            return clear_painter(state, painter);
+        }
         if workbook.is_some_and(|book| state.cut.is_some_and(|cut| cut.workbook == book)) {
             state.cut = None;
             return true;
@@ -236,6 +333,9 @@ pub fn cancel_clipboard(session: Session) -> bool {
 /// Enter pastes an outlined range through the workbook seam and clears it on success.
 pub fn paste_once(session: Session) -> Result<bool, String> {
     let clipboard = session.local::<Clipboard>();
+    if painter_active(session) {
+        return Ok(false);
+    }
     if clipboard.paste_cut(session)? {
         return Ok(true);
     }
@@ -267,7 +367,7 @@ fn paste_batch(target: &Target, copy: u64, label: &str, contents: PasteContents)
     )
 }
 
-pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 12] {
+pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 14] {
     let clipboard = session.local::<Clipboard>();
     let paste = |id, label, chords: &[&'static str], contents| {
         ViewCommand::new(view, id, label, chords, move |_| {
@@ -301,13 +401,20 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 12] {
             "classic.copy-cells",
             "Copy cells",
             &["Ctrl+C"],
-            move |_| clipboard.copy(session),
+            move |_| clipboard.copy(session, None),
         )
         .when("mode:ready"),
         ViewCommand::new(view, "classic.cut-cells", "Cut cells", &["Ctrl+X"], move |_| {
             clipboard.cut(session)
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, FORMAT_PAINTER, "Format Painter", &[], move |invocation| {
+            let locked = invocation.args.get("click_count").and_then(|value| value.as_i64()) == Some(2);
+            clipboard.toggle_painter(session, locked)
+        })
+        .when("mode:ready && writable"),
+        ViewCommand::new(view, PAINT_FORMATS, "Paint formats", &[], move |_| clipboard.paint(session))
+            .when("mode:ready && writable"),
         paste(
             "classic.paste-values",
             "Paste Values",
@@ -343,7 +450,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 12] {
             "classic.paste-formatting",
             "Paste Formatting",
             &[],
-            special(PastePart::Formats),
+            PASTE_FORMATS,
         ),
         paste(
             "classic.paste-no-borders",

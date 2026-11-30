@@ -402,7 +402,7 @@ pub(super) fn links(
                 if let Some(area) = area {
                     links.push(ReviewLink {
                         area,
-                        source,
+                        source: Some(source),
                         target,
                         location: e
                             .attribute("location")

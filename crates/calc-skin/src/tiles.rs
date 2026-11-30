@@ -1,6 +1,6 @@
 //! Bounded, independent binary tile fragments shared by the two workbook pages.
 use crate::grid::{Area, Key, Sheet};
-use crate::{PivotReference, RawValue, WorkbookCell};
+use crate::{CellHyperlink, HyperlinkTarget, PivotReference, RawValue, WorkbookCell};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
 
@@ -37,6 +37,22 @@ impl TileCell for WorkbookCell {
             .saturating_add(value_bytes(&self.shown.value))
             .saturating_add(source)
             .saturating_add(self.pivot_reference.as_ref().map_or(0, PivotReference::retained_bytes))
+            .saturating_add(self.hyperlink.as_ref().map_or(0, CellHyperlink::retained_bytes))
+    }
+}
+
+impl CellHyperlink {
+    pub fn retained_bytes(&self) -> usize {
+        let target = match &self.target {
+            HyperlinkTarget::Internal(location) => location.len(),
+            HyperlinkTarget::External { address, location } => {
+                address.len().saturating_add(location.as_ref().map_or(0, String::len))
+            }
+        };
+        // JSON may encode a control byte as a six-byte escape.
+        target.saturating_add(self.tooltip.as_ref().map_or(0, String::len))
+            .saturating_mul(6)
+            .saturating_add(96)
     }
 }
 

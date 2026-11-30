@@ -34,6 +34,13 @@ impl View for Classic {
         commands
     }
 
+    fn deck_buttons(&self) -> &'static [dna_kit::view::DeckButton] {
+        &[dna_kit::view::DeckButton {
+            command: dna_kit::paste_special::FORMAT_PAINTER,
+            label: "Format Painter",
+        }]
+    }
+
     fn dock(&self) -> Option<dna_kit::view::DockSpec> {
         Some(dna_grid::selection_dock())
     }

@@ -8,7 +8,7 @@ use super::{
     author::Changes,
     parts,
     reader::Reader,
-    text::{RawTag, Splice, attribute_value, xstring},
+    text::{RawTag, Splice, attribute_value, xstring, xstring_attribute},
 };
 use crate::{
     load::{MAIN_NAMESPACE, review::THREAD_NAMESPACE},
@@ -1407,8 +1407,8 @@ pub(crate) fn check_note_shapes(
     Ok(())
 }
 
-/// Retain the original hyperlink XML and relationship identity while replacing only placements.
-/// Unsupported fields refuse before a sort; ordinary axis-only saves keep the structural writer.
+/// Retain loaded hyperlink XML and relationship identities while replacing placements or
+/// writing an authored internal link. Axis-only saves can keep the structural writer.
 pub(crate) fn sorted_links(
     original: &XmlPart,
     current: &XmlPart,
@@ -1418,7 +1418,7 @@ pub(crate) fn sorted_links(
     use crate::load::manifest::tree;
     let invalid = || SaveRefusal::InvalidPart {
         part: original.name().into(),
-        detail: "The original hyperlink fields cannot follow sorting (dc-971p)".into(),
+        detail: "The hyperlink fields cannot be written (dc-s2xup)".into(),
     };
     let root = tree(original).map_err(|_| invalid())?;
     let containers = root
@@ -1452,7 +1452,7 @@ pub(crate) fn sorted_links(
                             "ref" | "location" | "display" | "tooltip"
                         ))
             })
-            || before[index].source as usize != index
+            || before[index].source != Some(index as u32)
             || node
                 .element
                 .attributes
@@ -1471,16 +1471,6 @@ pub(crate) fn sorted_links(
     }
     let mut body = Vec::new();
     for link in links {
-        let index = link.source as usize;
-        let source = before.get(index).ok_or_else(invalid)?;
-        let mut expected = source.clone();
-        expected.area = link.area;
-        if &expected != link || source.area.sheet() != link.area.sheet() {
-            return Err(invalid());
-        }
-        let bytes = &fragments[index];
-        let x = XmlPart::new("hyperlink-source".into(), bytes.clone(), Default::default());
-        let node = tree(&x).map_err(|_| invalid())?;
         let label = |at: CellKey| {
             format!(
                 "{}{}",
@@ -1493,6 +1483,38 @@ pub(crate) fn sorted_links(
         } else {
             format!("{}:{}", label(link.area.first()), label(link.area.last()))
         };
+        let Some(index) = link.source.map(|source| source as usize) else {
+            let location = link.location.as_deref().filter(|value| !value.trim().is_empty())
+                .ok_or_else(invalid)?;
+            if link.target.is_some() {
+                return Err(invalid());
+            }
+            body.extend_from_slice(b"<hyperlink");
+            for (name, value) in [
+                ("ref", Some(area.as_str())),
+                ("location", Some(location)),
+                ("display", link.display.as_deref()),
+                ("tooltip", link.tooltip.as_deref()),
+            ] {
+                if let Some(value) = value {
+                    body.push(b' ');
+                    body.extend_from_slice(name.as_bytes());
+                    body.push(b'=');
+                    xstring_attribute(&value.encode_utf16().collect::<Vec<_>>(), &mut body);
+                }
+            }
+            body.extend_from_slice(b"/>");
+            continue;
+        };
+        let source = before.get(index).ok_or_else(invalid)?;
+        let mut expected = source.clone();
+        expected.area = link.area;
+        if &expected != link || source.area.sheet() != link.area.sheet() {
+            return Err(invalid());
+        }
+        let bytes = &fragments[index];
+        let x = XmlPart::new("hyperlink-source".into(), bytes.clone(), Default::default());
+        let node = tree(&x).map_err(|_| invalid())?;
         let tag = RawTag::parse(&x.bytes()[node.start_tag.0..node.start_tag.1]);
         body.extend(tag.rebuilt(&[("ref", Some(&area))], tag.is_empty()));
         body.extend_from_slice(&x.bytes()[node.start_tag.1..node.end_tag.1]);

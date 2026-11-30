@@ -38,10 +38,11 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 15] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 16] = [
     ("Budget", budget),
     ("ClassicTable", classic_table),
     ("ClassicNotes", classic_notes),
+    ("ClassicLinks", classic_links),
     ("ClassicCharts", classic_charts),
     ("ClassicPivot", classic_pivot),
     ("Sales", sales),
@@ -303,6 +304,25 @@ fn classic_charts() -> BuildResult {
         }
         Ok(())
     })
+}
+
+fn classic_links() -> BuildResult {
+    let mut workbook = Fixture::new(&["Source", "Details Sheet"])?;
+    workbook.text(0, 2, 2, "Visit details");
+    workbook.text(1, 4, 4, "Details reached");
+    let at = workbook.at(0, 2, 2);
+    workbook.edits.push(WorkbookOp::SetReviewLinks {
+        sheet: at.sheet(),
+        links: vec![calc_doc::model::ReviewLink {
+            area: GridArea::cell(at),
+            source: None,
+            target: None,
+            location: Some("'Details Sheet'!D4".into()),
+            display: None,
+            tooltip: Some("Go to details".into()),
+        }],
+    });
+    workbook.finish()
 }
 
 fn classic_notes() -> BuildResult {

@@ -351,6 +351,7 @@
 .dna-sheet td { background-color: var(--dna-sheet-cell-fill, transparent); }
 .dna-sheet .dna-font-bold { font-weight: 700; }
 .dna-sheet .dna-font-italic { font-style: italic; }
+.dna-sheet .dna-cell-hyperlink { cursor: pointer; }
 .dna-sheet .dna-font-underline { text-decoration-line: underline; }
 .dna-sheet .dna-font-strike { text-decoration-line: line-through; }
 .dna-sheet .dna-font-underline.dna-font-strike { text-decoration-line: underline line-through; }

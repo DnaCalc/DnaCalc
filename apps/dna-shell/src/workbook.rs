@@ -659,6 +659,10 @@ fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
 
 /// A Deck button: its label, its state and its key come from the command.
 fn command_button(session: Session, id: &'static str, label: &'static str) -> impl IntoView {
+    deck_button(session, id, label, false)
+}
+
+fn deck_button(session: Session, id: &'static str, label: &'static str, count_clicks: bool) -> impl IntoView {
     let command = CommandId::new(id);
     let hint = {
         let command = command.clone();
@@ -672,8 +676,16 @@ fn command_button(session: Session, id: &'static str, label: &'static str) -> im
         }
     };
     view! {
-        <button type="button" data-command=id title=hint
-            on:click=move |_| { let _ = session.command(id); }>{label}</button>
+        <button type="button" data-command=id title=hint on:click=move |event: leptos::ev::MouseEvent| {
+            if count_clicks && event.detail() > 1 {
+                let _ = session.run(&Invocation {
+                    command: CommandId::new(id),
+                    args: serde_json::json!({ "click_count": event.detail() }),
+                });
+            } else {
+                let _ = session.command(id);
+            }
+        }>{label}</button>
     }
 }
 
@@ -999,6 +1011,14 @@ pub fn workbook(
                     {command_button(session, "edit.undo", "Undo")}
                     {command_button(session, "edit.redo", "Redo")}
                     {command_button(session, "calc.calculate", "Calculate")}
+                    {move || {
+                        let active = session.view();
+                        let buttons = chrome.views.with_value(|views| views.iter()
+                            .find(|view| view.spec().id == active)
+                            .map_or(&[][..], |view| view.deck_buttons()));
+                        buttons.iter().map(|button| deck_button(session, button.command, button.label, true))
+                            .collect_view()
+                    }}
                     {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
                     {command_button(session, "shell.details", "Details")}
                     {command_button(session, "studio.open", "Customise")}
@@ -1218,7 +1238,7 @@ pub fn workbook(
                     1 => "1 Notebook cell edited, not run".into(),
                     count => format!("{count} Notebook cells edited, not run"),
                 }}</span>
-                <span>{move || dna_kit::paste_special::cut_notice(session)}</span>
+                <span>{move || dna_kit::paste_special::clipboard_notice(session)}</span>
                 <span>{move || session.notice()}</span>
                 <span data-dnacalc="zoom" title="Worksheet zoom">{move || {
                     match session.worksheet_geometry() {
