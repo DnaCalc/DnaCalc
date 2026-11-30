@@ -583,6 +583,151 @@ def random_dags():
         random_dag(index, index <= 2)
 
 
+OPS_COLS = "CDEF"
+OPS_INPUTS = 10
+OPS_ROWS = 10
+
+
+def ops_formula(rng, sheet, sheets, earlier, names):
+    """A formula over the inputs (A1:A10 of each sheet), cells made before it and, where given, names."""
+    def ref():
+        if earlier and rng.random() < 0.65:
+            s, r, c = rng.choice(earlier)
+            cell = f"{OPS_COLS[c]}{r}"
+        else:
+            s, cell = rng.choice(sheets), f"A{rng.randint(1, OPS_INPUTS)}"
+        return cell if s == sheet else f"{s}!{cell}"
+
+    def block():
+        first = rng.randint(1, OPS_INPUTS - 2)
+        return f"A{first}:A{rng.randint(first + 1, OPS_INPUTS)}"
+
+    forms = [
+        lambda: f"={ref()}+{ref()}",
+        lambda: f"={ref()}*2-{ref()}",
+        lambda: f"=SUM({block()})+{ref()}",
+        lambda: f"=IF({ref()}>{ref()},{ref()},{ref()})",
+        lambda: f"=INDEX({block()},2)+{ref()}",
+        lambda: f"=MAX({block()})-MIN({block()})",
+        lambda: f"=IFERROR({ref()}/{ref()},0)",
+        lambda: f"=COUNT({block()})+ROW()",
+        lambda: f"=SUMIF({block()},\">0\")",
+        lambda: f"=ROUND(AVERAGE({block()}),3)",
+    ]
+    if names:
+        forms += [lambda: f"={rng.choice(names)}+{ref()}", lambda: f"=SUM({rng.choice(names)})-{ref()}"]
+    return rng.choice(forms)()
+
+
+def random_ops(index, with_names):
+    name = f"random-ops-{index}"
+    rng = random.Random(name)
+    sheets = ["Pa", "Pb"]
+    cells = {s: {} for s in sheets}
+    for s in sheets:
+        for i in range(1, OPS_INPUTS + 1):
+            cells[s][f"A{i}"] = rng.randint(-20, 60) if rng.random() < 0.85 else round(rng.uniform(-5, 5), 2)
+    names = ["Rate", "Block", "Twice"] if with_names else []
+    defined = [("Rate", "=Pa!$A$1"), ("Block", "=Pb!$A$2:$A$6"), ("Twice", "=Pa!$A$3*2")] if with_names else None
+    earlier = []
+    for row in range(1, OPS_ROWS + 1):
+        for column in range(len(OPS_COLS)):
+            for s in sheets:
+                cells[s][f"{OPS_COLS[column]}{row}"] = ops_formula(rng, s, sheets, earlier, names)
+                earlier.append((s, row, column))
+    spare = ["Alpha", "Bravo", "Delta", "Gamma", "Sigma"]
+    added, live = [], list(sheets)
+    steps = []
+
+    def number():
+        return rng.randint(-20, 60) if rng.random() < 0.8 else round(rng.uniform(-5, 5), 2)
+
+    while len(steps) < 50:
+        s = rng.choice(live[:2])
+        roll = rng.random()
+        if roll < 0.26:
+            steps.append(["set", f"{s}!A{rng.randint(1, OPS_INPUTS)}", number()])
+        elif roll < 0.30:
+            steps.append(["set", f"{s}!A{rng.randint(1, OPS_INPUTS)}", rng.choice(["text", None, {"e": "#N/A"}, True, {"e": "#DIV/0!"}])])
+        elif roll < 0.38:
+            row, column = rng.randint(1, OPS_ROWS), rng.randint(0, len(OPS_COLS) - 1)
+            before = [cell for cell in earlier if (cell[1], cell[2]) < (row, column)]
+            steps.append(["formula", f"{s}!{OPS_COLS[column]}{row}", ops_formula(rng, s, live[:2], before, names)])
+        elif roll < 0.42:
+            steps.append(["clear", f"{s}!{rng.choice('ACDEF')}{rng.randint(1, OPS_ROWS)}"])
+        elif roll < 0.47:
+            steps.append(["insert-rows", s, rng.randint(1, 11), rng.randint(1, 2)])
+        elif roll < 0.51:
+            steps.append(["delete-rows", s, rng.randint(2, 11), 1])
+        elif roll < 0.55:
+            steps.append(["insert-cols", s, rng.randint(2, 6), 1])
+        elif roll < 0.58:
+            steps.append(["delete-cols", s, rng.randint(3, 7), 1])
+        elif roll < 0.65:
+            column, first = rng.choice(OPS_COLS), rng.randint(1, 7)
+            steps.append(["fill-down", f"{s}!{column}{first}:{column}{first + rng.randint(1, 3)}"])
+        elif roll < 0.69:
+            row = rng.randint(1, OPS_ROWS)
+            steps.append(["fill-right", f"{s}!C{row}:{rng.choice('DEF')}{row}"])
+        elif roll < 0.77:
+            column, first = rng.choice(OPS_COLS), rng.randint(1, 8)
+            last = first + rng.randint(0, 2)
+            steps.append(["copy", f"{s}!{column}{first}:{column}{last}", f"{rng.choice(live[:2])}!{rng.choice('HIJK')}{rng.randint(1, 12)}"])
+        elif roll < 0.85:
+            # A sort of the inputs alone. DNA Calc refuses to sort cells that names point into and rows
+            # whose formulas read other sheets (typed, dc-971p; the cases tables and fill-sort-copy hold
+            # those), so the cases with names set an input here instead.
+            if with_names:
+                steps.append(["set", f"{s}!A{rng.randint(1, OPS_INPUTS)}", number()])
+            else:
+                steps.append(["sort", f"{s}!A1:A{OPS_INPUTS}", 1, rng.choice(["asc", "desc"]), False])
+        elif roll < 0.89:
+            steps.append(rng.choice([["calculate"], ["calculate-full"], ["calculate-sheet", s]]))
+        elif with_names:
+            kind = rng.random()
+            if kind < 0.4:
+                target = rng.choice(names)
+                refers = rng.choice([f"={s}!$A${rng.randint(1, OPS_INPUTS)}", f"={s}!$A$1:$A${rng.randint(2, OPS_INPUTS)}", f"={s}!$C$2*2"])
+                steps.append(["name", target, refers])
+            elif kind < 0.7 and len(names) > 1:
+                gone = names.pop(rng.randrange(len(names)))
+                steps.append(["delete-name", gone])
+            else:
+                fresh = f"Nm{len(steps)}"
+                steps.append(["name", fresh, f"={s}!$A${rng.randint(1, OPS_INPUTS)}"])
+                names.append(fresh)
+        else:
+            kind = rng.random()
+            if kind < 0.35 and spare:
+                fresh = spare.pop(0)
+                steps.append(["add-sheet", fresh, rng.randint(1, len(live) + 1)])
+                live.append(fresh)
+                added.append(fresh)
+            elif kind < 0.6 and spare:
+                which = rng.randrange(2)
+                fresh = spare.pop(0)
+                steps.append(["rename-sheet", live[which], fresh])
+                live[which] = fresh
+            elif kind < 0.8 and len(live) > 2:
+                steps.append(["move-sheet", rng.choice(live), rng.randint(1, len(live))])
+            elif added:
+                gone = added.pop()
+                live.remove(gone)
+                steps.append(["delete-sheet", gone])
+            else:
+                steps.append(["calculate"])
+    case(name, ["random", "fill", "copy", "sort", "structure"] + (["names"] if with_names else ["sheet"]),
+         "80 formulas over two sheets (sums, conditions, INDEX, lookups by value" + (", defined names" if with_names else "") + "); 50 seeded steps "
+         "under automatic calculation: inputs and formulas edited, rows and columns inserted and deleted, fills, copies, sorts, "
+         + ("names defined, redefined and deleted." if with_names else "sheets added, renamed, moved and deleted."),
+         [{"name": s, "cells": cells[s]} for s in sheets], steps, names=defined)
+
+
+def random_ops_all():
+    for index in range(1, 5):
+        random_ops(index, index > 2)
+
+
 def legacy_arrays():
     cells = {"A1": 1, "A2": 2, "A3": 3, "A4": 4, "B1": 10, "B2": 20, "B3": 30, "B4": 40, "H1": "=SUM(D1:D4)", "H2": "=D2+E1", "H3": "=SUM(F1:G2)",
              "H4": "=INDEX(D1:D4,A1)", "H5": "=SUM(D1:D4*2)"}
@@ -623,6 +768,53 @@ def manual_entry():
     case("manual-entry", ["manual", "chain"], "A formula entered under manual calculation: Excel calculates that cell at once from the "
          "values its precedents hold; what depends on it stays as it was.",
          [{"name": "M", "cells": {"A1": 1, "B1": "=A1*2", "C1": "=B1+1", "D1": "=C1+1"}}], steps)
+
+
+def missing_sheet():
+    steps = [
+        ["formula", "S!B1", "=Nope!A1"], ["formula", "S!B2", "=IFERROR(Nope!A1/2,0)"], ["formula", "S!C1", "=B1+1"], ["formula", "S!C2", "=B2+A1"],
+        ["fill-right", "S!B2:D2"], ["formula", "S!B3", "=SUM(Nope!A1:A3)+A2"], ["add-sheet", "Nope", None], ["set", "Nope!A1", 5],
+        ["calculate-full"], ["formula", "S!B4", "=Nope!A1"], ["formula", "S!B1", "=Nope!A1"], ["delete-sheet", "Nope"], ["set", "S!A1", 3],
+    ]
+    case("missing-sheet", ["sheet", "reference"], "Formulas entered with a reference to a sheet the workbook does not hold: what Excel keeps and "
+         "shows, what reads them, a fill of one, then the sheet added, a formula entered again, and the sheet deleted.",
+         [{"name": "S", "cells": {"A1": 1, "A2": 2}}], steps)
+
+
+def manual_sheets():
+    sheets = [
+        {"name": "Main", "cells": {"A1": "=Aa!A1+Bb!A1", "A2": "=SUM(Aa:Cc!A1)", "A3": "=INDIRECT(\"Bb!A1\")", "A4": "=SHEETS()",
+                                   "A5": "=SUM(Bb!A1:A3)", "A6": "=SHEET(Cc!A1)", "A7": "=COUNT(Aa:Cc!A1:A3)", "A8": "=Cc!A1*2"}},
+        {"name": "Aa", "cells": {"A1": 1, "B1": "=Bb!A2+1"}},
+        {"name": "Bb", "cells": {"A1": 10, "A2": 20, "A3": 30, "B1": "=A1+A2"}},
+        {"name": "Cc", "cells": {"A1": 100, "B1": "=Aa!A1+A1"}},
+    ]
+    steps = [
+        ["calc-mode", "manual"], ["set", "Aa!A1", 2], ["rename-sheet", "Bb", "B b"], ["add-sheet", "Zz", 3], ["set", "Zz!A1", 1000],
+        ["calculate"], ["move-sheet", "Zz", 5], ["calculate-sheet", "Main"], ["set", "Cc!A1", 200], ["delete-sheet", "B b"],
+        ["formula", "Main!C1", "=Aa!A1+1"], ["calculate"], ["add-sheet", "Bb", 3], ["set", "Bb!A1", 7], ["calculate-range", "Main!A3"],
+        ["calculate"], ["delete-sheet", "Zz"], ["set", "Aa!A1", 3], ["rename-sheet", "Cc", "Dd"], ["calculate-full"],
+        ["move-sheet", "Main", 4], ["set", "Dd!A1", 300], ["calc-mode", "automatic"],
+    ]
+    case("manual-sheets", ["manual", "sheet", "3d"], "Sheets renamed, added inside a 3-D reference, moved, deleted and added again under manual "
+         "calculation, with stale precedents: which values Excel holds, which formulas it rewrites at once and what each Calculate brings.",
+         sheets, steps)
+
+
+def manual_names():
+    cells = {"A1": 1, "A2": 2, "A3": 3, "A4": 4, "A5": 5, "B1": "=Total*2", "B2": "=Rate+A1", "B3": "=SUM(Block)", "B4": "=Twice(A2)",
+             "B5": "=A5+Rate", "C1": 0.5, "D1": "=SUM(A1:A5)", "D2": "=A3*10", "D3": "=INDEX(A1:A5,4)", "D4": "=B3+D2"}
+    names = [("Total", "=N!$A$1+N!$A$2"), ("Rate", "=N!$C$1"), ("Block", "=N!$A$1:$A$5"), ("Twice", "=LAMBDA(x,x*2)")]
+    steps = [
+        ["calc-mode", "manual"], ["set", "N!A1", 10], ["name", "Total", "=N!$A$1+N!$A$3"], ["delete-name", "Rate"],
+        ["formula", "N!E1", "=Total+1"], ["calculate"], ["name", "Rate", "=N!$C$1*2"], ["rename-name", "Block", "Area"],
+        ["calculate-range", "N!B2"], ["calculate"], ["insert-rows", "N", 2, 1], ["set", "N!A2", 100], ["calculate-range", "N!D1"],
+        ["calculate"], ["delete-rows", "N", 4, 1], ["formula", "N!E2", "=D2+1"], ["calculate"], ["delete-name", "Twice"],
+        ["set", "N!A3", 7], ["calculate-sheet", "N"], ["name", "Twice", "=LAMBDA(x,x*3)"], ["clear", "N!A1:A2"], ["calculate-full"],
+        ["delete-cols", "N", 1, 1], ["calc-mode", "automatic"],
+    ]
+    case("manual-names", ["manual", "names", "structure"], "Names redefined, deleted, renamed and defined again, and rows and a column inserted and "
+         "deleted through the cells formulas and names read, under manual calculation.", [{"name": "N", "cells": cells}], steps, names=names)
 
 
 def manual_spills():
@@ -995,7 +1187,7 @@ def functions_compat():
                    "byte and regular-expression text functions over inputs that change one at a time.", inputs, items, domains, 3, extra)
 
 
-ALL = [manual_spills, manual_iteration, manual_range_ops, countblank_blocks, legacy_arrays, async_xll, rtd, random_dags, manual_entry, ref3d_cases, sheet_quotes, iteration_reader, functions_compat, chain_long, diamond_fan, cross_sheet, names, tables, spills, dynamic_refs, conditional, whole_column, manual_calc, iteration,
+ALL = [missing_sheet, random_ops_all, manual_sheets, manual_names, manual_spills, manual_iteration, manual_range_ops, countblank_blocks, legacy_arrays, async_xll, rtd, random_dags, manual_entry, ref3d_cases, sheet_quotes, iteration_reader, functions_compat, chain_long, diamond_fan, cross_sheet, names, tables, spills, dynamic_refs, conditional, whole_column, manual_calc, iteration,
        volatile, data_table_authored, data_table, structure_refs, fill_sort_copy, edit_types, edit_number_limits, sheet_refs, sheet_names, functions_financial, functions_statistical, functions_engineering, functions_math, functions_text,
        functions_date, functions_lookup]
 
