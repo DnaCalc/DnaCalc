@@ -8446,6 +8446,34 @@ fn dc_j9k_671_gamma_inverse_subnormal_residual_flushes() {
     exact(call("GAMMA.INV", vec![n(1e-305), n(500.0), n(1.0)]), b(0x4049_29bf_9d99_efa3));
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.672): CONFIDENCE.T with a standard deviation of
+/// DBL_MIN answers 0: the stored scale `sd / sqrt(n)` flushes when subnormal, and so does the product.
+/// Before, the answer was 0x001df5a3628699b9 (the sweep representative) or a refusal; 9 of 41 probed
+/// rows differed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_672_confidence_t_subnormal_scale_flushes_to_zero() {
+    let b = f64::from_bits;
+    exact(call("CONFIDENCE.T", vec![n(b(0x3f40_624d_d2f1_a9fc)), n(b(0x0010_0000_0000_0000)), n(b(0x4023_ffff_ffff_ffff))]), 0.0);
+    for size in [2.0, 5.0, 10.0, 100.0] {
+        for alpha in [0.05, 0.5] {
+            exact(call("CONFIDENCE.T", vec![n(alpha), n(f64::MIN_POSITIVE), n(size)]), 0.0);
+        }
+    }
+    // The normal-quantile siblings flush the same way (11 of 32 probed rows differed each).
+    for name in ["CONFIDENCE.NORM", "CONFIDENCE"] {
+        for size in [2.0, 5.0, 10.0, 100.0] {
+            for alpha in [0.05, 0.5] {
+                exact(call(name, vec![n(alpha), n(f64::MIN_POSITIVE), n(size)]), 0.0);
+            }
+        }
+        exact(call(name, vec![n(0.5), n(1e-307), n(10.0)]), 0.0);
+        exact(call(name, vec![n(0.5), n(1e-307), n(100.0)]), 0.0);
+    }
+    // A normal standard deviation is untouched.
+    assert!(number(call("CONFIDENCE.T", vec![n(0.05), n(1.0), n(10.0)])) > 0.0);
+}
+
 /// Excel 20527 (dc-j9k.309, .354): a significance of 309 or more places is #DIV/0! (10^309
 /// overflows) in PERCENTRANK, PERCENTRANK.INC and PERCENTRANK.EXC, after the out-of-range
 /// (#N/A) and the single-member checks; 308 places still answer.

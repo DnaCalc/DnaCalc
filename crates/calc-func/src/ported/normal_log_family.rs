@@ -460,7 +460,10 @@ pub fn confidence_norm_kernel(
     // one ulp below Excel's).
     use crate::ported::excel_numeric::{excel_sqrt_staged, excel_x87_div, excel_x87_mul};
     let z = inverse_standard_normal(1.0 - alpha / 2.0)?;
-    Ok(excel_x87_mul(z, excel_x87_div(standard_dev, excel_sqrt_staged(size_int))))
+    // Excel 16.0.20625 (fc5, dc-j9k.672): the stored scale and the stored product flush when subnormal.
+    use crate::ported::beta_gamma_stats_family::flush_subnormal;
+    let scale = flush_subnormal(excel_x87_div(standard_dev, excel_sqrt_staged(size_int)));
+    Ok(flush_subnormal(excel_x87_mul(z, scale)))
 }
 
 #[cfg(test)]
