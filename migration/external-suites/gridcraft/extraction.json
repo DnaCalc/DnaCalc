@@ -30,7 +30,7 @@
   "argument helper wide is not modelled": 1,
   "argument helper big is not modelled": 1
  },
- "new": 3,
+ "new": 0,
  "changed": 0,
  "removed": 0,
  "calc_scenarios": {
@@ -46,6 +46,6 @@
   },
   "new": 0,
   "changed": 0,
-  "removed": 10
+  "removed": 0
  }
 }
