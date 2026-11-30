@@ -574,6 +574,28 @@ pub(crate) fn prepare(
                     edits.extend(prepared);
                     paste_plan = Some((paste, cutting, cell_move));
                 }
+                ModelChange::InsertRange { from, to, shift, copy } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Insert the range as one workbook change"));
+                    }
+                    let down = match shift {
+                        InsertShift::Down => true,
+                        InsertShift::Right => false,
+                        _ => return Err(invalid("Shift cells down or right to insert a range")),
+                    };
+                    let paste = state.session.prepare_range_insert(grid_area(*from)?, grid_area(*to)?, down, *copy)
+                        .map_err(refusal)?;
+                    let prepared = paste.clone().into_edits(state.session.host()).map_err(|reason| Refusal::Excel { reason })?;
+                    areas.extend(prepared.iter().filter_map(|edit| match edit {
+                        CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
+                        CellEdit::Clear { area } => Some(*area),
+                        _ => None,
+                    }));
+                    ranges_with_metadata.extend(areas.iter().copied());
+                    edits.extend(prepared);
+                    paste_plan = Some((paste, !copy, None));
+                }
                 ModelChange::Name { scope, change } => {
                     require_current_model(request, base.model)?;
                     let (plan, prepared, used) = crate::names::prepare(state, scope.clone(), change)?;

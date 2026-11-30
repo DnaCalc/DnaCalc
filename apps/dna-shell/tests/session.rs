@@ -5068,3 +5068,165 @@ fn map_rewiring_previews_the_single_operand_and_keeps_one_undo_step() {
     assert_eq!(page.shown(caller), "6");
     assert_eq!(session.active(), Some(caller));
 }
+
+/// Native-only: exercises the selection border insertion command through the typed workbook port.
+#[test]
+fn shift_border_drop_inserts_the_range_and_rewrites_both_displaced_and_moved_references() {
+    use calc_skin::InsertShift;
+    use calc_skin::grid::Area;
+
+    let page = Page::open();
+    let session = page.session;
+    author_insert_range_cells(
+        &page,
+        &[
+            (2, 2, "10"),
+            (3, 2, "20"),
+            (4, 2, "30"),
+            (5, 2, "40"),
+            (2, 4, "=B2"),
+            (3, 4, "=B4"),
+        ],
+    );
+    let source = Area(page.at(2, 2), page.at(3, 2));
+    let destination = Area(page.at(5, 2), page.at(6, 2));
+    let base = submit_insert_range(&page, source, destination, InsertShift::Down, false);
+    assert_eq!(
+        (2..=5)
+            .map(|row| page.shown(page.at(row, 2)))
+            .collect::<Vec<_>>(),
+        ["30", "10", "20", "40"],
+    );
+    assert_eq!(page.shown(page.at(2, 4)), "10");
+    assert_eq!(page.shown(page.at(3, 4)), "30");
+    assert_eq!(session.active(), Some(page.at(3, 2)));
+    assert_eq!(session.stamp().unwrap().model.0, base.0 + 1);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(
+        (2..=5)
+            .map(|row| page.shown(page.at(row, 2)))
+            .collect::<Vec<_>>(),
+        ["10", "20", "30", "40"],
+    );
+    assert_eq!(page.shown(page.at(2, 4)), "10");
+    assert_eq!(page.shown(page.at(3, 4)), "30");
+    assert_eq!(session.active(), Some(source.0));
+    assert_eq!(session.stamp().unwrap().model.0, base.0 + 2);
+}
+
+/// Native-only: exercises the row boundary immediately before the source of a cut.
+#[test]
+fn shift_border_drop_inserts_before_the_row_immediately_above_the_source() {
+    use calc_skin::InsertShift;
+    use calc_skin::grid::Area;
+
+    let page = Page::open();
+    author_insert_range_cells(
+        &page,
+        &[
+            (2, 2, "10"),
+            (3, 2, "20"),
+            (4, 2, "30"),
+            (5, 2, "40"),
+            (2, 4, "=B3"),
+        ],
+    );
+    let source = Area(page.at(4, 2), page.at(5, 2));
+    let destination = Area(page.at(3, 2), page.at(4, 2));
+    let base = submit_insert_range(&page, source, destination, InsertShift::Down, false);
+    assert_eq!(
+        (2..=5)
+            .map(|row| page.shown(page.at(row, 2)))
+            .collect::<Vec<_>>(),
+        ["10", "30", "40", "20"],
+    );
+    assert_eq!(page.shown(page.at(2, 4)), "20");
+    assert_eq!(page.session.active(), Some(destination.0));
+    assert_eq!(page.session.stamp().unwrap().model.0, base.0 + 1);
+}
+
+/// Native-only: exercises Ctrl+Shift copying along a row through the same command.
+#[test]
+fn shift_border_drop_copies_into_inserted_columns_with_relative_references() {
+    use calc_skin::InsertShift;
+    use calc_skin::grid::Area;
+
+    let page = Page::open();
+    author_insert_range_cells(
+        &page,
+        &[
+            (2, 2, "left"),
+            (2, 3, "=LEN(B2)"),
+            (2, 4, "middle"),
+            (2, 5, "end"),
+            (4, 4, "=E2"),
+        ],
+    );
+    let source = Area(page.at(2, 2), page.at(2, 3));
+    let destination = Area(page.at(2, 5), page.at(2, 6));
+    let base = submit_insert_range(&page, source, destination, InsertShift::Right, true);
+    assert_eq!(
+        (2..=7)
+            .map(|column| page.shown(page.at(2, column)))
+            .collect::<Vec<_>>(),
+        ["left", "4", "middle", "left", "4", "end"],
+    );
+    assert_eq!(page.shown(page.at(4, 4)), "end");
+    assert_eq!(page.session.active(), Some(destination.0));
+    assert_eq!(page.session.stamp().unwrap().model.0, base.0 + 1);
+
+    page.session.select_cell(destination.1);
+    page.settle();
+    assert!(page.press("F2", Focus::Stage));
+    assert_eq!(page.session.edit().unwrap().text, "=LEN(E2)");
+    assert!(page.press("Escape", Focus::Editor));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(
+        (2..=7)
+            .map(|column| page.shown(page.at(2, column)))
+            .collect::<Vec<_>>(),
+        ["left", "4", "middle", "end", "", ""],
+    );
+    assert_eq!(page.session.stamp().unwrap().model.0, base.0 + 2);
+}
+
+fn author_insert_range_cells(page: &Page, entries: &[(u32, u32, &str)]) {
+    for &(row, column, input) in entries {
+        let cell = page.at(row, column);
+        page.session.select_cell(cell);
+        page.settle();
+        page.session.begin_edit(cell, Some(input.into()));
+        page.session.commit_edit();
+        page.settle();
+    }
+}
+
+fn submit_insert_range(
+    page: &Page,
+    source: calc_skin::grid::Area,
+    destination: calc_skin::grid::Area,
+    shift: calc_skin::InsertShift,
+    copy: bool,
+) -> calc_skin::Revision {
+    use calc_skin::SourceRef;
+    use dna_kit::{Invocation, commands::CommandId};
+
+    let session = page.session;
+    let mut selection = session.selection().unwrap();
+    selection.target = SourceRef::Cells {
+        sheet: page.sheet,
+        areas: vec![source],
+    };
+    selection.active = Some(source.0);
+    session.select(selection);
+    page.settle();
+    let before = session.stamp().unwrap().model;
+    session
+        .run(&Invocation {
+            command: CommandId::new("grid.insert-range"),
+            args: serde_json::json!({ "to": destination, "shift": shift, "copy": copy }),
+        })
+        .unwrap();
+    page.settle();
+    before
+}
