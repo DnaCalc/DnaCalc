@@ -3,7 +3,7 @@
 (* CalcFml.  Compile gives every name a slot (compile.rs: Lowering.scope, floor, *)
 (* depth, Task::Declare/Bind/Unbind, let_call 1621, lambda 1671, name_block      *)
 (* 1902); the evaluator keeps values in one `locals` vector (run.rs: Local 1248, *)
-(* Store 1253, Lambda 1259, prepare_closure 2531-2537, child_slice 2417-2447).   *)
+(* Store 1253, Lambda 1259, prepare_closure 2541-2547, child_slice 2427-2457).   *)
 (* The model writes a formula and runs it in one walk: every expression the      *)
 (* grammar allows up to MaxNodes nodes, in evaluation order.  A LAMBDA's body is *)
 (* written when it is called, in the scope its definition saw.  Each binding     *)
@@ -136,7 +136,7 @@ Return ==
        [] K.k = "callee" ->
             /\ kont' = Append(Pop(kont), [K EXCEPT !.k = "arg"]) /\ pc' = "expr"
             /\ UNCHANGED <<scope, floor, locals, base, ostack, clos, nextId, nclos, bad, oob>>
-       [] K.k = "arg" ->                        \* prepare_closure (run.rs:2531-2537)
+       [] K.k = "arg" ->                        \* prepare_closure (run.rs:2541-2547)
             LET f == ostack[Len(ostack) - 1] IN
             IF f = 0
               THEN /\ ostack' = Append(Pop(Pop(ostack)), 0) /\ kont' = Pop(kont)

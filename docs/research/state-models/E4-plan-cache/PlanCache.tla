@@ -2,7 +2,7 @@
 (* CalcFml's plan interner and the owners of its plans:                          *)
 (* crates/calc-fml/src/eval/mod.rs:867-950 (PlanCache: share, sweep_expired,     *)
 (* evict_expired, derive(Clone)), closure.rs (a Closure owns its plan) and       *)
-(* run.rs:2512 (a closure of another plan is refused).                           *)
+(* run.rs:2522 (a closure of another plan is refused).                           *)
 EXTENDS Naturals, FiniteSets, Sequences
 
 CONSTANTS
@@ -111,7 +111,7 @@ MakeClosure(c) ==
   /\ inst[c] # 0 /\ clos[c] = 0 /\ clos' = [clos EXCEPT ![c] = inst[c]]
   /\ UNCHANGED <<form, bucket, present, sweep, cloned, inst, want, ranOther>>
 
-\* prepare_closure (run.rs:2505-2514): run it, unless it is of another plan; then it is dropped
+\* prepare_closure (run.rs:2515-2524): run it, unless it is of another plan; then it is dropped
 InvokeClosure(c) ==
   /\ clos[c] # 0 /\ inst[c] # 0
   /\ (PtrEqCheck => clos[c] = inst[c])

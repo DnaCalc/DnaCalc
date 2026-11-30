@@ -1,6 +1,6 @@
 # E3: evaluation suspension and continuations
 
-Six models of `docs/architecture/EVALUATOR_SUSPENSION.md` and the code it names, master 2026-11-30. Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (each under 2 s).
+Six models of `docs/architecture/EVALUATOR_SUSPENSION.md` and the code it names, at commit aecb8559e (2026-11-30). Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (each under 2 s; `*Large.cfg`, `*XL.cfg`: larger bounds, all exit 0, up to 7,401,301 states in 40 s).
 
 | Model | Covers (code) | Promise | Bounds | Exit, states |
 |---|---|---|---|---|
@@ -12,8 +12,8 @@ Six models of `docs/architecture/EVALUATOR_SUSPENSION.md` and the code it names,
 | `DataTable` | `WhatIf` and its memo (data_table.rs:52-297) | a substitution stages nothing; each affected formula once per table cell; the cell shows the formula under the substituted input or waits | one table cell, one affected formula read twice | 0; 5 (a walk-through, not a search) |
 
 **Findings.** dc-nlmd2 (`ContinuationFindingWeek.cfg`, exit 12; `ContinuationFixed.cfg` 0): the WEEKNUM pass state is parked
-but never taken back. dc-cou15 (`ContinuationFindingRandom.cfg`, 12): a parked formula refused in place leaves its random
-stream for the next formula. dc-rs6q5 (`AsyncReturnFindingParked.cfg`, 13): a rejected return leaves the node in `async_waits`.
+but never taken back (another lane reproduced it with a test and fixed it in c18e80b8d, the model's repair: `ContinuationAfterFix.cfg` 0, 6,049). dc-cou15 (`ContinuationFindingRandom.cfg`, 12): a parked formula refused in place leaves its random
+stream for the next formula (also after that fix: `ContinuationFindingRandomAfterFix.cfg`). dc-rs6q5 (`AsyncReturnFindingParked.cfg`, 13): a rejected return leaves the node in `async_waits`.
 
 Seen to fail (exit 12): `ContinuationBrokenRandom`, `ContinuationBrokenPark`; `AsyncReturnBrokenRevision`,
 `AsyncReturnBrokenIdentity` (identity check and revocation both removed; either alone still passes, `AsyncReturnOnlyRevocation.cfg` 0),
