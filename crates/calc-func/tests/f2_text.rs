@@ -1890,3 +1890,17 @@ fn surrogate_pairs_count_once_under_compatibility_version_2() {
     assert_eq!(len(amp(t("a"), big.clone())), 16384.0);
     assert_eq!(len(f("TEXTJOIN", vec![t(""), b(true), big, t("a")])), 16384.0);
 }
+
+/// Excel 16.0.20625 (Touchstone env 08b9a38a9bc7, dc-7lbnz): a supplementary-plane character in a number
+/// format is a literal, as any other character that is not a format token.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_format_literal_supplementary_character() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::CurrentExcelHost)),
+        compatibility_version: 2,
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    text(call_in(&env, None, None, "TEXT", vec![n(1.5), t("\u{1F600}0")]), "\u{1F600}2");
+}
