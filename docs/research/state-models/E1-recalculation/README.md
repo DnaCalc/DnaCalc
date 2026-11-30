@@ -1,7 +1,7 @@
 # E1: recalculation
 
 Five models of `crates/calc-engine/src/recalc.rs`, `contract.rs`, `edit.rs` and the host's owner step
-(`crates/calc-host/src/recalc.rs`), master 2026-11-30, iteration off (cycles are E2, suspension E3).
+(`crates/calc-host/src/recalc.rs`), at commit aecb8559e (2026-11-30), iteration off (cycles are E2, suspension E3).
 
 | Model | Covers (code) | Promise | Bounds | Exit, states |
 |---|---|---|---|---|
@@ -13,7 +13,7 @@ Five models of `crates/calc-engine/src/recalc.rs`, `contract.rs`, `edit.rs` and 
 
 **Finding dc-wlu0u** (`SpillsFindingStale.cfg`, exit 12; `SpillsFixed.cfg` exits 0 with reservations checked
 against staged footprints): a formula blocked by a sizing anchor's first, larger area is published as #SPILL!
-after that anchor settled on a smaller one in the same recalculation. `SpillsSizingNoOverlap.cfg`: exit 0.
+after that anchor settled on a smaller one in the same recalculation. Another lane reproduced it with a test and fixed it in a8e7a4eba (blocked formulas are scheduled again when the footprint in their way changes); with that fix as a switch the model exits 0 (`SpillsAfterFix.cfg`, 3,219; `SpillsAfterFixLarge.cfg`, three anchors, 112,432). `SpillsSizingNoOverlap.cfg`: exit 0.
 
 Seen to fail (exit 12): `WavesBrokenWake` (waiters not released: a formula is kept as circular without a cycle),
 `WavesBrokenUnwait`, `WavesBrokenYield` (a yielded formula is lost), `WavesBrokenMembers` (a cycle's formulas queued

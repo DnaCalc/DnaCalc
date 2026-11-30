@@ -16,8 +16,11 @@ CONSTANTS
   Common,        \* the cells every anchor's large result fills (its small result fills none)
   MaxWaves, MaxSizeChanges, MaxRecalcs,
   SeeStagedSpills,      \* TRUE: the code, collision() looks at the staged spills (recalc.rs:6812-6819)
-  ReservationSeesStaged \* FALSE: the code, a SpillReservation proof is checked against
+  ReservationSeesStaged, \* FALSE: the code, a SpillReservation proof is checked against
                         \* published versions only. TRUE: repair in the model
+  RewaveBlocked         \* FALSE: the code at aecb8559e.  TRUE: the code since a8e7a4eba (the fix of
+                        \* dc-wlu0u): stage() also schedules the formulas of work.blocked_spills
+                        \* whose extent meets the changed footprint
 
 VARIABLES
   authored,   \* cells of Common that hold an input
@@ -82,7 +85,10 @@ Eval(a) ==
   /\ LET out == IF want[a] = "small" THEN "scalar" ELSE IF Blocked(a) THEN "blocked" ELSE "fills"
          before == IF st[a] # "none" \/ filled[a] THEN filled[a] ELSE pub[a] = "fills"
          after == out = "fills"
-         readers == IF before # after THEN {b \in IndexReaders(a) : b \in done \/ b \notin sched} ELSE {}
+         \* every large result wants Common, so a blocked formula's extent meets any footprint
+         blockedBy == IF RewaveBlocked THEN {b \in Anchors \ {a} : st[b] = "blocked"} ELSE {}
+         readers == IF before # after
+                      THEN {b \in IndexReaders(a) \cup blockedBy : b \in done \/ b \notin sched} ELSE {}
          \* sizing (recalc.rs:5203-5253): a volatile spill whose size changed is evaluated again
          again == IF a \in Sizing /\ out # "blocked" /\ before # after THEN {a} ELSE {} IN
      /\ st' = [st EXCEPT ![a] = out] /\ filled' = [filled EXCEPT ![a] = after]
