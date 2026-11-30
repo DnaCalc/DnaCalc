@@ -677,7 +677,9 @@ fn least_squares(
     let squares_from = |values: &[f64], from: usize| {
         values[from..]
             .iter()
-            .fold(0.0, |sum, v| add(sum, mul(*v, *v)))
+            .fold(0.0, |sum, v| {
+                regression_intermediate(add(sum, regression_intermediate(mul(*v, *v))))
+            })
     };
     // Each column's sum of squares before the steps, the scale its remainder is judged against.
     let initial: Vec<f64> = matrix
@@ -707,7 +709,10 @@ fn least_squares(
                 matrix[k].1[..j]
                     .iter()
                     .fold(scale[k].1, |rest, r| {
-                        excel_numeric::excel_x87_sub(rest, excel_numeric::excel_x87_mul(*r, *r))
+                        regression_intermediate(excel_numeric::excel_x87_sub(
+                            rest,
+                            regression_intermediate(excel_numeric::excel_x87_mul(*r, *r)),
+                        ))
                     })
                     .max(0.0)
             };
@@ -731,7 +736,9 @@ fn least_squares(
             if j + 1 == matrix.len() {
                 let remainder = matrix[j].1[..j]
                     .iter()
-                    .fold(before, |rest, r| sub(rest, mul(*r, *r)));
+                    .fold(before, |rest, r| {
+                        regression_intermediate(sub(rest, regression_intermediate(mul(*r, *r))))
+                    });
                 remainder < mul(before, COLLINEAR_REMAINDER)
             } else {
                 // With columns still to come the test reads the reflector's normaliser
@@ -741,7 +748,7 @@ fn least_squares(
                 let norm = excel_sqrt_staged(squares);
                 let alpha = if x0 > 0.0 { -norm } else { norm };
                 let v0 = sub(x0, alpha);
-                let vv = add(rest, mul(v0, v0));
+                let vv = regression_intermediate(add(rest, regression_intermediate(mul(v0, v0))));
                 vv < mul(before, COLLINEAR_REMAINDER)
             }
         };
@@ -767,7 +774,10 @@ fn least_squares(
         // stored as RN53(RN64(operation)). Use the shared native/software
         // arithmetic, including each dot-product term and vector update.
         v[0] = excel_numeric::excel_x87_sub(x0, alpha);
-        let vv = excel_numeric::excel_x87_add(rest, excel_numeric::excel_x87_mul(v[0], v[0]));
+        let vv = regression_intermediate(excel_numeric::excel_x87_add(
+            rest,
+            regression_intermediate(excel_numeric::excel_x87_mul(v[0], v[0])),
+        ));
         // Excel 20625 replaces an overflowing dot-product term, running sum,
         // or doubled sum with zero before continuing the reflector.
         let reflect = |a: &mut [f64]| {
@@ -776,7 +786,10 @@ fn least_squares(
             });
             let f = div(regression_intermediate(mul(2.0, t)), vv);
             for (ai, vi) in a[j..].iter_mut().zip(v.iter()) {
-                *ai = excel_numeric::excel_x87_sub(*ai, excel_numeric::excel_x87_mul(f, *vi));
+                *ai = regression_intermediate(excel_numeric::excel_x87_sub(
+                    *ai,
+                    regression_intermediate(excel_numeric::excel_x87_mul(f, *vi)),
+                ));
             }
         };
         for (_, column) in matrix.iter_mut().skip(j + 1) {
@@ -1060,15 +1073,19 @@ fn statistics_block(fit: &RegressionFit, use_const: bool, first: Vec<f64>) -> Ca
     for j in 0..nz {
         inverse[j][j] = div(1.0, fit.r[j][j]);
         for i in (0..j).rev() {
-            let sum = ((i + 1)..=j).fold(0.0, |sum, k| add(sum, mul(fit.r[i][k], inverse[k][j])));
+            let sum = ((i + 1)..=j).fold(0.0, |sum, k| {
+                regression_intermediate(add(sum, regression_intermediate(mul(fit.r[i][k], inverse[k][j]))))
+            });
             inverse[i][j] = div(-sum, fit.r[i][i]);
         }
     }
     // (R'R)^-1 = R^-1 R^-T. The reported coefficient covariance multiplies
     // each entry by the residual sum of squares and then divides by df.
     let scaled_covariance = |a: usize, b: usize| {
-        let entry = (0..nz).fold(0.0, |sum, k| add(sum, mul(inverse[a][k], inverse[b][k])));
-        div(mul(ss_resid, entry), df)
+        let entry = (0..nz).fold(0.0, |sum, k| {
+            regression_intermediate(add(sum, regression_intermediate(mul(inverse[a][k], inverse[b][k]))))
+        });
+        div(regression_intermediate(mul(ss_resid, entry)), df)
     };
     let mut se = vec![0.0; fit.model.coefficients.len()];
     for (position, predictor) in fit.order.iter().enumerate().take(nz) {
