@@ -1375,6 +1375,7 @@ class Broker:
             return
         piece.fail = (code, detail)
         piece.remaining = 0
+        self.batcher.discard_piece(piece)
         if notify:
             req = self.requests.get((piece.origin, piece.rid))
             piece.conn.send(protocol.ERROR, self.tag({"id": piece.rid, "seq": piece.seq, "code": code, "detail": detail},
