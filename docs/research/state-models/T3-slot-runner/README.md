@@ -1,11 +1,9 @@
 # T3: the firehorse slot runner
 
-`~/codex-runs/slots/runner.sh` (30 lines, read only), one process per slot, with a lane's `launch.sh`, its
-`start` file, `lloop.sh` and the review step, as on dna-firehorse 2026-11-30. **Covers:** the scan down the
-list, the wait on a lane's process, launch, the 30 s and 120 s sleeps, `review`, a launch that fails before
-`start` is written, agents that end at any moment, looped lanes, lanes whose process `pid_of` cannot find,
-the coordinator writing `launch.sh` files. **Leaves out:** what a lane does, the review's content, two
-runners on one list, a lane named in two lists, STOP files, time (sleeps are steps).
+`~/codex-runs/slots/runner.sh` (30 lines, read only), one process per slot, with a lane's `launch.sh`, `start` file,
+`lloop.sh` and the review step, on dna-firehorse 2026-11-30. **Covers:** the scan down the list, the wait on a lane's
+process, launch, both sleeps, `review`, a launch that fails before `start`, agents ending at any moment, looped lanes,
+lanes `pid_of` cannot find, the coordinator writing `launch.sh`. **Leaves out:** what a lane does, two runners on one list, time.
 
 | Action | Code |
 |---|---|
@@ -26,5 +24,7 @@ runners on one list, a lane named in two lists, STOP files, time (sleeps are ste
 | `FindingNoReview.cfg` | 13 | 326 | **dc-17naw**: a lane that ends within the 30 s sleep is never reviewed (recorded: sn1) |
 | `Broken.cfg` (no check of the `start` file, runner.sh:20) | 12 | 16 | seen to fail |
 
-Model corrected twice: `OneLaneAtATime` first failed for seen lanes because `launch.sh` could appear in any
-order (kept as `FindingOutOfOrder.cfg`; `SeenOnly.cfg` assumes list order); the coordinator then needed strong fairness.
+Model corrected twice: `OneLaneAtATime` first failed for seen lanes because `launch.sh` could appear in any order (kept
+as `FindingOutOfOrder.cfg`); the coordinator then needed strong fairness. **Recorded runs** (`everystate conform -hidden 4
+-config C.cfg -trace T.jsonl Spec.tla`): `trace-waited.jsonl` (B.log, ex8 and cr5) conforms to `ConformWaited.cfg` (exit 0);
+`trace-overlap.jsonl` (gm1, hd1) does not (exit 20), and with lane 1 unseen (`ConformOverlap.cfg`) it breaks `OneLaneAtATime` (exit 12).

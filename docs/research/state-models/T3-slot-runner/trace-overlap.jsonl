@@ -1,0 +1,5 @@
+{"ts": "initial", "state": {"pc": "scan", "started": [false, false, false]}}
+{"ts": "2026-11-20 11:58:32 launching gm1", "action": "Launch", "state": {"started": [true, false, false]}}
+{"ts": "2026-11-20 11:59:08 launching hd1 (gm1's stream.jsonl is written until 12:40:03)", "action": "Launch", "state": {"started": [true, true, false], "agent": [1, 2, 0]}}
+{"ts": "2026-11-20 11:59:46 waiting for hd1 (1669921)", "action": "ScanStarted", "state": {"pc": "wait"}}
+{"ts": "2026-11-20 12:05:46 hd1 ended", "action": "WaitOver", "state": {"reviews": [0, 1, 0]}}
