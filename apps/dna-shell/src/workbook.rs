@@ -38,6 +38,20 @@ enum SidePane {
     Help,
 }
 
+const TOGGLE_FORMULA_BAR: &str = "shell.toggle-formula-bar";
+
+#[derive(Clone, Copy)]
+struct FormulaBarSize {
+    expanded: bool,
+    pixels: i32,
+}
+
+impl Default for FormulaBarSize {
+    fn default() -> Self {
+        Self { expanded: false, pixels: 96 }
+    }
+}
+
 /// What the chrome itself keeps: which of its own parts are open.
 #[derive(Clone, Copy)]
 pub struct Chrome {
@@ -45,6 +59,7 @@ pub struct Chrome {
     search: RwSignal<bool>,
     side_pane: RwSignal<Option<SidePane>>,
     deck_folded: RwSignal<bool>,
+    formula_bar_size: RwSignal<FormulaBarSize>,
     studio: Studio,
     proposals: Proposals,
     macros: macros::MacroCard,
@@ -184,6 +199,7 @@ pub fn install(registry: &Registry, session: Session) -> Chrome {
         search: RwSignal::new(false),
         side_pane: RwSignal::new(None),
         deck_folded: RwSignal::new(false),
+        formula_bar_size: RwSignal::new(FormulaBarSize::default()),
         studio: Studio::new(),
         proposals: Proposals::install(session),
         macros: macros::MacroCard::install(session),
@@ -307,6 +323,11 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         chrome.deck_folded.update(|folded| *folded = !*folded);
         Ok(())
     });
+    session.register(spec(TOGGLE_FORMULA_BAR, "Expand or collapse the Formula Bar", ""), move |_| {
+        chrome.formula_bar_size.update(|size| size.expanded = !size.expanded);
+        Ok(())
+    });
+    session.bind(Layer::Shell, When::ALWAYS, "Ctrl+Shift+U", CommandId::new(TOGGLE_FORMULA_BAR));
     let ready = When::parse("!editing").expect("a built-in condition parses");
     let editing = When::parse("editing").expect("a built-in condition parses");
     session.bind(Layer::Shell, ready.clone(), "Ctrl+F1", CommandId::new("shell.toggle-deck"));
@@ -629,6 +650,80 @@ fn command_button(session: Session, id: &'static str, label: &'static str) -> im
     }
 }
 
+struct FormulaBarResize {
+    pointer: i32,
+    y: i32,
+    pixels: i32,
+    before: FormulaBarSize,
+}
+
+fn formula_bar_divider(
+    field: NodeRef<leptos::html::Textarea>,
+    size: RwSignal<FormulaBarSize>,
+) -> impl IntoView {
+    use leptos::{ev::PointerEvent, web_sys::Element};
+    let resize = RwSignal::new(None::<FormulaBarResize>);
+    let cancel = move |event: PointerEvent| {
+        if let Some(drag) = resize.try_update(|drag| {
+            if drag.as_ref().is_some_and(|drag| drag.pointer == event.pointer_id()) {
+                drag.take()
+            } else {
+                None
+            }
+        }).flatten() {
+            size.set(drag.before);
+        }
+    };
+    view! {
+        <div class="dna-book-formula-divider" data-dnacalc="formula-bar-divider"
+            role="separator" aria-label="Resize Formula Bar" aria-orientation="horizontal"
+            on:pointerdown=move |event: PointerEvent| {
+                if event.button() != 0 || !event.is_primary() {
+                    return;
+                }
+                let target = event.current_target().and_then(|target| target.dyn_into::<Element>().ok());
+                let (Some(target), Some(field)) = (target, field.get_untracked()) else { return };
+                let pointer = event.pointer_id();
+                if target.set_pointer_capture(pointer).is_err() {
+                    return;
+                }
+                event.prevent_default();
+                resize.set(Some(FormulaBarResize {
+                    pointer,
+                    y: event.client_y(),
+                    pixels: field.offset_height(),
+                    before: size.get_untracked(),
+                }));
+            }
+            on:pointermove=move |event: PointerEvent| {
+                resize.with_untracked(|drag| {
+                    let Some(drag) = drag.as_ref().filter(|drag| drag.pointer == event.pointer_id()) else { return };
+                    let offset = event.client_y() - drag.y;
+                    if offset == 0 {
+                        size.set(drag.before);
+                        return;
+                    }
+                    let pixels = drag.pixels + offset;
+                    size.set(if pixels > 32 {
+                        FormulaBarSize { expanded: true, pixels: pixels.min(256) }
+                    } else {
+                        FormulaBarSize { expanded: false, ..drag.before }
+                    });
+                });
+            }
+            on:pointerup=move |event: PointerEvent| {
+                resize.update(|drag| {
+                    if drag.as_ref().is_some_and(|drag| drag.pointer == event.pointer_id()) {
+                        *drag = None;
+                    }
+                });
+            }
+            on:pointercancel=cancel
+            on:lostpointercapture=cancel
+        ></div>
+    }
+}
+
 fn shortcut_help(session: Session) -> impl IntoView {
     view! {
         <aside class="dna-book-details" data-dnacalc="shortcut-help" aria-label="Keyboard shortcut help">
@@ -916,7 +1011,12 @@ pub fn workbook(
                     }/>
                 <span class="dna-book-fx" aria-hidden="true">"ƒx"</span>
                 <textarea class="dna-book-formula" aria-label="Formula bar" data-dnacalc="formula-bar" node_ref=formula_input
-                    rows="1" wrap="off"
+                    rows="1" wrap=move || if chrome.formula_bar_size.get().expanded { "soft" } else { "off" }
+                    data-expanded=move || chrome.formula_bar_size.get().expanded.to_string()
+                    style:block-size=move || {
+                        let size = chrome.formula_bar_size.get();
+                        size.expanded.then(|| format!("{}px", size.pixels))
+                    }
                     prop:value=move || session.entry()
                     prop:readOnly=move || session.summary().is_some_and(|book| book.capabilities.read_only)
                     on:input=move |event| {
@@ -927,6 +1027,18 @@ pub fn workbook(
                     on:keyup=move |_| formula_bar.update_caret()
                     on:click=move |_| formula_bar.update_caret()
                     on:select=move |_| formula_bar.update_caret()/>
+                <button type="button" data-command=TOGGLE_FORMULA_BAR aria-keyshortcuts="Control+Shift+U"
+                    aria-expanded=move || chrome.formula_bar_size.get().expanded.to_string()
+                    aria-label=move || if chrome.formula_bar_size.get().expanded {
+                        "Collapse Formula Bar"
+                    } else {
+                        "Expand Formula Bar"
+                    }
+                    on:mousedown=move |event| event.prevent_default()
+                    on:click=move |_| { let _ = session.command(TOGGLE_FORMULA_BAR); }>
+                    {move || if chrome.formula_bar_size.get().expanded { "▴" } else { "▾" }}
+                </button>
+                {formula_bar_divider(formula_input, chrome.formula_bar_size)}
                 {move || session.edit().map(|draft| {
                     view! { <span class="dna-book-seam">{format!("Model change · {}", a1(draft.at))}</span> }
                 })}
