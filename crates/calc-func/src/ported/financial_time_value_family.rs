@@ -833,7 +833,8 @@ fn period_components(
     // the entire interest when the two stored products cancel.
     (
         -excel_x87_sub(excel_x87_mul(quotient, em), future_value),
-        excel_x87_mul(quotient, u),
+        // Excel 16.0.20625 (dc-j9k.221): a subnormal discounted quotient flushes to zero.
+        excel_underflow_to_zero(excel_x87_mul(quotient, u)),
     )
 }
 
@@ -1084,7 +1085,12 @@ pub(crate) fn cumulative_principal(
         let discount = crate::ported::excel_numeric::excel_exp(-excel_x87_mul(last, log_growth));
         let count = end_period - first + 1.0;
         let span = -crate::ported::excel_numeric::excel_expm1_spilled(-excel_x87_mul(count, log_growth));
-        total = excel_x87_mul(quotient, excel_x87_mul(discount, span));
+        // Excel 16.0.20625 (dc-j9k.221): the discounted quotient flushes when it is subnormal.
+        total = if excel_x87_mul(quotient, discount).abs() < f64::MIN_POSITIVE {
+            0.0
+        } else {
+            excel_x87_mul(quotient, excel_x87_mul(discount, span))
+        };
         if !beginning {
             total = excel_x87_mul(total, excel_x87_add(1.0, periodic_rate));
         }
