@@ -2523,6 +2523,22 @@ class BrokerTests(unittest.TestCase):
         finally:
             stop()
 
+    def test_a_substitute_running_a_suspect_batch_stays_the_isolation_worker_when_the_primary_returns(self):
+        # dc-7gy10 (T2 FindingIsolation): two workers must never run suspect batches at once.
+        broker, state, stop = start_broker(workers=3)
+        try:
+            primary = next(s for s in broker.slots if s.isolation)
+            substitute = next(s for s in broker.slots if s is not primary and not s.serial)
+            primary.state = "new"
+            substitute.state, substitute.suspect_batch = "busy", True
+            self.assertIs(broker.isolation_slot(), substitute)
+            primary.state = "idle"                       # recycle finished while the substitute still runs
+            self.assertIs(broker.isolation_slot(), substitute)
+            substitute.state, substitute.suspect_batch = "idle", False
+            self.assertIs(broker.isolation_slot(), primary)
+        finally:
+            stop()
+
     def test_a_worker_that_fails_to_start_stays_down_and_the_pool_carries_on(self):
         import os
         os.environ["TOUCHSTONE_TEST_FAIL_START"] = "w2"

@@ -229,6 +229,7 @@ class Slot:
         self.down_since = None
         self.capped_noted = False
         self.running = None                      # "bulk", "interactive", "serial" while busy
+        self.suspect_batch = False               # the batch it was last given is crash-suspect or isolated (set at dispatch)
         self.isolation = False                   # the one worker that runs suspect and isolated calls
         self.generation = 0                      # bumped whenever the slot's worker process is taken over/restarted
         self.replaced_reason = None              # error code for an in-flight batch whose worker was replaced
@@ -660,6 +661,7 @@ class Broker:
                     batch = self.batcher.next_serial_batch()
                     slot.state = "busy"
                     slot.running = "serial"
+                    slot.suspect_batch = False
                     asyncio.create_task(self.run_batch(slot, batch))
         # Pinned work (an add-in environment) goes only to the worker with exactly that environment.
         for slot in self.slots:
@@ -667,6 +669,7 @@ class Broker:
                 batch = self.batcher.next_pinned_batch(slot.addins)
                 slot.state = "busy"
                 slot.running = "interactive" if batch.interactive else "bulk"
+                slot.suspect_batch = False
                 asyncio.create_task(self.run_batch(slot, batch))
         keep_free = self.batcher.serial_pending()
         reserve = self.opt("reserve", RESERVE_WORKERS)
@@ -696,6 +699,7 @@ class Broker:
                 return
             slot.state = "busy"
             slot.running = "interactive" if batch.interactive else "serial" if batch.serial else "bulk"
+            slot.suspect_batch = bool(batch.slices) and all(sl.item.suspect for sl in batch.slices)
             if all(sl.item.suspect for sl in batch.slices):
                 self.last_isolated_dispatch = time.monotonic()
             asyncio.create_task(self.run_batch(slot, batch))
@@ -741,6 +745,7 @@ class Broker:
             if batch is not None:
                 slot.state = "busy"
                 slot.running = "sweep"
+                slot.suspect_batch = bool(batch.slices) and all(sl.item.suspect for sl in batch.slices)
                 available -= 1
                 if all(sl.item.suspect for sl in batch.slices):
                     self.last_isolated_dispatch = time.monotonic()
@@ -750,6 +755,11 @@ class Broker:
     def isolation_slot(self):
         """Keep isolated work on one compatible worker. Substitute while the primary is unavailable."""
         primary = next((s for s in self.slots if s.isolation), None)
+        # dc-7gy10: suspect batches run one at a time. While any worker runs one, it stays "the" isolation worker
+        # (a substitute, or the primary), so no second worker is handed isolated work.
+        running = next((s for s in self.slots if s.state == "busy" and s.suspect_batch and not s.addins), None)
+        if running is not None:
+            return running
         if primary is not None and primary.state in ("idle", "busy"):
             return primary
         available = [s for s in self.slots if not s.addins and s.state in ("idle", "busy")]
