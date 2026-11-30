@@ -1,0 +1,153 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "manual-sheets",
+ "shape": [
+  "manual",
+  "sheet",
+  "3d"
+ ],
+ "description": "Sheets renamed, added inside a 3-D reference, moved, deleted and added again under manual calculation, with stale precedents: which values Excel holds, which formulas it rewrites at once and what each Calculate brings.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Main",
+    "cells": {
+     "A1": "=Aa!A1+Bb!A1",
+     "A2": "=SUM(Aa:Cc!A1)",
+     "A3": "=INDIRECT(\"Bb!A1\")",
+     "A4": "=SHEETS()",
+     "A5": "=SUM(Bb!A1:A3)",
+     "A6": "=SHEET(Cc!A1)",
+     "A7": "=COUNT(Aa:Cc!A1:A3)",
+     "A8": "=Cc!A1*2"
+    }
+   },
+   {
+    "name": "Aa",
+    "cells": {
+     "A1": 1,
+     "B1": "=Bb!A2+1"
+    }
+   },
+   {
+    "name": "Bb",
+    "cells": {
+     "A1": 10,
+     "A2": 20,
+     "A3": 30,
+     "B1": "=A1+A2"
+    }
+   },
+   {
+    "name": "Cc",
+    "cells": {
+     "A1": 100,
+     "B1": "=Aa!A1+A1"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "Aa!A1",
+   2
+  ],
+  [
+   "rename-sheet",
+   "Bb",
+   "B b"
+  ],
+  [
+   "add-sheet",
+   "Zz",
+   3
+  ],
+  [
+   "set",
+   "Zz!A1",
+   1000
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "move-sheet",
+   "Zz",
+   5
+  ],
+  [
+   "calculate-sheet",
+   "Main"
+  ],
+  [
+   "set",
+   "Cc!A1",
+   200
+  ],
+  [
+   "delete-sheet",
+   "B b"
+  ],
+  [
+   "formula",
+   "Main!C1",
+   "=Aa!A1+1"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "add-sheet",
+   "Bb",
+   3
+  ],
+  [
+   "set",
+   "Bb!A1",
+   7
+  ],
+  [
+   "calculate-range",
+   "Main!A3"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "delete-sheet",
+   "Zz"
+  ],
+  [
+   "set",
+   "Aa!A1",
+   3
+  ],
+  [
+   "rename-sheet",
+   "Cc",
+   "Dd"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "move-sheet",
+   "Main",
+   4
+  ],
+  [
+   "set",
+   "Dd!A1",
+   300
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ]
+ ]
+}

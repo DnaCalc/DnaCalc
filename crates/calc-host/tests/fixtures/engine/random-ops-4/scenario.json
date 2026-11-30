@@ -1,0 +1,388 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "random-ops-4",
+ "shape": [
+  "random",
+  "fill",
+  "copy",
+  "sort",
+  "structure",
+  "names"
+ ],
+ "description": "80 formulas over two sheets (sums, conditions, INDEX, lookups by value, defined names); 50 seeded steps under automatic calculation: inputs and formulas edited, rows and columns inserted and deleted, fills, copies, sorts, names defined, redefined and deleted.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Pa",
+    "cells": {
+     "A1": 2.59,
+     "A2": -2.52,
+     "A3": -1,
+     "A4": 58,
+     "A5": 48,
+     "A6": 24,
+     "A7": -17,
+     "A8": 13,
+     "A9": 52,
+     "A10": -2.46,
+     "C1": "=Twice+Pb!A8",
+     "D1": "=C1+Pb!A1",
+     "E1": "=Pb!D1+C1",
+     "F1": "=IFERROR(D1/E1,0)",
+     "C2": "=SUMIF(A7:A9,\">0\")",
+     "D2": "=SUM(Block)-C1",
+     "E2": "=Block+D2",
+     "F2": "=SUM(A6:A9)+A3",
+     "C3": "=IF(A1>E2,Pb!A1,F2)",
+     "D3": "=MAX(A8:A10)-MIN(A8:A9)",
+     "E3": "=E1*2-F1",
+     "F3": "=IF(A9>Pb!E3,D1,Pb!D2)",
+     "C4": "=SUM(Twice)-Pb!A8",
+     "D4": "=SUM(A6:A8)+Pb!D1",
+     "E4": "=IFERROR(Pb!A4/C3,0)",
+     "F4": "=ROUND(AVERAGE(A2:A3),3)",
+     "C5": "=IFERROR(A8/Pb!C4,0)",
+     "D5": "=Twice+Pb!A3",
+     "E5": "=MAX(A1:A3)-MIN(A4:A8)",
+     "F5": "=SUM(Block)-C2",
+     "C6": "=INDEX(A4:A5,2)+F4",
+     "D6": "=Pb!A3*2-Pb!D2",
+     "E6": "=Pb!F3+D4",
+     "F6": "=ROUND(AVERAGE(A6:A7),3)",
+     "C7": "=SUM(Block)-Pb!D3",
+     "D7": "=IF(F1>Pb!F6,Pb!D4,A9)",
+     "E7": "=SUM(A8:A9)+Pb!F3",
+     "F7": "=MAX(A2:A9)-MIN(A4:A5)",
+     "C8": "=Rate+Pb!F4",
+     "D8": "=IF(A2>C5,Pb!C3,Pb!D1)",
+     "E8": "=Pb!A5*2-Pb!C8",
+     "F8": "=Pb!A1+D6",
+     "C9": "=Rate+Pb!A7",
+     "D9": "=SUM(Twice)-D6",
+     "E9": "=MAX(A8:A9)-MIN(A1:A3)",
+     "F9": "=ROUND(AVERAGE(A4:A10),3)",
+     "C10": "=SUM(Rate)-Pb!C8",
+     "D10": "=IF(Pb!A4>Pb!E7,A3,E1)",
+     "E10": "=SUM(A8:A9)+Pb!C7",
+     "F10": "=SUM(A1:A6)+Pb!D7"
+    }
+   },
+   {
+    "name": "Pb",
+    "cells": {
+     "A1": 32,
+     "A2": 19,
+     "A3": 29,
+     "A4": 47,
+     "A5": 16,
+     "A6": 3,
+     "A7": -8,
+     "A8": -1.29,
+     "A9": 47,
+     "A10": 9,
+     "C1": "=SUM(A4:A9)+Pa!A10",
+     "D1": "=MAX(A6:A9)-MIN(A6:A7)",
+     "E1": "=INDEX(A3:A8,2)+A1",
+     "F1": "=SUM(A5:A8)+Pa!A8",
+     "C2": "=IF(D1>Pa!C2,A10,A1)",
+     "D2": "=ROUND(AVERAGE(A7:A8),3)",
+     "E2": "=COUNT(A3:A6)+ROW()",
+     "F2": "=SUM(Block)-F1",
+     "C3": "=SUMIF(A6:A7,\">0\")",
+     "D3": "=COUNT(A5:A7)+ROW()",
+     "E3": "=SUM(A6:A10)+A5",
+     "F3": "=ROUND(AVERAGE(A1:A9),3)",
+     "C4": "=IFERROR(C1/Pa!F1,0)",
+     "D4": "=Block+A4",
+     "E4": "=IFERROR(A2/A7,0)",
+     "F4": "=Pa!F2+C1",
+     "C5": "=Pa!F2+D4",
+     "D5": "=SUMIF(A5:A7,\">0\")",
+     "E5": "=Pa!A2*2-Pa!D5",
+     "F5": "=Pa!D4+Pa!A5",
+     "C6": "=SUM(A1:A6)+D4",
+     "D6": "=SUM(A8:A9)+A9",
+     "E6": "=COUNT(A5:A10)+ROW()",
+     "F6": "=Rate+Pa!A5",
+     "C7": "=SUM(Rate)-F3",
+     "D7": "=IFERROR(Pa!A8/D2,0)",
+     "E7": "=Pa!D7*2-F2",
+     "F7": "=C5*2-F2",
+     "C8": "=INDEX(A1:A10,2)+Pa!A10",
+     "D8": "=ROUND(AVERAGE(A8:A10),3)",
+     "E8": "=MAX(A7:A9)-MIN(A6:A10)",
+     "F8": "=COUNT(A8:A9)+ROW()",
+     "C9": "=SUM(Twice)-F1",
+     "D9": "=COUNT(A8:A10)+ROW()",
+     "E9": "=SUMIF(A8:A10,\">0\")",
+     "F9": "=SUMIF(A6:A10,\">0\")",
+     "C10": "=SUM(A2:A10)+D1",
+     "D10": "=IFERROR(A9/C4,0)",
+     "E10": "=IF(Pa!D7>Pa!C8,E2,Pa!A6)",
+     "F10": "=Rate+Pa!F1"
+    }
+   }
+  ],
+  "names": [
+   {
+    "name": "Rate",
+    "refers_to": "=Pa!$A$1"
+   },
+   {
+    "name": "Block",
+    "refers_to": "=Pb!$A$2:$A$6"
+   },
+   {
+    "name": "Twice",
+    "refers_to": "=Pa!$A$3*2"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calculate"
+  ],
+  [
+   "copy",
+   "Pa!E6:E6",
+   "Pb!K2"
+  ],
+  [
+   "copy",
+   "Pa!C3:C5",
+   "Pa!J6"
+  ],
+  [
+   "fill-down",
+   "Pb!F6:F9"
+  ],
+  [
+   "copy",
+   "Pb!D6:D7",
+   "Pa!K10"
+  ],
+  [
+   "set",
+   "Pa!A8",
+   3.81
+  ],
+  [
+   "fill-right",
+   "Pa!C3:F3"
+  ],
+  [
+   "set",
+   "Pa!A1",
+   19
+  ],
+  [
+   "insert-cols",
+   "Pb",
+   5,
+   1
+  ],
+  [
+   "clear",
+   "Pa!C9"
+  ],
+  [
+   "formula",
+   "Pb!C10",
+   "=INDEX(A3:A5,2)+Pa!A2"
+  ],
+  [
+   "formula",
+   "Pa!F8",
+   "=INDEX(A4:A8,2)+E4"
+  ],
+  [
+   "insert-cols",
+   "Pb",
+   6,
+   1
+  ],
+  [
+   "set",
+   "Pb!A7",
+   46
+  ],
+  [
+   "fill-down",
+   "Pa!C6:C8"
+  ],
+  [
+   "set",
+   "Pa!A1",
+   -20
+  ],
+  [
+   "delete-rows",
+   "Pa",
+   11,
+   1
+  ],
+  [
+   "set",
+   "Pa!A3",
+   {
+    "e": "#DIV/0!"
+   }
+  ],
+  [
+   "set",
+   "Pa!A8",
+   2
+  ],
+  [
+   "clear",
+   "Pa!D2"
+  ],
+  [
+   "fill-right",
+   "Pb!C9:D9"
+  ],
+  [
+   "set",
+   "Pb!A7",
+   1.71
+  ],
+  [
+   "fill-right",
+   "Pb!C9:F9"
+  ],
+  [
+   "clear",
+   "Pb!E6"
+  ],
+  [
+   "delete-cols",
+   "Pa",
+   6,
+   1
+  ],
+  [
+   "set",
+   "Pa!A2",
+   3.12
+  ],
+  [
+   "delete-cols",
+   "Pa",
+   5,
+   1
+  ],
+  [
+   "set",
+   "Pa!A9",
+   6
+  ],
+  [
+   "insert-rows",
+   "Pa",
+   10,
+   1
+  ],
+  [
+   "set",
+   "Pb!A5",
+   -0.73
+  ],
+  [
+   "clear",
+   "Pa!E1"
+  ],
+  [
+   "set",
+   "Pb!A3",
+   4.73
+  ],
+  [
+   "delete-name",
+   "Block"
+  ],
+  [
+   "delete-cols",
+   "Pb",
+   5,
+   1
+  ],
+  [
+   "insert-cols",
+   "Pa",
+   5,
+   1
+  ],
+  [
+   "set",
+   "Pa!A6",
+   49
+  ],
+  [
+   "formula",
+   "Pa!E8",
+   "=INDEX(A4:A7,2)+E7"
+  ],
+  [
+   "formula",
+   "Pb!F2",
+   "=IF(A1>D2,Pa!E2,Pa!F1)"
+  ],
+  [
+   "fill-down",
+   "Pb!D6:D7"
+  ],
+  [
+   "formula",
+   "Pa!C2",
+   "=SUMIF(A1:A10,\">0\")"
+  ],
+  [
+   "formula",
+   "Pb!E3",
+   "=IF(Pa!A5>A2,Pa!D1,Pa!D2)"
+  ],
+  [
+   "formula",
+   "Pb!D2",
+   "=ROUND(AVERAGE(A8:A9),3)"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Pa!A8",
+   4
+  ],
+  [
+   "fill-down",
+   "Pb!D5:D7"
+  ],
+  [
+   "copy",
+   "Pb!D6:D6",
+   "Pa!K1"
+  ],
+  [
+   "insert-rows",
+   "Pb",
+   9,
+   1
+  ],
+  [
+   "name",
+   "Nm47",
+   "=Pa!$A$1"
+  ],
+  [
+   "set",
+   "Pb!A5",
+   7
+  ],
+  [
+   "formula",
+   "Pb!C6",
+   "=ROUND(AVERAGE(A2:A4),3)"
+  ]
+ ]
+}

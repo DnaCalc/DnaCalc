@@ -1,0 +1,83 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "missing-sheet",
+ "shape": [
+  "sheet",
+  "reference"
+ ],
+ "description": "Formulas entered with a reference to a sheet the workbook does not hold: what Excel keeps and shows, what reads them, a fill of one, then the sheet added, a formula entered again, and the sheet deleted.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "S",
+    "cells": {
+     "A1": 1,
+     "A2": 2
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "formula",
+   "S!B1",
+   "=Nope!A1"
+  ],
+  [
+   "formula",
+   "S!B2",
+   "=IFERROR(Nope!A1/2,0)"
+  ],
+  [
+   "formula",
+   "S!C1",
+   "=B1+1"
+  ],
+  [
+   "formula",
+   "S!C2",
+   "=B2+A1"
+  ],
+  [
+   "fill-right",
+   "S!B2:D2"
+  ],
+  [
+   "formula",
+   "S!B3",
+   "=SUM(Nope!A1:A3)+A2"
+  ],
+  [
+   "add-sheet",
+   "Nope",
+   null
+  ],
+  [
+   "set",
+   "Nope!A1",
+   5
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "formula",
+   "S!B4",
+   "=Nope!A1"
+  ],
+  [
+   "formula",
+   "S!B1",
+   "=Nope!A1"
+  ],
+  [
+   "delete-sheet",
+   "Nope"
+  ],
+  [
+   "set",
+   "S!A1",
+   3
+  ]
+ ]
+}
