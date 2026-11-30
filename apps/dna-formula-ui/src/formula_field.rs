@@ -310,6 +310,7 @@ struct Ext {
     point: StoredValue<Option<PointConfig>, LocalStorage>,
     pointing: RwSignal<Option<Pointing>>,
     point_armed: RwSignal<bool>,
+    literal_suggestion: StoredValue<Option<Signal<Option<String>>>>,
 }
 
 /// The formula field's state over its owner's text signal. Every part is a signal, a memo or a node
@@ -407,6 +408,7 @@ impl FormulaAssist {
                 point: StoredValue::new_local(None),
                 pointing: RwSignal::new(None),
                 point_armed: RwSignal::new(true),
+                literal_suggestion: StoredValue::new(None),
             }),
             call,
         }
@@ -414,6 +416,11 @@ impl FormulaAssist {
 
     fn ext(self) -> Ext {
         self.ext.get_value()
+    }
+
+    /// Draw an optional suffix after the field text, without adding it to the draft.
+    pub fn set_inline_literal_suggestion(self, suffix: Signal<Option<String>>) {
+        self.ext().literal_suggestion.set_value(Some(suffix));
     }
 
     /// The caller's defined names and registered functions, offered beside the catalogue; the
@@ -820,10 +827,15 @@ impl FormulaAssist {
             })
         };
         let text = self.text;
+        let suffix = self.ext().literal_suggestion.get_value();
         view! {
             <div class="oc-editor">
                 <pre data-onecalc="highlight" aria-hidden="true">
                     {highlight}
+                    {move || suffix.and_then(|suffix| suffix.get()).map(|suffix| view! {
+                        <span class="oc-inline-literal-suggestion"
+                            data-onecalc="inline-literal-suggestion">{suffix}</span>
+                    })}
                     "\n"
                 </pre>
                 <textarea

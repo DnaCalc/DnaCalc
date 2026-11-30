@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 mod autofit;
 mod axis_resize;
+mod column_completion;
 mod column_entries;
 mod edit_cell;
 mod fill_handle;
@@ -791,6 +792,9 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 direction.navigate(session, tab_run, layout, merges);
             });
             if session.mode().editing() {
+                if matches!(direction, Walk::Down) {
+                    column_completion::accept(session);
+                }
                 let selection = session.selection();
                 let view = session.view();
                 session.commit_edit_then(move || {
@@ -1595,6 +1599,7 @@ fn InlineCellEditor(
     let assist = FormulaAssist::new(text);
     assist.use_part_keymap();
     assist.record_bound_edits();
+    column_completion::attach(session, assist);
     enable_worksheet_pointing(session, assist, references);
     if let Some(draft) = untrack(|| session.edit()) {
         let at = draft.initial_caret.map_or(draft.text.encode_utf16().count(), |at| at as usize);

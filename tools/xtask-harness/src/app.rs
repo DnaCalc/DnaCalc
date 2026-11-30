@@ -276,7 +276,11 @@ pub static APPS: [App; 3] = [
             "apps/dna-calc-preview/web/extension-worker.js",
         ],
         files: &[],
-        styles: &["apps/dna-kit/web/formula.css", "apps/dna-kit/web/page.css"],
+        styles: &[
+            "apps/dna-formula-ui/web/css/formula-field.css",
+            "apps/dna-kit/web/formula.css",
+            "apps/dna-kit/web/page.css",
+        ],
         default_out: "target/classic-preview-bundle",
         role_attribute: "data-dnacalc",
         panic_attribute: "data-dnacalc-preview-panic",
