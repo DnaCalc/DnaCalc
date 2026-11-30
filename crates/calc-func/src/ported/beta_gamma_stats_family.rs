@@ -660,7 +660,7 @@ pub(super) fn gamma_halley_unit(
     let comp_prob = excel_x87_add(0.5, excel_x87_sub(0.5, prob));
     let switch_comp = prob > 0.9999;
     let target = if switch_comp { comp_prob } else { prob };
-    let eval_df = |x_val: f64| -> Result<f64, WorksheetErrorCode> {
+    let eval_df_raw = |x_val: f64| -> Result<f64, WorksheetErrorCode> {
         if !is_upper_q && !switch_comp {
             let cdf = gamma_dist_kernel(x_val, a, 1.0, true)?;
             Ok(excel_x87_sub(cdf, prob))
@@ -677,6 +677,12 @@ pub(super) fn gamma_halley_unit(
                 Ok(excel_x87_sub(flush_subnormal(p_val), comp_prob))
             }
         }
+    };
+
+    let eval_df = |x_val: f64| -> Result<f64, WorksheetErrorCode> {
+        // Excel 16.0.20625 (fc5, dc-j9k.671): the stored residual flushes when subnormal, as the beta
+        // inverse's does (dc-ufazo), so a tiny probability stops once |Q - p| is below DBL_MIN.
+        eval_df_raw(x_val).map(flush_subnormal)
     };
 
     let mut best_x = x;

@@ -8428,6 +8428,24 @@ fn dc_o7sw8_beta_dist_subnormal_scaled_coordinate_is_zero() {
     assert!(number(call("BETA.DIST", vec![n(1e-300), n(2.0), n(3.0), f1_support::b(true), n(0.0), n(1e-290)])) > 0.0);
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.671): the gamma inverse's stored residual `Q - p` (or
+/// `cdf - p`) flushes when subnormal, so at probabilities near DBL_MIN the solver stops at the first
+/// iterate whose residual is below DBL_MIN. Before, CHISQ.INV.RT(2^-1020, 100) was 11,678,144,632 ULP
+/// off (1789.6865 against Excel's 1789.6839) and 5 of 27 probed answers differed; after, 27 of 27 match.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_671_gamma_inverse_subnormal_residual_flushes() {
+    let b = f64::from_bits;
+    exact(call("CHISQ.INV.RT", vec![n(b(0x0040_0000_0000_0000)), n(100.0)]), b(0x409b_f6bc_46af_096d));
+    exact(call("CHISQ.INV.RT", vec![n(b(0x0010_0000_0000_0000)), n(100.0)]), b(0x409c_0521_e723_e4a6));
+    exact(call("CHISQ.INV.RT", vec![n(1e-307), n(100.0)]), b(0x409b_fb9c_5009_9770));
+    exact(call("CHISQ.INV.RT", vec![n(1e-307), n(1000.0)]), b(0x40ad_099c_6243_23ce));
+    // The left-tail solver shares the flush (GAMMA.INV rows that differed before).
+    exact(call("GAMMA.INV", vec![n(1e-300), n(50.0), n(1.0)]), b(0x3ef4_6dff_8c0d_4775));
+    exact(call("GAMMA.INV", vec![n(1e-307), n(50.0), n(1.0)]), b(0x3eed_9998_3d38_c759));
+    exact(call("GAMMA.INV", vec![n(1e-305), n(500.0), n(1.0)]), b(0x4049_29bf_9d99_efa3));
+}
+
 /// Excel 20527 (dc-j9k.309, .354): a significance of 309 or more places is #DIV/0! (10^309
 /// overflows) in PERCENTRANK, PERCENTRANK.INC and PERCENTRANK.EXC, after the out-of-range
 /// (#N/A) and the single-member checks; 308 places still answer.
