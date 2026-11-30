@@ -83,6 +83,24 @@
    }
   },
   {
+   "id": "gc-d002647837-1",
+   "function": "TIME",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=TIME(25.0,0.0,0.0)",
+   "layout_sha": "f6dc6f23fe82d1dcce8cf6293fe3f903a6b2e9cf0f6d86fb724681035b32a2e9",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/date.rs:629",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0x3fa5555555555555",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
    "id": "gc-c84feaa31e-1",
    "function": "TIME",
    "layout": "empty",
@@ -113,6 +131,24 @@
     "expect": {
      "kind": "error",
      "code": "#NUM!"
+    }
+   }
+  },
+  {
+   "id": "gc-892ad54e8f-1",
+   "function": "TIME",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=TIME(1.0,-30.0,0.0)",
+   "layout_sha": "4d0f85e543d4df9e24294996d511860d7060364ce8ad4e05fba3facafb485c0a",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/date.rs:636",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0x3f95555555555555",
+     "relative_tolerance": 1e-09
     }
    }
   },
@@ -184,6 +220,42 @@
     "expect": {
      "kind": "number",
      "bits": "0x4032000000000000",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
+   "id": "gc-a723c13035-1",
+   "function": "MINUTE",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=MINUTE(0.5+61.0/1440.0)",
+   "layout_sha": "f641eb83a1b535b9b7aa5708bd5c2f07954c95847efb8f51761194ce8bb172a3",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/date.rs:645",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0x3ff0000000000000",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
+   "id": "gc-9ff16ceecf-1",
+   "function": "SECOND",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=SECOND(12.5/86400.0)",
+   "layout_sha": "b1c70d5882731c747b933d53d5029b5a1f6f42db5c9e8d8ae2455b13ee53f183",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/date.rs:646",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0x402a000000000000",
      "relative_tolerance": 1e-09
     }
    }
@@ -2305,6 +2377,24 @@
    }
   },
   {
+   "id": "gc-24c93a5779-1",
+   "function": "CONVERT",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=CONVERT(100.0,\"km/h\",\"m/s\")",
+   "layout_sha": "43ee622adbf172967d921b9f6944b0b3c9187a21a801657922310c5e3000a448",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/engineering.rs:511",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0x403bc71c71c71c72",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
    "id": "gc-f307e58a20-1",
    "function": "CONVERT",
    "layout": "empty",
@@ -3421,6 +3511,42 @@
    }
   },
   {
+   "id": "gc-2b9afb8044-1",
+   "function": "PMT",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=PMT(0.08/12.0,10.0,10000.0)",
+   "layout_sha": "4bd770dd5f9798fb9060ada3d8530238ef4dfcf281c4de386aa2fb0a2c916e9e",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:11",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0xc0903420dbf0563f",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
+   "id": "gc-61b1a18b83-1",
+   "function": "PMT",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=PMT(0.06/12.0,216.0,0.0,50000.0)",
+   "layout_sha": "275a4caa6b30370065e21016766cfcdedf27c30158d2a89e8b749262ecc4f143",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:12",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0xc0602298debe66d8",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
    "id": "gc-234bbcf63c-1",
    "function": "PMT",
    "layout": "empty",
@@ -3456,6 +3582,24 @@
    }
   },
   {
+   "id": "gc-071ff54127-1",
+   "function": "FV",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=FV(0.06/12.0,10.0,-200.0,-500.0,1.0)",
+   "layout_sha": "74e99d38310a2d2cb9f4b77f35a13b69ad550fa200f960eafd87a40fc4ea8bc2",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:15",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0x40a42ace8709741d",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
    "id": "gc-08c4e8a093-1",
    "function": "FV",
    "layout": "empty",
@@ -3487,6 +3631,24 @@
     "expect": {
      "kind": "number",
      "bits": "0x408f400000000000",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
+   "id": "gc-17c4fcc5cb-1",
+   "function": "PV",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=PV(0.08/12.0,240.0,500.0)",
+   "layout_sha": "0b1e09b2645213334bc33eddef13cab09d6bc9bb7b1868700a7edbc2e9db6737",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:18",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0xc0ed3024aacd9e84",
      "relative_tolerance": 1e-09
     }
    }
@@ -3546,6 +3708,24 @@
    }
   },
   {
+   "id": "gc-725a647d70-1",
+   "function": "IPMT",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=IPMT(0.1/12.0,1.0,36.0,8000.0)",
+   "layout_sha": "ec759262fa8013e891c299f48f681c210351a7661608b4da0573ff3eebf08c87",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:22",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0xc050aaaaaaae3eed",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
    "id": "gc-93a253b8fb-1",
    "function": "IPMT",
    "layout": "empty",
@@ -3577,6 +3757,24 @@
     "expect": {
      "kind": "error",
      "code": "#NUM!"
+    }
+   }
+  },
+  {
+   "id": "gc-2b4357c8e9-1",
+   "function": "PPMT",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=PPMT(0.1/12.0,1.0,24.0,2000.0)",
+   "layout_sha": "6c9f5d4e8ead36d4505b73cc21e8e7d5ffc5150324cc06a8a332cb201b1fa3e4",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:25",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0xc052e7e247931195",
+     "relative_tolerance": 1e-09
     }
    }
   },
@@ -3613,6 +3811,78 @@
      "kind": "number",
      "bits": "0x3f7f8b94484bf41f",
      "relative_tolerance": 1e-07
+    }
+   }
+  },
+  {
+   "id": "gc-a08466d3c4-1",
+   "function": "CUMIPMT",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=CUMIPMT(0.09/12.0,360.0,125000.0,13.0,24.0,0.0)",
+   "layout_sha": "1d50277c1e75d98a752f96343b919a54f247754c80eab28587f19168d4e9ddc0",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:28",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0xc0c5bf9db66f9336",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
+   "id": "gc-5bab80273b-1",
+   "function": "CUMIPMT",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=CUMIPMT(0.09/12.0,360.0,125000.0,1.0,1.0,0.0)",
+   "layout_sha": "f476626383f2a1008e814a4223c30ac09bc188a8ca53ca1053c4e70ac2f4dea8",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:29",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0xc08d4c0000000000",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
+   "id": "gc-77c4430534-1",
+   "function": "CUMPRINC",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=CUMPRINC(0.09/12.0,360.0,125000.0,13.0,24.0,0.0)",
+   "layout_sha": "b4f522cd120cafd14df15a78787f3257b32aa27ce0112f6c46967e1f5e94f2bd",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:30",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0xc08d30db63835d17",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
+   "id": "gc-8e6dd22d87-1",
+   "function": "CUMPRINC",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=CUMPRINC(0.09/12.0,360.0,125000.0,1.0,1.0,0.0)",
+   "layout_sha": "9dcac215b2d40e077e298ff0fcbaccd86d5b9e15af2de94cbf705bc7938fc522",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:31",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0xc05111cf31ec613d",
+     "relative_tolerance": 1e-09
     }
    }
   },
@@ -3964,6 +4234,24 @@
      "kind": "number",
      "bits": "0x3faae1526244e605",
      "relative_tolerance": 1e-08
+    }
+   }
+  },
+  {
+   "id": "gc-1c9db86cd3-1",
+   "function": "ISPMT",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=ISPMT(0.1/12.0,0.0,36.0,8000000.0)",
+   "layout_sha": "3c37b6d44f4015ef049cb1d0a86601989061c24571bf684598e901d419440a84",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/financial/tests.rs:301",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0xc0f046aaaaae2974",
+     "relative_tolerance": 1e-09
     }
    }
   },
@@ -5559,6 +5847,23 @@
    }
   },
   {
+   "id": "gc-466bd9aecb-1",
+   "function": "MATCH",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=MATCH(100.0,{100.0+1e-14},0.0)",
+   "layout_sha": "67b43b32d5436dfdca42e1271b2c47fc5b719ca917f8e1b49efc979bde3d6f46",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/lookup.rs:773",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "error",
+     "code": "#N/A"
+    }
+   }
+  },
+  {
    "id": "gc-ea5824a6bd-1",
    "function": "MATCH",
    "layout": "empty",
@@ -6769,6 +7074,24 @@
    }
   },
   {
+   "id": "gc-50b6d1aed2-1",
+   "function": "HARMEAN",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=HARMEAN(2.0,4.0)",
+   "layout_sha": "1c50c7a89595fb5d91732f4843459fd8934def6927dfe0155f96033e25400c1d",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/stat/tests.rs:166",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0x4005555555555555",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
    "id": "gc-7ed33f68e3-1",
    "function": "HARMEAN",
    "layout": "empty",
@@ -7259,6 +7582,24 @@
     "expect": {
      "kind": "number",
      "bits": "0x4014cccccccccccd",
+     "relative_tolerance": 1e-09
+    }
+   }
+  },
+  {
+   "id": "gc-048465ed4d-1",
+   "function": "COVARIANCE.S",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=COVARIANCE.S({2.0;4.0;8.0},{5.0;11.0;12.0})",
+   "layout_sha": "cbb1daaef30b6a9c2fbb42862c9a85b4e4ca17a29011b3e209dda2fc631a45c3",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/stat/tests.rs:383",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "number",
+     "bits": "0x4023555555555555",
      "relative_tolerance": 1e-09
     }
    }

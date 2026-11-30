@@ -3,10 +3,10 @@
  "url": "https://github.com/storytold/gridcraft",
  "licence": "Apache-2.0 OR MIT",
  "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
- "cases": 711,
+ "cases": 730,
  "skipped_by_reason": {
   "array argument is not a literal": 201,
-  "arithmetic or named constant in a number": 110,
+  "named constant in a number": 86,
   "variable argument": 73,
   "argument helper d is not modelled": 39,
   "literal of more than 15 significant digits": 20,
@@ -17,6 +17,7 @@
   "argument helper one is not modelled": 8,
   "text literal with an escape": 7,
   "argument helper asc is not modelled": 6,
+  "arithmetic that does not evaluate": 5,
   "array element is not a literal": 5,
   "number out of the formula range": 4,
   "error expectation is not a literal": 3,
@@ -30,7 +31,7 @@
   "argument helper wide is not modelled": 1,
   "argument helper big is not modelled": 1
  },
- "new": 711,
+ "new": 19,
  "changed": 0,
  "removed": 0
 }
