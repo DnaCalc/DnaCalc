@@ -1,0 +1,162 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "conditional",
+ "shape": [
+  "if",
+  "ifs",
+  "switch",
+  "choose"
+ ],
+ "description": "IF, IFS, SWITCH and CHOOSE reading different ranges by branch; the condition flips, the read and the unread branch are edited, errors enter one branch.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Q",
+    "cells": {
+     "A1": 1,
+     "A2": 2,
+     "B1": 1,
+     "B2": 2,
+     "B3": 3,
+     "B4": 4,
+     "B5": 5,
+     "C1": 10,
+     "C2": 20,
+     "C3": 30,
+     "C4": 40,
+     "C5": 50,
+     "D1": 100,
+     "D2": 200,
+     "D3": 300,
+     "D4": 400,
+     "D5": 500,
+     "E1": "=IF(A1>0,SUM(B1:B5),SUM(C1:C5))",
+     "E2": "=IFS(A2=1,B1,A2=2,C1,A2=3,D1)",
+     "E3": "=SWITCH(A2,1,SUM(B1:B5),2,SUM(C1:C5),SUM(D1:D5))",
+     "E4": "=CHOOSE(A2,B2,C2,D2)",
+     "E5": "=IF(A1>0,B3/B4,C3/C4)",
+     "E6": "=IFERROR(B5/C5,D5)",
+     "E7": "=IF(A1>0,1,1/0)",
+     "E8": "=AND(A1>0,B1>0)",
+     "E9": "=IF(ISERROR(D1),\"err\",D1*2)",
+     "E10": "=SUMIF(B1:B5,\">\"&A2,C1:C5)",
+     "E11": "=IFNA(MATCH(A2,B1:B5,0),-1)",
+     "E12": "=LET(x,IF(A1>0,B1,C1),x*2)",
+     "E13": "=IF(A1>0,IF(A2>1,C5,D5),B5)",
+     "E14": "=OR(A1>0,1/C4>0)",
+     "E15": "=IF(A1,B1:B5,C1:C5)",
+     "E16": "=SUM(IF(A1>0,B1:B5,C1:C5))",
+     "E17": "=XOR(A1>0,A2>1)",
+     "E18": "=IF(COUNT(B1:B5)=5,AVERAGE(B1:B5),\"short\")",
+     "E19": "=SWITCH(TRUE,A2>2,\"big\",A2>1,\"mid\",\"small\")",
+     "E20": "=IFS(A1>0,SUM(B1:B5),TRUE,SUM(D1:D5))",
+     "F1": "=SUM(E1:E6)",
+     "G1": "=IF(A1>0,F1,E7)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Q!A1",
+   0
+  ],
+  [
+   "set",
+   "Q!C3",
+   100
+  ],
+  [
+   "set",
+   "Q!B3",
+   50
+  ],
+  [
+   "set",
+   "Q!C4",
+   0
+  ],
+  [
+   "set",
+   "Q!A1",
+   1
+  ],
+  [
+   "set",
+   "Q!A2",
+   3
+  ],
+  [
+   "set",
+   "Q!D1",
+   {
+    "e": "#N/A"
+   }
+  ],
+  [
+   "set",
+   "Q!A2",
+   1
+  ],
+  [
+   "set",
+   "Q!B1",
+   "txt"
+  ],
+  [
+   "set",
+   "Q!B1",
+   1
+  ],
+  [
+   "set",
+   "Q!A2",
+   5
+  ],
+  [
+   "set",
+   "Q!A2",
+   2
+  ],
+  [
+   "set",
+   "Q!C5",
+   0
+  ],
+  [
+   "set",
+   "Q!A1",
+   null
+  ],
+  [
+   "set",
+   "Q!A1",
+   "yes"
+  ],
+  [
+   "set",
+   "Q!A1",
+   true
+  ],
+  [
+   "set",
+   "Q!D1",
+   100
+  ],
+  [
+   "set",
+   "Q!A1",
+   -1
+  ],
+  [
+   "clear",
+   "Q!B2:B4"
+  ],
+  [
+   "set",
+   "Q!A1",
+   1
+  ]
+ ]
+}

@@ -1,0 +1,29 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"data-table-authored",
+ "scenario_sha256":"bb9e6afafa612270e604185922de3cd93db3a32ba4147c9a77612df4f70c4ad6","book_sha256":"84e8b6c4e8f996b4cb1745330fe730e80a959c1e5589500f71fdbea5e8e15664",
+ "environment":{"excel_version":"16.0","excel_build":"20625","excel_file_version":"16.0.20625.20108","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26200.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":",","list_separator":",","assigned_at_open":[],"lane":"eg2","time":"2026-11-30T07:08:52Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"DT","cells":{"A1":"n:3fa999999999999a","B1":"n:40997394190abcf3","D1":"n:40997394190abcf3","A2":"n:4024000000000000","C2":"n:3f847ae147ae147b","A3":"n:408f400000000000","C3":"n:3f947ae147ae147b","C4":"n:3f9eb851eb851eb8","C5":"n:3fa47ae147ae147b","C6":"n:3fa999999999999a"},"formulas":{"B1":"=A3*(1+A1)^A2","D1":"=B1"},"spills":{}}],
+   "counts":{"cells":10,"formulas":2,"spills":0},"digest":"111f1423900e3f322a8a5396882a7ace1129af38db78577c5ce1a4b18c753347"},
+  {"step":1,"op":["data-table","DT!C1:D6",null,"DT!A1"],"calculation_state":0,"sheets":[
+   {"name":"DT","cells":{"D2":"n:4091427d0e719c8a","D3":"n:40930bfa493c2fe2","D4":"n:4094ffaa5f58c6ef","D5":"n:409720fa25d35cc9","D6":"n:40997394190abcf3"},"cells_gone":[],"formulas":{"D2":"=TABLE(,A1)","D3":"=TABLE(,A1)","D4":"=TABLE(,A1)","D5":"=TABLE(,A1)","D6":"=TABLE(,A1)"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":7,"spills":0},"digest":"ca58ccd65a68ebd9acc4be038e732edfe9d97a565609e4b83da9dc0d40e38e7d"},
+  {"step":2,"op":["set","DT!A3",2000],"calculation_state":0,"sheets":[
+   {"name":"DT","cells":{"B1":"n:40a97394190abcf3","D1":"n:40a97394190abcf3","D2":"n:40a1427d0e719c8a","A3":"n:409f400000000000","D3":"n:40a30bfa493c2fe2","D4":"n:40a4ffaa5f58c6ef","D5":"n:40a720fa25d35cc9","D6":"n:40a97394190abcf3"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":7,"spills":0},"digest":"73a67d9968646a82c1cb56251fb74eb2aa98234d7f9a486691c3d8e94691479e"},
+  {"step":3,"op":["set","DT!C3",0.1],"calculation_state":0,"sheets":[
+   {"name":"DT","cells":{"C3":"n:3fb999999999999a","D3":"n:40b4437c23baf030"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":7,"spills":0},"digest":"70f05a72b8407adbebc898a816149d45b0c79cf9285a5aa90f8b59e9987cec50"},
+  {"step":4,"op":["calc-mode","manual"],"calculation_state":0,"sheets":[
+   {"name":"DT","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":7,"spills":0},"digest":"70f05a72b8407adbebc898a816149d45b0c79cf9285a5aa90f8b59e9987cec50"},
+  {"step":5,"op":["set","DT!A3",500],"calculation_state":2,"sheets":[
+   {"name":"DT","cells":{"A3":"n:407f400000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":7,"spills":0},"digest":"13238eb880e1cb6f4c8ec00908e4ab3a5232c698ed002d5807e4c7639217c6e3"},
+  {"step":6,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"DT","cells":{"B1":"n:40897394190abcf3","D1":"n:40897394190abcf3","D2":"n:4081427d0e719c8a","D3":"n:4094437c23baf030","D4":"n:4084ffaa5f58c6ef","D5":"n:408720fa25d35cc9","D6":"n:40897394190abcf3"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":7,"spills":0},"digest":"24480eb55256fc8fce245eaee974fd81eeb3c188477e096e39a9b535d50d7337"},
+  {"step":7,"op":["calc-mode","automatic"],"calculation_state":0,"sheets":[
+   {"name":"DT","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":7,"spills":0},"digest":"24480eb55256fc8fce245eaee974fd81eeb3c188477e096e39a9b535d50d7337"}
+ ]}

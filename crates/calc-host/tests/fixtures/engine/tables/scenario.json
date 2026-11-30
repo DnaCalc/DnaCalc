@@ -1,0 +1,172 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "tables",
+ "shape": [
+  "table",
+  "structured-reference"
+ ],
+ "description": "A table with a calculated column and structured references from two sheets; cells are edited, rows inserted and deleted through the table, it is resized and sorted, a header renamed.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "T",
+    "cells": {
+     "A1": "Item",
+     "B1": "Qty",
+     "C1": "Price",
+     "D1": "Total",
+     "A2": "a",
+     "B2": 2,
+     "C2": 10.5,
+     "A3": "b",
+     "B3": 3,
+     "C3": 20.25,
+     "A4": "c",
+     "B4": 5,
+     "C4": 7,
+     "A5": "a",
+     "B5": 1,
+     "C5": 99.9,
+     "A6": "b",
+     "B6": 4,
+     "C6": 0.5,
+     "A7": "c",
+     "B7": 6,
+     "C7": 12,
+     "A8": "a",
+     "B8": 7,
+     "C8": 3.75,
+     "F1": "=SUM(Sales[Total])",
+     "F2": "=AVERAGE(Sales[Price])",
+     "F3": "=SUMIFS(Sales[Total],Sales[Item],\"a\")",
+     "F4": "=COUNTA(Sales[Item])",
+     "F5": "=INDEX(Sales[Total],3)",
+     "F6": "=SUM(Sales[[Qty]:[Price]])",
+     "F7": "=ROWS(Sales)",
+     "F8": "=XLOOKUP(\"c\",Sales[Item],Sales[Total])",
+     "F9": "=SUM(Sales[#All])",
+     "F10": "=MAX(Sales[Qty])*MIN(Sales[Price])",
+     "F11": "=SUMPRODUCT(Sales[Qty],Sales[Price])-F1",
+     "F12": "=COUNTIF(Sales[Item],\"b\")"
+    },
+    "fill": [
+     [
+      "D2:D8",
+      "=[@Qty]*[@Price]"
+     ]
+    ],
+    "tables": [
+     {
+      "name": "Sales",
+      "ref": "A1:D8"
+     }
+    ]
+   },
+   {
+    "name": "U",
+    "cells": {
+     "A1": "=T!F1*2",
+     "A2": "=SUM(Sales[Qty])",
+     "A3": "=Sales[[#Headers],[Qty]]",
+     "A4": "=SUM(T!D:D)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "T!B3",
+   30
+  ],
+  [
+   "set",
+   "T!C5",
+   1.5
+  ],
+  [
+   "set",
+   "T!A4",
+   "a"
+  ],
+  [
+   "set",
+   "T!B5",
+   null
+  ],
+  [
+   "set",
+   "T!B5",
+   "n/a"
+  ],
+  [
+   "set",
+   "T!B5",
+   6
+  ],
+  [
+   "set",
+   "T!B2",
+   100
+  ],
+  [
+   "table-resize",
+   "Sales",
+   "T!A1:D11"
+  ],
+  [
+   "set",
+   "T!A10",
+   "c"
+  ],
+  [
+   "set",
+   "T!B10",
+   2
+  ],
+  [
+   "set",
+   "T!C10",
+   4
+  ],
+  [
+   "table-resize",
+   "Sales",
+   "T!A1:D9"
+  ],
+  [
+   "set",
+   "T!B9",
+   3
+  ],
+  [
+   "sort",
+   "T!A1:D9",
+   2,
+   "desc",
+   true
+  ],
+  [
+   "insert-rows",
+   "T",
+   4,
+   1
+  ],
+  [
+   "set",
+   "T!A4",
+   "b"
+  ],
+  [
+   "delete-rows",
+   "T",
+   6,
+   1
+  ],
+  [
+   "set",
+   "T!C1",
+   "Cost"
+  ]
+ ]
+}

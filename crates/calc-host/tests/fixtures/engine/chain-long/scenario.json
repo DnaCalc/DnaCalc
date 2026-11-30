@@ -1,0 +1,147 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "chain-long",
+ "shape": [
+  "chain"
+ ],
+ "description": "A 1200-cell chain feeding a 400-cell chain and aggregates; the head is edited (number, text, blank, error), the chain is cut and restored, rows are inserted and deleted through it.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "C",
+    "cells": {
+     "A1": 1,
+     "B1": "=A1200/3",
+     "C1": "=SUM(A1:A1200)",
+     "C2": "=B400",
+     "C3": "=AVERAGE(B1:B400)",
+     "C4": "=COUNT(A:A)",
+     "C5": "=MAX(B:B)",
+     "C6": "=A1200-A1",
+     "C7": "=MIN(A1:A1200)+MAX(A1:A1200)"
+    },
+    "fill": [
+     [
+      "A2:A1200",
+      "=A1+1"
+     ],
+     [
+      "B2:B400",
+      "=B1*0.5+A2"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "C!A1",
+   5
+  ],
+  [
+   "set",
+   "C!A1",
+   -2.5
+  ],
+  [
+   "set",
+   "C!A600",
+   1000
+  ],
+  [
+   "formula",
+   "C!A600",
+   "=A599+1"
+  ],
+  [
+   "set",
+   "C!A1",
+   "x"
+  ],
+  [
+   "set",
+   "C!A1",
+   null
+  ],
+  [
+   "set",
+   "C!A1",
+   {
+    "e": "#N/A"
+   }
+  ],
+  [
+   "set",
+   "C!A1",
+   0.1
+  ],
+  [
+   "formula",
+   "C!A2",
+   "=A1*2"
+  ],
+  [
+   "formula",
+   "C!B1",
+   "=A1200/4"
+  ],
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "C!A1",
+   7
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "C!A1",
+   8
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "set",
+   "C!A1",
+   9
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ],
+  [
+   "insert-rows",
+   "C",
+   3,
+   2
+  ],
+  [
+   "set",
+   "C!A1",
+   10
+  ],
+  [
+   "delete-rows",
+   "C",
+   3,
+   2
+  ],
+  [
+   "delete-rows",
+   "C",
+   10,
+   5
+  ],
+  [
+   "set",
+   "C!A1",
+   11
+  ]
+ ]
+}

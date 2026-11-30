@@ -1,0 +1,151 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "names",
+ "shape": [
+  "names",
+  "lambda"
+ ],
+ "description": "Chains through defined names: a cell, a range, a constant, formulas, LET and LAMBDA names; names are redefined, renamed, deleted and added again.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "N",
+    "cells": {
+     "A1": 2,
+     "A2": 10,
+     "A3": 20,
+     "A4": 30,
+     "A5": 40,
+     "B1": "=Rate*10",
+     "B2": "=SUM(Base)",
+     "B3": "=K+1",
+     "B4": "=Twice(A3)",
+     "B5": "=Scaled(A4)",
+     "B6": "=Tot",
+     "B7": "=LetN",
+     "B8": "=Twice(Scaled(Tot))",
+     "B9": "=SUM(Base)*K",
+     "B10": "=IF(Rate>3,Tot,K)",
+     "C1": "=SUM(B1:B10)",
+     "C2": "=Pick(2)",
+     "C3": "=COUNT(Base)+ROWS(Base)"
+    }
+   }
+  ],
+  "names": [
+   {
+    "name": "Rate",
+    "refers_to": "=N!$A$1"
+   },
+   {
+    "name": "Base",
+    "refers_to": "=N!$A$2:$A$5"
+   },
+   {
+    "name": "K",
+    "refers_to": "=2.5"
+   },
+   {
+    "name": "Twice",
+    "refers_to": "=LAMBDA(x,x*2)"
+   },
+   {
+    "name": "Scaled",
+    "refers_to": "=LAMBDA(x,x*Rate)"
+   },
+   {
+    "name": "Tot",
+    "refers_to": "=SUM(Base)*Rate"
+   },
+   {
+    "name": "LetN",
+    "refers_to": "=LET(a,N!$A$1,b,N!$A$2,a*b+K)"
+   },
+   {
+    "name": "Pick",
+    "refers_to": "=LAMBDA(i,INDEX(Base,i)+Rate)"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "N!A1",
+   3
+  ],
+  [
+   "name",
+   "K",
+   "=5"
+  ],
+  [
+   "name",
+   "Rate",
+   "=N!$A$3"
+  ],
+  [
+   "set",
+   "N!A3",
+   4
+  ],
+  [
+   "name",
+   "Twice",
+   "=LAMBDA(x,x*3)"
+  ],
+  [
+   "rename-name",
+   "K",
+   "Konst"
+  ],
+  [
+   "set",
+   "N!A2",
+   11
+  ],
+  [
+   "delete-name",
+   "Tot"
+  ],
+  [
+   "name",
+   "Tot",
+   "=SUM(Base)"
+  ],
+  [
+   "insert-rows",
+   "N",
+   1,
+   1
+  ],
+  [
+   "set",
+   "N!A4",
+   5
+  ],
+  [
+   "name",
+   "Base",
+   "=N!$A$3:$A$4"
+  ],
+  [
+   "name",
+   "LetN",
+   "=LET(a,N!$A$2,a*a)"
+  ],
+  [
+   "delete-name",
+   "Pick"
+  ],
+  [
+   "name",
+   "Rate",
+   "=7"
+  ],
+  [
+   "set",
+   "N!A2",
+   1
+  ]
+ ]
+}

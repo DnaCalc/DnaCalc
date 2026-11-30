@@ -1,0 +1,148 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "sheet-names",
+ "shape": [
+  "sheet",
+  "cross-sheet",
+  "3d"
+ ],
+ "description": "Sheets whose names need quotes (a space, an apostrophe, digits, a cell address) read directly, through a 3-D reference and through INDIRECT; formulas typed without quotes, sheets moved and renamed.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Main",
+    "cells": {
+     "A1": "='My Sheet'!A1+1",
+     "A2": "='O''Brien'!A1*2",
+     "A3": "='2024'!A1+'S1'!A1",
+     "A4": "=SUM('My Sheet:2024'!A1)",
+     "A5": "=INDIRECT(\"'My Sheet'!A1\")",
+     "A6": "=SUM('S1'!A1:A3)",
+     "A7": "='S1'!A1&'O''Brien'!A2",
+     "A8": "=COUNT('My Sheet:2024'!A:A)",
+     "A9": "=SHEET('2024'!A1)"
+    }
+   },
+   {
+    "name": "My Sheet",
+    "cells": {
+     "A1": 1,
+     "A2": 2
+    }
+   },
+   {
+    "name": "S1",
+    "cells": {
+     "A1": 10,
+     "A2": 20,
+     "A3": 30
+    }
+   },
+   {
+    "name": "O'Brien",
+    "cells": {
+     "A1": 100,
+     "A2": "ob"
+    }
+   },
+   {
+    "name": "2024",
+    "cells": {
+     "A1": 1000
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "My Sheet!A1",
+   5
+  ],
+  [
+   "set",
+   "S1!A1",
+   11
+  ],
+  [
+   "set",
+   "O'Brien!A1",
+   101
+  ],
+  [
+   "set",
+   "2024!A1",
+   1001
+  ],
+  [
+   "formula",
+   "Main!B1",
+   "=S1!A2+1"
+  ],
+  [
+   "formula",
+   "Main!B2",
+   "='my sheet'!A2*2"
+  ],
+  [
+   "formula",
+   "Main!B3",
+   "=SUM(S1!A1:A2)+'2024'!A1"
+  ],
+  [
+   "move-sheet",
+   "2024",
+   2
+  ],
+  [
+   "set",
+   "2024!A1",
+   7
+  ],
+  [
+   "move-sheet",
+   "2024",
+   5
+  ],
+  [
+   "rename-sheet",
+   "My Sheet",
+   "Plain"
+  ],
+  [
+   "set",
+   "Plain!A1",
+   6
+  ],
+  [
+   "rename-sheet",
+   "Plain",
+   "Has Space"
+  ],
+  [
+   "rename-sheet",
+   "S1",
+   "AB12"
+  ],
+  [
+   "set",
+   "AB12!A1",
+   12
+  ],
+  [
+   "rename-sheet",
+   "2024",
+   "Y2024"
+  ],
+  [
+   "rename-sheet",
+   "O'Brien",
+   "OBrien"
+  ],
+  [
+   "set",
+   "Y2024!A1",
+   8
+  ]
+ ]
+}

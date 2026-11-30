@@ -1,0 +1,209 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "structure-refs",
+ "shape": [
+  "insert-delete",
+  "cross-sheet",
+  "names"
+ ],
+ "description": "References of every form to a block on another sheet (relative, absolute, ranges, whole rows and columns, intersections, names); rows and columns are inserted and deleted in, at the edge of and across the block until it is gone.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "P",
+    "cells": {
+     "A1": 1,
+     "A2": 2,
+     "A3": 3,
+     "A4": 4,
+     "A5": 5,
+     "A6": 6,
+     "A7": 7,
+     "A8": 8,
+     "A9": 9,
+     "A10": 10,
+     "B1": 10,
+     "B2": 20,
+     "B3": 30,
+     "B4": 40,
+     "B5": 50,
+     "B6": 60,
+     "B7": 70,
+     "B8": 80,
+     "B9": 90,
+     "B10": 100,
+     "E1": "=SUM(D1:D10)",
+     "E2": "=SUM(A$1:A5)",
+     "E3": "=A10-A1",
+     "E4": "=SUM(A1:A10)/COUNT(A1:A10)"
+    },
+    "fill": [
+     [
+      "D1:D10",
+      "=A1+B1"
+     ]
+    ]
+   },
+   {
+    "name": "Q",
+    "cells": {
+     "A1": "=P!A5",
+     "A2": "=P!$A$5",
+     "A3": "=SUM(P!A1:A10)",
+     "A4": "=SUM(P!A3:A7)",
+     "A5": "=SUM(P!$A$3:$A$7)",
+     "A6": "=P!A1+P!A10",
+     "A7": "=SUM(P!A:A)",
+     "A8": "=SUM(P!3:7)",
+     "A9": "=SUM(P!A1:B10)",
+     "A10": "=INDEX(P!A1:A10,5)",
+     "A11": "=ROWS(P!A1:A10)",
+     "A12": "=COLUMNS(P!A1:B10)",
+     "A13": "=SUM(P!B1:B10)",
+     "A14": "=P!B5*2",
+     "A15": "=SUM(P!A5:B5)",
+     "A16": "=COUNT(P!A1:A10)",
+     "A17": "=SUM(P!A1:A3,P!A8:A10)",
+     "A18": "=AVERAGE(P!A4:A6)",
+     "A19": "=P!A7",
+     "A20": "=SUM(P!A6:A8)",
+     "A21": "=IFNA(VLOOKUP(5,P!A1:B10,2,FALSE),-1)",
+     "A22": "=SUMPRODUCT(P!A1:A10,P!B1:B10)",
+     "A23": "=MAX(P!A2:A9)",
+     "A24": "=SUM(Mid)",
+     "A25": "=Cell7",
+     "A26": "=P!E1+P!E2",
+     "A27": "=SUM(P!A1:A10 P!A5:B6)",
+     "A28": "=ROW(P!A5)+COLUMN(P!B5)",
+     "A29": "=CELL(\"address\",P!B7)",
+     "A30": "=FORMULATEXT(A1)"
+    }
+   }
+  ],
+  "names": [
+   {
+    "name": "Mid",
+    "refers_to": "=P!$A$4:$A$6"
+   },
+   {
+    "name": "Cell7",
+    "refers_to": "=P!$A$7"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "insert-rows",
+   "P",
+   5,
+   2
+  ],
+  [
+   "set",
+   "P!A5",
+   100
+  ],
+  [
+   "insert-rows",
+   "P",
+   1,
+   1
+  ],
+  [
+   "delete-rows",
+   "P",
+   4,
+   1
+  ],
+  [
+   "insert-rows",
+   "P",
+   14,
+   1
+  ],
+  [
+   "set",
+   "P!A14",
+   7
+  ],
+  [
+   "delete-rows",
+   "P",
+   8,
+   3
+  ],
+  [
+   "insert-cols",
+   "P",
+   1,
+   1
+  ],
+  [
+   "set",
+   "P!B2",
+   50
+  ],
+  [
+   "insert-cols",
+   "P",
+   3,
+   2
+  ],
+  [
+   "set",
+   "P!C3",
+   1
+  ],
+  [
+   "delete-cols",
+   "P",
+   3,
+   2
+  ],
+  [
+   "delete-cols",
+   "P",
+   3,
+   1
+  ],
+  [
+   "insert-rows",
+   "Q",
+   3,
+   2
+  ],
+  [
+   "delete-rows",
+   "Q",
+   1,
+   1
+  ],
+  [
+   "delete-rows",
+   "P",
+   2,
+   3
+  ],
+  [
+   "set",
+   "P!B2",
+   5
+  ],
+  [
+   "delete-rows",
+   "P",
+   1,
+   20
+  ],
+  [
+   "set",
+   "P!B1",
+   5
+  ],
+  [
+   "set",
+   "P!B2",
+   6
+  ]
+ ]
+}

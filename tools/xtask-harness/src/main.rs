@@ -61,6 +61,12 @@
 //! compare` process by default (`--release` for speed), and summarised in `summary.md` and `summary.json` with the failures grouped
 //! by root cause across the corpus (`corpus.rs`, `corpus_summary.rs`).
 //!
+//! `cargo xtask scenario [--case <name>]... [--root <dir>] [--out <dir>] [--record]` replays the
+//! engine corpus's step scripts (`crates/calc-host/tests/fixtures/engine`) in DNA Calc through
+//! calc-host's session, compares the whole workbook after the open and after every step with the
+//! committed Excel readings, and prints the counts per case and per step kind (`scenario.rs`,
+//! dc-h97ny).
+//!
 //! `cargo xtask bench <dir> [--runs <n>] [--out <dir>] [--cache <dir>] [--edit
 //! <workbook>=<sheet>!<cell>]... [--excel] [--no-dna] [--timeout <s>]` times DNA Calc's open, full
 //! rebuild, full recalculation and a one-cell edit's recalculation of every workbook of a folder,
@@ -168,6 +174,9 @@ mod pending;
 use xtask::rust_source;
 #[cfg(not(target_arch = "wasm32"))]
 mod package;
+// The scenario command reads the engine cases from the file system (dc-h97ny).
+#[cfg(not(target_arch = "wasm32"))]
+mod scenario;
 #[cfg(not(target_arch = "wasm32"))]
 mod site;
 #[cfg(not(target_arch = "wasm32"))]
@@ -222,6 +231,8 @@ fn main() -> ExitCode {
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "corpus" => corpus::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
+        Some((command, rest)) if command == "scenario" => scenario::run(rest),
+        #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "classify" => classify::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "capture-select" => capture_select::run(rest),
@@ -255,6 +266,8 @@ fn main() -> ExitCode {
             usages.push(capture::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(corpus::USAGE);
+            #[cfg(not(target_arch = "wasm32"))]
+            usages.push(scenario::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(classify::USAGE);
             #[cfg(not(target_arch = "wasm32"))]

@@ -1,0 +1,171 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "countblank-blocks",
+ "shape": [
+  "functions",
+  "large-range"
+ ],
+ "description": "COUNTBLANK over ranges that end inside, at the edge of and beyond empty 16-row blocks of a sheet that has a cell far below (W: A1 and A5000) and of one that has none (V), beside the exact counts; cells added and cleared in a block, each followed by a full calculation.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "W",
+    "cells": {
+     "A1": 1,
+     "A5000": 1
+    }
+   },
+   {
+    "name": "V",
+    "cells": {
+     "A1": 1
+    }
+   },
+   {
+    "name": "X",
+    "cells": {
+     "A1": 15,
+     "B1": "=COUNTBLANK(W!A1:C15)",
+     "C1": "=3*15-COUNTA(W!A1:C15)",
+     "D1": "=COUNTIF(W!A1:C15,\"\")",
+     "E1": "=COUNTBLANK(W!A15:C15)",
+     "F1": "=COUNTBLANK(V!A1:C15)",
+     "A2": 16,
+     "B2": "=COUNTBLANK(W!A1:C16)",
+     "C2": "=3*16-COUNTA(W!A1:C16)",
+     "D2": "=COUNTIF(W!A1:C16,\"\")",
+     "E2": "=COUNTBLANK(W!A16:C16)",
+     "F2": "=COUNTBLANK(V!A1:C16)",
+     "A3": 17,
+     "B3": "=COUNTBLANK(W!A1:C17)",
+     "C3": "=3*17-COUNTA(W!A1:C17)",
+     "D3": "=COUNTIF(W!A1:C17,\"\")",
+     "E3": "=COUNTBLANK(W!A17:C17)",
+     "F3": "=COUNTBLANK(V!A1:C17)",
+     "A4": 32,
+     "B4": "=COUNTBLANK(W!A1:C32)",
+     "C4": "=3*32-COUNTA(W!A1:C32)",
+     "D4": "=COUNTIF(W!A1:C32,\"\")",
+     "E4": "=COUNTBLANK(W!A32:C32)",
+     "F4": "=COUNTBLANK(V!A1:C32)",
+     "A5": 33,
+     "B5": "=COUNTBLANK(W!A1:C33)",
+     "C5": "=3*33-COUNTA(W!A1:C33)",
+     "D5": "=COUNTIF(W!A1:C33,\"\")",
+     "E5": "=COUNTBLANK(W!A33:C33)",
+     "F5": "=COUNTBLANK(V!A1:C33)",
+     "A6": 100,
+     "B6": "=COUNTBLANK(W!A1:C100)",
+     "C6": "=3*100-COUNTA(W!A1:C100)",
+     "D6": "=COUNTIF(W!A1:C100,\"\")",
+     "E6": "=COUNTBLANK(W!A100:C100)",
+     "F6": "=COUNTBLANK(V!A1:C100)",
+     "A7": 400,
+     "B7": "=COUNTBLANK(W!A1:C400)",
+     "C7": "=3*400-COUNTA(W!A1:C400)",
+     "D7": "=COUNTIF(W!A1:C400,\"\")",
+     "E7": "=COUNTBLANK(W!A400:C400)",
+     "F7": "=COUNTBLANK(V!A1:C400)",
+     "A8": 401,
+     "B8": "=COUNTBLANK(W!A1:C401)",
+     "C8": "=3*401-COUNTA(W!A1:C401)",
+     "D8": "=COUNTIF(W!A1:C401,\"\")",
+     "E8": "=COUNTBLANK(W!A401:C401)",
+     "F8": "=COUNTBLANK(V!A1:C401)",
+     "A9": 403,
+     "B9": "=COUNTBLANK(W!A1:C403)",
+     "C9": "=3*403-COUNTA(W!A1:C403)",
+     "D9": "=COUNTIF(W!A1:C403,\"\")",
+     "E9": "=COUNTBLANK(W!A403:C403)",
+     "F9": "=COUNTBLANK(V!A1:C403)",
+     "A10": 415,
+     "B10": "=COUNTBLANK(W!A1:C415)",
+     "C10": "=3*415-COUNTA(W!A1:C415)",
+     "D10": "=COUNTIF(W!A1:C415,\"\")",
+     "E10": "=COUNTBLANK(W!A415:C415)",
+     "F10": "=COUNTBLANK(V!A1:C415)",
+     "A11": 416,
+     "B11": "=COUNTBLANK(W!A1:C416)",
+     "C11": "=3*416-COUNTA(W!A1:C416)",
+     "D11": "=COUNTIF(W!A1:C416,\"\")",
+     "E11": "=COUNTBLANK(W!A416:C416)",
+     "F11": "=COUNTBLANK(V!A1:C416)",
+     "A12": 417,
+     "B12": "=COUNTBLANK(W!A1:C417)",
+     "C12": "=3*417-COUNTA(W!A1:C417)",
+     "D12": "=COUNTIF(W!A1:C417,\"\")",
+     "E12": "=COUNTBLANK(W!A417:C417)",
+     "F12": "=COUNTBLANK(V!A1:C417)",
+     "A13": 4990,
+     "B13": "=COUNTBLANK(W!A1:C4990)",
+     "C13": "=3*4990-COUNTA(W!A1:C4990)",
+     "D13": "=COUNTIF(W!A1:C4990,\"\")",
+     "E13": "=COUNTBLANK(W!A4990:C4990)",
+     "F13": "=COUNTBLANK(V!A1:C4990)",
+     "A14": 4999,
+     "B14": "=COUNTBLANK(W!A1:C4999)",
+     "C14": "=3*4999-COUNTA(W!A1:C4999)",
+     "D14": "=COUNTIF(W!A1:C4999,\"\")",
+     "E14": "=COUNTBLANK(W!A4999:C4999)",
+     "F14": "=COUNTBLANK(V!A1:C4999)",
+     "A15": 5000,
+     "B15": "=COUNTBLANK(W!A1:C5000)",
+     "C15": "=3*5000-COUNTA(W!A1:C5000)",
+     "D15": "=COUNTIF(W!A1:C5000,\"\")",
+     "E15": "=COUNTBLANK(W!A5000:C5000)",
+     "F15": "=COUNTBLANK(V!A1:C5000)",
+     "A16": 5010,
+     "B16": "=COUNTBLANK(W!A1:C5010)",
+     "C16": "=3*5010-COUNTA(W!A1:C5010)",
+     "D16": "=COUNTIF(W!A1:C5010,\"\")",
+     "E16": "=COUNTBLANK(W!A5010:C5010)",
+     "F16": "=COUNTBLANK(V!A1:C5010)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calculate-full"
+  ],
+  [
+   "set",
+   "W!B402",
+   "t"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "clear",
+   "W!B402"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "set",
+   "V!A5000",
+   1
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "clear",
+   "W!A5000"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "insert-rows",
+   "W",
+   1,
+   3
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

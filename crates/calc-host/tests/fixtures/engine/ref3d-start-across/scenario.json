@@ -1,0 +1,73 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "ref3d-start-across",
+ "shape": [
+  "3d",
+  "sheet"
+ ],
+ "description": "The start sheet of a 3-D reference is moved after its end sheet: Excel rewrites the reference to start at the sheet that was after it. Aa to Ee hold 1, 10, 100, 1000, 10000, so the sum shows the sheets the reference covers.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Main",
+    "cells": {
+     "A1": "=SUM(Bb:Dd!A1)",
+     "A2": "=COUNT(Bb:Dd!A1)",
+     "A3": "=SHEETS()"
+    }
+   },
+   {
+    "name": "Aa",
+    "cells": {
+     "A1": 1
+    }
+   },
+   {
+    "name": "Bb",
+    "cells": {
+     "A1": 10
+    }
+   },
+   {
+    "name": "Cc",
+    "cells": {
+     "A1": 100
+    }
+   },
+   {
+    "name": "Dd",
+    "cells": {
+     "A1": 1000
+    }
+   },
+   {
+    "name": "Ee",
+    "cells": {
+     "A1": 10000
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "move-sheet",
+   "Bb",
+   5
+  ],
+  [
+   "set",
+   "Ee!A1",
+   20000
+  ],
+  [
+   "move-sheet",
+   "Bb",
+   3
+  ],
+  [
+   "set",
+   "Bb!A1",
+   20
+  ]
+ ]
+}

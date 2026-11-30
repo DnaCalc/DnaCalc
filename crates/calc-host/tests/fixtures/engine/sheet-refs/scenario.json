@@ -1,0 +1,135 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "sheet-refs",
+ "shape": [
+  "sheet",
+  "indirect",
+  "names"
+ ],
+ "description": "Direct, INDIRECT, 3-D and named references to a sheet that is renamed, moved, deleted and created again under the same name; SHEET and SHEETS.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Main",
+    "cells": {
+     "A1": "=Data!A1*2",
+     "A2": "=IFERROR(INDIRECT(\"Data!A1\")*2,\"gone\")",
+     "A3": "=SUM(Data!A1:A3)",
+     "A4": "=DName",
+     "A5": "=SHEETS()",
+     "A6": "=SHEET(Data!A1)",
+     "A7": "=IFERROR(INDIRECT(\"Extra!A1\"),\"none\")",
+     "A8": "=COUNTA(Data!A:A)",
+     "A9": "=SHEET()",
+     "A10": "=IFERROR(SHEET(\"Extra\"),0)",
+     "A11": "=SUM(Data:Data!A1)",
+     "A12": "=IFERROR(INDIRECT(\"'\"&B1&\"'!A2\"),\"no \"&B1)",
+     "B1": "Data"
+    }
+   },
+   {
+    "name": "Data",
+    "cells": {
+     "A1": 5,
+     "A2": 6,
+     "A3": 7
+    }
+   }
+  ],
+  "names": [
+   {
+    "name": "DName",
+    "refers_to": "=Data!$A$2"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "add-sheet",
+   "Extra",
+   null
+  ],
+  [
+   "set",
+   "Extra!A1",
+   42
+  ],
+  [
+   "set",
+   "Main!B1",
+   "Extra"
+  ],
+  [
+   "move-sheet",
+   "Data",
+   1
+  ],
+  [
+   "set",
+   "Data!A2",
+   60
+  ],
+  [
+   "add-sheet",
+   "Front",
+   1
+  ],
+  [
+   "delete-sheet",
+   "Extra"
+  ],
+  [
+   "delete-sheet",
+   "Front"
+  ],
+  [
+   "rename-sheet",
+   "Data",
+   "Info"
+  ],
+  [
+   "set",
+   "Info!A1",
+   50
+  ],
+  [
+   "rename-sheet",
+   "Info",
+   "Data"
+  ],
+  [
+   "delete-sheet",
+   "Data"
+  ],
+  [
+   "add-sheet",
+   "Data",
+   null
+  ],
+  [
+   "set",
+   "Data!A1",
+   9
+  ],
+  [
+   "set",
+   "Data!A2",
+   10
+  ],
+  [
+   "set",
+   "Main!B1",
+   "Data"
+  ],
+  [
+   "formula",
+   "Main!A1",
+   "=Data!A1*2"
+  ],
+  [
+   "name",
+   "DName",
+   "=Data!$A$2"
+  ]
+ ]
+}

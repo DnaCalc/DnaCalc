@@ -1,0 +1,108 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "rtd",
+ "shape": [
+  "async",
+  "rtd"
+ ],
+ "description": "RTD through the X5 reference server (X5.RtdValue(): the topic starts at 1 and the server sends 42 a quarter of a second later; Excel takes updates at its throttle interval): the first reading, the update, dependents, manual calculation, the last subscriber cleared and a new one.",
+ "xll": [
+  "x5"
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "name": "R",
+    "cells": {
+     "C1": 5,
+     "A1": "=X5.RtdValue()",
+     "B1": "=A1*2",
+     "D1": "=C1+A1",
+     "A2": "=X5.RtdValue()",
+     "E1": "=SUM(A1:A2)",
+     "F1": "=IF(A1>10,C1,-C1)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "wait",
+   3000
+  ],
+  [
+   "set",
+   "R!C1",
+   6
+  ],
+  [
+   "wait",
+   2500
+  ],
+  [
+   "formula",
+   "R!A3",
+   "=X5.RtdValue()+1"
+  ],
+  [
+   "wait",
+   2500
+  ],
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "R!C1",
+   7
+  ],
+  [
+   "wait",
+   2500
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ],
+  [
+   "clear",
+   "R!A2"
+  ],
+  [
+   "wait",
+   2500
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "wait",
+   2500
+  ],
+  [
+   "clear",
+   "R!A1"
+  ],
+  [
+   "clear",
+   "R!A3"
+  ],
+  [
+   "wait",
+   2500
+  ],
+  [
+   "formula",
+   "R!A1",
+   "=X5.RtdValue()"
+  ],
+  [
+   "wait",
+   3000
+  ]
+ ]
+}

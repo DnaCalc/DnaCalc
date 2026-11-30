@@ -1,0 +1,68 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "ref3d-two-sheets",
+ "shape": [
+  "3d",
+  "sheet"
+ ],
+ "description": "A 3-D reference over two sheets whose end sheet is moved before the start: Excel leaves a reference to one sheet. Aa to Ee hold 1, 10, 100, 1000, 10000, so the sum shows the sheets the reference covers.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Main",
+    "cells": {
+     "A1": "=SUM(Bb:Cc!A1)",
+     "A2": "=COUNT(Bb:Cc!A1)",
+     "A3": "=SHEETS()"
+    }
+   },
+   {
+    "name": "Aa",
+    "cells": {
+     "A1": 1
+    }
+   },
+   {
+    "name": "Bb",
+    "cells": {
+     "A1": 10
+    }
+   },
+   {
+    "name": "Cc",
+    "cells": {
+     "A1": 100
+    }
+   },
+   {
+    "name": "Dd",
+    "cells": {
+     "A1": 1000
+    }
+   },
+   {
+    "name": "Ee",
+    "cells": {
+     "A1": 10000
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "move-sheet",
+   "Cc",
+   3
+  ],
+  [
+   "set",
+   "Ee!A1",
+   20000
+  ],
+  [
+   "set",
+   "Bb!A1",
+   20
+  ]
+ ]
+}

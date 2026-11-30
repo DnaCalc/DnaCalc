@@ -1,0 +1,316 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "functions-text",
+ "shape": [
+  "functions",
+  "text"
+ ],
+ "description": "Text, formatting and number-to-text conversion over inputs that change one at a time.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "F",
+    "cells": {
+     "A1": "Hello, World",
+     "A2": "o",
+     "A3": 3,
+     "A4": 1234.5678,
+     "A5": " padded  text ",
+     "A6": "a,b;c,d",
+     "H1": "=LEN(A1)",
+     "H2": "=LEFT(A1,A3)",
+     "H3": "=RIGHT(A1,A3)",
+     "H4": "=MID(A1,A3,4)",
+     "H5": "=IFERROR(FIND(A2,A1),-1)",
+     "H6": "=IFERROR(SEARCH(A2,A1),-1)",
+     "H7": "=SUBSTITUTE(A1,A2,\"0\")",
+     "H8": "=SUBSTITUTE(A1,A2,\"0\",2)",
+     "H9": "=REPLACE(A1,2,A3,\"xy\")",
+     "H10": "=REPT(A2,A3)",
+     "H11": "=UPPER(A1)",
+     "H12": "=LOWER(A1)",
+     "H13": "=PROPER(A1)",
+     "H14": "=TRIM(A5)",
+     "H15": "=CLEAN(A5)",
+     "H16": "=CONCAT(A1,A2,A3)",
+     "H17": "=TEXTJOIN(\"-\",TRUE,A1:A4)",
+     "H18": "=TEXT(A4,\"0.00\")",
+     "H19": "=TEXT(A4,\"#,##0.0\")",
+     "H20": "=TEXT(A4,\"0.00E+00\")",
+     "H21": "=TEXT(A4,\"0%\")",
+     "H22": "=TEXT(A4,\"yyyy-mm-dd\")",
+     "H23": "=TEXT(A4,\"hh:mm:ss\")",
+     "H24": "=TEXT(A4,\"[h]:mm\")",
+     "H25": "=TEXT(A4,\"dddd, mmmm d\")",
+     "H26": "=FIXED(A4,2)",
+     "H27": "=FIXED(A4,-1,TRUE)",
+     "H28": "=DOLLAR(A4,1)",
+     "H29": "=VALUE(\"12.5\")+A3",
+     "H30": "=NUMBERVALUE(\"1.234,5\",\",\",\".\")+A3",
+     "H31": "=CODE(A1)",
+     "H32": "=CHAR(65+A3)",
+     "H33": "=UNICODE(A1)",
+     "H34": "=UNICHAR(960+A3)",
+     "H35": "=EXACT(A1,PROPER(A1))",
+     "H36": "=T(A1)&T(A4)",
+     "H37": "=N(A4)+N(A1)",
+     "H38": "=IFERROR(TEXTBEFORE(A1,A2),\"none\")",
+     "H39": "=IFERROR(TEXTAFTER(A1,A2),\"none\")",
+     "H40": "=TEXTJOIN(\"|\",FALSE,TEXTSPLIT(A6,\",\",\";\",,,\"?\"))",
+     "H41": "=VALUETOTEXT(A4)",
+     "H42": "=VALUETOTEXT(A1,1)",
+     "H43": "=ARRAYTOTEXT(A1:A4,1)",
+     "H44": "=LEN(TRIM(A5))",
+     "H45": "=TEXT(A4,\"0.000000000000000\")",
+     "H46": "=TEXT(A4/3,\"0.00000000000000000\")",
+     "H47": "=A4&\"\"",
+     "H48": "=A4/7&\"\"",
+     "H49": "=A4*1E+20&\"\"",
+     "H50": "=A4/1E+20&\"\"",
+     "H51": "=TEXT(A4,\"General\")",
+     "H52": "=TEXT(A4,\"# ?/?\")",
+     "H53": "=TEXT(A4,\"000000.000\")",
+     "H54": "=TEXT(-A4,\"0.0;(0.0)\")",
+     "H55": "=TEXT(A4,\"$#,##0.00\")",
+     "H56": "=TEXT(A4,\"0.0,\")",
+     "H57": "=TEXT(A4,\"@\")",
+     "H58": "=TEXT(A1,\"0.00\")",
+     "H59": "=VALUE(TEXT(A4,\"0.0000\"))",
+     "H60": "=LEN(A4&\"\")",
+     "H61": "=LEFT(A4,4)",
+     "H62": "=A1=A5",
+     "H63": "=A1<A5",
+     "H64": "=A1&A2>A5",
+     "H65": "=LENB(A1)",
+     "H66": "=ASC(A1)",
+     "H67": "=DBCS(A2)",
+     "H68": "=NUMBERVALUE(A3&\"%\")",
+     "H69": "=TEXT(A3,\"00\")&TEXT(A4,\"0\")",
+     "H70": "=CONCATENATE(A1,\" \",A3)",
+     "H71": "=FIND(\",\",A6)",
+     "H72": "=MID(A6,FIND(\";\",A6)+1,99)",
+     "H73": "=SUBSTITUTE(SUBSTITUTE(A6,\",\",\"\"),\";\",\"\")",
+     "H74": "=UPPER(LEFT(A5,3))&LOWER(RIGHT(A5,3))",
+     "H75": "=ROUND(A4,A3-5)&\"\"",
+     "H76": "=FIXED(A4,A3)",
+     "H77": "=DOLLAR(-A4,A3-2)",
+     "H78": "=TEXT(A4,\"0.\"&REPT(\"0\",A3))",
+     "H79": "=TEXT(A4*86400,\"0\")",
+     "H80": "=TEXT(A4,\"m/d/yyyy h:mm AM/PM\")"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "F!A1",
+   "naive cafe"
+  ],
+  [
+   "set",
+   "F!A2",
+   "a"
+  ],
+  [
+   "set",
+   "F!A3",
+   1
+  ],
+  [
+   "set",
+   "F!A4",
+   862522.340041
+  ],
+  [
+   "set",
+   "F!A5",
+   "  two  spaces  "
+  ],
+  [
+   "set",
+   "F!A6",
+   "a,b;c,d"
+  ],
+  [
+   "set",
+   "F!A1",
+   "12abc"
+  ],
+  [
+   "set",
+   "F!A2",
+   "X"
+  ],
+  [
+   "set",
+   "F!A3",
+   7
+  ],
+  [
+   "set",
+   "F!A4",
+   -232010.352899
+  ],
+  [
+   "set",
+   "F!A5",
+   "none"
+  ],
+  [
+   "set",
+   "F!A6",
+   "one,two"
+  ],
+  [
+   "set",
+   "F!A1",
+   "ALL CAPS here"
+  ],
+  [
+   "set",
+   "F!A2",
+   "X"
+  ],
+  [
+   "set",
+   "F!A3",
+   3
+  ],
+  [
+   "set",
+   "F!A4",
+   356472.595936
+  ],
+  [
+   "set",
+   "F!A5",
+   " padded  text "
+  ],
+  [
+   "set",
+   "F!A6",
+   "a,b;c,d"
+  ],
+  [
+   "set",
+   "F!A1",
+   "o-o-o"
+  ],
+  [
+   "set",
+   "F!A2",
+   ","
+  ],
+  [
+   "set",
+   "F!A3",
+   2
+  ],
+  [
+   "set",
+   "F!A4",
+   -409278.644224
+  ],
+  [
+   "set",
+   "F!A5",
+   "tail "
+  ],
+  [
+   "set",
+   "F!A6",
+   "x;y;z"
+  ],
+  [
+   "set",
+   "F!A1",
+   "x"
+  ],
+  [
+   "set",
+   "F!A2",
+   "e"
+  ],
+  [
+   "set",
+   "F!A3",
+   4
+  ],
+  [
+   "set",
+   "F!A4",
+   421162.919805
+  ],
+  [
+   "set",
+   "F!A5",
+   "  two  spaces  "
+  ],
+  [
+   "set",
+   "F!A6",
+   "a,b;c,d"
+  ],
+  [
+   "set",
+   "F!A4",
+   0.1
+  ],
+  [
+   "set",
+   "F!A4",
+   1e-07
+  ],
+  [
+   "set",
+   "F!A4",
+   123456789012345
+  ],
+  [
+   "set",
+   "F!A4",
+   0.000123456789012345
+  ],
+  [
+   "set",
+   "F!A4",
+   99999.99999
+  ],
+  [
+   "set",
+   "F!A4",
+   1000000000000000.0
+  ],
+  [
+   "set",
+   "F!A4",
+   1e+16
+  ],
+  [
+   "set",
+   "F!A4",
+   2.5
+  ],
+  [
+   "set",
+   "F!A4",
+   -0.5
+  ],
+  [
+   "set",
+   "F!A4",
+   45000.999994
+  ],
+  [
+   "set",
+   "F!A4",
+   1e+300
+  ],
+  [
+   "set",
+   "F!A4",
+   4.94e-24
+  ]
+ ]
+}

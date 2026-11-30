@@ -1,0 +1,301 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "functions-date",
+ "shape": [
+  "functions",
+  "date"
+ ],
+ "description": "Date and time functions over inputs that change one at a time.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "F",
+    "cells": {
+     "A1": 45000.75,
+     "A2": 46000,
+     "A3": 14,
+     "A4": 1,
+     "A5": 2024,
+     "A6": 2,
+     "A7": 29,
+     "H1": "=YEAR(A1)",
+     "H2": "=MONTH(A1)",
+     "H3": "=DAY(A1)",
+     "H4": "=HOUR(A1)",
+     "H5": "=MINUTE(A1)",
+     "H6": "=SECOND(A1)",
+     "H7": "=WEEKDAY(A1,2)",
+     "H8": "=WEEKNUM(A1,21)",
+     "H9": "=ISOWEEKNUM(A1)",
+     "H10": "=DATE(A5,A6,A7)",
+     "H11": "=DATE(A5,A6+A3,A7)",
+     "H12": "=EDATE(A1,A3)",
+     "H13": "=EOMONTH(A1,A3)",
+     "H14": "=DAYS(A2,A1)",
+     "H15": "=DAYS360(A1,A2)",
+     "H16": "=DAYS360(A1,A2,TRUE)",
+     "H17": "=YEARFRAC(A1,A2,0)",
+     "H18": "=YEARFRAC(A1,A2,1)",
+     "H19": "=YEARFRAC(A1,A2,2)",
+     "H20": "=YEARFRAC(A1,A2,3)",
+     "H21": "=YEARFRAC(A1,A2,4)",
+     "H22": "=DATEDIF(A1,A2,\"y\")",
+     "H23": "=DATEDIF(A1,A2,\"m\")",
+     "H24": "=DATEDIF(A1,A2,\"d\")",
+     "H25": "=DATEDIF(A1,A2,\"ym\")",
+     "H26": "=DATEDIF(A1,A2,\"yd\")",
+     "H27": "=DATEDIF(A1,A2,\"md\")",
+     "H28": "=NETWORKDAYS(A1,A2)",
+     "H29": "=NETWORKDAYS.INTL(A1,A2,11)",
+     "H30": "=WORKDAY(A1,A3)",
+     "H31": "=WORKDAY.INTL(A1,A3,\"0000011\")",
+     "H32": "=TIME(13,A3,59)",
+     "H33": "=TIMEVALUE(\"13:45:10\")+A1",
+     "H34": "=DATEVALUE(\"2024-03-15\")-A1",
+     "H35": "=TEXT(A1,\"yyyy-mm-dd hh:mm:ss\")",
+     "H36": "=WEEKDAY(A1)",
+     "H37": "=WEEKDAY(A1,3)",
+     "H38": "=WEEKDAY(A2,11)",
+     "H39": "=WEEKNUM(A1)",
+     "H40": "=WEEKNUM(A1,2)",
+     "H41": "=WEEKNUM(A2,16)",
+     "H42": "=EDATE(A2,-A3)",
+     "H43": "=EOMONTH(A2,-A3)",
+     "H44": "=DATE(A5,A6,A7)-DATE(A5,1,1)",
+     "H45": "=DAY(EOMONTH(DATE(A5,A6,1),0))",
+     "H46": "=YEARFRAC(DATE(A5,A6,A7),A2,A4)",
+     "H47": "=NETWORKDAYS(A1,A2,A1+10)",
+     "H48": "=WORKDAY(A2,-A3,A2-5)",
+     "H49": "=MOD(A1,1)*24",
+     "H50": "=INT(A1)-INT(A2)",
+     "H51": "=TEXT(A1,\"ddd dd mmm yy\")",
+     "H52": "=HOUR(A1+A3/24)",
+     "H53": "=MINUTE(A1+A3/1440)",
+     "H54": "=SECOND(A1+A3/86400)",
+     "H55": "=TIME(A3,A3*7,A3*11)",
+     "H56": "=YEAR(A2)-YEAR(A1)",
+     "H57": "=DATE(A5,A6,A7+A3*30)",
+     "H58": "=DATE(A5+A3,A6,A7)",
+     "H59": "=DAYS360(DATE(A5,A6,A7),A2)",
+     "H60": "=DAYS360(A1,DATE(A5,A6,A7),TRUE)",
+     "H61": "=DATEDIF(DATE(A5,A6,A7),A2+3000,\"md\")",
+     "H62": "=ISOWEEKNUM(DATE(A5,1,A7))",
+     "H63": "=A2-A1",
+     "H64": "=TEXT(A2-A1,\"[h]:mm:ss\")"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "F!A1",
+   41878.4794593
+  ],
+  [
+   "set",
+   "F!A2",
+   52316.0
+  ],
+  [
+   "set",
+   "F!A3",
+   22
+  ],
+  [
+   "set",
+   "F!A4",
+   3
+  ],
+  [
+   "set",
+   "F!A5",
+   1996
+  ],
+  [
+   "set",
+   "F!A6",
+   11
+  ],
+  [
+   "set",
+   "F!A7",
+   16
+  ],
+  [
+   "set",
+   "F!A1",
+   45956.8197623
+  ],
+  [
+   "set",
+   "F!A2",
+   49901.0
+  ],
+  [
+   "set",
+   "F!A3",
+   9
+  ],
+  [
+   "set",
+   "F!A4",
+   1
+  ],
+  [
+   "set",
+   "F!A5",
+   2033
+  ],
+  [
+   "set",
+   "F!A6",
+   8
+  ],
+  [
+   "set",
+   "F!A7",
+   23
+  ],
+  [
+   "set",
+   "F!A1",
+   39123.2810293
+  ],
+  [
+   "set",
+   "F!A2",
+   47708.0
+  ],
+  [
+   "set",
+   "F!A3",
+   10
+  ],
+  [
+   "set",
+   "F!A4",
+   3
+  ],
+  [
+   "set",
+   "F!A5",
+   2014
+  ],
+  [
+   "set",
+   "F!A6",
+   11
+  ],
+  [
+   "set",
+   "F!A7",
+   4
+  ],
+  [
+   "set",
+   "F!A1",
+   38612.492454
+  ],
+  [
+   "set",
+   "F!A2",
+   48308.0
+  ],
+  [
+   "set",
+   "F!A3",
+   9
+  ],
+  [
+   "set",
+   "F!A4",
+   3
+  ],
+  [
+   "set",
+   "F!A5",
+   1990
+  ],
+  [
+   "set",
+   "F!A6",
+   6
+  ],
+  [
+   "set",
+   "F!A7",
+   23
+  ],
+  [
+   "set",
+   "F!A1",
+   43886.7417019
+  ],
+  [
+   "set",
+   "F!A2",
+   50556.0
+  ],
+  [
+   "set",
+   "F!A3",
+   7
+  ],
+  [
+   "set",
+   "F!A4",
+   1
+  ],
+  [
+   "set",
+   "F!A5",
+   2014
+  ],
+  [
+   "set",
+   "F!A6",
+   2
+  ],
+  [
+   "set",
+   "F!A7",
+   2
+  ],
+  [
+   "set",
+   "F!A1",
+   45578.8203471
+  ],
+  [
+   "set",
+   "F!A2",
+   52062.0
+  ],
+  [
+   "set",
+   "F!A3",
+   5
+  ],
+  [
+   "set",
+   "F!A4",
+   1
+  ],
+  [
+   "set",
+   "F!A5",
+   1990
+  ],
+  [
+   "set",
+   "F!A6",
+   8
+  ],
+  [
+   "set",
+   "F!A7",
+   1
+  ]
+ ]
+}

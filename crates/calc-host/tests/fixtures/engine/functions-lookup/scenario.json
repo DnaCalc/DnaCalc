@@ -1,0 +1,311 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "functions-lookup",
+ "shape": [
+  "functions",
+  "lookup"
+ ],
+ "description": "Lookup and dynamic-array functions over a data block and selectors that change one at a time.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "F",
+    "cells": {
+     "F1": 6,
+     "F2": 3,
+     "A1": 2,
+     "B1": "y1",
+     "C1": 95.14,
+     "D1": 7,
+     "A2": 4,
+     "B2": "z2",
+     "C2": 0.43,
+     "D2": 1,
+     "A3": 6,
+     "B3": "x3",
+     "C3": 84.86,
+     "D3": 7,
+     "A4": 8,
+     "B4": "y0",
+     "C4": 27.83,
+     "D4": 5,
+     "A5": 10,
+     "B5": "z1",
+     "C5": 25.44,
+     "D5": 5,
+     "A6": 12,
+     "B6": "x2",
+     "C6": 39.74,
+     "D6": 1,
+     "A7": 14,
+     "B7": "y3",
+     "C7": 22.27,
+     "D7": 2,
+     "A8": 16,
+     "B8": "z0",
+     "C8": 70.37,
+     "D8": 8,
+     "A9": 18,
+     "B9": "x1",
+     "C9": 13.41,
+     "D9": 5,
+     "A10": 20,
+     "B10": "y2",
+     "C10": 87.46,
+     "D10": 8,
+     "A11": 22,
+     "B11": "z3",
+     "C11": 14.31,
+     "D11": 4,
+     "A12": 24,
+     "B12": "x0",
+     "C12": 77.95,
+     "D12": 9,
+     "H1": "=IFNA(VLOOKUP(F1,A1:D12,3,FALSE),-1)",
+     "H2": "=VLOOKUP(F1,A1:D12,2,TRUE)",
+     "H3": "=HLOOKUP(A1,A1:D12,F2,FALSE)",
+     "H4": "=XLOOKUP(F1,A1:A12,C1:C12,\"none\",0,1)",
+     "H5": "=XLOOKUP(F1,A1:A12,C1:C12,\"none\",-1)",
+     "H6": "=XLOOKUP(F1,A1:A12,C1:C12,\"none\",1)",
+     "H7": "=XLOOKUP(F1,A1:A12,C1:C12,\"none\",0,2)",
+     "H8": "=IFNA(MATCH(F1,A1:A12,0),-1)",
+     "H9": "=MATCH(F1,A1:A12,1)",
+     "H10": "=IFNA(XMATCH(F1,A1:A12,0),-1)",
+     "H11": "=XMATCH(F1,A1:A12,-1)",
+     "H12": "=XMATCH(F1,A1:A12,1,-1)",
+     "H13": "=INDEX(A1:D12,F2,3)",
+     "H14": "=LOOKUP(F1,A1:A12,C1:C12)",
+     "H15": "=SUM(CHOOSEROWS(A1:D12,F2))",
+     "H16": "=SUM(CHOOSECOLS(C1:D12,1))",
+     "H17": "=SUM(TAKE(C1:D12,F2))",
+     "H18": "=SUM(DROP(C1:D12,F2))",
+     "H19": "=INDEX(SORT(A1:D12,3,-1),F2,3)",
+     "H20": "=INDEX(SORTBY(A1:A12,C1:C12,-1),F2)",
+     "H21": "=SUM(FILTER(C1:C12,A1:A12>F1,0))",
+     "H22": "=TEXTJOIN(\",\",TRUE,UNIQUE(B1:B12))",
+     "H23": "=SUM(SEQUENCE(F2,3))",
+     "H24": "=SUM(VSTACK(C1:C3,D1:D3))*F2",
+     "H25": "=SUM(HSTACK(C1:C3,D1:D3))-F1",
+     "H26": "=INDEX(WRAPROWS(C1:C12,F2),2,1)",
+     "H27": "=INDEX(WRAPCOLS(C1:C12,4),F2,2)",
+     "H28": "=INDEX(TOCOL(C1:D12),F1)",
+     "H29": "=INDEX(TOROW(C1:D12),F1)",
+     "H30": "=SUM(EXPAND(C1:C3,F2+3,2,0))",
+     "H31": "=SUM(MAP(C1:C12,LAMBDA(x,x*F2)))",
+     "H32": "=REDUCE(0,C1:C12,LAMBDA(a,x,a+x*F2))",
+     "H33": "=INDEX(SCAN(0,C1:C12,LAMBDA(a,x,a+x)),F1)",
+     "H34": "=SUM(BYROW(C1:D12,LAMBDA(r,MAX(r))))",
+     "H35": "=SUM(BYCOL(C1:D12,LAMBDA(c,MIN(c))))",
+     "H36": "=SUM(MAKEARRAY(F2,2,LAMBDA(r,c,r*c+F1)))",
+     "H37": "=LET(k,F1,v,XLOOKUP(k,A1:A12,C1:C12,0),v*F2)",
+     "H38": "=SUM(TRANSPOSE(C1:C12)*F2)",
+     "H39": "=SUM(MUNIT(F2))",
+     "H40": "=INDEX(MMULT(C1:D2,C3:D4),1,2)",
+     "H41": "=SUM(XLOOKUP(F2*2,A1:A12,C1:C12):XLOOKUP(F1,A1:A12,C1:C12,C12,-1))",
+     "H42": "=SUM(INDEX(C1:C12,F2):INDEX(C1:C12,F2+3))",
+     "H43": "=COUNT(OFFSET(C1,F2,0,4,2))",
+     "H44": "=SUMIFS(C1:C12,A1:A12,\">\"&F1,D1:D12,\">3\")",
+     "H45": "=COUNTIFS(B1:B12,\"x*\",A1:A12,\"<=\"&F1)",
+     "H46": "=AVERAGEIF(A1:A12,\"<\"&F1,C1:C12)",
+     "H47": "=IFERROR(MAXIFS(C1:C12,D1:D12,F2),0)",
+     "H48": "=IFERROR(MINIFS(C1:C12,D1:D12,\">\"&F2),0)",
+     "H49": "=SUMPRODUCT((A1:A12>F1)*(D1:D12>F2)*C1:C12)",
+     "H50": "=LARGE(C1:C12,F2)",
+     "H51": "=SMALL(C1:C12,F2)",
+     "H52": "=RANK.EQ(INDEX(C1:C12,F2),C1:C12)",
+     "H53": "=PERCENTILE.INC(C1:C12,F2/10)",
+     "H54": "=INDEX(FREQUENCY(C1:C12,{25,50,75}),F2)",
+     "H55": "=TEXTJOIN(\";\",TRUE,SORT(UNIQUE(D1:D12)))",
+     "H56": "=ROWS(FILTER(A1:D12,D1:D12>=F2,\"\"))",
+     "H57": "=COLUMNS(TAKE(A1:D12,,F2))",
+     "H58": "=INDEX(DROP(A1:D12,F2,1),1,1)",
+     "H59": "=XLOOKUP(\"z*\",B1:B12,C1:C12,\"none\",2)",
+     "H60": "=IFNA(VLOOKUP(\"y\"&MOD(F1,4),B1:C12,2,FALSE),-1)",
+     "H61": "=AGGREGATE(15,6,C1:C12/(D1:D12>F2),1)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "F!F1",
+   3
+  ],
+  [
+   "set",
+   "F!F2",
+   2
+  ],
+  [
+   "set",
+   "F!C4",
+   24.43
+  ],
+  [
+   "set",
+   "F!D7",
+   6
+  ],
+  [
+   "set",
+   "F!A6",
+   2
+  ],
+  [
+   "set",
+   "F!B3",
+   "y2"
+  ],
+  [
+   "set",
+   "F!F1",
+   4
+  ],
+  [
+   "set",
+   "F!F2",
+   5
+  ],
+  [
+   "set",
+   "F!C4",
+   22.17
+  ],
+  [
+   "set",
+   "F!D7",
+   3
+  ],
+  [
+   "set",
+   "F!A6",
+   5
+  ],
+  [
+   "set",
+   "F!B3",
+   "x0"
+  ],
+  [
+   "set",
+   "F!F1",
+   17
+  ],
+  [
+   "set",
+   "F!F2",
+   5
+  ],
+  [
+   "set",
+   "F!C4",
+   95.93
+  ],
+  [
+   "set",
+   "F!D7",
+   1
+  ],
+  [
+   "set",
+   "F!A6",
+   18
+  ],
+  [
+   "set",
+   "F!B3",
+   "y2"
+  ],
+  [
+   "set",
+   "F!F1",
+   25
+  ],
+  [
+   "set",
+   "F!F2",
+   3
+  ],
+  [
+   "set",
+   "F!C4",
+   9.83
+  ],
+  [
+   "set",
+   "F!D7",
+   7
+  ],
+  [
+   "set",
+   "F!A6",
+   12
+  ],
+  [
+   "set",
+   "F!B3",
+   "y2"
+  ],
+  [
+   "set",
+   "F!F1",
+   17
+  ],
+  [
+   "set",
+   "F!F2",
+   3
+  ],
+  [
+   "set",
+   "F!C4",
+   82.63
+  ],
+  [
+   "set",
+   "F!D7",
+   6
+  ],
+  [
+   "set",
+   "F!A6",
+   25
+  ],
+  [
+   "set",
+   "F!B3",
+   "y2"
+  ],
+  [
+   "set",
+   "F!F1",
+   11
+  ],
+  [
+   "set",
+   "F!F2",
+   3
+  ],
+  [
+   "set",
+   "F!C4",
+   23.81
+  ],
+  [
+   "set",
+   "F!D7",
+   2
+  ],
+  [
+   "set",
+   "F!A6",
+   8
+  ],
+  [
+   "set",
+   "F!B3",
+   "y2"
+  ]
+ ]
+}

@@ -1,0 +1,61 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "data-table-authored",
+ "shape": [
+  "data-table"
+ ],
+ "description": "A one-variable data table made by a step (Range.Table), then edits of its inputs under automatic and manual calculation.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "DT",
+    "cells": {
+     "A1": 0.05,
+     "A2": 10,
+     "A3": 1000,
+     "B1": "=A3*(1+A1)^A2",
+     "D1": "=B1",
+     "C2": 0.01,
+     "C3": 0.02,
+     "C4": 0.03,
+     "C5": 0.04,
+     "C6": 0.05
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "data-table",
+   "DT!C1:D6",
+   null,
+   "DT!A1"
+  ],
+  [
+   "set",
+   "DT!A3",
+   2000
+  ],
+  [
+   "set",
+   "DT!C3",
+   0.1
+  ],
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "DT!A3",
+   500
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ]
+ ]
+}

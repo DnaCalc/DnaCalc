@@ -150,3 +150,11 @@ report members of excel-questions.md, then raw `IDispatch::Invoke` property PUTs
 members, expecting 0x8002000E, VBA error 450). It changes no registry or Excel setting and stops only
 its own process; run it inside `on-private-desktop.ps1` (`-ProcessNames dna-calc-desktop.exe`,
 `-SessionRoot` a path on the exe's command line) so no window reaches the owner's desktop.
+
+`scenario-job.ps1 -Cases <dir or case dirs separated by ;> -OutDirectory <new dir> [-Install]
+[-Xll <id>=<path>;...]` takes Excel's reading of the engine corpus cases (dc-h97ny; the formats are
+in `crates/calc-host/tests/fixtures/engine/README.md`): it builds a case's workbook from its spec
+when the case has none, opens a copy, replays the step script and reads the whole workbook after
+every step (values as binary64 bits, formula texts, spill ranges) into `excel.json`. `-Install`
+copies a new `book.xlsx` and the `excel.json` into the case directories. Run it under
+`on-private-desktop.ps1`; submit it with `-FreshRequired` when a case registers an add-in.

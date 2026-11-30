@@ -1,0 +1,77 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "iteration-reader",
+ "shape": [
+  "circular",
+  "iteration"
+ ],
+ "description": "A circular pair with formulas that read it from cells before, between and after the pair in cell order: under iteration each reader shows the pair as it was when the sweep passed the reader.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "I",
+    "cells": {
+     "E1": 100,
+     "E2": "=E1-E3",
+     "E3": "=E2*0.3",
+     "H2": "=E2+E3",
+     "D2": "=E2+E3",
+     "E4": "=E2+E3",
+     "B1": "=B2+1",
+     "B2": "=B1+1",
+     "A3": "=B1+B2",
+     "C1": "=B1+B2"
+    }
+   }
+  ],
+  "iteration": [
+   true,
+   10,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "max-iterations",
+   1
+  ],
+  [
+   "set",
+   "I!E1",
+   200
+  ],
+  [
+   "set",
+   "I!E1",
+   300
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "I!E1",
+   400
+  ],
+  [
+   "max-iterations",
+   3
+  ],
+  [
+   "set",
+   "I!E1",
+   500
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "set",
+   "I!Z9",
+   1
+  ]
+ ]
+}

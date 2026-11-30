@@ -1,0 +1,128 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "data-table",
+ "shape": [
+  "data-table"
+ ],
+ "description": "A one-variable and a two-variable data table (TABLE) saved in the workbook; their inputs, axis values and the model formula are edited under automatic and manual calculation.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "DT",
+    "cells": {
+     "A1": 0.05,
+     "A2": 10,
+     "A3": 1000,
+     "B1": "=A3*(1+A1)^A2",
+     "D1": "=B1",
+     "C2": 0.01,
+     "C3": 0.02,
+     "C4": 0.03,
+     "C5": 0.04,
+     "C6": 0.05,
+     "F1": "=B1",
+     "G1": 5,
+     "H1": 10,
+     "I1": 15,
+     "J1": 20,
+     "F2": 0.02,
+     "F3": 0.04,
+     "F4": 0.06,
+     "F5": 0.08,
+     "L1": "=SUM(D2:D6)",
+     "L2": "=SUM(G2:J5)",
+     "L3": "=D3*2",
+     "L4": "=B1+A1"
+    },
+    "data_tables": [
+     [
+      "C1:D6",
+      null,
+      "A1"
+     ],
+     [
+      "F1:J5",
+      "A2",
+      "A1"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "DT!A3",
+   2000
+  ],
+  [
+   "set",
+   "DT!C3",
+   0.1
+  ],
+  [
+   "set",
+   "DT!G1",
+   7
+  ],
+  [
+   "set",
+   "DT!A1",
+   0.07
+  ],
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "DT!A3",
+   500
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "DT!F3",
+   0.05
+  ],
+  [
+   "calculate-sheet",
+   "DT"
+  ],
+  [
+   "set",
+   "DT!A2",
+   12
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ],
+  [
+   "formula",
+   "DT!B1",
+   "=A3*(1+A1*A2)"
+  ],
+  [
+   "insert-rows",
+   "DT",
+   1,
+   1
+  ],
+  [
+   "set",
+   "DT!A4",
+   3000
+  ],
+  [
+   "set",
+   "DT!C5",
+   0.5
+  ]
+ ]
+}

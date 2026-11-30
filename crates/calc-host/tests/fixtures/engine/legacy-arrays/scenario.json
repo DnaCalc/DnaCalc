@@ -1,0 +1,151 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "legacy-arrays",
+ "shape": [
+  "array"
+ ],
+ "description": "Array formulas entered with Ctrl+Shift+Enter over a range and in one cell, read by ordinary formulas; inputs edited, rows and columns inserted beside them, a row inserted through one, a formula entered into a cell of one and part of one cleared (Excel refuses to change part of an array), then the whole array cleared.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "L",
+    "cells": {
+     "A1": 1,
+     "A2": 2,
+     "A3": 3,
+     "A4": 4,
+     "B1": 10,
+     "B2": 20,
+     "B3": 30,
+     "B4": 40,
+     "H1": "=SUM(D1:D4)",
+     "H2": "=D2+E1",
+     "H3": "=SUM(F1:G2)",
+     "H4": "=INDEX(D1:D4,A1)",
+     "H5": "=SUM(D1:D4*2)"
+    },
+    "arrays": [
+     [
+      "D1:D4",
+      "=A1:A4*B1:B4"
+     ],
+     [
+      "E1",
+      "=SUM(A1:A4*B1:B4)"
+     ],
+     [
+      "F1:G2",
+      "=TRANSPOSE(A1:B2)"
+     ],
+     [
+      "E3",
+      "=MAX(IF(A1:A4>2,B1:B4))"
+     ],
+     [
+      "E4:E5",
+      "=A1:A2+H1"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "L!A1",
+   5
+  ],
+  [
+   "set",
+   "L!B3",
+   33
+  ],
+  [
+   "set",
+   "L!A2",
+   "x"
+  ],
+  [
+   "set",
+   "L!A2",
+   2
+  ],
+  [
+   "formula",
+   "L!H2",
+   "=D3+E1"
+  ],
+  [
+   "insert-rows",
+   "L",
+   6,
+   1
+  ],
+  [
+   "insert-cols",
+   "L",
+   3,
+   1
+  ],
+  [
+   "set",
+   "L!A4",
+   null
+  ],
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "L!A1",
+   7
+  ],
+  [
+   "calculate-range",
+   "L!E1"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ],
+  [
+   "clear",
+   "L!E4:E5"
+  ],
+  [
+   "set",
+   "L!A1",
+   2
+  ],
+  [
+   "insert-rows",
+   "L",
+   2,
+   1
+  ],
+  [
+   "formula",
+   "L!E3",
+   "=1"
+  ],
+  [
+   "clear",
+   "L!E1:E5"
+  ],
+  [
+   "copy",
+   "L!F1",
+   "L!K1"
+  ],
+  [
+   "delete-rows",
+   "L",
+   3,
+   1
+  ]
+ ]
+}
