@@ -646,6 +646,24 @@ fn accrint_first_interest_before_the_one_period_epoch_dc_j9k_665() {
     exact(dated("ACCRINT", rep.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(0x40f5_1234_bc71_c719));
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.663): NPER with a rate so small that 1 + rate is 1 is
+/// #DIV/0! (the logarithm of the base is 0) before the ratio's sign is looked at; 6 of 40 probed rows
+/// were #NUM! here (a non-positive ratio at rates of 1e-17 and 1e-168).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn nper_rate_that_leaves_one_unchanged_is_div0_before_the_ratio_check() {
+    let b = f64::from_bits;
+    // The sweep representative.
+    error(call("NPER", vec![n(b(0x9d20_0000_0000_0000)), n(b(0x3d71_9799_812d_ea11)), n(b(0x7e37_e43c_8800_759d)), n(b(0xbddb_7cdf_d9d7_bdbb))]), Div0);
+    for rate in [1e-168, -1e-168, 1e-17, -1e-17] {
+        for (pmt, pv, fv) in [(1e-12, 1e300, -1e-10), (-1e-12, 1e300, -1e-10), (1e-12, -1e300, -1e-10), (100.0, 1000.0, 0.0)] {
+            error(call("NPER", vec![n(rate), n(pmt), n(pv), n(fv)]), Div0);
+        }
+    }
+    // A rate that moves 1 still reports a non-positive ratio as #NUM!.
+    error(call("NPER", vec![n(0.1), n(-100.0), n(1000.0), n(0.0)]), Num);
+}
+
 /// Excel 20527 shares AMOR's argument admission, but fractional periods have
 /// yielded different words for repeated identical AMORDEGRC calls.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
