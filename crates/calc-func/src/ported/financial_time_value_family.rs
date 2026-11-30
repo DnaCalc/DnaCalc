@@ -599,6 +599,17 @@ fn rate_secant(
         if !quotient.is_finite() && asymptotic_accept(current, iter) {
             return Ok(current);
         }
+        if !quotient.is_finite() && numerator.is_infinite() {
+            // Excel 16.0.20625 (ww29 lx1, dc-j9k.617): when the step's numerator overflows and the
+            // asymptotic balance is not within tolerance, the previous point is replaced by the
+            // current rate plus 0.001 (up whatever the sign of the balance: 48 of 48 rows, where
+            // down for a positive balance misses 7), and the step is taken again from the current
+            // rate. Over pv -1e300 to -DBL_MAX the answers are a chain of such restarts, each a
+            // Newton-like jump of about (1 + 1/|nper|) times the rate (26 of 26 recorded rows).
+            before = excel_x87_add(current, 0.001);
+            (value_before, _) = balance(before)?;
+            continue;
+        }
         let next = excel_x87_sub(current, quotient);
         if !next.is_finite() {
             if tracing {

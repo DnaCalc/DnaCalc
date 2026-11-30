@@ -1,0 +1,337 @@
+{
+ "format": "dnacalc-witness-set/1",
+ "function": "RATE",
+ "selection": "Excel answers that differ from calc-func at 2026-11-30 (ww29 lx1). Owners: LINEST dc-l9usf; BINOM.DIST.RANGE dc-j9k.447; PERMUT dc-j9k.636; RATE dc-j9k.617; VDB dc-j9k.613; IMSUB dc-j9k.600. EDATE/EOMONTH answers (Excel only, calc-func harness call NotImplemented) are in probes/lx1.faults.json. Encoding: numbers 0x+16 hex digits, errors as Excel text, arrays as array:[[..]].",
+ "readings": [
+  {
+   "id": "ww29-lx1",
+   "source": "tools/excel-service Touchstone broker, codex-runs/ww29/probes",
+   "excel_build": "16.0.20625",
+   "cpu": "AMD Ryzen 7 4800H",
+   "platform": "Windows",
+   "bitness": "64-bit",
+   "lane": "ww29",
+   "timestamp": "2026-11-30T01:04:52.398952Z"
+  }
+ ],
+ "witnesses": [
+  {
+   "id": "ww29-lx1-RATE-000",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc08f400000000000",
+    "0xfe37e43c8800759c"
+   ],
+   "section": "rate",
+   "expected_bits": "0x4209aecddde4d344",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-001",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc058e00000000000",
+    "0xfe37e43c8800759c"
+   ],
+   "section": "rate",
+   "expected_bits": "0x4209aecddde4d344",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-002",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc048e00000000000",
+    "0xfe37e43c8800759c"
+   ],
+   "section": "rate",
+   "expected_bits": "0x4209aecddde4d344",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-003",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc08f400000000000",
+    "0xff423a516e82d9ba"
+   ],
+   "section": "rate",
+   "expected_bits": "0x4214a5754bf03289",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-004",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc058e00000000000",
+    "0xff423a516e82d9ba"
+   ],
+   "section": "rate",
+   "expected_bits": "0x4214a5754bf03289",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-005",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc048e00000000000",
+    "0xff423a516e82d9ba"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41c00cd42c9da6d4",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-006",
+   "args": [
+    "0xbf9999999999999a",
+    "0xbff0000000000000",
+    "0xff423a516e82d9ba"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41690dd41668ae82",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-007",
+   "args": [
+    "0xbf9999999999999a",
+    "0xbf847ae147ae147b",
+    "0xff423a516e82d9ba"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41138de72fd77553",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-008",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc08f400000000000",
+    "0xffac7b1f3cac7433"
+   ],
+   "section": "rate",
+   "expected_bits": "0x4248dd0d3023caae",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-009",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc058e00000000000",
+    "0xffac7b1f3cac7433"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41f37853c4415a1c",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-010",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc048e00000000000",
+    "0xffac7b1f3cac7433"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41f37853c4415a1c",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-011",
+   "args": [
+    "0xbf9999999999999a",
+    "0xbff0000000000000",
+    "0xffac7b1f3cac7433"
+   ],
+   "section": "rate",
+   "expected_bits": "0x419e6616227389c3",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-012",
+   "args": [
+    "0xbf9999999999999a",
+    "0xbf847ae147ae147b",
+    "0xffac7b1f3cac7433"
+   ],
+   "section": "rate",
+   "expected_bits": "0x4147b9cbf25638f5",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-013",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc08f400000000000",
+    "0xffe1ccf385ebc8a0"
+   ],
+   "section": "rate",
+   "expected_bits": "0x4249500997f7883e",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-014",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc058e00000000000",
+    "0xffe1ccf385ebc8a0"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41f37a4cfc4ae660",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-015",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc048e00000000000",
+    "0xffe1ccf385ebc8a0"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41f37a4cfc4ae660",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-016",
+   "args": [
+    "0xbf9999999999999a",
+    "0xbff0000000000000",
+    "0xffe1ccf385ebc8a0"
+   ],
+   "section": "rate",
+   "expected_bits": "0x419e661ee655b0ec",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-017",
+   "args": [
+    "0xbf9999999999999a",
+    "0xbf847ae147ae147b",
+    "0xffe1ccf385ebc8a0"
+   ],
+   "section": "rate",
+   "expected_bits": "0x4147b9cbf25638f5",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-018",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc08f400000000000",
+    "0xffefffffffffffff"
+   ],
+   "section": "rate",
+   "expected_bits": "0x42489715051288ba",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-019",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc058e00000000000",
+    "0xffefffffffffffff"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41f37bf7531641b6",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-020",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc048e00000000000",
+    "0xffefffffffffffff"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41f37bf7531641b6",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-021",
+   "args": [
+    "0xbf9999999999999a",
+    "0xbff0000000000000",
+    "0xffefffffffffffff"
+   ],
+   "section": "rate",
+   "expected_bits": "0x419e6609c548a2e9",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-022",
+   "args": [
+    "0xbf9999999999999a",
+    "0xbf847ae147ae147b",
+    "0xffefffffffffffff"
+   ],
+   "section": "rate",
+   "expected_bits": "0x4147b9cbd37aa2aa",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-023",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc058e00000000000",
+    "0xffefffffffffffff",
+    "0x0000000000000000",
+    "0x0000000000000000",
+    "0x3fb999999999999a"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41f37bf7531641b6",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-024",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc058e00000000000",
+    "0xffefffffffffffff",
+    "0x0000000000000000",
+    "0x0000000000000000",
+    "0x4024000000000000"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41d2fde922ce7d71",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-RATE-025",
+   "args": [
+    "0xbf9999999999999a",
+    "0xc058e00000000000",
+    "0xffefffffffffffff"
+   ],
+   "section": "rate",
+   "expected_bits": "0x41f37bf7531641b6",
+   "calc_func": "#NUM!",
+   "reading": "ww29-lx1"
+  }
+ ]
+}
