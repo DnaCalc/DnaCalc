@@ -425,8 +425,12 @@
 
 .dna-sheet:has(.dna-move-preview) { cursor: move; }
 .dna-sheet:has(.dna-move-copy) { cursor: copy; }
-.dna-sheet td:has(> .dna-move-preview):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
-.dna-move-preview { position: absolute; inset: 0; pointer-events: none; }
+.dna-sheet:has(.dna-insert-preview[data-insert-axis=row]) { cursor: ns-resize; }
+.dna-sheet:has(.dna-insert-preview[data-insert-axis=column]) { cursor: ew-resize; }
+.dna-sheet td:has(> :is(.dna-move-preview, .dna-insert-preview)):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
+.dna-move-preview, .dna-insert-preview { position: absolute; inset: 0; pointer-events: none; }
+.dna-insert-preview[data-insert-axis=row] { border-block-start: 3px solid var(--dna-amber-ink, #8a5a00); }
+.dna-insert-preview[data-insert-axis=column] { border-inline-start: 3px solid var(--dna-amber-ink, #8a5a00); }
 .dna-move-preview[data-occupied=true] { background: color-mix(in srgb, var(--dna-ink-3) 22%, transparent); }
 .dna-move-top { border-block-start: 2px solid var(--dna-accent-ink); }
 .dna-move-bottom { border-block-end: 2px solid var(--dna-accent-ink); }

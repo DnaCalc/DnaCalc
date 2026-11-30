@@ -1454,6 +1454,8 @@ pub enum Action {
     DragToCell(&'static str, u32, &'static str),
     /// Drag the existing selection border, with optional Ctrl-copy or Escape cancellation.
     DragSelectionToCell(u32, &'static str, bool, bool),
+    /// Drag the existing selection border with Shift held, then cancel with Escape.
+    CancelInsertSelectionAt(u32, &'static str, &'static str),
     /// Drag a visible trailing header edge, optionally cancelling before release.
     ResizeHeader(&'static str, bool, i32, bool),
     SetPainter(&'static str),
@@ -2932,7 +2934,16 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             );
             Ok(())
         }
-        Action::DragSelectionToCell(row, col, copy, cancel) => {
+        Action::DragSelectionToCell(row, col, _, _)
+        | Action::CancelInsertSelectionAt(row, col, _) => {
+            let (modifier, preview) = match action {
+                Action::DragSelectionToCell(_, _, copy, cancel) => (
+                    copy.then_some("\u{e009}"),
+                    cancel.then_some("move-preview"),
+                ),
+                Action::CancelInsertSelectionAt(_, _, preview) => (Some("\u{e008}"), Some(*preview)),
+                _ => unreachable!("only range drags enter this arm"),
+            };
             let xy = if app.key == "classic-preview" {
                 session.script(&format!(concat!(
                     "const origin = document.querySelector('td.dna-active').getBoundingClientRect();",
@@ -2943,25 +2954,24 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             } else {
                 session.script(&format!("var s=document.querySelector('[data-dnacalc=selection]').getBoundingClientRect();var c=document.querySelector('[data-dnacalc=column-header][data-column=\"{col}\"]').getBoundingClientRect();var r=document.querySelector('[data-dnacalc=row-header][data-row=\"{row}\"]').getBoundingClientRect();return [Math.round(s.left+4),Math.round(s.top+3),Math.round(c.left+c.width/2),Math.round(r.top+r.height/2)];"))?
             };
-            let modifier = if *copy {
-                json!({"type":"keyDown","value":"\u{E009}"})
-            } else {
-                json!({"type":"pause","duration":0})
-            };
+            let modifier_step = modifier.map_or_else(
+                || json!({"type":"pause","duration":0}),
+                |value| json!({"type":"keyDown","value":value}),
+            );
             let result = (|| -> Result<(), String> {
                 session.post("/actions",json!({"actions":[
-                    {"type":"key","id":"range-modifier","actions":[modifier,{"type":"pause","duration":0},{"type":"pause","duration":0}]},
+                    {"type":"key","id":"range-modifier","actions":[modifier_step,{"type":"pause","duration":0},{"type":"pause","duration":0}]},
                     {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
                         {"type":"pointerMove","duration":0,"origin":"viewport","x":xy[0],"y":xy[1]},
                         {"type":"pointerDown","button":0},
                         {"type":"pointerMove","duration":200,"origin":"viewport","x":xy[2],"y":xy[3]}
                     ]}
                 ]}))?;
-                if *cancel {
+                if let Some(preview) = preview {
                     if let Some(reason) = wait_for(
                         app,
                         session,
-                        &Check::Rendered("move-preview", true),
+                        &Check::Rendered(preview, true),
                         Duration::from_secs(5),
                     ) {
                         return Err(reason);
@@ -2971,8 +2981,8 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 Ok(())
             })();
             let release = session.post("/actions",json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerUp","button":0}]}]}));
-            if *copy {
-                session.post("/actions",json!({"actions":[{"type":"key","id":"range-modifier","actions":[{"type":"keyUp","value":"\u{E009}"}]}]}))?;
+            if let Some(value) = modifier {
+                session.post("/actions",json!({"actions":[{"type":"key","id":"range-modifier","actions":[{"type":"keyUp","value":value}]}]}))?;
             }
             result?;
             release?;

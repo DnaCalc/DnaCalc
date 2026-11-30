@@ -13,6 +13,7 @@ struct Drag {
     start: (i32, i32),
     started: bool,
     copy: bool,
+    insert: bool,
     target: Option<Area>,
 }
 
@@ -31,16 +32,49 @@ pub(super) struct Preview {
     pub(super) source: Area,
     pub(super) target: Area,
     pub(super) copy: bool,
+    pub(super) insert: Option<InsertAxis>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum InsertAxis {
+    Row,
+    Column,
+}
+
+impl InsertAxis {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Row => "row",
+            Self::Column => "column",
+        }
+    }
+
+    pub(super) fn leads(self, first: Key, at: Key) -> bool {
+        match self {
+            Self::Row => at.2 == first.2,
+            Self::Column => at.3 == first.3,
+        }
+    }
 }
 
 pub(super) fn preview(session: Session) -> Option<Preview> {
     let drag = session.local::<RangeDrag>().0.get()?;
-    Some(Preview { source: drag.source, target: drag.target?, copy: drag.copy })
+    let target = drag.target?;
+    let insert = if drag.insert {
+        match (target.0.2 == drag.source.0.2, target.0.3 == drag.source.0.3) {
+            (false, true) => Some(InsertAxis::Row),
+            (true, false) => Some(InsertAxis::Column),
+            _ => return None,
+        }
+    } else {
+        None
+    };
+    Some(Preview { source: drag.source, target, copy: drag.copy, insert })
 }
 
 pub(super) fn begin(session: Session, at: Key, event: &PointerEvent) -> bool {
     if !super::preferences::cell_dragging(session).enabled()
-        || event.shift_key() || !matches!(session.seam(), Seam::Idle)
+        || !matches!(session.seam(), Seam::Idle)
         || session.summary().is_some_and(|book| book.capabilities.read_only)
         || super::selected_border(session, at, event).is_none()
     {
@@ -57,6 +91,7 @@ pub(super) fn begin(session: Session, at: Key, event: &PointerEvent) -> bool {
         start: (event.client_x(), event.client_y()),
         started: false,
         copy: event.ctrl_key(),
+        insert: event.shift_key(),
         target: None,
     }));
     true
@@ -95,9 +130,11 @@ pub(super) fn update(session: Session, event: &PointerEvent) {
     }
     let target = destination(drag, &viewport, event);
     let copy = event.ctrl_key();
-    if starting || target != drag.target || copy != drag.copy {
+    let insert = event.shift_key();
+    if starting || target != drag.target || copy != drag.copy || insert != drag.insert {
         drag.target = target;
         drag.copy = copy;
+        drag.insert = insert;
         state.set(Some(drag));
     }
 }

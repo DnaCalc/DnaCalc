@@ -2404,14 +2404,22 @@ fn worksheet(
                                     view! { <span class=class data-dnacalc=marker aria-hidden="true"></span> }
                                 })}
                                 {move || move_preview.get().filter(|preview| contains_cell(&[preview.target], key))
-                                    .map(|range_drag::Preview { source, target: Area(first, last), copy }| view! {
-                                        <span class="dna-move-preview" data-dnacalc="move-preview" aria-hidden="true"
-                                            data-occupied=(occupied && (copy || !contains_cell(&[source], key))).to_string()
-                                            class:dna-move-copy=copy
-                                            class:dna-move-top=key.2 == first.2
-                                            class:dna-move-bottom=key.2 == last.2
-                                            class:dna-move-start=key.3 == first.3
-                                            class:dna-move-end=key.3 == last.3></span>
+                                    .and_then(|range_drag::Preview { source, target: Area(first, last), copy, insert }| {
+                                        if let Some(axis) = insert {
+                                            return axis.leads(first, key).then(|| view! {
+                                                <span class="dna-insert-preview" data-dnacalc="insert-preview"
+                                                    data-insert-axis=axis.label() aria-hidden="true"></span>
+                                            }.into_any());
+                                        }
+                                        Some(view! {
+                                            <span class="dna-move-preview" data-dnacalc="move-preview" aria-hidden="true"
+                                                data-occupied=(occupied && (copy || !contains_cell(&[source], key))).to_string()
+                                                class:dna-move-copy=copy
+                                                class:dna-move-top=key.2 == first.2
+                                                class:dna-move-bottom=key.2 == last.2
+                                                class:dna-move-start=key.3 == first.3
+                                                class:dna-move-end=key.3 == last.3></span>
+                                        }.into_any())
                                     })}
                                 {move || point_references.filter(|_| inline_edit.get() == Some(key)).map(|references| {
                                     view! { <InlineCellEditor session=session references=references mounted_editor=mounted_editor/> }.into_any()
@@ -2493,7 +2501,11 @@ fn worksheet(
             {editable.then(|| fill_handle::menu(session))}
             {editable.then(|| object_menu::view(session))}
             {move || move_preview.get().map(|preview| view! {
-                <output class="dna-move-address" aria-label={if preview.copy { "Copy destination" } else { "Move destination" }}>
+                <output class="dna-move-address" aria-label={match (preview.insert, preview.copy) {
+                    (Some(_), _) => "Insert before",
+                    (None, true) => "Copy destination",
+                    (None, false) => "Move destination",
+                }}>
                     {range_drag::address_of(preview.target)}
                 </output>
             })}
