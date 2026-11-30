@@ -74,7 +74,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::sync::Arc;
+
+mod standins;
+use standins::AddIns;
 
 pub const USAGE: &str =
     "usage: cargo xtask scenario [--case <name>]... [--root <dir>] [--out <dir>] [--record]";
@@ -367,6 +371,12 @@ enum Step {
     TableResize {
         table: String,
         range: RangeRef,
+    },
+    /// Wait until the case's add-in has no asynchronous call in flight.
+    WaitAsync,
+    /// Let time pass (an RTD update, Excel's throttle interval).
+    Wait {
+        ms: u32,
     },
 }
 
@@ -694,13 +704,14 @@ fn read_step(op: &str, args: &[Value]) -> Result<Step, String> {
                 range: range(1)?,
             }
         }
-        // The replay has no stand-in yet for an add-in's asynchronous functions or an RTD server,
-        // so a case that waits for them is refused from this step on (dc-h97ny).
-        "wait-async" | "wait" => {
-            return Err(
-                "the replay has no stand-in for asynchronous add-in functions and RTD servers yet"
-                    .to_owned(),
-            );
+        // The case's add-ins are stand-ins in the replay (`standins`, dc-iiv5d).
+        "wait-async" => {
+            arity(0)?;
+            Step::WaitAsync
+        }
+        "wait" => {
+            arity(1)?;
+            Step::Wait { ms: whole(0)? }
         }
         other => return Err(format!("the harness knows no step {other:?}")),
     })
@@ -721,6 +732,8 @@ struct ScriptStep {
 struct Scenario {
     case: Option<String>,
     change_only: BTreeSet<String>,
+    /// The add-ins the case needs, by the ids of its `xll` member; the replay stands in for them.
+    xll: Vec<String>,
     steps: Vec<ScriptStep>,
 }
 
@@ -770,9 +783,19 @@ fn parse_scenario(text: &str) -> Result<Scenario, String> {
             .ok_or("scenario.json's change_only_sheets holds something that is not a name")?,
         Some(_) => return Err("scenario.json's change_only_sheets is not an array".to_owned()),
     };
+    let xll = match plain.get("xll") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(ids)) => ids
+            .iter()
+            .map(|id| id.as_str().map(str::to_owned))
+            .collect::<Option<Vec<String>>>()
+            .ok_or("scenario.json's xll holds something that is not an add-in id")?,
+        Some(_) => return Err("scenario.json's xll is not an array".to_owned()),
+    };
     Ok(Scenario {
         case: plain.get("case").and_then(Value::as_str).map(str::to_owned),
         change_only,
+        xll,
         steps: read,
     })
 }
@@ -1295,19 +1318,31 @@ fn read_dna(host: &HostState, published: &BTreeSet<CellKey>) -> Result<DnaBook, 
 struct Drive {
     published: BTreeSet<CellKey>,
     trouble: Option<String>,
+    /// The case's add-in stand-ins, which answer the asynchronous calls a calculation waits for.
+    addins: Option<Rc<AddIns>>,
 }
 
 impl Drive {
+    fn with(addins: &Option<Rc<AddIns>>) -> Drive {
+        Drive {
+            addins: addins.clone(),
+            ..Drive::default()
+        }
+    }
+
     fn note(&mut self, trouble: String) {
         self.trouble.get_or_insert(trouble);
     }
 }
 
 /// Advances the session's calculation until nothing is pending, as the application's worker
-/// does. A failure, a wait for a provider or a cancellation ends it and is noted.
+/// does, and hands it the returns of the asynchronous calls the case's add-in stand-ins owe, the
+/// earliest first (read through COM, Excel shows a step with the calls returned). A failure, a
+/// wait for a provider no stand-in answers or a cancellation ends it and is noted.
 fn settle(session: &mut HostSession, first: Option<HostProgress>, drive: &mut Drive) {
     let mut progress = first;
     for _ in 0..SETTLE_LIMIT {
+        let mut waits = None;
         match progress.take() {
             Some(HostProgress::Published(delta)) => {
                 drive
@@ -1318,11 +1353,7 @@ fn settle(session: &mut HostSession, first: Option<HostProgress>, drive: &mut Dr
                     }));
             }
             Some(HostProgress::Failed(failure)) => return drive.note(failure.to_string()),
-            Some(HostProgress::Waiting { remaining }) => {
-                return drive.note(format!(
-                    "the calculation waits for a provider with {remaining} formulas left"
-                ));
-            }
+            Some(HostProgress::Waiting { remaining }) => waits = Some(remaining),
             Some(HostProgress::Cancelled) => {
                 return drive.note("the calculation was cancelled".to_owned());
             }
@@ -1332,7 +1363,25 @@ fn settle(session: &mut HostSession, first: Option<HostProgress>, drive: &mut Dr
             | None => {}
         }
         if !session.has_pending_calculation() {
-            return;
+            let delivered = match &drive.addins {
+                Some(addins) => addins.deliver_return(session),
+                None => Ok(false),
+            };
+            match delivered {
+                Ok(true) => {}
+                Ok(false) => {
+                    if let Some(remaining) = waits {
+                        drive.note(format!(
+                            "the calculation waits for a provider with {remaining} formulas left"
+                        ));
+                    }
+                    return;
+                }
+                Err(why) => return drive.note(why),
+            }
+            if !session.has_pending_calculation() {
+                continue;
+            }
         }
         progress = Some(session.advance_calculation());
     }
@@ -1713,6 +1762,21 @@ fn apply(session: &mut HostSession, step: &Step, drive: &mut Drive) -> Result<()
             };
             send(session, SkinIntent::Command(command), drive)
         }
+        // The add-in's calls returned while the step before settled (`settle`); nothing is
+        // dispatched. Without a stand-in there is no add-in to wait for.
+        Step::WaitAsync => {
+            settle(session, None, drive);
+            Ok(())
+        }
+        // Time passes: the RTD server's update is taken, as an owner's `update_rtd`.
+        Step::Wait { ms } => {
+            if let Some(addins) = drive.addins.clone()
+                && addins.wait(session, u64::from(*ms))?
+            {
+                settle(session, None, drive);
+            }
+            Ok(())
+        }
     }
 }
 
@@ -1755,7 +1819,8 @@ fn moves_clock(step: &Step, manual: bool, pending: bool, idle: bool) -> bool {
         Step::Calculate | Step::CalculateFull | Step::CalculateRebuild => true,
         Step::CalculateSheet { .. } | Step::CalculateRange { .. } => manual,
         Step::CalcMode { manual: to_manual } => manual && !to_manual && pending,
-        Step::DataTable { .. } => false,
+        // A wait commits nothing and Excel calculates no volatile formula for it.
+        Step::DataTable { .. } | Step::WaitAsync | Step::Wait { .. } => false,
         _ => !manual && !idle,
     }
 }
@@ -1771,9 +1836,15 @@ struct Setup {
 }
 
 /// Opens the workbook as the application opens a file (dna-calc-worker's `Workbook::open`): the
-/// package under its name, the file's name, the clock, then Calculate Now. The mode is automatic
-/// whatever the package declares, as Excel's state 0 is read.
-fn open_book(book: &[u8], setup: &Setup, drive: &mut Drive) -> Result<HostSession, String> {
+/// package under its name, the file's name, the clock, the add-ins' functions (stand-ins for the
+/// add-ins `xll` names, registered as a loaded add-in's are), then Calculate Now. The mode is
+/// automatic whatever the package declares, as Excel's state 0 is read.
+fn open_book(
+    book: &[u8],
+    setup: &Setup,
+    xll: &[String],
+    drive: &mut Drive,
+) -> Result<HostSession, String> {
     let name = setup.file.rsplit(['/', '\\']).next().unwrap_or(BOOK_NAME);
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(book.to_vec()).named(name));
     let options = HostOptions {
@@ -1785,8 +1856,19 @@ fn open_book(book: &[u8], setup: &Setup, drive: &mut Drive) -> Result<HostSessio
         .map_err(|failure| failure.to_string())?;
     session.set_file_location(setup.file.clone());
     session.set_clock(Some(setup.clock));
+    drive.addins = AddIns::install(&mut session, xll)?;
     send(&mut session, SkinIntent::Recalculate, drive)?;
+    reconcile(&mut session, drive);
     Ok(session)
+}
+
+/// After a step's calculation the stand-in RTD owner ends the topics nothing reads any more.
+fn reconcile(session: &mut HostSession, drive: &mut Drive) {
+    if let Some(addins) = drive.addins.clone()
+        && let Err(why) = addins.reconcile(session)
+    {
+        drive.note(why);
+    }
 }
 
 /// DNA Calc's side of one state.
@@ -1813,13 +1895,14 @@ fn replay(
 ) -> Result<Vec<Replayed>, String> {
     let mut states = Vec::with_capacity(scenario.steps.len() + 1);
     let mut drive = Drive::default();
-    let mut session = match open_book(book, setup, &mut drive) {
+    let mut session = match open_book(book, setup, &scenario.xll, &mut drive) {
         Ok(session) => session,
         Err(why) => {
             let reason = format!("the workbook did not open: {why}");
             return Ok(vec![Replayed::Refused(reason); scenario.steps.len() + 1]);
         }
     };
+    let addins = drive.addins.clone();
     states.push(Replayed::Read {
         book: read_dna(session.host(), &drive.published)?,
         trouble: drive.trouble,
@@ -1827,7 +1910,7 @@ fn replay(
     });
     for (index, step) in scenario.steps.iter().enumerate() {
         let state = index + 1;
-        let mut drive = Drive::default();
+        let mut drive = Drive::with(&addins);
         let outcome = match &step.action {
             Ok(action) => {
                 let host = session.host();
@@ -1847,7 +1930,9 @@ fn replay(
                 if moves_clock(action, manual, pending, idle) {
                     session.set_clock(Some(setup.clock + state as f64 * SECOND));
                 }
-                apply(&mut session, action, &mut drive)
+                let outcome = apply(&mut session, action, &mut drive);
+                reconcile(&mut session, &mut drive);
+                outcome
             }
             Err(why) => Err(why.clone()),
         };
@@ -4254,7 +4339,8 @@ mod tests {
     #[test]
     fn a_sheet_moves_to_its_position_and_an_iteration_put_changes_one_setting() {
         let mut drive = Drive::default();
-        let mut session = open_book(&calc_host::blank_package(), &setup(), &mut drive).unwrap();
+        let mut session =
+            open_book(&calc_host::blank_package(), &setup(), &[], &mut drive).unwrap();
         let run = |session: &mut HostSession, op: &str, args: &[Value]| {
             let step = read_step(op, args).unwrap();
             apply(session, &step, &mut Drive::default())
@@ -4570,7 +4656,7 @@ mod tests {
     fn a_saved_workbook_is_calculated_on_open() {
         let book = include_bytes!("../../../crates/calc-host/tests/fixtures/dc_gf0/cut-base.xlsx");
         let mut drive = Drive::default();
-        let session = open_book(book, &setup(), &mut drive).unwrap();
+        let session = open_book(book, &setup(), &[], &mut drive).unwrap();
         assert_eq!(drive.trouble, None);
         let read = read_dna(session.host(), &drive.published).unwrap();
         assert!(!read.manual);
@@ -4684,6 +4770,114 @@ mod tests {
             worse(&none, &recorded),
             ["a: judged now, and not in the record"]
         );
+    }
+
+    /// What `cells` of the first sheet show after the open and after each step of a blank
+    /// workbook's replay with the add-ins `xll` (a JSON array of ids).
+    fn replayed_values(xll: &str, steps: &str, cells: &[&str]) -> Vec<Vec<Option<String>>> {
+        let scenario = scenario_text(steps).replace("\"steps\"", &format!("\"xll\": {xll}, \"steps\""));
+        let script = parse_scenario(&scenario).unwrap();
+        replay(&script, &calc_host::blank_package(), &setup(), &|_| false)
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(state, replayed)| match replayed {
+                Replayed::Read { book, trouble, .. } => {
+                    assert_eq!(trouble, &None, "state {state}");
+                    cells
+                        .iter()
+                        .map(|at| {
+                            book.sheets[0]
+                                .cells
+                                .get(&parse_cell(at).unwrap())
+                                .and_then(|cell| cell.value.clone())
+                        })
+                        .collect()
+                }
+                Replayed::Refused(why) => panic!("state {state} was refused: {why}"),
+            })
+            .collect()
+    }
+
+    fn number(value: f64) -> Option<String> {
+        Some(format!("n:{:016x}", value.to_bits()))
+    }
+
+    #[test]
+    fn asynchronous_add_in_calls_return_before_a_state_is_read() {
+        let steps = r##"[
+            ["set", "Sheet1!A1", 3],
+            ["formula", "Sheet1!B1", "=AsyncUI(A1,300)+1"],
+            ["formula", "Sheet1!C1", "=AsyncUI(AsyncUI(A1,200)+B1,100)"],
+            ["formula", "Sheet1!D1", "=XBefore(A1)*2+XAfter(1)"],
+            ["wait-async"],
+            ["calc-mode", "manual"],
+            ["set", "Sheet1!A1", 5],
+            ["calculate"],
+            ["set", "Sheet1!A1", {"e": "#N/A"}],
+            ["calculate"]
+        ]"##;
+        let values = replayed_values(r#"["ww8-async"]"#, steps, &["B1", "C1", "D1"]);
+        assert_eq!(values.len(), 11);
+        assert_eq!(values[2], [number(4.0), None, None]);
+        // The inner call answers, then the outer one is made with its answer and B1's.
+        assert_eq!(values[3], [number(4.0), number(7.0), None]);
+        assert_eq!(values[4], [number(4.0), number(7.0), number(7.0)]);
+        assert_eq!(values[5], values[4]);
+        // Manual: the values stand until Calculate, whose calls return before the state is read.
+        assert_eq!(values[7], values[4]);
+        assert_eq!(values[8], [number(6.0), number(11.0), number(11.0)]);
+        // An error argument is #VALUE! without a call (Excel, case async-xll state 21).
+        assert_eq!(values[9], values[8]);
+        let value_error = Some("e:2015".to_owned());
+        assert_eq!(values[10], [value_error.clone(), value_error.clone(), value_error]);
+    }
+
+    #[test]
+    fn the_rtd_stand_in_connects_updates_after_the_throttle_interval_and_ends_with_its_last_reader() {
+        let steps = r##"[
+            ["formula", "Sheet1!A1", "=X5.RtdValue()"],
+            ["formula", "Sheet1!B1", "=A1*2"],
+            ["wait", 3000],
+            ["formula", "Sheet1!A2", "=X5.RtdValue()+1"],
+            ["clear", "Sheet1!A1"],
+            ["clear", "Sheet1!A2"],
+            ["formula", "Sheet1!A1", "=X5.RtdValue()"],
+            ["wait", 1000],
+            ["wait", 2000]
+        ]"##;
+        let values = replayed_values(r#"["x5"]"#, steps, &["A1", "B1", "A2"]);
+        assert_eq!(values.len(), 10);
+        // ConnectData's value, then the server's update once a wait reaches it.
+        assert_eq!(values[1], [number(1.0), None, None]);
+        assert_eq!(values[2], [number(1.0), number(2.0), None]);
+        assert_eq!(values[3], [number(42.0), number(84.0), None]);
+        // A second reader joins the connected topic.
+        assert_eq!(values[4], [number(42.0), number(84.0), number(43.0)]);
+        assert_eq!(values[5], [None, number(0.0), number(43.0)]);
+        assert_eq!(values[6], [None, number(0.0), None]);
+        // The topic ended with its last reader: a new formula connects anew.
+        assert_eq!(values[7], [number(1.0), number(2.0), None]);
+        assert_eq!(values[8], values[7]);
+        assert_eq!(values[9], [number(42.0), number(84.0), None]);
+    }
+
+    #[test]
+    fn a_case_that_names_an_add_in_without_a_stand_in_is_refused_from_the_open() {
+        let scenario = scenario_text(r#"[["wait-async"]]"#)
+            .replace("\"steps\"", "\"xll\": [\"other\"], \"steps\"");
+        let script = parse_scenario(&scenario).unwrap();
+        let replayed = replay(&script, &calc_host::blank_package(), &setup(), &|_| false).unwrap();
+        assert_eq!(replayed.len(), 2);
+        for state in &replayed {
+            assert!(
+                matches!(state, Replayed::Refused(why) if why.contains("no stand-in for the add-in \"other\"")),
+                "{state:?}"
+            );
+        }
+        // Without add-ins the waits are steps that change nothing.
+        let plain = replayed_values("[]", r#"[["set", "Sheet1!A1", 2], ["wait-async"], ["wait", 50]]"#, &["A1"]);
+        assert_eq!(plain[1..], [[number(2.0)], [number(2.0)], [number(2.0)]]);
     }
 
     /// Native-only: reads the committed engine cases from the file system.

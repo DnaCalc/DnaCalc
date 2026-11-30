@@ -1,0 +1,179 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "manual-range-ops",
+ "shape": [
+  "manual",
+  "fill",
+  "copy",
+  "sort",
+  "names"
+ ],
+ "description": "Fill, copy, sort, a name defined and redefined and a row inserted under manual calculation, with stale precedents: what Excel calculates as the formulas are placed and what stays as it was.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "R",
+    "cells": {
+     "A1": 1,
+     "A2": 2,
+     "A3": 3,
+     "A4": 4,
+     "A5": 5,
+     "A6": 6,
+     "B1": "=A1*2",
+     "C1": "=B1+1",
+     "D1": "=SUM(A1:A6)",
+     "E1": "=A1&\"x\"",
+     "G1": 30,
+     "G2": 10,
+     "G3": 20,
+     "G4": 60,
+     "G5": 50,
+     "G6": 40,
+     "I1": "=SUM(H1:H6)",
+     "I2": "=H1",
+     "I3": "=INDEX(H1:H6,2)"
+    },
+    "fill": [
+     [
+      "H1:H6",
+      "=G1*10"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "R!A1",
+   10
+  ],
+  [
+   "fill-down",
+   "R!B1:B6"
+  ],
+  [
+   "copy",
+   "R!C1",
+   "R!C2"
+  ],
+  [
+   "copy",
+   "R!B1:C1",
+   "R!K1"
+  ],
+  [
+   "fill-right",
+   "R!D1:F1"
+  ],
+  [
+   "formula",
+   "R!M1",
+   "=B2+B3"
+  ],
+  [
+   "sort",
+   "R!G1:H6",
+   1,
+   "asc",
+   false
+  ],
+  [
+   "set",
+   "R!G1",
+   5
+  ],
+  [
+   "sort",
+   "R!G1:H6",
+   1,
+   "desc",
+   false
+  ],
+  [
+   "name",
+   "Twice",
+   "=R!$A$1*2"
+  ],
+  [
+   "formula",
+   "R!N1",
+   "=Twice+1"
+  ],
+  [
+   "name",
+   "Twice",
+   "=R!$A$1*3"
+  ],
+  [
+   "formula",
+   "R!N2",
+   "=Twice+1"
+  ],
+  [
+   "insert-rows",
+   "R",
+   1,
+   1
+  ],
+  [
+   "formula",
+   "R!O2",
+   "=B2+C2"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "delete-rows",
+   "R",
+   1,
+   1
+  ],
+  [
+   "set",
+   "R!A2",
+   7
+  ],
+  [
+   "clear",
+   "R!B3:B4"
+  ],
+  [
+   "fill-down",
+   "R!B2:B4"
+  ],
+  [
+   "calculate-range",
+   "R!B2:B4"
+  ],
+  [
+   "copy",
+   "R!A1:B6",
+   "R!Q1"
+  ],
+  [
+   "calculate-sheet",
+   "R"
+  ],
+  [
+   "set",
+   "R!A3",
+   8
+  ],
+  [
+   "copy",
+   "R!B3",
+   "R!B5"
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ]
+ ]
+}

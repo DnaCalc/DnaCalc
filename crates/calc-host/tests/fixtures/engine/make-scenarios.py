@@ -625,6 +625,53 @@ def manual_entry():
          [{"name": "M", "cells": {"A1": 1, "B1": "=A1*2", "C1": "=B1+1", "D1": "=C1+1"}}], steps)
 
 
+def manual_spills():
+    cells = {"A1": 3, "B1": "=SEQUENCE(A1)", "C1": "=B1#*2", "D1": "=SUM(B1#)", "E1": "=COUNT(C1#)", "F1": "=INDEX(B1#,2)",
+             "H1": "=SORT(J1:J4)", "J1": 4, "J2": 2, "J3": 3, "J4": 1, "K1": "=H1#+B1"}
+    steps = [
+        ["calc-mode", "manual"], ["set", "S!A1", 5], ["calculate-range", "S!B1"], ["calculate-range", "S!D1:E1"], ["calculate"],
+        ["set", "S!B4", 99], ["calculate"], ["clear", "S!B4"], ["calculate"], ["formula", "S!C3", "=1+1"], ["calculate"],
+        ["clear", "S!C3"], ["calculate-sheet", "S"], ["insert-rows", "S", 2, 1], ["calculate"], ["set", "S!A1", 2],
+        ["formula", "S!G1", "=SEQUENCE(A1,2)"], ["calculate-range", "S!C1"], ["calculate"], ["set", "S!J2", 9], ["formula", "S!L1", "=H1#*2"],
+        ["calculate-full"], ["delete-rows", "S", 2, 1], ["set", "S!A1", 4], ["calc-mode", "automatic"],
+    ]
+    case("manual-spills", ["manual", "spill"], "Spilled arrays under manual calculation: an input that resizes a spill, Range.Calculate of an anchor "
+         "and of its readers, a spill blocked by a constant and by a formula, a row inserted through a spill, a spilling formula entered.",
+         [{"name": "S", "cells": cells}], steps)
+
+
+def manual_iteration():
+    cells = {"A1": "=A1+1", "B1": 100, "B2": "=B1-B3", "B3": "=B2*0.3", "D1": "=B2+B3", "B5": "=B2+B3", "E1": 10, "E2": "=E1+E3/2", "E3": "=E2/2",
+             "G1": "=A1*2"}
+    steps = [
+        ["calc-mode", "manual"], ["set", "I!B1", 200], ["calculate"], ["calculate"], ["calculate-sheet", "I"], ["calculate-range", "I!B2"],
+        ["calculate-range", "I!A1"], ["set", "I!E1", 20], ["formula", "I!F1", "=F2+1"], ["formula", "I!F2", "=F1+1"], ["calculate"],
+        ["max-iterations", 3], ["calculate"], ["set", "I!B1", 300], ["calculate-full"], ["iteration", False], ["calculate"],
+        ["set", "I!B1", 400], ["calculate"], ["iteration", True], ["calculate"], ["calc-mode", "automatic"], ["set", "I!B1", 500],
+    ]
+    case("manual-iteration", ["manual", "circular", "iteration"], "Circular chains under iteration and manual calculation: an input edited, "
+         "Calculate twice, sheet and Range.Calculate, a circular pair entered, the iteration limit changed, iteration switched off and on.",
+         [{"name": "I", "cells": cells}], steps, iteration=[True, 10, 0.001])
+
+
+def manual_range_ops():
+    cells = {"A1": 1, "A2": 2, "A3": 3, "A4": 4, "A5": 5, "A6": 6, "B1": "=A1*2", "C1": "=B1+1", "D1": "=SUM(A1:A6)", "E1": "=A1&\"x\"",
+             "G1": 30, "G2": 10, "G3": 20, "G4": 60, "G5": 50, "G6": 40, "I1": "=SUM(H1:H6)", "I2": "=H1", "I3": "=INDEX(H1:H6,2)"}
+    fill = [["H1:H6", "=G1*10"]]
+    steps = [
+        ["calc-mode", "manual"], ["set", "R!A1", 10], ["fill-down", "R!B1:B6"], ["copy", "R!C1", "R!C2"], ["copy", "R!B1:C1", "R!K1"],
+        ["fill-right", "R!D1:F1"], ["formula", "R!M1", "=B2+B3"], ["sort", "R!G1:H6", 1, "asc", False], ["set", "R!G1", 5],
+        ["sort", "R!G1:H6", 1, "desc", False], ["name", "Twice", "=R!$A$1*2"], ["formula", "R!N1", "=Twice+1"],
+        ["name", "Twice", "=R!$A$1*3"], ["formula", "R!N2", "=Twice+1"], ["insert-rows", "R", 1, 1], ["formula", "R!O2", "=B2+C2"],
+        ["calculate"], ["delete-rows", "R", 1, 1], ["set", "R!A2", 7], ["clear", "R!B3:B4"], ["fill-down", "R!B2:B4"],
+        ["calculate-range", "R!B2:B4"], ["copy", "R!A1:B6", "R!Q1"], ["calculate-sheet", "R"], ["set", "R!A3", 8],
+        ["copy", "R!B3", "R!B5"], ["calc-mode", "automatic"],
+    ]
+    case("manual-range-ops", ["manual", "fill", "copy", "sort", "names"], "Fill, copy, sort, a name defined and redefined and a row inserted "
+         "under manual calculation, with stale precedents: what Excel calculates as the formulas are placed and what stays as it was.",
+         [{"name": "R", "cells": cells, "fill": fill}], steps)
+
+
 def ref3d(name, description, steps, formula="=SUM(Bb:Dd!A1)"):
     sheets = [{"name": "Main", "cells": {"A1": formula, "A2": formula.replace("SUM", "COUNT"), "A3": "=SHEETS()"}}]
     for i, sheet in enumerate(["Aa", "Bb", "Cc", "Dd", "Ee"]):
@@ -948,7 +995,7 @@ def functions_compat():
                    "byte and regular-expression text functions over inputs that change one at a time.", inputs, items, domains, 3, extra)
 
 
-ALL = [countblank_blocks, legacy_arrays, async_xll, rtd, random_dags, manual_entry, ref3d_cases, sheet_quotes, iteration_reader, functions_compat, chain_long, diamond_fan, cross_sheet, names, tables, spills, dynamic_refs, conditional, whole_column, manual_calc, iteration,
+ALL = [manual_spills, manual_iteration, manual_range_ops, countblank_blocks, legacy_arrays, async_xll, rtd, random_dags, manual_entry, ref3d_cases, sheet_quotes, iteration_reader, functions_compat, chain_long, diamond_fan, cross_sheet, names, tables, spills, dynamic_refs, conditional, whole_column, manual_calc, iteration,
        volatile, data_table_authored, data_table, structure_refs, fill_sort_copy, edit_types, edit_number_limits, sheet_refs, sheet_names, functions_financial, functions_statistical, functions_engineering, functions_math, functions_text,
        functions_date, functions_lookup]
 

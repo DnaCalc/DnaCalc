@@ -67,7 +67,23 @@ probe add-in (`crates/calc-engine/tests/fixtures/excel-calc-probes/P07/native-as
 `AsyncUI(value, ms)` is an asynchronous function that answers `value` after `ms` milliseconds,
 `XBefore(value)` and `XAfter(value)` answer their argument. Read through COM, Excel shows every
 step with the calls returned (a property put comes back after them), so the states hold settled
-values.
+values. `x5` is the X5 reference add-in (`crates/calc-xll-reference/native/owned.cpp`):
+`X5.RtdValue()` calls `xlfRtd` for one topic of its own RTD server, which answers 1 on
+connection and holds 42 a quarter of a second later.
+
+DNA Calc's replay runs where no XLL loads, so it stands in for the add-in
+(`tools/xtask-harness/src/scenario/standins.rs`, dc-iiv5d). The stand-in functions answer what
+the add-in's functions answer; an asynchronous return is handed over before a state is read, the earliest
+first; the stand-in RTD server gives 1 on connection, 42 in the first `wait` step that ends
+2.25 s after it (the server's notification plus Excel's throttle interval), and ends a topic no
+formula result reads any more. Time passes only in a `wait` step and with a delivered return.
+The functions are registered as a loaded XLL's are (the session's callable table, under the name
+and under `_xll.<name>`), and from there inwards everything is the product: the calling
+formula's suspension, the token and its completion, the one RTD rule, the admission of an
+update and of a disconnect. What the applications' own add-in host does (loading an XLL,
+converting arguments, the RTD client's bookkeeping, what a cell shows while a call is out) is
+not exercised by these cases; that is the parity suite of dc-26wtr. A case that names an add-in
+the replay has no stand-in for is refused from the open.
 
 `change_only_sheets` names sheets whose formula cells hold random or clock values (RAND, NOW and
 what depends on them). Their values are not compared; what is compared is the type and whether
