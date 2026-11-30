@@ -2419,6 +2419,18 @@ fn improduct_overflow_is_value_and_subnormal_steps_flush() {
     text(call("IMPRODUCT", vec![n(f64::from_bits(0x8010000000000000)), n(f64::from_bits(0xbf9999999999999a)), n(f64::from_bits(0xe740000000000000)), n(f64::from_bits(0x3f9999999999999a)), n(f64::from_bits(0x2b2bff2ee48e0530)), n(f64::from_bits(0x41c0000000000000)), n(f64::from_bits(0xbfe0000000000000)), n(f64::from_bits(0x4340000000000000))]), "0"); // dc-j9k.347
 }
 
+/// Excel 16.0.20625 (ww29 lx1, dc-j9k.600): IMSUB of two numbers whose real difference overflows is the text
+/// "0"; complex text operands that overflow stay #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imsub_number_operands_overflowing_real_part_give_text_zero() {
+    text(call("IMSUB", vec![n(f64::MAX), n(-f64::MAX)]), "0");
+    text(call("IMSUB", vec![n(-f64::MAX), n(f64::MAX)]), "0");
+    text(call("IMSUB", vec![n(f64::from_bits(0x7feffffffffffdfd)), n(f64::from_bits(0xffefffffffffffff))]), "0");
+    error(call("IMSUB", vec![t("1.7976931348623157e+308+5i"), t("-1.7976931348623157e+308+2i")]), Num);
+    error(call("IMSUB", vec![t("1.7976931348623157e+308i"), t("-1.7976931348623157e+308i")]), Num);
+}
+
 /// Excel 16.0 build 20625 (Touchstone relay, 2026-11-25; dc-j9k.348): operands with different suffixes
 /// ("3-4j" and "i") are #NUM! in IMDIV and IMSUB, #VALUE! in IMSUM and IMPRODUCT.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
