@@ -488,8 +488,8 @@ pub fn prepare_paste_column_widths(
     if host.model().sheet_by_id(to.sheet()).is_none() {
         return Err(CopyRefusal::UnknownSheet);
     }
-    let source = snapshot.area();
-    let source_columns = source.column_count();
+    let shape = snapshot.shape();
+    let (_, source_columns) = shape.size();
     // Whole copies tile across the destination. A narrower selection still takes one copy.
     let tiles = (to.column_count() / source_columns).max(1);
     let columns = tiles * source_columns;
@@ -503,7 +503,7 @@ pub fn prepare_paste_column_widths(
     let layouts = host.model().definitions().axis_layouts();
     let mut edits = Vec::with_capacity(columns as usize);
     for offset in 0..columns {
-        let source_column = source.first().column() + offset % source_columns;
+        let source_column = shape.source(0, offset % source_columns).column();
         let copied = snapshot.axis_format(Axis::Columns, source_column);
         let column = to.first().column() + offset;
         let destination = layouts.get(to.sheet(), Axis::Columns, column);
@@ -526,14 +526,14 @@ fn prepare_paste_links(
 ) -> Result<(Vec<CellEdit>, GridArea), String> {
     use calc_fml::reference::{column_letters, format_sheet_qualifier};
 
-    let source = snapshot.area();
+    let shape = snapshot.shape();
+    let source = shape.bounds;
+    let (rows, columns) = shape.size();
     let target = snapshot.target(to).map_err(|reason| reason.to_string())?;
-    if target.row_count() % source.row_count() != 0
-        || target.column_count() % source.column_count() != 0
-    {
+    if target.row_count() % rows != 0 || target.column_count() % columns != 0 {
         return Err("The paste area must be a whole multiple of the source size".into());
     }
-    if source.intersection(target).is_some() {
+    if shape.project(target).is_some() {
         return Err("Paste Link over its source cells is unavailable (dc-s2xup)".into());
     }
     crate::check_destination(host, target, PasteMode::Formulas)
@@ -550,11 +550,13 @@ fn prepare_paste_links(
     };
     let mut edits = Vec::with_capacity(target.cell_count() as usize);
     for row in target.first().row()..=target.last().row() {
-        let source_row = source.first().row() + (row - target.first().row()) % source.row_count();
         for column in target.first().column()..=target.last().column() {
-            let source_column = source.first().column()
-                + (column - target.first().column()) % source.column_count();
-            let letters = column_letters(source_column);
+            let source = shape.source(
+                (row - target.first().row()) % rows,
+                (column - target.first().column()) % columns,
+            );
+            let source_row = source.row();
+            let letters = column_letters(source.column());
             let formula = format!("={qualifier}${letters}${source_row}");
             let input = crate::interpret_entry(&formula)
                 .map_err(|reason| reason.to_string())?

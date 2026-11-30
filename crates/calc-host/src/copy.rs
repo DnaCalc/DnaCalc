@@ -46,6 +46,8 @@ pub enum CopyRefusal {
     Metadata(&'static str),
     /// The source and the target are on sheets the workbook does not hold.
     UnknownSheet,
+    /// The selected areas cannot collapse to one rectangular block.
+    MultipleSelections,
     /// The target is not a whole multiple of the source's shape (Excel: "the copy area and the
     /// paste area are not the same size"); for a cut, not the source's shape.
     Shape {
@@ -105,6 +107,7 @@ impl fmt::Display for CopyRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Metadata(reason)=>write!(f,"{reason} (dc-971p); nothing changed"),
+            Self::MultipleSelections => f.write_str("That command cannot be used on multiple selections."),
             Self::TransposeCut => f.write_str("Transposing a cut is not modelled (dc-971p); use Copy first"),
             Self::TransposeTable => f.write_str("Transposing table cells is not modelled (dc-971p); copy their Values to an ordinary range first"),
             Self::TransposeArray => f.write_str("Transposing array formulas is not modelled (dc-971p); choose Values or Cell formats instead"),
@@ -252,11 +255,217 @@ struct FillSeries {
     modifier: FillSeriesModifier,
 }
 
+/// A clipboard rectangle, with optional compact axes for aligned nonadjacent cells.
+/// Formulas and styles still use the original cell addresses.
+#[derive(Clone, Debug)]
+pub(crate) struct CopyShape {
+    pub(crate) bounds: GridArea,
+    axes: Option<PackedAxes>,
+}
+
+#[derive(Clone, Debug)]
+struct PackedAxes {
+    rows: Vec<u32>,
+    columns: Vec<u32>,
+}
+
+impl CopyShape {
+    fn rectangle(bounds: GridArea) -> Self {
+        Self { bounds, axes: None }
+    }
+
+    fn pack(areas: &[GridArea]) -> Result<Self, CopyRefusal> {
+        let first = areas.first().ok_or(CopyRefusal::MultipleSelections)?;
+        if areas.len() == 1 {
+            return Ok(Self::rectangle(*first));
+        }
+        let sheet = first.sheet();
+        if areas.iter().any(|area| area.sheet() != sheet) {
+            return Err(CopyRefusal::MultipleSelections);
+        }
+        let rows = Self::positions(
+            areas
+                .iter()
+                .map(|area| (area.first().row(), area.last().row())),
+        );
+        let columns = Self::positions(
+            areas
+                .iter()
+                .map(|area| (area.first().column(), area.last().column())),
+        );
+        let cells = (rows.len() as u64) * (columns.len() as u64);
+        if cells > areas.iter().map(|area| area.cell_count()).sum::<u64>() {
+            return Err(CopyRefusal::MultipleSelections);
+        }
+        if cells > COPY_LIMIT {
+            return Err(CopyRefusal::TooLarge { cells });
+        }
+        let key = |row, column| CellKey::new(sheet, row, column).expect("within a selected area");
+        let bounds = GridArea::new(
+            key(rows[0], columns[0]),
+            key(*rows.last().unwrap(), *columns.last().unwrap()),
+        )
+        .expect("selected cells share a worksheet");
+        if cells == bounds.cell_count() && areas.iter().any(|area| *area == bounds) {
+            return Ok(Self::rectangle(bounds));
+        }
+        let shape = Self {
+            bounds,
+            axes: Some(PackedAxes { rows, columns }),
+        };
+        // Mark the starts and ends of each rectangle in packed coordinates. A prefix sum in
+        // both directions checks full coverage without visiting the same cells for every area.
+        let (height, width) = shape.size();
+        let width = width as usize;
+        let height = height as usize;
+        let mut coverage = vec![0i32; height * width];
+        for area in areas {
+            let packed = shape
+                .project(*area)
+                .expect("the shape contains the selected axes");
+            let top = (packed.first().row() - bounds.first().row()) as usize;
+            let bottom = (packed.last().row() - bounds.first().row()) as usize + 1;
+            let left = (packed.first().column() - bounds.first().column()) as usize;
+            let right = (packed.last().column() - bounds.first().column()) as usize + 1;
+            coverage[top * width + left] += 1;
+            if right < width {
+                coverage[top * width + right] -= 1;
+            }
+            if bottom < height {
+                coverage[bottom * width + left] -= 1;
+                if right < width {
+                    coverage[bottom * width + right] += 1;
+                }
+            }
+        }
+        for row in 0..height {
+            let mut across = 0;
+            for column in 0..width {
+                let at = row * width + column;
+                across += coverage[at];
+                coverage[at] = across + if row == 0 { 0 } else { coverage[at - width] };
+                if coverage[at] == 0 {
+                    return Err(CopyRefusal::MultipleSelections);
+                }
+            }
+        }
+        if cells == bounds.cell_count() {
+            Ok(Self::rectangle(bounds))
+        } else {
+            Ok(shape)
+        }
+    }
+
+    fn positions(ranges: impl Iterator<Item = (u32, u32)>) -> Vec<u32> {
+        let mut ranges: Vec<_> = ranges.collect();
+        ranges.sort_unstable();
+        let mut positions = Vec::new();
+        for (start, end) in ranges {
+            let after_last = positions.last().map_or(start, |last| last + 1);
+            positions.extend(start.max(after_last)..=end);
+        }
+        positions
+    }
+
+    pub(crate) fn is_packed(&self) -> bool {
+        self.axes.is_some()
+    }
+
+    pub(crate) fn size(&self) -> (u32, u32) {
+        self.axes.as_ref().map_or(
+            (self.bounds.row_count(), self.bounds.column_count()),
+            |axes| (axes.rows.len() as u32, axes.columns.len() as u32),
+        )
+    }
+
+    pub(crate) fn source(&self, row: u32, column: u32) -> CellKey {
+        let first = self.bounds.first();
+        let (row, column) = self.axes.as_ref().map_or_else(
+            || (first.row() + row, first.column() + column),
+            |axes| (axes.rows[row as usize], axes.columns[column as usize]),
+        );
+        CellKey::new(first.sheet(), row, column).expect("within the clipboard shape")
+    }
+
+    pub(crate) fn compact(&self) -> GridArea {
+        let first = self.bounds.first();
+        let (height, width) = self.size();
+        let last = CellKey::new(
+            first.sheet(),
+            first.row() + height - 1,
+            first.column() + width - 1,
+        )
+        .expect("packing never widens the selected bounds");
+        GridArea::new(first, last).expect("both corners share a worksheet")
+    }
+
+    /// Intersect with the selected cells and collapse gaps on each axis.
+    pub(crate) fn project(&self, area: GridArea) -> Option<GridArea> {
+        let area = self.bounds.intersection(area)?;
+        let Some(axes) = self.axes.as_ref() else {
+            return Some(area);
+        };
+        let ranks = |positions: &[u32], start, end, origin| {
+            let low = positions.partition_point(|&value| value < start);
+            let high = positions.partition_point(|&value| value <= end);
+            (low < high).then(|| (origin + low as u32, origin + high as u32 - 1))
+        };
+        let (first, last) = (area.first(), area.last());
+        let ((top, bottom), (left, right)) = (
+            ranks(
+                &axes.rows,
+                first.row(),
+                last.row(),
+                self.bounds.first().row(),
+            )?,
+            ranks(
+                &axes.columns,
+                first.column(),
+                last.column(),
+                self.bounds.first().column(),
+            )?,
+        );
+        let key = |row, column| {
+            CellKey::new(first.sheet(), row, column).expect("inside the compact bounds")
+        };
+        GridArea::new(key(top, left), key(bottom, right)).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn packed_copy_requires_full_coverage_after_closing_axis_gaps() {
+        let sheet = calc_value::SheetId::from_parts(0, 0);
+        let key = |row, col| CellKey::new(sheet, row, col).unwrap();
+        let area = |top, left, bottom, right| {
+            GridArea::new(key(top, left), key(bottom, right)).unwrap()
+        };
+        let b2 = GridArea::cell(key(2, 2));
+        let d2 = GridArea::cell(key(2, 4));
+        let b4 = GridArea::cell(key(4, 2));
+        let d4 = GridArea::cell(key(4, 4));
+        let shape = CopyShape::pack(&[d4, d2, b4, b2, b2]).unwrap();
+        assert_eq!(shape.size(), (2, 2));
+        assert_eq!(shape.source(1, 1), key(4, 4));
+        assert_eq!(shape.project(d4), Some(GridArea::cell(key(3, 3))));
+        assert_eq!(shape.project(GridArea::cell(key(3, 3))), None);
+        let overlapping = [area(2, 2, 3, 3), area(2, 3, 2, 4)];
+        assert!(matches!(
+            CopyShape::pack(&overlapping),
+            Err(CopyRefusal::MultipleSelections)
+        ));
+    }
+}
+
 /// An immutable copy of authored content, cell formats and current values. It stays in the host;
 /// the page receives only a clipboard token and a text export.
 #[derive(Clone, Debug)]
 pub struct CopySnapshot {
-    from: GridArea,
+    shape: CopyShape,
     model: Arc<calc_doc_model::ModelRoot>,
     styles: BTreeMap<CellKey, u32>,
     values: BTreeMap<CellKey, Result<Option<CellInput>, CopyRefusal>>,
@@ -267,20 +476,29 @@ pub struct CopySnapshot {
 impl CopySnapshot {
     /// Capture source cells and styles at the current workbook revision.
     pub fn capture(host: &HostState, from: GridArea) -> Result<Self, CopyRefusal> {
-        if host.model.sheet_by_id(from.sheet()).is_none() {
+        Self::capture_shape(host, CopyShape::rectangle(from))
+    }
+
+    /// Capture aligned ranges as one clipboard grid, keeping their original cell coordinates.
+    pub fn capture_areas(host: &HostState, areas: &[GridArea]) -> Result<Self, CopyRefusal> {
+        Self::capture_shape(host, CopyShape::pack(areas)?)
+    }
+
+    fn capture_shape(host: &HostState, shape: CopyShape) -> Result<Self, CopyRefusal> {
+        if host.model.sheet_by_id(shape.bounds.sheet()).is_none() {
             return Err(CopyRefusal::UnknownSheet);
         }
-        if from.cell_count() > COPY_LIMIT {
-            return Err(CopyRefusal::TooLarge {
-                cells: from.cell_count(),
-            });
+        let (rows, columns) = shape.size();
+        let count = u64::from(rows) * u64::from(columns);
+        if count > COPY_LIMIT {
+            return Err(CopyRefusal::TooLarge { cells: count });
         }
-        let cells: Vec<_> = (from.first().row()..=from.last().row())
-            .flat_map(|row| {
-                (from.first().column()..=from.last().column())
-                    .map(move |col| CellKey::new(from.sheet(), row, col).unwrap())
-            })
-            .collect();
+        let mut cells = Vec::with_capacity(count as usize);
+        for row in 0..rows {
+            for column in 0..columns {
+                cells.push(shape.source(row, column));
+            }
+        }
         let page = crate::project(
             host,
             &crate::ProjectionRequest {
@@ -307,7 +525,7 @@ impl CopySnapshot {
                 })
                 .collect();
         Ok(Self {
-            from,
+            shape,
             model: Arc::clone(&host.model),
             values,
             styles: cells.iter().map(|&at| (at, host.cell_style(at))).collect(),
@@ -329,12 +547,16 @@ impl CopySnapshot {
         self.model
             .definitions()
             .axis_layouts()
-            .get(self.from.sheet(), axis, index)
+            .get(self.area().sheet(), axis, index)
     }
 
-    /// Return the worksheet range captured in this snapshot.
+    /// Return the bounds of the worksheet cells captured in this snapshot.
     pub fn area(&self) -> GridArea {
-        self.from
+        self.shape.bounds
+    }
+
+    pub(crate) fn shape(&self) -> &CopyShape {
+        &self.shape
     }
 
     /// Plan one atomic paste. A cut additionally verifies the source still holds the snapshot.
@@ -360,7 +582,7 @@ impl CopySnapshot {
         check_destination(host, to, PasteMode::All)?;
         copy_edits_from(
             host,
-            self.from,
+            self.area(),
             to,
             false,
             Some(self),
@@ -384,13 +606,17 @@ impl CopySnapshot {
         if transpose && cut {
             return Err(CopyRefusal::TransposeCut);
         }
+        if cut && self.shape.is_packed() {
+            return Err(CopyRefusal::MultipleSelections);
+        }
+        let contains = |at| self.shape.project(GridArea::cell(at)).is_some();
         if transpose
             && self
                 .model
                 .definitions()
                 .tables()
                 .iter()
-                .any(|t| t.area.intersection(self.from).is_some())
+                .any(|table| self.shape.project(table.area).is_some())
         {
             return Err(CopyRefusal::TransposeTable);
         }
@@ -399,13 +625,13 @@ impl CopySnapshot {
             && (self
                 .spills
                 .iter()
-                .any(|area| self.from.contains(area.first()))
+                .any(|area| contains(area.first()))
                 || self
                     .model
                     .definitions()
-                    .arrays_meeting(self.from)
+                    .arrays_meeting(self.area())
                     .into_iter()
-                    .any(|array| self.from.contains(array.anchor())))
+                    .any(|array| contains(array.anchor())))
         {
             return Err(CopyRefusal::TransposeArray);
         }
@@ -420,11 +646,11 @@ impl CopySnapshot {
         let to = self.target_oriented(to, transpose)?;
         check_destination(host, to, mode.base())?;
         if cut {
-            check_destination(host, self.from, PasteMode::All)?;
+            check_destination(host, self.area(), PasteMode::All)?;
         }
         copy_edits_from(
             host,
-            self.from,
+            self.area(),
             to,
             cut,
             Some(self),
@@ -461,7 +687,7 @@ impl CopySnapshot {
         check_destination(host, to, mode.paste.base())?;
         copy_edits_from(
             host,
-            self.from,
+            self.area(),
             to,
             false,
             Some(self),
@@ -486,11 +712,8 @@ impl CopySnapshot {
         to: GridArea,
         transpose: bool,
     ) -> Result<GridArea, CopyRefusal> {
-        let (height, width) = if transpose {
-            (self.from.column_count(), self.from.row_count())
-        } else {
-            (self.from.row_count(), self.from.column_count())
-        };
+        let (rows, columns) = self.shape.size();
+        let (height, width) = if transpose { (columns, rows) } else { (rows, columns) };
         if to.cell_count() != 1 {
             return Ok(to);
         }
@@ -813,7 +1036,9 @@ fn copy_edits_from(
     if model.sheet_by_id(from.sheet()).is_none() || model.sheet_by_id(to.sheet()).is_none() {
         return Err(CopyRefusal::UnknownSheet);
     }
-    let (source_rows, source_cols) = (from.row_count(), from.column_count());
+    let rectangle = CopyShape::rectangle(from);
+    let shape = snapshot.map_or(&rectangle, CopySnapshot::shape);
+    let (source_rows, source_cols) = shape.size();
     let (tile_rows, tile_cols) = if transpose {
         (source_cols, source_rows)
     } else {
@@ -832,15 +1057,13 @@ fn copy_edits_from(
     } else {
         to
     };
-    let shape = CopyRefusal::Shape {
-        source: (tile_rows, tile_cols),
-        target: (to.row_count(), to.column_count()),
-    };
-    if !partial && (to.row_count() % tile_rows != 0 || to.column_count() % tile_cols != 0) {
-        return Err(shape);
-    }
-    if cut && (to.row_count() != source_rows || to.column_count() != source_cols) {
-        return Err(shape);
+    if (!partial && (to.row_count() % tile_rows != 0 || to.column_count() % tile_cols != 0))
+        || (cut && (to.row_count() != source_rows || to.column_count() != source_cols))
+    {
+        return Err(CopyRefusal::Shape {
+            source: (tile_rows, tile_cols),
+            target: (to.row_count(), to.column_count()),
+        });
     }
     if to.cell_count() > COPY_LIMIT {
         return Err(CopyRefusal::TooLarge {
@@ -858,7 +1081,10 @@ fn copy_edits_from(
             continue;
         }
         let area = array.area();
-        if !(from.contains(area.first()) && from.contains(area.last())) {
+        let Some(selected) = shape.project(area) else {
+            continue;
+        };
+        if selected.cell_count() != area.cell_count() {
             return Err(CopyRefusal::PartOfArray {
                 anchor: array.anchor(),
             });
@@ -932,12 +1158,7 @@ fn copy_edits_from(
             } else {
                 ((row - top) % source_rows, (column - left) % source_cols)
             };
-            let source = CellKey::new(
-                from.sheet(),
-                from.first().row() + row_offset,
-                from.first().column() + col_offset,
-            )
-            .expect("inside the source area");
+            let source = shape.source(row_offset, col_offset);
             if matches!(mode, PasteMode::All | PasteMode::Formats) && !splice {
                 restyle(&mut edits, target, source_style(source));
             }
@@ -1124,7 +1345,10 @@ fn copy_edits_from(
                     .filter(|s| {
                         !s.spills
                             .iter()
-                            .any(|area| area.contains(source) && from.contains(area.first()))
+                            .any(|area| {
+                                area.contains(source)
+                                    && shape.project(GridArea::cell(area.first())).is_some()
+                            })
                             && !in_legacy(source)
                     })
                     .and_then(|s| s.values.get(&source))
@@ -1245,7 +1469,7 @@ fn copy_edits_from(
         crate::copy_metadata::append(
             host,
             source_model,
-            from,
+            shape,
             to,
             if spliced_mode == PasteMode::AllMergingConditionalFormats {
                 spliced_mode

@@ -2508,7 +2508,8 @@ fn worksheet(
                                 }
                             >
                                 {entry}
-                                {move || clipboard_outline.get().filter(|area| contains_cell(&[*area], key))
+                                {move || clipboard_outline.get()
+                                    .and_then(|areas| areas.iter().copied().find(|area| contains_cell(&[*area], key)))
                                     .and_then(|Area(first, last)| {
                                         let top = row == first.2;
                                         let bottom = row == last.2;
