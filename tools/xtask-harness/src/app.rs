@@ -2182,11 +2182,16 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Err("The wheel gesture did not settle after scrolling the worksheet".to_owned())
         }
         Action::ZoomGrid(dy) => {
-            let center = session.script(
-                "const grid = document.querySelector('[data-dnacalc=grid][data-grid-active=true]');
+            let grid = if app.key == "classic-preview" {
+                "[data-dnacalc=grid]"
+            } else {
+                "[data-dnacalc=grid][data-grid-active=true]"
+            };
+            let center = session.script(&format!(
+                "const grid = document.querySelector('{grid}');
                  const r = grid.getBoundingClientRect();
                  return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];",
-            )?;
+            ))?;
             session.post("/actions", json!({"actions":[
                 {"type":"key","id":"modifiers","actions":[{"type":"keyDown","value":"\u{E009}"},{"type":"pause"},{"type":"keyUp","value":"\u{E009}"}]},
                 {"type":"wheel","id":"wheel","actions":[{"type":"pause"},{"type":"scroll","x":center[0],"y":center[1],"deltaX":0,"deltaY":dy}]}

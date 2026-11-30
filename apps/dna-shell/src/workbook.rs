@@ -1218,6 +1218,12 @@ pub fn workbook(
                     count => format!("{count} Notebook cells edited, not run"),
                 }}</span>
                 <span>{move || session.notice()}</span>
+                <span data-dnacalc="zoom" title="Worksheet zoom">{move || {
+                    match session.worksheet_geometry() {
+                        Live::Ready(answer) => Some(format!("{}%", answer.body.zoom)),
+                        _ => None,
+                    }
+                }}</span>
             </footer>
         </div>
     }

@@ -456,6 +456,59 @@ fn classic_gridlines_key_tip_persists_as_a_worksheet_view() {
     );
 }
 
+/// Native-only: drives the Classic zoom command through CalcHost and round-trips an authored XLSX.
+#[test]
+fn classic_worksheet_zoom_steps_save_and_reopen_without_a_model_edit() {
+    let page = Page::open();
+    let session = page.session;
+    let at = page.at(2, 2);
+    session.select_cell(at);
+    page.settle();
+    let before = session.stamp().unwrap();
+    let zoom = |session: Session| match session.worksheet_geometry() {
+        Live::Ready(answer) => answer.body.zoom,
+        other => panic!("worksheet geometry was unavailable: {other:?}"),
+    };
+    assert_eq!(zoom(session), 100);
+    for (command, expected) in [
+        ("grid.zoom-in", 125),
+        ("grid.zoom-out", 100),
+        ("grid.zoom-out", 80),
+    ] {
+        let previous = session.stamp().unwrap();
+        session.command(command).unwrap();
+        page.settle();
+        let after = session.stamp().unwrap();
+        assert_eq!(zoom(session), expected);
+        assert_eq!(session.active(), Some(at));
+        assert_eq!((after.model, after.calc), (before.model, before.calc));
+        assert!(after.view > previous.view);
+    }
+    assert!(session.summary().unwrap().layout_edited);
+
+    let bytes = page.host.with_session(SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Zoom.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(zoom(session), 80);
+    assert_eq!(session.stamp().unwrap().model.0, 0);
+
+    for (command, limit) in [("grid.zoom-in", 400), ("grid.zoom-out", 10)] {
+        for _ in 0..20 {
+            session.command(command).unwrap();
+            page.settle();
+        }
+        assert_eq!(zoom(session), limit);
+        let at_limit = session.stamp().unwrap();
+        session.command(command).unwrap();
+        page.settle();
+        assert_eq!(session.stamp(), Some(at_limit));
+    }
+}
+
 /// Native-only: drives both Show Formulas shortcuts through the workbook service.
 #[test]
 fn classic_show_formulas_is_a_worksheet_view_change() {

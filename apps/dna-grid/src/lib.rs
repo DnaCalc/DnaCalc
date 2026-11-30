@@ -780,6 +780,20 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable")
     };
+    let zoom = |id, label, inward| {
+        ViewCommand::new(view, id, label, &[], move |_| {
+            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+                return Err("No worksheet cell is selected.".into());
+            };
+            session.operate(Operation::StepWorksheetZoom {
+                workbook: stamp.workbook,
+                sheet: Sheet(at.0, at.1),
+                inward,
+            }, None);
+            Ok(())
+        })
+        .when("mode:ready && writable")
+    };
     let visibility = |id, label, chords: &[&'static str], rows, hidden| {
         ViewCommand::new(view, id, label, chords, move |_| {
             let Some(SourceRef::Cells { sheet, areas }) =
@@ -1166,6 +1180,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable"),
+        zoom("grid.zoom-in", "Zoom Worksheet In", true),
+        zoom("grid.zoom-out", "Zoom Worksheet Out", false),
         freeze("grid.freeze-panes", "Freeze or Unfreeze Panes", None),
         freeze("grid.freeze-top-row", "Freeze Top Row", Some(FreezeBand::TopRow)),
         freeze("grid.freeze-first-column", "Freeze First Column", Some(FreezeBand::FirstColumn)),
@@ -1978,6 +1994,18 @@ fn worksheet(
             }
         });
     }
+    // Attach to the grid so the worksheet can consume Ctrl+wheel locally.
+    let wheel = leptos::tachys::html::event::on(
+        leptos::tachys::html::event::Custom::new("wheel"),
+        move |event: leptos::ev::WheelEvent| {
+            if editable && event.ctrl_key() && !event.shift_key() && event.delta_y() != 0.0 {
+                event.prevent_default();
+                if session.mode() == InputMode::Ready {
+                    let _ = session.command(if event.delta_y() < 0.0 { "grid.zoom-in" } else { "grid.zoom-out" });
+                }
+            }
+        },
+    );
     view! {
         <div class="dna-sheet" data-dnacalc="grid" tabindex="0" node_ref=focus
             data-provenance-tints=move || provenance_tints().to_string()
@@ -2023,7 +2051,11 @@ fn worksheet(
                 }
             }
         >
-            <div class="dna-sheet-content" node_ref=content>
+            <div class="dna-sheet-content" node_ref=content
+                style=("--dna-worksheet-scale", move || worksheet_window.with(|shown| {
+                    let geometry = shown.as_ref().and_then(|shown| shown.geometry.as_ref());
+                    geometry.map(|geometry| worksheet_display_zoom(geometry.zoom).to_string())
+                }))>
             {move || worksheet_window.with(|shown| {
                 let Some(VisibleWorksheet { area: Area(first, last), geometry, frozen_rows,
                     frozen_columns, row_bands, column_bands, window }) = shown else {
@@ -2430,4 +2462,5 @@ fn worksheet(
             })}
         </div>
     }
+    .add_any_attr(wheel)
 }

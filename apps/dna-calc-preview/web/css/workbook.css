@@ -99,7 +99,12 @@
     outline: none;
 }
 .dna-sheet table { table-layout: fixed; border-spacing: 0; border-collapse: separate; user-select: none; }
-.dna-sheet-content { position: relative; inline-size: max-content; min-inline-size: 100%; }
+.dna-sheet-content {
+    position: relative;
+    inline-size: max-content;
+    min-inline-size: 100%;
+    font-size: calc(1em * var(--dna-worksheet-scale, 1));
+}
 .dna-sheet-objects { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
 /* Pinned drawings stay above their own pane's sticky cells. */
 .dna-sheet-objects:is([data-object-pane="corner"], [data-object-pane="top"], [data-object-pane="left"]) {

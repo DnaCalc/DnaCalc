@@ -1331,6 +1331,8 @@ pub enum Operation {
     CancelCalculation,
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },
     ToggleFormulas { workbook: WorkbookId, sheet: Sheet },
+    /// Step the saved zoom of one worksheet independently of the shell's scale.
+    StepWorksheetZoom { workbook: WorkbookId, sheet: Sheet, inward: bool },
     /// Freeze the leading bands before the confirmed active cell, or unfreeze the sheet.
     ToggleFreezePanes {
         workbook: WorkbookId,

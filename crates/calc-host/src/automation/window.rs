@@ -323,7 +323,7 @@ impl WorkbookAutomation {
                 }
                 let zoom = n as u16;
                 return self.with_write(|session| {
-                    session.host.sheet_view_overrides.entry(sheet).or_default().zoom = Some(zoom);
+                    session.host.set_sheet_zoom(sheet, zoom);
                     Ok(AutoValue::Empty)
                 });
             }

@@ -1090,6 +1090,14 @@ impl WorkbookPort for Connection {
                 }
                 return Ok(state.stamp());
             }
+            Operation::StepWorksheetZoom { workbook, sheet, inward } => {
+                self.check_write(&state)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                state.session.step_worksheet_zoom(sheet.id(), inward).map_err(batch::refusal)?;
+                return Ok(state.stamp());
+            }
             Operation::ToggleFreezePanes { workbook, at, off_origin }
             | Operation::FreezeLeadingBand { workbook, at, off_origin, .. } => {
                 self.check_write(&state)?;

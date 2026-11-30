@@ -1332,6 +1332,13 @@ impl HostState {
         Some(view)
     }
 
+    pub(crate) fn set_sheet_zoom(&mut self, sheet: SheetId, zoom: u16) {
+        if self.sheet_view(sheet).and_then(|view| view.zoom).unwrap_or(100) != zoom {
+            self.skin_view += 1;
+        }
+        self.sheet_view_overrides.entry(sheet).or_default().zoom = Some(zoom);
+    }
+
     pub(crate) fn set_sheet_grid_lines(&mut self, sheet: SheetId, show: bool) {
         if self.sheet_view(sheet).and_then(|view| view.show_grid_lines) != Some(show) {
             self.skin_view += 1;

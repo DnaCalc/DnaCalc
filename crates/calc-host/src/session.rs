@@ -534,6 +534,18 @@ impl HostSession {
         Ok(())
     }
 
+    /// Steps the worksheet's display scale without editing cells or recalculating formulas.
+    pub fn step_worksheet_zoom(&mut self, sheet: SheetId, inward: bool) -> Result<(), IntentError> {
+        let view = self.host.sheet_view(sheet).ok_or(IntentError::UnknownSheet(sheet))?;
+        let current = view.zoom.unwrap_or(100);
+        let ratio = if inward { 1.25 } else { 0.8 };
+        let next = (f64::from(current) * ratio).round().clamp(10.0, 400.0) as u16;
+        if next != current {
+            self.host.set_sheet_zoom(sheet, next);
+        }
+        Ok(())
+    }
+
     /// Replaces callable registrations and notifies affected projection subscribers.
     pub fn set_user_functions(&mut self, functions: calc_fml::CallableTable) {
         self.host.set_user_functions(functions);

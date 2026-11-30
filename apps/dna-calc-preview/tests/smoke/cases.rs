@@ -5529,6 +5529,48 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Ctrl+wheel scales worksheet geometry and text with the shell and model fixed",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "Zoom sample"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "Zoom sample")),
+            Action::Wait(Check::Js("remember the worksheet and shell sizes at 100 percent", r#"(() => {
+                const cell = document.querySelector('[data-cell=A1]');
+                const bar = document.querySelector('[data-dnacalc=formula-bar]');
+                window.wheelZoomBase = [cell.offsetWidth, cell.offsetHeight, parseFloat(getComputedStyle(cell).fontSize),
+                    getComputedStyle(bar).fontSize, devicePixelRatio];
+                return __dnaProbe().stamp.model === 1 && bar.value === '';
+            })()"#)),
+            Action::ZoomGrid(-120),
+            Action::Wait(Check::Text("zoom", "125%")),
+            Action::Wait(Check::Js("the worksheet grows and the Formula Bar and browser scale hold", r#"(() => {
+                const cell = document.querySelector('[data-cell=A1]');
+                const bar = document.querySelector('[data-dnacalc=formula-bar]');
+                const [width, height, font, shellFont, browserScale] = window.wheelZoomBase;
+                return cell.offsetWidth > width && cell.offsetHeight > height &&
+                    parseFloat(getComputedStyle(cell).fontSize) === font * 1.25 &&
+                    getComputedStyle(bar).fontSize === shellFont && devicePixelRatio === browserScale;
+            })()"#)),
+            Action::ZoomGrid(120),
+            Action::Wait(Check::Text("zoom", "100%")),
+            Action::ZoomGrid(120),
+        ],
+        checks: &[
+            Check::Text("zoom", "80%"),
+            Check::Value("name-box", "A2"),
+            Check::Text("[data-cell=A1]", "Zoom sample"),
+            Check::Js("the worksheet shrinks while the selected cell and model revision hold", r#"(() => {
+                const cell = document.querySelector('[data-cell=A1]');
+                const [width, height, font] = window.wheelZoomBase;
+                return cell.offsetWidth < width && cell.offsetHeight < height &&
+                    Math.abs(parseFloat(getComputedStyle(cell).fontSize) - font * 0.8) < 0.01 &&
+                    __dnaProbe().stamp.model === 1;
+            })()"#),
+        ],
+    },
+    Case {
         name: "Classic dragging a row divider follows the pointer at 150 percent worksheet zoom",
         actions: &[
             Action::WritePlainSession("AxisZoom.xlsx", "A1+A2"),
@@ -8070,6 +8112,7 @@ classic_group_starts!(DIALOGS;
     HEADING_CTRL_COLUMNS: 2,
     EDIT_POINT: 1,
     ZOOM_ROW_RESIZE: 1,
+    WHEEL_ZOOM: 1,
     ZOOM_COL_RESIZE: 1,
     HEADING_DRAG_COLUMNS: 2,
     POINT_ENTER_HEADING: 2,
@@ -9298,6 +9341,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-zoom-column-resize",
         start: ZOOM_COL_RESIZE,
+        end: WHEEL_ZOOM,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-wheel-zoom",
+        start: WHEEL_ZOOM,
         end: ZOOM_ROW_RESIZE,
         core: 1,
         setup: &[],
