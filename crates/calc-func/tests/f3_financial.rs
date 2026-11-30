@@ -4907,3 +4907,70 @@ fn cumprinc_and_cumipmt_refuse_not_modelled_fallback_spans() {
         );
     }
 }
+
+/// Excel 16.0.20625.20108 (ww29 lx2, dc-j9k.223): PMT, IPMT and PPMT are #NUM! exactly when the
+/// exponent product `nper * ln(1 + rate)` overflows binary64 (rate 2: nper >= DBL_MAX / ln 3),
+/// where the stored `-inf` exponent used to give -1 for `expm1` and a payment of 0 or a number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn payment_functions_refuse_an_overflowing_exponent_product() {
+    let frontier = [
+        (2.0, [1.6363308087894492e308, 1.6363308087894494e308, f64::MAX]),
+        (3.0, [1.2967614853529988e308, 1.296761485352999e308, f64::MAX]),
+        (4.0, [1.1169695463079406e308, 1.1169695463079408e308, f64::MAX]),
+    ];
+    for (rate, periods) in frontier {
+        for nper in periods {
+            error(call("PMT", vec![n(rate), n(nper), n(99.5)]), Num);
+            error(call("IPMT", vec![n(rate), n(1.0), n(nper), n(99.5)]), Num);
+            error(call("PPMT", vec![n(rate), n(1.0), n(nper), n(99.5)]), Num);
+        }
+    }
+    // The per-sweep rows of the same probe: the period index does not matter.
+    error(call("PPMT", vec![n(2.0), n(2.2471164185778949e307), n(1.7e308), n(99.5)]), Num);
+}
+
+/// Excel 16.0.20625.20108 (ww29 lx2, dc-j9k.221): PMT, IPMT, PPMT and CUMPRINC publish positive
+/// zero where the stored payment component is subnormal; they used to refuse as not modelled.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn payment_functions_flush_a_subnormal_result_to_zero() {
+    let zero = |result: Result<calc_func::value::CalcValue, calc_func::FunctionFault>, what: &str| {
+        let bits = number(result).to_bits();
+        assert_eq!(bits, 0, "{what}");
+    };
+    let rate = 2.225073858507203e-308;
+    for pv in [2.5207695260133703e-308, 2.520769526013371e-308, -2.5207695260133703e-308, 8.010265890625922e-306] {
+        zero(call("PMT", vec![n(rate), n(360.0), n(pv)]), "PMT");
+        zero(call("PPMT", vec![n(rate), n(1.0000000000000009), n(360.0), n(pv)]), "PPMT");
+    }
+    zero(call("PPMT", vec![n(10.0), n(3.0), n(5.0), n(1e-305)]), "PPMT rate 10");
+    zero(call("PPMT", vec![n(10.0), n(3.0), n(10.0), n(1e-300)]), "PPMT rate 10 pv 1e-300");
+    zero(call("CUMPRINC", vec![n(10.0), n(5.0), n(1e-305), n(1.0), n(3.0), n(0.0)]), "CUMPRINC");
+    zero(call("CUMPRINC", vec![n(10.0), n(10.0), n(1e-300), n(1.0), n(3.0), n(0.0)]), "CUMPRINC 1e-300");
+}
+
+/// Excel 16.0.20625.20108 (ww29 lx2, dc-j9k.221): CUMIPMT is `count * PMT` less the principal, and
+/// the principal's subnormal discounted terms flush to zero first, so these nine rows keep the
+/// whole payment (they differed from Excel in the low bits).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cumipmt_keeps_the_payment_where_the_principal_flushes() {
+    let rows = [
+        (5.0, 1e-305, 1.0, 0x80d18e42c00d47b6_u64),
+        (5.0, 1e-305, 2.0, 0x80e18e42c00d47b6),
+        (5.0, 1e-305, 3.0, 0x80ea55642013eb91),
+        (10.0, 1e-300, 1.0, 0x81dac9a7b3bb9fbe),
+        (10.0, 1e-300, 2.0, 0x81eac9a7b3bb9fbe),
+        (10.0, 1e-300, 3.0, 0x81f4173dc6ccb7ce),
+        (10.0, 1e-305, 1.0, 0x80d18e3b9b3a299c),
+        (10.0, 1e-305, 2.0, 0x80e18e3b9b3a299c),
+        (10.0, 1e-305, 3.0, 0x80ea555968d73e6a),
+    ];
+    for (periods, pv, end, bits) in rows {
+        exact(
+            call("CUMIPMT", vec![n(10.0), n(periods), n(pv), n(1.0), n(end), n(0.0)]),
+            f64::from_bits(bits),
+        );
+    }
+}

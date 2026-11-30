@@ -262,7 +262,12 @@ pub fn pmt(
     // `-excel_x87_mul(periods, log_growth)` is stored from PC=64, the balance fold is
     // `(pv + fv)/em + fv` with stored PC=64 operations (naturally handling `fv == -pv` and
     // `nper < 0` without overflow), and timing multiplies by `due_coefficient(r)` or `r`.
-    let neg_log = -excel_x87_mul(periods, alnrel(periodic_rate));
+    let exponent = excel_x87_mul(periods, alnrel(periodic_rate));
+    // Excel 16.0.20625 (dc-j9k.223): an exponent product that overflows binary64 is #NUM!.
+    if !exponent.is_finite() {
+        return Err(FinancialError::Num);
+    }
+    let neg_log = -exponent;
     let em = crate::ported::excel_numeric::excel_expm1_spilled(neg_log);
     // The stored denominator must be normal. Excel reports #NUM! for a
     // subnormal even when the balances cancel or the quotient could be finite.
@@ -802,7 +807,11 @@ fn end_payment_quotient(
         return None;
     }
     let log_growth = alnrel(periodic_rate);
-    let em = crate::ported::excel_numeric::excel_expm1_spilled(-excel_x87_mul(periods, log_growth));
+    let exponent = excel_x87_mul(periods, log_growth);
+    if !exponent.is_finite() {
+        return None;
+    }
+    let em = crate::ported::excel_numeric::excel_expm1_spilled(-exponent);
     if em.abs() < f64::MIN_POSITIVE || !em.is_finite() {
         return None;
     }
@@ -824,7 +833,8 @@ fn period_components(
     // the entire interest when the two stored products cancel.
     (
         -excel_x87_sub(excel_x87_mul(quotient, em), future_value),
-        excel_x87_mul(quotient, u),
+        // Excel 16.0.20625 (dc-j9k.221): a subnormal discounted quotient flushes to zero.
+        excel_underflow_to_zero(excel_x87_mul(quotient, u)),
     )
 }
 
@@ -1075,7 +1085,12 @@ pub(crate) fn cumulative_principal(
         let discount = crate::ported::excel_numeric::excel_exp(-excel_x87_mul(last, log_growth));
         let count = end_period - first + 1.0;
         let span = -crate::ported::excel_numeric::excel_expm1_spilled(-excel_x87_mul(count, log_growth));
-        total = excel_x87_mul(quotient, excel_x87_mul(discount, span));
+        // Excel 16.0.20625 (dc-j9k.221): the discounted quotient flushes when it is subnormal.
+        total = if excel_x87_mul(quotient, discount).abs() < f64::MIN_POSITIVE {
+            0.0
+        } else {
+            excel_x87_mul(quotient, excel_x87_mul(discount, span))
+        };
         if !beginning {
             total = excel_x87_mul(total, excel_x87_add(1.0, periodic_rate));
         }

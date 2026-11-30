@@ -59,6 +59,12 @@ fn tv_out(site: &Site<'_>, result: Result<f64, FinancialError>) -> Step<CalcValu
     }
 }
 
+/// A payment component Excel 16.0.20625 flushes to positive zero when it is subnormal (PMT, IPMT,
+/// PPMT and CUMPRINC, dc-j9k.221); any other result is unchanged.
+fn flush_subnormal<E>(result: Result<f64, E>) -> Result<f64, E> {
+    result.map(|n| if n.is_subnormal() { 0.0 } else { n })
+}
+
 /// The payment timing argument `index`: 0 (the default) selects the end of each period.
 /// Every nonzero number selects its beginning, including fractional and tiny signed values.
 fn timing(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<PaymentTiming> {
@@ -233,7 +239,7 @@ ported_shared_family! {
     }
     3 pmt_fn |s, a, sv| {
         let t = timing(s, a, 4)?;
-        tv_out(s, tv::pmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t))
+        tv_out(s, flush_subnormal(tv::pmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t)))
     }
     4 nper_fn |s, a, sv| {
         let t = timing(s, a, 4)?;
@@ -251,11 +257,11 @@ ported_shared_family! {
     }
     7 ipmt_fn |s, a, sv| {
         let t = timing(s, a, 5)?;
-        tv_out(s, tv::ipmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, opt(s, a, 4, 0.0)?, t))
+        tv_out(s, flush_subnormal(tv::ipmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, opt(s, a, 4, 0.0)?, t)))
     }
     8 ppmt_fn |s, a, sv| {
         let t = timing(s, a, 5)?;
-        tv_out(s, tv::ppmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, opt(s, a, 4, 0.0)?, t))
+        tv_out(s, flush_subnormal(tv::ppmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, opt(s, a, 4, 0.0)?, t)))
     }
     9 ispmt_fn |s, a, sv| {
         tv_out(s, tv::ispmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?))
@@ -286,7 +292,7 @@ ported_shared_family! {
         cumulative_out(s, cumulative::cumipmt_kernel(required_num(s, a, 0)?, required_num(s, a, 1)?, required_num(s, a, 2)?, required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?))
     }
     17 cumprinc_fn |s, a, sv| {
-        cumulative_out(s, cumulative::cumprinc_kernel(required_num(s, a, 0)?, required_num(s, a, 1)?, required_num(s, a, 2)?, required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?))
+        cumulative_out(s, flush_subnormal(cumulative::cumprinc_kernel(required_num(s, a, 0)?, required_num(s, a, 1)?, required_num(s, a, 2)?, required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?)))
     }
     18 irr_fn |s, a, sv| {
         let mut values = resolved(s, a, 0, sv)?;

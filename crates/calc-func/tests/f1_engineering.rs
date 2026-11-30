@@ -2427,6 +2427,11 @@ fn imsub_number_operands_overflowing_real_part_give_text_zero() {
     text(call("IMSUB", vec![n(f64::MAX), n(-f64::MAX)]), "0");
     text(call("IMSUB", vec![n(-f64::MAX), n(f64::MAX)]), "0");
     text(call("IMSUB", vec![n(f64::from_bits(0x7feffffffffffdfd)), n(f64::from_bits(0xffefffffffffffff))]), "0");
+    // Broker, 2026-11-30: a text operand, even beside a number, stays #NUM!.
+    error(call("IMSUB", vec![t("1.7976931348623157e+308"), t("-1.7976931348623157e+308")]), Num);
+    error(call("IMSUB", vec![t("1.7976931348623157E+308"), n(-f64::MAX)]), Num);
+    error(call("IMSUB", vec![n(f64::MAX), t("-1.7976931348623157E+308")]), Num);
+    text(call("IMSUB", vec![n(1e308), n(-1e308)]), "0");
     error(call("IMSUB", vec![t("1.7976931348623157e+308+5i"), t("-1.7976931348623157e+308+2i")]), Num);
     error(call("IMSUB", vec![t("1.7976931348623157e+308i"), t("-1.7976931348623157e+308i")]), Num);
 }

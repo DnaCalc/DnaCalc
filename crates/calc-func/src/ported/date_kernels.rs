@@ -228,15 +228,27 @@ fn shifted_month(year: i64, month: i64, offset: i64) -> Result<(i64, i64), W> {
     Ok((month_index.div_euclid(12), month_index.rem_euclid(12) + 1))
 }
 
+/// Excel 16.0.20625 (dc-j9k.608): EDATE and EOMONTH answer #NUM! for a negative target year or one above
+/// 141071, and otherwise keep the year modulo 65536 (measured through the broker, bisected on four bases).
+fn wrapped_target_year(year: i64) -> Result<i64, W> {
+    if !(0..=141_071).contains(&year) {
+        return Err(W::Num);
+    }
+    Ok(year & 0xFFFF)
+}
+
 pub(crate) fn edate(serial: f64, months: f64) -> Result<f64, W> {
     let serial = whole_serial(serial)?;
     let months = whole(months)?;
     let (year, month, day) = ymd_1900(serial);
     let (year, month) = shifted_month(year, month, months)?;
+    let unwrapped = year;
+    let year = wrapped_target_year(year)?;
     if !(1900..=9999).contains(&year) {
         return Err(W::Num);
     }
-    let day = day.min(days_in_month(year, month));
+    // The month length comes from the year before the wrap (67436 is a leap year, so 1900 + 65536 has a 29th).
+    let day = day.min(days_in_month(unwrapped, month));
     excel_serial_from_ymd(DateSystem::System1900, year, month, day).ok_or(W::Num)
 }
 
@@ -245,6 +257,8 @@ pub(crate) fn eomonth(serial: f64, months: f64) -> Result<f64, W> {
     let months = whole(months)?;
     let (year, month, _) = ymd_1900(serial);
     let (year, month) = shifted_month(year, month, months)?;
+    let unwrapped = year;
+    let year = wrapped_target_year(year)?;
     if !(1900..=9999).contains(&year) {
         return Err(W::Num);
     }
@@ -252,7 +266,7 @@ pub(crate) fn eomonth(serial: f64, months: f64) -> Result<f64, W> {
         DateSystem::System1900,
         year,
         month,
-        days_in_month(year, month),
+        days_in_month(unwrapped, month),
     )
     .ok_or(W::Num)
 }
@@ -649,6 +663,47 @@ pub(crate) fn yearfrac(start_date: f64, end_date: f64, basis: i64) -> Result<f64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 16.0.20625 (dc-j9k.608, ww29 lx1 and ex7 bisection through the broker): EDATE and EOMONTH keep
+    /// the target year modulo 65536 and answer #NUM! when the target year exceeds 141071 (month index above
+    /// 141071 * 12 + 11) or is negative; the month length is taken before the wrap (1900 + 65536 is a leap year).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn edate_eomonth_wrap_year_modulo_65536_with_cap() {
+        assert_eq!(edate(2175.0, 786432.0), Ok(2175.0));
+        assert_eq!(edate(59.0, 786432.0), Ok(59.0));
+        assert_eq!(edate(60.0, 786432.0), Ok(60.0));
+        assert_eq!(eomonth(2175.0, 786432.0), Ok(f64::from_bits(0x40a1200000000000)));
+        assert_eq!(eomonth(59.0, 786432.0), Ok(60.0));
+        assert_eq!(eomonth(60.0, 786432.0), Ok(60.0));
+        assert_eq!(eomonth(2175.0, 1652585.0), Ok(f64::from_bits(0x4142877500000000)));
+        assert_eq!(edate(2175.0, 1654237.0), Ok(f64::from_bits(0x4142e9a200000000)));
+        // The sweep representative (fuzz-EDATE-r02-000268).
+        assert_eq!(
+            edate(f64::from_bits(0x40a1000000000000), f64::from_bits(0x4139376900d96934)),
+            Ok(f64::from_bits(0x4142876d00000000))
+        );
+        // Cap: last admitted month index is December of year 141071.
+        assert_eq!(edate(2175.0, 1669992.0).is_ok(), true);
+        assert_eq!(edate(2175.0, 1669993.0), Err(W::Num));
+        assert_eq!(edate(1.0, 1670063.0), Ok(f64::from_bits(0x4146923180000000)));
+        assert_eq!(edate(1.0, 1670064.0), Err(W::Num));
+        assert_eq!(edate(60.0, 1670062.0), Ok(f64::from_bits(0x4146923f80000000)));
+        assert_eq!(edate(60.0, 1670063.0), Err(W::Num));
+        assert_eq!(edate(2958465.0, 1572864.0), Ok(f64::from_bits(0x4146924080000000)));
+        assert_eq!(edate(2958465.0, 1572865.0), Err(W::Num));
+        assert_eq!(eomonth(1.0, 1670063.0), Ok(f64::from_bits(0x4146924080000000)));
+        assert_eq!(eomonth(1.0, 1670064.0), Err(W::Num));
+        for months in [2_000_000.0, 134217728.0, 2146764000.0, 2147483647.0, 2147483648.0] {
+            assert_eq!(edate(2175.0, months), Err(W::Num), "{months}");
+            assert_eq!(eomonth(2175.0, months), Err(W::Num), "{months}");
+        }
+        // Negative target years are #NUM! (no wrap).
+        for months in [-700000.0, -786432.0, -2147483648.0, -2147483649.0] {
+            assert_eq!(edate(2175.0, months), Err(W::Num), "{months}");
+            assert_eq!(eomonth(2175.0, months), Err(W::Num), "{months}");
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
