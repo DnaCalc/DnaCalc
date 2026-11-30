@@ -1,7 +1,7 @@
 # E4: CalcFml's plan cache, with LET, LAMBDA and defined names
 
 Four models of `crates/calc-fml/src/eval` and its use by calc-engine, master 2026-11-30. No counterexample
-against the code at these bounds; every promise has a mutation that was seen to fail.
+against the code at these bounds; every promise has a mutation that was seen to break it (`TypeOK` aside).
 
 | Model | Covers (code) | Promise | Bounds | Exit, states |
 |---|---|---|---|---|
@@ -10,9 +10,11 @@ against the code at these bounds; every promise has a mutation that was seen to 
 | `Templates` | template reuse (calc-engine state.rs:411, recalc.rs:1307, 3363), proofs (read.rs:342), `name_bindings_valid` (contract.rs:1362), rebind of a key's users (edit.rs:629), name ids and versions (name_table.rs), host rebuild after `SetTables` (calc-host command.rs:1287) | a bound formula's plan means what compiling it now would: the sheet's or workbook's name N, its formula, or the table | 2 sheets, 1 cell each, 2 definitions, 5 edits (set, remove, table) | 0; 697,001 |
 | `Recursion` | `MAX_CALL_DEPTH`, `RECURSION_BUDGET`, `check_depth`, counters across a yield (run.rs:164-173, 2338, 2406-2451, 2520-2531) | nesting and budget stay within limits; counters match the frames after a suspension; recursion with no base case ends or is refused | depth 4 or 6, budget 100 or 10, 2 calls per body, 2 waits | 0; 604 and 187,006 |
 
-Seen to fail (exit 12): `PlanCacheBrokenEq` (no `==` after the hash), `PlanCacheBrokenSweep`, `PlanCacheBrokenPtrEq`;
-`FramesBrokenStore` (Store without truncate), `FramesBrokenFloor`, `FramesBrokenCapture`; `TemplatesBrokenProbes`,
-`TemplatesBrokenRebind`, `TemplatesBrokenSheet`; `RecursionBrokenDepth`, `RecursionBrokenYield`.
+Seen to fail (exit 12): `PlanCacheBrokenEq` (no `==` after the hash), `PlanCacheBrokenLookup` (always allocates),
+`PlanCacheBrokenSweep`, `PlanCacheBrokenPtrEq`, `PlanCacheBrokenUpgrade` (hands out a dead `Weak`); `FramesBrokenStore`
+(Store without truncate), `FramesBrokenFloor`, `FramesBrokenCapture`, `FramesBrokenUnbind` (LET leaves its name in
+scope); `TemplatesBrokenProbes`, `TemplatesBrokenRebind`, `TemplatesBrokenSheet`; `RecursionBrokenDepth`,
+`RecursionBrokenYield`, `RecursionBrokenFault`; exit 13: `RecursionBrokenDepthLiveness` (a name that uses itself).
 `TemplatesNoHostRebuild` (exit 12) is not a mutation of calc-host but calc-engine alone: `SetTables` drops no
 template in the engine (edit.rs:408), so the promise rests on the host rebuilding it. Not a bead: the host does.
 
@@ -21,5 +23,7 @@ only), callable-binding proofs, duplicate imported names, undo of names, lazy ar
 parameters, helper kernels (MAP, REDUCE), suspension inside a frame (E3). `Frames` writes a LAMBDA's body when it is
 called, so a body called twice may differ between the calls.
 
-Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (longest: `PlanCache.cfg`, 78 s; `Frames.cfg` 21 s).
-Model corrected: none of the four needed a change after its first run.
+Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (`PlanCache.cfg` 119 s, `PlanCacheSweep4.cfg` 124 s,
+`Frames.cfg` 21 s). **Models corrected** after tabulating which mutation breaks which promise: five promises had none.
+"No owner's plan is collected" was restated over a ghost set of freed plans (its first form could not fail); the others
+got a mutation; `Recursion` stops counting the levels of an endless descent so that its liveness check can end.

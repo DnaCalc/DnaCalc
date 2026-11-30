@@ -15,6 +15,7 @@ CONSTANTS
   Cells,         \* cells beside the anchors
   Common,        \* the cells every anchor's large result fills (its small result fills none)
   MaxWaves, MaxSizeChanges, MaxRecalcs,
+  SeeStagedSpills,      \* TRUE: the code, collision() looks at the staged spills (recalc.rs:6812-6819)
   ReservationSeesStaged \* FALSE: the code, a SpillReservation proof is checked against
                         \* published versions only. TRUE: repair in the model
 
@@ -69,7 +70,7 @@ StagedFills(b) == b \in done /\ st[b] = "fills"
 MustWait(a) == \E b \in Anchors \ {a} : pub[b] = "fills" /\ b \in sched /\ b \notin done /\ st[b] = "none"
 Blocked(a) ==
   \/ authored # {}
-  \/ \E b \in Anchors \ {a} : StagedFills(b)
+  \/ (SeeStagedSpills /\ \E b \in Anchors \ {a} : StagedFills(b))
   \/ \E b \in Anchors \ {a} : pub[b] = "fills" /\ b \notin sched
 
 \* the readers stage() finds for a changed area: only what the published index knows

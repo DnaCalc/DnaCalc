@@ -16,13 +16,15 @@ against staged footprints): a formula blocked by a sizing anchor's first, larger
 after that anchor settled on a smaller one in the same recalculation. `SpillsSizingNoOverlap.cfg`: exit 0.
 
 Seen to fail (exit 12): `WavesBrokenWake` (waiters not released: a formula is kept as circular without a cycle),
-`WavesBrokenUnwait`; `SupersedeBrokenReuse` (carry-over without the certificate), `SupersedeBrokenFinish`;
-`ReadsBrokenRepair`, `ReadsBrokenWait` (no wait: the value is still final through the repair, but the formula
-is evaluated twice); `LevelsBrokenPending`, `LevelsBrokenRedo`.
+`WavesBrokenUnwait`, `WavesBrokenYield` (a yielded formula is lost), `WavesBrokenMembers` (a cycle's formulas queued
+after their result), `WavesBrokenCap`; `SpillsBrokenCollision`; `SupersedeBrokenReuse` (carry-over without the
+certificate), `SupersedeBrokenFinish`, `SupersedeBrokenPending`; `ReadsBrokenRepair`, `ReadsBrokenWait` (evaluated
+twice); `LevelsBrokenPending`, `LevelsBrokenRedo`, `LevelsBrokenDrain`. Exit 13: `WavesBrokenCapLiveness`,
+`SupersedeBrokenLiveness`, `LevelsBrokenWaitersLiveness`, `ReadsBrokenCapLiveness`.
 
-**Left out:** viewport interest, segments and fences, array formulas in the parallel wave, async waits,
-early publication (`publish_ready`, read: it publishes only what is certified against the published state),
-scoped Manual commands, the dependency index itself (who reads what is given), values (only versions). **Model corrected:** a `Waves` mutation of the "skip evaluated nodes
-in the order" check did not fail, because nothing in the model takes nodes out of order; it was replaced.
-
+**Left out:** viewport interest, segments and fences, array formulas in the parallel wave, async waits, early
+publication (`publish_ready`), scoped Manual commands, the dependency index itself, values (only versions).
+**Models corrected:** a `Waves` mutation of the "skip evaluated nodes" check did not fail (nothing in the model takes
+nodes out of order) and was replaced; ten promises first had no mutation and got one. In `Waves` the fallback of
+`next_node` (4408-4428) is never reached with the code as it is (checked); only the mutations reach it.
 Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (each under 5 s).

@@ -14,7 +14,9 @@ CONSTANTS
   SweepSteps,   \* buckets sweep_expired visits per insertion (4 in the code)
   EqCheck,      \* TRUE: the code, `held.as_ref() == &plan`. FALSE: mutation, the hash alone
   PushIfAbsent, \* TRUE: the code, the key joins `sweep` only when new. FALSE: mutation
-  PtrEqCheck    \* TRUE: the code, Arc::ptr_eq before a closure runs. FALSE: mutation
+  PtrEqCheck,   \* TRUE: the code, Arc::ptr_eq before a closure runs. FALSE: mutation
+  Lookup,       \* TRUE: the code, share() looks for a live equal plan first (mod.rs:929-937)
+  Upgrade       \* TRUE: the code, only entries whose Weak still upgrades are candidates (933)
 
 Caches == 1..2                      \* cache 2 is a clone of cache 1 (PlanCache derives Clone)
 Allocs == 1..MaxAllocs
@@ -30,9 +32,10 @@ VARIABLES
   inst,      \* cell -> allocation its FormulaInstance owns (0: none)
   want,      \* ghost: cell -> the normal form it was compiled for
   clos,      \* cell -> allocation a retained Closure of that cell owns (0: none)
-  ranOther   \* ghost: a closure ran in an evaluation of another plan
+  ranOther,  \* ghost: a closure ran in an evaluation of another plan
+  freed      \* ghost: allocations whose last owner went away (their memory is gone)
 
-vars == <<form, bucket, present, sweep, cloned, inst, want, clos, ranOther>>
+vars == <<form, bucket, present, sweep, cloned, inst, want, clos, ranOther, freed>>
 
 Strong(a) == Cardinality({c \in Cells : inst[c] = a}) + Cardinality({c \in Cells : clos[c] = a})
 Live(a) == form[a] # 0 /\ Strong(a) > 0
@@ -46,7 +49,7 @@ TypeOK ==
   /\ cloned \in BOOLEAN
   /\ inst \in [Cells -> Allocs \cup {0}] /\ clos \in [Cells -> Allocs \cup {0}]
   /\ want \in [Cells -> Forms \cup {0}]
-  /\ ranOther \in BOOLEAN
+  /\ ranOther \in BOOLEAN /\ freed \subseteq Allocs
 
 Init ==
   /\ form = [a \in Allocs |-> 0]
@@ -55,7 +58,7 @@ Init ==
   /\ sweep = [k \in Caches |-> <<>>]
   /\ cloned = FALSE
   /\ inst = [c \in Cells |-> 0] /\ want = [c \in Cells |-> 0] /\ clos = [c \in Cells |-> 0]
-  /\ ranOther = FALSE
+  /\ ranOther = FALSE /\ freed = {}
 
 \* sweep_expired (mod.rs:909-924), n visits, on a cache state given as <<bucket, present, sweep>>;
 \* `live` is the liveness that holds while it runs
@@ -75,8 +78,9 @@ Compile(k, c, f) ==
   /\ LET key == KeyOf(f)
          liveNow == {a \in Allocs : Live(a)}
          kept == {a \in bucket[k][key] : a \in liveNow}
-         found == IF key \in present[k]
-                    THEN {a \in kept : (~EqCheck) \/ form[a] = f} ELSE {} IN
+         cands == IF Upgrade THEN kept ELSE bucket[k][key]
+         found == IF Lookup /\ key \in present[k]
+                    THEN {a \in cands : (~EqCheck) \/ form[a] = f} ELSE {} IN
      IF found # {}
        THEN \E a \in found :
               /\ inst' = [inst EXCEPT ![c] = a]
@@ -137,10 +141,12 @@ CloneCache ==
   /\ sweep' = [sweep EXCEPT ![2] = sweep[1]]
   /\ UNCHANGED <<form, inst, want, clos, ranOther>>
 
-Next == \/ \E k \in Caches, c \in Cells, f \in Forms : Compile(k, c, f)
+Step == \/ \E k \in Caches, c \in Cells, f \in Forms : Compile(k, c, f)
         \/ \E c \in Cells : Clear(c) \/ MakeClosure(c) \/ InvokeClosure(c) \/ DropClosure(c)
         \/ \E k \in Caches : Evict(k)
         \/ CloneCache
+StrongAfter(a) == Cardinality({c \in Cells : inst'[c] = a}) + Cardinality({c \in Cells : clos'[c] = a})
+Next == Step /\ freed' = freed \cup {a \in Allocs : form'[a] # 0 /\ StrongAfter(a) = 0}
 Spec == Init /\ [][Next]_vars
 \* the model stops when it has no allocation left to make
 Bound == \E a \in Allocs : form[a] = 0
@@ -160,7 +166,7 @@ SweepMatchesPlans ==
                     /\ \A x \in Keys : x \notin present[k] => bucket[k][x] = {}
 \* P4: a closure runs only in an evaluation of the plan that made it.
 ClosureRunsOnItsOwnPlan == ~ranOther
-\* P5: an owner's plan is never collected under it (the interner holds no strong reference,
-\*     and never hands out an expired entry).
-OwnersHoldLivePlans == \A c \in Cells : (inst[c] # 0 => form[inst[c]] # 0) /\ (clos[c] # 0 => form[clos[c]] # 0)
+\* P5: the interner never hands out an expired entry: a formula's plan is one that was owned
+\*     all the time since it was made.
+OwnersHoldLivePlans == \A c \in Cells : inst[c] # 0 => inst[c] \notin freed
 ==========================================================================
