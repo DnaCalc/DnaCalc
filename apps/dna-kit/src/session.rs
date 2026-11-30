@@ -479,6 +479,16 @@ impl Session {
         self.peek(|client| client.edit().cloned())
     }
 
+    /// Whether characters overtype from the caret in the current Edit draft.
+    pub fn overtype(self) -> bool {
+        self.edit.track();
+        self.peek(|client| client.edit().is_some_and(|edit| edit.mode == InputMode::Edit && edit.overtype))
+    }
+
+    pub fn toggle_overtype(self) {
+        self.update(Client::toggle_overtype);
+    }
+
     /// A page-local revision for discarding asynchronous work when the draft changes.
     pub fn draft_revision(self) -> u64 {
         self.edit.get()

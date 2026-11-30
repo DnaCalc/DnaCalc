@@ -620,6 +620,33 @@ impl EditorField {
     }
 }
 
+fn extend_overtype_selection(event: &leptos::web_sys::InputEvent) {
+    if event.is_composing() || event.input_type() != "insertText" {
+        return;
+    }
+    let Some(field) = event.target()
+        .and_then(|target| target.dyn_into::<leptos::web_sys::HtmlTextAreaElement>().ok())
+        .filter(|field| field.matches("[data-dnacalc=formula-bar], [data-dna-editor] textarea").unwrap_or(false))
+    else {
+        return;
+    };
+    let (Ok(Some(start)), Ok(Some(end))) = (field.selection_start(), field.selection_end()) else { return };
+    if start != end {
+        return;
+    }
+    let mut offset = 0;
+    let text = field.value();
+    let next = text.chars().find(|character| {
+        let begins_here = offset == start as usize;
+        offset += character.len_utf16();
+        begins_here
+    });
+    if let Some(character) = next {
+        // Let the browser perform and record the replacement as its normal text input.
+        let _ = field.set_selection_range(start, start + character.len_utf16() as u32);
+    }
+}
+
 fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
     event
         .target()?
@@ -917,6 +944,12 @@ pub fn workbook(
         <div class="dna-workbook" data-dnacalc="frame" node_ref=frame
             data-dna-theme=move || chrome.studio.theme()
             data-dna-density=move || chrome.studio.density()
+            data-overtype=move || session.overtype().to_string()
+            on:beforeinput=move |event: leptos::web_sys::InputEvent| {
+                if session.overtype() {
+                    extend_overtype_selection(&event);
+                }
+            }
             on:keydown=move |event: leptos::ev::KeyboardEvent| {
             let focus = focus_of(&event);
             let path = (focus == Focus::KeyTip).then(|| session.key_tip_path()).flatten();
@@ -1150,6 +1183,9 @@ pub fn workbook(
             </nav>
             <footer class="dna-book-strip" role="status" data-dnacalc="strip">
                 <span data-dnacalc="mode">{move || session.mode().label()}</span>
+                {move || session.overtype().then(|| view! {
+                    <span data-dnacalc="overtype" title="Overtype">"OVR"</span>
+                })}
                 {move || session.extending_selection().then(|| view! {
                     <span data-dnacalc="extend-selection" title="Extend Selection">"EXT"</span>
                 })}

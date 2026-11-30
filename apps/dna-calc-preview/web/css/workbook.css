@@ -76,6 +76,10 @@
 .dna-book-bridge { position: relative; }
 .dna-book-formula { flex: 1 1 8rem; min-width: 4rem; font-family: monospace !important; resize: none; }
 .dna-book-formula[data-expanded=true] { box-sizing: border-box; max-block-size: 35dvh; }
+.dna-workbook[data-overtype=true] :is(.dna-book-formula, [data-dna-editor] textarea):focus {
+    caret-shape: block;
+}
+
 .dna-book-formula-divider {
     position: absolute;
     z-index: 1;

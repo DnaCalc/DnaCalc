@@ -1242,6 +1242,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("editing && writable")
         .in_editor(),
+        ViewCommand::new(view, "grid.toggle-overtype", "Toggle Overtype", &["Insert"], move |_| {
+            session.toggle_overtype();
+            Ok(())
+        })
+        .when("mode:edit && writable")
+        .in_editor(),
         ViewCommand::new(view, "grid.delete-line-end", "Delete to end of line", &["Ctrl+Delete"], move |_| {
             session.transform_draft(|text, start, end| {
                 let end = if start == end {

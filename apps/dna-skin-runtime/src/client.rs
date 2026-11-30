@@ -77,6 +77,8 @@ pub struct EditSession {
     pub initial_caret: Option<u32>,
     /// Recovered drafts are available to worksheet editors after the workbook reopens.
     pub recovered: bool,
+    /// Whether typed characters replace the next character in this open edit.
+    pub overtype: bool,
     workbook: WorkbookId,
     base: Revision,
     original: String,
@@ -399,6 +401,7 @@ impl Client {
                 surface: EditSurface::Cell,
                 initial_caret: None,
                 recovered: true,
+                overtype: false,
                 workbook: stamp.workbook,
                 base: stamp.model,
                 original: String::new(),
@@ -747,6 +750,7 @@ impl Client {
             surface,
             initial_caret,
             recovered: false,
+            overtype: false,
             text: text.unwrap_or_else(|| current.to_owned()),
             workbook: stamp.workbook,
             base: stamp.model,
@@ -764,6 +768,15 @@ impl Client {
             return Changes::default();
         };
         edit.surface = EditSurface::FormulaBar;
+        Changes { edit: true, ..Changes::default() }
+    }
+
+    /// Toggle overtyping for this draft while it is in Edit mode.
+    pub fn toggle_overtype(&mut self) -> Changes {
+        let Some(edit) = self.edit.as_mut().filter(|edit| edit.mode == InputMode::Edit) else {
+            return Changes::default();
+        };
+        edit.overtype = !edit.overtype;
         Changes { edit: true, ..Changes::default() }
     }
 
