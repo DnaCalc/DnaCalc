@@ -99,6 +99,12 @@ pub(crate) fn beta_dist_kernel(
             Err(WorksheetErrorCode::Num)
         };
     }
+    // Excel 16.0.20625 (dc-9p5a6, 1,437 calls): the density is #NUM! where the argument x is literally 0
+    // and alpha <= 1, or literally 1 and beta <= 1, wherever x lies in [lower, upper]; at a bound it
+    // is otherwise 0 for every shape.
+    if (x == 0.0 && alpha <= 1.0) || (x == 1.0 && beta <= 1.0) {
+        return Err(WorksheetErrorCode::Num);
+    }
     if z > 0.0 && z < 1.0 {
         let pdf = crate::ported::discrete_dist::beta_density_checked(z, alpha, beta)?;
         let pdf = excel_x87_div(pdf, width);
@@ -108,20 +114,7 @@ pub(crate) fn beta_dist_kernel(
             Err(WorksheetErrorCode::Num)
         };
     }
-    // Excel 16.0.20625 (GridCraft sweep dc-n59z1, dc-9hu49): the density at a bound is 0 where a shape of 1
-    // meets the log of 0 (BETA.DIST(2,1,2,FALSE,2,6) and BETA.DIST(6,2,1,FALSE,2,6) are 0, not #NUM!).
-    if (z == 0.0 && alpha == 1.0 && beta != 1.0) || (z == 1.0 && beta == 1.0 && alpha != 1.0) {
-        return Ok(0.0);
-    }
-    let log_pdf = (alpha - 1.0) * crt_log(z) + (beta - 1.0) * crt_log(1.0 - z)
-        - beta_log_norm(alpha, beta)
-        - crt_log(upper - lower);
-    let pdf = crt_exp(log_pdf);
-    if pdf.is_finite() {
-        Ok(pdf)
-    } else {
-        Err(WorksheetErrorCode::Num)
-    }
+    Ok(0.0)
 }
 
 /// Lower-tail starting approximations from Abramowitz and Stegun 26.4.17 and
@@ -1009,6 +1002,45 @@ mod tests {
     fn beta_dist_density_at_a_bound_with_a_unit_shape_is_zero() {
         assert_eq!(beta_dist_kernel(2.0, 1.0, 2.0, false, 2.0, 6.0), Ok(0.0));
         assert_eq!(beta_dist_kernel(6.0, 2.0, 1.0, false, 2.0, 6.0), Ok(0.0));
+    }
+
+    /// Excel 16.0.20625 (Touchstone env 08b9a38a9bc7, dc-9p5a6; 1,437 calls over every shape in
+    /// 0.25, 0.5, 1, 1.5, 2, 3 and 10 at both bounds of (2,6), (0,1), (-1,1), (0,0.001), (1,3),
+    /// (-2,0), (1,2), (-1,0), (0.5,1.5), (0,2), (-3,1), (0,3) and (1e-300,1)): the density at a bound is 0
+    /// for every shape; the only #NUM! are where the argument x is literally 0 (shape alpha <= 1) or
+    /// literally 1 (shape beta <= 1), at a bound or inside the interval.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_dist_density_at_the_bounds_follows_excel_20625() {
+        let num = Err(WorksheetErrorCode::Num);
+        for shape in [0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 10.0] {
+            for other in [0.25, 1.0, 2.0] {
+                // Bounds that are neither 0 nor 1: 0 for every shape pair.
+                for (a, b, bound) in [(2.0, 6.0, 2.0), (2.0, 6.0, 6.0), (-1.0, 1.0, -1.0), (1.0, 3.0, 3.0), (0.0, 0.001, 0.001)] {
+                    assert_eq!(beta_dist_kernel(bound, shape, other, false, a, b), Ok(0.0), "{shape} {other} {bound}");
+                }
+                // x literally 0 at the bound: #NUM! for alpha <= 1, else 0.
+                for (a, b) in [(0.0, 1.0), (0.0, 3.0), (-2.0, 0.0)] {
+                    let x = 0.0;
+                    let want = if shape <= 1.0 { num } else { Ok(0.0) };
+                    assert_eq!(beta_dist_kernel(x, shape, other, false, a, b), want, "x=0 alpha {shape} beta {other} [{a},{b}]");
+                }
+                // x literally 1 at the bound: #NUM! for beta <= 1, else 0.
+                for (a, b) in [(0.0, 1.0), (-1.0, 1.0), (1.0, 3.0), (1e-300, 1.0)] {
+                    let want = if other <= 1.0 { num } else { Ok(0.0) };
+                    assert_eq!(beta_dist_kernel(1.0, shape, other, false, a, b), want, "x=1 alpha {shape} beta {other} [{a},{b}]");
+                }
+            }
+        }
+        // Inside the interval the literal 0 and 1 follow the same rule.
+        assert_eq!(beta_dist_kernel(0.0, 0.5, 0.5, false, -1.0, 1.0), num);
+        assert_eq!(beta_dist_kernel(0.0, 1.0, 1.0, false, -1.0, 1.0), num);
+        assert_eq!(beta_dist_kernel(1.0, 1.0, 1.0, false, 0.5, 2.0), num);
+        assert_eq!(beta_dist_kernel(1.0, 0.5, 0.5, false, 0.5, 2.0), num);
+        assert_eq!(beta_dist_kernel(0.0, 2.0, 3.0, false, -1.0, 1.0), Ok(0.75));
+        // The cumulative form is not affected: 0 at the lower bound, 1 at the upper.
+        assert_eq!(beta_dist_kernel(0.0, 0.5, 0.5, true, 0.0, 1.0), Ok(0.0));
+        assert_eq!(beta_dist_kernel(1.0, 0.5, 0.5, true, 0.0, 1.0), Ok(1.0));
     }
 
     /// BETA.DIST(x, a, b, TRUE) answers read from Excel 16.0 build 20527 (the question service,
