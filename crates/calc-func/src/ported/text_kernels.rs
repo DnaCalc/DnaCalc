@@ -624,7 +624,13 @@ pub(crate) fn proper(text: &ExcelText) -> ExcelText {
         // PROPER treats a supplementary pair as a word boundary (fn3-proper-002).
         if ch as u32 <= 0xFFFF && ch.is_alphabetic() {
             if start_of_word {
-                push_upper(&mut out, ch);
+                // Excel 16.0.20625 (dc-m118n): PROPER("İSTANBUL") is "Istanbul"; the dotted capital I
+                // goes through the lowercase i first, then up to I.
+                if ch == 'İ' {
+                    out.push('I');
+                } else {
+                    push_upper(&mut out, ch);
+                }
             } else {
                 let is_final_sigma = ch == 'Σ'
                     && adjacent_letter(&chars, index, -1)
@@ -648,6 +654,13 @@ mod tests {
 
     fn t(s: &str) -> ExcelText {
         text_from_str(s)
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn proper_reads_the_dotted_capital_i_as_i() {
+        assert_eq!(proper(&t("İSTANBUL")), t("Istanbul"));
+        assert_eq!(proper(&t("aİb")), t("Aib"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
