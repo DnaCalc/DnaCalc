@@ -6219,12 +6219,13 @@ fn evaluate_unstamped(
     let value_reads = RefCell::new(std::mem::take(&mut local.value_reads));
     let blanks = RefCell::new(std::mem::take(&mut local.blank_reads));
     let batch = std::mem::take(&mut local.read_batch);
+    let resumed = local.activation.is_some();
     let mut activation = local.activation.take().unwrap_or_else(|| {
         calc_fml::EvalContinuation::new(instance, std::mem::take(&mut local.scratch))
     });
     // A new activation starts with no WEEKNUM run before it in the pass when the formula is the
     // only one that may call WEEKNUM or ISOWEEKNUM; otherwise the state is not known.
-    let mut week = if local.activation.is_some() {
+    let mut week = if resumed {
         local.week.take()
     } else {
         state
