@@ -10,6 +10,7 @@ pub mod go_to;
 pub mod insert_delete;
 pub mod number_format;
 pub mod page_setup;
+mod paste_name;
 
 use crate::dialog::Family;
 use crate::{Session, ViewCommand, name_manager, paste_special, scenario_manager, sort_dialog};
@@ -24,6 +25,7 @@ pub const FAMILIES: &[&Family] = &[
     &insert_delete::DELETE_FAMILY,
     &go_to::FAMILY,
     &go_to::SPECIAL_FAMILY,
+    &paste_name::FAMILY,
     &find_replace::FIND_FAMILY,
     &find_replace::REPLACE_FAMILY,
     &page_setup::FAMILY,

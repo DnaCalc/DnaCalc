@@ -829,3 +829,52 @@ fn edit_formatting_rule_changes_the_applied_range_and_keeps_its_format() {
     page.settle();
     assert_eq!(read().0, original);
 }
+
+/// Native-only: drives the same Paste Name dialog and the authored workbook as Classic.
+#[test]
+fn paste_name_inserts_the_chosen_name_without_committing_the_draft() {
+    use calc_skin::{Batch, Change, ModelChange, NameChange, NameScope};
+    use dna_kit::InputMode;
+
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "3");
+    let base = session.stamp().unwrap();
+    session.submit(Batch {
+        id: String::new(),
+        workbook: Some(base.workbook),
+        base: Some(base.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: Some("Define Name".into()),
+        changes: vec![Change::Model(ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::Define { name: "RevenueBase".into(), formula: "=Sheet1!$B$2".into() },
+        })],
+    });
+    page.settle();
+    let model = session.stamp().unwrap().model;
+    assert_eq!(model.0, base.model.0 + 1);
+    let at = page.at(2, 6);
+    session.select_cell(at);
+    page.settle();
+    assert!(page.press("F2", Focus::Stage));
+    session.edit_text("=SUM(".into());
+    assert!(page.press("F3", Focus::Editor));
+    assert_eq!(dialog::open(session), Some("paste-name"));
+    dialog::poll(session);
+    assert!(dialog::is_ready(session));
+    assert_eq!(session.edit().unwrap().text, "=SUM(");
+    set(&page, "paste-name.name", Value::Choice(Some("RevenueBase".into())));
+    assert_eq!(dialog::key(session, &key("Enter", false, false), DialogFocus::Frame), KeyAction::Accept);
+    page.settle();
+    assert_eq!(dialog::open(session), None);
+    assert_eq!(session.edit().unwrap().text, "=SUM(RevenueBase");
+    assert_eq!(session.mode(), InputMode::Edit);
+    assert_eq!(session.active(), Some(at));
+    assert_eq!(session.stamp().unwrap().model, model);
+    session.edit_text("=SUM(RevenueBase)".into());
+    assert!(page.press("Enter", Focus::Editor));
+    assert_eq!(page.shown(at), "3");
+    assert_eq!(session.stamp().unwrap().model.0, model.0 + 1);
+}
