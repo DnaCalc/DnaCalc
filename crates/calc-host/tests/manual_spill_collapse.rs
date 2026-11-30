@@ -124,3 +124,57 @@ fn dc_sivbk__clearing_the_blocker_under_manual_leaves_the_collapsed_members_empt
         assert!(is_empty(&session, cell), "{cell:?} stays empty {}", &v[..v.len().min(300)]);
     }
 }
+
+/// dc-jxqs7: a row inserted through a calculated spill under Manual keeps the spill, its range
+/// and its values, until the next calculation (Excel 16.0.20625.20108, engine case manual-spills,
+/// state 14: B1 spills B1:B5, B2..B5 keep 2..5 shown, nothing is file cache).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_jxqs7__a_row_inserted_through_a_spill_keeps_the_stale_spill_under_manual() {
+    let open = |bytes: Vec<u8>, mode| {
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(mode),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let mut session = open(calc_host::blank_package(), CalcMode::Automatic);
+    let sheet = session.host().sheets()[0].id();
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    enter(&mut session, at(1, 1), "3");
+    enter(&mut session, at(1, 2), "=SEQUENCE(A1)");
+    let mut bytes = Vec::new();
+    session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    let mut session = open(bytes, CalcMode::Manual);
+    enter(&mut session, at(1, 1), "5");
+    assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+    assert!(
+        session
+            .dispatch(SkinIntent::EditAxis(
+                calc_host::AxisEdit::new(sheet, calc_host::Axis::Rows, calc_host::AxisChange::Insert, 2, 1).unwrap()
+            ))
+            .accepted()
+    );
+    let page = project(
+        session.host(),
+        &ProjectionRequest { cells: vec![at(1, 2), at(2, 2), at(3, 2), at(4, 2), at(5, 2)] },
+    )
+    .unwrap();
+    let shown: Vec<String> = page
+        .cells()
+        .iter()
+        .map(|cell| match cell.value() {
+            ProjectedValue::Stale(stale) => format!("stale {:?}", stale.last_value().map(|v| v.core_ref())),
+            ProjectedValue::Calculated { value, .. } => format!("calc {:?}", value.core_ref()),
+            other => format!("{other:?}").chars().take(40).collect(),
+        })
+        .collect();
+    assert!(page.cells()[0].spill().is_some(), "B1 keeps its spill range: {shown:?}");
+    for (i, want) in [(1usize, 2.0f64), (2, 3.0), (3, 4.0), (4, 5.0)] {
+        assert!(shown[i].contains(&format!("{want:?}")), "B{} {shown:?}", i + 1);
+    }
+}

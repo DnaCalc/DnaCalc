@@ -1819,6 +1819,7 @@ impl EngineState {
     pub(crate) fn apply_moves(&mut self, moves: Vec<(NodeId, Option<CellKey>)>) -> Vec<NodeId> {
         self.contract.coordinates = self.contract.advance();
         let mut removed = Vec::new();
+        let mut held_spills = Vec::new();
         let mut anchors = BTreeMap::new();
         for (node, anchor) in moves {
             if self.node(node).is_none() {
@@ -1830,7 +1831,14 @@ impl EngineState {
                     removed.push(node);
                 }
                 Some(at) => {
-                    // The node keeps its own result, which moves with it.
+                    // The node keeps its own result, which moves with it; a spill whose anchor
+                    // stays put stays published until the next calculation, as in Excel under
+                    // Manual calculation (engine case manual-spills, state 14; dc-jxqs7).
+                    if self.node(node).is_some_and(|record| record.anchor() == at)
+                        && let Some(spill) = self.spills.get(at)
+                    {
+                        held_spills.push(spill.clone());
+                    }
                     self.unbind_node(node);
                     anchors.insert(node, at);
                 }
@@ -1857,6 +1865,9 @@ impl EngineState {
         self.results.clear_orphans();
         self.retired.clear();
         self.spills = SpillIndex::default();
+        for spill in held_spills {
+            self.spills.insert(spill);
+        }
         self.cached_arrays.clear();
         self.blocked_spills.clear();
         self.spill_epoch = self
