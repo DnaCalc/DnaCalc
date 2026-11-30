@@ -355,7 +355,9 @@ pub fn amordegrc_kernel(
         return Ok(first_depreciation);
     }
 
-    let total_periods = (1.0 / rate).ceil() as i64;
+    // Excel 16.0.20625 (fc5, dc-j9k.681): a purchase on the first period's end date has no stub, so the
+    // schedule is one period shorter (the halving starts one period earlier and the last charge is 0).
+    let total_periods = (1.0 / rate).ceil() as i64 - i64::from(purchase == first);
     let mut book_value = cost - first_depreciation;
     for current in 1..=normalized_period {
         if book_value < salvage || book_value <= 0.0 {

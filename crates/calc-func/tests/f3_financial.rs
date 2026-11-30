@@ -664,6 +664,29 @@ fn nper_rate_that_leaves_one_unchanged_is_div0_before_the_ratio_check() {
     error(call("NPER", vec![n(0.1), n(-100.0), n(1000.0), n(0.0)]), Num);
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.681): AMORDEGRC with the purchase on the first period's end
+/// date has no stub period, so the schedule is one period shorter: the halving of the last two periods
+/// starts one period earlier and the last charge is 0. 26 of 180 probed rows differed before.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn amordegrc_equal_dates_shorten_the_schedule_by_one_period() {
+    let amor = |cost: f64, date: f64, salvage: f64, period: f64, rate: f64| {
+        dated("AMORDEGRC", [cost, date, date, salvage, period, rate].map(n).to_vec())
+    };
+    // The sweep representative and its neighbours: life 5, coefficient 1.5.
+    for (period, want) in [(0.0, 4e9), (1.0, 2.4e9), (2.0, 1.8e9), (3.0, 1.8e9), (4.0, 0.0), (5.0, 0.0)] {
+        exact(amor(1e10, 60.0, 1.0, period, 0.2), want);
+        exact(amor(1e10, 100.0, 1.0, period, 0.2), want);
+    }
+    // Life 4: the second period is already the first half.
+    for (period, want) in [(0.0, 375000.0), (1.0, 312500.0), (2.0, 312500.0), (3.0, 0.0)] {
+        exact(amor(1e6, 60.0, 1000.0, period, 0.25), want);
+    }
+    // A stub (dates apart) keeps the longer schedule.
+    exact(dated("AMORDEGRC", [1e6, 61.0, 100.0, 1000.0, 2.0, 0.2].map(n).to_vec()), f64::from_bits(0x410c_0f58_0000_0000));
+    exact(dated("AMORDEGRC", [1e10, 61.0, 100.0, 1.0, 3.0, 0.2].map(n).to_vec()), f64::from_bits(0x41d9_b089_c000_0000));
+}
+
 /// Excel 20527 shares AMOR's argument admission, but fractional periods have
 /// yielded different words for repeated identical AMORDEGRC calls.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
