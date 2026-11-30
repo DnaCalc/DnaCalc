@@ -472,6 +472,10 @@ pub fn gamma_dist_kernel(
         // Excel 16.0.20527.20196 (dc-ymjf.2.141, frozen Touchstone controls SHA-256 50fe12bf):
         // subnormal `y = x / beta` flushes to `0.0` across all shapes.
         let y = flush_subnormal(x / beta);
+        // Excel 16.0.20625 (dc-j9k.686/687): an overflowing `x / beta` is #NUM! for every shape.
+        if !y.is_finite() {
+            return Err(WorksheetErrorCode::Num);
+        }
         // Inverse-problem identity, live Excel 16.0 b20228:
         // GAMMA.DIST(x,0.5,beta,TRUE) == ERF.PRECISE(SQRT(x/beta))
         // for beta in {1,2,4} on 68/68 (and beta=2 on the earlier 154/154
@@ -526,6 +530,9 @@ pub fn gamma_dist_kernel(
             return Err(WorksheetErrorCode::Num);
         }
         let y = flush_subnormal(excel_x87_div(x, beta));
+        if !y.is_finite() {
+            return Err(WorksheetErrorCode::Num);
+        }
         let r = crate::ported::discrete_dist::poisson_mass_checked(alpha, y)?;
         let pdf = excel_x87_mul(r, scale);
         return if pdf.is_finite() {

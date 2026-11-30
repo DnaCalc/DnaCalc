@@ -8741,3 +8741,24 @@ fn aggregate_k_cell_error_is_value() {
     exact(call_on(&mut sheet, "AGGREGATE", vec![n(14.0), n(4.0), data, k_two]), 3.0);
 }
 
+
+/// dc-j9k.686/687 (Excel 16.0.20625): x / beta overflowing is #NUM! for every shape, cumulative or density,
+/// before the normaliser's #DIV/0!; a finite quotient with a huge shape stays #DIV/0!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_dist_overflowing_scaled_coordinate_is_num() {
+    let min = f64::MIN_POSITIVE;
+    for cumulative in [true, false] {
+        for (x, alpha, beta) in [
+            (1e300, 2.0, 1e-10),
+            (1e300, 1.0, 1e-10),
+            (1e300, 0.5, 1e-10),
+            (1e300, 1e300, 1e-10),
+            (8e307, 1.5e308, 0.1),
+            (100.0, 8.6e307, min),
+        ] {
+            error(call("GAMMA.DIST", vec![n(x), n(alpha), n(beta), b(cumulative)]), Num);
+        }
+        error(call("GAMMA.DIST", vec![n(100.0), n(8.6e307), n(1e-300), b(cumulative)]), Div0);
+    }
+}
