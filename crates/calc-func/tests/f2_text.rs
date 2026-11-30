@@ -1162,8 +1162,9 @@ fn slices_and_lengths() {
         1,
     );
     exact(call("LEN", vec![n(12.5)]), 4.0);
-    // Excel 16.0.20527 (dc-fl2, the catalogue's sheet dcfl2_text): LEN counts UTF-16 code units,
-    // so a surrogate pair is 2.
+    // Excel 16.0.20527 (dc-fl2, the catalogue's sheet dcfl2_text, a workbook of CompatibilityVersion 1): LEN
+    // counts UTF-16 code units, so a surrogate pair is 2. A workbook of version 2 (Excel 20625's new
+    // workbooks) counts it once: surrogate_pairs_count_once_under_compatibility_version_2 (dc-u3mch).
     exact(call("LEN", vec![t("\u{1F600}")]), 2.0);
     exact(call("LENB", vec![t("\u{1F600}")]), 2.0);
     text(call("LEFT", vec![t("abc")]), "a");
@@ -1840,4 +1841,52 @@ fn usdollar_answers_as_dollar() {
     };
     text(call_in(&env, None, None, "USDOLLAR", vec![n(1.0)]), "R1.00");
     text(call_in(&env, None, None, "USDOLLAR", vec![n(-1234.567), n(1.0)]), "-R1 234.6");
+}
+
+/// Excel 16.0.20625 (Touchstone env 08b9a38a9bc7, a workbook of CompatibilityVersion 2; dc-u3mch): the
+/// text functions count a surrogate pair once. The same rows in the dcfl2_text capture
+/// (20527, CompatibilityVersion 1) count its two units, which the tests above keep. The 32,767-unit
+/// limit of a text value is unchanged: REPT of 16,384 pairs is #VALUE!, and & stops at 32,767 units
+/// without keeping half a pair.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn surrogate_pairs_count_once_under_compatibility_version_2() {
+    use calc_func::locale::{CalcEnvironment, DateSystem};
+    let env = CalcEnvironment {
+        compatibility_version: 2,
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    let f = |name: &str, args: Vec<calc_func::value::CalcValue>| {
+        call_in(&env, None, None, name, args).unwrap_or_else(|fault| panic!("{name}: {fault:?}"))
+    };
+    let emoji = || f("UNICHAR", vec![n(128512.0)]);
+    let amp = |a: calc_func::value::CalcValue, b: calc_func::value::CalcValue| {
+        f("CONCATENATE", vec![a, b])
+    };
+    let len = |v: calc_func::value::CalcValue| number(Ok(f("LEN", vec![v])));
+    let e = emoji();
+    // LEFT, RIGHT and MID take a whole pair, so no row builds a lone surrogate.
+    assert_eq!(len(f("LEFT", vec![e.clone(), n(1.0)])), 1.0);
+    assert_eq!(len(f("RIGHT", vec![e.clone(), n(1.0)])), 1.0);
+    assert_eq!(f("MID", vec![e.clone(), n(1.0), n(1.0)]), e);
+    assert_eq!(f("MID", vec![e.clone(), n(2.0), n(1.0)]), t(""));
+    let a_e_b = amp(amp(t("a"), e.clone()), t("b"));
+    assert_eq!(f("MID", vec![a_e_b.clone(), n(2.0), n(1.0)]), e);
+    assert_eq!(f("MID", vec![a_e_b, n(3.0), n(1.0)]), t("b"));
+    assert_eq!(len(amp(t("ab"), e.clone())), 3.0);
+    assert_eq!(len(amp(e.clone(), e.clone())), 2.0);
+    assert_eq!(len(amp(amp(e.clone(), e.clone()), e.clone())), 3.0);
+    assert_eq!(len(amp(amp(t("a"), e.clone()), amp(t("b"), e.clone()))), 4.0);
+    // LENB still counts units.
+    assert_eq!(number(Ok(f("LENB", vec![amp(t("ab"), e.clone())]))), 4.0);
+    // The limit: 16,383 pairs are 32,766 units.
+    let big = f("REPT", vec![e.clone(), n(16383.0)]);
+    assert_eq!(len(big.clone()), 16383.0);
+    error(call_in(&env, None, None, "REPT", vec![e.clone(), n(16384.0)]), Value);
+    assert_eq!(len(amp(big.clone(), t("a"))), 16384.0);
+    assert_eq!(len(amp(big.clone(), t("ab"))), 16384.0);
+    assert_eq!(number(Ok(f("LENB", vec![amp(big.clone(), t("ab"))]))), 32767.0);
+    assert_eq!(len(amp(big.clone(), e.clone())), 16383.0);
+    assert_eq!(len(amp(t("a"), big.clone())), 16384.0);
+    assert_eq!(len(f("TEXTJOIN", vec![t(""), b(true), big, t("a")])), 16384.0);
 }
