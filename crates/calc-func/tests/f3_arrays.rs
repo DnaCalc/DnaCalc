@@ -548,6 +548,15 @@ fn expand_beyond_the_grid_answers_without_allocating() {
     error(call("EXPAND", vec![n(1.0), n(1.0), n(1_000_000_000.0)]), Num);
     error(call("EXPAND", vec![n(1.0), n(1_048_577.1), n(1.0)]), Num);
     error(call("EXPAND", vec![n(1.0), n(0.99), n(1.0)]), Value);
+    // dc-j9k.674/689 (Excel 16.0.20625): both dimensions are checked for #VALUE! before either is #NUM!,
+    // and an array larger than the target is #VALUE! before a count above the limit is #NUM!.
+    let col2 = || arr_values(vec![vec![n(1.0)], vec![n(2.0)]]);
+    error(call("EXPAND", vec![col2(), n(1.99e9), n(-1e300)]), Value);
+    error(call("EXPAND", vec![col2(), n(1.5e7), n(-0.001)]), Value);
+    error(call("EXPAND", vec![col2(), n(1.5e7), n(3e9)]), Value);
+    error(call("EXPAND", vec![col2(), n(1.0), n(2e7)]), Value);
+    error(call("EXPAND", vec![col2(), n(1.5e7), n(1.0)]), Num);
+    error(call("EXPAND", vec![col2(), n(1.5e7), n(1e7)]), Num);
     error(call("EXPAND", vec![n(1.0), n(1.0), n(16_385.0)]), Spill);
     error(call("EXPAND", vec![n(1.0), n(1_048_576.0), n(1_048_576.0)]), Spill);
     assert_eq!(array(call("EXPAND", vec![n(1.0), n(1.5), n(1.0)])), (1, 1, vec![1.0]));

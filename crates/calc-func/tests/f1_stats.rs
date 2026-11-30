@@ -8248,6 +8248,16 @@ fn chitest_pairs_by_cell_count_and_reads_negative_and_zero_expected() {
         error(call(name, vec![
             arr(vec![vec![10.0, 20.0], vec![30.0, 40.0]]), arr(vec![vec![0.0, 1.0], vec![1.0, 1.0]])]), Div0);
         error(call(name, vec![arr(vec![vec![1.0, 5.0]]), arr(vec![vec![0.0, -100.0]])]), Div0);
+        // dc-j9k.700/690 (Excel 16.0.20625): the pairs are read in order; an overflowing square, term or
+        // running sum is #NUM! at its pair, a zero expected value #DIV/0! at its pair, whichever comes first.
+        error(call(name, vec![col(&[1.0, 1.0, 1.0]), col(&[-1.99e299, 1.0, 0.0])]), Num);
+        error(call(name, vec![col(&[1.0, 1.0, 1.0]), col(&[0.0, 1.0, -1.99e299])]), Div0);
+        error(call(name, vec![col(&[1e200, 1.0, 1.0]), col(&[1.0, 1.0, 0.0])]), Num);
+        error(call(name, vec![col(&[1e160, 1.0, 1.0]), col(&[1e200, 1.0, 1.0])]), Num);
+        error(call(name, vec![col(&[1.0, 1e160, 1.0]), col(&[1.0, 1e200, 0.0])]), Num);
+        error(call(name, vec![col(&[1.0, 1e160, 1.0]), col(&[0.0, 1e200, 1.0])]), Div0);
+        error(call(name, vec![col(&[1e154, 1e154, 1.0]), col(&[1e-4, 1e-4, 0.0])]), Num);
+        error(call(name, vec![col(&[1e100, 1.0, 1.0]), col(&[1.0, 1.0, 0.0])]), Div0);
         // Errors in the ranges come first, the actual range before the expected one.
         let mut sheet = Sheet::new();
         sheet.column(1, 1, vec![n(1.0), t("x"), n(3.0)]);
@@ -8731,3 +8741,24 @@ fn aggregate_k_cell_error_is_value() {
     exact(call_on(&mut sheet, "AGGREGATE", vec![n(14.0), n(4.0), data, k_two]), 3.0);
 }
 
+
+/// dc-j9k.686/687 (Excel 16.0.20625): x / beta overflowing is #NUM! for every shape, cumulative or density,
+/// before the normaliser's #DIV/0!; a finite quotient with a huge shape stays #DIV/0!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_dist_overflowing_scaled_coordinate_is_num() {
+    let min = f64::MIN_POSITIVE;
+    for cumulative in [true, false] {
+        for (x, alpha, beta) in [
+            (1e300, 2.0, 1e-10),
+            (1e300, 1.0, 1e-10),
+            (1e300, 0.5, 1e-10),
+            (1e300, 1e300, 1e-10),
+            (8e307, 1.5e308, 0.1),
+            (100.0, 8.6e307, min),
+        ] {
+            error(call("GAMMA.DIST", vec![n(x), n(alpha), n(beta), b(cumulative)]), Num);
+        }
+        error(call("GAMMA.DIST", vec![n(100.0), n(8.6e307), n(1e-300), b(cumulative)]), Div0);
+    }
+}

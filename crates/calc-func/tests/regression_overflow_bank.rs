@@ -103,3 +103,44 @@ fn linest_fuzz_clusters_with_a_dbl_max_predictor() {
         assert_eq!([cells[0].to_bits(), cells[1].to_bits()], [0, intercept]);
     }
 }
+
+/// dc-j9k.656/657/658 (fuzz seed 2091803488651766573, Excel 16.0.20625): TREND of columns holding DBL_MAX
+/// and tiny values answers numbers, not #NUM!. Each case: known_y, known_x (None = default), expected cells.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn trend_fuzz_clusters_with_dbl_max_cells() {
+    let col = |rows: &[u64]| arr_values(rows.iter().map(|b| vec![n(f64::from_bits(*b))]).collect());
+    let cases: Vec<(Vec<Vec<u64>>, Vec<u64>)> = vec![
+        (
+            vec![vec![0x4330000000000000, 0x3cd203af9ee75616, 0x7fefffffffffffff, 0x4260000000000000, 0x2b2bff2ee48e0530, 0x7e37e43c88007598]],
+            vec![0xffa07040719aadca, 0xff93b9e6eeb99d59, 0xff7a4d33e8f77c78, 0x7f7a4d33e8f77c78, 0x7f93b9e6eeb99d58, 0x7fa07040719aadca],
+        ),
+        (
+            vec![
+                vec![0xbf50624dd2f1a92d, 0x3d719799812dea11, 0x4059000000000000],
+                vec![0xbfe0000000000000, 0x4076800000000000, 0x7e37e43c8800759c],
+            ],
+            vec![0x4040aa9fbe76c8e3; 3],
+        ),
+        (
+            vec![
+                vec![0xffefffffffffffff, 0x4059000000000000, 0xc000000000000000, 0x7e37e43c8800759c, 0x4059000000000000, 0x4340000000000000, 0x3f50624dd2f1a9fc],
+                vec![0x7fefffffffffffff, 0x54b249ad2594c37d, 0x3d719799812dea11, 0xab2bff2ee48e0530, 0x0010000000000000, 0x0031fa182c40c60d, 0x3fb999999999999a],
+                vec![0xc340000000000000, 0x3ddb7cdfd9d7bdbb, 0x2b2bff2ee48e0530, 0x4000000000000000, 0x0010000000000000, 0x3fb999999999999a, 0x4340000000000000],
+            ],
+            vec![0xffc24924909444d1; 7],
+        ),
+    ];
+    let mut bad = vec![];
+    for (i, (args, expected)) in cases.iter().enumerate() {
+        let a: Vec<CalcValue> = args.iter().map(|c| col(c)).collect();
+        let value = call("TREND", a).unwrap();
+        let CoreValue::Array(arr) = value.core() else { panic!("{value:?}") };
+        let cells: Vec<String> = arr.iter_row_major().map(|c| match c.as_error() { Some(e) => format!("{e:?}"), None => show(c) }).collect();
+        let want: Vec<String> = expected.iter().map(|b| format!("0x{b:016x}")).collect();
+        if cells != want {
+            bad.push((i, cells, want));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}

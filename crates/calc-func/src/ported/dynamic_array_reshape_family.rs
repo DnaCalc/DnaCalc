@@ -441,19 +441,14 @@ pub(crate) fn check_generated_shape(rows: usize, cols: usize) -> Result<(), Dyna
     Ok(())
 }
 
-/// EXPAND's target dimension: truncated; below 1 or from 2^31 is #VALUE!, above 1,048,576 is #NUM!.
+/// EXPAND's target dimension: truncated; below 1 or from 2^31 is #VALUE!. A count above 1,048,576 is #NUM!,
+/// but only after both dimensions are valid and not smaller than the array (Excel 16.0.20625, dc-j9k.674/689).
 fn expand_dimension(value: &CalcValue) -> Result<usize, DynamicArrayReshapeEvalError> {
     let raw = coerce_prepared_to_number(value).map_err(DynamicArrayReshapeEvalError::Preparation)?;
     if !raw.is_finite() || raw.trunc() < 1.0 || raw >= 2_147_483_648.0 {
         return Err(DynamicArrayReshapeEvalError::InvalidCount);
     }
-    let count = raw.trunc() as usize;
-    if count > GRID_ROWS {
-        return Err(DynamicArrayReshapeEvalError::Preparation(CoercionError::WorksheetError(
-            WorksheetErrorCode::Num,
-        )));
-    }
-    Ok(count)
+    Ok(raw.trunc() as usize)
 }
 
 pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
@@ -466,6 +461,11 @@ pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
     };
     if target_rows < array.shape().rows || target_cols < array.shape().cols {
         return Err(DynamicArrayReshapeEvalError::DimensionTooSmall);
+    }
+    if target_rows > GRID_ROWS || target_cols > GRID_ROWS {
+        return Err(DynamicArrayReshapeEvalError::Preparation(CoercionError::WorksheetError(
+            WorksheetErrorCode::Num,
+        )));
     }
 
     let pad_cell = if let Some(arg) = args.get(3) {
