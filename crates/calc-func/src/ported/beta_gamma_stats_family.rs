@@ -108,6 +108,11 @@ pub(crate) fn beta_dist_kernel(
             Err(WorksheetErrorCode::Num)
         };
     }
+    // Excel 16.0.20625 (GridCraft sweep dc-n59z1, dc-9hu49): the density at a bound is 0 where a shape of 1
+    // meets the log of 0 (BETA.DIST(2,1,2,FALSE,2,6) and BETA.DIST(6,2,1,FALSE,2,6) are 0, not #NUM!).
+    if (z == 0.0 && alpha == 1.0 && beta != 1.0) || (z == 1.0 && beta == 1.0 && alpha != 1.0) {
+        return Ok(0.0);
+    }
     let log_pdf = (alpha - 1.0) * crt_log(z) + (beta - 1.0) * crt_log(1.0 - z)
         - beta_log_norm(alpha, beta)
         - crt_log(upper - lower);
@@ -996,6 +1001,14 @@ mod tests {
             assert_eq!(gamma_inv_kernel(0.9956675931736523, shape, scale), Err(WorksheetErrorCode::Num));
             assert!(gamma_inv_kernel(0.9980675931736522, shape, scale).is_ok());
         }
+    }
+
+    /// Excel 20625 gives 0 for the density at a bound where a unit shape meets the log of 0 (dc-9hu49).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_dist_density_at_a_bound_with_a_unit_shape_is_zero() {
+        assert_eq!(beta_dist_kernel(2.0, 1.0, 2.0, false, 2.0, 6.0), Ok(0.0));
+        assert_eq!(beta_dist_kernel(6.0, 2.0, 1.0, false, 2.0, 6.0), Ok(0.0));
     }
 
     /// BETA.DIST(x, a, b, TRUE) answers read from Excel 16.0 build 20527 (the question service,
