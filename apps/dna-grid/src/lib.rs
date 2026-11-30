@@ -37,6 +37,7 @@ mod range_drag;
 mod range_drop;
 mod worksheet_menu;
 mod selection_pane;
+mod hyperlinks;
 mod trace;
 
 const PAGE_ROWS: u32 = 36;
@@ -1416,6 +1417,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         .when("mode:ready && writable"),
     ];
     commands.extend(trace::commands(view, session));
+    commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
     commands.extend(range_drop::commands(view, session));
     commands.extend(column_entries::commands(view, session));
@@ -2052,6 +2054,7 @@ fn worksheet(
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
     let painted_drag = RwSignal::new(false);
+    let link_press = RwSignal::new(None::<(Key, f64)>);
     let pointing_drag = RwSignal::new(false);
     let heading_drag = if editable {
         session.local::<HeadingDragState>()
@@ -2179,6 +2182,7 @@ fn worksheet(
             }
             on:pointercancel=move |event| {
                 painted_drag.set(false);
+                link_press.set(None);
                 if editable && !point_marks::finish(session, &event, false) {
                     range_drag::cancel_pointer(session, &event);
                 }
@@ -2208,10 +2212,11 @@ fn worksheet(
                 }))>
             {move || worksheet_window.with(|shown| {
                 let Some(VisibleWorksheet { area: Area(first, last), geometry, frozen_rows,
-                    frozen_columns, row_bands, column_bands, window, .. }) = shown else {
+                    frozen_columns, row_bands, column_bands, window, stamp }) = shown else {
                     return view! { <p class="dna-sheet-loading">"Loading worksheet…"</p> }.into_any();
                 };
                 let (first, last) = (*first, *last);
+                let stamp = *stamp;
                 let (frozen_rows, frozen_columns) = (*frozen_rows, *frozen_columns);
                 let reference_sheet = point_sheet();
                 if editable && reference_sheet.is_none() {
@@ -2292,6 +2297,8 @@ fn worksheet(
                     let contents = columns.iter().copied().map(|column| {
                         let key = Key(first.0, first.1, row, column);
                         let cell = cells.get(&key).copied();
+                        let hyperlink = editable.then(|| cell.and_then(|cell| cell.hyperlink.clone())).flatten();
+                        let has_hyperlink = hyperlink.is_some();
                         let displays_formula = show_formulas && cell.is_some_and(|cell| cell.showable_formula);
                         let text = cell.map(|cell| if displays_formula { &cell.input } else { &cell.text })
                             .cloned().unwrap_or_default();
@@ -2341,6 +2348,7 @@ fn worksheet(
                             (font.strikethrough && !double).then_some("dna-font-strike "),
                             double.then_some("dna-font-double-underline "),
                             accounting.then_some("dna-font-accounting-underline "),
+                            has_hyperlink.then_some("dna-cell-hyperlink "),
                         ].into_iter().flatten().collect::<String>();
                         let filter_header = geometry.as_ref().is_some_and(|geometry| {
                             geometry.auto_filter_areas.iter().any(|Area(first, last)| {
@@ -2384,8 +2392,11 @@ fn worksheet(
                                 style:border-inline-end=borders.right.map(border_css)
                                 data-cell=location data-provenance=provenance
                                 data-filter-header=filter_header.to_string()
-                                title=filter_header.then_some("AutoFilter is enabled for this column")
+                                title=filter_header.then(|| "AutoFilter is enabled for this column".to_owned())
+                                    .or_else(|| hyperlink.as_ref().and_then(|link| link.tooltip.clone()))
                                 on:pointerdown=move |event: leptos::ev::PointerEvent| {
+                                    let press = has_hyperlink && event.button() == 0 && session.mode() == InputMode::Ready;
+                                    link_press.set(press.then(|| (key, event.time_stamp())));
                                     if event.pointer_type() != "mouse" {
                                         return;
                                     }
@@ -2419,6 +2430,7 @@ fn worksheet(
                                         && !dna_kit::paste_special::painter_active(session)
                                         && range_drag::begin(session, key, &event)
                                     {
+                                        link_press.set(None);
                                         return;
                                     }
                                     dragged_addition.set(false);
@@ -2452,6 +2464,9 @@ fn worksheet(
                                 on:pointerenter=move |event: leptos::ev::PointerEvent| {
                                     if event.buttons() & 1 == 0 {
                                         return;
+                                    }
+                                    if link_press.get_untracked().is_some_and(|(source, _)| source != key) {
+                                        link_press.set(None);
                                     }
                                     if pointing_drag.get_untracked() {
                                         point_fields.pick(|editor| editor.point_click(row, column, PointClick::Extend));
@@ -2490,6 +2505,17 @@ fn worksheet(
                                     }
                                     if dragged_addition.get_untracked() {
                                         dragged_addition.set(false);
+                                        return;
+                                    }
+                                    let press = link_press.try_update(Option::take).flatten();
+                                    if let Some(link) = hyperlink.as_ref()
+                                        && press.is_some_and(|(source, start)| source == key
+                                            && (0.0..350.0).contains(&(event.time_stamp() - start)))
+                                        && !event.ctrl_key() && !event.meta_key()
+                                        && !event.shift_key() && !event.alt_key()
+                                        && session.mode() == InputMode::Ready
+                                    {
+                                        hyperlinks::follow(session, stamp, link);
                                         return;
                                     }
                                     if editable && preferences::cell_dragging(session).enabled()

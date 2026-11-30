@@ -492,6 +492,23 @@ pub struct WorkbookCell {
     /// The arguments that select this worksheet PivotTable result with GETPIVOTDATA.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pivot_reference: Option<PivotReference>,
+    /// A saved hyperlink placed on this worksheet cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyperlink: Option<CellHyperlink>,
+}
+
+/// The navigation target and tool tip for one workbook hyperlink.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellHyperlink {
+    pub target: HyperlinkTarget,
+    pub tooltip: Option<String>,
+}
+
+/// A location in this workbook or an external address with an optional location in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HyperlinkTarget {
+    Internal(String),
+    External { address: String, location: Option<String> },
 }
 
 /// Semantic reference to a displayed PivotTable value, subtotal or grand total.

@@ -339,3 +339,55 @@ fn dc_971p_41__filter_rewrite_owns_its_prefix_after_source_rebinding() {
     }
     assert_eq!(filters, 1);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn authored_internal_hyperlink_round_trips_a_quoted_location_and_tooltip() {
+    let package = open(
+        Arc::new(MemorySource::new(
+            crate::blank_package_for_sheets(&["Source", "Details & More"]).unwrap(),
+        )),
+        &OpenPolicy::default(),
+    )
+    .unwrap();
+    let book = load(&package, &mut Default::default()).unwrap();
+    let model = book.model();
+    let sheet = model.sheets()[0].id();
+    let at = CellKey::new(sheet, 2, 2).unwrap();
+    let location = "'Details & More'!D4";
+    let tooltip = "Jump to \"details\" beside _x0041_";
+    let authored = calc_doc_model::ReviewLink {
+        area: GridArea::cell(at),
+        source: None,
+        target: None,
+        location: Some(location.into()),
+        display: Some("Visit details".into()),
+        tooltip: Some(tooltip.into()),
+    };
+    let edited = prepare_edit(
+        model,
+        &OpBatch {
+            base: model.revision(),
+            operations: vec![WorkbookOp::SetReviewLinks {
+                sheet,
+                links: vec![authored],
+            }],
+        },
+    )
+    .unwrap()
+    .into_model();
+    let snapshot = book.snapshot_with_values(&edited, Default::default());
+    let mut bytes = Vec::new();
+    write(prepare_save(&snapshot, &SavePolicy::default()).unwrap(), &mut bytes).unwrap();
+    let reopened = open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).unwrap();
+    let reopened = load(&reopened, &mut Default::default()).unwrap();
+    let sheet = reopened.model().sheets()[0].id();
+    let [link] = reopened.model().definitions().review_links(sheet) else {
+        panic!("expected one saved hyperlink");
+    };
+    assert_eq!(link.area, GridArea::cell(CellKey::new(sheet, 2, 2).unwrap()));
+    assert_eq!(link.source, Some(0));
+    assert_eq!(link.location.as_deref(), Some(location));
+    assert_eq!(link.display.as_deref(), Some("Visit details"));
+    assert_eq!(link.tooltip.as_deref(), Some(tooltip));
+}

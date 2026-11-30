@@ -1402,6 +1402,8 @@ pub enum Action {
     Click(&'static str),
     /// Two real pointer clicks at the element's centre.
     DoubleClick(&'static str),
+    /// Hold the primary pointer button at an element for this many milliseconds.
+    HeldClick(&'static str, u32),
     ContextClick(&'static str, bool),
     /// Reload the actual application, preserving browser personal templates.
     Reload,
@@ -2845,16 +2847,23 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             session.post("/actions", json!({"actions":actions}))?;
             Ok(())
         }
-        Action::DoubleClick(name) => {
-            if renderer::click_cell(app, session, name, true)? {
+        Action::DoubleClick(name) | Action::HeldClick(name, _) => {
+            if matches!(action, Action::DoubleClick(_)) && renderer::click_cell(app, session, name, true)? {
                 return Ok(());
             }
             let element = session.element(&select(app, name))?;
-            session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
-                {"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},
-                {"type":"pointerDown","button":0},{"type":"pointerUp","button":0},
-                {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}
-            ]}]}))?;
+            let mut clicks = vec![
+                json!({"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0}),
+                json!({"type":"pointerDown","button":0}),
+            ];
+            if let Action::HeldClick(_, duration) = action {
+                clicks.push(json!({"type":"pause","duration":duration}));
+            } else {
+                clicks.push(json!({"type":"pointerUp","button":0}));
+                clicks.push(json!({"type":"pointerDown","button":0}));
+            }
+            clicks.push(json!({"type":"pointerUp","button":0}));
+            session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":clicks}]}))?;
             Ok(())
         }
         Action::Drag(from, to) | Action::CtrlDrag(from, to)

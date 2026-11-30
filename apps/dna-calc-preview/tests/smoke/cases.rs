@@ -3408,6 +3408,25 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic short clicks follow a worksheet hyperlink and a held click selects its cell",
+        actions: &[
+            Action::WriteCast("ClassicLinks"),
+            Action::UploadDownloadTo("ClassicLinks.xlsx", "open-file"),
+            Action::Wait(Check::Text("[data-cell=B2]", "Visit details")),
+            Action::HeldClick("[data-cell=B2]", 500),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Wait(Check::Text("[data-cell=D4]", "")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Text("[data-cell=D4]", "Details reached")),
+        ],
+        checks: &[
+            Check::Value("name-box", "D4"),
+            Check::Attr("[data-cell=D4]", "aria-selected", "true"),
+            Check::Js("following the link leaves revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic Ctrl+Backspace shows the active cell without changing its selection",
         actions: &[
             Action::Window(640, 540),
@@ -9261,6 +9280,7 @@ classic_group_starts!(DIALOGS;
     POINT_F2: 1,
     INLINE_F2: 1,
     REVEAL_ACTIVE: 1,
+    HYPERLINK_GESTURE: 1,
     FORMAT_PAINTER_DRAG: 1,
     FORMAT_PAINTER_LOCK: 1,
     FORMAT_PAINTER: 1,
@@ -9930,6 +9950,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-format-painter-drag",
         start: FORMAT_PAINTER_DRAG,
+        end: HYPERLINK_GESTURE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-hyperlink-gesture",
+        start: HYPERLINK_GESTURE,
         end: REVEAL_ACTIVE,
         core: 1,
         setup: &[],

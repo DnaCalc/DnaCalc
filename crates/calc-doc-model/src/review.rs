@@ -268,8 +268,8 @@ fn boundary(text: &str, offset: u32) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ReviewLink {
     pub area: GridArea,
-    /// Index of the retained hyperlink element in its source worksheet.
-    pub source: u32,
+    /// Index of the retained hyperlink element in its source worksheet, when loaded from a file.
+    pub source: Option<u32>,
     pub target: Option<String>,
     pub location: Option<String>,
     pub display: Option<String>,
