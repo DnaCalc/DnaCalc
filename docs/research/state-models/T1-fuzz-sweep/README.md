@@ -5,8 +5,7 @@
 directories on disk (recipe, counted failures, done, gave_up and its backoff, filed), STALLED,
 filing-failures, PAUSE, the restart scan, `ordered`, the backoff jump, filing in two steps (beads pushed,
 then `filed.json`), a kill at any step, tracker and broker outages. **Leaves out:** the inside of an
-attempt, seeds, budgets, the git and br steps of filing (one "tracker broken" flag), wall-clock time.
-`last`, `give_ups`, `backoff_until` and `pending` are derived from disk, as the restart scan does.
+attempt, seeds, budgets, the git and br steps of filing (one flag), wall-clock time. In-memory maps are derived from disk.
 
 | Action | Code |
 |---|---|
