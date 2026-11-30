@@ -8086,10 +8086,53 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the note search leaves the workbook revision intact", "__dnaProbe().stamp.model === window.findNotesStamp.model"),
         ],
     },
+    Case {
+        name: "Classic F3 inserts a defined name at the draft caret without committing it",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}mn"),
+            Action::Wait(Check::Rendered("[data-dialog='name-manager'][data-dialog-ready='true']", true)),
+            Action::Into("name-manager-name", "RevenueBase"),
+            Action::Into("name-manager-formula", "=Sheet1!$B$2"),
+            Action::Keys("name-manager-formula", "\u{e007}"),
+            Action::Wait(Check::TextContains("name-manager-list", "RevenueBase")),
+            Action::Keys("name-manager-name", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='name-manager']")),
+            Action::Click("[data-cell=F2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "=SUM(,2)\u{e012}\u{e012}\u{e012}"),
+            Action::Wait(Check::Js("the caret is at the missing first argument", "document.activeElement.selectionStart === 5")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e033}"),
+            Action::Wait(Check::Rendered("[data-dialog='paste-name'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::TextContains("[data-field='paste-name.name']", "RevenueBase")),
+            Action::Keys("[data-field='paste-name.name']", "\u{e00c}"),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Js("Escape held the original caret and revision", "document.activeElement.selectionStart === 5 && __dnaProbe().stamp.model === 2")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e033}"),
+            Action::Wait(Check::Rendered("[data-dialog='paste-name'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='paste-name.name']", "RevenueBase"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Value("[data-cell=F2] [data-dna-editor] textarea", "=SUM(RevenueBase,2)")),
+            Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
+            Action::Wait(Check::Js("inserting the name only changed the draft", "__dnaProbe().stamp.model === 2")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=F2]", "5"),
+            Check::Attr("[data-cell=F2]", "data-provenance", "calculated"),
+            Check::Js("one Enter commits the named argument", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 28;
+const DIALOG_CASES: usize = 29;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -9892,6 +9935,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-find-notes",
         start: DIALOGS + 27,
+        end: DIALOGS + 28,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-paste-name",
+        start: DIALOGS + 28,
         end: PREVIEW_CASES.len(),
         core: 1,
         setup: &[],

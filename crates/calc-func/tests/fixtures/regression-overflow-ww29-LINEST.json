@@ -1,0 +1,474 @@
+{
+ "format": "dnacalc-witness-set/1",
+ "function": "LINEST",
+ "selection": "Excel answers that differ from calc-func at 2026-11-30 (ww29 lx1). Owners: LINEST dc-l9usf; BINOM.DIST.RANGE dc-j9k.447; PERMUT dc-j9k.636; RATE dc-j9k.617; VDB dc-j9k.613; IMSUB dc-j9k.600. EDATE/EOMONTH answers (Excel only, calc-func harness call NotImplemented) are in probes/lx1.faults.json. Encoding: numbers 0x+16 hex digits, errors as Excel text, arrays as array:[[..]].",
+ "readings": [
+  {
+   "id": "ww29-lx1",
+   "source": "tools/excel-service Touchstone broker, codex-runs/ww29/probes",
+   "excel_build": "16.0.20625",
+   "cpu": "AMD Ryzen 7 4800H",
+   "platform": "Windows",
+   "bitness": "64-bit",
+   "lane": "ww29",
+   "timestamp": "2026-11-30T01:04:52.388651Z"
+  }
+ ],
+ "witnesses": [
+  {
+   "id": "ww29-lx1-LINEST-000",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0xbfe0000000000000\"],[\"0xffefffffffffffff\"],[\"0x4202a05f20000000\"],[\"0xbddb7cdfd9d7bdbb\"],[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3ddb7cdfd9d7bdbb\"]]",
+    "bool:TRUE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x0000000000000000\",\"0xc234f1fe045e0443\"],[\"0x0000000000000000\",\"0x42353888d8fe74e5\"],[\"0x3fcb712922881475\",\"0x4249fd78060ce8d7\"],[\"0x3ff17727c235ca9e\",\"0x4010000000000000\"],[\"0x44a70ad54f30b94c\",\"0x44c51be33d160553\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"#NUM!\"],[\"0x0000000000000000\",\"#NUM!\"],[\"0x3fcb712922881475\",\"0x4249fd78060ce8d7\"],[\"0x3ff17727c235ca9e\",\"0x4010000000000000\"],[\"0x44a70ad54f30b94c\",\"0x44c51be33d160553\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-001",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x7fefffffffffffff\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x443f6a1684b1d9d1\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-002",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x7fefffffffffffff\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x443f6a1684b1d9d1\",\"0x0000000000000000\"],[\"0x43d05ae9c8fe2822\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a2\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c48\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-003",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0xffefffffffffffff\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xc43f6a1684b1d9d1\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-004",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0xffefffffffffffff\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xc43f6a1684b1d9d1\",\"0x0000000000000000\"],[\"0x43d05ae9c8fe2822\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a2\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c48\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-005",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x601dd55745cbb7ed\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x443f6a1684b1d9d1\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-006",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x601dd55745cbb7ed\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x443f6a1684b1d9d1\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3ff0000000000000\",\"0x0000000000000000\"],[\"#NUM!\",\"0x4014000000000000\"],[\"0x44d0015af1d78b59\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-007",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x6974e718d7d7625a\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x443f6a1684b1d9d1\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-008",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x6974e718d7d7625a\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x443f6a1684b1d9d1\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3ff0000000000000\",\"0x0000000000000000\"],[\"#NUM!\",\"0x4014000000000000\"],[\"0x44d0015af1d78b59\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-009",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x7fe1ccf385ebc8a0\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x443f6a1684b1d9d1\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-010",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x7fe1ccf385ebc8a0\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x443f6a1684b1d9d1\",\"0x0000000000000000\"],[\"0x43d05ae9c8fe2822\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a2\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c48\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-011",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x7fefffffffffffff\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xc40b6789017ce310\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-012",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x7fefffffffffffff\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xc40b6789017ce310\",\"0x0000000000000000\"],[\"0x442c6b1436f37fec\",\"#N/A\"],[\"0x3f87884e37ab49f3\",\"0x424c762288c1c6bf\"],[\"0x3fadc1ea4aad8376\",\"0x4014000000000000\"],[\"0x44678a4c7ef8dc80\",\"0x44cfa48cb1b33340\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-013",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0xffefffffffffffff\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xc40b6789017ce310\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-014",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0xffefffffffffffff\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xc40b6789017ce310\",\"0x0000000000000000\"],[\"0x442c6b1436f37fec\",\"#N/A\"],[\"0x3f87884e37ab49f3\",\"0x424c762288c1c6bf\"],[\"0x3fadc1ea4aad8376\",\"0x4014000000000000\"],[\"0x44678a4c7ef8dc80\",\"0x44cfa48cb1b33340\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-015",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x601dd55745cbb7ed\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x65f150095a42cc8a\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-016",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x601dd55745cbb7ed\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x65f150095a42cc8a\",\"0x0000000000000000\"],[\"0x43d0a27d54bbae4c\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe47\"],[\"0x40cd83c94fb6d2ac\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c40\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-017",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x6974e718d7d7625a\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x6f48429b220bdffa\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-018",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x6974e718d7d7625a\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x6f48429b220bdffa\",\"0x0000000000000000\"],[\"0x43d0a27d54bbae4c\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe47\"],[\"0x40cd83c94fb6d2ac\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c40\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-019",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x7fe1ccf385ebc8a0\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xc40b6789017ce310\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-020",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x7fe1ccf385ebc8a0\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x3e049da7e361ce4c\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xc40b6789017ce310\",\"0x0000000000000000\"],[\"0x442c6b1436f37fec\",\"#N/A\"],[\"0x3f87884e37ab49f3\",\"0x424c762288c1c6bf\"],[\"0x3fadc1ea4aad8376\",\"0x4014000000000000\"],[\"0x44678a4c7ef8dc80\",\"0x44cfa48cb1b33340\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-021",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x7fefffffffffffff\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x444417bc9b3b4b84\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-022",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x7fefffffffffffff\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x444417bc9b3b4b84\",\"0x0000000000000000\"],[\"0x43d4ebeada228a42\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-023",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0xffefffffffffffff\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x444417bc9b3b4b84\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-024",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0xffefffffffffffff\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x444417bc9b3b4b84\",\"0x0000000000000000\"],[\"0x43d4ebeada228a42\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-025",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x601dd55745cbb7ed\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xe3b2d1b328ea5dd0\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-026",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x601dd55745cbb7ed\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xe3b2d1b328ea5dd0\",\"0x0000000000000000\"],[\"0x418cc11de7530d4f\",\"#N/A\"],[\"0x3ff0000000000000\",\"0x3fa6e5b7d16657e2\"],[\"0x455f42a5a058fc28\",\"0x4014000000000000\"],[\"0x44d0015af1d78b59\",\"0x3f847ae147ae147c\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-027",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x6974e718d7d7625a\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xed0a5f090f6dbebe\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-028",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x6974e718d7d7625a\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xed0a5f090f6dbebe\",\"0x0000000000000000\"],[\"0x418cc11de7530d4f\",\"#N/A\"],[\"0x3ff0000000000000\",\"0x3fa6e5b7d16657e2\"],[\"0x455f42a5a058fc28\",\"0x4014000000000000\"],[\"0x44d0015af1d78b59\",\"0x3f847ae147ae147c\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-029",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x7fe1ccf385ebc8a0\"]]",
+    "bool:FALSE",
+    "bool:FALSE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x444417bc9b3b4b84\",\"0x0000000000000000\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-030",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ddb7cdfd9d7bdbb\"],[\"0x3deb7cdfd9d7bdbb\"],[\"0x3df49da7e361ce4c\"],[\"0x3dfb7cdfd9d7bdbb\"],[\"0x3e012e0be826d695\"],[\"0x7fe1ccf385ebc8a0\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x444417bc9b3b4b84\",\"0x0000000000000000\"],[\"0x43d4ebeada228a42\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x0000000000000000\"],[\"0x0000000000000000\",\"#N/A\"],[\"0x3feffd4a57124324\",\"0x41f0a8f6112ffe4a\"],[\"0x40cd83c94fb6d2a0\",\"0x4014000000000000\"],[\"0x44d0000000000000\",\"0x4415af1d78b58c49\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-031",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x7fefffffffffffff\",\"0x3ff0000000000000\"],[\"0x3ff0000000000000\",\"0x4000000000000000\"],[\"0x4000000000000000\",\"0x4008000000000000\"],[\"0x4008000000000000\",\"0x4010000000000000\"],[\"0x4010000000000000\",\"0x4014000000000000\"],[\"0x4014000000000000\",\"0x4018000000000000\"]]",
+    "bool:TRUE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x4232160d9c076a0f\",\"0x0000000000000000\",\"0xc2550fcb699dfdde\"],[\"0x422457478c00bb9f\",\"0x0000000000000000\",\"0x4243cddc29146ad4\"],[\"0x3fe35e49cb377c2c\",\"0x424545e73a672b97\",\"#N/A\"],[\"0x400266556ff0476f\",\"0x4008000000000000\",\"#N/A\"],[\"0x44c043566c9ea057\",\"0x44b536844887269e\",\"#N/A\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"#NUM!\",\"#NUM!\"],[\"0x422457478c00bb9f\",\"0x0000000000000000\",\"#NUM!\"],[\"0x3fe35e49cb377c2c\",\"0x424545e73a672b97\",\"#N/A\"],[\"0x400266556ff0476f\",\"0x4008000000000000\",\"#N/A\"],[\"0x44c043566c9ea057\",\"0x44b536844887269e\",\"#N/A\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-032",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ff0000000000000\",\"0x7fefffffffffffff\"],[\"0x4000000000000000\",\"0x3ff0000000000000\"],[\"0x4008000000000000\",\"0x4000000000000000\"],[\"0x4010000000000000\",\"0x4008000000000000\"],[\"0x4014000000000000\",\"0x4010000000000000\"],[\"0x4018000000000000\",\"0x4014000000000000\"]]",
+    "bool:TRUE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x0000000000000000\",\"0x4232160d9c076a0f\",\"0xc2550fcb699dfdde\"],[\"0x0000000000000000\",\"0x422457478c00bb9f\",\"0x4243cddc29146ad4\"],[\"0x3fe35e49cb377c2c\",\"0x424545e73a672b97\",\"#N/A\"],[\"0x400266556ff0476f\",\"0x4008000000000000\",\"#N/A\"],[\"0x44c043566c9ea057\",\"0x44b536844887269e\",\"#N/A\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"#NUM!\",\"#NUM!\"],[\"0x0000000000000000\",\"0x422457478c00bb9f\",\"#NUM!\"],[\"0x3fe35e49cb377c2c\",\"0x424545e73a672b97\",\"#N/A\"],[\"0x400266556ff0476f\",\"0x4008000000000000\",\"#N/A\"],[\"0x44c043566c9ea057\",\"0x44b536844887269e\",\"#N/A\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-033",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x7fefffffffffffff\",\"0x3ff0000000000000\"],[\"0x3ff0000000000000\",\"0x4000000000000000\"],[\"0x4000000000000000\",\"0x4008000000000000\"],[\"0x4008000000000000\",\"0x4010000000000000\"],[\"0x4010000000000000\",\"0x4014000000000000\"],[\"0x4014000000000000\",\"0x4018000000000000\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0xc1f5afcecd931824\",\"0x42550fcb699dfddd\",\"0x0000000000000000\"],[\"0x4212ca6a13d6ba28\",\"0x4244dbf9a982f7ad\",\"#N/A\"],[\"0x3fe050eee47b1582\",\"0x4246680db54ac7f5\",\"#N/A\"],[\"0x4000a5210fc6e59b\",\"0x4010000000000000\",\"#N/A\"],[\"0x44c05250b147fe5d\",\"0x44bf60ca64ce30aa\",\"#N/A\"]]",
+   "calc_func": "array:[[\"0x41aa7daf431908af\",\"#NUM!\",\"0x0000000000000000\"],[\"0x41beb5580171889b\",\"#NUM!\",\"#N/A\"],[\"0x3feffd692b61724f\",\"0x41f2353415fc472a\",\"#N/A\"],[\"0x40b8b5de225f1d91\",\"0x4010000000000000\",\"#N/A\"],[\"0x44d0000f6b75d82c\",\"0x4414b8661b32d67c\",\"#N/A\"]]",
+   "reading": "ww29-lx1"
+  },
+  {
+   "id": "ww29-lx1-LINEST-034",
+   "args": [
+    "array:[[\"0xc260000000000000\"],[\"0x4202a05f20000000\"],[\"0x4059000000000000\"],[\"0x4076800000000000\"],[\"0x3f1a36e2eb1c432d\"],[\"0xbfb999999999999a\"]]",
+    "array:[[\"0x3ff0000000000000\",\"0x7fefffffffffffff\"],[\"0x4000000000000000\",\"0x3ff0000000000000\"],[\"0x4008000000000000\",\"0x4000000000000000\"],[\"0x4010000000000000\",\"0x4008000000000000\"],[\"0x4014000000000000\",\"0x4010000000000000\"],[\"0x4018000000000000\",\"0x4014000000000000\"]]",
+    "bool:FALSE",
+    "bool:TRUE"
+   ],
+   "section": "linest",
+   "expected_bits": "array:[[\"0x42550fcb699dfddd\",\"0xc1f5afcecd931824\",\"0x0000000000000000\"],[\"0x4244dbf9a982f7ad\",\"0x4212ca6a13d6ba28\",\"#N/A\"],[\"0x3fe050eee47b1582\",\"0x4246680db54ac7f5\",\"#N/A\"],[\"0x4000a5210fc6e59b\",\"0x4010000000000000\",\"#N/A\"],[\"0x44c05250b147fe5d\",\"0x44bf60ca64ce30aa\",\"#N/A\"]]",
+   "calc_func": "array:[[\"#NUM!\",\"0x41aa7daf431908af\",\"0x0000000000000000\"],[\"#NUM!\",\"0x41beb5580171889b\",\"#N/A\"],[\"0x3feffd692b61724f\",\"0x41f2353415fc472a\",\"#N/A\"],[\"0x40b8b5de225f1d91\",\"0x4010000000000000\",\"#N/A\"],[\"0x44d0000f6b75d82c\",\"0x4414b8661b32d67c\",\"#N/A\"]]",
+   "reading": "ww29-lx1"
+  }
+ ]
+}

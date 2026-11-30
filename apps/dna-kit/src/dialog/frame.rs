@@ -6,6 +6,7 @@
 //! A session shows one dialog at a time, as Excel does.
 
 use super::model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Spec, State, Value, caption};
+use crate::session::DraftInsertion;
 use crate::{Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{Batch, Change, ModelChange, Operation, Revision, SourceRef, ViewId, WorkbookId};
@@ -77,6 +78,8 @@ pub enum Commit {
     Run(Operation, Option<String>),
     /// Move the selection to an address, as Go To does.
     GoTo(String),
+    /// Insert text at the formula editor's opening selection, leaving its draft uncommitted.
+    InsertDraft(String),
     /// OK presses this button and the dialog stays open, as Find Next does.
     Press(FieldId),
     /// Select the cells of one kind, as Go To Special does. The workbook finds them.
@@ -155,6 +158,15 @@ struct Host {
     element: NodeRef<leptos::html::Dialog>,
 }
 
+#[derive(Clone, Copy)]
+struct DialogDraft(StoredValue<Option<DraftInsertion>, LocalStorage>);
+
+impl Default for DialogDraft {
+    fn default() -> Self {
+        Self(StoredValue::new_local(None))
+    }
+}
+
 impl Host {
     fn family(self) -> Option<&'static Family> {
         self.family.get_untracked().map(|open| open.family)
@@ -213,6 +225,7 @@ pub(crate) fn open_with_target(
     let target = resolve()?;
     let host = session.local::<Host>();
     close(session);
+    session.local::<DialogDraft>().0.set_value(session.draft_insertion());
     let mut state = State::new((family.spec)(&target), []);
     if let Some((_, tab)) = host.last_tab.get_untracked().into_iter().find(|(id, _)| *id == family.id)
         && let Some(index) = state.spec.tabs.iter().position(|candidate| candidate.id == tab)
@@ -240,6 +253,7 @@ pub fn commands(view: &ViewId, session: Session, families: &'static [&'static Fa
                 open_with_target(session, family, || (family.target)(session))
             })
             .when(family.when)
+            .in_editor()
         })
         .collect();
     commands.push(ViewCommand::new(view, ACCEPT, "OK", &[], move |_| accept(session)));
@@ -407,6 +421,16 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
             return Err(message);
         }
     }
+    let insertion = if matches!(commit, Commit::InsertDraft(_)) {
+        let Some(draft) = session.local::<DialogDraft>().0.get_value().filter(|draft| draft.current(session)) else {
+            let message = "The formula draft changed. Reopen Paste Name.".to_owned();
+            say(session, message.clone());
+            return Err(message);
+        };
+        Some(draft)
+    } else {
+        None
+    };
     let finish = move |target: &Target, commit: &Commit| {
         close(session);
         (family.done)(session, target, commit);
@@ -430,6 +454,9 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::Review(batch) => session.submit_for_review(batch),
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::GoTo(address) => session.go_to(address),
+        Commit::InsertDraft(text) => {
+            insertion.ok_or("Open a formula draft first.")?.insert(session, &text)?;
+        }
         Commit::Press(_) => {}
         Commit::SelectSpecial { areas, active, kind } =>
             session.select_special(calc_skin::query::SpecialCellsOf { areas, active, kind }),
@@ -478,6 +505,7 @@ pub fn close(session: Session) -> bool {
     host.ready.set(false);
     host.submitted.set(false);
     host.failure.set(None);
+    session.local::<DialogDraft>().0.set_value(None);
     session.dismiss_key_tips();
     true
 }
