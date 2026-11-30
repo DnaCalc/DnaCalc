@@ -74,6 +74,7 @@ pub mod locale;
 mod number_text;
 mod number_words;
 mod ported;
+pub use ported::address::sheet_name_needs_quotes;
 pub mod trace;
 mod value_text;
 

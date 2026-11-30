@@ -517,6 +517,23 @@ fn transform(
             }
         }
         StructuralEdit::RenameSheet { sheet, name } => {
+            sheet_span_tokens(tree.root(), &mut |first, last| {
+                let renamed = |token: &Token| {
+                    let written = unquoted(token.text());
+                    if catalog.sheet_named(&written) == Some(*sheet) {
+                        name.clone()
+                    } else {
+                        written
+                    }
+                };
+                let (a, b) = (renamed(first), renamed(last));
+                if (a.as_str(), b.as_str()) != (unquoted(first.text()).as_str(), unquoted(last.text()).as_str()) {
+                    replacements.push((
+                        TextSpan::covering(first.span(), last.span()),
+                        format_sheet_span_qualifier(&a, &b),
+                    ));
+                }
+            });
             qualifier_tokens(tree.root(), &mut |token| {
                 let written = unquoted(token.text());
                 if let Some((first, last)) = quoted_span(token) {
@@ -1261,6 +1278,34 @@ pub fn column_letters(mut column: u32) -> String {
 
 /// Shows `visit` each qualifier token naming one sheet in the tree under `root`: the qualifier of
 /// one sheet (`Sheet2` in `Sheet2!A1`) and each end of a run of sheets (`Sheet1:Sheet3!A1`).
+/// Visits the two sheet-name tokens of each `A:B!ref` run of sheets.
+fn sheet_span_tokens(root: &SyntaxNode, visit: &mut dyn FnMut(&Token, &Token)) {
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if node.kind() == SyntaxKind::SheetSpan3DReferenceExpr {
+            let names: Vec<&Token> = node
+                .children()
+                .iter()
+                .filter_map(|child| match child {
+                    SyntaxChild::Token(token)
+                        if matches!(
+                            token.kind(),
+                            TokenKind::Identifier | TokenKind::QuotedIdentifier
+                        ) =>
+                    {
+                        Some(token)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if let [first, last] = names[..] {
+                visit(first, last);
+            }
+        }
+        pending.extend(node.child_nodes());
+    }
+}
+
 fn qualifier_tokens(root: &SyntaxNode, visit: &mut dyn FnMut(&Token)) {
     let mut pending = vec![root];
     while let Some(node) = pending.pop() {
@@ -1275,18 +1320,7 @@ fn qualifier_tokens(root: &SyntaxNode, visit: &mut dyn FnMut(&Token)) {
                     visit(token);
                 }
             }
-            SyntaxKind::SheetSpan3DReferenceExpr => {
-                for child in node.children() {
-                    if let SyntaxChild::Token(token) = child
-                        && matches!(
-                            token.kind(),
-                            TokenKind::Identifier | TokenKind::QuotedIdentifier
-                        )
-                    {
-                        visit(token);
-                    }
-                }
-            }
+            SyntaxKind::SheetSpan3DReferenceExpr => {}
             _ => {}
         }
         pending.extend(node.child_nodes());
@@ -1436,8 +1470,12 @@ fn sheet_removal(
                                 // The run keeps its direction: the end written first stays first.
                                 let (new_first, new_last) =
                                     if i <= j { (low, high) } else { (high, low) };
-                                out.push((first.span(), format_sheet_qualifier(new_first)));
-                                out.push((last.span(), format_sheet_qualifier(new_last)));
+                                let text = if kept.len() == 1 {
+                                    format_sheet_qualifier(new_first)
+                                } else {
+                                    format_sheet_span_qualifier(new_first, new_last)
+                                };
+                                out.push((TextSpan::covering(first.span(), bang.span()), format!("{text}!")));
                             }
                             _ => out.push((
                                 TextSpan::covering(first.span(), bang.span()),
@@ -1476,15 +1514,10 @@ fn plain_qualifier_identifier(name: &str) -> bool {
 /// Names that could be parsed as a cell, row, column, or logical are quoted.
 /// When quoting is necessary, each embedded apostrophe is doubled.
 pub fn format_sheet_qualifier(name: &str) -> String {
-    let plain = plain_qualifier_identifier(name)
-        && notation::a1(name, 1, 1).is_none()
-        && notation::r1c1(name).is_none()
-        && !name.eq_ignore_ascii_case("TRUE")
-        && !name.eq_ignore_ascii_case("FALSE");
-    if plain {
-        name.to_owned()
-    } else {
+    if calc_func::sheet_name_needs_quotes(name) {
         format!("'{}'", name.replace('\'', "''"))
+    } else {
+        name.to_owned()
     }
 }
 
@@ -1827,6 +1860,60 @@ mod tests {
             count: 1,
         };
         assert_eq!(t("SUM(A1:C1)+$B$1+D:D", &columns), "SUM(A1:D1)+$C$1+E:E");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn sheet_qualifier_quotes_as_excel_does() {
+        // Excel 16.0.20625.20108, case sheet-quotes (dc-h97ny): one sheet renamed through 70 names.
+        let quoted = [
+            "R", "C", "RC", "r", "c", "rc", "R1", "C1", "R1C1", "RC1", "R1C", "R2D2", "C3PO",
+            "TRUE", "FALSE", "true", "A1", "a1", "Z99", "XFD1", "XFD1048576", "A01", "Q4",
+            "FY2024", "E5", "1E5", ".x", "1a", "12", "Has Space", "a-b", "a!b", "a,b", "a+b",
+            "a&b", "a(b)", "a=b", "a<b", "a#b", "a$b",
+        ];
+        let plain = [
+            "A", "AB", "XFD", "XFE", "RR", "CC", "Mid", "Zz", "e", "pi", "SUM", "IF", "T", "F",
+            "N", "XFE1", "XFD1048577", "A0", "AAAA1", "A1B", "A1.5", "A_1", "_x", "x_y", "x.y",
+            "Sheet1", "\u{e9}t\u{e9}", "\u{65e5}\u{672c}", "x\u{b2}",
+        ];
+        for name in quoted {
+            assert_eq!(format_sheet_qualifier(name), format!("'{name}'"), "{name}");
+        }
+        for name in plain {
+            assert_eq!(format_sheet_qualifier(name), name, "{name}");
+        }
+        assert_eq!(format_sheet_span_qualifier("R", "Y"), "'R:Y'");
+        assert_eq!(format_sheet_span_qualifier("Has Space", "O'Brien"), "'Has Space:O''Brien'");
+        assert_eq!(format_sheet_span_qualifier("Bb", "Zz"), "Bb:Zz");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn three_d_run_ends_renamed_and_removed_as_excel_writes_them() {
+        // Excel, cases ref3d-rename-ends and ref3d-delete-ends (dc-h97ny).
+        let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+        let mut names = Vec::new();
+        for name in ["Main", "Aa", "Bb", "Cc", "Dd", "Ee"] {
+            names.push((name, ids.issue().unwrap()));
+        }
+        let catalog = Ordered(names.clone());
+        let at = CellKey::new(names[0].1, 1, 1).unwrap();
+        let rename = |sheet: usize, new: &str| StructuralEdit::RenameSheet {
+            sheet: names[sheet].1,
+            name: new.to_owned(),
+        };
+        let f = "SUM(Bb:Dd!A1)";
+        assert_eq!(transform_formula(f, at, &rename(4, "Zz"), &catalog).as_deref(), Some("SUM(Bb:Zz!A1)"));
+        assert_eq!(transform_formula(f, at, &rename(2, "Yy"), &catalog).as_deref(), Some("SUM(Yy:Dd!A1)"));
+        assert_eq!(transform_formula(f, at, &rename(4, "Has Space"), &catalog).as_deref(), Some("SUM('Bb:Has Space'!A1)"));
+        assert_eq!(transform_formula(f, at, &rename(4, "R"), &catalog).as_deref(), Some("SUM('Bb:R'!A1)"));
+        let order: Vec<(SheetId, String)> = names.iter().map(|(n, id)| (*id, (*n).to_owned())).collect();
+        let remove = |sheet: usize| StructuralEdit::RemoveSheet { sheet: names[sheet].1, order: order.clone() };
+        assert_eq!(transform_formula(f, at, &remove(4), &catalog).as_deref(), Some("SUM(Bb:Cc!A1)"));
+        assert_eq!(transform_formula(f, at, &remove(2), &catalog).as_deref(), Some("SUM(Cc:Dd!A1)"));
+        assert_eq!(transform_formula("SUM(Bb:Cc!A1)", at, &remove(4), &catalog), None);
+        assert_eq!(transform_formula("SUM(Bb:Cc!A1)", at, &remove(2), &catalog).as_deref(), Some("SUM(Cc!A1)"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
