@@ -11,7 +11,8 @@ pub fn permut_kernel(n: f64, k: f64) -> Result<f64, WorksheetErrorCode> {
     use crate::ported::excel_numeric::excel_x87_mul;
     let n = trunc_nonnegative(n)?;
     let k = trunc_nonnegative(k)?;
-    if k > n {
+    // Excel 16.0.20625 (ww29 lx1, dc-j9k.636): n >= 2^31 - 1 is #NUM! for every k, as in COMBIN.
+    if k > n || n > crate::ported::combin::COMBIN_MAX_N {
         return Err(WorksheetErrorCode::Num);
     }
     let mut acc = 1.0f64;
@@ -35,6 +36,20 @@ mod tests {
             expected.to_bits(),
             "{actual} vs {expected}"
         );
+    }
+
+    /// Excel 16.0.20625 (ww29 lx1, dc-j9k.636): n >= 2147483647 is #NUM! whatever k; 2147483646 and 1e9 compute.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn permut_n_bound_matches_combin() {
+        for n in [2_147_483_647.0, 4_294_967_295.0, 1e10, 4503599627370496.0, 2.75e216, 1.26e242] {
+            for k in [0.0, 1.0, 2.0, 5.0] {
+                assert_eq!(permut_kernel(n, k), Err(WorksheetErrorCode::Num), "{n} {k}");
+            }
+        }
+        assert_eq!(permut_kernel(2_147_483_646.0, 0.0), Ok(1.0));
+        assert_eq!(permut_kernel(2_147_483_646.0, 1.0), Ok(2_147_483_646.0));
+        assert_eq!(permut_kernel(1e9, 1.0), Ok(1e9));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

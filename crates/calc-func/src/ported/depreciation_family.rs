@@ -297,9 +297,6 @@ fn switched_interval_depreciation(
     use crate::ported::excel_numeric::{
         excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
     };
-    if start_period == end_period {
-        return Ok(0.0);
-    }
     // Exact neighboring probes pin an inclusive absolute 2^-1026 boundary.
     // This is a VDB switch rule, not a general numeric comparison policy.
     let switch_exceeds = |straight: f64, declining: f64| {
@@ -391,6 +388,14 @@ fn switched_interval_depreciation(
         }
     };
     accumulate(start_period.floor(), false)?;
+    if start_period == end_period {
+        // Excel 20625 (dc-j9k.613) still forms available / remaining life for the empty
+        // interval: an exhausted book with no life left is 0 / 0.
+        if straight_line.is_none() && salvage == 0.0 && book == 0.0 && remaining_life == 0.0 {
+            return Err(WorksheetErrorCode::Div0);
+        }
+        return Ok(0.0);
+    }
     accumulate(end_period - start_period, true)
 }
 
@@ -492,6 +497,24 @@ mod tests {
 
     fn text(s: &str) -> CalcValue {
         CalcValue::text(ExcelText::from_utf16_code_units(s.encode_utf16().collect()))
+    }
+
+    /// Excel 16.0.20625 (dc-j9k.613, ww29 lx1): switched VDB with start == end divides 0/0 when the book
+    /// is exhausted (salvage 0, factor 2, start == end == life up to 2); other equal-period calls give 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn vdb_salvage_zero_equal_periods_divides() {
+        let vdb = |c: f64, s: f64, l: f64, a: f64, b: f64, f: f64, ns: bool| vdb_kernel(c, s, l, a, b, f, ns);
+        for (c, l) in [(0.5, 1.0), (1000.0, 1.0), (0.0, 1.0), (0.5, 2.0), (0.5, 1.5)] {
+            assert_eq!(vdb(c, 0.0, l, l, l, 2.0, false), Err(WorksheetErrorCode::Div0), "{c} {l}");
+        }
+        assert_eq!(vdb(0.5, 0.0, 1.0, 1.0, 1.0, 2.0, true), Ok(0.0));
+        assert_eq!(vdb(0.5, 0.0, 1.0, 1.0, 1.0, 0.5, false), Ok(0.0));
+        assert_eq!(vdb(1000.0, 100.0, 1.0, 1.0, 1.0, 2.0, false), Ok(0.0));
+        assert_eq!(vdb(0.5, 0.1, 1.0, 1.0, 1.0, 2.0, false), Ok(0.0));
+        assert_eq!(vdb(1000.0, 0.0, 10.0, 10.0, 10.0, 2.0, false), Ok(0.0));
+        assert_eq!(vdb(0.5, 0.0, 1.0, 0.5, 0.5, 2.0, false), Ok(0.0));
+        assert_eq!(vdb(1000.0, 100.0, 1.0, 1.0, 1.0, 2.0, false), Ok(0.0));
     }
 
     /// Excel 16.0.20625 (dc-j9k.527): VDB with life 0 is #DIV/0! only when start and end are both 0.
