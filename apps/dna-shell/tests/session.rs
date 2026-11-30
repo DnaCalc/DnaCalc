@@ -729,7 +729,7 @@ fn classic_name_manager_versions_and_undoes_defined_names() {
             panic!("the name inventory did not arrive");
         };
         answer.body.into_iter().find_map(|item| match item {
-            InventoryItem::Name { scope: NameScope::Workbook, name, formula, hidden: false }
+            InventoryItem::Name { scope: NameScope::Workbook, name, formula, hidden: false, .. }
                 if name == wanted => Some(formula),
             _ => None,
         })

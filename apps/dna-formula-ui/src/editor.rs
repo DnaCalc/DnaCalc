@@ -18,7 +18,7 @@ use calc_fml::reference::{
 };
 use calc_fml::syntax::parse_formula;
 use calc_func::value::{CellKey, SheetId, fold_workbook_name};
-use calc_skin::{TableInfo, grid::{Area, Key, Sheet}};
+use calc_skin::{InventoryItem, NameScope as DefinedNameScope, TableInfo, grid::{Area, Key, Sheet}};
 use std::collections::BTreeSet;
 
 struct DraftCatalog<'a> {
@@ -79,6 +79,7 @@ pub fn draft_grid_references(
     sheets: &[(Sheet, String)],
     tables: &[TableInfo],
     spills: &[Area],
+    pointed_name: Option<((usize, usize), Area)>,
 ) -> Vec<(TextSpan, Vec<Area>)> {
     let Some(at) = at.cell().filter(|_| text.trim_start().starts_with('=')) else {
         return Vec::new();
@@ -90,7 +91,7 @@ pub fn draft_grid_references(
         .filter(|token| token.kind() == TokenKind::Hash)
         .map(|token| token.span().start)
         .collect();
-    bind_references(&formula, ReferenceNotation::A1, anchor, &catalog)
+    let mut references: Vec<_> = bind_references(&formula, ReferenceNotation::A1, anchor, &catalog)
         .into_iter()
         .filter_map(|site| {
             let operand = site.binding.ok()?;
@@ -126,7 +127,45 @@ pub fn draft_grid_references(
             };
             (!areas.is_empty()).then_some((span, areas))
         })
-        .collect()
+        .collect();
+    if let Some(((start, end), area)) = pointed_name {
+        references.push((TextSpan::new(start, end - start), vec![area]));
+        references.sort_by_key(|(span, _)| span.start);
+    }
+    references
+}
+
+/// The stable defined name to insert for this exact range, using the draft's name scope.
+pub fn pointed_name_reference(
+    at: Key,
+    selected: Area,
+    entries: &[InventoryItem],
+    sheet_name: impl FnOnce(Sheet) -> Option<String>,
+) -> Option<String> {
+    let home = Sheet(at.0, at.1);
+    let target = Sheet(selected.0.0, selected.0.1);
+    let candidates = || entries.iter().filter_map(|entry| match entry {
+        InventoryItem::Name { scope, name, hidden: false, source: Some(area), .. }
+            if *area == selected => Some((scope, name)),
+        _ => None,
+    });
+    if let Some((_, name)) = candidates().find(|(scope, _)| **scope == DefinedNameScope::Sheet(home)) {
+        return Some(name.clone());
+    }
+    let shadowed = |name: &str| {
+        let sought = fold_workbook_name(name);
+        entries.iter().any(|entry| matches!(entry,
+            InventoryItem::Name { scope: DefinedNameScope::Sheet(sheet), name, .. }
+            if *sheet == home && fold_workbook_name(name) == sought))
+    };
+    if let Some((_, name)) = candidates().find(|(scope, name)| {
+        **scope == DefinedNameScope::Workbook && !shadowed(name)
+    }) {
+        return Some(name.clone());
+    }
+    let (_, name) = candidates().find(|(scope, _)| **scope == DefinedNameScope::Sheet(target))?;
+    let qualifier = calc_fml::reference::format_sheet_qualifier(&sheet_name(target)?);
+    Some(format!("{qualifier}!{name}"))
 }
 
 /// Spell a pointed rectangle only when a structured selector covers those exact cells.

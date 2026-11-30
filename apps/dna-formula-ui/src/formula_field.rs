@@ -28,7 +28,7 @@ use calc_fml::assist::{self, CallSite, HighlightRun, TokenRole};
 use calc_fml::parse_formula;
 use calc_fml::syntax::TextSpan;
 use calc_func::{FunctionCallTarget, help};
-use calc_skin::{address::column_letters, grid::Direction};
+use calc_skin::{address::column_letters, grid::{Area, Direction}};
 use leptos::prelude::*;
 use std::rc::Rc;
 use wasm_bindgen::{JsCast, JsValue};
@@ -256,6 +256,8 @@ pub enum PointedCellReference {
     Table(String),
     /// A dynamic array uses the address of its anchor and the current worksheet qualifier.
     Spill(String),
+    /// A defined name and the exact range the workbook resolved for it.
+    Name { spelling: String, area: Area },
 }
 
 type PickedCellRange = dyn Fn((u32, u32, u32, u32)) -> Option<PointedCellReference>;
@@ -275,16 +277,17 @@ struct PointConfig {
 }
 
 /// The reference point mode last wrote: where it is in the text, and the cells it spans.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Pointing {
     span: TextSpan,
     anchor: (u32, u32),
     cursor: (u32, u32),
     shape: PointShape,
+    named: Option<(String, Area)>,
 }
 
 impl Pointing {
-    fn bounds(self) -> (u32, u32, u32, u32) {
+    fn bounds(&self) -> (u32, u32, u32, u32) {
         (
             self.anchor.0.min(self.cursor.0),
             self.anchor.1.min(self.cursor.1),
@@ -1097,7 +1100,7 @@ impl FormulaAssist {
         }
     }
 
-    /// Let the worksheet owner recognize an exact table range or dynamic spill.
+    /// Let the worksheet owner recognize an exact table range, spill or defined name.
     pub fn set_pointing_cell_range(
         self,
         reference: impl Fn((u32, u32, u32, u32)) -> Option<PointedCellReference> + 'static,
@@ -1117,6 +1120,16 @@ impl FormulaAssist {
         let (start, end) = self.selection();
         self.pointing_at(&config, start, end).is_some()
             || expects_reference(&self.text.get_untracked(), start, end)
+    }
+
+    /// The name last pointed at, while its spelling is still present in the field.
+    pub fn pointed_name(self) -> Option<((usize, usize), Area)> {
+        let point = self.pointing().get()?;
+        let (spelling, area) = point.named?;
+        let span = point.span;
+        let text = self.text.get();
+        text.encode_utf16().skip(span.start).take(span.len)
+            .eq(spelling.encode_utf16()).then_some(((span.start, span.end()), area))
     }
 
     /// The cells (first row, first column, last row, last column) the pointed reference spans.
@@ -1210,7 +1223,8 @@ impl FormulaAssist {
             Some(point) => point,
             None if ready_to_pick && expects_reference(&text, start, end) => {
                 let origin = (config.origin)();
-                Pointing { anchor: origin, cursor: origin, span: TextSpan::new(start, end - start), shape: PointShape::Cells }
+                Pointing { anchor: origin, cursor: origin, span: TextSpan::new(start, end - start),
+                    shape: PointShape::Cells, named: None }
             }
             None => return None,
         };
@@ -1290,7 +1304,7 @@ impl FormulaAssist {
             }
             None => return false,
         };
-        self.point_to(&config, &text, Pointing { span, anchor, cursor: cell, shape }, prepend_comma);
+        self.point_to(&config, &text, Pointing { span, anchor, cursor: cell, shape, named: None }, prepend_comma);
         true
     }
 
@@ -1304,15 +1318,17 @@ impl FormulaAssist {
         let special = config.cell_range.as_ref()
             .filter(|_| point.shape == PointShape::Cells)
             .and_then(|reference| reference((top, left, bottom, right)));
-        let (reference, qualify) = match special {
-            Some(PointedCellReference::Table(text)) => (text, false),
-            Some(PointedCellReference::Spill(text)) => (text, true),
+        let (reference, qualify, named) = match special {
+            Some(PointedCellReference::Table(text)) => (text, false, None),
+            Some(PointedCellReference::Spill(text)) => (text, true, None),
+            Some(PointedCellReference::Name { spelling, area }) =>
+                (spelling.clone(), false, Some((spelling, area))),
             None => (match point.shape {
                 PointShape::Cells if point.anchor == point.cursor => address(top, left),
                 PointShape::Cells => format!("{}:{}", address(top, left), address(bottom, right)),
                 PointShape::Rows => format!("{top}:{bottom}"),
                 PointShape::Columns => format!("{}:{}", column_letters(left), column_letters(right)),
-            }, true),
+            }, true, None),
         };
         let span = point.span;
         let units: Vec<u16> = text.encode_utf16().collect();
@@ -1339,6 +1355,7 @@ impl FormulaAssist {
         self.place(String::from_utf16_lossy(&out), stop);
         self.pointing().set(Some(Pointing {
             span: TextSpan::new(reference_start, stop - reference_start),
+            named,
             ..point
         }));
     }

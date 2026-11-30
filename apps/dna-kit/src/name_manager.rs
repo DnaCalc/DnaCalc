@@ -237,6 +237,7 @@ impl NameManager {
                         name,
                         formula,
                         hidden: false,
+                        ..
                     } = item
                     else {
                         return None;

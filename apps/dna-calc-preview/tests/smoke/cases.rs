@@ -3531,6 +3531,45 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Point uses a defined name for its exact worksheet extent",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+            Action::Click("[data-cell=B4]"),
+            Action::Into("formula-bar", "4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "4")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}mn"),
+            Action::Wait(Check::Rendered("[data-dialog='name-manager'][data-dialog-ready='true']", true)),
+            Action::Into("name-manager-name", "RevenueBase"),
+            Action::Into("name-manager-formula", "=Sheet1!$B$2:$B$4"),
+            Action::Keys("name-manager-formula", "\u{e007}"),
+            Action::Wait(Check::TextContains("name-manager-list", "RevenueBase")),
+            Action::Keys("name-manager-name", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='name-manager']")),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Drag("[data-cell=B2]", "[data-cell=B3]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(B2:B3")),
+            Action::Drag("[data-cell=B2]", "[data-cell=B4]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(RevenueBase")),
+            Action::Wait(Check::Rendered("[data-cell=B4] .dna-formula-reference-bottom", true)),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Wait(Check::Js("pointing holds the two entries and name revision", "__dnaProbe().stamp.model === 3")),
+            Action::Keys("formula-bar", ")\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=F2]", "7"),
+            Check::Attr("[data-cell=F2]", "data-provenance", "calculated"),
+            Check::Js("the consuming formula is the fourth workbook edit", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
         name: "Classic Point mode inserts a cell or a dragged range without moving the edit cell",
         actions: &[
             Action::Click("[data-cell=A1]"),
@@ -7774,7 +7813,8 @@ const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
 const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
 const POINT_APPEND: usize = ENTER_SELECTION - 1;
 const POINT_MOUSE: usize = POINT_APPEND - 1;
-const POINT_SPILL: usize = POINT_MOUSE - 1;
+const POINT_DEFINED_NAME: usize = POINT_MOUSE - 1;
+const POINT_SPILL: usize = POINT_DEFINED_NAME - 1;
 const POINT_STRUCTURED_CURRENT_ROW: usize = POINT_SPILL - 1;
 const POINT_STRUCTURED: usize = POINT_STRUCTURED_CURRENT_ROW - 1;
 const REFERENCE_ANCHORS: usize = POINT_STRUCTURED - 1;
@@ -8489,6 +8529,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-spill",
         start: POINT_SPILL,
+        end: POINT_DEFINED_NAME,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-defined-name",
+        start: POINT_DEFINED_NAME,
         end: POINT_MOUSE,
         core: 1,
         setup: &[],

@@ -92,13 +92,23 @@ pub(crate) fn inventory(
             }
         }
     }
-    if wanted(InventoryKind::Names) {
-        for name in definitions.name_table().definitions() {
+    let show_ranges = wanted(InventoryKind::NamedRanges);
+    if wanted(InventoryKind::Names) || show_ranges {
+        let names = definitions.name_table();
+        for name in names.definitions() {
+            let source = if show_ranges && !name.hidden {
+                names.lookup(name.scope, &name.name)
+                    .and_then(|node| host.stable_name_source(node.id()))
+                    .and_then(|(area, spill)| (!spill).then(|| Area::of(area)))
+            } else {
+                None
+            };
             add(InventoryItem::Name {
                 scope: name_scope(name.scope),
                 name: name.name.clone(),
                 formula: calc_formula_kernel::display::formula(&format!("={}", name.formula)),
                 hidden: name.hidden,
+                source,
             })?;
         }
     }

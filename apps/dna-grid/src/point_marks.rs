@@ -125,6 +125,7 @@ pub(super) fn draft_marks(
     caret: usize,
     tables: &[TableInfo],
     spills: &[Area],
+    pointed_name: Option<((usize, usize), Area)>,
 ) -> Vec<Mark> {
     let Some(draft) = session.edit() else {
         return Vec::new();
@@ -138,7 +139,7 @@ pub(super) fn draft_marks(
         .flat_map(|book| book.sheets)
         .map(|sheet| (sheet.sheet, sheet.name))
         .collect();
-    let references = draft_grid_references(&draft.text, draft.at, &sheets, tables, spills);
+    let references = draft_grid_references(&draft.text, draft.at, &sheets, tables, spills, pointed_name);
     let current = references
         .iter()
         .position(|(span, _)| (span.start..=span.end()).contains(&caret));

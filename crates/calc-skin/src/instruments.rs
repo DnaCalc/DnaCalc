@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub enum InventoryKind {
     Sheets,
     Names,
+    /// Defined names with their stable worksheet ranges when available.
+    NamedRanges,
     Tables,
     Charts,
     Shapes,
@@ -88,6 +90,9 @@ pub enum InventoryItem {
         name: String,
         formula: String,
         hidden: bool,
+        /// Fixed worksheet area, when requested through NamedRanges.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<Area>,
     },
     Table(TableInfo),
     Chart {

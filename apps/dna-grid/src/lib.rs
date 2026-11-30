@@ -1319,21 +1319,34 @@ pub fn picker(session: Session) -> impl IntoView {
     worksheet(session, false, || false)
 }
 
-fn table_inventory(session: Session) -> Memo<Vec<TableInfo>> {
+#[derive(Default, PartialEq)]
+struct PointInventory {
+    tables: Vec<TableInfo>,
+    names: Vec<InventoryItem>,
+}
+
+fn point_inventory(session: Session) -> Memo<PointInventory> {
     let watch = session.following::<query::Inventory>();
     Memo::new(move |_| {
-        let query = session.stamp().map(|_| query::Inventory { kinds: vec![InventoryKind::Tables] });
-        let Live::Ready(answer) = watch.at(query) else { return Vec::new() };
-        answer.body.into_iter().filter_map(|item| match item {
-            InventoryItem::Table(table) => Some(table),
-            _ => None,
-        }).collect()
+        let query = session.stamp().map(|_| query::Inventory {
+            kinds: vec![InventoryKind::Tables, InventoryKind::NamedRanges],
+        });
+        let Live::Ready(answer) = watch.at(query) else { return PointInventory::default() };
+        let mut inventory = PointInventory::default();
+        for item in answer.body {
+            match item {
+                InventoryItem::Table(table) => inventory.tables.push(table),
+                name @ InventoryItem::Name { .. } => inventory.names.push(name),
+                _ => {}
+            }
+        }
+        inventory
     })
 }
 
 #[derive(Clone, Copy)]
 struct PointReferences {
-    tables: Memo<Vec<TableInfo>>,
+    inventory: Memo<PointInventory>,
     spills: Memo<Vec<Area>>,
 }
 
@@ -1366,9 +1379,20 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, references
         if references.spills.with_untracked(|spills| spills.contains(&area)) {
             return Some(PointedCellReference::Spill(format!("{}#", address::address(top, left))));
         }
-        use_table_names.enabled().then(|| references.tables.with_untracked(|tables| {
-            dna_formula_ui::editor::pointed_table_reference(at, area, tables)
-        })).flatten().map(PointedCellReference::Table)
+        references.inventory.with_untracked(|inventory| {
+            if use_table_names.enabled()
+                && let Some(table) = dna_formula_ui::editor::pointed_table_reference(at, area, &inventory.tables)
+            {
+                return Some(PointedCellReference::Table(table));
+            }
+            let spelling = dna_formula_ui::editor::pointed_name_reference(
+                at, area, &inventory.names, |sheet| {
+                    session.summary()?.sheets.into_iter()
+                        .find(|entry| entry.sheet == sheet).map(|entry| entry.name)
+                },
+            )?;
+            Some(PointedCellReference::Name { spelling, area })
+        })
     });
 }
 
@@ -1819,7 +1843,7 @@ fn worksheet(
     let mounted_editor = RwSignal::<Option<FormulaAssist>, LocalStorage>::new_local(None);
     let point_viewport = StoredValue::new_local(None);
     let point_references = editable.then(|| PointReferences {
-        tables: table_inventory(session),
+        inventory: point_inventory(session),
         spills: Memo::new(move |_| worksheet_window.with(|view| {
             view.iter().flat_map(|view| &view.window.cells).filter_map(|cell| match cell.spill {
                 Some(SpillExtent::Filled(area)) => Some(area),
@@ -1835,7 +1859,8 @@ fn worksheet(
         let (Some(bridge), Some(references)) = (bridge, point_references) else {
             return Vec::new();
         };
-        let caret = mounted_editor.get().map_or_else(|| {
+        let mounted = mounted_editor.get();
+        let caret = mounted.map_or_else(|| {
             let at = bridge.caret();
             if let Some(bar) = point_fields.bar {
                 // A point command can move the field before the browser's select event.
@@ -1845,8 +1870,9 @@ fn worksheet(
                 at
             }
         }, |editor| editor.caret.get());
-        references.tables.with(|tables| references.spills.with(|spills| {
-            point_marks::draft_marks(session, caret, tables, spills)
+        let name = mounted.or(point_fields.bar).and_then(FormulaAssist::pointed_name);
+        references.inventory.with(|inventory| references.spills.with(|spills| {
+            point_marks::draft_marks(session, caret, &inventory.tables, spills, name)
         }))
     });
     if let Some(bridge) = bridge {
