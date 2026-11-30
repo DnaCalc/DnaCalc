@@ -459,6 +459,16 @@
     color: var(--dna-ink-1);
 }
 .dna-worksheet-menu button { text-align: start; padding: 0.3rem 0.55rem; }
+.dna-column-entry-list {
+    grid-auto-rows: min-content;
+    max-block-size: min(16rem, 100vh);
+    max-inline-size: min(22rem, 100vw);
+    overflow: auto;
+}
+.dna-column-entry-list button[aria-selected="true"] {
+    background: var(--dna-ink-1);
+    color: var(--dna-paper);
+}
 
 .dna-sheet td:has(> .dna-inline-editor) { overflow: visible; z-index: 3; }
 .dna-sheet td:has(> .dna-inline-editor):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }

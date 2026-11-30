@@ -1,6 +1,6 @@
 //! A pointer drag from the corner of one worksheet selection.
 
-use super::worksheet_menu::{self, focus_item};
+use super::worksheet_menu::{self, focus_grid, focus_item};
 use calc_skin::{DeleteShift, FillHandleChoice, InsertShift, ModelChange, Stamp, grid::{Area, Key, Sheet}};
 use dna_kit::{InputMode, Invocation, Seam, Session, ViewCommand, commands::CommandId};
 use leptos::{
@@ -192,12 +192,6 @@ fn cancel(session: Session, event: PointerEvent) {
     let state = session.local::<FillDrag>().0;
     if state.get_untracked().is_some_and(|drag| drag.pointer == event.pointer_id()) {
         state.set(None);
-    }
-}
-
-pub(super) fn focus_grid(session: Session) {
-    if let Some(grid) = session.local::<super::autofit::GridElement>().0.try_get_untracked().flatten() {
-        let _ = grid.focus();
     }
 }
 

@@ -91,6 +91,11 @@ query!(
     DataEdgeFrom { at: Key, direction: Direction } => Key,
     |q: &DataEdgeFrom| WorkbookQuery::DataEdge { at: q.at, direction: q.direction });
 query!(
+    /// Adjacent column text, or the current cell's validation choices when requested.
+    ColumnEntries { at: Key, use_validation: bool } => ColumnEntryChoices,
+    |q: &ColumnEntries| WorkbookQuery::ColumnEntries { at: q.at, use_validation: q.use_validation });
+
+query!(
     /// Certain signals of worksheet inputs, including workbook validation and protection.
     InputCandidates { scope: SourceRef } => Vec<crate::InputCandidate>,
     |q: &InputCandidates| WorkbookQuery::InputCandidates { scope: q.scope.clone() }
@@ -451,6 +456,12 @@ pub struct InputChoice {
     pub label: String,
     /// Excel entry text for this choice, including a text prefix when needed.
     pub entry: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnEntryChoices {
+    pub validation: bool,
+    pub entries: Vec<crate::RawValue>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

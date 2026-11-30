@@ -234,6 +234,7 @@ pub enum WorkbookQuery {
         at: Key,
     },
     DataEdge { at: Key, direction: crate::grid::Direction },
+    ColumnEntries { at: Key, use_validation: bool },
     InputCandidates {
         scope: SourceRef,
     },
