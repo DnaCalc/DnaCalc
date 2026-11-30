@@ -132,8 +132,9 @@ fn weekend(site: &Site<'_>, a: &[CalcValue], index: usize, workday: bool) -> Ste
     }
 }
 
-/// The holidays a list gives, as 1900 serials: each number it holds (text, logicals and blank
-/// cells in a reference or an array are skipped; a direct value is read as a number).
+/// The holidays a list gives, as 1900 serials: each number it holds (blank cells in a reference or an
+/// array are skipped; text, including "", and logicals there are #VALUE!, Excel 16.0.20625, dc-2ay90; a
+/// direct value is read as a number).
 fn holidays(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -151,6 +152,7 @@ fn holidays(
             match value.core_ref() {
                 CoreRef::Number(n) => n,
                 CoreRef::Error(code) => return fail(code),
+                CoreRef::Text(_) | CoreRef::Logical(_) => return fail(W::Value),
                 CoreRef::Array(_) | CoreRef::Reference(_) => {
                     return Err(site.not_modelled(Some(index)));
                 }
