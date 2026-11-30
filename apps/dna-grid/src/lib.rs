@@ -813,6 +813,22 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         .when("!mode:key-tips && !mode:object")
         .in_editor()
     };
+    let select_related = |id, label, chords: &[&'static str], kind| {
+        ViewCommand::new(view, id, label, chords, move |invocation| {
+            let (active, areas) = if invocation.args.is_null() {
+                let active = session.active().ok_or("No worksheet cell is selected.")?;
+                (active, selected_areas(session))
+            } else {
+                let at = serde_json::from_value(invocation.args.clone())
+                    .map_err(|_| "Choose a worksheet cell.")?;
+                (at, vec![Area(at, at)])
+            };
+            session.local::<AddSelection>().0.set(None);
+            session.select_special(query::SpecialCellsOf { areas, active, kind });
+            Ok(())
+        })
+        .when("mode:ready")
+    };
     let fill = |id, label, chords: &[&'static str], direction| {
         ViewCommand::new(view, id, label, chords, move |_| {
             let batch = range_batch(session, label, "Select one worksheet range to fill.",
@@ -1292,15 +1308,22 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready"),
-        ViewCommand::new(view, "grid.select-direct-precedents", "Select Direct Precedents", &[], move |invocation| {
-            let at = if invocation.args.is_null() {
-                session.active().ok_or("No cell is selected.")?
-            } else {
-                serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a worksheet cell.")?
-            };
-            edit_cell::select_precedents(session, at)
-        })
-        .when("mode:ready"),
+        select_related(
+            "grid.select-direct-precedents", "Select Direct Precedents", &["Ctrl+["],
+            calc_skin::SpecialCells::Precedents { all_levels: false },
+        ),
+        select_related(
+            "grid.select-direct-dependents", "Select Direct Dependents", &["Ctrl+]"],
+            calc_skin::SpecialCells::Dependents { all_levels: false },
+        ),
+        select_related(
+            "grid.select-all-precedents", "Select All Precedents", &["Ctrl+Shift+{", "Ctrl+Shift+["],
+            calc_skin::SpecialCells::Precedents { all_levels: true },
+        ),
+        select_related(
+            "grid.select-all-dependents", "Select All Dependents", &["Ctrl+Shift+}", "Ctrl+Shift+]"],
+            calc_skin::SpecialCells::Dependents { all_levels: true },
+        ),
         ViewCommand::new(view, "grid.copy-formula-above", "Copy the formula from above", &["Ctrl+'"], move |_| {
             copy_from_above(session, false)
         })

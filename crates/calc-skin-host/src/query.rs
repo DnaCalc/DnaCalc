@@ -1267,9 +1267,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             query::FindIn::encode(&crate::find::find(state, scope, options)?)?
         }
         WorkbookQuery::SpecialCells { areas, active, kind } => {
-            query::SpecialCellsOf::encode(&crate::special_cells::find(state, areas, *active, *kind, budget, |cells| {
-                meter.work(cells, 0, 0)
-            })?)?
+            query::SpecialCellsOf::encode(&crate::special_cells::find(state, areas, *active, *kind, budget, &mut meter)?)?
         }
         WorkbookQuery::FormatSample { at, number_format } => {
             query::FormatSampleFor::encode(&crate::cell_format::sample(state, *at, number_format, budget)?)?

@@ -3586,11 +3586,23 @@ fn go_to_special_finds_cells_by_kind_in_the_selection_or_on_the_sheet() {
         areas: vec![area((6, 4), (6, 4))],
         active: key(6, 4),
     });
+    let formula = area((3, 2), (3, 2));
+    assert_eq!(
+        find(formula, key(3, 2), SpecialCells::Precedents { all_levels: false }).unwrap(),
+        SpecialCellsFound { areas: vec![cell], active: key(2, 2) }
+    );
+    assert_eq!(
+        find(cell, key(2, 2), SpecialCells::Dependents { all_levels: true }).unwrap(),
+        SpecialCellsFound { areas: vec![formula], active: key(3, 2) }
+    );
     // Excel's alert when nothing is of the kind.
-    for kind in [SpecialCells::Notes, SpecialCells::CurrentArray, SpecialCells::DataValidation { same: false }] {
+    for kind in [
+        SpecialCells::Notes, SpecialCells::CurrentArray, SpecialCells::DataValidation { same: false },
+        SpecialCells::Precedents { all_levels: false },
+    ] {
         assert_eq!(find(cell, key(2, 2), kind), Err(Refusal::Excel { reason: "No cells were found.".into() }), "{kind:?}");
     }
-    for kind in [SpecialCells::Objects, SpecialCells::RowDifferences, SpecialCells::Precedents { all_levels: false }] {
+    for kind in [SpecialCells::Objects, SpecialCells::RowDifferences] {
         assert!(matches!(find(cell, key(2, 2), kind), Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"), "{kind:?}");
     }
 

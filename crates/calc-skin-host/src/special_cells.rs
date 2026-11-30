@@ -1,9 +1,9 @@
 //! Go To Special: the cells of a selection, or of the sheet, that are of one kind.
 //!
-//! As in Excel, a selection of one cell searches the sheet's used range and any other selection
-//! searches itself. The answer is areas to select; nothing is changed.
+//! A cell-kind search uses the sheet's used range when one cell is selected. A dependency
+//! search starts at the selected cells. The answer is the areas to select.
 
-use crate::{State, cell, grid_area, invalid, unavailable};
+use crate::{State, cell, grid_area, invalid, query::QueryWork, unavailable};
 use calc_doc_model::CellInput;
 use calc_host::value::{CellKey, CoreValue, GridArea};
 use calc_host::{Axis, ProjectedValue};
@@ -99,14 +99,96 @@ fn visible_bands(
     Ok(bands)
 }
 
+fn related_areas(
+    state: &State,
+    selected: &[GridArea],
+    at: CellKey,
+    direction: DependencyDirection,
+    all_levels: bool,
+    meter: &mut QueryWork,
+) -> Result<Vec<GridArea>, Refusal> {
+    let host = state.session.host();
+    let scope = SourceRef::Cells {
+        sheet: Sheet::of(at.sheet()),
+        areas: match direction {
+            DependencyDirection::Precedents => selected.iter().copied().map(Area::of).collect(),
+            DependencyDirection::Dependents => vec![Area::of(GridArea::cell(at))],
+        },
+    };
+    let graph = crate::dependencies::deps(
+        state,
+        &scope,
+        direction,
+        if all_levels { u16::MAX } else { 1 },
+        DependencyGrouping::Reference,
+        meter,
+    )?;
+    if !graph.unbound.is_empty() {
+        return Err(unavailable(OWNER, "Dependency selection requires bound formulas"));
+    }
+    let visible = |area: GridArea| {
+        host.model().sheet_by_id(area.sheet()).is_some_and(|sheet| {
+            sheet.kind() == calc_doc_model::SheetKind::Worksheet
+                && sheet.visibility() == calc_doc_model::SheetVisibility::Visible
+        })
+    };
+    let mut related = Vec::new();
+    for edge in graph.edges {
+        match &graph.nodes[edge.to] {
+            DependencyTarget::Source(SourceRef::Cells { areas, .. })
+                if edge.kind != DependencyKind::Member
+                    || matches!(&graph.nodes[edge.from], DependencyTarget::SheetSpan { .. }) =>
+            {
+                for area in areas {
+                    let area = grid_area(*area)?;
+                    if visible(area) {
+                        related.push(area);
+                    }
+                }
+            }
+            DependencyTarget::SheetSpan { area, .. } if !all_levels => {
+                let area = grid_area(*area)?;
+                if visible(area) {
+                    related.push(area);
+                }
+            }
+            _ => {}
+        }
+    }
+    let sheet = related.iter().find(|area| area.sheet() == at.sheet()).or_else(|| related.first())
+        .ok_or_else(none)?.sheet();
+    related.retain(|area| area.sheet() == sheet);
+    if related.iter().all(|area| area.cell_count() == 1) {
+        let cells = related.iter().map(|area| (area.first().row(), area.first().column())).collect();
+        return Ok(rectangles(sheet, &cells));
+    }
+    let mut result: Vec<GridArea> = Vec::new();
+    for area in related {
+        let mut added = vec![area];
+        for prior in &result {
+            meter.work(0, 0, added.len() as u64)?;
+            added = added.into_iter().flat_map(|area| area.subtract(*prior)).collect();
+            if added.is_empty() {
+                break;
+            }
+        }
+        result.extend(added);
+        if result.len() > MOST_AREAS {
+            return Err(Refusal::Excel { reason: "The selection is too large.".into() });
+        }
+    }
+    Ok(result)
+}
+
 pub(crate) fn find(
     state: &State,
     selected: &[Area],
     active: Key,
     kind: SpecialCells,
     budget: Budget,
-    mut work: impl FnMut(u64) -> Result<(), Refusal>,
+    meter: &mut QueryWork,
 ) -> Result<SpecialCellsFound, Refusal> {
+    let mut work = |cells| meter.work(cells, 0, 0);
     let host = state.session.host();
     let at = cell(active)?;
     let sheet = crate::query::checked_sheet(host, Sheet::of(at.sheet()))?;
@@ -333,7 +415,11 @@ pub(crate) fn find(
         SpecialCells::Objects => Err(unavailable(OWNER, "Go To Special: Objects")),
         SpecialCells::RowDifferences => Err(unavailable(OWNER, "Go To Special: Row differences")),
         SpecialCells::ColumnDifferences => Err(unavailable(OWNER, "Go To Special: Column differences")),
-        SpecialCells::Precedents { .. } => Err(unavailable(OWNER, "Go To Special: Precedents")),
-        SpecialCells::Dependents { .. } => Err(unavailable(OWNER, "Go To Special: Dependents")),
+        SpecialCells::Precedents { all_levels } => found(related_areas(
+            state, &selected, at, DependencyDirection::Precedents, all_levels, meter,
+        )?),
+        SpecialCells::Dependents { all_levels } => found(related_areas(
+            state, &selected, at, DependencyDirection::Dependents, all_levels, meter,
+        )?),
     }
 }

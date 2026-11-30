@@ -727,8 +727,9 @@ impl Session {
             return;
         };
         let view = self.view();
+        let mode = self.mode();
         self.ask_once(request, move |answer| {
-            if self.view() != view
+            if self.view() != view || self.mode() != mode
                 || !self.selection().is_some_and(|current| {
                     current.target == selection.target && current.active == selection.active
                 })
@@ -737,12 +738,15 @@ impl Session {
                 return;
             }
             match answer {
-                Ok(found) => {
+                Ok(found) if found.stamp.workbook == stamp.workbook && found.stamp.model == stamp.model => {
                     let active = found.body.active;
                     selection.target = SourceRef::Cells { sheet: Sheet(active.0, active.1), areas: found.body.areas };
                     selection.active = Some(active);
+                    selection.grouped.clear();
+                    selection.item = None;
                     self.select(selection);
                 }
+                Ok(_) => {}
                 Err(reason) => self.refuse(reason),
             }
         });
