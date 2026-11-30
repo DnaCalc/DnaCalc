@@ -64,7 +64,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
-fn excel_serial_from_ymd_unbounded_1900(year: i64, month: i64, day: i64) -> i64 {
+pub(crate) fn excel_serial_from_ymd_unbounded_1900(year: i64, month: i64, day: i64) -> i64 {
     if year == 1900 && month == 2 && day == 29 {
         return 60;
     }

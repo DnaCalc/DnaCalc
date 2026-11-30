@@ -347,11 +347,16 @@ pub fn nper(
     let numerator = excel_x87_sub(tf_pmt, excel_x87_mul(future_value, periodic_rate));
     let denominator = excel_x87_add(tf_pmt, excel_x87_mul(present_value, periodic_rate));
     let ratio = excel_x87_div(numerator, denominator);
+    let base = excel_x87_add(1.0, periodic_rate);
+    // Excel 16.0.20625 (fc5, dc-j9k.663): 1 + rate rounding to 1 is #DIV/0! before the ratio's sign
+    // is looked at (6 of 40 probed rows were #NUM! here).
+    if base == 1.0 {
+        return Err(FinancialError::Div0);
+    }
     // Live Excel (dc-j9k.234): a ratio at or below the smallest normal double is #NUM! as well.
     if ratio <= f64::MIN_POSITIVE || !ratio.is_finite() {
         return Err(FinancialError::Num);
     }
-    let base = excel_x87_add(1.0, periodic_rate);
     if base <= 0.0 {
         return Err(FinancialError::Num);
     }
