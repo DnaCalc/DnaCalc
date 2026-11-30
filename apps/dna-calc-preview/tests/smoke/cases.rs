@@ -8485,14 +8485,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic Find lists text from a workbook note",
         actions: &[
-            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/dc_5sr/features.xlsx"),
-            Action::Wait(Check::Text("[class~='dna-book-title']", "features.xlsx")),
+            Action::WriteCast("ClassicNotes"),
+            Action::UploadDownloadTo("ClassicNotes.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicNotes.xlsx")),
             Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Js("the workbook is open", "(window.findNotesStamp = __dnaProbe().stamp) !== null")),
             Action::Keys("grid", "\u{e009}f\u{e000}"),
             Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
             Action::Choose("[data-field='find.look-in']", "notes"),
-            Action::Into("[data-field='find.what']", "a comm?nt"),
+            Action::Into("[data-field='find.what']", "forec?st approved"),
             Action::Click("[data-field='find.all']"),
             Action::Wait(Check::Text("dialog-message", "1 cell(s) found")),
             Action::Click("[data-dnacalc='find-result']"),

@@ -38,9 +38,10 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 12] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 13] = [
     ("Budget", budget),
     ("ClassicTable", classic_table),
+    ("ClassicNotes", classic_notes),
     ("Sales", sales),
     ("SalesNotebook", sales_notebook),
     ("SalesBlocked", sales_blocked),
@@ -177,6 +178,38 @@ impl Fixture {
 
 fn excel_text(text: &str) -> ExcelText {
     ExcelText::from_utf16_code_units(text.encode_utf16().collect())
+}
+
+fn classic_notes() -> BuildResult {
+    use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
+
+    let mut w = Fixture::new(&["Data"])?;
+    w.text(0, 1, 1, "Quarter plan");
+    w.text(0, 2, 2, "Totals");
+    let (bytes, formulas) = w.finish()?;
+    let mut book = calc_host::HostSession::open(
+        Arc::new(calc_host::MemorySource::new(bytes)),
+        &calc_host::OpenPolicy::default(),
+        calc_host::HostOptions::default(),
+    )?;
+    let at = CellKey::new(book.host().sheets()[0].id(), 1, 1)?;
+    let outcome = book.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
+        at,
+        revision: book.host().revision().get(),
+        action: ReviewAction::Create {
+            parent: None,
+            threaded: false,
+            author: "Analyst".into(),
+            text: "Forecast approved".into(),
+            timestamp: String::new(),
+        },
+    }));
+    if !outcome.accepted() {
+        return Err(format!("Could not add the Classic note: {outcome:?}").into());
+    }
+    let mut bytes = Vec::new();
+    book.save(&calc_host::SavePolicy::default(), &mut bytes)?;
+    Ok((bytes, formulas))
 }
 
 fn classic_table() -> BuildResult {
