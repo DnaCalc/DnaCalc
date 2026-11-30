@@ -8164,10 +8164,45 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("one Undo clears the list", "__dnaProbe().stamp.model === 3"),
         ],
     },
+    Case {
+        name: "Classic Ctrl+Shift+F3 stages names from the top row and applies the named range once",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B1]", true)),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "Revenue"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "Revenue")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "4")),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "5")),
+            Action::Drag("[data-cell=B1]", "[data-cell=B3]"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e009}\u{e008}\u{e033}\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='create-names'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
+            Action::Wait(Check::Js("preview held the name definition out of the workbook", "__dnaProbe().stamp.model === 3")),
+            Action::Click("[data-command='edit.apply-review']"),
+            Action::Wait(Check::Js("Apply creates the name in one edit", "__dnaProbe().stamp.model === 4")),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM(Revenue)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=F2]", "9"),
+            Check::Attr("[data-cell=F2]", "data-provenance", "calculated"),
+            Check::Js("the formula is the next workbook edit", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 30;
+const DIALOG_CASES: usize = 31;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -9984,6 +10019,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-paste-name-list",
         start: DIALOGS + 29,
+        end: DIALOGS + 30,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-create-names",
+        start: DIALOGS + 30,
         end: PREVIEW_CASES.len(),
         core: 1,
         setup: &[],

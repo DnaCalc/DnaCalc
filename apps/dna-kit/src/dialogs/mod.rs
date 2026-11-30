@@ -2,6 +2,7 @@
 
 pub mod axis_size;
 pub mod conditional_formatting;
+mod create_names;
 pub mod data_validation;
 pub mod fill_series;
 pub mod find_replace;
@@ -26,6 +27,7 @@ pub const FAMILIES: &[&Family] = &[
     &go_to::FAMILY,
     &go_to::SPECIAL_FAMILY,
     &paste_name::FAMILY,
+    &create_names::FAMILY,
     &find_replace::FIND_FAMILY,
     &find_replace::REPLACE_FAMILY,
     &page_setup::FAMILY,

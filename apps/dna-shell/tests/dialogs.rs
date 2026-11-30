@@ -938,3 +938,150 @@ fn paste_name_list_authors_names_and_refers_to_text_in_one_edit() {
         assert!(page.shown(at).is_empty());
     }
 }
+
+/// Native-only: exercises the Classic dialog, review, and authored worksheet name table.
+#[test]
+fn create_names_from_the_top_row_reviews_one_batch_and_undoes_both_names() {
+    use calc_skin::{InventoryItem, InventoryKind, ModelPropertyDiff, NameScope};
+    use dna_kit::{Live, Seam};
+
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 2, "Revenue");
+    enter(&page, 1, 3, "Units");
+    let selected = select(&page, (1, 2), (3, 3));
+    let base = session.stamp().unwrap().model;
+    let inventory = session.watch(query::Inventory {
+        kinds: vec![InventoryKind::Names],
+    });
+    page.settle();
+    let names = || {
+        let Live::Ready(answer) = session.read(inventory) else {
+            panic!("the names arrived")
+        };
+        answer
+            .body
+            .into_iter()
+            .filter_map(|item| match item {
+                InventoryItem::Name {
+                    name,
+                    formula,
+                    scope: NameScope::Workbook,
+                    hidden: false,
+                    ..
+                } if ["Revenue", "Units"].contains(&name.as_str()) => Some((name, formula)),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    assert!(names().is_empty());
+    assert!(page.press("Ctrl+Shift+F3", Focus::Stage));
+    assert_eq!(dialog::open(session), Some("create-names"));
+    dialog::poll(session);
+    assert!(dialog::is_ready(session));
+    assert_eq!(
+        dialog::state(session).unwrap().flag("create-names.top"),
+        Some(true)
+    );
+    assert_eq!(
+        dialog::key(session, &key("Enter", false, false), DialogFocus::Frame),
+        KeyAction::Accept
+    );
+    page.settle();
+    let Seam::Review(preview) = session.seam() else {
+        panic!("review the proposed names")
+    };
+    assert!(preview.writes.is_empty());
+    let proposed: std::collections::BTreeMap<_, _> = preview
+        .properties
+        .into_iter()
+        .map(|diff| match diff {
+            ModelPropertyDiff::DefinedName {
+                scope: NameScope::Workbook,
+                before: None,
+                after: Some(name),
+            } => (name.name, name.formula),
+            property => panic!("unexpected property {property:?}"),
+        })
+        .collect();
+    assert_eq!(proposed.len(), 2);
+    assert_eq!(session.stamp().unwrap().model, base);
+    assert!(names().is_empty());
+    session.apply_review();
+    page.settle();
+    let authored = names();
+    assert_eq!(authored, proposed);
+    assert_eq!(
+        authored.get("Revenue").map(String::as_str),
+        Some("=Sheet1!$B$2:$B$3")
+    );
+    assert_eq!(
+        authored.get("Units").map(String::as_str),
+        Some("=Sheet1!$C$2:$C$3")
+    );
+    assert_eq!(session.active(), Some(selected.0));
+    assert_eq!(session.stamp().unwrap().model.0, base.0 + 1);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert!(names().is_empty());
+    assert_eq!(session.stamp().unwrap().model.0, base.0 + 2);
+}
+
+/// Native-only: previews worksheet names from all four sides through the shell's workbook port.
+#[test]
+fn create_names_excludes_all_header_bands_and_cancel_preserves_the_sheet() {
+    use calc_skin::{ModelPropertyDiff, NameScope};
+    use dna_kit::Seam;
+
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "UnusedCorner");
+    enter(&page, 2, 3, "Units");
+    enter(&page, 3, 2, "RowNorth");
+    enter(&page, 4, 5, "RowSouth");
+    enter(&page, 5, 4, "Budget");
+    let selected = select(&page, (2, 2), (5, 5));
+    let base = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+Shift+F3", Focus::Stage));
+    dialog::poll(session);
+    for id in [
+        "create-names.top",
+        "create-names.left",
+        "create-names.bottom",
+        "create-names.right",
+    ] {
+        set(&page, id, Value::Flag(Some(true)));
+    }
+    dialog::accept(session).unwrap();
+    page.settle();
+    let Seam::Review(preview) = session.seam() else {
+        panic!("review the proposed names")
+    };
+    let proposed = preview
+        .properties
+        .into_iter()
+        .map(|diff| match diff {
+            ModelPropertyDiff::DefinedName {
+                scope: NameScope::Workbook,
+                before: None,
+                after: Some(name),
+            } => (name.name, name.formula),
+            property => panic!("unexpected property {property:?}"),
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(
+        proposed,
+        [
+            ("Budget".into(), "=Sheet1!$D$3:$D$4".into()),
+            ("RowNorth".into(), "=Sheet1!$C$3:$D$3".into()),
+            ("RowSouth".into(), "=Sheet1!$C$4:$D$4".into()),
+            ("Units".into(), "=Sheet1!$C$3:$C$4".into()),
+        ]
+        .into_iter()
+        .collect()
+    );
+    session.cancel();
+    page.settle();
+    assert!(matches!(session.seam(), Seam::Idle));
+    assert_eq!(session.stamp().unwrap().model, base);
+    assert_eq!(session.active(), Some(selected.0));
+}
