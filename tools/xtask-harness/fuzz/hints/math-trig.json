@@ -3885,7 +3885,7 @@
             3,
             5,
             10,
-            4096
+            256
           ],
           "ranges": [
             [
@@ -3908,7 +3908,8 @@
         }
       ],
       "relations": [
-        "dimension >= 1"
+        "dimension >= 1",
+        "dimension <= 256"
       ],
       "regimes": [
         {
@@ -3922,14 +3923,9 @@
           "when": "dimension < 1",
           "excel": "#VALUE!",
           "source": "crates/calc-func/src/catalogue/math.rs:270"
-        },
-        {
-          "when": "dimension > 1048576",
-          "excel": "#VALUE!",
-          "source": "crates/calc-func/src/catalogue/math.rs:270"
         }
       ],
-      "notes": "Truncates dimension toward zero; > 4096 not modelled (>16M cells)."
+      "notes": "Truncates dimension toward zero. The sweep sends no dimension above 256 (65536 cells): 4096 and the 1048576 error boundary missed the 5 s Excel deadline on the isolation worker (dc-v1xmp; no ww30 size record yet, so the cap is conservative). Larger sizes are not modelled."
     },
     "ABS": {
       "args": [

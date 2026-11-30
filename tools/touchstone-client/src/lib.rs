@@ -282,13 +282,59 @@ fn take_frames(buffer: &mut Vec<u8>) -> Result<Vec<(u8, Value)>, Error> {
                 "compressed frame on a local connection".into(),
             ));
         }
-        let body: Value = serde_json::from_slice(&buffer[at + 5..at + 4 + size])
-            .map_err(|e| Error::Protocol(e.to_string()))?;
+        let raw = &buffer[at + 5..at + 4 + size];
+        let body: Value = match serde_json::from_slice(raw) {
+            Ok(body) => body,
+            Err(first) => serde_json::from_slice(&neutralise_lone_surrogates(raw))
+                .map_err(|_| Error::Protocol(first.to_string()))?,
+        };
         frames.push((kind, body));
         at += 4 + size;
     }
     buffer.drain(..at);
     Ok(frames)
+}
+
+/// Marks a text answer whose Excel string held a lone UTF-16 surrogate. A Rust `String` cannot hold one
+/// and serde_json refuses the escape, so the frame's escape is swapped for this marker and the answer
+/// becomes `Unread`: the call is not compared and the connection stays up.
+const LONE_SURROGATE_MARK: &str = "\u{FDD0}lone-utf16-surrogate\u{FDD0}";
+
+/// Rewrites each unpaired `\uD800`..`\uDFFF` escape in a frame's JSON to `LONE_SURROGATE_MARK`.
+fn neutralise_lone_surrogates(raw: &[u8]) -> Vec<u8> {
+    let hex = |at: usize| -> Option<u32> {
+        let digits = raw.get(at + 2..at + 6)?;
+        if raw.get(at) != Some(&b'\\') || raw.get(at + 1) != Some(&b'u') {
+            return None;
+        }
+        u32::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
+    };
+    let mut out = Vec::with_capacity(raw.len());
+    let mut at = 0;
+    while at < raw.len() {
+        if raw[at] != b'\\' {
+            out.push(raw[at]);
+            at += 1;
+            continue;
+        }
+        match hex(at) {
+            Some(0xD800..=0xDBFF) if matches!(hex(at + 6), Some(0xDC00..=0xDFFF)) => {
+                out.extend_from_slice(&raw[at..at + 12]);
+                at += 12;
+            }
+            Some(0xD800..=0xDFFF) => {
+                for unit in LONE_SURROGATE_MARK.encode_utf16() {
+                    out.extend_from_slice(format!("\\u{unit:04x}").as_bytes());
+                }
+                at += 6;
+            }
+            _ => {
+                out.extend_from_slice(&raw[at..(at + 2).min(raw.len())]);
+                at += 2;
+            }
+        }
+    }
+    out
 }
 
 enum Stream {
@@ -490,7 +536,16 @@ fn submit_frames(id: &str, request: &Request) -> Vec<Value> {
 fn answer_from(letter: char, value: &Value) -> Answer {
     match letter {
         'n' => Answer::Number(u64::from_str_radix(value.as_str().unwrap_or("0"), 16).unwrap_or(0)),
-        't' => Answer::Text(value.as_str().unwrap_or("").to_string()),
+        't' => {
+            let text = value.as_str().unwrap_or("");
+            if text.contains(LONE_SURROGATE_MARK) {
+                Answer::Unread {
+                    reason: "Excel text holds a lone UTF-16 surrogate".into(),
+                }
+            } else {
+                Answer::Text(text.to_string())
+            }
+        }
         'b' => Answer::Boolean(value.as_bool().unwrap_or(false)),
         'e' => Answer::Error(value.as_str().unwrap_or("").to_string()),
         'z' => Answer::Blank,
@@ -897,7 +952,11 @@ impl Client {
             let mut result = reader_shared.read(&mut reader);
             loop {
                 if reader_shared.sweep_required.load(Ordering::Relaxed) {
-                    reader_shared.close("sweep broker connection ended".into());
+                    let cause = match &result {
+                        Ok(()) => "the peer closed the stream".to_string(),
+                        Err(error) => format!("{error:?}"),
+                    };
+                    reader_shared.close(format!("sweep broker connection ended ({cause})"));
                     break;
                 }
                 if let Err(Error::Protocol(error)) = result {
@@ -1146,6 +1205,26 @@ fn route(shared: &Shared, kind: u8, body: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lone_surrogate_in_a_text_answer_is_unread_not_a_lost_connection() {
+        let body = br#"{"id":"x","t":["t","t","m"],"v":["\ud800","ok\ud83d\ude00","x"],"s":"a\\ud800"}"#;
+        let mut buffer = ((body.len() + 1) as u32).to_be_bytes().to_vec();
+        buffer.push(b'r');
+        buffer.extend_from_slice(body);
+        let frames = take_frames(&mut buffer).expect("a lone surrogate must not break the stream");
+        let value = &frames[0].1;
+        assert!(matches!(
+            answer_from('t', &value["v"][0]),
+            Answer::Unread { .. }
+        ));
+        assert_eq!(
+            answer_from('t', &value["v"][1]),
+            Answer::Text("ok\u{1F600}".into())
+        );
+        // an escaped backslash followed by "ud800" is plain text
+        assert_eq!(value["s"], "a\\ud800");
+    }
 
     #[test]
     fn rows_group_by_shape_and_keep_positions() {

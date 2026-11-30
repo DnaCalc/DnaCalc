@@ -1536,4 +1536,19 @@ mod tests {
             "error_edges abs(x) <= 10 must emit a single atomic trigger, got {abs_le_ee:?}"
         );
     }
+
+    /// dc-v1xmp: MUNIT(n) builds n x n cells; the sweep's dimensions must stay answerable within Excel's 5 s deadline.
+    #[test]
+    fn munit_hints_send_no_dimension_above_the_cap() {
+        const CAP: f64 = 256.0;
+        let bank = load_default_hints().expect("committed hints load");
+        let hint = &bank.get("MUNIT").expect("MUNIT has a hint").hint;
+        let arg = &hint.args[0];
+        let numbers = |values: &[Value]| values.iter().filter_map(Value::as_f64).collect::<Vec<_>>();
+        assert!(numbers(&arg.specials).iter().all(|v| *v <= CAP), "specials {:?}", arg.specials);
+        assert!(arg.ranges.iter().all(|r| r[1] <= CAP), "ranges {:?}", arg.ranges);
+        assert!(arg.edges.iter().filter_map(|e| e.value.as_f64()).all(|v| v <= CAP), "edges {:?}", arg.edges);
+        assert!(hint.error_edges.iter().all(|e| !e.when.contains("1048576")), "error edges {:?}", hint.error_edges);
+        assert!(hint.relations.iter().any(|r| r == "dimension <= 256"), "relations {:?}", hint.relations);
+    }
 }

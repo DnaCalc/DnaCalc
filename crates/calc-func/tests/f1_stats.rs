@@ -8367,6 +8367,113 @@ fn dc_j9k_571_572_beta_dist_deviance_div0_and_num_overflow() {
     error(beta(1e-7, 5.73e307, 5.73e307, false), Num);
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.655/.659-.661): the second deviance call of the beta
+/// density (`n - k` = the second shape `b`, against `n * y`) answers #NUM!, not #DIV/0!, from
+/// `b = 0x7fdfffffffffffff` (half of DBL_MAX) upward; one ULP below, the series sum's overflow is
+/// still #DIV/0!. The first call (the first shape) keeps #DIV/0! at the same size.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_659_beta_second_shape_half_of_dbl_max_is_num_not_div0() {
+    let b = f64::from_bits;
+    let unit = 2.0_f64.powi(1021);
+    let cdf = |x: f64, a: f64, bb: f64| call("BETADIST", vec![n(x), n(a), n(bb)]);
+    let pdf = |x: f64, a: f64, bb: f64| call("BETA.DIST", vec![n(x), n(a), n(bb), f1_support::b(false)]);
+    for x in [0.3, 0.3226] {
+        error(cdf(x, 2.5 * unit, b(0x7fdf_ffff_ffff_fffe)), Div0);
+        error(cdf(x, 2.5 * unit, b(0x7fdf_ffff_ffff_ffff)), Num);
+        error(cdf(x, 2.5 * unit, b(0x7fe0_0000_0000_0000)), Num);
+    }
+    error(pdf(0.3, 2.5 * unit, b(0x7fdf_ffff_ffff_fffe)), Div0);
+    error(pdf(0.3, 2.5 * unit, b(0x7fdf_ffff_ffff_ffff)), Num);
+    // The first shape at the same size stays #DIV/0! (live Excel).
+    error(pdf(0.7, b(0x7fdf_ffff_ffff_ffff), 2.5 * unit), Div0);
+    // dc-j9k.659 sweep representative.
+    error(cdf(b(0x3fd4_99df_588b_2726), b(0x7fd4_0d3a_3bc9_1779), b(0x7fe0_daed_8476_88c6)), Num);
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.662): BETADIST with both shapes near 2^1021..2^1022
+/// and a coordinate above the mean answers 1, not #NUM!: the continued fraction is skipped when
+/// the density prefactor is 0 (TOMS 708 bfrac), so its overflowing first term never matters.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_662_betadist_huge_shapes_zero_prefactor_skips_the_fraction() {
+    let b = f64::from_bits;
+    let a = b(0x7fd5_44d3_1e27_7b08);
+    let bb = b(0x7fc2_8230_eb18_a994);
+    for z in [0.9, 0.95, 0.99, 0.995] {
+        exact(call("BETADIST", vec![n(z), n(a), n(bb)]), 1.0);
+    }
+    exact(call("BETADIST", vec![n(0.5), n(a), n(bb)]), 0.0);
+    exact(
+        call("BETADIST", vec![n(b(0xbecc_dc7e_7782_9f0f)), n(a), n(bb), n(b(0xc045_24af_7a48_806c)), n(b(0x3fe2_977d_0ff7_8e37))]),
+        1.0,
+    );
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-o7sw8): BETA.DIST with a scaled coordinate
+/// `(x - A) / (B - A)` that is subnormal (here 1e-300 / 1e10) is 0 for the cumulative and the
+/// density alike, for every shape tried (10 of 10 live answers); the quotient is stored flushed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_o7sw8_beta_dist_subnormal_scaled_coordinate_is_zero() {
+    for (a, bb) in [(2.0, 3.0), (0.5, 0.5), (1.0, 1.0), (1.0, 2.0), (2.0, 1.0)] {
+        for cumulative in [true, false] {
+            exact(
+                call("BETA.DIST", vec![n(1e-300), n(a), n(bb), f1_support::b(cumulative), n(0.0), n(1e10)]),
+                0.0,
+            );
+        }
+    }
+    // A normal scaled coordinate next to it still answers.
+    assert!(number(call("BETA.DIST", vec![n(1e-300), n(2.0), n(3.0), f1_support::b(true), n(0.0), n(1e-290)])) > 0.0);
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.671): the gamma inverse's stored residual `Q - p` (or
+/// `cdf - p`) flushes when subnormal, so at probabilities near DBL_MIN the solver stops at the first
+/// iterate whose residual is below DBL_MIN. Before, CHISQ.INV.RT(2^-1020, 100) was 11,678,144,632 ULP
+/// off (1789.6865 against Excel's 1789.6839) and 5 of 27 probed answers differed; after, 27 of 27 match.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_671_gamma_inverse_subnormal_residual_flushes() {
+    let b = f64::from_bits;
+    exact(call("CHISQ.INV.RT", vec![n(b(0x0040_0000_0000_0000)), n(100.0)]), b(0x409b_f6bc_46af_096d));
+    exact(call("CHISQ.INV.RT", vec![n(b(0x0010_0000_0000_0000)), n(100.0)]), b(0x409c_0521_e723_e4a6));
+    exact(call("CHISQ.INV.RT", vec![n(1e-307), n(100.0)]), b(0x409b_fb9c_5009_9770));
+    exact(call("CHISQ.INV.RT", vec![n(1e-307), n(1000.0)]), b(0x40ad_099c_6243_23ce));
+    // The left-tail solver shares the flush (GAMMA.INV rows that differed before).
+    exact(call("GAMMA.INV", vec![n(1e-300), n(50.0), n(1.0)]), b(0x3ef4_6dff_8c0d_4775));
+    exact(call("GAMMA.INV", vec![n(1e-307), n(50.0), n(1.0)]), b(0x3eed_9998_3d38_c759));
+    exact(call("GAMMA.INV", vec![n(1e-305), n(500.0), n(1.0)]), b(0x4049_29bf_9d99_efa3));
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.672): CONFIDENCE.T with a standard deviation of
+/// DBL_MIN answers 0: the stored scale `sd / sqrt(n)` flushes when subnormal, and so does the product.
+/// Before, the answer was 0x001df5a3628699b9 (the sweep representative) or a refusal; 9 of 41 probed
+/// rows differed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_672_confidence_t_subnormal_scale_flushes_to_zero() {
+    let b = f64::from_bits;
+    exact(call("CONFIDENCE.T", vec![n(b(0x3f40_624d_d2f1_a9fc)), n(b(0x0010_0000_0000_0000)), n(b(0x4023_ffff_ffff_ffff))]), 0.0);
+    for size in [2.0, 5.0, 10.0, 100.0] {
+        for alpha in [0.05, 0.5] {
+            exact(call("CONFIDENCE.T", vec![n(alpha), n(f64::MIN_POSITIVE), n(size)]), 0.0);
+        }
+    }
+    // The normal-quantile siblings flush the same way (11 of 32 probed rows differed each).
+    for name in ["CONFIDENCE.NORM", "CONFIDENCE"] {
+        for size in [2.0, 5.0, 10.0, 100.0] {
+            for alpha in [0.05, 0.5] {
+                exact(call(name, vec![n(alpha), n(f64::MIN_POSITIVE), n(size)]), 0.0);
+            }
+        }
+        exact(call(name, vec![n(0.5), n(1e-307), n(10.0)]), 0.0);
+        exact(call(name, vec![n(0.5), n(1e-307), n(100.0)]), 0.0);
+    }
+    // A normal standard deviation is untouched.
+    assert!(number(call("CONFIDENCE.T", vec![n(0.05), n(1.0), n(10.0)])) > 0.0);
+}
+
 /// Excel 20527 (dc-j9k.309, .354): a significance of 309 or more places is #DIV/0! (10^309
 /// overflows) in PERCENTRANK, PERCENTRANK.INC and PERCENTRANK.EXC, after the out-of-range
 /// (#N/A) and the single-member checks; 308 places still answer.
