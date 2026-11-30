@@ -2646,3 +2646,18 @@ fn complex_text_accepts_a_doubled_sign_before_the_imaginary_coefficient() {
         error(call("IMAGINARY", vec![t(input)]), Num);
     }
 }
+
+/// Excel 16.0.20625.20108 (sn3, after dc-bykyx): a zero coefficient behind a doubled sign is +0.0, never -0.0, and
+/// spaces around the second sign are accepted (`1+- 2i`, `1 + -2i`, `1+-2j`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_text_doubled_sign_zero_coefficient_is_positive_zero() {
+    use f1_support::{call, exact, t};
+    for input in ["1--0i", "1-+0i", "1+-0i", "1++0i", "1-0i"] {
+        exact(call("IMAGINARY", vec![t(input)]), 0.0);
+    }
+    for input in ["1+- 2i", "1 + -2i", "1+-2j", "1+ -2i"] {
+        exact(call("IMAGINARY", vec![t(input)]), -2.0);
+        exact(call("IMREAL", vec![t(input)]), 1.0);
+    }
+}

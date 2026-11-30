@@ -746,7 +746,8 @@ pub(crate) fn parse_complex_text(raw: &str) -> Option<ParsedComplex> {
                     let exponent_sign = outer.ends_with(['e', 'E']);
                     if !exponent_sign && !outer.trim_matches(' ').is_empty() {
                         let coefficient = parse_real_number(&body[split..])?;
-                        let imaginary = if head.ends_with('-') { -coefficient } else { coefficient };
+                        // Excel answers +0.0 for `1--0i`: negating a zero coefficient must not leave -0.0.
+                        let imaginary = if head.ends_with('-') { 0.0 - coefficient } else { coefficient };
                         return Some(ParsedComplex::new(parse_real_number(outer)?, imaginary, Some(last)));
                     }
                 }
