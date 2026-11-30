@@ -5734,8 +5734,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic selects a worksheet chart in Object mode and Escape restores the cell",
         actions: &[
-            Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
-            Action::Wait(Check::Text("[class~='dna-book-title']", "charts.xlsx")),
+            Action::WriteCast("ClassicCharts"),
+            Action::UploadDownloadTo("ClassicCharts.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicCharts.xlsx")),
             Action::Wait(Check::Rendered("[data-cell=C3]", true)),
             Action::Click("[data-cell=C3]"),
             Action::Wait(Check::Value("name-box", "C3")),
@@ -5758,8 +5759,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic Tab and Shift+Tab cycle worksheet charts in Object mode",
         actions: &[
-            Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
-            Action::Wait(Check::Text("[class~='dna-book-title']", "charts.xlsx")),
+            Action::WriteCast("ClassicCharts"),
+            Action::UploadDownloadTo("ClassicCharts.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicCharts.xlsx")),
             Action::Wait(Check::Rendered("[data-cell=C3]", true)),
             Action::Click("[data-cell=C3]"),
             Action::Wait(Check::Value("name-box", "C3")),
@@ -5782,8 +5784,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic Ctrl+A selects all charts in Object mode",
         actions: &[
-            Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
-            Action::Wait(Check::Text("[class~='dna-book-title']", "charts.xlsx")),
+            Action::WriteCast("ClassicCharts"),
+            Action::UploadDownloadTo("ClassicCharts.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicCharts.xlsx")),
             Action::Wait(Check::Rendered("[data-cell=C3]", true)),
             Action::Click("[data-cell=C3]"),
             Action::Wait(Check::Rendered("[data-worksheet-chart='Chart 1']", true)),
@@ -5804,8 +5807,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic Ctrl-click toggles charts in a single Object selection",
         actions: &[
-            Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
-            Action::Wait(Check::Text("[class~='dna-book-title']", "charts.xlsx")),
+            Action::WriteCast("ClassicCharts"),
+            Action::UploadDownloadTo("ClassicCharts.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicCharts.xlsx")),
             Action::Wait(Check::Rendered("[data-cell=C3]", true)),
             Action::Click("[data-cell=C3]"),
             Action::Wait(Check::Value("name-box", "C3")),
@@ -5835,8 +5839,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic Ctrl+Alt+5 enters Object mode from the selected cell",
         actions: &[
-            Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
-            Action::Wait(Check::Text("[class~='dna-book-title']", "charts.xlsx")),
+            Action::WriteCast("ClassicCharts"),
+            Action::UploadDownloadTo("ClassicCharts.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicCharts.xlsx")),
             Action::Wait(Check::Rendered("[data-cell=C3]", true)),
             Action::Click("[data-cell=C3]"),
             Action::Wait(Check::Value("name-box", "C3")),
@@ -5995,8 +6000,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic clips a worksheet chart across all four frozen panes when scrolling",
         actions: &[
             Action::Window(960, 660),
-            Action::Upload("open-file", "crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx"),
-            Action::Wait(Check::Text("[class~='dna-book-title']", "charts.xlsx")),
+            Action::WriteCast("ClassicCharts"),
+            Action::UploadDownloadTo("ClassicCharts.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicCharts.xlsx")),
             Action::Wait(Check::Js("Chart 1 is initially rendered",
                 "document.querySelector(\"[data-worksheet-chart='Chart 1'] img\")?.naturalWidth > 0")),
             Action::Into("name-box", "J8"),
