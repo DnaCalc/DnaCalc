@@ -8410,6 +8410,24 @@ fn dc_j9k_662_betadist_huge_shapes_zero_prefactor_skips_the_fraction() {
     );
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-o7sw8): BETA.DIST with a scaled coordinate
+/// `(x - A) / (B - A)` that is subnormal (here 1e-300 / 1e10) is 0 for the cumulative and the
+/// density alike, for every shape tried (10 of 10 live answers); the quotient is stored flushed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_o7sw8_beta_dist_subnormal_scaled_coordinate_is_zero() {
+    for (a, bb) in [(2.0, 3.0), (0.5, 0.5), (1.0, 1.0), (1.0, 2.0), (2.0, 1.0)] {
+        for cumulative in [true, false] {
+            exact(
+                call("BETA.DIST", vec![n(1e-300), n(a), n(bb), f1_support::b(cumulative), n(0.0), n(1e10)]),
+                0.0,
+            );
+        }
+    }
+    // A normal scaled coordinate next to it still answers.
+    assert!(number(call("BETA.DIST", vec![n(1e-300), n(2.0), n(3.0), f1_support::b(true), n(0.0), n(1e-290)])) > 0.0);
+}
+
 /// Excel 20527 (dc-j9k.309, .354): a significance of 309 or more places is #DIV/0! (10^309
 /// overflows) in PERCENTRANK, PERCENTRANK.INC and PERCENTRANK.EXC, after the out-of-range
 /// (#N/A) and the single-member checks; 308 places still answer.

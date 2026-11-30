@@ -79,7 +79,12 @@ pub(crate) fn beta_dist_kernel(
     }
     use crate::ported::excel_numeric::{excel_x87_div, excel_x87_sub};
     let width = excel_x87_sub(upper, lower);
+    // Excel 16.0.20625 (fc5, dc-o7sw8): the stored scaled coordinate flushes when subnormal, and the
+    // cumulative and the density are then 0 (a bound's value).
+    // The inverse's own search calls this on the unit interval, where its subnormal coordinates are
+    // live (the PDF-overflow edge of dc-iuwct.50), so only a scaled interval flushes.
     let z = excel_x87_div(excel_x87_sub(x, lower), width);
+    let z = if lower == 0.0 && upper == 1.0 { z } else { flush_subnormal(z) };
     if cumulative {
         // Excel's continued-fraction arm returns NUM when the larger shape
         // absorbs a smaller shape of at least 40, within this coordinate
