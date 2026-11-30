@@ -171,11 +171,7 @@ impl Total {
                 if count == 0.0 || (sample && count < 2.0) {
                     return CalcValue::error(WorksheetErrorCode::Div0);
                 }
-                let divisor = if sample {
-                    count - 1.0
-                } else {
-                    count * count
-                };
+                let divisor = if sample { count - 1.0 } else { count * count };
                 let variance = self.variance_numerator(sample) / divisor;
                 if matches!(kind, "stdDev" | "stdDevp") {
                     variance.sqrt()

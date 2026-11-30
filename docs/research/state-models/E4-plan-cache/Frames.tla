@@ -19,7 +19,8 @@ CONSTANTS
   MaxDepth,       \* nesting of pending work
   StoreTruncates, \* TRUE: the code, Store(slot) forgets the locals after it (run.rs:1255)
   NameGetsFloor,  \* TRUE: the code, a defined name's formula sees no caller scope (compile.rs:1959)
-  CaptureAll      \* TRUE: the code, a LAMBDA captures all `depth()` locals (compile.rs:1707)
+  CaptureAll,     \* TRUE: the code, a LAMBDA captures all `depth()` locals (compile.rs:1707)
+  UnbindAfterLet  \* TRUE: the code, LET takes its names out of scope at its end (compile.rs:1638)
 
 VARIABLES
   scope,    \* compile: Lowering.scope, entries [n: name, slot, id: the binding it means]
@@ -126,7 +127,8 @@ Return ==
             /\ kont' = Append(Pop(kont), [K EXCEPT !.k = "letb"]) /\ pc' = "expr"
             /\ UNCHANGED <<floor, base, clos, nclos, bad>>
        [] K.k = "letb" ->                       \* Task::Unbind(1): compile only, locals stay
-            /\ scope' = Pop(scope) /\ kont' = Pop(kont)
+            /\ scope' = IF UnbindAfterLet THEN Pop(scope) ELSE scope
+            /\ kont' = Pop(kont)
             /\ UNCHANGED <<floor, locals, base, ostack, clos, pc, nextId, nclos, bad, oob>>
        [] K.k = "first" ->
             /\ ostack' = Pop(ostack) /\ kont' = Pop(kont) /\ pc' = "expr"

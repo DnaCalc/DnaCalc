@@ -13,7 +13,9 @@ CONSTANTS
   Nodes,       \* the admitted formulas, numbered in schedule order
   MaxIter,     \* sweeps
   MaxWaits,    \* waits in the whole recalculation (the evaluations' choices are open)
-  Requeue      \* TRUE: the code, resume_cycle queues the chain's unevaluated formulas (5129-5133)
+  Requeue,     \* TRUE: the code, resume_cycle queues the chain's unevaluated formulas (5129-5133)
+  ClearWaitOnWake, \* TRUE: the code, a released waiter leaves `waits_on` (recalc.rs:5313)
+  StopAtMax    \* TRUE: the code, the sweeps stop at MaxIterations (recalc.rs:4683)
 
 None == 0
 VARIABLES
@@ -53,7 +55,7 @@ Done ==
   /\ evaluated' = evaluated \cup {current}
   /\ evals' = [evals EXCEPT ![current] = IF @ < 3 THEN @ + 1 ELSE @]
   /\ ready' = ready \o SortSeq({m \in Nodes : waitsOn[m] = current})
-  /\ waitsOn' = [m \in Nodes |-> IF waitsOn[m] = current THEN None ELSE waitsOn[m]]
+  /\ waitsOn' = [m \in Nodes |-> IF ClearWaitOnWake /\ waitsOn[m] = current THEN None ELSE waitsOn[m]]
   /\ current' = None
   /\ UNCHANGED <<next, cyclic, passes, complete, done, waitsLeft>>
 
@@ -91,8 +93,9 @@ AllStuck ==
 \* modelled, so no sweep converges early)
 EndSweep ==
   /\ current = None /\ ~done /\ ready = <<>> /\ next = N /\ Waiters = {} /\ cyclic # {} /\ ~complete
-  /\ passes' = passes + 1
-  /\ IF passes + 1 >= MaxIter
+  \* (without the stop the count halts one past MaxIter, to keep the mutated model finite)
+  /\ passes' = IF ~StopAtMax /\ passes > MaxIter THEN passes ELSE passes + 1
+  /\ IF StopAtMax /\ passes + 1 >= MaxIter
        THEN complete' = TRUE /\ UNCHANGED <<next, evaluated, evals>>
        ELSE next' = 0 /\ evaluated' = {} /\ evals' = [n \in Nodes |-> 0] /\ UNCHANGED complete
   /\ UNCHANGED <<ready, waitsOn, cyclic, current, done, waitsLeft>>

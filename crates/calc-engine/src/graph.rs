@@ -599,22 +599,33 @@ impl ReverseIndex {
     ) -> impl Iterator<Item = NodeId> + 'a {
         let sheet = area.sheet();
         let rect = Rect::of(area);
-        let cells = self.cells
+        let cells = self
+            .cells
             .range(area.first()..=area.last())
             .filter(move |(at, _)| area.contains(**at))
             .flat_map(|(_, nodes)| nodes.iter().copied());
-        let rectangles = self.rects_by_sheet.get(&sheet).into_iter().flatten()
+        let rectangles = self
+            .rects_by_sheet
+            .get(&sheet)
+            .into_iter()
+            .flatten()
             .filter(move |edge| edge.rect.intersects(rect))
             .map(|edge| edge.node);
         let axes = [
             (&self.row_values, rect.top, rect.bottom),
             (&self.column_values, rect.left, rect.right),
-        ].into_iter().flat_map(move |(map, low, high)| {
-            map.get(&sheet).into_iter().flatten()
+        ]
+        .into_iter()
+        .flat_map(move |(map, low, high)| {
+            map.get(&sheet)
+                .into_iter()
+                .flatten()
                 .filter(move |edge| low <= edge.last && edge.first <= high)
                 .map(|edge| edge.node)
         });
-        let spans = self.spans.iter()
+        let spans = self
+            .spans
+            .iter()
             .filter(move |edge| edge.rect.intersects(rect) && covers(inputs, edge, sheet))
             .map(|edge| edge.node);
         cells.chain(rectangles).chain(axes).chain(spans)
@@ -804,7 +815,11 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, &id)| {
-                let name = SheetName::new(ExcelText::from_interop_assignment(&format!("Sheet{}", i + 1))).unwrap();
+                let name = SheetName::new(ExcelText::from_interop_assignment(&format!(
+                    "Sheet{}",
+                    i + 1
+                )))
+                .unwrap();
                 SheetEntry::new(
                     id,
                     SheetKey::new((i + 1) as u32),
@@ -847,7 +862,11 @@ mod tests {
     fn area_edge_dependents_query_and_containment() {
         let sheet = SheetId::from_parts(1, 1);
         let root = test_root(&[sheet]);
-        let area = GridArea::new(CellKey::new(sheet, 2, 2).unwrap(), CellKey::new(sheet, 4, 4).unwrap()).unwrap();
+        let area = GridArea::new(
+            CellKey::new(sheet, 2, 2).unwrap(),
+            CellKey::new(sheet, 4, 4).unwrap(),
+        )
+        .unwrap();
         let node = NodeId::from_parts(20, 1);
 
         let mut index = ReverseIndex::default();
@@ -861,7 +880,11 @@ mod tests {
         index.dependents_of_cell(&root, CellKey::new(sheet, 1, 1).unwrap(), &mut out);
         assert!(out.is_empty());
 
-        let overlap = GridArea::new(CellKey::new(sheet, 3, 3).unwrap(), CellKey::new(sheet, 5, 5).unwrap()).unwrap();
+        let overlap = GridArea::new(
+            CellKey::new(sheet, 3, 3).unwrap(),
+            CellKey::new(sheet, 5, 5).unwrap(),
+        )
+        .unwrap();
         out.clear();
         index.dependents_of_area(&root, overlap, &mut out);
         assert_eq!(out, vec![node]);
@@ -919,7 +942,11 @@ mod tests {
         let s2 = SheetId::from_parts(2, 1);
         let s3 = SheetId::from_parts(3, 1);
         let root = test_root(&[s1, s2, s3]);
-        let target = GridArea::new(CellKey::new(s1, 2, 2).unwrap(), CellKey::new(s1, 3, 3).unwrap()).unwrap();
+        let target = GridArea::new(
+            CellKey::new(s1, 2, 2).unwrap(),
+            CellKey::new(s1, 3, 3).unwrap(),
+        )
+        .unwrap();
         let span = SheetSpan::new(target, s3);
         let node = NodeId::from_parts(50, 1);
 
@@ -947,7 +974,11 @@ mod tests {
         let s3 = SheetId::from_parts(3, 1);
         let s4 = SheetId::from_parts(4, 1);
         let root = test_root(&[s1, s2, s3, s4]);
-        let target = GridArea::new(CellKey::new(s1, 2, 2).unwrap(), CellKey::new(s1, 3, 3).unwrap()).unwrap();
+        let target = GridArea::new(
+            CellKey::new(s1, 2, 2).unwrap(),
+            CellKey::new(s1, 3, 3).unwrap(),
+        )
+        .unwrap();
         let span = SheetSpan::new(target, s3);
         let node = NodeId::from_parts(55, 1);
 
@@ -1008,16 +1039,27 @@ mod tests {
     fn dependents_of_cells_in_area_filters_candidates_to_touched_cells() {
         let sheet = SheetId::from_parts(1, 1);
         let root = test_root(&[sheet]);
-        let area = GridArea::new(CellKey::new(sheet, 1, 1).unwrap(), CellKey::new(sheet, 2, 2).unwrap()).unwrap();
+        let area = GridArea::new(
+            CellKey::new(sheet, 1, 1).unwrap(),
+            CellKey::new(sheet, 2, 2).unwrap(),
+        )
+        .unwrap();
         let node = NodeId::from_parts(80, 1);
 
         let mut index = ReverseIndex::default();
         index.insert(node, &[Prerequisite::Area(area)]);
 
-        let query_area = GridArea::new(CellKey::new(sheet, 1, 1).unwrap(), CellKey::new(sheet, 4, 4).unwrap()).unwrap();
+        let query_area = GridArea::new(
+            CellKey::new(sheet, 1, 1).unwrap(),
+            CellKey::new(sheet, 4, 4).unwrap(),
+        )
+        .unwrap();
         let mut out = BTreeSet::new();
 
-        let touched_outside = [CellKey::new(sheet, 3, 3).unwrap(), CellKey::new(sheet, 4, 4).unwrap()];
+        let touched_outside = [
+            CellKey::new(sheet, 3, 3).unwrap(),
+            CellKey::new(sheet, 4, 4).unwrap(),
+        ];
         index.dependents_of_cells_in_area(&root, query_area, &touched_outside, &mut out);
         assert!(out.is_empty());
 

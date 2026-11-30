@@ -36,9 +36,10 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
             || !table.page_fields.is_empty()
             || !table.formats.is_empty()
             || !cache.calculated_items.is_empty()
-            || cache.fields.iter().any(|field| {
-                field.group.is_some() || field.attributes.contains_key("formula")
-            })
+            || cache
+                .fields
+                .iter()
+                .any(|field| field.group.is_some() || field.attributes.contains_key("formula"))
             || table.fields.iter().any(|field| {
                 field.sort_measure.is_some() || field.items.iter().any(|item| item.hidden)
             }))

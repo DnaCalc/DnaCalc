@@ -225,7 +225,10 @@ impl FormulaResult {
             Self::Calculated { calculation, .. } | Self::NotModeled { calculation, .. } => {
                 match calculation.stamp() {
                     Some(stamp) => &stamp.reads.external_inputs,
-                    None => calculation.uncertified_rtd_reads.as_deref().unwrap_or_default(),
+                    None => calculation
+                        .uncertified_rtd_reads
+                        .as_deref()
+                        .unwrap_or_default(),
                 }
             }
             Self::FileCached(_) => &[],
@@ -382,7 +385,8 @@ impl SpillDifferences {
         if let Some(previous) = previous
             && let Some((_, calculation)) = result.and_then(FormulaResult::calculated)
         {
-            self.calculations.insert(previous.anchor(), calculation.clone());
+            self.calculations
+                .insert(previous.anchor(), calculation.clone());
             self.previous.insert(previous);
         }
         if let Some(area) = installed {
@@ -398,7 +402,10 @@ impl SpillDifferences {
     ) {
         const LIMIT: usize = 65_536;
         let mut seen = std::collections::BTreeSet::new();
-        let after = self.installed.iter().filter_map(|&at| engine.spills.get(at));
+        let after = self
+            .installed
+            .iter()
+            .filter_map(|&at| engine.spills.get(at));
         for spill in self.previous.iter().chain(after) {
             let area = spill.area();
             for row in area.first().row()..=area.last().row() {
@@ -424,10 +431,14 @@ impl SpillDifferences {
                         }
                     };
                     let old = before.and_then(|spill| {
-                        self.calculations.get(&spill.anchor()).map(|calc| make_result(spill, calc))
+                        self.calculations
+                            .get(&spill.anchor())
+                            .map(|calc| make_result(spill, calc))
                     });
                     let new = after.and_then(|spill| {
-                        engine.result(spill.anchor()).and_then(FormulaResult::calculated)
+                        engine
+                            .result(spill.anchor())
+                            .and_then(FormulaResult::calculated)
                             .map(|(_, calc)| make_result(spill, calc))
                     });
                     let retained = differences.changes.len();

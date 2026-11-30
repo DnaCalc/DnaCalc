@@ -7858,3 +7858,96 @@ fn volatility_follows_the_last_request_else_the_token_and_names_are_events() {
         );
     }
 }
+
+/// dc-wlu0u (state model E1 Spills.tla, SpillsFindingStale.cfg): B1 holds `=SEQUENCE(SizeUdf())`
+/// with a volatile user function answering 3, then 1; A2 holds `=SEQUENCE(1,3)`, which wants B2.
+/// B1's first evaluation spills B1:B3 over A2's extent, so A2 is staged as #SPILL!. B1 then
+/// resizes to one cell in the same recalculation. A2 must be evaluated again and fill A2:C2.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn contract_spill_blocked_by_a_shrinking_sizing_anchor_is_evaluated_again() {
+    #[derive(Debug, Default)]
+    struct SizeUdf(std::cell::Cell<u32>);
+    impl calc_fml::UserFunction for SizeUdf {
+        fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+            let n = self.0.get();
+            self.0.set(n + 1);
+            Ok(CalcValue::number(if n == 0 { 3.0 } else { 1.0 }))
+        }
+        fn call_with_context(
+            &self,
+            _: &[CalcValue],
+            context: &mut dyn calc_fml::UserFunctionContext,
+        ) -> Result<CalcValue, String> {
+            context.set_volatile(true);
+            self.call(&[])
+        }
+    }
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let s = ids.issue().unwrap();
+    let b1 = key(s, 1, 2);
+    let a2 = key(s, 2, 1);
+    let dynamic =
+        |at| ArrayFormula::new(GridArea::cell(at), ArrayKind::Dynamic { collapsed: false });
+    let root = l3_root(
+        &[(s, "Sizing")],
+        vec![
+            (b1, formula("_xlfn.SEQUENCE(SizeUdf())")),
+            (a2, formula("_xlfn.SEQUENCE(1,3)")),
+        ],
+        Definitions::new(vec![dynamic(b1), dynamic(a2)], vec![], vec![], [])
+            .with_macro_enabled(true),
+    );
+    let mut state = EngineState::new(&root);
+    let mut functions = calc_fml::CallableTable::new();
+    functions
+        .register("SizeUdf", std::rc::Rc::new(SizeUdf::default()))
+        .unwrap();
+    state.set_callable_bindings(&root, functions.bindings());
+    let mut work = begin_recalc(&mut state, &root, NumericMode::Fast)
+        .unwrap()
+        .with_functions(&functions);
+    assert_eq!(
+        step(
+            &state,
+            &root,
+            &mut work,
+            WorkBudget::UNLIMITED,
+            &mut Unobserved
+        ),
+        RecalcProgress::Complete
+    );
+    finish(&mut state, &root, work).unwrap();
+    assert_eq!(l1_value(&state, b1), CalcValue::number(1.0));
+    assert_eq!(state.spill(b1).map(|spill| spill.area().row_count()), None);
+    assert_eq!(l1_value(&state, a2), CalcValue::number(1.0));
+    assert_eq!(state.spill(a2).unwrap().area().column_count(), 3);
+}
+
+/// dc-nlmd2 (state model E3 Continuation.tla, ContinuationFindingWeek.cfg): a formula that waits
+/// for a producer goes on with the WEEKNUM pass state its first WEEKNUM left. The second WEEKNUM,
+/// with a return type outside 0..21, takes that week start; a fresh state gave #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn contract_a_resumed_evaluation_keeps_its_weeknum_pass_state() {
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let s = ids.issue().unwrap();
+    let a1 = key(s, 1, 1);
+    let root = l3_root(
+        &[(s, "Week")],
+        vec![
+            (a1, formula("WEEKNUM(D1,2)+INDIRECT(\"B3\")+WEEKNUM(D1,30)")),
+            (key(s, 3, 2), formula("1+1")),
+            (key(s, 1, 4), number(45000.0)),
+        ],
+        Definitions::default(),
+    );
+    let mut state = EngineState::new(&root);
+    state.set_environment(Some(calc_fml::CalcEnvironment::dates(
+        calc_fml::DateSystem::System1900,
+    )));
+    recalc(&mut state, &root, &mut Unobserved);
+    let waited = l1_value(&state, a1);
+    assert_ne!(waited, l2_error(calc_value::WorksheetErrorCode::Num));
+    assert!(matches!(waited.as_number(), Some(_)), "{waited:?}");
+}

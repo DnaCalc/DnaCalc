@@ -53,6 +53,8 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Recalc)
 \*     gives: iterated values with iteration on, held values with it off.
 SettingIsApplied ==
   pending = {} => \A c \in OnCycle : how[c] = (IF iteration THEN "iterated" ELSE "held")
-\* P2 (liveness): a change of the setting is followed by a recalculation.
-ChangeIsCalculated == []<>(pending = {})
+\* P2 (liveness): a change of the setting is followed by a recalculation that applies it.
+\* (First written as []<>(pending = {}), which only repeats the fairness assumption: it held
+\* with MarkOnChange FALSE, where no recalculation follows the change.)
+ChangeIsApplied == []<>(\A c \in OnCycle : how[c] = (IF iteration THEN "iterated" ELSE "held"))
 ==========================================================================

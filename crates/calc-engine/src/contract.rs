@@ -728,7 +728,11 @@ impl ExecutionObservation {
             self.total_entries += 1;
         }
         if !retained.is_empty() {
-            self.bands.push(ExecutionBand { pass, cells: retained, workers });
+            self.bands.push(ExecutionBand {
+                pass,
+                cells: retained,
+                workers,
+            });
         }
     }
 }
@@ -1441,18 +1445,13 @@ pub(crate) fn certificate_valid_at(
     {
         return false;
     }
-    stamp
+    stamp.reads.dependencies.iter().all(|read| {
+        span_versions_at(state, progress, read.region, cut, Some(target.node)) == read.versions
+    }) && stamp
         .reads
-        .dependencies
+        .facts
         .iter()
-        .all(|read| {
-            span_versions_at(state, progress, read.region, cut, Some(target.node)) == read.versions
-        })
-        && stamp
-            .reads
-            .facts
-            .iter()
-            .all(|fact| fact_version(state, fact.read, facts) == fact.version)
+        .all(|fact| fact_version(state, fact.read, facts) == fact.version)
         && stamp.reads.absences.iter().all(|proof| {
             proof.authored == state.contract.authored(proof.region)
                 && proof.occupancy == state.contract.occupancy(proof.region)
