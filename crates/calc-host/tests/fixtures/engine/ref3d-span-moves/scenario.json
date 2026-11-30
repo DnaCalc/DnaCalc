@@ -1,0 +1,147 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "ref3d-span-moves",
+ "shape": [
+  "3d",
+  "sheet"
+ ],
+ "description": "A 3-D reference whose end points stay on their side while sheets move, come in, go out and are inserted. Aa to Ee hold 1, 10, 100, 1000, 10000, so the sum shows the sheets the reference covers.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Main",
+    "cells": {
+     "A1": "=SUM(Bb:Dd!A1)",
+     "A2": "=COUNT(Bb:Dd!A1)",
+     "A3": "=SHEETS()"
+    }
+   },
+   {
+    "name": "Aa",
+    "cells": {
+     "A1": 1
+    }
+   },
+   {
+    "name": "Bb",
+    "cells": {
+     "A1": 10
+    }
+   },
+   {
+    "name": "Cc",
+    "cells": {
+     "A1": 100
+    }
+   },
+   {
+    "name": "Dd",
+    "cells": {
+     "A1": 1000
+    }
+   },
+   {
+    "name": "Ee",
+    "cells": {
+     "A1": 10000
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "move-sheet",
+   "Dd",
+   6
+  ],
+  [
+   "set",
+   "Ee!A1",
+   20000
+  ],
+  [
+   "move-sheet",
+   "Dd",
+   5
+  ],
+  [
+   "move-sheet",
+   "Dd",
+   4
+  ],
+  [
+   "move-sheet",
+   "Dd",
+   5
+  ],
+  [
+   "move-sheet",
+   "Bb",
+   2
+  ],
+  [
+   "move-sheet",
+   "Bb",
+   3
+  ],
+  [
+   "move-sheet",
+   "Bb",
+   4
+  ],
+  [
+   "move-sheet",
+   "Bb",
+   3
+  ],
+  [
+   "move-sheet",
+   "Cc",
+   6
+  ],
+  [
+   "move-sheet",
+   "Cc",
+   4
+  ],
+  [
+   "move-sheet",
+   "Ee",
+   4
+  ],
+  [
+   "set",
+   "Ee!A1",
+   30000
+  ],
+  [
+   "move-sheet",
+   "Ee",
+   6
+  ],
+  [
+   "add-sheet",
+   "New",
+   4
+  ],
+  [
+   "set",
+   "New!A1",
+   5
+  ],
+  [
+   "add-sheet",
+   "Edge",
+   7
+  ],
+  [
+   "set",
+   "Edge!A1",
+   7
+  ],
+  [
+   "delete-sheet",
+   "New"
+  ]
+ ]
+}

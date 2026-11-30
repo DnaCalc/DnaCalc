@@ -1,0 +1,141 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "spills",
+ "shape": [
+  "spill"
+ ],
+ "description": "Spilled arrays feeding spills (A1#), sizes that follow an input, spills blocked and freed, rows inserted through a spill.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "S",
+    "cells": {
+     "A1": 4,
+     "A2": 2,
+     "B1": "=SEQUENCE(A1)",
+     "C1": "=B1#*A2",
+     "D1": "=SUM(C1#)",
+     "E1": "=FILTER(B1#,MOD(B1#,2)=0)",
+     "F1": "=SORT(C1#,1,-1)",
+     "G1": "=COUNT(E1#)",
+     "H1": "=INDEX(C1#,A2)",
+     "I1": "=TRANSPOSE(B1#)",
+     "D2": "=ROWS(B1#)",
+     "D3": "=SUM(F1#)-D1",
+     "D4": "=MAX(I1#)",
+     "A30": "=SEQUENCE(2,3,A1,A2)",
+     "A33": "=A30#+1",
+     "E30": "=SUM(A33#)",
+     "E31": "=A30#",
+     "E34": "=TAKE(E31#,1)",
+     "A40": "=UNIQUE(MOD(B1#,3))",
+     "C40": "=VSTACK(B1#,C1#)",
+     "E40": "=COUNT(C40#)",
+     "F40": "=@B1#",
+     "G40": "=SUM(B1:B3 B2:B5)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "S!A1",
+   6
+  ],
+  [
+   "set",
+   "S!A1",
+   2
+  ],
+  [
+   "set",
+   "S!B4",
+   "x"
+  ],
+  [
+   "set",
+   "S!A1",
+   5
+  ],
+  [
+   "clear",
+   "S!B4"
+  ],
+  [
+   "set",
+   "S!A1",
+   0
+  ],
+  [
+   "set",
+   "S!A1",
+   3
+  ],
+  [
+   "set",
+   "S!A2",
+   3
+  ],
+  [
+   "insert-rows",
+   "S",
+   2,
+   1
+  ],
+  [
+   "delete-rows",
+   "S",
+   2,
+   1
+  ],
+  [
+   "formula",
+   "S!B1",
+   "=SEQUENCE(A1,2)"
+  ],
+  [
+   "formula",
+   "S!B1",
+   "=SEQUENCE(A1)"
+  ],
+  [
+   "set",
+   "S!E2",
+   1
+  ],
+  [
+   "clear",
+   "S!E2"
+  ],
+  [
+   "formula",
+   "S!C1",
+   "=B1#+A2"
+  ],
+  [
+   "set",
+   "S!A1",
+   8
+  ],
+  [
+   "set",
+   "S!A1",
+   1
+  ],
+  [
+   "set",
+   "S!A1",
+   4
+  ],
+  [
+   "set",
+   "S!J1",
+   "blocker"
+  ],
+  [
+   "clear",
+   "S!J1"
+  ]
+ ]
+}

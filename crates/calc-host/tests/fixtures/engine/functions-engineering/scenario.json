@@ -1,0 +1,282 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "functions-engineering",
+ "shape": [
+  "functions",
+  "engineering"
+ ],
+ "description": "Bessel, error, complex, base and unit functions over inputs that change one at a time.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "F",
+    "cells": {
+     "A1": 2.5,
+     "A2": 2,
+     "A3": "3+4i",
+     "A4": "1-2i",
+     "A5": 255,
+     "A6": 12,
+     "H1": "=BESSELJ(A1,A2)",
+     "H2": "=BESSELY(A1,A2)",
+     "H3": "=BESSELI(A1,A2)",
+     "H4": "=BESSELK(A1,A2)",
+     "H5": "=ERF(A1)",
+     "H6": "=ERF(0.1,A1)",
+     "H7": "=ERFC(A1)",
+     "H8": "=IMABS(A3)",
+     "H9": "=IMARGUMENT(A3)",
+     "H10": "=IMREAL(A3)",
+     "H11": "=IMAGINARY(A3)",
+     "H12": "=IMCONJUGATE(A3)",
+     "H13": "=IMSUM(A3,A4)",
+     "H14": "=IMSUB(A3,A4)",
+     "H15": "=IMPRODUCT(A3,A4)",
+     "H16": "=IMDIV(A3,A4)",
+     "H17": "=IMPOWER(A3,A2)",
+     "H18": "=IMSQRT(A3)",
+     "H19": "=IMEXP(A4)",
+     "H20": "=IMLN(A3)",
+     "H21": "=IMLOG10(A3)",
+     "H22": "=IMLOG2(A3)",
+     "H23": "=IMSIN(A4)",
+     "H24": "=IMCOS(A4)",
+     "H25": "=IMTAN(A4)",
+     "H26": "=IMSINH(A4)",
+     "H27": "=IMCOSH(A4)",
+     "H28": "=IMSEC(A4)",
+     "H29": "=IMCSC(A4)",
+     "H30": "=IMCOT(A4)",
+     "H31": "=IMSECH(A4)",
+     "H32": "=IMCSCH(A4)",
+     "H33": "=COMPLEX(A1,A2)",
+     "H34": "=COMPLEX(A1,-A2,\"j\")",
+     "H35": "=DEC2BIN(A6)",
+     "H36": "=DEC2HEX(A5)",
+     "H37": "=DEC2OCT(A5)",
+     "H38": "=BIN2DEC(DEC2BIN(A6))",
+     "H39": "=HEX2DEC(DEC2HEX(A5))",
+     "H40": "=OCT2DEC(DEC2OCT(A5))",
+     "H41": "=HEX2BIN(DEC2HEX(A6))",
+     "H42": "=BIN2HEX(DEC2BIN(A6),4)",
+     "H43": "=OCT2BIN(DEC2OCT(A6))",
+     "H44": "=BIN2OCT(DEC2BIN(A6))",
+     "H45": "=HEX2OCT(DEC2HEX(A5))",
+     "H46": "=OCT2HEX(DEC2OCT(A5))",
+     "H47": "=BITAND(A5,A6)",
+     "H48": "=BITOR(A5,A6)",
+     "H49": "=BITXOR(A5,A6)",
+     "H50": "=BITLSHIFT(A5,2)",
+     "H51": "=BITRSHIFT(A5,2)",
+     "H52": "=DELTA(A5,A6)",
+     "H53": "=GESTEP(A1,A2)",
+     "H54": "=CONVERT(A1,\"m\",\"ft\")",
+     "H55": "=CONVERT(A1,\"C\",\"F\")",
+     "H56": "=CONVERT(A1,\"kg\",\"lbm\")",
+     "H57": "=CONVERT(A1,\"day\",\"sec\")",
+     "H58": "=CONVERT(A1,\"J\",\"cal\")",
+     "H59": "=CONVERT(A1,\"mi\",\"km\")",
+     "H60": "=CONVERT(A1,\"gal\",\"l\")",
+     "H61": "=CONVERT(A1,\"atm\",\"Pa\")",
+     "H62": "=CONVERT(A1,\"HP\",\"W\")",
+     "H63": "=CONVERT(A1,\"K\",\"Rank\")",
+     "H64": "=CONVERT(A1,\"in\",\"mm\")",
+     "H65": "=CONVERT(A1,\"yr\",\"hr\")",
+     "H66": "=CONVERT(A1,\"T\",\"ga\")",
+     "H67": "=CONVERT(A1,\"tsp\",\"ml\")",
+     "H68": "=IMABS(IMPOWER(A3,A1))",
+     "H69": "=IMREAL(IMEXP(A3))",
+     "H70": "=IMAGINARY(IMLN(A4))",
+     "H71": "=IMABS(IMSQRT(A4))",
+     "H72": "=IMARGUMENT(IMPRODUCT(A3,A4))",
+     "H73": "=BESSELJ(A1*3,0)",
+     "H74": "=BESSELY(A1/3,1)",
+     "H75": "=BESSELI(A1/2,3)",
+     "H76": "=BESSELK(A1*2,0)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "F!A1",
+   19.3927106334
+  ],
+  [
+   "set",
+   "F!A2",
+   3
+  ],
+  [
+   "set",
+   "F!A3",
+   "0.001-7i"
+  ],
+  [
+   "set",
+   "F!A4",
+   "1-2i"
+  ],
+  [
+   "set",
+   "F!A5",
+   52397
+  ],
+  [
+   "set",
+   "F!A6",
+   259
+  ],
+  [
+   "set",
+   "F!A1",
+   3.84415793892
+  ],
+  [
+   "set",
+   "F!A2",
+   1
+  ],
+  [
+   "set",
+   "F!A3",
+   "0.001-7i"
+  ],
+  [
+   "set",
+   "F!A4",
+   "2"
+  ],
+  [
+   "set",
+   "F!A5",
+   53711
+  ],
+  [
+   "set",
+   "F!A6",
+   503
+  ],
+  [
+   "set",
+   "F!A1",
+   13.2375825426
+  ],
+  [
+   "set",
+   "F!A2",
+   0
+  ],
+  [
+   "set",
+   "F!A3",
+   "-2-2i"
+  ],
+  [
+   "set",
+   "F!A4",
+   "2"
+  ],
+  [
+   "set",
+   "F!A5",
+   509
+  ],
+  [
+   "set",
+   "F!A6",
+   208
+  ],
+  [
+   "set",
+   "F!A1",
+   10.0934133094
+  ],
+  [
+   "set",
+   "F!A2",
+   2
+  ],
+  [
+   "set",
+   "F!A3",
+   "-1.5+2.25i"
+  ],
+  [
+   "set",
+   "F!A4",
+   "1-2i"
+  ],
+  [
+   "set",
+   "F!A5",
+   7776
+  ],
+  [
+   "set",
+   "F!A6",
+   265
+  ],
+  [
+   "set",
+   "F!A1",
+   23.8630633871
+  ],
+  [
+   "set",
+   "F!A2",
+   0
+  ],
+  [
+   "set",
+   "F!A3",
+   "-1.5+2.25i"
+  ],
+  [
+   "set",
+   "F!A4",
+   "1-2i"
+  ],
+  [
+   "set",
+   "F!A5",
+   77568
+  ],
+  [
+   "set",
+   "F!A6",
+   250
+  ],
+  [
+   "set",
+   "F!A1",
+   12.7313258016
+  ],
+  [
+   "set",
+   "F!A2",
+   3
+  ],
+  [
+   "set",
+   "F!A3",
+   "3+4i"
+  ],
+  [
+   "set",
+   "F!A4",
+   "1-2i"
+  ],
+  [
+   "set",
+   "F!A5",
+   18979
+  ],
+  [
+   "set",
+   "F!A6",
+   69
+  ]
+ ]
+}

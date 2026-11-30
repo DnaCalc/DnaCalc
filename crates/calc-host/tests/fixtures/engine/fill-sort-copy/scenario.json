@@ -1,0 +1,169 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "fill-sort-copy",
+ "shape": [
+  "sort",
+  "fill",
+  "copy"
+ ],
+ "description": "Rows with formulas are sorted on different keys, formulas are filled down and right and copied to other places, with aggregates and lookups reading the block.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "K",
+    "cells": {
+     "A1": 22,
+     "B1": 59.5,
+     "C1": "bgg",
+     "A2": 7,
+     "B2": 32.61,
+     "C2": "abh",
+     "A3": 6,
+     "B3": 73.98,
+     "C3": "fhh",
+     "A4": 1,
+     "B4": 7.52,
+     "C4": "fha",
+     "A5": 45,
+     "B5": 9.2,
+     "C5": "eae",
+     "A6": 47,
+     "B6": 73.54,
+     "C6": "faf",
+     "A7": 12,
+     "B7": 10.6,
+     "C7": "cfa",
+     "A8": 47,
+     "B8": 71.96,
+     "C8": "adc",
+     "A9": 41,
+     "B9": 82.17,
+     "C9": "fgc",
+     "A10": 40,
+     "B10": 50.65,
+     "C10": "dhh",
+     "A11": 27,
+     "B11": 18.55,
+     "C11": "ecb",
+     "A12": 12,
+     "B12": 73.03,
+     "C12": "fda",
+     "F1": "=SUM(D1:D12)",
+     "F2": "=INDEX(A1:A12,3)",
+     "F3": "=VLOOKUP(MAX(A1:A12),A1:D12,4,FALSE)",
+     "F4": "=D3+D4",
+     "F5": "=SUM(E1:E12)",
+     "F6": "=MATCH(MIN(B1:B12),B1:B12,0)",
+     "F7": "=C1&C12"
+    },
+    "fill": [
+     [
+      "D1:D12",
+      "=A1*B1"
+     ],
+     [
+      "E1:E12",
+      "=D1+$B$1"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "sort",
+   "K!A1:E12",
+   1,
+   "asc",
+   false
+  ],
+  [
+   "sort",
+   "K!A1:E12",
+   2,
+   "desc",
+   false
+  ],
+  [
+   "set",
+   "K!A1",
+   99
+  ],
+  [
+   "fill-down",
+   "K!D1:D12"
+  ],
+  [
+   "formula",
+   "K!H1",
+   "=A1+1"
+  ],
+  [
+   "fill-down",
+   "K!H1:H12"
+  ],
+  [
+   "fill-right",
+   "K!H1:K1"
+  ],
+  [
+   "copy",
+   "K!D1:E3",
+   "K!M1"
+  ],
+  [
+   "copy",
+   "K!A1:B3",
+   "K!A20"
+  ],
+  [
+   "copy",
+   "K!F1",
+   "K!F10"
+  ],
+  [
+   "sort",
+   "K!A1:C12",
+   3,
+   "asc",
+   false
+  ],
+  [
+   "set",
+   "K!B5",
+   1000
+  ],
+  [
+   "sort",
+   "K!A1:E12",
+   1,
+   "desc",
+   false
+  ],
+  [
+   "clear",
+   "K!D5:E6"
+  ],
+  [
+   "fill-down",
+   "K!D4:E6"
+  ],
+  [
+   "copy",
+   "K!H1:H12",
+   "K!N1"
+  ],
+  [
+   "set",
+   "K!A2",
+   3
+  ],
+  [
+   "sort",
+   "K!A20:B22",
+   2,
+   "asc",
+   false
+  ]
+ ]
+}

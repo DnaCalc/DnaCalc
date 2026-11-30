@@ -1,0 +1,143 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "edit-number-limits",
+ "shape": [
+  "entry"
+ ],
+ "description": "Numbers typed at the ends of the range and with more than 15 digits: what Excel keeps as a number, turns into zero, cuts to 15 digits or keeps as text.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "T",
+    "cells": {
+     "D1": "=COUNT(A1:A30)",
+     "D2": "=SUMPRODUCT(--ISTEXT(A1:A30))",
+     "D3": "=SUM(A1:A30)"
+    },
+    "fill": [
+     [
+      "B1:B30",
+      "=IF(ISNUMBER(A1),A1*1,IF(ISTEXT(A1),\"t:\"&A1,\"blank\"))"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "type",
+   "T!A1",
+   "9.99999999999999e307"
+  ],
+  [
+   "type",
+   "T!A2",
+   "-9.99999999999999e307"
+  ],
+  [
+   "type",
+   "T!A3",
+   "1e307"
+  ],
+  [
+   "type",
+   "T!A4",
+   "1e-307"
+  ],
+  [
+   "type",
+   "T!A5",
+   "1e15"
+  ],
+  [
+   "type",
+   "T!A6",
+   "1e16"
+  ],
+  [
+   "type",
+   "T!A7",
+   "0.000001"
+  ],
+  [
+   "type",
+   "T!A8",
+   "1e308"
+  ],
+  [
+   "type",
+   "T!A9",
+   "1.0e308"
+  ],
+  [
+   "type",
+   "T!A10",
+   "-1e308"
+  ],
+  [
+   "type",
+   "T!A11",
+   "1e-308"
+  ],
+  [
+   "type",
+   "T!A12",
+   "2.225e-308"
+  ],
+  [
+   "type",
+   "T!A13",
+   "-1e-308"
+  ],
+  [
+   "type",
+   "T!A14",
+   "4.9e-324"
+  ],
+  [
+   "type",
+   "T!A15",
+   "1e-320"
+  ],
+  [
+   "type",
+   "T!A16",
+   "1e-310"
+  ],
+  [
+   "type",
+   "T!A17",
+   "1e-309"
+  ],
+  [
+   "type",
+   "T!A18",
+   "9.99999999999999e-308"
+  ],
+  [
+   "type",
+   "T!A19",
+   "123456789012345678"
+  ],
+  [
+   "type",
+   "T!A20",
+   "0.1234567890123456789"
+  ],
+  [
+   "type",
+   "T!A21",
+   "1.00000000000000001"
+  ],
+  [
+   "type",
+   "T!A22",
+   "9.999999999999999e307"
+  ],
+  [
+   "type",
+   "T!A23",
+   "123456789.123456789"
+  ]
+ ]
+}

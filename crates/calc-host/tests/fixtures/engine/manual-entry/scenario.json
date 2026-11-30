@@ -1,0 +1,70 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "manual-entry",
+ "shape": [
+  "manual",
+  "chain"
+ ],
+ "description": "A formula entered under manual calculation: Excel calculates that cell at once from the values its precedents hold; what depends on it stays as it was.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "M",
+    "cells": {
+     "A1": 1,
+     "B1": "=A1*2",
+     "C1": "=B1+1",
+     "D1": "=C1+1"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "M!A1",
+   5
+  ],
+  [
+   "formula",
+   "M!B1",
+   "=A1*3"
+  ],
+  [
+   "formula",
+   "M!E1",
+   "=D1+1"
+  ],
+  [
+   "formula",
+   "M!C1",
+   "=B1+10"
+  ],
+  [
+   "type",
+   "M!F1",
+   "=A1+100"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "M!A1",
+   6
+  ],
+  [
+   "formula",
+   "M!D1",
+   "=C1*2"
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ]
+ ]
+}

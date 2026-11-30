@@ -1,0 +1,379 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "functions-statistical",
+ "shape": [
+  "functions",
+  "statistical"
+ ],
+ "description": "Distributions and descriptive statistics over inputs that change one at a time.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "F",
+    "cells": {
+     "A1": 1.5,
+     "A2": 1,
+     "A3": 2,
+     "A4": 0.3,
+     "A5": 20,
+     "A6": 7,
+     "A7": 2.5,
+     "A8": 1.5,
+     "A9": 5,
+     "A10": 12,
+     "A11": 3.2,
+     "D1": 5.155,
+     "E1": 12.186,
+     "D2": 9.26,
+     "E2": 3.732,
+     "D3": 1.824,
+     "E3": 19.626,
+     "D4": 7.113,
+     "E4": 10.215,
+     "D5": 5.645,
+     "E5": 17.483,
+     "D6": 3.926,
+     "E6": 11.741,
+     "D7": 7.172,
+     "E7": 16.309,
+     "D8": 3.052,
+     "E8": 3.486,
+     "D9": 8.468,
+     "E9": 15.683,
+     "D10": 2.036,
+     "E10": 8.43,
+     "D11": 1.403,
+     "E11": 10.044,
+     "D12": 9.206,
+     "E12": 4.118,
+     "H1": "=NORM.DIST(A1,A2,A3,TRUE)",
+     "H2": "=NORM.DIST(A1,A2,A3,FALSE)",
+     "H3": "=NORM.INV(A4,A2,A3)",
+     "H4": "=NORM.S.DIST(A1,TRUE)",
+     "H5": "=NORM.S.DIST(A1,FALSE)",
+     "H6": "=NORM.S.INV(A4)",
+     "H7": "=T.DIST(A1,A9,TRUE)",
+     "H8": "=T.DIST(A1,A9,FALSE)",
+     "H9": "=T.DIST.2T(ABS(A1),A9)",
+     "H10": "=T.DIST.RT(A1,A9)",
+     "H11": "=T.INV(A4,A9)",
+     "H12": "=T.INV.2T(A4,A9)",
+     "H13": "=CHISQ.DIST(A1,A9,TRUE)",
+     "H14": "=CHISQ.DIST(A1,A9,FALSE)",
+     "H15": "=CHISQ.DIST.RT(A1,A9)",
+     "H16": "=CHISQ.INV(A4,A9)",
+     "H17": "=CHISQ.INV.RT(A4,A9)",
+     "H18": "=F.DIST(A1,A9,A10,TRUE)",
+     "H19": "=F.DIST(A1,A9,A10,FALSE)",
+     "H20": "=F.DIST.RT(A1,A9,A10)",
+     "H21": "=F.INV(A4,A9,A10)",
+     "H22": "=F.INV.RT(A4,A9,A10)",
+     "H23": "=BETA.DIST(A4,A7,A8,TRUE)",
+     "H24": "=BETA.DIST(A4,A7,A8,FALSE)",
+     "H25": "=BETA.INV(A4,A7,A8)",
+     "H26": "=GAMMA.DIST(A1,A7,A8,TRUE)",
+     "H27": "=GAMMA.DIST(A1,A7,A8,FALSE)",
+     "H28": "=GAMMA.INV(A4,A7,A8)",
+     "H29": "=GAMMA(A7)",
+     "H30": "=GAMMALN(A7)",
+     "H31": "=GAMMALN.PRECISE(A7)",
+     "H32": "=BINOM.DIST(A6,A5,A4,TRUE)",
+     "H33": "=BINOM.DIST(A6,A5,A4,FALSE)",
+     "H34": "=BINOM.INV(A5,A4,0.5)",
+     "H35": "=BINOM.DIST.RANGE(A5,A4,2,A6)",
+     "H36": "=NEGBINOM.DIST(A6,A5,A4,TRUE)",
+     "H37": "=NEGBINOM.DIST(A6,A5,A4,FALSE)",
+     "H38": "=POISSON.DIST(A6,A11,TRUE)",
+     "H39": "=POISSON.DIST(A6,A11,FALSE)",
+     "H40": "=EXPON.DIST(A1,A11,TRUE)",
+     "H41": "=EXPON.DIST(A1,A11,FALSE)",
+     "H42": "=WEIBULL.DIST(A1,A7,A8,TRUE)",
+     "H43": "=WEIBULL.DIST(A1,A7,A8,FALSE)",
+     "H44": "=LOGNORM.DIST(A1,A2,A3,TRUE)",
+     "H45": "=LOGNORM.DIST(A1,A2,A3,FALSE)",
+     "H46": "=LOGNORM.INV(A4,A2,A3)",
+     "H47": "=HYPGEOM.DIST(3,A6,A5,50,TRUE)",
+     "H48": "=HYPGEOM.DIST(3,A6,A5,50,FALSE)",
+     "H49": "=CONFIDENCE.NORM(0.05,A3,A5)",
+     "H50": "=CONFIDENCE.T(0.05,A3,A5)",
+     "H51": "=PHI(A1)",
+     "H52": "=GAUSS(A1)",
+     "H53": "=STANDARDIZE(A1,A2,A3)",
+     "H54": "=FISHER(A4)",
+     "H55": "=FISHERINV(A1)",
+     "H56": "=ERF(A1)",
+     "H57": "=ERFC(A1)",
+     "H58": "=ERF.PRECISE(A1)",
+     "H59": "=ERFC.PRECISE(A1)",
+     "H60": "=AVERAGE(D1:D12)",
+     "H61": "=MEDIAN(D1:D12)",
+     "H62": "=STDEV.S(D1:D12)",
+     "H63": "=STDEV.P(D1:D12)",
+     "H64": "=VAR.S(D1:D12)",
+     "H65": "=VAR.P(D1:D12)",
+     "H66": "=SKEW(D1:D12)",
+     "H67": "=SKEW.P(D1:D12)",
+     "H68": "=KURT(D1:D12)",
+     "H69": "=DEVSQ(D1:D12)",
+     "H70": "=AVEDEV(D1:D12)",
+     "H71": "=GEOMEAN(D1:D12)",
+     "H72": "=HARMEAN(D1:D12)",
+     "H73": "=TRIMMEAN(D1:D12,0.2)",
+     "H74": "=PERCENTILE.INC(D1:D12,A4)",
+     "H75": "=PERCENTILE.EXC(D1:D12,A4)",
+     "H76": "=QUARTILE.INC(D1:D12,1)",
+     "H77": "=QUARTILE.EXC(D1:D12,3)",
+     "H78": "=PERCENTRANK.INC(D1:D12,A1+2)",
+     "H79": "=PERCENTRANK.EXC(D1:D12,A1+2)",
+     "H80": "=RANK.AVG(D3,D1:D12)",
+     "H81": "=RANK.EQ(D3,D1:D12,1)",
+     "H82": "=LARGE(D1:D12,3)",
+     "H83": "=SMALL(D1:D12,3)",
+     "H84": "=CORREL(D1:D12,E1:E12)",
+     "H85": "=PEARSON(D1:D12,E1:E12)",
+     "H86": "=RSQ(D1:D12,E1:E12)",
+     "H87": "=COVARIANCE.P(D1:D12,E1:E12)",
+     "H88": "=COVARIANCE.S(D1:D12,E1:E12)",
+     "H89": "=SLOPE(E1:E12,D1:D12)",
+     "H90": "=INTERCEPT(E1:E12,D1:D12)",
+     "H91": "=STEYX(E1:E12,D1:D12)",
+     "H92": "=FORECAST.LINEAR(A1,E1:E12,D1:D12)",
+     "H93": "=T.TEST(D1:D12,E1:E12,2,2)",
+     "H94": "=T.TEST(D1:D12,E1:E12,1,1)",
+     "H95": "=T.TEST(D1:D12,E1:E12,2,3)",
+     "H96": "=F.TEST(D1:D12,E1:E12)",
+     "H97": "=CHISQ.TEST(D1:D6,E1:E6)",
+     "H98": "=Z.TEST(D1:D12,A2,A3)",
+     "H99": "=SUMSQ(D1:D12)",
+     "H100": "=SUMX2MY2(D1:D12,E1:E12)",
+     "H101": "=SUMX2PY2(D1:D12,E1:E12)",
+     "H102": "=SUMXMY2(D1:D12,E1:E12)",
+     "H103": "=SUM(LINEST(E1:E12,D1:D12,TRUE,TRUE))",
+     "H104": "=INDEX(LINEST(E1:E12,D1:D12,TRUE,TRUE),3,1)",
+     "H105": "=INDEX(LOGEST(E1:E12,D1:D12),1,1)",
+     "H106": "=TREND(E1:E12,D1:D12,A1)",
+     "H107": "=GROWTH(E1:E12,D1:D12,A1)",
+     "H108": "=SUM(FREQUENCY(D1:D12,{2,4,6,8}))",
+     "H109": "=PROB(D1:D4,{0.1,0.2,0.3,0.4},1,9)",
+     "H110": "=MODE.SNGL(ROUND(D1:D12,0))",
+     "H111": "=STDEVA(D1:D12)",
+     "H112": "=VARA(D1:D12)",
+     "H113": "=PERMUT(A5,A6)",
+     "H114": "=NORM.INV(A4,0,1)-NORM.S.INV(A4)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "F!A1",
+   4.36816047014
+  ],
+  [
+   "set",
+   "F!A2",
+   1.94582572023
+  ],
+  [
+   "set",
+   "F!A3",
+   3.10931865324
+  ],
+  [
+   "set",
+   "F!A4",
+   0.277003336295
+  ],
+  [
+   "set",
+   "F!A5",
+   36
+  ],
+  [
+   "set",
+   "F!A6",
+   5
+  ],
+  [
+   "set",
+   "F!A7",
+   7.88599731787
+  ],
+  [
+   "set",
+   "F!A8",
+   0.785266234784
+  ],
+  [
+   "set",
+   "F!A9",
+   33
+  ],
+  [
+   "set",
+   "F!A10",
+   12
+  ],
+  [
+   "set",
+   "F!A11",
+   0.781463748791
+  ],
+  [
+   "set",
+   "F!D3",
+   5.585
+  ],
+  [
+   "set",
+   "F!E7",
+   15.58
+  ],
+  [
+   "set",
+   "F!D11",
+   0.843
+  ],
+  [
+   "set",
+   "F!A1",
+   3.98723869211
+  ],
+  [
+   "set",
+   "F!A2",
+   -1.70828768652
+  ],
+  [
+   "set",
+   "F!A3",
+   1.04418084074
+  ],
+  [
+   "set",
+   "F!A4",
+   0.344359647284
+  ],
+  [
+   "set",
+   "F!A5",
+   43
+  ],
+  [
+   "set",
+   "F!A6",
+   7
+  ],
+  [
+   "set",
+   "F!A7",
+   6.72925995153
+  ],
+  [
+   "set",
+   "F!A8",
+   0.391618880966
+  ],
+  [
+   "set",
+   "F!A9",
+   40
+  ],
+  [
+   "set",
+   "F!A10",
+   9
+  ],
+  [
+   "set",
+   "F!A11",
+   2.27352757047
+  ],
+  [
+   "set",
+   "F!D3",
+   1.432
+  ],
+  [
+   "set",
+   "F!E7",
+   6.635
+  ],
+  [
+   "set",
+   "F!D11",
+   9.101
+  ],
+  [
+   "set",
+   "F!A1",
+   2.45089834272
+  ],
+  [
+   "set",
+   "F!A2",
+   -0.829457770052
+  ],
+  [
+   "set",
+   "F!A3",
+   0.563340642307
+  ],
+  [
+   "set",
+   "F!A4",
+   0.227464924895
+  ],
+  [
+   "set",
+   "F!A5",
+   11
+  ],
+  [
+   "set",
+   "F!A6",
+   4
+  ],
+  [
+   "set",
+   "F!A7",
+   6.89651087708
+  ],
+  [
+   "set",
+   "F!A8",
+   3.94340098647
+  ],
+  [
+   "set",
+   "F!A9",
+   15
+  ],
+  [
+   "set",
+   "F!A10",
+   48
+  ],
+  [
+   "set",
+   "F!A11",
+   7.99403164054
+  ],
+  [
+   "set",
+   "F!D3",
+   0.993
+  ],
+  [
+   "set",
+   "F!E7",
+   12.724
+  ],
+  [
+   "set",
+   "F!D11",
+   1.652
+  ]
+ ]
+}
