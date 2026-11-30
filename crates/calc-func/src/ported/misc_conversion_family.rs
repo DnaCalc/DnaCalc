@@ -1,6 +1,6 @@
 use crate::ported::excel_numeric::crt_log10;
 use crate::ported::excel_numeric::crt_pow;
-use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
+use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::value::ExcelText;
 use crate::value::WorksheetErrorCode;
 
@@ -337,135 +337,138 @@ fn convert_prefix_exponent(prefix: &str) -> Option<i32> {
     }
 }
 
-/// Units beyond the original kernel: (name, category, factor to the category base, prefix power).
-/// A prefix power of 0 means the unit takes no prefix; 1, 2 or 3 scales the prefix exponent
-/// (km2 is 10^6 m2). Bases: m, g, sec, Pa, l, N, J, W, T, m2, bit, m/s.
+/// Units beyond the direct ones: (name, category, factor to the category's base unit, prefix
+/// power). Every factor is Excel 16.0.20625's own: `CONVERT(1, unit, base)` asked through Touchstone
+/// (dc-e053w; ~/codex-runs/fc3/probes/conv.json), the arithmetic being `number * from / to` as in
+/// [`convert_kernel`], which reproduces all 7,426 numeric answers of the 10,761 probe calls
+/// bit for bit. The bases are the units Excel's table stores 1.0 for: g, sec, Pa, l, ang (so the
+/// metre is 1e10), dyn (the newton is 1e5), e (the joule is 1e7), W, T, ang2 (the square metre is
+/// 1e20), bit and m/s. A prefix power of 0 means the unit takes no prefix; 1, 2 or 3 scales the
+/// prefix exponent (km2 is 10^6 m2; Excel takes a prefix on exactly the units that carry a power
+/// here and on the direct units m, g, sec, Pa, l and atm).
 const CONVERT_EXTRA_UNITS: &[(&str, ConvertCategory, f64, i32)] = &[
-    ("sg", ConvertCategory::Mass, 14_593.902_937_206_36, 1),
-    ("u", ConvertCategory::Mass, 1.660_538_782e-24, 1),
-    ("grain", ConvertCategory::Mass, 0.064_798_91, 0),
-    ("cwt", ConvertCategory::Mass, 45_359.237, 0),
-    ("shweight", ConvertCategory::Mass, 45_359.237, 0),
-    ("uk_cwt", ConvertCategory::Mass, 50_802.345_44, 0),
-    ("lcwt", ConvertCategory::Mass, 50_802.345_44, 0),
-    ("hweight", ConvertCategory::Mass, 50_802.345_44, 0),
-    ("stone", ConvertCategory::Mass, 6_350.293_18, 0),
-    ("ton", ConvertCategory::Mass, 907_184.74, 0),
-    ("uk_ton", ConvertCategory::Mass, 1_016_046.908_8, 0),
-    ("LTON", ConvertCategory::Mass, 1_016_046.908_8, 0),
-    ("brton", ConvertCategory::Mass, 1_016_046.908_8, 0),
+    ("sg", ConvertCategory::Mass, 14593.902937206363, 0),
+    ("u", ConvertCategory::Mass, 1.660538782e-24, 1),
+    ("grain", ConvertCategory::Mass, 0.06479891, 0),
+    ("cwt", ConvertCategory::Mass, 45359.237, 0),
+    ("shweight", ConvertCategory::Mass, 45359.237, 0),
+    ("uk_cwt", ConvertCategory::Mass, 50802.34544, 0),
+    ("lcwt", ConvertCategory::Mass, 50802.34544, 0),
+    ("hweight", ConvertCategory::Mass, 50802.34544, 0),
+    ("stone", ConvertCategory::Mass, 6350.29318, 0),
+    ("ton", ConvertCategory::Mass, 907184.74, 0),
+    ("uk_ton", ConvertCategory::Mass, 1016046.9088, 0),
+    ("LTON", ConvertCategory::Mass, 1016046.9088, 0),
+    ("brton", ConvertCategory::Mass, 1016046.9088, 0),
     ("ang", ConvertCategory::Length, 1.0, 1),
-    ("ell", ConvertCategory::Length, 11_430_000_000.0, 0),
-    ("ly", ConvertCategory::Length, 9.460_730_472_58e25, 1),
-    ("parsec", ConvertCategory::Length, 3.085_677_581_491_37e26, 1),
-    ("pc", ConvertCategory::Length, 3.085_677_581_491_37e26, 1),
-    ("Picapt", ConvertCategory::Length, 3_527_777.777_777_778, 0),
-    ("Pica", ConvertCategory::Length, 3_527_777.777_777_778, 0),
-    ("pica", ConvertCategory::Length, 42_333_333.333_333_33, 0),
-    ("survey_mi", ConvertCategory::Length, 16_093_472_186_944.0, 0),
-    ("yr", ConvertCategory::Time, 31_557_600.0, 0),
-    ("d", ConvertCategory::Time, 86_400.0, 0),
+    ("ell", ConvertCategory::Length, 11430000000.0, 0),
+    ("ly", ConvertCategory::Length, 9.4607304725808e+25, 1),
+    ("parsec", ConvertCategory::Length, 3.0856775812815533e+26, 1),
+    ("pc", ConvertCategory::Length, 3.0856775812815533e+26, 1),
+    ("Pica", ConvertCategory::Length, 3527777.777777778, 0),
+    ("Picapt", ConvertCategory::Length, 3527777.777777778, 0),
+    ("pica", ConvertCategory::Length, 42333333.333333336, 0),
+    ("survey_mi", ConvertCategory::Length, 16093472186944.373, 0),
+    ("yr", ConvertCategory::Time, 31557600.0, 0),
+    ("d", ConvertCategory::Time, 86400.0, 0),
     ("min", ConvertCategory::Time, 60.0, 0),
     ("s", ConvertCategory::Time, 1.0, 1),
     ("p", ConvertCategory::Pressure, 1.0, 1),
-    ("at", ConvertCategory::Pressure, 98_066.5, 1),
-    ("mmHg", ConvertCategory::Pressure, 133.322_363_925, 0),
-    ("Torr", ConvertCategory::Pressure, 133.322_368_421_052_63, 0),
-    ("tspm", ConvertCategory::Volume, 0.005, 0),
-    ("us_pt", ConvertCategory::Volume, 0.473_176_473, 0),
-    ("uk_pt", ConvertCategory::Volume, 0.568_261_25, 0),
-    ("uk_qt", ConvertCategory::Volume, 1.136_522_5, 0),
-    ("uk_gal", ConvertCategory::Volume, 4.546_09, 0),
-    ("L", ConvertCategory::Volume, 1.0, 1),
-    ("lt", ConvertCategory::Volume, 1.0, 1),
-    ("barrel", ConvertCategory::Volume, 158.987_294_928, 0),
-    ("bushel", ConvertCategory::Volume, 35.239_070_166_88, 0),
-    ("GRT", ConvertCategory::Volume, 2_831.684_659_2, 0),
-    ("regton", ConvertCategory::Volume, 2_831.684_659_2, 0),
-    ("MTON", ConvertCategory::Volume, 1_132.673_863_68, 0),
-    ("N", ConvertCategory::Force, 1.0, 1),
-    ("dyn", ConvertCategory::Force, 1.0e-5, 1),
-    ("dy", ConvertCategory::Force, 1.0e-5, 1),
-    ("lbf", ConvertCategory::Force, 4.448_221_615_260_5, 0),
-    ("pond", ConvertCategory::Force, 0.009_806_65, 1),
-    ("J", ConvertCategory::Energy, 1.0, 1),
-    ("e", ConvertCategory::Energy, 1.0e-7, 1),
-    ("c", ConvertCategory::Energy, 4.184, 1),
-    ("cal", ConvertCategory::Energy, 4.186_8, 1),
-    ("eV", ConvertCategory::Energy, 1.602_176_487e-19, 1),
-    ("ev", ConvertCategory::Energy, 1.602_176_487e-19, 1),
-    ("HPh", ConvertCategory::Energy, 2_684_519.537_696_172_8, 0),
-    ("hh", ConvertCategory::Energy, 2_684_519.537_696_172_8, 0),
-    ("Wh", ConvertCategory::Energy, 3_600.0, 1),
-    ("wh", ConvertCategory::Energy, 3_600.0, 1),
-    ("flb", ConvertCategory::Energy, 1.355_817_948_331_400_4, 0),
-    ("BTU", ConvertCategory::Energy, 1_055.055_852_62, 0),
-    ("btu", ConvertCategory::Energy, 1_055.055_852_62, 0),
+    ("at", ConvertCategory::Pressure, 101325.0, 1),
+    ("mmHg", ConvertCategory::Pressure, 133.322, 1),
+    ("Torr", ConvertCategory::Pressure, 133.32236842105263, 0),
+    ("N", ConvertCategory::Force, 100000.0, 1),
+    ("dyn", ConvertCategory::Force, 1.0, 1),
+    ("dy", ConvertCategory::Force, 1.0, 1),
+    ("lbf", ConvertCategory::Force, 444822.16152605, 0),
+    ("pond", ConvertCategory::Force, 980.665, 1),
+    ("J", ConvertCategory::Energy, 10000000.0, 1),
+    ("e", ConvertCategory::Energy, 1.0, 1),
+    ("c", ConvertCategory::Energy, 41840000.0, 1),
+    ("cal", ConvertCategory::Energy, 41868000.0, 1),
+    ("eV", ConvertCategory::Energy, 1.602176487e-12, 1),
+    ("ev", ConvertCategory::Energy, 1.602176487e-12, 1),
+    ("HPh", ConvertCategory::Energy, 26845195376961.73, 0),
+    ("hh", ConvertCategory::Energy, 26845195376961.73, 0),
+    ("Wh", ConvertCategory::Energy, 36000000000.0, 1),
+    ("wh", ConvertCategory::Energy, 36000000000.0, 1),
+    ("flb", ConvertCategory::Energy, 13558179.483314004, 0),
+    ("BTU", ConvertCategory::Energy, 10550558526.2, 0),
+    ("btu", ConvertCategory::Energy, 10550558526.2, 0),
+    ("HP", ConvertCategory::Power, 745.6998715822702, 0),
+    ("h", ConvertCategory::Power, 745.6998715822702, 0),
+    ("PS", ConvertCategory::Power, 735.49875, 0),
     ("W", ConvertCategory::Power, 1.0, 1),
     ("w", ConvertCategory::Power, 1.0, 1),
-    ("HP", ConvertCategory::Power, 745.699_871_582_270_2, 0),
-    ("h", ConvertCategory::Power, 745.699_871_582_270_2, 0),
-    ("PS", ConvertCategory::Power, 735.498_75, 0),
-    ("T", ConvertCategory::Magnetism, 1.0, 1),
-    ("ga", ConvertCategory::Magnetism, 1.0e-4, 1),
-    ("m2", ConvertCategory::Area, 1.0, 2),
-    ("m^2", ConvertCategory::Area, 1.0, 2),
-    ("ha", ConvertCategory::Area, 1.0e4, 0),
-    ("ar", ConvertCategory::Area, 100.0, 0),
-    ("Morgen", ConvertCategory::Area, 2_500.0, 0),
-    ("uk_acre", ConvertCategory::Area, 4_046.856_422_4, 0),
-    ("us_acre", ConvertCategory::Area, 4_046.872_609_874_25, 0),
-    ("ang2", ConvertCategory::Area, 1.0e-20, 2),
-    ("ang^2", ConvertCategory::Area, 1.0e-20, 2),
-    ("ft2", ConvertCategory::Area, 0.092_903_04, 0),
-    ("ft^2", ConvertCategory::Area, 0.092_903_04, 0),
-    ("in2", ConvertCategory::Area, 0.000_645_16, 0),
-    ("in^2", ConvertCategory::Area, 0.000_645_16, 0),
-    ("ly2", ConvertCategory::Area, 8.951_73e31, 2),
-    ("ly^2", ConvertCategory::Area, 8.951_73e31, 2),
-    ("mi2", ConvertCategory::Area, 2_589_988.110_336, 0),
-    ("mi^2", ConvertCategory::Area, 2_589_988.110_336, 0),
-    ("Nmi2", ConvertCategory::Area, 3_429_904.0, 0),
-    ("Nmi^2", ConvertCategory::Area, 3_429_904.0, 0),
-    ("Picapt2", ConvertCategory::Area, 1.244_598_765_432_099e-7, 0),
-    ("Picapt^2", ConvertCategory::Area, 1.244_598_765_432_099e-7, 0),
-    ("Pica2", ConvertCategory::Area, 1.244_598_765_432_099e-7, 0),
-    ("Pica^2", ConvertCategory::Area, 1.244_598_765_432_099e-7, 0),
-    ("yd2", ConvertCategory::Area, 0.836_127_36, 0),
-    ("yd^2", ConvertCategory::Area, 0.836_127_36, 0),
+    ("T", ConvertCategory::Magnetism, 10000.0, 1),
+    ("ga", ConvertCategory::Magnetism, 1.0, 1),
+    ("ang3", ConvertCategory::Volume, 1e-27, 3),
+    ("ang^3", ConvertCategory::Volume, 1e-27, 3),
+    ("barrel", ConvertCategory::Volume, 158.987294928, 0),
+    ("bushel", ConvertCategory::Volume, 35.23907016688, 0),
+    ("in3", ConvertCategory::Volume, 0.016387064, 0),
+    ("in^3", ConvertCategory::Volume, 0.016387064, 0),
+    ("ft3", ConvertCategory::Volume, 28.316846592, 0),
+    ("ft^3", ConvertCategory::Volume, 28.316846592, 0),
+    ("ly3", ConvertCategory::Volume, 8.467866646237152e+50, 0),
+    ("ly^3", ConvertCategory::Volume, 8.467866646237152e+50, 0),
+    ("m3", ConvertCategory::Volume, 1000.0, 3),
+    ("m^3", ConvertCategory::Volume, 1000.0, 3),
+    ("mi3", ConvertCategory::Volume, 4168181825440.5796, 0),
+    ("mi^3", ConvertCategory::Volume, 4168181825440.5796, 0),
+    ("yd3", ConvertCategory::Volume, 764.554857984, 0),
+    ("yd^3", ConvertCategory::Volume, 764.554857984, 0),
+    ("Nmi3", ConvertCategory::Volume, 6352182208000.0, 0),
+    ("Nmi^3", ConvertCategory::Volume, 6352182208000.0, 0),
+    ("Picapt3", ConvertCategory::Volume, 4.39039566186557e-08, 0),
+    ("Picapt^3", ConvertCategory::Volume, 4.39039566186557e-08, 0),
+    ("Pica3", ConvertCategory::Volume, 4.39039566186557e-08, 0),
+    ("Pica^3", ConvertCategory::Volume, 4.39039566186557e-08, 0),
+    ("GRT", ConvertCategory::Volume, 2831.6846592, 0),
+    ("regton", ConvertCategory::Volume, 2831.6846592, 0),
+    ("MTON", ConvertCategory::Volume, 1132.67386368, 0),
+    ("tspm", ConvertCategory::Volume, 0.005, 0),
+    ("us_pt", ConvertCategory::Volume, 0.473176473, 0),
+    ("uk_pt", ConvertCategory::Volume, 0.56826125, 1),
+    ("uk_qt", ConvertCategory::Volume, 1.1365225, 0),
+    ("uk_gal", ConvertCategory::Volume, 4.54609, 0),
+    ("L", ConvertCategory::Volume, 1.0, 1),
+    ("lt", ConvertCategory::Volume, 1.0, 1),
+    ("ang2", ConvertCategory::Area, 1.0, 2),
+    ("ang^2", ConvertCategory::Area, 1.0, 2),
+    ("ar", ConvertCategory::Area, 1e+22, 1),
+    ("ft2", ConvertCategory::Area, 9.290304e+18, 0),
+    ("ft^2", ConvertCategory::Area, 9.290304e+18, 0),
+    ("ha", ConvertCategory::Area, 1e+24, 0),
+    ("in2", ConvertCategory::Area, 6.4516e+16, 0),
+    ("in^2", ConvertCategory::Area, 6.4516e+16, 0),
+    ("ly2", ConvertCategory::Area, 8.95054210748189e+51, 0),
+    ("ly^2", ConvertCategory::Area, 8.95054210748189e+51, 0),
+    ("m2", ConvertCategory::Area, 1e+20, 2),
+    ("m^2", ConvertCategory::Area, 1e+20, 2),
+    ("Morgen", ConvertCategory::Area, 2.5e+23, 0),
+    ("mi2", ConvertCategory::Area, 2.589988110336e+26, 0),
+    ("mi^2", ConvertCategory::Area, 2.589988110336e+26, 0),
+    ("Nmi2", ConvertCategory::Area, 3.429904e+26, 0),
+    ("Nmi^2", ConvertCategory::Area, 3.429904e+26, 0),
+    ("Picapt2", ConvertCategory::Area, 12445216049382.715, 0),
+    ("Picapt^2", ConvertCategory::Area, 12445216049382.715, 0),
+    ("Pica2", ConvertCategory::Area, 12445216049382.715, 0),
+    ("Pica^2", ConvertCategory::Area, 12445216049382.715, 0),
+    ("yd2", ConvertCategory::Area, 8.3612736e+19, 0),
+    ("yd^2", ConvertCategory::Area, 8.3612736e+19, 0),
+    ("us_acre", ConvertCategory::Area, 4.046872609874252e+23, 0),
+    ("uk_acre", ConvertCategory::Area, 4.0468564224e+23, 0),
     ("bit", ConvertCategory::Information, 1.0, 1),
     ("byte", ConvertCategory::Information, 8.0, 1),
+    ("m/h", ConvertCategory::Speed, 0.0002777777777777778, 1),
+    ("m/hr", ConvertCategory::Speed, 0.0002777777777777778, 1),
     ("m/s", ConvertCategory::Speed, 1.0, 1),
     ("m/sec", ConvertCategory::Speed, 1.0, 1),
-    ("m/h", ConvertCategory::Speed, 1.0 / 3_600.0, 1),
-    ("m/hr", ConvertCategory::Speed, 1.0 / 3_600.0, 1),
-    ("mph", ConvertCategory::Speed, 0.447_04, 0),
-    ("kn", ConvertCategory::Speed, 1_852.0 / 3_600.0, 0),
-    ("admkn", ConvertCategory::Speed, 1_852.184 / 3_600.0, 0),
-];
-
-/// Cubic units, in litres: (name, litres per unit, prefix power).
-const CONVERT_CUBIC_UNITS: &[(&str, f64, i32)] = &[
-    ("ang3", 1.0e-27, 3),
-    ("ang^3", 1.0e-27, 3),
-    ("ft3", 28.316_846_592, 0),
-    ("ft^3", 28.316_846_592, 0),
-    ("in3", 0.016_387_064, 0),
-    ("in^3", 0.016_387_064, 0),
-    ("ly3", 8.467_8e47, 3),
-    ("ly^3", 8.467_8e47, 3),
-    ("m3", 1_000.0, 3),
-    ("m^3", 1_000.0, 3),
-    ("mi3", 4_168_181_825.440_579_6, 0),
-    ("mi^3", 4_168_181_825.440_579_6, 0),
-    ("yd3", 764.554_857_984, 0),
-    ("yd^3", 764.554_857_984, 0),
-    ("Nmi3", 6_352_182_208_000.0, 0),
-    ("Nmi^3", 6_352_182_208_000.0, 0),
-    ("Picapt3", 4.390_5e-8, 0),
-    ("Picapt^3", 4.390_5e-8, 0),
-    ("Pica3", 4.390_5e-8, 0),
-    ("Pica^3", 4.390_5e-8, 0),
+    ("mph", ConvertCategory::Speed, 0.44704, 1),
+    ("kn", ConvertCategory::Speed, 0.5144444444444445, 0),
+    ("admkn", ConvertCategory::Speed, 0.5147733333333333, 0),
+    ("atm", ConvertCategory::Pressure, 101_325.0, 1),
 ];
 
 /// Metric prefix exponent, or binary exponent for the information prefixes.
@@ -494,18 +497,20 @@ fn convert_extra_unit(unit: &str) -> Option<(ConvertCategory, f64, i32)> {
     if let Some(row) = CONVERT_EXTRA_UNITS.iter().find(|row| row.0 == unit) {
         return Some((row.1, row.2, row.3));
     }
-    CONVERT_CUBIC_UNITS
-        .iter()
-        .find(|row| row.0 == unit)
-        .map(|row| (ConvertCategory::Volume, row.1, row.2))
+    None
 }
 
-fn convert_linear_unit(unit: &str) -> Option<LinearUnit> {
+/// Every reading of `unit` as a unit with a prefix, in the order Excel's name matching prefers:
+/// the exact names first, then a prefix on the direct units m, g, sec, Pa and l, then a prefix on
+/// the table's units, the longer unit name first. "pc" is the parsec and also pico-"c" (the
+/// calorie), which CONVERT(2.5, "pc", "c") needs (Excel 20625).
+fn convert_linear_readings(unit: &str) -> Vec<LinearUnit> {
+    let mut readings: Vec<LinearUnit> = Vec::new();
     if let Some(direct) = convert_direct_linear_unit(unit) {
-        return Some(direct);
+        readings.push(direct);
     }
     if let Some((category, factor_to_base, _)) = convert_extra_unit(unit) {
-        return Some(LinearUnit {
+        readings.push(LinearUnit {
             category,
             factor_to_base,
             prefix_exponent: 0,
@@ -513,21 +518,16 @@ fn convert_linear_unit(unit: &str) -> Option<LinearUnit> {
         });
     }
     for base in ["sec", "Pa", "m", "g", "l"] {
-        if let Some(prefix) = unit.strip_suffix(base) {
-            if let Some((exponent, _)) = convert_any_prefix(prefix, false) {
-                let mut resolved = convert_direct_linear_unit(base)?;
-                resolved.prefix_exponent = exponent;
-                return Some(resolved);
-            }
+        if let Some(prefix) = unit.strip_suffix(base)
+            && let Some((exponent, _)) = convert_any_prefix(prefix, false)
+            && let Some(mut resolved) = convert_direct_linear_unit(base)
+        {
+            resolved.prefix_exponent = exponent;
+            readings.push(resolved);
         }
     }
-    // Longest base first, so "km/h" finds "m/h" before any shorter suffix.
-    let mut best: Option<(usize, LinearUnit)> = None;
-    let names = CONVERT_EXTRA_UNITS
-        .iter()
-        .map(|row| (row.0, row.1, row.2, row.3))
-        .chain(CONVERT_CUBIC_UNITS.iter().map(|row| (row.0, ConvertCategory::Volume, row.1, row.2)));
-    for (name, category, factor, power) in names {
+    let mut prefixed: Vec<(usize, LinearUnit)> = Vec::new();
+    for (name, category, factor, power) in CONVERT_EXTRA_UNITS.iter().map(|row| (row.0, row.1, row.2, row.3)) {
         if power == 0 || name.len() >= unit.len() {
             continue;
         }
@@ -538,10 +538,7 @@ fn convert_linear_unit(unit: &str) -> Option<LinearUnit> {
         let Some((decimal, binary)) = convert_any_prefix(prefix, binary_allowed) else {
             continue;
         };
-        if best.as_ref().is_some_and(|(len, _)| *len >= name.len()) {
-            continue;
-        }
-        best = Some((
+        prefixed.push((
             name.len(),
             LinearUnit {
                 category,
@@ -551,7 +548,14 @@ fn convert_linear_unit(unit: &str) -> Option<LinearUnit> {
             },
         ));
     }
-    best.map(|(_, unit)| unit)
+    // Longest base first, so "km/h" finds "m/h" before any shorter suffix.
+    prefixed.sort_by_key(|(length, _)| std::cmp::Reverse(*length));
+    readings.extend(prefixed.into_iter().map(|(_, unit)| unit));
+    readings
+}
+
+fn convert_linear_unit(unit: &str) -> Option<LinearUnit> {
+    convert_linear_readings(unit).into_iter().next()
 }
 
 const CONVERT_DECIMAL_POW10: [f64; 79] = [
@@ -573,42 +577,55 @@ fn convert_decimal_power10(exponent: i32) -> f64 {
     format!("1e{exponent}").parse().unwrap_or(f64::INFINITY)
 }
 
+/// The temperature scales (C, F, K, Rank, Reau; "cel", "fah" and "kel" spell the first three), each
+/// pair by the operation sequence Excel 20625 answers it with, every operation an x87 operation
+/// followed by a binary64 store: found by searching operation chains against 7,500 Touchstone calls
+/// (300 random numbers per ordered pair; ~/codex-runs/fc3/probes/temp.json, tfit.py), all matched.
 fn convert_temperature(value: f64, from: &str, to: &str) -> Option<f64> {
-    match (from, to) {
-        (left, right) if left == right && matches!(left, "K" | "C" | "F" | "kel" | "cel" | "fah" | "Rank" | "Reau") => Some(value),
-        ("K", "C") => Some(value - 273.15),
-        ("C", "K") => Some(value + 273.15),
-        ("K", "F") => Some((value - 273.15) * 1.8 + 32.0),
-        ("F", "K") => Some((value - 32.0) / 1.8 + 273.15),
-        ("C", "F") => Some(value * 1.8 + 32.0),
-        ("F", "C") => Some((value - 32.0) / 1.8),
-        _ => {
-            let kelvin = convert_to_kelvin(value, from)?;
-            convert_from_kelvin(kelvin, to)
+    let short = |unit| match unit {
+        "cel" => "C",
+        "fah" => "F",
+        "kel" => "K",
+        other => other,
+    };
+    let (from, to) = (short(from), short(to));
+    let v = value;
+    Some(match (from, to) {
+        (left, right) if left == right && matches!(left, "K" | "C" | "F" | "Rank" | "Reau") => v,
+        ("C", "F") => excel_x87_add(excel_x87_mul(v, 1.8), 32.0),
+        ("C", "K") => excel_x87_add(v, 273.15),
+        ("C", "Rank") => excel_x87_mul(excel_x87_add(v, 273.15), 1.8),
+        ("C", "Reau") => excel_x87_mul(v, 0.8),
+        ("F", "C") => excel_x87_div(excel_x87_sub(v, 32.0), 1.8),
+        ("F", "K") => excel_x87_add(excel_x87_div(excel_x87_sub(v, 32.0), 1.8), 273.15),
+        ("F", "Rank") => excel_x87_add(v, 459.67),
+        ("F", "Reau") => excel_x87_div(excel_x87_mul(excel_x87_sub(v, 32.0), 0.8), 1.8),
+        ("K", "C") => excel_x87_sub(v, 273.15),
+        ("K", "F") => excel_x87_add(excel_x87_mul(excel_x87_sub(v, 273.15), 1.8), 32.0),
+        ("K", "Rank") => excel_x87_mul(v, 1.8),
+        ("K", "Reau") => excel_x87_mul(excel_x87_sub(v, 273.15), 0.8),
+        ("Rank", "C") => excel_x87_sub(excel_x87_div(v, 1.8), 273.15),
+        ("Rank", "F") => excel_x87_sub(v, 459.67),
+        ("Rank", "K") => excel_x87_div(v, 1.8),
+        ("Rank", "Reau") => excel_x87_mul(excel_x87_sub(excel_x87_div(v, 1.8), 273.15), 0.8),
+        ("Reau", "C") => excel_x87_div(v, 0.8),
+        ("Reau", "F") => excel_x87_add(excel_x87_div(excel_x87_mul(v, 1.8), 0.8), 32.0),
+        ("Reau", "K") => excel_x87_add(excel_x87_div(v, 0.8), 273.15),
+        ("Reau", "Rank") => excel_x87_mul(excel_x87_add(excel_x87_div(v, 0.8), 273.15), 1.8),
+        _ => return None,
+    })
+}
+
+/// The kelvin unit of a prefixed kelvin ("kK" is "K" with exponent 3), or the unit itself with 0.
+fn convert_prefixed_kelvin(unit: &str) -> (&str, i32) {
+    for base in ["kel", "K"] {
+        if let Some(prefix) = unit.strip_suffix(base)
+            && let Some((exponent, 0)) = convert_any_prefix(prefix, false)
+        {
+            return (base, exponent);
         }
     }
-}
-
-fn convert_to_kelvin(value: f64, unit: &str) -> Option<f64> {
-    match unit {
-        "K" | "kel" => Some(value),
-        "C" | "cel" => Some(value + 273.15),
-        "F" | "fah" => Some((value + 459.67) / 1.8),
-        "Rank" => Some(value / 1.8),
-        "Reau" => Some(value * 1.25 + 273.15),
-        _ => None,
-    }
-}
-
-fn convert_from_kelvin(kelvin: f64, unit: &str) -> Option<f64> {
-    match unit {
-        "K" | "kel" => Some(kelvin),
-        "C" | "cel" => Some(kelvin - 273.15),
-        "F" | "fah" => Some(kelvin * 1.8 - 459.67),
-        "Rank" => Some(kelvin * 1.8),
-        "Reau" => Some((kelvin - 273.15) * 0.8),
-        _ => None,
-    }
+    (unit, 0)
 }
 
 pub fn convert_kernel(
@@ -624,23 +641,68 @@ pub fn convert_kernel(
     if let Some(converted) = convert_temperature(number, from, to) {
         return Ok(converted);
     }
-    let from = convert_linear_unit(from).ok_or(WorksheetErrorCode::NA)?;
-    let to = convert_linear_unit(to).ok_or(WorksheetErrorCode::NA)?;
-    if from.category != to.category {
-        return Err(WorksheetErrorCode::NA);
+    // Only the kelvin takes a prefix among the temperature scales (Excel 20625, 209 Touchstone calls
+    // with kK, mK and MK, all matched): the prefix scales the number before the conversion and
+    // divides the result after it, except that Excel leaves it out of a prefixed kelvin converted to
+    // Rank or Reaumur and out of a Reaumur number converted to a prefixed kelvin.
+    let (from_k, from_exp) = convert_prefixed_kelvin(from);
+    let (to_k, to_exp) = convert_prefixed_kelvin(to);
+    if from_exp != 0 || to_exp != 0 {
+        let to_short = match to_k {
+            "kel" => "K",
+            other => other,
+        };
+        let from_short = match from_k {
+            "kel" => "K",
+            "cel" => "C",
+            "fah" => "F",
+            other => other,
+        };
+        let from_exp = if matches!(to_short, "Rank" | "Reau") { 0 } else { from_exp };
+        let to_exp = if from_short == "Reau" { 0 } else { to_exp };
+        let scaled = if from_exp != 0 {
+            excel_x87_mul(number, convert_decimal_power10(from_exp))
+        } else {
+            number
+        };
+        if let Some(kelvin) = convert_temperature(scaled, from_k, to_k) {
+            return Ok(if to_exp != 0 {
+                excel_x87_div(kelvin, convert_decimal_power10(to_exp))
+            } else {
+                kelvin
+            });
+        }
     }
+    // The first reading of each unit that puts both in one category.
+    let (from, to) = {
+        let (from_readings, to_readings) = (convert_linear_readings(from), convert_linear_readings(to));
+        from_readings
+            .iter()
+            .find_map(|f| to_readings.iter().find(|t| t.category == f.category).map(|t| (*f, *t)))
+            .ok_or(WorksheetErrorCode::NA)?
+    };
     // Frozen W109 G4-05 graph, selected before and exact on the disjoint
     // 10,418-row publication check. Every arithmetic site is an x87 PC64 op
     // followed by a binary64 store; prefix scaling is a separate final site.
     let product = excel_x87_mul(number, from.factor_to_base);
-    let core = excel_x87_div(product, to.factor_to_base);
+    // A product past binary64 is no overflow in Excel 20625 (CONVERT(5e307, "ell", "yd") is
+    // 6.25e307, CONVERT(5e307, "in^2", "in^2") is 5e307): the division comes first then, which
+    // gave the same bits as the extended-precision chain in all 9 such calls probed.
+    let core = if product.is_infinite() {
+        excel_x87_mul(excel_x87_div(number, to.factor_to_base), from.factor_to_base)
+    } else {
+        excel_x87_div(product, to.factor_to_base)
+    };
     let prefix_delta = convert_decimal_power10(from.prefix_exponent - to.prefix_exponent);
     let scaled = excel_x87_mul(core, prefix_delta);
     let binary = from.binary_exponent - to.binary_exponent;
-    if binary == 0 {
-        return Ok(scaled);
-    }
-    Ok(scaled * 2.0_f64.powi(binary))
+    let result = if binary == 0 {
+        scaled
+    } else {
+        scaled * 2.0_f64.powi(binary)
+    };
+    // Excel flushes a subnormal result to 0 (CONVERT(1e-300, "ev", "flb") is 0).
+    Ok(if result != 0.0 && result.abs() < f64::MIN_POSITIVE { 0.0 } else { result })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
