@@ -56,6 +56,13 @@ pub enum GrammarRule {
     /// references `_TRO_ALL`, `_TRO_LEADING` and `_TRO_TRAILING`, which only a file stores (for
     /// `B1#` and `A1:.A2`), and `SINGLE` (`@`) with other than one argument.
     OperatorCall,
+    /// A row range written with a space at its colon: `=1 : 3` (`=1:3` enters). Measured on
+    /// Excel 16.0.20527 by the hjd capture (dc-ctfy6).
+    SpacedRowRange,
+    /// An intersection with an operand that is no reference: a constant (`=LAMBDA(x,x+1) (2)`),
+    /// a call of a function whose result is never a reference (`=SUM(A1) (A1)`), or a function's
+    /// name with no call (`=SUM (A1)`, `=@SUM (A1)`); `=INDEX(A1:A3,1) (A1)` enters (dc-ctfy6).
+    IntersectionOperand,
 }
 
 /// Why Excel's entry refuses a formula: a rule of the grammar, or a rule of one function's entry
@@ -91,6 +98,8 @@ impl fmt::Display for Rejection {
                 GrammarRule::DuplicateLambdaParameter => "a LAMBDA declares a parameter twice",
                 GrammarRule::NotCallable => "a call of an operand that cannot be called",
                 GrammarRule::OperatorCall => "a call of an operator's name",
+                GrammarRule::SpacedRowRange => "a row range with a space at its colon",
+                GrammarRule::IntersectionOperand => "an intersection of an operand that is no reference",
             }),
             Rejection::Function { function, rule } => {
                 let spelling = catalogue()
@@ -201,6 +210,49 @@ fn check_node(node: &SyntaxNode, loaded: bool) -> Result<(), Rejection> {
                 | OperandForm::Name
                 | OperandForm::Invocation => Ok(()),
             }
+        }
+        SyntaxKind::RangeExpr => {
+            // Whitespace around a range colon is taken between references (`=A1 : A3`), not
+            // between row numbers.
+            let [SyntaxChild::Node(left), SyntaxChild::Token(colon), SyntaxChild::Node(right)] =
+                node.children()
+            else {
+                return Ok(());
+            };
+            let spaced = left.span().start + left.span().len != colon.span().start
+                || colon.span().start + colon.span().len != right.span().start;
+            let number = |n: &SyntaxNode| n.kind() == SyntaxKind::NumberLiteralExpr;
+            if spaced && (number(left) || number(right)) {
+                return Err(Rejection::Grammar(GrammarRule::SpacedRowRange));
+            }
+            Ok(())
+        }
+        SyntaxKind::IntersectionExpr => {
+            for operand in node.child_nodes() {
+                // A function's name with no call, under parentheses or `@`, is no reference.
+                let mut inner = operand;
+                while matches!(inner.kind(), SyntaxKind::GroupingExpr | SyntaxKind::PrefixExpr) {
+                    match inner.child_nodes().next() {
+                        Some(next) => inner = next,
+                        None => break,
+                    }
+                }
+                let bare_function = inner.kind() == SyntaxKind::IdentifierExpr
+                    && only_token(inner)
+                        .is_some_and(|name| catalogue_call(name.text(), loaded).is_some());
+                let refused = bare_function
+                    || match operand_form(operand, loaded) {
+                        OperandForm::Constant | OperandForm::ArrayConstant => true,
+                        OperandForm::Call(id) => catalogue().resolve(id).is_ok_and(|target| {
+                            !target.result_form().may_be_reference_or_callable()
+                        }),
+                        _ => false,
+                    };
+                if refused {
+                    return Err(Rejection::Grammar(GrammarRule::IntersectionOperand));
+                }
+            }
+            Ok(())
         }
         _ => Ok(()),
     }
@@ -427,6 +479,38 @@ mod tests {
             differ.len(),
             differ.join("\n")
         );
+    }
+
+    /// Native and browser: the hjd workbook's capture (Excel 16.0.20527, `Formula2`, dc-ctfy6)
+    /// holds 32 formulas, five of which Excel refused at entry (`=1 : 3`, `=SUM (A1)`,
+    /// `=@SUM (A1)`, `=LAMBDA(x,x+1) (2)`, `=SUM(A1) (A1)`) and 27 it took, among them
+    /// `=SUM(A1 : A3)`, `=INDEX(A1:A3,1) (A1)` and `=_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(2)`. Read as a
+    /// file stores them, entry refuses exactly the five.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn entry_matches_the_hjd_capture() {
+        let capture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../calc-func/tests/captures/hjd/oracle.capture.json"
+        ))
+        .expect("the capture");
+        let observations = capture["observations"].as_array().expect("observations");
+        let mut refused = 0;
+        let mut differ = Vec::new();
+        for formula in capture["formulas"].as_array().expect("formulas") {
+            let row = &formula["row"];
+            let text = formula["formula"].as_str().expect("a formula");
+            let excel_refused = observations
+                .iter()
+                .any(|o| o["row"] == *row && o.get("entry_rejected").is_some());
+            refused += usize::from(excel_refused);
+            let body = text.strip_prefix('=').expect("a formula starts with =");
+            let checked = check_entry(&parse_formula(body), true);
+            if checked.is_err() != excel_refused || checked.is_err_and(|r| !r.rule.is_measured()) {
+                differ.push(format!("{text}: Excel refused {excel_refused}, here {checked:?}"));
+            }
+        }
+        assert_eq!(refused, 5);
+        assert!(differ.is_empty(), "{}", differ.join("\n"));
     }
 
     /// Native and browser: Excel 16.0.20527 refused every formula holding CALL or REGISTER.ID at
