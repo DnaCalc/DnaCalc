@@ -17,8 +17,8 @@
 mod calculation;
 #[path = "detached_name.rs"]
 mod name_inspection;
-pub use name_inspection::DependencySpelling;
 pub use calculation::{NameCalculationProgress, NameCalculationResult, NameCalculationWork};
+pub use name_inspection::DependencySpelling;
 
 use crate::read::{Progress, RecalcView, SnapshotCatalog, WorkbookReader};
 use crate::result::NotModeled;
@@ -421,12 +421,15 @@ impl DetachedFormula {
         numeric: &NumericMode,
         observer: &mut dyn calc_fml::ConditionalObserver,
     ) -> Result<CalcValue, NotModeled> {
-        let instance = state.node_at(at).and_then(|id| state.instance(id)).ok_or_else(|| {
-            NotModeled::Evaluation(EvalFault::NotModelled {
-                construct: "conditional inspection of an unbound formula",
-                owner: "dc-b67gh",
-            })
-        })?;
+        let instance = state
+            .node_at(at)
+            .and_then(|id| state.instance(id))
+            .ok_or_else(|| {
+                NotModeled::Evaluation(EvalFault::NotModelled {
+                    construct: "conditional inspection of an unbound formula",
+                    owner: "dc-b67gh",
+                })
+            })?;
         let formula = Self {
             plan: instance.plan().clone(),
             reference_result: false,
@@ -435,7 +438,10 @@ impl DetachedFormula {
             selected_name: None,
         };
         let context = DetachedEvaluationContext::new_with_numeric_mode(
-            state, inputs, DetachedReadPolicy::CurrentValues, numeric,
+            state,
+            inputs,
+            DetachedReadPolicy::CurrentValues,
+            numeric,
         )?;
         formula.evaluate_recording(&context, at, None, None, Some(observer))
     }

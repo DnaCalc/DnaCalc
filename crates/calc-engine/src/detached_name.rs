@@ -4,8 +4,9 @@ use super::DetachedFormula;
 use crate::{NotModeled, read::SnapshotCatalog};
 use calc_doc_model::ModelRoot;
 use calc_fml::reference::{
-    AxisRef, BoundName, ExternalBookRef, FormulaAnchor, NameBindingProof, NameDefinition, NameScope,
-    ReferenceCatalog, ReferenceNotation, ReferenceShape, SheetTarget, TableLookup, bind_references,
+    AxisRef, BoundName, ExternalBookRef, FormulaAnchor, NameBindingProof, NameDefinition,
+    NameScope, ReferenceCatalog, ReferenceNotation, ReferenceShape, SheetTarget, TableLookup,
+    bind_references,
 };
 use calc_fml::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, TextSpan, TokenKind};
 use calc_value::{CellKey, GridArea, NameId, SheetId};
@@ -155,8 +156,11 @@ impl DetachedFormula {
                 stack.extend(node.child_nodes());
             }
         }
-        let plain = |span: TextSpan| !spill_ranges.iter()
-            .any(|spill| spill.start <= span.start && spill.end() >= span.end());
+        let plain = |span: TextSpan| {
+            !spill_ranges
+                .iter()
+                .any(|spill| spill.start <= span.start && spill.end() >= span.end())
+        };
         let anchor = FormulaAnchor::new(at);
         let catalog = SnapshotCatalog::new(inputs);
         let mut sites: Vec<_> = bind_references(&tree, ReferenceNotation::A1, anchor, &catalog)
@@ -168,8 +172,13 @@ impl DetachedFormula {
             })
             .collect();
         if let Ok(analysis) = calc_fml::analyze_loaded_names(
-            &tree, ReferenceNotation::A1, anchor, &catalog, &mut calc_fml::PlanCache::new(),
-            original.form(), callables,
+            &tree,
+            ReferenceNotation::A1,
+            anchor,
+            &catalog,
+            &mut calc_fml::PlanCache::new(),
+            original.form(),
+            callables,
         ) {
             sites.extend(analysis.uses.into_iter().filter_map(|usage| {
                 if usage.context.definition.is_some() || !plain(usage.span) {
@@ -283,7 +292,10 @@ impl DetachedFormula {
         };
         let sheet = local.or_else(|| inputs.sheets().first().map(|entry| entry.id()))?;
         let anchor = FormulaAnchor::new(CellKey::new(sheet, 1, 1).ok()?);
-        let body = definition.formula.strip_prefix('=').unwrap_or(&definition.formula);
+        let body = definition
+            .formula
+            .strip_prefix('=')
+            .unwrap_or(&definition.formula);
         let tree = calc_fml::parse_formula(&format!("={body}"));
         if !tree.diagnostics().is_empty() {
             return None;
@@ -299,7 +311,9 @@ impl DetachedFormula {
             false
         };
         let sites = bind_references(&tree, ReferenceNotation::A1, anchor, &catalog);
-        let [site] = sites.as_slice() else { return None };
+        let [site] = sites.as_slice() else {
+            return None;
+        };
         if site.span != reference.span() || site.this_row {
             return None;
         }
@@ -312,8 +326,9 @@ impl DetachedFormula {
         let fixed = match operand.shape {
             ReferenceShape::Cell(at) => fixed_cell(at),
             ReferenceShape::Area { first, last } => fixed_cell(first) && fixed_cell(last),
-            ReferenceShape::Rows { first, last } | ReferenceShape::Columns { first, last } =>
-                absolute(first) && absolute(last),
+            ReferenceShape::Rows { first, last } | ReferenceShape::Columns { first, last } => {
+                absolute(first) && absolute(last)
+            }
             ReferenceShape::Deleted => false,
         };
         if !fixed || (spill && !matches!(operand.shape, ReferenceShape::Cell(_))) {

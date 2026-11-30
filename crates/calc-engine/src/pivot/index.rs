@@ -179,7 +179,10 @@ pub(crate) fn invalid_model_request(
         return None;
     }
     let quote = |name: &str| format!("[{}]", name.replace(']', "]]"));
-    for index in std::iter::once(row).chain(column).map(|field| field as usize) {
+    for index in std::iter::once(row)
+        .chain(column)
+        .map(|field| field as usize)
+    {
         let field = cache.fields.get(index)?;
         if table
             .fields

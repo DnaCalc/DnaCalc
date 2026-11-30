@@ -109,7 +109,9 @@ pub fn cell_name_uses(
     at: CellKey,
     callables: &calc_fml::CallableBindings,
 ) -> Option<(String, Vec<calc_fml::reference::NameUse>)> {
-    let CellInput::Formula(formula) = inputs.cell(at)? else { return None };
+    let CellInput::Formula(formula) = inputs.cell(at)? else {
+        return None;
+    };
     let text = format!("={}", formula.text().to_string_lossy());
     let analysis = calc_fml::analyze_loaded_names(
         &calc_fml::parse_formula(&text),
@@ -119,8 +121,13 @@ pub fn cell_name_uses(
         &mut PlanCache::new(),
         formula.form(),
         callables,
-    ).ok()?;
-    let uses = analysis.uses.into_iter().filter(|usage| usage.context.definition.is_none()).collect();
+    )
+    .ok()?;
+    let uses = analysis
+        .uses
+        .into_iter()
+        .filter(|usage| usage.context.definition.is_none())
+        .collect();
     Some((text, uses))
 }
 
@@ -208,21 +215,15 @@ impl EngineState {
         if table
             .lookup_key(&new_key)
             .is_some_and(|node| node.id() != request.id)
-            || model
-                .definitions()
-                .tables()
-                .iter()
-                .any(|t| {
-                    calc_value::workbook_names_equal(&t.name, &request.name)
-                        || calc_value::workbook_names_equal(&t.display_name, &request.name)
-                })
+            || model.definitions().tables().iter().any(|t| {
+                calc_value::workbook_names_equal(&t.name, &request.name)
+                    || calc_value::workbook_names_equal(&t.display_name, &request.name)
+            })
         {
             return Err(Error::Conflict);
         }
         if model.definitions().tables().iter().any(|table| {
-            table.opaque
-                || table.axis_opaque
-                || table.column_formulas.iter().any(Option::is_some)
+            table.opaque || table.axis_opaque || table.column_formulas.iter().any(Option::is_some)
         }) {
             return Err(Error::NotModelled(
                 "Table formula metadata is not modelled for name rewriting",
