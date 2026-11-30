@@ -9,6 +9,7 @@ from pathlib import Path
 import statistics
 import sys
 import threading
+import time
 
 
 def utc():
@@ -19,6 +20,24 @@ def compact(obj):
     return json.dumps(obj, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
 
 
+REPLACE_RETRY_SECONDS = 1.0
+
+
+def replace_retrying(source, target, seconds=None):
+    """os.replace that waits briefly for a reader to let go (Windows refuses a rename onto a file that is open)."""
+    limit = time.monotonic() + (REPLACE_RETRY_SECONDS if seconds is None else seconds)
+    delay = 0.01
+    while True:
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if time.monotonic() >= limit:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.1)
+
+
 def write_atomic(path, text, durable=False):
     tmp = path.with_name(path.name + ".tmp")
     with tmp.open("w", encoding="ascii") as stream:
@@ -26,7 +45,52 @@ def write_atomic(path, text, durable=False):
         if durable:
             stream.flush()
             os.fsync(stream.fileno())
-    os.replace(tmp, path)
+    replace_retrying(tmp, path)
+
+
+class BackgroundWriter:
+    """One daemon thread that does the disk I/O of diagnostics, so the event loop never waits on a disk (dc-lbq7e).
+
+    `post(name, job)` keeps only the newest job per name; a job that raises is the job's own business (the
+    StorageHealth wrappers inside it record failures)."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.jobs = {}
+        self.order = deque()
+        self.wake = threading.Event()
+        self.idle = threading.Event()
+        self.idle.set()
+        self.thread = threading.Thread(target=self._run, daemon=True, name="diagnostics-writer")
+        self.thread.start()
+
+    def post(self, name, job):
+        with self.lock:
+            if name not in self.jobs:
+                self.order.append(name)
+            self.jobs[name] = job
+            self.idle.clear()
+        self.wake.set()
+
+    def _run(self):
+        while True:
+            self.wake.wait()
+            while True:
+                with self.lock:
+                    if not self.order:
+                        self.wake.clear()
+                        self.idle.set()
+                        break
+                    name = self.order.popleft()
+                    job = self.jobs.pop(name)
+                try:
+                    job()
+                except Exception:
+                    pass
+
+    def drain(self, timeout=5.0):
+        """Wait until every posted job has run (stop and tests)."""
+        return self.idle.wait(timeout)
 
 
 class StorageHealth:
@@ -78,18 +142,25 @@ class BatchLog:
     (at most one second, or 64 records) so that a stream of one-call questions does not cost a gzip header per
     call.  A record is therefore at most one second from disk after a crash, and never a small one before a big one."""
 
-    def __init__(self, directory, storage=None):
+    def __init__(self, directory, storage=None, background=False):
         self.storage = storage if storage is not None else StorageHealth()
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
-        self.lock = threading.Lock()
+        self.background = background             # write() never touches the disk: the timer thread does (dc-lbq7e)
+        self.lock = threading.Lock()             # guards `pending` only, never held across disk I/O
+        self.io_lock = threading.Lock()          # one flush at a time
         self.pending = []
         self.stopped = threading.Event()
+        self.wake = threading.Event()
         self.thread = threading.Thread(target=self._timer, daemon=True)
         self.thread.start()
 
     def _timer(self):
-        while not self.stopped.wait(1.0):
+        while not self.stopped.is_set():
+            self.wake.wait(1.0)
+            self.wake.clear()
+            if self.stopped.is_set():
+                return
             self.flush()
 
     def write(self, record):
@@ -100,27 +171,32 @@ class BatchLog:
             # Retain one bounded batch of records during an outage.
             if len(self.pending) < 64:
                 self.pending.append((now, line))
-            big = record.get("calls", 0) >= 100 or record.get("kind") != "batch"
-            if big or len(self.pending) >= 64:
-                self._flush_locked()
+            big = record.get("calls", 0) >= 100 or record.get("kind") != "batch" or len(self.pending) >= 64
+        if big:
+            if self.background:
+                self.wake.set()
+            else:
+                self.flush()
 
     def flush(self):
-        with self.lock:
-            self._flush_locked()
-
-    def _flush_locked(self):
-        if not self.pending:
-            return
-        while self.pending:
-            day = self.pending[0][0].strftime("%Y-%m-%d")
-            lines = [line for when, line in self.pending if when.strftime("%Y-%m-%d") == day]
-            data = gzip.compress("".join(lines).encode("ascii"), compresslevel=6)
-            if not self.storage.attempt("batch log", append, self.directory / (day + ".jsonl.gz"), data, True):
-                return
-            self.pending = [(when, line) for when, line in self.pending if when.strftime("%Y-%m-%d") != day]
+        with self.io_lock:
+            while True:
+                with self.lock:
+                    if not self.pending:
+                        return
+                    snapshot = list(self.pending)
+                day = snapshot[0][0].strftime("%Y-%m-%d")
+                taken = [item for item in snapshot if item[0].strftime("%Y-%m-%d") == day]
+                data = gzip.compress("".join(line for _, line in taken).encode("ascii"), compresslevel=6)
+                if not self.storage.attempt("batch log", append, self.directory / (day + ".jsonl.gz"), data, True):
+                    return
+                with self.lock:
+                    written = set(id(item) for item in taken)
+                    self.pending = [item for item in self.pending if id(item) not in written]
 
     def close(self):
         self.stopped.set()
+        self.wake.set()
         self.flush()
 
     @staticmethod
@@ -139,9 +215,10 @@ class BatchLog:
 class EnvLog:
     """envs.jsonl: one entry per distinct environment; env_id is the hash of the entry."""
 
-    def __init__(self, path, storage=None):
+    def __init__(self, path, storage=None, writer=None):
         self.path = Path(path)
         self.storage = storage if storage is not None else StorageHealth()
+        self.writer = writer
         self.known = {}
         self.dirty = False
         if self.path.exists():
@@ -159,8 +236,15 @@ class EnvLog:
         return True
 
     def flush(self):
+        if self.writer is not None:
+            if self.dirty:
+                self.writer.post(self.path.name, self.write_now)
+            return
+        self.write_now()
+
+    def write_now(self):
         if self.dirty:
-            text = "".join(compact(entry) + "\n" for entry in self.known.values())
+            text = "".join(compact(entry) + "\n" for entry in list(self.known.values()))
             self.dirty = not self.storage.attempt(self.path.name, write_atomic, self.path, text, True)
 
 
@@ -171,26 +255,31 @@ WAIT_KINDS = ("transport", "queue", "excel-calc", "excel-start", "refused-kind",
 class LineLog:
     """A JSONL diagnostic with a bounded buffer when storage is unavailable."""
 
-    def __init__(self, path, storage=None):
+    def __init__(self, path, storage=None, writer=None):
         self.path = Path(path)
         self.storage = storage if storage is not None else StorageHealth()
-        self.lock = threading.Lock()
+        self.writer = writer                     # with a writer, write() only queues; the writer thread appends
+        self.lock = threading.Lock()             # guards `pending` only
+        self.io_lock = threading.Lock()
         self.pending = deque(maxlen=64)
 
     def write(self, record):
         line = compact({"utc": utc().isoformat(timespec="milliseconds"), **record})
         with self.lock:
             self.pending.append(line + "\n")
-            self._flush_locked()
+        if self.writer is not None:
+            self.writer.post(self.path.name, self.flush)
+        else:
+            self.flush()
 
     def flush(self):
-        with self.lock:
-            self._flush_locked()
-
-    def _flush_locked(self):
-        if self.pending and self.storage.attempt(self.path.name, append, self.path,
-                                                 "".join(self.pending).encode("ascii"), False):
-            self.pending.clear()
+        with self.io_lock:
+            with self.lock:
+                lines = list(self.pending)
+            if lines and self.storage.attempt(self.path.name, append, self.path, "".join(lines).encode("ascii"), False):
+                with self.lock:
+                    for _ in range(min(len(lines), len(self.pending))):
+                        self.pending.popleft()
 
 
 class WaitsLog(LineLog):
