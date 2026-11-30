@@ -2661,3 +2661,23 @@ fn complex_text_doubled_sign_zero_coefficient_is_positive_zero() {
         exact(call("IMREAL", vec![t(input)]), 1.0);
     }
 }
+
+/// Excel 16.0.20625.20108 (dc-j9k.604): off the real axis IMCSC forms 1/sin(x+iy) from the doubled-argument
+/// denominator `(cosh(2y) - 1) + 2 sin(x)^2`, not from IMSIN's parts. Live answers where 1/IMSIN differed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imcsc_uses_the_doubled_argument_denominator() {
+    use f1_support::{call, t, text};
+    for (input, expected) in [
+        ("1.2-3.09i", "0.0847357132869393+0.0328073816357599i"),
+        ("-1.5891+0.6891i", "-0.801979238878352+0.00877036473878867i"),
+        ("1.42-3.47i", "0.0614736593561726+0.00932284070682354i"),
+        ("2.55+1.6i", "0.241405657203439+0.331161890135367i"),
+        ("2.2+0.72i", "0.810103360963514+0.363773411144952i"),
+        ("-1.8811+1.73i", "-0.330993463743876+0.0996687193103874i"),
+        ("3.5-1.7i", "-0.13929619637293-0.347848159722788i"),
+        ("1.7575-0.6669i", "0.816980600899551-0.0899650729195472i"),
+    ] {
+        text(call("IMCSC", vec![t(input)]), expected);
+    }
+}
