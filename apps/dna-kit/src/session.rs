@@ -52,6 +52,37 @@ struct EditorSelection {
     place: Rc<dyn Fn((usize, usize))>,
 }
 
+/// A modal dialog's insertion point in the still-open cell or Formula Bar draft.
+#[derive(Clone)]
+pub(crate) struct DraftInsertion {
+    at: Key,
+    view: ViewId,
+    revision: u64,
+    editor: Option<EditorSelection>,
+}
+
+impl DraftInsertion {
+    pub(crate) fn current(&self, session: Session) -> bool {
+        session.view() == self.view && session.draft_revision() == self.revision
+            && session.edit().is_some_and(|edit| edit.at == self.at)
+    }
+
+    pub(crate) fn insert(self, session: Session, value: &str) -> Result<(), String> {
+        let edit = session.edit().filter(|_| self.current(session))
+            .ok_or("The formula draft changed. Reopen Paste Name.")?;
+        let (start, end) = self.editor.as_ref().map_or_else(|| {
+            let end = edit.text.encode_utf16().count();
+            (end, end)
+        }, |selection| selection.bounds);
+        let (text, caret) = calc_skin::editor::replace_text(&edit.text, start, end, value);
+        session.edit_text(text);
+        if let Some(selection) = self.editor {
+            (selection.place)((caret, caret));
+        }
+        Ok(())
+    }
+}
+
 struct Inner {
     owner: Option<Owner>,
     client: RefCell<Client>,
@@ -800,6 +831,15 @@ impl Session {
     /// Takes an accepted reference pick in a formula draft into Point.
     pub fn start_pointing_from_draft(self) {
         self.update(Client::start_pointing_from_draft);
+    }
+
+    pub(crate) fn draft_insertion(self) -> Option<DraftInsertion> {
+        Some(DraftInsertion {
+            at: self.edit()?.at,
+            view: self.view(),
+            revision: self.draft_revision(),
+            editor: self.inner().editor_selection.borrow().clone(),
+        })
     }
 
     /// Rewrite the draft at the editor's UTF-16 selection, or at its end when invoked without an editor.
