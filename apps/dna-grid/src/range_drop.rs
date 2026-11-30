@@ -1,6 +1,6 @@
 //! The choices presented after a right-button range drop.
 
-use crate::worksheet_menu::{self, focus_item};
+use crate::worksheet_menu::{self, focus_grid, focus_item};
 use calc_skin::grid::Area;
 use calc_skin::{InsertShift, ModelChange, PasteContents, PastePart, Refusal, Stamp, ViewId};
 use dna_kit::{Invocation, Session, ViewCommand, commands::CommandId};
@@ -114,7 +114,7 @@ fn take(session: Session) -> Option<Drop> {
         .0
         .try_update(Option::take)
         .flatten()?;
-    super::fill_handle::focus_grid(session);
+    focus_grid(session);
     Some(target)
 }
 

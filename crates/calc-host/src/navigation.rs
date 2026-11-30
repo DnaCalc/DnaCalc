@@ -3,7 +3,7 @@
 use crate::HostState;
 use calc_skin::SheetBoundary;
 use calc_skin::grid::Direction;
-use calc_value::{CellKey, MAX_COLUMNS, MAX_ROWS};
+use calc_value::{CellKey, GridArea, MAX_COLUMNS, MAX_ROWS};
 
 /// Find a worksheet boundary for the active cell without changing the workbook.
 pub fn sheet_boundary(host: &HostState, at: CellKey, boundary: SheetBoundary) -> Option<CellKey> {
@@ -51,8 +51,29 @@ pub fn data_edge(host: &HostState, start: CellKey, direction: Direction) -> Cell
         (start.column(), MAX_COLUMNS)
     };
     let sheet = start.sheet();
-    let runs = host
-        .occupied_areas(sheet)
+    let to = end_of_line(occupied_line(host, start, vertical), at, forward, limit);
+    let (row, column) = if vertical {
+        (to, start.column())
+    } else {
+        (start.row(), to)
+    };
+    CellKey::new(sheet, row, column).expect("data-edge coordinates are on the source worksheet")
+}
+
+/// The occupied vertical runs that meet the active cell or immediately adjoin it.
+pub fn adjacent_column_area(host: &HostState, at: CellKey) -> GridArea {
+    let row = at.row();
+    let (top, bottom) = merge_runs(occupied_line(host, at, true))
+        .into_iter()
+        .filter(|(first, last)| *first <= row + 1 && last.saturating_add(1) >= row)
+        .fold((row, row), |(top, bottom), (first, last)| (top.min(first), bottom.max(last)));
+    let key = |row| CellKey::new(at.sheet(), row, at.column()).expect("coordinates are on the worksheet");
+    GridArea::new(key(top), key(bottom)).expect("the extent is in one column")
+}
+
+fn occupied_line(host: &HostState, start: CellKey, vertical: bool) -> Vec<(u32, u32)> {
+    host
+        .occupied_areas(start.sheet())
         .into_iter()
         .filter_map(|area| {
             let first = area.first();
@@ -65,19 +86,10 @@ pub fn data_edge(host: &HostState, start: CellKey, direction: Direction) -> Cell
                     .then_some((first.column(), last.column()))
             }
         })
-        .collect();
-    let to = end_of_line(runs, at, forward, limit);
-    let (row, column) = if vertical {
-        (to, start.column())
-    } else {
-        (start.row(), to)
-    };
-    CellKey::new(sheet, row, column).expect("data-edge coordinates are on the source worksheet")
+        .collect()
 }
 
-/// Where Ctrl+arrow lands along one line: `runs` are the occupied spans (start, end), `at` the start position,
-/// `forward` the direction, `limit` the last position (or 1 going backwards).
-fn end_of_line(mut runs: Vec<(u32, u32)>, at: u32, forward: bool, limit: u32) -> u32 {
+fn merge_runs(mut runs: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
     runs.sort_unstable();
     let mut merged: Vec<(u32, u32)> = Vec::new();
     for (start, end) in runs {
@@ -86,6 +98,13 @@ fn end_of_line(mut runs: Vec<(u32, u32)>, at: u32, forward: bool, limit: u32) ->
             _ => merged.push((start, end)),
         }
     }
+    merged
+}
+
+/// Where Ctrl+arrow lands along one line: `runs` are the occupied spans (start, end), `at` the start position,
+/// `forward` the direction, `limit` the last position (or 1 going backwards).
+fn end_of_line(runs: Vec<(u32, u32)>, at: u32, forward: bool, limit: u32) -> u32 {
+    let merged = merge_runs(runs);
     let occupied = |position: u32| {
         merged
             .iter()

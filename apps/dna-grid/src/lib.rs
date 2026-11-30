@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 mod autofit;
 mod axis_resize;
+mod column_entries;
 mod edit_cell;
 mod fill_handle;
 mod object_menu;
@@ -1376,6 +1377,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
     commands.extend(trace::commands(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
     commands.extend(range_drop::commands(view, session));
+    commands.extend(column_entries::commands(view, session));
     commands.extend(paging::commands(view, session));
     commands.extend(selection_pane::commands(view, session));
     commands.extend(object_menu::commands(view, session));
@@ -1385,7 +1387,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
     axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
-        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_menu::cancel(session)
+        || range_drop::cancel(session) || range_drag::cancel_active(session)
+        || column_entries::cancel(session) || object_menu::cancel(session)
 }
 
 pub fn mount(session: Session) -> impl IntoView {
@@ -1927,6 +1930,7 @@ fn worksheet(
             fill_handle::cancel_active(session);
             range_drag::unmount(session);
             range_drop::cancel(session);
+            column_entries::cancel(session);
             object_menu::cancel(session);
             point_marks::clear_drag(session);
         });
@@ -2078,6 +2082,7 @@ fn worksheet(
                 if editable {
                     fill_handle::outside_menu(session, &event);
                     range_drop::outside(session, &event);
+                    column_entries::outside(session, &event);
                     object_menu::outside(session, &event);
                 }
             }
@@ -2541,6 +2546,7 @@ fn worksheet(
             {editable.then(|| axis_resize::tooltip(session))}
             {editable.then(|| fill_handle::menu(session))}
             {editable.then(|| range_drop::view(session))}
+            {editable.then(|| column_entries::view(session))}
             {editable.then(|| object_menu::view(session))}
             {move || move_preview.get().map(|preview| view! {
                 <output class="dna-move-address" aria-label={match (preview.insert, preview.copy) {
