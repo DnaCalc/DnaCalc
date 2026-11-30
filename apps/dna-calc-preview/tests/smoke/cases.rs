@@ -2597,10 +2597,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Inspector detects an authored PivotTable cache becoming stale",
         actions: &[
-            Action::Upload(
-                "open-file",
-                "crates/calc-host/tests/fixtures/pivot/m5-structure/base-table.xlsx",
-            ),
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
             Action::DiscardReplacement,
             Action::Wait(Check::Js(
                 "The PivotTable workbook opened",
@@ -2629,8 +2627,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='edit.undo']"),
         ],
         checks: &[
-            Check::TextContains("[data-inspector='pivot-freshness']", "pvt_m5"),
-            Check::TextContains("[data-inspector='pivot-freshness']", "Saved refresh"),
+            Check::TextContains("[data-inspector='pivot-freshness']", "PivotTable1"),
+            Check::TextContains("[data-inspector='pivot-freshness']", "Saved refresh 46245.5"),
             Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source"),
         ],
     },

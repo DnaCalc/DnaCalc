@@ -38,11 +38,12 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 14] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 15] = [
     ("Budget", budget),
     ("ClassicTable", classic_table),
     ("ClassicNotes", classic_notes),
     ("ClassicCharts", classic_charts),
+    ("ClassicPivot", classic_pivot),
     ("Sales", sales),
     ("SalesNotebook", sales_notebook),
     ("SalesBlocked", sales_blocked),
@@ -195,6 +196,60 @@ impl Fixture {
 
 fn excel_text(text: &str) -> ExcelText {
     ExcelText::from_utf16_code_units(text.encode_utf16().collect())
+}
+
+fn classic_pivot() -> BuildResult {
+    use calc_host::{CellEdit, SkinIntent, WorkbookCommand};
+
+    let mut w = Fixture::new(&["Src", "Out"])?;
+    w.row(0, 1, &["Region", "Quarter", "Units", "Amount"]);
+    for (index, (region, quarter, units, amount)) in [
+        ("East", "Q1", 2.0, 12.0),
+        ("West", "Q1", 3.0, 20.0),
+        ("East", "Q2", 1.0, 8.0),
+        ("West", "Q2", 4.0, 22.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let row = index as u32 + 2;
+        w.text(0, row, 1, region);
+        w.text(0, row, 2, quarter);
+        w.number(0, row, 3, units);
+        w.number(0, row, 4, amount);
+    }
+    w.finish_with(|book| {
+        let sheet = book.host().sheets()[0].id();
+        let source = GridArea::new(CellKey::new(sheet, 1, 1)?, CellKey::new(sheet, 5, 4)?)?;
+        let outcome = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotCreateLayout {
+            revision: book.host().revision().get(),
+            source,
+            destination: "Out!B2".into(),
+            rows: vec![0],
+            columns: vec![1],
+            values: vec![(3, "sum".into())],
+        }));
+        if !outcome.accepted() {
+            return Err(format!("Could not create the Classic PivotTable: {outcome:?}").into());
+        }
+        let mut pivots = (**book.host().model().definitions().pivots()).clone();
+        let cache = pivots
+            .caches
+            .caches
+            .values_mut()
+            .next()
+            .ok_or("The new PivotTable cache is missing")?;
+        Arc::make_mut(cache)
+            .attributes
+            .insert("refreshedDate".into(), "46245.5".into());
+        let outcome = book.dispatch(SkinIntent::Edit {
+            edits: vec![CellEdit::Pivots(Arc::new(pivots))],
+        });
+        if !outcome.accepted() {
+            return Err(format!("Could not set the saved Classic PivotTable timestamp: {outcome:?}").into());
+        }
+        Ok(())
+    })
 }
 
 fn classic_charts() -> BuildResult {
