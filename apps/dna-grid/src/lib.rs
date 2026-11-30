@@ -2051,6 +2051,7 @@ fn worksheet(
     }
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
+    let painted_drag = RwSignal::new(false);
     let pointing_drag = RwSignal::new(false);
     let heading_drag = if editable {
         session.local::<HeadingDragState>()
@@ -2169,9 +2170,15 @@ fn worksheet(
                 if editable && !point_marks::finish(session, &event, true) {
                     range_drag::finish(session, &event);
                 }
+                if editable && event.button() == 0 && painted_drag.get_untracked()
+                    && dna_kit::paste_special::painter_active(session)
+                {
+                    let _ = session.command(dna_kit::paste_special::PAINT_FORMATS);
+                }
                 end_drag(event);
             }
             on:pointercancel=move |event| {
+                painted_drag.set(false);
                 if editable && !point_marks::finish(session, &event, false) {
                     range_drag::cancel_pointer(session, &event);
                 }
@@ -2408,10 +2415,14 @@ fn worksheet(
                                             return;
                                         }
                                     }
-                                    if mode != InputMode::Ready || editable && range_drag::begin(session, key, &event) {
+                                    if mode != InputMode::Ready || editable
+                                        && !dna_kit::paste_special::painter_active(session)
+                                        && range_drag::begin(session, key, &event)
+                                    {
                                         return;
                                     }
                                     dragged_addition.set(false);
+                                    painted_drag.set(false);
                                     let modifier_add = event.ctrl_key() || event.meta_key();
                                     if event.shift_key() && modifier_add {
                                         return;
@@ -2457,6 +2468,9 @@ fn worksheet(
                                             }
                                         } else {
                                             select_range(session, drag.anchor, key);
+                                            if editable && drag.anchor != key && dna_kit::paste_special::painter_active(session) {
+                                                painted_drag.set(true);
+                                            }
                                         }
                                     }
                                 }
@@ -2465,6 +2479,15 @@ fn worksheet(
                                         return;
                                     }
                                     if let Some(grid) = focus.get() { let _ = grid.focus(); }
+                                    if painted_drag.get_untracked() {
+                                        painted_drag.set(false);
+                                        return;
+                                    }
+                                    if editable && dna_kit::paste_special::painter_active(session) {
+                                        session.select_cell(key);
+                                        let _ = session.command(dna_kit::paste_special::PAINT_FORMATS);
+                                        return;
+                                    }
                                     if dragged_addition.get_untracked() {
                                         dragged_addition.set(false);
                                         return;

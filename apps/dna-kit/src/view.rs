@@ -196,6 +196,13 @@ pub struct ToolSpec {
     pub commands: fn(Session) -> Vec<ViewCommand>,
 }
 
+/// A command the active view shows on the Deck.
+#[derive(Clone, Copy)]
+pub struct DeckButton {
+    pub command: &'static str,
+    pub label: &'static str,
+}
+
 pub trait View: 'static {
     fn spec(&self) -> ViewSpec;
 
@@ -221,6 +228,11 @@ pub trait View: 'static {
 
     fn dock(&self) -> Option<DockSpec> {
         None
+    }
+
+    /// Extra Deck commands for this view.
+    fn deck_buttons(&self) -> &'static [DeckButton] {
+        &[]
     }
 
     /// Cancels an open view-local interaction when the shell has no edit or review to cancel.

@@ -110,6 +110,7 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     command("H L N", "New Rule", dna_kit::dialogs::conditional_formatting::NEW),
     command("H L R", "Manage Rules", dna_kit::dialogs::conditional_formatting::MANAGE),
     group("H F", "Editing"),
+    command("H F P", "Format Painter", dna_kit::paste_special::FORMAT_PAINTER),
     group("H F I", "Fill"),
     command("H F I D", "Down", "grid.fill-down"),
     command("H F I R", "Right", "grid.fill-right"),
