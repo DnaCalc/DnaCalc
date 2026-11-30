@@ -2,9 +2,12 @@
 //! (dc-oxh8w.4). Each is one session command (`WorkbookCommand::Sheet`), so undo, recalculation and
 //! events are the ones every other Automation write uses.
 use super::*;
+use crate::{
+    CommandError, CommandIngress, HostProgress, IntentError, NameEdit, SheetChange, SkinIntent,
+    WorkbookCommand,
+};
 use calc_doc_model::SheetVisibility;
 use calc_object_model::ReportItem;
-use crate::{NameEdit, CommandError, CommandIngress, HostProgress, IntentError, SheetChange, SkinIntent, WorkbookCommand};
 
 /// xlWorksheet, and xlChart (a chart sheet): the sheet types Sheets.Add makes here.
 const XL_WORKSHEET: i64 = -4167;
@@ -16,11 +19,36 @@ impl WorkbookAutomation {
     pub(super) fn register_structure(handlers: &mut Handlers<Self>) {
         handlers.on("Sheets", "Add", InvokeKind::Method, Self::sheets_add);
         handlers.on("Sheets", "Move", InvokeKind::Method, Self::sheets_move);
-        handlers.on("Worksheet", "Name", InvokeKind::Put, Self::worksheet_set_name);
-        handlers.on("Worksheet", "Visible", InvokeKind::Get, Self::worksheet_visible);
-        handlers.on("Worksheet", "Visible", InvokeKind::Put, Self::worksheet_set_visible);
-        handlers.on("Worksheet", "Delete", InvokeKind::Method, Self::worksheet_delete);
-        handlers.on("Worksheet", "Move", InvokeKind::Method, Self::worksheet_move);
+        handlers.on(
+            "Worksheet",
+            "Name",
+            InvokeKind::Put,
+            Self::worksheet_set_name,
+        );
+        handlers.on(
+            "Worksheet",
+            "Visible",
+            InvokeKind::Get,
+            Self::worksheet_visible,
+        );
+        handlers.on(
+            "Worksheet",
+            "Visible",
+            InvokeKind::Put,
+            Self::worksheet_set_visible,
+        );
+        handlers.on(
+            "Worksheet",
+            "Delete",
+            InvokeKind::Method,
+            Self::worksheet_delete,
+        );
+        handlers.on(
+            "Worksheet",
+            "Move",
+            InvokeKind::Method,
+            Self::worksheet_move,
+        );
         handlers.on("Names", "Add", InvokeKind::Method, Self::names_add);
     }
 
@@ -44,7 +72,10 @@ impl WorkbookAutomation {
         }
     }
 
-    pub(super) fn sheet_argument(arg: &AutoValue, what: &str) -> Result<Option<SheetId>, AutoError> {
+    pub(super) fn sheet_argument(
+        arg: &AutoValue,
+        what: &str,
+    ) -> Result<Option<SheetId>, AutoError> {
         match arg {
             AutoValue::Missing | AutoValue::Empty => Ok(None),
             AutoValue::Object(ObjectRef {
@@ -57,21 +88,45 @@ impl WorkbookAutomation {
 
     /// A Before or After worksheet of this workbook. One of another workbook is a typed refusal: its sheet identity
     /// means nothing here (Excel copies or moves into that workbook).
-    pub(super) fn local_sheet_argument(&self, arg: &AutoValue, what: &str) -> Result<Option<SheetId>, AutoError> {
-        if let AutoValue::Object(ObjectRef { key: ObjectKey::Worksheet { workbook, .. }, .. }) = arg {
+    pub(super) fn local_sheet_argument(
+        &self,
+        arg: &AutoValue,
+        what: &str,
+    ) -> Result<Option<SheetId>, AutoError> {
+        if let AutoValue::Object(ObjectRef {
+            key: ObjectKey::Worksheet { workbook, .. },
+            ..
+        }) = arg
+        {
             if *workbook != self.workbook_identity()? {
-                return Err(AutoError::not_modelled("Worksheet.Copy or Move Before/After a worksheet of another workbook", "dc-fa8cx"));
+                return Err(AutoError::not_modelled(
+                    "Worksheet.Copy or Move Before/After a worksheet of another workbook",
+                    "dc-fa8cx",
+                ));
             }
         }
         Self::sheet_argument(arg, what)
     }
 
     /// A Before or After argument: a worksheet or a chart sheet's Chart.
-    fn sheet_or_chart_argument(&self, meta: &Snapshot, arg: &AutoValue, what: &str) -> Result<Option<SheetId>, AutoError> {
+    fn sheet_or_chart_argument(
+        &self,
+        meta: &Snapshot,
+        arg: &AutoValue,
+        what: &str,
+    ) -> Result<Option<SheetId>, AutoError> {
         match arg {
-            AutoValue::Object(ObjectRef { key: ObjectKey::Worksheet { .. }, .. }) => self.local_sheet_argument(arg, what),
             AutoValue::Object(ObjectRef {
-                key: ObjectKey::Report { sheet, item: ReportItem::Chart(_), .. },
+                key: ObjectKey::Worksheet { .. },
+                ..
+            }) => self.local_sheet_argument(arg, what),
+            AutoValue::Object(ObjectRef {
+                key:
+                    ObjectKey::Report {
+                        sheet,
+                        item: ReportItem::Chart(_),
+                        ..
+                    },
                 ..
             }) if meta.chart_sheets.contains(sheet) => Ok(Some(*sheet)),
             other => Self::sheet_argument(other, what),
@@ -83,10 +138,9 @@ impl WorkbookAutomation {
         (1u32..)
             .map(|n| format!("Chart{n}"))
             .find(|name| {
-                !model
-                    .sheets()
-                    .iter()
-                    .any(|s| calc_value::workbook_names_equal(&s.name().text().to_string_lossy(), name))
+                !model.sheets().iter().any(|s| {
+                    calc_value::workbook_names_equal(&s.name().text().to_string_lossy(), name)
+                })
             })
             .expect("a free sheet name")
     }
@@ -96,10 +150,9 @@ impl WorkbookAutomation {
         (model.sheets().len() as u32 + 1..)
             .map(|n| format!("Sheet{n}"))
             .find(|name| {
-                !model
-                    .sheets()
-                    .iter()
-                    .any(|s| calc_value::workbook_names_equal(&s.name().text().to_string_lossy(), name))
+                !model.sheets().iter().any(|s| {
+                    calc_value::workbook_names_equal(&s.name().text().to_string_lossy(), name)
+                })
             })
             .expect("a free sheet name")
     }
@@ -112,17 +165,31 @@ impl WorkbookAutomation {
         let reply = self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
-            let before = self.sheet_or_chart_argument(&meta, call.arg(0), "Sheets.Add Before as other than a worksheet")?;
-            let after = self.sheet_or_chart_argument(&meta, call.arg(1), "Sheets.Add After as other than a worksheet")?;
+            let before = self.sheet_or_chart_argument(
+                &meta,
+                call.arg(0),
+                "Sheets.Add Before as other than a worksheet",
+            )?;
+            let after = self.sheet_or_chart_argument(
+                &meta,
+                call.arg(1),
+                "Sheets.Add After as other than a worksheet",
+            )?;
             if before.is_some() && after.is_some() {
-                return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                return Err(AutoError::excel(
+                    1004,
+                    "Application-defined or object-defined error",
+                ));
             }
             let count = match call.arg(2) {
                 AutoValue::Missing | AutoValue::Empty => 1,
                 other => geometry::integer(other)?,
             };
             if !(1..=255).contains(&count) {
-                return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                return Err(AutoError::excel(
+                    1004,
+                    "Application-defined or object-defined error",
+                ));
             }
             // Charts.Add makes chart sheets whatever its (absent) Type; Sheets.Add takes xlWorksheet or xlChart.
             let chart = match (&target.key, call.arg(3)) {
@@ -131,26 +198,31 @@ impl WorkbookAutomation {
                 (_, other) => match geometry::integer(other)? {
                     XL_WORKSHEET => false,
                     XL_CHART => true,
-                    _ => return Err(AutoError::not_modelled("Sheets.Add of a sheet type other than xlWorksheet or xlChart", OWNER)),
+                    _ => {
+                        return Err(AutoError::not_modelled(
+                            "Sheets.Add of a sheet type other than xlWorksheet or xlChart",
+                            OWNER,
+                        ));
+                    }
                 },
             };
             let model = session.host().model();
             let order: Vec<SheetId> = model.sheets().iter().map(|s| s.id()).collect();
             let position_of = |sheet: SheetId| {
-                order
-                    .iter()
-                    .position(|s| *s == sheet)
-                    .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))
+                order.iter().position(|s| *s == sheet).ok_or_else(|| {
+                    AutoError::excel(1004, "Application-defined or object-defined error")
+                })
             };
             // Before the active sheet unless told otherwise.
             let position = match (before, after) {
                 (Some(sheet), _) => position_of(sheet)? + 1,
                 (_, Some(sheet)) => position_of(sheet)? + 2,
-                _ => position_of(
-                    meta.active
-                        .map(|at| at.sheet())
-                        .ok_or_else(|| AutoError::not_modelled("Sheets.Add without an active sheet", OWNER))?,
-                )? + 1,
+                _ => {
+                    position_of(meta.active.map(|at| at.sheet()).ok_or_else(|| {
+                        AutoError::not_modelled("Sheets.Add without an active sheet", OWNER)
+                    })?)?
+                        + 1
+                }
             };
             // Count sheets go in as one block before or after the anchor; the first becomes the active sheet.
             let mut progress = None;
@@ -161,11 +233,21 @@ impl WorkbookAutomation {
                 .and_then(|sheet| Self::selection_data(session, sheet))
                 .map_or(0, |area| Self::automatic_series(session, area));
             for step in 0..count as usize {
-                let known: Vec<SheetId> = session.host().model().sheets().iter().map(|s| s.id()).collect();
+                let known: Vec<SheetId> = session
+                    .host()
+                    .model()
+                    .sheets()
+                    .iter()
+                    .map(|s| s.id())
+                    .collect();
                 let change = if chart {
-                    SheetChange::AddChart { name: Self::new_chart_sheet_name(session.host().model()) }
+                    SheetChange::AddChart {
+                        name: Self::new_chart_sheet_name(session.host().model()),
+                    }
                 } else {
-                    SheetChange::Add { name: Self::new_sheet_name(session.host().model()) }
+                    SheetChange::Add {
+                        name: Self::new_sheet_name(session.host().model()),
+                    }
                 };
                 progress = Self::sheet_command(session, None, change)?.or(progress);
                 let added = session
@@ -178,8 +260,14 @@ impl WorkbookAutomation {
                     .expect("the added sheet");
                 let at = position + step;
                 if at != known.len() + 1 {
-                    progress =
-                        Self::sheet_command(session, Some(added), SheetChange::Move { position: at as u32 })?.or(progress);
+                    progress = Self::sheet_command(
+                        session,
+                        Some(added),
+                        SheetChange::Move {
+                            position: at as u32,
+                        },
+                    )?
+                    .or(progress);
                 }
                 if chart {
                     let receipt = session.dispatch_from(
@@ -204,7 +292,10 @@ impl WorkbookAutomation {
             let added = first_added.expect("at least one sheet");
             // The new sheet becomes the active one.
             let first = CellKey::new(added, 1, 1).map_err(|_| geometry::type_mismatch())?;
-            session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(crate::Selection::cell(first)));
+            session.dispatch_from(
+                CommandIngress::Automation,
+                SkinIntent::Select(crate::Selection::cell(first)),
+            );
             Self::settle(session, progress, call)?;
             self.context_changed(session);
             result = if chart {
@@ -258,7 +349,11 @@ impl WorkbookAutomation {
             let ObjectKey::Worksheet { sheet, .. } = target.key else {
                 return Err(geometry::type_mismatch());
             };
-            let visibility = meta.model.sheet_by_id(sheet).ok_or_else(geometry::type_mismatch)?.visibility();
+            let visibility = meta
+                .model
+                .sheet_by_id(sheet)
+                .ok_or_else(geometry::type_mismatch)?
+                .visibility();
             Ok(AutoValue::I4(match visibility {
                 SheetVisibility::Visible => -1,
                 SheetVisibility::Hidden => 0,
@@ -273,7 +368,12 @@ impl WorkbookAutomation {
         let [value] = call.args.as_slice() else {
             return Err(geometry::bad_count());
         };
-        let failed = || AutoError::excel(1004, "Unable to set the Visible property of the Worksheet class");
+        let failed = || {
+            AutoError::excel(
+                1004,
+                "Unable to set the Visible property of the Worksheet class",
+            )
+        };
         let visibility = match value {
             AutoValue::Bool(true) => SheetVisibility::Visible,
             AutoValue::Bool(false) => SheetVisibility::Hidden,
@@ -293,7 +393,10 @@ impl WorkbookAutomation {
             self.validate(target, &meta)?;
             let model = session.host().model();
             let sheets = model.sheets();
-            let pos = sheets.iter().position(|s| s.id() == sheet).ok_or_else(failed)?;
+            let pos = sheets
+                .iter()
+                .position(|s| s.id() == sheet)
+                .ok_or_else(failed)?;
             let replacement = if visibility != SheetVisibility::Visible {
                 sheets[pos + 1..]
                     .iter()
@@ -312,11 +415,10 @@ impl WorkbookAutomation {
                 return Err(failed());
             }
             let was_active = Self::session_active_sheet(session) == Some(sheet);
-            let progress = Self::sheet_command(session, Some(sheet), SheetChange::SetVisibility(visibility))?;
+            let progress =
+                Self::sheet_command(session, Some(sheet), SheetChange::SetVisibility(visibility))?;
             Self::settle(session, progress, call)?;
-            if was_active
-                && let Some(next_sheet) = replacement
-            {
+            if was_active && let Some(next_sheet) = replacement {
                 let selection = session
                     .remembered_selection(next_sheet)
                     .cloned()
@@ -363,14 +465,21 @@ impl WorkbookAutomation {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
             let listed: Vec<SheetId> = self.listed(target, &meta).iter().map(|s| s.id()).collect();
-            if matches!(target.key, ObjectKey::Charts(_)) || listed.iter().any(|s| meta.chart_sheets.contains(s)) {
-                return Err(AutoError::not_modelled("Sheets.Move of chart sheets", OWNER));
+            if matches!(target.key, ObjectKey::Charts(_))
+                || listed.iter().any(|s| meta.chart_sheets.contains(s))
+            {
+                return Err(AutoError::not_modelled(
+                    "Sheets.Move of chart sheets",
+                    OWNER,
+                ));
             }
             if before.is_none() && after.is_none() {
                 return self.copy_to_new_book(session, &listed, true, call);
             }
             // ww22 (Excel 16.0.20625): an anchor inside the moved group changes nothing.
-            let inside = before.or(after).is_some_and(|anchor| listed.contains(&anchor));
+            let inside = before
+                .or(after)
+                .is_some_and(|anchor| listed.contains(&anchor));
             let first = listed.first().copied();
             let mut after = after;
             if !inside {
@@ -399,24 +508,40 @@ impl WorkbookAutomation {
             Some(kept) => kept.clone(),
             None => {
                 let a1 = CellKey::new(sheet, 1, 1).map_err(|_| geometry::type_mismatch())?;
-                crate::Selection { active: Some(a1), areas: vec![calc_value::GridArea::cell(a1)] }
+                crate::Selection {
+                    active: Some(a1),
+                    areas: vec![calc_value::GridArea::cell(a1)],
+                }
             }
         };
-        let receipt = session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(selection));
+        let receipt =
+            session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(selection));
         match receipt.error {
             None => Ok(()),
             Some(other) => Err(AutoError::excel(1004, other.to_string())),
         }
     }
 
-    fn move_anchors(&self, call: &Call<'_>) -> Result<(Option<SheetId>, Option<SheetId>), AutoError> {
+    fn move_anchors(
+        &self,
+        call: &Call<'_>,
+    ) -> Result<(Option<SheetId>, Option<SheetId>), AutoError> {
         if call.args.len() > 2 {
             return Err(geometry::bad_count());
         }
-        let before = self.local_sheet_argument(call.arg(0), "Worksheet.Move Before as other than a worksheet")?;
-        let after = self.local_sheet_argument(call.arg(1), "Worksheet.Move After as other than a worksheet")?;
+        let before = self.local_sheet_argument(
+            call.arg(0),
+            "Worksheet.Move Before as other than a worksheet",
+        )?;
+        let after = self.local_sheet_argument(
+            call.arg(1),
+            "Worksheet.Move After as other than a worksheet",
+        )?;
         if before.is_some() && after.is_some() {
-            return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+            return Err(AutoError::excel(
+                1004,
+                "Application-defined or object-defined error",
+            ));
         }
         Ok((before, after))
     }
@@ -428,14 +553,26 @@ impl WorkbookAutomation {
         after: Option<SheetId>,
         call: &Call<'_>,
     ) -> Result<(), AutoError> {
-        let order: Vec<SheetId> = session.host().model().sheets().iter().map(|s| s.id()).collect();
+        let order: Vec<SheetId> = session
+            .host()
+            .model()
+            .sheets()
+            .iter()
+            .map(|s| s.id())
+            .collect();
         let index = |id: SheetId| order.iter().position(|s| *s == id);
         let from = index(sheet).ok_or_else(geometry::type_mismatch)?;
         let anchor = index(before.or(after).unwrap()).ok_or_else(geometry::type_mismatch)?;
         // Positions are those after the move: moving later removes the sheet from before the anchor.
         let slot = if after.is_some() { anchor + 1 } else { anchor };
         let position = if from < slot { slot } else { slot + 1 };
-        let progress = Self::sheet_command(session, Some(sheet), SheetChange::Move { position: position as u32 })?;
+        let progress = Self::sheet_command(
+            session,
+            Some(sheet),
+            SheetChange::Move {
+                position: position as u32,
+            },
+        )?;
         Self::settle(session, progress, call)
     }
 }
@@ -464,9 +601,10 @@ impl WorkbookAutomation {
                 return Err(AutoError::not_modelled(format!("Names.Add {what}"), OWNER));
             }
         }
-        let name = call.arg(0).as_text().ok_or_else(|| {
-            AutoError::not_modelled("Names.Add without a Name text", OWNER)
-        })?;
+        let name = call
+            .arg(0)
+            .as_text()
+            .ok_or_else(|| AutoError::not_modelled("Names.Add without a Name text", OWNER))?;
         // "Sheet1!Local" (or 'My Sheet'!Local) is a worksheet-scoped name; the sheet must exist.
         let (sheet_part, name) = match name.rfind('!') {
             Some(at) => (Some(name[..at].to_owned()), name[at + 1..].to_owned()),
@@ -476,7 +614,9 @@ impl WorkbookAutomation {
             .arg(1)
             .as_text()
             .filter(|text| text.starts_with('='))
-            .ok_or_else(|| AutoError::not_modelled("Names.Add RefersTo other than formula text", OWNER))?;
+            .ok_or_else(|| {
+                AutoError::not_modelled("Names.Add RefersTo other than formula text", OWNER)
+            })?;
         let mut result = Ok(AutoValue::Empty);
         let reply = self.with_write(|session| {
             let meta = self.metadata()?;
@@ -497,10 +637,19 @@ impl WorkbookAutomation {
                         .model()
                         .sheets()
                         .iter()
-                        .find(|s| calc_value::workbook_names_equal(&s.name().text().to_string_lossy(), &wanted))
+                        .find(|s| {
+                            calc_value::workbook_names_equal(
+                                &s.name().text().to_string_lossy(),
+                                &wanted,
+                            )
+                        })
                         .map(|s| s.id())
-                        .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?;
-                    if let ObjectKey::SheetNames { sheet: owner_sheet, .. } = target.key
+                        .ok_or_else(|| {
+                            AutoError::excel(1004, "Application-defined or object-defined error")
+                        })?;
+                    if let ObjectKey::SheetNames {
+                        sheet: owner_sheet, ..
+                    } = target.key
                         && owner_sheet != sheet
                     {
                         return Err(AutoError::not_modelled(
@@ -517,8 +666,17 @@ impl WorkbookAutomation {
                 .definitions()
                 .name_table()
                 .lookup(scope, &name)
-                .map(|node| (node.id(), node.binding_version(), node.definition().name.clone()));
-            if existing.as_ref().is_some_and(|(_, _, spelling)| *spelling != name) {
+                .map(|node| {
+                    (
+                        node.id(),
+                        node.binding_version(),
+                        node.definition().name.clone(),
+                    )
+                });
+            if existing
+                .as_ref()
+                .is_some_and(|(_, _, spelling)| *spelling != name)
+            {
                 return Err(AutoError::not_modelled(
                     "Names.Add over an existing name spelled in another case",
                     OWNER,

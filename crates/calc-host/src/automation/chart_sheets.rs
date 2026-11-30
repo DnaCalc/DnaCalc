@@ -19,7 +19,12 @@ impl WorkbookAutomation {
     pub(super) fn register_chart_sheets(handlers: &mut Handlers<Self>) {
         handlers.on("Chart", "Name", InvokeKind::Get, Self::chart_name);
         handlers.on("Chart", "Name", InvokeKind::Put, Self::chart_put_name);
-        handlers.on("Chart", "Location", InvokeKind::Method, Self::chart_location);
+        handlers.on(
+            "Chart",
+            "Location",
+            InvokeKind::Method,
+            Self::chart_location,
+        );
     }
 
     /// `Chart.Name`: a chart sheet's name is its sheet's; an embedded chart is `<sheet> <object name>`.
@@ -28,7 +33,9 @@ impl WorkbookAutomation {
         let part = Self::chart_token(target)?;
         self.read_host(target, |s, sheet, _| {
             let model = s.host().model();
-            let entry = model.sheet_by_id(sheet).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            let entry = model
+                .sheet_by_id(sheet)
+                .ok_or_else(|| AutoError::excel(424, "Object required"))?;
             let sheet_name = entry.name().text().to_string_lossy().to_string();
             if entry.kind() == calc_doc_model::SheetKind::Chart {
                 return Ok(AutoValue::text(&sheet_name));
@@ -45,7 +52,11 @@ impl WorkbookAutomation {
 
     /// `Chart.Name = ...` renames a chart sheet; an embedded chart's name is its ChartObject's and cannot be put here.
     fn chart_put_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        let name = call.args.last().ok_or_else(geometry::bad_count).and_then(|v| v.as_text().ok_or_else(geometry::type_mismatch))?;
+        let name = call
+            .args
+            .last()
+            .ok_or_else(geometry::bad_count)
+            .and_then(|v| v.as_text().ok_or_else(geometry::type_mismatch))?;
         let (_, sheet, _) = Self::report_key(target)?;
         let embedded = {
             let meta = self.metadata()?;
@@ -57,7 +68,11 @@ impl WorkbookAutomation {
             return Err(AutoError::excel(7, "Out of memory"));
         }
         self.with_write(|session| {
-            let progress = Self::sheet_command(session, Some(sheet), SheetChange::Rename { name: name.clone() })?;
+            let progress = Self::sheet_command(
+                session,
+                Some(sheet),
+                SheetChange::Rename { name: name.clone() },
+            )?;
             Self::settle(session, progress, call)?;
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -91,8 +106,10 @@ impl WorkbookAutomation {
                         .sheets()
                         .iter()
                         .find(|s| {
-                            calc_value::workbook_names_equal(&s.name().text().to_string_lossy(), &name)
-                                && s.kind() == calc_doc_model::SheetKind::Worksheet
+                            calc_value::workbook_names_equal(
+                                &s.name().text().to_string_lossy(),
+                                &name,
+                            ) && s.kind() == calc_doc_model::SheetKind::Worksheet
                         })
                         .map(|s| s.id())
                         .filter(|id| !meta.dialog_sheets.contains(id))
@@ -107,16 +124,23 @@ impl WorkbookAutomation {
                     if on_chart_sheet {
                         // Already a chart sheet: it takes the new name.
                         if let Some(name) = &name {
-                            let progress = Self::sheet_command(session, Some(from), SheetChange::Rename { name: name.clone() })?;
+                            let progress = Self::sheet_command(
+                                session,
+                                Some(from),
+                                SheetChange::Rename { name: name.clone() },
+                            )?;
                             Self::settle(session, progress, call)?;
                             self.context_changed(session);
                         }
                         result = Self::chart_of_sheet_or_object(&*self.metadata()?, from, &part);
                         return Ok(AutoValue::Empty);
                     }
-                    let name = name.clone().unwrap_or_else(|| Self::new_chart_sheet_name(model));
+                    let name = name
+                        .clone()
+                        .unwrap_or_else(|| Self::new_chart_sheet_name(model));
                     let known: Vec<SheetId> = model.sheets().iter().map(|s| s.id()).collect();
-                    let progress = Self::sheet_command(session, None, SheetChange::AddChart { name })?;
+                    let progress =
+                        Self::sheet_command(session, None, SheetChange::AddChart { name })?;
                     Self::settle(session, progress, call)?;
                     session
                         .host()
@@ -144,11 +168,17 @@ impl WorkbookAutomation {
                 if place == AS_NEW_SHEET {
                     session.dispatch_from(
                         CommandIngress::Automation,
-                        SkinIntent::Command(WorkbookCommand::Sheet { sheet: Some(to), change: SheetChange::Remove }),
+                        SkinIntent::Command(WorkbookCommand::Sheet {
+                            sheet: Some(to),
+                            change: SheetChange::Remove,
+                        }),
                     );
                     self.context_changed(session);
                 }
-                return Err(AutoError::not_modelled(format!("Chart.Location: {error:?}"), OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("Chart.Location: {error:?}"),
+                    OWNER,
+                ));
             }
             // A chart sheet left without its chart goes (Excel: the chart's sheet is gone once the chart is an object).
             if on_chart_sheet {
@@ -163,7 +193,10 @@ impl WorkbookAutomation {
             }
             // The chart's sheet is the active one, as after Excel's move.
             let first = CellKey::new(to, 1, 1).map_err(|_| geometry::type_mismatch())?;
-            session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(crate::Selection::cell(first)));
+            session.dispatch_from(
+                CommandIngress::Automation,
+                SkinIntent::Select(crate::Selection::cell(first)),
+            );
             self.context_changed(session);
             result = Self::chart_of_sheet_or_object(&*self.metadata()?, to, &part);
             Ok(AutoValue::Empty)
@@ -174,6 +207,11 @@ impl WorkbookAutomation {
 
     /// The Chart object of `part` on `sheet`: the chart sheet's chart or the embedded chart.
     fn chart_of_sheet_or_object(meta: &Snapshot, sheet: SheetId, part: &str) -> Reply {
-        Ok(report(meta.workbook, sheet, "Chart", ReportItem::Chart(part.to_owned())))
+        Ok(report(
+            meta.workbook,
+            sheet,
+            "Chart",
+            ReportItem::Chart(part.to_owned()),
+        ))
     }
 }

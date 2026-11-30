@@ -936,7 +936,11 @@ pub(crate) fn prepare(
             revision,
             change,
         } => crate::shapes::prepare(host, sheet, revision, change),
-        WorkbookCommand::Sparkline { sheet, revision, change } => crate::sparklines::prepare(host, sheet, revision, change),
+        WorkbookCommand::Sparkline {
+            sheet,
+            revision,
+            change,
+        } => crate::sparklines::prepare(host, sheet, revision, change),
         WorkbookCommand::ChartFrame {
             sheet,
             revision,
@@ -944,9 +948,20 @@ pub(crate) fn prepare(
             name,
             place,
         } => crate::chart::prepare_frame(host, sheet, revision, &part, name, place),
-        WorkbookCommand::ChartMove { sheet, revision, part, to, place } => {
-            crate::chart::prepare_move(host, sheet, revision, &part, to, place.map(crate::Points::get))
-        }
+        WorkbookCommand::ChartMove {
+            sheet,
+            revision,
+            part,
+            to,
+            place,
+        } => crate::chart::prepare_move(
+            host,
+            sheet,
+            revision,
+            &part,
+            to,
+            place.map(crate::Points::get),
+        ),
         WorkbookCommand::ChartCreateEmpty {
             sheet,
             revision,
@@ -1036,7 +1051,9 @@ pub(crate) fn prepare(
             plot,
             series,
             border,
-        } => crate::chart::prepare_series_border(host, sheet, revision, &part, plot, series, border),
+        } => {
+            crate::chart::prepare_series_border(host, sheet, revision, &part, plot, series, border)
+        }
         WorkbookCommand::ChartSeriesLabels {
             sheet,
             revision,
@@ -1044,7 +1061,9 @@ pub(crate) fn prepare(
             plot,
             series,
             labels,
-        } => crate::chart::prepare_series_labels(host, sheet, revision, &part, plot, series, labels),
+        } => {
+            crate::chart::prepare_series_labels(host, sheet, revision, &part, plot, series, labels)
+        }
         WorkbookCommand::ChartElementTextStyle {
             sheet,
             revision,
@@ -1101,7 +1120,13 @@ pub(crate) fn prepare(
             set_number_format,
             number_format,
         } => crate::chart::prepare_axis_labels(
-            host, sheet, revision, &part, axis, set_title.then_some(title), set_number_format.then_some(number_format),
+            host,
+            sheet,
+            revision,
+            &part,
+            axis,
+            set_title.then_some(title),
+            set_number_format.then_some(number_format),
         ),
         WorkbookCommand::ChartSeries {
             sheet,
@@ -1313,9 +1338,7 @@ pub(crate) fn prepare(
             down,
             insert,
             from_after,
-        } => {
-            crate::shift::shift_cell_edits_from(host, area, down, insert, from_after)
-        }
+        } => crate::shift::shift_cell_edits_from(host, area, down, insert, from_after),
     }
 }
 
@@ -1384,7 +1407,10 @@ fn sheet_edits(
             }
         }
         C::Remove => SheetEdit::Remove { sheet: require()? },
-        C::SetVisibility(visibility) => SheetEdit::SetVisibility { sheet: require()?, visibility },
+        C::SetVisibility(visibility) => SheetEdit::SetVisibility {
+            sheet: require()?,
+            visibility,
+        },
         C::Hide | C::Show => {
             let sheet = require()?;
             if model.sheet_by_id(sheet).unwrap().visibility() == SheetVisibility::VeryHidden {
@@ -1452,7 +1478,11 @@ pub fn prepare_axis_sizes(
         let count = last
             .checked_sub(first)
             .and_then(|span| span.checked_add(1))
-            .ok_or(if rows { "Invalid row range" } else { "Invalid column range" })?;
+            .ok_or(if rows {
+                "Invalid row range"
+            } else {
+                "Invalid column range"
+            })?;
         for edit in axis_formats(host, sheet, rows, first, count, Some(size.to_bits()), None)? {
             formats.insert(edit.index(), edit);
         }
@@ -1472,7 +1502,11 @@ fn prepare_axis_visibility(
         let count = last
             .checked_sub(first)
             .and_then(|span| span.checked_add(1))
-            .ok_or(if rows { "Invalid row range" } else { "Invalid column range" })?;
+            .ok_or(if rows {
+                "Invalid row range"
+            } else {
+                "Invalid column range"
+            })?;
         for edit in axis_formats(host, sheet, rows, first, count, None, Some(hidden))? {
             formats.insert(edit.index(), edit);
         }
@@ -1613,7 +1647,11 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
             if name.encode_utf16().count() > 255 {
                 return Err("Use a style name of at most 255 characters".into());
             }
-            if styles.cell_styles.iter().any(|s| s.name.to_lowercase() == name.to_lowercase()) {
+            if styles
+                .cell_styles
+                .iter()
+                .any(|s| s.name.to_lowercase() == name.to_lowercase())
+            {
                 return Err("A style with this name already exists".into());
             }
             let normal = styles
@@ -1642,7 +1680,8 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
                         xf_id: None,
                         quote_prefix: false,
                         pivot_button: false,
-                        apply_number_format: cell_xf.apply_number_format || parent.apply_number_format,
+                        apply_number_format: cell_xf.apply_number_format
+                            || parent.apply_number_format,
                         apply_font: cell_xf.apply_font || parent.apply_font,
                         apply_fill: cell_xf.apply_fill || parent.apply_fill,
                         apply_border: cell_xf.apply_border || parent.apply_border,
@@ -1673,9 +1712,18 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
             if index < host.loaded().styles().cell_styles.len() {
                 return Err("A style the file holds cannot be deleted yet (dc-lj4j5)".into());
             }
-            let style = styles.cell_styles.get(index).ok_or("The style is unavailable")?.clone();
+            let style = styles
+                .cell_styles
+                .get(index)
+                .ok_or("The style is unavailable")?
+                .clone();
             let loaded_xfs = host.loaded().styles().cell_formats.len();
-            if styles.cell_formats.iter().take(loaded_xfs).any(|xf| xf.xf_id == Some(style.xf_id)) {
+            if styles
+                .cell_formats
+                .iter()
+                .take(loaded_xfs)
+                .any(|xf| xf.xf_id == Some(style.xf_id))
+            {
                 return Err("The style is used by an imported cell format (dc-lj4j5)".into());
             }
             let normal = styles
@@ -1692,21 +1740,38 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
             }
             styles.cell_styles.remove(index);
         }
-        StyleChange::Flag { index, member, value } => {
-            let style = styles.cell_styles.get(index as usize).ok_or("The style is unavailable")?;
+        StyleChange::Flag {
+            index,
+            member,
+            value,
+        } => {
+            let style = styles
+                .cell_styles
+                .get(index as usize)
+                .ok_or("The style is unavailable")?;
             let xf_id = style.xf_id;
             imported_style_unwritable(host, xf_id)?;
             if styles.cell_formats.iter().any(|xf| xf.xf_id == Some(xf_id)) {
-                return Err("The style is in use; changing it needs the cell formats updated (dc-lj4j5)".into());
+                return Err(
+                    "The style is in use; changing it needs the cell formats updated (dc-lj4j5)"
+                        .into(),
+                );
             }
-            let base = styles.cell_style_formats.get_mut(xf_id as usize).ok_or("The style's format is missing")?;
+            let base = styles
+                .cell_style_formats
+                .get_mut(xf_id as usize)
+                .ok_or("The style's format is missing")?;
             match member.as_str() {
                 "WrapText" => {
-                    base.alignment.get_or_insert_with(Default::default).wrap_text = value;
+                    base.alignment
+                        .get_or_insert_with(Default::default)
+                        .wrap_text = value;
                     base.apply_alignment = true;
                 }
                 "ShrinkToFit" => {
-                    base.alignment.get_or_insert_with(Default::default).shrink_to_fit = value;
+                    base.alignment
+                        .get_or_insert_with(Default::default)
+                        .shrink_to_fit = value;
                     base.apply_alignment = true;
                 }
                 "Locked" => {
@@ -1719,14 +1784,29 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
                 }
             }
         }
-        StyleChange::Alignment { index, horizontal, vertical, indent, rotation } => {
-            let style = styles.cell_styles.get(index as usize).ok_or("The style is unavailable")?;
+        StyleChange::Alignment {
+            index,
+            horizontal,
+            vertical,
+            indent,
+            rotation,
+        } => {
+            let style = styles
+                .cell_styles
+                .get(index as usize)
+                .ok_or("The style is unavailable")?;
             let xf_id = style.xf_id;
             imported_style_unwritable(host, xf_id)?;
             if styles.cell_formats.iter().any(|xf| xf.xf_id == Some(xf_id)) {
-                return Err("The style is in use; changing it needs the cell formats updated (dc-lj4j5)".into());
+                return Err(
+                    "The style is in use; changing it needs the cell formats updated (dc-lj4j5)"
+                        .into(),
+                );
             }
-            let base = styles.cell_style_formats.get_mut(xf_id as usize).ok_or("The style's format is missing")?;
+            let base = styles
+                .cell_style_formats
+                .get_mut(xf_id as usize)
+                .ok_or("The style's format is missing")?;
             let a = base.alignment.get_or_insert_with(Default::default);
             if let Some(h) = horizontal {
                 a.horizontal = Some(h);
@@ -1744,7 +1824,10 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
         }
         StyleChange::Font { index, patch } => {
             patch.validate()?;
-            let style = styles.cell_styles.get(index as usize).ok_or("The style is unavailable")?;
+            let style = styles
+                .cell_styles
+                .get(index as usize)
+                .ok_or("The style is unavailable")?;
             let xf_id = style.xf_id;
             imported_style_unwritable(host, xf_id)?;
             if styles.cell_formats.iter().any(|xf| xf.xf_id == Some(xf_id)) {
@@ -1756,7 +1839,10 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
                 .ok_or("The style's format is missing")?
                 .font_id
                 .unwrap_or(0);
-            let before = styles.fonts.get(source as usize).ok_or("The source font is unavailable")?;
+            let before = styles
+                .fonts
+                .get(source as usize)
+                .ok_or("The source font is unavailable")?;
             let font = crate::format::apply_font_patch(before, &patch)?;
             if &font != before {
                 let id = u32::try_from(styles.fonts.len()).map_err(|_| "Too many fonts")?;
@@ -1768,7 +1854,10 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
             }
         }
         StyleChange::Interior { index, patch } => {
-            let style = styles.cell_styles.get(index as usize).ok_or("The style is unavailable")?;
+            let style = styles
+                .cell_styles
+                .get(index as usize)
+                .ok_or("The style is unavailable")?;
             let xf_id = style.xf_id;
             imported_style_unwritable(host, xf_id)?;
             if styles.cell_formats.iter().any(|xf| xf.xf_id == Some(xf_id)) {
@@ -1780,7 +1869,10 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
                 .ok_or("The style's format is missing")?
                 .fill_id
                 .unwrap_or(0);
-            let before = styles.fills.get(source as usize).ok_or("The source fill is unavailable")?;
+            let before = styles
+                .fills
+                .get(source as usize)
+                .ok_or("The source fill is unavailable")?;
             let fill = crate::format::interior_fill(before, &patch)?;
             if &fill != before {
                 let id = styles.fills.len() as u32;
@@ -1792,14 +1884,20 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
             }
         }
         StyleChange::NumberFormat { index, code } => {
-            let style = styles.cell_styles.get(index as usize).ok_or("The style is unavailable")?;
+            let style = styles
+                .cell_styles
+                .get(index as usize)
+                .ok_or("The style is unavailable")?;
             let xf_id = style.xf_id;
             imported_style_unwritable(host, xf_id)?;
             if styles.cell_formats.iter().any(|xf| xf.xf_id == Some(xf_id)) {
                 return Err("The style is in use; changing its format needs the cell formats updated (dc-lj4j5)".into());
             }
             let id = crate::format::number_format_id(&mut styles, &code)?;
-            let base = styles.cell_style_formats.get_mut(xf_id as usize).ok_or("The style's format is missing")?;
+            let base = styles
+                .cell_style_formats
+                .get_mut(xf_id as usize)
+                .ok_or("The style's format is missing")?;
             base.number_format_id = Some(id);
             base.apply_number_format = true;
         }
@@ -1935,7 +2033,9 @@ pub(crate) fn conditional_edits(
     } else if let ConditionalChange::Arrange { order } = change {
         let mut ranks = vec![None; rules.len()];
         for (rank, index) in order.into_iter().enumerate() {
-            let slot = ranks.get_mut(index as usize).ok_or("Select a current rule")?;
+            let slot = ranks
+                .get_mut(index as usize)
+                .ok_or("Select a current rule")?;
             if slot.replace(rank as i64 + 1).is_some() {
                 return Err("A conditional rule can only appear once".into());
             }
@@ -2059,7 +2159,10 @@ pub(crate) fn conditional_edits(
                 let mut order = (0..rules.len()).collect::<Vec<_>>();
                 order.sort_by_key(|&n| rules[n].priority);
                 let old = order.iter().position(|&n| n == i).unwrap();
-                let to = (rank as usize).checked_sub(1).filter(|t| *t < order.len()).ok_or("Priority is out of range")?;
+                let to = (rank as usize)
+                    .checked_sub(1)
+                    .filter(|t| *t < order.len())
+                    .ok_or("Priority is out of range")?;
                 let moved = order.remove(old);
                 order.insert(to, moved);
                 for (rank, index) in order.into_iter().enumerate() {
@@ -2112,9 +2215,8 @@ pub fn prepare_sort_rows(
     revision: u64,
     options: &SortOptions,
 ) -> Result<Vec<CellEdit>, String> {
-    let unavailable = |detail: &str| {
-        format!("Sorting {detail} is not modelled (dc-971p); nothing was changed")
-    };
+    let unavailable =
+        |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing was changed");
     if revision != host.revision().get() {
         return Err("The workbook changed before sorting; select the range again".into());
     }
@@ -2360,7 +2462,10 @@ pub fn prepare_sort_rows(
     // whose SORTBY otherwise orders different error codes. No host comparator is introduced.
     let sequence = file_call_name(calc_catalogue::ported::arrays::SEQUENCE);
     let xmatch = file_call_name(calc_catalogue::lookup::XMATCH);
-    let mut formula = format!("{}({sequence}({count})", file_call_name(calc_catalogue::ported::arrays::SORTBY));
+    let mut formula = format!(
+        "{}({sequence}({count})",
+        file_call_name(calc_catalogue::ported::arrays::SORTBY)
+    );
     let mut sort_arguments = 3usize; // row indexes plus the final tie key/direction
     for (index, key) in keys.iter().enumerate() {
         let range = format!(
@@ -2477,7 +2582,9 @@ pub fn prepare_sort_rows(
 
 fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Result<(), String> {
     let merges = host.merged_areas(data.sheet());
-    let mut merges = merges.iter().filter(|area| area.intersection(data).is_some());
+    let mut merges = merges
+        .iter()
+        .filter(|area| area.intersection(data).is_some());
     let Some(first) = merges.next() else {
         return Ok(());
     };
@@ -2496,14 +2603,18 @@ fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Re
             || (area.first().column() - start) % width != 0
             || !anchors.insert(area.first())
         {
-            return Err("Sorting requires identically sized merged cells that fill the range".into());
+            return Err(
+                "Sorting requires identically sized merged cells that fill the range".into(),
+            );
         }
     }
     if anchors.len() as u64 * u64::from(width) != data.cell_count() {
         return Err("Sorting requires identically sized merged cells that fill the range".into());
     }
     if keys.iter().any(|key| (key.column - start) % width != 0) {
-        return Err("Sorting by a covered column of a merged cell is not modelled (dc-971p.64)".into());
+        return Err(
+            "Sorting by a covered column of a merged cell is not modelled (dc-971p.64)".into(),
+        );
     }
     Ok(())
 }
@@ -2694,8 +2805,7 @@ fn sort_option_keys(
         };
     if !distinct {
         return Err(
-            "Every custom entry must be distinct, ignoring case (dc-971p); nothing changed"
-                .into(),
+            "Every custom entry must be distinct, ignoring case (dc-971p); nothing changed".into(),
         );
     }
     let range = format!(

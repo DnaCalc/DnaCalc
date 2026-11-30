@@ -167,9 +167,15 @@ fn guarded_formula_policy_denies_and_audits_all_formula_routes_without_macros() 
     let rtd_calls = Rc::new(Cell::new(0));
     let fetch_calls = Rc::new(Cell::new(0));
     let import_calls = Rc::new(Cell::new(0));
-    session.set_rtd_connector(Rc::new(CountingRtd { calls: rtd_calls.clone() }));
-    session.set_fetch_route(Rc::new(CountingFetch { calls: fetch_calls.clone() }));
-    session.set_import_route(Rc::new(CountingImport { calls: import_calls.clone() }));
+    session.set_rtd_connector(Rc::new(CountingRtd {
+        calls: rtd_calls.clone(),
+    }));
+    session.set_fetch_route(Rc::new(CountingFetch {
+        calls: fetch_calls.clone(),
+    }));
+    session.set_import_route(Rc::new(CountingImport {
+        calls: import_calls.clone(),
+    }));
     session.set_formula_policy(FormulaPolicy::guarded());
 
     let sheet = session.host().sheets()[0].id();
@@ -182,12 +188,14 @@ fn guarded_formula_policy_denies_and_audits_all_formula_routes_without_macros() 
     ];
     for (idx, text) in formulas.iter().enumerate() {
         let at = CellKey::new(sheet, (idx + 1) as u32, 1).unwrap();
-        assert!(session
-            .dispatch(SkinIntent::EnterCell {
-                at,
-                text: (*text).into(),
-            })
-            .accepted());
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at,
+                    text: (*text).into(),
+                })
+                .accepted()
+        );
     }
     session.dispatch(SkinIntent::Calculate {
         scope: calc_host::CalcScope::Workbook,
@@ -195,9 +203,21 @@ fn guarded_formula_policy_denies_and_audits_all_formula_routes_without_macros() 
     });
     drain(&mut session);
 
-    assert_eq!(rtd_calls.get(), 0, "RTD connector must not run under Guarded");
-    assert_eq!(fetch_calls.get(), 0, "FetchRoute must not run under Guarded");
-    assert_eq!(import_calls.get(), 0, "ImportRoute must not run under Guarded");
+    assert_eq!(
+        rtd_calls.get(),
+        0,
+        "RTD connector must not run under Guarded"
+    );
+    assert_eq!(
+        fetch_calls.get(),
+        0,
+        "FetchRoute must not run under Guarded"
+    );
+    assert_eq!(
+        import_calls.get(),
+        0,
+        "ImportRoute must not run under Guarded"
+    );
 
     assert_eq!(error_at(&session, 1), WorksheetErrorCode::NA);
     assert_eq!(error_at(&session, 2), WorksheetErrorCode::Value);
@@ -208,21 +228,21 @@ fn guarded_formula_policy_denies_and_audits_all_formula_routes_without_macros() 
     let audit = session.drain_formula_audit();
     assert_eq!(audit.len(), 5, "{audit:?}");
     assert!(audit.iter().all(|record| !record.allowed), "{audit:?}");
-    assert!(audit
-        .iter()
-        .any(|r| r.capability == "com.activate" && r.route == "RTD" && r.subject.contains("evil.rtd")));
-    assert!(audit
-        .iter()
-        .any(|r| r.capability == "network" && r.route == "WEBSERVICE" && r.subject == "https://evil.example/data"));
-    assert!(audit
-        .iter()
-        .any(|r| r.capability == "network" && r.route == "IMAGE" && r.subject == "https://evil.example/pic.png"));
-    assert!(audit
-        .iter()
-        .any(|r| r.capability == "fs.read" && r.route == "IMPORTCSV" && r.subject == r"C:\secret\data.csv"));
-    assert!(audit
-        .iter()
-        .any(|r| r.capability == "fs.read" && r.route == "IMPORTTEXT" && r.subject == r"C:\secret\notes.txt"));
+    assert!(audit.iter().any(|r| r.capability == "com.activate"
+        && r.route == "RTD"
+        && r.subject.contains("evil.rtd")));
+    assert!(audit.iter().any(|r| r.capability == "network"
+        && r.route == "WEBSERVICE"
+        && r.subject == "https://evil.example/data"));
+    assert!(audit.iter().any(|r| r.capability == "network"
+        && r.route == "IMAGE"
+        && r.subject == "https://evil.example/pic.png"));
+    assert!(audit.iter().any(|r| r.capability == "fs.read"
+        && r.route == "IMPORTCSV"
+        && r.subject == r"C:\secret\data.csv"));
+    assert!(audit.iter().any(|r| r.capability == "fs.read"
+        && r.route == "IMPORTTEXT"
+        && r.subject == r"C:\secret\notes.txt"));
 
     // Granting fs.read allows IMPORTCSV/IMPORTTEXT while still denying RTD and network fetches.
     session.set_formula_policy(FormulaPolicy::guarded().with_grant(Capability::FsRead));

@@ -1193,11 +1193,22 @@ fn dc_8wp_16__a_source_that_loses_its_value_fields_keeps_the_captured_labels() {
                 "{id} stage {stage}"
             );
             // The five Excel saves in pivot-m7-20261109 use the same field and axis layout.
-            let pivot = book.host().model().definitions().pivots().tables().next().unwrap();
+            let pivot = book
+                .host()
+                .model()
+                .definitions()
+                .pivots()
+                .tables()
+                .next()
+                .unwrap();
             assert!(pivot.data_fields.is_empty(), "{id} stage {stage}");
             assert_eq!(pivot.row_fields, [0]);
             assert_eq!(pivot.column_fields, [1]);
-            for (name, offset) in [("firstHeaderRow", "1"), ("firstDataRow", "2"), ("firstDataCol", "1")] {
+            for (name, offset) in [
+                ("firstHeaderRow", "1"),
+                ("firstDataRow", "2"),
+                ("firstDataCol", "1"),
+            ] {
                 assert_eq!(pivot.location[name], offset, "{id} stage {stage}");
             }
             for (items, labels) in [(&pivot.row_items, 3), (&pivot.col_items, 4)] {
@@ -1212,7 +1223,8 @@ fn dc_8wp_16__a_source_that_loses_its_value_fields_keeps_the_captured_labels() {
         check(&book, 2);
         let mut saved = Vec::new();
         book.save(&SavePolicy::default(), &mut saved).unwrap();
-        if let Some(folder) = std::env::var_os("DNACALC_PIVOT_SAVES").map(std::path::PathBuf::from) {
+        if let Some(folder) = std::env::var_os("DNACALC_PIVOT_SAVES").map(std::path::PathBuf::from)
+        {
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join(format!("m7-{id}.xlsx")), &saved).unwrap();
         }

@@ -61,13 +61,26 @@ fn literal_series_source(
     environment: &CalcEnvironment,
 ) -> Result<ChartSeriesSource, AutoError> {
     let unsupported = || {
-        AutoError::not_modelled("Series.Values/XValues literal shape or element type", CHARTS)
+        AutoError::not_modelled(
+            "Series.Values/XValues literal shape or element type",
+            CHARTS,
+        )
     };
-    if !matches!(array.shape, calc_object_model::AutoArrayShape::Vector { .. }) || array.values.is_empty() {
+    if !matches!(
+        array.shape,
+        calc_object_model::AutoArrayShape::Vector { .. }
+    ) || array.values.is_empty()
+    {
         return Err(unsupported());
     }
-    let numeric = values || array.values.iter().all(|point| !matches!(point, AutoValue::Text(_)));
-    let cache = array.values.iter()
+    let numeric = values
+        || array
+            .values
+            .iter()
+            .all(|point| !matches!(point, AutoValue::Text(_)));
+    let cache = array
+        .values
+        .iter()
         .map(|point| {
             let text = match point {
                 AutoValue::Text(text) if values => {
@@ -223,7 +236,8 @@ impl WorkbookAutomation {
         }
         self.command(call, |s| {
             // Excel numbers the new chart's series from the count of its automatic source (Q18).
-            let unique_start = Self::selection_data(s, sheet).map_or(0, |area| Self::automatic_series(s, area));
+            let unique_start =
+                Self::selection_data(s, sheet).map_or(0, |area| Self::automatic_series(s, area));
             Ok(WorkbookCommand::ChartCreateEmpty {
                 sheet,
                 revision: s.host().revision().get(),
@@ -235,11 +249,18 @@ impl WorkbookAutomation {
             })
         })?;
         let part = self.newest_chart(target)?;
-        Ok(report(workbook, sheet, "ChartObject", ReportItem::ChartObject(part)))
+        Ok(report(
+            workbook,
+            sheet,
+            "ChartObject",
+            ReportItem::ChartObject(part),
+        ))
     }
     pub(super) fn chart_object_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(AutoValue::text(&self.real_chart(target, |c| c.name.clone())?))
+        Ok(AutoValue::text(
+            &self.real_chart(target, |c| c.name.clone())?,
+        ))
     }
     pub(super) fn chart_object_put_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let name = text_arg(call.args.last().ok_or_else(geometry::bad_count)?)?;
@@ -368,8 +389,13 @@ impl WorkbookAutomation {
 
     /// How the chart's series run, when it has any that name cells: true along rows (Q22).
     fn chart_orientation(session: &HostSession, sheet: SheetId, part: &str) -> Option<bool> {
-        let chart = Self::charts_of(session, sheet).into_iter().find(|c| c.part == part)?;
-        session.host().chart_source_of(sheet, &chart).map(|(rows, _)| rows)
+        let chart = Self::charts_of(session, sheet)
+            .into_iter()
+            .find(|c| c.part == part)?;
+        session
+            .host()
+            .chart_source_of(sheet, &chart)
+            .map(|(rows, _)| rows)
     }
     /// `Chart.PlotBy` (Q22): xlRows (1) or xlColumns (2), as the chart's series run. A chart without series
     /// reads 0 when it was added over an automatic source (a cell with data selected) and xlRows (1) when none.
@@ -381,7 +407,10 @@ impl WorkbookAutomation {
         let (_, sheet, _) = Self::report_key(target)?;
         let part = Self::chart_token(target)?;
         self.read_host(target, |s, _, _| {
-            let chart = Self::charts_of(s, sheet).into_iter().find(|c| c.part == part).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            let chart = Self::charts_of(s, sheet)
+                .into_iter()
+                .find(|c| c.part == part)
+                .ok_or_else(|| AutoError::excel(424, "Object required"))?;
             Ok(match s.host().chart_source_of(sheet, &chart) {
                 Some((true, _)) => 1,
                 Some((false, _)) => 2,
@@ -403,11 +432,20 @@ impl WorkbookAutomation {
         let part = Self::chart_token(target)?;
         let current = self.plot_by_state(target)?;
         let source = self.read_host(target, |s, _, _| {
-            let chart = Self::charts_of(s, sheet).into_iter().find(|c| c.part == part).ok_or_else(|| AutoError::excel(424, "Object required"))?;
-            Ok(s.host().chart_source_of(sheet, &chart).map(|(_, area)| area))
+            let chart = Self::charts_of(s, sheet)
+                .into_iter()
+                .find(|c| c.part == part)
+                .ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            Ok(s.host()
+                .chart_source_of(sheet, &chart)
+                .map(|(_, area)| area))
         })?;
         let Some(area) = source else {
-            return if current == 0 { Err(failed()) } else { Ok(AutoValue::Empty) };
+            return if current == 0 {
+                Err(failed())
+            } else {
+                Ok(AutoValue::Empty)
+            };
         };
         if i64::from(current) == value {
             return Ok(AutoValue::Empty);
@@ -528,7 +566,9 @@ impl WorkbookAutomation {
     }
     pub(super) fn chart_has_legend(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(AutoValue::Bool(self.real_chart(target, |c| c.legend.is_some())?))
+        Ok(AutoValue::Bool(
+            self.real_chart(target, |c| c.legend.is_some())?,
+        ))
     }
     pub(super) fn chart_put_has_legend(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let on = geometry::boolean(call.args.last().ok_or_else(geometry::bad_count)?)?;
@@ -615,17 +655,28 @@ impl WorkbookAutomation {
     /// columns on the left, the rest the data (`source_blocks`). Series run along rows or
     /// columns (`source_by_rows`); a series' name is its label cells, the categories the label
     /// lines across the series. A range that is exactly a table is plotted in columns.
-    fn source_layout(session: &HostSession, area: GridArea, explicit: Option<bool>, kept: Option<bool>) -> SourceLayout {
+    fn source_layout(
+        session: &HostSession,
+        area: GridArea,
+        explicit: Option<bool>,
+        kept: Option<bool>,
+    ) -> SourceLayout {
         let host = session.host();
         let model = host.model();
         let kind_at = |row: u32, column: u32| {
-            let Ok(at) = CellKey::new(area.sheet(), area.first().row() + row, area.first().column() + column) else {
+            let Ok(at) = CellKey::new(
+                area.sheet(),
+                area.first().row() + row,
+                area.first().column() + column,
+            ) else {
                 return SourceCell::Blank;
             };
             match model.cell(at) {
                 None => SourceCell::Blank,
                 Some(crate::CellInput::Text(_)) => SourceCell::Text,
-                Some(crate::CellInput::Number(_)) if host.number_format(at).is_some_and(crate::copy::date_format) => {
+                Some(crate::CellInput::Number(_))
+                    if host.number_format(at).is_some_and(crate::copy::date_format) =>
+                {
                     SourceCell::Date
                 }
                 Some(_) => SourceCell::Other,
@@ -674,10 +725,7 @@ impl WorkbookAutomation {
         };
         self.series_item(&collection, call)
     }
-    fn series_of(
-        &self,
-        target: &ObjectRef,
-    ) -> Result<Vec<calc_doc_model::ChartSeries>, AutoError> {
+    fn series_of(&self, target: &ObjectRef) -> Result<Vec<calc_doc_model::ChartSeries>, AutoError> {
         self.real_chart(target, |c| {
             c.plots.iter().flat_map(|p| p.series.clone()).collect()
         })
@@ -704,7 +752,9 @@ impl WorkbookAutomation {
                         .position(|(i, x)| s.host().series_display_name(sheet, x, i) == name))
                 })?
             }
-            other => usize::try_from(geometry::integer(other)? - 1).ok().filter(|n| *n < series.len()),
+            other => usize::try_from(geometry::integer(other)? - 1)
+                .ok()
+                .filter(|n| *n < series.len()),
         }
         .ok_or_else(|| AutoError::excel(1004, "Parameter not valid"))?;
         Ok(report(
@@ -718,7 +768,10 @@ impl WorkbookAutomation {
     fn excel_reference(canonical: &str) -> String {
         crate::chart::excel_reference(canonical)
     }
-    pub(super) fn series_at(&self, target: &ObjectRef) -> Result<(usize, calc_doc_model::ChartSeries), AutoError> {
+    pub(super) fn series_at(
+        &self,
+        target: &ObjectRef,
+    ) -> Result<(usize, calc_doc_model::ChartSeries), AutoError> {
         let ObjectKey::Report {
             item:
                 ReportItem::Series(_, place)
@@ -762,7 +815,9 @@ impl WorkbookAutomation {
             if !allow_literal || data.cache.is_empty() {
                 return String::new();
             }
-            let points = data.cache.iter()
+            let points = data
+                .cache
+                .iter()
                 .map(|point| {
                     point.as_ref().map(|point| {
                         if data.numeric {
@@ -791,7 +846,11 @@ impl WorkbookAutomation {
         no_args(call)?;
         let (_, series) = self.series_at(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
-        let data = if values { series.values } else { series.categories };
+        let data = if values {
+            series.values
+        } else {
+            series.categories
+        };
         let Some(data) = data else {
             return Ok(AutoValue::Empty);
         };
@@ -828,7 +887,10 @@ impl WorkbookAutomation {
                 }
                 (Some(range.areas()[0]), None)
             }
-            AutoValue::Text(text) => (None, Some(ChartSeriesSource::Reference(text.to_string_lossy()))),
+            AutoValue::Text(text) => (
+                None,
+                Some(ChartSeriesSource::Reference(text.to_string_lossy())),
+            ),
             AutoValue::Array(array) => {
                 let source = self.read_host(target, |session, _, _| {
                     literal_series_source(array, values, &session.host().entry_environment())
@@ -875,7 +937,11 @@ impl WorkbookAutomation {
                 at -= plot.series.len();
             }
             let (plot, index) = found.ok_or_else(|| AutoError::excel(424, "Object required"))?;
-            let (categories, values) = if values { (None, Some(source)) } else { (Some(source), None) };
+            let (categories, values) = if values {
+                (None, Some(source))
+            } else {
+                (Some(source), None)
+            };
             Ok(WorkbookCommand::ChartSeries {
                 sheet,
                 revision: s.host().revision().get(),
@@ -983,7 +1049,9 @@ impl WorkbookAutomation {
                     let n = usize::try_from(geometry::integer(other)? - 1).ok();
                     n.and_then(|n| match charts.get(n) {
                         Some(c) => Some(ReportItem::ChartShape(c.part.clone())),
-                        None => shapes.get(n - charts.len()).map(|x| ReportItem::Shape(x.id)),
+                        None => shapes
+                            .get(n - charts.len())
+                            .map(|x| ReportItem::Shape(x.id)),
                     })
                     .ok_or_else(|| {
                         AutoError::excel(
@@ -1042,7 +1110,12 @@ impl WorkbookAutomation {
                 })
             })?;
         }
-        Ok(report(workbook, sheet, "Shape", ReportItem::ChartShape(part)))
+        Ok(report(
+            workbook,
+            sheet,
+            "Shape",
+            ReportItem::ChartShape(part),
+        ))
     }
     /// How many series Excel's automatic source gives a chart made over `area` (Q18): a region of text
     /// alone is one series; otherwise the data rows or columns, a label row or column left out.
@@ -1050,10 +1123,14 @@ impl WorkbookAutomation {
         let model = session.host().model();
         let all_text = (0..area.row_count()).all(|r| {
             (0..area.column_count()).all(|c| {
-                CellKey::new(area.sheet(), area.first().row() + r, area.first().column() + c)
-                    .ok()
-                    .and_then(|at| model.cell(at))
-                    .is_none_or(|cell| matches!(cell, crate::CellInput::Text(_)))
+                CellKey::new(
+                    area.sheet(),
+                    area.first().row() + r,
+                    area.first().column() + c,
+                )
+                .ok()
+                .and_then(|at| model.cell(at))
+                .is_none_or(|cell| matches!(cell, crate::CellInput::Text(_)))
             })
         });
         if all_text {
@@ -1073,11 +1150,7 @@ impl WorkbookAutomation {
         // A workbook nobody selected in has its first cell selected, as Excel opens one.
         let area = match selection.areas.first() {
             Some(area) => *area,
-            None => GridArea::cell(
-                selection
-                    .active
-                    .unwrap_or(CellKey::new(sheet, 1, 1).ok()?),
-            ),
+            None => GridArea::cell(selection.active.unwrap_or(CellKey::new(sheet, 1, 1).ok()?)),
         };
         if area.sheet() != sheet {
             return None;
@@ -1116,9 +1189,21 @@ impl WorkbookAutomation {
             }
             let (nt, nl, nb, nr) = (
                 if t != top && any(t, l, t, r) { t } else { top },
-                if l != left && any(t, l, b, l) { l } else { left },
-                if b != bottom && any(b, l, b, r) { b } else { bottom },
-                if r != right && any(t, r, b, r) { r } else { right },
+                if l != left && any(t, l, b, l) {
+                    l
+                } else {
+                    left
+                },
+                if b != bottom && any(b, l, b, r) {
+                    b
+                } else {
+                    bottom
+                },
+                if r != right && any(t, r, b, r) {
+                    r
+                } else {
+                    right
+                },
             );
             (top, left, bottom, right) = (nt, nl, nb, nr);
         }
@@ -1139,7 +1224,10 @@ impl WorkbookAutomation {
         let [left, top, width, height] = rect;
         // Excel: a negative size is 1004 and makes no shape; zero is accepted (dc-piw0 Q2).
         if width < 0.0 || height < 0.0 {
-            return Err(AutoError::excel(1004, "The specified value is out of range."));
+            return Err(AutoError::excel(
+                1004,
+                "The specified value is out of range.",
+            ));
         }
         let mut id = None;
         self.command(call, |s| {
@@ -1316,7 +1404,9 @@ impl WorkbookAutomation {
         no_args(call)?;
         if let Some(part) = Self::chart_shape_part(target) {
             return self.read_host(target, |s, sheet, _| {
-                Ok(single(Self::chart_rectangle(s, sheet, &part)?[side as usize]))
+                Ok(single(
+                    Self::chart_rectangle(s, sheet, &part)?[side as usize],
+                ))
             });
         }
         let id = Self::shape_id_of(target)?;
@@ -1540,11 +1630,13 @@ impl WorkbookAutomation {
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |s, sheet, _| {
             let shape = Self::shape_of(s, sheet, id)?;
-            Ok(AutoValue::I4(match (shape.kind, shape.geometry.as_deref()) {
-                (ShapeKind::TextBox, _) => 17,
-                (ShapeKind::Connector, Some("line")) => 9,
-                _ => 1,
-            }))
+            Ok(AutoValue::I4(
+                match (shape.kind, shape.geometry.as_deref()) {
+                    (ShapeKind::TextBox, _) => 17,
+                    (ShapeKind::Connector, Some("line")) => 9,
+                    _ => 1,
+                },
+            ))
         })
     }
     /// `Shape.AutoShapeType`: msoShapeRectangle 1, rounded rectangle 5, oval 9; -2 (mixed) for
@@ -1557,18 +1649,20 @@ impl WorkbookAutomation {
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |s, sheet, _| {
             let shape = Self::shape_of(s, sheet, id)?;
-            Ok(AutoValue::I4(match (shape.kind, shape.geometry.as_deref()) {
-                (ShapeKind::Connector, _) => -2,
-                (_, Some("roundRect")) => 5,
-                (_, Some("ellipse")) => 9,
-                (_, Some("rect") | None) => 1,
-                (_, Some(other)) => {
-                    return Err(AutoError::not_modelled(
-                        format!("Shape.AutoShapeType of the preset {other}"),
-                        SHAPES,
-                    ));
-                }
-            }))
+            Ok(AutoValue::I4(
+                match (shape.kind, shape.geometry.as_deref()) {
+                    (ShapeKind::Connector, _) => -2,
+                    (_, Some("roundRect")) => 5,
+                    (_, Some("ellipse")) => 9,
+                    (_, Some("rect") | None) => 1,
+                    (_, Some(other)) => {
+                        return Err(AutoError::not_modelled(
+                            format!("Shape.AutoShapeType of the preset {other}"),
+                            SHAPES,
+                        ));
+                    }
+                },
+            ))
         })
     }
     /// `Shape.Connector`: msoTrue for a line or connector.
@@ -1580,7 +1674,11 @@ impl WorkbookAutomation {
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |s, sheet, _| {
             let shape = Self::shape_of(s, sheet, id)?;
-            Ok(AutoValue::I4(if shape.kind == ShapeKind::Connector { -1 } else { 0 }))
+            Ok(AutoValue::I4(if shape.kind == ShapeKind::Connector {
+                -1
+            } else {
+                0
+            }))
         })
     }
     pub(super) fn shape_horizontal_flip(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1640,10 +1738,14 @@ impl WorkbookAutomation {
         })
     }
     pub(super) fn connector_begin_connected(&self, t: &ObjectRef, c: &Call<'_>) -> Reply {
-        self.connector_end_state(t, c, true, |e| Ok(AutoValue::I4(if e.is_some() { -1 } else { 0 })))
+        self.connector_end_state(t, c, true, |e| {
+            Ok(AutoValue::I4(if e.is_some() { -1 } else { 0 }))
+        })
     }
     pub(super) fn connector_end_connected(&self, t: &ObjectRef, c: &Call<'_>) -> Reply {
-        self.connector_end_state(t, c, false, |e| Ok(AutoValue::I4(if e.is_some() { -1 } else { 0 })))
+        self.connector_end_state(t, c, false, |e| {
+            Ok(AutoValue::I4(if e.is_some() { -1 } else { 0 }))
+        })
     }
     pub(super) fn connector_begin_site(&self, t: &ObjectRef, c: &Call<'_>) -> Reply {
         self.connector_end_state(t, c, true, Self::site_of)
@@ -1666,7 +1768,12 @@ impl WorkbookAutomation {
         })?;
         let glued = glued
             .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?;
-        Ok(report(workbook, sheet, "Shape", ReportItem::Shape(glued.shape)))
+        Ok(report(
+            workbook,
+            sheet,
+            "Shape",
+            ReportItem::Shape(glued.shape),
+        ))
     }
     pub(super) fn connector_begin_shape(&self, t: &ObjectRef, c: &Call<'_>) -> Reply {
         self.connector_end_shape(t, c, true)
@@ -1690,12 +1797,8 @@ impl WorkbookAutomation {
         else {
             return Err(geometry::type_mismatch());
         };
-        let invalid = || {
-            AutoError::excel(
-                -2147024809,
-                "The specified parameter has an invalid value.",
-            )
-        };
+        let invalid =
+            || AutoError::excel(-2147024809, "The specified parameter has an invalid value.");
         let site = u32::try_from(geometry::integer(call.arg(1))?).map_err(|_| invalid())?;
         // Excel (dc-piw0 Q3): a site the shape does not have, and the connector's own shape, are
         // an invalid parameter; a chart is a type mismatch (it is not a `ReportItem::Shape`).
@@ -1777,8 +1880,10 @@ fn source_blocks(kind: &dyn Fn(u32, u32) -> SourceCell, rows: u32, columns: u32)
     let mut best: Option<((u32, u32, u32), (u32, u32))> = None;
     for hr in 0..rows {
         for hc in 0..columns {
-            let rows_ok = (0..hr).all(|r| label_line(&mut (hc..columns).map(|c| kind(r, c)), r == 0));
-            let columns_ok = (0..hc).all(|c| label_line(&mut (hr..rows).map(|r| kind(r, c)), c == 0));
+            let rows_ok =
+                (0..hr).all(|r| label_line(&mut (hc..columns).map(|c| kind(r, c)), r == 0));
+            let columns_ok =
+                (0..hc).all(|c| label_line(&mut (hr..rows).map(|r| kind(r, c)), c == 0));
             if !rows_ok || !columns_ok {
                 continue;
             }
@@ -1831,13 +1936,11 @@ fn source_by_rows(
 
 /// Whether `value` is a member of `XlChartType`.
 fn is_xl_chart_type(value: i64) -> bool {
-    matches!(
-        value,
-        1 | 4 | 5 | 15 | 51..=123 | 140
-    ) || matches!(
-        value,
-        -4098 | -4100 | -4101 | -4102 | -4111 | -4120 | -4151 | -4152 | -4169
-    )
+    matches!(value, 1 | 4 | 5 | 15 | 51..=123 | 140)
+        || matches!(
+            value,
+            -4098 | -4100 | -4101 | -4102 | -4111 | -4120 | -4151 | -4152 | -4169
+        )
 }
 
 /// `XlChartType` to the chart commands' kind (and whether stacked). Kinds the chart writer does not

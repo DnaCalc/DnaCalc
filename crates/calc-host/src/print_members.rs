@@ -171,7 +171,11 @@ pub fn area_text(area: &GridArea) -> String {
     if a.column() == 1 && b.column() == COLUMNS {
         format!("${}:${}", a.row(), b.row())
     } else if a.row() == 1 && b.row() == ROWS {
-        format!("${}:${}", column_letters(a.column()), column_letters(b.column()))
+        format!(
+            "${}:${}",
+            column_letters(a.column()),
+            column_letters(b.column())
+        )
     } else if a == b {
         format!("${}${}", column_letters(a.column()), a.row())
     } else {
@@ -219,11 +223,18 @@ pub fn read(host: &HostState, sheet: SheetId, member: &str) -> Option<PrintValue
             if fit {
                 Bool(false)
             } else {
-                Int(s.get("pageSetup", "scale").and_then(|v| v.parse().ok()).unwrap_or(100))
+                Int(s
+                    .get("pageSetup", "scale")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(100))
             }
         }
         "FitToPagesWide" | "FitToPagesTall" => {
-            let name = if member == "FitToPagesWide" { "fitToWidth" } else { "fitToHeight" };
+            let name = if member == "FitToPagesWide" {
+                "fitToWidth"
+            } else {
+                "fitToHeight"
+            };
             match s.get("pageSetup", name).and_then(|v| v.parse::<i64>().ok()) {
                 Some(0) => Bool(false),
                 Some(n) => Int(n),
@@ -247,10 +258,16 @@ pub fn read(host: &HostState, sheet: SheetId, member: &str) -> Option<PrintValue
         } else {
             XL_DOWN_THEN_OVER
         }),
-        "PaperSize" => Int(s.get("pageSetup", "paperSize").and_then(|v| v.parse().ok()).unwrap_or(1)),
+        "PaperSize" => Int(s
+            .get("pageSetup", "paperSize")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1)),
         "FirstPageNumber" => {
             if flag(&s, "pageSetup", "useFirstPageNumber", false) {
-                Int(s.get("pageSetup", "firstPageNumber").and_then(|v| v.parse().ok()).unwrap_or(1))
+                Int(s
+                    .get("pageSetup", "firstPageNumber")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(1))
             } else {
                 Int(XL_AUTOMATIC)
             }
@@ -269,16 +286,26 @@ pub fn read(host: &HostState, sheet: SheetId, member: &str) -> Option<PrintValue
         "LeftHeader" | "CenterHeader" | "RightHeader" | "LeftFooter" | "CenterFooter"
         | "RightFooter" => {
             let (field, at) = header_place(member)?;
-            let text = s.headers.get(field).map(|t| String::from_utf16_lossy(t.utf16_code_units()));
+            let text = s
+                .headers
+                .get(field)
+                .map(|t| String::from_utf16_lossy(t.utf16_code_units()));
             Text(header_sections(&text.unwrap_or_default())[at].clone())
         }
         "AlignMarginsHeaderFooter" => Bool(flag(&s, "headerFooter", "alignWithMargins", true)),
         "DifferentFirstPageHeaderFooter" => Bool(flag(&s, "headerFooter", "differentFirst", false)),
         "OddAndEvenPagesHeaderFooter" => Bool(flag(&s, "headerFooter", "differentOddEven", false)),
         "ScaleWithDocHeaderFooter" => Bool(flag(&s, "headerFooter", "scaleWithDoc", true)),
-        "PrintArea" => Text(join(name_areas(host, sheet, "_xlnm.Print_Area").iter().map(area_text))),
+        "PrintArea" => Text(join(
+            name_areas(host, sheet, "_xlnm.Print_Area")
+                .iter()
+                .map(area_text),
+        )),
         "PrintTitleRows" => Text(join(
-            name_areas(host, sheet, "_xlnm.Print_Titles").iter().filter(|a| whole_rows(a)).map(area_text),
+            name_areas(host, sheet, "_xlnm.Print_Titles")
+                .iter()
+                .filter(|a| whole_rows(a))
+                .map(area_text),
         )),
         "PrintTitleColumns" => Text(join(
             name_areas(host, sheet, "_xlnm.Print_Titles")
@@ -349,7 +376,13 @@ fn whole_titles(
         return Ok(Vec::new());
     }
     let areas = print_references(host, sheet, text).map_err(|_| PrintError::Refused)?;
-    let good = |a: &GridArea| if rows { whole_rows(a) } else { whole_columns(a) && !whole_rows(a) };
+    let good = |a: &GridArea| {
+        if rows {
+            whole_rows(a)
+        } else {
+            whole_columns(a) && !whole_rows(a)
+        }
+    };
     if areas.len() != 1 || !areas.iter().all(good) {
         return Err(PrintError::Refused);
     }
@@ -386,12 +419,20 @@ pub fn write(
                     return Err(PrintError::Refused);
                 }
                 let mut change = attribute("pageSetUpPr", "fitToPage", bool_text(false));
-                change.attributes.push(("pageSetup".into(), "scale".into(), Some(scale.to_string())));
+                change.attributes.push((
+                    "pageSetup".into(),
+                    "scale".into(),
+                    Some(scale.to_string()),
+                ));
                 Ok(change)
             }
         },
         "FitToPagesWide" | "FitToPagesTall" => {
-            let name = if member == "FitToPagesWide" { "fitToWidth" } else { "fitToHeight" };
+            let name = if member == "FitToPagesWide" {
+                "fitToWidth"
+            } else {
+                "fitToHeight"
+            };
             let pages = match value {
                 PrintValue::Bool(false) => 0,
                 PrintValue::Bool(true) => return Err(PrintError::Refused),
@@ -409,7 +450,11 @@ pub fn write(
                 return Err(PrintError::Refused);
             }
             let name = member.trim_end_matches("Margin").to_ascii_lowercase();
-            Ok(attribute("pageMargins", &name, Some((points / 72.0).to_string())))
+            Ok(attribute(
+                "pageMargins",
+                &name,
+                Some((points / 72.0).to_string()),
+            ))
         }
         "CenterHorizontally" => flag_member("printOptions", "horizontalCentered"),
         "CenterVertically" => flag_member("printOptions", "verticalCentered"),
@@ -442,11 +487,23 @@ pub fn write(
             let number = want_int(value)?;
             let mut change = PageSetupChange::default();
             if number == XL_AUTOMATIC {
-                change.attributes.push(("pageSetup".into(), "useFirstPageNumber".into(), None));
-                change.attributes.push(("pageSetup".into(), "firstPageNumber".into(), None));
+                change
+                    .attributes
+                    .push(("pageSetup".into(), "useFirstPageNumber".into(), None));
+                change
+                    .attributes
+                    .push(("pageSetup".into(), "firstPageNumber".into(), None));
             } else if (-32_767..=32_767).contains(&number) && number >= 0 {
-                change.attributes.push(("pageSetup".into(), "useFirstPageNumber".into(), bool_text(true)));
-                change.attributes.push(("pageSetup".into(), "firstPageNumber".into(), Some(number.to_string())));
+                change.attributes.push((
+                    "pageSetup".into(),
+                    "useFirstPageNumber".into(),
+                    bool_text(true),
+                ));
+                change.attributes.push((
+                    "pageSetup".into(),
+                    "firstPageNumber".into(),
+                    Some(number.to_string()),
+                ));
             } else {
                 return Err(PrintError::Refused);
             }
@@ -499,7 +556,10 @@ pub fn write(
             if !text.trim().is_empty() {
                 print_references(host, sheet, text).map_err(|_| PrintError::Refused)?;
             }
-            Ok(PageSetupChange { print_area: Some(text.into()), ..Default::default() })
+            Ok(PageSetupChange {
+                print_area: Some(text.into()),
+                ..Default::default()
+            })
         }
         "PrintTitleRows" | "PrintTitleColumns" => {
             let rows = member == "PrintTitleRows";
@@ -515,7 +575,10 @@ pub fn write(
                 .collect();
             let (first, second) = if rows { (set, keep) } else { (keep, set) };
             let joined = join(first.iter().chain(second.iter()).map(area_text));
-            Ok(PageSetupChange { print_titles: Some(joined), ..Default::default() })
+            Ok(PageSetupChange {
+                print_titles: Some(joined),
+                ..Default::default()
+            })
         }
         _ => Err(PrintError::Refused),
     }
@@ -525,23 +588,35 @@ pub fn write(
 
 /// The manual breaks of one direction in position order (the order Excel's collection lists them).
 pub fn manual_breaks(setup: &PageSetup, horizontal: bool) -> Vec<PageBreak> {
-    let mut breaks: Vec<PageBreak> = if horizontal { &setup.row_breaks } else { &setup.column_breaks }
-        .iter()
-        .filter(|b| b.manual)
-        .copied()
-        .collect();
+    let mut breaks: Vec<PageBreak> = if horizontal {
+        &setup.row_breaks
+    } else {
+        &setup.column_breaks
+    }
+    .iter()
+    .filter(|b| b.manual)
+    .copied()
+    .collect();
     breaks.sort_by_key(|b| b.id);
     breaks
 }
 
 /// The breaks of the direction after adding a manual break before `line` (a row for horizontal
 /// breaks, a column for vertical ones). A break already there stays one break.
-pub fn with_break(setup: &PageSetup, horizontal: bool, line: u32) -> Result<Vec<PageBreak>, PrintError> {
+pub fn with_break(
+    setup: &PageSetup,
+    horizontal: bool,
+    line: u32,
+) -> Result<Vec<PageBreak>, PrintError> {
     let limit = if horizontal { ROWS } else { COLUMNS };
     if line < 2 || line > limit {
         return Err(PrintError::Refused);
     }
-    let mut breaks = if horizontal { setup.row_breaks.clone() } else { setup.column_breaks.clone() };
+    let mut breaks = if horizontal {
+        setup.row_breaks.clone()
+    } else {
+        setup.column_breaks.clone()
+    };
     let id = line - 1;
     match breaks.iter_mut().find(|b| b.id == id) {
         Some(existing) => existing.manual = true,
@@ -559,8 +634,16 @@ pub fn with_break(setup: &PageSetup, horizontal: bool, line: u32) -> Result<Vec<
 
 /// The breaks of the direction after removing the manual break before `line`.
 pub fn without_break(setup: &PageSetup, horizontal: bool, line: u32) -> Vec<PageBreak> {
-    let breaks = if horizontal { &setup.row_breaks } else { &setup.column_breaks };
-    breaks.iter().filter(|b| !(b.manual && b.id + 1 == line)).copied().collect()
+    let breaks = if horizontal {
+        &setup.row_breaks
+    } else {
+        &setup.column_breaks
+    };
+    breaks
+        .iter()
+        .filter(|b| !(b.manual && b.id + 1 == line))
+        .copied()
+        .collect()
 }
 
 /// `Extent`: `xlPageBreakFull` (1) when the break crosses the whole sheet, else partial (2).
@@ -574,20 +657,27 @@ mod tests {
     use super::*;
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
-
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn header_sections_split_and_join_as_excel_writes_them() {
-        assert_eq!(header_sections("&LLeft&CMid&RRight"), ["Left", "Mid", "Right"].map(String::from));
+        assert_eq!(
+            header_sections("&LLeft&CMid&RRight"),
+            ["Left", "Mid", "Right"].map(String::from)
+        );
         // Text before any code is the centre section.
-        assert_eq!(header_sections("Page &P"), ["", "Page &P", ""].map(String::from));
+        assert_eq!(
+            header_sections("Page &P"),
+            ["", "Page &P", ""].map(String::from)
+        );
         // A literal ampersand stays doubled inside its section.
         assert_eq!(header_sections("&LA&&B")[0], "A&&B");
-        assert_eq!(header_join(&["a".into(), String::new(), "c".into()]), "&La&Rc");
+        assert_eq!(
+            header_join(&["a".into(), String::new(), "c".into()]),
+            "&La&Rc"
+        );
         assert_eq!(header_join(&Default::default()), "");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
-
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn area_text_matches_excels_print_area_strings() {
         use calc_value::CellKey;
@@ -601,14 +691,19 @@ mod tests {
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
-
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn breaks_sort_dedupe_and_refuse_the_first_line() {
         let mut setup = PageSetup::default();
         setup.row_breaks = with_break(&setup, true, 21).unwrap();
         setup.row_breaks = with_break(&setup, true, 11).unwrap();
         setup.row_breaks = with_break(&setup, true, 11).unwrap();
-        assert_eq!(manual_breaks(&setup, true).iter().map(|b| b.id).collect::<Vec<_>>(), [10, 20]);
+        assert_eq!(
+            manual_breaks(&setup, true)
+                .iter()
+                .map(|b| b.id)
+                .collect::<Vec<_>>(),
+            [10, 20]
+        );
         assert_eq!(break_extent(&manual_breaks(&setup, true)[0], true), 1);
         assert_eq!(with_break(&setup, true, 1), Err(PrintError::Refused));
         assert_eq!(with_break(&setup, false, 16_385), Err(PrintError::Refused));

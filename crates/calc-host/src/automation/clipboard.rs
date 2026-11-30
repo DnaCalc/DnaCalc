@@ -30,7 +30,10 @@ const XL_PASTE_OPERATION_SUBTRACT: i64 = 3;
 const XL_PASTE_OPERATION_MULTIPLY: i64 = 4;
 const XL_PASTE_OPERATION_DIVIDE: i64 = 5;
 const NO_COMBINE: Combine = Combine {
-    options: PasteCellOptions { arithmetic: None, skip_blanks: false },
+    options: PasteCellOptions {
+        arithmetic: None,
+        skip_blanks: false,
+    },
     column_widths: false,
 };
 
@@ -60,23 +63,51 @@ fn failed(member: &str) -> AutoError {
 
 impl WorkbookAutomation {
     pub(super) fn register_clipboard(handlers: &mut Handlers<Self>) {
-        handlers.on("Range", "PasteSpecial", InvokeKind::Method, Self::range_paste_special);
-        handlers.on("Worksheet", "Paste", InvokeKind::Method, Self::worksheet_paste);
-        handlers.on("Worksheet", "PasteSpecial", InvokeKind::Method, Self::worksheet_paste_special);
+        handlers.on(
+            "Range",
+            "PasteSpecial",
+            InvokeKind::Method,
+            Self::range_paste_special,
+        );
+        handlers.on(
+            "Worksheet",
+            "Paste",
+            InvokeKind::Method,
+            Self::worksheet_paste,
+        );
+        handlers.on(
+            "Worksheet",
+            "PasteSpecial",
+            InvokeKind::Method,
+            Self::worksheet_paste_special,
+        );
     }
 
     /// Copy or Cut without a Destination: the source goes to the clipboard.
     pub(super) fn copy_to_clipboard(&self, target: &ObjectRef, cut: bool) -> Reply {
         self.with_range(target, |access, _, range, _| {
             if range.area_count() != 1 {
-                return Err(AutoError::not_modelled("Range.Copy of several areas to the clipboard", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Range.Copy of several areas to the clipboard",
+                    OWNER,
+                ));
             }
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled("Range.Copy inside a worksheet invocation", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Range.Copy inside a worksheet invocation",
+                    OWNER,
+                ));
             };
-            let snapshot = CopySnapshot::capture(session.host(), range.areas()[0]).map_err(|e| {
-                AutoError::excel(1004, format!("{} method of Range class failed: {e}", if cut { "Cut" } else { "Copy" }))
-            })?;
+            let snapshot =
+                CopySnapshot::capture(session.host(), range.areas()[0]).map_err(|e| {
+                    AutoError::excel(
+                        1004,
+                        format!(
+                            "{} method of Range class failed: {e}",
+                            if cut { "Cut" } else { "Copy" }
+                        ),
+                    )
+                })?;
             *self.clipboard.borrow_mut() = Some(Clip { snapshot, cut });
             Ok(AutoValue::Bool(true))
         })
@@ -87,8 +118,13 @@ impl WorkbookAutomation {
         if call.args.len() > 4 {
             return Err(geometry::bad_count());
         }
-        let given = |index: usize| !matches!(call.arg(index), AutoValue::Missing | AutoValue::Empty);
-        let paste = if given(0) { geometry::integer(call.arg(0))? } else { XL_PASTE_ALL };
+        let given =
+            |index: usize| !matches!(call.arg(index), AutoValue::Missing | AutoValue::Empty);
+        let paste = if given(0) {
+            geometry::integer(call.arg(0))?
+        } else {
+            XL_PASTE_ALL
+        };
         let mode = match paste {
             // Within one workbook the source theme is the destination's.
             XL_PASTE_ALL | XL_PASTE_ALL_USING_SOURCE_THEME => PasteMode::All,
@@ -111,7 +147,11 @@ impl WorkbookAutomation {
                 ));
             }
         };
-        let operation = if given(1) { geometry::integer(call.arg(1))? } else { XL_PASTE_OPERATION_NONE };
+        let operation = if given(1) {
+            geometry::integer(call.arg(1))?
+        } else {
+            XL_PASTE_OPERATION_NONE
+        };
         let arithmetic = match operation {
             XL_PASTE_OPERATION_NONE => None,
             XL_PASTE_OPERATION_ADD => Some(PasteArithmetic::Add),
@@ -126,13 +166,26 @@ impl WorkbookAutomation {
             _ => Err(geometry::type_mismatch()),
         };
         let combine = Combine {
-            options: PasteCellOptions { arithmetic, skip_blanks: flag(2)? },
+            options: PasteCellOptions {
+                arithmetic,
+                skip_blanks: flag(2)?,
+            },
             column_widths: false,
         };
         let transpose = flag(3)?;
         if paste == XL_PASTE_COLUMN_WIDTHS {
             // Excel ww21/ww24: Transpose and every Operation are ignored when pasting column widths.
-            return self.paste_clip(target, call, mode, false, false, Combine { column_widths: true, ..combine });
+            return self.paste_clip(
+                target,
+                call,
+                mode,
+                false,
+                false,
+                Combine {
+                    column_widths: true,
+                    ..combine
+                },
+            );
         }
         self.paste_clip(target, call, mode, transpose, false, combine)
     }
@@ -143,22 +196,32 @@ impl WorkbookAutomation {
         if call.args.len() > 7 {
             return Err(geometry::bad_count());
         }
-        let given = |index: usize| !matches!(call.arg(index), AutoValue::Missing | AutoValue::Empty);
+        let given =
+            |index: usize| !matches!(call.arg(index), AutoValue::Missing | AutoValue::Empty);
         if given(0) {
             call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
-            return Err(AutoError::not_modelled("Worksheet.PasteSpecial Format (clipboard formats other than cells)", OWNER));
+            return Err(AutoError::not_modelled(
+                "Worksheet.PasteSpecial Format (clipboard formats other than cells)",
+                OWNER,
+            ));
         }
         for (index, what) in [(1, "Link"), (2, "DisplayAsIcon")] {
             match call.arg(index) {
                 AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(false) => {}
                 AutoValue::Bool(true) => {
-                    return Err(AutoError::not_modelled(format!("Worksheet.PasteSpecial {what}"), OWNER));
+                    return Err(AutoError::not_modelled(
+                        format!("Worksheet.PasteSpecial {what}"),
+                        OWNER,
+                    ));
                 }
                 _ => return Err(geometry::type_mismatch()),
             }
         }
         if (3..7).any(given) {
-            return Err(AutoError::not_modelled("Worksheet.PasteSpecial icon and HTML options", OWNER));
+            return Err(AutoError::not_modelled(
+                "Worksheet.PasteSpecial icon and HTML options",
+                OWNER,
+            ));
         }
         self.paste_clip(target, call, PasteMode::All, false, true, NO_COMBINE)
     }
@@ -172,7 +235,9 @@ impl WorkbookAutomation {
             return Err(AutoError::not_modelled("Worksheet.Paste Link", OWNER));
         }
         match call.arg(0) {
-            AutoValue::Missing | AutoValue::Empty => self.paste_clip(target, call, PasteMode::All, false, true, NO_COMBINE),
+            AutoValue::Missing | AutoValue::Empty => {
+                self.paste_clip(target, call, PasteMode::All, false, true, NO_COMBINE)
+            }
             AutoValue::Object(destination) => {
                 let destination = destination.clone();
                 self.paste_clip(&destination, call, PasteMode::All, false, false, NO_COMBINE)
@@ -181,7 +246,15 @@ impl WorkbookAutomation {
         }
     }
 
-    fn paste_clip(&self, target: &ObjectRef, call: &Call<'_>, mode: PasteMode, transpose: bool, at_selection: bool, combine: Combine) -> Reply {
+    fn paste_clip(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        mode: PasteMode,
+        transpose: bool,
+        at_selection: bool,
+        combine: Combine,
+    ) -> Reply {
         let member = call.label().to_string();
         let mut cut = false;
         let intent = |session: &HostSession, range: Option<ReferenceLike>| {
@@ -190,16 +263,26 @@ impl WorkbookAutomation {
                 return Err(failed("PasteSpecial"));
             };
             let to = if at_selection {
-                *session.selection().areas.first().ok_or_else(|| failed("Paste"))?
+                *session
+                    .selection()
+                    .areas
+                    .first()
+                    .ok_or_else(|| failed("Paste"))?
             } else {
                 let range = range.ok_or_else(geometry::type_mismatch)?;
                 if range.area_count() != 1 {
-                    return Err(AutoError::not_modelled(format!("{member} onto several areas"), OWNER));
+                    return Err(AutoError::not_modelled(
+                        format!("{member} onto several areas"),
+                        OWNER,
+                    ));
                 }
                 range.areas()[0]
             };
             // The paste writes its destination, and a Cut also clears its source.
-            self.guard_area(session, Self::written_area(clip.snapshot.area(), to, transpose))?;
+            self.guard_area(
+                session,
+                Self::written_area(clip.snapshot.area(), to, transpose),
+            )?;
             if clip.cut {
                 self.guard_area(session, clip.snapshot.area())?;
             }
@@ -208,14 +291,18 @@ impl WorkbookAutomation {
                 if clip.cut {
                     return Err(failed("PasteSpecial"));
                 }
-                let (target, edits) = prepare_paste_column_widths(session.host(), &clip.snapshot, to)
-                    .map_err(|_| failed("PasteSpecial"))?;
+                let (target, edits) =
+                    prepare_paste_column_widths(session.host(), &clip.snapshot, to)
+                        .map_err(|_| failed("PasteSpecial"))?;
                 self.guard_area(session, target)?;
                 return Ok(SkinIntent::Edit { edits });
             }
             let plan = prepare_paste_oriented(
                 session.host(),
-                PasteSource::Snapshot { snapshot: &clip.snapshot, cut: clip.cut },
+                PasteSource::Snapshot {
+                    snapshot: &clip.snapshot,
+                    cut: clip.cut,
+                },
                 to,
                 mode,
                 transpose,
@@ -225,12 +312,14 @@ impl WorkbookAutomation {
                 if clip.cut {
                     return Err(failed("PasteSpecial"));
                 }
-                plan.with_cell_options(session.host(), combine.options).map_err(|reason| match reason {
-                    PasteOptionsRefusal::NotModelled(what) => {
-                        AutoError::not_modelled(format!("Range.PasteSpecial Operation {what}"), OWNER)
-                    }
-                    _ => failed("PasteSpecial"),
-                })?
+                plan.with_cell_options(session.host(), combine.options)
+                    .map_err(|reason| match reason {
+                        PasteOptionsRefusal::NotModelled(what) => AutoError::not_modelled(
+                            format!("Range.PasteSpecial Operation {what}"),
+                            OWNER,
+                        ),
+                        _ => failed("PasteSpecial"),
+                    })?
             } else {
                 plan
             };

@@ -527,21 +527,32 @@ enum CellEntry<'a> {
 impl HostSession {
     /// Toggles the native worksheet view's gridlines without editing the authored model.
     pub fn toggle_gridlines(&mut self, sheet: SheetId) -> Result<(), IntentError> {
-        let view = self.host.sheet_view(sheet).ok_or(IntentError::UnknownSheet(sheet))?;
-        self.host.set_sheet_grid_lines(sheet, !view.show_grid_lines.unwrap_or(true));
+        let view = self
+            .host
+            .sheet_view(sheet)
+            .ok_or(IntentError::UnknownSheet(sheet))?;
+        self.host
+            .set_sheet_grid_lines(sheet, !view.show_grid_lines.unwrap_or(true));
         Ok(())
     }
 
     /// Toggle how the worksheet displays authored formulas.
     pub fn toggle_formulas(&mut self, sheet: SheetId) -> Result<(), IntentError> {
-        let view = self.host.sheet_view(sheet).ok_or(IntentError::UnknownSheet(sheet))?;
-        self.host.set_sheet_formulas(sheet, !view.show_formulas.unwrap_or(false));
+        let view = self
+            .host
+            .sheet_view(sheet)
+            .ok_or(IntentError::UnknownSheet(sheet))?;
+        self.host
+            .set_sheet_formulas(sheet, !view.show_formulas.unwrap_or(false));
         Ok(())
     }
 
     /// Steps the worksheet's display scale without editing cells or recalculating formulas.
     pub fn step_worksheet_zoom(&mut self, sheet: SheetId, inward: bool) -> Result<(), IntentError> {
-        let view = self.host.sheet_view(sheet).ok_or(IntentError::UnknownSheet(sheet))?;
+        let view = self
+            .host
+            .sheet_view(sheet)
+            .ok_or(IntentError::UnknownSheet(sheet))?;
         let current = view.zoom.unwrap_or(100);
         let ratio = if inward { 1.25 } else { 0.8 };
         let next = (f64::from(current) * ratio).round().clamp(10.0, 400.0) as u16;
@@ -1045,7 +1056,8 @@ impl HostSession {
         out: &mut dyn PackageWrite,
     ) -> Result<SaveReceipt, SaveFailed> {
         let save = self.begin_save(policy)?;
-        self.finish_save_synchronously(save).and_then(|prepared| prepared.write(out))
+        self.finish_save_synchronously(save)
+            .and_then(|prepared| prepared.write(out))
     }
 
     /// Starts an ordinary Save with the session’s active worksheet and save settings.
@@ -1291,12 +1303,24 @@ impl HostSession {
     }
 
     /// Commit a prepared skin edit using the workbook's existing transaction and history.
-    pub fn dispatch_skin_edit(&mut self, edits: Vec<CellEdit>, history: calc_skin::HistoryEntry) -> IntentReceipt {
-        self.dispatch_with_history(CommandIngress::UserInterface, SkinIntent::Edit { edits }, Some(SkinHistory::Single(history)))
+    pub fn dispatch_skin_edit(
+        &mut self,
+        edits: Vec<CellEdit>,
+        history: calc_skin::HistoryEntry,
+    ) -> IntentReceipt {
+        self.dispatch_with_history(
+            CommandIngress::UserInterface,
+            SkinIntent::Edit { edits },
+            Some(SkinHistory::Single(history)),
+        )
     }
 
     /// Apply a revision-bound paste and its coordinate change under the skin history entry.
-    pub fn dispatch_skin_paste(&mut self, paste: crate::PastePlan, history: calc_skin::HistoryEntry) -> IntentReceipt {
+    pub fn dispatch_skin_paste(
+        &mut self,
+        paste: crate::PastePlan,
+        history: calc_skin::HistoryEntry,
+    ) -> IntentReceipt {
         self.dispatch_with_history(
             CommandIngress::UserInterface,
             SkinIntent::Command(crate::WorkbookCommand::Paste(paste)),
@@ -1348,13 +1372,13 @@ impl HostSession {
             }) => self.insert_template(bytes, name, revision, &mut receipt),
             SkinIntent::Command(command) => {
                 let coordinates = match &command {
-                    crate::WorkbookCommand::ShiftCells { area, down, insert, .. } => {
-                        Some(calc_fml::reference::StructuralEdit::ShiftCells {
-                            area: *area,
-                            down: *down,
-                            insert: *insert,
-                        })
-                    }
+                    crate::WorkbookCommand::ShiftCells {
+                        area, down, insert, ..
+                    } => Some(calc_fml::reference::StructuralEdit::ShiftCells {
+                        area: *area,
+                        down: *down,
+                        insert: *insert,
+                    }),
                     crate::WorkbookCommand::Paste(plan) => plan.coordinates(),
                     _ => None,
                 };
@@ -1369,7 +1393,13 @@ impl HostSession {
                             return Ok(());
                         }
                         let edits = self.authored_edits(edits);
-                        self.edit_with_history(edits, coordinates, after_selection, history.and_then(SkinHistory::single), &mut receipt)
+                        self.edit_with_history(
+                            edits,
+                            coordinates,
+                            after_selection,
+                            history.and_then(SkinHistory::single),
+                            &mut receipt,
+                        )
                     })
             }
             SkinIntent::EnterCell { at, text } => self
@@ -1405,10 +1435,18 @@ impl HostSession {
                 None => Err(IntentError::EmptySelection),
             },
             SkinIntent::Edit { edits } => match history {
-                Some(SkinHistory::Group { units, trail }) => self.edit_skin_group(units, trail, &mut receipt),
+                Some(SkinHistory::Group { units, trail }) => {
+                    self.edit_skin_group(units, trail, &mut receipt)
+                }
                 history => {
                     let edits = self.authored_edits(edits);
-                    self.edit_with_history(edits, None, None, history.and_then(SkinHistory::single), &mut receipt)
+                    self.edit_with_history(
+                        edits,
+                        None,
+                        None,
+                        history.and_then(SkinHistory::single),
+                        &mut receipt,
+                    )
                 }
             },
             SkinIntent::EditAxis(edit) => self.edit(vec![CellEdit::Axis(edit)], &mut receipt),
@@ -1551,27 +1589,52 @@ impl HostSession {
 
     /// Interpret one raw cell entry using the session's locale, number format and validation.
     /// The result can be combined with other edits in one transaction.
-    pub fn prepare_cell_entry(&self, at: CellKey, text: &str) -> Result<Vec<CellEdit>, IntentError> {
+    pub fn prepare_cell_entry(
+        &self,
+        at: CellKey,
+        text: &str,
+    ) -> Result<Vec<CellEdit>, IntentError> {
         self.prepare_entries(at, text, &[GridArea::cell(at)])
     }
 
     /// Prepare Ctrl+Shift+Enter through the same authored formula path as a cell entry.
-    pub fn prepare_legacy_array(&self, area: GridArea, text: &str) -> Result<CellEdit, IntentError> {
-        crate::check_destination(&self.host, area, crate::PasteMode::All).map_err(IntentError::Copy)?;
-        let unsupported = |what| IntentError::Command(crate::CommandError::NotModelled {
-            owner: "dc-s2xup", what,
-        });
+    pub fn prepare_legacy_array(
+        &self,
+        area: GridArea,
+        text: &str,
+    ) -> Result<CellEdit, IntentError> {
+        crate::check_destination(&self.host, area, crate::PasteMode::All)
+            .map_err(IntentError::Copy)?;
+        let unsupported = |what| {
+            IntentError::Command(crate::CommandError::NotModelled {
+                owner: "dc-s2xup",
+                what,
+            })
+        };
         let definitions = self.host.model().definitions();
-        if definitions.tables().iter().any(|table| table.area.intersection(area).is_some())
-            || definitions.pivots().tables().any(|pivot| pivot.area.intersection(area).is_some())
-            || self.host.merged_areas(area.sheet()).iter().any(|merged| merged.intersection(area).is_some())
+        if definitions
+            .tables()
+            .iter()
+            .any(|table| table.area.intersection(area).is_some())
+            || definitions
+                .pivots()
+                .tables()
+                .any(|pivot| pivot.area.intersection(area).is_some())
+            || self
+                .host
+                .merged_areas(area.sheet())
+                .iter()
+                .any(|merged| merged.intersection(area).is_some())
         {
             return Err(unsupported("Array entry over a merge, table or PivotTable"));
         }
         let Some(input @ CellInput::Formula(_)) =
-            interpret_entry_in(text, Some(&self.host.entry_environment())).map_err(IntentError::Entry)?
+            interpret_entry_in(text, Some(&self.host.entry_environment()))
+                .map_err(IntentError::Entry)?
         else {
-            return Err(IntentError::Workbook("Enter a formula for the selected array.".into()));
+            return Err(IntentError::Workbook(
+                "Enter a formula for the selected array.".into(),
+            ));
         };
         for at in cells_of(Some(area)) {
             if self.host.number_format(at) == Some("@") {
@@ -1583,7 +1646,9 @@ impl HostSession {
                 return Err(IntentError::Validation(failure));
             }
         }
-        let CellInput::Formula(formula) = input else { unreachable!("checked the entry type") };
+        let CellInput::Formula(formula) = input else {
+            unreachable!("checked the entry type")
+        };
         Ok(self.authored(CellEdit::SetArray {
             array: ArrayFormula::new(area, ArrayKind::Legacy),
             formula,
@@ -1648,12 +1713,18 @@ impl HostSession {
             },
         )
         .map_err(IntentError::Workbook)?;
-        Ok((sheet, edits.pop().expect("adding a worksheet prepares one edit")))
+        Ok((
+            sheet,
+            edits.pop().expect("adding a worksheet prepares one edit"),
+        ))
     }
 
     /// Stage worksheet insertion, cell contents, worksheet properties, PivotTable caches and view-part edits as for commit.
     /// The returned root is for inspection only; the live model, history and calculation stay put.
-    pub fn preview_edits(&mut self, edits: &[CellEdit]) -> Result<Arc<calc_doc_model::ModelRoot>, IntentError> {
+    pub fn preview_edits(
+        &mut self,
+        edits: &[CellEdit],
+    ) -> Result<Arc<calc_doc_model::ModelRoot>, IntentError> {
         if edits.iter().any(|edit| {
             !matches!(
                 edit,
@@ -1692,8 +1763,14 @@ impl HostSession {
     }
 
     /// Preview a paste, including any view anchors that follow a cut.
-    pub fn preview_skin_paste(&mut self, paste: &crate::PastePlan) -> Result<Arc<calc_doc_model::ModelRoot>, IntentError> {
-        let mut edits = paste.clone().into_edits(&self.host).map_err(IntentError::Workbook)?;
+    pub fn preview_skin_paste(
+        &mut self,
+        paste: &crate::PastePlan,
+    ) -> Result<Arc<calc_doc_model::ModelRoot>, IntentError> {
+        let mut edits = paste
+            .clone()
+            .into_edits(&self.host)
+            .map_err(IntentError::Workbook)?;
         self.map_view_part(&mut edits, paste.coordinates().as_ref());
         self.preview_edits(&edits)
     }
@@ -1738,7 +1815,8 @@ impl HostSession {
         }
         let (entry, text) = match entry {
             CellEntry::Text(text) => (
-                interpret_entry_in(text, Some(&self.host.entry_environment())).map_err(IntentError::Entry)?,
+                interpret_entry_in(text, Some(&self.host.entry_environment()))
+                    .map_err(IntentError::Entry)?,
                 Some(text),
             ),
             CellEntry::Literal(input) => (Some(input), None),
@@ -1761,12 +1839,20 @@ impl HostSession {
                 // =GROUPBY(...) entered over a text cell reads back as its own text). An entry
                 // that begins with an apostrophe keeps its own reading.
                 let input = match (input, text) {
-                    (input @ Some(CellInput::Formula(_) | CellInput::Number(_) | CellInput::Logical(_) | CellInput::Error(_)), Some(text))
-                        if !text.starts_with('\'') && self.host.number_format(at) == Some("@") =>
-                    {
-                        calc_doc_model::CellText::new(ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
-                            .map(CellInput::Text)
-                            .or(input)
+                    (
+                        input @ Some(
+                            CellInput::Formula(_)
+                            | CellInput::Number(_)
+                            | CellInput::Logical(_)
+                            | CellInput::Error(_),
+                        ),
+                        Some(text),
+                    ) if !text.starts_with('\'') && self.host.number_format(at) == Some("@") => {
+                        calc_doc_model::CellText::new(ExcelText::from_utf16_code_units(
+                            text.encode_utf16().collect(),
+                        ))
+                        .map(CellInput::Text)
+                        .or(input)
                     }
                     (other, _) => other,
                 };
@@ -1818,7 +1904,8 @@ impl HostSession {
                 } => {
                     let key = calc_doc_model::value::NameKey::new(*scope, name);
                     let queue = pending.entry(key.clone()).or_insert_with(|| {
-                        model.definitions()
+                        model
+                            .definitions()
                             .name_table()
                             .matching(&key)
                             .map(|node| node.definition().formula.clone())
@@ -1870,7 +1957,8 @@ impl HostSession {
         let file_form = |formula: &FormulaText, sheet| {
             let lookup = |qualifier: Option<&str>, spelling: &str| {
                 let local = match qualifier {
-                    Some(name) => model.sheets()
+                    Some(name) => model
+                        .sheets()
                         .iter()
                         .find(|entry| {
                             entry
@@ -1898,9 +1986,7 @@ impl HostSession {
                         Some(Some(formula)) => return Some(formula.as_str()),
                         Some(None) => continue,
                         None => {
-                            if let Some(node) =
-                                model.definitions().name_table().lookup_key(&key)
-                            {
+                            if let Some(node) = model.definitions().name_table().lookup_key(&key) {
                                 return Some(node.definition().formula.as_str());
                             }
                         }
@@ -2012,9 +2098,14 @@ impl HostSession {
 
     /// Commit all units in one authored transaction and record each unit for Undo.
     pub fn dispatch_skin_group(
-        &mut self, units: Vec<SkinEditUnit>, trail: Vec<calc_doc_model::ViewTrailEvent>,
+        &mut self,
+        units: Vec<SkinEditUnit>,
+        trail: Vec<calc_doc_model::ViewTrailEvent>,
     ) -> IntentReceipt {
-        let edits = units.iter().flat_map(|unit| unit.edits.iter().cloned()).collect();
+        let edits = units
+            .iter()
+            .flat_map(|unit| unit.edits.iter().cloned())
+            .collect();
         self.dispatch_with_history(
             CommandIngress::UserInterface,
             SkinIntent::Edit { edits },
@@ -2023,7 +2114,9 @@ impl HostSession {
     }
 
     fn edit_skin_group(
-        &mut self, units: Vec<SkinEditUnit>, trail: Vec<calc_doc_model::ViewTrailEvent>,
+        &mut self,
+        units: Vec<SkinEditUnit>,
+        trail: Vec<calc_doc_model::ViewTrailEvent>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let mut model = self.host.model.clone();
@@ -2058,7 +2151,8 @@ impl HostSession {
             return Ok(());
         }
         self.commit_coordinates(&all, None, receipt)?;
-        self.sheet_keys.extend(self.host.model.sheets().iter().map(|sheet| sheet.key()));
+        self.sheet_keys
+            .extend(self.host.model.sheets().iter().map(|sheet| sheet.key()));
         for mut step in steps {
             if let Some(entry) = &mut step.skin {
                 entry.at = self.host.skin_stamp();
@@ -2107,7 +2201,8 @@ impl HostSession {
         self.map_view_part(&mut edits, coordinates.as_ref());
         let inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
         self.commit_coordinates(&edits, coordinates.as_ref(), receipt)?;
-        if let Some(CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { key, .. })) = edits.first() {
+        if let Some(CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { key, .. })) = edits.first()
+        {
             self.sheet_keys.insert(*key);
         }
         if let Some(selection) = after_selection {
@@ -2116,7 +2211,9 @@ impl HostSession {
         let skin = skin.map(|mut entry| {
             entry.at = self.host.skin_stamp();
             if let Err(reason) = &inverse {
-                entry.reversibility = calc_skin::Reversibility::Irreversible { reason: reason.to_string() };
+                entry.reversibility = calc_skin::Reversibility::Irreversible {
+                    reason: reason.to_string(),
+                };
             }
             entry
         });
@@ -2184,7 +2281,11 @@ impl HostSession {
     }
 
     fn after_commit(&mut self, receipt: &mut IntentReceipt) {
-        if receipt.committed.as_ref().is_some_and(|commit| commit.base() == commit.revision()) {
+        if receipt
+            .committed
+            .as_ref()
+            .is_some_and(|commit| commit.base() == commit.revision())
+        {
             return;
         }
         if receipt.ingress == CommandIngress::UserInterface
@@ -2278,12 +2379,17 @@ impl HostSession {
         Ok(())
     }
 
-    fn retain_trail_on_restore(&self, part: &Arc<calc_doc_model::ViewPart>) -> Option<Arc<calc_doc_model::ViewPart>> {
+    fn retain_trail_on_restore(
+        &self,
+        part: &Arc<calc_doc_model::ViewPart>,
+    ) -> Option<Arc<calc_doc_model::ViewPart>> {
         let current = self.host.model.view_part();
         if current.trail().is_none() || part.is_opaque() {
             return None;
         }
-        Some(Arc::new(part.as_ref().clone().retaining_trail_events(current)))
+        Some(Arc::new(
+            part.as_ref().clone().retaining_trail_events(current),
+        ))
     }
 
     fn retain_trail_in_edits(&self, edits: &mut [CellEdit]) {
@@ -2296,16 +2402,27 @@ impl HostSession {
         }
     }
 
-    fn undo(&mut self, checkpoint: Option<calc_skin::EntryId>, receipt: &mut IntentReceipt) -> Result<(), IntentError> {
+    fn undo(
+        &mut self,
+        checkpoint: Option<calc_skin::EntryId>,
+        receipt: &mut IntentReceipt,
+    ) -> Result<(), IntentError> {
         if self.history.macro_running() {
-            return Err(IntentError::Workbook("Workbook history is unavailable during a macro run.".into()));
+            return Err(IntentError::Workbook(
+                "Workbook history is unavailable during a macro run.".into(),
+            ));
         }
         if let Some(id) = checkpoint
-            && !self.history.skin_entry_for_restore(false).is_some_and(|entry| {
-                entry.id == id && matches!(entry.origin, calc_skin::Origin::Macro { .. })
-            })
+            && !self
+                .history
+                .skin_entry_for_restore(false)
+                .is_some_and(|entry| {
+                    entry.id == id && matches!(entry.origin, calc_skin::Origin::Macro { .. })
+                })
         {
-            return Err(IntentError::Workbook("The macro checkpoint is no longer the last workbook change.".into()));
+            return Err(IntentError::Workbook(
+                "The macro checkpoint is no longer the last workbook change.".into(),
+            ));
         }
         let step = self.history.pop_undo().ok_or(IntentError::NothingToUndo)?;
         let inverse = match &step.inverse {
@@ -2321,7 +2438,10 @@ impl HostSession {
                 self.retain_trail_in_edits(&mut edits);
                 self.commit_coordinates(
                     &edits,
-                    step.coordinates.as_ref().map(crate::history::inverse_coordinates).as_ref(),
+                    step.coordinates
+                        .as_ref()
+                        .map(crate::history::inverse_coordinates)
+                        .as_ref(),
                     receipt,
                 )
             }
@@ -2332,7 +2452,12 @@ impl HostSession {
             } => self.restore_history_model(model, axis_edits, source, receipt),
             Inverse::MacroCheckpoint(saved) => {
                 if checkpoint.is_none() {
-                    let label = step.skin.as_ref().expect("a macro has a history entry").label.clone();
+                    let label = step
+                        .skin
+                        .as_ref()
+                        .expect("a macro has a history entry")
+                        .label
+                        .clone();
                     self.history.restore_undo(step);
                     return Err(IntentError::MacroCheckpointRequired(label));
                 }
@@ -2365,13 +2490,15 @@ impl HostSession {
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let refreshed = source.is_some();
-        let model = self.retain_trail_on_restore(model.view_part())
+        let model = self
+            .retain_trail_on_restore(model.view_part())
             .map_or(model.clone(), |part| model.with_view_part(part));
         let committed = if let Some(source) = &source {
             crate::command::restore_package_source(&mut self.host, &model, source)
         } else {
             crate::command::restore(&mut self.host, &model, axis_edits.clone())
-        }.map_err(IntentError::Command)?;
+        }
+        .map_err(IntentError::Command)?;
         if let Some(source) = source {
             self.host.loaded = source;
             self.host.axis_edits = axis_edits;
@@ -2384,13 +2511,18 @@ impl HostSession {
 
     fn redo(&mut self, receipt: &mut IntentReceipt) -> Result<(), IntentError> {
         if self.history.macro_running() {
-            return Err(IntentError::Workbook("Workbook history is unavailable during a macro run.".into()));
+            return Err(IntentError::Workbook(
+                "Workbook history is unavailable during a macro run.".into(),
+            ));
         }
         let step = self.history.pop_redo().ok_or(IntentError::NothingToRedo)?;
         let result = if let Some(source) = &step.imported {
             self.restore_template_source(source.clone(), receipt)
         } else if self.host.model.view_part().trail().is_some()
-            && step.forward.iter().any(|edit| matches!(edit, CellEdit::View(_)))
+            && step
+                .forward
+                .iter()
+                .any(|edit| matches!(edit, CellEdit::View(_)))
         {
             let mut edits = step.forward.clone();
             self.retain_trail_in_edits(&mut edits);
@@ -2474,12 +2606,22 @@ impl HostSession {
                 self.notify_document_event(crate::DocumentEvent::SheetActivate { sheet: new });
             }
             if !switched {
-                let sheet = self.selection.active.map(|at| at.sheet())
+                let sheet = self
+                    .selection
+                    .active
+                    .map(|at| at.sheet())
                     .or_else(|| self.selection.areas.first().map(|area| area.sheet()));
                 if let Some(sheet) = sheet {
-                    let mut target: Vec<_> = self.selection.areas.iter().copied()
-                        .filter(|area| area.sheet() == sheet).collect();
-                    if target.is_empty() && let Some(at) = self.selection.active {
+                    let mut target: Vec<_> = self
+                        .selection
+                        .areas
+                        .iter()
+                        .copied()
+                        .filter(|area| area.sheet() == sheet)
+                        .collect();
+                    if target.is_empty()
+                        && let Some(at) = self.selection.active
+                    {
                         target.push(GridArea::new(at, at).expect("active cell is a valid area"));
                     }
                     self.notify_workbook_selection_changed(sheet, &target);
@@ -2494,7 +2636,12 @@ impl HostSession {
         if self.selection == selection {
             return;
         }
-        if let Some(sheet) = self.selection.active.map(|at| at.sheet()).filter(|_| !self.selection.areas.is_empty()) {
+        if let Some(sheet) = self
+            .selection
+            .active
+            .map(|at| at.sheet())
+            .filter(|_| !self.selection.areas.is_empty())
+        {
             self.sheet_selections.insert(sheet, self.selection.clone());
         }
         self.selection = selection;

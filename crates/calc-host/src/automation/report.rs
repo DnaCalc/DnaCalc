@@ -75,7 +75,12 @@ impl WorkbookAutomation {
         on("ListObject", "Delete", Method, Self::table_delete);
         on("ListObject", "Unlist", Method, Self::table_unlist);
         on("ListObject", "DisplayName", Get, Self::table_display_name);
-        on("ListObject", "DisplayName", Put, Self::table_put_display_name);
+        on(
+            "ListObject",
+            "DisplayName",
+            Put,
+            Self::table_put_display_name,
+        );
         on("ListObject", "Range", Get, Self::table_range);
         on("ListObject", "DataBodyRange", Get, Self::table_body);
         on("ListObject", "HeaderRowRange", Get, Self::table_header);
@@ -120,7 +125,12 @@ impl WorkbookAutomation {
         on("Chart", "HasLegend", Get, Self::chart_has_legend);
         on("Chart", "HasLegend", Put, Self::chart_put_has_legend);
         on("Chart", "SetSourceData", Method, Self::chart_set_source);
-        on("Chart", "SeriesCollection", Method, Self::chart_series_collection);
+        on(
+            "Chart",
+            "SeriesCollection",
+            Method,
+            Self::chart_series_collection,
+        );
         on("SeriesCollection", "Count", Get, Self::series_count);
         on("SeriesCollection", "Item", Method, Self::series_item);
         on("SeriesCollection", "_Default", Method, Self::series_item);
@@ -141,24 +151,79 @@ impl WorkbookAutomation {
         on("Interior", "Color", Put, Self::interior_put_color);
         on("Series", "HasDataLabels", Get, Self::series_has_labels);
         on("Series", "HasDataLabels", Put, Self::series_put_has_labels);
-        on("Series", "ApplyDataLabels", Method, Self::series_apply_labels);
+        on(
+            "Series",
+            "ApplyDataLabels",
+            Method,
+            Self::series_apply_labels,
+        );
         on("Series", "DataLabels", Method, Self::series_data_labels);
         on("DataLabels", "ShowValue", Get, Self::labels_show_value);
         on("DataLabels", "ShowValue", Put, Self::labels_put_show_value);
-        on("DataLabels", "ShowCategoryName", Get, Self::labels_show_category);
-        on("DataLabels", "ShowCategoryName", Put, Self::labels_put_show_category);
-        on("DataLabels", "ShowSeriesName", Get, Self::labels_show_series);
-        on("DataLabels", "ShowSeriesName", Put, Self::labels_put_show_series);
-        on("DataLabels", "ShowPercentage", Get, Self::labels_show_percent);
-        on("DataLabels", "ShowPercentage", Put, Self::labels_put_show_percent);
+        on(
+            "DataLabels",
+            "ShowCategoryName",
+            Get,
+            Self::labels_show_category,
+        );
+        on(
+            "DataLabels",
+            "ShowCategoryName",
+            Put,
+            Self::labels_put_show_category,
+        );
+        on(
+            "DataLabels",
+            "ShowSeriesName",
+            Get,
+            Self::labels_show_series,
+        );
+        on(
+            "DataLabels",
+            "ShowSeriesName",
+            Put,
+            Self::labels_put_show_series,
+        );
+        on(
+            "DataLabels",
+            "ShowPercentage",
+            Get,
+            Self::labels_show_percent,
+        );
+        on(
+            "DataLabels",
+            "ShowPercentage",
+            Put,
+            Self::labels_put_show_percent,
+        );
         on("DataLabels", "Position", Get, Self::labels_position);
         on("DataLabels", "Position", Put, Self::labels_put_position);
         on("DataLabels", "Separator", Get, Self::labels_separator);
         on("DataLabels", "Separator", Put, Self::labels_put_separator);
-        on("DataLabels", "NumberFormat", Get, Self::labels_number_format);
-        on("DataLabels", "NumberFormat", Put, Self::labels_put_number_format);
-        on("DataLabels", "NumberFormatLinked", Get, Self::labels_number_format_linked);
-        on("DataLabels", "NumberFormatLinked", Put, Self::labels_put_number_format_linked);
+        on(
+            "DataLabels",
+            "NumberFormat",
+            Get,
+            Self::labels_number_format,
+        );
+        on(
+            "DataLabels",
+            "NumberFormat",
+            Put,
+            Self::labels_put_number_format,
+        );
+        on(
+            "DataLabels",
+            "NumberFormatLinked",
+            Get,
+            Self::labels_number_format_linked,
+        );
+        on(
+            "DataLabels",
+            "NumberFormatLinked",
+            Put,
+            Self::labels_put_number_format_linked,
+        );
         on("DataLabels", "Count", Get, Self::labels_count);
         on("DataLabels", "Item", Method, Self::labels_item);
         on("DataLabels", "Delete", Method, Self::labels_delete);
@@ -166,7 +231,12 @@ impl WorkbookAutomation {
             on(label, "ShowValue", Get, Self::labels_show_value);
             on(label, "ShowValue", Put, Self::labels_put_show_value);
             on(label, "ShowCategoryName", Get, Self::labels_show_category);
-            on(label, "ShowCategoryName", Put, Self::labels_put_show_category);
+            on(
+                label,
+                "ShowCategoryName",
+                Put,
+                Self::labels_put_show_category,
+            );
             on(label, "ShowSeriesName", Get, Self::labels_show_series);
             on(label, "ShowSeriesName", Put, Self::labels_put_show_series);
             on(label, "ShowPercentage", Get, Self::labels_show_percent);
@@ -185,15 +255,31 @@ impl WorkbookAutomation {
         on("Series", "XValues", Put, Self::series_xvalues_put);
         on("Chart", "Axes", Method, Self::chart_axes);
         on("Chart", "Export", Method, Self::chart_export);
-        for (member, kind) in [
-            ("MinimumScale", 0),
-            ("MaximumScale", 1),
-            ("MajorUnit", 2),
-        ] {
-            let (get, put, auto_get, auto_put): (Handler<Self>, Handler<Self>, Handler<Self>, Handler<Self>) = match kind {
-                0 => (Self::axis_min, Self::axis_put_min, Self::axis_min_auto, Self::axis_put_min_auto),
-                1 => (Self::axis_max, Self::axis_put_max, Self::axis_max_auto, Self::axis_put_max_auto),
-                _ => (Self::axis_unit, Self::axis_put_unit, Self::axis_unit_auto, Self::axis_put_unit_auto),
+        for (member, kind) in [("MinimumScale", 0), ("MaximumScale", 1), ("MajorUnit", 2)] {
+            let (get, put, auto_get, auto_put): (
+                Handler<Self>,
+                Handler<Self>,
+                Handler<Self>,
+                Handler<Self>,
+            ) = match kind {
+                0 => (
+                    Self::axis_min,
+                    Self::axis_put_min,
+                    Self::axis_min_auto,
+                    Self::axis_put_min_auto,
+                ),
+                1 => (
+                    Self::axis_max,
+                    Self::axis_put_max,
+                    Self::axis_max_auto,
+                    Self::axis_put_max_auto,
+                ),
+                _ => (
+                    Self::axis_unit,
+                    Self::axis_put_unit,
+                    Self::axis_unit_auto,
+                    Self::axis_put_unit_auto,
+                ),
             };
             on("Axis", member, Get, get);
             on("Axis", member, Put, put);
@@ -212,9 +298,24 @@ impl WorkbookAutomation {
         on("AxisTitle", "Caption", Put, Self::axis_title_put_text);
         on("Axis", "TickLabels", Get, Self::axis_tick_labels);
         on("TickLabels", "NumberFormat", Get, Self::tick_number_format);
-        on("TickLabels", "NumberFormat", Put, Self::tick_put_number_format);
-        on("TickLabels", "NumberFormatLinked", Get, Self::tick_number_format_linked);
-        on("TickLabels", "NumberFormatLinked", Put, Self::tick_put_number_format_linked);
+        on(
+            "TickLabels",
+            "NumberFormat",
+            Put,
+            Self::tick_put_number_format,
+        );
+        on(
+            "TickLabels",
+            "NumberFormatLinked",
+            Get,
+            Self::tick_number_format_linked,
+        );
+        on(
+            "TickLabels",
+            "NumberFormatLinked",
+            Put,
+            Self::tick_put_number_format_linked,
+        );
         on("ChartTitle", "Text", Get, Self::chart_title_text);
         on("ChartTitle", "Text", Put, Self::chart_title_put_text);
         // Drawings.
@@ -272,12 +373,42 @@ impl WorkbookAutomation {
             Self::connector_begin,
         );
         on("ConnectorFormat", "EndConnect", Method, Self::connector_end);
-        on("ConnectorFormat", "BeginConnected", Get, Self::connector_begin_connected);
-        on("ConnectorFormat", "EndConnected", Get, Self::connector_end_connected);
-        on("ConnectorFormat", "BeginConnectionSite", Get, Self::connector_begin_site);
-        on("ConnectorFormat", "EndConnectionSite", Get, Self::connector_end_site);
-        on("ConnectorFormat", "BeginConnectedShape", Get, Self::connector_begin_shape);
-        on("ConnectorFormat", "EndConnectedShape", Get, Self::connector_end_shape_get);
+        on(
+            "ConnectorFormat",
+            "BeginConnected",
+            Get,
+            Self::connector_begin_connected,
+        );
+        on(
+            "ConnectorFormat",
+            "EndConnected",
+            Get,
+            Self::connector_end_connected,
+        );
+        on(
+            "ConnectorFormat",
+            "BeginConnectionSite",
+            Get,
+            Self::connector_begin_site,
+        );
+        on(
+            "ConnectorFormat",
+            "EndConnectionSite",
+            Get,
+            Self::connector_end_site,
+        );
+        on(
+            "ConnectorFormat",
+            "BeginConnectedShape",
+            Get,
+            Self::connector_begin_shape,
+        );
+        on(
+            "ConnectorFormat",
+            "EndConnectedShape",
+            Get,
+            Self::connector_end_shape_get,
+        );
         pending
     }
 
@@ -441,9 +572,9 @@ impl WorkbookAutomation {
             let tables = Self::tables_of(s, sheet);
             let table = match call.arg(0) {
                 // Excel (dc-piw0.10 Q11): a table is found by its Name; its DisplayName is 9.
-                AutoValue::Text(name) => tables.iter().find(|t| {
-                    calc_value::workbook_names_equal(&t.name, &name.to_string_lossy())
-                }),
+                AutoValue::Text(name) => tables
+                    .iter()
+                    .find(|t| calc_value::workbook_names_equal(&t.name, &name.to_string_lossy())),
                 other => usize::try_from(geometry::integer(other)? - 1)
                     .ok()
                     .and_then(|n| tables.get(n)),
@@ -588,7 +719,7 @@ impl WorkbookAutomation {
     fn table_unlist(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let part = Self::table_part(target)?;
-                self.command(call, |s| {
+        self.command(call, |s| {
             Ok(WorkbookCommand::Table {
                 revision: s.host().revision().get(),
                 change: TableChange::Unlist { part: part.clone() },
@@ -647,7 +778,10 @@ impl WorkbookAutomation {
         // Excel (dc-piw0 Q3): an empty name is 1004, over 255 characters is error 5, another
         // table's name (any case) is 1004; a case-only change is accepted.
         if name.is_empty() {
-            return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+            return Err(AutoError::excel(
+                1004,
+                "Application-defined or object-defined error",
+            ));
         }
         if name.chars().count() > 255 {
             return Err(AutoError::excel(5, "Invalid procedure call or argument"));
@@ -884,9 +1018,12 @@ impl WorkbookAutomation {
         } else {
             name
         };
-        if table.columns.iter().enumerate().any(|(j, c)| {
-            j != index as usize && calc_value::workbook_names_equal(c, &name)
-        }) {
+        if table
+            .columns
+            .iter()
+            .enumerate()
+            .any(|(j, c)| j != index as usize && calc_value::workbook_names_equal(c, &name))
+        {
             ignored = true;
         }
         if ignored {

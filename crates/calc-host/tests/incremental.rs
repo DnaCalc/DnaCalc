@@ -244,10 +244,7 @@ fn differential(bytes: &[u8], name: &str, spill: bool, threads: usize) {
         ));
         setup.push(set(at(r, 'M'), &format!("=C{r}+E{r}+K{r}+J{r}")));
         if spill {
-            setup.push(set(
-                at(r, 'O'),
-                &format!("=SUM(H{R0}#)+M{r}"),
-            ));
+            setup.push(set(at(r, 'O'), &format!("=SUM(H{R0}#)+M{r}")));
         } else {
             setup.push(set(at(r, 'H'), &format!("{}", (r - R0) * 10)));
             setup.push(set(at(r, 'O'), &format!("=SUM(H{R0}:H{last})+M{r}")));

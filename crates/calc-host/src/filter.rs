@@ -13,7 +13,12 @@ pub fn current_region(model: &calc_doc_model::ModelRoot, at: CellKey) -> GridAre
     };
     let (mut top, mut left, mut bottom, mut right) = (at.row(), at.column(), at.row(), at.column());
     loop {
-        let (t, l, b, r) = (top.saturating_sub(1).max(1), left.saturating_sub(1).max(1), (bottom + 1).min(MAX_ROWS), (right + 1).min(MAX_COLUMNS));
+        let (t, l, b, r) = (
+            top.saturating_sub(1).max(1),
+            left.saturating_sub(1).max(1),
+            (bottom + 1).min(MAX_ROWS),
+            (right + 1).min(MAX_COLUMNS),
+        );
         let ring_has = |row: u32, column: u32| occupied(row, column);
         let mut grown = (top, left, bottom, right);
         if t < top && (l..=r).any(|c| ring_has(t, c)) {
@@ -38,21 +43,28 @@ pub fn current_region(model: &calc_doc_model::ModelRoot, at: CellKey) -> GridAre
 }
 
 /// Prepares the worksheet or table AutoFilter toggle for a selection.
-pub fn prepare_filter_toggle(host: &HostState, selected: GridArea) -> Result<Vec<CellEdit>, String> {
+pub fn prepare_filter_toggle(
+    host: &HostState,
+    selected: GridArea,
+) -> Result<Vec<CellEdit>, String> {
     let sheet = selected.sheet();
     if host.model().sheet_by_id(sheet).is_none() {
         return Err("The worksheet is unavailable".into());
     }
     let definitions = host.model().definitions();
     let revision = host.revision().get();
-    if let Some(table) = definitions.tables().iter()
+    if let Some(table) = definitions
+        .tables()
+        .iter()
         .find(|table| table.area.intersection(selected) == Some(selected))
     {
         let change = if table.filter.is_some() {
             FilterChange::Remove
         } else {
             let end = table.area.last();
-            let last_data_row = end.row().checked_sub(table.totals_rows)
+            let last_data_row = end
+                .row()
+                .checked_sub(table.totals_rows)
                 .filter(|&row| row > table.area.first().row() && table.header_rows > 0)
                 .ok_or("The table must have a header and data rows")?;
             let last = CellKey::new(sheet, last_data_row, end.column()).expect("inside the table");
@@ -261,7 +273,11 @@ pub(crate) fn prepare_for(
 
     let mut seed = None;
     let change = match change {
-        FilterChange::EnableColumn { area, column, criteria } => {
+        FilterChange::EnableColumn {
+            area,
+            column,
+            criteria,
+        } => {
             if old.is_none() {
                 if area.sheet() != sheet {
                     return Err(refusal("range belongs to another worksheet"));
@@ -661,7 +677,9 @@ pub(crate) fn apply(
                         .evaluate_in(&context, origin)
                         .map_err(|e| refusal(e))?;
                     if today.as_number().is_none_or(|n| !n.is_finite()) {
-                        return Err(refusal("needs the clock for a date period, and none is set"));
+                        return Err(refusal(
+                            "needs the clock for a date period, and none is set",
+                        ));
                     }
                 }
                 calendar_formula(&cell, period)?
@@ -789,15 +807,23 @@ fn filter_on_header(host: &HostState, at: CellKey) -> Option<(&AutoFilter, Optio
     let definitions = host.model().definitions();
     let header = |filter: &AutoFilter| {
         let area = filter.area;
-        area.sheet() == at.sheet() && area.first().row() == at.row()
+        area.sheet() == at.sheet()
+            && area.first().row() == at.row()
             && (area.first().column()..=area.last().column()).contains(&at.column())
     };
-    definitions.tables().iter().find_map(|table| {
-        let filter = table.filter.as_ref()?;
-        header(filter).then_some((filter, Some(table.part.as_str())))
-    }).or_else(|| {
-        definitions.auto_filter(at.sheet()).filter(|filter| header(filter)).map(|filter| (filter, None))
-    })
+    definitions
+        .tables()
+        .iter()
+        .find_map(|table| {
+            let filter = table.filter.as_ref()?;
+            header(filter).then_some((filter, Some(table.part.as_str())))
+        })
+        .or_else(|| {
+            definitions
+                .auto_filter(at.sheet())
+                .filter(|filter| header(filter))
+                .map(|filter| (filter, None))
+        })
 }
 
 /// The worksheet or table AutoFilter range for one of its header cells.
@@ -806,7 +832,10 @@ pub fn filter_header_area(host: &HostState, at: CellKey) -> Option<GridArea> {
 }
 
 /// Get choices for a filter header, with a blank choice only when a data row is blank.
-pub fn filter_header_values(host: &HostState, at: CellKey) -> Result<(Vec<(String, bool)>, Option<bool>), String> {
+pub fn filter_header_values(
+    host: &HostState,
+    at: CellKey,
+) -> Result<(Vec<(String, bool)>, Option<bool>), String> {
     let (filter, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
     let options = collect_filter_values(host, filter, table, at.column())?;
     Ok((options.values, options.has_blank.then_some(options.blank)))
@@ -814,13 +843,23 @@ pub fn filter_header_values(host: &HostState, at: CellKey) -> Result<(Vec<(Strin
 
 /// Prepare a worksheet or table's value choices through the existing AutoFilter command.
 pub fn prepare_filter_header(
-    host: &HostState, at: CellKey, values: Vec<String>, blank: bool, clear: bool,
+    host: &HostState,
+    at: CellKey,
+    values: Vec<String>,
+    blank: bool,
+    clear: bool,
 ) -> Result<Vec<CellEdit>, String> {
     let (_, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
-    prepare_for(host, at.sheet(), host.revision().get(), table, FilterChange::Column {
-        column: at.column(),
-        criteria: (!clear).then_some(FilterCriteria::Values { values, blank }),
-    })
+    prepare_for(
+        host,
+        at.sheet(),
+        host.revision().get(),
+        table,
+        FilterChange::Column {
+            column: at.column(),
+            criteria: (!clear).then_some(FilterCriteria::Values { values, blank }),
+        },
+    )
 }
 
 /// Distinct raw values from the range, including rows excluded by other columns. File caches,
@@ -870,7 +909,10 @@ struct FilterValues {
 }
 
 fn collect_filter_values(
-    host: &HostState, f: &AutoFilter, table: Option<&str>, column: u32,
+    host: &HostState,
+    f: &AutoFilter,
+    table: Option<&str>,
+    column: u32,
 ) -> Result<FilterValues, String> {
     let sheet = f.area.sheet();
     validate_area(host, f.area, table)?;
@@ -939,7 +981,11 @@ fn collect_filter_values(
             ));
         }
     }
-    Ok(FilterValues { values: values.into_iter().collect(), blank, has_blank })
+    Ok(FilterValues {
+        values: values.into_iter().collect(),
+        blank,
+        has_blank,
+    })
 }
 
 fn color_value(
@@ -1008,9 +1054,7 @@ fn is_clock_free_period(period: &str) -> bool {
 fn calendar_formula(cell: &str, period: &str) -> Result<String, String> {
     let today = "TODAY()";
     let day = format!("INT({cell})");
-    let between = |from: String, to: String| {
-        format!("AND({day}>={from},{day}<{to})")
-    };
+    let between = |from: String, to: String| format!("AND({day}>={from},{day}<{to})");
     let body = match period {
         "today" => format!("{day}={today}"),
         "yesterday" => format!("{day}={today}-1"),

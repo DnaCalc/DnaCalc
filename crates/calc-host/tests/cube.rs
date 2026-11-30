@@ -590,7 +590,9 @@ fn dc_8wp_19__row_only_model_pivot_rejects_malformed_mdx_members() {
     let result = project(
         &host,
         &ProjectionRequest {
-            cells: (1..=6).map(|row| CellKey::new(sheet, row, 2).unwrap()).collect(),
+            cells: (1..=6)
+                .map(|row| CellKey::new(sheet, row, 2).unwrap())
+                .collect(),
         },
     )
     .unwrap();

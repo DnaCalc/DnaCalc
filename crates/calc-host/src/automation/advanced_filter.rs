@@ -20,7 +20,12 @@ fn error_1004() -> AutoError {
 
 impl WorkbookAutomation {
     pub(super) fn register_advanced_filter(handlers: &mut Handlers<Self>) {
-        handlers.on("Range", "AdvancedFilter", InvokeKind::Method, Self::range_advanced_filter);
+        handlers.on(
+            "Range",
+            "AdvancedFilter",
+            InvokeKind::Method,
+            Self::range_advanced_filter,
+        );
     }
 
     fn range_advanced_filter(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -40,11 +45,18 @@ impl WorkbookAutomation {
             match call.arg(index) {
                 AutoValue::Missing | AutoValue::Empty => Ok(None),
                 AutoValue::Object(ObjectRef {
-                    key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. },
+                    key:
+                        ObjectKey::Range(held)
+                        | ObjectKey::RangeView {
+                            reference: held, ..
+                        },
                     ..
                 }) => {
                     if !self.owns_range(held) {
-                        return Err(AutoError::not_modelled("Range.AdvancedFilter across workbooks", REMAINDER));
+                        return Err(AutoError::not_modelled(
+                            "Range.AdvancedFilter across workbooks",
+                            REMAINDER,
+                        ));
                     }
                     Ok(Some(held.clone()))
                 }
@@ -54,17 +66,29 @@ impl WorkbookAutomation {
         let criteria = held_of(1)?;
         let copy_to = held_of(2)?;
         // In place, a CopyToRange is not read (ww24 e/ gives no answer for one; Excel's own dialog disables it).
-        let copy_to = if action == XL_FILTER_IN_PLACE { None } else { Some(copy_to.ok_or_else(error_1004)?) };
+        let copy_to = if action == XL_FILTER_IN_PLACE {
+            None
+        } else {
+            Some(copy_to.ok_or_else(error_1004)?)
+        };
         if action == XL_FILTER_IN_PLACE && unique {
-            return Err(AutoError::not_modelled("Range.AdvancedFilter xlFilterInPlace with Unique (no Excel answer)", REMAINDER));
+            return Err(AutoError::not_modelled(
+                "Range.AdvancedFilter xlFilterInPlace with Unique (no Excel answer)",
+                REMAINDER,
+            ));
         }
-        let in_place_rows: std::cell::RefCell<Option<(SheetId, usize, std::collections::BTreeSet<u32>)>> = Default::default();
+        let in_place_rows: std::cell::RefCell<
+            Option<(SheetId, usize, std::collections::BTreeSet<u32>)>,
+        > = Default::default();
         // The list is only read; the output block is what is written.
         let unchanged = std::cell::Cell::new(false);
         let written = self.mutate(target, call, |session, list| {
             let list = list.ok_or_else(geometry::type_mismatch)?;
             if list.area_count() != 1 {
-                return Err(AutoError::not_modelled(format!("{} multi-area write", call.label()), "dc-1nbp.6"));
+                return Err(AutoError::not_modelled(
+                    format!("{} multi-area write", call.label()),
+                    "dc-1nbp.6",
+                ));
             }
             let mut access = Access::Session(session, false);
             let list_area = list.areas()[0];
@@ -117,30 +141,43 @@ impl WorkbookAutomation {
             let selected: Vec<usize> = match destination {
                 None => (0..columns as usize).collect(),
                 Some(destination) => {
-            let label_row = GridArea::new(
-                destination.first(),
-                CellKey::new(destination.sheet(), destination.first().row(), destination.last().column())
-                    .map_err(|_| error_1004())?,
-            )
-            .map_err(|_| error_1004())?;
-            let labels = cells(label_row)?;
-            if labels.len() == 1 && matches!(labels[0].core_ref(), CoreRef::Empty | CoreRef::Missing) {
-                (0..columns as usize).collect()
-            } else {
-                labels
-                    .iter()
-                    .map(|label| {
-                        let Some(wanted) = header_label(label) else {
-                            // ww24 h: a blank cell among several CopyTo header cells.
-                            return Err(AutoError::excel(1004, "The extract range has a missing or invalid field name"));
-                        };
-                        header
+                    let label_row = GridArea::new(
+                        destination.first(),
+                        CellKey::new(
+                            destination.sheet(),
+                            destination.first().row(),
+                            destination.last().column(),
+                        )
+                        .map_err(|_| error_1004())?,
+                    )
+                    .map_err(|_| error_1004())?;
+                    let labels = cells(label_row)?;
+                    if labels.len() == 1
+                        && matches!(labels[0].core_ref(), CoreRef::Empty | CoreRef::Missing)
+                    {
+                        (0..columns as usize).collect()
+                    } else {
+                        labels
                             .iter()
-                            .position(|h| header_label(h).is_some_and(|name| calc_value::workbook_names_equal(&name, &wanted)))
-                            .ok_or_else(error_1004)
-                    })
-                    .collect::<Result<_, _>>()?
-            }
+                            .map(|label| {
+                                let Some(wanted) = header_label(label) else {
+                                    // ww24 h: a blank cell among several CopyTo header cells.
+                                    return Err(AutoError::excel(
+                                        1004,
+                                        "The extract range has a missing or invalid field name",
+                                    ));
+                                };
+                                header
+                                    .iter()
+                                    .position(|h| {
+                                        header_label(h).is_some_and(|name| {
+                                            calc_value::workbook_names_equal(&name, &wanted)
+                                        })
+                                    })
+                                    .ok_or_else(error_1004)
+                            })
+                            .collect::<Result<_, _>>()?
+                    }
                 }
             };
             let mut kept: Vec<usize> = Vec::new();
@@ -158,8 +195,12 @@ impl WorkbookAutomation {
                 let crit_rows = crit_area.row_count() as usize;
                 let list_headers: Vec<Option<String>> = header.iter().map(header_label).collect();
                 for c in 0..crit_cols {
-                    let has_condition = (1..crit_rows)
-                        .any(|r| !matches!(crit_cells[r * crit_cols + c].core_ref(), CoreRef::Empty | CoreRef::Missing));
+                    let has_condition = (1..crit_rows).any(|r| {
+                        !matches!(
+                            crit_cells[r * crit_cols + c].core_ref(),
+                            CoreRef::Empty | CoreRef::Missing
+                        )
+                    });
                     let crit_header = header_label(&crit_cells[c]);
                     let known = crit_header.as_deref().is_some_and(|ch| {
                         list_headers
@@ -180,16 +221,21 @@ impl WorkbookAutomation {
                 let matches = match &criteria_values {
                     None => true,
                     Some(criteria) => {
-                        let database: Vec<CalcValue> = header.iter().chain(row.iter()).cloned().collect();
+                        let database: Vec<CalcValue> =
+                            header.iter().chain(row.iter()).cloned().collect();
                         let database = calc_value::CalcArray::new(
-                            calc_value::ArrayShape { rows: 2, cols: columns as usize },
+                            calc_value::ArrayShape {
+                                rows: 2,
+                                cols: columns as usize,
+                            },
                             database,
                         )
                         .map(CalcValue::array)
                         .ok_or_else(error_1004)?;
                         let mut reader = SessionCells(session, false);
-                        let mut services = calc_func::EvalServices::with_cells(&numeric, &mut reader)
-                            .with_environment(&environment);
+                        let mut services =
+                            calc_func::EvalServices::with_cells(&numeric, &mut reader)
+                                .with_environment(&environment);
                         let counted = worksheet_function::catalogue_call(
                             "DCOUNTA",
                             &[database, CalcValue::missing(), criteria.clone()],
@@ -200,7 +246,10 @@ impl WorkbookAutomation {
                             // A criteria label the list lacks, or an error in the criteria: not guessed.
                             _ => {
                                 return Err(AutoError::not_modelled(
-                                    format!("Range.AdvancedFilter criteria the list cannot meet: {:?}", counted.core_ref()),
+                                    format!(
+                                        "Range.AdvancedFilter criteria the list cannot meet: {:?}",
+                                        counted.core_ref()
+                                    ),
                                     REMAINDER,
                                 ));
                             }
@@ -249,52 +298,75 @@ impl WorkbookAutomation {
             let mut below_edit = None;
             if end_row < calc_value::MAX_ROWS {
                 let below = GridArea::new(
-                    CellKey::new(destination.sheet(), end_row + 1, destination.first().column())
+                    CellKey::new(
+                        destination.sheet(),
+                        end_row + 1,
+                        destination.first().column(),
+                    )
+                    .map_err(|_| error_1004())?,
+                    CellKey::new(destination.sheet(), calc_value::MAX_ROWS, end_column)
                         .map_err(|_| error_1004())?,
-                    CellKey::new(destination.sheet(), calc_value::MAX_ROWS, end_column).map_err(|_| error_1004())?,
                 )
                 .map_err(|_| error_1004())?;
-                if host.model().cells(below).is_some_and(|mut cells| cells.next().is_some()) {
+                if host
+                    .model()
+                    .cells(below)
+                    .is_some_and(|mut cells| cells.next().is_some())
+                {
                     self.guard_area(session, below)?;
                     below_edit = Some(crate::CellEdit::Clear { area: below });
                 }
             }
-            let cell_edit = |at: CellKey, value: &CalcValue| -> Result<crate::CellEdit, AutoError> {
-                Ok(match value.core_ref() {
-                    CoreRef::Empty | CoreRef::Missing => crate::CellEdit::Clear { area: GridArea::cell(at) },
-                    CoreRef::Number(v) => crate::CellEdit::Set {
-                        at,
-                        input: calc_doc_model::CellInput::Number(
-                            calc_doc_model::FiniteNumber::new(v).ok_or_else(geometry::type_mismatch)?,
-                        ),
-                    },
-                    CoreRef::Text(v) => crate::CellEdit::Set {
-                        at,
-                        input: calc_doc_model::CellInput::Text(
-                            calc_doc_model::CellText::new(v.clone()).ok_or_else(|| {
-                                AutoError::not_modelled("Range.AdvancedFilter text exceeds cell text limit", REMAINDER)
-                            })?,
-                        ),
-                    },
-                    CoreRef::Logical(v) => crate::CellEdit::Set { at, input: calc_doc_model::CellInput::Logical(v) },
-                    CoreRef::Error(v) => crate::CellEdit::Set { at, input: calc_doc_model::CellInput::Error(v) },
-                    _ => return Err(geometry::type_mismatch()),
-                })
-            };
+            let cell_edit =
+                |at: CellKey, value: &CalcValue| -> Result<crate::CellEdit, AutoError> {
+                    Ok(match value.core_ref() {
+                        CoreRef::Empty | CoreRef::Missing => crate::CellEdit::Clear {
+                            area: GridArea::cell(at),
+                        },
+                        CoreRef::Number(v) => crate::CellEdit::Set {
+                            at,
+                            input: calc_doc_model::CellInput::Number(
+                                calc_doc_model::FiniteNumber::new(v)
+                                    .ok_or_else(geometry::type_mismatch)?,
+                            ),
+                        },
+                        CoreRef::Text(v) => crate::CellEdit::Set {
+                            at,
+                            input: calc_doc_model::CellInput::Text(
+                                calc_doc_model::CellText::new(v.clone()).ok_or_else(|| {
+                                    AutoError::not_modelled(
+                                        "Range.AdvancedFilter text exceeds cell text limit",
+                                        REMAINDER,
+                                    )
+                                })?,
+                            ),
+                        },
+                        CoreRef::Logical(v) => crate::CellEdit::Set {
+                            at,
+                            input: calc_doc_model::CellInput::Logical(v),
+                        },
+                        CoreRef::Error(v) => crate::CellEdit::Set {
+                            at,
+                            input: calc_doc_model::CellInput::Error(v),
+                        },
+                        _ => return Err(geometry::type_mismatch()),
+                    })
+                };
             let sheet = destination.sheet();
             let first_row = destination.first().row();
             let first_col = destination.first().column();
             let mut edits = Vec::with_capacity((out_rows * out_columns) as usize + 1);
             edits.extend(below_edit);
             for (c, source) in selected.iter().enumerate() {
-                let at = CellKey::new(sheet, first_row, first_col + c as u32).map_err(|_| error_1004())?;
+                let at = CellKey::new(sheet, first_row, first_col + c as u32)
+                    .map_err(|_| error_1004())?;
                 edits.push(cell_edit(at, &header[*source])?);
             }
             for (r, record) in kept.iter().enumerate() {
                 for (c, source) in selected.iter().enumerate() {
                     let value = &all[record * columns as usize + source];
-                    let at =
-                        CellKey::new(sheet, first_row + 1 + r as u32, first_col + c as u32).map_err(|_| error_1004())?;
+                    let at = CellKey::new(sheet, first_row + 1 + r as u32, first_col + c as u32)
+                        .map_err(|_| error_1004())?;
                     edits.push(cell_edit(at, value)?);
                 }
             }
@@ -327,10 +399,19 @@ impl WorkbookAutomation {
         self.guard_area(session, list)?;
         let kept: std::collections::BTreeSet<usize> = kept.iter().copied().collect();
         let first = list.first().row();
-        let hide: std::collections::BTreeSet<u32> =
-            (1..list.row_count() as usize).filter(|record| !kept.contains(record)).map(|record| first + record as u32).collect();
-        let earlier = self.in_place_rows(session.host(), sheet).unwrap_or_default();
-        let edits = Self::row_visibility_edits(session.host(), sheet, hide.iter().copied().collect(), &earlier);
+        let hide: std::collections::BTreeSet<u32> = (1..list.row_count() as usize)
+            .filter(|record| !kept.contains(record))
+            .map(|record| first + record as u32)
+            .collect();
+        let earlier = self
+            .in_place_rows(session.host(), sheet)
+            .unwrap_or_default();
+        let edits = Self::row_visibility_edits(
+            session.host(),
+            sheet,
+            hide.iter().copied().collect(),
+            &earlier,
+        );
         *remember.borrow_mut() = Some((sheet, Self::axis_edit_count(session.host(), sheet), hide));
         if edits.is_empty() {
             unchanged.set(true);
@@ -348,11 +429,21 @@ impl WorkbookAutomation {
     ) -> Vec<crate::CellEdit> {
         let layouts = host.model().definitions().axis_layouts();
         let mut edits = Vec::new();
-        let rows = hide.iter().map(|row| (*row, true)).chain(earlier.iter().filter(|r| !hide.contains(r)).map(|row| (*row, false)));
+        let rows = hide.iter().map(|row| (*row, true)).chain(
+            earlier
+                .iter()
+                .filter(|r| !hide.contains(r))
+                .map(|row| (*row, false)),
+        );
         for (row, hidden) in rows {
             let format = layouts.get(sheet, calc_doc_model::Axis::Rows, row);
             if format.hidden() != hidden {
-                if let Some(edit) = crate::AxisFormatEdit::new(sheet, calc_doc_model::Axis::Rows, row, format.with_hidden(hidden)) {
+                if let Some(edit) = crate::AxisFormatEdit::new(
+                    sheet,
+                    calc_doc_model::Axis::Rows,
+                    row,
+                    format.with_hidden(hidden),
+                ) {
                     edits.push(crate::CellEdit::AxisFormat(edit));
                 }
             }
@@ -361,11 +452,18 @@ impl WorkbookAutomation {
     }
 
     fn axis_edit_count(host: &HostState, sheet: SheetId) -> usize {
-        host.axis_edits.iter().filter(|edit| edit.sheet() == sheet).count()
+        host.axis_edits
+            .iter()
+            .filter(|edit| edit.sheet() == sheet)
+            .count()
     }
 
     /// The rows an in-place advanced filter hid on `sheet`, while no row has been inserted or deleted there since.
-    pub(super) fn in_place_rows(&self, host: &HostState, sheet: SheetId) -> Option<std::collections::BTreeSet<u32>> {
+    pub(super) fn in_place_rows(
+        &self,
+        host: &HostState,
+        sheet: SheetId,
+    ) -> Option<std::collections::BTreeSet<u32>> {
         let held = self.in_place.borrow();
         let (edits, rows) = held.get(&sheet)?;
         (*edits == Self::axis_edit_count(host, sheet)).then(|| rows.clone())

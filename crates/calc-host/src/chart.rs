@@ -282,12 +282,22 @@ impl HostState {
         if !self.has_named_chart(sheet, name) {
             return None;
         }
-        self.charts_matching(sheet, |chart| chart.name == name).0.into_iter().next()
+        self.charts_matching(sheet, |chart| chart.name == name)
+            .0
+            .into_iter()
+            .next()
     }
 
     /// Whether a name identifies exactly one chart on the worksheet.
     pub fn has_named_chart(&self, sheet: SheetId, name: &str) -> bool {
-        self.model().definitions().charts(sheet).iter().filter(|chart| chart.name == name).take(2).count() == 1
+        self.model()
+            .definitions()
+            .charts(sheet)
+            .iter()
+            .filter(|chart| chart.name == name)
+            .take(2)
+            .count()
+            == 1
     }
 
     fn charts_matching(
@@ -322,8 +332,15 @@ impl HostState {
         let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
         let mut views = Vec::new();
         let mut unread = read.unread;
-        for chart in self.model().definitions().charts(sheet).iter().filter(|chart| include(chart)) {
-            let Some(place) = self.frame_place(sheet, &chart.anchor, chart.edit_as.as_deref()) else {
+        for chart in self
+            .model()
+            .definitions()
+            .charts(sheet)
+            .iter()
+            .filter(|chart| include(chart))
+        {
+            let Some(place) = self.frame_place(sheet, &chart.anchor, chart.edit_as.as_deref())
+            else {
                 // Its cells were deleted: Excel deletes the chart with them.
                 continue;
             };
@@ -332,7 +349,9 @@ impl HostState {
                 .iter()
                 .map(|plot| {
                     let kind = match plot.kind.as_str() {
-                        "barChart" | "bar3DChart" if plot.bar_direction.as_deref() == Some("bar") => {
+                        "barChart" | "bar3DChart"
+                            if plot.bar_direction.as_deref() == Some("bar") =>
+                        {
                             ChartKind::Bar
                         }
                         "barChart" | "bar3DChart" => ChartKind::Column,
@@ -358,7 +377,13 @@ impl HostState {
                         // A 3-D plot drawn flat leaves out its series axis, and the id 0 a clustered 3-D column names
                         // for the series axis it does not have.
                         axis_ids: if plot.kind.contains("3D") {
-                            plot.axis_ids.iter().copied().filter(|id| chart.axes.iter().any(|a| a.id == *id && a.kind != "serAx")).collect()
+                            plot.axis_ids
+                                .iter()
+                                .copied()
+                                .filter(|id| {
+                                    chart.axes.iter().any(|a| a.id == *id && a.kind != "serAx")
+                                })
+                                .collect()
                         } else {
                             plot.axis_ids.clone()
                         },
@@ -374,7 +399,11 @@ impl HostState {
                         binning: plot.binning.clone(),
                         pareto: plot.pareto,
                         wireframe: plot.wireframe,
-                        gap_width: plot.gap_width.as_deref().and_then(|g| g.trim().parse().ok()).filter(|g: &f64| g.is_finite() && *g >= 0.0),
+                        gap_width: plot
+                            .gap_width
+                            .as_deref()
+                            .and_then(|g| g.trim().parse().ok())
+                            .filter(|g: &f64| g.is_finite() && *g >= 0.0),
                         box_visibility: plot.box_visibility.unwrap_or([true, false, true, false]),
                         up_down_bars: plot.up_down_bars,
                         stacked: matches!(grouping, "stacked" | "percentStacked"),
@@ -386,12 +415,26 @@ impl HostState {
                             .map(|series| {
                                 let (values, cached) =
                                     self.series_values(series.values.as_ref(), origin);
-                                let source_linked = if series.show_values.is_some() { series.value_labels_source_linked }
-                                    else { plot.value_labels_source_linked };
-                                let value_labels = if matches!(plot.kind.as_str(), "barChart" | "lineChart") && plot.show_values != Some(false)
-                                    && series.show_values.or(plot.show_values) == Some(true) {
-                                    self.simple_value_labels(series.values.as_ref(), &values, cached, source_linked, origin)
-                                } else { Vec::new() };
+                                let source_linked = if series.show_values.is_some() {
+                                    series.value_labels_source_linked
+                                } else {
+                                    plot.value_labels_source_linked
+                                };
+                                let value_labels =
+                                    if matches!(plot.kind.as_str(), "barChart" | "lineChart")
+                                        && plot.show_values != Some(false)
+                                        && series.show_values.or(plot.show_values) == Some(true)
+                                    {
+                                        self.simple_value_labels(
+                                            series.values.as_ref(),
+                                            &values,
+                                            cached,
+                                            source_linked,
+                                            origin,
+                                        )
+                                    } else {
+                                        Vec::new()
+                                    };
                                 let (categories, category_cached) = series
                                     .categories
                                     .as_ref()
@@ -434,14 +477,41 @@ impl HostState {
                                         let colour = t
                                             .colour
                                             .as_deref()
-                                            .and_then(|c| if c.len() == 6 && c.chars().all(|c| c.is_ascii_hexdigit()) { Some(c.to_ascii_uppercase()) } else { scheme(c) })
+                                            .and_then(|c| {
+                                                if c.len() == 6
+                                                    && c.chars().all(|c| c.is_ascii_hexdigit())
+                                                {
+                                                    Some(c.to_ascii_uppercase())
+                                                } else {
+                                                    scheme(c)
+                                                }
+                                            })
                                             .unwrap_or_else(|| color.clone());
                                         (t.clone(), colour)
                                     })
                                     .collect();
-                                let labels = series.labels.clone().or_else(|| plot.labels.clone()).filter(|l| !l.deleted && (l.value || l.category || l.series || l.percent || !l.points.is_empty()));
-                                let label_values = if labels.as_ref().is_some_and(|l| l.value || l.points.iter().any(|(_, p)| p.value)) {
-                                    self.simple_value_labels(series.values.as_ref(), &values, cached, true, origin)
+                                let labels = series
+                                    .labels
+                                    .clone()
+                                    .or_else(|| plot.labels.clone())
+                                    .filter(|l| {
+                                        !l.deleted
+                                            && (l.value
+                                                || l.category
+                                                || l.series
+                                                || l.percent
+                                                || !l.points.is_empty())
+                                    });
+                                let label_values = if labels.as_ref().is_some_and(|l| {
+                                    l.value || l.points.iter().any(|(_, p)| p.value)
+                                }) {
+                                    self.simple_value_labels(
+                                        series.values.as_ref(),
+                                        &values,
+                                        cached,
+                                        true,
+                                        origin,
+                                    )
                                 } else {
                                     Vec::new()
                                 };
@@ -513,9 +583,22 @@ impl HostState {
                     style
                 },
                 // A 3-D chart drawn flat has no series (depth) axis.
-                axes: chart.axes.iter().filter(|a| !(a.kind == "serAx" && chart.plots.iter().any(|p| p.kind.contains("3D")))).cloned().collect(),
-                format_profile: self.entry_environment().profile.unwrap_or_else(|| calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs)),
-                date_system: if self.declared_date1904() { calc_func::locale::DateSystem::System1904 } else { calc_func::locale::DateSystem::System1900 },
+                axes: chart
+                    .axes
+                    .iter()
+                    .filter(|a| {
+                        !(a.kind == "serAx" && chart.plots.iter().any(|p| p.kind.contains("3D")))
+                    })
+                    .cloned()
+                    .collect(),
+                format_profile: self.entry_environment().profile.unwrap_or_else(|| {
+                    calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs)
+                }),
+                date_system: if self.declared_date1904() {
+                    calc_func::locale::DateSystem::System1904
+                } else {
+                    calc_func::locale::DateSystem::System1900
+                },
             });
         }
         (views, unread)
@@ -525,13 +608,21 @@ impl HostState {
     /// area that holds every cell they name, values, categories and names. Excel keeps this
     /// state on the chart; here it is read back from the series' references. `None` for a chart
     /// without a series that names cells.
-    pub(crate) fn chart_source_of(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<(bool, calc_value::GridArea)> {
+    pub(crate) fn chart_source_of(
+        &self,
+        sheet: SheetId,
+        chart: &calc_doc_model::Chart,
+    ) -> Option<(bool, calc_value::GridArea)> {
         let origin = CellKey::new(sheet, 1, 1).ok()?;
-        let area_of = |data: &Option<ChartData>| match self.resolve_reference_text(origin, data.as_ref()?.formula.as_deref()?.trim_start_matches('=')) {
+        let area_of = |data: &Option<ChartData>| match self.resolve_reference_text(
+            origin,
+            data.as_ref()?.formula.as_deref()?.trim_start_matches('='),
+        ) {
             crate::ReferenceTarget::Area(area) => Some(area),
             _ => None,
         };
-        let series: Vec<&calc_doc_model::ChartSeries> = chart.plots.iter().flat_map(|p| p.series.iter()).collect();
+        let series: Vec<&calc_doc_model::ChartSeries> =
+            chart.plots.iter().flat_map(|p| p.series.iter()).collect();
         let first = series.first()?;
         let values = area_of(&first.values)?;
         let name = area_of(&first.name);
@@ -551,7 +642,10 @@ impl HostState {
         };
         let (mut top, mut left) = (u32::MAX, u32::MAX);
         let (mut bottom, mut right) = (0, 0);
-        for data in series.iter().flat_map(|s| [&s.name, &s.categories, &s.values]) {
+        for data in series
+            .iter()
+            .flat_map(|s| [&s.name, &s.categories, &s.values])
+        {
             let Some(area) = area_of(data) else { continue };
             if area.sheet() != values.sheet() {
                 continue;
@@ -588,10 +682,17 @@ impl HostState {
 
     /// The text of the cell a series' name reads: a number under a number format shows as the cell shows it (Q22:
     /// a date label is `2023-03-15`), else its value as text.
-    fn name_cell_text(&self, series: &calc_doc_model::ChartSeries, origin: CellKey, value: &CalcValue) -> String {
+    fn name_cell_text(
+        &self,
+        series: &calc_doc_model::ChartSeries,
+        origin: CellKey,
+        value: &CalcValue,
+    ) -> String {
         let shown = (|| {
             let formula = series.name.as_ref()?.formula.as_deref()?;
-            let crate::ReferenceTarget::Area(area) = self.resolve_reference_text(origin, formula.trim_start_matches('=')) else {
+            let crate::ReferenceTarget::Area(area) =
+                self.resolve_reference_text(origin, formula.trim_start_matches('='))
+            else {
                 return None;
             };
             if area.cell_count() != 1 || !matches!(value.core_ref(), CoreRef::Number(_)) {
@@ -642,8 +743,14 @@ impl HostState {
     /// Where a chart frame is: by its anchor, with `editAs="oneCell"` (moves but does not size) reported as `Sized`
     /// from its top-left corner and `editAs="absolute"` as `Absolute` using the current row heights and column widths
     /// (`shapes::kept_sizes` rewrites the stored anchor on row/column format changes and Save writes it, dc-zjsg.14).
-    pub fn frame_place(&self, sheet: SheetId, anchor: &ChartAnchor, edit_as: Option<&str>) -> Option<ChartPlace> {
-        let (ChartAnchor::TwoCell { from, to }, Some("oneCell" | "absolute")) = (anchor, edit_as) else {
+    pub fn frame_place(
+        &self,
+        sheet: SheetId,
+        anchor: &ChartAnchor,
+        edit_as: Option<&str>,
+    ) -> Option<ChartPlace> {
+        let (ChartAnchor::TwoCell { from, to }, Some("oneCell" | "absolute")) = (anchor, edit_as)
+        else {
             return self.drawing_place(sheet, anchor, edit_as);
         };
         let start = if edit_as == Some("absolute") {
@@ -669,20 +776,37 @@ impl HostState {
         };
         let (left, top, width, height) = self.anchor_rectangle(
             sheet,
-            &ChartAnchor::TwoCell { from: current_from, to: current_to },
+            &ChartAnchor::TwoCell {
+                from: current_from,
+                to: current_to,
+            },
         );
         let px = crate::facts::REFERENCE_DPI / 72.0;
         if edit_as == Some("absolute") {
-            return Some(ChartPlace::Absolute { x: left * px, y: top * px, width: width * px, height: height * px });
+            return Some(ChartPlace::Absolute {
+                x: left * px,
+                y: top * px,
+                width: width * px,
+                height: height * px,
+            });
         }
-        Some(ChartPlace::Sized { from: start, width: width * px, height: height * px })
+        Some(ChartPlace::Sized {
+            from: start,
+            width: width * px,
+            height: height * px,
+        })
     }
 
     /// Where a drawing object's anchor puts it now, moved through the session's row and column inserts and deletes as
     /// Excel moves an object over inserted or deleted cells (the save's anchor pass does the same to the stored part):
     /// a two-cell anchor's corners each to where their cell goes; a one-cell anchor, or a two-cell one whose `editAs`
     /// is `oneCell`, by its top-left corner with its span kept; a two-cell anchor whose `editAs` is `absolute` not at all.
-    pub fn drawing_place(&self, sheet: SheetId, anchor: &ChartAnchor, edit_as: Option<&str>) -> Option<ChartPlace> {
+    pub fn drawing_place(
+        &self,
+        sheet: SheetId,
+        anchor: &ChartAnchor,
+        edit_as: Option<&str>,
+    ) -> Option<ChartPlace> {
         let px = |emu: i64| emu as f64 / EMU_PER_PIXEL;
         if let ChartAnchor::TwoCell { from, to } = anchor
             && matches!(edit_as, Some("oneCell" | "absolute"))
@@ -706,7 +830,10 @@ impl HostState {
                 dx: px(to.column_offset),
                 dy: px(to.row_offset),
             };
-            return Some(ChartPlace::Cells { from: start, to: end });
+            return Some(ChartPlace::Cells {
+                from: start,
+                to: end,
+            });
         }
         Some(match anchor {
             ChartAnchor::TwoCell { from, to } => ChartPlace::Cells {
@@ -755,7 +882,11 @@ impl HostState {
 
     /// A series' data as the workbook holds it now (its formula evaluated), else as the file
     /// cached it; and whether it is the cache.
-    pub(crate) fn data_values(&self, data: &ChartData, origin: CellKey) -> (Vec<Option<CalcValue>>, bool) {
+    pub(crate) fn data_values(
+        &self,
+        data: &ChartData,
+        origin: CellKey,
+    ) -> (Vec<Option<CalcValue>>, bool) {
         if let Some(values) = data.formula.as_deref().and_then(|formula| {
             let current = self.current_reference(formula, origin.sheet());
             self.formula_values(&current, origin, origin)
@@ -800,34 +931,78 @@ impl HostState {
     }
 
     /// Label live, directly referenced one-dimensional sources with a supported number format.
-    fn simple_value_labels(&self, data: Option<&ChartData>, values: &[Option<f64>], cached: bool, source_linked: bool, origin: CellKey) -> Vec<Option<String>> {
-        if cached || !self.axis_edits.is_empty() { return Vec::new(); }
-        let Some(formula) = data.and_then(|data| data.formula.as_deref()) else { return Vec::new() };
-        let crate::ReferenceTarget::Area(area) = self.resolve_reference_text(origin, formula.trim_start_matches('=')) else { return Vec::new() };
-        if (area.row_count() != 1 && area.column_count() != 1) || area.cell_count() != values.len() as u64 {
+    fn simple_value_labels(
+        &self,
+        data: Option<&ChartData>,
+        values: &[Option<f64>],
+        cached: bool,
+        source_linked: bool,
+        origin: CellKey,
+    ) -> Vec<Option<String>> {
+        if cached || !self.axis_edits.is_empty() {
+            return Vec::new();
+        }
+        let Some(formula) = data.and_then(|data| data.formula.as_deref()) else {
+            return Vec::new();
+        };
+        let crate::ReferenceTarget::Area(area) =
+            self.resolve_reference_text(origin, formula.trim_start_matches('='))
+        else {
+            return Vec::new();
+        };
+        if (area.row_count() != 1 && area.column_count() != 1)
+            || area.cell_count() != values.len() as u64
+        {
             return Vec::new();
         }
         let environment = self.entry_environment();
         let fallback;
         let profile = match environment.profile.as_ref() {
             Some(profile) => profile,
-            None => { fallback = calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs); &fallback }
+            None => {
+                fallback = calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs);
+                &fallback
+            }
         };
         let mut labels = Vec::with_capacity(values.len());
-        let system = if self.declared_date1904() { calc_func::locale::DateSystem::System1904 }
-            else { calc_func::locale::DateSystem::System1900 };
+        let system = if self.declared_date1904() {
+            calc_func::locale::DateSystem::System1904
+        } else {
+            calc_func::locale::DateSystem::System1900
+        };
         for (index, value) in values.iter().enumerate() {
-            let row = area.first().row() + if area.column_count() == 1 { index as u32 } else { 0 };
-            let column = area.first().column() + if area.row_count() == 1 { index as u32 } else { 0 };
-            let Ok(at) = CellKey::new(area.sheet(), row, column) else { return Vec::new() };
-            let Some(code) = self.number_format(at) else { return Vec::new() };
-            if !source_linked && !code.eq_ignore_ascii_case("general") { return Vec::new(); }
+            let row = area.first().row()
+                + if area.column_count() == 1 {
+                    index as u32
+                } else {
+                    0
+                };
+            let column = area.first().column()
+                + if area.row_count() == 1 {
+                    index as u32
+                } else {
+                    0
+                };
+            let Ok(at) = CellKey::new(area.sheet(), row, column) else {
+                return Vec::new();
+            };
+            let Some(code) = self.number_format(at) else {
+                return Vec::new();
+            };
+            if !source_linked && !code.eq_ignore_ascii_case("general") {
+                return Vec::new();
+            }
             let text = match value {
                 None => None,
-                Some(number) if code.eq_ignore_ascii_case("general") => Some(calc_func::general_format(profile, *number)),
-                Some(number) => match calc_func::cell_text(profile, system, &CalcValue::number(*number), code) {
-                    Ok(text) => Some(text), Err(_) => return Vec::new(),
-                },
+                Some(number) if code.eq_ignore_ascii_case("general") => {
+                    Some(calc_func::general_format(profile, *number))
+                }
+                Some(number) => {
+                    match calc_func::cell_text(profile, system, &CalcValue::number(*number), code) {
+                        Ok(text) => Some(text),
+                        Err(_) => return Vec::new(),
+                    }
+                }
             };
             labels.push(text);
         }
@@ -857,25 +1032,58 @@ mod value_label_tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn labels_use_live_general_values_and_refuse_saved_caches() {
         let bytes = include_bytes!("../tests/fixtures/dc_6yw/charts.xlsx");
-        let mut session = HostSession::open(Arc::new(MemorySource::new(bytes.to_vec())), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(bytes.to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
         assert!(session.dispatch(SkinIntent::Recalculate).accepted());
         let host = session.host();
         let sheet = host.sheets()[0].id();
-        let data = host.model().definitions().charts(sheet)[0].plots[0].series[0].values.as_ref().unwrap().clone();
+        let data = host.model().definitions().charts(sheet)[0].plots[0].series[0]
+            .values
+            .as_ref()
+            .unwrap()
+            .clone();
         let origin = CellKey::new(sheet, 1, 1).unwrap();
         let (values, cached) = host.series_values(Some(&data), origin);
         assert!(!cached);
         let labels = host.simple_value_labels(Some(&data), &values, cached, false, origin);
-        assert_eq!(labels, ["12", "18", "9", "22", "15", "27"].map(|s| Some(s.to_owned())));
-        assert!(host.simple_value_labels(Some(&data), &values, true, false, origin).is_empty());
-        assert!(host.simple_value_labels(Some(&data), &values[..1], false, false, origin).is_empty());
+        assert_eq!(
+            labels,
+            ["12", "18", "9", "22", "15", "27"].map(|s| Some(s.to_owned()))
+        );
+        assert!(
+            host.simple_value_labels(Some(&data), &values, true, false, origin)
+                .is_empty()
+        );
+        assert!(
+            host.simple_value_labels(Some(&data), &values[..1], false, false, origin)
+                .is_empty()
+        );
         let cell = CellKey::new(sheet, 2, 2).unwrap();
-        assert!(session.dispatch(SkinIntent::Command(WorkbookCommand::FormatCells {
-            areas: vec![calc_value::GridArea::cell(cell)],
-            patch: crate::FormatPatch { number_format: Some("0.00".into()), ..Default::default() },
-        })).accepted());
-        assert!(session.host().simple_value_labels(Some(&data), &values, false, false, origin).is_empty());
-        let formatted = session.host().simple_value_labels(Some(&data), &values, false, true, origin);
+        assert!(
+            session
+                .dispatch(SkinIntent::Command(WorkbookCommand::FormatCells {
+                    areas: vec![calc_value::GridArea::cell(cell)],
+                    patch: crate::FormatPatch {
+                        number_format: Some("0.00".into()),
+                        ..Default::default()
+                    },
+                }))
+                .accepted()
+        );
+        assert!(
+            session
+                .host()
+                .simple_value_labels(Some(&data), &values, false, false, origin)
+                .is_empty()
+        );
+        let formatted =
+            session
+                .host()
+                .simple_value_labels(Some(&data), &values, false, true, origin);
         assert_eq!(formatted.first().and_then(Option::as_deref), Some("12.00"));
     }
 }
@@ -1020,43 +1228,41 @@ pub(crate) fn prepare_series(
             return Err("A chart can have at most 255 series (dc-zjsg)".into());
         }
         if position.is_none() && matches!(p.kind.as_str(), "pieChart" | "doughnutChart") {
-            return Err("Adding pie or doughnut series is not modelled; edit the existing series (dc-zjsg)".into());
+            return Err(
+                "Adding pie or doughnut series is not modelled; edit the existing series (dc-zjsg)"
+                    .into(),
+            );
         }
-        let mut changed =
-            position
-                .map(|i| p.series[i].clone())
-                .unwrap_or_else(|| {
-                    issued = issue.is_some();
-                    calc_doc_model::ChartSeries {
-                        index: next,
-                        unique_id: issue,
-                        ..Default::default()
-                    }
-                });
+        let mut changed = position.map(|i| p.series[i].clone()).unwrap_or_else(|| {
+            issued = issue.is_some();
+            calc_doc_model::ChartSeries {
+                index: next,
+                unique_id: issue,
+                ..Default::default()
+            }
+        });
         let origin = CellKey::new(sheet, 1, 1).unwrap();
         let range = |text: &str, numeric: bool, single: bool| {
             range_data(host, origin, text, numeric, single)
         };
-        let source_data = |source: crate::ChartSeriesSource, numeric| {
-            match source {
-                crate::ChartSeriesSource::Reference(text) => range(&text, numeric, false),
-                crate::ChartSeriesSource::Literal(data) => {
-                    if data.formula.is_some()
-                        || data.cache.is_empty()
-                        || data.cache.len() > crate::validation::LIST_LIMIT
-                        || numeric && !data.numeric
-                        || data.cache.iter().flatten().any(|point| {
-                            if data.numeric {
-                                !point.parse::<f64>().is_ok_and(f64::is_finite)
-                            } else {
-                                !valid_series_text(point)
-                            }
-                        })
-                    {
-                        return Err("Unsupported chart series literal (dc-piw0)".into());
-                    }
-                    Ok(data)
+        let source_data = |source: crate::ChartSeriesSource, numeric| match source {
+            crate::ChartSeriesSource::Reference(text) => range(&text, numeric, false),
+            crate::ChartSeriesSource::Literal(data) => {
+                if data.formula.is_some()
+                    || data.cache.is_empty()
+                    || data.cache.len() > crate::validation::LIST_LIMIT
+                    || numeric && !data.numeric
+                    || data.cache.iter().flatten().any(|point| {
+                        if data.numeric {
+                            !point.parse::<f64>().is_ok_and(f64::is_finite)
+                        } else {
+                            !valid_series_text(point)
+                        }
+                    })
+                {
+                    return Err("Unsupported chart series literal (dc-piw0)".into());
                 }
+                Ok(data)
             }
         };
         if let Some(text) = name {
@@ -1540,8 +1746,7 @@ pub fn plot_scale_range(plot: &PlotView, log: bool) -> Result<(f64, f64), String
     }
     if plot.stacked {
         return Err(
-            "Logarithmic stacked plots are preserved but not drawn or edited here (dc-zjsg)"
-                .into(),
+            "Logarithmic stacked plots are preserved but not drawn or edited here (dc-zjsg)".into(),
         );
     }
     Ok(positive_range(
@@ -1594,14 +1799,24 @@ fn validate_axis_view(
 
 /// The scale the renderer draws for `axis` of the chart `part` on `sheet` (the automatic one where
 /// the axis leaves a setting automatic): what Excel's `Axis.MinimumScale` reads (dc-oxh8w.13).
-pub fn axis_scale(host: &HostState, sheet: SheetId, part: &str, axis_id: u32) -> Result<ChartScale, String> {
+pub fn axis_scale(
+    host: &HostState,
+    sheet: SheetId,
+    part: &str,
+    axis_id: u32,
+) -> Result<ChartScale, String> {
     let view = host
         .charts(sheet)
         .0
         .into_iter()
         .find(|v| v.part == part)
         .ok_or("The chart cannot be read")?;
-    let axis = view.axes.iter().find(|a| a.id == axis_id).ok_or("The axis is unavailable")?.clone();
+    let axis = view
+        .axes
+        .iter()
+        .find(|a| a.id == axis_id)
+        .ok_or("The axis is unavailable")?
+        .clone();
     axis_view_scale(host, sheet, part, &axis)
 }
 
@@ -1928,14 +2143,18 @@ pub(crate) fn excel_reference(canonical: &str) -> String {
     let word = name
         .chars()
         .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-        && name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_');
+        && name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_');
     let letters = name.chars().take_while(char::is_ascii_alphabetic).count();
     let cell_like = (1..=3).contains(&letters)
         && letters < name.len()
         && name[letters..].chars().all(|c| c.is_ascii_digit());
-    let r1c1 = name
-        .strip_prefix(['R', 'r'])
-        .is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || matches!(c, 'C' | 'c')));
+    let r1c1 = name.strip_prefix(['R', 'r']).is_some_and(|r| {
+        r.chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, 'C' | 'c'))
+    });
     if word && !cell_like && !r1c1 && !name.contains("''") {
         format!("{name}{}", &tail[1..])
     } else {
@@ -2017,18 +2236,27 @@ pub(crate) struct NewChart {
 /// The frame of the chart on a chart sheet: an absolute anchor over the sheet (dc-oxh8w.23; the size Excel
 /// writes for a new chart sheet at the default page, in EMU).
 pub(crate) const CHART_SHEET_FRAME: calc_doc_model::ChartAnchor =
-    calc_doc_model::ChartAnchor::Absolute { x: 0, y: 0, width: 9_293_678, height: 6_000_000 };
+    calc_doc_model::ChartAnchor::Absolute {
+        x: 0,
+        y: 0,
+        width: 9_293_678,
+        height: 6_000_000,
+    };
 
 /// Whether the sheet is a chart sheet.
 pub(crate) fn is_chart_sheet(host: &HostState, sheet: SheetId) -> bool {
-    host.model().sheet_by_id(sheet).is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart)
+    host.model()
+        .sheet_by_id(sheet)
+        .is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart)
 }
 
 fn editable(host: &HostState, sheet: SheetId, fail: &dyn Fn(&str) -> String) -> Result<(), String> {
     // A chart sheet a macro made has no loaded part yet; the saver writes it from the model.
     let source = host.loaded().sheet(sheet);
     if source.is_none() && !is_chart_sheet(host, sheet) {
-        return Err(fail("Save and reopen the new worksheet before creating a chart"));
+        return Err(fail(
+            "Save and reopen the new worksheet before creating a chart",
+        ));
     }
     if source.is_some_and(|s| s.protected() || s.is_macro_sheet()) {
         return Err(fail("Creating charts requires an editable worksheet"));
@@ -2211,7 +2439,11 @@ pub(crate) fn prepare_create_empty(
 
 /// Whether the file the workbook was opened from holds the chart part (on any sheet).
 pub(crate) fn file_held(host: &HostState, part: &str) -> bool {
-    host.loaded().model().definitions().all_charts().any(|(_, held)| held.iter().any(|c| c.part == part))
+    host.loaded()
+        .model()
+        .definitions()
+        .all_charts()
+        .any(|(_, held)| held.iter().any(|c| c.part == part))
 }
 
 /// `Chart.Location`: a chart this session made moves from `sheet` to `to`, a chart sheet (one chart, the sheet's
@@ -2229,7 +2461,10 @@ pub(crate) fn prepare_move(
         return Err(fail("The workbook changed; read the chart again"));
     }
     let mut source = host.model().definitions().charts(sheet).to_vec();
-    let index = source.iter().position(|c| c.part == part).ok_or_else(|| fail("The chart no longer exists"))?;
+    let index = source
+        .iter()
+        .position(|c| c.part == part)
+        .ok_or_else(|| fail("The chart no longer exists"))?;
     let file_held = file_held(host, part);
     if sheet == to {
         return Err(fail("The chart is on that sheet"));
@@ -2245,7 +2480,10 @@ pub(crate) fn prepare_move(
         chart.anchor = CHART_SHEET_FRAME;
     } else {
         let [left, top, width, height] = place;
-        if ![left, top, width, height].into_iter().all(|v| v.is_finite() && (0.0..=1.0e7).contains(&v)) {
+        if ![left, top, width, height]
+            .into_iter()
+            .all(|v| v.is_finite() && (0.0..=1.0e7).contains(&v))
+        {
             return Err(fail("Use a position and a size on the worksheet"));
         }
         chart.anchor = calc_doc_model::ChartAnchor::TwoCell {
@@ -2259,10 +2497,18 @@ pub(crate) fn prepare_move(
         chart.name = format!("Chart {}", id - 1);
     }
     target.push(chart);
-    host.loaded().check_chart_set_on(to, &target, is_chart_sheet(host, to)).map_err(|e| e.to_string())?;
+    host.loaded()
+        .check_chart_set_on(to, &target, is_chart_sheet(host, to))
+        .map_err(|e| e.to_string())?;
     Ok(vec![
-        crate::CellEdit::Charts { sheet, charts: source },
-        crate::CellEdit::Charts { sheet: to, charts: target },
+        crate::CellEdit::Charts {
+            sheet,
+            charts: source,
+        },
+        crate::CellEdit::Charts {
+            sheet: to,
+            charts: target,
+        },
     ])
 }
 
@@ -2288,7 +2534,9 @@ pub(crate) fn prepare_set_source(
         .position(|c| c.part == part)
         .ok_or_else(|| fail("The chart no longer exists"))?;
     if file_held(host, part) {
-        return Err(fail("The series of a chart the file holds are not replaced yet"));
+        return Err(fail(
+            "The series of a chart the file holds are not replaced yet",
+        ));
     }
     if charts[index].plots.len() != 1 {
         return Err(fail("Only a chart with one plot takes new source data"));
@@ -2305,12 +2553,18 @@ pub(crate) fn prepare_set_source(
     };
     // Excel keeps every series of a source in a pie or doughnut part (Q17); the ring or circle shows the first.
     if scatter && categories == 0 && !series.is_empty() {
-        return Err(fail("Use the first column or row as X values for a scatter chart"));
+        return Err(fail(
+            "Use the first column or row as X values for a scatter chart",
+        ));
     }
     // Excel (dc-piw0.10 Q17): the series a re-plot reuses keep their uniqueId; each new one takes the
     // chart's next counter, which never goes back.
     let mut series = series;
-    let old: Vec<Option<u32>> = charts[index].plots[0].series.iter().map(|s| s.unique_id).collect();
+    let old: Vec<Option<u32>> = charts[index].plots[0]
+        .series
+        .iter()
+        .map(|s| s.unique_id)
+        .collect();
     if charts[index].drawing_id.is_some() {
         for (i, s) in series.iter_mut().enumerate() {
             s.unique_id = old.get(i).copied().flatten().or_else(|| {
@@ -2569,7 +2823,10 @@ pub(crate) fn prepare_frame(
         .ok_or_else(|| fail("The chart no longer exists"))?;
     // The saver patches a stored frame's name and anchor in place, keeping its anchor kind. Excel's answer for a
     // one-cell or absolute stored anchor is unmeasured, so those keep refusing a new place.
-    if file_held(host, part) && place.is_some() && !matches!(charts[index].anchor, ChartAnchor::TwoCell { .. }) {
+    if file_held(host, part)
+        && place.is_some()
+        && !matches!(charts[index].anchor, ChartAnchor::TwoCell { .. })
+    {
         return Err(format!(
             "A chart the file holds with a one-cell or absolute anchor keeps its place ({FILE_HELD_FRAME_OWNER})"
         ));
@@ -2648,7 +2905,10 @@ pub(crate) fn prepare_series_labels(
         .iter_mut()
         .find(|c| c.part == part)
         .ok_or("The chart is unavailable")?;
-    let plot = chart.plots.get_mut(plot as usize).ok_or("The plot is unavailable")?;
+    let plot = chart
+        .plots
+        .get_mut(plot as usize)
+        .ok_or("The plot is unavailable")?;
     if !matches!(
         plot.kind.as_str(),
         "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart"
@@ -2682,18 +2942,35 @@ pub(crate) fn prepare_area_style(
     fill: Option<String>,
 ) -> Result<Vec<crate::CellEdit>, String> {
     prepare_properties(host, sheet, revision, part, None, false, None)?;
-    let fill = fill.map(|s| s.trim().strip_prefix('#').unwrap_or(s.trim()).to_ascii_uppercase());
-    if fill.as_ref().is_some_and(|s| s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit())) {
+    let fill = fill.map(|s| {
+        s.trim()
+            .strip_prefix('#')
+            .unwrap_or(s.trim())
+            .to_ascii_uppercase()
+    });
+    if fill
+        .as_ref()
+        .is_some_and(|s| s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
         return Err("Use a six-digit RGB colour (dc-zjsg)".into());
     }
     let mut charts = host.model().definitions().charts(sheet).to_vec();
-    let chart = charts.iter_mut().find(|c| c.part == part).ok_or("The chart is unavailable")?;
-    let slot = if plot_area { &mut chart.plot_fill } else { &mut chart.area_fill };
+    let chart = charts
+        .iter_mut()
+        .find(|c| c.part == part)
+        .ok_or("The chart is unavailable")?;
+    let slot = if plot_area {
+        &mut chart.plot_fill
+    } else {
+        &mut chart.area_fill
+    };
     if *slot == fill {
         return Ok(Vec::new());
     }
     *slot = fill;
-    host.loaded().check_chart_properties(sheet, chart).map_err(|e| e.to_string())?;
+    host.loaded()
+        .check_chart_properties(sheet, chart)
+        .map_err(|e| e.to_string())?;
     Ok(vec![crate::CellEdit::Charts { sheet, charts }])
 }
 /// `ChartArea.Border` and `PlotArea.Border`: the outline of the chart area or the plot area (dc-oxh8w.61).
@@ -2707,13 +2984,22 @@ pub(crate) fn prepare_area_border(
 ) -> Result<Vec<crate::CellEdit>, String> {
     prepare_properties(host, sheet, revision, part, None, false, None)?;
     let mut charts = host.model().definitions().charts(sheet).to_vec();
-    let chart = charts.iter_mut().find(|c| c.part == part).ok_or("The chart is unavailable")?;
-    let slot = if plot_area { &mut chart.plot_border } else { &mut chart.area_border };
+    let chart = charts
+        .iter_mut()
+        .find(|c| c.part == part)
+        .ok_or("The chart is unavailable")?;
+    let slot = if plot_area {
+        &mut chart.plot_border
+    } else {
+        &mut chart.area_border
+    };
     if *slot == border {
         return Ok(Vec::new());
     }
     *slot = border;
-    host.loaded().check_chart_properties(sheet, chart).map_err(|e| e.to_string())?;
+    host.loaded()
+        .check_chart_properties(sheet, chart)
+        .map_err(|e| e.to_string())?;
     Ok(vec![crate::CellEdit::Charts { sheet, charts }])
 }
 pub(crate) fn prepare_series_style(
@@ -2784,14 +3070,26 @@ pub(crate) fn prepare_series_border(
 ) -> Result<Vec<crate::CellEdit>, String> {
     prepare_properties(host, sheet, revision, part, None, false, None)?;
     let mut charts = host.model().definitions().charts(sheet).to_vec();
-    let chart = charts.iter_mut().find(|c| c.part == part).ok_or("The chart is unavailable")?;
-    let plot = chart.plots.get_mut(plot as usize).ok_or("The plot is unavailable")?;
-    let series = plot.series.iter_mut().find(|s| s.index == series).ok_or("The series is unavailable")?;
+    let chart = charts
+        .iter_mut()
+        .find(|c| c.part == part)
+        .ok_or("The chart is unavailable")?;
+    let plot = chart
+        .plots
+        .get_mut(plot as usize)
+        .ok_or("The plot is unavailable")?;
+    let series = plot
+        .series
+        .iter_mut()
+        .find(|s| s.index == series)
+        .ok_or("The series is unavailable")?;
     if series.line == border {
         return Ok(Vec::new());
     }
     series.line = border;
-    host.loaded().check_chart_properties(sheet, chart).map_err(|e| e.to_string())?;
+    host.loaded()
+        .check_chart_properties(sheet, chart)
+        .map_err(|e| e.to_string())?;
     Ok(vec![crate::CellEdit::Charts { sheet, charts }])
 }
 
@@ -2868,8 +3166,7 @@ pub(crate) fn prepare_element_text_style(
     };
     if chart.element_text_complex.contains(target) {
         return Err(
-            "Editing chart text with several runs or paragraphs is not modelled (dc-zjsg)"
-                .into(),
+            "Editing chart text with several runs or paragraphs is not modelled (dc-zjsg)".into(),
         );
     }
     if !valid {
@@ -2941,16 +3238,28 @@ pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>)
     if v.is_empty() {
         return Vec::new();
     }
-    let number = |s: &Option<String>| s.as_deref().and_then(|t| t.trim().parse::<f64>().ok()).filter(|x| x.is_finite());
+    let number = |s: &Option<String>| {
+        s.as_deref()
+            .and_then(|t| t.trim().parse::<f64>().ok())
+            .filter(|x| x.is_finite())
+    };
     let default = calc_doc_model::Binning::default();
     let binning = binning.unwrap_or(&default);
     let left = binning.closed_left;
     let (under, over) = (number(&binning.underflow), number(&binning.overflow));
     let n = v.len() as f64;
-    let (min, max) = v.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(*x), b.max(*x)));
+    let (min, max) = v
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
+            (a.min(*x), b.max(*x))
+        });
     let below = |x: f64, u: f64| if left { x < u } else { x <= u };
     let above = |x: f64, o: f64| if left { x >= o } else { x > o };
-    let central: Vec<f64> = v.iter().copied().filter(|x| !under.is_some_and(|u| below(*x, u)) && !over.is_some_and(|o| above(*x, o))).collect();
+    let central: Vec<f64> = v
+        .iter()
+        .copied()
+        .filter(|x| !under.is_some_and(|u| below(*x, u)) && !over.is_some_and(|o| above(*x, o)))
+        .collect();
     let (lo, hi) = (under.unwrap_or(min), over.unwrap_or(max));
     let width = number(&binning.size).filter(|w| *w > 0.0).or_else(|| {
         let count = number(&binning.count).filter(|c| *c >= 1.0)?;
@@ -2958,30 +3267,60 @@ pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>)
     });
     let width = width.unwrap_or_else(|| {
         let mean = v.iter().sum::<f64>() / n;
-        let s = if v.len() > 1 { (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt() } else { 0.0 };
+        let s = if v.len() > 1 {
+            (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt()
+        } else {
+            0.0
+        };
         let w = 3.49 * s / n.cbrt();
         if w > 0.0 { w } else { 1.0 }
     });
-    let bins = match number(&binning.count).filter(|c| *c >= 1.0 && number(&binning.size).is_none()) {
-        Some(c) => c.floor() as usize,
-        None => (((hi - lo) / width) - 1e-9).ceil().max(1.0) as usize,
-    }
-    .min(100_000);
+    let bins =
+        match number(&binning.count).filter(|c| *c >= 1.0 && number(&binning.size).is_none()) {
+            Some(c) => c.floor() as usize,
+            None => (((hi - lo) / width) - 1e-9).ceil().max(1.0) as usize,
+        }
+        .min(100_000);
     let mut out: Vec<Bin> = (0..bins)
-        .map(|k| Bin { low: lo + k as f64 * width, high: lo + (k + 1) as f64 * width, count: 0, underflow: false, overflow: false })
+        .map(|k| Bin {
+            low: lo + k as f64 * width,
+            high: lo + (k + 1) as f64 * width,
+            count: 0,
+            underflow: false,
+            overflow: false,
+        })
         .collect();
     for x in central {
         let steps = (x - lo) / width;
-        let k = if left { (steps + 1e-9).floor() } else { (steps - 1e-9).ceil() - 1.0 };
+        let k = if left {
+            (steps + 1e-9).floor()
+        } else {
+            (steps - 1e-9).ceil() - 1.0
+        };
         out[(k.max(0.0) as usize).min(bins - 1)].count += 1;
     }
     if let Some(u) = under {
         let count = v.iter().filter(|x| below(**x, u)).count();
-        out.insert(0, Bin { low: f64::NEG_INFINITY, high: u, count, underflow: true, overflow: false });
+        out.insert(
+            0,
+            Bin {
+                low: f64::NEG_INFINITY,
+                high: u,
+                count,
+                underflow: true,
+                overflow: false,
+            },
+        );
     }
     if let Some(o) = over {
         let count = v.iter().filter(|x| above(**x, o)).count();
-        out.push(Bin { low: o, high: f64::INFINITY, count, underflow: false, overflow: true });
+        out.push(Bin {
+            low: o,
+            high: f64::INFINITY,
+            count,
+            underflow: false,
+            overflow: true,
+        });
     }
     out
 }
@@ -2992,14 +3331,21 @@ mod histogram_tests {
     use calc_doc_model::Binning;
 
     fn counts(values: &[f64], binning: Option<&Binning>) -> Vec<usize> {
-        histogram_bins(values, binning).iter().map(|b| b.count).collect()
+        histogram_bins(values, binning)
+            .iter()
+            .map(|b| b.count)
+            .collect()
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn bins_by_size_closed_right_or_left() {
         let values = [1.0, 2.0, 2.0, 3.0, 3.0, 3.0, 4.0, 5.0];
-        let size = |left| Binning { size: Some("2".into()), closed_left: left, ..Binning::default() };
+        let size = |left| Binning {
+            size: Some("2".into()),
+            closed_left: left,
+            ..Binning::default()
+        };
         assert_eq!(counts(&values, Some(&size(false))), [6, 2]);
         assert_eq!(counts(&values, Some(&size(true))), [3, 5]);
     }
@@ -3008,11 +3354,22 @@ mod histogram_tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn bins_by_count_and_with_under_and_overflow() {
         let values = [1.0, 2.0, 2.0, 3.0, 3.0, 3.0, 4.0, 5.0];
-        let count = Binning { count: Some("4".into()), ..Binning::default() };
+        let count = Binning {
+            count: Some("4".into()),
+            ..Binning::default()
+        };
         assert_eq!(counts(&values, Some(&count)), [3, 3, 1, 1]);
-        let outer = Binning { size: Some("1".into()), underflow: Some("2".into()), overflow: Some("4".into()), ..Binning::default() };
+        let outer = Binning {
+            size: Some("1".into()),
+            underflow: Some("2".into()),
+            overflow: Some("4".into()),
+            ..Binning::default()
+        };
         let bins = histogram_bins(&values, Some(&outer));
-        assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), [3, 3, 1, 1]);
+        assert_eq!(
+            bins.iter().map(|b| b.count).collect::<Vec<_>>(),
+            [3, 3, 1, 1]
+        );
         assert!(bins[0].underflow && bins[3].overflow);
     }
 

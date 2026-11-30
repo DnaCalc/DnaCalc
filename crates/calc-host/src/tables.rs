@@ -626,7 +626,12 @@ fn table_has_name(table: &Table, name: &str) -> bool {
 }
 /// The displayName of a table called `name`: Excel's derivation, made unique among the other tables'
 /// names and the workbook's defined names (dc-piw0.10 Q11: a table named like a defined name gets `_1`).
-fn derived_display_name(host: &HostState, tables: &[Table], own: Option<&str>, name: &str) -> String {
+fn derived_display_name(
+    host: &HostState,
+    tables: &[Table],
+    own: Option<&str>,
+    name: &str,
+) -> String {
     calc_doc_model::table_display_name(name, |candidate| {
         tables
             .iter()

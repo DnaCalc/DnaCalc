@@ -82,31 +82,56 @@ impl WorkbookAutomation {
     }
     /// The Chart a chart sheet is (dc-oxh8w.23).
     pub(super) fn chart_of_sheet(meta: &Snapshot, sheet: SheetId) -> Reply {
-        let part = meta.chart_parts.iter().find(|(id, _)| *id == sheet).map(|(_, part)| part.clone());
-        let part = part.ok_or_else(|| AutoError::not_modelled("a chart sheet without a chart", "dc-oxh8w.3"))?;
-        Ok(super::report::report(meta.workbook, sheet, "Chart", ReportItem::Chart(part)))
+        let part = meta
+            .chart_parts
+            .iter()
+            .find(|(id, _)| *id == sheet)
+            .map(|(_, part)| part.clone());
+        let part = part.ok_or_else(|| {
+            AutoError::not_modelled("a chart sheet without a chart", "dc-oxh8w.3")
+        })?;
+        Ok(super::report::report(
+            meta.workbook,
+            sheet,
+            "Chart",
+            ReportItem::Chart(part),
+        ))
     }
     fn worksheets(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            Ok(AutoValue::Object(object("Sheets", ObjectKey::Worksheets(meta.workbook))))
+            Ok(AutoValue::Object(object(
+                "Sheets",
+                ObjectKey::Worksheets(meta.workbook),
+            )))
         })
     }
     fn charts(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            Ok(AutoValue::Object(object("Sheets", ObjectKey::Charts(meta.workbook))))
+            Ok(AutoValue::Object(object(
+                "Sheets",
+                ObjectKey::Charts(meta.workbook),
+            )))
         })
     }
     /// The sheets a Sheets-typed collection lists, in workbook order: all, the worksheets (a sheet that is
     /// neither a chart sheet nor a dialog sheet), or the chart sheets.
-    pub(super) fn listed<'a>(&self, target: &ObjectRef, meta: &'a Snapshot) -> Vec<&'a calc_doc_model::SheetEntry> {
+    pub(super) fn listed<'a>(
+        &self,
+        target: &ObjectRef,
+        meta: &'a Snapshot,
+    ) -> Vec<&'a calc_doc_model::SheetEntry> {
         let chart = |s: &&calc_doc_model::SheetEntry| meta.chart_sheets.contains(&s.id());
         let all = meta.model.sheets().iter();
         match &target.key {
-            ObjectKey::SheetGroup { sheets, .. } => all.filter(|s| sheets.contains(&s.id())).collect(),
+            ObjectKey::SheetGroup { sheets, .. } => {
+                all.filter(|s| sheets.contains(&s.id())).collect()
+            }
             ObjectKey::Charts(_) => all.filter(chart).collect(),
-            ObjectKey::Worksheets(_) => all.filter(|s| !chart(s) && !meta.dialog_sheets.contains(&s.id())).collect(),
+            ObjectKey::Worksheets(_) => all
+                .filter(|s| !chart(s) && !meta.dialog_sheets.contains(&s.id()))
+                .collect(),
             _ => all.collect(),
         }
     }
@@ -126,7 +151,13 @@ impl WorkbookAutomation {
             let ObjectKey::Worksheet { sheet, .. } = target.key else {
                 return Err(geometry::type_mismatch());
             };
-            Ok(AutoValue::Object(object("Names", ObjectKey::SheetNames { workbook: meta.workbook, sheet })))
+            Ok(AutoValue::Object(object(
+                "Names",
+                ObjectKey::SheetNames {
+                    workbook: meta.workbook,
+                    sheet,
+                },
+            )))
         })
     }
     /// The sheet a name or a one-based position picks among `sheets`.
@@ -135,11 +166,15 @@ impl WorkbookAutomation {
         key: &AutoValue,
     ) -> Result<&'a calc_doc_model::SheetEntry, AutoError> {
         match key {
-            AutoValue::Text(text) => sheets
-                .iter()
-                .copied()
-                .find(|s| calc_value::workbook_names_equal(&s.name().text().to_string_lossy(), &text.to_string_lossy())),
-            other => usize::try_from(geometry::integer(other)? - 1).ok().and_then(|n| sheets.get(n).copied()),
+            AutoValue::Text(text) => sheets.iter().copied().find(|s| {
+                calc_value::workbook_names_equal(
+                    &s.name().text().to_string_lossy(),
+                    &text.to_string_lossy(),
+                )
+            }),
+            other => usize::try_from(geometry::integer(other)? - 1)
+                .ok()
+                .and_then(|n| sheets.get(n).copied()),
         }
         .ok_or_else(|| AutoError::Status(0x8002_000Bu32 as i32))
     }
@@ -161,11 +196,20 @@ impl WorkbookAutomation {
                 if chosen.is_empty() {
                     return Err(geometry::type_mismatch());
                 }
-                return Ok(AutoValue::Object(object("Sheets", ObjectKey::SheetGroup { workbook: meta.workbook, sheets: chosen })));
+                return Ok(AutoValue::Object(object(
+                    "Sheets",
+                    ObjectKey::SheetGroup {
+                        workbook: meta.workbook,
+                        sheets: chosen,
+                    },
+                )));
             }
             let sheet = Self::find_sheet(&sheets, call.arg(0))?;
             if meta.dialog_sheets.contains(&sheet.id()) {
-                return Err(AutoError::not_modelled("a DialogSheet from Sheets", "dc-oxh8w.57"));
+                return Err(AutoError::not_modelled(
+                    "a DialogSheet from Sheets",
+                    "dc-oxh8w.57",
+                ));
             }
             if meta.chart_sheets.contains(&sheet.id()) {
                 return Self::chart_of_sheet(meta, sheet.id());
@@ -383,7 +427,9 @@ impl WorkbookAutomation {
                 ));
             }
             if let ObjectKey::SheetNames { sheet, .. } = target.key {
-                names.retain(|(_, n)| n.definition().scope == calc_doc_model::NameScope::Sheet(sheet));
+                names.retain(|(_, n)| {
+                    n.definition().scope == calc_doc_model::NameScope::Sheet(sheet)
+                });
             }
             f(meta, &names)
         })
@@ -408,7 +454,10 @@ impl WorkbookAutomation {
                         .find(|(shown, node)| {
                             calc_value::defined_names_equal(shown, &wanted)
                                 || (sheet_scoped
-                                    && calc_value::defined_names_equal(&node.definition().name, &wanted))
+                                    && calc_value::defined_names_equal(
+                                        &node.definition().name,
+                                        &wanted,
+                                    ))
                         })
                         .map(|(_, n)| *n)
                 }
@@ -436,7 +485,9 @@ impl WorkbookAutomation {
         };
         let sheet_name = entry.name().text().to_string_lossy();
         let plain = !sheet_name.is_empty()
-            && sheet_name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+            && sheet_name
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
             && !sheet_name.starts_with(|c: char| c.is_ascii_digit());
         if plain {
             format!("{sheet_name}!{}", definition.name)
@@ -454,7 +505,10 @@ impl WorkbookAutomation {
         self.with_names(target, |meta, _| {
             no_args(call)?;
             if let ObjectKey::SheetNames { workbook, sheet } = target.key {
-                return Ok(AutoValue::Object(object("Worksheet", ObjectKey::Worksheet { workbook, sheet })));
+                return Ok(AutoValue::Object(object(
+                    "Worksheet",
+                    ObjectKey::Worksheet { workbook, sheet },
+                )));
             }
             Ok(AutoValue::Object(object(
                 "Workbook",
@@ -507,7 +561,10 @@ impl WorkbookAutomation {
             if let calc_doc_model::NameScope::Sheet(sheet) = definition.scope {
                 return Ok(AutoValue::Object(object(
                     "Worksheet",
-                    ObjectKey::Worksheet { workbook: meta.workbook, sheet },
+                    ObjectKey::Worksheet {
+                        workbook: meta.workbook,
+                        sheet,
+                    },
                 )));
             }
             Ok(AutoValue::Object(object(

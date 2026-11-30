@@ -254,12 +254,16 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
     if host.sheet_view_overrides.is_empty() && host.sheet_protection_saves.is_empty() {
         return policy.clone();
     }
-    let mut views = policy.views.as_deref().cloned().unwrap_or_else(|| calc_doc::SaveViews {
-        revision: host.revision().get(),
-        active_sheet: None,
-        sheets: BTreeMap::new(),
-        protections: BTreeMap::new(),
-    });
+    let mut views = policy
+        .views
+        .as_deref()
+        .cloned()
+        .unwrap_or_else(|| calc_doc::SaveViews {
+            revision: host.revision().get(),
+            active_sheet: None,
+            sheets: BTreeMap::new(),
+            protections: BTreeMap::new(),
+        });
     for (&sheet, o) in &host.sheet_view_overrides {
         if host.model.sheet_by_id(sheet).is_none() {
             continue;
@@ -291,8 +295,16 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
         }
     }
     for (&sheet, saved) in &host.sheet_protection_saves {
-        let Some(name) = host.model.sheet_by_id(sheet).map(|s| s.name().text().to_string_lossy()) else { continue };
-        views.protections.insert(sheet, saved.as_ref().map(|saved| saved.to_save(&name)));
+        let Some(name) = host
+            .model
+            .sheet_by_id(sheet)
+            .map(|s| s.name().text().to_string_lossy())
+        else {
+            continue;
+        };
+        views
+            .protections
+            .insert(sheet, saved.as_ref().map(|saved| saved.to_save(&name)));
     }
     SavePolicy {
         views: Some(Arc::new(views)),

@@ -35,13 +35,19 @@ impl HostState {
     }
 
     /// The statically linked single cells of this sheet's Form Controls.
-    pub fn form_control_links(&self, sheet: SheetId) -> impl Iterator<Item = (&FormControl, CellKey)> {
-        self.loaded.sheet(sheet).into_iter().flat_map(move |loaded| {
-            loaded.shapes().controls.iter().filter_map(move |control| {
-                let area = self.form_control_link_area(sheet, control)?;
-                (area.cell_count() == 1).then(|| (control, area.first()))
+    pub fn form_control_links(
+        &self,
+        sheet: SheetId,
+    ) -> impl Iterator<Item = (&FormControl, CellKey)> {
+        self.loaded
+            .sheet(sheet)
+            .into_iter()
+            .flat_map(move |loaded| {
+                loaded.shapes().controls.iter().filter_map(move |control| {
+                    let area = self.form_control_link_area(sheet, control)?;
+                    (area.cell_count() == 1).then(|| (control, area.first()))
+                })
             })
-        })
     }
 
     /// A sparkline group's colour against the workbook's theme (a theme colour with its tint as cells take it).
@@ -52,7 +58,9 @@ impl HostState {
     /// The sparkline groups of `sheet` with their sparklines' cells and values; a sparkline whose cell does not
     /// resolve is left out.
     pub fn sparklines(&self, sheet: SheetId) -> Vec<(SparklineGroup, Vec<SparklineView>)> {
-        let Ok(origin) = CellKey::new(sheet, 1, 1) else { return Vec::new() };
+        let Ok(origin) = CellKey::new(sheet, 1, 1) else {
+            return Vec::new();
+        };
         self.model
             .definitions()
             .sparklines(sheet)
@@ -63,30 +71,45 @@ impl HostState {
                     .iter()
                     .filter_map(|line| {
                         let cell_text = self.current_reference(&line.cell, sheet);
-                        let crate::ReferenceTarget::Area(area) = self.resolve_reference_text(origin, &cell_text) else {
+                        let crate::ReferenceTarget::Area(area) =
+                            self.resolve_reference_text(origin, &cell_text)
+                        else {
                             return None;
                         };
                         let cell = area.first();
                         // A data area is read cell by cell, so a blank cell is an empty point (a reference's
                         // evaluation gives it as 0); anything else is evaluated as a chart series is.
                         let data_text = self.current_reference(&line.data, sheet);
-                        if let crate::ReferenceTarget::Area(data) = self.resolve_reference_text(cell, &data_text)
+                        if let crate::ReferenceTarget::Area(data) =
+                            self.resolve_reference_text(cell, &data_text)
                             && data.cell_count() <= 10_000
                         {
                             let mut values = self.sparkline_numbers(data, group.hidden);
                             let mut dates = Vec::new();
                             if group.date_axis
                                 && let Some(text) = group.dates.as_deref()
-                                && let crate::ReferenceTarget::Area(range) = self.resolve_reference_text(cell, &self.current_reference(text, sheet))
+                                && let crate::ReferenceTarget::Area(range) = self
+                                    .resolve_reference_text(
+                                        cell,
+                                        &self.current_reference(text, sheet),
+                                    )
                                 && range.cell_count() <= 10_000
                             {
                                 dates = self.sparkline_numbers(range, group.hidden);
                                 dates.resize(values.len(), None);
                                 values.truncate(dates.len());
                             }
-                            return Some(SparklineView { cell, values, dates });
+                            return Some(SparklineView {
+                                cell,
+                                values,
+                                dates,
+                            });
                         }
-                        let data = ChartData { formula: Some(line.data.clone()), cache: Vec::new(), numeric: true };
+                        let data = ChartData {
+                            formula: Some(line.data.clone()),
+                            cache: Vec::new(),
+                            numeric: true,
+                        };
                         let (values, cached) = self.data_values(&data, cell);
                         let values = if cached {
                             Vec::new()
@@ -99,7 +122,11 @@ impl HostState {
                                 })
                                 .collect()
                         };
-                        Some(SparklineView { cell, values, dates: Vec::new() })
+                        Some(SparklineView {
+                            cell,
+                            values,
+                            dates: Vec::new(),
+                        })
                     })
                     .collect();
                 (group.clone(), views)
@@ -111,18 +138,31 @@ impl HostState {
 impl HostState {
     /// The numbers of `area` cell by cell in reading order (anything else an empty point), the cells of hidden rows
     /// and columns left out unless `hidden` (the group's `displayHidden`).
-    fn sparkline_numbers(&self, area: calc_doc_model::value::GridArea, hidden: bool) -> Vec<Option<f64>> {
+    fn sparkline_numbers(
+        &self,
+        area: calc_doc_model::value::GridArea,
+        hidden: bool,
+    ) -> Vec<Option<f64>> {
         let sheet = sheet_of(area);
         let layouts = self.model.definitions().axis_layouts();
         let shown = |axis, index| hidden || !layouts.get(sheet, axis, index).hidden();
         let (first, last) = (area.first(), area.last());
         (first.row()..=last.row())
             .filter(|&row| shown(calc_doc_model::Axis::Rows, row))
-            .flat_map(|row| (first.column()..=last.column()).filter(move |&c| shown(calc_doc_model::Axis::Columns, c)).map(move |column| (row, column)))
+            .flat_map(|row| {
+                (first.column()..=last.column())
+                    .filter(move |&c| shown(calc_doc_model::Axis::Columns, c))
+                    .map(move |column| (row, column))
+            })
             .filter_map(|(row, column)| CellKey::new(sheet, row, column).ok())
-            .map(|at| match crate::conditional::cell_value(self, at).as_ref().map(|v| v.core_ref()) {
-                Some(CoreRef::Number(n)) => Some(n),
-                _ => None,
+            .map(|at| {
+                match crate::conditional::cell_value(self, at)
+                    .as_ref()
+                    .map(|v| v.core_ref())
+                {
+                    Some(CoreRef::Number(n)) => Some(n),
+                    _ => None,
+                }
             })
             .collect()
     }
@@ -146,32 +186,58 @@ impl HostState {
     /// The sheet's form controls as the file states them, each with its linked cell's current value and its input
     /// range's texts (references rewritten through the session's inserts and deletes).
     pub fn form_controls(&self, sheet: SheetId) -> Vec<FormControlView> {
-        let Ok(origin) = CellKey::new(sheet, 1, 1) else { return Vec::new() };
-        let Some(loaded) = self.loaded.sheet(sheet) else { return Vec::new() };
+        let Ok(origin) = CellKey::new(sheet, 1, 1) else {
+            return Vec::new();
+        };
+        let Some(loaded) = self.loaded.sheet(sheet) else {
+            return Vec::new();
+        };
         loaded
             .shapes()
             .controls
             .iter()
             .map(|control| {
-                let link = self.form_control_link_area(sheet, control).map(GridArea::first);
+                let link = self
+                    .form_control_link_area(sheet, control)
+                    .map(GridArea::first);
                 let linked = link.and_then(|at| crate::conditional::cell_value(self, at));
                 let items = control
                     .range
                     .as_deref()
-                    .and_then(|text| match self.resolve_reference_text(origin, &self.current_reference(text, sheet)) {
-                        crate::ReferenceTarget::Area(area) if area.cell_count() <= 10_000 => Some(area),
-                        _ => None,
+                    .and_then(|text| {
+                        match self
+                            .resolve_reference_text(origin, &self.current_reference(text, sheet))
+                        {
+                            crate::ReferenceTarget::Area(area) if area.cell_count() <= 10_000 => {
+                                Some(area)
+                            }
+                            _ => None,
+                        }
                     })
                     .map(|area| {
                         let (first, last) = (area.first(), area.last());
                         (first.row()..=last.row())
-                            .flat_map(|row| (first.column()..=last.column()).map(move |column| (row, column)))
-                            .filter_map(|(row, column)| CellKey::new(sheet_of(area), row, column).ok())
-                            .map(|at| crate::conditional::cell_value(self, at).as_ref().map(crate::chart::text_of).unwrap_or_default())
+                            .flat_map(|row| {
+                                (first.column()..=last.column()).map(move |column| (row, column))
+                            })
+                            .filter_map(|(row, column)| {
+                                CellKey::new(sheet_of(area), row, column).ok()
+                            })
+                            .map(|at| {
+                                crate::conditional::cell_value(self, at)
+                                    .as_ref()
+                                    .map(crate::chart::text_of)
+                                    .unwrap_or_default()
+                            })
                             .collect()
                     })
                     .unwrap_or_default();
-                FormControlView { control: control.clone(), link, linked, items }
+                FormControlView {
+                    control: control.clone(),
+                    link,
+                    linked,
+                    items,
+                }
             })
             .collect()
     }
@@ -238,11 +304,19 @@ fn cell_of(host: &HostState, sheet: SheetId, line: &calc_doc_model::Sparkline) -
     }
 }
 
-pub(crate) fn prepare(host: &HostState, sheet: SheetId, revision: u64, change: SparklineChange) -> Result<Vec<crate::CellEdit>, String> {
+pub(crate) fn prepare(
+    host: &HostState,
+    sheet: SheetId,
+    revision: u64,
+    change: SparklineChange,
+) -> Result<Vec<crate::CellEdit>, String> {
     if revision != host.revision().get() {
         return Err(refusal("The workbook changed; read the sparklines again"));
     }
-    let source = host.loaded().sheet(sheet).ok_or_else(|| refusal("Save and reopen the new worksheet before adding sparklines"))?;
+    let source = host
+        .loaded()
+        .sheet(sheet)
+        .ok_or_else(|| refusal("Save and reopen the new worksheet before adding sparklines"))?;
     if source.protected() || source.is_macro_sheet() {
         return Err(refusal("Sparklines need an editable worksheet"));
     }
@@ -250,12 +324,18 @@ pub(crate) fn prepare(host: &HostState, sheet: SheetId, revision: u64, change: S
         return Err(refusal("Save as XLSX and reopen before editing sparklines"));
     }
     if !host.axis_edits.is_empty() {
-        return Err(refusal("Save and reopen before editing sparklines after row or column insertion or deletion"));
+        return Err(refusal(
+            "Save and reopen before editing sparklines after row or column insertion or deletion",
+        ));
     }
     let mut groups = host.model.definitions().sparklines(sheet).to_vec();
     let find = |groups: &[SparklineGroup], cell: CellKey| -> Option<(usize, usize)> {
         groups.iter().enumerate().find_map(|(g, group)| {
-            group.sparklines.iter().position(|line| cell_of(host, sheet, line) == Some(cell)).map(|l| (g, l))
+            group
+                .sparklines
+                .iter()
+                .position(|line| cell_of(host, sheet, line) == Some(cell))
+                .map(|l| (g, l))
         })
     };
     let kind_of = |kind: Option<String>| -> Result<Option<String>, String> {
@@ -271,7 +351,9 @@ pub(crate) fn prepare(host: &HostState, sheet: SheetId, revision: u64, change: S
                 return Err(refusal("Put the sparkline on this sheet"));
             }
             if data.row_count() > 1 && data.column_count() > 1 {
-                return Err(refusal("A sparkline in one cell takes one row or one column of data"));
+                return Err(refusal(
+                    "A sparkline in one cell takes one row or one column of data",
+                ));
             }
             if find(&groups, cell).is_some() {
                 return Err(refusal("The cell already holds a sparkline"));
@@ -284,7 +366,11 @@ pub(crate) fn prepare(host: &HostState, sheet: SheetId, revision: u64, change: S
                 .text()
                 .to_string_lossy()
                 .replace('\'', "''");
-            let range = if data.first() == data.last() { a1(data.first()) } else { format!("{}:{}", a1(data.first()), a1(data.last())) };
+            let range = if data.first() == data.last() {
+                a1(data.first())
+            } else {
+                format!("{}:{}", a1(data.first()), a1(data.last()))
+            };
             let colour = |theme: &str, tint: Option<&str>| calc_doc_model::StyleColor {
                 theme: Some(theme.into()),
                 tint: tint.map(str::to_owned),
@@ -300,24 +386,35 @@ pub(crate) fn prepare(host: &HostState, sheet: SheetId, revision: u64, change: S
                 colours: vec![
                     ("colorSeries".into(), colour("4", darker)),
                     ("colorNegative".into(), colour("5", None)),
-                    ("colorAxis".into(), calc_doc_model::StyleColor { rgb: Some("FF000000".into()), ..Default::default() }),
+                    (
+                        "colorAxis".into(),
+                        calc_doc_model::StyleColor {
+                            rgb: Some("FF000000".into()),
+                            ..Default::default()
+                        },
+                    ),
                     ("colorMarkers".into(), colour("4", darker)),
                     ("colorFirst".into(), colour("4", lighter)),
                     ("colorLast".into(), colour("4", lighter)),
                     ("colorHigh".into(), colour("4", None)),
                     ("colorLow".into(), colour("4", None)),
                 ],
-                sparklines: vec![calc_doc_model::Sparkline { data: crate::chart::excel_reference(&format!("'{name}'!{range}")), cell: a1(cell) }],
+                sparklines: vec![calc_doc_model::Sparkline {
+                    data: crate::chart::excel_reference(&format!("'{name}'!{range}")),
+                    cell: a1(cell),
+                }],
                 ..Default::default()
             };
             groups.push(group);
         }
         SparklineChange::Kind { cell, kind } => {
-            let (g, _) = find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            let (g, _) =
+                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             groups[g].kind = kind_of(kind)?;
         }
         SparklineChange::Show { cell, point, on } => {
-            let (g, _) = find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            let (g, _) =
+                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             let group = &mut groups[g];
             let flag = match point.as_str() {
                 "markers" => &mut group.markers,
@@ -326,12 +423,17 @@ pub(crate) fn prepare(host: &HostState, sheet: SheetId, revision: u64, change: S
                 "first" => &mut group.first,
                 "last" => &mut group.last,
                 "negative" => &mut group.negative,
-                _ => return Err(refusal("Show markers, high, low, first, last or negative points")),
+                _ => {
+                    return Err(refusal(
+                        "Show markers, high, low, first, last or negative points",
+                    ));
+                }
             };
             *flag = on;
         }
         SparklineChange::Delete { cell } => {
-            let (g, l) = find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            let (g, l) =
+                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             groups[g].sparklines.remove(l);
             if groups[g].sparklines.is_empty() {
                 groups.remove(g);

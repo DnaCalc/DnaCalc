@@ -4,10 +4,10 @@
 //! automatic breaks are calibrated against the Excel PB1 answers (`crates/calc-host/src/printing/pb1.rs`).
 
 use crate::HostState;
-use crate::value::{CellKey, GridArea};
-use calc_value::SheetId;
 use crate::printing::{Geometry, PageBreak as ModelBreak, PageSettings, PrintPlan, paginate};
+use crate::value::{CellKey, GridArea};
 use calc_skin::grid::Area;
+use calc_value::SheetId;
 
 /// The geometry pagination reads: sizes, the default font's rates and the merges.
 pub fn print_geometry(host: &HostState, sheet: SheetId) -> Geometry {
@@ -21,20 +21,40 @@ pub fn print_geometry(host: &HostState, sheet: SheetId) -> Geometry {
         print.default_row_height = geometry.default_row_height;
         print.default_column_width = geometry.default_column_width;
         print.base_column_width = geometry.base_column_width;
-        print.columns = geometry.columns.iter().map(|span| (span.first, span.last, span.width, span.hidden)).collect();
-        print.rows = geometry.rows.iter().map(|(&row, format)| (row, format.height, format.hidden)).collect();
+        print.columns = geometry
+            .columns
+            .iter()
+            .map(|span| (span.first, span.last, span.width, span.hidden))
+            .collect();
+        print.rows = geometry
+            .rows
+            .iter()
+            .map(|(&row, format)| (row, format.height, format.hidden))
+            .collect();
     }
-    print.default_row_height.get_or_insert(host.default_font_row_points());
+    print
+        .default_row_height
+        .get_or_insert(host.default_font_row_points());
     print
 }
 
 /// The sheet's stored page setup as the pagination reads it.
 pub fn page_settings(host: &HostState, sheet: SheetId) -> PageSettings {
     let setup = host.model().definitions().page_setup(sheet);
-    let brk = |b: crate::PageBreak| ModelBreak { id: b.id, min: b.min, max: b.max, manual: b.manual, pivot: b.pivot };
+    let brk = |b: crate::PageBreak| ModelBreak {
+        id: b.id,
+        min: b.min,
+        max: b.max,
+        manual: b.manual,
+        pivot: b.pivot,
+    };
     PageSettings {
         sections: setup.sections,
-        headers: setup.headers.into_iter().map(|(k, v)| (k, v.to_string_lossy())).collect(),
+        headers: setup
+            .headers
+            .into_iter()
+            .map(|(k, v)| (k, v.to_string_lossy()))
+            .collect(),
         row_breaks: setup.row_breaks.into_iter().map(brk).collect(),
         column_breaks: setup.column_breaks.into_iter().map(brk).collect(),
     }
@@ -57,7 +77,10 @@ pub fn print_areas(
         bottom = bottom.max(a.last().row());
         right = right.max(a.last().column());
     }
-    for r in crate::format_regions(host, GridArea::full_sheet(sheet))?.into_iter().filter(|r| r.format != 0) {
+    for r in crate::format_regions(host, GridArea::full_sheet(sheet))?
+        .into_iter()
+        .filter(|r| r.format != 0)
+    {
         bottom = bottom.max(r.area.last().row());
         right = right.max(r.area.last().column());
     }
@@ -68,7 +91,10 @@ pub fn print_areas(
     if bottom == 0 || right == 0 {
         return Ok(Vec::new());
     }
-    let area = GridArea::new(CellKey::new(sheet, 1, 1).unwrap(), CellKey::new(sheet, bottom, right).unwrap());
+    let area = GridArea::new(
+        CellKey::new(sheet, 1, 1).unwrap(),
+        CellKey::new(sheet, bottom, right).unwrap(),
+    );
     Ok(area.into_iter().collect())
 }
 
@@ -87,7 +113,9 @@ pub fn print_titles(
             } else if first.row() == 1 && last.row() == 1048576 && cols.is_none() {
                 cols = Some((first.column(), last.column()));
             } else {
-                return Err("Print titles need one whole-row and one whole-column band (dc-971p.57)".into());
+                return Err(
+                    "Print titles need one whole-row and one whole-column band (dc-971p.57)".into(),
+                );
             }
         }
     }
@@ -106,7 +134,13 @@ pub fn print_plan(
     let titles = crate::print_name(host, sheet, "_xlnm.Print_Titles").unwrap_or_default();
     let (rows, cols) = print_titles(host, sheet, &titles)?;
     let areas = print_areas(host, sheet, &area, geometry, extent)?;
-    paginate(&settings, geometry, &areas.into_iter().map(Area::of).collect::<Vec<_>>(), rows, cols)
+    paginate(
+        &settings,
+        geometry,
+        &areas.into_iter().map(Area::of).collect::<Vec<_>>(),
+        rows,
+        cols,
+    )
 }
 
 /// `PageSetup.Pages.Count`: the pages of the sheet's pagination (Excel PB1 `pages` lines).

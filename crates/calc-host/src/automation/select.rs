@@ -11,15 +11,38 @@ const OWNER: &str = "dc-oxh8w.49";
 impl WorkbookAutomation {
     pub(super) fn register_select(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Select", InvokeKind::Method, Self::range_select);
-        handlers.on("Range", "Activate", InvokeKind::Method, Self::range_activate);
-        handlers.on("Worksheet", "Select", InvokeKind::Method, Self::worksheet_select);
-        handlers.on("Worksheet", "Activate", InvokeKind::Method, Self::worksheet_activate);
+        handlers.on(
+            "Range",
+            "Activate",
+            InvokeKind::Method,
+            Self::range_activate,
+        );
+        handlers.on(
+            "Worksheet",
+            "Select",
+            InvokeKind::Method,
+            Self::worksheet_select,
+        );
+        handlers.on(
+            "Worksheet",
+            "Activate",
+            InvokeKind::Method,
+            Self::worksheet_activate,
+        );
         handlers.on("Application", "Goto", InvokeKind::Method, Self::app_goto);
         handlers.on("Range", "Range", InvokeKind::Get, Self::range_range);
-        handlers.on("Worksheet", "Rows", InvokeKind::Get, |m, t, c| m.sheet_axis(t, c, RangeAxis::Rows));
-        handlers.on("Worksheet", "Columns", InvokeKind::Get, |m, t, c| m.sheet_axis(t, c, RangeAxis::Columns));
-        handlers.on("Application", "Rows", InvokeKind::Get, |m, t, c| m.sheet_axis(t, c, RangeAxis::Rows));
-        handlers.on("Application", "Columns", InvokeKind::Get, |m, t, c| m.sheet_axis(t, c, RangeAxis::Columns));
+        handlers.on("Worksheet", "Rows", InvokeKind::Get, |m, t, c| {
+            m.sheet_axis(t, c, RangeAxis::Rows)
+        });
+        handlers.on("Worksheet", "Columns", InvokeKind::Get, |m, t, c| {
+            m.sheet_axis(t, c, RangeAxis::Columns)
+        });
+        handlers.on("Application", "Rows", InvokeKind::Get, |m, t, c| {
+            m.sheet_axis(t, c, RangeAxis::Rows)
+        });
+        handlers.on("Application", "Columns", InvokeKind::Get, |m, t, c| {
+            m.sheet_axis(t, c, RangeAxis::Columns)
+        });
     }
 
     /// `Worksheet.Rows`/`Columns`, and `Application.Rows`/`Columns` on the active sheet: every row or column.
@@ -40,10 +63,16 @@ impl WorkbookAutomation {
                         .or_else(|| meta.active.map(|at| at.sheet())),
                     _ => meta.active.map(|at| at.sheet()),
                 }
-                .ok_or_else(|| AutoError::not_modelled("_Application.Rows without an active worksheet", OWNER))?,
+                .ok_or_else(|| {
+                    AutoError::not_modelled("_Application.Rows without an active worksheet", OWNER)
+                })?,
             };
             sheet_name(meta, sheet)?;
-            self.acquire(access, &ReferenceLike::area(GridArea::full_sheet(sheet)), axis)
+            self.acquire(
+                access,
+                &ReferenceLike::area(GridArea::full_sheet(sheet)),
+                axis,
+            )
         })
     }
 
@@ -62,8 +91,14 @@ impl WorkbookAutomation {
             .or_else(|| session.host().sheets().first().map(|s| s.id()))
     }
 
-    fn select_intent(session: &mut HostSession, selection: Selection, class: &str, member: &str) -> Result<(), AutoError> {
-        let receipt = session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(selection));
+    fn select_intent(
+        session: &mut HostSession,
+        selection: Selection,
+        class: &str,
+        member: &str,
+    ) -> Result<(), AutoError> {
+        let receipt =
+            session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(selection));
         match receipt.error {
             None => Ok(()),
             Some(IntentError::UnknownSheet(_)) => Err(Self::failed(class, member)),
@@ -94,13 +129,19 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             let meta = self.metadata()?;
             let address = AutoValue::text(address);
-            let range = self.range_argument(&mut Access::Session(session, false), &meta, &address, None)?;
+            let range =
+                self.range_argument(&mut Access::Session(session, false), &meta, &address, None)?;
             let areas = range.areas();
             let sheet = areas.first().ok_or_else(geometry::type_mismatch)?.sheet();
             if !Self::visible_sheet(session, sheet) {
                 return Err(Self::failed("DnaCalc.View", "Select"));
             }
-            Self::select_intent(session, Self::range_selection(areas), "DnaCalc.View", "Select")?;
+            Self::select_intent(
+                session,
+                Self::range_selection(areas),
+                "DnaCalc.View",
+                "Select",
+            )?;
             self.context_changed(session);
             Ok(AutoValue::Empty)
         })
@@ -108,7 +149,10 @@ impl WorkbookAutomation {
 
     fn held_of(target: &ObjectRef) -> Result<StoredReference, AutoError> {
         match &target.key {
-            ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. } => Ok(held.clone()),
+            ObjectKey::Range(held)
+            | ObjectKey::RangeView {
+                reference: held, ..
+            } => Ok(held.clone()),
             _ => Err(geometry::type_mismatch()),
         }
     }
@@ -122,7 +166,10 @@ impl WorkbookAutomation {
             self.validate(target, &meta)?;
             let range = self.resolve(&mut Access::Session(session, false), &held)?;
             let areas = range.areas();
-            let sheet = areas.first().map(|a| a.sheet()).ok_or_else(geometry::type_mismatch)?;
+            let sheet = areas
+                .first()
+                .map(|a| a.sheet())
+                .ok_or_else(geometry::type_mismatch)?;
             if Self::session_active_sheet(session) != Some(sheet) {
                 return Err(Self::failed("Range", "Select"));
             }
@@ -143,7 +190,10 @@ impl WorkbookAutomation {
             self.validate(target, &meta)?;
             let range = self.resolve(&mut Access::Session(session, false), &held)?;
             let [area] = range.areas() else {
-                return Err(AutoError::not_modelled("Range.Activate on a multi-area range", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Range.Activate on a multi-area range",
+                    OWNER,
+                ));
             };
             let cell = area.first();
             if Self::session_active_sheet(session) != Some(cell.sheet()) {
@@ -156,10 +206,16 @@ impl WorkbookAutomation {
                     && (a.first().column()..=a.last().column()).contains(&cell.column())
             });
             let selection = if inside {
-                Selection { active: Some(cell), areas: current.areas }
+                Selection {
+                    active: Some(cell),
+                    areas: current.areas,
+                }
             } else {
                 // ww20: a single cell outside replaces the selection; ww24: a multi-cell range outside is selected whole.
-                Selection { active: Some(cell), areas: vec![*area] }
+                Selection {
+                    active: Some(cell),
+                    areas: vec![*area],
+                }
             };
             Self::select_intent(session, selection, "Range", "Activate")?;
             self.context_changed(session);
@@ -168,7 +224,12 @@ impl WorkbookAutomation {
     }
 
     /// Makes `sheet` the active sheet with the selection it last held (A1 when it never held one).
-    fn activate_sheet(&self, target: &ObjectRef, class: &str, member: &str) -> Result<(), AutoError> {
+    fn activate_sheet(
+        &self,
+        target: &ObjectRef,
+        class: &str,
+        member: &str,
+    ) -> Result<(), AutoError> {
         let sheet = Self::worksheet_sheet(target)?;
         self.with_write(|session| {
             let meta = self.metadata()?;
@@ -195,7 +256,10 @@ impl WorkbookAutomation {
             _ if Self::session_active_sheet(session) == Some(sheet) => return Ok(()),
             _ => {
                 let a1 = CellKey::new(sheet, 1, 1).map_err(|_| Self::failed(class, member))?;
-                Selection { active: Some(a1), areas: vec![GridArea::cell(a1)] }
+                Selection {
+                    active: Some(a1),
+                    areas: vec![GridArea::cell(a1)],
+                }
             }
         };
         Self::select_intent(session, selection, class, member)?;
@@ -211,7 +275,10 @@ impl WorkbookAutomation {
         match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(true) => {}
             AutoValue::Bool(false) => {
-                return Err(AutoError::not_modelled("Worksheet.Select Replace:=False (sheet groups)", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Worksheet.Select Replace:=False (sheet groups)",
+                    OWNER,
+                ));
             }
             _ => return Err(geometry::type_mismatch()),
         }
@@ -238,9 +305,10 @@ impl WorkbookAutomation {
         }
         // A range of another open workbook goes to that workbook; text and the remembered range to the active one.
         let routed = match call.arg(0) {
-            AutoValue::Object(ObjectRef { key: ObjectKey::Range(reference) | ObjectKey::RangeView { reference, .. }, .. }) => {
-                self.range_book_call(reference, target, call)
-            }
+            AutoValue::Object(ObjectRef {
+                key: ObjectKey::Range(reference) | ObjectKey::RangeView { reference, .. },
+                ..
+            }) => self.range_book_call(reference, target, call),
             _ => self.active_book_call(target, call),
         };
         if let Some(routed) = routed {
@@ -250,14 +318,20 @@ impl WorkbookAutomation {
             AutoValue::Object(object) => {
                 let held = Self::held_of(object)?;
                 if !self.owns_range(&held) {
-                    return Err(AutoError::not_modelled("Application.Goto across workbooks", OWNER));
+                    return Err(AutoError::not_modelled(
+                        "Application.Goto across workbooks",
+                        OWNER,
+                    ));
                 }
                 Some(held)
             }
             // Excel: the destination is the last range Goto selected. Before any Goto, Excel's answer is
             // not recorded here (dc-oxh8w.49, RUN-ON-WINDOWS item 4): typed refusal.
             AutoValue::Missing | AutoValue::Empty if self.last_goto.borrow().is_none() => {
-                return Err(AutoError::not_modelled("Application.Goto without a Reference before any Goto", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Application.Goto without a Reference before any Goto",
+                    OWNER,
+                ));
             }
             AutoValue::Missing | AutoValue::Empty => None,
             AutoValue::Text(_) => None,
@@ -266,11 +340,18 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
-            let remembered = if held.is_none() && call.arg(0).as_text().is_none() { self.last_goto.borrow().clone() } else { None };
+            let remembered = if held.is_none() && call.arg(0).as_text().is_none() {
+                self.last_goto.borrow().clone()
+            } else {
+                None
+            };
             if let Some(held_goto) = remembered {
                 let range = self.resolve(&mut Access::Session(session, false), &held_goto)?;
                 let areas = range.areas();
-                let sheet = areas.first().map(|a| a.sheet()).ok_or_else(geometry::type_mismatch)?;
+                let sheet = areas
+                    .first()
+                    .map(|a| a.sheet())
+                    .ok_or_else(geometry::type_mismatch)?;
                 if !Self::visible_sheet(session, sheet) {
                     return Err(Self::failed("Application", "Goto"));
                 }
@@ -284,10 +365,14 @@ impl WorkbookAutomation {
                     // R1C1 text, relative to the active cell; anything else is read as A1 or a defined name.
                     let text = call.arg(0).as_text().unwrap_or_default();
                     let active = Self::session_active_sheet(session)
-                        .and_then(|sheet| session.selection().active.filter(|at| at.sheet() == sheet))
+                        .and_then(|sheet| {
+                            session.selection().active.filter(|at| at.sheet() == sheet)
+                        })
                         .or(meta.active);
                     let spelled = crate::c_api_commands::r1c1_text_to_a1(&text, || {
-                        active.map(|at| (at.row(), at.column())).ok_or_else(|| crate::c_api_commands::XlcError::Operand("active cell"))
+                        active
+                            .map(|at| (at.row(), at.column()))
+                            .ok_or_else(|| crate::c_api_commands::XlcError::Operand("active cell"))
                     })
                     .unwrap_or(text);
                     let mut access = Access::Session(session, false);
@@ -295,7 +380,10 @@ impl WorkbookAutomation {
                 }
             };
             let areas = range.areas();
-            let sheet = areas.first().map(|a| a.sheet()).ok_or_else(geometry::type_mismatch)?;
+            let sheet = areas
+                .first()
+                .map(|a| a.sheet())
+                .ok_or_else(geometry::type_mismatch)?;
             if !Self::visible_sheet(session, sheet) {
                 return Err(Self::failed("Application", "Goto"));
             }
@@ -317,7 +405,9 @@ fn plain_a1_area(text: &str) -> bool {
     let cell = |part: &str| {
         let part = part.strip_prefix('$').unwrap_or(part);
         let letters = part.chars().take_while(|c| c.is_ascii_alphabetic()).count();
-        let rest = part[letters..].strip_prefix('$').unwrap_or(&part[letters..]);
+        let rest = part[letters..]
+            .strip_prefix('$')
+            .unwrap_or(&part[letters..]);
         (1..=3).contains(&letters) && !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())
     };
     let mut parts = text.split(':');
@@ -333,18 +423,32 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         self.with_range(target, |access, meta, range, _| {
-            let origin = range.areas().first().ok_or_else(geometry::type_mismatch)?.first();
+            let origin = range
+                .areas()
+                .first()
+                .ok_or_else(geometry::type_mismatch)?
+                .first();
             let mut spans = Vec::new();
             for arg in call.args.iter().take(2) {
                 if matches!(arg, AutoValue::Missing) {
                     continue;
                 }
-                if matches!(arg, AutoValue::Empty | AutoValue::Null | AutoValue::Error(_) | AutoValue::Bool(_)) {
+                if matches!(
+                    arg,
+                    AutoValue::Empty | AutoValue::Null | AutoValue::Error(_) | AutoValue::Bool(_)
+                ) {
                     return Err(AutoError::excel(1004, ""));
                 }
                 let area = match arg {
-                    AutoValue::Text(_) if !plain_a1_area(&arg.as_text().unwrap_or_default().trim().replace(' ', "")) => {
-                        return Err(AutoError::not_modelled("Range.Range with a name, whole row or column or union", OWNER));
+                    AutoValue::Text(_)
+                        if !plain_a1_area(
+                            &arg.as_text().unwrap_or_default().trim().replace(' ', ""),
+                        ) =>
+                    {
+                        return Err(AutoError::not_modelled(
+                            "Range.Range with a name, whole row or column or union",
+                            OWNER,
+                        ));
                     }
                     _ => {
                         let found = self.range_argument(access, meta, arg, Some(origin.sheet()))?;
@@ -356,10 +460,18 @@ impl WorkbookAutomation {
                 };
                 let area = if matches!(arg, AutoValue::Text(_)) {
                     let (dr, dc) = (origin.row() - 1, origin.column() - 1);
-                    let first = CellKey::new(area.sheet(), area.first().row() + dr, area.first().column() + dc)
-                        .map_err(|_| AutoError::excel(1004, ""))?;
-                    let last = CellKey::new(area.sheet(), area.last().row() + dr, area.last().column() + dc)
-                        .map_err(|_| AutoError::excel(1004, ""))?;
+                    let first = CellKey::new(
+                        area.sheet(),
+                        area.first().row() + dr,
+                        area.first().column() + dc,
+                    )
+                    .map_err(|_| AutoError::excel(1004, ""))?;
+                    let last = CellKey::new(
+                        area.sheet(),
+                        area.last().row() + dr,
+                        area.last().column() + dc,
+                    )
+                    .map_err(|_| AutoError::excel(1004, ""))?;
                     GridArea::new(first, last).map_err(|_| AutoError::excel(1004, ""))?
                 } else {
                     area
@@ -370,8 +482,12 @@ impl WorkbookAutomation {
                 spans.push(area);
             }
             let first = spans.first().ok_or_else(geometry::bad_count)?;
-            let (mut top, mut left, mut bottom, mut right) =
-                (first.first().row(), first.first().column(), first.last().row(), first.last().column());
+            let (mut top, mut left, mut bottom, mut right) = (
+                first.first().row(),
+                first.first().column(),
+                first.last().row(),
+                first.last().column(),
+            );
             for a in &spans {
                 top = top.min(a.first().row());
                 left = left.min(a.first().column());

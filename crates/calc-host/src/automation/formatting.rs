@@ -5,11 +5,11 @@ use crate::{
     style_alignment,
 };
 
+mod borders;
+mod conditions;
 mod font;
 mod interior;
 mod merge;
-mod borders;
-mod conditions;
 pub(super) use conditions::is_condition_part;
 mod styles;
 
@@ -151,7 +151,9 @@ impl WorkbookAutomation {
 
     /// `Range.Locked`: True, False, or Null when the cells differ.
     fn locked(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.read_format(target, call, AutoValue::Bool, |host, style| Ok(super::protection::style_locked(host, style)))
+        self.read_format(target, call, AutoValue::Bool, |host, style| {
+            Ok(super::protection::style_locked(host, style))
+        })
     }
 
     fn put_locked(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -159,7 +161,10 @@ impl WorkbookAutomation {
             let AutoValue::Bool(locked) = call.arg(0) else {
                 return Err(AutoError::not_modelled("Range.Locked coercion", OWNER));
             };
-            Ok(FormatPatch { locked: Some(*locked), ..Default::default() })
+            Ok(FormatPatch {
+                locked: Some(*locked),
+                ..Default::default()
+            })
         })
     }
 

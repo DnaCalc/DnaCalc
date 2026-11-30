@@ -293,9 +293,7 @@ fn editable(host: &HostState, sheet: SheetId) -> Result<(), String> {
                 > 1
         })
     {
-        return Err(
-            "Editing shared review parts is unavailable (dc-971p); nothing changed".into(),
-        );
+        return Err("Editing shared review parts is unavailable (dc-971p); nothing changed".into());
     }
     Ok(())
 }

@@ -262,15 +262,33 @@ impl FillColor {
                 indexed: Some(i.to_string()),
                 ..Default::default()
             }),
-            Self::Indexed(_) => return Err("Choose one fill color from the workbook palette".into()),
+            Self::Indexed(_) => {
+                return Err("Choose one fill color from the workbook palette".into());
+            }
             Self::Automatic => None,
         })
     }
 }
 const PATTERNS: [&str; 19] = [
-    "none", "solid", "mediumGray", "darkGray", "lightGray", "darkHorizontal", "darkVertical", "darkDown", "darkUp",
-    "darkGrid", "darkTrellis", "lightHorizontal", "lightVertical", "lightDown", "lightUp", "lightGrid", "lightTrellis",
-    "gray125", "gray0625",
+    "none",
+    "solid",
+    "mediumGray",
+    "darkGray",
+    "lightGray",
+    "darkHorizontal",
+    "darkVertical",
+    "darkDown",
+    "darkUp",
+    "darkGrid",
+    "darkTrellis",
+    "lightHorizontal",
+    "lightVertical",
+    "lightDown",
+    "lightUp",
+    "lightGrid",
+    "lightTrellis",
+    "gray125",
+    "gray0625",
 ];
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 /// Replacement border style and color. Each `false` flag clears its edge.
@@ -376,10 +394,17 @@ impl FormatPatch {
             }
         }
         if let Some(e) = &self.edges {
-            for c in [&e.left, &e.right, &e.top, &e.bottom, &e.diagonal_up, &e.diagonal_down]
-                .into_iter()
-                .flatten()
-                .filter_map(|c| c.color.as_ref())
+            for c in [
+                &e.left,
+                &e.right,
+                &e.top,
+                &e.bottom,
+                &e.diagonal_up,
+                &e.diagonal_down,
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.color.as_ref())
             {
                 c.style()?;
             }
@@ -387,9 +412,10 @@ impl FormatPatch {
         for c in [&self.font_color, &self.fill].into_iter().flatten() {
             color(c)?;
         }
-        if self.font_color_indexed.is_some_and(|index| {
-            self.font_color.is_some() || !(8..=63).contains(&index)
-        }) {
+        if self
+            .font_color_indexed
+            .is_some_and(|index| self.font_color.is_some() || !(8..=63).contains(&index))
+        {
             return Err("Choose one font color from the workbook palette".into());
         }
         if let Some(b) = &self.borders {
@@ -456,39 +482,39 @@ fn defaults(table: &mut StyleTable) {
 /// The ID of number format `code` in `table`: Excel's built-in ID when the code is one, an existing custom one, or a
 /// new custom format appended after the highest ID.
 pub(crate) fn number_format_id(table: &mut StyleTable, code: &String) -> Result<u32, String> {
-        let id = (0..=163)
-            .find(|id| {
-                calc_doc_model::builtin_number_format(*id).is_some_and(|c| {
-                    c == code
-                        || c.eq_ignore_ascii_case("general") && code.eq_ignore_ascii_case("general")
-                })
+    let id = (0..=163)
+        .find(|id| {
+            calc_doc_model::builtin_number_format(*id).is_some_and(|c| {
+                c == code
+                    || c.eq_ignore_ascii_case("general") && code.eq_ignore_ascii_case("general")
             })
-            .or_else(|| {
-                table
-                    .number_formats
-                    .iter()
-                    .find(|n| &n.code == code)
-                    .map(|n| n.id)
+        })
+        .or_else(|| {
+            table
+                .number_formats
+                .iter()
+                .find(|n| &n.code == code)
+                .map(|n| n.id)
+        });
+    let id = match id {
+        Some(id) => id,
+        None => {
+            let id = table
+                .number_formats
+                .iter()
+                .map(|n| n.id)
+                .max()
+                .unwrap_or(163)
+                .max(163)
+                .checked_add(1)
+                .ok_or("No number format IDs remain")?;
+            table.number_formats.push(NumberFormat {
+                id,
+                code: code.clone(),
             });
-        let id = match id {
-            Some(id) => id,
-            None => {
-                let id = table
-                    .number_formats
-                    .iter()
-                    .map(|n| n.id)
-                    .max()
-                    .unwrap_or(163)
-                    .max(163)
-                    .checked_add(1)
-                    .ok_or("No number format IDs remain")?;
-                table.number_formats.push(NumberFormat {
-                    id,
-                    code: code.clone(),
-                });
-                id
-            }
-        };
+            id
+        }
+    };
     Ok(id)
 }
 
@@ -565,7 +591,11 @@ pub fn patched_style(
         xf.apply_alignment = true;
     }
     if let Some(locked) = patch.locked {
-        let mut protection = xf.protection.clone().or(parent.protection.clone()).unwrap_or_default();
+        let mut protection = xf
+            .protection
+            .clone()
+            .or(parent.protection.clone())
+            .unwrap_or_default();
         if protection.locked.unwrap_or(true) != locked {
             protection.locked = Some(locked);
             xf.protection = Some(protection);
@@ -573,7 +603,11 @@ pub fn patched_style(
         }
     }
     if let Some(hidden) = patch.hidden {
-        let mut protection = xf.protection.clone().or(parent.protection.clone()).unwrap_or_default();
+        let mut protection = xf
+            .protection
+            .clone()
+            .or(parent.protection.clone())
+            .unwrap_or_default();
         if protection.hidden.unwrap_or(false) != hidden {
             protection.hidden = Some(hidden);
             xf.protection = Some(protection);
@@ -616,7 +650,10 @@ pub fn patched_style(
     }
     if let Some(i) = &patch.interior {
         let source = xf.fill_id.or(parent.fill_id).unwrap_or(0);
-        let before = table.fills.get(source as usize).ok_or("The source fill is unavailable")?;
+        let before = table
+            .fills
+            .get(source as usize)
+            .ok_or("The source fill is unavailable")?;
         let fill = interior_fill(before, i)?;
         if &fill != before {
             let id = table.fills.len() as u32;
@@ -658,7 +695,11 @@ pub fn patched_style(
     }
     if let Some(e) = &patch.edges {
         let source = xf.border_id.or(parent.border_id).unwrap_or(0);
-        let mut border = table.borders.get(source as usize).ok_or("The source border is unavailable")?.clone();
+        let mut border = table
+            .borders
+            .get(source as usize)
+            .ok_or("The source border is unavailable")?
+            .clone();
         let before = border.clone();
         crate::format_edges::apply(&mut border, e)?;
         if border != before {
@@ -702,7 +743,10 @@ pub(crate) fn apply_font_patch(before: &Font, patch: &FormatPatch) -> Result<Fon
     if let Some(v) = patch.strike {
         font.strike = v;
     }
-    for (value, name) in [(patch.superscript, "superscript"), (patch.subscript, "subscript")] {
+    for (value, name) in [
+        (patch.superscript, "superscript"),
+        (patch.subscript, "subscript"),
+    ] {
         match value {
             Some(true) => font.vert_align = Some(name.into()),
             Some(false) if font.vert_align.as_deref() == Some(name) => font.vert_align = None,
@@ -770,10 +814,18 @@ pub fn border_for_style(styles: &StyleTable, style: u32) -> Result<Option<&Borde
         return Err(format!("Cell format {style} is unavailable"));
     }
     let border = format.and_then(|format| {
-        format.border_id.or_else(|| styles.cell_style_formats.get(format.xf_id? as usize)?.border_id)
+        format.border_id.or_else(|| {
+            styles
+                .cell_style_formats
+                .get(format.xf_id? as usize)?
+                .border_id
+        })
     });
     match border {
-        Some(id) => styles.borders.get(id as usize).map(Some)
+        Some(id) => styles
+            .borders
+            .get(id as usize)
+            .map(Some)
             .ok_or_else(|| format!("Border record {id} is unavailable")),
         None => Ok(styles.borders.first()),
     }
@@ -815,7 +867,10 @@ fn prepare_cell_borders(
         diagonal_up: diagonal.clone(),
         diagonal_down: diagonal,
     };
-    let patch = FormatPatch { edges: Some(edges), ..Default::default() };
+    let patch = FormatPatch {
+        edges: Some(edges),
+        ..Default::default()
+    };
     prepare_border_groups(host, area, vec![([area], patch)], edge)
 }
 
@@ -825,12 +880,22 @@ pub fn prepare_outline_border(host: &HostState, area: GridArea) -> Result<Vec<Ce
 }
 
 /// Prepare a thick perimeter while retaining the rectangle's inside edges.
-pub fn prepare_thick_outline_border(host: &HostState, area: GridArea) -> Result<Vec<CellEdit>, String> {
-    let edge = EdgeChange { weight: Some(crate::EdgeWeight::Thick), ..default_border() };
+pub fn prepare_thick_outline_border(
+    host: &HostState,
+    area: GridArea,
+) -> Result<Vec<CellEdit>, String> {
+    let edge = EdgeChange {
+        weight: Some(crate::EdgeWeight::Thick),
+        ..default_border()
+    };
     prepare_outline(host, area, &edge)
 }
 
-fn prepare_outline(host: &HostState, area: GridArea, edge: &EdgeChange) -> Result<Vec<CellEdit>, String> {
+fn prepare_outline(
+    host: &HostState,
+    area: GridArea,
+    edge: &EdgeChange,
+) -> Result<Vec<CellEdit>, String> {
     let first = area.first();
     let last = area.last();
     let rows = edge_bands(first.row(), last.row());
@@ -850,7 +915,13 @@ fn prepare_outline(host: &HostState, area: GridArea, edge: &EdgeChange) -> Resul
             }
             // The bands split the selection into disjoint corners and sides.
             let part = crate::format_edges::span(area, (top, bottom), (left, right));
-            groups.push(([part], FormatPatch { edges: Some(edges), ..Default::default() }));
+            groups.push((
+                [part],
+                FormatPatch {
+                    edges: Some(edges),
+                    ..Default::default()
+                },
+            ));
         }
     }
     prepare_border_groups(host, area, groups, edge)
@@ -866,7 +937,12 @@ pub fn prepare_side_border(
     let groups: Vec<_> = side_edges(area, side)
         .map(|(strip, side)| border_format_group(strip, side, &edge))
         .collect();
-    prepare_groups(host, groups.iter().map(|(areas, patch)| (areas.as_slice(), patch)))
+    prepare_groups(
+        host,
+        groups
+            .iter()
+            .map(|(areas, patch)| (areas.as_slice(), patch)),
+    )
 }
 
 /// Prepare a bottom line and optional thin top line, including each shared edge.
@@ -876,11 +952,14 @@ pub fn prepare_horizontal_borders(
     top: bool,
     bottom: calc_skin::BorderStroke,
 ) -> Result<Vec<CellEdit>, String> {
-    use calc_skin::BorderStroke;
     use crate::{EdgeLine, EdgeWeight};
+    use calc_skin::BorderStroke;
     let bottom_edge = match bottom {
         BorderStroke::Thin => default_border(),
-        BorderStroke::Thick => EdgeChange { weight: Some(EdgeWeight::Thick), ..default_border() },
+        BorderStroke::Thick => EdgeChange {
+            weight: Some(EdgeWeight::Thick),
+            ..default_border()
+        },
         BorderStroke::Double => EdgeChange {
             line: Some(EdgeLine::Double),
             weight: Some(EdgeWeight::Thick),
@@ -888,7 +967,8 @@ pub fn prepare_horizontal_borders(
         },
     };
     let (bottom_band, below) = strips(area, BorderSide::Bottom);
-    let mut groups: Vec<_> = below.into_iter()
+    let mut groups: Vec<_> = below
+        .into_iter()
         .map(|(band, side)| border_format_group(band, side, &bottom_edge))
         .collect();
     let mut edges = side_patch(BorderSide::Bottom, bottom_edge);
@@ -904,15 +984,28 @@ pub fn prepare_horizontal_borders(
             groups.push(border_format_group(band, side, &edge));
         }
     }
-    groups.push(([bottom_band], FormatPatch { edges: Some(edges), ..Default::default() }));
-    prepare_groups(host, groups.iter().map(|(areas, patch)| (areas.as_slice(), patch)))
+    groups.push((
+        [bottom_band],
+        FormatPatch {
+            edges: Some(edges),
+            ..Default::default()
+        },
+    ));
+    prepare_groups(
+        host,
+        groups
+            .iter()
+            .map(|(areas, patch)| (areas.as_slice(), patch)),
+    )
 }
 
 /// The areas holding the borders to change, including neighbouring cells with shared sides.
 pub fn border_affected_areas(area: GridArea, side: Option<BorderSide>) -> Vec<GridArea> {
     match side {
         Some(side) => side_edges(area, side).map(|(strip, _)| strip).collect(),
-        None => std::iter::once(area).chain(neighbour_edges(area).map(|(strip, _)| strip)).collect(),
+        None => std::iter::once(area)
+            .chain(neighbour_edges(area).map(|(strip, _)| strip))
+            .collect(),
     }
 }
 
@@ -922,11 +1015,20 @@ fn side_edges(area: GridArea, side: BorderSide) -> impl Iterator<Item = (GridAre
 }
 
 fn neighbour_edges(area: GridArea) -> impl Iterator<Item = (GridArea, BorderSide)> {
-    BorderSide::ALL.into_iter().filter_map(move |side| strips(area, side).1)
+    BorderSide::ALL
+        .into_iter()
+        .filter_map(move |side| strips(area, side).1)
 }
 
-fn border_format_group(area: GridArea, side: BorderSide, edge: &EdgeChange) -> ([GridArea; 1], FormatPatch) {
-    let patch = FormatPatch { edges: Some(side_patch(side, edge.clone())), ..Default::default() };
+fn border_format_group(
+    area: GridArea,
+    side: BorderSide,
+    edge: &EdgeChange,
+) -> ([GridArea; 1], FormatPatch) {
+    let patch = FormatPatch {
+        edges: Some(side_patch(side, edge.clone())),
+        ..Default::default()
+    };
     ([area], patch)
 }
 
@@ -936,8 +1038,14 @@ fn prepare_border_groups(
     mut groups: Vec<([GridArea; 1], FormatPatch)>,
     edge: &EdgeChange,
 ) -> Result<Vec<CellEdit>, String> {
-    groups.extend(neighbour_edges(area).map(|(strip, side)| border_format_group(strip, side, edge)));
-    prepare_groups(host, groups.iter().map(|(areas, patch)| (areas.as_slice(), patch)))
+    groups
+        .extend(neighbour_edges(area).map(|(strip, side)| border_format_group(strip, side, edge)));
+    prepare_groups(
+        host,
+        groups
+            .iter()
+            .map(|(areas, patch)| (areas.as_slice(), patch)),
+    )
 }
 
 /// The Border tab's eight borders for one area as a whole. `None` leaves a border as it is.
@@ -986,20 +1094,43 @@ pub fn prepare_format_cells(
         let columns = edge_bands(first.column(), last.column());
         for (top, bottom) in edge_bands(first.row(), last.row()) {
             for &(left, right) in &columns {
-                let pick = |outside: bool, edge: &Option<EdgeChange>, inside: &Option<EdgeChange>| {
-                    if outside { edge.clone() } else { inside.clone() }
-                };
+                let pick =
+                    |outside: bool, edge: &Option<EdgeChange>, inside: &Option<EdgeChange>| {
+                        if outside {
+                            edge.clone()
+                        } else {
+                            inside.clone()
+                        }
+                    };
                 let edges = crate::EdgesPatch {
                     top: pick(top == first.row(), &borders.top, &borders.inside_horizontal),
-                    bottom: pick(bottom == last.row(), &borders.bottom, &borders.inside_horizontal),
-                    left: pick(left == first.column(), &borders.left, &borders.inside_vertical),
-                    right: pick(right == last.column(), &borders.right, &borders.inside_vertical),
+                    bottom: pick(
+                        bottom == last.row(),
+                        &borders.bottom,
+                        &borders.inside_horizontal,
+                    ),
+                    left: pick(
+                        left == first.column(),
+                        &borders.left,
+                        &borders.inside_vertical,
+                    ),
+                    right: pick(
+                        right == last.column(),
+                        &borders.right,
+                        &borders.inside_vertical,
+                    ),
                     diagonal_up: borders.diagonal_up.clone(),
                     diagonal_down: borders.diagonal_down.clone(),
                 };
                 let part = crate::format_edges::span(area, (top, bottom), (left, right));
                 let edges = (edges != crate::EdgesPatch::default()).then_some(edges);
-                groups.push(([part], FormatPatch { edges, ..patch.clone() }));
+                groups.push((
+                    [part],
+                    FormatPatch {
+                        edges,
+                        ..patch.clone()
+                    },
+                ));
             }
         }
         for side in BorderSide::ALL {
@@ -1014,7 +1145,12 @@ pub fn prepare_format_cells(
             }
         }
     }
-    prepare_groups(host, groups.iter().map(|(areas, patch)| (areas.as_slice(), patch)))
+    prepare_groups(
+        host,
+        groups
+            .iter()
+            .map(|(areas, patch)| (areas.as_slice(), patch)),
+    )
 }
 
 fn edge_bands(first: u32, last: u32) -> Vec<(u32, u32)> {
@@ -1048,7 +1184,11 @@ fn prepare_groups<'a>(
         if areas.is_empty() {
             return Err("Select cells to format".into());
         }
-        for sheet in areas.iter().map(|area| area.sheet()).collect::<BTreeSet<_>>() {
+        for sheet in areas
+            .iter()
+            .map(|area| area.sheet())
+            .collect::<BTreeSet<_>>()
+        {
             crate::can_edit(host, CellKey::new(sheet, 1, 1).unwrap())?;
         }
         if patch != &empty {

@@ -25,8 +25,16 @@ impl HostState {
     /// Whether Excel content protection currently applies to this worksheet.
     pub fn sheet_contents_protected(&self, sheet: calc_value::SheetId) -> bool {
         self.sheet_protection_saves.get(&sheet).map_or_else(
-            || self.loaded().sheet(sheet).is_some_and(|sheet| sheet.protected()),
-            |protection| protection.as_ref().is_some_and(|protection| protection.contents),
+            || {
+                self.loaded()
+                    .sheet(sheet)
+                    .is_some_and(|sheet| sheet.protected())
+            },
+            |protection| {
+                protection
+                    .as_ref()
+                    .is_some_and(|protection| protection.contents)
+            },
         )
     }
 

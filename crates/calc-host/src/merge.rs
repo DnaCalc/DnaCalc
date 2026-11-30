@@ -48,7 +48,12 @@ pub(crate) fn prepare_merge(
     let sheet = one_sheet(host, areas)?;
     let mut rects = Vec::new();
     for a in areas {
-        let (t, l, b, r) = (a.first().row(), a.first().column(), a.last().row(), a.last().column());
+        let (t, l, b, r) = (
+            a.first().row(),
+            a.first().column(),
+            a.last().row(),
+            a.last().column(),
+        );
         if across {
             rects.extend((t..=b).map(|row| area(sheet, row, l, row, r)));
         } else {
@@ -91,12 +96,21 @@ pub(crate) fn prepare_merge(
     }
     let mut edits = Vec::new();
     for rect in &rects {
-        let (t, l, b, r) = (rect.first().row(), rect.first().column(), rect.last().row(), rect.last().column());
+        let (t, l, b, r) = (
+            rect.first().row(),
+            rect.first().column(),
+            rect.last().row(),
+            rect.last().column(),
+        );
         if r > l {
-            edits.push(CellEdit::Clear { area: area(sheet, t, l + 1, t, r) });
+            edits.push(CellEdit::Clear {
+                area: area(sheet, t, l + 1, t, r),
+            });
         }
         if b > t {
-            edits.push(CellEdit::Clear { area: area(sheet, t + 1, l, b, r) });
+            edits.push(CellEdit::Clear {
+                area: area(sheet, t + 1, l, b, r),
+            });
         }
     }
     merges.extend(rects);
@@ -105,7 +119,10 @@ pub(crate) fn prepare_merge(
 }
 
 /// Unmerge every merged area that meets an area.
-pub(crate) fn prepare_unmerge(host: &HostState, areas: &[GridArea]) -> Result<Vec<CellEdit>, String> {
+pub(crate) fn prepare_unmerge(
+    host: &HostState,
+    areas: &[GridArea],
+) -> Result<Vec<CellEdit>, String> {
     let sheet = one_sheet(host, areas)?;
     let mut merges = host.merged_areas(sheet);
     let before = merges.len();

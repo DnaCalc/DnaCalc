@@ -30,7 +30,10 @@ pub trait BookRunner {
     fn close(&self) -> Result<bool, AutoError>;
     /// `Workbook.Close(SaveChanges:=True, Filename)`: saves to `destination` and closes.
     fn close_saving(&self, _destination: &str) -> Result<bool, AutoError> {
-        Err(AutoError::not_modelled("Workbook.Close with SaveChanges True (saving the closed workbook)", "dc-oxh8w.75"))
+        Err(AutoError::not_modelled(
+            "Workbook.Close with SaveChanges True (saving the closed workbook)",
+            "dc-oxh8w.75",
+        ))
     }
     /// `Worksheet.Copy` into a new workbook: this workbook, made from a copy of another, keeps only
     /// the named sheets.
@@ -115,8 +118,14 @@ pub(super) fn next_identity() -> u64 {
 /// Whether `name` ends in a workbook file extension: a saved book does, while an unsaved one from a template
 /// (`my.report1`) may carry a dot without one.
 fn has_file_extension(name: &str) -> bool {
-    const EXTENSIONS: [&str; 10] = ["xlsx", "xlsm", "xlsb", "xls", "xltx", "xltm", "xlt", "xlam", "xla", "csv"];
-    name.rsplit_once('.').is_some_and(|(_, ext)| EXTENSIONS.iter().any(|known| ext.eq_ignore_ascii_case(known)))
+    const EXTENSIONS: [&str; 10] = [
+        "xlsx", "xlsm", "xlsb", "xls", "xltx", "xltm", "xlt", "xlam", "xla", "csv",
+    ];
+    name.rsplit_once('.').is_some_and(|(_, ext)| {
+        EXTENSIONS
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+    })
 }
 
 thread_local! {
@@ -178,14 +187,20 @@ impl WorkbookAutomation {
     pub fn register_owned(self: &Rc<Self>, runner: Rc<dyn BookRunner>, activate: bool) {
         self.register_with(Some(runner), activate, true);
     }
-    fn register_with(self: &Rc<Self>, runner: Option<Rc<dyn BookRunner>>, activate: bool, owned: bool) {
+    fn register_with(
+        self: &Rc<Self>,
+        runner: Option<Rc<dyn BookRunner>>,
+        activate: bool,
+        owned: bool,
+    ) {
         let Ok(meta) = self.metadata() else { return };
         BOOKS.with(|books| {
             let mut books = books.borrow_mut();
             books.entries.retain(|e| e.automation.strong_count() > 0);
-            let existing = books.entries.iter_mut().find(|e| {
-                e.automation.upgrade().is_some_and(|a| Rc::ptr_eq(&a, self))
-            });
+            let existing = books
+                .entries
+                .iter_mut()
+                .find(|e| e.automation.upgrade().is_some_and(|a| Rc::ptr_eq(&a, self)));
             match existing {
                 Some(entry) => {
                     if runner.is_some() {
@@ -215,14 +230,31 @@ impl WorkbookAutomation {
     pub(super) fn open_books(&self) -> Result<Vec<Listed>, AutoError> {
         let meta = self.metadata()?;
         let mut listed: Vec<Listed> = BOOKS.with(|books| {
-            books.borrow().entries.iter().filter_map(|e| {
-                let automation = e.automation.upgrade()?;
-                let book = automation.metadata().ok()?;
-                Some(Listed { id: book.workbook, automation: Some(automation.clone()), owned: e.owned, full_name: book.full_name.clone(), runner: e.runner.clone() })
-            }).collect()
+            books
+                .borrow()
+                .entries
+                .iter()
+                .filter_map(|e| {
+                    let automation = e.automation.upgrade()?;
+                    let book = automation.metadata().ok()?;
+                    Some(Listed {
+                        id: book.workbook,
+                        automation: Some(automation.clone()),
+                        owned: e.owned,
+                        full_name: book.full_name.clone(),
+                        runner: e.runner.clone(),
+                    })
+                })
+                .collect()
         });
         if !listed.iter().any(|b| b.id == meta.workbook) {
-            listed.push(Listed { id: meta.workbook, automation: None, owned: false, full_name: meta.full_name.clone(), runner: None });
+            listed.push(Listed {
+                id: meta.workbook,
+                automation: None,
+                owned: false,
+                full_name: meta.full_name.clone(),
+                runner: None,
+            });
         }
         Ok(listed)
     }
@@ -247,19 +279,44 @@ impl WorkbookAutomation {
     /// The runners of the other open workbooks, in `Workbooks` order.
     pub fn other_runners(&self) -> Result<Vec<Rc<dyn BookRunner>>, AutoError> {
         let own = self.metadata()?.workbook;
-        Ok(self.open_books()?.into_iter().filter(|b| b.id != own).filter_map(|b| b.runner).collect())
+        Ok(self
+            .open_books()?
+            .into_iter()
+            .filter(|b| b.id != own)
+            .filter_map(|b| b.runner)
+            .collect())
     }
     pub(super) fn register_books(handlers: &mut Handlers<Self>) {
-        handlers.on("Application", "ActiveWorkbook", InvokeKind::Get, Self::active_workbook);
+        handlers.on(
+            "Application",
+            "ActiveWorkbook",
+            InvokeKind::Get,
+            Self::active_workbook,
+        );
         handlers.on("Workbooks", "Count", InvokeKind::Get, Self::books_count);
         handlers.on("Workbooks", "Item", InvokeKind::Get, Self::books_item);
         handlers.on("Workbooks", "_Default", InvokeKind::Get, Self::books_item);
         handlers.on("Workbooks", "Add", InvokeKind::Method, Self::books_add);
         handlers.on("Workbooks", "Open", InvokeKind::Method, Self::books_open);
-        handlers.on("Workbook", "Activate", InvokeKind::Method, Self::workbook_activate);
-        handlers.on("Workbook", "ReadOnly", InvokeKind::Get, Self::workbook_read_only);
+        handlers.on(
+            "Workbook",
+            "Activate",
+            InvokeKind::Method,
+            Self::workbook_activate,
+        );
+        handlers.on(
+            "Workbook",
+            "ReadOnly",
+            InvokeKind::Get,
+            Self::workbook_read_only,
+        );
         handlers.on("Workbooks", "Close", InvokeKind::Method, Self::books_close);
-        handlers.on("Workbook", "Close", InvokeKind::Method, Self::workbook_close_own);
+        handlers.on(
+            "Workbook",
+            "Close",
+            InvokeKind::Method,
+            Self::workbook_close_own,
+        );
     }
     fn book_object(id: u64) -> AutoValue {
         AutoValue::Object(object("Workbook", ObjectKey::Workbook(id)))
@@ -317,7 +374,12 @@ impl WorkbookAutomation {
     pub(super) fn factory(&self) -> Result<Rc<dyn BookFactory>, AutoError> {
         BOOKS
             .with(|books| books.borrow().factory.clone())
-            .ok_or_else(|| AutoError::not_modelled("Workbooks.Add and Workbooks.Open without a workbook factory", "dc-oxh8w.75"))
+            .ok_or_else(|| {
+                AutoError::not_modelled(
+                    "Workbooks.Add and Workbooks.Open without a workbook factory",
+                    "dc-oxh8w.75",
+                )
+            })
     }
     fn books_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
@@ -329,13 +391,23 @@ impl WorkbookAutomation {
             let factory = self.factory()?;
             let id = match call.arg(0) {
                 AutoValue::Missing => with_opener_events(events, || factory.add())?,
-                AutoValue::Text(path) => with_opener_events(events, || factory.add_from(&path.to_string_lossy()))?,
+                AutoValue::Text(path) => {
+                    with_opener_events(events, || factory.add_from(&path.to_string_lossy()))?
+                }
                 other => match template_kind(other) {
                     Some(-4167) => factory.add()?,
                     Some(-4109 | 3 | 4) => {
-                        return Err(AutoError::not_modelled("Workbooks.Add of a chart or macro-sheet workbook", "dc-oxh8w.75"));
+                        return Err(AutoError::not_modelled(
+                            "Workbooks.Add of a chart or macro-sheet workbook",
+                            "dc-oxh8w.75",
+                        ));
                     }
-                    _ => return Err(AutoError::excel(1004, "Workbooks.Add: Template must be a file name or an XlWBATemplate")),
+                    _ => {
+                        return Err(AutoError::excel(
+                            1004,
+                            "Workbooks.Add: Template must be a file name or an XlWBATemplate",
+                        ));
+                    }
                 },
             };
             Ok(Self::book_object(id))
@@ -348,7 +420,10 @@ impl WorkbookAutomation {
                 return Err(geometry::bad_count());
             }
             let AutoValue::Text(path) = call.arg(0) else {
-                return Err(AutoError::excel(1004, "Workbooks.Open: the file name must be text"));
+                return Err(AutoError::excel(
+                    1004,
+                    "Workbooks.Open: the file name must be text",
+                ));
             };
             let (read_only, password) = open_options(call)?;
             let factory = self.factory()?;
@@ -370,14 +445,19 @@ impl WorkbookAutomation {
     /// `Workbook.Close` of the workbook the call comes from: it is the one running, so it stays open.
     fn workbook_close_own(&self, target: &ObjectRef, _call: &Call<'_>) -> Reply {
         self.with_target(target, |_, _| {
-            Err(AutoError::not_modelled("Workbook.Close of the workbook whose macro is running", "dc-oxh8w.75"))
+            Err(AutoError::not_modelled(
+                "Workbook.Close of the workbook whose macro is running",
+                "dc-oxh8w.75",
+            ))
         })
     }
     /// `Workbook.ReadOnly`: whether the workbook was opened read-only.
     fn workbook_read_only(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            Ok(AutoValue::Bool(BOOKS.with(|books| books.borrow().read_only.contains(&meta.workbook))))
+            Ok(AutoValue::Bool(BOOKS.with(|books| {
+                books.borrow().read_only.contains(&meta.workbook)
+            })))
         })
     }
     pub(super) fn workbook_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -407,7 +487,10 @@ impl WorkbookAutomation {
             return Some(runner.invoke(target, call));
         }
         Some(Err(AutoError::not_modelled(
-            format!("{} of another open workbook without a session", call.label()),
+            format!(
+                "{} of another open workbook without a session",
+                call.label()
+            ),
             "dc-oxh8w.75",
         )))
     }
@@ -441,7 +524,11 @@ impl WorkbookAutomation {
         books
             .iter()
             .filter(|b| b.id != own)
-            .find(|b| b.automation.as_ref().is_some_and(|a| a.ranges.borrow().contains_key(reference)))
+            .find(|b| {
+                b.automation
+                    .as_ref()
+                    .is_some_and(|a| a.ranges.borrow().contains_key(reference))
+            })
             .map(|b| b.id)
     }
     /// The other open workbook that owns `target`'s object, if it is not this one's.
@@ -473,9 +560,17 @@ impl WorkbookAutomation {
     }
     /// `released` of an object another open workbook holds goes to that workbook.
     pub(super) fn foreign_release(&self, target: &ObjectRef) -> bool {
-        let Ok(books) = self.open_books() else { return false };
-        let Some(id) = self.foreign_owner(target, &books) else { return false };
-        match books.iter().find(|b| b.id == id).and_then(|b| b.automation.as_ref()) {
+        let Ok(books) = self.open_books() else {
+            return false;
+        };
+        let Some(id) = self.foreign_owner(target, &books) else {
+            return false;
+        };
+        match books
+            .iter()
+            .find(|b| b.id == id)
+            .and_then(|b| b.automation.as_ref())
+        {
             Some(holder) => {
                 holder.released(target);
                 true
@@ -501,10 +596,16 @@ impl WorkbookAutomation {
         }
         // A workbook with no session to route to still answers who it is.
         let identity = matches!(target.key, ObjectKey::Workbook(_))
-            && matches!(call.member.name.as_str(), "Name" | "FullName" | "Path" | "Activate");
+            && matches!(
+                call.member.name.as_str(),
+                "Name" | "FullName" | "Path" | "Activate"
+            );
         if !identity {
             return Some(Err(AutoError::not_modelled(
-                format!("{} of another open workbook without a session", call.label()),
+                format!(
+                    "{} of another open workbook without a session",
+                    call.label()
+                ),
                 "dc-oxh8w.75",
             )));
         }
@@ -529,17 +630,28 @@ impl WorkbookAutomation {
         let flag = |index: usize| match call.arg(index) {
             AutoValue::Missing => Ok(None),
             AutoValue::Bool(b) => Ok(Some(*b)),
-            _ => Err(AutoError::excel(1004, "Workbook.Close: SaveChanges and RouteWorkbook must be Boolean")),
+            _ => Err(AutoError::excel(
+                1004,
+                "Workbook.Close: SaveChanges and RouteWorkbook must be Boolean",
+            )),
         };
         let save = flag(0)?;
         let filename = match call.arg(1) {
             AutoValue::Missing | AutoValue::Empty => None,
             AutoValue::Text(t) => Some(t.to_string_lossy()),
-            _ => return Err(AutoError::excel(1004, "Workbook.Close: Filename must be text")),
+            _ => {
+                return Err(AutoError::excel(
+                    1004,
+                    "Workbook.Close: Filename must be text",
+                ));
+            }
         };
         flag(2)?;
         let runner = book.runner.as_ref().filter(|_| book.owned).ok_or_else(|| {
-            AutoError::not_modelled("Workbook.Close of a workbook the host opened", "dc-oxh8w.75")
+            AutoError::not_modelled(
+                "Workbook.Close of a workbook the host opened",
+                "dc-oxh8w.75",
+            )
         })?;
         let closed = if save == Some(true) {
             let read_only = BOOKS.with(|books| books.borrow().read_only.contains(&book.id));
@@ -560,7 +672,8 @@ impl WorkbookAutomation {
                             "dc-oxh8w.75",
                         ));
                     }
-                    if book_path(&book.full_name).is_empty() && !has_file_extension(&book.full_name) {
+                    if book_path(&book.full_name).is_empty() && !has_file_extension(&book.full_name)
+                    {
                         return Err(AutoError::not_modelled(
                             "Workbook.Close SaveChanges True on an unsaved workbook (Save As dialog)",
                             "dc-oxh8w.75",
@@ -584,7 +697,11 @@ impl WorkbookAutomation {
     pub(super) fn unregister(id: u64) {
         BOOKS.with(|books| {
             let mut books = books.borrow_mut();
-            books.entries.retain(|e| e.automation.upgrade().is_some_and(|a| a.workbook_identity().is_ok_and(|w| w != id)));
+            books.entries.retain(|e| {
+                e.automation
+                    .upgrade()
+                    .is_some_and(|a| a.workbook_identity().is_ok_and(|w| w != id))
+            });
             books.history.retain(|h| *h != id);
             books.read_only.retain(|r| *r != id);
             if books.active == id {
@@ -598,7 +715,9 @@ impl WorkbookAutomation {
             no_args(call)?;
             let books = self.open_books()?;
             let own = self.metadata()?.workbook;
-            if books.iter().any(|b| b.id == own || !b.owned || b.automation.as_ref().is_some_and(|a| a.is_lent())) {
+            if books.iter().any(|b| {
+                b.id == own || !b.owned || b.automation.as_ref().is_some_and(|a| a.is_lent())
+            }) {
                 return Err(AutoError::not_modelled(
                     "Workbooks.Close including the workbook whose macro is running",
                     "dc-oxh8w.75",
@@ -637,7 +756,12 @@ fn template_kind(value: &AutoValue) -> Option<i32> {
 /// to a text file, a link prompt, a read-only recommendation or the recent-file list change nothing
 /// for a workbook opened here; ReadOnly is kept (`Workbook.ReadOnly`); the others are refused (dc-oxh8w.75).
 fn open_options(call: &Call<'_>) -> Result<(bool, Option<String>), AutoError> {
-    let wrong = |name: &str| AutoError::excel(1004, format!("Workbooks.Open: the {name} argument has the wrong type"));
+    let wrong = |name: &str| {
+        AutoError::excel(
+            1004,
+            format!("Workbooks.Open: the {name} argument has the wrong type"),
+        )
+    };
     let boolean = |index: usize, name: &str| match call.arg(index) {
         AutoValue::Missing | AutoValue::Empty => Ok(None),
         AutoValue::Bool(b) => Ok(Some(*b)),
@@ -655,13 +779,19 @@ fn open_options(call: &Call<'_>) -> Result<(bool, Option<String>), AutoError> {
     if let Some(links) = number(1, "UpdateLinks")?
         && !(0..=3).contains(&links)
     {
-        return Err(AutoError::excel(1004, "Workbooks.Open: UpdateLinks must be between 0 and 3"));
+        return Err(AutoError::excel(
+            1004,
+            "Workbooks.Open: UpdateLinks must be between 0 and 3",
+        ));
     }
     let read_only = boolean(2, "ReadOnly")? == Some(true);
     number(3, "Format")?;
     let password = text(4, "Password")?.filter(|p| !p.is_empty());
     if text(5, "WriteResPassword")?.is_some_and(|p| !p.is_empty()) {
-        return Err(AutoError::not_modelled("Workbooks.Open WriteResPassword", "dc-oxh8w.75"));
+        return Err(AutoError::not_modelled(
+            "Workbooks.Open WriteResPassword",
+            "dc-oxh8w.75",
+        ));
     }
     boolean(6, "IgnoreReadOnlyRecommended")?;
     number(7, "Origin")?;
@@ -672,7 +802,10 @@ fn open_options(call: &Call<'_>) -> Result<(bool, Option<String>), AutoError> {
     boolean(12, "AddToMru")?;
     boolean(13, "Local")?;
     if number(14, "CorruptLoad")?.is_some_and(|n| n != 0) {
-        return Err(AutoError::not_modelled("Workbooks.Open CorruptLoad other than xlNormalLoad", "dc-oxh8w.75"));
+        return Err(AutoError::not_modelled(
+            "Workbooks.Open CorruptLoad other than xlNormalLoad",
+            "dc-oxh8w.75",
+        ));
     }
     Ok((read_only, password))
 }

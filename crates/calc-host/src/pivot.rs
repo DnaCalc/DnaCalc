@@ -39,13 +39,18 @@ pub(crate) struct RefreshTime {
 }
 
 fn observe_refresh(host: &HostState, snapshot: &Arc<PivotSnapshot>) {
-    let Some(unix_ms) = host.observation_clock.and_then(|clock| clock()) else { return };
+    let Some(unix_ms) = host.observation_clock.and_then(|clock| clock()) else {
+        return;
+    };
     let mut times = host.pivot_refresh_times.borrow_mut();
     times.retain(|time| time.snapshot.strong_count() != 0);
     if times.len() == 100 {
         times.pop_front();
     }
-    times.push_back(RefreshTime { snapshot: Arc::downgrade(snapshot), unix_ms });
+    times.push_back(RefreshTime {
+        snapshot: Arc::downgrade(snapshot),
+        unix_ms,
+    });
 }
 
 /// Compare the saved cache to current workbook values without refreshing or publishing it.
@@ -55,16 +60,28 @@ pub fn inspect_cache(
     mut admit: impl FnMut(u64) -> bool,
 ) -> Result<PivotCacheInspection, String> {
     let pivots = host.model().definitions().pivots();
-    let table = pivots.tables().find(|table| table.area.contains(at))
+    let table = pivots
+        .tables()
+        .find(|table| table.area.contains(at))
         .ok_or_else(|| fail("Select a cell inside the PivotTable"))?;
-    let cache = pivots.caches.caches.get(&table.cache_id)
+    let cache = pivots
+        .caches
+        .caches
+        .get(&table.cache_id)
         .ok_or_else(|| fail("The PivotTable has no cache"))?;
-    let saved_refresh = cache.attributes.get("refreshedDateIso")
-        .or_else(|| cache.attributes.get("refreshedDate")).cloned();
+    let saved_refresh = cache
+        .attributes
+        .get("refreshedDateIso")
+        .or_else(|| cache.attributes.get("refreshedDate"))
+        .cloned();
     let observed_refresh_unix_ms = cache.snapshot.as_ref().and_then(|snapshot| {
         let snapshot = Arc::downgrade(snapshot);
-        host.pivot_refresh_times.borrow().iter().rev()
-            .find(|time| time.snapshot.ptr_eq(&snapshot)).map(|time| time.unix_ms)
+        host.pivot_refresh_times
+            .borrow()
+            .iter()
+            .rev()
+            .find(|time| time.snapshot.ptr_eq(&snapshot))
+            .map(|time| time.unix_ms)
     });
     let source = source_area(host, cache, table.area.first());
     let comparison = match &source {
@@ -76,7 +93,12 @@ pub fn inspect_cache(
         Err(reason) => (None, Some(reason)),
     };
     Ok(PivotCacheInspection {
-        name: table.name.clone(), source: source.ok(), saved_refresh, observed_refresh_unix_ms, source_matches, unavailable,
+        name: table.name.clone(),
+        source: source.ok(),
+        saved_refresh,
+        observed_refresh_unix_ms,
+        source_matches,
+        unavailable,
     })
 }
 
@@ -96,11 +118,18 @@ fn compare_cache(
         if !admit((limit as u64).saturating_mul(cache.fields.len() as u64)) {
             return Err(fail("The saved pivot records exceed the inspection budget"));
         }
-        imported = host.loaded().pivot_records(cache.id, limit).map_err(|issue| fail(issue.detail))?;
+        imported = host
+            .loaded()
+            .pivot_records(cache.id, limit)
+            .map_err(|issue| fail(issue.detail))?;
         if imported.truncated && imported.records.len() > expected {
             return Ok(false);
         }
-        if imported.truncated || imported.declared_count.is_some_and(|n| n != imported.records.len() as u64) {
+        if imported.truncated
+            || imported
+                .declared_count
+                .is_some_and(|n| n != imported.records.len() as u64)
+        {
             return Err(fail("The saved pivot records are incomplete"));
         }
         imported.records.as_slice()
@@ -120,10 +149,17 @@ fn compare_cache(
     };
     charge(admit)?;
     let headers = source_names(host, area)?;
-    if headers.iter().zip(&cache.fields).any(|(name, field)| !text_equal(name, &field.name)) {
+    if headers
+        .iter()
+        .zip(&cache.fields)
+        .any(|(name, field)| !text_equal(name, &field.name))
+    {
         return Ok(false);
     }
-    for (record, row) in records.iter().zip(area.first().row() + 1..=area.last().row()) {
+    for (record, row) in records
+        .iter()
+        .zip(area.first().row() + 1..=area.last().row())
+    {
         charge(admit)?;
         for (field, value) in read_row(host, area, row)?.iter().enumerate() {
             if cache_record_key(cache, record, field)? != key(&item(value)?)? {
@@ -134,11 +170,20 @@ fn compare_cache(
     Ok(true)
 }
 
-fn cache_record_key(cache: &PivotCache, record: &[PivotItem], field: usize) -> Result<(u8, String), String> {
-    let item = record.get(field).ok_or_else(|| fail("A cache record is missing a source field"))?;
+fn cache_record_key(
+    cache: &PivotCache,
+    record: &[PivotItem],
+    field: usize,
+) -> Result<(u8, String), String> {
+    let item = record
+        .get(field)
+        .ok_or_else(|| fail("A cache record is missing a source field"))?;
     match item {
         PivotItem::Index(index) => {
-            let item = cache.fields.get(field).and_then(|field| field.items.get(*index as usize))
+            let item = cache
+                .fields
+                .get(field)
+                .and_then(|field| field.items.get(*index as usize))
                 .ok_or_else(|| fail("A cache record refers to an unavailable shared item"))?;
             key(item)
         }
@@ -288,7 +333,11 @@ fn worksheet_field_count(cache: &PivotCache) -> Option<usize> {
             Some("0" | "false")
         )
     };
-    let count = cache.fields.iter().take_while(|field| source_field(field)).count();
+    let count = cache
+        .fields
+        .iter()
+        .take_while(|field| source_field(field))
+        .count();
     (!cache.fields[count..].iter().any(source_field)).then_some(count)
 }
 

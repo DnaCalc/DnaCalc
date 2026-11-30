@@ -29,7 +29,13 @@ pub(super) struct FindState {
 impl Default for FindState {
     fn default() -> Self {
         // Excel's initial settings: look in formulas, at part of the cell, by rows.
-        Self { look_in: XL_FORMULAS, look_at: XL_PART, order: XL_BY_ROWS, what: None, match_case: false }
+        Self {
+            look_in: XL_FORMULAS,
+            look_at: XL_PART,
+            order: XL_BY_ROWS,
+            what: None,
+            match_case: false,
+        }
     }
 }
 
@@ -40,17 +46,33 @@ fn error_1004() -> AutoError {
 impl WorkbookAutomation {
     pub(super) fn register_find(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Find", InvokeKind::Method, Self::range_find);
-        handlers.on("Range", "FindNext", InvokeKind::Method, Self::range_find_next);
-        handlers.on("Range", "FindPrevious", InvokeKind::Method, Self::range_find_previous);
+        handlers.on(
+            "Range",
+            "FindNext",
+            InvokeKind::Method,
+            Self::range_find_next,
+        );
+        handlers.on(
+            "Range",
+            "FindPrevious",
+            InvokeKind::Method,
+            Self::range_find_previous,
+        );
     }
 
     fn range_find(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 9 {
             return Err(geometry::bad_count());
         }
-        let given = |index: usize| !call.arg(index).is_missing() && !matches!(call.arg(index), AutoValue::Empty);
+        let given = |index: usize| {
+            !call.arg(index).is_missing() && !matches!(call.arg(index), AutoValue::Empty)
+        };
         let number = |index: usize, default: i64| -> Result<i64, AutoError> {
-            if given(index) { geometry::integer(call.arg(index)) } else { Ok(default) }
+            if given(index) {
+                geometry::integer(call.arg(index))
+            } else {
+                Ok(default)
+            }
         };
         let flag = |index: usize| -> Result<bool, AutoError> {
             match call.arg(index) {
@@ -72,7 +94,8 @@ impl WorkbookAutomation {
         if look_in != XL_FORMULAS && look_in != XL_VALUES {
             return Err(AutoError::not_modelled("Range.Find LookIn comments", OWNER));
         }
-        if look_at != XL_WHOLE && look_at != XL_PART || !matches!(order, XL_BY_ROWS | XL_BY_COLUMNS) {
+        if look_at != XL_WHOLE && look_at != XL_PART || !matches!(order, XL_BY_ROWS | XL_BY_COLUMNS)
+        {
             return Err(error_1004());
         }
         if direction != XL_NEXT && direction != XL_PREVIOUS {
@@ -84,7 +107,13 @@ impl WorkbookAutomation {
         if flag(8)? {
             return Err(AutoError::not_modelled("Range.Find SearchFormat", OWNER));
         }
-        let state = FindState { look_in, look_at, order, what: Some(what), match_case };
+        let state = FindState {
+            look_in,
+            look_at,
+            order,
+            what: Some(what),
+            match_case,
+        };
         *self.find.borrow_mut() = state.clone();
         self.find_from(target, call.arg(1), &state, direction == XL_PREVIOUS)
     }
@@ -107,23 +136,39 @@ impl WorkbookAutomation {
     }
 
     /// The first match visiting the range's cells from `after` (exclusive, wrapping), forwards or backwards.
-    fn find_from(&self, target: &ObjectRef, after: &AutoValue, state: &FindState, previous: bool) -> Reply {
+    fn find_from(
+        &self,
+        target: &ObjectRef,
+        after: &AutoValue,
+        state: &FindState,
+        previous: bool,
+    ) -> Reply {
         let what = state.what.clone().unwrap_or_default();
         let mut hit: Option<CellKey> = None;
         self.with_range(target, |access, _, range, _| {
             if range.area_count() != 1 {
-                return Err(AutoError::not_modelled("Range.Find over several areas", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Range.Find over several areas",
+                    OWNER,
+                ));
             }
             let area = range.areas()[0];
             // After: one cell of the searched range.
             let start = match after {
                 AutoValue::Missing | AutoValue::Empty => area.first(),
                 AutoValue::Object(ObjectRef {
-                    key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. },
+                    key:
+                        ObjectKey::Range(held)
+                        | ObjectKey::RangeView {
+                            reference: held, ..
+                        },
                     ..
                 }) => {
                     let Access::Session(session, _) = access else {
-                        return Err(AutoError::not_modelled("Range.Find inside a worksheet invocation", OWNER));
+                        return Err(AutoError::not_modelled(
+                            "Range.Find inside a worksheet invocation",
+                            OWNER,
+                        ));
                     };
                     let cell = self.resolve(&mut Access::Session(session, false), held)?;
                     let inside = cell.area_count() == 1
@@ -138,17 +183,28 @@ impl WorkbookAutomation {
                 _ => return Err(geometry::type_mismatch()),
             };
             let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled("Range.Find inside a worksheet invocation", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Range.Find inside a worksheet invocation",
+                    OWNER,
+                ));
             };
             let host = session.host();
             let key = |at: CellKey| {
-                if state.order == XL_BY_ROWS { (at.row(), at.column()) } else { (at.column(), at.row()) }
+                if state.order == XL_BY_ROWS {
+                    (at.row(), at.column())
+                } else {
+                    (at.column(), at.row())
+                }
             };
             // The occupied cells of the range, in search order.
             let mut cells: BTreeSet<(u32, u32)> = BTreeSet::new();
             let mut candidates: Vec<GridArea> = Vec::new();
             if state.look_in == XL_FORMULAS {
-                candidates.extend(host.input_cells(area.sheet()).into_iter().map(GridArea::cell));
+                candidates.extend(
+                    host.input_cells(area.sheet())
+                        .into_iter()
+                        .map(GridArea::cell),
+                );
             } else {
                 candidates.extend(host.occupied_areas(area.sheet()));
             }
@@ -177,18 +233,30 @@ impl WorkbookAutomation {
                     for column in first.column()..=last.column() {
                         count += 1;
                         if count > FIND_CELLS {
-                            return Err(AutoError::not_modelled("Range.Find materialization limit", OWNER));
+                            return Err(AutoError::not_modelled(
+                                "Range.Find materialization limit",
+                                OWNER,
+                            ));
                         }
-                        cells.insert(key(CellKey::new(area.sheet(), row, column).expect("cell in valid area")));
+                        cells
+                            .insert(key(CellKey::new(area.sheet(), row, column)
+                                .expect("cell in valid area")));
                     }
                 }
             }
             let to_cell = |(a, b): (u32, u32)| {
-                let (row, column) = if state.order == XL_BY_ROWS { (a, b) } else { (b, a) };
+                let (row, column) = if state.order == XL_BY_ROWS {
+                    (a, b)
+                } else {
+                    (b, a)
+                };
                 CellKey::new(area.sheet(), row, column).expect("cell in valid area")
             };
             let pivot = key(start);
-            let mut order: Vec<(u32, u32)> = cells.range((std::ops::Bound::Excluded(pivot), std::ops::Bound::Unbounded)).copied().collect();
+            let mut order: Vec<(u32, u32)> = cells
+                .range((std::ops::Bound::Excluded(pivot), std::ops::Bound::Unbounded))
+                .copied()
+                .collect();
             order.extend(cells.range(..=pivot).copied());
             if previous {
                 // Before the start cell, nearest first, then the rest of the range from its end, the start cell last.
@@ -198,7 +266,9 @@ impl WorkbookAutomation {
             }
             let projected = crate::project(
                 host,
-                &ProjectionRequest { cells: order.iter().map(|&k| to_cell(k)).collect() },
+                &ProjectionRequest {
+                    cells: order.iter().map(|&k| to_cell(k)).collect(),
+                },
             )
             .map_err(|e| AutoError::not_modelled(e.to_string(), OWNER))?;
             // Projection answers in the order asked; match each cell's text.
@@ -212,7 +282,13 @@ impl WorkbookAutomation {
                 if text.is_empty() {
                     continue;
                 }
-                if crate::search::matches(&text, &what, state.match_case, state.look_at == XL_WHOLE, true) {
+                if crate::search::matches(
+                    &text,
+                    &what,
+                    state.match_case,
+                    state.look_at == XL_WHOLE,
+                    true,
+                ) {
                     hit = Some(at);
                     break;
                 }
@@ -222,7 +298,11 @@ impl WorkbookAutomation {
         match hit {
             None => Ok(AutoValue::Empty),
             Some(at) => self.with_target(target, |access, _| {
-                self.acquire(access, &ReferenceLike::area(GridArea::cell(at)), RangeAxis::Cells)
+                self.acquire(
+                    access,
+                    &ReferenceLike::area(GridArea::cell(at)),
+                    RangeAxis::Cells,
+                )
             }),
         }
     }

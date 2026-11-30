@@ -3995,7 +3995,9 @@ fn dc_8wp_23__crossed_rows_use_layout_and_each_measure_source() {
             field
                 .attributes
                 .insert("outline".into(), u8::from(outline).to_string());
-            field.attributes.insert("sortType".into(), "ascending".into());
+            field
+                .attributes
+                .insert("sortType".into(), "ascending".into());
         }
         if custom {
             for (flag, kind) in [("sumSubtotal", "sum"), ("maxSubtotal", "max")] {
@@ -4180,11 +4182,15 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
             .retain(|name, _| !name.ends_with("Subtotal"));
         field.attributes.insert("compact".into(), "0".into());
         field.attributes.insert("outline".into(), "0".into());
-        field.attributes.insert("sortType".into(), "ascending".into());
+        field
+            .attributes
+            .insert("sortType".into(), "ascending".into());
     }
 
     let layout = calc_engine::pivot::layout(&table, &cache).unwrap();
-    let header_rows = layout.table.location["firstDataRow"].parse::<u32>().unwrap();
+    let header_rows = layout.table.location["firstDataRow"]
+        .parse::<u32>()
+        .unwrap();
     let first = layout.table.area.first();
     let last_col = layout.table.area.last().column();
     let default_subtotals: Vec<_> = layout
@@ -4200,7 +4206,11 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
                 CoreRef::Number(n) => n.to_bits(),
                 other => panic!("expected number on default subtotal row {row}: {other:?}"),
             };
-            (item.data_index, val, layout.number_formats.get(&key).copied())
+            (
+                item.data_index,
+                val,
+                layout.number_formats.get(&key).copied(),
+            )
         })
         .collect();
     assert_eq!(
@@ -4278,12 +4288,12 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
             );
         }
     }
-    let grand_count =
-        count_layout.cells[&CellKey::new(sheet, count_last.row() - 1, count_last.column()).unwrap()]
-            .core_ref();
-    let grand_count_nums =
-        count_layout.cells[&CellKey::new(sheet, count_last.row(), count_last.column()).unwrap()]
-            .core_ref();
+    let grand_count = count_layout.cells
+        [&CellKey::new(sheet, count_last.row() - 1, count_last.column()).unwrap()]
+        .core_ref();
+    let grand_count_nums = count_layout.cells
+        [&CellKey::new(sheet, count_last.row(), count_last.column()).unwrap()]
+        .core_ref();
     assert!(matches!(grand_count, CoreRef::Number(n) if n.to_bits() == 2.0f64.to_bits()));
     assert!(matches!(grand_count_nums, CoreRef::Number(n) if n.to_bits() == 1.0f64.to_bits()));
 
@@ -4299,12 +4309,12 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
     split_table.data_fields[1].name = Some("Count Units".into());
     let split_layout = calc_engine::pivot::layout(&split_table, &err_cache).unwrap();
     let split_last = split_layout.table.area.last();
-    let sum_grand =
-        split_layout.cells[&CellKey::new(sheet, split_last.row() - 1, split_last.column()).unwrap()]
-            .core_ref();
-    let count_grand =
-        split_layout.cells[&CellKey::new(sheet, split_last.row(), split_last.column()).unwrap()]
-            .core_ref();
+    let sum_grand = split_layout.cells
+        [&CellKey::new(sheet, split_last.row() - 1, split_last.column()).unwrap()]
+        .core_ref();
+    let count_grand = split_layout.cells
+        [&CellKey::new(sheet, split_last.row(), split_last.column()).unwrap()]
+        .core_ref();
     assert!(matches!(sum_grand, CoreRef::Error(_)));
     assert!(matches!(count_grand, CoreRef::Number(n) if n.to_bits() == 2.0f64.to_bits()));
 
@@ -4328,8 +4338,12 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
     }
     let split_custom_layout = calc_engine::pivot::layout(&split_custom, &err_cache).unwrap();
     let split_custom_last = split_custom_layout.table.area.last();
-    let split_custom_sum_grand = split_custom_layout.cells
-        [&CellKey::new(sheet, split_custom_last.row() - 1, split_custom_last.column()).unwrap()]
+    let split_custom_sum_grand = split_custom_layout.cells[&CellKey::new(
+        sheet,
+        split_custom_last.row() - 1,
+        split_custom_last.column(),
+    )
+    .unwrap()]
         .core_ref();
     let split_custom_count_grand = split_custom_layout.cells
         [&CellKey::new(sheet, split_custom_last.row(), split_custom_last.column()).unwrap()]
@@ -4534,7 +4548,9 @@ fn dc_8wp_24__pivot_refresh_matches_excel_product_order() {
         }
         println!(
             "{case}: {} matched, {} mismatched, {} refused",
-            matched - before.0, mismatched - before.1, refused - before.2
+            matched - before.0,
+            mismatched - before.1,
+            refused - before.2
         );
     }
     let total = matched + mismatched + refused;

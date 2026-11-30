@@ -1,9 +1,9 @@
 //! Sheet protection a macro sets (dc-oxh8w.68): `Worksheet.Protect`, `Unprotect` and the `Protect*` getters, and the
 //! refusal a macro meets when it writes a locked cell of a protected sheet. The state belongs to the Automation
 //! profile; the file's own `sheetProtection` (a sheet that loaded protected) counts as contents-protected too.
+use super::cells::{XL_SHIFT_DOWN, XL_SHIFT_UP};
 use super::*;
 use crate::HostState;
-use super::cells::{XL_SHIFT_DOWN, XL_SHIFT_UP};
 use crate::value::{MAX_COLUMNS, MAX_ROWS};
 
 const OWNER: &str = "dc-9b7zd";
@@ -41,7 +41,12 @@ impl ProtectionSave {
     /// writes), over a salt made from the sheet name and password (Excel's is random; any salt verifies).
     pub(crate) fn to_save(&self, sheet: &str) -> calc_doc::SheetProtectionSave {
         use sha2::{Digest, Sha512};
-        let mut file = calc_doc::FileProtection { objects: self.objects, scenarios: self.scenarios, allow: self.allow, ..Default::default() };
+        let mut file = calc_doc::FileProtection {
+            objects: self.objects,
+            scenarios: self.scenarios,
+            allow: self.allow,
+            ..Default::default()
+        };
         if let Some(password) = &self.password {
             let mut seed = Sha512::new();
             seed.update(b"dnacalc sheetProtection salt");
@@ -53,7 +58,10 @@ impl ProtectionSave {
             file.hash = base64_encode(&sha512_password_hash(&salt, password, file.spin_count));
             file.salt = base64_encode(&salt);
         }
-        calc_doc::SheetProtectionSave { contents: self.contents, file }
+        calc_doc::SheetProtectionSave {
+            contents: self.contents,
+            file,
+        }
     }
 }
 
@@ -80,11 +88,18 @@ impl SheetProtect {
         if let Some(password) = &self.password {
             return Ok(password == given);
         }
-        let Some(file) = &self.file_hash else { return Ok(given.is_empty()) };
+        let Some(file) = &self.file_hash else {
+            return Ok(given.is_empty());
+        };
         if file.algorithm != "SHA-512" || file.hash.is_empty() {
-            return Err(AutoError::not_modelled("Worksheet.Unprotect of a sheet with a legacy or unknown password hash", OWNER));
+            return Err(AutoError::not_modelled(
+                "Worksheet.Unprotect of a sheet with a legacy or unknown password hash",
+                OWNER,
+            ));
         }
-        let salt = base64_decode(&file.salt).ok_or_else(|| AutoError::not_modelled("a sheetProtection saltValue that is not base64", OWNER))?;
+        let salt = base64_decode(&file.salt).ok_or_else(|| {
+            AutoError::not_modelled("a sheetProtection saltValue that is not base64", OWNER)
+        })?;
         Ok(base64_encode(&sha512_password_hash(&salt, given, file.spin_count)) == file.hash)
     }
 }
@@ -114,7 +129,10 @@ const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 fn base64_encode(bytes: &[u8]) -> String {
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(BASE64[((n >> (18 - 6 * i)) & 63) as usize] as char);
@@ -167,13 +185,16 @@ fn style_protection_flag(
 ) -> Option<bool> {
     let styles = host.styles();
     let format = styles.cell_formats.get(style as usize);
-    format.and_then(|f| f.protection.as_ref()).and_then(flag).or_else(|| {
-        format
-            .and_then(|f| f.xf_id)
-            .and_then(|id| styles.cell_style_formats.get(id as usize))
-            .and_then(|f| f.protection.as_ref())
-            .and_then(flag)
-    })
+    format
+        .and_then(|f| f.protection.as_ref())
+        .and_then(flag)
+        .or_else(|| {
+            format
+                .and_then(|f| f.xf_id)
+                .and_then(|id| styles.cell_style_formats.get(id as usize))
+                .and_then(|f| f.protection.as_ref())
+                .and_then(flag)
+        })
 }
 
 fn protected_sheet() -> AutoError {
@@ -192,12 +213,42 @@ fn wrong_password() -> AutoError {
 
 impl WorkbookAutomation {
     pub(super) fn register_protection(handlers: &mut Handlers<Self>) {
-        handlers.on("Worksheet", "Protect", InvokeKind::Method, Self::worksheet_protect);
-        handlers.on("Worksheet", "Unprotect", InvokeKind::Method, Self::worksheet_unprotect);
-        handlers.on("Worksheet", "ProtectContents", InvokeKind::Get, Self::protect_contents);
-        handlers.on("Worksheet", "ProtectDrawingObjects", InvokeKind::Get, Self::protect_drawing_objects);
-        handlers.on("Worksheet", "ProtectScenarios", InvokeKind::Get, Self::protect_scenarios);
-        handlers.on("Worksheet", "ProtectionMode", InvokeKind::Get, Self::protection_mode);
+        handlers.on(
+            "Worksheet",
+            "Protect",
+            InvokeKind::Method,
+            Self::worksheet_protect,
+        );
+        handlers.on(
+            "Worksheet",
+            "Unprotect",
+            InvokeKind::Method,
+            Self::worksheet_unprotect,
+        );
+        handlers.on(
+            "Worksheet",
+            "ProtectContents",
+            InvokeKind::Get,
+            Self::protect_contents,
+        );
+        handlers.on(
+            "Worksheet",
+            "ProtectDrawingObjects",
+            InvokeKind::Get,
+            Self::protect_drawing_objects,
+        );
+        handlers.on(
+            "Worksheet",
+            "ProtectScenarios",
+            InvokeKind::Get,
+            Self::protect_scenarios,
+        );
+        handlers.on(
+            "Worksheet",
+            "ProtectionMode",
+            InvokeKind::Get,
+            Self::protection_mode,
+        );
     }
 
     /// The protection a sheet has now: what a macro set, else what the file holds (contents only).
@@ -209,7 +260,9 @@ impl WorkbookAutomation {
         let file = loaded.protection();
         Some(SheetProtect {
             password: None,
-            file_hash: file.filter(|f| !f.hash.is_empty() || !f.legacy_password.is_empty()).cloned(),
+            file_hash: file
+                .filter(|f| !f.hash.is_empty() || !f.legacy_password.is_empty())
+                .cloned(),
             drawing_objects: file.is_some_and(|f| f.objects),
             contents: true,
             scenarios: file.is_some_and(|f| f.scenarios),
@@ -220,16 +273,25 @@ impl WorkbookAutomation {
 
     /// A macro's write to `reference`: refused with 1004 when a cell it covers is locked on a sheet protected for contents
     /// (unless `UserInterfaceOnly` was set).
-    pub(super) fn guard_locked(&self, session: &HostSession, reference: &ReferenceLike) -> Result<(), AutoError> {
+    pub(super) fn guard_locked(
+        &self,
+        session: &HostSession,
+        reference: &ReferenceLike,
+    ) -> Result<(), AutoError> {
         let host = session.host();
         for area in reference.areas() {
-            let Some(held) = self.sheet_protection(host, area.sheet()) else { continue };
+            let Some(held) = self.sheet_protection(host, area.sheet()) else {
+                continue;
+            };
             if !held.contents || held.user_interface_only {
                 continue;
             }
             let samples = crate::format::format_samples(host, std::slice::from_ref(area))
                 .map_err(|reason| AutoError::not_modelled(reason, OWNER))?;
-            if samples.into_iter().any(|at| style_locked(host, host.cell_style(at))) {
+            if samples
+                .into_iter()
+                .any(|at| style_locked(host, host.cell_style(at)))
+            {
                 return Err(protected_sheet());
             }
         }
@@ -237,8 +299,13 @@ impl WorkbookAutomation {
     }
 
     /// A macro's write to one area: [`Self::guard_locked`] for a [`GridArea`].
-    pub(super) fn guard_area(&self, session: &HostSession, area: GridArea) -> Result<(), AutoError> {
-        let reference = ReferenceLike::from_areas(vec![area]).map_err(|_| geometry::type_mismatch())?;
+    pub(super) fn guard_area(
+        &self,
+        session: &HostSession,
+        area: GridArea,
+    ) -> Result<(), AutoError> {
+        let reference =
+            ReferenceLike::from_areas(vec![area]).map_err(|_| geometry::type_mismatch())?;
         self.guard_locked(session, &reference)
     }
 
@@ -253,44 +320,67 @@ impl WorkbookAutomation {
         } else {
             (source.row_count(), source.column_count())
         };
-        CellKey::new(to.sheet(), to.first().row() + height - 1, to.first().column() + width - 1)
-            .ok()
-            .and_then(|last| GridArea::new(to.first(), last).ok())
-            .unwrap_or(to)
+        CellKey::new(
+            to.sheet(),
+            to.first().row() + height - 1,
+            to.first().column() + width - 1,
+        )
+        .ok()
+        .and_then(|last| GridArea::new(to.first(), last).ok())
+        .unwrap_or(to)
     }
 
     /// The protection of `sheet` when it is protected for contents.
     fn contents_protection(&self, session: &HostSession, sheet: SheetId) -> Option<SheetProtect> {
-        self.sheet_protection(session.host(), sheet).filter(|held| held.contents)
+        self.sheet_protection(session.host(), sheet)
+            .filter(|held| held.contents)
     }
 
     /// Table features on a sheet protected for contents (ww22 protect/): `ListObjects.Add` is error 3000 and
     /// `ListObject.Delete` 1004, with `UserInterfaceOnly` too. `Unlist` is allowed.
-    pub(super) fn guard_table_features(&self, session: &HostSession, sheet: SheetId, number: i32) -> Result<(), AutoError> {
+    pub(super) fn guard_table_features(
+        &self,
+        session: &HostSession,
+        sheet: SheetId,
+        number: i32,
+    ) -> Result<(), AutoError> {
         match self.contents_protection(session, sheet) {
-            Some(_) => Err(AutoError::excel(number, "Table features aren't available because the sheet is protected.")),
+            Some(_) => Err(AutoError::excel(
+                number,
+                "Table features aren't available because the sheet is protected.",
+            )),
             None => Ok(()),
         }
     }
 
     /// `Worksheet.AutoFilterMode = False` on a sheet protected for contents: 1004 unless AllowFiltering (`UserInterfaceOnly`
     /// does not admit it).
-    pub(super) fn guard_filter_mode(&self, session: &HostSession, sheet: SheetId) -> Result<(), AutoError> {
+    pub(super) fn guard_filter_mode(
+        &self,
+        session: &HostSession,
+        sheet: SheetId,
+    ) -> Result<(), AutoError> {
         match self.contents_protection(session, sheet) {
-            Some(held) if !held.allow[Allow::Filtering as usize] => {
-                Err(AutoError::excel(1004, "Unable to set the AutoFilterMode property of the Worksheet class"))
-            }
+            Some(held) if !held.allow[Allow::Filtering as usize] => Err(AutoError::excel(
+                1004,
+                "Unable to set the AutoFilterMode property of the Worksheet class",
+            )),
             _ => Ok(()),
         }
     }
 
     /// `Worksheet.ShowAllData` on a sheet protected for contents: 1004 unless `UserInterfaceOnly` (the Allow* flags do not
     /// admit it).
-    pub(super) fn guard_show_all(&self, session: &HostSession, sheet: SheetId) -> Result<(), AutoError> {
+    pub(super) fn guard_show_all(
+        &self,
+        session: &HostSession,
+        sheet: SheetId,
+    ) -> Result<(), AutoError> {
         match self.contents_protection(session, sheet) {
-            Some(held) if !held.user_interface_only => {
-                Err(AutoError::excel(1004, "Unable to get the ShowAllData property of the Worksheet class"))
-            }
+            Some(held) if !held.user_interface_only => Err(AutoError::excel(
+                1004,
+                "Unable to get the ShowAllData property of the Worksheet class",
+            )),
             _ => Ok(()),
         }
     }
@@ -307,7 +397,9 @@ impl WorkbookAutomation {
         shift: Option<i64>,
     ) -> Result<(), AutoError> {
         let sheet = area.sheet();
-        let Some(held) = self.contents_protection(session, sheet) else { return Ok(()) };
+        let Some(held) = self.contents_protection(session, sheet) else {
+            return Ok(());
+        };
         if held.user_interface_only {
             return Ok(());
         }
@@ -323,9 +415,16 @@ impl WorkbookAutomation {
                 (false, false) => Allow::DeletingRows,
             };
             if !held.allow[flag as usize] {
-                return Err(AutoError::not_modelled(format!("Range.{verb} of whole rows or columns on a protected sheet"), ALLOW_OWNER));
+                return Err(AutoError::not_modelled(
+                    format!("Range.{verb} of whole rows or columns on a protected sheet"),
+                    ALLOW_OWNER,
+                ));
             }
-            return if insert { Ok(()) } else { self.guard_area(session, area) };
+            return if insert {
+                Ok(())
+            } else {
+                self.guard_area(session, area)
+            };
         }
         let down = match shift {
             Some(XL_SHIFT_DOWN | XL_SHIFT_UP) => true,
@@ -333,18 +432,30 @@ impl WorkbookAutomation {
             None => area.column_count() >= area.row_count(),
         };
         let moved = if down {
-            CellKey::new(sheet, MAX_ROWS, last.column()).ok().and_then(|end| GridArea::new(first, end).ok())
+            CellKey::new(sheet, MAX_ROWS, last.column())
+                .ok()
+                .and_then(|end| GridArea::new(first, end).ok())
         } else {
-            CellKey::new(sheet, last.row(), MAX_COLUMNS).ok().and_then(|end| GridArea::new(first, end).ok())
+            CellKey::new(sheet, last.row(), MAX_COLUMNS)
+                .ok()
+                .and_then(|end| GridArea::new(first, end).ok())
         };
         let Some(moved) = moved else { return Ok(()) };
-        self.guard_area(session, moved)
-            .map_err(|_| AutoError::excel(1004, format!("Unable to get the {verb} property of the Range class")))
+        self.guard_area(session, moved).map_err(|_| {
+            AutoError::excel(
+                1004,
+                format!("Unable to get the {verb} property of the Range class"),
+            )
+        })
     }
 
     /// A macro's change to something the whole sheet holds (a conditional-format rule): refused with 1004 while the
     /// sheet is protected for contents, unless `UserInterfaceOnly` was set.
-    pub(super) fn guard_sheet_contents(&self, session: &HostSession, sheet: SheetId) -> Result<(), AutoError> {
+    pub(super) fn guard_sheet_contents(
+        &self,
+        session: &HostSession,
+        sheet: SheetId,
+    ) -> Result<(), AutoError> {
         match self.sheet_protection(session.host(), sheet) {
             Some(held) if held.contents && !held.user_interface_only => Err(protected_sheet()),
             _ => Ok(()),
@@ -392,22 +503,35 @@ impl WorkbookAutomation {
             self.validate(target, &meta)?;
             match self.sheet_protection(session.host(), sheet) {
                 None => {
-                    self.sheet_protect.borrow_mut().insert(sheet, Some(protect.clone()));
-                    session.host.sheet_protection_saves.insert(sheet, Some(protect.to_saved()));
+                    self.sheet_protect
+                        .borrow_mut()
+                        .insert(sheet, Some(protect.clone()));
+                    session
+                        .host
+                        .sheet_protection_saves
+                        .insert(sheet, Some(protect.to_saved()));
                 }
                 // ww22 Protect.Again: the same Password protects again with the new arguments (UserInterfaceOnly
                 // becomes True), a wrong one is 1004 and changes nothing, an omitted one opens the Unprotect Sheet
                 // prompt.
                 Some(held) if held.has_password() => {
                     if call.arg(0).is_missing() {
-                        return Err(AutoError::not_modelled("Worksheet.Protect password prompt on a protected sheet", OWNER));
+                        return Err(AutoError::not_modelled(
+                            "Worksheet.Protect password prompt on a protected sheet",
+                            OWNER,
+                        ));
                     }
                     let given = protect.password.clone().unwrap_or_default();
                     if !held.password_matches(&given)? {
                         return Err(wrong_password());
                     }
-                    self.sheet_protect.borrow_mut().insert(sheet, Some(protect.clone()));
-                    session.host.sheet_protection_saves.insert(sheet, Some(protect.to_saved()));
+                    self.sheet_protect
+                        .borrow_mut()
+                        .insert(sheet, Some(protect.clone()));
+                    session
+                        .host
+                        .sheet_protection_saves
+                        .insert(sheet, Some(protect.to_saved()));
                 }
                 // Protecting a sheet that is already protected without a password leaves its protection as it is.
                 Some(held) if protect.user_interface_only && !held.user_interface_only => {
@@ -427,7 +551,10 @@ impl WorkbookAutomation {
         if n.is_finite() && (n == 0.0 || (1e-5..1e15).contains(&n.abs())) {
             Ok(format!("{n}"))
         } else {
-            Err(AutoError::not_modelled("Worksheet.Protect with a Password number Excel prints in exponent form", OWNER))
+            Err(AutoError::not_modelled(
+                "Worksheet.Protect with a Password number Excel prints in exponent form",
+                OWNER,
+            ))
         }
     }
 
@@ -440,7 +567,9 @@ impl WorkbookAutomation {
             AutoValue::Missing | AutoValue::Empty => None,
             AutoValue::Text(t) => Some(t.to_string_lossy()),
             // ww24 g/case4-5: a number is never the password, even when its text is (1004).
-            AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) => Some(NUMBER_NEVER_MATCHES.to_owned()),
+            AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) => {
+                Some(NUMBER_NEVER_MATCHES.to_owned())
+            }
             _ => return Err(geometry::type_mismatch()),
         };
         self.with_write(|session| {
@@ -451,7 +580,10 @@ impl WorkbookAutomation {
             };
             // ww21 Unprotect.omitted: Excel opens the Unprotect Sheet dialog.
             if held.has_password() && call.arg(0).is_missing() {
-                return Err(AutoError::not_modelled("Worksheet.Unprotect password prompt", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Worksheet.Unprotect password prompt",
+                    OWNER,
+                ));
             }
             if held.has_password() && !held.password_matches(&given.clone().unwrap_or_default())? {
                 return Err(wrong_password());
@@ -462,13 +594,21 @@ impl WorkbookAutomation {
         })
     }
 
-    fn protection_flag(&self, target: &ObjectRef, call: &Call<'_>, read: fn(&SheetProtect) -> bool) -> Reply {
+    fn protection_flag(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        read: fn(&SheetProtect) -> bool,
+    ) -> Reply {
         no_args(call)?;
         let sheet = Self::worksheet_sheet(target)?;
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
-            Ok(AutoValue::Bool(self.sheet_protection(session.host(), sheet).is_some_and(|held| read(&held))))
+            Ok(AutoValue::Bool(
+                self.sheet_protection(session.host(), sheet)
+                    .is_some_and(|held| read(&held)),
+            ))
         })
     }
     fn protect_contents(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

@@ -101,13 +101,18 @@ fn dc_y2o__the_oracle_holds_its_stored_values_by_the_circular_rule() {
 
 fn off_cell(host: &HostState, address: &str) -> CellKey {
     let split = address.find(|c: char| c.is_ascii_digit()).unwrap();
-    let column = address[..split].bytes().fold(0, |n, b| n * 26 + u32::from(b - b'A') + 1);
+    let column = address[..split]
+        .bytes()
+        .fold(0, |n, b| n * 26 + u32::from(b - b'A') + 1);
     CellKey::new(off_sheet(host), address[split..].parse().unwrap(), column).unwrap()
 }
 
 fn enter(session: &mut HostSession, address: &str, text: &str) {
     let at = off_cell(session.host(), address);
-    let receipt = session.dispatch(SkinIntent::EnterCell { at, text: text.into() });
+    let receipt = session.dispatch(SkinIntent::EnterCell {
+        at,
+        text: text.into(),
+    });
     assert!(receipt.accepted(), "{receipt:?}");
 }
 
@@ -132,17 +137,32 @@ fn dc_y2o__circular_reference_after_opening_is_the_first_circular_cell_of_the_sa
 fn dc_y2o__circular_reference_in_a_session_is_the_cell_whose_entry_closed_the_cycle() {
     let mut session = session(&oracle());
     enter(&mut session, "N1", "=O1+1");
-    assert_ne!(session.host().circular_reported(), Some(off_cell(session.host(), "N1")));
+    assert_ne!(
+        session.host().circular_reported(),
+        Some(off_cell(session.host(), "N1"))
+    );
     enter(&mut session, "O1", "=N1+1");
-    assert_eq!(session.host().circular_reported(), Some(off_cell(session.host(), "O1")));
+    assert_eq!(
+        session.host().circular_reported(),
+        Some(off_cell(session.host(), "O1"))
+    );
     enter(&mut session, "Q1", "=C1+1");
-    assert_eq!(session.host().circular_reported(), Some(off_cell(session.host(), "O1")));
+    assert_eq!(
+        session.host().circular_reported(),
+        Some(off_cell(session.host(), "O1"))
+    );
     enter(&mut session, "P1", "=P1+1");
-    assert_eq!(session.host().circular_reported(), Some(off_cell(session.host(), "P1")));
+    assert_eq!(
+        session.host().circular_reported(),
+        Some(off_cell(session.host(), "P1"))
+    );
     // Entering N1 again (its cycle already stood) is not measured: only that a circular cell stays named.
     enter(&mut session, "N1", "=O1+2");
     let host = session.host();
-    assert!(host.circular_cells().contains(&host.circular_reported().unwrap()));
+    assert!(
+        host.circular_cells()
+            .contains(&host.circular_reported().unwrap())
+    );
 }
 
 /// dc-y2o.1, Q19 lines a3 and a4 (Excel 16.0, 2026-11-15): Worksheet.CircularReference stays J1 after
@@ -3669,7 +3689,10 @@ fn dc_y2o__a_cycle_beside_a_macro_call_completes() {
     let host = HostState::open(
         source,
         &OpenPolicy::default(),
-        HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+        HostOptions {
+            calc_mode: Some(CalcMode::Automatic),
+            ..HostOptions::default()
+        },
     )
     .unwrap();
     let mut domain = CalculationDomain::new();
@@ -3677,16 +3700,27 @@ fn dc_y2o__a_cycle_beside_a_macro_call_completes() {
     domain.request_calculation(&[root], true).unwrap();
     let mut complete = false;
     for _ in 0..100 {
-        if matches!(domain.advance(WorkBudget::UNLIMITED), DomainProgress::Complete) {
+        if matches!(
+            domain.advance(WorkBudget::UNLIMITED),
+            DomainProgress::Complete
+        ) {
             complete = true;
             break;
         }
     }
     assert!(complete, "the calculation never completed");
     let host = domain.host(root).unwrap();
-    let calc = host.sheets().iter().find(|s| s.name().text().to_string_lossy() == "Calc").unwrap().id();
+    let calc = host
+        .sheets()
+        .iter()
+        .find(|s| s.name().text().to_string_lossy() == "Calc")
+        .unwrap()
+        .id();
     assert_eq!(host.circular_cells(), [CellKey::new(calc, 1, 3).unwrap()]);
-    assert_eq!(host.circular_reported(), Some(CellKey::new(calc, 1, 3).unwrap()));
+    assert_eq!(
+        host.circular_reported(),
+        Some(CellKey::new(calc, 1, 3).unwrap())
+    );
 }
 
 /// dc-y2o.1, Q20 line c1 (Excel 16.0, 2026-11-15): `=IF(U1>5,T1+1,7)` on a cycle of references is listed only while
@@ -3739,8 +3773,15 @@ fn dc_y2o__q20_c3_an_unmet_self_reference_is_not_named() {
     enter(&mut session, "T6", r#"=IF(FALSE,T6,"y")"#);
     let host = session.host();
     for address in ["T5", "T6"] {
-        assert!(!host.circular_cells().contains(&off_cell(host, address)), "{address}");
-        assert_ne!(host.circular_reported(), Some(off_cell(host, address)), "{address}");
+        assert!(
+            !host.circular_cells().contains(&off_cell(host, address)),
+            "{address}"
+        );
+        assert_ne!(
+            host.circular_reported(),
+            Some(off_cell(host, address)),
+            "{address}"
+        );
     }
 }
 

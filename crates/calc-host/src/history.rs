@@ -105,7 +105,10 @@ impl MacroWrites {
             }
             let mut uncovered = vec![area];
             for range in &self.ranges {
-                uncovered = uncovered.into_iter().flat_map(|piece| piece.subtract(*range)).collect();
+                uncovered = uncovered
+                    .into_iter()
+                    .flat_map(|piece| piece.subtract(*range))
+                    .collect();
                 if uncovered.is_empty() {
                     break;
                 }
@@ -118,19 +121,38 @@ impl MacroWrites {
     }
 
     pub(crate) fn finish(self) -> (u64, Vec<calc_skin::Target>) {
-        use calc_skin::{SourceRef, Target, grid::{Area, Sheet}};
+        use calc_skin::{
+            SourceRef, Target,
+            grid::{Area, Sheet},
+        };
 
-        let count = self.cells.len() as u64 + self.ranges.iter().map(|range| range.cell_count()).sum::<u64>();
+        let count = self.cells.len() as u64
+            + self
+                .ranges
+                .iter()
+                .map(|range| range.cell_count())
+                .sum::<u64>();
         let mut sheets: BTreeMap<Sheet, Vec<Area>> = BTreeMap::new();
-        for area in self.ranges.into_iter().chain(self.cells.into_iter().map(GridArea::cell)) {
+        for area in self
+            .ranges
+            .into_iter()
+            .chain(self.cells.into_iter().map(GridArea::cell))
+        {
             let entries = sheets.entry(Sheet::of(area.sheet())).or_default();
             if entries.len() <= 32 {
                 entries.push(Area::of(area));
             }
         }
-        let mut targets: Vec<_> = sheets.into_iter().map(|(sheet, areas)| {
-            Target::Source(if areas.len() > 32 { SourceRef::Sheet(sheet) } else { SourceRef::Cells { sheet, areas } })
-        }).collect();
+        let mut targets: Vec<_> = sheets
+            .into_iter()
+            .map(|(sheet, areas)| {
+                Target::Source(if areas.len() > 32 {
+                    SourceRef::Sheet(sheet)
+                } else {
+                    SourceRef::Cells { sheet, areas }
+                })
+            })
+            .collect();
         if self.structure || targets.is_empty() {
             targets.push(Target::Source(SourceRef::Workbook));
         }
@@ -557,7 +579,9 @@ impl History {
     }
 
     pub(crate) fn end_macro(&mut self) -> MacroWrites {
-        self.macro_writes.take().expect("the macro history scope began")
+        self.macro_writes
+            .take()
+            .expect("the macro history scope began")
     }
 
     /// Records a committed edit: it becomes the step an undo takes back, the oldest step is
@@ -569,7 +593,10 @@ impl History {
         }
         if let Some(entry) = &mut step.skin {
             entry.id = calc_skin::EntryId(self.next_skin_id);
-            self.next_skin_id = self.next_skin_id.checked_add(1).expect("history identity exhausted");
+            self.next_skin_id = self
+                .next_skin_id
+                .checked_add(1)
+                .expect("history identity exhausted");
         }
         self.undo.push(step);
         if self.undo.len() > self.limit {
@@ -606,8 +633,16 @@ impl History {
         self.undo.push(step);
     }
 
-    pub(crate) fn skin_entries(&self) -> (Vec<calc_skin::HistoryEntry>, Vec<calc_skin::HistoryEntry>) {
-        let entries = |steps: &[Step]| steps.iter().rev().filter_map(|step| step.skin.clone()).collect();
+    pub(crate) fn skin_entries(
+        &self,
+    ) -> (Vec<calc_skin::HistoryEntry>, Vec<calc_skin::HistoryEntry>) {
+        let entries = |steps: &[Step]| {
+            steps
+                .iter()
+                .rev()
+                .filter_map(|step| step.skin.clone())
+                .collect()
+        };
         (entries(&self.undo), entries(&self.redo))
     }
 

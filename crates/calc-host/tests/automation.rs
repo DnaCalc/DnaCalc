@@ -6,7 +6,8 @@ use calc_host::{
 };
 use calc_object_model::profile::ApplicationHost;
 use calc_object_model::{
-    AutoArray, AutoError, AutoValue, Call, Descriptor, EventSource, InvokeKind, ObjectModel, ObjectRef,
+    AutoArray, AutoError, AutoValue, Call, Descriptor, EventSource, InvokeKind, ObjectModel,
+    ObjectRef,
 };
 use calc_value::{CalcValue, CellKey};
 use std::{
@@ -37,7 +38,9 @@ struct Host {
 }
 impl ApplicationHost for Host {
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError> {
-        self.files.borrow_mut().push((path.to_owned(), bytes.to_vec()));
+        self.files
+            .borrow_mut()
+            .push((path.to_owned(), bytes.to_vec()));
         Ok(())
     }
     fn hwnd(&self) -> isize {
@@ -726,7 +729,10 @@ fn dc_oxh8w_2_number_format_put_formats_a_report_column_in_one_undo_step() {
         text(&model, &range(&model, "D1048576"), "NumberFormat"),
         "0.00"
     );
-    assert_eq!(text(&model, &range(&model, "E2"), "NumberFormat"), "General");
+    assert_eq!(
+        text(&model, &range(&model, "E2"), "NumberFormat"),
+        "General"
+    );
 
     let mut saved = Vec::new();
     host.session
@@ -899,7 +905,11 @@ fn value2_returns_first_area_one_based_arrays_and_scalar_types() {
     };
     assert_eq!(
         array.shape,
-        calc_object_model::AutoArrayShape::Matrix { rows: 2, columns: 2, lower: (1, 1) }
+        calc_object_model::AutoArrayShape::Matrix {
+            rows: 2,
+            columns: 2,
+            lower: (1, 1)
+        }
     );
     assert!(matches!(array.values[0], AutoValue::R8(7.)));
     assert_eq!(array.values[1].as_text().as_deref(), Some("text"));
@@ -2327,7 +2337,11 @@ fn range_value_e6_workbook_formats_preserve_excel_types_rounding_and_overflow() 
     };
     assert_eq!(
         array.shape,
-        calc_object_model::AutoArrayShape::Matrix { rows: 8, columns: 1, lower: (1, 1) }
+        calc_object_model::AutoArrayShape::Matrix {
+            rows: 8,
+            columns: 1,
+            lower: (1, 1)
+        }
     );
     assert_eq!(array.values.len(), 8);
     for (actual, (_, expected)) in array.values.into_iter().zip(&cases[..8]) {
@@ -2514,7 +2528,10 @@ fn report_members_register_where_the_descriptor_describes_them() {
     // 102 report members are written; the pending ones are those the descriptor lacks.
     assert!(pending.len() <= 102);
     for name in &pending {
-        assert!(!implemented.contains(name), "{name} is pending and also registered");
+        assert!(
+            !implemented.contains(name),
+            "{name} is pending and also registered"
+        );
     }
     let registered = 102 - pending.len();
     eprintln!(
@@ -2540,9 +2557,15 @@ fn dc_piw0__a_macro_builds_a_report_through_object_model_members() {
     .unwrap();
     let (host, model) = setup_session(session);
     for (cell, value) in [
-        ((1, 1), "Region"), ((1, 2), "Q1"), ((1, 3), "Q2"),
-        ((2, 1), "North"), ((2, 2), "10"), ((2, 3), "20"),
-        ((3, 1), "South"), ((3, 2), "30"), ((3, 3), "40"),
+        ((1, 1), "Region"),
+        ((1, 2), "Q1"),
+        ((1, 3), "Q2"),
+        ((2, 1), "North"),
+        ((2, 2), "10"),
+        ((2, 3), "20"),
+        ((3, 1), "South"),
+        ((3, 2), "30"),
+        ((3, 3), "40"),
     ] {
         enter(&host, at(&host, cell.0, cell.1), value);
     }
@@ -2551,38 +2574,133 @@ fn dc_piw0__a_macro_builds_a_report_through_object_model_members() {
     let tables = obj(invoke(&model, &sheet, "ListObjects", vec![]).unwrap());
     let source = range(&model, "A1:C3");
     let table = obj(invoke_kind(
-        &model, &tables, "Add", InvokeKind::Method,
-        vec![AutoValue::I4(1), AutoValue::Object(source.clone()), AutoValue::Missing, AutoValue::I4(1)],
-    ).unwrap());
-    invoke_kind(&model, &table, "Name", InvokeKind::Put, vec![AutoValue::text("Sales")]).unwrap();
+        &model,
+        &tables,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::I4(1),
+            AutoValue::Object(source.clone()),
+            AutoValue::Missing,
+            AutoValue::I4(1),
+        ],
+    )
+    .unwrap());
+    invoke_kind(
+        &model,
+        &table,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("Sales")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &table, "Name"), "Sales");
     let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
     assert_eq!(text(&model, &table_range, "Address"), "$A$1:$C$3");
 
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     let frame = obj(invoke_kind(
-        &model, &charts, "Add", InvokeKind::Method,
-        vec![AutoValue::R8(200.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)],
-    ).unwrap());
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(200.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
-    invoke_kind(&model, &chart, "SetSourceData", InvokeKind::Method, vec![AutoValue::Object(table_range)]).unwrap();
-    invoke_kind(&model, &chart, "HasTitle", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    invoke_kind(
+        &model,
+        &chart,
+        "SetSourceData",
+        InvokeKind::Method,
+        vec![AutoValue::Object(table_range)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &chart,
+        "HasTitle",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     let title = obj(invoke(&model, &chart, "ChartTitle", vec![]).unwrap());
-    invoke_kind(&model, &title, "Text", InvokeKind::Put, vec![AutoValue::text("Sales")]).unwrap();
+    invoke_kind(
+        &model,
+        &title,
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("Sales")],
+    )
+    .unwrap();
 
     let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
     let add = |name: &str, args: Vec<AutoValue>| {
         obj(invoke_kind(&model, &shapes, name, InvokeKind::Method, args).unwrap())
     };
-    let first = add("AddShape", vec![AutoValue::I4(1), AutoValue::R8(20.0), AutoValue::R8(200.0), AutoValue::R8(100.0), AutoValue::R8(50.0)]);
-    let second = add("AddShape", vec![AutoValue::I4(9), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(100.0), AutoValue::R8(50.0)]);
-    let connector = add("AddConnector", vec![AutoValue::I4(1), AutoValue::R8(0.0), AutoValue::R8(0.0), AutoValue::R8(10.0), AutoValue::R8(10.0)]);
+    let first = add(
+        "AddShape",
+        vec![
+            AutoValue::I4(1),
+            AutoValue::R8(20.0),
+            AutoValue::R8(200.0),
+            AutoValue::R8(100.0),
+            AutoValue::R8(50.0),
+        ],
+    );
+    let second = add(
+        "AddShape",
+        vec![
+            AutoValue::I4(9),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(100.0),
+            AutoValue::R8(50.0),
+        ],
+    );
+    let connector = add(
+        "AddConnector",
+        vec![
+            AutoValue::I4(1),
+            AutoValue::R8(0.0),
+            AutoValue::R8(0.0),
+            AutoValue::R8(10.0),
+            AutoValue::R8(10.0),
+        ],
+    );
     let format = obj(invoke(&model, &connector, "ConnectorFormat", vec![]).unwrap());
-    invoke_kind(&model, &format, "BeginConnect", InvokeKind::Method, vec![AutoValue::Object(first.clone()), AutoValue::I4(3)]).unwrap();
-    invoke_kind(&model, &format, "EndConnect", InvokeKind::Method, vec![AutoValue::Object(second), AutoValue::I4(1)]).unwrap();
+    invoke_kind(
+        &model,
+        &format,
+        "BeginConnect",
+        InvokeKind::Method,
+        vec![AutoValue::Object(first.clone()), AutoValue::I4(3)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &format,
+        "EndConnect",
+        InvokeKind::Method,
+        vec![AutoValue::Object(second), AutoValue::I4(1)],
+    )
+    .unwrap();
     let frame_text = obj(invoke(&model, &first, "TextFrame2", vec![]).unwrap());
     let text_range = obj(invoke(&model, &frame_text, "TextRange", vec![]).unwrap());
-    invoke_kind(&model, &text_range, "Text", InvokeKind::Put, vec![AutoValue::text("Start")]).unwrap();
+    invoke_kind(
+        &model,
+        &text_range,
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("Start")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &text_range, "Text"), "Start");
     // Geometry round trips in points; columns and rows of the table; a row added to it.
     assert!(
@@ -2651,10 +2769,16 @@ fn dc_piw0__a_macro_builds_a_report_through_object_model_members() {
         })
     ));
     // The chart counts as a shape of the sheet, as in Excel.
-    assert!(matches!(invoke(&model, &shapes, "Count", vec![]).unwrap(), AutoValue::I4(4)));
+    assert!(matches!(
+        invoke(&model, &shapes, "Count", vec![]).unwrap(),
+        AutoValue::I4(4)
+    ));
 
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .unwrap();
     let reloaded = HostSession::open(
         Arc::new(MemorySource::new(bytes)),
         &OpenPolicy::default(),
@@ -2683,11 +2807,8 @@ fn excel_error(reply: Reply) -> (i32, String) {
 fn saved_part(session: &mut HostSession, folder: &str) -> String {
     let mut bytes = Vec::new();
     session.save(&SavePolicy::default(), &mut bytes).unwrap();
-    let document = calc_doc::open(
-        Arc::new(MemorySource::new(bytes)),
-        &OpenPolicy::default(),
-    )
-    .expect("the saved package opens");
+    let document = calc_doc::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default())
+        .expect("the saved package opens");
     let name = document
         .package()
         .parts()
@@ -2714,7 +2835,11 @@ fn blank_report() -> (Rc<Host>, Rc<WorkbookAutomation>, ObjectRef) {
 fn fill(host: &Host, top_left: (u32, u32), rows: &[&[&str]]) {
     for (r, row) in rows.iter().enumerate() {
         for (c, value) in row.iter().enumerate() {
-            enter(host, at(host, top_left.0 + r as u32, top_left.1 + c as u32), value);
+            enter(
+                host,
+                at(host, top_left.0 + r as u32, top_left.1 + c as u32),
+                value,
+            );
         }
     }
 }
@@ -2754,90 +2879,272 @@ fn tables_add(
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0__excel_answers_q0_the_report_macro_reads_and_saves_as_excel_did() {
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1", "Q2"], &["North", "10", "20"], &["South", "30", "40"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["Region", "Q1", "Q2"],
+            &["North", "10", "20"],
+            &["South", "30", "40"],
+        ],
+    );
     let source = range(&model, "A1:C3");
     let table = obj(tables_add(&model, &sheet, &source, Some(1)).unwrap());
     // Q0: `table Table1 $A$1:$C$3 TableStyleMedium2 False`.
     assert_eq!(text(&model, &table, "Name"), "Table1");
     assert_eq!(text(&model, &table, "TableStyle"), "TableStyleMedium2");
-    assert!(matches!(invoke(&model, &table, "ShowTotals", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &table, "ShowTotals", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
     assert_eq!(text(&model, &table_range, "Address"), "$A$1:$C$3");
 
     // Q0: `chartobject Chart 1 200 20 300 200 51 False True`, `after SetSourceData 51 2 False True`.
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method,
-        vec![AutoValue::R8(200.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)]).unwrap());
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(200.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
     assert_eq!(text(&model, &frame, "Name"), "Chart 1");
-    for (side, value) in [("Left", 200.0), ("Top", 20.0), ("Width", 300.0), ("Height", 200.0)] {
-        assert!(matches!(invoke(&model, &frame, side, vec![]).unwrap(), AutoValue::R8(v) if v == value), "{side}");
+    for (side, value) in [
+        ("Left", 200.0),
+        ("Top", 20.0),
+        ("Width", 300.0),
+        ("Height", 200.0),
+    ] {
+        assert!(
+            matches!(invoke(&model, &frame, side, vec![]).unwrap(), AutoValue::R8(v) if v == value),
+            "{side}"
+        );
     }
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
-    assert_eq!(int(invoke(&model, &chart, "ChartType", vec![]).unwrap()), 51);
-    assert!(matches!(invoke(&model, &chart, "HasTitle", vec![]).unwrap(), AutoValue::Bool(false)));
-    assert!(matches!(invoke(&model, &chart, "HasLegend", vec![]).unwrap(), AutoValue::Bool(true)));
-    let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
+    assert_eq!(
+        int(invoke(&model, &chart, "ChartType", vec![]).unwrap()),
+        51
+    );
+    assert!(matches!(
+        invoke(&model, &chart, "HasTitle", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    assert!(matches!(
+        invoke(&model, &chart, "HasLegend", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    let series = obj(invoke_kind(
+        &model,
+        &chart,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap());
     assert_eq!(int(invoke(&model, &series, "Count", vec![]).unwrap()), 0);
-    invoke_kind(&model, &chart, "SetSourceData", InvokeKind::Method, vec![AutoValue::Object(table_range)]).unwrap();
+    invoke_kind(
+        &model,
+        &chart,
+        "SetSourceData",
+        InvokeKind::Method,
+        vec![AutoValue::Object(table_range)],
+    )
+    .unwrap();
     assert_eq!(int(invoke(&model, &series, "Count", vec![]).unwrap()), 2);
-    assert!(matches!(invoke(&model, &chart, "HasTitle", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &chart, "HasTitle", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     // Q0/Q6: a table source is plotted by columns: series Q1, Q2 over the categories North, South.
-    let first = obj(invoke_kind(&model, &series, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let first = obj(invoke_kind(
+        &model,
+        &series,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     assert_eq!(text(&model, &first, "Name"), "Q1");
-    assert_eq!(text(&model, &first, "Formula"), "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$3,Sheet1!$B$2:$B$3,1)");
-    invoke_kind(&model, &chart, "HasTitle", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    assert_eq!(
+        text(&model, &first, "Formula"),
+        "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$3,Sheet1!$B$2:$B$3,1)"
+    );
+    invoke_kind(
+        &model,
+        &chart,
+        "HasTitle",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     let title = obj(invoke(&model, &chart, "ChartTitle", vec![]).unwrap());
     assert_eq!(text(&model, &title, "Text"), "Chart Title");
-    invoke_kind(&model, &title, "Text", InvokeKind::Put, vec![AutoValue::text("Sales")]).unwrap();
+    invoke_kind(
+        &model,
+        &title,
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("Sales")],
+    )
+    .unwrap();
 
     // Q0/Q1: names, ids, types, positions of the drawing objects.
     let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
-    let rect = |l: f64, t: f64, w: f64, h: f64| vec![AutoValue::R8(l), AutoValue::R8(t), AutoValue::R8(w), AutoValue::R8(h)];
-    let with = |first: AutoValue, rest: Vec<AutoValue>| std::iter::once(first).chain(rest).collect::<Vec<_>>();
-    let add = |name: &str, args: Vec<AutoValue>| obj(invoke_kind(&model, &shapes, name, InvokeKind::Method, args).unwrap());
-    let sh1 = add("AddShape", with(AutoValue::I4(1), rect(20.0, 120.0, 100.0, 50.0)));
-    let sh2 = add("AddShape", with(AutoValue::I4(9), rect(20.0, 220.0, 100.0, 50.0)));
-    let tb = add("AddTextbox", with(AutoValue::I4(1), rect(160.0, 240.0, 120.0, 30.0)));
-    let line = add("AddLine", vec![AutoValue::R8(150.0), AutoValue::R8(300.0), AutoValue::R8(250.0), AutoValue::R8(300.0)]);
-    let cn = add("AddConnector", with(AutoValue::I4(1), rect(0.0, 0.0, 10.0, 10.0)));
+    let rect = |l: f64, t: f64, w: f64, h: f64| {
+        vec![
+            AutoValue::R8(l),
+            AutoValue::R8(t),
+            AutoValue::R8(w),
+            AutoValue::R8(h),
+        ]
+    };
+    let with = |first: AutoValue, rest: Vec<AutoValue>| {
+        std::iter::once(first).chain(rest).collect::<Vec<_>>()
+    };
+    let add = |name: &str, args: Vec<AutoValue>| {
+        obj(invoke_kind(&model, &shapes, name, InvokeKind::Method, args).unwrap())
+    };
+    let sh1 = add(
+        "AddShape",
+        with(AutoValue::I4(1), rect(20.0, 120.0, 100.0, 50.0)),
+    );
+    let sh2 = add(
+        "AddShape",
+        with(AutoValue::I4(9), rect(20.0, 220.0, 100.0, 50.0)),
+    );
+    let tb = add(
+        "AddTextbox",
+        with(AutoValue::I4(1), rect(160.0, 240.0, 120.0, 30.0)),
+    );
+    let line = add(
+        "AddLine",
+        vec![
+            AutoValue::R8(150.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(250.0),
+            AutoValue::R8(300.0),
+        ],
+    );
+    let cn = add(
+        "AddConnector",
+        with(AutoValue::I4(1), rect(0.0, 0.0, 10.0, 10.0)),
+    );
     let cf = obj(invoke(&model, &cn, "ConnectorFormat", vec![]).unwrap());
-    invoke_kind(&model, &cf, "BeginConnect", InvokeKind::Method, vec![AutoValue::Object(sh1.clone()), AutoValue::I4(3)]).unwrap();
-    invoke_kind(&model, &cf, "EndConnect", InvokeKind::Method, vec![AutoValue::Object(sh2.clone()), AutoValue::I4(1)]).unwrap();
-    let one = |o: &ObjectRef| (text(&model, o, "Name"), int(invoke(&model, o, "ID", vec![]).unwrap()),
-        int(invoke(&model, o, "Type", vec![]).unwrap()), int(invoke(&model, o, "AutoShapeType", vec![]).unwrap()),
-        int(invoke(&model, o, "Connector", vec![]).unwrap()));
-    let chart_shape = obj(invoke_kind(&model, &shapes, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    invoke_kind(
+        &model,
+        &cf,
+        "BeginConnect",
+        InvokeKind::Method,
+        vec![AutoValue::Object(sh1.clone()), AutoValue::I4(3)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &cf,
+        "EndConnect",
+        InvokeKind::Method,
+        vec![AutoValue::Object(sh2.clone()), AutoValue::I4(1)],
+    )
+    .unwrap();
+    let one = |o: &ObjectRef| {
+        (
+            text(&model, o, "Name"),
+            int(invoke(&model, o, "ID", vec![]).unwrap()),
+            int(invoke(&model, o, "Type", vec![]).unwrap()),
+            int(invoke(&model, o, "AutoShapeType", vec![]).unwrap()),
+            int(invoke(&model, o, "Connector", vec![]).unwrap()),
+        )
+    };
+    let chart_shape = obj(invoke_kind(
+        &model,
+        &shapes,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     // `shape <name> <id> <Type> <AutoShapeType> ... <Connector>` lines of Q0.
     assert_eq!(one(&chart_shape), ("Chart 1".into(), 2, 3, -2, 0));
     assert_eq!(one(&sh1), ("Rectangle 2".into(), 3, 1, 1, 0));
     assert_eq!(one(&sh2), ("Oval 3".into(), 4, 1, 9, 0));
     assert_eq!(one(&tb), ("TextBox 4".into(), 5, 17, 1, 0));
     assert_eq!(one(&line), ("Straight Connector 5".into(), 6, 9, -2, -1));
-    assert_eq!(one(&cn), ("Straight Arrow Connector 6".into(), 7, 1, -2, -1));
+    assert_eq!(
+        one(&cn),
+        ("Straight Arrow Connector 6".into(), 7, 1, -2, -1)
+    );
     assert_eq!(int(invoke(&model, &shapes, "Count", vec![]).unwrap()), 6);
     // Q0 `conn 70 170 0 50 -1 Rectangle 2 3`: the connector between the rectangle's bottom and the oval's top.
     let side = |o: &ObjectRef, n: &str| match invoke(&model, o, n, vec![]).unwrap() {
         AutoValue::R4(v) => f64::from(v),
         other => panic!("{other:?}"),
     };
-    assert_eq!([side(&cn, "Left"), side(&cn, "Top"), side(&cn, "Width"), side(&cn, "Height")], [70.0, 170.0, 0.0, 50.0]);
-    assert_eq!(int(invoke(&model, &cf, "BeginConnected", vec![]).unwrap()), -1);
-    assert_eq!(int(invoke(&model, &cf, "BeginConnectionSite", vec![]).unwrap()), 3);
+    assert_eq!(
+        [
+            side(&cn, "Left"),
+            side(&cn, "Top"),
+            side(&cn, "Width"),
+            side(&cn, "Height")
+        ],
+        [70.0, 170.0, 0.0, 50.0]
+    );
+    assert_eq!(
+        int(invoke(&model, &cf, "BeginConnected", vec![]).unwrap()),
+        -1
+    );
+    assert_eq!(
+        int(invoke(&model, &cf, "BeginConnectionSite", vec![]).unwrap()),
+        3
+    );
     let glued = obj(invoke(&model, &cf, "BeginConnectedShape", vec![]).unwrap());
     assert_eq!(text(&model, &glued, "Name"), "Rectangle 2");
     // Q7: site counts and flips.
-    assert_eq!(int(invoke(&model, &sh1, "ConnectionSiteCount", vec![]).unwrap()), 4);
-    assert_eq!(int(invoke(&model, &sh2, "ConnectionSiteCount", vec![]).unwrap()), 8);
-    assert_eq!(int(invoke(&model, &line, "ConnectionSiteCount", vec![]).unwrap()), 2);
-    assert_eq!(int(invoke(&model, &cn, "HorizontalFlip", vec![]).unwrap()), 0);
+    assert_eq!(
+        int(invoke(&model, &sh1, "ConnectionSiteCount", vec![]).unwrap()),
+        4
+    );
+    assert_eq!(
+        int(invoke(&model, &sh2, "ConnectionSiteCount", vec![]).unwrap()),
+        8
+    );
+    assert_eq!(
+        int(invoke(&model, &line, "ConnectionSiteCount", vec![]).unwrap()),
+        2
+    );
+    assert_eq!(
+        int(invoke(&model, &cn, "HorizontalFlip", vec![]).unwrap()),
+        0
+    );
     // Q8: a vbCr starts a second paragraph, read back with a line feed; a vbLf stays in one.
     let range_of = |o: &ObjectRef| {
         let frame = obj(invoke(&model, o, "TextFrame2", vec![]).unwrap());
         obj(invoke(&model, &frame, "TextRange", vec![]).unwrap())
     };
-    invoke_kind(&model, &range_of(&sh1), "Text", InvokeKind::Put, vec![AutoValue::text("a\rb")]).unwrap();
+    invoke_kind(
+        &model,
+        &range_of(&sh1),
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("a\rb")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &range_of(&sh1), "Text"), "a\nb");
-    invoke_kind(&model, &range_of(&sh2), "Text", InvokeKind::Put, vec![AutoValue::text("a\nb")]).unwrap();
+    invoke_kind(
+        &model,
+        &range_of(&sh2),
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("a\nb")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &range_of(&sh2), "Text"), "a\nb");
     {
         let session = host.session.borrow();
@@ -2846,15 +3153,63 @@ fn dc_piw0__excel_answers_q0_the_report_macro_reads_and_saves_as_excel_did() {
         assert_eq!(held[0].text.as_ref().map(Vec::len), Some(2));
         assert_eq!(held[1].text.as_ref().map(Vec::len), Some(1));
     }
-    invoke_kind(&model, &range_of(&sh1), "Text", InvokeKind::Put, vec![AutoValue::text("Start")]).unwrap();
-    invoke_kind(&model, &range_of(&sh2), "Text", InvokeKind::Put, vec![AutoValue::text("")]).unwrap();
-    invoke_kind(&model, &range_of(&tb), "Text", InvokeKind::Put, vec![AutoValue::text("Note")]).unwrap();
-    let fill_colour = obj(invoke(&model, &obj(invoke(&model, &sh1, "Fill", vec![]).unwrap()), "ForeColor", vec![]).unwrap());
-    invoke_kind(&model, &fill_colour, "RGB", InvokeKind::Put, vec![AutoValue::I4(255 + 128 * 256)]).unwrap();
+    invoke_kind(
+        &model,
+        &range_of(&sh1),
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("Start")],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &range_of(&sh2),
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("")],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &range_of(&tb),
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("Note")],
+    )
+    .unwrap();
+    let fill_colour = obj(invoke(
+        &model,
+        &obj(invoke(&model, &sh1, "Fill", vec![]).unwrap()),
+        "ForeColor",
+        vec![],
+    )
+    .unwrap());
+    invoke_kind(
+        &model,
+        &fill_colour,
+        "RGB",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255 + 128 * 256)],
+    )
+    .unwrap();
     let line_format = obj(invoke(&model, &sh1, "Line", vec![]).unwrap());
     let line_colour = obj(invoke(&model, &line_format, "ForeColor", vec![]).unwrap());
-    invoke_kind(&model, &line_colour, "RGB", InvokeKind::Put, vec![AutoValue::I4(0)]).unwrap();
-    invoke_kind(&model, &line_format, "Weight", InvokeKind::Put, vec![AutoValue::R8(2.0)]).unwrap();
+    invoke_kind(
+        &model,
+        &line_colour,
+        "RGB",
+        InvokeKind::Put,
+        vec![AutoValue::I4(0)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &line_format,
+        "Weight",
+        InvokeKind::Put,
+        vec![AutoValue::R8(2.0)],
+    )
+    .unwrap();
 
     // The saved drawing against Excel's saved drawing1.xml (excel-report/xl/drawings/drawing1.xml).
     let drawing = saved_part(&mut host.session.borrow_mut(), "xl/drawings/");
@@ -2886,7 +3241,13 @@ fn dc_piw0__excel_answers_q0_the_report_macro_reads_and_saves_as_excel_did() {
     assert_eq!(drawing.matches("<xdr:twoCellAnchor").count(), 6);
     // The table part: Excel's table1.xml has name and displayName Table1, TableStyleMedium2.
     let table_xml = saved_part(&mut host.session.borrow_mut(), "xl/tables/");
-    for expected in [r#"name="Table1""#, r#"displayName="Table1""#, r#"ref="A1:C3""#, r#"name="TableStyleMedium2""#, r#"showRowStripes="1""#] {
+    for expected in [
+        r#"name="Table1""#,
+        r#"displayName="Table1""#,
+        r#"ref="A1:C3""#,
+        r#"name="TableStyleMedium2""#,
+        r#"showRowStripes="1""#,
+    ] {
         assert!(table_xml.contains(expected), "{expected}\n{table_xml}");
     }
 }
@@ -2896,67 +3257,224 @@ fn dc_piw0__excel_answers_q0_the_report_macro_reads_and_saves_as_excel_did() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0__excel_answers_q6_set_source_data_reads_ranges_as_excel_did() {
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1", "Q2"], &["North", "10", "20"], &["South", "30", "40"]]);
-    fill(&host, (1, 6), &[&["1", "2", "3"], &["4", "5", "6"], &["7", "8", "9"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["Region", "Q1", "Q2"],
+            &["North", "10", "20"],
+            &["South", "30", "40"],
+        ],
+    );
+    fill(
+        &host,
+        (1, 6),
+        &[&["1", "2", "3"], &["4", "5", "6"], &["7", "8", "9"]],
+    );
     fill(&host, (2, 10), &[&["a", "1"], &["b", "2"]]);
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     // (source, PlotBy, expected series as (name, formula)).
     let cases: Vec<(&str, Option<i32>, Vec<(&str, &str)>)> = vec![
-        ("A1:C3", None, vec![
-            ("North", "=SERIES(Sheet1!$A$2,Sheet1!$B$1:$C$1,Sheet1!$B$2:$C$2,1)"),
-            ("South", "=SERIES(Sheet1!$A$3,Sheet1!$B$1:$C$1,Sheet1!$B$3:$C$3,2)")]),
-        ("A1:C3", Some(1), vec![
-            ("North", "=SERIES(Sheet1!$A$2,Sheet1!$B$1:$C$1,Sheet1!$B$2:$C$2,1)"),
-            ("South", "=SERIES(Sheet1!$A$3,Sheet1!$B$1:$C$1,Sheet1!$B$3:$C$3,2)")]),
-        ("A1:C3", Some(2), vec![
-            ("Q1", "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$3,Sheet1!$B$2:$B$3,1)"),
-            ("Q2", "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$3,Sheet1!$C$2:$C$3,2)")]),
-        ("F1:H3", None, vec![
-            ("Series1", "=SERIES(,,Sheet1!$F$1:$H$1,1)"),
-            ("Series2", "=SERIES(,,Sheet1!$F$2:$H$2,2)"),
-            ("Series3", "=SERIES(,,Sheet1!$F$3:$H$3,3)")]),
-        ("J2:K3", None, vec![("Series1", "=SERIES(,Sheet1!$J$2:$J$3,Sheet1!$K$2:$K$3,1)")]),
-        ("B1:C3", None, vec![
-            ("Series1", "=SERIES(,Sheet1!$B$1:$C$1,Sheet1!$B$2:$C$2,1)"),
-            ("Series2", "=SERIES(,Sheet1!$B$1:$C$1,Sheet1!$B$3:$C$3,2)")]),
-        ("A2:C3", None, vec![
-            ("North", "=SERIES(Sheet1!$A$2,,Sheet1!$B$2:$C$2,1)"),
-            ("South", "=SERIES(Sheet1!$A$3,,Sheet1!$B$3:$C$3,2)")]),
+        (
+            "A1:C3",
+            None,
+            vec![
+                (
+                    "North",
+                    "=SERIES(Sheet1!$A$2,Sheet1!$B$1:$C$1,Sheet1!$B$2:$C$2,1)",
+                ),
+                (
+                    "South",
+                    "=SERIES(Sheet1!$A$3,Sheet1!$B$1:$C$1,Sheet1!$B$3:$C$3,2)",
+                ),
+            ],
+        ),
+        (
+            "A1:C3",
+            Some(1),
+            vec![
+                (
+                    "North",
+                    "=SERIES(Sheet1!$A$2,Sheet1!$B$1:$C$1,Sheet1!$B$2:$C$2,1)",
+                ),
+                (
+                    "South",
+                    "=SERIES(Sheet1!$A$3,Sheet1!$B$1:$C$1,Sheet1!$B$3:$C$3,2)",
+                ),
+            ],
+        ),
+        (
+            "A1:C3",
+            Some(2),
+            vec![
+                (
+                    "Q1",
+                    "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$3,Sheet1!$B$2:$B$3,1)",
+                ),
+                (
+                    "Q2",
+                    "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$3,Sheet1!$C$2:$C$3,2)",
+                ),
+            ],
+        ),
+        (
+            "F1:H3",
+            None,
+            vec![
+                ("Series1", "=SERIES(,,Sheet1!$F$1:$H$1,1)"),
+                ("Series2", "=SERIES(,,Sheet1!$F$2:$H$2,2)"),
+                ("Series3", "=SERIES(,,Sheet1!$F$3:$H$3,3)"),
+            ],
+        ),
+        (
+            "J2:K3",
+            None,
+            vec![("Series1", "=SERIES(,Sheet1!$J$2:$J$3,Sheet1!$K$2:$K$3,1)")],
+        ),
+        (
+            "B1:C3",
+            None,
+            vec![
+                ("Series1", "=SERIES(,Sheet1!$B$1:$C$1,Sheet1!$B$2:$C$2,1)"),
+                ("Series2", "=SERIES(,Sheet1!$B$1:$C$1,Sheet1!$B$3:$C$3,2)"),
+            ],
+        ),
+        (
+            "A2:C3",
+            None,
+            vec![
+                ("North", "=SERIES(Sheet1!$A$2,,Sheet1!$B$2:$C$2,1)"),
+                ("South", "=SERIES(Sheet1!$A$3,,Sheet1!$B$3:$C$3,2)"),
+            ],
+        ),
     ];
     for (source, plot_by, expected) in cases {
-        let frame = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method,
-            vec![AutoValue::R8(0.0), AutoValue::R8(0.0), AutoValue::R8(100.0), AutoValue::R8(100.0)]).unwrap());
+        let frame = obj(invoke_kind(
+            &model,
+            &charts,
+            "Add",
+            InvokeKind::Method,
+            vec![
+                AutoValue::R8(0.0),
+                AutoValue::R8(0.0),
+                AutoValue::R8(100.0),
+                AutoValue::R8(100.0),
+            ],
+        )
+        .unwrap());
         let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
-        invoke_kind(&model, &chart, "SetSourceData", InvokeKind::Method,
-            vec![AutoValue::Object(range(&model, source)), plot_by.map_or(AutoValue::Missing, AutoValue::I4)]).unwrap();
-        let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
-        assert_eq!(int(invoke(&model, &series, "Count", vec![]).unwrap()) as usize, expected.len(), "{source} {plot_by:?}");
+        invoke_kind(
+            &model,
+            &chart,
+            "SetSourceData",
+            InvokeKind::Method,
+            vec![
+                AutoValue::Object(range(&model, source)),
+                plot_by.map_or(AutoValue::Missing, AutoValue::I4),
+            ],
+        )
+        .unwrap();
+        let series = obj(invoke_kind(
+            &model,
+            &chart,
+            "SeriesCollection",
+            InvokeKind::Method,
+            vec![],
+        )
+        .unwrap());
+        assert_eq!(
+            int(invoke(&model, &series, "Count", vec![]).unwrap()) as usize,
+            expected.len(),
+            "{source} {plot_by:?}"
+        );
         for (i, (name, formula)) in expected.iter().enumerate() {
-            let item = obj(invoke_kind(&model, &series, "Item", InvokeKind::Method, vec![AutoValue::I4(i as i32 + 1)]).unwrap());
+            let item = obj(invoke_kind(
+                &model,
+                &series,
+                "Item",
+                InvokeKind::Method,
+                vec![AutoValue::I4(i as i32 + 1)],
+            )
+            .unwrap());
             assert_eq!(text(&model, &item, "Name"), *name, "{source} {plot_by:?}");
-            assert_eq!(text(&model, &item, "Formula"), *formula, "{source} {plot_by:?}");
-            assert_eq!(int(invoke(&model, &item, "PlotOrder", vec![]).unwrap()), i as i64 + 1);
+            assert_eq!(
+                text(&model, &item, "Formula"),
+                *formula,
+                "{source} {plot_by:?}"
+            );
+            assert_eq!(
+                int(invoke(&model, &item, "PlotOrder", vec![]).unwrap()),
+                i as i64 + 1
+            );
         }
         // Q6: a chart made by ChartObjects.Add has no title; a one-series chart shows its series' name.
-        let titled = matches!(invoke(&model, &chart, "HasTitle", vec![]).unwrap(), AutoValue::Bool(true));
+        let titled = matches!(
+            invoke(&model, &chart, "HasTitle", vec![]).unwrap(),
+            AutoValue::Bool(true)
+        );
         assert_eq!(titled, expected.len() == 1, "{source}");
     }
     // Q6: a source with no data leaves the chart without series.
-    let frame = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method,
-        vec![AutoValue::R8(0.0), AutoValue::R8(0.0), AutoValue::R8(100.0), AutoValue::R8(100.0)]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(0.0),
+            AutoValue::R8(0.0),
+            AutoValue::R8(100.0),
+            AutoValue::R8(100.0),
+        ],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
-    invoke_kind(&model, &chart, "SetSourceData", InvokeKind::Method, vec![AutoValue::Object(range(&model, "Z1"))]).unwrap();
-    let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
+    invoke_kind(
+        &model,
+        &chart,
+        "SetSourceData",
+        InvokeKind::Method,
+        vec![AutoValue::Object(range(&model, "Z1"))],
+    )
+    .unwrap();
+    let series = obj(invoke_kind(
+        &model,
+        &chart,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap());
     assert_eq!(int(invoke(&model, &series, "Count", vec![]).unwrap()), 0);
     // Q6: AddChart2 with the active cell in a data region builds from the region, with a title
     // and a legend, at the default place.
     let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
-    let made = obj(invoke_kind(&model, &shapes, "AddChart2", InvokeKind::Method,
-        vec![AutoValue::I4(201), AutoValue::I4(51)]).unwrap());
+    let made = obj(invoke_kind(
+        &model,
+        &shapes,
+        "AddChart2",
+        InvokeKind::Method,
+        vec![AutoValue::I4(201), AutoValue::I4(51)],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &made, "Chart", vec![]).unwrap());
-    assert!(matches!(invoke(&model, &chart, "HasTitle", vec![]).unwrap(), AutoValue::Bool(true)));
-    assert!(matches!(invoke(&model, &chart, "HasLegend", vec![]).unwrap(), AutoValue::Bool(true)));
-    let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
+    assert!(matches!(
+        invoke(&model, &chart, "HasTitle", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert!(matches!(
+        invoke(&model, &chart, "HasLegend", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    let series = obj(invoke_kind(
+        &model,
+        &chart,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap());
     assert_eq!(int(invoke(&model, &series, "Count", vec![]).unwrap()), 2);
     let side = |n: &str| match invoke(&model, &made, n, vec![]).unwrap() {
         AutoValue::R4(v) => f64::from(v),
@@ -2982,45 +3500,84 @@ fn dc_piw0__excel_answers_q6_set_source_data_reads_ranges_as_excel_did() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0__excel_answers_q3_errors_follow_excel_numbers_and_descriptions() {
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1", "Q2"], &["North", "10", "20"], &["South", "30", "40"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["Region", "Q1", "Q2"],
+            &["North", "10", "20"],
+            &["South", "30", "40"],
+        ],
+    );
     let table = obj(tables_add(&model, &sheet, &range(&model, "A1:C3"), Some(1)).unwrap());
     let tables = obj(invoke(&model, &sheet, "ListObjects", vec![]).unwrap());
     let item = |collection: &ObjectRef, argument: AutoValue| {
-        invoke_kind(&model, collection, "Item", InvokeKind::Method, vec![argument])
+        invoke_kind(
+            &model,
+            collection,
+            "Item",
+            InvokeKind::Method,
+            vec![argument],
+        )
     };
     let get_item = |collection: &ObjectRef, argument: AutoValue| {
         invoke_kind(&model, collection, "Item", InvokeKind::Get, vec![argument])
     };
     for argument in [AutoValue::I4(5), AutoValue::I4(0), AutoValue::text("nope")] {
-        assert_eq!(excel_error(get_item(&tables, argument)), (9, "Subscript out of range".to_owned()));
+        assert_eq!(
+            excel_error(get_item(&tables, argument)),
+            (9, "Subscript out of range".to_owned())
+        );
     }
     let columns = obj(invoke(&model, &table, "ListColumns", vec![]).unwrap());
-    assert_eq!(excel_error(get_item(&columns, AutoValue::I4(9))), (9, "Subscript out of range".to_owned()));
+    assert_eq!(
+        excel_error(get_item(&columns, AutoValue::I4(9))),
+        (9, "Subscript out of range".to_owned())
+    );
     // An overlapping table.
     assert_eq!(
         excel_error(tables_add(&model, &sheet, &range(&model, "B2:C3"), Some(1))),
         (1004, "A table can't overlap another table. ".to_owned())
     );
     // Table names: same twice and a case-only change are accepted; empty and over 255 characters are not.
-    let set_name = |name: &str| invoke_kind(&model, &table, "Name", InvokeKind::Put, vec![AutoValue::text(name)]);
+    let set_name = |name: &str| {
+        invoke_kind(
+            &model,
+            &table,
+            "Name",
+            InvokeKind::Put,
+            vec![AutoValue::text(name)],
+        )
+    };
     set_name("Sales").unwrap();
     set_name("Sales").unwrap();
     set_name("sales").unwrap();
     assert_eq!(text(&model, &table, "Name"), "sales");
     assert_eq!(excel_error(set_name("")).0, 1004);
-    assert_eq!(excel_error(set_name(&"x".repeat(300))), (5, "Invalid procedure call or argument".to_owned()));
+    assert_eq!(
+        excel_error(set_name(&"x".repeat(300))),
+        (5, "Invalid procedure call or argument".to_owned())
+    );
     // A second table's name against the first, in another case: 1004.
     fill(&host, (6, 1), &[&["a", "b"], &["1", "2"]]);
     let other = obj(tables_add(&model, &sheet, &range(&model, "A6:B7"), Some(1)).unwrap());
     assert_eq!(text(&model, &other, "Name"), "Table2");
     assert_eq!(
-        excel_error(invoke_kind(&model, &other, "Name", InvokeKind::Put, vec![AutoValue::text("SALES")])).0,
+        excel_error(invoke_kind(
+            &model,
+            &other,
+            "Name",
+            InvokeKind::Put,
+            vec![AutoValue::text("SALES")]
+        ))
+        .0,
         1004
     );
     // Column names: the same name is fine, a name another column has is ignored, empty becomes
     // ColumnN, a number is stored as text.
     let column = obj(get_item(&columns, AutoValue::I4(1)).unwrap());
-    let rename = |name: AutoValue| invoke_kind(&model, &column, "Name", InvokeKind::Put, vec![name]);
+    let rename =
+        |name: AutoValue| invoke_kind(&model, &column, "Name", InvokeKind::Put, vec![name]);
     rename(AutoValue::text("Region")).unwrap();
     rename(AutoValue::text("Q1")).unwrap();
     assert_eq!(text(&model, &column, "Name"), "Region");
@@ -3033,85 +3590,264 @@ fn dc_piw0__excel_answers_q3_errors_follow_excel_numbers_and_descriptions() {
     let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
     let by_name = "The item with the specified name wasn't found.".to_owned();
     let by_index = "The index into the specified collection is out of bounds.".to_owned();
-    assert_eq!(excel_error(item(&shapes, AutoValue::text("nope"))), (-2147024809, by_name.clone()));
+    assert_eq!(
+        excel_error(item(&shapes, AutoValue::text("nope"))),
+        (-2147024809, by_name.clone())
+    );
     for argument in [AutoValue::I4(99), AutoValue::I4(0)] {
-        assert_eq!(excel_error(item(&shapes, argument)), (-2147024809, by_index.clone()));
+        assert_eq!(
+            excel_error(item(&shapes, argument)),
+            (-2147024809, by_index.clone())
+        );
     }
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     assert_eq!(excel_error(item(&charts, AutoValue::I4(9))).0, 1004);
-    assert_eq!(excel_error(item(&charts, AutoValue::text("nope"))), (-2147024809, by_name));
-    let rect = |l: f64, t: f64, w: f64, h: f64| vec![AutoValue::R8(l), AutoValue::R8(t), AutoValue::R8(w), AutoValue::R8(h)];
-    let with = |first: AutoValue, rest: Vec<AutoValue>| std::iter::once(first).chain(rest).collect::<Vec<_>>();
-    let add = |name: &str, args: Vec<AutoValue>| invoke_kind(&model, &shapes, name, InvokeKind::Method, args);
+    assert_eq!(
+        excel_error(item(&charts, AutoValue::text("nope"))),
+        (-2147024809, by_name)
+    );
+    let rect = |l: f64, t: f64, w: f64, h: f64| {
+        vec![
+            AutoValue::R8(l),
+            AutoValue::R8(t),
+            AutoValue::R8(w),
+            AutoValue::R8(h),
+        ]
+    };
+    let with = |first: AutoValue, rest: Vec<AutoValue>| {
+        std::iter::once(first).chain(rest).collect::<Vec<_>>()
+    };
+    let add = |name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, &shapes, name, InvokeKind::Method, args)
+    };
     // A negative size is out of range and makes no shape; zero is accepted.
     assert_eq!(
-        excel_error(add("AddShape", with(AutoValue::I4(1), rect(10.0, 10.0, -5.0, 5.0)))),
+        excel_error(add(
+            "AddShape",
+            with(AutoValue::I4(1), rect(10.0, 10.0, -5.0, 5.0))
+        )),
         (1004, "The specified value is out of range.".to_owned())
     );
     assert_eq!(int(invoke(&model, &shapes, "Count", vec![]).unwrap()), 0);
-    let zero = obj(add("AddShape", with(AutoValue::I4(1), rect(10.0, 10.0, 0.0, 0.0))).unwrap());
+    let zero = obj(add(
+        "AddShape",
+        with(AutoValue::I4(1), rect(10.0, 10.0, 0.0, 0.0)),
+    )
+    .unwrap());
     assert_eq!(text(&model, &zero, "Name"), "Rectangle 1");
-    let sh1 = obj(add("AddShape", with(AutoValue::I4(1), rect(20.0, 120.0, 100.0, 50.0))).unwrap());
-    let sh2 = obj(add("AddShape", with(AutoValue::I4(9), rect(20.0, 220.0, 100.0, 50.0))).unwrap());
-    assert_eq!((text(&model, &sh1, "Name"), text(&model, &sh2, "Name")), ("Rectangle 2".to_owned(), "Oval 3".to_owned()));
-    // Names: another shape's name is accepted; empty is out of range.
-    invoke_kind(&model, &sh1, "Name", InvokeKind::Put, vec![AutoValue::text("Oval 3")]).unwrap();
+    let sh1 = obj(add(
+        "AddShape",
+        with(AutoValue::I4(1), rect(20.0, 120.0, 100.0, 50.0)),
+    )
+    .unwrap());
+    let sh2 = obj(add(
+        "AddShape",
+        with(AutoValue::I4(9), rect(20.0, 220.0, 100.0, 50.0)),
+    )
+    .unwrap());
     assert_eq!(
-        excel_error(invoke_kind(&model, &sh1, "Name", InvokeKind::Put, vec![AutoValue::text("")])),
-        (-2147024809, "The specified value is out of range.".to_owned())
+        (text(&model, &sh1, "Name"), text(&model, &sh2, "Name")),
+        ("Rectangle 2".to_owned(), "Oval 3".to_owned())
+    );
+    // Names: another shape's name is accepted; empty is out of range.
+    invoke_kind(
+        &model,
+        &sh1,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("Oval 3")],
+    )
+    .unwrap();
+    assert_eq!(
+        excel_error(invoke_kind(
+            &model,
+            &sh1,
+            "Name",
+            InvokeKind::Put,
+            vec![AutoValue::text("")]
+        )),
+        (
+            -2147024809,
+            "The specified value is out of range.".to_owned()
+        )
     );
     // Connector sites: 99, 0, -1 and 9 (an oval has 8) are invalid, 8 is fine, itself is invalid,
     // a chart is a type mismatch.
-    let cn = obj(add("AddConnector", with(AutoValue::I4(1), rect(0.0, 0.0, 10.0, 10.0))).unwrap());
+    let cn = obj(add(
+        "AddConnector",
+        with(AutoValue::I4(1), rect(0.0, 0.0, 10.0, 10.0)),
+    )
+    .unwrap());
     let cf = obj(invoke(&model, &cn, "ConnectorFormat", vec![]).unwrap());
-    let invalid = (-2147024809, "The specified parameter has an invalid value.".to_owned());
+    let invalid = (
+        -2147024809,
+        "The specified parameter has an invalid value.".to_owned(),
+    );
     for site in [99, 0, -1, 9] {
-        let connect = invoke_kind(&model, &cf, "BeginConnect", InvokeKind::Method,
-            vec![AutoValue::Object(sh2.clone()), AutoValue::I4(site)]);
+        let connect = invoke_kind(
+            &model,
+            &cf,
+            "BeginConnect",
+            InvokeKind::Method,
+            vec![AutoValue::Object(sh2.clone()), AutoValue::I4(site)],
+        );
         assert_eq!(excel_error(connect), invalid, "site {site}");
     }
-    invoke_kind(&model, &cf, "BeginConnect", InvokeKind::Method, vec![AutoValue::Object(sh2.clone()), AutoValue::I4(8)]).unwrap();
-    assert_eq!(int(invoke(&model, &cf, "BeginConnectionSite", vec![]).unwrap()), 8);
-    let itself = invoke_kind(&model, &cf, "BeginConnect", InvokeKind::Method, vec![AutoValue::Object(cn.clone()), AutoValue::I4(1)]);
+    invoke_kind(
+        &model,
+        &cf,
+        "BeginConnect",
+        InvokeKind::Method,
+        vec![AutoValue::Object(sh2.clone()), AutoValue::I4(8)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &cf, "BeginConnectionSite", vec![]).unwrap()),
+        8
+    );
+    let itself = invoke_kind(
+        &model,
+        &cf,
+        "BeginConnect",
+        InvokeKind::Method,
+        vec![AutoValue::Object(cn.clone()), AutoValue::I4(1)],
+    );
     assert_eq!(excel_error(itself), invalid);
-    let frame = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method, rect(300.0, 20.0, 100.0, 100.0)).unwrap());
-    let chart_shape = obj(item(&shapes, AutoValue::text("Chart 5")).unwrap_or_else(|e| panic!("{e:?}")));
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        rect(300.0, 20.0, 100.0, 100.0),
+    )
+    .unwrap());
+    let chart_shape =
+        obj(item(&shapes, AutoValue::text("Chart 5")).unwrap_or_else(|e| panic!("{e:?}")));
     assert_eq!(text(&model, &frame, "Name"), "Chart 5");
-    let to_chart = invoke_kind(&model, &cf, "EndConnect", InvokeKind::Method, vec![AutoValue::Object(chart_shape), AutoValue::I4(1)]);
+    let to_chart = invoke_kind(
+        &model,
+        &cf,
+        "EndConnect",
+        InvokeKind::Method,
+        vec![AutoValue::Object(chart_shape), AutoValue::I4(1)],
+    );
     // A type mismatch is VBA's error 13 (DISP_E_TYPEMISMATCH).
-    assert!(matches!(to_chart, Err(AutoError::Status(-2_147_352_571))), "{to_chart:?}");
+    assert!(
+        matches!(to_chart, Err(AutoError::Status(-2_147_352_571))),
+        "{to_chart:?}"
+    );
     // Deleting the oval leaves the connector glued at the other end only; a second delete is 424.
     invoke_kind(&model, &sh2, "Delete", InvokeKind::Method, vec![]).unwrap();
-    assert_eq!(excel_error(invoke_kind(&model, &sh2, "Delete", InvokeKind::Method, vec![])), (424, "Object required".to_owned()));
+    assert_eq!(
+        excel_error(invoke_kind(
+            &model,
+            &sh2,
+            "Delete",
+            InvokeKind::Method,
+            vec![]
+        )),
+        (424, "Object required".to_owned())
+    );
     assert_eq!(excel_error(invoke(&model, &sh2, "Name", vec![])).0, 424);
-    assert_eq!(int(invoke(&model, &cf, "BeginConnected", vec![]).unwrap()), 0);
+    assert_eq!(
+        int(invoke(&model, &cf, "BeginConnected", vec![]).unwrap()),
+        0
+    );
     // Chart errors.
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     assert_eq!(
-        excel_error(invoke_kind(&model, &chart, "ChartType", InvokeKind::Put, vec![AutoValue::I4(9999)])),
-        (-2147467259, "Method 'ChartType' of object '_Chart' failed".to_owned())
+        excel_error(invoke_kind(
+            &model,
+            &chart,
+            "ChartType",
+            InvokeKind::Put,
+            vec![AutoValue::I4(9999)]
+        )),
+        (
+            -2147467259,
+            "Method 'ChartType' of object '_Chart' failed".to_owned()
+        )
     );
-    assert_eq!(int(invoke(&model, &chart, "ChartType", vec![]).unwrap()), 51);
-    invoke_kind(&model, &chart, "ChartType", InvokeKind::Put, vec![AutoValue::I4(4)]).unwrap();
-    assert_eq!(int(invoke(&model, &chart, "ChartType", vec![]).unwrap()), 4);
-    let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
     assert_eq!(
-        excel_error(invoke_kind(&model, &series, "Item", InvokeKind::Method, vec![AutoValue::I4(9)])),
+        int(invoke(&model, &chart, "ChartType", vec![]).unwrap()),
+        51
+    );
+    invoke_kind(
+        &model,
+        &chart,
+        "ChartType",
+        InvokeKind::Put,
+        vec![AutoValue::I4(4)],
+    )
+    .unwrap();
+    assert_eq!(int(invoke(&model, &chart, "ChartType", vec![]).unwrap()), 4);
+    let series = obj(invoke_kind(
+        &model,
+        &chart,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap());
+    assert_eq!(
+        excel_error(invoke_kind(
+            &model,
+            &series,
+            "Item",
+            InvokeKind::Method,
+            vec![AutoValue::I4(9)]
+        )),
         (1004, "Parameter not valid".to_owned())
     );
     assert_eq!(
-        excel_error(invoke_kind(&model, &chart, "SetSourceData", InvokeKind::Method, vec![AutoValue::Empty])).0,
+        excel_error(invoke_kind(
+            &model,
+            &chart,
+            "SetSourceData",
+            InvokeKind::Method,
+            vec![AutoValue::Empty]
+        ))
+        .0,
         -2147417848
     );
     let title = obj(invoke(&model, &chart, "ChartTitle", vec![]).unwrap());
     let no_title = (-2147024809, "This object has no title.".to_owned());
-    assert_eq!(excel_error(invoke(&model, &title, "Text", vec![])), no_title);
-    assert_eq!(excel_error(invoke_kind(&model, &title, "Text", InvokeKind::Put, vec![AutoValue::text("x")])), no_title);
-    invoke_kind(&model, &chart, "HasTitle", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    assert_eq!(
+        excel_error(invoke(&model, &title, "Text", vec![])),
+        no_title
+    );
+    assert_eq!(
+        excel_error(invoke_kind(
+            &model,
+            &title,
+            "Text",
+            InvokeKind::Put,
+            vec![AutoValue::text("x")]
+        )),
+        no_title
+    );
+    invoke_kind(
+        &model,
+        &chart,
+        "HasTitle",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     assert_eq!(text(&model, &title, "Text"), "Chart Title");
     assert_eq!(
-        excel_error(invoke_kind(&model, &title, "Text", InvokeKind::Put, vec![AutoValue::text(&"t".repeat(300))])),
-        (-2147467259, "Method 'Text' of object 'ChartTitle' failed".to_owned())
+        excel_error(invoke_kind(
+            &model,
+            &title,
+            "Text",
+            InvokeKind::Put,
+            vec![AutoValue::text(&"t".repeat(300))]
+        )),
+        (
+            -2147467259,
+            "Method 'Text' of object 'ChartTitle' failed".to_owned()
+        )
     );
 }
 
@@ -3125,11 +3861,21 @@ fn dc_piw0__excel_answers_q4_q5_table_headers_and_defaults() {
     let numeric = obj(tables_add(&model, &sheet, &range(&model, "A1:C2"), Some(1)).unwrap());
     let columns = obj(invoke(&model, &numeric, "ListColumns", vec![]).unwrap());
     for (i, name) in ["1", "2", "3"].iter().enumerate() {
-        let column = obj(invoke_kind(&model, &columns, "Item", InvokeKind::Get, vec![AutoValue::I4(i as i32 + 1)]).unwrap());
+        let column = obj(invoke_kind(
+            &model,
+            &columns,
+            "Item",
+            InvokeKind::Get,
+            vec![AutoValue::I4(i as i32 + 1)],
+        )
+        .unwrap());
         assert_eq!(text(&model, &column, "Name"), *name);
     }
     assert_eq!(
-        invoke(&model, &range(&model, "A1"), "Value", vec![]).unwrap().as_text().as_deref(),
+        invoke(&model, &range(&model, "A1"), "Value", vec![])
+            .unwrap()
+            .as_text()
+            .as_deref(),
         Some("1")
     );
     // Q5: repeated headers x, x, x become x, x2, x3; blank headers Column1..Column3.
@@ -3138,7 +3884,14 @@ fn dc_piw0__excel_answers_q4_q5_table_headers_and_defaults() {
     let columns = obj(invoke(&model, &repeated, "ListColumns", vec![]).unwrap());
     let names: Vec<String> = (1..=3)
         .map(|i| {
-            let column = obj(invoke_kind(&model, &columns, "Item", InvokeKind::Get, vec![AutoValue::I4(i)]).unwrap());
+            let column = obj(invoke_kind(
+                &model,
+                &columns,
+                "Item",
+                InvokeKind::Get,
+                vec![AutoValue::I4(i)],
+            )
+            .unwrap());
             text(&model, &column, "Name")
         })
         .collect();
@@ -3161,15 +3914,16 @@ fn listing_text(value: &AutoValue) -> String {
         AutoValue::I4(v) => v.to_string(),
         AutoValue::R4(v) => v.to_string(),
         AutoValue::R8(v) | AutoValue::Date(v) => v.to_string(),
-        other => other
-            .as_text()
-            .unwrap_or_else(|| format!("<{other:?}>")),
+        other => other.as_text().unwrap_or_else(|| format!("<{other:?}>")),
     }
 }
 
 fn item(model: &WorkbookAutomation, collection: &ObjectRef, index: i32) -> ObjectRef {
     // `Item` is a method on some collections and a property on others (the descriptor says which).
-    let kind = if Descriptor::get().member(collection.interface, "Item", InvokeKind::Method).is_some() {
+    let kind = if Descriptor::get()
+        .member(collection.interface, "Item", InvokeKind::Method)
+        .is_some()
+    {
         InvokeKind::Method
     } else {
         InvokeKind::Get
@@ -3195,7 +3949,11 @@ fn report_listing(model: &WorkbookAutomation) -> String {
         for column in 1..=4u32 {
             let address = format!("{}{row}", char::from(b'A' + column as u8 - 1));
             let cell = range(model, &address);
-            line(vec!["CELL".into(), address.clone(), listing_text(&invoke(model, &cell, "Value2", vec![]).unwrap())]);
+            line(vec![
+                "CELL".into(),
+                address.clone(),
+                listing_text(&invoke(model, &cell, "Value2", vec![]).unwrap()),
+            ]);
             let formula = listing_text(&invoke(model, &cell, "Formula", vec![]).unwrap());
             if formula.starts_with('=') {
                 line(vec!["FORMULA".into(), address, formula]);
@@ -3220,25 +3978,39 @@ fn report_listing(model: &WorkbookAutomation) -> String {
             count(model, &rows).to_string(),
         ]);
     }
-    let charts = obj(invoke_kind(model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let charts =
+        obj(invoke_kind(model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     for i in 1..=count(model, &charts) {
         let frame = item(model, &charts, i);
         let chart = obj(invoke(model, &frame, "Chart", vec![]).unwrap());
-        let has_title = matches!(invoke(model, &chart, "HasTitle", vec![]).unwrap(), AutoValue::Bool(true));
+        let has_title = matches!(
+            invoke(model, &chart, "HasTitle", vec![]).unwrap(),
+            AutoValue::Bool(true)
+        );
         let title = if has_title {
             let title = obj(invoke(model, &chart, "ChartTitle", vec![]).unwrap());
             text(model, &title, "Text")
         } else {
             String::new()
         };
-        let series = obj(invoke_kind(model, &chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
+        let series = obj(invoke_kind(
+            model,
+            &chart,
+            "SeriesCollection",
+            InvokeKind::Method,
+            vec![],
+        )
+        .unwrap());
         let series_count = count(model, &series);
         let get = |name: &str| listing_text(&invoke(model, &frame, name, vec![]).unwrap());
         line(vec![
             "CHART".into(),
             text(model, &frame, "Name"),
             listing_text(&invoke(model, &chart, "ChartType", vec![]).unwrap()),
-            get("Left"), get("Top"), get("Width"), get("Height"),
+            get("Left"),
+            get("Top"),
+            get("Width"),
+            get("Height"),
             listing_text(&AutoValue::Bool(has_title)),
             title,
             listing_text(&invoke(model, &chart, "HasLegend", vec![]).unwrap()),
@@ -3261,7 +4033,9 @@ fn report_listing(model: &WorkbookAutomation) -> String {
         let shape = item(model, &shapes, i);
         let kind = int(invoke(model, &shape, "Type", vec![]).unwrap());
         // MsoTriState members answer -1/0 (the handlers' I4), Booleans answer True/False.
-        let truthy = |v: AutoValue| matches!(v, AutoValue::Bool(true)) || matches!(v, AutoValue::I4(n) if n != 0);
+        let truthy = |v: AutoValue| {
+            matches!(v, AutoValue::Bool(true)) || matches!(v, AutoValue::I4(n) if n != 0)
+        };
         let connector = truthy(invoke(model, &shape, "Connector", vec![]).unwrap());
         let mut text_of = String::new();
         // msoAutoShape = 1, msoTextBox = 17.
@@ -3270,17 +4044,28 @@ fn report_listing(model: &WorkbookAutomation) -> String {
             let range = obj(invoke(model, &frame, "TextRange", vec![]).unwrap());
             text_of = text(model, &range, "Text");
         }
-        let (mut begin, mut begin_site, mut end, mut end_site) = (String::new(), String::new(), String::new(), String::new());
+        let (mut begin, mut begin_site, mut end, mut end_site) =
+            (String::new(), String::new(), String::new(), String::new());
         if connector {
             let format = obj(invoke(model, &shape, "ConnectorFormat", vec![]).unwrap());
             let is = |name: &str| truthy(invoke(model, &format, name, vec![]).unwrap());
             if is("BeginConnected") {
-                begin = text(model, &obj(invoke(model, &format, "BeginConnectedShape", vec![]).unwrap()), "Name");
-                begin_site = listing_text(&invoke(model, &format, "BeginConnectionSite", vec![]).unwrap());
+                begin = text(
+                    model,
+                    &obj(invoke(model, &format, "BeginConnectedShape", vec![]).unwrap()),
+                    "Name",
+                );
+                begin_site =
+                    listing_text(&invoke(model, &format, "BeginConnectionSite", vec![]).unwrap());
             }
             if is("EndConnected") {
-                end = text(model, &obj(invoke(model, &format, "EndConnectedShape", vec![]).unwrap()), "Name");
-                end_site = listing_text(&invoke(model, &format, "EndConnectionSite", vec![]).unwrap());
+                end = text(
+                    model,
+                    &obj(invoke(model, &format, "EndConnectedShape", vec![]).unwrap()),
+                    "Name",
+                );
+                end_site =
+                    listing_text(&invoke(model, &format, "EndConnectionSite", vec![]).unwrap());
             }
         }
         let get = |name: &str| listing_text(&invoke(model, &shape, name, vec![]).unwrap());
@@ -3289,8 +4074,15 @@ fn report_listing(model: &WorkbookAutomation) -> String {
             text(model, &shape, "Name"),
             get("ID"),
             kind.to_string(),
-            get("Left"), get("Top"), get("Width"), get("Height"),
-            text_of, begin, begin_site, end, end_site,
+            get("Left"),
+            get("Top"),
+            get("Width"),
+            get("Height"),
+            text_of,
+            begin,
+            begin_site,
+            end,
+            end_site,
         ]);
     }
     out
@@ -3306,41 +4098,126 @@ fn dc_piw0_4__report_listing() {
     let (host, model, _) = blank_report();
     let app = model.application();
     let sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
-    for (r, row) in include_str!("fixtures/macro-report/report-data.tsv").lines().enumerate() {
+    for (r, row) in include_str!("fixtures/macro-report/report-data.tsv")
+        .lines()
+        .enumerate()
+    {
         for (c, cell) in row.split('\t').enumerate() {
             let address = format!("{}{}", char::from(b'A' + c as u8), r + 1);
             if cell.starts_with('=') {
                 // The macro's own member: Range.Formula put, through the typed-entry path.
-                invoke_kind(&model, &range(&model, &address), "Formula", InvokeKind::Put, vec![AutoValue::text(cell)]).unwrap();
+                invoke_kind(
+                    &model,
+                    &range(&model, &address),
+                    "Formula",
+                    InvokeKind::Put,
+                    vec![AutoValue::text(cell)],
+                )
+                .unwrap();
                 continue;
             }
             let value = match cell.parse::<f64>() {
                 Ok(number) => AutoValue::R8(number),
                 Err(_) => AutoValue::text(cell),
             };
-            invoke_kind(&model, &range(&model, &address), "Value2", InvokeKind::Put, vec![value]).unwrap();
+            invoke_kind(
+                &model,
+                &range(&model, &address),
+                "Value2",
+                InvokeKind::Put,
+                vec![value],
+            )
+            .unwrap();
         }
     }
     let tables = obj(invoke(&model, &sheet, "ListObjects", vec![]).unwrap());
     let table = obj(invoke_kind(
-        &model, &tables, "Add", InvokeKind::Method,
-        vec![AutoValue::I4(1), AutoValue::Object(range(&model, "A1:D6")), AutoValue::Missing, AutoValue::I4(1)],
-    ).unwrap());
-    invoke_kind(&model, &table, "Name", InvokeKind::Put, vec![AutoValue::text("Sales")]).unwrap();
-    invoke_kind(&model, &table, "TableStyle", InvokeKind::Put, vec![AutoValue::text("TableStyleMedium4")]).unwrap();
+        &model,
+        &tables,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::I4(1),
+            AutoValue::Object(range(&model, "A1:D6")),
+            AutoValue::Missing,
+            AutoValue::I4(1),
+        ],
+    )
+    .unwrap());
+    invoke_kind(
+        &model,
+        &table,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("Sales")],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &table,
+        "TableStyle",
+        InvokeKind::Put,
+        vec![AutoValue::text("TableStyleMedium4")],
+    )
+    .unwrap();
 
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     let frame = obj(invoke_kind(
-        &model, &charts, "Add", InvokeKind::Method,
-        vec![AutoValue::R8(300.0), AutoValue::R8(20.0), AutoValue::R8(360.0), AutoValue::R8(220.0)],
-    ).unwrap());
-    invoke_kind(&model, &frame, "Name", InvokeKind::Put, vec![AutoValue::text("SalesChart")]).unwrap();
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(300.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(360.0),
+            AutoValue::R8(220.0),
+        ],
+    )
+    .unwrap());
+    invoke_kind(
+        &model,
+        &frame,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("SalesChart")],
+    )
+    .unwrap();
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
-    invoke_kind(&model, &chart, "SetSourceData", InvokeKind::Method, vec![AutoValue::Object(range(&model, "A1:C6"))]).unwrap();
-    invoke_kind(&model, &chart, "HasTitle", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    invoke_kind(
+        &model,
+        &chart,
+        "SetSourceData",
+        InvokeKind::Method,
+        vec![AutoValue::Object(range(&model, "A1:C6"))],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &chart,
+        "HasTitle",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     let title = obj(invoke(&model, &chart, "ChartTitle", vec![]).unwrap());
-    invoke_kind(&model, &title, "Text", InvokeKind::Put, vec![AutoValue::text("Sales by region")]).unwrap();
-    invoke_kind(&model, &chart, "HasLegend", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    invoke_kind(
+        &model,
+        &title,
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("Sales by region")],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &chart,
+        "HasLegend",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
 
     let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
     let add = |name: &str, args: [f64; 4], kind: Option<i32>| {
@@ -3352,29 +4229,71 @@ fn dc_piw0_4__report_listing() {
         obj(invoke_kind(&model, &shapes, name, InvokeKind::Method, values).unwrap())
     };
     let name_it = |shape: &ObjectRef, name: &str| {
-        invoke_kind(&model, shape, "Name", InvokeKind::Put, vec![AutoValue::text(name)]).unwrap();
+        invoke_kind(
+            &model,
+            shape,
+            "Name",
+            InvokeKind::Put,
+            vec![AutoValue::text(name)],
+        )
+        .unwrap();
     };
     let set_text = |shape: &ObjectRef, value: &str| {
         let frame = obj(invoke(&model, shape, "TextFrame2", vec![]).unwrap());
         let range = obj(invoke(&model, &frame, "TextRange", vec![]).unwrap());
-        invoke_kind(&model, &range, "Text", InvokeKind::Put, vec![AutoValue::text(value)]).unwrap();
+        invoke_kind(
+            &model,
+            &range,
+            "Text",
+            InvokeKind::Put,
+            vec![AutoValue::text(value)],
+        )
+        .unwrap();
     };
     let start = add("AddShape", [20.0, 200.0, 100.0, 50.0], Some(1));
     name_it(&start, "Start");
     set_text(&start, "Start");
     let fill = obj(invoke(&model, &start, "Fill", vec![]).unwrap());
     let colour = obj(invoke(&model, &fill, "ForeColor", vec![]).unwrap());
-    invoke_kind(&model, &colour, "RGB", InvokeKind::Put, vec![AutoValue::I4(255 + 128 * 256)]).unwrap();
+    invoke_kind(
+        &model,
+        &colour,
+        "RGB",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255 + 128 * 256)],
+    )
+    .unwrap();
     let line = obj(invoke(&model, &start, "Line", vec![]).unwrap());
-    invoke_kind(&model, &line, "Weight", InvokeKind::Put, vec![AutoValue::R8(2.0)]).unwrap();
+    invoke_kind(
+        &model,
+        &line,
+        "Weight",
+        InvokeKind::Put,
+        vec![AutoValue::R8(2.0)],
+    )
+    .unwrap();
     let finish = add("AddShape", [200.0, 300.0, 100.0, 50.0], Some(9));
     name_it(&finish, "Finish");
     set_text(&finish, "Finish");
     let link = add("AddConnector", [0.0, 0.0, 10.0, 10.0], Some(1));
     name_it(&link, "Link");
     let format = obj(invoke(&model, &link, "ConnectorFormat", vec![]).unwrap());
-    invoke_kind(&model, &format, "BeginConnect", InvokeKind::Method, vec![AutoValue::Object(start), AutoValue::I4(3)]).unwrap();
-    invoke_kind(&model, &format, "EndConnect", InvokeKind::Method, vec![AutoValue::Object(finish), AutoValue::I4(1)]).unwrap();
+    invoke_kind(
+        &model,
+        &format,
+        "BeginConnect",
+        InvokeKind::Method,
+        vec![AutoValue::Object(start), AutoValue::I4(3)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &format,
+        "EndConnect",
+        InvokeKind::Method,
+        vec![AutoValue::Object(finish), AutoValue::I4(1)],
+    )
+    .unwrap();
     let note = add("AddTextbox", [160.0, 240.0, 120.0, 30.0], Some(1));
     name_it(&note, "Note");
     set_text(&note, "Quarterly sales");
@@ -3387,29 +4306,68 @@ fn dc_piw0_4__report_listing() {
         std::fs::write(path, &listing).unwrap();
     }
     // The records the Excel run lists, by kind.
-    let count_of = |kind: &str| listing.lines().filter(|l| l.starts_with(&format!("{kind}\t"))).count();
-    assert_eq!((count_of("CELL"), count_of("TABLE"), count_of("CHART"), count_of("SERIES"), count_of("SHAPE")), (24, 1, 1, 2, 6));
-    assert!(listing.contains("CELL\tD2\t30\n"), "the formula column calculates");
+    let count_of = |kind: &str| {
+        listing
+            .lines()
+            .filter(|l| l.starts_with(&format!("{kind}\t")))
+            .count()
+    };
+    assert_eq!(
+        (
+            count_of("CELL"),
+            count_of("TABLE"),
+            count_of("CHART"),
+            count_of("SERIES"),
+            count_of("SHAPE")
+        ),
+        (24, 1, 1, 2, 6)
+    );
+    assert!(
+        listing.contains("CELL\tD2\t30\n"),
+        "the formula column calculates"
+    );
     assert_eq!(count_of("FORMULA"), 5);
     assert!(listing.contains("FORMULA\tD2\t=B2+C2\n"));
     // Text, and the series' points, through the same handlers.
     assert_eq!(text(&model, &range(&model, "D2"), "Text"), "30");
     assert_eq!(text(&model, &range(&model, "A1"), "Formula"), "Region");
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     let chart = obj(invoke(&model, &item(&model, &charts, 1), "Chart", vec![]).unwrap());
-    let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
+    let series = obj(invoke_kind(
+        &model,
+        &chart,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap());
     let first = item(&model, &series, 1);
     let points = |name: &str| match invoke(&model, &first, name, vec![]).unwrap() {
-        AutoValue::Array(a) => a.values.iter().map(listing_text).collect::<Vec<_>>().join("|"),
+        AutoValue::Array(a) => a
+            .values
+            .iter()
+            .map(listing_text)
+            .collect::<Vec<_>>()
+            .join("|"),
         other => panic!("{other:?}"),
     };
     assert_eq!(points("XValues"), "North|South|East|West|Central");
     assert_eq!(points("Values"), "10|30|50|70|90");
-    invoke_kind(&model, &first, "Values", InvokeKind::Put, vec![AutoValue::Object(range(&model, "C2:C6"))]).unwrap();
+    invoke_kind(
+        &model,
+        &first,
+        "Values",
+        InvokeKind::Put,
+        vec![AutoValue::Object(range(&model, "C2:C6"))],
+    )
+    .unwrap();
     assert_eq!(points("Values"), "20|40|60|80|100");
     assert!(text(&model, &first, "Formula").contains("$C$2:$C$6"));
-    assert!(listing.contains("TABLE\tSales\t$A$1:$D$6\tTableStyleMedium4\tRegion|Q1|Q2|Total\t5\n"));
+    assert!(
+        listing.contains("TABLE\tSales\t$A$1:$D$6\tTableStyleMedium4\tRegion|Q1|Q2|Total\t5\n")
+    );
     let _ = host;
 }
 
@@ -3421,22 +4379,50 @@ fn range_value2_put_and_clear_contents_reach_every_area_of_a_multi_area_range() 
     let (host, model, _) = blank_report();
     fill(&host, (1, 2), &[&["keep"]]);
     let union = range(&model, "A1,C1:C2");
-    invoke_kind(&model, &union, "Value2", InvokeKind::Put, vec![AutoValue::R8(5.0)]).unwrap();
+    invoke_kind(
+        &model,
+        &union,
+        "Value2",
+        InvokeKind::Put,
+        vec![AutoValue::R8(5.0)],
+    )
+    .unwrap();
     for (address, expected) in [("A1", 5.0), ("C1", 5.0), ("C2", 5.0)] {
-        assert!(matches!(invoke(&model, &range(&model, address), "Value2", vec![]).unwrap(),
-            AutoValue::R8(v) if v == expected), "{address}");
+        assert!(
+            matches!(invoke(&model, &range(&model, address), "Value2", vec![]).unwrap(),
+            AutoValue::R8(v) if v == expected),
+            "{address}"
+        );
     }
     assert_eq!(text(&model, &range(&model, "B1"), "Text"), "keep");
-    let refused = invoke_kind(&model, &union, "Value2", InvokeKind::Put, vec![AutoValue::Array(Box::new(AutoArray::matrix(
-        1,
-        1,
-        (1, 1),
-        vec![AutoValue::R8(1.0)],
-    )))]);
-    assert!(matches!(refused, Err(AutoError::NotModelled { owner: "dc-1nbp.6", .. })));
+    let refused = invoke_kind(
+        &model,
+        &union,
+        "Value2",
+        InvokeKind::Put,
+        vec![AutoValue::Array(Box::new(AutoArray::matrix(
+            1,
+            1,
+            (1, 1),
+            vec![AutoValue::R8(1.0)],
+        )))],
+    );
+    assert!(matches!(
+        refused,
+        Err(AutoError::NotModelled {
+            owner: "dc-1nbp.6",
+            ..
+        })
+    ));
     invoke_kind(&model, &union, "ClearContents", InvokeKind::Method, vec![]).unwrap();
     for address in ["A1", "C1", "C2"] {
-        assert!(matches!(invoke(&model, &range(&model, address), "Value2", vec![]).unwrap(), AutoValue::Empty), "{address}");
+        assert!(
+            matches!(
+                invoke(&model, &range(&model, address), "Value2", vec![]).unwrap(),
+                AutoValue::Empty
+            ),
+            "{address}"
+        );
     }
     assert_eq!(text(&model, &range(&model, "B1"), "Text"), "keep");
 }
@@ -3449,7 +4435,11 @@ fn dc_1nbp_6_e11_value2_arrays_repeat_across_areas() {
     let union = range(&model, "B2:C3,F5:G6");
     let locations = ["B2", "C2", "B3", "C3", "F5", "G5", "F6", "G6"];
     for (side, values, expected) in [
-        (2, vec![1.0, 2.0, 3.0, 4.0], [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0]),
+        (
+            2,
+            vec![1.0, 2.0, 3.0, 4.0],
+            [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0],
+        ),
         (1, vec![9.0], [9.0; 8]),
     ] {
         let array = AutoValue::Array(Box::new(AutoArray::matrix(
@@ -3488,7 +4478,15 @@ fn dc_piw0_10__q11_table_names_keep_their_text_and_display_names_are_derived() {
     let table = obj(tables_add(&model, &sheet, &range(&model, "A1:B2"), Some(1)).unwrap());
     let other = obj(tables_add(&model, &sheet, &range(&model, "E1:E2"), Some(1)).unwrap());
     assert_eq!(text(&model, &other, "Name"), "Table2");
-    let set = |name: &str| invoke_kind(&model, &table, "Name", InvokeKind::Put, vec![AutoValue::text(name)]);
+    let set = |name: &str| {
+        invoke_kind(
+            &model,
+            &table,
+            "Name",
+            InvokeKind::Put,
+            vec![AutoValue::text(name)],
+        )
+    };
     let long = "x".repeat(255);
     for (name, display) in [
         ("My Table", "My_Table"),
@@ -3512,31 +4510,59 @@ fn dc_piw0_10__q11_table_names_keep_their_text_and_display_names_are_derived() {
         (long.as_str(), long.as_str()),
     ] {
         set(name).unwrap_or_else(|e| panic!("{name:?}: {e:?}"));
-        assert_eq!((text(&model, &table, "Name"), text(&model, &table, "DisplayName")), (name.to_owned(), display.to_owned()));
+        assert_eq!(
+            (
+                text(&model, &table, "Name"),
+                text(&model, &table, "DisplayName")
+            ),
+            (name.to_owned(), display.to_owned())
+        );
     }
     // Refused sets leave the old name.
     let kept = text(&model, &table, "Name");
     assert_eq!(excel_error(set("")).0, 1004);
-    assert_eq!(excel_error(set(&"x".repeat(256))), (5, "Invalid procedure call or argument".to_owned()));
+    assert_eq!(
+        excel_error(set(&"x".repeat(256))),
+        (5, "Invalid procedure call or argument".to_owned())
+    );
     assert_eq!(excel_error(set("Table2")).0, 1004);
     assert_eq!(excel_error(set("table2")).0, 1004);
     assert_eq!(text(&model, &table, "Name"), kept);
     // DisplayName: a put needs a defined-name shape (1004), and the Name follows it.
     let put_display = |name: &str| {
-        invoke_kind(&model, &table, "DisplayName", InvokeKind::Put, vec![AutoValue::text(name)])
+        invoke_kind(
+            &model,
+            &table,
+            "DisplayName",
+            InvokeKind::Put,
+            vec![AutoValue::text(name)],
+        )
     };
     assert_eq!(excel_error(put_display("Disp Name")).0, 1004);
     put_display("Disp_Name").unwrap();
     assert_eq!(
-        (text(&model, &table, "Name"), text(&model, &table, "DisplayName")),
+        (
+            text(&model, &table, "Name"),
+            text(&model, &table, "DisplayName")
+        ),
         ("Disp_Name".to_owned(), "Disp_Name".to_owned())
     );
     // Formulas use the DisplayName; a table is found by its Name (its DisplayName is error 9).
     set("My Table2").unwrap();
     enter(&host, at(&host, 1, 8), "=COUNT(My_Table2[H1])");
-    assert!(matches!(invoke(&model, &range(&model, "H1"), "Value2", vec![]).unwrap(), AutoValue::R8(v) if v == 1.0));
+    assert!(
+        matches!(invoke(&model, &range(&model, "H1"), "Value2", vec![]).unwrap(), AutoValue::R8(v) if v == 1.0)
+    );
     let tables = obj(invoke(&model, &sheet, "ListObjects", vec![]).unwrap());
-    let find = |name: &str| invoke_kind(&model, &tables, "Item", InvokeKind::Get, vec![AutoValue::text(name)]);
+    let find = |name: &str| {
+        invoke_kind(
+            &model,
+            &tables,
+            "Item",
+            InvokeKind::Get,
+            vec![AutoValue::text(name)],
+        )
+    };
     assert!(find("My Table2").is_ok());
     assert_eq!(excel_error(find("My_Table2")).0, 9);
 }
@@ -3547,7 +4573,9 @@ const XL_GUESS: i32 = 0;
 
 fn table_columns(model: &WorkbookAutomation, table: &ObjectRef) -> Vec<String> {
     let columns = obj(invoke(model, table, "ListColumns", vec![]).unwrap());
-    (1..=count(model, &columns)).map(|i| text(model, &item(model, &columns, i), "Name")).collect()
+    (1..=count(model, &columns))
+        .map(|i| text(model, &item(model, &columns, i), "Name"))
+        .collect()
 }
 
 fn table_address(model: &WorkbookAutomation, table: &ObjectRef) -> String {
@@ -3582,12 +4610,25 @@ fn dc_piw0_10__q12_xl_no_and_guess_insert_a_header_row_and_xl_yes_keeps_the_firs
     let table = obj(tables_add(&model, &sheet, &range(&model, "E3:F4"), Some(XL_NO)).unwrap());
     assert_eq!(table_address(&model, &table), "$E$3:$F$5");
     assert_eq!(cell_text_of(&model, "E2"), "above");
-    assert_eq!(["E3", "F3", "E4", "F4", "E5", "F5"].map(|a| cell_text_of(&model, a)), ["Column1", "Column2", "x", "y", "5", "6"]);
+    assert_eq!(
+        ["E3", "F3", "E4", "F4", "E5", "F5"].map(|a| cell_text_of(&model, a)),
+        ["Column1", "Column2", "x", "y", "5", "6"]
+    );
     // (c) xlYes over 1.5, TRUE, #DIV/0!, =1+1 and an empty cell: each becomes its text in place.
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["1.5", "TRUE", "=1/0", "=1+1", ""], &["1", "2", "3", "4", "5"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["1.5", "TRUE", "=1/0", "=1+1", ""],
+            &["1", "2", "3", "4", "5"],
+        ],
+    );
     let table = obj(tables_add(&model, &sheet, &range(&model, "A1:E2"), Some(XL_YES)).unwrap());
-    assert_eq!(table_columns(&model, &table), ["1.5", "TRUE", "#DIV/0!", "2", "Column1"]);
+    assert_eq!(
+        table_columns(&model, &table),
+        ["1.5", "TRUE", "#DIV/0!", "2", "Column1"]
+    );
     assert_eq!(cell_text_of(&model, "C1"), "#DIV/0!");
     assert_eq!(cell_text_of(&model, "D1"), "2");
     assert_eq!(cell_text_of(&model, "A2"), "1");
@@ -3636,45 +4677,71 @@ fn dc_piw0_10__q13_a_value_put_over_the_whole_table_deletes_it_body_and_header_p
         (model, sheet, table)
     };
     let tables_count = |model: &WorkbookAutomation, sheet: &ObjectRef| {
-        count(model, &obj(invoke(model, sheet, "ListObjects", vec![]).unwrap()))
+        count(
+            model,
+            &obj(invoke(model, sheet, "ListObjects", vec![]).unwrap()),
+        )
     };
     // lo.Range.Value = 9 (the control; `lo.Range = 7` is the same Let): cells written, table gone.
     let (model, sheet, table) = fresh();
     let whole = obj(invoke(&model, &table, "Range", vec![]).unwrap());
     put_value(&model, &whole, AutoValue::R8(9.0)).unwrap();
     assert_eq!(tables_count(&model, &sheet), 0);
-    assert_eq!(grid_text(&model, "A1"), ["9|9|||", "9|9|||", "9|9|||", "||||"]);
+    assert_eq!(
+        grid_text(&model, "A1"),
+        ["9|9|||", "9|9|||", "9|9|||", "||||"]
+    );
     // lo.DataBodyRange = 5: the body cells become 5, header and table stay.
     let (model, sheet, table) = fresh();
     let body = obj(invoke(&model, &table, "DataBodyRange", vec![]).unwrap());
     put_value(&model, &body, AutoValue::R8(5.0)).unwrap();
     assert_eq!(tables_count(&model, &sheet), 1);
-    assert_eq!(grid_text(&model, "A1"), ["H1|H2|||", "5|5|||", "5|5|||", "||||"]);
+    assert_eq!(
+        grid_text(&model, "A1"),
+        ["H1|H2|||", "5|5|||", "5|5|||", "||||"]
+    );
     // lo.HeaderRowRange = "z": the header cells become z and z2 (made unique), the body is unchanged.
     let (model, sheet, table) = fresh();
     let header = obj(invoke(&model, &table, "HeaderRowRange", vec![]).unwrap());
     put_value(&model, &header, AutoValue::text("z")).unwrap();
     assert_eq!(tables_count(&model, &sheet), 1);
     assert_eq!(table_columns(&model, &table), ["z", "z2"]);
-    assert_eq!(grid_text(&model, "A1"), ["z|z2|||", "1|2|||", "3|4|||", "||||"]);
+    assert_eq!(
+        grid_text(&model, "A1"),
+        ["z|z2|||", "1|2|||", "3|4|||", "||||"]
+    );
 }
 
 fn add_rectangle(model: &WorkbookAutomation, shapes: &ObjectRef, left: f64) -> (String, i64) {
-    let shape = obj(
-        invoke_kind(
-            model,
-            shapes,
-            "AddShape",
-            InvokeKind::Method,
-            vec![AutoValue::I4(1), AutoValue::R8(left), AutoValue::R8(10.0), AutoValue::R8(50.0), AutoValue::R8(30.0)],
-        )
-        .unwrap(),
-    );
-    (text(model, &shape, "Name"), int(invoke(model, &shape, "ID", vec![]).unwrap()))
+    let shape = obj(invoke_kind(
+        model,
+        shapes,
+        "AddShape",
+        InvokeKind::Method,
+        vec![
+            AutoValue::I4(1),
+            AutoValue::R8(left),
+            AutoValue::R8(10.0),
+            AutoValue::R8(50.0),
+            AutoValue::R8(30.0),
+        ],
+    )
+    .unwrap());
+    (
+        text(model, &shape, "Name"),
+        int(invoke(model, &shape, "ID", vec![]).unwrap()),
+    )
 }
 
 fn delete_shape(model: &WorkbookAutomation, shapes: &ObjectRef, name: &str) {
-    let shape = obj(invoke_kind(model, shapes, "Item", InvokeKind::Method, vec![AutoValue::text(name)]).unwrap());
+    let shape = obj(invoke_kind(
+        model,
+        shapes,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::text(name)],
+    )
+    .unwrap());
     invoke_kind(model, &shape, "Delete", InvokeKind::Method, vec![]).unwrap();
 }
 
@@ -3703,7 +4770,10 @@ fn dc_piw0_10__q14_ids_and_names_are_not_reused_in_a_session_but_the_lowest_free
     let tables = obj(invoke(&model, &sheet, "ListObjects", vec![]).unwrap());
     let first = obj(tables_add(&model, &sheet, &range(&model, "A1:B2"), Some(XL_YES)).unwrap());
     let second = obj(tables_add(&model, &sheet, &range(&model, "E1:F2"), Some(XL_YES)).unwrap());
-    assert_eq!((text(&model, &first, "Name"), text(&model, &second, "Name")), ("Table1".to_owned(), "Table2".to_owned()));
+    assert_eq!(
+        (text(&model, &first, "Name"), text(&model, &second, "Name")),
+        ("Table1".to_owned(), "Table2".to_owned())
+    );
     invoke_kind(&model, &first, "Delete", InvokeKind::Method, vec![]).unwrap();
     let third = obj(tables_add(&model, &sheet, &range(&model, "I1:J2"), Some(XL_YES)).unwrap());
     assert_eq!(text(&model, &third, "Name"), "Table3");
@@ -3715,13 +4785,24 @@ fn dc_piw0_10__q14_ids_and_names_are_not_reused_in_a_session_but_the_lowest_free
     // After save and reopen the counters are gone: the file holds Rectangle 1 (id 2) and Rectangle 5 (id 6),
     // so the new shape takes the lowest free id 3 and a new table the lowest free number.
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
-    let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .unwrap();
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(bytes)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
     let (host, model) = setup_session(session);
     let app = model.application();
     let sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
     let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
-    assert_eq!(add_rectangle(&model, &shapes, 200.0), ("Rectangle 2".to_owned(), 3));
+    assert_eq!(
+        add_rectangle(&model, &shapes, 200.0),
+        ("Rectangle 2".to_owned(), 3)
+    );
     fill(&host, (6, 1), &[&["a", "b"], &["1", "2"]]);
     let reopened = obj(tables_add(&model, &sheet, &range(&model, "A6:B7"), Some(XL_YES)).unwrap());
     // the file holds Table3 (I1:J2) and Table4 (A1:B2): Table1 is the lowest free number
@@ -3735,42 +4816,84 @@ fn dc_piw0_10__q14_ids_and_names_are_not_reused_in_a_session_but_the_lowest_free
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0_10__q15_text_runs_carry_the_host_language() {
     for (locale, tag) in [
-        (Some(calc_func::locale::format_profile(calc_func::locale::LocaleId::EnZa)), "en-ZA"),
+        (
+            Some(calc_func::locale::format_profile(
+                calc_func::locale::LocaleId::EnZa,
+            )),
+            "en-ZA",
+        ),
         (None, "en-US"),
     ] {
         let session = HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
             &OpenPolicy::default(),
-            HostOptions { locale, ..Default::default() },
+            HostOptions {
+                locale,
+                ..Default::default()
+            },
         )
         .unwrap();
         let (host, model) = setup_session(session);
         let app = model.application();
         let sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
-        fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"], &["South", "30"]]);
-        let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
-        let chart_shape = obj(
-            invoke_kind(&model, &shapes, "AddChart2", InvokeKind::Method, vec![AutoValue::I4(201), AutoValue::I4(51)]).unwrap(),
+        fill(
+            &host,
+            (1, 1),
+            &[&["Region", "Q1"], &["North", "10"], &["South", "30"]],
         );
+        let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
+        let chart_shape = obj(invoke_kind(
+            &model,
+            &shapes,
+            "AddChart2",
+            InvokeKind::Method,
+            vec![AutoValue::I4(201), AutoValue::I4(51)],
+        )
+        .unwrap());
         let chart = obj(invoke(&model, &chart_shape, "Chart", vec![]).unwrap());
         let title = obj(invoke(&model, &chart, "ChartTitle", vec![]).unwrap());
-        invoke_kind(&model, &title, "Text", InvokeKind::Put, vec![AutoValue::text("T")]).unwrap();
+        invoke_kind(
+            &model,
+            &title,
+            "Text",
+            InvokeKind::Put,
+            vec![AutoValue::text("T")],
+        )
+        .unwrap();
         let (_, _) = (add_rectangle(&model, &shapes, 200.0), 0);
-        let rectangle = obj(invoke_kind(&model, &shapes, "Item", InvokeKind::Method, vec![AutoValue::text("Rectangle 2")]).unwrap());
-        let box_shape = obj(
-            invoke_kind(
-                &model,
-                &shapes,
-                "AddTextbox",
-                InvokeKind::Method,
-                vec![AutoValue::I4(1), AutoValue::R8(300.0), AutoValue::R8(10.0), AutoValue::R8(80.0), AutoValue::R8(20.0)],
-            )
-            .unwrap(),
-        );
+        let rectangle = obj(invoke_kind(
+            &model,
+            &shapes,
+            "Item",
+            InvokeKind::Method,
+            vec![AutoValue::text("Rectangle 2")],
+        )
+        .unwrap());
+        let box_shape = obj(invoke_kind(
+            &model,
+            &shapes,
+            "AddTextbox",
+            InvokeKind::Method,
+            vec![
+                AutoValue::I4(1),
+                AutoValue::R8(300.0),
+                AutoValue::R8(10.0),
+                AutoValue::R8(80.0),
+                AutoValue::R8(20.0),
+            ],
+        )
+        .unwrap());
         for (shape, words) in [(&rectangle, "shape text"), (&box_shape, "box text")] {
             let frame = obj(invoke(&model, shape, "TextFrame2", vec![]).unwrap());
             let range_of = obj(invoke(&model, &frame, "TextRange", vec![]).unwrap());
-            invoke_kind(&model, &range_of, "Text", InvokeKind::Put, vec![AutoValue::text(words)]).unwrap();
+            invoke_kind(
+                &model,
+                &range_of,
+                "Text",
+                InvokeKind::Put,
+                vec![AutoValue::text(words)],
+            )
+            .unwrap();
         }
         let mut session = host.session.borrow_mut();
         let chart_xml = saved_part(&mut session, "xl/charts/");
@@ -3782,7 +4905,9 @@ fn dc_piw0_10__q15_text_runs_carry_the_host_language() {
         );
         for words in ["shape text", "box text"] {
             assert!(
-                drawing_xml.contains(&format!("<a:r><a:rPr lang=\"{tag}\" sz=\"1100\"/><a:t>{words}</a:t></a:r>")),
+                drawing_xml.contains(&format!(
+                    "<a:r><a:rPr lang=\"{tag}\" sz=\"1100\"/><a:t>{words}</a:t></a:r>"
+                )),
                 "{tag} {words}: {drawing_xml}"
             );
         }
@@ -3804,7 +4929,12 @@ fn set_source(model: &WorkbookAutomation, chart: &ObjectRef, address: &str) {
 }
 
 /// `SetSourceData` with PlotBy (1 xlRows, 2 xlColumns) or omitted.
-fn set_source_by(model: &WorkbookAutomation, chart: &ObjectRef, address: &str, plot_by: Option<i32>) {
+fn set_source_by(
+    model: &WorkbookAutomation,
+    chart: &ObjectRef,
+    address: &str,
+    plot_by: Option<i32>,
+) {
     let mut args = vec![AutoValue::Object(range(model, address))];
     args.extend(plot_by.map(AutoValue::I4));
     invoke_kind(model, chart, "SetSourceData", InvokeKind::Method, args).unwrap();
@@ -3817,12 +4947,24 @@ fn set_source_by(model: &WorkbookAutomation, chart: &ObjectRef, address: &str, p
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0_10__q17_series_unique_ids_start_at_zero_for_add_chart2_and_only_go_up() {
-    let data: &[&[&str]] = &[&["Region", "Q1", "Q2", "Q3"], &["North", "10", "20", "70"], &["South", "30", "40", "80"], &["East", "50", "60", "90"]];
+    let data: &[&[&str]] = &[
+        &["Region", "Q1", "Q2", "Q3"],
+        &["North", "10", "20", "70"],
+        &["South", "30", "40", "80"],
+        &["East", "50", "60", "90"],
+    ];
     // AddChart2 over the active cell's region A1:D4 (three series), then re-plots.
     let (host, model, sheet) = blank_report();
     fill(&host, (1, 1), data);
     let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
-    let made = obj(invoke_kind(&model, &shapes, "AddChart2", InvokeKind::Method, vec![AutoValue::I4(201), AutoValue::I4(51)]).unwrap());
+    let made = obj(invoke_kind(
+        &model,
+        &shapes,
+        "AddChart2",
+        InvokeKind::Method,
+        vec![AutoValue::I4(201), AutoValue::I4(51)],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &made, "Chart", vec![]).unwrap());
     assert_eq!(unique_ids(&mut host.session.borrow_mut()), [0, 1, 2]);
     set_source(&model, &chart, "A1:B4");
@@ -3834,17 +4976,21 @@ fn dc_piw0_10__q17_series_unique_ids_start_at_zero_for_add_chart2_and_only_go_up
     // gives 3 and 4, a re-plot to one series keeps 3.
     let (host, model, sheet) = blank_report();
     fill(&host, (1, 1), data);
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(
-        invoke_kind(
-            &model,
-            &charts,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::R8(200.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)],
-        )
-        .unwrap(),
-    );
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(200.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     set_source(&model, &chart, "A1:C4");
     assert_eq!(unique_ids(&mut host.session.borrow_mut()), [3, 4]);
@@ -3857,19 +5003,32 @@ fn dc_piw0_10__q17_series_unique_ids_start_at_zero_for_add_chart2_and_only_go_up
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0_11_2_chart_series_literals_survive_save_and_reopen() {
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"], &["South", "20"]]);
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    fill(
+        &host,
+        (1, 1),
+        &[&["Region", "Q1"], &["North", "10"], &["South", "20"]],
+    );
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     let frame = obj(invoke_kind(
         &model,
         &charts,
         "Add",
         InvokeKind::Method,
         [200., 20., 300., 200.].map(AutoValue::R8).to_vec(),
-    ).unwrap());
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     set_source_by(&model, &chart, "A1:B3", Some(2));
     let first_series = |model: &WorkbookAutomation, chart: &ObjectRef| {
-        obj(invoke_kind(model, chart, "SeriesCollection", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap())
+        obj(invoke_kind(
+            model,
+            chart,
+            "SeriesCollection",
+            InvokeKind::Method,
+            vec![AutoValue::I4(1)],
+        )
+        .unwrap())
     };
     let series = first_series(&model, &chart);
     let put = |member: &str, values| {
@@ -3882,10 +5041,8 @@ fn dc_piw0_11_2_chart_series_literals_survive_save_and_reopen() {
         "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$3,{7,8},1)"
     );
     // Q17 measured actual numbers and nonnumeric text. Numeric text needs its own Excel capture.
-    let numeric_text = calc_object_model::AutoArray::vector(
-        -2,
-        vec![AutoValue::text("7"), AutoValue::text("8")],
-    );
+    let numeric_text =
+        calc_object_model::AutoArray::vector(-2, vec![AutoValue::text("7"), AutoValue::text("8")]);
     let result = invoke_kind(
         &model,
         &series,
@@ -3894,7 +5051,13 @@ fn dc_piw0_11_2_chart_series_literals_survive_save_and_reopen() {
         vec![AutoValue::Array(Box::new(numeric_text))],
     );
     assert!(
-        matches!(result, Err(AutoError::NotModelled { owner: "dc-1qf59", .. })),
+        matches!(
+            result,
+            Err(AutoError::NotModelled {
+                owner: "dc-1qf59",
+                ..
+            })
+        ),
         "{result:?}; Formula = {}",
         text(&model, &series, "Formula")
     );
@@ -3908,31 +5071,55 @@ fn dc_piw0_11_2_chart_series_literals_survive_save_and_reopen() {
         "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$3,{0,0},1)"
     );
     put("XValues", vec![AutoValue::I4(11), AutoValue::I4(12)]);
-    assert_eq!(text(&model, &series, "Formula"), "=SERIES(Sheet1!$B$1,{11,12},{0,0},1)");
-    put("XValues", vec![AutoValue::text("North"), AutoValue::text("South")]);
+    assert_eq!(
+        text(&model, &series, "Formula"),
+        "=SERIES(Sheet1!$B$1,{11,12},{0,0},1)"
+    );
+    put(
+        "XValues",
+        vec![AutoValue::text("North"), AutoValue::text("South")],
+    );
 
     let xml = saved_part(&mut host.session.borrow_mut(), "xl/charts/");
     assert!(xml.contains("<c:strLit>"), "{xml}");
     assert!(xml.contains("<c:numLit>"), "{xml}");
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
-    let (_reopened, model) = setup_session(HostSession::open(
-        Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(),
-    ).unwrap());
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .unwrap();
+    let (_reopened, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     let chart = obj(invoke(&model, &item(&model, &charts, 1), "Chart", vec![]).unwrap());
     let series = first_series(&model, &chart);
     let get = |member| {
         let AutoValue::Array(values) = invoke(&model, &series, member, vec![]).unwrap() else {
             panic!("expected a series array");
         };
-        assert_eq!(values.shape, calc_object_model::AutoArrayShape::Vector { lower: 1 });
+        assert_eq!(
+            values.shape,
+            calc_object_model::AutoArrayShape::Vector { lower: 1 }
+        );
         values.values
     };
-    assert!(matches!(get("Values").as_slice(), [AutoValue::R8(0.), AutoValue::R8(0.)]));
+    assert!(matches!(
+        get("Values").as_slice(),
+        [AutoValue::R8(0.), AutoValue::R8(0.)]
+    ));
     assert_eq!(
-        get("XValues").iter().map(AutoValue::as_text).collect::<Vec<_>>(),
+        get("XValues")
+            .iter()
+            .map(AutoValue::as_text)
+            .collect::<Vec<_>>(),
         [Some("North".into()), Some("South".into())]
     );
 }
@@ -3941,20 +5128,30 @@ fn dc_piw0_11_2_chart_series_literals_survive_save_and_reopen() {
 fn charts_unique_ids(session: &mut HostSession) -> Vec<Vec<u32>> {
     let mut bytes = Vec::new();
     session.save(&SavePolicy::default(), &mut bytes).unwrap();
-    let document = calc_doc::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).expect("the saved package opens");
+    let document = calc_doc::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default())
+        .expect("the saved package opens");
     let mut names: Vec<String> = document
         .package()
         .parts()
         .iter()
         .map(|p| p.name().to_owned())
-        .filter(|n| n.starts_with("xl/charts/") && n.ends_with(".xml") && !n.contains("/style") && !n.contains("/colors"))
+        .filter(|n| {
+            n.starts_with("xl/charts/")
+                && n.ends_with(".xml")
+                && !n.contains("/style")
+                && !n.contains("/colors")
+        })
         .collect();
     names.sort();
     names
         .iter()
         .map(|name| {
-            let xml = String::from_utf8(document.package().read_part(name).expect("the part")).unwrap();
-            xml.split("<c16:uniqueId val=\"{").skip(1).map(|rest| u32::from_str_radix(&rest[..8], 16).unwrap()).collect()
+            let xml =
+                String::from_utf8(document.package().read_part(name).expect("the part")).unwrap();
+            xml.split("<c16:uniqueId val=\"{")
+                .skip(1)
+                .map(|rest| u32::from_str_radix(&rest[..8], 16).unwrap())
+                .collect()
         })
         .collect()
 }
@@ -3965,7 +5162,10 @@ fn select_cells(host: &Host, first: (u32, u32), last: (u32, u32)) {
     assert!(
         host.session
             .borrow_mut()
-            .dispatch(SkinIntent::Select(Selection { active: Some(active), areas: vec![area] }))
+            .dispatch(SkinIntent::Select(Selection {
+                active: Some(active),
+                areas: vec![area]
+            }))
             .accepted()
     );
 }
@@ -3981,18 +5181,22 @@ fn q18_case(data: &[&[&str]], select: ((u32, u32), (u32, u32)), first: &[u32], s
     let (host, model, sheet) = blank_report();
     fill(&host, (1, 1), data);
     select_cells(&host, select.0, select.1);
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     let add = |top: f64| {
-        let frame = obj(
-            invoke_kind(
-                &model,
-                &charts,
-                "Add",
-                InvokeKind::Method,
-                vec![AutoValue::R8(200.0), AutoValue::R8(top), AutoValue::R8(300.0), AutoValue::R8(200.0)],
-            )
-            .unwrap(),
-        );
+        let frame = obj(invoke_kind(
+            &model,
+            &charts,
+            "Add",
+            InvokeKind::Method,
+            vec![
+                AutoValue::R8(200.0),
+                AutoValue::R8(top),
+                AutoValue::R8(300.0),
+                AutoValue::R8(200.0),
+            ],
+        )
+        .unwrap());
         obj(invoke(&model, &frame, "Chart", vec![]).unwrap())
     };
     set_source_by(&model, &add(20.0), "A1:C3", Some(2));
@@ -4002,12 +5206,24 @@ fn q18_case(data: &[&[&str]], select: ((u32, u32), (u32, u32)), first: &[u32], s
     shown(charts_unique_ids(&mut host.session.borrow_mut()), &[first]);
     select_cells(&host, (1, 1), (1, 1));
     set_source_by(&model, &add(250.0), "A1:C3", Some(2));
-    shown(charts_unique_ids(&mut host.session.borrow_mut()), &[first, second]);
+    shown(
+        charts_unique_ids(&mut host.session.borrow_mut()),
+        &[first, second],
+    );
 }
 
-const Q18_REGION: &[&[&str]] = &[&["Region", "Q1", "Q2"], &["North", "10", "20"], &["South", "30", "40"], &["East", "50", "60"]];
-const Q18_REGION3: &[&[&str]] =
-    &[&["Region", "Q1", "Q2", "Q3"], &["North", "10", "20", "70"], &["South", "30", "40", "80"], &["East", "50", "60", "90"]];
+const Q18_REGION: &[&[&str]] = &[
+    &["Region", "Q1", "Q2"],
+    &["North", "10", "20"],
+    &["South", "30", "40"],
+    &["East", "50", "60"],
+];
+const Q18_REGION3: &[&[&str]] = &[
+    &["Region", "Q1", "Q2", "Q3"],
+    &["North", "10", "20", "70"],
+    &["South", "30", "40", "80"],
+    &["East", "50", "60", "90"],
+];
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -4030,26 +5246,46 @@ fn dc_piw0_11__q18_c06_a_selected_range_counts_instead_of_its_region() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0_11__q18_c07_a_header_row_alone_is_one_series() {
-    q18_case(&[&["Region", "Q1", "Q2"]], ((1, 1), (1, 1)), &[1, 2, 3], &[1, 2, 3]);
+    q18_case(
+        &[&["Region", "Q1", "Q2"]],
+        ((1, 1), (1, 1)),
+        &[1, 2, 3],
+        &[1, 2, 3],
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0_11__q18_c09_a_region_of_text_is_one_series() {
-    q18_case(&[&["a", "b", "c"], &["d", "e", "f"], &["g", "h", "i"]], ((1, 1), (1, 1)), &[1], &[1]);
+    q18_case(
+        &[&["a", "b", "c"], &["d", "e", "f"], &["g", "h", "i"]],
+        ((1, 1), (1, 1)),
+        &[1],
+        &[1],
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0_11__q18_c10_numbers_without_a_header_are_one_series_per_column() {
-    q18_case(&[&["1", "2", "3"], &["4", "5", "6"], &["7", "8", "9"]], ((1, 1), (1, 1)), &[3, 4, 5], &[3, 4, 5]);
+    q18_case(
+        &[&["1", "2", "3"], &["4", "5", "6"], &["7", "8", "9"]],
+        ((1, 1), (1, 1)),
+        &[3, 4, 5],
+        &[3, 4, 5],
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0_11__q18_c11_a_date_column_under_a_text_header_is_a_series() {
     q18_case(
-        &[&["Day", "Q1", "Q2"], &["46023", "10", "20"], &["46024", "30", "40"], &["46025", "50", "60"]],
+        &[
+            &["Day", "Q1", "Q2"],
+            &["46023", "10", "20"],
+            &["46024", "30", "40"],
+            &["46025", "50", "60"],
+        ],
         ((1, 1), (1, 1)),
         &[3, 4, 5],
         &[3, 4, 5],
@@ -4057,7 +5293,14 @@ fn dc_piw0_11__q18_c11_a_date_column_under_a_text_header_is_a_series() {
 }
 
 fn put_formula(model: &WorkbookAutomation, address: &str, value: AutoValue) {
-    invoke_kind(model, &range(model, address), "Formula", InvokeKind::Put, vec![value]).unwrap();
+    invoke_kind(
+        model,
+        &range(model, address),
+        "Formula",
+        InvokeKind::Put,
+        vec![value],
+    )
+    .unwrap();
 }
 
 fn formulas(model: &WorkbookAutomation, address: &str) -> Vec<String> {
@@ -4065,9 +5308,15 @@ fn formulas(model: &WorkbookAutomation, address: &str) -> Vec<String> {
         AutoValue::Array(a) => a
             .values
             .iter()
-            .map(|v| v.as_text().unwrap_or_else(|| panic!("Formula is a String: {v:?}")))
+            .map(|v| {
+                v.as_text()
+                    .unwrap_or_else(|| panic!("Formula is a String: {v:?}"))
+            })
             .collect(),
-        one => vec![one.as_text().unwrap_or_else(|| panic!("Formula is a String: {one:?}"))],
+        one => vec![
+            one.as_text()
+                .unwrap_or_else(|| panic!("Formula is a String: {one:?}")),
+        ],
     }
 }
 
@@ -4100,7 +5349,13 @@ fn dc_piw0_11__q16_spaces_around_a_range_colon_are_accepted() {
     put_formula(&model, "A2", AutoValue::text("0.1"));
     put_formula(&model, "A3", AutoValue::text("=sum( a1 : a2 )"));
     assert_eq!(formulas(&model, "A3"), ["=SUM( A1:A2 )"]);
-    assert_eq!(invoke(&model, &range(&model, "A3"), "Text", vec![]).unwrap().as_text().unwrap(), "10.1");
+    assert_eq!(
+        invoke(&model, &range(&model, "A3"), "Text", vec![])
+            .unwrap()
+            .as_text()
+            .unwrap(),
+        "10.1"
+    );
 }
 
 fn row_array(values: Vec<AutoValue>) -> AutoValue {
@@ -4119,7 +5374,14 @@ fn dc_piw0_10__q16_formula_is_a_string_arrays_fill_na_and_text_fits_the_column()
     // 1. Range.Formula get on constants and formulas.
     put_formula(&model, "A1", AutoValue::text("10"));
     put_formula(&model, "A2", AutoValue::text("0.1"));
-    invoke_kind(&model, &range(&model, "A3"), "Value2", InvokeKind::Put, vec![AutoValue::R8(1.0 / 3.0)]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "A3"),
+        "Value2",
+        InvokeKind::Put,
+        vec![AutoValue::R8(1.0 / 3.0)],
+    )
+    .unwrap();
     put_formula(&model, "A4", AutoValue::text("abc"));
     put_formula(&model, "A5", AutoValue::text("TRUE"));
     put_formula(&model, "A6", AutoValue::text("=sum(a1:a2)"));
@@ -4130,7 +5392,20 @@ fn dc_piw0_10__q16_formula_is_a_string_arrays_fill_na_and_text_fits_the_column()
     put_formula(&model, "A12", AutoValue::text("1234567.891"));
     assert_eq!(
         formulas(&model, "A1:A12"),
-        ["10", "0.1", "0.333333333333333", "abc", "TRUE", "=SUM(A1:A2)", "=SUM( A1:A2 )", "#N/A", "=text", "5", "", "1234567.891"]
+        [
+            "10",
+            "0.1",
+            "0.333333333333333",
+            "abc",
+            "TRUE",
+            "=SUM(A1:A2)",
+            "=SUM( A1:A2 )",
+            "#N/A",
+            "=text",
+            "5",
+            "",
+            "1234567.891"
+        ]
     );
     // 2. A scalar put relocates; arrays: matching, smaller (the rest #N/A), 1-D, arrays of arrays.
     put_formula(&model, "B1:B3", AutoValue::text("=A1*2"));
@@ -4146,30 +5421,45 @@ fn dc_piw0_10__q16_formula_is_a_string_arrays_fill_na_and_text_fits_the_column()
     put_formula(&model, "E1:F2", two_by_two());
     assert_eq!(formulas(&model, "E1:F2"), ["=1+1", "2", "x", "=C1"]);
     put_formula(&model, "G1:H3", two_by_two());
-    assert_eq!(formulas(&model, "G1:H3"), ["=1+1", "2", "x", "=C1", "#N/A", "#N/A"]);
-    put_formula(&model, "J1:L1", row_array(["=1+1", "2", "x"].map(AutoValue::text).to_vec()));
+    assert_eq!(
+        formulas(&model, "G1:H3"),
+        ["=1+1", "2", "x", "=C1", "#N/A", "#N/A"]
+    );
+    put_formula(
+        &model,
+        "J1:L1",
+        row_array(["=1+1", "2", "x"].map(AutoValue::text).to_vec()),
+    );
     assert_eq!(formulas(&model, "J1:L1"), ["=1+1", "2", "x"]);
-    put_formula(&model, "N1:N3", row_array(["=1+1", "2", "x"].map(AutoValue::text).to_vec()));
+    put_formula(
+        &model,
+        "N1:N3",
+        row_array(["=1+1", "2", "x"].map(AutoValue::text).to_vec()),
+    );
     assert_eq!(formulas(&model, "N1:N3"), ["=1+1", "=1+1", "=1+1"]);
-    let nested = row_array(vec![row_array(vec![AutoValue::text("a")]), row_array(vec![AutoValue::text("b")])]);
+    let nested = row_array(vec![
+        row_array(vec![AutoValue::text("a")]),
+        row_array(vec![AutoValue::text("b")]),
+    ]);
     put_formula(&model, "P1:Q2", nested);
     assert_eq!(formulas(&model, "P1:Q2"), ["", "", "", ""]);
     // 3. Range.Text: General fitted to the column (file width 10.75 shows 10 characters, 3.625 shows 3), and the
     // text of several cells (shared when equal, Null when not).
     let widen = |width: f64| {
         let sheet_id = host.session.borrow().host().sheets()[0].id();
-        assert!(host
-            .session
-            .borrow_mut()
-            .dispatch(SkinIntent::Command(WorkbookCommand::AxisFormat {
-                sheet: sheet_id,
-                rows: false,
-                first: 1,
-                count: 1,
-                size_bits: Some(width.to_bits()),
-                hidden: None,
-            }))
-            .accepted());
+        assert!(
+            host.session
+                .borrow_mut()
+                .dispatch(SkinIntent::Command(WorkbookCommand::AxisFormat {
+                    sheet: sheet_id,
+                    rows: false,
+                    first: 1,
+                    count: 1,
+                    size_bits: Some(width.to_bits()),
+                    hidden: None,
+                }))
+                .accepted()
+        );
     };
     let shown = |address: &str| invoke(&model, &range(&model, address), "Text", vec![]).unwrap();
     widen(10.75);
@@ -4189,7 +5479,8 @@ fn dc_piw0_10__q16_formula_is_a_string_arrays_fill_na_and_text_fits_the_column()
 /// lines give, per series, its SERIES formula (sheet k<N> here Sheet1); a case Excel could not read XValues for
 /// (the ERR lines) is compared by its series count only.
 fn q21_case(case: &str) {
-    let log = std::str::from_utf8(include_bytes!("fixtures/excel-answers/q21-setsource.txt")).unwrap();
+    let log =
+        std::str::from_utf8(include_bytes!("fixtures/excel-answers/q21-setsource.txt")).unwrap();
     struct Way {
         source: String,
         spec: String,
@@ -4198,7 +5489,10 @@ fn q21_case(case: &str) {
         formulas: Vec<String>,
     }
     let mut ways: Vec<Way> = Vec::new();
-    for line in log.lines().filter(|l| l.starts_with(case) && l[case.len()..].starts_with('\t')) {
+    for line in log
+        .lines()
+        .filter(|l| l.starts_with(case) && l[case.len()..].starts_with('\t'))
+    {
         let f: Vec<&str> = line.split('\t').collect();
         if f[1] == "sheet" || f[1].starts_with("sheet ") {
             let way: i32 = f[2].trim_start_matches("way ").parse().unwrap();
@@ -4231,23 +5525,72 @@ fn q21_case(case: &str) {
             }
         }
         let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
-        let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-        let frame = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method,
-            vec![AutoValue::R8(300.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)]).unwrap());
+        let charts =
+            obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+        let frame = obj(invoke_kind(
+            &model,
+            &charts,
+            "Add",
+            InvokeKind::Method,
+            vec![
+                AutoValue::R8(300.0),
+                AutoValue::R8(20.0),
+                AutoValue::R8(300.0),
+                AutoValue::R8(200.0),
+            ],
+        )
+        .unwrap());
         let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
-        invoke_kind(&model, &chart, "SetSourceData", InvokeKind::Method,
-            vec![AutoValue::Object(range(&model, &way.source)), way.plot_by.map_or(AutoValue::Missing, AutoValue::I4)]).unwrap();
-        let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
-        let label = format!("{case} way {i} {} {:?} spec {}", way.source, way.plot_by, way.spec);
-        assert_eq!(int(invoke(&model, &series, "Count", vec![]).unwrap()) as usize, way.count, "{label}");
+        invoke_kind(
+            &model,
+            &chart,
+            "SetSourceData",
+            InvokeKind::Method,
+            vec![
+                AutoValue::Object(range(&model, &way.source)),
+                way.plot_by.map_or(AutoValue::Missing, AutoValue::I4),
+            ],
+        )
+        .unwrap();
+        let series = obj(invoke_kind(
+            &model,
+            &chart,
+            "SeriesCollection",
+            InvokeKind::Method,
+            vec![],
+        )
+        .unwrap());
+        let label = format!(
+            "{case} way {i} {} {:?} spec {}",
+            way.source, way.plot_by, way.spec
+        );
+        assert_eq!(
+            int(invoke(&model, &series, "Count", vec![]).unwrap()) as usize,
+            way.count,
+            "{label}"
+        );
         for (n, recorded) in way.formulas.iter().enumerate() {
-            let item = obj(invoke_kind(&model, &series, "Item", InvokeKind::Method, vec![AutoValue::I4(n as i32 + 1)]).unwrap());
-            let sheet_prefix = recorded.find("'k").map(|p| recorded[p..].split_once("'!").unwrap().0.to_string() + "'!");
+            let item = obj(invoke_kind(
+                &model,
+                &series,
+                "Item",
+                InvokeKind::Method,
+                vec![AutoValue::I4(n as i32 + 1)],
+            )
+            .unwrap());
+            let sheet_prefix = recorded
+                .find("'k")
+                .map(|p| recorded[p..].split_once("'!").unwrap().0.to_string() + "'!");
             let expected = match sheet_prefix {
                 Some(prefix) => recorded.replace(&prefix, "Sheet1!"),
                 None => recorded.clone(),
             };
-            assert_eq!(text(&model, &item, "Formula"), expected, "{label} series {}", n + 1);
+            assert_eq!(
+                text(&model, &item, "Formula"),
+                expected,
+                "{label} series {}",
+                n + 1
+            );
         }
     }
 }
@@ -4257,15 +5600,32 @@ fn date_cell(host: &Host, at: CellKey, serial: f64) {
     use calc_doc_model::{CellFormat, NumberFormat};
     let mut styles = (**host.session.borrow().host().styles()).clone();
     let id = 300 + styles.number_formats.len() as u32;
-    styles.number_formats.push(NumberFormat { id, code: "yyyy-mm-dd".into() });
+    styles.number_formats.push(NumberFormat {
+        id,
+        code: "yyyy-mm-dd".into(),
+    });
     let style = styles.cell_formats.len() as u32;
-    styles.cell_formats.push(CellFormat { number_format_id: Some(id), ..Default::default() });
+    styles.cell_formats.push(CellFormat {
+        number_format_id: Some(id),
+        ..Default::default()
+    });
     let edits = vec![
         CellEdit::Styles(Arc::new(styles)),
-        CellEdit::Set { at, input: CellInput::Number(calc_doc_model::FiniteNumber::new(serial).unwrap()) },
-        CellEdit::SetFormat { at, format: Some(style) },
+        CellEdit::Set {
+            at,
+            input: CellInput::Number(calc_doc_model::FiniteNumber::new(serial).unwrap()),
+        },
+        CellEdit::SetFormat {
+            at,
+            format: Some(style),
+        },
     ];
-    assert!(host.session.borrow_mut().dispatch(SkinIntent::Edit { edits }).accepted());
+    assert!(
+        host.session
+            .borrow_mut()
+            .dispatch(SkinIntent::Edit { edits })
+            .accepted()
+    );
 }
 
 macro_rules! q21 {
@@ -4313,10 +5673,27 @@ q21! {
 /// series' name and SERIES formula after each step; a step Excel failed (the ERR line) must fail here too.
 fn q22_case(case: &str) {
     let log = std::str::from_utf8(include_bytes!("fixtures/excel-answers/q22-plotby.txt")).unwrap();
-    let lines: Vec<Vec<&str>> = log.lines().filter(|l| l.starts_with(case) && l[case.len()..].starts_with('\t')).map(|l| l.split('\t').collect()).collect();
-    let header = lines.iter().find(|f| f[1].starts_with("sheet ")).expect(case);
-    let field = |f: &[&str], key: &str| f.iter().find_map(|x| x.strip_prefix(key)).unwrap().to_string();
-    let (source, selected, steps, spec) = (field(header, "source "), field(header, "selected "), field(header, "steps "), field(header, "spec "));
+    let lines: Vec<Vec<&str>> = log
+        .lines()
+        .filter(|l| l.starts_with(case) && l[case.len()..].starts_with('\t'))
+        .map(|l| l.split('\t').collect())
+        .collect();
+    let header = lines
+        .iter()
+        .find(|f| f[1].starts_with("sheet "))
+        .expect(case);
+    let field = |f: &[&str], key: &str| {
+        f.iter()
+            .find_map(|x| x.strip_prefix(key))
+            .unwrap()
+            .to_string()
+    };
+    let (source, selected, steps, spec) = (
+        field(header, "source "),
+        field(header, "selected "),
+        field(header, "steps "),
+        field(header, "spec "),
+    );
     let sheet_name = header[1].trim_start_matches("sheet ").to_string();
     let (host, model, _) = blank_report();
     for cell in spec.split(';').filter(|c| !c.is_empty()) {
@@ -4333,11 +5710,21 @@ fn q22_case(case: &str) {
     let cell = if selected == "A1" { (1, 1) } else { (50, 26) };
     select_cells(&host, cell, cell);
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(
-        invoke_kind(&model, &charts, "Add", InvokeKind::Method, vec![AutoValue::R8(300.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)])
-            .unwrap(),
-    );
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(300.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     let check = |step: usize, code: &str| {
         let label = format!("{case} step {step} {code}");
@@ -4345,34 +5732,87 @@ fn q22_case(case: &str) {
             .iter()
             .find(|f| f[1].starts_with(&format!("step {step} ")) && f.get(2) == Some(&"series"))
             .unwrap_or_else(|| panic!("{label}: no record"));
-        let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
-        assert_eq!(int(invoke(&model, &series, "Count", vec![]).unwrap()).to_string(), head[3], "{label}: series count");
-        assert_eq!(int(invoke(&model, &chart, "PlotBy", vec![]).unwrap()).to_string(), head[5], "{label}: PlotBy");
-        let recorded: Vec<&Vec<&str>> = lines.iter().filter(|f| f[1] == format!("step {step}") && f[2].starts_with("series ")).collect();
+        let series = obj(invoke_kind(
+            &model,
+            &chart,
+            "SeriesCollection",
+            InvokeKind::Method,
+            vec![],
+        )
+        .unwrap());
+        assert_eq!(
+            int(invoke(&model, &series, "Count", vec![]).unwrap()).to_string(),
+            head[3],
+            "{label}: series count"
+        );
+        assert_eq!(
+            int(invoke(&model, &chart, "PlotBy", vec![]).unwrap()).to_string(),
+            head[5],
+            "{label}: PlotBy"
+        );
+        let recorded: Vec<&Vec<&str>> = lines
+            .iter()
+            .filter(|f| f[1] == format!("step {step}") && f[2].starts_with("series "))
+            .collect();
         assert_eq!(recorded.len().to_string(), head[3], "{label}");
         for (n, f) in recorded.iter().enumerate() {
-            let item = obj(invoke_kind(&model, &series, "Item", InvokeKind::Method, vec![AutoValue::I4(n as i32 + 1)]).unwrap());
-            let expected = f[f.iter().position(|x| *x == "Formula").unwrap() + 1].replace(&format!("'{sheet_name}'!"), "Sheet1!");
-            assert_eq!(text(&model, &item, "Formula"), expected, "{label}: series {} formula", n + 1);
-            assert_eq!(text(&model, &item, "Name"), f[4], "{label}: series {} name", n + 1);
+            let item = obj(invoke_kind(
+                &model,
+                &series,
+                "Item",
+                InvokeKind::Method,
+                vec![AutoValue::I4(n as i32 + 1)],
+            )
+            .unwrap());
+            let expected = f[f.iter().position(|x| *x == "Formula").unwrap() + 1]
+                .replace(&format!("'{sheet_name}'!"), "Sheet1!");
+            assert_eq!(
+                text(&model, &item, "Formula"),
+                expected,
+                "{label}: series {} formula",
+                n + 1
+            );
+            assert_eq!(
+                text(&model, &item, "Name"),
+                f[4],
+                "{label}: series {} name",
+                n + 1
+            );
         }
     };
     check(0, "added");
     for (i, code) in steps.split(' ').enumerate() {
         let step = i + 1;
         let done = match code {
-            "S" => invoke_kind(&model, &chart, "SetSourceData", InvokeKind::Method, vec![AutoValue::Object(range(&model, &source))]),
+            "S" => invoke_kind(
+                &model,
+                &chart,
+                "SetSourceData",
+                InvokeKind::Method,
+                vec![AutoValue::Object(range(&model, &source))],
+            ),
             "R" | "C" => invoke_kind(
                 &model,
                 &chart,
                 "SetSourceData",
                 InvokeKind::Method,
-                vec![AutoValue::Object(range(&model, &source)), AutoValue::I4(if code == "R" { 1 } else { 2 })],
+                vec![
+                    AutoValue::Object(range(&model, &source)),
+                    AutoValue::I4(if code == "R" { 1 } else { 2 }),
+                ],
             ),
-            "P1" | "P2" => invoke_kind(&model, &chart, "PlotBy", InvokeKind::Put, vec![AutoValue::I4(if code == "P1" { 1 } else { 2 })]),
+            "P1" | "P2" => invoke_kind(
+                &model,
+                &chart,
+                "PlotBy",
+                InvokeKind::Put,
+                vec![AutoValue::I4(if code == "P1" { 1 } else { 2 })],
+            ),
             _ => Ok(AutoValue::Empty),
         };
-        let failed = log.lines().any(|l| l.starts_with("ERR\t") && l.starts_with(&format!("ERR\t{case} step {step} {code}\t")));
+        let failed = log.lines().any(|l| {
+            l.starts_with("ERR\t") && l.starts_with(&format!("ERR\t{case} step {step} {code}\t"))
+        });
         assert_eq!(done.is_err(), failed, "{case} step {step} {code}: {done:?}");
         check(step, code);
     }
@@ -4431,21 +5871,33 @@ fn guarded_policy_refuses_and_audits_reaching_members_once() {
         let member = Descriptor::get()
             .member(app.interface, "Run", InvokeKind::Method)
             .unwrap();
-        model.invoke(&app, &Call {
-            interface: app.interface,
-            member,
-            args: vec![AutoValue::text("TestCommand")],
-            lcid: 0,
-        })
+        model.invoke(
+            &app,
+            &Call {
+                interface: app.interface,
+                member,
+                args: vec![AutoValue::text("TestCommand")],
+                lcid: 0,
+            },
+        )
     };
 
-    assert!(matches!(run(&guarded), Err(AutoError::PolicyDenied { capability: "fs.read", number: 70, .. })));
+    assert!(matches!(
+        run(&guarded),
+        Err(AutoError::PolicyDenied {
+            capability: "fs.read",
+            number: 70,
+            ..
+        })
+    ));
     assert_eq!(host.runs.get(), 0);
     assert_eq!(audit.borrow().len(), 1);
     assert!(!audit.borrow()[0].allowed);
 
     let range = invoke(&guarded, &app, "Range", vec![AutoValue::text("A1")]).unwrap();
-    let AutoValue::Object(range) = range else { panic!("expected a range") };
+    let AutoValue::Object(range) = range else {
+        panic!("expected a range")
+    };
     invoke(&guarded, &range, "Value2", vec![]).unwrap();
     invoke_kind(&guarded, &app, "Calculate", InvokeKind::Method, vec![]).unwrap();
     assert_eq!(audit.borrow().len(), 1);
@@ -4457,11 +5909,13 @@ fn guarded_policy_refuses_and_audits_reaching_members_once() {
     assert!(audit.borrow()[1].allowed);
     assert_eq!(audit.borrow()[1].subject, "_Application.Run");
 
-    let standalone = calc_object_model::profile::values_only::ValuesOnly::with_policy(
-        host.clone(), checker,
-    );
+    let standalone =
+        calc_object_model::profile::values_only::ValuesOnly::with_policy(host.clone(), checker);
     level.set(MacroSecurity::Off);
-    assert!(matches!(run(&standalone), Err(AutoError::PolicyDenied { .. })));
+    assert!(matches!(
+        run(&standalone),
+        Err(AutoError::PolicyDenied { .. })
+    ));
     assert_eq!(host.runs.get(), 1);
     assert_eq!(audit.borrow().len(), 3);
     assert!(!audit.borrow()[2].allowed);
@@ -4481,13 +5935,22 @@ fn register_xll_reports_the_windows_route_on_other_targets() {
     );
 
     #[cfg(windows)]
-    assert!(!matches!(reply, Err(AutoError::NotAvailableHere { .. })), "{reply:?}");
+    assert!(
+        !matches!(reply, Err(AutoError::NotAvailableHere { .. })),
+        "{reply:?}"
+    );
     #[cfg(not(windows))]
-    assert!(matches!(reply, Err(AutoError::NotAvailableHere {
-        capability: calc_host::portability::Need::Xll,
-        route: Some("DNA Calc on Windows"),
-        ..
-    })), "{reply:?}");
+    assert!(
+        matches!(
+            reply,
+            Err(AutoError::NotAvailableHere {
+                capability: calc_host::portability::Need::Xll,
+                route: Some("DNA Calc on Windows"),
+                ..
+            })
+        ),
+        "{reply:?}"
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -4499,7 +5962,11 @@ fn host_provisions_are_checked_before_authority() {
     let (host, _) = setup();
     for kind in HostKind::ALL {
         let profile = HostProfile::new(kind);
-        let absent = if kind == HostKind::Windows { Need::Dylib } else { Need::Xll };
+        let absent = if kind == HostKind::Windows {
+            Need::Dylib
+        } else {
+            Need::Xll
+        };
         assert_eq!(
             check_availability(&[absent], |need| profile.provision(need))
                 .unwrap_err()
@@ -4513,33 +5980,64 @@ fn host_provisions_are_checked_before_authority() {
         let checker = PolicyChecker::new(|| MacroSecurity::Guarded, {
             let audit = audit.clone();
             move |record| audit.borrow_mut().push(record)
-        }).with_provisions(move |need| profile.provision(need));
+        })
+        .with_provisions(move |need| profile.provision(need));
         let model = WorkbookAutomation::with_policy(host.clone(), checker);
         let app = model.application();
-        invoke_kind(&model, &app, "StatusBar", InvokeKind::Put, vec![AutoValue::text("working")]).unwrap();
+        invoke_kind(
+            &model,
+            &app,
+            "StatusBar",
+            InvokeKind::Put,
+            vec![AutoValue::text("working")],
+        )
+        .unwrap();
         assert_eq!(
-            invoke(&model, &app, "StatusBar", vec![]).unwrap().as_text().as_deref(),
+            invoke(&model, &app, "StatusBar", vec![])
+                .unwrap()
+                .as_text()
+                .as_deref(),
             Some("working"),
         );
         assert!(audit.borrow().is_empty());
 
         let failure = invoke_kind(
-            &model, &app, "RegisterXLL", InvokeKind::Method, vec![AutoValue::text("portable-test.xll")],
-        ).unwrap_err();
+            &model,
+            &app,
+            "RegisterXLL",
+            InvokeKind::Method,
+            vec![AutoValue::text("portable-test.xll")],
+        )
+        .unwrap_err();
         let log = audit.borrow();
         assert_eq!(log.len(), 1);
         if kind == HostKind::Windows {
-            assert!(matches!(failure, AutoError::PolicyDenied { .. }), "{failure:?}");
+            assert!(
+                matches!(failure, AutoError::PolicyDenied { .. }),
+                "{failure:?}"
+            );
             assert_eq!(log[0].unavailable, None);
         } else {
-            assert!(matches!(failure, AutoError::NotAvailableHere { capability: Need::Xll, .. }), "{failure:?}");
+            assert!(
+                matches!(
+                    failure,
+                    AutoError::NotAvailableHere {
+                        capability: Need::Xll,
+                        ..
+                    }
+                ),
+                "{failure:?}"
+            );
             assert_eq!(log[0].unavailable.unwrap().capability, Need::Xll);
         }
     }
     let profile = HostProfile::WEB_WASM
         .with_provision(Need::Block, Provision::Shim)
         .with_provision(Need::Dialog, Provision::Host);
-    assert_eq!(check_availability(&[Need::Dialog, Need::Block], |need| profile.provision(need)), Ok(()));
+    assert_eq!(
+        check_availability(&[Need::Dialog, Need::Block], |need| profile.provision(need)),
+        Ok(())
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -4558,23 +6056,35 @@ fn guarded_capabilities_from_profile_are_audited_and_allowed() {
     let model = WorkbookAutomation::with_policy(host.clone(), checker);
     model.context_changed(&host.session.borrow());
     let app = model.application();
-    let AutoValue::Object(range) = invoke(&model, &app, "Range", vec![AutoValue::text("A1")]).unwrap()
+    let AutoValue::Object(range) =
+        invoke(&model, &app, "Range", vec![AutoValue::text("A1")]).unwrap()
     else {
         panic!("expected Range");
     };
 
     for (target, member, kind, args) in [
-        (&app, "InputBox", InvokeKind::Method, vec![AutoValue::text("Enter a value")]),
+        (
+            &app,
+            "InputBox",
+            InvokeKind::Method,
+            vec![AutoValue::text("Enter a value")],
+        ),
         (&app, "FileDialog", InvokeKind::Get, vec![AutoValue::I4(3)]),
         (&app, "ClipboardFormats", InvokeKind::Get, vec![]),
         (&range, "PrintOut", InvokeKind::Method, vec![]),
     ] {
         let reply = invoke_kind(&model, target, member, kind, args);
-        assert!(!matches!(reply, Err(AutoError::PolicyDenied { .. })), "{reply:?}");
+        assert!(
+            !matches!(reply, Err(AutoError::PolicyDenied { .. })),
+            "{reply:?}"
+        );
     }
     let audit = audit.borrow();
     assert_eq!(audit.len(), 4);
-    for (record, expected) in audit.iter().zip(["ui.dialog", "ui.filedialog", "clipboard", "print"]) {
+    for (record, expected) in audit
+        .iter()
+        .zip(["ui.dialog", "ui.filedialog", "clipboard", "print"])
+    {
         assert!(record.allowed);
         assert_eq!(record.reach[0].key(), expected);
         assert_eq!(record.unavailable, None);
@@ -4846,8 +6356,13 @@ fn enable_events_is_rechecked_between_automation_event_levels() {
         ) -> Result<(), AutoError> {
             if matches!(
                 event,
-                "Open" | "WorkbookOpen" | "Calculate" | "SheetCalculate" | "AfterCalculate"
-                    | "BeforeSave" | "WorkbookBeforeSave"
+                "Open"
+                    | "WorkbookOpen"
+                    | "Calculate"
+                    | "SheetCalculate"
+                    | "AfterCalculate"
+                    | "BeforeSave"
+                    | "WorkbookBeforeSave"
             ) {
                 self.trace.borrow_mut().push(format!("{interface}.{event}"));
             }
@@ -4924,7 +6439,9 @@ fn enable_events_is_rechecked_between_automation_event_levels() {
                 enter(&host, at(&host, 4, 2), "17");
                 let mut output = Vec::new();
                 assert!(matches!(
-                    host.session.borrow_mut().save(&SavePolicy::default(), &mut output),
+                    host.session
+                        .borrow_mut()
+                        .save(&SavePolicy::default(), &mut output),
                     Err(SaveFailed::Cancelled)
                 ));
                 assert!(output.is_empty());
@@ -4938,10 +6455,15 @@ fn enable_events_is_rechecked_between_automation_event_levels() {
                 }
             }
         }
-        assert!(!host.session.borrow().workbook_events_enabled(), "{disable_at:?}");
+        assert!(
+            !host.session.borrow().workbook_events_enabled(),
+            "{disable_at:?}"
+        );
         let trace = receiver.trace.borrow();
         if trace.as_slice() != expected {
-            mismatches.push(format!("{disable_at:?}: got {trace:?}, expected {expected:?}"));
+            mismatches.push(format!(
+                "{disable_at:?}: got {trace:?}, expected {expected:?}"
+            ));
         }
     }
 
@@ -5205,9 +6727,12 @@ mod xlc {
                     other => format!("{other:?}"),
                 })
                 .collect();
-            self.calls
-                .borrow_mut()
-                .push(format!("{} {:?}({})", call.label(), call.member.invoke, args.join(",")));
+            self.calls.borrow_mut().push(format!(
+                "{} {:?}({})",
+                call.label(),
+                call.member.invoke,
+                args.join(",")
+            ));
             self.inner.invoke(target, call)
         }
         fn record_refusal(&self, error: &AutoError) {
@@ -5227,7 +6752,11 @@ mod xlc {
             .unwrap_or_else(|| panic!("no command {symbol}"))
             .ordinal
     }
-    fn run(model: &dyn ObjectModel, symbol: &str, operands: Vec<AutoValue>) -> Result<AutoValue, XlcError> {
+    fn run(
+        model: &dyn ObjectModel,
+        symbol: &str,
+        operands: Vec<AutoValue>,
+    ) -> Result<AutoValue, XlcError> {
         xlc::execute(model, ordinal(symbol), &operands)
     }
     fn done(result: Result<AutoValue, XlcError>) {
@@ -5240,7 +6769,14 @@ mod xlc {
         }
     }
     fn value2(model: &WorkbookAutomation, address: &str, value: AutoValue) {
-        invoke_kind(model, &range(model, address), "Value2", InvokeKind::Put, vec![value]).unwrap();
+        invoke_kind(
+            model,
+            &range(model, address),
+            "Value2",
+            InvokeKind::Put,
+            vec![value],
+        )
+        .unwrap();
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5252,7 +6788,9 @@ mod xlc {
                 .borrow_mut()
                 .dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
                     sheet: None,
-                    change: SheetChange::Add { name: "O'Brien ! data".into() },
+                    change: SheetChange::Add {
+                        name: "O'Brien ! data".into()
+                    },
                 }))
                 .accepted()
         );
@@ -5261,15 +6799,28 @@ mod xlc {
         let cases = [
             ("R[-2]C[1]", "E3", "relative"),
             ("rC2", "B5", "mixed"),
-            ("'O''Brien ! data'!R[1]C[-1]", "'O''Brien ! data'!C6", "qualified"),
+            (
+                "'O''Brien ! data'!R[1]C[-1]",
+                "'O''Brien ! data'!C6",
+                "qualified",
+            ),
         ];
         for (r1c1, a1, value) in cases {
-            done(run(&*model, "xlcFormula", vec![AutoValue::text(value), AutoValue::text(r1c1)]));
+            done(run(
+                &*model,
+                "xlcFormula",
+                vec![AutoValue::text(value), AutoValue::text(r1c1)],
+            ));
             assert_eq!(text(&model, &range(&model, a1), "Value2"), value);
         }
         for bad in ["R[-5]C", "R0C1", "R1C1[1]", "A1", "R1C1+R2C2"] {
             assert_eq!(
-                run(&*model, "xlcFormula", vec![AutoValue::I4(111), AutoValue::text(bad)]).unwrap_err(),
+                run(
+                    &*model,
+                    "xlcFormula",
+                    vec![AutoValue::I4(111), AutoValue::text(bad)]
+                )
+                .unwrap_err(),
                 XlcError::Operand("text reference"),
                 "{bad}",
             );
@@ -5281,7 +6832,11 @@ mod xlc {
     fn xlc_workbook_name_renames_the_requested_sheet() {
         let (host, model) = setup();
         let old = sheet_names(&host)[0].clone();
-        done(xlc::execute(&*model, 386, &[AutoValue::text(&old), AutoValue::text("Report")]));
+        done(xlc::execute(
+            &*model,
+            386,
+            &[AutoValue::text(&old), AutoValue::text("Report")],
+        ));
         assert_eq!(sheet_names(&host)[0], "Report");
     }
 
@@ -5292,13 +6847,22 @@ mod xlc {
         enter(&host, at(&host, 30, 1), "=6*7");
         enter(&host, at(&host, 30, 2), "43");
         done(run(&*model, "xlcCalculateNow", vec![]));
-        done(run(&*model, "xlcCopy", vec![AutoValue::text("R30C1:R30C2")]));
+        done(run(
+            &*model,
+            "xlcCopy",
+            vec![AutoValue::text("R30C1:R30C2")],
+        ));
         select_cells(&host, (31, 3), (31, 3));
         model.context_changed(&host.session.borrow());
         done(xlc::execute(
             &*model,
             53,
-            &[AutoValue::I4(3), AutoValue::I4(1), AutoValue::Bool(false), AutoValue::Bool(true)],
+            &[
+                AutoValue::I4(3),
+                AutoValue::I4(1),
+                AutoValue::Bool(false),
+                AutoValue::Bool(true),
+            ],
         ));
         assert_eq!(number(&model, "C31"), 42.0);
         assert_eq!(number(&model, "C32"), 43.0);
@@ -5308,7 +6872,10 @@ mod xlc {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_table_matches_the_inventory_and_the_descriptor() {
-        let doc = String::from_utf8_lossy(include_bytes!("../../../docs/architecture/C_API_COMMANDS.md")).into_owned();
+        let doc = String::from_utf8_lossy(include_bytes!(
+            "../../../docs/architecture/C_API_COMMANDS.md"
+        ))
+        .into_owned();
         let mut seen = std::collections::HashSet::new();
         for command in xlc::COMMANDS {
             assert!(seen.insert(command.ordinal), "{} twice", command.symbol);
@@ -5319,11 +6886,17 @@ mod xlc {
                 command.symbol,
                 command.xlm
             );
-            assert!(doc.contains(&row), "inventory row for {}: {row}", command.symbol);
+            assert!(
+                doc.contains(&row),
+                "inventory row for {}: {row}",
+                command.symbol
+            );
             for member in command.member.split(',') {
                 let (interface, name) = member.split_once('.').unwrap();
                 let d = Descriptor::get();
-                let id = d.id(interface).unwrap_or_else(|| panic!("{member}: no interface"));
+                let id = d
+                    .id(interface)
+                    .unwrap_or_else(|| panic!("{member}: no interface"));
                 assert!(
                     [InvokeKind::Get, InvokeKind::Put, InvokeKind::Method]
                         .iter()
@@ -5331,9 +6904,16 @@ mod xlc {
                     "{member}"
                 );
             }
-            assert_eq!(xlc::command_for_callback(0x8000 | u32::from(command.ordinal)), Some(command));
+            assert_eq!(
+                xlc::command_for_callback(0x8000 | u32::from(command.ordinal)),
+                Some(command)
+            );
         }
-        assert_eq!(xlc::command_for_callback(u32::from(ordinal("xlcFormula"))), None, "no command bit");
+        assert_eq!(
+            xlc::command_for_callback(u32::from(ordinal("xlcFormula"))),
+            None,
+            "no command bit"
+        );
         assert_eq!(xlc::command_for_callback(0x8000 | 31 | 0x4000), None);
     }
 
@@ -5342,16 +6922,31 @@ mod xlc {
     fn formula_reads_its_text_in_r1c1_and_calculate_now_calculates() {
         let (_host, model) = setup();
         value2(&model, "A1", AutoValue::R8(5.0));
-        done(run(&*model, "xlcFormula", vec![AutoValue::text("=RC[-1]*2"), AutoValue::text("R1C2")]));
+        done(run(
+            &*model,
+            "xlcFormula",
+            vec![AutoValue::text("=RC[-1]*2"), AutoValue::text("R1C2")],
+        ));
         assert_eq!(text(&model, &range(&model, "B1"), "Formula"), "=A1*2");
-        assert_eq!(text(&model, &range(&model, "B1"), "FormulaR1C1"), "=RC[-1]*2");
+        assert_eq!(
+            text(&model, &range(&model, "B1"), "FormulaR1C1"),
+            "=RC[-1]*2"
+        );
         done(run(&*model, "xlcCalculateNow", vec![]));
         assert_eq!(number(&model, "B1"), 10.0);
         // A constant is entered as typed, whatever its type.
-        done(run(&*model, "xlcFormula", vec![AutoValue::R8(7.0), AutoValue::text("R1C3")]));
+        done(run(
+            &*model,
+            "xlcFormula",
+            vec![AutoValue::R8(7.0), AutoValue::text("R1C3")],
+        ));
         assert_eq!(number(&model, "C1"), 7.0);
         // An omitted reference is the selection (the active cell, here A1).
-        done(run(&*model, "xlcFormula", vec![AutoValue::text("=R[1]C+1")]));
+        done(run(
+            &*model,
+            "xlcFormula",
+            vec![AutoValue::text("=R[1]C+1")],
+        ));
         assert_eq!(text(&model, &range(&model, "A1"), "Formula"), "=A2+1");
     }
 
@@ -5362,7 +6957,11 @@ mod xlc {
         value2(&model, "A1", AutoValue::R8(1.0));
         value2(&model, "A2", AutoValue::R8(2.0));
         let object = AutoValue::Object(range(&model, "B1:B2"));
-        done(run(&*model, "xlcFormulaFill", vec![AutoValue::text("=RC[-1]+1"), object]));
+        done(run(
+            &*model,
+            "xlcFormulaFill",
+            vec![AutoValue::text("=RC[-1]+1"), object],
+        ));
         assert_eq!(text(&model, &range(&model, "B1"), "Formula"), "=A1+1");
         assert_eq!(text(&model, &range(&model, "B2"), "Formula"), "=A2+1");
         done(run(&*model, "xlcCalculateDocument", vec![]));
@@ -5370,19 +6969,31 @@ mod xlc {
         // C2: FORMULA writes only the upper-left cell, with an explicit or selected reference.
         value2(&model, "D2", AutoValue::R8(21.0));
         let several = AutoValue::text("R1C4:R2C4");
-        done(run(&*model, "xlcFormula", vec![AutoValue::text("=RC[-1]+1"), several]));
+        done(run(
+            &*model,
+            "xlcFormula",
+            vec![AutoValue::text("=RC[-1]+1"), several],
+        ));
         assert_eq!(text(&model, &range(&model, "D1"), "Formula"), "=C1+1");
         assert_eq!(number(&model, "D2"), 21.0);
 
         select_cells(&host, (1, 4), (2, 4));
         model.context_changed(&host.session.borrow());
-        done(run(&*model, "xlcFormula", vec![AutoValue::text("=RC[-1]+2")]));
+        done(run(
+            &*model,
+            "xlcFormula",
+            vec![AutoValue::text("=RC[-1]+2")],
+        ));
         assert_eq!(text(&model, &range(&model, "D1"), "Formula"), "=C1+2");
         assert_eq!(number(&model, "D2"), 21.0);
 
         select_cells(&host, (2, 4), (1, 4));
         model.context_changed(&host.session.borrow());
-        done(run(&*model, "xlcFormula", vec![AutoValue::text("=RC[-1]+3")]));
+        done(run(
+            &*model,
+            "xlcFormula",
+            vec![AutoValue::text("=RC[-1]+3")],
+        ));
         assert_eq!(text(&model, &range(&model, "D1"), "Formula"), "=C1+2");
         assert_eq!(text(&model, &range(&model, "D2"), "Formula"), "=C2+3");
     }
@@ -5394,27 +7005,51 @@ mod xlc {
     fn application_build_and_calculation_mode() {
         let (host, model) = setup();
         let app = model.application();
-        assert!(matches!(invoke(&model, &app, "Build", vec![]), Ok(AutoValue::I4(20527))));
+        assert!(matches!(
+            invoke(&model, &app, "Build", vec![]),
+            Ok(AutoValue::I4(20527))
+        ));
         let err = invoke(&model, &app, "Build", vec![AutoValue::I4(1)]).unwrap_err();
         assert_eq!(err.number(), 1004);
         // The fixture opens in manual calculation.
-        assert!(matches!(invoke(&model, &app, "Calculation", vec![]), Ok(AutoValue::I4(-4135))));
-        let put = |value: AutoValue| invoke_kind(&model, &app, "Calculation", InvokeKind::Put, vec![value]);
+        assert!(matches!(
+            invoke(&model, &app, "Calculation", vec![]),
+            Ok(AutoValue::I4(-4135))
+        ));
+        let put = |value: AutoValue| {
+            invoke_kind(&model, &app, "Calculation", InvokeKind::Put, vec![value])
+        };
         assert!(put(AutoValue::I4(-4105)).is_ok());
         assert_eq!(host.session.borrow().calc_mode(), CalcMode::Automatic);
-        assert!(matches!(invoke(&model, &app, "Calculation", vec![]), Ok(AutoValue::I4(-4105))));
+        assert!(matches!(
+            invoke(&model, &app, "Calculation", vec![]),
+            Ok(AutoValue::I4(-4105))
+        ));
         assert!(put(AutoValue::I4(2)).is_ok());
-        assert_eq!(host.session.borrow().calc_mode(), CalcMode::AutomaticExceptTables);
-        assert!(matches!(invoke(&model, &app, "Calculation", vec![]), Ok(AutoValue::I4(2))));
+        assert_eq!(
+            host.session.borrow().calc_mode(),
+            CalcMode::AutomaticExceptTables
+        );
+        assert!(matches!(
+            invoke(&model, &app, "Calculation", vec![]),
+            Ok(AutoValue::I4(2))
+        ));
         assert!(put(AutoValue::I4(-4135)).is_ok());
         assert_eq!(host.session.borrow().calc_mode(), CalcMode::Manual);
         // An invalid enumerator and a wrong argument count are Excel errors, not refusals.
         assert_eq!(put(AutoValue::I4(7)).unwrap_err().number(), 1004);
         assert_eq!(
-            invoke_kind(&model, &app, "Calculation", InvokeKind::Put, vec![]).unwrap_err().number(),
+            invoke_kind(&model, &app, "Calculation", InvokeKind::Put, vec![])
+                .unwrap_err()
+                .number(),
             1004
         );
-        assert_eq!(invoke(&model, &app, "Calculation", vec![AutoValue::I4(1)]).unwrap_err().number(), 1004);
+        assert_eq!(
+            invoke(&model, &app, "Calculation", vec![AutoValue::I4(1)])
+                .unwrap_err()
+                .number(),
+            1004
+        );
         assert_eq!(host.session.borrow().calc_mode(), CalcMode::Manual);
     }
 
@@ -5428,28 +7063,73 @@ mod xlc {
         let app = model.application();
         // The fixture's file caches wait for a first calculation in manual mode.
         assert!(invoke_kind(&model, &app, "Calculate", InvokeKind::Method, vec![]).is_ok());
-        assert!(matches!(invoke(&model, &app, "CalculationState", vec![]), Ok(AutoValue::I4(0))));
-        assert_eq!(invoke(&model, &app, "CalculationState", vec![AutoValue::I4(1)]).unwrap_err().number(), 1004);
+        assert!(matches!(
+            invoke(&model, &app, "CalculationState", vec![]),
+            Ok(AutoValue::I4(0))
+        ));
+        assert_eq!(
+            invoke(&model, &app, "CalculationState", vec![AutoValue::I4(1)])
+                .unwrap_err()
+                .number(),
+            1004
+        );
         // An edit in manual mode leaves formulas waiting: xlPending until Calculate.
         let a1 = range(&model, "A1");
-        assert!(invoke_kind(&model, &a1, "Value", InvokeKind::Put, vec![AutoValue::R8(41.0)]).is_ok());
-        assert!(matches!(invoke(&model, &app, "CalculationState", vec![]), Ok(AutoValue::I4(2))));
+        assert!(
+            invoke_kind(
+                &model,
+                &a1,
+                "Value",
+                InvokeKind::Put,
+                vec![AutoValue::R8(41.0)]
+            )
+            .is_ok()
+        );
+        assert!(matches!(
+            invoke(&model, &app, "CalculationState", vec![]),
+            Ok(AutoValue::I4(2))
+        ));
         assert!(invoke_kind(&model, &app, "Calculate", InvokeKind::Method, vec![]).is_ok());
-        assert!(matches!(invoke(&model, &app, "CalculationState", vec![]), Ok(AutoValue::I4(0))));
+        assert!(matches!(
+            invoke(&model, &app, "CalculationState", vec![]),
+            Ok(AutoValue::I4(0))
+        ));
         let mtc = obj(invoke(&model, &app, "MultiThreadedCalculation", vec![]).unwrap());
-        assert!(matches!(invoke(&model, &mtc, "Enabled", vec![]), Ok(AutoValue::Bool(true))));
-        assert!(matches!(invoke(&model, &mtc, "ThreadMode", vec![]), Ok(AutoValue::I4(0))));
-        assert!(matches!(invoke(&model, &mtc, "ThreadCount", vec![]), Ok(AutoValue::I4(n)) if n >= 1));
-        let put = |name: &str, value: AutoValue| invoke_kind(&model, &mtc, name, InvokeKind::Put, vec![value]);
+        assert!(matches!(
+            invoke(&model, &mtc, "Enabled", vec![]),
+            Ok(AutoValue::Bool(true))
+        ));
+        assert!(matches!(
+            invoke(&model, &mtc, "ThreadMode", vec![]),
+            Ok(AutoValue::I4(0))
+        ));
+        assert!(
+            matches!(invoke(&model, &mtc, "ThreadCount", vec![]), Ok(AutoValue::I4(n)) if n >= 1)
+        );
+        let put = |name: &str, value: AutoValue| {
+            invoke_kind(&model, &mtc, name, InvokeKind::Put, vec![value])
+        };
         assert!(put("Enabled", AutoValue::Bool(false)).is_ok());
-        assert!(matches!(invoke(&model, &mtc, "Enabled", vec![]), Ok(AutoValue::Bool(false))));
+        assert!(matches!(
+            invoke(&model, &mtc, "Enabled", vec![]),
+            Ok(AutoValue::Bool(false))
+        ));
         // The state belongs to the application: a second acquisition sees it.
         let again = obj(invoke(&model, &app, "MultiThreadedCalculation", vec![]).unwrap());
-        assert!(matches!(invoke(&model, &again, "Enabled", vec![]), Ok(AutoValue::Bool(false))));
+        assert!(matches!(
+            invoke(&model, &again, "Enabled", vec![]),
+            Ok(AutoValue::Bool(false))
+        ));
         assert!(put("ThreadMode", AutoValue::I4(1)).is_ok());
         assert!(put("ThreadCount", AutoValue::I4(3)).is_ok());
-        assert!(matches!(invoke(&model, &mtc, "ThreadMode", vec![]), Ok(AutoValue::I4(1))));
-        assert!(matches!(invoke(&model, &mtc, "ThreadCount", vec![]), Ok(AutoValue::I4(3))));
+        assert!(matches!(
+            invoke(&model, &mtc, "ThreadMode", vec![]),
+            Ok(AutoValue::I4(1))
+        ));
+        assert!(matches!(
+            invoke(&model, &mtc, "ThreadCount", vec![]),
+            Ok(AutoValue::I4(3))
+        ));
         for (name, bad) in [
             ("ThreadMode", AutoValue::I4(2)),
             ("ThreadCount", AutoValue::I4(0)),
@@ -5457,7 +7137,12 @@ mod xlc {
         ] {
             assert_eq!(put(name, bad).unwrap_err().number(), 1004, "{name}");
         }
-        assert_eq!(invoke(&model, &mtc, "Enabled", vec![AutoValue::I4(1)]).unwrap_err().number(), 1004);
+        assert_eq!(
+            invoke(&model, &mtc, "Enabled", vec![AutoValue::I4(1)])
+                .unwrap_err()
+                .number(),
+            1004
+        );
     }
 
     /// The settings read-out the corpus probes print (dc-oxh8w.39): CalculationVersion and
@@ -5468,29 +7153,79 @@ mod xlc {
     fn application_calculation_settings() {
         let (host, model) = setup();
         let app = model.application();
-        assert!(matches!(invoke(&model, &app, "CalculationVersion", vec![]), Ok(AutoValue::I4(191029))));
-        assert_eq!(text(&model, &app, "OperatingSystem"), "Windows (64-bit) NT 10.00");
-        for name in ["CalculationVersion", "OperatingSystem", "CalculateBeforeSave", "Iteration", "MaxIterations", "MaxChange"] {
+        assert!(matches!(
+            invoke(&model, &app, "CalculationVersion", vec![]),
+            Ok(AutoValue::I4(191029))
+        ));
+        assert_eq!(
+            text(&model, &app, "OperatingSystem"),
+            "Windows (64-bit) NT 10.00"
+        );
+        for name in [
+            "CalculationVersion",
+            "OperatingSystem",
+            "CalculateBeforeSave",
+            "Iteration",
+            "MaxIterations",
+            "MaxChange",
+        ] {
             let err = invoke(&model, &app, name, vec![AutoValue::I4(1)]).unwrap_err();
             assert_eq!(err.number(), 1004, "{name} with an argument");
         }
-        assert!(matches!(invoke(&model, &app, "CalculateBeforeSave", vec![]), Ok(AutoValue::Bool(true))));
+        assert!(matches!(
+            invoke(&model, &app, "CalculateBeforeSave", vec![]),
+            Ok(AutoValue::Bool(true))
+        ));
         // The fixture states no iteration settings: Excel's defaults.
-        assert!(matches!(invoke(&model, &app, "Iteration", vec![]), Ok(AutoValue::Bool(false))));
-        assert!(matches!(invoke(&model, &app, "MaxIterations", vec![]), Ok(AutoValue::I4(100))));
-        assert!(matches!(invoke(&model, &app, "MaxChange", vec![]), Ok(AutoValue::R8(v)) if v == 0.001));
-        let put = |name: &str, value: AutoValue| invoke_kind(&model, &app, name, InvokeKind::Put, vec![value]);
+        assert!(matches!(
+            invoke(&model, &app, "Iteration", vec![]),
+            Ok(AutoValue::Bool(false))
+        ));
+        assert!(matches!(
+            invoke(&model, &app, "MaxIterations", vec![]),
+            Ok(AutoValue::I4(100))
+        ));
+        assert!(
+            matches!(invoke(&model, &app, "MaxChange", vec![]), Ok(AutoValue::R8(v)) if v == 0.001)
+        );
+        let put = |name: &str, value: AutoValue| {
+            invoke_kind(&model, &app, name, InvokeKind::Put, vec![value])
+        };
         assert!(put("Iteration", AutoValue::Bool(true)).is_ok());
         assert!(put("MaxIterations", AutoValue::I4(7)).is_ok());
         assert!(put("MaxChange", AutoValue::R8(0.5)).is_ok());
-        let settings = host.session.borrow().host().model().definitions().iteration();
-        assert_eq!((settings.enabled(), settings.max_iterations(), settings.max_change()), (true, 7, 0.5));
-        assert!(matches!(invoke(&model, &app, "Iteration", vec![]), Ok(AutoValue::Bool(true))));
-        assert!(matches!(invoke(&model, &app, "MaxIterations", vec![]), Ok(AutoValue::I4(7))));
-        assert!(matches!(invoke(&model, &app, "MaxChange", vec![]), Ok(AutoValue::R8(v)) if v == 0.5));
+        let settings = host
+            .session
+            .borrow()
+            .host()
+            .model()
+            .definitions()
+            .iteration();
+        assert_eq!(
+            (
+                settings.enabled(),
+                settings.max_iterations(),
+                settings.max_change()
+            ),
+            (true, 7, 0.5)
+        );
+        assert!(matches!(
+            invoke(&model, &app, "Iteration", vec![]),
+            Ok(AutoValue::Bool(true))
+        ));
+        assert!(matches!(
+            invoke(&model, &app, "MaxIterations", vec![]),
+            Ok(AutoValue::I4(7))
+        ));
+        assert!(
+            matches!(invoke(&model, &app, "MaxChange", vec![]), Ok(AutoValue::R8(v)) if v == 0.5)
+        );
         // Each put keeps the other two settings.
         assert!(put("Iteration", AutoValue::Bool(false)).is_ok());
-        assert!(matches!(invoke(&model, &app, "MaxIterations", vec![]), Ok(AutoValue::I4(7))));
+        assert!(matches!(
+            invoke(&model, &app, "MaxIterations", vec![]),
+            Ok(AutoValue::I4(7))
+        ));
         // Out-of-range values and a wrong argument count are Excel errors.
         for (name, bad) in [
             ("MaxIterations", AutoValue::I4(0)),
@@ -5500,19 +7235,51 @@ mod xlc {
             assert_eq!(put(name, bad).unwrap_err().number(), 1004, "{name}");
         }
         // A worksheet error value is a type mismatch (13), not a refusal.
-        assert!(matches!(put("Iteration", AutoValue::Error(2015)), Err(AutoError::Status(_))));
+        assert!(matches!(
+            put("Iteration", AutoValue::Error(2015)),
+            Err(AutoError::Status(_))
+        ));
         assert_eq!(
-            invoke_kind(&model, &app, "MaxChange", InvokeKind::Put, vec![]).unwrap_err().number(),
+            invoke_kind(&model, &app, "MaxChange", InvokeKind::Put, vec![])
+                .unwrap_err()
+                .number(),
             1004
         );
-        let settings = host.session.borrow().host().model().definitions().iteration();
+        let settings = host
+            .session
+            .borrow()
+            .host()
+            .model()
+            .definitions()
+            .iteration();
         assert_eq!((settings.max_iterations(), settings.max_change()), (7, 0.5));
         // Workbook.Date1904 reads the loaded date system.
         let book = obj(invoke(&model, &app, "ActiveWorkbook", vec![]).unwrap());
-        assert!(matches!(invoke(&model, &book, "Date1904", vec![]), Ok(AutoValue::Bool(false))));
-        assert_eq!(invoke(&model, &book, "Date1904", vec![AutoValue::I4(1)]).unwrap_err().number(), 1004);
-        assert!(matches!(invoke(&model, &book, "PrecisionAsDisplayed", vec![]), Ok(AutoValue::Bool(false))));
-        assert_eq!(invoke(&model, &book, "PrecisionAsDisplayed", vec![AutoValue::I4(1)]).unwrap_err().number(), 1004);
+        assert!(matches!(
+            invoke(&model, &book, "Date1904", vec![]),
+            Ok(AutoValue::Bool(false))
+        ));
+        assert_eq!(
+            invoke(&model, &book, "Date1904", vec![AutoValue::I4(1)])
+                .unwrap_err()
+                .number(),
+            1004
+        );
+        assert!(matches!(
+            invoke(&model, &book, "PrecisionAsDisplayed", vec![]),
+            Ok(AutoValue::Bool(false))
+        ));
+        assert_eq!(
+            invoke(
+                &model,
+                &book,
+                "PrecisionAsDisplayed",
+                vec![AutoValue::I4(1)]
+            )
+            .unwrap_err()
+            .number(),
+            1004
+        );
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5520,11 +7287,20 @@ mod xlc {
     fn echo_message_and_run_reach_the_application() {
         let (host, model) = setup();
         let app = model.application();
-        assert!(matches!(invoke(&model, &app, "ScreenUpdating", vec![]), Ok(AutoValue::Bool(true))));
+        assert!(matches!(
+            invoke(&model, &app, "ScreenUpdating", vec![]),
+            Ok(AutoValue::Bool(true))
+        ));
         done(run(&*model, "xlcEcho", vec![AutoValue::Bool(false)]));
-        assert!(matches!(invoke(&model, &app, "ScreenUpdating", vec![]), Ok(AutoValue::Bool(false))));
+        assert!(matches!(
+            invoke(&model, &app, "ScreenUpdating", vec![]),
+            Ok(AutoValue::Bool(false))
+        ));
         done(run(&*model, "xlcEcho", vec![AutoValue::R8(1.0)]));
-        assert!(matches!(invoke(&model, &app, "ScreenUpdating", vec![]), Ok(AutoValue::Bool(true))));
+        assert!(matches!(
+            invoke(&model, &app, "ScreenUpdating", vec![]),
+            Ok(AutoValue::Bool(true))
+        ));
         for expected in [false, true] {
             done(run(&*model, "xlcEcho", vec![]));
             assert!(matches!(
@@ -5532,25 +7308,55 @@ mod xlc {
                 Ok(AutoValue::Bool(value)) if value == expected
             ));
         }
-        assert!(matches!(run(&*model, "xlcEcho", vec![AutoValue::text("x")]), Err(XlcError::Operand(_))));
+        assert!(matches!(
+            run(&*model, "xlcEcho", vec![AutoValue::text("x")]),
+            Err(XlcError::Operand(_))
+        ));
 
-        assert!(matches!(invoke(&model, &app, "StatusBar", vec![]), Ok(AutoValue::Bool(false))));
-        done(run(&*model, "xlcMessage", vec![AutoValue::Bool(true), AutoValue::text("Working")]));
+        assert!(matches!(
+            invoke(&model, &app, "StatusBar", vec![]),
+            Ok(AutoValue::Bool(false))
+        ));
+        done(run(
+            &*model,
+            "xlcMessage",
+            vec![AutoValue::Bool(true), AutoValue::text("Working")],
+        ));
         assert_eq!(text(&model, &app, "StatusBar"), "Working");
-        done(run(&*model, "xlcMessage", vec![AutoValue::R8(0.0), AutoValue::text("ignored")]));
-        assert!(matches!(invoke(&model, &app, "StatusBar", vec![]), Ok(AutoValue::Bool(false))));
+        done(run(
+            &*model,
+            "xlcMessage",
+            vec![AutoValue::R8(0.0), AutoValue::text("ignored")],
+        ));
+        assert!(matches!(
+            invoke(&model, &app, "StatusBar", vec![]),
+            Ok(AutoValue::Bool(false))
+        ));
         // The Windows C2 capture cleared an existing message when the text operand was omitted.
-        done(run(&*model, "xlcMessage", vec![AutoValue::Bool(true), AutoValue::text("Working")]));
+        done(run(
+            &*model,
+            "xlcMessage",
+            vec![AutoValue::Bool(true), AutoValue::text("Working")],
+        ));
         done(run(&*model, "xlcMessage", vec![AutoValue::Bool(true)]));
-        assert!(matches!(invoke(&model, &app, "StatusBar", vec![]), Ok(AutoValue::Bool(false))));
+        assert!(matches!(
+            invoke(&model, &app, "StatusBar", vec![]),
+            Ok(AutoValue::Bool(false))
+        ));
 
         done(run(&*model, "xlcRun", vec![AutoValue::text("TestCommand")]));
         assert_eq!(host.runs.get(), 1);
         assert!(matches!(
             run(&*model, "xlcRun", vec![AutoValue::Object(app.clone())]),
-            Err(XlcError::NotModelled { owner: "dc-oxh8w.9", .. })
+            Err(XlcError::NotModelled {
+                owner: "dc-oxh8w.9",
+                ..
+            })
         ));
-        assert!(matches!(run(&*model, "xlcRun", vec![AutoValue::text("Nope")]), Err(XlcError::Model(_))));
+        assert!(matches!(
+            run(&*model, "xlcRun", vec![AutoValue::text("Nope")]),
+            Err(XlcError::Model(_))
+        ));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5559,14 +7365,27 @@ mod xlc {
         let (_host, model) = setup();
         value2(&model, "A1", AutoValue::R8(5.0));
         done(run(&*model, "xlcClear", vec![AutoValue::R8(3.0)]));
-        assert!(matches!(invoke(&model, &range(&model, "A1"), "Value2", vec![]), Ok(AutoValue::Empty)));
+        assert!(matches!(
+            invoke(&model, &range(&model, "A1"), "Value2", vec![]),
+            Ok(AutoValue::Empty)
+        ));
         let selected = range(&model, "A1");
         value2(&model, "A1", AutoValue::R8(6.0));
-        done(run(&*model, "xlcFormatNumber", vec![AutoValue::text("0.00")]));
+        done(run(
+            &*model,
+            "xlcFormatNumber",
+            vec![AutoValue::text("0.00")],
+        ));
         done(run(&*model, "xlcClear", vec![]));
-        assert!(matches!(invoke(&model, &selected, "Value2", vec![]), Ok(AutoValue::Empty)));
+        assert!(matches!(
+            invoke(&model, &selected, "Value2", vec![]),
+            Ok(AutoValue::Empty)
+        ));
         assert_eq!(text(&model, &selected, "NumberFormat"), "0.00");
-        assert!(matches!(run(&*model, "xlcClear", vec![AutoValue::R8(9.0)]), Err(XlcError::Operand(_))));
+        assert!(matches!(
+            run(&*model, "xlcClear", vec![AutoValue::R8(9.0)]),
+            Err(XlcError::Operand(_))
+        ));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5604,7 +7423,13 @@ mod xlc {
         let active = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
         assert_eq!(text(&model, &active, "Name"), after[0]);
         let invalid = xlc::execute(&*model, 354, &[AutoValue::R8(1.25)]);
-        assert!(matches!(invalid, Err(XlcError::Model(AutoError::Excel { number: 1004, .. }))), "{invalid:?}");
+        assert!(
+            matches!(
+                invalid,
+                Err(XlcError::Model(AutoError::Excel { number: 1004, .. }))
+            ),
+            "{invalid:?}"
+        );
         assert_eq!(sheet_names(&host), after);
         done(xlc::execute(&*model, 354, &[]));
         assert_eq!(&sheet_names(&host)[1..], after.as_slice());
@@ -5726,8 +7551,15 @@ mod xlc {
         model.context_changed(&host.session.borrow());
         let spy = spy(&model);
         for (operand, a1) in [
-            ("RC", "D5"), ("R", "5:5"), ("c", "D:D"), ("R1C", "D1"), ("rC1", "A5"),
-            ("R1C1:RC", "A1:D5"), ("RC1:R2C2", "A5:B2"), ("R1:R", "1:5"), ("C2:c", "B:D"),
+            ("RC", "D5"),
+            ("R", "5:5"),
+            ("c", "D:D"),
+            ("R1C", "D1"),
+            ("rC1", "A5"),
+            ("R1C1:RC", "A1:D5"),
+            ("RC1:R2C2", "A5:B2"),
+            ("R1:R", "1:5"),
+            ("C2:c", "B:D"),
         ] {
             spy.calls.borrow_mut().clear();
             // Select moves the active cell the next operand is relative to: start each from D5.
@@ -6021,7 +7853,10 @@ mod xlc {
     fn operands_that_cannot_be_read_are_refused_before_any_member_call() {
         let (_host, model) = setup();
         let spy = spy(&model);
-        assert_eq!(xlc::execute(&spy, 9999, &[]).unwrap_err(), XlcError::NotServed(9999));
+        assert_eq!(
+            xlc::execute(&spy, 9999, &[]).unwrap_err(),
+            XlcError::NotServed(9999)
+        );
         assert_eq!(
             run(&spy, "xlcCalculateNow", vec![AutoValue::Bool(true)]).unwrap_err(),
             XlcError::Operand("too many operands")
@@ -6036,15 +7871,37 @@ mod xlc {
             ("xlcInsert", vec![AutoValue::R8(7.0)]),
             ("xlcInsert", vec![AutoValue::text("x")]),
             ("xlcFormatNumber", vec![AutoValue::R8(1.0)]),
-            ("xlcDefineName", vec![AutoValue::R8(1.0), AutoValue::text("=R1C1")]),
+            (
+                "xlcDefineName",
+                vec![AutoValue::R8(1.0), AutoValue::text("=R1C1")],
+            ),
         ] {
             let before = spy.calls.borrow().len();
             let result = run(&spy, symbol, operands.clone());
-            assert!(matches!(result, Err(XlcError::Operand(_) | XlcError::NotModelled { .. })), "{symbol} {operands:?}: {result:?}");
-            assert_eq!(spy.calls.borrow().len(), before, "{symbol} made a member call");
+            assert!(
+                matches!(
+                    result,
+                    Err(XlcError::Operand(_) | XlcError::NotModelled { .. })
+                ),
+                "{symbol} {operands:?}: {result:?}"
+            );
+            assert_eq!(
+                spy.calls.borrow().len(),
+                before,
+                "{symbol} made a member call"
+            );
         }
-        assert!(matches!(run(&spy, "xlcSelect", vec![]), Err(XlcError::NotModelled { owner: "dc-oxh8w.9", .. })));
-        assert!(matches!(run(&spy, "xlcDefineName", vec![AutoValue::text("N")]), Err(XlcError::NotModelled { .. })));
+        assert!(matches!(
+            run(&spy, "xlcSelect", vec![]),
+            Err(XlcError::NotModelled {
+                owner: "dc-oxh8w.9",
+                ..
+            })
+        ));
+        assert!(matches!(
+            run(&spy, "xlcDefineName", vec![AutoValue::text("N")]),
+            Err(XlcError::NotModelled { .. })
+        ));
     }
 }
 
@@ -6075,7 +7932,11 @@ fn dc_oxh8w_4__worksheets_add_rename_delete() {
     let added = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
     let after = sheet_names(&host);
     assert_eq!(after.len(), before.len() + 1);
-    assert_eq!(after[1..], before[..], "inserted before the active (first) sheet");
+    assert_eq!(
+        after[1..],
+        before[..],
+        "inserted before the active (first) sheet"
+    );
     assert!(after[0].starts_with("Sheet"), "{after:?}");
     assert_eq!(text(&model, &added, "Name"), after[0]);
     let active = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
@@ -6097,9 +7958,12 @@ fn dc_oxh8w_4__worksheets_add_rename_delete() {
     assert_eq!(names[1], first);
     // Other sheet types than worksheets and chart sheets (dc-oxh8w.23) are refused typed (dc-oxh8w.36 owns them),
     // nothing changes: xlDialogSheet is -4116.
-    for args in [
-        vec![AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::I4(-4116)],
-    ] {
+    for args in [vec![
+        AutoValue::Missing,
+        AutoValue::Missing,
+        AutoValue::Missing,
+        AutoValue::I4(-4116),
+    ]] {
         let n = sheet_names(&host).len();
         assert!(matches!(
             invoke_kind(&model, &sheets, "Add", InvokeKind::Method, args),
@@ -6108,11 +7972,27 @@ fn dc_oxh8w_4__worksheets_add_rename_delete() {
         assert_eq!(sheet_names(&host).len(), n);
     }
     // Name put renames; a duplicate (any case) is Excel's 1004.
-    invoke_kind(&model, &added, "Name", InvokeKind::Put, vec![AutoValue::text("Data")]).unwrap();
+    invoke_kind(
+        &model,
+        &added,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("Data")],
+    )
+    .unwrap();
     assert_eq!(sheet_names(&host)[0], "Data");
-    let error = invoke_kind(&model, &added, "Name", InvokeKind::Put, vec![AutoValue::text(&first.to_uppercase())])
-        .unwrap_err();
-    assert!(matches!(error, AutoError::Excel { number: 1004, .. }), "{error:?}");
+    let error = invoke_kind(
+        &model,
+        &added,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text(&first.to_uppercase())],
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, AutoError::Excel { number: 1004, .. }),
+        "{error:?}"
+    );
     // Delete removes the sheet.
     let count = sheet_names(&host).len();
     invoke_kind(&model, &added, "Delete", InvokeKind::Method, vec![]).unwrap();
@@ -6133,19 +8013,36 @@ fn dc_oxh8w_4__worksheet_move_and_the_last_sheet_stays() {
     assert!(names.len() >= 3);
     // Move the first sheet after the last: it is last, the others close up.
     let last = item(names.len() as i32);
-    invoke_kind(&model, &item(1), "Move", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Object(last)]).unwrap();
+    invoke_kind(
+        &model,
+        &item(1),
+        "Move",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(last)],
+    )
+    .unwrap();
     let moved = sheet_names(&host);
     assert_eq!(moved.last(), names.first());
     assert_eq!(moved[..moved.len() - 1], names[1..]);
     // Move the (new) last sheet before the first.
-    invoke_kind(&model, &item(moved.len() as i32), "Move", InvokeKind::Method, vec![AutoValue::Object(item(1))]).unwrap();
+    invoke_kind(
+        &model,
+        &item(moved.len() as i32),
+        "Move",
+        InvokeKind::Method,
+        vec![AutoValue::Object(item(1))],
+    )
+    .unwrap();
     assert_eq!(sheet_names(&host), names);
     // Deleting down to one sheet works; deleting the last one is Excel's 1004.
     while sheet_names(&host).len() > 1 {
         invoke_kind(&model, &item(1), "Delete", InvokeKind::Method, vec![]).unwrap();
     }
     let error = invoke_kind(&model, &item(1), "Delete", InvokeKind::Method, vec![]).unwrap_err();
-    assert!(matches!(error, AutoError::Excel { number: 1004, .. }), "{error:?}");
+    assert!(
+        matches!(error, AutoError::Excel { number: 1004, .. }),
+        "{error:?}"
+    );
     assert_eq!(sheet_names(&host).len(), 1);
 }
 
@@ -6177,7 +8074,13 @@ fn dc_2g5fn_worksheet_delete_refuses_with_the_vba_project_owner() {
     assert_eq!(host.session.borrow().host().revision(), before);
     assert_eq!(sheet_names(&host), ["Keep", "Remove"]);
     assert!(
-        matches!(&result, Err(AutoError::NotModelled { owner: "dc-2g5fn", .. })),
+        matches!(
+            &result,
+            Err(AutoError::NotModelled {
+                owner: "dc-2g5fn",
+                ..
+            })
+        ),
         "{result:?}"
     );
 }
@@ -6204,7 +8107,14 @@ fn dc_oxh8w_4__range_insert_and_delete_shift_cells_and_references() {
     let sheet = host.session.borrow().host().sheets()[0].id();
     let name = sheet_names(&host)[0].clone();
     let mut put = |address: &str, value: AutoValue| {
-        invoke_kind(&model, &range(&model, address), "Value2", InvokeKind::Put, vec![value]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Value2",
+            InvokeKind::Put,
+            vec![value],
+        )
+        .unwrap();
     };
     for (row, value) in [(1, 1.), (2, 2.), (3, 3.), (4, 4.)] {
         put(&format!("Z{row}"), AutoValue::R8(value));
@@ -6213,7 +8123,13 @@ fn dc_oxh8w_4__range_insert_and_delete_shift_cells_and_references() {
     enter(&host, CellKey::new(sheet, 6, 26).unwrap(), &sum);
     let _ = &name;
     let call = |address: &str, member: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, address), member, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            member,
+            InvokeKind::Method,
+            args,
+        )
     };
     // A one-column range with Shift:=xlShiftDown pushes Z2.. down by its height; the SUM follows.
     call("Z2", "Insert", vec![AutoValue::I4(-4121)]).unwrap();
@@ -6241,7 +8157,10 @@ fn dc_oxh8w_4__range_insert_and_delete_shift_cells_and_references() {
     assert!(matches!(cell_text(&model, "A20"), AutoValue::R8(7.)));
     // A Shift constant for the other operation is Excel's 1004.
     let error = call("A20", "Insert", vec![AutoValue::I4(-4162)]).unwrap_err();
-    assert!(matches!(error, AutoError::Excel { number: 1004, .. }), "{error:?}");
+    assert!(
+        matches!(error, AutoError::Excel { number: 1004, .. }),
+        "{error:?}"
+    );
     // Whole rows ignore Shift and shift the sheet's rows.
     put("A30", AutoValue::R8(9.));
     call("30:31", "Insert", vec![]).unwrap();
@@ -6258,23 +8177,43 @@ fn dc_oxh8w_4__range_insert_and_delete_shift_cells_and_references() {
     // from the right/below with xlFormatFromRightOrBelow = 1.
     let format = |address: &str| text(&model, &range(&model, address), "NumberFormat");
     let set_format = |address: &str, code: &str| {
-        invoke_kind(&model, &range(&model, address), "NumberFormat", InvokeKind::Put, vec![AutoValue::text(code)])
-            .unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "NumberFormat",
+            InvokeKind::Put,
+            vec![AutoValue::text(code)],
+        )
+        .unwrap();
     };
     set_format("E40", "0.00");
     set_format("E42", "0.0%");
-    call("E41", "Insert", vec![AutoValue::I4(-4121), AutoValue::I4(1)]).unwrap();
+    call(
+        "E41",
+        "Insert",
+        vec![AutoValue::I4(-4121), AutoValue::I4(1)],
+    )
+    .unwrap();
     assert_eq!(format("E41"), "0.0%", "from below");
     assert_eq!(format("E42"), "General");
     assert_eq!(format("E43"), "0.0%");
     call("E41", "Delete", vec![AutoValue::I4(-4162)]).unwrap();
-    call("E41", "Insert", vec![AutoValue::I4(-4121), AutoValue::I4(0)]).unwrap();
+    call(
+        "E41",
+        "Insert",
+        vec![AutoValue::I4(-4121), AutoValue::I4(0)],
+    )
+    .unwrap();
     assert_eq!(format("E41"), "0.00", "from above");
     call("E41", "Insert", vec![AutoValue::I4(-4121)]).unwrap();
     assert_eq!(format("E41"), "0.00", "default is from above");
     // Whole rows with CopyOrigin below are refused typed; the sheet is unchanged.
     assert!(matches!(
-        call("50:51", "Insert", vec![AutoValue::Missing, AutoValue::I4(1)]),
+        call(
+            "50:51",
+            "Insert",
+            vec![AutoValue::Missing, AutoValue::I4(1)]
+        ),
         Err(AutoError::NotModelled { .. })
     ));
     assert!(matches!(cell_text(&model, "A20"), AutoValue::R8(7.)));
@@ -6306,18 +8245,39 @@ fn dc_oxh8w_4__names_add_defines_and_redefines_a_workbook_name() {
     };
     let name = obj(add("Totals", &format!("={sheet}!$B$2:$B$4")).unwrap());
     assert_eq!(text(&model, &name, "Name"), "Totals");
-    assert_eq!(text(&model, &name, "RefersTo"), format!("={sheet}!$B$2:$B$4"));
-    assert!(matches!(invoke(&model, &names, "Count", vec![]).unwrap(), AutoValue::I4(1)));
+    assert_eq!(
+        text(&model, &name, "RefersTo"),
+        format!("={sheet}!$B$2:$B$4")
+    );
+    assert!(matches!(
+        invoke(&model, &names, "Count", vec![]).unwrap(),
+        AutoValue::I4(1)
+    ));
     // Redefining keeps one name.
-    assert!(matches!(add("totals", "=1"), Err(AutoError::NotModelled { .. })));
+    assert!(matches!(
+        add("totals", "=1"),
+        Err(AutoError::NotModelled { .. })
+    ));
     let again = obj(add("Totals", &format!("={sheet}!$C$1")).unwrap());
     assert_eq!(text(&model, &again, "RefersTo"), format!("={sheet}!$C$1"));
-    assert!(matches!(invoke(&model, &names, "Count", vec![]).unwrap(), AutoValue::I4(1)));
+    assert!(matches!(
+        invoke(&model, &names, "Count", vec![]).unwrap(),
+        AutoValue::I4(1)
+    ));
     // An invalid name is Excel's 1004; non-formula RefersTo is a typed refusal.
     let error = add("1bad name", "=1").unwrap_err();
-    assert!(matches!(error, AutoError::Excel { number: 1004, .. }), "{error:?}");
-    assert!(matches!(add("Plain", "text"), Err(AutoError::NotModelled { .. })));
-    assert!(matches!(invoke(&model, &names, "Count", vec![]).unwrap(), AutoValue::I4(1)));
+    assert!(
+        matches!(error, AutoError::Excel { number: 1004, .. }),
+        "{error:?}"
+    );
+    assert!(matches!(
+        add("Plain", "text"),
+        Err(AutoError::NotModelled { .. })
+    ));
+    assert!(matches!(
+        invoke(&model, &names, "Count", vec![]).unwrap(),
+        AutoValue::I4(1)
+    ));
 }
 
 /// dc-oxh8w.4: Range.Copy and Range.Cut with a Destination relocate formulas; a cut moves references.
@@ -6337,17 +8297,35 @@ fn dc_oxh8w_4__range_copy_and_cut_to_a_destination() {
     );
     let sheet = host.session.borrow().host().sheets()[0].id();
     let put = |address: &str, value: AutoValue| {
-        invoke_kind(&model, &range(&model, address), "Value2", InvokeKind::Put, vec![value]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Value2",
+            InvokeKind::Put,
+            vec![value],
+        )
+        .unwrap();
     };
     put("A1", AutoValue::R8(2.));
     put("A2", AutoValue::R8(3.));
     enter(&host, CellKey::new(sheet, 1, 2).unwrap(), "=A1*10");
     enter(&host, CellKey::new(sheet, 5, 5).unwrap(), "=A1+1");
     let call = |from: &str, member: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, from), member, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, from),
+            member,
+            InvokeKind::Method,
+            args,
+        )
     };
     // Copy to a single destination cell takes the source's shape; the formula relocates.
-    call("A1:B2", "Copy", vec![AutoValue::Object(range(&model, "D10"))]).unwrap();
+    call(
+        "A1:B2",
+        "Copy",
+        vec![AutoValue::Object(range(&model, "D10"))],
+    )
+    .unwrap();
     assert!(matches!(cell_text(&model, "D10"), AutoValue::R8(2.)));
     assert!(matches!(cell_text(&model, "D11"), AutoValue::R8(3.)));
     assert!(matches!(cell_text(&model, "E10"), AutoValue::R8(20.)));
@@ -6357,7 +8335,10 @@ fn dc_oxh8w_4__range_copy_and_cut_to_a_destination() {
     assert!(matches!(cell_text(&model, "H1"), AutoValue::R8(2.)));
     assert!(matches!(cell_text(&model, "E5"), AutoValue::R8(3.)));
     // No destination means the clipboard (dc-oxh8w.15 pastes it: dc_oxh8w_15__clipboard_copy_cut_paste_special).
-    assert!(matches!(call("A2", "Copy", vec![]), Ok(AutoValue::Bool(true))));
+    assert!(matches!(
+        call("A2", "Copy", vec![]),
+        Ok(AutoValue::Bool(true))
+    ));
 }
 
 // ---- chart members batch 2 (dc-oxh8w.11): axes through the object model ----
@@ -6368,56 +8349,123 @@ fn dc_oxh8w_4__range_copy_and_cut_to_a_destination() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_11__a_macro_scales_the_value_axis_and_the_chart_saves_it() {
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"], &["South", "30"], &["East", "50"]]);
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(
-        invoke_kind(
-            &model,
-            &charts,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::R8(200.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)],
-        )
-        .unwrap(),
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["Region", "Q1"],
+            &["North", "10"],
+            &["South", "30"],
+            &["East", "50"],
+        ],
     );
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(200.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     set_source(&model, &chart, "A1:B4");
-    let axis = |kind: i32| invoke_kind(&model, &chart, "Axes", InvokeKind::Method, vec![AutoValue::I4(kind)]);
+    let axis = |kind: i32| {
+        invoke_kind(
+            &model,
+            &chart,
+            "Axes",
+            InvokeKind::Method,
+            vec![AutoValue::I4(kind)],
+        )
+    };
     let value = obj(axis(2).unwrap());
     let category = obj(axis(1).unwrap());
-    assert!(matches!(invoke(&model, &value, "Type", vec![]).unwrap(), AutoValue::I4(2)));
-    assert!(matches!(invoke(&model, &value, "MaximumScaleIsAuto", vec![]).unwrap(), AutoValue::Bool(true)));
-    let put = |name: &str, v: AutoValue| invoke_kind(&model, &value, name, InvokeKind::Put, vec![v]);
+    assert!(matches!(
+        invoke(&model, &value, "Type", vec![]).unwrap(),
+        AutoValue::I4(2)
+    ));
+    assert!(matches!(
+        invoke(&model, &value, "MaximumScaleIsAuto", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    let put =
+        |name: &str, v: AutoValue| invoke_kind(&model, &value, name, InvokeKind::Put, vec![v]);
     // Automatic scale for 10, 30, 50 reads as the axis the chart draws (dc-oxh8w.13).
-    for (name, expected) in [("MinimumScale", 0.0), ("MaximumScale", 60.0), ("MajorUnit", 10.0)] {
+    for (name, expected) in [
+        ("MinimumScale", 0.0),
+        ("MaximumScale", 60.0),
+        ("MajorUnit", 10.0),
+    ] {
         let read = invoke(&model, &value, name, vec![]);
-        assert!(matches!(read, Ok(AutoValue::R8(v)) if v == expected), "{name}: {read:?}");
+        assert!(
+            matches!(read, Ok(AutoValue::R8(v)) if v == expected),
+            "{name}: {read:?}"
+        );
     }
     // False from automatic freezes the shown value.
     put("MajorUnitIsAuto", AutoValue::Bool(false)).unwrap();
-    assert!(matches!(invoke(&model, &value, "MajorUnitIsAuto", vec![]).unwrap(), AutoValue::Bool(false)));
-    assert!(matches!(invoke(&model, &value, "MajorUnit", vec![]).unwrap(), AutoValue::R8(v) if v == 10.0));
+    assert!(matches!(
+        invoke(&model, &value, "MajorUnitIsAuto", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    assert!(
+        matches!(invoke(&model, &value, "MajorUnit", vec![]).unwrap(), AutoValue::R8(v) if v == 10.0)
+    );
     put("MajorUnitIsAuto", AutoValue::Bool(true)).unwrap();
     put("MinimumScale", AutoValue::R8(0.0)).unwrap();
     put("MaximumScale", AutoValue::I4(100)).unwrap();
     put("MajorUnit", AutoValue::R8(25.0)).unwrap();
     put("ReversePlotOrder", AutoValue::Bool(true)).unwrap();
-    assert!(matches!(invoke(&model, &value, "MaximumScale", vec![]).unwrap(), AutoValue::R8(v) if v == 100.0));
-    assert!(matches!(invoke(&model, &value, "MajorUnit", vec![]).unwrap(), AutoValue::R8(v) if v == 25.0));
-    assert!(matches!(invoke(&model, &value, "MaximumScaleIsAuto", vec![]).unwrap(), AutoValue::Bool(false)));
-    assert!(matches!(invoke(&model, &value, "ReversePlotOrder", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(
+        matches!(invoke(&model, &value, "MaximumScale", vec![]).unwrap(), AutoValue::R8(v) if v == 100.0)
+    );
+    assert!(
+        matches!(invoke(&model, &value, "MajorUnit", vec![]).unwrap(), AutoValue::R8(v) if v == 25.0)
+    );
+    assert!(matches!(
+        invoke(&model, &value, "MaximumScaleIsAuto", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    assert!(matches!(
+        invoke(&model, &value, "ReversePlotOrder", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     // A scale back to automatic.
     put("MaximumScaleIsAuto", AutoValue::Bool(true)).unwrap();
-    assert!(matches!(invoke(&model, &value, "MaximumScaleIsAuto", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&model, &value, "MaximumScaleIsAuto", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     put("MaximumScale", AutoValue::R8(80.0)).unwrap();
     // The category axis has no scale.
-    let bad = invoke_kind(&model, &category, "MinimumScale", InvokeKind::Put, vec![AutoValue::R8(1.0)]);
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
+    let bad = invoke_kind(
+        &model,
+        &category,
+        "MinimumScale",
+        InvokeKind::Put,
+        vec![AutoValue::R8(1.0)],
+    );
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
     let bad = invoke(&model, &category, "MaximumScale", vec![]);
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
     // Saved.
-    let xml = saved_part(&mut host.session.borrow_mut(), "xl/charts/")
-        .replace(" xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"", "");
+    let xml = saved_part(&mut host.session.borrow_mut(), "xl/charts/").replace(
+        " xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"",
+        "",
+    );
     assert!(xml.contains("<c:max val=\"80\"/>"), "{xml}");
     assert!(xml.contains("<c:min val=\"0\"/>"), "{xml}");
     assert!(xml.contains("<c:majorUnit val=\"25\"/>"), "{xml}");
@@ -6430,22 +8478,31 @@ fn dc_oxh8w_11__a_macro_scales_the_value_axis_and_the_chart_saves_it() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_26__axes_resolve_by_kind_and_refuse_bad_arguments() {
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["", "Y"], &["1", "10"], &["2", "30"], &["3", "50"]]);
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(
-        invoke_kind(
-            &model,
-            &charts,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::R8(200.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)],
-        )
-        .unwrap(),
+    fill(
+        &host,
+        (1, 1),
+        &[&["", "Y"], &["1", "10"], &["2", "30"], &["3", "50"]],
     );
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(200.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     set_source(&model, &chart, "A1:B4");
     let axes = |args: Vec<AutoValue>| invoke_kind(&model, &chart, "Axes", InvokeKind::Method, args);
-    let is_1004 = |r: &Result<AutoValue, AutoError>| matches!(r, Err(AutoError::Excel { number: 1004, .. }));
+    let is_1004 =
+        |r: &Result<AutoValue, AutoError>| matches!(r, Err(AutoError::Excel { number: 1004, .. }));
     // Argument counts and invalid enum values are Excel errors, not NotModelled.
     for args in [
         vec![AutoValue::I4(0)],
@@ -6462,27 +8519,61 @@ fn dc_oxh8w_26__axes_resolve_by_kind_and_refuse_bad_arguments() {
     let value = obj(axes(vec![AutoValue::I4(2)]).unwrap());
     let category = obj(axes(vec![AutoValue::I4(1)]).unwrap());
     // IsAuto False on the category axis is 1004, and a put with no or two values is an argument error.
-    let r = invoke_kind(&model, &category, "MinimumScaleIsAuto", InvokeKind::Put, vec![AutoValue::Bool(false)]);
+    let r = invoke_kind(
+        &model,
+        &category,
+        "MinimumScaleIsAuto",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    );
     assert!(is_1004(&r), "{r:?}");
     let r = invoke_kind(&model, &value, "MinimumScale", InvokeKind::Put, vec![]);
     assert!(matches!(r, Err(AutoError::Status(-2147352562))), "{r:?}");
-    let r = invoke_kind(&model, &value, "MinimumScale", InvokeKind::Put, vec![AutoValue::R8(1.0), AutoValue::R8(2.0)]);
+    let r = invoke_kind(
+        &model,
+        &value,
+        "MinimumScale",
+        InvokeKind::Put,
+        vec![AutoValue::R8(1.0), AutoValue::R8(2.0)],
+    );
     assert!(matches!(r, Err(AutoError::Status(-2147352562))), "{r:?}");
     // A scatter chart has two value axes: xlCategory is the horizontal one.
     select_cells(&host, (30, 1), (30, 1));
     let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
-    let shape = obj(
-        invoke_kind(&model, &shapes, "AddChart2", InvokeKind::Method, vec![AutoValue::I4(-1), AutoValue::I4(-4169)])
-            .unwrap(),
-    );
+    let shape = obj(invoke_kind(
+        &model,
+        &shapes,
+        "AddChart2",
+        InvokeKind::Method,
+        vec![AutoValue::I4(-1), AutoValue::I4(-4169)],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &shape, "Chart", vec![]).unwrap());
     let axes = |args: Vec<AutoValue>| invoke_kind(&model, &chart, "Axes", InvokeKind::Method, args);
     let x = obj(axes(vec![AutoValue::I4(1)]).unwrap());
     let y = obj(axes(vec![AutoValue::I4(2)]).unwrap());
-    invoke_kind(&model, &x, "MaximumScale", InvokeKind::Put, vec![AutoValue::R8(7.0)]).unwrap();
-    invoke_kind(&model, &y, "MaximumScale", InvokeKind::Put, vec![AutoValue::R8(90.0)]).unwrap();
-    assert!(matches!(invoke(&model, &x, "MaximumScale", vec![]).unwrap(), AutoValue::R8(v) if v == 7.0));
-    assert!(matches!(invoke(&model, &y, "MaximumScale", vec![]).unwrap(), AutoValue::R8(v) if v == 90.0));
+    invoke_kind(
+        &model,
+        &x,
+        "MaximumScale",
+        InvokeKind::Put,
+        vec![AutoValue::R8(7.0)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &y,
+        "MaximumScale",
+        InvokeKind::Put,
+        vec![AutoValue::R8(90.0)],
+    )
+    .unwrap();
+    assert!(
+        matches!(invoke(&model, &x, "MaximumScale", vec![]).unwrap(), AutoValue::R8(v) if v == 7.0)
+    );
+    assert!(
+        matches!(invoke(&model, &y, "MaximumScale", vec![]).unwrap(), AutoValue::R8(v) if v == 90.0)
+    );
 }
 
 /// dc-oxh8w.12: axis titles and tick-label number formats set by a macro are saved in the chart part.
@@ -6490,63 +8581,168 @@ fn dc_oxh8w_26__axes_resolve_by_kind_and_refuse_bad_arguments() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_12__a_macro_titles_the_axes_and_formats_tick_labels() {
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"], &["South", "30"], &["East", "50"]]);
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(
-        invoke_kind(
-            &model,
-            &charts,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::R8(200.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)],
-        )
-        .unwrap(),
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["Region", "Q1"],
+            &["North", "10"],
+            &["South", "30"],
+            &["East", "50"],
+        ],
     );
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(200.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     set_source(&model, &chart, "A1:B4");
-    let axis = |kind: i32| obj(invoke_kind(&model, &chart, "Axes", InvokeKind::Method, vec![AutoValue::I4(kind)]).unwrap());
+    let axis = |kind: i32| {
+        obj(invoke_kind(
+            &model,
+            &chart,
+            "Axes",
+            InvokeKind::Method,
+            vec![AutoValue::I4(kind)],
+        )
+        .unwrap())
+    };
     let (category, value) = (axis(1), axis(2));
-    assert!(matches!(invoke(&model, &value, "HasTitle", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &value, "HasTitle", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     let none = invoke(&model, &value, "AxisTitle", vec![]);
     assert!(matches!(none, Err(AutoError::Excel { .. })), "{none:?}");
-    invoke_kind(&model, &value, "HasTitle", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    invoke_kind(
+        &model,
+        &value,
+        "HasTitle",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     let title = obj(invoke(&model, &value, "AxisTitle", vec![]).unwrap());
     assert_eq!(text(&model, &title, "Text"), "Axis Title");
-    invoke_kind(&model, &title, "Text", InvokeKind::Put, vec![AutoValue::text("Sales & cost")]).unwrap();
+    invoke_kind(
+        &model,
+        &title,
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("Sales & cost")],
+    )
+    .unwrap();
     let cat_title = {
-        invoke_kind(&model, &category, "HasTitle", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+        invoke_kind(
+            &model,
+            &category,
+            "HasTitle",
+            InvokeKind::Put,
+            vec![AutoValue::Bool(true)],
+        )
+        .unwrap();
         obj(invoke(&model, &category, "AxisTitle", vec![]).unwrap())
     };
-    invoke_kind(&model, &cat_title, "Caption", InvokeKind::Put, vec![AutoValue::text("Region")]).unwrap();
-    let xml = saved_part(&mut host.session.borrow_mut(), "xl/charts/")
-        .replace(" xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"", "");
+    invoke_kind(
+        &model,
+        &cat_title,
+        "Caption",
+        InvokeKind::Put,
+        vec![AutoValue::text("Region")],
+    )
+    .unwrap();
+    let xml = saved_part(&mut host.session.borrow_mut(), "xl/charts/").replace(
+        " xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"",
+        "",
+    );
     assert!(xml.contains("Sales &amp; cost"), "{xml}");
-    assert!(xml.contains("<a:t>Region</a:t>") || xml.contains("Region</a:t>"), "{xml}");
+    assert!(
+        xml.contains("<a:t>Region</a:t>") || xml.contains("Region</a:t>"),
+        "{xml}"
+    );
     // Titles off again.
-    invoke_kind(&model, &value, "HasTitle", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
-    assert!(matches!(invoke(&model, &value, "HasTitle", vec![]).unwrap(), AutoValue::Bool(false)));
+    invoke_kind(
+        &model,
+        &value,
+        "HasTitle",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
+    assert!(matches!(
+        invoke(&model, &value, "HasTitle", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
 }
 
 /// dc-oxh8w.12: `TickLabels.NumberFormat` (runs once the descriptor holds TickLabels, RUN-ON-WINDOWS).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_12__tick_label_number_format_through_the_object_model() {
-    if calc_object_model::Descriptor::get().id("TickLabels").is_none() {
+    if calc_object_model::Descriptor::get()
+        .id("TickLabels")
+        .is_none()
+    {
         eprintln!("dc-oxh8w.12: descriptor lacks TickLabels; member round trip not run");
         return;
     }
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"], &["South", "30"]]);
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method, vec![AutoValue::R8(200.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)]).unwrap());
+    fill(
+        &host,
+        (1, 1),
+        &[&["Region", "Q1"], &["North", "10"], &["South", "30"]],
+    );
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(200.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     set_source(&model, &chart, "A1:B3");
-    let value = obj(invoke_kind(&model, &chart, "Axes", InvokeKind::Method, vec![AutoValue::I4(2)]).unwrap());
+    let value = obj(invoke_kind(
+        &model,
+        &chart,
+        "Axes",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2)],
+    )
+    .unwrap());
     let labels = obj(invoke(&model, &value, "TickLabels", vec![]).unwrap());
     assert_eq!(text(&model, &labels, "NumberFormat"), "General");
-    invoke_kind(&model, &labels, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("0.00")]).unwrap();
+    invoke_kind(
+        &model,
+        &labels,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("0.00")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &labels, "NumberFormat"), "0.00");
-    assert!(matches!(invoke(&model, &labels, "NumberFormatLinked", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &labels, "NumberFormatLinked", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     let xml = saved_part(&mut host.session.borrow_mut(), "xl/charts/");
     assert!(xml.contains("formatCode=\"0.00\""), "{xml}");
 }
@@ -6559,39 +8755,80 @@ fn labelled_series() -> (Rc<Host>, Rc<WorkbookAutomation>, ObjectRef) {
 
 fn labelled_chart() -> (Rc<Host>, Rc<WorkbookAutomation>, ObjectRef, ObjectRef) {
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"], &["South", "30"]]);
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(
-        invoke_kind(
-            &model,
-            &charts,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::R8(200.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)],
-        )
-        .unwrap(),
+    fill(
+        &host,
+        (1, 1),
+        &[&["Region", "Q1"], &["North", "10"], &["South", "30"]],
     );
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(200.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     set_source(&model, &chart, "A1:B3");
-    let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let series = obj(invoke_kind(
+        &model,
+        &chart,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     (host, model, chart, series)
 }
 
 fn saved_chart_xml(host: &Host) -> String {
-    saved_part(&mut host.session.borrow_mut(), "xl/charts/")
-        .replace(" xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"", "")
+    saved_part(&mut host.session.borrow_mut(), "xl/charts/").replace(
+        " xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"",
+        "",
+    )
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {
     let (_, model, series) = labelled_series();
-    let points = invoke_kind(&model, &series, "Points", InvokeKind::Method, vec![AutoValue::I4(1)]);
-    assert_eq!(points.unwrap_err(), AutoError::not_modelled("Series.Points", "dc-oxh8w.58"));
+    let points = invoke_kind(
+        &model,
+        &series,
+        "Points",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    );
+    assert_eq!(
+        points.unwrap_err(),
+        AutoError::not_modelled("Series.Points", "dc-oxh8w.58")
+    );
 
-    invoke_kind(&model, &series, "HasDataLabels", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-    let labels = obj(invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![]).unwrap());
-    let label = obj(invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    invoke_kind(
+        &model,
+        &series,
+        "HasDataLabels",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    let labels =
+        obj(invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![]).unwrap());
+    let label = obj(invoke_kind(
+        &model,
+        &series,
+        "DataLabels",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     for (target, interface, member) in [
         (&labels, "DataLabels", "Font"),
         (&label, "DataLabel", "NumberFormat"),
@@ -6614,62 +8851,172 @@ fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {
 fn dc_oxh8w_18__a_macro_toggles_series_data_labels_and_the_chart_saves_them() {
     let (host, model, series) = labelled_series();
     let get = || invoke(&model, &series, "HasDataLabels", vec![]).unwrap();
-    let put = |v: bool| invoke_kind(&model, &series, "HasDataLabels", InvokeKind::Put, vec![AutoValue::Bool(v)]);
+    let put = |v: bool| {
+        invoke_kind(
+            &model,
+            &series,
+            "HasDataLabels",
+            InvokeKind::Put,
+            vec![AutoValue::Bool(v)],
+        )
+    };
     assert!(matches!(get(), AutoValue::Bool(false)));
     // No labels: the DataLabels object is Excel's 1004.
     let none = invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![]);
-    assert!(matches!(none, Err(AutoError::Excel { number: 1004, .. })), "{none:?}");
+    assert!(
+        matches!(none, Err(AutoError::Excel { number: 1004, .. })),
+        "{none:?}"
+    );
     put(true).unwrap();
     assert!(matches!(get(), AutoValue::Bool(true)));
     let xml = saved_chart_xml(&host);
     assert!(xml.contains("<c:showVal val=\"1\"/>"), "{xml}");
-    assert!(xml.contains("<c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"1\"/><c:showCatName val=\"0\"/>"), "{xml}");
+    assert!(
+        xml.contains(
+            "<c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"1\"/><c:showCatName val=\"0\"/>"
+        ),
+        "{xml}"
+    );
     // ApplyDataLabels: category name and percent; ShowNone removes them.
-    invoke_kind(&model, &series, "ApplyDataLabels", InvokeKind::Method, vec![AutoValue::I4(5)]).unwrap();
+    invoke_kind(
+        &model,
+        &series,
+        "ApplyDataLabels",
+        InvokeKind::Method,
+        vec![AutoValue::I4(5)],
+    )
+    .unwrap();
     let xml = saved_chart_xml(&host);
     assert!(xml.contains("<c:showVal val=\"0\"/><c:showCatName val=\"1\"/><c:showSerName val=\"0\"/><c:showPercent val=\"1\"/>"), "{xml}");
-    invoke_kind(&model, &series, "ApplyDataLabels", InvokeKind::Method, vec![AutoValue::I4(-4142)]).unwrap();
+    invoke_kind(
+        &model,
+        &series,
+        "ApplyDataLabels",
+        InvokeKind::Method,
+        vec![AutoValue::I4(-4142)],
+    )
+    .unwrap();
     assert!(matches!(get(), AutoValue::Bool(false)));
     let xml = saved_chart_xml(&host);
-    assert!(!xml.contains("<c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"0\"/><c:showCatName val=\"1\"/>"), "{xml}");
+    assert!(
+        !xml.contains(
+            "<c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"0\"/><c:showCatName val=\"1\"/>"
+        ),
+        "{xml}"
+    );
     put(true).unwrap();
     put(false).unwrap();
     assert!(matches!(get(), AutoValue::Bool(false)));
     // Invalid types and argument counts.
     for bad in [0, 1, 6, 7, 99] {
-        let r = invoke_kind(&model, &series, "ApplyDataLabels", InvokeKind::Method, vec![AutoValue::I4(bad)]);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{bad}: {r:?}");
+        let r = invoke_kind(
+            &model,
+            &series,
+            "ApplyDataLabels",
+            InvokeKind::Method,
+            vec![AutoValue::I4(bad)],
+        );
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{bad}: {r:?}"
+        );
     }
-    let r = invoke_kind(&model, &series, "ApplyDataLabels", InvokeKind::Method, vec![AutoValue::I4(2), AutoValue::I4(2)]);
+    let r = invoke_kind(
+        &model,
+        &series,
+        "ApplyDataLabels",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2), AutoValue::I4(2)],
+    );
     assert!(matches!(r, Err(AutoError::Status(-2147352562))), "{r:?}");
     let r = invoke_kind(&model, &series, "HasDataLabels", InvokeKind::Put, vec![]);
     assert!(matches!(r, Err(AutoError::Status(-2147352562))), "{r:?}");
     // The label of a point of a series that shows none is Excel's 1004.
-    let r = invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![AutoValue::I4(1)]);
-    assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{r:?}");
+    let r = invoke_kind(
+        &model,
+        &series,
+        "DataLabels",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    );
+    assert!(
+        matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+        "{r:?}"
+    );
 }
 
 /// dc-oxh8w.18: the `DataLabels` members (run once the descriptor holds DataLabels, RUN-ON-WINDOWS).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_18__data_labels_members_through_the_object_model() {
-    if calc_object_model::Descriptor::get().id("DataLabels").is_none() {
+    if calc_object_model::Descriptor::get()
+        .id("DataLabels")
+        .is_none()
+    {
         eprintln!("dc-oxh8w.18: descriptor lacks DataLabels; member round trip not run");
         return;
     }
     let (host, model, series) = labelled_series();
-    invoke_kind(&model, &series, "HasDataLabels", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-    let labels = obj(invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![]).unwrap());
-    let flag = |name: &str| matches!(invoke(&model, &labels, name, vec![]).unwrap(), AutoValue::Bool(true));
-    assert!(flag("ShowValue") && !flag("ShowCategoryName") && !flag("ShowSeriesName") && !flag("ShowPercentage"));
-    invoke_kind(&model, &labels, "ShowSeriesName", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-    invoke_kind(&model, &labels, "Position", InvokeKind::Put, vec![AutoValue::I4(3)]).unwrap();
-    invoke_kind(&model, &labels, "Separator", InvokeKind::Put, vec![AutoValue::text("; ")]).unwrap();
+    invoke_kind(
+        &model,
+        &series,
+        "HasDataLabels",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    let labels =
+        obj(invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![]).unwrap());
+    let flag = |name: &str| {
+        matches!(
+            invoke(&model, &labels, name, vec![]).unwrap(),
+            AutoValue::Bool(true)
+        )
+    };
+    assert!(
+        flag("ShowValue")
+            && !flag("ShowCategoryName")
+            && !flag("ShowSeriesName")
+            && !flag("ShowPercentage")
+    );
+    invoke_kind(
+        &model,
+        &labels,
+        "ShowSeriesName",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &labels,
+        "Position",
+        InvokeKind::Put,
+        vec![AutoValue::I4(3)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &labels,
+        "Separator",
+        InvokeKind::Put,
+        vec![AutoValue::text("; ")],
+    )
+    .unwrap();
     assert!(flag("ShowSeriesName"));
     assert_eq!(int(invoke(&model, &labels, "Position", vec![]).unwrap()), 3);
     assert_eq!(text(&model, &labels, "Separator"), "; ");
-    let bad = invoke_kind(&model, &labels, "Position", InvokeKind::Put, vec![AutoValue::I4(12345)]);
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
+    let bad = invoke_kind(
+        &model,
+        &labels,
+        "Position",
+        InvokeKind::Put,
+        vec![AutoValue::I4(12345)],
+    );
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
     let xml = saved_chart_xml(&host);
     assert!(xml.contains("<c:dLblPos val=\"inEnd\"/>"), "{xml}");
     assert!(xml.contains("<c:showSerName val=\"1\"/>"), "{xml}");
@@ -6685,19 +9032,57 @@ fn dc_oxh8w_18__data_labels_members_through_the_object_model() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_29__a_macro_labels_single_points_and_reads_default_positions() {
     let (host, model, series) = labelled_series();
-    invoke_kind(&model, &series, "HasDataLabels", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-    let labels = obj(invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![]).unwrap());
+    invoke_kind(
+        &model,
+        &series,
+        "HasDataLabels",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    let labels =
+        obj(invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![]).unwrap());
     assert_eq!(int(invoke(&model, &labels, "Count", vec![]).unwrap()), 2);
-    let point = |at: i32| invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![AutoValue::I4(at)]);
+    let point = |at: i32| {
+        invoke_kind(
+            &model,
+            &series,
+            "DataLabels",
+            InvokeKind::Method,
+            vec![AutoValue::I4(at)],
+        )
+    };
     for bad in [0, 3, -1] {
         let r = point(bad);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{bad}: {r:?}");
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{bad}: {r:?}"
+        );
     }
     let second = obj(point(2).unwrap());
-    let flag = |label: &ObjectRef, name: &str| matches!(invoke(&model, label, name, vec![]).unwrap(), AutoValue::Bool(true));
+    let flag = |label: &ObjectRef, name: &str| {
+        matches!(
+            invoke(&model, label, name, vec![]).unwrap(),
+            AutoValue::Bool(true)
+        )
+    };
     assert!(flag(&second, "ShowValue") && !flag(&second, "ShowCategoryName"));
-    invoke_kind(&model, &second, "ShowCategoryName", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-    invoke_kind(&model, &second, "Position", InvokeKind::Put, vec![AutoValue::I4(3)]).unwrap();
+    invoke_kind(
+        &model,
+        &second,
+        "ShowCategoryName",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &second,
+        "Position",
+        InvokeKind::Put,
+        vec![AutoValue::I4(3)],
+    )
+    .unwrap();
     assert!(flag(&second, "ShowCategoryName"));
     assert_eq!(int(invoke(&model, &second, "Position", vec![]).unwrap()), 3);
     // The first point and the series keep the series' own state.
@@ -6710,65 +9095,201 @@ fn dc_oxh8w_29__a_macro_labels_single_points_and_reads_default_positions() {
         "{xml}"
     );
     // A position the clustered column does not allow, and the label's Item through the collection.
-    let bad = invoke_kind(&model, &first, "Position", InvokeKind::Put, vec![AutoValue::I4(-4152)]);
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
-    let again = obj(invoke_kind(&model, &labels, "Item", InvokeKind::Method, vec![AutoValue::I4(2)]).unwrap());
+    let bad = invoke_kind(
+        &model,
+        &first,
+        "Position",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4152)],
+    );
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
+    let again = obj(invoke_kind(
+        &model,
+        &labels,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2)],
+    )
+    .unwrap());
     assert!(flag(&again, "ShowCategoryName"));
     // The labels' number format: linked to the source ("General") until a code is put, which unlinks it.
     assert_eq!(text(&model, &labels, "NumberFormat"), "General");
     assert!(flag(&labels, "NumberFormatLinked"));
-    invoke_kind(&model, &labels, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("0.0%")]).unwrap();
+    invoke_kind(
+        &model,
+        &labels,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("0.0%")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &labels, "NumberFormat"), "0.0%");
     assert!(!flag(&labels, "NumberFormatLinked"));
     let xml = saved_chart_xml(&host);
-    assert!(xml.contains("<c:numFmt formatCode=\"0.0%\" sourceLinked=\"0\"/><c:showLegendKey"), "{xml}");
-    let bad = invoke_kind(&model, &labels, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("")]);
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
+    assert!(
+        xml.contains("<c:numFmt formatCode=\"0.0%\" sourceLinked=\"0\"/><c:showLegendKey"),
+        "{xml}"
+    );
+    let bad = invoke_kind(
+        &model,
+        &labels,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("")],
+    );
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
     // Delete takes the first point's label; its members are then 1004 and the file states it.
     invoke_kind(&model, &first, "Delete", InvokeKind::Method, vec![]).unwrap();
     let gone = invoke(&model, &first, "ShowValue", vec![]);
-    assert!(matches!(gone, Err(AutoError::Excel { number: 1004, .. })), "{gone:?}");
+    assert!(
+        matches!(gone, Err(AutoError::Excel { number: 1004, .. })),
+        "{gone:?}"
+    );
     let xml = saved_chart_xml(&host);
-    assert!(xml.contains("<c:dLbl><c:idx val=\"0\"/><c:delete val=\"1\"/></c:dLbl><c:dLbl><c:idx val=\"1\"/>"), "{xml}");
+    assert!(
+        xml.contains(
+            "<c:dLbl><c:idx val=\"0\"/><c:delete val=\"1\"/></c:dLbl><c:dLbl><c:idx val=\"1\"/>"
+        ),
+        "{xml}"
+    );
     // A reopened workbook reads the overrides back.
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
-    let (_h2, model2) =
-        setup_session(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap());
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .unwrap();
+    let (_h2, model2) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
     let book = obj(invoke(&model2, &model2.application(), "ActiveWorkbook", vec![]).unwrap());
     let sheets = obj(invoke(&model2, &book, "Worksheets", vec![]).unwrap());
-    let sheet = obj(invoke_kind(&model2, &sheets, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap());
-    let objects = obj(invoke_kind(&model2, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(invoke_kind(&model2, &objects, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let sheet = obj(invoke_kind(
+        &model2,
+        &sheets,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    let objects =
+        obj(invoke_kind(&model2, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model2,
+        &objects,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let chart = obj(invoke(&model2, &frame, "Chart", vec![]).unwrap());
-    let series2 = obj(invoke_kind(&model2, &chart, "SeriesCollection", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
-    let second2 = obj(invoke_kind(&model2, &series2, "DataLabels", InvokeKind::Method, vec![AutoValue::I4(2)]).unwrap());
-    assert!(matches!(invoke(&model2, &second2, "ShowCategoryName", vec![]), Ok(AutoValue::Bool(true))));
-    assert_eq!(int(invoke(&model2, &second2, "Position", vec![]).unwrap()), 3);
-    let labels2 = obj(invoke_kind(&model2, &series2, "DataLabels", InvokeKind::Method, vec![]).unwrap());
+    let series2 = obj(invoke_kind(
+        &model2,
+        &chart,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    let second2 = obj(invoke_kind(
+        &model2,
+        &series2,
+        "DataLabels",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2)],
+    )
+    .unwrap());
+    assert!(matches!(
+        invoke(&model2, &second2, "ShowCategoryName", vec![]),
+        Ok(AutoValue::Bool(true))
+    ));
+    assert_eq!(
+        int(invoke(&model2, &second2, "Position", vec![]).unwrap()),
+        3
+    );
+    let labels2 =
+        obj(invoke_kind(&model2, &series2, "DataLabels", InvokeKind::Method, vec![]).unwrap());
     assert_eq!(text(&model2, &labels2, "NumberFormat"), "0.0%");
-    let first2 = obj(invoke_kind(&model2, &series2, "DataLabels", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let first2 = obj(invoke_kind(
+        &model2,
+        &series2,
+        "DataLabels",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     assert!(invoke(&model2, &first2, "ShowValue", vec![]).is_err());
     // Defaults by chart type: a file that states no position reads as the type's own.
-    for (chart_type, position) in [(51, Some(2)), (52, Some(-4108)), (4, Some(-4152)), (5, Some(5)), (-4120, None), (1, None)] {
+    for (chart_type, position) in [
+        (51, Some(2)),
+        (52, Some(-4108)),
+        (4, Some(-4152)),
+        (5, Some(5)),
+        (-4120, None),
+        (1, None),
+    ] {
         let (host, model, sheet) = blank_report();
-        fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"], &["South", "30"]]);
-        let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
-        let shape = obj(
-            invoke_kind(&model, &shapes, "AddChart2", InvokeKind::Method, vec![AutoValue::I4(201), AutoValue::I4(chart_type)]).unwrap(),
+        fill(
+            &host,
+            (1, 1),
+            &[&["Region", "Q1"], &["North", "10"], &["South", "30"]],
         );
+        let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
+        let shape = obj(invoke_kind(
+            &model,
+            &shapes,
+            "AddChart2",
+            InvokeKind::Method,
+            vec![AutoValue::I4(201), AutoValue::I4(chart_type)],
+        )
+        .unwrap());
         let chart = obj(invoke(&model, &shape, "Chart", vec![]).unwrap());
         set_source(&model, &chart, "A1:B3");
         if int(invoke(&model, &chart, "ChartType", vec![]).unwrap()) != i64::from(chart_type) {
-            invoke_kind(&model, &chart, "ChartType", InvokeKind::Put, vec![AutoValue::I4(chart_type)]).unwrap();
+            invoke_kind(
+                &model,
+                &chart,
+                "ChartType",
+                InvokeKind::Put,
+                vec![AutoValue::I4(chart_type)],
+            )
+            .unwrap();
         }
-        let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
-        invoke_kind(&model, &series, "HasDataLabels", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-        let labels = obj(invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![]).unwrap());
+        let series = obj(invoke_kind(
+            &model,
+            &chart,
+            "SeriesCollection",
+            InvokeKind::Method,
+            vec![AutoValue::I4(1)],
+        )
+        .unwrap());
+        invoke_kind(
+            &model,
+            &series,
+            "HasDataLabels",
+            InvokeKind::Put,
+            vec![AutoValue::Bool(true)],
+        )
+        .unwrap();
+        let labels =
+            obj(invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![]).unwrap());
         let read = invoke(&model, &labels, "Position", vec![]);
         match position {
             Some(code) => assert_eq!(int(read.unwrap()), code, "type {chart_type}"),
-            None => assert!(matches!(read, Err(AutoError::Excel { number: 1004, .. })), "type {chart_type}: {read:?}"),
+            None => assert!(
+                matches!(read, Err(AutoError::Excel { number: 1004, .. })),
+                "type {chart_type}: {read:?}"
+            ),
         }
     }
 }
@@ -6788,24 +9309,78 @@ fn dc_oxh8w_31__chart_area_plot_area_and_series_fills() {
         let fill = obj(invoke(&model, &format, "Fill", vec![]).unwrap());
         obj(invoke(&model, &fill, "ForeColor", vec![]).unwrap())
     };
-    assert_eq!(int(invoke(&model, &interior(&area), "Color", vec![]).unwrap()), 0xFF_FF_FF);
+    assert_eq!(
+        int(invoke(&model, &interior(&area), "Color", vec![]).unwrap()),
+        0xFF_FF_FF
+    );
     // RGB(255, 0, 0) is 255; the chart area takes it through Interior, the plot area through Format.Fill.ForeColor.
-    invoke_kind(&model, &interior(&area), "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
-    invoke_kind(&model, &fore(&plot), "RGB", InvokeKind::Put, vec![AutoValue::I4(65_280)]).unwrap();
-    assert_eq!(int(invoke(&model, &fore(&area), "RGB", vec![]).unwrap()), 255);
-    assert_eq!(int(invoke(&model, &interior(&plot), "Color", vec![]).unwrap()), 65_280);
-    invoke_kind(&model, &fore(&series), "RGB", InvokeKind::Put, vec![AutoValue::I4(16_711_680)]).unwrap();
-    assert_eq!(int(invoke(&model, &fore(&series), "RGB", vec![]).unwrap()), 16_711_680);
+    invoke_kind(
+        &model,
+        &interior(&area),
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &fore(&plot),
+        "RGB",
+        InvokeKind::Put,
+        vec![AutoValue::I4(65_280)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &fore(&area), "RGB", vec![]).unwrap()),
+        255
+    );
+    assert_eq!(
+        int(invoke(&model, &interior(&plot), "Color", vec![]).unwrap()),
+        65_280
+    );
+    invoke_kind(
+        &model,
+        &fore(&series),
+        "RGB",
+        InvokeKind::Put,
+        vec![AutoValue::I4(16_711_680)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &fore(&series), "RGB", vec![]).unwrap()),
+        16_711_680
+    );
     let xml = saved_chart_xml(&host);
-    let at = |needle: &str| xml.find(needle).unwrap_or_else(|| panic!("{needle}: {xml}"));
-    assert!(at("<a:srgbClr val=\"FF0000\"/>") > at("</c:chart>"), "{xml}");
-    assert!(at("<a:srgbClr val=\"00FF00\"/>") < at("</c:plotArea>") && at("<a:srgbClr val=\"00FF00\"/>") > at("</c:valAx>"), "{xml}");
+    let at = |needle: &str| {
+        xml.find(needle)
+            .unwrap_or_else(|| panic!("{needle}: {xml}"))
+    };
+    assert!(
+        at("<a:srgbClr val=\"FF0000\"/>") > at("</c:chart>"),
+        "{xml}"
+    );
+    assert!(
+        at("<a:srgbClr val=\"00FF00\"/>") < at("</c:plotArea>")
+            && at("<a:srgbClr val=\"00FF00\"/>") > at("</c:valAx>"),
+        "{xml}"
+    );
     assert!(xml.contains("<a:srgbClr val=\"0000FF\"/>"), "{xml}");
-    for bad in [AutoValue::I4(-1), AutoValue::I4(16_777_216), AutoValue::R8(1.5)] {
+    for bad in [
+        AutoValue::I4(-1),
+        AutoValue::I4(16_777_216),
+        AutoValue::R8(1.5),
+    ] {
         for target in [interior(&area), fore(&plot)] {
-            let member = if target.interface == interior(&area).interface { "Color" } else { "RGB" };
+            let member = if target.interface == interior(&area).interface {
+                "Color"
+            } else {
+                "RGB"
+            };
             let r = invoke_kind(&model, &target, member, InvokeKind::Put, vec![bad.clone()]);
-            assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}: {r:?}");
+            assert!(
+                matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+                "{bad:?}: {r:?}"
+            );
         }
     }
     let r = invoke_kind(&model, &interior(&area), "Color", InvokeKind::Put, vec![]);
@@ -6818,39 +9393,128 @@ fn dc_oxh8w_31__chart_area_plot_area_and_series_fills() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_31__fills_of_a_chart_the_file_holds_are_written_and_replaced() {
     let open = |bytes: Vec<u8>| {
-        setup_session(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+        setup_session(
+            HostSession::open(
+                Arc::new(MemorySource::new(bytes)),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap(),
+        )
     };
     let chart_of = |model: &WorkbookAutomation| {
         let book = obj(invoke(model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
         let charts = obj(invoke(model, &book, "Charts", vec![]).unwrap());
-        obj(invoke_kind(model, &charts, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap())
+        obj(invoke_kind(
+            model,
+            &charts,
+            "Item",
+            InvokeKind::Get,
+            vec![AutoValue::I4(1)],
+        )
+        .unwrap())
     };
     let fill_of = |model: &WorkbookAutomation, chart: &ObjectRef, owner: &str| {
         let area = obj(invoke(model, chart, owner, vec![]).unwrap());
         let interior = obj(invoke(model, &area, "Interior", vec![]).unwrap());
         interior
     };
-    let (host, model) = open(include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx").to_vec());
+    let (host, model) = open(
+        include_bytes!(
+            "../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx"
+        )
+        .to_vec(),
+    );
     let chart = chart_of(&model);
-    invoke_kind(&model, &fill_of(&model, &chart, "ChartArea"), "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
-    invoke_kind(&model, &fill_of(&model, &chart, "PlotArea"), "Color", InvokeKind::Put, vec![AutoValue::I4(65_280)]).unwrap();
+    invoke_kind(
+        &model,
+        &fill_of(&model, &chart, "ChartArea"),
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &fill_of(&model, &chart, "PlotArea"),
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(65_280)],
+    )
+    .unwrap();
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).expect("the save is not refused");
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .expect("the save is not refused");
     let (host2, model2) = open(bytes);
     let chart2 = chart_of(&model2);
-    assert_eq!(int(invoke(&model2, &fill_of(&model2, &chart2, "ChartArea"), "Color", vec![]).unwrap()), 255);
-    assert_eq!(int(invoke(&model2, &fill_of(&model2, &chart2, "PlotArea"), "Color", vec![]).unwrap()), 65_280);
+    assert_eq!(
+        int(invoke(
+            &model2,
+            &fill_of(&model2, &chart2, "ChartArea"),
+            "Color",
+            vec![]
+        )
+        .unwrap()),
+        255
+    );
+    assert_eq!(
+        int(invoke(
+            &model2,
+            &fill_of(&model2, &chart2, "PlotArea"),
+            "Color",
+            vec![]
+        )
+        .unwrap()),
+        65_280
+    );
     // A second colour replaces the first: one fill each.
-    invoke_kind(&model2, &fill_of(&model2, &chart2, "ChartArea"), "Color", InvokeKind::Put, vec![AutoValue::I4(16_711_680)]).unwrap();
+    invoke_kind(
+        &model2,
+        &fill_of(&model2, &chart2, "ChartArea"),
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(16_711_680)],
+    )
+    .unwrap();
     let mut again = Vec::new();
-    host2.session.borrow_mut().save(&SavePolicy::default(), &mut again).expect("the save is not refused");
-    let document = calc_doc::open(Arc::new(MemorySource::new(again.clone())), &OpenPolicy::default()).unwrap();
-    let part = document.package().parts().iter().map(|p| p.name().to_owned()).find(|n| n == "xl/charts/chart1.xml").unwrap();
+    host2
+        .session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut again)
+        .expect("the save is not refused");
+    let document = calc_doc::open(
+        Arc::new(MemorySource::new(again.clone())),
+        &OpenPolicy::default(),
+    )
+    .unwrap();
+    let part = document
+        .package()
+        .parts()
+        .iter()
+        .map(|p| p.name().to_owned())
+        .find(|n| n == "xl/charts/chart1.xml")
+        .unwrap();
     let xml = String::from_utf8(document.package().read_part(&part).unwrap()).unwrap();
     assert_eq!(xml.matches("<c:spPr").count(), 2, "{xml}");
-    assert!(xml.contains("val=\"0000FF\"") && !xml.contains("val=\"FF0000\"") && xml.contains("val=\"00FF00\""), "{xml}");
+    assert!(
+        xml.contains("val=\"0000FF\"")
+            && !xml.contains("val=\"FF0000\"")
+            && xml.contains("val=\"00FF00\""),
+        "{xml}"
+    );
     let (_h3, model3) = open(again);
-    assert_eq!(int(invoke(&model3, &fill_of(&model3, &chart_of(&model3), "ChartArea"), "Color", vec![]).unwrap()), 16_711_680);
+    assert_eq!(
+        int(invoke(
+            &model3,
+            &fill_of(&model3, &chart_of(&model3), "ChartArea"),
+            "Color",
+            vec![]
+        )
+        .unwrap()),
+        16_711_680
+    );
 }
 
 /// dc-oxh8w.31: `TickLabels.NumberFormat` takes any code the formatter applies on a value axis (an empty one is 1004), a
@@ -6860,22 +9524,70 @@ fn dc_oxh8w_31__fills_of_a_chart_the_file_holds_are_written_and_replaced() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_31__tick_label_codes_and_unlinking() {
     let (host, model, chart, _series) = labelled_chart();
-    let axis = |kind: i32| obj(invoke_kind(&model, &chart, "Axes", InvokeKind::Method, vec![AutoValue::I4(kind)]).unwrap());
+    let axis = |kind: i32| {
+        obj(invoke_kind(
+            &model,
+            &chart,
+            "Axes",
+            InvokeKind::Method,
+            vec![AutoValue::I4(kind)],
+        )
+        .unwrap())
+    };
     let labels = obj(invoke(&model, &axis(2), "TickLabels", vec![]).unwrap());
-    let linked = || matches!(invoke(&model, &labels, "NumberFormatLinked", vec![]).unwrap(), AutoValue::Bool(true));
+    let linked = || {
+        matches!(
+            invoke(&model, &labels, "NumberFormatLinked", vec![]).unwrap(),
+            AutoValue::Bool(true)
+        )
+    };
     assert!(linked());
-    invoke_kind(&model, &labels, "NumberFormatLinked", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    invoke_kind(
+        &model,
+        &labels,
+        "NumberFormatLinked",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
     assert!(!linked());
     assert_eq!(text(&model, &labels, "NumberFormat"), "General");
-    assert!(saved_chart_xml(&host).contains("<c:numFmt formatCode=\"General\" sourceLinked=\"0\"/>"));
-    invoke_kind(&model, &labels, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("#,##0.0,\"k\"")]).unwrap();
+    assert!(
+        saved_chart_xml(&host).contains("<c:numFmt formatCode=\"General\" sourceLinked=\"0\"/>")
+    );
+    invoke_kind(
+        &model,
+        &labels,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("#,##0.0,\"k\"")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &labels, "NumberFormat"), "#,##0.0,\"k\"");
-    assert!(saved_chart_xml(&host).contains("formatCode=\"#,##0.0,&quot;k&quot;\" sourceLinked=\"0\""));
-    invoke_kind(&model, &labels, "NumberFormatLinked", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    assert!(
+        saved_chart_xml(&host).contains("formatCode=\"#,##0.0,&quot;k&quot;\" sourceLinked=\"0\"")
+    );
+    invoke_kind(
+        &model,
+        &labels,
+        "NumberFormatLinked",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     assert!(linked());
     assert_eq!(text(&model, &labels, "NumberFormat"), "General");
-    let bad = invoke_kind(&model, &labels, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("")]);
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
+    let bad = invoke_kind(
+        &model,
+        &labels,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("")],
+    );
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
 }
 
 /// dc-oxh8w.61: `Border` of the chart area and the plot area (Color BGR, LineStyle, Weight) saves `a:ln` beside the fill;
@@ -6893,26 +9605,80 @@ fn dc_oxh8w_61__borders_of_chart_and_plot_area_and_category_axis_formats() {
     // An unstated outline reads as the default style's: continuous, thin, light grey.
     assert_eq!(int(invoke(&model, &area, "LineStyle", vec![]).unwrap()), 1);
     assert_eq!(int(invoke(&model, &area, "Weight", vec![]).unwrap()), 2);
-    assert_eq!(int(invoke(&model, &area, "Color", vec![]).unwrap()), 0xD9_D9_D9);
-    invoke_kind(&model, &area, "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
-    invoke_kind(&model, &area, "Weight", InvokeKind::Put, vec![AutoValue::I4(4)]).unwrap();
-    invoke_kind(&model, &plot, "Color", InvokeKind::Put, vec![AutoValue::I4(65_280)]).unwrap();
-    invoke_kind(&model, &plot, "LineStyle", InvokeKind::Put, vec![AutoValue::I4(-4115)]).unwrap();
+    assert_eq!(
+        int(invoke(&model, &area, "Color", vec![]).unwrap()),
+        0xD9_D9_D9
+    );
+    invoke_kind(
+        &model,
+        &area,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &area,
+        "Weight",
+        InvokeKind::Put,
+        vec![AutoValue::I4(4)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &plot,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(65_280)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &plot,
+        "LineStyle",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4115)],
+    )
+    .unwrap();
     assert_eq!(int(invoke(&model, &area, "Color", vec![]).unwrap()), 255);
     assert_eq!(int(invoke(&model, &area, "Weight", vec![]).unwrap()), 4);
-    assert_eq!(int(invoke(&model, &plot, "LineStyle", vec![]).unwrap()), -4115);
+    assert_eq!(
+        int(invoke(&model, &plot, "LineStyle", vec![]).unwrap()),
+        -4115
+    );
     let xml = saved_chart_xml(&host);
     let ln = |xml: &str, from: &str| {
         let at = xml.find(from).unwrap_or_else(|| panic!("{from}: {xml}"));
-        let start = xml[at..].find("<a:ln").map(|i| at + i).unwrap_or_else(|| panic!("no a:ln after {from}: {xml}"));
+        let start = xml[at..]
+            .find("<a:ln")
+            .map(|i| at + i)
+            .unwrap_or_else(|| panic!("no a:ln after {from}: {xml}"));
         xml[start..start + xml[start..].find("</a:ln>").unwrap()].to_owned()
     };
     let area_ln = ln(&xml, "</c:chart>");
-    assert!(area_ln.contains("w=\"28575\"") && area_ln.contains("<a:srgbClr val=\"FF0000\"/>"), "{xml}");
+    assert!(
+        area_ln.contains("w=\"28575\"") && area_ln.contains("<a:srgbClr val=\"FF0000\"/>"),
+        "{xml}"
+    );
     let plot_ln = ln(&xml, "</c:valAx>");
-    assert!(plot_ln.contains("<a:srgbClr val=\"00FF00\"/>") && plot_ln.contains("<a:prstDash val=\"dash\"/>"), "{xml}");
-    invoke_kind(&model, &area, "LineStyle", InvokeKind::Put, vec![AutoValue::I4(-4142)]).unwrap();
-    assert_eq!(int(invoke(&model, &area, "LineStyle", vec![]).unwrap()), -4142);
+    assert!(
+        plot_ln.contains("<a:srgbClr val=\"00FF00\"/>")
+            && plot_ln.contains("<a:prstDash val=\"dash\"/>"),
+        "{xml}"
+    );
+    invoke_kind(
+        &model,
+        &area,
+        "LineStyle",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4142)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &area, "LineStyle", vec![]).unwrap()),
+        -4142
+    );
     let xml = saved_chart_xml(&host);
     assert!(ln(&xml, "</c:chart>").contains("<a:noFill/>"), "{xml}");
     for (target, member, bad) in [
@@ -6923,7 +9689,10 @@ fn dc_oxh8w_61__borders_of_chart_and_plot_area_and_category_axis_formats() {
         (&plot, "Weight", AutoValue::I4(3)),
     ] {
         let r = invoke_kind(&model, target, member, InvokeKind::Put, vec![bad.clone()]);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{member} {bad:?}: {r:?}");
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{member} {bad:?}: {r:?}"
+        );
     }
     let r = invoke_kind(&model, &area, "Weight", InvokeKind::Put, vec![]);
     assert!(matches!(r, Err(AutoError::Status(-2147352562))), "{r:?}");
@@ -6933,17 +9702,51 @@ fn dc_oxh8w_61__borders_of_chart_and_plot_area_and_category_axis_formats() {
     assert!(matches!(r, Err(AutoError::NotModelled { .. })), "{r:?}");
 
     // A category axis states a tick-label format and unlinks.
-    let axis = obj(invoke_kind(&model, &chart, "Axes", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let axis = obj(invoke_kind(
+        &model,
+        &chart,
+        "Axes",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let labels = obj(invoke(&model, &axis, "TickLabels", vec![]).unwrap());
-    invoke_kind(&model, &labels, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("0.0")]).unwrap();
+    invoke_kind(
+        &model,
+        &labels,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("0.0")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &labels, "NumberFormat"), "0.0");
-    assert!(matches!(invoke(&model, &labels, "NumberFormatLinked", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &labels, "NumberFormatLinked", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     let xml = saved_chart_xml(&host);
     let cat = &xml[xml.find("<c:catAx>").expect("catAx")..xml.find("</c:catAx>").unwrap()];
-    assert!(cat.contains("<c:numFmt formatCode=\"0.0\" sourceLinked=\"0\"/>"), "{xml}");
-    invoke_kind(&model, &labels, "NumberFormatLinked", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    assert!(
+        cat.contains("<c:numFmt formatCode=\"0.0\" sourceLinked=\"0\"/>"),
+        "{xml}"
+    );
+    invoke_kind(
+        &model,
+        &labels,
+        "NumberFormatLinked",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     assert!(!saved_chart_xml(&host).contains("formatCode=\"0.0\""));
-    invoke_kind(&model, &labels, "NumberFormatLinked", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    invoke_kind(
+        &model,
+        &labels,
+        "NumberFormatLinked",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
     assert_eq!(text(&model, &labels, "NumberFormat"), "General");
 }
 
@@ -6952,46 +9755,133 @@ fn dc_oxh8w_61__borders_of_chart_and_plot_area_and_category_axis_formats() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_61__borders_of_a_chart_the_file_holds_survive_a_save() {
     let open = |bytes: Vec<u8>| {
-        setup_session(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+        setup_session(
+            HostSession::open(
+                Arc::new(MemorySource::new(bytes)),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap(),
+        )
     };
     let chart_of = |model: &WorkbookAutomation| {
         let book = obj(invoke(model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
         let charts = obj(invoke(model, &book, "Charts", vec![]).unwrap());
-        obj(invoke_kind(model, &charts, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap())
+        obj(invoke_kind(
+            model,
+            &charts,
+            "Item",
+            InvokeKind::Get,
+            vec![AutoValue::I4(1)],
+        )
+        .unwrap())
     };
     let border_of = |model: &WorkbookAutomation, chart: &ObjectRef, owner: &str| {
         let area = obj(invoke(model, chart, owner, vec![]).unwrap());
         obj(invoke(model, &area, "Border", vec![]).unwrap())
     };
-    let (host, model) = open(include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx").to_vec());
+    let (host, model) = open(
+        include_bytes!(
+            "../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx"
+        )
+        .to_vec(),
+    );
     let chart = chart_of(&model);
-    let fill = obj(invoke(&model, &obj(invoke(&model, &chart, "ChartArea", vec![]).unwrap()), "Interior", vec![]).unwrap());
-    invoke_kind(&model, &fill, "Color", InvokeKind::Put, vec![AutoValue::I4(65_280)]).unwrap();
+    let fill = obj(invoke(
+        &model,
+        &obj(invoke(&model, &chart, "ChartArea", vec![]).unwrap()),
+        "Interior",
+        vec![],
+    )
+    .unwrap());
+    invoke_kind(
+        &model,
+        &fill,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(65_280)],
+    )
+    .unwrap();
     for owner in ["ChartArea", "PlotArea"] {
         let border = border_of(&model, &chart, owner);
-        invoke_kind(&model, &border, "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
-        invoke_kind(&model, &border, "Weight", InvokeKind::Put, vec![AutoValue::I4(-4138)]).unwrap();
+        invoke_kind(
+            &model,
+            &border,
+            "Color",
+            InvokeKind::Put,
+            vec![AutoValue::I4(255)],
+        )
+        .unwrap();
+        invoke_kind(
+            &model,
+            &border,
+            "Weight",
+            InvokeKind::Put,
+            vec![AutoValue::I4(-4138)],
+        )
+        .unwrap();
     }
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).expect("the save is not refused");
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .expect("the save is not refused");
     let (host2, model2) = open(bytes);
     let chart2 = chart_of(&model2);
     for owner in ["ChartArea", "PlotArea"] {
         let border = border_of(&model2, &chart2, owner);
-        assert_eq!(int(invoke(&model2, &border, "Color", vec![]).unwrap()), 255, "{owner}");
-        assert_eq!(int(invoke(&model2, &border, "Weight", vec![]).unwrap()), -4138, "{owner}");
+        assert_eq!(
+            int(invoke(&model2, &border, "Color", vec![]).unwrap()),
+            255,
+            "{owner}"
+        );
+        assert_eq!(
+            int(invoke(&model2, &border, "Weight", vec![]).unwrap()),
+            -4138,
+            "{owner}"
+        );
     }
-    let fill2 = obj(invoke(&model2, &obj(invoke(&model2, &chart2, "ChartArea", vec![]).unwrap()), "Interior", vec![]).unwrap());
-    assert_eq!(int(invoke(&model2, &fill2, "Color", vec![]).unwrap()), 65_280);
+    let fill2 = obj(invoke(
+        &model2,
+        &obj(invoke(&model2, &chart2, "ChartArea", vec![]).unwrap()),
+        "Interior",
+        vec![],
+    )
+    .unwrap());
+    assert_eq!(
+        int(invoke(&model2, &fill2, "Color", vec![]).unwrap()),
+        65_280
+    );
     // A second colour replaces the first: one outline each.
-    invoke_kind(&model2, &border_of(&model2, &chart2, "ChartArea"), "Color", InvokeKind::Put, vec![AutoValue::I4(16_711_680)]).unwrap();
+    invoke_kind(
+        &model2,
+        &border_of(&model2, &chart2, "ChartArea"),
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(16_711_680)],
+    )
+    .unwrap();
     let mut again = Vec::new();
-    host2.session.borrow_mut().save(&SavePolicy::default(), &mut again).expect("the save is not refused");
-    let document = calc_doc::open(Arc::new(MemorySource::new(again)), &OpenPolicy::default()).unwrap();
-    let xml = String::from_utf8(document.package().read_part("xl/charts/chart1.xml").unwrap()).unwrap();
+    host2
+        .session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut again)
+        .expect("the save is not refused");
+    let document =
+        calc_doc::open(Arc::new(MemorySource::new(again)), &OpenPolicy::default()).unwrap();
+    let xml = String::from_utf8(
+        document
+            .package()
+            .read_part("xl/charts/chart1.xml")
+            .unwrap(),
+    )
+    .unwrap();
     let after_chart = &xml[xml.find("</c:chart>").unwrap()..];
     assert_eq!(after_chart.matches("<a:ln").count(), 1, "{xml}");
-    assert!(after_chart.contains("val=\"0000FF\"") && after_chart.contains("val=\"00FF00\""), "{xml}");
+    assert!(
+        after_chart.contains("val=\"0000FF\"") && after_chart.contains("val=\"00FF00\""),
+        "{xml}"
+    );
 }
 
 /// dc-oxh8w.19: a macro colours a series through Interior.Color (a BGR number); the chart saves the fill, and
@@ -7002,17 +9892,53 @@ fn dc_oxh8w_19__a_macro_colours_a_series_through_interior_color() {
     let (host, model, series) = labelled_series();
     let interior = obj(invoke(&model, &series, "Interior", vec![]).unwrap());
     // The automatic colour reads as the colour drawn: accent 1 of the default theme, 4472C4, as BGR.
-    assert_eq!(int(invoke(&model, &interior, "Color", vec![]).unwrap()), 0xC4_72_44);
+    assert_eq!(
+        int(invoke(&model, &interior, "Color", vec![]).unwrap()),
+        0xC4_72_44
+    );
     // RGB(255, 0, 0) is 255.
-    invoke_kind(&model, &interior, "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
-    assert_eq!(int(invoke(&model, &interior, "Color", vec![]).unwrap()), 255);
-    invoke_kind(&model, &interior, "Color", InvokeKind::Put, vec![AutoValue::R8(16_711_680.0)]).unwrap();
-    assert_eq!(int(invoke(&model, &interior, "Color", vec![]).unwrap()), 16_711_680);
+    invoke_kind(
+        &model,
+        &interior,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &interior, "Color", vec![]).unwrap()),
+        255
+    );
+    invoke_kind(
+        &model,
+        &interior,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::R8(16_711_680.0)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &interior, "Color", vec![]).unwrap()),
+        16_711_680
+    );
     let xml = saved_chart_xml(&host);
     assert!(xml.contains("<a:srgbClr val=\"0000FF\"/>"), "{xml}");
-    for bad in [AutoValue::I4(-1), AutoValue::I4(16_777_216), AutoValue::R8(1.5)] {
-        let r = invoke_kind(&model, &interior, "Color", InvokeKind::Put, vec![bad.clone()]);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}: {r:?}");
+    for bad in [
+        AutoValue::I4(-1),
+        AutoValue::I4(16_777_216),
+        AutoValue::R8(1.5),
+    ] {
+        let r = invoke_kind(
+            &model,
+            &interior,
+            "Color",
+            InvokeKind::Put,
+            vec![bad.clone()],
+        );
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{bad:?}: {r:?}"
+        );
     }
     let r = invoke_kind(&model, &interior, "Color", InvokeKind::Put, vec![]);
     assert!(matches!(r, Err(AutoError::Status(-2147352562))), "{r:?}");
@@ -7034,7 +9960,14 @@ fn dc_oxh8w_4__range_sort_orders_rows_by_key_columns() {
     );
     let _ = &host;
     let put = |address: &str, value: AutoValue| {
-        invoke_kind(&model, &range(&model, address), "Value2", InvokeKind::Put, vec![value]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Value2",
+            InvokeKind::Put,
+            vec![value],
+        )
+        .unwrap();
     };
     for (row, (key, tag)) in [(3., "c"), (1., "a"), (2., "b")].into_iter().enumerate() {
         put(&format!("A{}", row + 2), AutoValue::R8(key));
@@ -7043,7 +9976,13 @@ fn dc_oxh8w_4__range_sort_orders_rows_by_key_columns() {
     put("A1", AutoValue::text("key"));
     put("B1", AutoValue::text("tag"));
     let sort = |args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, "A1:B4"), "Sort", InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, "A1:B4"),
+            "Sort",
+            InvokeKind::Method,
+            args,
+        )
     };
     let key = |address: &str| AutoValue::Object(range(&model, address));
     // Ascending by A with a header row (xlYes = 1) in the eighth argument.
@@ -7087,9 +10026,19 @@ fn dc_oxh8w_15__range_find_next_previous() {
         )
         .unwrap(),
     );
-    fill(&host, (1, 1), &[&["apple", "pie", "x"], &["Apple pie", "fig", "12.5"], &["banana", "APPLE", "=1+1"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["apple", "pie", "x"],
+            &["Apple pie", "fig", "12.5"],
+            &["banana", "APPLE", "=1+1"],
+        ],
+    );
     let area = range(&model, "A1:C3");
-    let find = |name: &str, args: Vec<AutoValue>| invoke_kind(&model, &area, name, InvokeKind::Method, args);
+    let find = |name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, &area, name, InvokeKind::Method, args)
+    };
     let found = |name: &str, args: Vec<AutoValue>| -> String {
         match find(name, args).unwrap() {
             AutoValue::Object(hit) => text(&model, &hit, "Address"),
@@ -7102,29 +10051,88 @@ fn dc_oxh8w_15__range_find_next_previous() {
     // Defaults: formulas, part of the cell, by rows, next, any case. The first cell searched is after A1.
     assert_eq!(found("Find", vec![t("apple")]), "$A$2");
     assert_eq!(found("FindNext", vec![cell("A2")]), "$B$3");
-    assert_eq!(found("FindNext", vec![cell("B3")]), "$A$1", "wraps to the first cell");
-    assert_eq!(found("FindPrevious", vec![cell("A1")]), "$B$3", "backwards from A1 wraps to the end");
+    assert_eq!(
+        found("FindNext", vec![cell("B3")]),
+        "$A$1",
+        "wraps to the first cell"
+    );
+    assert_eq!(
+        found("FindPrevious", vec![cell("A1")]),
+        "$B$3",
+        "backwards from A1 wraps to the end"
+    );
     // Whole cell, then match case: only A1 matches, and a lone match is found even from itself.
-    assert_eq!(found("Find", vec![t("apple"), m(), m(), AutoValue::I4(1)]), "$B$3");
-    let case = vec![t("apple"), m(), m(), AutoValue::I4(1), m(), m(), AutoValue::Bool(true)];
+    assert_eq!(
+        found("Find", vec![t("apple"), m(), m(), AutoValue::I4(1)]),
+        "$B$3"
+    );
+    let case = vec![
+        t("apple"),
+        m(),
+        m(),
+        AutoValue::I4(1),
+        m(),
+        m(),
+        AutoValue::Bool(true),
+    ];
     assert_eq!(found("Find", case), "$A$1");
     // Wildcards, and the saved settings: LookAt stays part, MatchCase resets to the argument.
-    assert_eq!(found("Find", vec![t("a*e"), m(), m(), AutoValue::I4(1), m(), m(), AutoValue::Bool(false)]), "$A$2");
-    assert_eq!(found("Find", vec![t("*pie"), m(), m(), AutoValue::I4(2)]), "$B$1");
+    assert_eq!(
+        found(
+            "Find",
+            vec![
+                t("a*e"),
+                m(),
+                m(),
+                AutoValue::I4(1),
+                m(),
+                m(),
+                AutoValue::Bool(false)
+            ]
+        ),
+        "$A$2"
+    );
+    assert_eq!(
+        found("Find", vec![t("*pie"), m(), m(), AutoValue::I4(2)]),
+        "$B$1"
+    );
     // By columns: A1, A2, A3, B1, ... so the first apple after A1 is A2 and then B3.
     let by_columns = vec![t("apple"), m(), m(), AutoValue::I4(2), AutoValue::I4(2)];
     assert_eq!(found("Find", by_columns), "$A$2");
     assert_eq!(found("FindNext", vec![cell("A2")]), "$B$3");
     // LookIn values searches what the cells show; formulas the text of the entry.
-    let values = |what: &str, at: i64| vec![t(what), m(), AutoValue::I4(at as i32), AutoValue::I4(1), AutoValue::I4(1)];
+    let values = |what: &str, at: i64| {
+        vec![
+            t(what),
+            m(),
+            AutoValue::I4(at as i32),
+            AutoValue::I4(1),
+            AutoValue::I4(1),
+        ]
+    };
     assert_eq!(found("Find", values("2", -4163)), "$C$3");
-    assert_eq!(found("Find", values("2", -4123)), format!("{:?}", AutoValue::Empty));
+    assert_eq!(
+        found("Find", values("2", -4123)),
+        format!("{:?}", AutoValue::Empty)
+    );
     assert_eq!(found("Find", values("=1+1", -4123)), "$C$3");
     // Nothing for a miss; a missing What is Excel's error; After must be one cell of the range.
-    assert_eq!(found("Find", vec![t("zzz")]), format!("{:?}", AutoValue::Empty));
-    assert!(matches!(find("Find", vec![]), Err(AutoError::Excel { number: 1004, .. })));
-    assert!(matches!(find("Find", vec![t("apple"), cell("E5")]), Err(AutoError::Excel { number: 1004, .. })));
-    assert!(matches!(find("Find", vec![t("apple"), cell("A1:B2")]), Err(AutoError::Excel { number: 1004, .. })));
+    assert_eq!(
+        found("Find", vec![t("zzz")]),
+        format!("{:?}", AutoValue::Empty)
+    );
+    assert!(matches!(
+        find("Find", vec![]),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
+    assert!(matches!(
+        find("Find", vec![t("apple"), cell("E5")]),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
+    assert!(matches!(
+        find("Find", vec![t("apple"), cell("A1:B2")]),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
     // Comments and formats are refused typed.
     assert!(matches!(
         find("Find", vec![t("a"), m(), AutoValue::I4(-4144)]),
@@ -7146,16 +10154,32 @@ fn dc_oxh8w_15__clipboard_copy_cut_paste_special() {
         )
         .unwrap(),
     );
-    fill(&host, (1, 1), &[&["1", "2", "3"], &["=A1+10", "x", "=SUM(A1:C1)"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[&["1", "2", "3"], &["=A1+10", "x", "=SUM(A1:C1)"]],
+    );
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, address), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
     let value = |address: &str| cell_text_of(&model, address);
     let formula = |address: &str| text(&model, &range(&model, address), "Formula");
     // Nothing on the clipboard yet: Excel's 1004.
-    assert!(matches!(call("E1", "PasteSpecial", vec![]), Err(AutoError::Excel { number: 1004, .. })));
+    assert!(matches!(
+        call("E1", "PasteSpecial", vec![]),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
     // Copy with no Destination answers True and pastes values only.
-    assert!(matches!(call("A1:C2", "Copy", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        call("A1:C2", "Copy", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     call("E1", "PasteSpecial", vec![AutoValue::I4(-4163)]).unwrap();
     assert_eq!([value("E1"), value("F1"), value("G1")], ["1", "2", "3"]);
     assert_eq!(formula("E2"), "11", "a value, not the formula =A1+10");
@@ -7165,8 +10189,17 @@ fn dc_oxh8w_15__clipboard_copy_cut_paste_special() {
     assert_eq!(formula("E5"), "=E4+10");
     assert_eq!(formula("G5"), "=SUM(E4:G4)");
     // Transpose swaps rows and columns.
-    call("J1", "PasteSpecial", vec![AutoValue::I4(-4163), AutoValue::I4(-4142), AutoValue::Bool(false), AutoValue::Bool(true)])
-        .unwrap();
+    call(
+        "J1",
+        "PasteSpecial",
+        vec![
+            AutoValue::I4(-4163),
+            AutoValue::I4(-4142),
+            AutoValue::Bool(false),
+            AutoValue::Bool(true),
+        ],
+    )
+    .unwrap();
     assert_eq!([value("J1"), value("K1")], ["1", "11"]);
     assert_eq!([value("J2"), value("K2")], ["2", "x"]);
     assert_eq!([value("J3"), value("K3")], ["3", "6"]);
@@ -7174,26 +10207,53 @@ fn dc_oxh8w_15__clipboard_copy_cut_paste_special() {
     let before = value("M1");
     for args in [
         vec![AutoValue::I4(-4163), AutoValue::I4(2)],
-        vec![AutoValue::I4(-4163), AutoValue::I4(2), AutoValue::Bool(true)],
+        vec![
+            AutoValue::I4(-4163),
+            AutoValue::I4(2),
+            AutoValue::Bool(true),
+        ],
     ] {
-        assert!(matches!(call("M1", "PasteSpecial", args), Err(AutoError::NotModelled { .. })));
+        assert!(matches!(
+            call("M1", "PasteSpecial", args),
+            Err(AutoError::NotModelled { .. })
+        ));
     }
     assert!(matches!(
-        call("M1", "PasteSpecial", vec![AutoValue::I4(-4163), AutoValue::I4(99)]),
+        call(
+            "M1",
+            "PasteSpecial",
+            vec![AutoValue::I4(-4163), AutoValue::I4(99)]
+        ),
         Err(AutoError::Excel { number: 1004, .. })
     ));
     assert_eq!(value("M1"), before);
     // Worksheet.Paste at a Destination pastes everything.
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
-    invoke_kind(&model, &sheet, "Paste", InvokeKind::Method, vec![AutoValue::Object(range(&model, "A10"))]).unwrap();
+    invoke_kind(
+        &model,
+        &sheet,
+        "Paste",
+        InvokeKind::Method,
+        vec![AutoValue::Object(range(&model, "A10"))],
+    )
+    .unwrap();
     assert_eq!(formula("A11"), "=A10+10");
     // A Cut moves on paste, only All is allowed, and the clipboard is then spent.
-    assert!(matches!(call("A10:A11", "Cut", vec![]).unwrap(), AutoValue::Bool(true)));
-    assert!(matches!(call("C10", "PasteSpecial", vec![AutoValue::I4(-4163)]), Err(AutoError::Excel { number: 1004, .. })));
+    assert!(matches!(
+        call("A10:A11", "Cut", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert!(matches!(
+        call("C10", "PasteSpecial", vec![AutoValue::I4(-4163)]),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
     call("C10", "PasteSpecial", vec![]).unwrap();
     assert_eq!(value("C10"), "1");
     assert_eq!(value("A10"), "", "the cut source is emptied");
-    assert!(matches!(call("C13", "PasteSpecial", vec![]), Err(AutoError::Excel { number: 1004, .. })));
+    assert!(matches!(
+        call("C13", "PasteSpecial", vec![]),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
 }
 
 /// dc-oxh8w.24: argument counts and enum values on the structure members give Excel's 1004 or the argument-count error.
@@ -7213,21 +10273,45 @@ fn dc_oxh8w_24__structure_arguments_and_enums_give_excel_errors() {
     };
     let (a, b) = (AutoValue::Object(item(2)), AutoValue::Object(item(3)));
     // Move with both Before and After is 1004, like Add; excess arguments are an argument-count error.
-    assert!(is_1004(method(&item(1), "Move", vec![a.clone(), b.clone()])));
-    let excess = method(&item(1), "Move", vec![a.clone(), AutoValue::Missing, AutoValue::Missing]);
-    assert!(matches!(excess, Err(ref e) if !matches!(e, AutoError::NotModelled { .. })), "{excess:?}");
+    assert!(is_1004(method(
+        &item(1),
+        "Move",
+        vec![a.clone(), b.clone()]
+    )));
+    let excess = method(
+        &item(1),
+        "Move",
+        vec![a.clone(), AutoValue::Missing, AutoValue::Missing],
+    );
+    assert!(
+        matches!(excess, Err(ref e) if !matches!(e, AutoError::NotModelled { .. })),
+        "{excess:?}"
+    );
     let excess = method(
         &sheets,
         "Add",
-        vec![AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::Missing],
+        vec![
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::Missing,
+        ],
     );
-    assert!(matches!(excess, Err(ref e) if !matches!(e, AutoError::NotModelled { .. })), "{excess:?}");
+    assert!(
+        matches!(excess, Err(ref e) if !matches!(e, AutoError::NotModelled { .. })),
+        "{excess:?}"
+    );
     assert_eq!(sheet_names(&host), before);
     // Invalid enum values: Insert/Delete Shift and CopyOrigin, Sort Header/Orientation/SortMethod/DataOption.
     let a1 = range(&model, "A1:B2");
     assert!(is_1004(method(&a1, "Insert", vec![AutoValue::I4(99)])));
     assert!(is_1004(method(&a1, "Delete", vec![AutoValue::I4(99)])));
-    assert!(is_1004(method(&a1, "Insert", vec![AutoValue::I4(-4121), AutoValue::I4(99)])));
+    assert!(is_1004(method(
+        &a1,
+        "Insert",
+        vec![AutoValue::I4(-4121), AutoValue::I4(99)]
+    )));
     let key = AutoValue::Object(range(&model, "A1"));
     for (index, value) in [(7, 99), (10, 99), (11, 99), (14, 99)] {
         let mut args = vec![AutoValue::Missing; 15];
@@ -7243,11 +10327,25 @@ fn dc_oxh8w_24__structure_arguments_and_enums_give_excel_errors() {
 fn dc_oxh8w_24__whole_sheet_delete_clears_the_sheet() {
     let (_host, model) = setup();
     let put = |address: &str, value: f64| {
-        invoke_kind(&model, &range(&model, address), "Value2", InvokeKind::Put, vec![AutoValue::R8(value)]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Value2",
+            InvokeKind::Put,
+            vec![AutoValue::R8(value)],
+        )
+        .unwrap();
     };
     put("A1", 1.0);
     put("D40", 2.0);
-    invoke_kind(&model, &range(&model, "A1:XFD1048576"), "Delete", InvokeKind::Method, vec![]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "A1:XFD1048576"),
+        "Delete",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap();
     assert!(matches!(cell_text(&model, "A1"), AutoValue::Empty));
     assert!(matches!(cell_text(&model, "D40"), AutoValue::Empty));
 }
@@ -7264,9 +10362,24 @@ fn dc_jtl4m__paste_special_operation_skip_blanks_and_worksheet_paste_special() {
         )
         .unwrap(),
     );
-    fill(&host, (1, 1), &[&["1", "2", "3"], &["5", "", "7"], &["10", "20", "0"], &["=A1", "", ""]]);
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["1", "2", "3"],
+            &["5", "", "7"],
+            &["10", "20", "0"],
+            &["=A1", "", ""],
+        ],
+    );
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, address), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
     let value = |address: &str| cell_text_of(&model, address);
     let values = AutoValue::I4(-4163);
@@ -7289,14 +10402,23 @@ fn dc_jtl4m__paste_special_operation_skip_blanks_and_worksheet_paste_special() {
     assert_eq!(text(&model, &range(&model, "C8"), "Text"), "#DIV/0!");
     assert_eq!(value("A40"), "", "an empty destination");
     call("A40", "PasteSpecial", operation(2)).unwrap();
-    assert_eq!([value("A40"), value("B40"), value("C40")], ["10", "20", "0"]);
+    assert_eq!(
+        [value("A40"), value("B40"), value("C40")],
+        ["10", "20", "0"]
+    );
     // A blank copied cell counts as zero: add and subtract keep the destination, multiply gives 0, divide #DIV/0!.
     fill(&host, (30, 1), &[&["7", "8", "9"]]);
     call("A2:C2", "Copy", vec![]).unwrap();
     call("A30", "PasteSpecial", operation(2)).unwrap();
-    assert_eq!([value("A30"), value("B30"), value("C30")], ["12", "8", "16"]);
+    assert_eq!(
+        [value("A30"), value("B30"), value("C30")],
+        ["12", "8", "16"]
+    );
     call("A30", "PasteSpecial", operation(4)).unwrap();
-    assert_eq!([value("A30"), value("B30"), value("C30")], ["60", "0", "112"]);
+    assert_eq!(
+        [value("A30"), value("B30"), value("C30")],
+        ["60", "0", "112"]
+    );
     fill(&host, (31, 1), &[&["7", "8", "9"]]);
     call("A31", "PasteSpecial", operation(5)).unwrap();
     assert_eq!(text(&model, &range(&model, "B31"), "Text"), "#DIV/0!");
@@ -7305,13 +10427,34 @@ fn dc_jtl4m__paste_special_operation_skip_blanks_and_worksheet_paste_special() {
     call("A12", "PasteSpecial", operation(2)).unwrap();
     assert_eq!(value("A12"), "1", "a formula source pastes its value");
     call("A1:C1", "Copy", vec![]).unwrap();
-    assert!(matches!(call("A4", "PasteSpecial", operation(2)), Err(AutoError::NotModelled { .. })));
+    assert!(matches!(
+        call("A4", "PasteSpecial", operation(2)),
+        Err(AutoError::NotModelled { .. })
+    ));
     // SkipBlanks keeps the destination where the copied cell is blank; without it the blank overwrites.
     fill(&host, (14, 1), &[&["1", "2", "3"], &["1", "2", "3"]]);
     call("A2:C2", "Copy", vec![]).unwrap();
-    call("A14", "PasteSpecial", vec![AutoValue::Missing, AutoValue::Missing, AutoValue::Bool(true)]).unwrap();
+    call(
+        "A14",
+        "PasteSpecial",
+        vec![
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::Bool(true),
+        ],
+    )
+    .unwrap();
     assert_eq!([value("A14"), value("B14"), value("C14")], ["5", "2", "7"]);
-    call("A15", "PasteSpecial", vec![AutoValue::Missing, AutoValue::Missing, AutoValue::Bool(false)]).unwrap();
+    call(
+        "A15",
+        "PasteSpecial",
+        vec![
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::Bool(false),
+        ],
+    )
+    .unwrap();
     assert_eq!([value("A15"), value("B15"), value("C15")], ["5", "", "7"]);
     // Worksheet.PasteSpecial pastes the clipboard at the selection; Link and other formats are refused typed.
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
@@ -7319,7 +10462,10 @@ fn dc_jtl4m__paste_special_operation_skip_blanks_and_worksheet_paste_special() {
     model.context_changed(&host.session.borrow());
     invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, vec![]).unwrap();
     assert_eq!([value("A20"), value("C20")], ["5", "7"]);
-    for args in [vec![AutoValue::text("Text")], vec![AutoValue::Missing, AutoValue::Bool(true)]] {
+    for args in [
+        vec![AutoValue::text("Text")],
+        vec![AutoValue::Missing, AutoValue::Bool(true)],
+    ] {
         assert!(matches!(
             invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, args),
             Err(AutoError::NotModelled { .. })
@@ -7335,28 +10481,63 @@ fn dc_jtl4m__add_count_scoped_names_and_one_cell_sort() {
     let sheets = worksheets(&model);
     let first = sheet_names(&host)[0].clone();
     let before = sheet_names(&host).len();
-    let added = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Missing, AutoValue::I4(3)]).unwrap());
+    let added = obj(invoke_kind(
+        &model,
+        &sheets,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Missing, AutoValue::I4(3)],
+    )
+    .unwrap());
     let names = sheet_names(&host);
     assert_eq!(names.len(), before + 3);
-    assert_eq!(names[3], first, "three new sheets sit before the active sheet");
-    assert_eq!(text(&model, &added, "Name"), names[0], "the first new sheet is returned");
+    assert_eq!(
+        names[3], first,
+        "three new sheets sit before the active sheet"
+    );
+    assert_eq!(
+        text(&model, &added, "Name"),
+        names[0],
+        "the first new sheet is returned"
+    );
     for bad in [0, -1, 256] {
-        let reply = invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Missing, AutoValue::I4(bad)]);
-        assert!(matches!(reply, Err(AutoError::Excel { number: 1004, .. })), "{reply:?}");
+        let reply = invoke_kind(
+            &model,
+            &sheets,
+            "Add",
+            InvokeKind::Method,
+            vec![AutoValue::Missing, AutoValue::Missing, AutoValue::I4(bad)],
+        );
+        assert!(
+            matches!(reply, Err(AutoError::Excel { number: 1004, .. })),
+            "{reply:?}"
+        );
     }
     assert_eq!(sheet_names(&host).len(), before + 3);
     // Scoped names: "Sheet!Name" belongs to that sheet; redefining keeps one; an unknown sheet is 1004.
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let book_names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
     let add = |name: &str, refers: &str| {
-        invoke_kind(&model, &book_names, "Add", InvokeKind::Method, vec![AutoValue::text(name), AutoValue::text(refers)])
+        invoke_kind(
+            &model,
+            &book_names,
+            "Add",
+            InvokeKind::Method,
+            vec![AutoValue::text(name), AutoValue::text(refers)],
+        )
     };
     let local = obj(add(&format!("{first}!Local"), "=1").unwrap());
     let shown = text(&model, &local, "Name");
     assert!(shown.ends_with("!Local") || shown == "Local", "{shown}");
-    assert!(matches!(add("NoSuchSheet!Local", "=1"), Err(AutoError::Excel { number: 1004, .. })));
+    assert!(matches!(
+        add("NoSuchSheet!Local", "=1"),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
     let again = obj(add(&format!("{first}!Local"), "=2").unwrap());
-    assert_eq!(again.key, local.key, "redefining the scoped name keeps one name");
+    assert_eq!(
+        again.key, local.key,
+        "redefining the scoped name keeps one name"
+    );
     // Workbook.Names lists the sheet-local name as "<sheet>!Local" and Item finds it by that text.
     let count = |names: &ObjectRef| match invoke(&model, names, "Count", vec![]).unwrap() {
         AutoValue::I4(n) => n,
@@ -7366,13 +10547,37 @@ fn dc_jtl4m__add_count_scoped_names_and_one_cell_sort() {
     assert_eq!(shown, format!("{first}!Local"));
     add("Global1", "=2").unwrap();
     assert_eq!(count(&book_names), before_global + 1);
-    let found = obj(invoke_kind(&model, &book_names, "Item", InvokeKind::Method, vec![AutoValue::text(&format!("{first}!Local"))]).unwrap());
+    let found = obj(invoke_kind(
+        &model,
+        &book_names,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::text(&format!("{first}!Local"))],
+    )
+    .unwrap());
     assert_eq!(found.key, local.key);
     assert_eq!(text(&model, &found, "Name"), format!("{first}!Local"));
-    assert!(invoke_kind(&model, &book_names, "Item", InvokeKind::Method, vec![AutoValue::text("Local")]).is_err(), "a bare local name is not in the workbook list");
+    assert!(
+        invoke_kind(
+            &model,
+            &book_names,
+            "Item",
+            InvokeKind::Method,
+            vec![AutoValue::text("Local")]
+        )
+        .is_err(),
+        "a bare local name is not in the workbook list"
+    );
     // A Sort of one cell sorts its current region.
     let put = |address: &str, value: AutoValue| {
-        invoke_kind(&model, &range(&model, address), "Value2", InvokeKind::Put, vec![value]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Value2",
+            InvokeKind::Put,
+            vec![value],
+        )
+        .unwrap();
     };
     // The first new sheet is the active one and is empty.
     for (row, value) in [(3., "c"), (1., "a"), (2., "b")].into_iter().enumerate() {
@@ -7380,14 +10585,30 @@ fn dc_jtl4m__add_count_scoped_names_and_one_cell_sort() {
         put(&format!("B{}", row + 2), AutoValue::text(value.1));
     }
     let key = AutoValue::Object(range(&model, "A2"));
-    invoke_kind(&model, &range(&model, "B3"), "Sort", InvokeKind::Method, vec![key]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "B3"),
+        "Sort",
+        InvokeKind::Method,
+        vec![key],
+    )
+    .unwrap();
     assert_eq!(cell_text(&model, "B2").as_text().unwrap(), "a");
     assert!(matches!(cell_text(&model, "A4"), AutoValue::R8(3.)));
     // A lone cell with no neighbours has no region to sort: 1004.
     put("H20", AutoValue::R8(1.));
     let key = AutoValue::Object(range(&model, "H20"));
-    let reply = invoke_kind(&model, &range(&model, "H20"), "Sort", InvokeKind::Method, vec![key]);
-    assert!(matches!(reply, Err(AutoError::Excel { number: 1004, .. })), "{reply:?}");
+    let reply = invoke_kind(
+        &model,
+        &range(&model, "H20"),
+        "Sort",
+        InvokeKind::Method,
+        vec![key],
+    );
+    assert!(
+        matches!(reply, Err(AutoError::Excel { number: 1004, .. })),
+        "{reply:?}"
+    );
 }
 
 /// dc-oxh8w.43: Worksheet.Names lists only the names scoped to that worksheet; Add on it scopes a bare name to it.
@@ -7398,22 +10619,63 @@ fn dc_oxh8w_43__worksheet_names_lists_the_sheet_scoped_names() {
     let first = sheet_names(&host)[0].clone();
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let book_names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
-    let sheet = obj(invoke_kind(&model, &obj(invoke(&model, &book, "Worksheets", vec![]).unwrap()), "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap());
+    let sheet = obj(invoke_kind(
+        &model,
+        &obj(invoke(&model, &book, "Worksheets", vec![]).unwrap()),
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let sheet_scoped = obj(invoke(&model, &sheet, "Names", vec![]).unwrap());
     let count = |names: &ObjectRef| match invoke(&model, names, "Count", vec![]).unwrap() {
         AutoValue::I4(n) => n,
         other => panic!("{other:?}"),
     };
     assert_eq!(count(&sheet_scoped), 0);
-    invoke_kind(&model, &book_names, "Add", InvokeKind::Method, vec![AutoValue::text("Global1"), AutoValue::text("=1")]).unwrap();
-    assert_eq!(count(&sheet_scoped), 0, "a workbook name is not on the sheet's list");
-    let added = obj(invoke_kind(&model, &sheet_scoped, "Add", InvokeKind::Method, vec![AutoValue::text("Local"), AutoValue::text("=2")]).unwrap());
+    invoke_kind(
+        &model,
+        &book_names,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Global1"), AutoValue::text("=1")],
+    )
+    .unwrap();
+    assert_eq!(
+        count(&sheet_scoped),
+        0,
+        "a workbook name is not on the sheet's list"
+    );
+    let added = obj(invoke_kind(
+        &model,
+        &sheet_scoped,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Local"), AutoValue::text("=2")],
+    )
+    .unwrap());
     assert_eq!(text(&model, &added, "Name"), format!("{first}!Local"));
     assert_eq!(count(&sheet_scoped), 1);
     assert_eq!(count(&book_names), 2);
-    let found = obj(invoke_kind(&model, &sheet_scoped, "Item", InvokeKind::Method, vec![AutoValue::text(&format!("{first}!Local"))]).unwrap());
+    let found = obj(invoke_kind(
+        &model,
+        &sheet_scoped,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::text(&format!("{first}!Local"))],
+    )
+    .unwrap());
     assert_eq!(found.key, added.key);
-    assert!(invoke_kind(&model, &sheet_scoped, "Item", InvokeKind::Method, vec![AutoValue::text("Global1")]).is_err());
+    assert!(
+        invoke_kind(
+            &model,
+            &sheet_scoped,
+            "Item",
+            InvokeKind::Method,
+            vec![AutoValue::text("Global1")]
+        )
+        .is_err()
+    );
     let parent = obj(invoke(&model, &sheet_scoped, "Parent", vec![]).unwrap());
     assert_eq!(text(&model, &parent, "Name"), first);
 }
@@ -7426,42 +10688,88 @@ fn dc_oxh8w_43__worksheet_names_lists_the_sheet_scoped_names() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_22__chart_export_writes_the_drawn_chart_through_the_host() {
     let (host, model, sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"], &["South", "30"]]);
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(
-        invoke_kind(
-            &model,
-            &charts,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::R8(200.0), AutoValue::R8(20.0), AutoValue::R8(300.0), AutoValue::R8(200.0)],
-        )
-        .unwrap(),
+    fill(
+        &host,
+        (1, 1),
+        &[&["Region", "Q1"], &["North", "10"], &["South", "30"]],
     );
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(200.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     set_source(&model, &chart, "A1:B3");
-    let export = |args: Vec<AutoValue>| invoke_kind(&model, &chart, "Export", InvokeKind::Method, args);
-    for args in [vec![], vec![AutoValue::text("a.png"), AutoValue::text("PNG"), AutoValue::Bool(false), AutoValue::I4(1)]] {
+    let export =
+        |args: Vec<AutoValue>| invoke_kind(&model, &chart, "Export", InvokeKind::Method, args);
+    for args in [
+        vec![],
+        vec![
+            AutoValue::text("a.png"),
+            AutoValue::text("PNG"),
+            AutoValue::Bool(false),
+            AutoValue::I4(1),
+        ],
+    ] {
         let bad = export(args);
-        assert!(matches!(bad, Err(AutoError::Status(-2147352562))), "{bad:?}");
+        assert!(
+            matches!(bad, Err(AutoError::Status(-2147352562))),
+            "{bad:?}"
+        );
     }
     let nothing_installed = export(vec![AutoValue::text("a.png"), AutoValue::text("PNG")]);
-    assert!(matches!(nothing_installed, Err(AutoError::NotModelled { .. })), "{nothing_installed:?}");
+    assert!(
+        matches!(nothing_installed, Err(AutoError::NotModelled { .. })),
+        "{nothing_installed:?}"
+    );
     assert!(host.files.borrow().is_empty());
 
-    fn stub(_: &ChartView, width: u32, height: u32, format: chart::ExportFormat) -> Result<Vec<u8>, String> {
+    fn stub(
+        _: &ChartView,
+        width: u32,
+        height: u32,
+        format: chart::ExportFormat,
+    ) -> Result<Vec<u8>, String> {
         Ok(format!("{format:?} {width}x{height}").into_bytes())
     }
     chart::set_chart_exporter(stub);
     let unknown = export(vec![AutoValue::text("a.bmp"), AutoValue::text("BMP")]);
     assert!(matches!(unknown, Ok(AutoValue::Bool(false))), "{unknown:?}");
-    assert!(matches!(export(vec![AutoValue::text("a.png"), AutoValue::text("png")]), Ok(AutoValue::Bool(true))));
-    assert!(matches!(export(vec![AutoValue::text("b.gif")]), Ok(AutoValue::Bool(true))));
-    assert!(matches!(export(vec![AutoValue::text("c.dat"), AutoValue::text("JPG")]), Ok(AutoValue::Bool(true))));
+    assert!(matches!(
+        export(vec![AutoValue::text("a.png"), AutoValue::text("png")]),
+        Ok(AutoValue::Bool(true))
+    ));
+    assert!(matches!(
+        export(vec![AutoValue::text("b.gif")]),
+        Ok(AutoValue::Bool(true))
+    ));
+    assert!(matches!(
+        export(vec![AutoValue::text("c.dat"), AutoValue::text("JPG")]),
+        Ok(AutoValue::Bool(true))
+    ));
     let files = host.files.borrow();
-    let written: Vec<(&str, &str)> =
-        files.iter().map(|(p, b)| (p.as_str(), std::str::from_utf8(b).unwrap())).collect();
-    assert_eq!(written, [("a.png", "Png 400x267"), ("b.gif", "Gif 400x267"), ("c.dat", "Jpg 400x267")]);
+    let written: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(p, b)| (p.as_str(), std::str::from_utf8(b).unwrap()))
+        .collect();
+    assert_eq!(
+        written,
+        [
+            ("a.png", "Png 400x267"),
+            ("b.gif", "Gif 400x267"),
+            ("c.dat", "Jpg 400x267")
+        ]
+    );
 }
 
 fn interior(model: &WorkbookAutomation, address: &str) -> ObjectRef {
@@ -7576,9 +10884,15 @@ fn dc_oxh8w_33_border_edges_read_defaults_and_refuse_bad_indexes() {
     let target = range(&model, "B2");
     let borders = obj(invoke(&model, &target, "Borders", vec![]).unwrap());
     for bad in [0, 4, 13] {
-        assert_eq!(excel_error(invoke(&model, &borders, "Item", vec![AutoValue::I4(bad)])).0, 1004);
+        assert_eq!(
+            excel_error(invoke(&model, &borders, "Item", vec![AutoValue::I4(bad)])).0,
+            1004
+        );
     }
-    assert_eq!(excel_error(invoke(&model, &borders, "Item", vec![])).0, 1004);
+    assert_eq!(
+        excel_error(invoke(&model, &borders, "Item", vec![])).0,
+        1004
+    );
     let edge = border(&model, "B2", 7);
     assert_eq!(i4(&model, &edge, "LineStyle"), -4142);
     assert_eq!(i4(&model, &edge, "Weight"), 2);
@@ -7603,17 +10917,53 @@ fn dc_oxh8w_33_border_edge_of_a_range_marks_only_that_side_and_the_neighbour() {
     assert_eq!(i4(&model, &border(&model, "B3", 8), "LineStyle"), -4142);
     assert_eq!(i4(&model, &border(&model, "B4:C4", 8), "LineStyle"), 1);
     assert_eq!(i4(&model, &border(&model, "B3", 7), "LineStyle"), -4142);
-    put_font(&model, &border(&model, "C3", 9), "LineStyle", AutoValue::I4(-4142)).unwrap();
+    put_font(
+        &model,
+        &border(&model, "C3", 9),
+        "LineStyle",
+        AutoValue::I4(-4142),
+    )
+    .unwrap();
     let mixed = border(&model, "B3:C3", 9);
-    assert!(matches!(invoke(&model, &mixed, "LineStyle", vec![]).unwrap(), AutoValue::Null));
-    put_font(&model, &border(&model, "C3", 9), "LineStyle", AutoValue::I4(1)).unwrap();
-    put_font(&model, &border(&model, "C3", 9), "Weight", AutoValue::I4(-4138)).unwrap();
-    put_font(&model, &border(&model, "C3", 9), "Color", AutoValue::I4(255)).unwrap();
+    assert!(matches!(
+        invoke(&model, &mixed, "LineStyle", vec![]).unwrap(),
+        AutoValue::Null
+    ));
+    put_font(
+        &model,
+        &border(&model, "C3", 9),
+        "LineStyle",
+        AutoValue::I4(1),
+    )
+    .unwrap();
+    put_font(
+        &model,
+        &border(&model, "C3", 9),
+        "Weight",
+        AutoValue::I4(-4138),
+    )
+    .unwrap();
+    put_font(
+        &model,
+        &border(&model, "C3", 9),
+        "Color",
+        AutoValue::I4(255),
+    )
+    .unwrap();
     for bad in [3, 99] {
-        assert_eq!(excel_error(put_font(&model, &bottom, "LineStyle", AutoValue::I4(bad))).0, 1004);
+        assert_eq!(
+            excel_error(put_font(&model, &bottom, "LineStyle", AutoValue::I4(bad))).0,
+            1004
+        );
     }
-    assert_eq!(excel_error(put_font(&model, &bottom, "Weight", AutoValue::I4(3))).0, 1004);
-    assert_eq!(excel_error(put_font(&model, &bottom, "ColorIndex", AutoValue::I4(0))).0, 1004);
+    assert_eq!(
+        excel_error(put_font(&model, &bottom, "Weight", AutoValue::I4(3))).0,
+        1004
+    );
+    assert_eq!(
+        excel_error(put_font(&model, &bottom, "ColorIndex", AutoValue::I4(0))).0,
+        1004
+    );
     let reopened = reopen_formatting(&host);
     let edge = border(&reopened, "C3", 9);
     assert_eq!(i4(&reopened, &edge, "LineStyle"), 1);
@@ -7665,8 +11015,16 @@ fn dc_oxh8w_33__weight_on_a_dashed_edge_and_borders_count() {
         let edge = border(&model, &format!("H{}", n + 2), 7);
         put_font(&model, &edge, "LineStyle", AutoValue::I4(line)).unwrap();
         put_font(&model, &edge, "Weight", AutoValue::I4(weight)).unwrap();
-        assert_eq!(i4(&model, &edge, "LineStyle"), want_line, "ls {line} w {weight}");
-        assert_eq!(i4(&model, &edge, "Weight"), want_weight, "ls {line} w {weight}");
+        assert_eq!(
+            i4(&model, &edge, "LineStyle"),
+            want_line,
+            "ls {line} w {weight}"
+        );
+        assert_eq!(
+            i4(&model, &edge, "Weight"),
+            want_weight,
+            "ls {line} w {weight}"
+        );
     }
     // Colour alone on an edge with no line draws a continuous line at weight 2 (thin).
     let edge = border(&model, "F4", 7);
@@ -7708,12 +11066,36 @@ fn dc_oxh8w_33_borders_collection_and_inside_edges() {
     assert_eq!(i4(&model, &all, "LineStyle"), 1);
     assert_eq!(i4(&model, &border(&model, "B2:C3", 11), "LineStyle"), 1);
     assert_eq!(i4(&model, &border(&model, "C2", 7), "LineStyle"), 1);
-    put_font(&model, &border(&model, "B2:C3", 12), "LineStyle", AutoValue::I4(-4142)).unwrap();
-    assert!(matches!(invoke(&model, &all, "LineStyle", vec![]).unwrap(), AutoValue::Null));
-    assert_eq!(excel_error(put_font(&model, &border(&model, "B2", 11), "LineStyle", AutoValue::I4(1))).0, 1004);
+    put_font(
+        &model,
+        &border(&model, "B2:C3", 12),
+        "LineStyle",
+        AutoValue::I4(-4142),
+    )
+    .unwrap();
+    assert!(matches!(
+        invoke(&model, &all, "LineStyle", vec![]).unwrap(),
+        AutoValue::Null
+    ));
+    assert_eq!(
+        excel_error(put_font(
+            &model,
+            &border(&model, "B2", 11),
+            "LineStyle",
+            AutoValue::I4(1)
+        ))
+        .0,
+        1004
+    );
     let reopened = reopen_formatting(&host);
-    assert_eq!(i4(&reopened, &border(&reopened, "B2:C3", 11), "LineStyle"), 1);
-    assert_eq!(i4(&reopened, &border(&reopened, "B2:C3", 12), "LineStyle"), -4142);
+    assert_eq!(
+        i4(&reopened, &border(&reopened, "B2:C3", 11), "LineStyle"),
+        1
+    );
+    assert_eq!(
+        i4(&reopened, &border(&reopened, "B2:C3", 12), "LineStyle"),
+        -4142
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -7721,7 +11103,9 @@ fn dc_oxh8w_33_borders_collection_and_inside_edges() {
 fn dc_oxh8w_33_border_around_draws_the_perimeter() {
     let (host, model, _) = blank_report();
     let cells = range(&model, "B2:D4");
-    let around = |args: Vec<AutoValue>| invoke_kind(&model, &cells, "BorderAround", InvokeKind::Method, args);
+    let around = |args: Vec<AutoValue>| {
+        invoke_kind(&model, &cells, "BorderAround", InvokeKind::Method, args)
+    };
     around(vec![AutoValue::I4(1), AutoValue::I4(4), AutoValue::I4(3)]).unwrap();
     for (address, index) in [("B2:B4", 7), ("D2:D4", 10), ("B2:D2", 8), ("B4:D4", 9)] {
         let edge = border(&model, address, index);
@@ -7731,10 +11115,16 @@ fn dc_oxh8w_33_border_around_draws_the_perimeter() {
     }
     assert_eq!(i4(&model, &border(&model, "C3", 7), "LineStyle"), -4142);
     assert_eq!(excel_error(around(vec![AutoValue::I4(7)])).0, 1004);
-    assert_eq!(excel_error(around(vec![AutoValue::I4(1), AutoValue::I4(9)])).0, 1004);
+    assert_eq!(
+        excel_error(around(vec![AutoValue::I4(1), AutoValue::I4(9)])).0,
+        1004
+    );
     let reopened = reopen_formatting(&host);
     assert_eq!(i4(&reopened, &border(&reopened, "D3", 10), "Weight"), 4);
-    assert_eq!(i4(&reopened, &border(&reopened, "C3", 10), "LineStyle"), -4142);
+    assert_eq!(
+        i4(&reopened, &border(&reopened, "C3", 10), "LineStyle"),
+        -4142
+    );
 }
 
 fn styled_report() -> (Rc<Host>, Rc<WorkbookAutomation>) {
@@ -7764,31 +11154,74 @@ fn dc_oxh8w_33_range_style_applies_a_named_style_and_survives_reopen() {
     let (host, model) = styled_report();
     assert_eq!(style_name(&model, "A1"), "Normal");
     let normal = obj(invoke(&model, &range(&model, "A1"), "Style", vec![]).unwrap());
-    assert!(matches!(invoke(&model, &normal, "BuiltIn", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&model, &normal, "BuiltIn", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     assert_eq!(text(&model, &normal, "NumberFormat"), "General");
     let cells = range(&model, "B2:B3");
-    invoke_kind(&model, &cells, "Style", InvokeKind::Put, vec![AutoValue::text("hyperlink")]).unwrap();
+    invoke_kind(
+        &model,
+        &cells,
+        "Style",
+        InvokeKind::Put,
+        vec![AutoValue::text("hyperlink")],
+    )
+    .unwrap();
     assert_eq!(style_name(&model, "B2:B3"), "Hyperlink");
     assert_eq!(style_name(&model, "A2:B3"), "<mixed>");
     assert_eq!(i4(&model, &font(&model, "B2"), "Underline"), 2);
     // A Style object applies too.
     let link = obj(invoke(&model, &range(&model, "B2"), "Style", vec![]).unwrap());
-    invoke_kind(&model, &range(&model, "D4"), "Style", InvokeKind::Put, vec![AutoValue::Object(link)]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "D4"),
+        "Style",
+        InvokeKind::Put,
+        vec![AutoValue::Object(link)],
+    )
+    .unwrap();
     assert_eq!(style_name(&model, "D4"), "Hyperlink");
     for bad in [AutoValue::text("No such style"), AutoValue::I4(3)] {
-        assert_eq!(excel_error(invoke_kind(&model, &cells, "Style", InvokeKind::Put, vec![bad])).0, 1004);
+        assert_eq!(
+            excel_error(invoke_kind(
+                &model,
+                &cells,
+                "Style",
+                InvokeKind::Put,
+                vec![bad]
+            ))
+            .0,
+            1004
+        );
     }
     // Applying the style replaces direct formatting.
     put_font(&model, &font(&model, "B3"), "Bold", AutoValue::Bool(true)).unwrap();
-    invoke_kind(&model, &range(&model, "B3"), "Style", InvokeKind::Put, vec![AutoValue::text("Normal")]).unwrap();
-    assert!(matches!(invoke(&model, &font(&model, "B3"), "Bold", vec![]).unwrap(), AutoValue::Bool(false)));
+    invoke_kind(
+        &model,
+        &range(&model, "B3"),
+        "Style",
+        InvokeKind::Put,
+        vec![AutoValue::text("Normal")],
+    )
+    .unwrap();
+    assert!(matches!(
+        invoke(&model, &font(&model, "B3"), "Bold", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     let reopened = reopen_formatting(&host);
     assert_eq!(style_name(&reopened, "B2"), "Hyperlink");
     assert_eq!(style_name(&reopened, "D4"), "Hyperlink");
     assert_eq!(style_name(&reopened, "B3"), "Normal");
 }
 
-fn merge_call(model: &WorkbookAutomation, address: &str, member: &str, kind: InvokeKind, args: Vec<AutoValue>) -> Reply {
+fn merge_call(
+    model: &WorkbookAutomation,
+    address: &str,
+    member: &str,
+    kind: InvokeKind,
+    args: Vec<AutoValue>,
+) -> Reply {
     invoke_kind(model, &range(model, address), member, kind, args)
 }
 
@@ -7808,7 +11241,14 @@ fn dc_oxh8w_39_overlapping_merge_expands_to_the_bounding_rectangle() {
     let (host, model, _) = blank_report();
     merge_call(&model, "A1", "Merge", InvokeKind::Method, vec![]).unwrap();
     assert!(matches!(merged(&model, "A1"), AutoValue::Bool(false)));
-    merge_call(&model, "B2", "Value2", InvokeKind::Put, vec![AutoValue::R8(1.)]).unwrap();
+    merge_call(
+        &model,
+        "B2",
+        "Value2",
+        InvokeKind::Put,
+        vec![AutoValue::R8(1.)],
+    )
+    .unwrap();
     merge_call(&model, "B2:C3", "Merge", InvokeKind::Method, vec![]).unwrap();
     merge_call(&model, "C3:D4", "Merge", InvokeKind::Method, vec![]).unwrap();
     for address in ["B2", "C3", "D4"] {
@@ -7825,10 +11265,19 @@ fn dc_oxh8w_39_overlapping_merge_expands_to_the_bounding_rectangle() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_39_merge_cells_rejects_text_with_the_property_error() {
     let (_host, model, _) = blank_report();
-    let result = merge_call(&model, "B2:C3", "MergeCells", InvokeKind::Put, vec![AutoValue::text("x")]);
+    let result = merge_call(
+        &model,
+        "B2:C3",
+        "MergeCells",
+        InvokeKind::Put,
+        vec![AutoValue::text("x")],
+    );
     assert_eq!(
         excel_error(result),
-        (1004, "Unable to set the MergeCells property of the Range class".to_owned())
+        (
+            1004,
+            "Unable to set the MergeCells property of the Range class".to_owned()
+        )
     );
     assert!(matches!(merged(&model, "B2:C3"), AutoValue::Bool(false)));
 }
@@ -7838,7 +11287,14 @@ fn dc_oxh8w_39_merge_cells_rejects_text_with_the_property_error() {
 fn dc_oc78o_merge_keeps_the_upper_left_value_and_survives_reopen() {
     let (host, model, _) = blank_report();
     for (address, value) in [("B2", 1.), ("C2", 2.), ("B3", 3.), ("C3", 4.)] {
-        merge_call(&model, address, "Value2", InvokeKind::Put, vec![AutoValue::R8(value)]).unwrap();
+        merge_call(
+            &model,
+            address,
+            "Value2",
+            InvokeKind::Put,
+            vec![AutoValue::R8(value)],
+        )
+        .unwrap();
     }
     assert!(matches!(merged(&model, "B2"), AutoValue::Bool(false)));
     merge_call(&model, "B2:C3", "Merge", InvokeKind::Method, vec![]).unwrap();
@@ -7850,7 +11306,10 @@ fn dc_oc78o_merge_keeps_the_upper_left_value_and_survives_reopen() {
     assert_eq!(merge_area_address(&model, "A1"), "$A$1");
     assert!(matches!(cell_text(&model, "B2"), AutoValue::R8(1.)));
     for covered in ["C2", "B3", "C3"] {
-        assert!(matches!(cell_text(&model, covered), AutoValue::Empty), "{covered}");
+        assert!(
+            matches!(cell_text(&model, covered), AutoValue::Empty),
+            "{covered}"
+        );
     }
     let reopened = reopen_formatting(&host);
     assert!(matches!(merged(&reopened, "C2"), AutoValue::Bool(true)));
@@ -7863,12 +11322,26 @@ fn dc_oc78o_merge_keeps_the_upper_left_value_and_survives_reopen() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oc78o_merge_across_merges_each_row_and_unmerge_removes_it() {
     let (host, model, _) = blank_report();
-    merge_call(&model, "B5:D6", "Merge", InvokeKind::Method, vec![AutoValue::Bool(true)]).unwrap();
+    merge_call(
+        &model,
+        "B5:D6",
+        "Merge",
+        InvokeKind::Method,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     assert_eq!(merge_area_address(&model, "D6"), "$B$6:$D$6");
     assert_eq!(merge_area_address(&model, "C5"), "$B$5:$D$5");
     assert!(matches!(merged(&model, "B5:D6"), AutoValue::Bool(true)));
     // MergeCells:=False unmerges whatever meets the range.
-    merge_call(&model, "C5", "MergeCells", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    merge_call(
+        &model,
+        "C5",
+        "MergeCells",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
     assert!(matches!(merged(&model, "B5:D5"), AutoValue::Bool(false)));
     assert!(matches!(merged(&model, "B6"), AutoValue::Bool(true)));
     let reopened = reopen_formatting(&host);
@@ -7892,16 +11365,69 @@ fn dc_oc78o_merge_arguments_and_array_overlap_are_error_1004() {
         )
         .unwrap(),
     );
-    for args in [vec![AutoValue::text("x")], vec![AutoValue::Bool(true), AutoValue::Bool(true)]] {
-        assert_eq!(excel_error(merge_call(&model, "B2:C3", "Merge", InvokeKind::Method, args)).0, 1004);
+    for args in [
+        vec![AutoValue::text("x")],
+        vec![AutoValue::Bool(true), AutoValue::Bool(true)],
+    ] {
+        assert_eq!(
+            excel_error(merge_call(
+                &model,
+                "B2:C3",
+                "Merge",
+                InvokeKind::Method,
+                args
+            ))
+            .0,
+            1004
+        );
     }
-    assert_eq!(excel_error(merge_call(&model, "B2:C3", "MergeCells", InvokeKind::Put, vec![AutoValue::text("x")])).0, 1004);
-    assert_eq!(excel_error(merge_call(&model, "B2:C3", "UnMerge", InvokeKind::Method, vec![AutoValue::Bool(true)])).0, 1004);
-    assert_eq!(excel_error(merge_call(&model, "B2:C3", "MergeCells", InvokeKind::Get, vec![AutoValue::Bool(true)])).0, 1004);
+    assert_eq!(
+        excel_error(merge_call(
+            &model,
+            "B2:C3",
+            "MergeCells",
+            InvokeKind::Put,
+            vec![AutoValue::text("x")]
+        ))
+        .0,
+        1004
+    );
+    assert_eq!(
+        excel_error(merge_call(
+            &model,
+            "B2:C3",
+            "UnMerge",
+            InvokeKind::Method,
+            vec![AutoValue::Bool(true)]
+        ))
+        .0,
+        1004
+    );
+    assert_eq!(
+        excel_error(merge_call(
+            &model,
+            "B2:C3",
+            "MergeCells",
+            InvokeKind::Get,
+            vec![AutoValue::Bool(true)]
+        ))
+        .0,
+        1004
+    );
     // A merge across part of an array formula is refused.
     let sheet = host.session.borrow().host().sheets()[0].id();
     enter(&host, CellKey::new(sheet, 2, 5).unwrap(), "=SEQUENCE(2)");
-    assert_eq!(excel_error(merge_call(&model, "E2:F3", "Merge", InvokeKind::Method, vec![])).0, 1004);
+    assert_eq!(
+        excel_error(merge_call(
+            &model,
+            "E2:F3",
+            "Merge",
+            InvokeKind::Method,
+            vec![]
+        ))
+        .0,
+        1004
+    );
     assert!(matches!(merged(&model, "E2:F3"), AutoValue::Bool(false)));
 }
 
@@ -7940,7 +11466,10 @@ fn dc_oc78o_authored_merges_move_with_inserted_rows_and_undo_restores_them() {
 fn dc_oxh8w_23__chart_sheets_are_charts_in_sheets_and_charts_collections() {
     let session = HostSession::open(
         Arc::new(MemorySource::new(
-            include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx").to_vec(),
+            include_bytes!(
+                "../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx"
+            )
+            .to_vec(),
         )),
         &OpenPolicy::default(),
         HostOptions::default(),
@@ -7950,9 +11479,17 @@ fn dc_oxh8w_23__chart_sheets_are_charts_in_sheets_and_charts_collections() {
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let collection = |name: &str| obj(invoke(&model, &book, name, vec![]).unwrap());
     let count = |c: &ObjectRef| int(invoke(&model, c, "Count", vec![]).unwrap());
-    let (worksheets, charts, sheets) = (collection("Worksheets"), collection("Charts"), collection("Sheets"));
-    assert_eq!((count(&worksheets), count(&charts), count(&sheets)), (2, 1, 4));
-    let item = |c: &ObjectRef, key: AutoValue| invoke_kind(&model, c, "Item", InvokeKind::Get, vec![key]);
+    let (worksheets, charts, sheets) = (
+        collection("Worksheets"),
+        collection("Charts"),
+        collection("Sheets"),
+    );
+    assert_eq!(
+        (count(&worksheets), count(&charts), count(&sheets)),
+        (2, 1, 4)
+    );
+    let item =
+        |c: &ObjectRef, key: AutoValue| invoke_kind(&model, c, "Item", InvokeKind::Get, vec![key]);
     // The chart, by place and name, through Charts and Sheets.
     for (c, key) in [
         (&charts, AutoValue::I4(1)),
@@ -7968,7 +11505,10 @@ fn dc_oxh8w_23__chart_sheets_are_charts_in_sheets_and_charts_collections() {
     // Worksheets counts worksheets only: Worksheets(2) is After, Worksheets("Chart1") is out of range.
     let after = obj(item(&worksheets, AutoValue::I4(2)).unwrap());
     let name = invoke(&model, &after, "Name", vec![]).unwrap();
-    assert!(matches!(&name, AutoValue::Text(t) if t.to_string_lossy() == "After"), "{name:?}");
+    assert!(
+        matches!(&name, AutoValue::Text(t) if t.to_string_lossy() == "After"),
+        "{name:?}"
+    );
     for (c, key) in [
         (&worksheets, AutoValue::text("Chart1")),
         (&worksheets, AutoValue::I4(3)),
@@ -7976,10 +11516,16 @@ fn dc_oxh8w_23__chart_sheets_are_charts_in_sheets_and_charts_collections() {
         (&charts, AutoValue::text("Data")),
     ] {
         let bad = item(c, key.clone());
-        assert!(matches!(bad, Err(AutoError::Status(s)) if s == 0x8002_000Bu32 as i32), "{key:?}: {bad:?}");
+        assert!(
+            matches!(bad, Err(AutoError::Status(s)) if s == 0x8002_000Bu32 as i32),
+            "{key:?}: {bad:?}"
+        );
     }
     let dialog = item(&sheets, AutoValue::I4(3));
-    assert!(matches!(dialog, Err(AutoError::NotModelled { .. })), "{dialog:?}");
+    assert!(
+        matches!(dialog, Err(AutoError::NotModelled { .. })),
+        "{dialog:?}"
+    );
     let bad = invoke_kind(&model, &charts, "Item", InvokeKind::Get, vec![]);
     assert!(bad.is_err());
 }
@@ -8003,26 +11549,79 @@ fn dc_oxh8w_23__charts_add_makes_chart_sheets_in_sheets_not_worksheets() {
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let collection = |name: &str| obj(invoke(&model, &book, name, vec![]).unwrap());
     let count = |c: &ObjectRef| int(invoke(&model, c, "Count", vec![]).unwrap());
-    let (worksheets, charts, sheets) = (collection("Worksheets"), collection("Charts"), collection("Sheets"));
-    assert_eq!((count(&worksheets), count(&charts), count(&sheets)), (1, 0, 1));
+    let (worksheets, charts, sheets) = (
+        collection("Worksheets"),
+        collection("Charts"),
+        collection("Sheets"),
+    );
+    assert_eq!(
+        (count(&worksheets), count(&charts), count(&sheets)),
+        (1, 0, 1)
+    );
     let chart = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method, vec![]).unwrap());
-    assert_eq!((count(&worksheets), count(&charts), count(&sheets)), (1, 1, 2));
+    assert_eq!(
+        (count(&worksheets), count(&charts), count(&sheets)),
+        (1, 1, 2)
+    );
     // Before the active sheet, so the chart sheet is first; it is named Chart1 and plots a clustered column chart.
-    let first = obj(invoke_kind(&model, &sheets, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap());
-    assert_eq!(text_of(invoke(&model, &first, "Name", vec![]).unwrap()), "Chart1");
-    assert!(matches!(invoke(&model, &chart, "ChartType", vec![]), Ok(AutoValue::I4(51))));
-    assert_eq!(text_of(invoke(&model, &chart, "Name", vec![]).unwrap()), "Chart1");
+    let first = obj(invoke_kind(
+        &model,
+        &sheets,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    assert_eq!(
+        text_of(invoke(&model, &first, "Name", vec![]).unwrap()),
+        "Chart1"
+    );
+    assert!(matches!(
+        invoke(&model, &chart, "ChartType", vec![]),
+        Ok(AutoValue::I4(51))
+    ));
+    assert_eq!(
+        text_of(invoke(&model, &chart, "Name", vec![]).unwrap()),
+        "Chart1"
+    );
     // The new sheet is the active one, and it is a Chart.
     let active = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
-    assert_eq!(text_of(invoke(&model, &active, "Name", vec![]).unwrap()), "Chart1");
-    assert!(matches!(invoke(&model, &active, "ChartType", vec![]), Ok(AutoValue::I4(51))));
+    assert_eq!(
+        text_of(invoke(&model, &active, "Name", vec![]).unwrap()),
+        "Chart1"
+    );
+    assert!(matches!(
+        invoke(&model, &active, "ChartType", vec![]),
+        Ok(AutoValue::I4(51))
+    ));
     // Sheets.Add with xlChart (-4109) makes another; Count 2 makes two; the names count up.
-    let more = invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Missing, AutoValue::I4(2), AutoValue::I4(-4109)]);
+    let more = invoke_kind(
+        &model,
+        &sheets,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::I4(2),
+            AutoValue::I4(-4109),
+        ],
+    );
     assert!(matches!(more, Ok(AutoValue::Object(_))), "{more:?}");
-    assert_eq!((count(&worksheets), count(&charts), count(&sheets)), (1, 3, 4));
+    assert_eq!(
+        (count(&worksheets), count(&charts), count(&sheets)),
+        (1, 3, 4)
+    );
     let names: Vec<String> = (1..=4)
         .map(|i| {
-            let s = obj(invoke_kind(&model, &sheets, "Item", InvokeKind::Get, vec![AutoValue::I4(i)]).unwrap());
+            let s = obj(invoke_kind(
+                &model,
+                &sheets,
+                "Item",
+                InvokeKind::Get,
+                vec![AutoValue::I4(i)],
+            )
+            .unwrap());
             text_of(invoke(&model, &s, "Name", vec![]).unwrap())
         })
         .collect();
@@ -8031,10 +11630,16 @@ fn dc_oxh8w_23__charts_add_makes_chart_sheets_in_sheets_not_worksheets() {
     for args in [
         vec![AutoValue::Missing, AutoValue::Missing, AutoValue::I4(0)],
         vec![AutoValue::Missing, AutoValue::Missing, AutoValue::I4(256)],
-        vec![AutoValue::Object(first.clone()), AutoValue::Object(first.clone())],
+        vec![
+            AutoValue::Object(first.clone()),
+            AutoValue::Object(first.clone()),
+        ],
     ] {
         let bad = invoke_kind(&model, &charts, "Add", InvokeKind::Method, args.clone());
-        assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{args:?}: {bad:?}");
+        assert!(
+            matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+            "{args:?}: {bad:?}"
+        );
     }
     assert_eq!(count(&charts), 3);
 }
@@ -8045,40 +11650,127 @@ fn dc_oxh8w_23__charts_add_makes_chart_sheets_in_sheets_not_worksheets() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_23__a_new_chart_sheet_round_trips_through_save_and_open() {
     let (host, model, _sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"], &["South", "30"], &["East", "50"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["Region", "Q1"],
+            &["North", "10"],
+            &["South", "30"],
+            &["East", "50"],
+        ],
+    );
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let charts = obj(invoke(&model, &book, "Charts", vec![]).unwrap());
-    let chart = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Missing, AutoValue::I4(1)]).unwrap());
+    let chart = obj(invoke_kind(
+        &model,
+        &charts,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Missing, AutoValue::I4(1)],
+    )
+    .unwrap());
     set_source(&model, &chart, "Sheet1!A1:B4");
-    invoke_kind(&model, &chart, "ChartType", InvokeKind::Put, vec![AutoValue::I4(57)]).unwrap();
+    invoke_kind(
+        &model,
+        &chart,
+        "ChartType",
+        InvokeKind::Put,
+        vec![AutoValue::I4(57)],
+    )
+    .unwrap();
     // The saved package.
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
-    let document = calc_doc::open(Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default()).expect("the saved package opens");
-    let names: Vec<String> = document.package().parts().iter().map(|p| p.name().to_owned()).collect();
-    assert!(names.iter().any(|n| n.starts_with("xl/chartsheets/") && n.ends_with(".xml")), "{names:?}");
-    let sheet_part = names.iter().find(|n| n.starts_with("xl/chartsheets/") && n.ends_with(".xml")).unwrap();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .unwrap();
+    let document = calc_doc::open(
+        Arc::new(MemorySource::new(bytes.clone())),
+        &OpenPolicy::default(),
+    )
+    .expect("the saved package opens");
+    let names: Vec<String> = document
+        .package()
+        .parts()
+        .iter()
+        .map(|p| p.name().to_owned())
+        .collect();
+    assert!(
+        names
+            .iter()
+            .any(|n| n.starts_with("xl/chartsheets/") && n.ends_with(".xml")),
+        "{names:?}"
+    );
+    let sheet_part = names
+        .iter()
+        .find(|n| n.starts_with("xl/chartsheets/") && n.ends_with(".xml"))
+        .unwrap();
     let xml = String::from_utf8(document.package().read_part(sheet_part).unwrap()).unwrap();
-    assert!(xml.contains("<chartsheet") && xml.contains("<drawing"), "{xml}");
-    let drawing = names.iter().find(|n| n.starts_with("xl/drawings/") && n.ends_with(".xml")).expect("a drawing");
+    assert!(
+        xml.contains("<chartsheet") && xml.contains("<drawing"),
+        "{xml}"
+    );
+    let drawing = names
+        .iter()
+        .find(|n| n.starts_with("xl/drawings/") && n.ends_with(".xml"))
+        .expect("a drawing");
     let xml = String::from_utf8(document.package().read_part(drawing).unwrap()).unwrap();
     assert!(xml.contains("absoluteAnchor"), "{xml}");
     assert_eq!(
-        document.package().part(sheet_part).and_then(|p| p.content_type()),
+        document
+            .package()
+            .part(sheet_part)
+            .and_then(|p| p.content_type()),
         Some("application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml")
     );
-    let workbook = String::from_utf8(document.package().read_part("xl/_rels/workbook.xml.rels").unwrap()).unwrap();
+    let workbook = String::from_utf8(
+        document
+            .package()
+            .read_part("xl/_rels/workbook.xml.rels")
+            .unwrap(),
+    )
+    .unwrap();
     assert!(workbook.contains("relationships/chartsheet"), "{workbook}");
     // Reopened: Sheets(1) is a Chart named Chart1 with the type and a series over the data.
-    let reopened = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let reopened = HostSession::open(
+        Arc::new(MemorySource::new(bytes)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
     let (_host2, model2) = setup_session(reopened);
     let book2 = obj(invoke(&model2, &model2.application(), "ActiveWorkbook", vec![]).unwrap());
     let collection = |name: &str| obj(invoke(&model2, &book2, name, vec![]).unwrap());
     let count = |c: &ObjectRef| int(invoke(&model2, c, "Count", vec![]).unwrap());
-    assert_eq!((count(&collection("Worksheets")), count(&collection("Charts")), count(&collection("Sheets"))), (1, 1, 2));
-    let again = obj(invoke_kind(&model2, &collection("Charts"), "Item", InvokeKind::Get, vec![AutoValue::text("Chart1")]).unwrap());
-    assert!(matches!(invoke(&model2, &again, "ChartType", vec![]), Ok(AutoValue::I4(57))));
-    let series = obj(invoke_kind(&model2, &again, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
+    assert_eq!(
+        (
+            count(&collection("Worksheets")),
+            count(&collection("Charts")),
+            count(&collection("Sheets"))
+        ),
+        (1, 1, 2)
+    );
+    let again = obj(invoke_kind(
+        &model2,
+        &collection("Charts"),
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Chart1")],
+    )
+    .unwrap());
+    assert!(matches!(
+        invoke(&model2, &again, "ChartType", vec![]),
+        Ok(AutoValue::I4(57))
+    ));
+    let series = obj(invoke_kind(
+        &model2,
+        &again,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap());
     assert_eq!(count(&series), 1);
 }
 
@@ -8088,32 +11780,92 @@ fn dc_oxh8w_23__a_new_chart_sheet_round_trips_through_save_and_open() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_23__chart_location_moves_a_chart_between_sheet_and_object() {
     let (host, model, _sheet) = blank_report();
-    fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"], &["South", "30"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[&["Region", "Q1"], &["North", "10"], &["South", "30"]],
+    );
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let collection = |name: &str| obj(invoke(&model, &book, name, vec![]).unwrap());
     let count = |c: &ObjectRef| int(invoke(&model, c, "Count", vec![]).unwrap());
     let charts = collection("Charts");
     let chart = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method, vec![]).unwrap());
     set_source(&model, &chart, "Sheet1!A1:B3");
-    invoke_kind(&model, &chart, "ChartType", InvokeKind::Put, vec![AutoValue::I4(57)]).unwrap();
+    invoke_kind(
+        &model,
+        &chart,
+        "ChartType",
+        InvokeKind::Put,
+        vec![AutoValue::I4(57)],
+    )
+    .unwrap();
     // As object on Sheet1: the chart sheet is gone, the worksheet has one chart object.
-    let moved = obj(invoke_kind(&model, &chart, "Location", InvokeKind::Method, vec![AutoValue::I4(2), AutoValue::text("Sheet1")]).unwrap());
-    assert!(matches!(invoke(&model, &moved, "ChartType", vec![]), Ok(AutoValue::I4(57))));
+    let moved = obj(invoke_kind(
+        &model,
+        &chart,
+        "Location",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2), AutoValue::text("Sheet1")],
+    )
+    .unwrap());
+    assert!(matches!(
+        invoke(&model, &moved, "ChartType", vec![]),
+        Ok(AutoValue::I4(57))
+    ));
     assert_eq!((count(&charts), count(&collection("Sheets"))), (0, 1));
-    let sheet1 = obj(invoke_kind(&model, &collection("Worksheets"), "Item", InvokeKind::Get, vec![AutoValue::text("Sheet1")]).unwrap());
-    let objects = obj(invoke_kind(&model, &sheet1, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let sheet1 = obj(invoke_kind(
+        &model,
+        &collection("Worksheets"),
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Sheet1")],
+    )
+    .unwrap());
+    let objects =
+        obj(invoke_kind(&model, &sheet1, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     assert_eq!(count(&objects), 1);
     // As a new sheet named Sales: a chart sheet again, with that name.
-    let back = obj(invoke_kind(&model, &moved, "Location", InvokeKind::Method, vec![AutoValue::I4(1), AutoValue::text("Sales")]).unwrap());
-    assert!(matches!(invoke(&model, &back, "ChartType", vec![]), Ok(AutoValue::I4(57))));
+    let back = obj(invoke_kind(
+        &model,
+        &moved,
+        "Location",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::text("Sales")],
+    )
+    .unwrap());
+    assert!(matches!(
+        invoke(&model, &back, "ChartType", vec![]),
+        Ok(AutoValue::I4(57))
+    ));
     assert_eq!(count(&objects), 0);
-    assert_eq!(text_of(invoke(&model, &back, "Name", vec![]).unwrap()), "Sales");
+    assert_eq!(
+        text_of(invoke(&model, &back, "Name", vec![]).unwrap()),
+        "Sales"
+    );
     assert_eq!((count(&charts), count(&collection("Sheets"))), (1, 2));
     // Errors: a Where that is neither is 1004; as object onto a sheet that does not exist is 1004.
-    let bad = invoke_kind(&model, &back, "Location", InvokeKind::Method, vec![AutoValue::I4(3), AutoValue::text("Sheet1")]);
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
-    let bad = invoke_kind(&model, &back, "Location", InvokeKind::Method, vec![AutoValue::I4(2), AutoValue::text("Nowhere")]);
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
+    let bad = invoke_kind(
+        &model,
+        &back,
+        "Location",
+        InvokeKind::Method,
+        vec![AutoValue::I4(3), AutoValue::text("Sheet1")],
+    );
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
+    let bad = invoke_kind(
+        &model,
+        &back,
+        "Location",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2), AutoValue::text("Nowhere")],
+    );
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
 }
 
 /// dc-oxh8w.48: a chart a file holds moves between sheets and the save keeps it. The file (made by
@@ -8127,7 +11879,10 @@ fn dc_oxh8w_48__file_held_charts_move_between_sheets_and_save() {
     let (host, model) = setup_session(
         HostSession::open(
             Arc::new(MemorySource::new(
-                include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx").to_vec(),
+                include_bytes!(
+                    "../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx"
+                )
+                .to_vec(),
             )),
             &OpenPolicy::default(),
             HostOptions::default(),
@@ -8138,56 +11893,181 @@ fn dc_oxh8w_48__file_held_charts_move_between_sheets_and_save() {
     let collection = |name: &str| obj(invoke(&model, &book, name, vec![]).unwrap());
     let count = |c: &ObjectRef| int(invoke(&model, c, "Count", vec![]).unwrap());
     let charts = collection("Charts");
-    let chart = obj(invoke_kind(&model, &charts, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap());
+    let chart = obj(invoke_kind(
+        &model,
+        &charts,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     // Export draws the frame of the chart sheet's chart.
-    fn stub(_: &ChartView, width: u32, height: u32, format: chart::ExportFormat) -> Result<Vec<u8>, String> {
+    fn stub(
+        _: &ChartView,
+        width: u32,
+        height: u32,
+        format: chart::ExportFormat,
+    ) -> Result<Vec<u8>, String> {
         Ok(format!("{format:?} {width}x{height}").into_bytes())
     }
     chart::set_chart_exporter(stub);
-    let exported = invoke_kind(&model, &chart, "Export", InvokeKind::Method, vec![AutoValue::text("sheet.png")]);
-    assert!(matches!(exported, Ok(AutoValue::Bool(true))), "{exported:?}");
-    let written: Vec<(String, String)> =
-        host.files.borrow().iter().map(|(p, b)| (p.clone(), String::from_utf8(b.clone()).unwrap())).collect();
-    assert_eq!(written, [("sheet.png".to_owned(), "Png 976x630".to_owned())]);
+    let exported = invoke_kind(
+        &model,
+        &chart,
+        "Export",
+        InvokeKind::Method,
+        vec![AutoValue::text("sheet.png")],
+    );
+    assert!(
+        matches!(exported, Ok(AutoValue::Bool(true))),
+        "{exported:?}"
+    );
+    let written: Vec<(String, String)> = host
+        .files
+        .borrow()
+        .iter()
+        .map(|(p, b)| (p.clone(), String::from_utf8(b.clone()).unwrap()))
+        .collect();
+    assert_eq!(
+        written,
+        [("sheet.png".to_owned(), "Png 976x630".to_owned())]
+    );
     // Location as object on Data: the chart sheet goes, Data holds two chart objects.
-    let moved = obj(invoke_kind(&model, &chart, "Location", InvokeKind::Method, vec![AutoValue::I4(2), AutoValue::text("Data")]).unwrap());
-    assert!(matches!(invoke(&model, &moved, "ChartType", vec![]), Ok(AutoValue::I4(51))));
+    let moved = obj(invoke_kind(
+        &model,
+        &chart,
+        "Location",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2), AutoValue::text("Data")],
+    )
+    .unwrap());
+    assert!(matches!(
+        invoke(&model, &moved, "ChartType", vec![]),
+        Ok(AutoValue::I4(51))
+    ));
     assert_eq!((count(&charts), count(&collection("Sheets"))), (0, 2));
-    let data = obj(invoke_kind(&model, &collection("Worksheets"), "Item", InvokeKind::Get, vec![AutoValue::text("Data")]).unwrap());
-    let objects = obj(invoke_kind(&model, &data, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let data = obj(invoke_kind(
+        &model,
+        &collection("Worksheets"),
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Data")],
+    )
+    .unwrap());
+    let objects =
+        obj(invoke_kind(&model, &data, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     assert_eq!(count(&objects), 2);
     // The chart object the file held goes to a new chart sheet named Sales; Data keeps the other.
-    let first = obj(invoke_kind(&model, &objects, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let first = obj(invoke_kind(
+        &model,
+        &objects,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let bar = obj(invoke(&model, &first, "Chart", vec![]).unwrap());
-    assert!(matches!(invoke(&model, &bar, "ChartType", vec![]), Ok(AutoValue::I4(57))));
-    let sales = obj(invoke_kind(&model, &bar, "Location", InvokeKind::Method, vec![AutoValue::I4(1), AutoValue::text("Sales")]).unwrap());
-    assert_eq!(text_of(invoke(&model, &sales, "Name", vec![]).unwrap()), "Sales");
+    assert!(matches!(
+        invoke(&model, &bar, "ChartType", vec![]),
+        Ok(AutoValue::I4(57))
+    ));
+    let sales = obj(invoke_kind(
+        &model,
+        &bar,
+        "Location",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::text("Sales")],
+    )
+    .unwrap());
+    assert_eq!(
+        text_of(invoke(&model, &sales, "Name", vec![]).unwrap()),
+        "Sales"
+    );
     assert_eq!((count(&charts), count(&objects)), (1, 1));
     // The save keeps both, over the file's own chart parts.
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).expect("the save is not refused");
-    let document = calc_doc::open(Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default()).expect("the saved package opens");
-    let names: Vec<String> = document.package().parts().iter().map(|p| p.name().to_owned()).collect();
-    let chart_parts: Vec<&String> = names.iter().filter(|n| n.starts_with("xl/charts/chart")).collect();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .expect("the save is not refused");
+    let document = calc_doc::open(
+        Arc::new(MemorySource::new(bytes.clone())),
+        &OpenPolicy::default(),
+    )
+    .expect("the saved package opens");
+    let names: Vec<String> = document
+        .package()
+        .parts()
+        .iter()
+        .map(|p| p.name().to_owned())
+        .collect();
+    let chart_parts: Vec<&String> = names
+        .iter()
+        .filter(|n| n.starts_with("xl/charts/chart"))
+        .collect();
     assert_eq!(chart_parts.len(), 2, "{names:?}");
     // The removed chart sheet's part and the drawing only it used are gone; Data's drawing holds one frame.
-    assert!(!names.iter().any(|n| n == "xl/chartsheets/sheet1.xml" || n == "xl/drawings/drawing1.xml"), "{names:?}");
-    let drawing = String::from_utf8(document.package().read_part("xl/drawings/drawing2.xml").unwrap()).unwrap();
+    assert!(
+        !names
+            .iter()
+            .any(|n| n == "xl/chartsheets/sheet1.xml" || n == "xl/drawings/drawing1.xml"),
+        "{names:?}"
+    );
+    let drawing = String::from_utf8(
+        document
+            .package()
+            .read_part("xl/drawings/drawing2.xml")
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(drawing.matches("<xdr:graphicFrame").count(), 1, "{drawing}");
-    let reopened = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let reopened = HostSession::open(
+        Arc::new(MemorySource::new(bytes)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
     let (_h2, model2) = setup_session(reopened);
     let book2 = obj(invoke(&model2, &model2.application(), "ActiveWorkbook", vec![]).unwrap());
     let collection2 = |name: &str| obj(invoke(&model2, &book2, name, vec![]).unwrap());
     let charts2 = collection2("Charts");
     assert_eq!(int(invoke(&model2, &charts2, "Count", vec![]).unwrap()), 1);
-    let sales2 = obj(invoke_kind(&model2, &charts2, "Item", InvokeKind::Get, vec![AutoValue::text("Sales")]).unwrap());
-    assert!(matches!(invoke(&model2, &sales2, "ChartType", vec![]), Ok(AutoValue::I4(57))));
-    let data2 = obj(invoke_kind(&model2, &collection2("Worksheets"), "Item", InvokeKind::Get, vec![AutoValue::text("Data")]).unwrap());
-    let objects2 = obj(invoke_kind(&model2, &data2, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let sales2 = obj(invoke_kind(
+        &model2,
+        &charts2,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Sales")],
+    )
+    .unwrap());
+    assert!(matches!(
+        invoke(&model2, &sales2, "ChartType", vec![]),
+        Ok(AutoValue::I4(57))
+    ));
+    let data2 = obj(invoke_kind(
+        &model2,
+        &collection2("Worksheets"),
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Data")],
+    )
+    .unwrap());
+    let objects2 =
+        obj(invoke_kind(&model2, &data2, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     assert_eq!(int(invoke(&model2, &objects2, "Count", vec![]).unwrap()), 1);
-    let only = obj(invoke_kind(&model2, &objects2, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let only = obj(invoke_kind(
+        &model2,
+        &objects2,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let column = obj(invoke(&model2, &only, "Chart", vec![]).unwrap());
-    assert!(matches!(invoke(&model2, &column, "ChartType", vec![]), Ok(AutoValue::I4(51))));
+    assert!(matches!(
+        invoke(&model2, &column, "ChartType", vec![]),
+        Ok(AutoValue::I4(51))
+    ));
 }
 
 /// dc-oxh8w.59 (ww22/ww24, Excel 16.0.20625): a chart frame the file holds takes `ChartObject.Name` (XML metacharacters
@@ -8197,32 +12077,102 @@ fn dc_oxh8w_48__file_held_charts_move_between_sheets_and_save() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_59__file_held_chart_frames_take_a_name_and_a_place_and_save_them() {
     let open = |bytes: Vec<u8>| {
-        setup_session(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+        setup_session(
+            HostSession::open(
+                Arc::new(MemorySource::new(bytes)),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap(),
+        )
     };
-    let fixture = include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx").to_vec();
+    let fixture = include_bytes!(
+        "../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx"
+    )
+    .to_vec();
     let (host, model) = open(fixture);
     let frame_of = |model: &WorkbookAutomation| {
         let sheet = obj(invoke(model, &model.application(), "ActiveSheet", vec![]).unwrap());
-        obj(invoke_kind(model, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap())
+        obj(invoke_kind(
+            model,
+            &sheet,
+            "ChartObjects",
+            InvokeKind::Method,
+            vec![AutoValue::I4(1)],
+        )
+        .unwrap())
     };
     let frame = frame_of(&model);
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
-    invoke_kind(&model, &frame, "Name", InvokeKind::Put, vec![AutoValue::text("New & <First>")]).unwrap();
-    invoke_kind(&model, &frame, "Left", InvokeKind::Put, vec![AutoValue::R8(50.7)]).unwrap();
-    invoke_kind(&model, &frame, "Top", InvokeKind::Put, vec![AutoValue::R8(33.3)]).unwrap();
-    let real = |model: &WorkbookAutomation, frame: &ObjectRef, member: &str| match invoke(model, frame, member, vec![]).unwrap() {
+    invoke_kind(
+        &model,
+        &frame,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("New & <First>")],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &frame,
+        "Left",
+        InvokeKind::Put,
+        vec![AutoValue::R8(50.7)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &frame,
+        "Top",
+        InvokeKind::Put,
+        vec![AutoValue::R8(33.3)],
+    )
+    .unwrap();
+    let real = |model: &WorkbookAutomation, frame: &ObjectRef, member: &str| match invoke(
+        model,
+        frame,
+        member,
+        vec![],
+    )
+    .unwrap()
+    {
         AutoValue::R8(v) => v,
         other => panic!("{member}: {other:?}"),
     };
-    assert_eq!(text_of(invoke(&model, &frame, "Name", vec![]).unwrap()), "New & <First>");
-    assert_eq!(real(&model, &frame, "Left").to_bits(), f64::from(50.7_f32).to_bits());
-    assert_eq!(real(&model, &frame, "Top").to_bits(), f64::from(33.3_f32).to_bits());
+    assert_eq!(
+        text_of(invoke(&model, &frame, "Name", vec![]).unwrap()),
+        "New & <First>"
+    );
+    assert_eq!(
+        real(&model, &frame, "Left").to_bits(),
+        f64::from(50.7_f32).to_bits()
+    );
+    assert_eq!(
+        real(&model, &frame, "Top").to_bits(),
+        f64::from(33.3_f32).to_bits()
+    );
     // Excel raises error 7 for an embedded chart's Chart.Name whether the file holds it or not (ww22 VBA).
-    let r = invoke_kind(&model, &chart, "Name", InvokeKind::Put, vec![AutoValue::text("Sales")]);
-    assert!(matches!(&r, Err(AutoError::Excel { number: 7, .. })), "{r:?}");
+    let r = invoke_kind(
+        &model,
+        &chart,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("Sales")],
+    );
+    assert!(
+        matches!(&r, Err(AutoError::Excel { number: 7, .. })),
+        "{r:?}"
+    );
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).expect("the save is not refused");
-    let document = calc_doc::open(Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default()).unwrap();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .expect("the save is not refused");
+    let document = calc_doc::open(
+        Arc::new(MemorySource::new(bytes.clone())),
+        &OpenPolicy::default(),
+    )
+    .unwrap();
     let drawings: String = document
         .package()
         .parts()
@@ -8231,14 +12181,23 @@ fn dc_oxh8w_59__file_held_chart_frames_take_a_name_and_a_place_and_save_them() {
         .filter(|n| n.starts_with("xl/drawings/drawing"))
         .map(|n| String::from_utf8(document.package().read_part(&n).unwrap()).unwrap())
         .collect();
-    assert!(drawings.contains("name=\"New &amp; &lt;First"), "{drawings}");
+    assert!(
+        drawings.contains("name=\"New &amp; &lt;First"),
+        "{drawings}"
+    );
     let (_host2, model2) = open(bytes);
     let frame2 = frame_of(&model2);
-    assert_eq!(text_of(invoke(&model2, &frame2, "Name", vec![]).unwrap()), "New & <First>");
+    assert_eq!(
+        text_of(invoke(&model2, &frame2, "Name", vec![]).unwrap()),
+        "New & <First>"
+    );
     // The stored anchor is in EMU: 50.7 pt reads back as the nearest EMU, within one EMU of the single.
     for (member, want) in [("Left", 50.7_f64), ("Top", 33.3)] {
         let got = real(&model2, &frame2, member);
-        assert!((got - want).abs() < 1.0 / 12700.0 + 1e-4, "{member} reopened as {got}");
+        assert!(
+            (got - want).abs() < 1.0 / 12700.0 + 1e-4,
+            "{member} reopened as {got}"
+        );
     }
 }
 
@@ -8250,7 +12209,10 @@ fn dc_3qsm0__moved_charts_save_their_edits_and_leave_no_dangling_rels() {
     let (host, model) = setup_session(
         HostSession::open(
             Arc::new(MemorySource::new(
-                include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx").to_vec(),
+                include_bytes!(
+                    "../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx"
+                )
+                .to_vec(),
             )),
             &OpenPolicy::default(),
             HostOptions::default(),
@@ -8260,35 +12222,135 @@ fn dc_3qsm0__moved_charts_save_their_edits_and_leave_no_dangling_rels() {
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let collection = |name: &str| obj(invoke(&model, &book, name, vec![]).unwrap());
     let charts = collection("Charts");
-    let chart = obj(invoke_kind(&model, &charts, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap());
-    let moved = obj(invoke_kind(&model, &chart, "Location", InvokeKind::Method, vec![AutoValue::I4(2), AutoValue::text("Data")]).unwrap());
-    invoke_kind(&model, &moved, "HasTitle", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    let chart = obj(invoke_kind(
+        &model,
+        &charts,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    let moved = obj(invoke_kind(
+        &model,
+        &chart,
+        "Location",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2), AutoValue::text("Data")],
+    )
+    .unwrap());
+    invoke_kind(
+        &model,
+        &moved,
+        "HasTitle",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     let title = obj(invoke(&model, &moved, "ChartTitle", vec![]).unwrap());
-    invoke_kind(&model, &title, "Text", InvokeKind::Put, vec![AutoValue::text("Moved title")]).unwrap();
-    let data = obj(invoke_kind(&model, &collection("Worksheets"), "Item", InvokeKind::Get, vec![AutoValue::text("Data")]).unwrap());
-    let objects = obj(invoke_kind(&model, &data, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let first = obj(invoke_kind(&model, &objects, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    invoke_kind(
+        &model,
+        &title,
+        "Text",
+        InvokeKind::Put,
+        vec![AutoValue::text("Moved title")],
+    )
+    .unwrap();
+    let data = obj(invoke_kind(
+        &model,
+        &collection("Worksheets"),
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Data")],
+    )
+    .unwrap());
+    let objects =
+        obj(invoke_kind(&model, &data, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let first = obj(invoke_kind(
+        &model,
+        &objects,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let bar = obj(invoke(&model, &first, "Chart", vec![]).unwrap());
-    obj(invoke_kind(&model, &bar, "Location", InvokeKind::Method, vec![AutoValue::I4(1), AutoValue::text("Sales")]).unwrap());
+    obj(invoke_kind(
+        &model,
+        &bar,
+        "Location",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::text("Sales")],
+    )
+    .unwrap());
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).expect("the save is not refused");
-    let document = calc_doc::open(Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default()).expect("the saved package opens");
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .expect("the save is not refused");
+    let document = calc_doc::open(
+        Arc::new(MemorySource::new(bytes.clone())),
+        &OpenPolicy::default(),
+    )
+    .expect("the saved package opens");
     // Every chart relationship of a drawing is used by a frame of that drawing.
-    for part in document.package().parts().iter().map(|p| p.name().to_owned()).filter(|n| n.starts_with("xl/drawings/drawing")) {
-        let rels_name = format!("xl/drawings/_rels/{}.rels", part.rsplit('/').next().unwrap());
-        let Ok(rels) = document.package().read_part(&rels_name) else { continue };
-        let (rels, drawing) = (String::from_utf8(rels).unwrap(), String::from_utf8(document.package().read_part(&part).unwrap()).unwrap());
+    for part in document
+        .package()
+        .parts()
+        .iter()
+        .map(|p| p.name().to_owned())
+        .filter(|n| n.starts_with("xl/drawings/drawing"))
+    {
+        let rels_name = format!(
+            "xl/drawings/_rels/{}.rels",
+            part.rsplit('/').next().unwrap()
+        );
+        let Ok(rels) = document.package().read_part(&rels_name) else {
+            continue;
+        };
+        let (rels, drawing) = (
+            String::from_utf8(rels).unwrap(),
+            String::from_utf8(document.package().read_part(&part).unwrap()).unwrap(),
+        );
         let links = rels.matches("relationships/chart\"").count();
-        assert_eq!(links, drawing.matches("<xdr:graphicFrame").count(), "{part}: {rels} / {drawing}");
+        assert_eq!(
+            links,
+            drawing.matches("<xdr:graphicFrame").count(),
+            "{part}: {rels} / {drawing}"
+        );
     }
-    let (_h2, model2) = setup_session(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let (_h2, model2) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
     let book2 = obj(invoke(&model2, &model2.application(), "ActiveWorkbook", vec![]).unwrap());
-    let data2 = obj(invoke_kind(&model2, &obj(invoke(&model2, &book2, "Worksheets", vec![]).unwrap()), "Item", InvokeKind::Get, vec![AutoValue::text("Data")]).unwrap());
-    let objects2 = obj(invoke_kind(&model2, &data2, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let only = obj(invoke_kind(&model2, &objects2, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let data2 = obj(invoke_kind(
+        &model2,
+        &obj(invoke(&model2, &book2, "Worksheets", vec![]).unwrap()),
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Data")],
+    )
+    .unwrap());
+    let objects2 =
+        obj(invoke_kind(&model2, &data2, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let only = obj(invoke_kind(
+        &model2,
+        &objects2,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let column = obj(invoke(&model2, &only, "Chart", vec![]).unwrap());
     let title2 = obj(invoke(&model2, &column, "ChartTitle", vec![]).unwrap());
-    assert_eq!(text_of(invoke(&model2, &title2, "Text", vec![]).unwrap()), "Moved title");
+    assert_eq!(
+        text_of(invoke(&model2, &title2, "Text", vec![]).unwrap()),
+        "Moved title"
+    );
 }
 
 /// dc-oxh8w.59 (ww22 charts/observations.jsonl Frame.chartName, VBA: Excel 16.0.20625.20108): `Chart.Name = ...` of an
@@ -8299,42 +12361,111 @@ fn dc_3qsm0__moved_charts_save_their_edits_and_leave_no_dangling_rels() {
 fn dc_oxh8w_59__embedded_chart_name_put_is_out_of_memory_and_chart_object_names_repeat() {
     let (host, model, sheet) = blank_report();
     fill(&host, (1, 1), &[&["Region", "Q1"], &["North", "10"]]);
-    let objects = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let objects =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     let add = || {
-        obj(
-            invoke_kind(&model, &objects, "Add", InvokeKind::Method, vec![AutoValue::R8(0.0), AutoValue::R8(0.0), AutoValue::R8(200.0), AutoValue::R8(100.0)])
-                .unwrap(),
+        obj(invoke_kind(
+            &model,
+            &objects,
+            "Add",
+            InvokeKind::Method,
+            vec![
+                AutoValue::R8(0.0),
+                AutoValue::R8(0.0),
+                AutoValue::R8(200.0),
+                AutoValue::R8(100.0),
+            ],
         )
+        .unwrap())
     };
     let frame = add();
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
-    assert_eq!(text_of(invoke(&model, &chart, "Name", vec![]).unwrap()), "Sheet1 Chart 1");
-    for name in ["Takings", "New & <First>"] {
-        let r = invoke_kind(&model, &chart, "Name", InvokeKind::Put, vec![AutoValue::text(name)]);
-        assert!(matches!(&r, Err(AutoError::Excel { number: 7, description }) if description == "Out of memory"), "{r:?}");
-    }
-    assert_eq!(text_of(invoke(&model, &chart, "Name", vec![]).unwrap()), "Sheet1 Chart 1");
-    assert_eq!(text_of(invoke(&model, &frame, "Name", vec![]).unwrap()), "Chart 1");
-    // ChartObject.Name: any text, repeats included.
-    invoke_kind(&model, &frame, "Name", InvokeKind::Put, vec![AutoValue::text("New & <First>")]).unwrap();
-    assert_eq!(text_of(invoke(&model, &chart, "Name", vec![]).unwrap()), "Sheet1 New & <First>");
-    let second = add();
-    invoke_kind(&model, &second, "Name", InvokeKind::Put, vec![AutoValue::text("New & <First>")]).unwrap();
-    assert_eq!(text_of(invoke(&model, &second, "Name", vec![]).unwrap()), "New & <First>");
-    let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
-    let rectangle = obj(
-        invoke_kind(
-            &model,
-            &shapes,
-            "AddShape",
-            InvokeKind::Method,
-            vec![AutoValue::I4(1), AutoValue::R8(10.0), AutoValue::R8(240.0), AutoValue::R8(50.0), AutoValue::R8(40.0)],
-        )
-        .unwrap(),
+    assert_eq!(
+        text_of(invoke(&model, &chart, "Name", vec![]).unwrap()),
+        "Sheet1 Chart 1"
     );
-    invoke_kind(&model, &rectangle, "Name", InvokeKind::Put, vec![AutoValue::text("Other")]).unwrap();
-    invoke_kind(&model, &frame, "Name", InvokeKind::Put, vec![AutoValue::text("Other")]).unwrap();
-    assert_eq!(text_of(invoke(&model, &frame, "Name", vec![]).unwrap()), "Other");
+    for name in ["Takings", "New & <First>"] {
+        let r = invoke_kind(
+            &model,
+            &chart,
+            "Name",
+            InvokeKind::Put,
+            vec![AutoValue::text(name)],
+        );
+        assert!(
+            matches!(&r, Err(AutoError::Excel { number: 7, description }) if description == "Out of memory"),
+            "{r:?}"
+        );
+    }
+    assert_eq!(
+        text_of(invoke(&model, &chart, "Name", vec![]).unwrap()),
+        "Sheet1 Chart 1"
+    );
+    assert_eq!(
+        text_of(invoke(&model, &frame, "Name", vec![]).unwrap()),
+        "Chart 1"
+    );
+    // ChartObject.Name: any text, repeats included.
+    invoke_kind(
+        &model,
+        &frame,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("New & <First>")],
+    )
+    .unwrap();
+    assert_eq!(
+        text_of(invoke(&model, &chart, "Name", vec![]).unwrap()),
+        "Sheet1 New & <First>"
+    );
+    let second = add();
+    invoke_kind(
+        &model,
+        &second,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("New & <First>")],
+    )
+    .unwrap();
+    assert_eq!(
+        text_of(invoke(&model, &second, "Name", vec![]).unwrap()),
+        "New & <First>"
+    );
+    let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
+    let rectangle = obj(invoke_kind(
+        &model,
+        &shapes,
+        "AddShape",
+        InvokeKind::Method,
+        vec![
+            AutoValue::I4(1),
+            AutoValue::R8(10.0),
+            AutoValue::R8(240.0),
+            AutoValue::R8(50.0),
+            AutoValue::R8(40.0),
+        ],
+    )
+    .unwrap());
+    invoke_kind(
+        &model,
+        &rectangle,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("Other")],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &frame,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("Other")],
+    )
+    .unwrap();
+    assert_eq!(
+        text_of(invoke(&model, &frame, "Name", vec![]).unwrap()),
+        "Other"
+    );
 }
 
 /// dc-oxh8w.11: `HPageBreaks` and `VPageBreaks` list the automatic breaks of the one pagination route as well as the
@@ -8347,26 +12478,42 @@ fn dc_oxh8w_11_page_break_collections_list_automatic_breaks() {
     enter(&host, at(&host, 120, 10), "1");
     let list = |name: &str| -> Vec<(String, i32)> {
         let breaks = obj(invoke(&model, &sheet, name, vec![]).unwrap());
-        let AutoValue::I4(count) = invoke(&model, &breaks, "Count", vec![]).unwrap() else { panic!("count") };
+        let AutoValue::I4(count) = invoke(&model, &breaks, "Count", vec![]).unwrap() else {
+            panic!("count")
+        };
         (1..=count)
             .map(|i| {
                 let one = obj(invoke(&model, &breaks, "Item", vec![AutoValue::I4(i)]).unwrap());
                 let location = obj(invoke(&model, &one, "Location", vec![]).unwrap());
-                let AutoValue::I4(kind) = invoke(&model, &one, "Type", vec![]).unwrap() else { panic!("type") };
+                let AutoValue::I4(kind) = invoke(&model, &one, "Type", vec![]).unwrap() else {
+                    panic!("type")
+                };
                 (text(&model, &location, "Address"), kind)
             })
             .collect()
     };
-    assert_eq!(list("HPageBreaks"), [("$A$48".to_owned(), -4105), ("$A$95".to_owned(), -4105)]);
+    assert_eq!(
+        list("HPageBreaks"),
+        [("$A$48".to_owned(), -4105), ("$A$95".to_owned(), -4105)]
+    );
     assert_eq!(list("VPageBreaks"), [("$J$1".to_owned(), -4105)]);
     // A manual break joins the automatic ones in position order and is typed manual.
     let breaks = obj(invoke(&model, &sheet, "HPageBreaks", vec![]).unwrap());
-    invoke_kind(&model, &breaks, "Add", InvokeKind::Method, vec![AutoValue::Object(range(&model, "A31"))]).unwrap();
+    invoke_kind(
+        &model,
+        &breaks,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::Object(range(&model, "A31"))],
+    )
+    .unwrap();
     let rows = list("HPageBreaks");
     assert_eq!(rows[0], ("$A$31".to_owned(), -4135), "{rows:?}");
-    assert!(rows.iter().skip(1).all(|(_, kind)| *kind == -4105), "{rows:?}");
+    assert!(
+        rows.iter().skip(1).all(|(_, kind)| *kind == -4105),
+        "{rows:?}"
+    );
 }
-
 
 /// dc-oxh8w.36: Worksheet.Copy makes a sheet clone: cells (values, formulas that stay on their own sheet),
 /// styles, column widths and merges; it is placed by Before or After, named "<name> (2)", and becomes active.
@@ -8377,53 +12524,141 @@ fn dc_oxh8w_36__worksheet_copy_clones_the_sheet() {
         HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
             &OpenPolicy::default(),
-            HostOptions { calc_mode: Some(CalcMode::Automatic), ..Default::default() },
+            HostOptions {
+                calc_mode: Some(CalcMode::Automatic),
+                ..Default::default()
+            },
         )
         .unwrap(),
     );
     let sheets = worksheets(&model);
     let source_name = sheet_names(&host)[0].clone();
     let put = |address: &str, value: AutoValue| {
-        invoke_kind(&model, &range(&model, address), "Value2", InvokeKind::Put, vec![value]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Value2",
+            InvokeKind::Put,
+            vec![value],
+        )
+        .unwrap();
     };
     put("A1", AutoValue::R8(5.));
-    invoke_kind(&model, &range(&model, "A2"), "Formula", InvokeKind::Put, vec![AutoValue::text("=A1*2")]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "A2"),
+        "Formula",
+        InvokeKind::Put,
+        vec![AutoValue::text("=A1*2")],
+    )
+    .unwrap();
     enter(&host, at(&host, 3, 3), "label");
-    invoke_kind(&model, &range(&model, "C3"), "ColumnWidth", InvokeKind::Put, vec![AutoValue::R8(30.)]).unwrap();
-    invoke_kind(&model, &range(&model, "E5:F6"), "MergeCells", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "C3"),
+        "ColumnWidth",
+        InvokeKind::Put,
+        vec![AutoValue::R8(30.)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "E5:F6"),
+        "MergeCells",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     let source = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-    let width = |model: &WorkbookAutomation| invoke(model, &range(model, "C3"), "ColumnWidth", vec![]).unwrap();
-    let AutoValue::R8(source_width) = width(&model) else { panic!("width") };
+    let width = |model: &WorkbookAutomation| {
+        invoke(model, &range(model, "C3"), "ColumnWidth", vec![]).unwrap()
+    };
+    let AutoValue::R8(source_width) = width(&model) else {
+        panic!("width")
+    };
 
     // Copy with After the source: the clone sits second, is named "<name> (2)" and is the active sheet.
-    invoke_kind(&model, &source, "Copy", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Object(source.clone())]).unwrap();
+    invoke_kind(
+        &model,
+        &source,
+        "Copy",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(source.clone())],
+    )
+    .unwrap();
     let names = sheet_names(&host);
     assert_eq!(names[0], source_name);
     assert_eq!(names[1], format!("{source_name} (2)"));
-    assert!(matches!(cell_text(&model, "A1"), AutoValue::R8(v) if v == 5.), "the clone is active and holds the values");
-    assert_eq!(invoke(&model, &range(&model, "A2"), "Formula", vec![]).unwrap().as_text().unwrap(), "=A1*2");
+    assert!(
+        matches!(cell_text(&model, "A1"), AutoValue::R8(v) if v == 5.),
+        "the clone is active and holds the values"
+    );
+    assert_eq!(
+        invoke(&model, &range(&model, "A2"), "Formula", vec![])
+            .unwrap()
+            .as_text()
+            .unwrap(),
+        "=A1*2"
+    );
     assert!(matches!(cell_text(&model, "A2"), AutoValue::R8(v) if v == 10.));
     assert_eq!(cell_text(&model, "C3").as_text().unwrap(), "label");
-    assert!(matches!(width(&model), AutoValue::R8(w) if w == source_width), "column widths are cloned");
-    assert!(matches!(invoke(&model, &range(&model, "E5"), "MergeCells", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(
+        matches!(width(&model), AutoValue::R8(w) if w == source_width),
+        "column widths are cloned"
+    );
+    assert!(matches!(
+        invoke(&model, &range(&model, "E5"), "MergeCells", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     // The clone's formula reads the clone's A1: changing it leaves the source alone.
     put("A1", AutoValue::R8(7.));
     assert!(matches!(cell_text(&model, "A2"), AutoValue::R8(v) if v == 14.));
     let first = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
     let source_a2 = obj(invoke(&model, &first, "Range", vec![AutoValue::text("A2")]).unwrap());
-    assert!(matches!(invoke(&model, &source_a2, "Value2", vec![]).unwrap(), AutoValue::R8(v) if v == 10.), "the source is unchanged");
+    assert!(
+        matches!(invoke(&model, &source_a2, "Value2", vec![]).unwrap(), AutoValue::R8(v) if v == 10.),
+        "the source is unchanged"
+    );
 
     // Before places the clone ahead of the named sheet; Before and After together are 1004; a second copy is "(3)".
-    invoke_kind(&model, &first, "Copy", InvokeKind::Method, vec![AutoValue::Object(first.clone())]).unwrap();
+    invoke_kind(
+        &model,
+        &first,
+        "Copy",
+        InvokeKind::Method,
+        vec![AutoValue::Object(first.clone())],
+    )
+    .unwrap();
     let names = sheet_names(&host);
     assert_eq!(names[0], format!("{source_name} (3)"), "{names:?}");
-    let both = invoke_kind(&model, &first, "Copy", InvokeKind::Method, vec![AutoValue::Object(first.clone()), AutoValue::Object(first.clone())]);
-    assert!(matches!(both, Err(AutoError::Excel { number: 1004, .. })), "{both:?}");
+    let both = invoke_kind(
+        &model,
+        &first,
+        "Copy",
+        InvokeKind::Method,
+        vec![
+            AutoValue::Object(first.clone()),
+            AutoValue::Object(first.clone()),
+        ],
+    );
+    assert!(
+        matches!(both, Err(AutoError::Excel { number: 1004, .. })),
+        "{both:?}"
+    );
     let count = sheet_names(&host).len();
     // No application factory here, so a copy to a new workbook refuses naming the Workbooks owner (calc-host-vba tests the copy).
     let to_new_book = invoke_kind(&model, &first, "Copy", InvokeKind::Method, vec![]);
-    assert!(matches!(to_new_book, Err(AutoError::NotModelled { owner, .. }) if owner.to_string() == "dc-oxh8w.75"), "{to_new_book:?}");
-    let bad = invoke_kind(&model, &first, "Copy", InvokeKind::Method, vec![AutoValue::I4(1)]);
+    assert!(
+        matches!(to_new_book, Err(AutoError::NotModelled { owner, .. }) if owner.to_string() == "dc-oxh8w.75"),
+        "{to_new_book:?}"
+    );
+    let bad = invoke_kind(
+        &model,
+        &first,
+        "Copy",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    );
     assert!(bad.is_err());
     assert_eq!(sheet_names(&host).len(), count);
 }
@@ -8437,38 +12672,98 @@ fn dc_oxh8w_43__sheets_copy_copies_every_worksheet() {
         HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
             &OpenPolicy::default(),
-            HostOptions { calc_mode: Some(CalcMode::Automatic), ..Default::default() },
+            HostOptions {
+                calc_mode: Some(CalcMode::Automatic),
+                ..Default::default()
+            },
         )
         .unwrap(),
     );
     let sheets = worksheets(&model);
     let first = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-    invoke_kind(&model, &range(&model, "A1"), "Value2", InvokeKind::Put, vec![AutoValue::R8(5.)]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "A1"),
+        "Value2",
+        InvokeKind::Put,
+        vec![AutoValue::R8(5.)],
+    )
+    .unwrap();
     invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap();
     let second = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(2)]).unwrap());
     let base = sheet_names(&host);
     assert_eq!(base.len(), 2);
 
     // After the last sheet: the copies keep their order.
-    invoke_kind(&model, &sheets, "Copy", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Object(second.clone())]).unwrap();
+    invoke_kind(
+        &model,
+        &sheets,
+        "Copy",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(second.clone())],
+    )
+    .unwrap();
     let names = sheet_names(&host);
-    assert_eq!(names, vec![base[0].clone(), base[1].clone(), format!("{} (2)", base[0]), format!("{} (2)", base[1])], "{names:?}");
+    assert_eq!(
+        names,
+        vec![
+            base[0].clone(),
+            base[1].clone(),
+            format!("{} (2)", base[0]),
+            format!("{} (2)", base[1])
+        ],
+        "{names:?}"
+    );
     let third = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(4)]).unwrap()); // the copy of the sheet that holds A1
     let a1 = obj(invoke(&model, &third, "Range", vec![AutoValue::text("A1")]).unwrap());
     let got = invoke(&model, &a1, "Value2", vec![]).unwrap();
-    assert!(matches!(got, AutoValue::R8(v) if v == 5.), "the copy holds the cells: {got:?} {names:?}");
+    assert!(
+        matches!(got, AutoValue::R8(v) if v == 5.),
+        "the copy holds the cells: {got:?} {names:?}"
+    );
 
     // Before the second sheet: all four copies land ahead of it, in order; a copy of "X (2)" is "X (n)", n free.
-    invoke_kind(&model, &sheets, "Copy", InvokeKind::Method, vec![AutoValue::Object(second.clone())]).unwrap();
+    invoke_kind(
+        &model,
+        &sheets,
+        "Copy",
+        InvokeKind::Method,
+        vec![AutoValue::Object(second.clone())],
+    )
+    .unwrap();
     let names = sheet_names(&host);
     let (a, b) = (&base[0], &base[1]);
-    let want = [a.clone(), format!("{a} (3)"), format!("{b} (3)"), format!("{a} (4)"), format!("{b} (4)"), b.clone(), format!("{a} (2)"), format!("{b} (2)")];
+    let want = [
+        a.clone(),
+        format!("{a} (3)"),
+        format!("{b} (3)"),
+        format!("{a} (4)"),
+        format!("{b} (4)"),
+        b.clone(),
+        format!("{a} (2)"),
+        format!("{b} (2)"),
+    ];
     assert_eq!(names, want, "{names:?}");
 
-    let both = invoke_kind(&model, &sheets, "Copy", InvokeKind::Method, vec![AutoValue::Object(first.clone()), AutoValue::Object(second.clone())]);
-    assert!(matches!(both, Err(AutoError::Excel { number: 1004, .. })), "{both:?}");
+    let both = invoke_kind(
+        &model,
+        &sheets,
+        "Copy",
+        InvokeKind::Method,
+        vec![
+            AutoValue::Object(first.clone()),
+            AutoValue::Object(second.clone()),
+        ],
+    );
+    assert!(
+        matches!(both, Err(AutoError::Excel { number: 1004, .. })),
+        "{both:?}"
+    );
     let new_book = invoke_kind(&model, &sheets, "Copy", InvokeKind::Method, vec![]);
-    assert!(matches!(new_book, Err(AutoError::NotModelled { owner, .. }) if owner.to_string() == "dc-oxh8w.75"), "{new_book:?}");
+    assert!(
+        matches!(new_book, Err(AutoError::NotModelled { owner, .. }) if owner.to_string() == "dc-oxh8w.75"),
+        "{new_book:?}"
+    );
     assert_eq!(sheet_names(&host).len(), 8);
 }
 
@@ -8481,7 +12776,10 @@ fn dc_oxh8w_43__worksheets_of_an_array_is_a_group() {
         HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
             &OpenPolicy::default(),
-            HostOptions { calc_mode: Some(CalcMode::Automatic), ..Default::default() },
+            HostOptions {
+                calc_mode: Some(CalcMode::Automatic),
+                ..Default::default()
+            },
         )
         .unwrap(),
     );
@@ -8492,26 +12790,76 @@ fn dc_oxh8w_43__worksheets_of_an_array_is_a_group() {
     let base = sheet_names(&host);
     assert_eq!(base.len(), 3);
     let array = |values: Vec<AutoValue>| {
-        AutoValue::Array(Box::new(calc_object_model::AutoArray::matrix(1, values.len() as u32, (1, 1), values)))
+        AutoValue::Array(Box::new(calc_object_model::AutoArray::matrix(
+            1,
+            values.len() as u32,
+            (1, 1),
+            values,
+        )))
     };
-    let group = obj(invoke(&model, &sheets, "Item", vec![array(vec![AutoValue::I4(3), AutoValue::I4(1), AutoValue::I4(3)])]).unwrap());
+    let group = obj(invoke(
+        &model,
+        &sheets,
+        "Item",
+        vec![array(vec![
+            AutoValue::I4(3),
+            AutoValue::I4(1),
+            AutoValue::I4(3),
+        ])],
+    )
+    .unwrap());
     let count = invoke(&model, &group, "Count", vec![]).unwrap();
     assert!(matches!(count, AutoValue::I4(2)), "{count:?}");
     let first = obj(invoke(&model, &group, "Item", vec![AutoValue::I4(1)]).unwrap());
     let name = invoke(&model, &first, "Name", vec![]).unwrap();
-    assert_eq!(name.as_text().as_deref(), Some(base[0].as_str()), "workbook order: sheet 1 comes first");
-    let missing = invoke(&model, &sheets, "Item", vec![array(vec![AutoValue::I4(1), AutoValue::I4(9)])]);
+    assert_eq!(
+        name.as_text().as_deref(),
+        Some(base[0].as_str()),
+        "workbook order: sheet 1 comes first"
+    );
+    let missing = invoke(
+        &model,
+        &sheets,
+        "Item",
+        vec![array(vec![AutoValue::I4(1), AutoValue::I4(9)])],
+    );
     assert!(missing.is_err());
     // Move the group after the middle sheet: 2, 1, 3.
     let middle = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(2)]).unwrap());
-    invoke_kind(&model, &group, "Move", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Object(middle.clone())]).unwrap();
-    assert_eq!(sheet_names(&host), vec![base[1].clone(), base[0].clone(), base[2].clone()]);
+    invoke_kind(
+        &model,
+        &group,
+        "Move",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(middle.clone())],
+    )
+    .unwrap();
+    assert_eq!(
+        sheet_names(&host),
+        vec![base[1].clone(), base[0].clone(), base[2].clone()]
+    );
     // Copy the group before the first sheet.
     let head = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-    invoke_kind(&model, &group, "Copy", InvokeKind::Method, vec![AutoValue::Object(head)]).unwrap();
+    invoke_kind(
+        &model,
+        &group,
+        "Copy",
+        InvokeKind::Method,
+        vec![AutoValue::Object(head)],
+    )
+    .unwrap();
     assert_eq!(sheet_names(&host).len(), 5);
-    let both = invoke_kind(&model, &group, "Move", InvokeKind::Method, vec![AutoValue::Object(middle.clone()), AutoValue::Object(middle)]);
-    assert!(matches!(both, Err(AutoError::Excel { number: 1004, .. })), "{both:?}");
+    let both = invoke_kind(
+        &model,
+        &group,
+        "Move",
+        InvokeKind::Method,
+        vec![AutoValue::Object(middle.clone()), AutoValue::Object(middle)],
+    );
+    assert!(
+        matches!(both, Err(AutoError::Excel { number: 1004, .. })),
+        "{both:?}"
+    );
 }
 
 /// dc-oxh8w.43 (ww23 b/observations.jsonl VBA.case22-28, Excel 16.0.20625.20108): a copy of "A" is "A (2)", a copy of that
@@ -8525,7 +12873,10 @@ fn dc_oxh8w_43__sheet_copy_names_and_group_placement() {
             HostSession::open(
                 Arc::new(MemorySource::new(blank_package())),
                 &OpenPolicy::default(),
-                HostOptions { calc_mode: Some(CalcMode::Automatic), ..Default::default() },
+                HostOptions {
+                    calc_mode: Some(CalcMode::Automatic),
+                    ..Default::default()
+                },
             )
             .unwrap(),
         )
@@ -8533,7 +12884,14 @@ fn dc_oxh8w_43__sheet_copy_names_and_group_placement() {
     let add = |model: &WorkbookAutomation, name: &str| {
         let sheets = worksheets(model);
         let sheet = obj(invoke_kind(model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
-        invoke_kind(model, &sheet, "Name", InvokeKind::Put, vec![AutoValue::text(name)]).unwrap();
+        invoke_kind(
+            model,
+            &sheet,
+            "Name",
+            InvokeKind::Put,
+            vec![AutoValue::text(name)],
+        )
+        .unwrap();
         sheet
     };
     let copy = |model: &WorkbookAutomation, sheet: &ObjectRef, args: Vec<AutoValue>| {
@@ -8542,11 +12900,17 @@ fn dc_oxh8w_43__sheet_copy_names_and_group_placement() {
     let active = |model: &WorkbookAutomation| {
         let sheet = obj(invoke(model, &model.application(), "ActiveSheet", vec![]).unwrap());
         (
-            invoke(model, &sheet, "Name", vec![]).unwrap().as_text().unwrap().to_string(),
+            invoke(model, &sheet, "Name", vec![])
+                .unwrap()
+                .as_text()
+                .unwrap()
+                .to_string(),
             int(invoke(model, &sheet, "Index", vec![]).unwrap()),
         )
     };
-    let after_self = |model: &WorkbookAutomation, sheet: &ObjectRef| vec![AutoValue::Missing, AutoValue::Object(sheet.clone())];
+    let after_self = |model: &WorkbookAutomation, sheet: &ObjectRef| {
+        vec![AutoValue::Missing, AutoValue::Object(sheet.clone())]
+    };
     // case 23: A -> A (2) -> A (3)
     let (host, model) = new_session();
     let a = add(&model, "A");
@@ -8560,10 +12924,16 @@ fn dc_oxh8w_43__sheet_copy_names_and_group_placement() {
     let (host, model) = new_session();
     let a = add(&model, "A");
     copy(&model, &a, vec![AutoValue::Object(a.clone())]);
-    assert_eq!((active(&model).0, active(&model).1), ("A (2)".to_string(), 1));
+    assert_eq!(
+        (active(&model).0, active(&model).1),
+        ("A (2)".to_string(), 1)
+    );
     assert_eq!(sheet_names(&host).join(","), "A (2),A,Sheet1");
     copy(&model, &a, vec![AutoValue::Object(a.clone())]);
-    assert_eq!((active(&model).0, active(&model).1), ("A (3)".to_string(), 2));
+    assert_eq!(
+        (active(&model).0, active(&model).1),
+        ("A (3)".to_string(), 2)
+    );
     assert_eq!(sheet_names(&host).join(","), "A (2),A (3),A,Sheet1");
     // case 22: a 31-character name
     let (_host, model) = new_session();
@@ -8574,29 +12944,44 @@ fn dc_oxh8w_43__sheet_copy_names_and_group_placement() {
     copy(&model, &second, after_self(&model, &second));
     assert_eq!(active(&model).0, "ABCDEFGHIJKLMNOPQRSTUVWXYZ1 (3)");
     // cases 27 and 28: group copies
-    for (before_first, expected) in [(false, "Q,P,Sheet1,Q (2),P (2)"), (true, "Q (2),P (2),Q,P,Sheet1")] {
+    for (before_first, expected) in [
+        (false, "Q,P,Sheet1,Q (2),P (2)"),
+        (true, "Q (2),P (2),Q,P,Sheet1"),
+    ] {
         let (host, model) = new_session();
         add(&model, "P");
         add(&model, "Q");
         let sheets = worksheets(&model);
-        let group = obj(
-            invoke(
-                &model,
-                &sheets,
-                "Item",
-                vec![AutoValue::Array(Box::new(calc_object_model::AutoArray::matrix(
+        let group = obj(invoke(
+            &model,
+            &sheets,
+            "Item",
+            vec![AutoValue::Array(Box::new(
+                calc_object_model::AutoArray::matrix(
                     1,
                     2,
                     (1, 1),
                     vec![AutoValue::text("P"), AutoValue::text("Q")],
-                )))],
-            )
-            .unwrap(),
-        );
-        let anchor = |i: i32| AutoValue::Object(obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(i)]).unwrap()));
-        let args = if before_first { vec![anchor(1)] } else { vec![AutoValue::Missing, anchor(3)] };
+                ),
+            ))],
+        )
+        .unwrap());
+        let anchor = |i: i32| {
+            AutoValue::Object(obj(
+                invoke(&model, &sheets, "Item", vec![AutoValue::I4(i)]).unwrap()
+            ))
+        };
+        let args = if before_first {
+            vec![anchor(1)]
+        } else {
+            vec![AutoValue::Missing, anchor(3)]
+        };
         invoke_kind(&model, &group, "Copy", InvokeKind::Method, args).unwrap();
-        assert_eq!(sheet_names(&host).join(","), expected, "before_first = {before_first}");
+        assert_eq!(
+            sheet_names(&host).join(","),
+            expected,
+            "before_first = {before_first}"
+        );
     }
 }
 
@@ -8609,7 +12994,10 @@ fn dc_fa8cx__group_move_anchored_inside_the_group() {
         HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
             &OpenPolicy::default(),
-            HostOptions { calc_mode: Some(CalcMode::Automatic), ..Default::default() },
+            HostOptions {
+                calc_mode: Some(CalcMode::Automatic),
+                ..Default::default()
+            },
         )
         .unwrap(),
     );
@@ -8620,25 +13008,71 @@ fn dc_fa8cx__group_move_anchored_inside_the_group() {
     let base = sheet_names(&host);
     assert_eq!(base.len(), 4);
     let array = |values: Vec<AutoValue>| {
-        AutoValue::Array(Box::new(calc_object_model::AutoArray::matrix(1, values.len() as u32, (1, 1), values)))
+        AutoValue::Array(Box::new(calc_object_model::AutoArray::matrix(
+            1,
+            values.len() as u32,
+            (1, 1),
+            values,
+        )))
     };
     let item = |i: i32| obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(i)]).unwrap());
     let app = model.application();
     let active = || {
         let sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
-        invoke(&model, &sheet, "Name", vec![]).unwrap().as_text().unwrap().to_string()
+        invoke(&model, &sheet, "Name", vec![])
+            .unwrap()
+            .as_text()
+            .unwrap()
+            .to_string()
     };
-    let group = |a: i32, b: i32| obj(invoke(&model, &sheets, "Item", vec![array(vec![AutoValue::I4(a), AutoValue::I4(b)])]).unwrap());
+    let group = |a: i32, b: i32| {
+        obj(invoke(
+            &model,
+            &sheets,
+            "Item",
+            vec![array(vec![AutoValue::I4(a), AutoValue::I4(b)])],
+        )
+        .unwrap())
+    };
     invoke_kind(&model, &item(1), "Activate", InvokeKind::Method, vec![]).unwrap();
-    invoke_kind(&model, &group(2, 3), "Move", InvokeKind::Method, vec![AutoValue::Object(item(2))]).unwrap();
+    invoke_kind(
+        &model,
+        &group(2, 3),
+        "Move",
+        InvokeKind::Method,
+        vec![AutoValue::Object(item(2))],
+    )
+    .unwrap();
     assert_eq!(sheet_names(&host), base);
     assert_eq!(active(), base[1]);
     invoke_kind(&model, &item(1), "Activate", InvokeKind::Method, vec![]).unwrap();
-    invoke_kind(&model, &group(2, 3), "Move", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Object(item(3))]).unwrap();
+    invoke_kind(
+        &model,
+        &group(2, 3),
+        "Move",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(item(3))],
+    )
+    .unwrap();
     assert_eq!(sheet_names(&host), base);
     assert_eq!(active(), base[1]);
-    invoke_kind(&model, &group(3, 2), "Move", InvokeKind::Method, vec![AutoValue::Object(item(1))]).unwrap();
-    assert_eq!(sheet_names(&host), vec![base[1].clone(), base[2].clone(), base[0].clone(), base[3].clone()]);
+    invoke_kind(
+        &model,
+        &group(3, 2),
+        "Move",
+        InvokeKind::Method,
+        vec![AutoValue::Object(item(1))],
+    )
+    .unwrap();
+    assert_eq!(
+        sheet_names(&host),
+        vec![
+            base[1].clone(),
+            base[2].clone(),
+            base[0].clone(),
+            base[3].clone()
+        ]
+    );
     assert_eq!(active(), base[1]);
 }
 
@@ -8651,9 +13085,15 @@ fn dc_oxh8w_47__worksheet_visible_get_and_put() {
     let sheets = worksheets(&model);
     let first = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
     let added = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
-    let visible = |o: &ObjectRef| invoke_kind(&model, o, "Visible", InvokeKind::Get, vec![]).unwrap();
-    let put = |o: &ObjectRef, v: AutoValue| invoke_kind(&model, o, "Visible", InvokeKind::Put, vec![v]);
-    assert!(matches!(visible(&first), AutoValue::I4(-1)), "{:?}", visible(&first));
+    let visible =
+        |o: &ObjectRef| invoke_kind(&model, o, "Visible", InvokeKind::Get, vec![]).unwrap();
+    let put =
+        |o: &ObjectRef, v: AutoValue| invoke_kind(&model, o, "Visible", InvokeKind::Put, vec![v]);
+    assert!(
+        matches!(visible(&first), AutoValue::I4(-1)),
+        "{:?}",
+        visible(&first)
+    );
     put(&first, AutoValue::I4(0)).unwrap();
     assert!(matches!(visible(&first), AutoValue::I4(0)));
     put(&first, AutoValue::I4(2)).unwrap();
@@ -8665,11 +13105,17 @@ fn dc_oxh8w_47__worksheet_visible_get_and_put() {
     // The first sheet is hidden: the added sheet is the last visible one and cannot be hidden.
     for v in [AutoValue::I4(0), AutoValue::Bool(false), AutoValue::I4(2)] {
         let last = put(&added, v);
-        assert!(matches!(last, Err(AutoError::Excel { number: 1004, .. })), "{last:?}");
+        assert!(
+            matches!(last, Err(AutoError::Excel { number: 1004, .. })),
+            "{last:?}"
+        );
     }
     assert!(matches!(visible(&added), AutoValue::I4(-1)));
     let bad = put(&added, AutoValue::I4(7));
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
     put(&first, AutoValue::I4(-1)).unwrap();
     put(&added, AutoValue::I4(2)).unwrap();
     assert!(matches!(visible(&added), AutoValue::I4(2)));
@@ -8686,9 +13132,18 @@ fn dc_oxh8w_49__goto_without_reference_returns_to_the_last_goto() {
     let first = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
     let sub = |a: &str| obj(invoke(&model, &first, "Range", vec![AutoValue::text(a)]).unwrap());
     let goto = |args: Vec<AutoValue>| invoke_kind(&model, &app, "Goto", InvokeKind::Method, args);
-    let selection = || text(&model, &obj(invoke(&model, &app, "Selection", vec![]).unwrap()), "Address");
+    let selection = || {
+        text(
+            &model,
+            &obj(invoke(&model, &app, "Selection", vec![]).unwrap()),
+            "Address",
+        )
+    };
     let none = goto(vec![]);
-    assert!(matches!(none, Err(AutoError::NotModelled { owner, .. }) if owner == "dc-oxh8w.49"), "{none:?}");
+    assert!(
+        matches!(none, Err(AutoError::NotModelled { owner, .. }) if owner == "dc-oxh8w.49"),
+        "{none:?}"
+    );
     goto(vec![AutoValue::Object(sub("C3:D4"))]).unwrap();
     invoke_kind(&model, &sub("F9"), "Select", InvokeKind::Method, vec![]).unwrap();
     assert_eq!(selection(), "$F$9");
@@ -8712,7 +13167,14 @@ fn dc_oxh8w_47__range_end_follows_ctrl_arrow() {
         put_value(&model, &sub(a), AutoValue::R8(1.0)).unwrap();
     }
     let end = |from: &str, direction: i32| {
-        let r = invoke_kind(&model, &sub(from), "End", InvokeKind::Get, vec![AutoValue::I4(direction)]).unwrap();
+        let r = invoke_kind(
+            &model,
+            &sub(from),
+            "End",
+            InvokeKind::Get,
+            vec![AutoValue::I4(direction)],
+        )
+        .unwrap();
         text(&model, &obj(r), "Address")
     };
     let (down, up, left, right) = (-4121, -4162, -4159, -4161);
@@ -8732,8 +13194,17 @@ fn dc_oxh8w_47__range_end_follows_ctrl_arrow() {
     assert_eq!(end("B2", left), "$A$2");
     assert_eq!(end("A2", right), "$B$2");
     assert_eq!(end("B3", right), "$XFD$3");
-    let bad = invoke_kind(&model, &sub("B2"), "End", InvokeKind::Get, vec![AutoValue::I4(99)]);
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
+    let bad = invoke_kind(
+        &model,
+        &sub("B2"),
+        "End",
+        InvokeKind::Get,
+        vec![AutoValue::I4(99)],
+    );
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
     assert_eq!(end("B2:B3", down), "$B$4");
 }
 
@@ -8742,7 +13213,9 @@ fn dc_oxh8w_47__range_end_follows_ctrl_arrow() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_74_range_end_starts_at_the_first_areas_top_left_cell() {
     let (_host, model, _) = blank_report();
-    for address in ["A1", "A2", "A3", "A4", "B2", "C2", "D2", "E2", "H7", "H8", "H9"] {
+    for address in [
+        "A1", "A2", "A3", "A4", "B2", "C2", "D2", "E2", "H7", "H8", "H9",
+    ] {
         put_value(&model, &range(&model, address), AutoValue::R8(1.0)).unwrap();
     }
     let (down, right) = (-4121, -4161);
@@ -8752,10 +13225,17 @@ fn dc_oxh8w_74_range_end_starts_at_the_first_areas_top_left_cell() {
         ("H7:H9,A1:A10", down, "$H$9"),
         ("A1:A10,H7:H9", down, "$A$4"),
     ];
-    let actual: Vec<_> = cases.iter()
+    let actual: Vec<_> = cases
+        .iter()
         .map(|(address, direction, _)| {
-            invoke_kind(&model, &range(&model, address), "End", InvokeKind::Get, vec![AutoValue::I4(*direction)])
-                .map(|landed| text(&model, &obj(landed), "Address"))
+            invoke_kind(
+                &model,
+                &range(&model, address),
+                "End",
+                InvokeKind::Get,
+                vec![AutoValue::I4(*direction)],
+            )
+            .map(|landed| text(&model, &obj(landed), "Address"))
         })
         .collect();
     assert_eq!(actual, cases.map(|(_, _, address)| Ok(address.to_owned())));
@@ -8768,13 +13248,17 @@ fn dc_oxh8w_74_range_end_starts_at_the_first_areas_top_left_cell() {
 fn dc_oxh8w_47__inches_to_points() {
     let (_host, model) = setup();
     let app = model.application();
-    let points = |v: AutoValue| invoke_kind(&model, &app, "InchesToPoints", InvokeKind::Method, vec![v]);
+    let points =
+        |v: AutoValue| invoke_kind(&model, &app, "InchesToPoints", InvokeKind::Method, vec![v]);
     assert!(matches!(points(AutoValue::R8(1.0)).unwrap(), AutoValue::R8(v) if v == 72.0));
     assert!(matches!(points(AutoValue::I4(2)).unwrap(), AutoValue::R8(v) if v == 144.0));
     assert!(matches!(points(AutoValue::R8(0.25)).unwrap(), AutoValue::R8(v) if v == 18.0));
     assert!(matches!(points(AutoValue::text("1.5")).unwrap(), AutoValue::R8(v) if v == 108.0));
     let bad = points(AutoValue::text("abc"));
-    assert!(matches!(bad, Err(AutoError::Status(s)) if s == 0x8002_0005u32 as i32), "{bad:?}");
+    assert!(
+        matches!(bad, Err(AutoError::Status(s)) if s == 0x8002_0005u32 as i32),
+        "{bad:?}"
+    );
     let none = invoke_kind(&model, &app, "InchesToPoints", InvokeKind::Method, vec![]);
     assert!(none.is_err(), "{none:?}");
 }
@@ -8789,7 +13273,8 @@ fn dc_oxh8w_46__select_activate_and_goto_move_the_selection() {
     let sheets = worksheets(&model);
     let first = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
     let added = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
-    let sub = |o: &ObjectRef, a: &str| obj(invoke(&model, o, "Range", vec![AutoValue::text(a)]).unwrap());
+    let sub =
+        |o: &ObjectRef, a: &str| obj(invoke(&model, o, "Range", vec![AutoValue::text(a)]).unwrap());
     let address = |o: &ObjectRef| text(&model, o, "Address");
     let active_name = || {
         let s = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
@@ -8799,64 +13284,170 @@ fn dc_oxh8w_46__select_activate_and_goto_move_the_selection() {
 
     // The added sheet is active: selecting on the first sheet's range fails like Excel.
     let wrong_sheet = select(&sub(&first, "B2:C3"));
-    assert!(matches!(wrong_sheet, Err(AutoError::Excel { number: 1004, .. })), "{wrong_sheet:?}");
+    assert!(
+        matches!(wrong_sheet, Err(AutoError::Excel { number: 1004, .. })),
+        "{wrong_sheet:?}"
+    );
     // Activate the first sheet, then select.
     invoke_kind(&model, &first, "Activate", InvokeKind::Method, vec![]).unwrap();
     assert_eq!(active_name(), text(&model, &first, "Name"));
-    assert!(matches!(select(&sub(&first, "B2:C3")).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        select(&sub(&first, "B2:C3")).unwrap(),
+        AutoValue::Bool(true)
+    ));
     let selection = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
     assert_eq!(address(&selection), "$B$2:$C$3");
     let cell = obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap());
     assert_eq!(address(&cell), "$B$2");
     // A multi-area range selects all its areas; the active cell is the first area's first cell.
-    let union = obj(invoke_kind(&model, &app, "Union", InvokeKind::Method, vec![
-        AutoValue::Object(sub(&first, "E5:F6")), AutoValue::Object(sub(&first, "A1"))]).unwrap());
+    let union = obj(invoke_kind(
+        &model,
+        &app,
+        "Union",
+        InvokeKind::Method,
+        vec![
+            AutoValue::Object(sub(&first, "E5:F6")),
+            AutoValue::Object(sub(&first, "A1")),
+        ],
+    )
+    .unwrap());
     select(&union).unwrap();
     assert_eq!(host.session.borrow().selection().areas.len(), 2);
-    assert_eq!(address(&obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap())), "$E$5");
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap())),
+        "$E$5"
+    );
 
     // Select the other sheet: its own selection comes back (A1 for a new sheet), and the first sheet's is remembered.
     select(&sub(&first, "B2:C3")).unwrap();
     invoke_kind(&model, &added, "Select", InvokeKind::Method, vec![]).unwrap();
     assert_eq!(active_name(), text(&model, &added, "Name"));
-    assert_eq!(address(&obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap())), "$A$1");
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap())),
+        "$A$1"
+    );
     select(&sub(&added, "C3")).unwrap();
-    invoke_kind(&model, &first, "Select", InvokeKind::Method, vec![AutoValue::Bool(true)]).unwrap();
+    invoke_kind(
+        &model,
+        &first,
+        "Select",
+        InvokeKind::Method,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     assert_eq!(active_name(), text(&model, &first, "Name"));
-    assert_eq!(address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())), "$B$2:$C$3");
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())),
+        "$B$2:$C$3"
+    );
     // Range.Activate moves the active cell inside the selection; outside it is a typed refusal.
     select(&sub(&first, "B2:C3")).unwrap();
-    invoke_kind(&model, &sub(&first, "C3"), "Activate", InvokeKind::Method, vec![]).unwrap();
-    assert_eq!(address(&obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap())), "$C$3");
-    assert_eq!(address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())), "$B$2:$C$3");
+    invoke_kind(
+        &model,
+        &sub(&first, "C3"),
+        "Activate",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap())),
+        "$C$3"
+    );
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())),
+        "$B$2:$C$3"
+    );
     // ww20 (Excel 16.0.20625): a cell outside the selection replaces it.
-    invoke_kind(&model, &sub(&first, "F9"), "Activate", InvokeKind::Method, vec![]).unwrap();
-    assert_eq!(address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())), "$F$9");
-    assert_eq!(address(&obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap())), "$F$9");
+    invoke_kind(
+        &model,
+        &sub(&first, "F9"),
+        "Activate",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())),
+        "$F$9"
+    );
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap())),
+        "$F$9"
+    );
     select(&sub(&first, "B2:C3")).unwrap();
     // Select(Replace:=False) would group sheets: typed refusal, no change.
-    let group = invoke_kind(&model, &added, "Select", InvokeKind::Method, vec![AutoValue::Bool(false)]);
-    assert!(matches!(group, Err(AutoError::NotModelled { .. })), "{group:?}");
+    let group = invoke_kind(
+        &model,
+        &added,
+        "Select",
+        InvokeKind::Method,
+        vec![AutoValue::Bool(false)],
+    );
+    assert!(
+        matches!(group, Err(AutoError::NotModelled { .. })),
+        "{group:?}"
+    );
     assert_eq!(active_name(), text(&model, &first, "Name"));
 
     // Goto a range on another sheet activates that sheet and selects the range.
-    invoke_kind(&model, &app, "Goto", InvokeKind::Method, vec![AutoValue::Object(sub(&added, "D4:E5"))]).unwrap();
+    invoke_kind(
+        &model,
+        &app,
+        "Goto",
+        InvokeKind::Method,
+        vec![AutoValue::Object(sub(&added, "D4:E5"))],
+    )
+    .unwrap();
     assert_eq!(active_name(), text(&model, &added, "Name"));
-    assert_eq!(address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())), "$D$4:$E$5");
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())),
+        "$D$4:$E$5"
+    );
     // Scroll is accepted; a non-range reference is a type mismatch (13), a bad argument count 1004-class.
-    invoke_kind(&model, &app, "Goto", InvokeKind::Method, vec![AutoValue::Object(sub(&first, "A1")), AutoValue::Bool(true)]).unwrap();
+    invoke_kind(
+        &model,
+        &app,
+        "Goto",
+        InvokeKind::Method,
+        vec![AutoValue::Object(sub(&first, "A1")), AutoValue::Bool(true)],
+    )
+    .unwrap();
     assert_eq!(active_name(), text(&model, &first, "Name"));
-    let bad = invoke_kind(&model, &app, "Goto", InvokeKind::Method, vec![AutoValue::R8(3.)]);
+    let bad = invoke_kind(
+        &model,
+        &app,
+        "Goto",
+        InvokeKind::Method,
+        vec![AutoValue::R8(3.)],
+    );
     assert!(bad.is_err(), "{bad:?}");
     // A text reference is R1C1 (relative to the active cell), or A1, or a defined name.
-    let goto_text = |t: &str| invoke_kind(&model, &app, "Goto", InvokeKind::Method, vec![AutoValue::text(t)]);
+    let goto_text = |t: &str| {
+        invoke_kind(
+            &model,
+            &app,
+            "Goto",
+            InvokeKind::Method,
+            vec![AutoValue::text(t)],
+        )
+    };
     select(&sub(&first, "B2")).unwrap();
     goto_text("R3C4").unwrap();
-    assert_eq!(address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())), "$D$3");
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())),
+        "$D$3"
+    );
     goto_text("R[1]C[1]:R[2]C[3]").unwrap();
-    assert_eq!(address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())), "$E$4:$G$5");
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())),
+        "$E$4:$G$5"
+    );
     goto_text("B7").unwrap();
-    assert_eq!(address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())), "$B$7");
+    assert_eq!(
+        address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())),
+        "$B$7"
+    );
     let unknown = goto_text("NoSuchName");
     assert!(unknown.is_err(), "{unknown:?}");
 }
@@ -8876,18 +13467,52 @@ fn dc_oxh8w_49__multi_cell_activate_and_cut_copy_mode_assignments() {
     for (target, active) in [("B2:D5", "$B$2"), ("A1:B1", "$A$1")] {
         let done = invoke_kind(&model, &sub(target), "Activate", InvokeKind::Method, vec![]);
         assert!(done.is_ok(), "{target}: {done:?}");
-        assert_eq!(address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())), "$A$1:$B$2", "{target}");
-        assert_eq!(address(&obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap())), active, "{target}");
+        assert_eq!(
+            address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())),
+            "$A$1:$B$2",
+            "{target}"
+        );
+        assert_eq!(
+            address(&obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap())),
+            active,
+            "{target}"
+        );
     }
     let mode = || invoke(&model, &app, "CutCopyMode", vec![]).unwrap();
-    for value in [AutoValue::Bool(true), AutoValue::I4(1), AutoValue::I4(2), AutoValue::R8(1.0), AutoValue::R8(2.0)] {
+    for value in [
+        AutoValue::Bool(true),
+        AutoValue::I4(1),
+        AutoValue::I4(2),
+        AutoValue::R8(1.0),
+        AutoValue::R8(2.0),
+    ] {
         invoke_kind(&model, &sub("A1:B2"), "Copy", InvokeKind::Method, vec![]).unwrap();
         assert!(matches!(mode(), AutoValue::I4(1)), "{:?}", mode());
-        let put = invoke_kind(&model, &app, "CutCopyMode", InvokeKind::Put, vec![value.clone()]);
+        let put = invoke_kind(
+            &model,
+            &app,
+            "CutCopyMode",
+            InvokeKind::Put,
+            vec![value.clone()],
+        );
         assert!(put.is_ok(), "{value:?}: {put:?}");
-        assert!(matches!(mode(), AutoValue::Bool(false)), "{value:?}: {:?}", mode());
-        invoke_kind(&model, &app, "CutCopyMode", InvokeKind::Put, vec![value.clone()]).unwrap();
-        assert!(matches!(mode(), AutoValue::Bool(false)), "inactive start {value:?}");
+        assert!(
+            matches!(mode(), AutoValue::Bool(false)),
+            "{value:?}: {:?}",
+            mode()
+        );
+        invoke_kind(
+            &model,
+            &app,
+            "CutCopyMode",
+            InvokeKind::Put,
+            vec![value.clone()],
+        )
+        .unwrap();
+        assert!(
+            matches!(mode(), AutoValue::Bool(false)),
+            "inactive start {value:?}"
+        );
     }
 }
 
@@ -8901,10 +13526,30 @@ fn dc_oxh8w_49__multi_cell_activate_outside_the_selection_selects_the_range() {
     let sheet = obj(invoke(&model, &worksheets(&model), "Item", vec![AutoValue::I4(1)]).unwrap());
     let sub = |a: &str| obj(invoke(&model, &sheet, "Range", vec![AutoValue::text(a)]).unwrap());
     invoke_kind(&model, &sub("A1:B2"), "Select", InvokeKind::Method, vec![]).unwrap();
-    let done = invoke_kind(&model, &sub("D4:E5"), "Activate", InvokeKind::Method, vec![]);
+    let done = invoke_kind(
+        &model,
+        &sub("D4:E5"),
+        "Activate",
+        InvokeKind::Method,
+        vec![],
+    );
     assert!(done.is_ok(), "{done:?}");
-    assert_eq!(text(&model, &obj(invoke(&model, &app, "Selection", vec![]).unwrap()), "Address"), "$D$4:$E$5");
-    assert_eq!(text(&model, &obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap()), "Address"), "$D$4");
+    assert_eq!(
+        text(
+            &model,
+            &obj(invoke(&model, &app, "Selection", vec![]).unwrap()),
+            "Address"
+        ),
+        "$D$4:$E$5"
+    );
+    assert_eq!(
+        text(
+            &model,
+            &obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap()),
+            "Address"
+        ),
+        "$D$4"
+    );
 }
 
 /// dc-oxh8w.49 (ww24 c/ case7, Excel 16.0.20625.20108): with a chart sheet active, Selection is Nothing and ActiveCell
@@ -8920,7 +13565,10 @@ fn dc_oxh8w_49__chart_sheet_active_has_no_selection_and_no_active_cell() {
     let selection = invoke(&model, &app, "Selection", vec![]);
     assert!(matches!(selection, Ok(AutoValue::Empty)), "{selection:?}");
     let active_cell = invoke(&model, &app, "ActiveCell", vec![]);
-    assert!(matches!(active_cell, Err(AutoError::Excel { number: 91, .. })), "{active_cell:?}");
+    assert!(
+        matches!(active_cell, Err(AutoError::Excel { number: 91, .. })),
+        "{active_cell:?}"
+    );
 }
 
 /// dc-oxh8w.49 (ww21, Excel 16.0.20625): hiding the active (ungrouped) middle sheet activates the following sheet.
@@ -8938,10 +13586,20 @@ fn dc_oxh8w_49__hiding_the_active_middle_sheet_activates_the_next() {
         let s = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
         text(&model, &s, "Name")
     };
-    let (middle, last) = (text(&model, &item(2), "Name"), text(&model, &item(3), "Name"));
+    let (middle, last) = (
+        text(&model, &item(2), "Name"),
+        text(&model, &item(3), "Name"),
+    );
     invoke_kind(&model, &item(2), "Activate", InvokeKind::Method, vec![]).unwrap();
     assert_eq!(active(), middle);
-    invoke_kind(&model, &item(2), "Visible", InvokeKind::Put, vec![AutoValue::I4(0)]).unwrap();
+    invoke_kind(
+        &model,
+        &item(2),
+        "Visible",
+        InvokeKind::Put,
+        vec![AutoValue::I4(0)],
+    )
+    .unwrap();
     assert_eq!(active(), last);
 }
 
@@ -8953,12 +13611,26 @@ fn dc_oxh8w_46__worksheet_and_application_rows_and_columns_cover_the_sheet() {
     let app = model.application();
     let sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
     for (owner, label) in [(&sheet, "Worksheet"), (&app, "Application")] {
-        let rows = obj(invoke(&model, owner, "Rows", vec![]).unwrap_or_else(|e| panic!("{label}.Rows: {e:?}")));
+        let rows =
+            obj(invoke(&model, owner, "Rows", vec![])
+                .unwrap_or_else(|e| panic!("{label}.Rows: {e:?}")));
         assert_eq!(text(&model, &rows, "Address"), "$1:$1048576", "{label}");
-        assert!(matches!(invoke(&model, &rows, "Count", vec![]).unwrap(), AutoValue::I4(1_048_576)), "{label}");
+        assert!(
+            matches!(
+                invoke(&model, &rows, "Count", vec![]).unwrap(),
+                AutoValue::I4(1_048_576)
+            ),
+            "{label}"
+        );
         let columns = obj(invoke(&model, owner, "Columns", vec![]).unwrap());
         assert_eq!(text(&model, &columns, "Address"), "$A:$XFD", "{label}");
-        assert!(matches!(invoke(&model, &columns, "Count", vec![]).unwrap(), AutoValue::I4(16_384)), "{label}");
+        assert!(
+            matches!(
+                invoke(&model, &columns, "Count", vec![]).unwrap(),
+                AutoValue::I4(16_384)
+            ),
+            "{label}"
+        );
     }
     // Neither takes arguments (the Item form is the returned range's).
     assert!(invoke(&model, &sheet, "Rows", vec![AutoValue::I4(2)]).is_err());
@@ -8978,13 +13650,31 @@ fn dc_oxh8w_46__range_range_is_relative_to_the_range() {
     assert_eq!(address(vec![AutoValue::text("A1")]), "$B$2");
     assert_eq!(address(vec![AutoValue::text("B2")]), "$C$3");
     assert_eq!(address(vec![AutoValue::text("A1:B3")]), "$B$2:$C$4");
-    assert_eq!(address(vec![AutoValue::text("A1"), AutoValue::text("C3")]), "$B$2:$D$4");
-    assert_eq!(address(vec![AutoValue::Object(range(&model, "F6"))]), "$F$6");
-    assert_eq!(address(vec![AutoValue::text("D4"), AutoValue::Object(range(&model, "A1"))]), "$A$1:$E$5");
+    assert_eq!(
+        address(vec![AutoValue::text("A1"), AutoValue::text("C3")]),
+        "$B$2:$D$4"
+    );
+    assert_eq!(
+        address(vec![AutoValue::Object(range(&model, "F6"))]),
+        "$F$6"
+    );
+    assert_eq!(
+        address(vec![
+            AutoValue::text("D4"),
+            AutoValue::Object(range(&model, "A1"))
+        ]),
+        "$A$1:$E$5"
+    );
     let off_grid = invoke(&model, &base, "Range", vec![AutoValue::text("XFD1")]);
-    assert!(matches!(off_grid, Err(AutoError::Excel { number: 1004, .. })), "{off_grid:?}");
+    assert!(
+        matches!(off_grid, Err(AutoError::Excel { number: 1004, .. })),
+        "{off_grid:?}"
+    );
     let unioned = invoke(&model, &base, "Range", vec![AutoValue::text("A1,C3")]);
-    assert!(matches!(unioned, Err(AutoError::NotModelled { .. })), "{unioned:?}");
+    assert!(
+        matches!(unioned, Err(AutoError::NotModelled { .. })),
+        "{unioned:?}"
+    );
     assert!(invoke(&model, &base, "Range", vec![]).is_err());
 }
 
@@ -8995,10 +13685,29 @@ fn dc_oxh8w_46__range_range_is_relative_to_the_range() {
 fn dc_oxh8w_46__display_alerts_and_cut_copy_mode() {
     let (_host, model) = setup();
     let app = model.application();
-    assert!(matches!(invoke(&model, &app, "DisplayAlerts", vec![]).unwrap(), AutoValue::Bool(true)));
-    invoke_kind(&model, &app, "DisplayAlerts", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
-    assert!(matches!(invoke(&model, &app, "DisplayAlerts", vec![]).unwrap(), AutoValue::Bool(false)));
-    let bad = invoke_kind(&model, &app, "DisplayAlerts", InvokeKind::Put, vec![AutoValue::text("x")]);
+    assert!(matches!(
+        invoke(&model, &app, "DisplayAlerts", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    invoke_kind(
+        &model,
+        &app,
+        "DisplayAlerts",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
+    assert!(matches!(
+        invoke(&model, &app, "DisplayAlerts", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    let bad = invoke_kind(
+        &model,
+        &app,
+        "DisplayAlerts",
+        InvokeKind::Put,
+        vec![AutoValue::text("x")],
+    );
     assert!(bad.is_err(), "{bad:?}");
 
     let mode = || invoke(&model, &app, "CutCopyMode", vec![]).unwrap();
@@ -9006,12 +13715,25 @@ fn dc_oxh8w_46__display_alerts_and_cut_copy_mode() {
     let source = range(&model, "A1:B2");
     invoke_kind(&model, &source, "Copy", InvokeKind::Method, vec![]).unwrap();
     assert!(matches!(mode(), AutoValue::I4(1)), "{:?}", mode());
-    invoke_kind(&model, &app, "CutCopyMode", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    invoke_kind(
+        &model,
+        &app,
+        "CutCopyMode",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
     assert!(matches!(mode(), AutoValue::Bool(false)));
     invoke_kind(&model, &source, "Cut", InvokeKind::Method, vec![]).unwrap();
     assert!(matches!(mode(), AutoValue::I4(2)), "{:?}", mode());
     // Only False (and the xlCopy/xlCut constants Excel reports) are assignable here.
-    let bad = invoke_kind(&model, &app, "CutCopyMode", InvokeKind::Put, vec![AutoValue::I4(7)]);
+    let bad = invoke_kind(
+        &model,
+        &app,
+        "CutCopyMode",
+        InvokeKind::Put,
+        vec![AutoValue::I4(7)],
+    );
     assert!(bad.is_err(), "{bad:?}");
 }
 
@@ -9051,7 +13773,10 @@ impl UserFunction for SettingsProbe {
                 ("Date1904", &book),
                 ("PrecisionAsDisplayed", &book),
             ] {
-                seen.push((name.to_owned(), format!("{:?}", invoke(&model, target, name, vec![]))));
+                seen.push((
+                    name.to_owned(),
+                    format!("{:?}", invoke(&model, target, name, vec![])),
+                ));
             }
             Ok(CalcValue::number(1.))
         })
@@ -9066,7 +13791,13 @@ fn settings_read_inside_a_worksheet_function_call() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let mut functions = CallableTable::new();
     functions
-        .register("SettingsProbe", Rc::new(SettingsProbe { model: Rc::downgrade(&model), seen: seen.clone() }))
+        .register(
+            "SettingsProbe",
+            Rc::new(SettingsProbe {
+                model: Rc::downgrade(&model),
+                seen: seen.clone(),
+            }),
+        )
         .unwrap();
     host.session.borrow_mut().set_user_functions(functions);
     let caller = at(&host, 20, 5);
@@ -9079,7 +13810,12 @@ fn settings_read_inside_a_worksheet_function_call() {
         ("MaxChange", &app),
     ]
     .iter()
-    .map(|(name, target)| (name.to_string(), format!("{:?}", invoke(&model, target, name, vec![]))))
+    .map(|(name, target)| {
+        (
+            name.to_string(),
+            format!("{:?}", invoke(&model, target, name, vec![])),
+        )
+    })
     .collect();
     enter(&host, caller, "=SettingsProbe()");
     model.context_changed(&host.session.borrow());
@@ -9093,7 +13829,11 @@ fn settings_read_inside_a_worksheet_function_call() {
         let got = seen.iter().rev().find(|(n, _)| n == name).unwrap();
         assert_eq!(&got.1, expected, "{name} inside the call");
     }
-    let state = seen.iter().rev().find(|(n, _)| n == "CalculationState").unwrap();
+    let state = seen
+        .iter()
+        .rev()
+        .find(|(n, _)| n == "CalculationState")
+        .unwrap();
     assert_eq!(state.1, "Ok(I4(1))", "xlCalculating inside a call");
     for name in ["Date1904", "PrecisionAsDisplayed"] {
         let got = seen.iter().rev().find(|(n, _)| n == name).unwrap();
@@ -9114,37 +13854,84 @@ fn dc_tqcvu__format_conditions_add_set_interior_and_font_and_delete() {
         model.released(&target);
         conditions
     };
-    let count = |model: &WorkbookAutomation, conditions: &ObjectRef| int(invoke(model, conditions, "Count", vec![]).unwrap());
+    let count = |model: &WorkbookAutomation, conditions: &ObjectRef| {
+        int(invoke(model, conditions, "Count", vec![]).unwrap())
+    };
     let add = |model: &WorkbookAutomation, conditions: &ObjectRef, args: Vec<AutoValue>| {
         invoke_kind(model, conditions, "Add", InvokeKind::Method, args)
     };
     let conditions = conditions_of(&model, "B2:B6");
     assert_eq!(count(&model, &conditions), 0);
-    let greater = obj(add(&model, &conditions, vec![AutoValue::I4(1), AutoValue::I4(5), AutoValue::text("=3")]).unwrap());
+    let greater = obj(add(
+        &model,
+        &conditions,
+        vec![AutoValue::I4(1), AutoValue::I4(5), AutoValue::text("=3")],
+    )
+    .unwrap());
     assert_eq!(int(invoke(&model, &greater, "Type", vec![]).unwrap()), 1);
-    assert_eq!(int(invoke(&model, &greater, "Operator", vec![]).unwrap()), 5);
+    assert_eq!(
+        int(invoke(&model, &greater, "Operator", vec![]).unwrap()),
+        5
+    );
     assert_eq!(text(&model, &greater, "Formula1"), "=3");
     let interior = obj(invoke(&model, &greater, "Interior", vec![]).unwrap());
-    invoke_kind(&model, &interior, "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
-    assert_eq!(int(invoke(&model, &interior, "Color", vec![]).unwrap()), 255);
+    invoke_kind(
+        &model,
+        &interior,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &interior, "Color", vec![]).unwrap()),
+        255
+    );
     let rule_font = obj(invoke(&model, &greater, "Font", vec![]).unwrap());
     put_font(&model, &rule_font, "Bold", AutoValue::Bool(true)).unwrap();
     put_font(&model, &rule_font, "Color", AutoValue::I4(65_280)).unwrap();
-    assert!(matches!(invoke(&model, &rule_font, "Bold", vec![]).unwrap(), AutoValue::Bool(true)));
-    assert_eq!(int(invoke(&model, &rule_font, "Color", vec![]).unwrap()), 65_280);
+    assert!(matches!(
+        invoke(&model, &rule_font, "Bold", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert_eq!(
+        int(invoke(&model, &rule_font, "Color", vec![]).unwrap()),
+        65_280
+    );
     let between = obj(add(
         &model,
         &conditions,
-        vec![AutoValue::I4(1), AutoValue::I4(1), AutoValue::text("1"), AutoValue::I4(9)],
+        vec![
+            AutoValue::I4(1),
+            AutoValue::I4(1),
+            AutoValue::text("1"),
+            AutoValue::I4(9),
+        ],
     )
     .unwrap());
     assert_eq!(text(&model, &between, "Formula2"), "=9");
-    let expression = obj(add(&model, &conditions, vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::text("=B2>B3")]).unwrap());
+    let expression = obj(add(
+        &model,
+        &conditions,
+        vec![
+            AutoValue::I4(2),
+            AutoValue::Missing,
+            AutoValue::text("=B2>B3"),
+        ],
+    )
+    .unwrap());
     assert_eq!(int(invoke(&model, &expression, "Type", vec![]).unwrap()), 2);
     assert_eq!(count(&model, &conditions), 3);
     // A range elsewhere does not see these rules.
     assert_eq!(count(&model, &conditions_of(&model, "D1:D2")), 0);
-    let second = obj(invoke_kind(&model, &conditions, "Item", InvokeKind::Method, vec![AutoValue::I4(2)]).unwrap());
+    let second = obj(invoke_kind(
+        &model,
+        &conditions,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2)],
+    )
+    .unwrap());
     assert_eq!(text(&model, &second, "Formula2"), "=9");
     // Errors are 1004: unknown type, missing operator, missing formula, between without Formula2, subscript.
     for args in [
@@ -9156,23 +13943,61 @@ fn dc_tqcvu__format_conditions_add_set_interior_and_font_and_delete() {
         vec![AutoValue::I4(2)],
     ] {
         let r = add(&model, &conditions, args.clone());
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{args:?}: {r:?}");
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{args:?}: {r:?}"
+        );
     }
     assert_eq!(count(&model, &conditions), 3);
-    let r = invoke_kind(&model, &conditions, "Item", InvokeKind::Method, vec![AutoValue::I4(4)]);
-    assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{r:?}");
-    invoke_kind(&model, &greater, "StopIfTrue", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-    assert!(matches!(invoke(&model, &greater, "StopIfTrue", vec![]).unwrap(), AutoValue::Bool(true)));
-    assert_eq!(int(invoke(&model, &greater, "Priority", vec![]).unwrap()), 1);
-    assert_eq!(int(invoke(&model, &expression, "Priority", vec![]).unwrap()), 3);
+    let r = invoke_kind(
+        &model,
+        &conditions,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(4)],
+    );
+    assert!(
+        matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+        "{r:?}"
+    );
+    invoke_kind(
+        &model,
+        &greater,
+        "StopIfTrue",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    assert!(matches!(
+        invoke(&model, &greater, "StopIfTrue", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert_eq!(
+        int(invoke(&model, &greater, "Priority", vec![]).unwrap()),
+        1
+    );
+    assert_eq!(
+        int(invoke(&model, &expression, "Priority", vec![]).unwrap()),
+        3
+    );
     // The saved workbook reopens with the rules and the rule's own format.
     let reopened = reopen_formatting(&host);
     let again = conditions_of(&reopened, "B2:B6");
     assert_eq!(count(&reopened, &again), 3);
-    let first = obj(invoke_kind(&reopened, &again, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let first = obj(invoke_kind(
+        &reopened,
+        &again,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     assert_eq!(text(&reopened, &first, "Formula1"), "=3");
     let interior = obj(invoke(&reopened, &first, "Interior", vec![]).unwrap());
-    assert_eq!(int(invoke(&reopened, &interior, "Color", vec![]).unwrap()), 255);
+    assert_eq!(
+        int(invoke(&reopened, &interior, "Color", vec![]).unwrap()),
+        255
+    );
     // Delete one rule, then the rest.
     invoke_kind(&model, &greater, "Delete", InvokeKind::Method, vec![]).unwrap();
     assert_eq!(count(&model, &conditions), 2);
@@ -9197,7 +14022,18 @@ fn dc_oxh8w_62__format_condition_applies_to_and_priority() {
     let count = |c: &ObjectRef| int(invoke(&model, c, "Count", vec![]).unwrap());
     let conditions = conditions_of("B2:B6");
     let add = |formula: &str| {
-        obj(invoke_kind(&model, &conditions, "Add", InvokeKind::Method, vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::text(formula)]).unwrap())
+        obj(invoke_kind(
+            &model,
+            &conditions,
+            "Add",
+            InvokeKind::Method,
+            vec![
+                AutoValue::I4(2),
+                AutoValue::Missing,
+                AutoValue::text(formula),
+            ],
+        )
+        .unwrap())
     };
     let (a, b, c) = (add("=B2>1"), add("=B2>2"), add("=B2>3"));
     let priority = |r: &ObjectRef| int(invoke(&model, r, "Priority", vec![]).unwrap());
@@ -9209,24 +14045,62 @@ fn dc_oxh8w_62__format_condition_applies_to_and_priority() {
     assert_eq!((priority(&a), priority(&b), priority(&c)), (2, 3, 1));
     invoke_kind(&model, &c, "SetLastPriority", InvokeKind::Method, vec![]).unwrap();
     assert_eq!((priority(&a), priority(&b), priority(&c)), (1, 2, 3));
-    invoke_kind(&model, &b, "Priority", InvokeKind::Put, vec![AutoValue::I4(1)]).unwrap();
+    invoke_kind(
+        &model,
+        &b,
+        "Priority",
+        InvokeKind::Put,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap();
     assert_eq!((priority(&a), priority(&b), priority(&c)), (2, 1, 3));
     for bad in [0, 4, -1] {
-        let r = invoke_kind(&model, &a, "Priority", InvokeKind::Put, vec![AutoValue::I4(bad)]);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{bad}: {r:?}");
+        let r = invoke_kind(
+            &model,
+            &a,
+            "Priority",
+            InvokeKind::Put,
+            vec![AutoValue::I4(bad)],
+        );
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{bad}: {r:?}"
+        );
     }
     // ModifyAppliesToRange moves the rule out of B2:B6 and into D1:D2.
     let elsewhere = range(&model, "D1:D2");
-    invoke_kind(&model, &a, "ModifyAppliesToRange", InvokeKind::Method, vec![AutoValue::Object(elsewhere)]).unwrap();
+    invoke_kind(
+        &model,
+        &a,
+        "ModifyAppliesToRange",
+        InvokeKind::Method,
+        vec![AutoValue::Object(elsewhere)],
+    )
+    .unwrap();
     assert_eq!(count(&conditions), 2);
     assert_eq!(count(&conditions_of("D1:D2")), 1);
     let applies = obj(invoke(&model, &a, "AppliesTo", vec![]).unwrap());
     assert_eq!(text(&model, &applies, "Address"), "$D$1:$D$2");
     for bad in [AutoValue::text("D1"), AutoValue::I4(3)] {
-        let r = invoke_kind(&model, &a, "ModifyAppliesToRange", InvokeKind::Method, vec![bad.clone()]);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })) || r.is_err(), "{bad:?}: {r:?}");
+        let r = invoke_kind(
+            &model,
+            &a,
+            "ModifyAppliesToRange",
+            InvokeKind::Method,
+            vec![bad.clone()],
+        );
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })) || r.is_err(),
+            "{bad:?}: {r:?}"
+        );
     }
-    let r = invoke_kind(&model, &a, "ModifyAppliesToRange", InvokeKind::Method, vec![]);
+    let r = invoke_kind(
+        &model,
+        &a,
+        "ModifyAppliesToRange",
+        InvokeKind::Method,
+        vec![],
+    );
     assert!(r.is_err(), "{r:?}");
 }
 
@@ -9240,10 +14114,22 @@ fn dc_jupjv__format_conditions_add_top10_average_and_duplicates() {
     let target = range(&model, "B2:B6");
     let conditions = obj(invoke(&model, &target, "FormatConditions", vec![]).unwrap());
     for kind in [5, 8, 12] {
-        let r = invoke_kind(&model, &conditions, "Add", InvokeKind::Method, vec![AutoValue::I4(kind)]);
-        assert!(matches!(&r, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-jupjv"), "{kind}: {r:?}");
+        let r = invoke_kind(
+            &model,
+            &conditions,
+            "Add",
+            InvokeKind::Method,
+            vec![AutoValue::I4(kind)],
+        );
+        assert!(
+            matches!(&r, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-jupjv"),
+            "{kind}: {r:?}"
+        );
     }
-    assert_eq!(int(invoke(&model, &conditions, "Count", vec![]).unwrap()), 0);
+    assert_eq!(
+        int(invoke(&model, &conditions, "Count", vec![]).unwrap()),
+        0
+    );
 }
 
 /// dc-jupjv (ww21): FormatCondition.Operator on an expression rule and absent Formula2 return Empty;
@@ -9254,29 +14140,38 @@ fn dc_jupjv__expression_operator_formula2_and_unset_interior_match_excel() {
     let (_host, model, _) = blank_report();
     let target = range(&model, "B2:B6");
     let conditions = obj(invoke(&model, &target, "FormatConditions", vec![]).unwrap());
-    let cell_rule = obj(
-        invoke_kind(
-            &model,
-            &conditions,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::I4(1), AutoValue::I4(5), AutoValue::text("=3")],
-        )
-        .unwrap(),
-    );
-    let expr_rule = obj(
-        invoke_kind(
-            &model,
-            &conditions,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::text("=B2>B3")],
-        )
-        .unwrap(),
-    );
-    assert!(matches!(invoke(&model, &cell_rule, "Formula2", vec![]).unwrap(), AutoValue::Empty));
-    assert!(matches!(invoke(&model, &expr_rule, "Operator", vec![]).unwrap(), AutoValue::Empty));
-    assert!(matches!(invoke(&model, &expr_rule, "Formula2", vec![]).unwrap(), AutoValue::Empty));
+    let cell_rule = obj(invoke_kind(
+        &model,
+        &conditions,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::I4(5), AutoValue::text("=3")],
+    )
+    .unwrap());
+    let expr_rule = obj(invoke_kind(
+        &model,
+        &conditions,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::I4(2),
+            AutoValue::Missing,
+            AutoValue::text("=B2>B3"),
+        ],
+    )
+    .unwrap());
+    assert!(matches!(
+        invoke(&model, &cell_rule, "Formula2", vec![]).unwrap(),
+        AutoValue::Empty
+    ));
+    assert!(matches!(
+        invoke(&model, &expr_rule, "Operator", vec![]).unwrap(),
+        AutoValue::Empty
+    ));
+    assert!(matches!(
+        invoke(&model, &expr_rule, "Formula2", vec![]).unwrap(),
+        AutoValue::Empty
+    ));
     let interior = obj(invoke(&model, &cell_rule, "Interior", vec![]).unwrap());
     assert_eq!(int(invoke(&model, &interior, "Color", vec![]).unwrap()), 0);
 }
@@ -9289,65 +14184,176 @@ fn dc_jupjv__font_false_underline_number_format_and_borders() {
     let (host, model, _) = blank_report();
     let target = range(&model, "B2:B6");
     let conditions = obj(invoke(&model, &target, "FormatConditions", vec![]).unwrap());
-    let rule = obj(
-        invoke_kind(
-            &model,
-            &conditions,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::I4(1), AutoValue::I4(5), AutoValue::text("=3")],
-        )
-        .unwrap(),
-    );
+    let rule = obj(invoke_kind(
+        &model,
+        &conditions,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::I4(5), AutoValue::text("=3")],
+    )
+    .unwrap());
     // Font: Bold=False, Italic=False, Underline=xlUnderlineStyleSingle (2).
     let font = obj(invoke(&model, &rule, "Font", vec![]).unwrap());
-    invoke_kind(&model, &font, "Bold", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
-    invoke_kind(&model, &font, "Italic", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
-    invoke_kind(&model, &font, "Underline", InvokeKind::Put, vec![AutoValue::I4(2)]).unwrap();
-    assert!(matches!(invoke(&model, &font, "Bold", vec![]).unwrap(), AutoValue::Bool(false)));
-    assert!(matches!(invoke(&model, &font, "Italic", vec![]).unwrap(), AutoValue::Bool(false)));
+    invoke_kind(
+        &model,
+        &font,
+        "Bold",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &font,
+        "Italic",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &font,
+        "Underline",
+        InvokeKind::Put,
+        vec![AutoValue::I4(2)],
+    )
+    .unwrap();
+    assert!(matches!(
+        invoke(&model, &font, "Bold", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    assert!(matches!(
+        invoke(&model, &font, "Italic", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     assert_eq!(int(invoke(&model, &font, "Underline", vec![]).unwrap()), 2);
-    let bad_u = invoke_kind(&model, &font, "Underline", InvokeKind::Put, vec![AutoValue::I4(999)]);
-    assert!(matches!(bad_u, Err(AutoError::Excel { number: 1004, .. })), "{bad_u:?}");
+    let bad_u = invoke_kind(
+        &model,
+        &font,
+        "Underline",
+        InvokeKind::Put,
+        vec![AutoValue::I4(999)],
+    );
+    assert!(
+        matches!(bad_u, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad_u:?}"
+    );
     // NumberFormat: initially Empty, then "0.00".
-    assert!(matches!(invoke(&model, &rule, "NumberFormat", vec![]).unwrap(), AutoValue::Empty));
-    invoke_kind(&model, &rule, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("0.00")]).unwrap();
+    assert!(matches!(
+        invoke(&model, &rule, "NumberFormat", vec![]).unwrap(),
+        AutoValue::Empty
+    ));
+    invoke_kind(
+        &model,
+        &rule,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("0.00")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &rule, "NumberFormat"), "0.00");
-    let bad_nf = invoke_kind(&model, &rule, "NumberFormat", InvokeKind::Put, vec![AutoValue::I4(7)]);
-    assert!(matches!(bad_nf, Err(AutoError::Excel { number: 1004, .. })), "{bad_nf:?}");
+    let bad_nf = invoke_kind(
+        &model,
+        &rule,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::I4(7)],
+    );
+    assert!(
+        matches!(bad_nf, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad_nf:?}"
+    );
     // Borders: xlEdgeLeft (7) Continuous, Thin, Red (255).
     let borders = obj(invoke(&model, &rule, "Borders", vec![]).unwrap());
     let left = obj(invoke(&model, &borders, "Item", vec![AutoValue::I4(7)]).unwrap());
-    invoke_kind(&model, &left, "LineStyle", InvokeKind::Put, vec![AutoValue::I4(1)]).unwrap();
-    invoke_kind(&model, &left, "Weight", InvokeKind::Put, vec![AutoValue::I4(2)]).unwrap();
-    invoke_kind(&model, &left, "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
+    invoke_kind(
+        &model,
+        &left,
+        "LineStyle",
+        InvokeKind::Put,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &left,
+        "Weight",
+        InvokeKind::Put,
+        vec![AutoValue::I4(2)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &left,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
     assert_eq!(int(invoke(&model, &left, "LineStyle", vec![]).unwrap()), 1);
     assert_eq!(int(invoke(&model, &left, "Weight", vec![]).unwrap()), 2);
     assert_eq!(int(invoke(&model, &left, "Color", vec![]).unwrap()), 255);
     let bad_edge = invoke(&model, &borders, "Item", vec![AutoValue::I4(99)]);
-    assert!(matches!(bad_edge, Err(AutoError::Excel { number: 1004, .. })), "{bad_edge:?}");
+    assert!(
+        matches!(bad_edge, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad_edge:?}"
+    );
     // Save and verify the dxf XML carries explicit b val="0" and i val="0", and reopens intact.
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .unwrap();
     let reopened = reopen_formatting(&host);
     let r_target = range(&reopened, "B2:B6");
     let r_conds = obj(invoke(&reopened, &r_target, "FormatConditions", vec![]).unwrap());
-    let r_rule = obj(invoke_kind(&reopened, &r_conds, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let r_rule = obj(invoke_kind(
+        &reopened,
+        &r_conds,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let r_font = obj(invoke(&reopened, &r_rule, "Font", vec![]).unwrap());
-    assert!(matches!(invoke(&reopened, &r_font, "Bold", vec![]).unwrap(), AutoValue::Bool(false)));
-    assert!(matches!(invoke(&reopened, &r_font, "Italic", vec![]).unwrap(), AutoValue::Bool(false)));
-    assert_eq!(int(invoke(&reopened, &r_font, "Underline", vec![]).unwrap()), 2);
+    assert!(matches!(
+        invoke(&reopened, &r_font, "Bold", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    assert!(matches!(
+        invoke(&reopened, &r_font, "Italic", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    assert_eq!(
+        int(invoke(&reopened, &r_font, "Underline", vec![]).unwrap()),
+        2
+    );
     assert_eq!(text(&reopened, &r_rule, "NumberFormat"), "0.00");
     let r_borders = obj(invoke(&reopened, &r_rule, "Borders", vec![]).unwrap());
     let r_left = obj(invoke(&reopened, &r_borders, "Item", vec![AutoValue::I4(7)]).unwrap());
-    assert_eq!(int(invoke(&reopened, &r_left, "LineStyle", vec![]).unwrap()), 1);
-    assert_eq!(int(invoke(&reopened, &r_left, "Color", vec![]).unwrap()), 255);
+    assert_eq!(
+        int(invoke(&reopened, &r_left, "LineStyle", vec![]).unwrap()),
+        1
+    );
+    assert_eq!(
+        int(invoke(&reopened, &r_left, "Color", vec![]).unwrap()),
+        255
+    );
     // Confirm the reopened dxf carries bold_off and italic_off from b/i val="0".
-    let dxfs = host.session.borrow().host().styles().differential_formats.clone();
+    let dxfs = host
+        .session
+        .borrow()
+        .host()
+        .styles()
+        .differential_formats
+        .clone();
     let dxf = dxfs.last().unwrap();
     let f = dxf.font.as_ref().unwrap();
     assert!(!f.bold && f.bold_off, "expected explicit bold_off: {f:?}");
-    assert!(!f.italic && f.italic_off, "expected explicit italic_off: {f:?}");
+    assert!(
+        !f.italic && f.italic_off,
+        "expected explicit italic_off: {f:?}"
+    );
 }
 
 /// dc-jupjv: editing a FormatCondition whose dxf came from the opened file copies-on-write to a new dxf
@@ -9358,27 +14364,52 @@ fn dc_jupjv__file_dxf_copy_on_write() {
     let (host, model, _) = blank_report();
     let target = range(&model, "B2:B6");
     let conditions = obj(invoke(&model, &target, "FormatConditions", vec![]).unwrap());
-    let rule = obj(
-        invoke_kind(
-            &model,
-            &conditions,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::I4(1), AutoValue::I4(5), AutoValue::text("=3")],
-        )
-        .unwrap(),
-    );
+    let rule = obj(invoke_kind(
+        &model,
+        &conditions,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::I4(5), AutoValue::text("=3")],
+    )
+    .unwrap());
     let interior = obj(invoke(&model, &rule, "Interior", vec![]).unwrap());
-    invoke_kind(&model, &interior, "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
+    invoke_kind(
+        &model,
+        &interior,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
     // Reopen so the rule's dxfId points into loaded.styles().differential_formats.
     let reopened = reopen_formatting(&host);
     let r_target = range(&reopened, "B2:B6");
     let r_conds = obj(invoke(&reopened, &r_target, "FormatConditions", vec![]).unwrap());
-    let r_rule = obj(invoke_kind(&reopened, &r_conds, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let r_rule = obj(invoke_kind(
+        &reopened,
+        &r_conds,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let r_interior = obj(invoke(&reopened, &r_rule, "Interior", vec![]).unwrap());
-    assert_eq!(int(invoke(&reopened, &r_interior, "Color", vec![]).unwrap()), 255);
-    invoke_kind(&reopened, &r_interior, "Color", InvokeKind::Put, vec![AutoValue::I4(65_280)]).unwrap();
-    assert_eq!(int(invoke(&reopened, &r_interior, "Color", vec![]).unwrap()), 65_280);
+    assert_eq!(
+        int(invoke(&reopened, &r_interior, "Color", vec![]).unwrap()),
+        255
+    );
+    invoke_kind(
+        &reopened,
+        &r_interior,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(65_280)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&reopened, &r_interior, "Color", vec![]).unwrap()),
+        65_280
+    );
 }
 
 /// dc-jupjv (ww21 Condition.Delete.partial): deleting FormatConditions over part of a rule's range
@@ -9401,11 +14432,22 @@ fn dc_jupjv__partial_delete_subtracts_range() {
             &conds,
             "Add",
             InvokeKind::Method,
-            vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::text(formula)],
+            vec![
+                AutoValue::I4(2),
+                AutoValue::Missing,
+                AutoValue::text(formula),
+            ],
         )
         .unwrap();
     }
-    invoke_kind(&model, &conditions_of("B3:B4"), "Delete", InvokeKind::Method, vec![]).unwrap();
+    invoke_kind(
+        &model,
+        &conditions_of("B3:B4"),
+        "Delete",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap();
     assert_eq!(count("B2"), 3);
     assert_eq!(count("B3:B4"), 0);
     assert_eq!(count("B5:B6"), 3);
@@ -9416,10 +14458,21 @@ fn dc_jupjv__partial_delete_subtracts_range() {
         &box_conds,
         "Add",
         InvokeKind::Method,
-        vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::text("=B2>9")],
+        vec![
+            AutoValue::I4(2),
+            AutoValue::Missing,
+            AutoValue::text("=B2>9"),
+        ],
     )
     .unwrap();
-    invoke_kind(&model, &conditions_of("C3"), "Delete", InvokeKind::Method, vec![]).unwrap();
+    invoke_kind(
+        &model,
+        &conditions_of("C3"),
+        "Delete",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap();
     assert_eq!(count("C3"), 0);
     assert_eq!(count("C2"), 1);
     assert_eq!(count("C4"), 1);
@@ -9435,19 +14488,69 @@ fn dc_lj4j5__style_number_format_put() {
     let (_host, model, _) = blank_report();
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let styles = obj(invoke(&model, &book, "Styles", vec![]).unwrap());
-    let mine = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("Mine5")]).unwrap());
-    invoke_kind(&model, &mine, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("0.00")]).unwrap();
+    let mine = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Mine5")],
+    )
+    .unwrap());
+    invoke_kind(
+        &model,
+        &mine,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("0.00")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &mine, "NumberFormat"), "0.00");
     let cell = range(&model, "D2");
-    invoke_kind(&model, &cell, "Value", InvokeKind::Put, vec![AutoValue::I4(30)]).unwrap();
-    invoke_kind(&model, &cell, "Style", InvokeKind::Put, vec![AutoValue::text("Mine5")]).unwrap();
+    invoke_kind(
+        &model,
+        &cell,
+        "Value",
+        InvokeKind::Put,
+        vec![AutoValue::I4(30)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &cell,
+        "Style",
+        InvokeKind::Put,
+        vec![AutoValue::text("Mine5")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &cell, "NumberFormat"), "0.00");
     assert_eq!(text(&model, &cell, "Text"), "30.00");
-    let normal = obj(invoke_kind(&model, &styles, "Item", InvokeKind::Get, vec![AutoValue::text("Normal")]).unwrap());
-    let r = invoke_kind(&model, &normal, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("0.0")]);
+    let normal = obj(invoke_kind(
+        &model,
+        &styles,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Normal")],
+    )
+    .unwrap());
+    let r = invoke_kind(
+        &model,
+        &normal,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("0.0")],
+    );
     assert!(matches!(r, Err(AutoError::NotModelled { .. })), "{r:?}");
-    let r = invoke_kind(&model, &mine, "NumberFormat", InvokeKind::Put, vec![AutoValue::I4(3)]);
-    assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{r:?}");
+    let r = invoke_kind(
+        &model,
+        &mine,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::I4(3)],
+    );
+    assert!(
+        matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+        "{r:?}"
+    );
 }
 
 /// dc-lj4j5: `Style.WrapText/ShrinkToFit/Locked/FormulaHidden` puts change a style no cell uses; a cell given the style
@@ -9458,21 +14561,83 @@ fn dc_lj4j5__style_flag_puts() {
     let (_host, model, _) = blank_report();
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let styles = obj(invoke(&model, &book, "Styles", vec![]).unwrap());
-    let mine = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("Mine6")]).unwrap());
+    let mine = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Mine6")],
+    )
+    .unwrap());
     for m in ["WrapText", "ShrinkToFit", "FormulaHidden"] {
-        invoke_kind(&model, &mine, m, InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-        assert!(matches!(invoke(&model, &mine, m, vec![]).unwrap(), AutoValue::Bool(true)), "{m}");
+        invoke_kind(
+            &model,
+            &mine,
+            m,
+            InvokeKind::Put,
+            vec![AutoValue::Bool(true)],
+        )
+        .unwrap();
+        assert!(
+            matches!(
+                invoke(&model, &mine, m, vec![]).unwrap(),
+                AutoValue::Bool(true)
+            ),
+            "{m}"
+        );
     }
-    invoke_kind(&model, &mine, "Locked", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
-    assert!(matches!(invoke(&model, &mine, "Locked", vec![]).unwrap(), AutoValue::Bool(false)));
+    invoke_kind(
+        &model,
+        &mine,
+        "Locked",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
+    assert!(matches!(
+        invoke(&model, &mine, "Locked", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     let cell = range(&model, "E2");
-    invoke_kind(&model, &cell, "Style", InvokeKind::Put, vec![AutoValue::text("Mine6")]).unwrap();
-    assert!(matches!(invoke(&model, &cell, "WrapText", vec![]).unwrap(), AutoValue::Bool(true)));
-    let normal = obj(invoke_kind(&model, &styles, "Item", InvokeKind::Get, vec![AutoValue::text("Normal")]).unwrap());
-    let r = invoke_kind(&model, &normal, "WrapText", InvokeKind::Put, vec![AutoValue::Bool(true)]);
+    invoke_kind(
+        &model,
+        &cell,
+        "Style",
+        InvokeKind::Put,
+        vec![AutoValue::text("Mine6")],
+    )
+    .unwrap();
+    assert!(matches!(
+        invoke(&model, &cell, "WrapText", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    let normal = obj(invoke_kind(
+        &model,
+        &styles,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Normal")],
+    )
+    .unwrap());
+    let r = invoke_kind(
+        &model,
+        &normal,
+        "WrapText",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    );
     assert!(matches!(r, Err(AutoError::NotModelled { .. })), "{r:?}");
-    let r = invoke_kind(&model, &mine, "WrapText", InvokeKind::Put, vec![AutoValue::I4(3)]);
-    assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{r:?}");
+    let r = invoke_kind(
+        &model,
+        &mine,
+        "WrapText",
+        InvokeKind::Put,
+        vec![AutoValue::I4(3)],
+    );
+    assert!(
+        matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+        "{r:?}"
+    );
 }
 
 /// dc-lj4j5: Style.HorizontalAlignment, VerticalAlignment, IndentLevel, Orientation, Font and Interior
@@ -9483,57 +14648,204 @@ fn dc_lj4j5__style_alignment_font_and_interior_puts() {
     let (host, model, _) = blank_report();
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let styles = obj(invoke(&model, &book, "Styles", vec![]).unwrap());
-    let mine = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("Mine7")]).unwrap());
+    let mine = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Mine7")],
+    )
+    .unwrap());
     // Alignment puts.
-    invoke_kind(&model, &mine, "HorizontalAlignment", InvokeKind::Put, vec![AutoValue::I4(-4108)]).unwrap(); // xlCenter
-    invoke_kind(&model, &mine, "VerticalAlignment", InvokeKind::Put, vec![AutoValue::I4(-4160)]).unwrap(); // xlTop
-    invoke_kind(&model, &mine, "IndentLevel", InvokeKind::Put, vec![AutoValue::I4(3)]).unwrap();
-    invoke_kind(&model, &mine, "Orientation", InvokeKind::Put, vec![AutoValue::I4(-45)]).unwrap();
-    assert_eq!(int(invoke(&model, &mine, "HorizontalAlignment", vec![]).unwrap()), -4108);
-    assert_eq!(int(invoke(&model, &mine, "VerticalAlignment", vec![]).unwrap()), -4160);
-    assert_eq!(int(invoke(&model, &mine, "IndentLevel", vec![]).unwrap()), 3);
-    assert_eq!(int(invoke(&model, &mine, "Orientation", vec![]).unwrap()), -45);
+    invoke_kind(
+        &model,
+        &mine,
+        "HorizontalAlignment",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4108)],
+    )
+    .unwrap(); // xlCenter
+    invoke_kind(
+        &model,
+        &mine,
+        "VerticalAlignment",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4160)],
+    )
+    .unwrap(); // xlTop
+    invoke_kind(
+        &model,
+        &mine,
+        "IndentLevel",
+        InvokeKind::Put,
+        vec![AutoValue::I4(3)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &mine,
+        "Orientation",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-45)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &mine, "HorizontalAlignment", vec![]).unwrap()),
+        -4108
+    );
+    assert_eq!(
+        int(invoke(&model, &mine, "VerticalAlignment", vec![]).unwrap()),
+        -4160
+    );
+    assert_eq!(
+        int(invoke(&model, &mine, "IndentLevel", vec![]).unwrap()),
+        3
+    );
+    assert_eq!(
+        int(invoke(&model, &mine, "Orientation", vec![]).unwrap()),
+        -45
+    );
     // Out-of-range / invalid enum gives 1004.
-    for (m, v) in [("HorizontalAlignment", 999), ("VerticalAlignment", 999), ("IndentLevel", 16), ("Orientation", 91)] {
+    for (m, v) in [
+        ("HorizontalAlignment", 999),
+        ("VerticalAlignment", 999),
+        ("IndentLevel", 16),
+        ("Orientation", 91),
+    ] {
         let r = invoke_kind(&model, &mine, m, InvokeKind::Put, vec![AutoValue::I4(v)]);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{m}={v}: {r:?}");
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{m}={v}: {r:?}"
+        );
     }
     // Style.Font get/put.
     let font = obj(invoke(&model, &mine, "Font", vec![]).unwrap());
-    invoke_kind(&model, &font, "Bold", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-    invoke_kind(&model, &font, "Italic", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-    invoke_kind(&model, &font, "Size", InvokeKind::Put, vec![AutoValue::I4(14)]).unwrap();
-    invoke_kind(&model, &font, "Name", InvokeKind::Put, vec![AutoValue::text("Arial")]).unwrap();
-    invoke_kind(&model, &font, "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
-    assert!(matches!(invoke(&model, &font, "Bold", vec![]).unwrap(), AutoValue::Bool(true)));
-    assert!(matches!(invoke(&model, &font, "Italic", vec![]).unwrap(), AutoValue::Bool(true)));
+    invoke_kind(
+        &model,
+        &font,
+        "Bold",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &font,
+        "Italic",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &font,
+        "Size",
+        InvokeKind::Put,
+        vec![AutoValue::I4(14)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &font,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("Arial")],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &font,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
+    assert!(matches!(
+        invoke(&model, &font, "Bold", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert!(matches!(
+        invoke(&model, &font, "Italic", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     assert_eq!(text(&model, &font, "Name"), "Arial");
     assert_eq!(int(invoke(&model, &font, "Color", vec![]).unwrap()), 255);
     // Style.Interior get/put.
     let interior = obj(invoke(&model, &mine, "Interior", vec![]).unwrap());
-    invoke_kind(&model, &interior, "Color", InvokeKind::Put, vec![AutoValue::I4(65_280)]).unwrap();
-    assert_eq!(int(invoke(&model, &interior, "Color", vec![]).unwrap()), 65_280);
-    assert_eq!(int(invoke(&model, &interior, "Pattern", vec![]).unwrap()), 1);
+    invoke_kind(
+        &model,
+        &interior,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(65_280)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &interior, "Color", vec![]).unwrap()),
+        65_280
+    );
+    assert_eq!(
+        int(invoke(&model, &interior, "Pattern", vec![]).unwrap()),
+        1
+    );
     // Apply to a cell and verify the cell inherits them and survives save/reopen.
     let cell = range(&model, "F2");
-    invoke_kind(&model, &cell, "Style", InvokeKind::Put, vec![AutoValue::text("Mine7")]).unwrap();
-    assert_eq!(int(invoke(&model, &cell, "HorizontalAlignment", vec![]).unwrap()), -4108);
-    assert_eq!(int(invoke(&model, &cell, "IndentLevel", vec![]).unwrap()), 3);
-    assert_eq!(int(invoke(&model, &cell, "Orientation", vec![]).unwrap()), -45);
+    invoke_kind(
+        &model,
+        &cell,
+        "Style",
+        InvokeKind::Put,
+        vec![AutoValue::text("Mine7")],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &cell, "HorizontalAlignment", vec![]).unwrap()),
+        -4108
+    );
+    assert_eq!(
+        int(invoke(&model, &cell, "IndentLevel", vec![]).unwrap()),
+        3
+    );
+    assert_eq!(
+        int(invoke(&model, &cell, "Orientation", vec![]).unwrap()),
+        -45
+    );
     let cell_font = obj(invoke(&model, &cell, "Font", vec![]).unwrap());
-    assert!(matches!(invoke(&model, &cell_font, "Bold", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&model, &cell_font, "Bold", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     assert_eq!(text(&model, &cell_font, "Name"), "Arial");
     let cell_int = obj(invoke(&model, &cell, "Interior", vec![]).unwrap());
-    assert_eq!(int(invoke(&model, &cell_int, "Color", vec![]).unwrap()), 65_280);
+    assert_eq!(
+        int(invoke(&model, &cell_int, "Color", vec![]).unwrap()),
+        65_280
+    );
     let reopened = reopen_formatting(&host);
     let r_book = obj(invoke(&reopened, &reopened.application(), "ActiveWorkbook", vec![]).unwrap());
     let r_styles = obj(invoke(&reopened, &r_book, "Styles", vec![]).unwrap());
-    let r_mine = obj(invoke_kind(&reopened, &r_styles, "Item", InvokeKind::Get, vec![AutoValue::text("Mine7")]).unwrap());
-    assert_eq!(int(invoke(&reopened, &r_mine, "HorizontalAlignment", vec![]).unwrap()), -4108);
+    let r_mine = obj(invoke_kind(
+        &reopened,
+        &r_styles,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Mine7")],
+    )
+    .unwrap());
+    assert_eq!(
+        int(invoke(&reopened, &r_mine, "HorizontalAlignment", vec![]).unwrap()),
+        -4108
+    );
     let r_font = obj(invoke(&reopened, &r_mine, "Font", vec![]).unwrap());
-    assert!(matches!(invoke(&reopened, &r_font, "Bold", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&reopened, &r_font, "Bold", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     let r_int = obj(invoke(&reopened, &r_mine, "Interior", vec![]).unwrap());
-    assert_eq!(int(invoke(&reopened, &r_int, "Color", vec![]).unwrap()), 65_280);
+    assert_eq!(
+        int(invoke(&reopened, &r_int, "Color", vec![]).unwrap()),
+        65_280
+    );
 }
 
 /// dc-lj4j5 (ww21): Styles.Add accepts BasedOn:=Range and empty name "", and deleting a custom style
@@ -9546,34 +14858,86 @@ fn dc_lj4j5__styles_add_based_on_empty_name_and_delete_in_use() {
     let styles = obj(invoke(&model, &book, "Styles", vec![]).unwrap());
     // Format B2, then Styles.Add("FromB2", BasedOn:=Range("B2")).
     let b2 = range(&model, "B2");
-    invoke_kind(&model, &b2, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("0.000")]).unwrap();
+    invoke_kind(
+        &model,
+        &b2,
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("0.000")],
+    )
+    .unwrap();
     let b2_font = obj(invoke(&model, &b2, "Font", vec![]).unwrap());
-    invoke_kind(&model, &b2_font, "Bold", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-    let from_b2 = obj(
-        invoke_kind(
-            &model,
-            &styles,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::text("FromB2"), AutoValue::Object(b2.clone())],
-        )
-        .unwrap(),
-    );
+    invoke_kind(
+        &model,
+        &b2_font,
+        "Bold",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    let from_b2 = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("FromB2"), AutoValue::Object(b2.clone())],
+    )
+    .unwrap());
     assert_eq!(text(&model, &from_b2, "NumberFormat"), "0.000");
     let s_font = obj(invoke(&model, &from_b2, "Font", vec![]).unwrap());
-    assert!(matches!(invoke(&model, &s_font, "Bold", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&model, &s_font, "Bold", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     // Non-range BasedOn gives 1004.
-    let bad = invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("BadBased"), AutoValue::I4(1)]);
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}");
+    let bad = invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("BadBased"), AutoValue::I4(1)],
+    );
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad:?}"
+    );
     // ww21 Styles.Add.empty.confirm: empty name "" is accepted.
-    let empty = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("")]).unwrap());
+    let empty = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("")],
+    )
+    .unwrap());
     assert_eq!(text(&model, &empty, "Name"), "");
     // ww21 Styles.Delete.inUse: deleting an in-use custom style resets the cell to Normal.
     let d10 = range(&model, "D10");
-    invoke_kind(&model, &d10, "Style", InvokeKind::Put, vec![AutoValue::text("FromB2")]).unwrap();
-    assert_eq!(text(&model, &obj(invoke(&model, &d10, "Style", vec![]).unwrap()), "Name"), "FromB2");
+    invoke_kind(
+        &model,
+        &d10,
+        "Style",
+        InvokeKind::Put,
+        vec![AutoValue::text("FromB2")],
+    )
+    .unwrap();
+    assert_eq!(
+        text(
+            &model,
+            &obj(invoke(&model, &d10, "Style", vec![]).unwrap()),
+            "Name"
+        ),
+        "FromB2"
+    );
     invoke_kind(&model, &from_b2, "Delete", InvokeKind::Method, vec![]).unwrap();
-    assert_eq!(text(&model, &obj(invoke(&model, &d10, "Style", vec![]).unwrap()), "Name"), "Normal");
+    assert_eq!(
+        text(
+            &model,
+            &obj(invoke(&model, &d10, "Style", vec![]).unwrap()),
+            "Name"
+        ),
+        "Normal"
+    );
 }
 
 /// dc-p3rg9: `Window.Caption` put sets the window's title for the macro session and the get returns it; a non-text
@@ -9586,12 +14950,28 @@ fn dc_p3rg9__window_caption_put() {
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let before = text(&model, &window, "Caption");
     assert_eq!(before, text(&model, &book, "Name"));
-    invoke_kind(&model, &window, "Caption", InvokeKind::Put, vec![AutoValue::text("Quarterly")]).unwrap();
+    invoke_kind(
+        &model,
+        &window,
+        "Caption",
+        InvokeKind::Put,
+        vec![AutoValue::text("Quarterly")],
+    )
+    .unwrap();
     assert_eq!(text(&model, &window, "Caption"), "Quarterly");
     // The workbook's own name is unchanged.
     assert_eq!(text(&model, &book, "Name"), before);
-    let r = invoke_kind(&model, &window, "Caption", InvokeKind::Put, vec![AutoValue::Object(book.clone())]);
-    assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{r:?}");
+    let r = invoke_kind(
+        &model,
+        &window,
+        "Caption",
+        InvokeKind::Put,
+        vec![AutoValue::Object(book.clone())],
+    );
+    assert!(
+        matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+        "{r:?}"
+    );
 }
 
 /// dc-oxh8w.69: `Window.Caption` is the workbook's name, `Type` is xlWorkbook, `WindowNumber` is 1, `Visible` is True,
@@ -9603,14 +14983,29 @@ fn dc_oxh8w_69__window_caption_type_number_visible_and_activate() {
     let app = model.application();
     let window = obj(invoke(&model, &app, "ActiveWindow", vec![]).unwrap());
     let book = obj(invoke(&model, &app, "ActiveWorkbook", vec![]).unwrap());
-    assert_eq!(text(&model, &window, "Caption"), text(&model, &book, "Name"));
+    assert_eq!(
+        text(&model, &window, "Caption"),
+        text(&model, &book, "Name")
+    );
     assert_eq!(int(invoke(&model, &window, "Type", vec![]).unwrap()), 1);
-    assert_eq!(int(invoke(&model, &window, "WindowNumber", vec![]).unwrap()), 1);
-    assert!(matches!(invoke(&model, &window, "Visible", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert_eq!(
+        int(invoke(&model, &window, "WindowNumber", vec![]).unwrap()),
+        1
+    );
+    assert!(matches!(
+        invoke(&model, &window, "Visible", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     invoke_kind(&model, &window, "Activate", InvokeKind::Method, vec![]).unwrap();
     let active = obj(invoke(&model, &app, "ActiveWorkbook", vec![]).unwrap());
     assert_eq!(active.key, book.key);
-    let r = invoke_kind(&model, &window, "Activate", InvokeKind::Method, vec![AutoValue::I4(1)]);
+    let r = invoke_kind(
+        &model,
+        &window,
+        "Activate",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    );
     assert!(r.is_err(), "{r:?}");
     let r = invoke(&model, &window, "Caption", vec![AutoValue::I4(1)]);
     assert!(r.is_err(), "{r:?}");
@@ -9624,16 +15019,50 @@ fn dc_oxh8w_63__style_alignment_and_protection_members_read_the_style_format() {
     let (_host, model, _) = blank_report();
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let styles = obj(invoke(&model, &book, "Styles", vec![]).unwrap());
-    let normal = obj(invoke_kind(&model, &styles, "Item", InvokeKind::Get, vec![AutoValue::text("Normal")]).unwrap());
-    let mine = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("Mine63")]).unwrap());
+    let normal = obj(invoke_kind(
+        &model,
+        &styles,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Normal")],
+    )
+    .unwrap());
+    let mine = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Mine63")],
+    )
+    .unwrap());
     for style in [&normal, &mine] {
-        assert_eq!(int(invoke(&model, style, "HorizontalAlignment", vec![]).unwrap()), 1);
-        assert_eq!(int(invoke(&model, style, "VerticalAlignment", vec![]).unwrap()), -4107);
-        assert_eq!(int(invoke(&model, style, "IndentLevel", vec![]).unwrap()), 0);
-        assert_eq!(int(invoke(&model, style, "Orientation", vec![]).unwrap()), 0);
-        for (member, expected) in [("WrapText", false), ("ShrinkToFit", false), ("Locked", true), ("FormulaHidden", false)] {
+        assert_eq!(
+            int(invoke(&model, style, "HorizontalAlignment", vec![]).unwrap()),
+            1
+        );
+        assert_eq!(
+            int(invoke(&model, style, "VerticalAlignment", vec![]).unwrap()),
+            -4107
+        );
+        assert_eq!(
+            int(invoke(&model, style, "IndentLevel", vec![]).unwrap()),
+            0
+        );
+        assert_eq!(
+            int(invoke(&model, style, "Orientation", vec![]).unwrap()),
+            0
+        );
+        for (member, expected) in [
+            ("WrapText", false),
+            ("ShrinkToFit", false),
+            ("Locked", true),
+            ("FormulaHidden", false),
+        ] {
             let got = invoke(&model, style, member, vec![]).unwrap();
-            assert!(matches!(got, AutoValue::Bool(b) if b == expected), "{member}: {got:?}");
+            assert!(
+                matches!(got, AutoValue::Bool(b) if b == expected),
+                "{member}: {got:?}"
+            );
         }
     }
     assert_eq!(text(&model, &mine, "Value"), "Mine63");
@@ -9654,40 +15083,103 @@ fn dc_orxz0__styles_collection_adds_applies_saves_and_deletes() {
     let styles = obj(invoke(&model, &book, "Styles", vec![]).unwrap());
     let before = int(invoke(&model, &styles, "Count", vec![]).unwrap());
     assert!(before >= 1);
-    let normal = obj(invoke_kind(&model, &styles, "Item", InvokeKind::Get, vec![AutoValue::text("normal")]).unwrap());
+    let normal = obj(invoke_kind(
+        &model,
+        &styles,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("normal")],
+    )
+    .unwrap());
     assert_eq!(text(&model, &normal, "Name"), "Normal");
-    let mine = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("Mine")]).unwrap());
+    let mine = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Mine")],
+    )
+    .unwrap());
     assert_eq!(text(&model, &mine, "Name"), "Mine");
-    assert!(matches!(invoke(&model, &mine, "BuiltIn", vec![]).unwrap(), AutoValue::Bool(false)));
-    assert_eq!(int(invoke(&model, &styles, "Count", vec![]).unwrap()), before + 1);
-    let last = obj(invoke_kind(&model, &styles, "Item", InvokeKind::Get, vec![AutoValue::I4(before as i32 + 1)]).unwrap());
+    assert!(matches!(
+        invoke(&model, &mine, "BuiltIn", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    assert_eq!(
+        int(invoke(&model, &styles, "Count", vec![]).unwrap()),
+        before + 1
+    );
+    let last = obj(invoke_kind(
+        &model,
+        &styles,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(before as i32 + 1)],
+    )
+    .unwrap());
     assert_eq!(text(&model, &last, "Name"), "Mine");
     for args in [vec![AutoValue::text("MINE")], vec![AutoValue::I4(3)]] {
         let r = invoke_kind(&model, &styles, "Add", InvokeKind::Method, args.clone());
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{args:?}: {r:?}");
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{args:?}: {r:?}"
+        );
     }
-    for item in [AutoValue::text("nope"), AutoValue::I4(0), AutoValue::I4(before as i32 + 2)] {
+    for item in [
+        AutoValue::text("nope"),
+        AutoValue::I4(0),
+        AutoValue::I4(before as i32 + 2),
+    ] {
         let r = invoke_kind(&model, &styles, "Item", InvokeKind::Get, vec![item.clone()]);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{item:?}: {r:?}");
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{item:?}: {r:?}"
+        );
     }
     let r = invoke_kind(&model, &normal, "Delete", InvokeKind::Method, vec![]);
-    assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{r:?}");
+    assert!(
+        matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+        "{r:?}"
+    );
     // Apply it, save, reopen: the style is still there and still applied.
     let target = range(&model, "B2");
-    invoke_kind(&model, &target, "Style", InvokeKind::Put, vec![AutoValue::text("Mine")]).unwrap();
+    invoke_kind(
+        &model,
+        &target,
+        "Style",
+        InvokeKind::Put,
+        vec![AutoValue::text("Mine")],
+    )
+    .unwrap();
     let reopened = reopen_formatting(&host);
     let book2 = obj(invoke(&reopened, &reopened.application(), "ActiveWorkbook", vec![]).unwrap());
     let styles2 = obj(invoke(&reopened, &book2, "Styles", vec![]).unwrap());
-    assert_eq!(int(invoke(&reopened, &styles2, "Count", vec![]).unwrap()), before + 1);
+    assert_eq!(
+        int(invoke(&reopened, &styles2, "Count", vec![]).unwrap()),
+        before + 1
+    );
     let there = range(&reopened, "B2");
     let applied = obj(invoke(&reopened, &there, "Style", vec![]).unwrap());
     assert_eq!(text(&reopened, &applied, "Name"), "Mine");
     // An unused style added in this session deletes; deleting one a cell uses reverts the cell to Normal (ww21).
-    let spare = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("Spare")]).unwrap());
+    let spare = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Spare")],
+    )
+    .unwrap());
     invoke_kind(&model, &spare, "Delete", InvokeKind::Method, vec![]).unwrap();
-    assert_eq!(int(invoke(&model, &styles, "Count", vec![]).unwrap()), before + 1);
+    assert_eq!(
+        int(invoke(&model, &styles, "Count", vec![]).unwrap()),
+        before + 1
+    );
     invoke_kind(&model, &mine, "Delete", InvokeKind::Method, vec![]).unwrap();
-    assert_eq!(int(invoke(&model, &styles, "Count", vec![]).unwrap()), before);
+    assert_eq!(
+        int(invoke(&model, &styles, "Count", vec![]).unwrap()),
+        before
+    );
     let reverted = obj(invoke(&model, &target, "Style", vec![]).unwrap());
     assert_eq!(text(&model, &reverted, "Name"), "Normal");
 }
@@ -9704,55 +15196,116 @@ fn dc_oxh8w_50__window_view_members_and_freeze_panes() {
     let book = obj(invoke(&model, &app, "ActiveWorkbook", vec![]).unwrap());
     let windows = obj(invoke(&model, &book, "Windows", vec![]).unwrap());
     assert_eq!(int(invoke(&model, &windows, "Count", vec![]).unwrap()), 1);
-    let first = obj(invoke_kind(&model, &windows, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap());
+    let first = obj(invoke_kind(
+        &model,
+        &windows,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     assert_eq!(first.key, window.key);
-    let r = invoke_kind(&model, &windows, "Item", InvokeKind::Get, vec![AutoValue::I4(2)]);
-    assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{r:?}");
-    let put = |member: &str, value: AutoValue| invoke_kind(&model, &window, member, InvokeKind::Put, vec![value]);
+    let r = invoke_kind(
+        &model,
+        &windows,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(2)],
+    );
+    assert!(
+        matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+        "{r:?}"
+    );
+    let put = |member: &str, value: AutoValue| {
+        invoke_kind(&model, &window, member, InvokeKind::Put, vec![value])
+    };
     // Zoom
     assert_eq!(int(invoke(&model, &window, "Zoom", vec![]).unwrap()), 100);
     put("Zoom", AutoValue::I4(150)).unwrap();
     assert_eq!(int(invoke(&model, &window, "Zoom", vec![]).unwrap()), 150);
     for bad in [9, 401, 0, -5] {
         let r = put("Zoom", AutoValue::I4(bad));
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{bad}: {r:?}");
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{bad}: {r:?}"
+        );
     }
     assert_eq!(int(invoke(&model, &window, "Zoom", vec![]).unwrap()), 150);
     // Scroll position and flags
-    assert_eq!(int(invoke(&model, &window, "ScrollRow", vec![]).unwrap()), 1);
+    assert_eq!(
+        int(invoke(&model, &window, "ScrollRow", vec![]).unwrap()),
+        1
+    );
     put("ScrollRow", AutoValue::I4(20)).unwrap();
     put("ScrollColumn", AutoValue::I4(3)).unwrap();
-    assert_eq!(int(invoke(&model, &window, "ScrollRow", vec![]).unwrap()), 20);
-    assert_eq!(int(invoke(&model, &window, "ScrollColumn", vec![]).unwrap()), 3);
-    for (member, bad) in [("ScrollRow", 0), ("ScrollRow", 1_048_577), ("ScrollColumn", 16_385)] {
+    assert_eq!(
+        int(invoke(&model, &window, "ScrollRow", vec![]).unwrap()),
+        20
+    );
+    assert_eq!(
+        int(invoke(&model, &window, "ScrollColumn", vec![]).unwrap()),
+        3
+    );
+    for (member, bad) in [
+        ("ScrollRow", 0),
+        ("ScrollRow", 1_048_577),
+        ("ScrollColumn", 16_385),
+    ] {
         let r = put(member, AutoValue::I4(bad));
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{member} {bad}: {r:?}");
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{member} {bad}: {r:?}"
+        );
     }
     put("ScrollRow", AutoValue::I4(1)).unwrap();
     put("ScrollColumn", AutoValue::I4(1)).unwrap();
-    assert!(matches!(invoke(&model, &window, "DisplayGridlines", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&model, &window, "DisplayGridlines", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     put("DisplayGridlines", AutoValue::Bool(false)).unwrap();
-    assert!(matches!(invoke(&model, &window, "DisplayGridlines", vec![]).unwrap(), AutoValue::Bool(false)));
-    assert!(matches!(invoke(&model, &window, "DisplayFormulas", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &window, "DisplayGridlines", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    assert!(matches!(
+        invoke(&model, &window, "DisplayFormulas", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     // FreezePanes at C3 freezes two rows and two columns.
-    assert!(matches!(invoke(&model, &window, "FreezePanes", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &window, "FreezePanes", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     let r = put("FreezePanes", AutoValue::Bool(true));
     assert!(r.is_err(), "freezing at the first cell is refused: {r:?}");
     let c3 = range(&model, "C3");
     invoke_kind(&model, &c3, "Select", InvokeKind::Method, vec![]).unwrap();
     put("FreezePanes", AutoValue::Bool(true)).unwrap();
-    assert!(matches!(invoke(&model, &window, "FreezePanes", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&model, &window, "FreezePanes", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     assert_eq!(int(invoke(&model, &window, "SplitRow", vec![]).unwrap()), 2);
-    assert_eq!(int(invoke(&model, &window, "SplitColumn", vec![]).unwrap()), 2);
+    assert_eq!(
+        int(invoke(&model, &window, "SplitColumn", vec![]).unwrap()),
+        2
+    );
     let active = obj(invoke(&model, &window, "ActiveCell", vec![]).unwrap());
     assert_eq!(text(&model, &active, "Address"), "$C$3");
     let sel = obj(invoke(&model, &window, "Selection", vec![]).unwrap());
     assert_eq!(text(&model, &sel, "Address"), "$C$3");
     let reopened = reopen_formatting(&host);
     let w2 = obj(invoke(&reopened, &reopened.application(), "ActiveWindow", vec![]).unwrap());
-    assert!(matches!(invoke(&reopened, &w2, "FreezePanes", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&reopened, &w2, "FreezePanes", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     put("FreezePanes", AutoValue::Bool(false)).unwrap();
-    assert!(matches!(invoke(&model, &window, "FreezePanes", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &window, "FreezePanes", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     assert_eq!(int(invoke(&model, &window, "SplitRow", vec![]).unwrap()), 0);
     let sheet = obj(invoke(&model, &window, "ActiveSheet", vec![]).unwrap());
     assert!(!text(&model, &sheet, "Name").is_empty());
@@ -9767,23 +15320,50 @@ fn dc_oxh8w_53__calculate_before_save_and_precision_as_displayed_puts() {
     let (host, model) = setup();
     let app = model.application();
     let book = obj(invoke(&model, &app, "ActiveWorkbook", vec![]).unwrap());
-    let put = |target: &_, name: &str, value: AutoValue| invoke_kind(&model, target, name, InvokeKind::Put, vec![value]);
+    let put = |target: &_, name: &str, value: AutoValue| {
+        invoke_kind(&model, target, name, InvokeKind::Put, vec![value])
+    };
     for on in [false, true, false] {
         assert!(put(&app, "CalculateBeforeSave", AutoValue::Bool(on)).is_ok());
-        assert!(matches!(invoke(&model, &app, "CalculateBeforeSave", vec![]), Ok(AutoValue::Bool(v)) if v == on));
+        assert!(
+            matches!(invoke(&model, &app, "CalculateBeforeSave", vec![]), Ok(AutoValue::Bool(v)) if v == on)
+        );
         assert_eq!(host.session.borrow().host().calculate_before_save(), on);
     }
-    assert!(matches!(put(&app, "CalculateBeforeSave", AutoValue::text("yes")), Err(AutoError::Status(_))));
+    assert!(matches!(
+        put(&app, "CalculateBeforeSave", AutoValue::text("yes")),
+        Err(AutoError::Status(_))
+    ));
     assert_eq!(
-        invoke_kind(&model, &app, "CalculateBeforeSave", InvokeKind::Put, vec![]).unwrap_err().number(),
+        invoke_kind(&model, &app, "CalculateBeforeSave", InvokeKind::Put, vec![])
+            .unwrap_err()
+            .number(),
         1004
     );
     assert!(put(&book, "PrecisionAsDisplayed", AutoValue::Bool(false)).is_ok());
-    assert!(matches!(invoke(&model, &book, "PrecisionAsDisplayed", vec![]), Ok(AutoValue::Bool(false))));
+    assert!(matches!(
+        invoke(&model, &book, "PrecisionAsDisplayed", vec![]),
+        Ok(AutoValue::Bool(false))
+    ));
     let refused = put(&book, "PrecisionAsDisplayed", AutoValue::Bool(true)).unwrap_err();
-    assert!(matches!(refused, AutoError::NotModelled { owner: "dc-oxh8w.64", .. }), "{refused:?}");
-    assert!(matches!(invoke(&model, &book, "PrecisionAsDisplayed", vec![]), Ok(AutoValue::Bool(false))));
-    assert!(matches!(put(&book, "PrecisionAsDisplayed", AutoValue::text("x")), Err(AutoError::Status(_))));
+    assert!(
+        matches!(
+            refused,
+            AutoError::NotModelled {
+                owner: "dc-oxh8w.64",
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+    assert!(matches!(
+        invoke(&model, &book, "PrecisionAsDisplayed", vec![]),
+        Ok(AutoValue::Bool(false))
+    ));
+    assert!(matches!(
+        put(&book, "PrecisionAsDisplayed", AutoValue::text("x")),
+        Err(AutoError::Status(_))
+    ));
 }
 
 /// dc-oxh8w.71: Range.AdvancedFilter xlFilterCopy copies the header and the records that meet the criteria range
@@ -9799,7 +15379,14 @@ fn dc_oxh8w_71__advanced_filter_copies_matching_records() {
     let put = |a: &str, v: AutoValue| {
         put_value(&model, &sub(a), v).unwrap();
     };
-    let data = [("Name", "Qty"), ("apple", "5"), ("pear", "20"), ("apple", "5"), ("plum", "7"), ("apricot", "30")];
+    let data = [
+        ("Name", "Qty"),
+        ("apple", "5"),
+        ("pear", "20"),
+        ("apple", "5"),
+        ("plum", "7"),
+        ("apricot", "30"),
+    ];
     for (i, (name, qty)) in data.iter().enumerate() {
         let row = i + 1;
         put(&format!("A{row}"), AutoValue::text(name));
@@ -9815,21 +15402,57 @@ fn dc_oxh8w_71__advanced_filter_copies_matching_records() {
     put("E1", AutoValue::text("Qty"));
     put("E3", AutoValue::text(">15"));
     let value = |a: &str| invoke_kind(&model, &sub(a), "Value", InvokeKind::Get, vec![]).unwrap();
-    let run = |args: Vec<AutoValue>| invoke_kind(&model, &sub("A1:B6"), "AdvancedFilter", InvokeKind::Method, args);
+    let run = |args: Vec<AutoValue>| {
+        invoke_kind(
+            &model,
+            &sub("A1:B6"),
+            "AdvancedFilter",
+            InvokeKind::Method,
+            args,
+        )
+    };
     let copy_to = AutoValue::Object(sub("G1"));
     // Row 2 of the criteria is Name "ap" AND Qty blank; row 3 is Qty >15 (Name blank): records 1,3,5 (apples, apricot) and 2 (pear 20).
-    run(vec![AutoValue::I4(2), AutoValue::Object(sub("D1:E3")), copy_to.clone(), AutoValue::Bool(false)]).unwrap();
-    let names: Vec<String> = (1..=6).map(|r| match value(&format!("G{r}")) { AutoValue::Text(t) => t.to_string_lossy(), _ => String::new() }).collect();
+    run(vec![
+        AutoValue::I4(2),
+        AutoValue::Object(sub("D1:E3")),
+        copy_to.clone(),
+        AutoValue::Bool(false),
+    ])
+    .unwrap();
+    let names: Vec<String> = (1..=6)
+        .map(|r| match value(&format!("G{r}")) {
+            AutoValue::Text(t) => t.to_string_lossy(),
+            _ => String::new(),
+        })
+        .collect();
     assert_eq!(names, ["Name", "apple", "pear", "apple", "apricot", ""]);
     assert!(matches!(value("H5"), AutoValue::R8(n) if n == 30.0));
     // Unique drops the second "apple 5".
-    run(vec![AutoValue::I4(2), AutoValue::Object(sub("D1:E3")), AutoValue::Object(sub("J1")), AutoValue::Bool(true)]).unwrap();
-    let names: Vec<String> = (1..=5).map(|r| match value(&format!("J{r}")) { AutoValue::Text(t) => t.to_string_lossy(), _ => String::new() }).collect();
+    run(vec![
+        AutoValue::I4(2),
+        AutoValue::Object(sub("D1:E3")),
+        AutoValue::Object(sub("J1")),
+        AutoValue::Bool(true),
+    ])
+    .unwrap();
+    let names: Vec<String> = (1..=5)
+        .map(|r| match value(&format!("J{r}")) {
+            AutoValue::Text(t) => t.to_string_lossy(),
+            _ => String::new(),
+        })
+        .collect();
     assert_eq!(names, ["Name", "apple", "pear", "apricot", ""]);
     // No criteria range: every record.
-    run(vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::Object(sub("M1"))]).unwrap();
+    run(vec![
+        AutoValue::I4(2),
+        AutoValue::Missing,
+        AutoValue::Object(sub("M1")),
+    ])
+    .unwrap();
     assert!(matches!(value("M6"), AutoValue::Text(_)));
-    let bad = |args: Vec<AutoValue>| matches!(run(args), Err(AutoError::Excel { number: 1004, .. }));
+    let bad =
+        |args: Vec<AutoValue>| matches!(run(args), Err(AutoError::Excel { number: 1004, .. }));
     assert!(bad(vec![AutoValue::I4(3)]));
     assert!(bad(vec![AutoValue::I4(2), AutoValue::Missing]));
     // In place with no criteria keeps every record (ww24 e/: True; the rows are all shown).
@@ -9850,7 +15473,17 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
         )
         .unwrap(),
     );
-    fill(&host, (1, 1), &[&["name", "qty"], &["a", "5"], &["b", "15"], &["c", "25"], &["d", "35"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["name", "qty"],
+            &["a", "5"],
+            &["b", "15"],
+            &["c", "25"],
+            &["d", "35"],
+        ],
+    );
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
     let get = |name: &str| invoke(&model, &sheet, name, vec![]).unwrap();
     let hidden = || -> Vec<u32> {
@@ -9865,7 +15498,13 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
             .unwrap_or_default()
     };
     let filter = |address: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, address), "AutoFilter", InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "AutoFilter",
+            InvokeKind::Method,
+            args,
+        )
     };
     let t = |s: &str| AutoValue::text(s);
     assert!(matches!(get("AutoFilterMode"), AutoValue::Bool(false)));
@@ -9878,12 +15517,24 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
     assert_eq!(hidden(), vec![2]);
     assert!(matches!(get("FilterMode"), AutoValue::Bool(true)));
     // Second criterion with xlAnd narrows; xlOr widens.
-    filter("A1:B5", vec![AutoValue::I4(2), t(">10"), AutoValue::I4(1), t("<30")]).unwrap();
+    filter(
+        "A1:B5",
+        vec![AutoValue::I4(2), t(">10"), AutoValue::I4(1), t("<30")],
+    )
+    .unwrap();
     assert_eq!(hidden(), vec![2, 5]);
-    filter("A1:B5", vec![AutoValue::I4(2), t("<10"), AutoValue::I4(2), t(">30")]).unwrap();
+    filter(
+        "A1:B5",
+        vec![AutoValue::I4(2), t("<10"), AutoValue::I4(2), t(">30")],
+    )
+    .unwrap();
     assert_eq!(hidden(), vec![3, 4]);
     // Top 2 items; a plain number is equality; an array is xlFilterValues.
-    filter("A1:B5", vec![AutoValue::I4(2), AutoValue::I4(2), AutoValue::I4(3)]).unwrap();
+    filter(
+        "A1:B5",
+        vec![AutoValue::I4(2), AutoValue::I4(2), AutoValue::I4(3)],
+    )
+    .unwrap();
     assert_eq!(hidden(), vec![2, 3]);
     filter("A1:B5", vec![AutoValue::I4(2), AutoValue::I4(15)]).unwrap();
     assert_eq!(hidden(), vec![2, 4, 5]);
@@ -9908,8 +15559,14 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
         Err(AutoError::Excel { number: 1004, .. })
     ));
     // Argument errors are 1004; colour filters refuse typed.
-    assert!(matches!(filter("A1:B5", vec![AutoValue::I4(3), t(">1")]), Err(AutoError::Excel { number: 1004, .. })));
-    assert!(matches!(filter("A1:B5", vec![AutoValue::I4(0), t(">1")]), Err(AutoError::Excel { number: 1004, .. })));
+    assert!(matches!(
+        filter("A1:B5", vec![AutoValue::I4(3), t(">1")]),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
+    assert!(matches!(
+        filter("A1:B5", vec![AutoValue::I4(0), t(">1")]),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
     assert!(matches!(
         filter("A1:B5", vec![AutoValue::I4(1), t("x"), AutoValue::I4(20)]),
         Err(AutoError::Excel { number: 1004, .. })
@@ -9922,10 +15579,23 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
     filter("A1:B5", vec![]).unwrap();
     assert!(matches!(get("AutoFilterMode"), AutoValue::Bool(false)));
     filter("A1:B5", vec![]).unwrap();
-    invoke_kind(&model, &sheet, "AutoFilterMode", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    invoke_kind(
+        &model,
+        &sheet,
+        "AutoFilterMode",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
     assert!(matches!(get("AutoFilterMode"), AutoValue::Bool(false)));
     assert!(matches!(
-        invoke_kind(&model, &sheet, "AutoFilterMode", InvokeKind::Put, vec![AutoValue::Bool(true)]),
+        invoke_kind(
+            &model,
+            &sheet,
+            "AutoFilterMode",
+            InvokeKind::Put,
+            vec![AutoValue::Bool(true)]
+        ),
         Err(AutoError::Excel { number: 1004, .. })
     ));
 }
@@ -9943,11 +15613,32 @@ fn dc_oxh8w_43__paste_special_column_widths_and_source_theme() {
     );
     fill(&host, (1, 1), &[&["1", "2"], &["3", "4"]]);
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, address), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
-    let width = |address: &str| invoke(&model, &range(&model, address), "ColumnWidth", vec![]).unwrap();
-    invoke_kind(&model, &range(&model, "A1"), "ColumnWidth", InvokeKind::Put, vec![AutoValue::I4(20)]).unwrap();
-    invoke_kind(&model, &range(&model, "B1"), "ColumnWidth", InvokeKind::Put, vec![AutoValue::I4(30)]).unwrap();
+    let width =
+        |address: &str| invoke(&model, &range(&model, address), "ColumnWidth", vec![]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "A1"),
+        "ColumnWidth",
+        InvokeKind::Put,
+        vec![AutoValue::I4(20)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "B1"),
+        "ColumnWidth",
+        InvokeKind::Put,
+        vec![AutoValue::I4(30)],
+    )
+    .unwrap();
     // xlPasteColumnWidths (8) sets the destination columns' widths and writes no cell.
     call("A1:B2", "Copy", vec![]).unwrap();
     call("E5", "PasteSpecial", vec![AutoValue::I4(8)]).unwrap();
@@ -9956,13 +15647,25 @@ fn dc_oxh8w_43__paste_special_column_widths_and_source_theme() {
     assert_eq!(cell_text_of(&model, "E5"), "", "no cell content is pasted");
     // Excel ww21: ColumnWidths ignores Add and Transpose, leaving the destination cells alone.
     fill(&host, (1, 8), &[&["7", "8"]]);
-    call("H1", "PasteSpecial", vec![AutoValue::I4(8), AutoValue::I4(2), AutoValue::Bool(false), AutoValue::Bool(true)])
-        .unwrap();
+    call(
+        "H1",
+        "PasteSpecial",
+        vec![
+            AutoValue::I4(8),
+            AutoValue::I4(2),
+            AutoValue::Bool(false),
+            AutoValue::Bool(true),
+        ],
+    )
+    .unwrap();
     assert!(matches!(width("H1"), AutoValue::R8(n) if n == 20.0));
     assert!(matches!(width("I1"), AutoValue::R8(n) if n == 30.0));
     assert_eq!(cell_text_of(&model, "H1"), "7");
     assert_eq!(cell_text_of(&model, "I1"), "8");
-    assert!(matches!(call("XFD1", "PasteSpecial", vec![AutoValue::I4(8)]), Err(AutoError::Excel { number: 1004, .. })));
+    assert!(matches!(
+        call("XFD1", "PasteSpecial", vec![AutoValue::I4(8)]),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
     // xlPasteAllUsingSourceTheme (13) pastes everything within one workbook;
     // xlPasteAllMergingConditionalFormats (14) pastes everything (merging rules).
     call("A10", "PasteSpecial", vec![AutoValue::I4(13)]).unwrap();
@@ -9987,14 +15690,34 @@ fn dc_oxh8w_43__paste_special_number_format_mixes() {
     );
     fill(&host, (1, 1), &[&["1.5"]]);
     let put = |address: &str, member: &str, value: AutoValue| {
-        invoke_kind(&model, &range(&model, address), member, InvokeKind::Put, vec![value]).unwrap()
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            member,
+            InvokeKind::Put,
+            vec![value],
+        )
+        .unwrap()
     };
     put("A1", "NumberFormat", AutoValue::text("0.00"));
     put_font(&model, &font(&model, "A1"), "Bold", AutoValue::Bool(true)).unwrap();
-    invoke_kind(&model, &interior(&model, "A1"), "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
+    invoke_kind(
+        &model,
+        &interior(&model, "A1"),
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
     put("C1", "NumberFormat", AutoValue::text("0%"));
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, address), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
     let bold = |address: &str| invoke(&model, &font(&model, address), "Bold", vec![]).unwrap();
     let shown = |address: &str| text(&model, &range(&model, address), "Text");
@@ -10003,8 +15726,15 @@ fn dc_oxh8w_43__paste_special_number_format_mixes() {
         let at = if paste == 12 { "C1" } else { "D1" };
         call(at, "PasteSpecial", vec![AutoValue::I4(paste)]).unwrap();
         assert_eq!(shown(at), "1.50", "paste {paste} carries the number format");
-        assert!(matches!(bold(at), AutoValue::Bool(false)), "paste {paste} leaves the font");
-        assert_eq!(i4(&model, &interior(&model, at), "Color"), 16_777_215, "paste {paste} leaves the fill");
+        assert!(
+            matches!(bold(at), AutoValue::Bool(false)),
+            "paste {paste} leaves the font"
+        );
+        assert_eq!(
+            i4(&model, &interior(&model, at), "Color"),
+            16_777_215,
+            "paste {paste} leaves the fill"
+        );
     }
     call("E1", "PasteSpecial", vec![AutoValue::I4(7)]).unwrap();
     assert_eq!(shown("E1"), "1.50");
@@ -10019,41 +15749,113 @@ fn dc_oxh8w_43__paste_special_number_format_mixes() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_43__paste_special_all_with_operation_and_skip_blanks() {
     let new_session = || {
-        setup_session(HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap())
+        setup_session(
+            HostSession::open(
+                Arc::new(MemorySource::new(blank_package())),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap(),
+        )
     };
     let call = |model: &WorkbookAutomation, address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(model, &range(model, address), name, InvokeKind::Method, args)
+        invoke_kind(
+            model,
+            &range(model, address),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
     let put = |model: &WorkbookAutomation, address: &str, member: &str, value: AutoValue| {
-        invoke_kind(model, &range(model, address), member, InvokeKind::Put, vec![value]).unwrap()
+        invoke_kind(
+            model,
+            &range(model, address),
+            member,
+            InvokeKind::Put,
+            vec![value],
+        )
+        .unwrap()
     };
-    let shown = |model: &WorkbookAutomation, address: &str| text(model, &range(model, address), "Text");
+    let shown =
+        |model: &WorkbookAutomation, address: &str| text(model, &range(model, address), "Text");
     let all = AutoValue::I4(-4104);
     // e34: all+add
     let (_h, model) = new_session();
     put(&model, "A1", "Value", AutoValue::R8(3.0));
     put(&model, "B1", "Value", AutoValue::R8(4.0));
-    invoke_kind(&model, &interior(&model, "A1"), "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
+    invoke_kind(
+        &model,
+        &interior(&model, "A1"),
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
     put(&model, "D1:E1", "Value", AutoValue::R8(10.0));
     call(&model, "A1:B1", "Copy", vec![]).unwrap();
-    call(&model, "D1:E1", "PasteSpecial", vec![all.clone(), AutoValue::I4(2)]).unwrap();
-    assert_eq!((shown(&model, "D1"), shown(&model, "E1")), ("13".into(), "14".into()));
-    assert_eq!(i4(&model, &interior(&model, "D1"), "Color"), 255, "all+add keeps the source fill");
+    call(
+        &model,
+        "D1:E1",
+        "PasteSpecial",
+        vec![all.clone(), AutoValue::I4(2)],
+    )
+    .unwrap();
+    assert_eq!(
+        (shown(&model, "D1"), shown(&model, "E1")),
+        ("13".into(), "14".into())
+    );
+    assert_eq!(
+        i4(&model, &interior(&model, "D1"), "Color"),
+        255,
+        "all+add keeps the source fill"
+    );
     // e35: skipblanks all
     let (_h, model) = new_session();
     put(&model, "A1", "Value", AutoValue::R8(3.0));
-    invoke_kind(&model, &interior(&model, "B1"), "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
+    invoke_kind(
+        &model,
+        &interior(&model, "B1"),
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
     call(&model, "A1:B1", "Copy", vec![]).unwrap();
-    call(&model, "D1:E1", "PasteSpecial", vec![all.clone(), AutoValue::Missing, AutoValue::Bool(true)]).unwrap();
-    assert_eq!(i4(&model, &interior(&model, "E1"), "Color"), 16_777_215, "skip blanks leaves the blank source's fill out");
+    call(
+        &model,
+        "D1:E1",
+        "PasteSpecial",
+        vec![all.clone(), AutoValue::Missing, AutoValue::Bool(true)],
+    )
+    .unwrap();
+    assert_eq!(
+        i4(&model, &interior(&model, "E1"), "Color"),
+        16_777_215,
+        "skip blanks leaves the blank source's fill out"
+    );
     // e36: transpose with skipblanks
     let (_h, model) = new_session();
     for (address, value) in [("A1", 1.0), ("B1", 2.0), ("A2", 3.0), ("B2", 4.0)] {
         put(&model, address, "Value", AutoValue::R8(value));
     }
     call(&model, "A1:B2", "Copy", vec![]).unwrap();
-    call(&model, "D1", "PasteSpecial", vec![all.clone(), AutoValue::Missing, AutoValue::Bool(true), AutoValue::Bool(true)]).unwrap();
-    let got: String = ["D1", "E1", "D2", "E2"].iter().map(|a| shown(&model, a)).collect();
+    call(
+        &model,
+        "D1",
+        "PasteSpecial",
+        vec![
+            all.clone(),
+            AutoValue::Missing,
+            AutoValue::Bool(true),
+            AutoValue::Bool(true),
+        ],
+    )
+    .unwrap();
+    let got: String = ["D1", "E1", "D2", "E2"]
+        .iter()
+        .map(|a| shown(&model, a))
+        .collect();
     assert_eq!(got, "1324");
     // e33: divide by zero
     let (_h, model) = new_session();
@@ -10062,7 +15864,10 @@ fn dc_oxh8w_43__paste_special_all_with_operation_and_skip_blanks() {
     put(&model, "D2", "Value", AutoValue::R8(4.0));
     call(&model, "D1:D2", "Copy", vec![]).unwrap();
     call(&model, "A1:A2", "PasteSpecial", vec![all, AutoValue::I4(5)]).unwrap();
-    assert_eq!((shown(&model, "A1"), shown(&model, "A2")), ("#DIV/0!".into(), "0.25".into()));
+    assert_eq!(
+        (shown(&model, "A1"), shown(&model, "A2")),
+        ("#DIV/0!".into(), "0.25".into())
+    );
 }
 
 /// dc-oxh8w.43: `PasteSpecial` xlPasteValidation (6) pastes only the validation rules and xlPasteComments (-4144) only the
@@ -10072,22 +15877,39 @@ fn dc_oxh8w_43__paste_special_all_with_operation_and_skip_blanks() {
 fn dc_oxh8w_43__paste_special_validation_and_comments() {
     let (host, model) = setup_session(
         HostSession::open(
-            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_6yw/data-validation.xlsx").to_vec())),
+            Arc::new(MemorySource::new(
+                include_bytes!("fixtures/dc_6yw/data-validation.xlsx").to_vec(),
+            )),
             &OpenPolicy::default(),
             HostOptions::default(),
         )
         .unwrap(),
     );
-    let ruled = |row: u32, column: u32| host.session.borrow().host().validation(at(&host, row, column)).is_some();
+    let ruled = |row: u32, column: u32| {
+        host.session
+            .borrow()
+            .host()
+            .validation(at(&host, row, column))
+            .is_some()
+    };
     // The first cell of column A..H with a rule is the source.
     let (row, column) = (1..=40u32)
         .flat_map(|r| (1..=8u32).map(move |c| (r, c)))
         .find(|&(r, c)| ruled(r, c))
         .expect("the fixture has a rule");
-    let sheet = host.session.borrow().host().sheets()[0].name().text().to_string_lossy();
+    let sheet = host.session.borrow().host().sheets()[0]
+        .name()
+        .text()
+        .to_string_lossy();
     let source = format!("{}{row}", (b'A' + column as u8 - 1) as char);
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, &format!("'{sheet}'!{address}")), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, &format!("'{sheet}'!{address}")),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
     let cell_text = |address: &str| cell_text_of(&model, &format!("'{sheet}'!{address}"));
     let (dest_row, dest_column) = (60u32, 3u32);
@@ -10102,8 +15924,16 @@ fn dc_oxh8w_43__paste_special_validation_and_comments() {
     assert!(ruled(dest_row, dest_column));
     assert_eq!(cell_text("C60"), "");
     assert_eq!(
-        host.session.borrow().host().validation(at(&host, dest_row, dest_column)).map(|r| r.kind),
-        host.session.borrow().host().validation(at(&host, row, column)).map(|r| r.kind)
+        host.session
+            .borrow()
+            .host()
+            .validation(at(&host, dest_row, dest_column))
+            .map(|r| r.kind),
+        host.session
+            .borrow()
+            .host()
+            .validation(at(&host, row, column))
+            .map(|r| r.kind)
     );
 }
 
@@ -10115,7 +15945,9 @@ fn dc_oxh8w_43__paste_special_validation_and_comments() {
 fn dc_2rjye__paste_special_comments_copies_a_real_note_and_validation_does_not() {
     let (host, model) = setup_session(
         HostSession::open(
-            Arc::new(MemorySource::new(include_bytes!("fixtures/d2/structural-base.xlsx").to_vec())),
+            Arc::new(MemorySource::new(
+                include_bytes!("fixtures/d2/structural-base.xlsx").to_vec(),
+            )),
             &OpenPolicy::default(),
             HostOptions::default(),
         )
@@ -10133,13 +15965,31 @@ fn dc_2rjye__paste_special_comments_copies_a_real_note_and_validation_does_not()
     let notes_at = |address: &str| {
         let session = host.session.borrow();
         let (col, row) = address.split_at(1);
-        let key = CellKey::new(sheet_id, row.parse().unwrap(), u32::from(col.as_bytes()[0] - b'A') + 1).unwrap();
-        session.host().model().definitions().review_notes(sheet_id).iter().filter(|n| n.at == key).count()
+        let key = CellKey::new(
+            sheet_id,
+            row.parse().unwrap(),
+            u32::from(col.as_bytes()[0] - b'A') + 1,
+        )
+        .unwrap();
+        session
+            .host()
+            .model()
+            .definitions()
+            .review_notes(sheet_id)
+            .iter()
+            .filter(|n| n.at == key)
+            .count()
     };
     assert_eq!(notes_at("A2"), 1, "the fixture has a note on S!A2");
     assert_eq!(notes_at("L40"), 0);
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, &format!("S!{address}")), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, &format!("S!{address}")),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
     call("A2", "Copy", vec![]).unwrap();
     call("L40", "PasteSpecial", vec![AutoValue::I4(6)]).unwrap();
@@ -10158,31 +16008,66 @@ fn dc_oxh8w_67__series_border_and_color_index() {
     let (host, model, chart, series) = labelled_chart();
     let border = obj(invoke(&model, &series, "Border", vec![]).unwrap());
     let put = |target: &ObjectRef, member: &str, value: i32| {
-        invoke_kind(&model, target, member, InvokeKind::Put, vec![AutoValue::I4(value)])
+        invoke_kind(
+            &model,
+            target,
+            member,
+            InvokeKind::Put,
+            vec![AutoValue::I4(value)],
+        )
     };
     put(&border, "Color", 255).unwrap();
     put(&border, "Weight", -4138).unwrap();
     put(&border, "LineStyle", -4115).unwrap();
     assert_eq!(int(invoke(&model, &border, "Color", vec![]).unwrap()), 255);
-    assert_eq!(int(invoke(&model, &border, "Weight", vec![]).unwrap()), -4138);
-    assert_eq!(int(invoke(&model, &border, "LineStyle", vec![]).unwrap()), -4115);
+    assert_eq!(
+        int(invoke(&model, &border, "Weight", vec![]).unwrap()),
+        -4138
+    );
+    assert_eq!(
+        int(invoke(&model, &border, "LineStyle", vec![]).unwrap()),
+        -4115
+    );
     // The palette: index 3 is red, and the colour reads back as that index.
     put(&border, "ColorIndex", 5).unwrap();
-    assert_eq!(int(invoke(&model, &border, "Color", vec![]).unwrap()), 0xFF_00_00);
-    assert_eq!(int(invoke(&model, &border, "ColorIndex", vec![]).unwrap()), 5);
+    assert_eq!(
+        int(invoke(&model, &border, "Color", vec![]).unwrap()),
+        0xFF_00_00
+    );
+    assert_eq!(
+        int(invoke(&model, &border, "ColorIndex", vec![]).unwrap()),
+        5
+    );
     for bad in [0, 57, -1] {
         let r = put(&border, "ColorIndex", bad);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{bad}: {r:?}");
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{bad}: {r:?}"
+        );
     }
     let xml = saved_chart_xml(&host);
     let ser = &xml[xml.find("<c:ser>").expect("ser")..xml.find("</c:ser>").unwrap()];
     let ln = &ser[ser.find("<a:ln").expect("series a:ln")..];
-    assert!(ln.contains("w=\"19050\"") && ln.contains("<a:srgbClr val=\"0000FF\"/>") && ln.contains("<a:prstDash val=\"dash\"/>"), "{xml}");
+    assert!(
+        ln.contains("w=\"19050\"")
+            && ln.contains("<a:srgbClr val=\"0000FF\"/>")
+            && ln.contains("<a:prstDash val=\"dash\"/>"),
+        "{xml}"
+    );
     put(&border, "LineStyle", -4142).unwrap();
-    assert_eq!(int(invoke(&model, &border, "LineStyle", vec![]).unwrap()), -4142);
+    assert_eq!(
+        int(invoke(&model, &border, "LineStyle", vec![]).unwrap()),
+        -4142
+    );
     assert!(saved_chart_xml(&host).contains("<a:noFill/>"));
     // ColorIndex on a chart-area border.
-    let area = obj(invoke(&model, &obj(invoke(&model, &chart, "ChartArea", vec![]).unwrap()), "Border", vec![]).unwrap());
+    let area = obj(invoke(
+        &model,
+        &obj(invoke(&model, &chart, "ChartArea", vec![]).unwrap()),
+        "Border",
+        vec![],
+    )
+    .unwrap());
     put(&area, "ColorIndex", 3).unwrap();
     assert_eq!(int(invoke(&model, &area, "Color", vec![]).unwrap()), 255);
     assert_eq!(int(invoke(&model, &area, "ColorIndex", vec![]).unwrap()), 3);
@@ -10193,25 +16078,78 @@ fn dc_oxh8w_67__series_border_and_color_index() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_67__a_series_outline_of_a_file_held_chart_survives_a_save() {
     let open = |bytes: Vec<u8>| {
-        setup_session(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+        setup_session(
+            HostSession::open(
+                Arc::new(MemorySource::new(bytes)),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap(),
+        )
     };
     let border_of = |model: &WorkbookAutomation| {
         let book = obj(invoke(model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
         let charts = obj(invoke(model, &book, "Charts", vec![]).unwrap());
-        let chart = obj(invoke_kind(model, &charts, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap());
-        let all = obj(invoke_kind(model, &chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
-        let series = obj(invoke_kind(model, &all, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+        let chart = obj(invoke_kind(
+            model,
+            &charts,
+            "Item",
+            InvokeKind::Get,
+            vec![AutoValue::I4(1)],
+        )
+        .unwrap());
+        let all = obj(invoke_kind(
+            model,
+            &chart,
+            "SeriesCollection",
+            InvokeKind::Method,
+            vec![],
+        )
+        .unwrap());
+        let series = obj(invoke_kind(
+            model,
+            &all,
+            "Item",
+            InvokeKind::Method,
+            vec![AutoValue::I4(1)],
+        )
+        .unwrap());
         obj(invoke(model, &series, "Border", vec![]).unwrap())
     };
-    let (host, model) = open(include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx").to_vec());
+    let (host, model) = open(
+        include_bytes!(
+            "../../calc-doc/tests/fixtures/preserved_sheets/chart-sheet-and-embedded.xlsx"
+        )
+        .to_vec(),
+    );
     let border = border_of(&model);
-    invoke_kind(&model, &border, "Color", InvokeKind::Put, vec![AutoValue::I4(255)]).unwrap();
-    invoke_kind(&model, &border, "Weight", InvokeKind::Put, vec![AutoValue::I4(4)]).unwrap();
+    invoke_kind(
+        &model,
+        &border,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(255)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &border,
+        "Weight",
+        InvokeKind::Put,
+        vec![AutoValue::I4(4)],
+    )
+    .unwrap();
     let mut bytes = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).expect("the save is not refused");
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .expect("the save is not refused");
     let (_host2, model2) = open(bytes);
     let border2 = border_of(&model2);
-    assert_eq!(int(invoke(&model2, &border2, "Color", vec![]).unwrap()), 255);
+    assert_eq!(
+        int(invoke(&model2, &border2, "Color", vec![]).unwrap()),
+        255
+    );
     assert_eq!(int(invoke(&model2, &border2, "Weight", vec![]).unwrap()), 4);
 }
 
@@ -10224,50 +16162,128 @@ fn dc_oxh8w_68__protect_unprotect_and_locked_cell_enforcement() {
     let (_host, model, _) = blank_report();
     let sheets = worksheets(&model);
     let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-    let flag = |name: &str| matches!(invoke(&model, &sheet, name, vec![]).unwrap(), AutoValue::Bool(true));
-    let method = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| invoke_kind(&model, target, name, InvokeKind::Method, args);
-    let put = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| invoke_kind(&model, target, name, InvokeKind::Put, args);
+    let flag = |name: &str| {
+        matches!(
+            invoke(&model, &sheet, name, vec![]).unwrap(),
+            AutoValue::Bool(true)
+        )
+    };
+    let method = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, target, name, InvokeKind::Method, args)
+    };
+    let put = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, target, name, InvokeKind::Put, args)
+    };
     let protected_error = |r: Reply| matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.contains("protected sheet"));
-    assert!(!flag("ProtectContents") && !flag("ProtectDrawingObjects") && !flag("ProtectScenarios"));
+    assert!(
+        !flag("ProtectContents") && !flag("ProtectDrawingObjects") && !flag("ProtectScenarios")
+    );
     // Locked is the default; a cell can be unlocked while the sheet is unprotected.
-    assert!(matches!(invoke(&model, &range(&model, "A1"), "Locked", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&model, &range(&model, "A1"), "Locked", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     put(&range(&model, "B2"), "Locked", vec![AutoValue::Bool(false)]).unwrap();
-    assert!(matches!(invoke(&model, &range(&model, "B2"), "Locked", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &range(&model, "B2"), "Locked", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     put(&range(&model, "A1"), "Value", vec![AutoValue::R8(1.0)]).unwrap();
     method(&sheet, "Protect", vec![AutoValue::text("pw")]).unwrap();
-    assert!(flag("ProtectContents") && flag("ProtectDrawingObjects") && flag("ProtectScenarios") && !flag("ProtectionMode"));
-    assert!(protected_error(put(&range(&model, "A1"), "Value", vec![AutoValue::R8(2.0)])));
-    assert!(protected_error(method(&range(&model, "A1"), "ClearContents", vec![])));
-    assert!(protected_error(put(&range(&model, "A1"), "Formula", vec![AutoValue::text("=1+1")])));
-    assert!(protected_error(put(&range(&model, "A1:B2"), "Value", vec![AutoValue::R8(3.0)])));
-    assert!(protected_error(put(&range(&model, "A1"), "Locked", vec![AutoValue::Bool(false)])));
-    assert!(matches!(invoke(&model, &range(&model, "A1"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 1.0));
+    assert!(
+        flag("ProtectContents")
+            && flag("ProtectDrawingObjects")
+            && flag("ProtectScenarios")
+            && !flag("ProtectionMode")
+    );
+    assert!(protected_error(put(
+        &range(&model, "A1"),
+        "Value",
+        vec![AutoValue::R8(2.0)]
+    )));
+    assert!(protected_error(method(
+        &range(&model, "A1"),
+        "ClearContents",
+        vec![]
+    )));
+    assert!(protected_error(put(
+        &range(&model, "A1"),
+        "Formula",
+        vec![AutoValue::text("=1+1")]
+    )));
+    assert!(protected_error(put(
+        &range(&model, "A1:B2"),
+        "Value",
+        vec![AutoValue::R8(3.0)]
+    )));
+    assert!(protected_error(put(
+        &range(&model, "A1"),
+        "Locked",
+        vec![AutoValue::Bool(false)]
+    )));
+    assert!(
+        matches!(invoke(&model, &range(&model, "A1"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 1.0)
+    );
     put(&range(&model, "B2"), "Value", vec![AutoValue::R8(5.0)]).unwrap();
     // ww21 protection/observations.jsonl: wrong text raises 1004, omission opens a password dialog.
     let wrong = method(&sheet, "Unprotect", vec![AutoValue::text("wrong")]);
-    assert!(matches!(&wrong, Err(AutoError::Excel { number: 1004, description }) if description.contains("password you supplied is not correct")), "{wrong:?}");
+    assert!(
+        matches!(&wrong, Err(AutoError::Excel { number: 1004, description }) if description.contains("password you supplied is not correct")),
+        "{wrong:?}"
+    );
     let omitted = method(&sheet, "Unprotect", vec![]);
-    assert!(matches!(&omitted, Err(AutoError::NotModelled { owner: "dc-9b7zd", .. })), "{omitted:?}");
+    assert!(
+        matches!(
+            &omitted,
+            Err(AutoError::NotModelled {
+                owner: "dc-9b7zd",
+                ..
+            })
+        ),
+        "{omitted:?}"
+    );
     assert!(flag("ProtectContents"));
     method(&sheet, "Unprotect", vec![AutoValue::text("pw")]).unwrap();
     assert!(!flag("ProtectContents"));
     put(&range(&model, "A1"), "Value", vec![AutoValue::R8(2.0)]).unwrap();
     // No password: Unprotect needs none. UserInterfaceOnly protects the interface only: macros still edit.
     method(&sheet, "Protect", vec![]).unwrap();
-    assert!(protected_error(put(&range(&model, "A1"), "Value", vec![AutoValue::R8(4.0)])));
+    assert!(protected_error(put(
+        &range(&model, "A1"),
+        "Value",
+        vec![AutoValue::R8(4.0)]
+    )));
     method(&sheet, "Unprotect", vec![]).unwrap();
-    let args = vec![AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::Bool(true)];
+    let args = vec![
+        AutoValue::Missing,
+        AutoValue::Missing,
+        AutoValue::Missing,
+        AutoValue::Missing,
+        AutoValue::Bool(true),
+    ];
     method(&sheet, "Protect", args).unwrap();
     assert!(flag("ProtectContents") && flag("ProtectionMode"));
     put(&range(&model, "A1"), "Value", vec![AutoValue::R8(6.0)]).unwrap();
     // Contents:=False leaves the cells editable and ProtectContents False.
     method(&sheet, "Unprotect", vec![]).unwrap();
-    method(&sheet, "Protect", vec![AutoValue::Missing, AutoValue::Bool(false), AutoValue::Bool(false)]).unwrap();
+    method(
+        &sheet,
+        "Protect",
+        vec![
+            AutoValue::Missing,
+            AutoValue::Bool(false),
+            AutoValue::Bool(false),
+        ],
+    )
+    .unwrap();
     assert!(!flag("ProtectContents") && !flag("ProtectDrawingObjects") && flag("ProtectScenarios"));
     put(&range(&model, "A1"), "Value", vec![AutoValue::R8(7.0)]).unwrap();
     // Too many arguments are an argument-count error.
     let r = method(&sheet, "Protect", vec![AutoValue::Missing; 17]);
-    assert!(matches!(r, Err(ref e) if !matches!(e, AutoError::NotModelled { .. })), "{r:?}");
+    assert!(
+        matches!(r, Err(ref e) if !matches!(e, AutoError::NotModelled { .. })),
+        "{r:?}"
+    );
 }
 
 /// ww21 protection/observations.jsonl, Excel 16.0.20625.20108: Protect accepts the integer 123
@@ -10279,12 +16295,35 @@ fn dc_9b7zd__protect_accepts_an_integer_password() {
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
     let protected = || invoke(&model, &sheet, "ProtectContents", vec![]).unwrap();
     for password in [AutoValue::I2(123), AutoValue::I4(123)] {
-        invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, vec![password]).unwrap();
+        invoke_kind(
+            &model,
+            &sheet,
+            "Protect",
+            InvokeKind::Method,
+            vec![password],
+        )
+        .unwrap();
         assert!(matches!(protected(), AutoValue::Bool(true)));
-        let wrong = invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![AutoValue::text("124")]);
-        assert!(matches!(wrong, Err(AutoError::Excel { number: 1004, .. })), "{wrong:?}");
+        let wrong = invoke_kind(
+            &model,
+            &sheet,
+            "Unprotect",
+            InvokeKind::Method,
+            vec![AutoValue::text("124")],
+        );
+        assert!(
+            matches!(wrong, Err(AutoError::Excel { number: 1004, .. })),
+            "{wrong:?}"
+        );
         assert!(matches!(protected(), AutoValue::Bool(true)));
-        invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![AutoValue::text("123")]).unwrap();
+        invoke_kind(
+            &model,
+            &sheet,
+            "Unprotect",
+            InvokeKind::Method,
+            vec![AutoValue::text("123")],
+        )
+        .unwrap();
         assert!(matches!(protected(), AutoValue::Bool(false)));
     }
 }
@@ -10296,15 +16335,31 @@ fn dc_9b7zd__protect_accepts_an_integer_password() {
 fn dc_9b7zd__protect_floating_point_password_and_numeric_unprotect() {
     let (_host, model, _) = blank_report();
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
-    let protected = || matches!(invoke(&model, &sheet, "ProtectContents", vec![]).unwrap(), AutoValue::Bool(true));
-    let call = |name: &str, args: Vec<AutoValue>| invoke_kind(&model, &sheet, name, InvokeKind::Method, args);
-    for (password, text, number) in [(1.5, "1.5", AutoValue::R8(1.5)), (123.0, "123", AutoValue::R8(123.0))] {
+    let protected = || {
+        matches!(
+            invoke(&model, &sheet, "ProtectContents", vec![]).unwrap(),
+            AutoValue::Bool(true)
+        )
+    };
+    let call = |name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, &sheet, name, InvokeKind::Method, args)
+    };
+    for (password, text, number) in [
+        (1.5, "1.5", AutoValue::R8(1.5)),
+        (123.0, "123", AutoValue::R8(123.0)),
+    ] {
         call("Protect", vec![AutoValue::R8(password)]).unwrap();
         assert!(protected());
         let by_number = call("Unprotect", vec![number]);
-        assert!(matches!(by_number, Err(AutoError::Excel { number: 1004, .. })), "{by_number:?}");
+        assert!(
+            matches!(by_number, Err(AutoError::Excel { number: 1004, .. })),
+            "{by_number:?}"
+        );
         let by_int = call("Unprotect", vec![AutoValue::I4(123)]);
-        assert!(matches!(by_int, Err(AutoError::Excel { number: 1004, .. })), "{by_int:?}");
+        assert!(
+            matches!(by_int, Err(AutoError::Excel { number: 1004, .. })),
+            "{by_int:?}"
+        );
         assert!(protected());
         call("Unprotect", vec![AutoValue::text(text)]).unwrap();
         assert!(!protected());
@@ -10320,32 +16375,96 @@ fn dc_9b7zd__protect_floating_point_password_and_numeric_unprotect() {
 fn dc_9b7zd__macro_protect_saves_as_sheet_protection() {
     let (host, model, _) = blank_report();
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
-    let call = |name: &str, args: Vec<AutoValue>| invoke_kind(&model, &sheet, name, InvokeKind::Method, args).unwrap();
+    let call = |name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, &sheet, name, InvokeKind::Method, args).unwrap()
+    };
     let xml = || saved_part(&mut host.session.borrow_mut(), "xl/worksheets/sheet");
-    let element = |xml: &str| xml.find("<sheetProtection").map(|at| xml[at..xml[at..].find("/>").unwrap() + at + 2].to_owned());
+    let element = |xml: &str| {
+        xml.find("<sheetProtection")
+            .map(|at| xml[at..xml[at..].find("/>").unwrap() + at + 2].to_owned())
+    };
     assert_eq!(element(&xml()), None);
     call("Protect", vec![]);
-    assert_eq!(element(&xml()).as_deref(), Some("<sheetProtection sheet=\"1\" objects=\"1\" scenarios=\"1\"/>"));
+    assert_eq!(
+        element(&xml()).as_deref(),
+        Some("<sheetProtection sheet=\"1\" objects=\"1\" scenarios=\"1\"/>")
+    );
     call("Unprotect", vec![]);
     assert_eq!(element(&xml()), None);
-    call("Protect", vec![AutoValue::Missing, AutoValue::Bool(false), AutoValue::Bool(true), AutoValue::Bool(false)]);
-    assert_eq!(element(&xml()).as_deref(), Some("<sheetProtection sheet=\"1\"/>"));
+    call(
+        "Protect",
+        vec![
+            AutoValue::Missing,
+            AutoValue::Bool(false),
+            AutoValue::Bool(true),
+            AutoValue::Bool(false),
+        ],
+    );
+    assert_eq!(
+        element(&xml()).as_deref(),
+        Some("<sheetProtection sheet=\"1\"/>")
+    );
     call("Unprotect", vec![]);
-    call("Protect", vec![AutoValue::Missing, AutoValue::Bool(true), AutoValue::Bool(false), AutoValue::Bool(true)]);
-    assert_eq!(element(&xml()).as_deref(), Some("<sheetProtection objects=\"1\" scenarios=\"1\"/>"));
+    call(
+        "Protect",
+        vec![
+            AutoValue::Missing,
+            AutoValue::Bool(true),
+            AutoValue::Bool(false),
+            AutoValue::Bool(true),
+        ],
+    );
+    assert_eq!(
+        element(&xml()).as_deref(),
+        Some("<sheetProtection objects=\"1\" scenarios=\"1\"/>")
+    );
     call("Unprotect", vec![]);
 
-    call("Protect", vec![AutoValue::text("abc"), AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::Bool(true)]);
+    call(
+        "Protect",
+        vec![
+            AutoValue::text("abc"),
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::Bool(true),
+        ],
+    );
     let saved = element(&xml()).expect("a sheetProtection element");
-    assert!(saved.starts_with("<sheetProtection algorithmName=\"SHA-512\" hashValue=\""), "{saved}");
-    assert!(saved.contains("spinCount=\"100000\" sheet=\"1\" objects=\"1\" scenarios=\"1\"/>"), "{saved}");
+    assert!(
+        saved.starts_with("<sheetProtection algorithmName=\"SHA-512\" hashValue=\""),
+        "{saved}"
+    );
+    assert!(
+        saved.contains("spinCount=\"100000\" sheet=\"1\" objects=\"1\" scenarios=\"1\"/>"),
+        "{saved}"
+    );
     let reopened = reopen_formatting(&host);
     let sheet2 = obj(invoke(&reopened, &reopened.application(), "ActiveSheet", vec![]).unwrap());
-    let flag = |name: &str| matches!(invoke(&reopened, &sheet2, name, vec![]).unwrap(), AutoValue::Bool(true));
+    let flag = |name: &str| {
+        matches!(
+            invoke(&reopened, &sheet2, name, vec![]).unwrap(),
+            AutoValue::Bool(true)
+        )
+    };
     assert!(flag("ProtectContents") && flag("ProtectDrawingObjects") && flag("ProtectScenarios"));
-    assert!(!flag("ProtectionMode"), "UserInterfaceOnly survived the reopen");
-    let unprotect = |text: &str| invoke_kind(&reopened, &sheet2, "Unprotect", InvokeKind::Method, vec![AutoValue::text(text)]);
-    assert!(matches!(unprotect("nope"), Err(AutoError::Excel { number: 1004, .. })));
+    assert!(
+        !flag("ProtectionMode"),
+        "UserInterfaceOnly survived the reopen"
+    );
+    let unprotect = |text: &str| {
+        invoke_kind(
+            &reopened,
+            &sheet2,
+            "Unprotect",
+            InvokeKind::Method,
+            vec![AutoValue::text(text)],
+        )
+    };
+    assert!(matches!(
+        unprotect("nope"),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
     unprotect("abc").unwrap();
     assert!(!flag("ProtectContents"));
 }
@@ -10372,8 +16491,14 @@ fn dc_p3rg9__window_view_state_saves_and_reopens() {
     let reopened = reopen_formatting(&host);
     let w2 = obj(invoke(&reopened, &reopened.application(), "ActiveWindow", vec![]).unwrap());
     assert_eq!(int(invoke(&reopened, &w2, "Zoom", vec![]).unwrap()), 125);
-    assert_eq!(int(invoke(&reopened, &w2, "ScrollRow", vec![]).unwrap()), 15);
-    assert_eq!(int(invoke(&reopened, &w2, "ScrollColumn", vec![]).unwrap()), 4);
+    assert_eq!(
+        int(invoke(&reopened, &w2, "ScrollRow", vec![]).unwrap()),
+        15
+    );
+    assert_eq!(
+        int(invoke(&reopened, &w2, "ScrollColumn", vec![]).unwrap()),
+        4
+    );
     for (member, expected) in [
         ("DisplayGridlines", false),
         ("DisplayHeadings", false),
@@ -10382,7 +16507,10 @@ fn dc_p3rg9__window_view_state_saves_and_reopens() {
         ("DisplayOutline", false),
     ] {
         let got = invoke(&reopened, &w2, member, vec![]).unwrap();
-        assert!(matches!(got, AutoValue::Bool(b) if b == expected), "{member}: {got:?}");
+        assert!(
+            matches!(got, AutoValue::Bool(b) if b == expected),
+            "{member}: {got:?}"
+        );
     }
 }
 
@@ -10394,7 +16522,9 @@ fn dc_p3rg9__window_caption_coercion_state_split_and_app_windows() {
     let (_host, model, _) = blank_report();
     let app = model.application();
     let window = obj(invoke(&model, &app, "ActiveWindow", vec![]).unwrap());
-    let put = |name: &str, value: AutoValue| invoke_kind(&model, &window, name, InvokeKind::Put, vec![value]);
+    let put = |name: &str, value: AutoValue| {
+        invoke_kind(&model, &window, name, InvokeKind::Put, vec![value])
+    };
 
     // Caption numeric and empty coercion (ww21 followup/ and vba-boundaries/)
     put("Caption", AutoValue::I4(12)).unwrap();
@@ -10409,39 +16539,98 @@ fn dc_p3rg9__window_caption_coercion_state_split_and_app_windows() {
     assert_eq!(text(&model, &window, "Caption"), "");
 
     // WindowState defaults to xlNormal (-4143)
-    assert_eq!(int(invoke(&model, &window, "WindowState", vec![]).unwrap()), -4143);
+    assert_eq!(
+        int(invoke(&model, &window, "WindowState", vec![]).unwrap()),
+        -4143
+    );
     put("WindowState", AutoValue::I4(-4137)).unwrap();
-    assert_eq!(int(invoke(&model, &window, "WindowState", vec![]).unwrap()), -4137);
+    assert_eq!(
+        int(invoke(&model, &window, "WindowState", vec![]).unwrap()),
+        -4137
+    );
     put("WindowState", AutoValue::I4(-4140)).unwrap();
-    assert_eq!(int(invoke(&model, &window, "WindowState", vec![]).unwrap()), -4140);
+    assert_eq!(
+        int(invoke(&model, &window, "WindowState", vec![]).unwrap()),
+        -4140
+    );
     let bad_state = put("WindowState", AutoValue::I4(99));
-    assert!(matches!(bad_state, Err(AutoError::Excel { number: 1004, .. })), "{bad_state:?}");
+    assert!(
+        matches!(bad_state, Err(AutoError::Excel { number: 1004, .. })),
+        "{bad_state:?}"
+    );
 
     // Application.Windows collection
     put("Caption", AutoValue::text("ReportWin")).unwrap();
     let app_windows = obj(invoke(&model, &app, "Windows", vec![]).unwrap());
-    assert_eq!(int(invoke(&model, &app_windows, "Count", vec![]).unwrap()), 1);
-    let by_index = obj(invoke_kind(&model, &app_windows, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap());
+    assert_eq!(
+        int(invoke(&model, &app_windows, "Count", vec![]).unwrap()),
+        1
+    );
+    let by_index = obj(invoke_kind(
+        &model,
+        &app_windows,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     assert_eq!(by_index.key, window.key);
-    let by_name = obj(invoke_kind(&model, &app_windows, "Item", InvokeKind::Get, vec![AutoValue::text("reportwin")]).unwrap());
+    let by_name = obj(invoke_kind(
+        &model,
+        &app_windows,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("reportwin")],
+    )
+    .unwrap());
     assert_eq!(by_name.key, window.key);
     for bad in [AutoValue::I4(2), AutoValue::text("nope")] {
-        let r = invoke_kind(&model, &app_windows, "Item", InvokeKind::Get, vec![bad.clone()]);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "{bad:?}: {r:?}");
+        let r = invoke_kind(
+            &model,
+            &app_windows,
+            "Item",
+            InvokeKind::Get,
+            vec![bad.clone()],
+        );
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "{bad:?}: {r:?}"
+        );
     }
 
     // Window.Split get/put
-    assert!(matches!(invoke(&model, &window, "Split", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &window, "Split", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     let c3 = range(&model, "C3");
     invoke_kind(&model, &c3, "Select", InvokeKind::Method, vec![]).unwrap();
     put("FreezePanes", AutoValue::Bool(true)).unwrap();
-    assert!(matches!(invoke(&model, &window, "Split", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&model, &window, "Split", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     put("Split", AutoValue::Bool(false)).unwrap();
-    assert!(matches!(invoke(&model, &window, "Split", vec![]).unwrap(), AutoValue::Bool(false)));
-    assert!(matches!(invoke(&model, &window, "FreezePanes", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(
+        invoke(&model, &window, "Split", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    assert!(matches!(
+        invoke(&model, &window, "FreezePanes", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
     assert_eq!(int(invoke(&model, &window, "SplitRow", vec![]).unwrap()), 0);
     let split_true = put("Split", AutoValue::Bool(true));
-    assert!(matches!(split_true, Err(AutoError::NotModelled { owner: "dc-p3rg9", .. })), "{split_true:?}");
+    assert!(
+        matches!(
+            split_true,
+            Err(AutoError::NotModelled {
+                owner: "dc-p3rg9",
+                ..
+            })
+        ),
+        "{split_true:?}"
+    );
 }
 
 /// dc-qrnem (rw12 Finding 13): FormatConditions.Add(5|8|12) stays a typed refusal (Excel creates those
@@ -10454,7 +16643,13 @@ fn dc_qrnem_format_conditions_add_5_8_12_refuse_and_cross_sheet_dxf_copy_on_writ
     let target = range(&model, "B2:B6");
     let conditions = obj(invoke(&model, &target, "FormatConditions", vec![]).unwrap());
     for kind in [5, 8, 12] {
-        let r = invoke_kind(&model, &conditions, "Add", InvokeKind::Method, vec![AutoValue::I4(kind)]);
+        let r = invoke_kind(
+            &model,
+            &conditions,
+            "Add",
+            InvokeKind::Method,
+            vec![AutoValue::I4(kind)],
+        );
         assert!(
             matches!(&r, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-jupjv"),
             "Add({kind}) must refuse citing dc-jupjv: {r:?}"
@@ -10468,7 +16663,9 @@ fn dc_qrnem_format_conditions_add_5_8_12_refuse_and_cross_sheet_dxf_copy_on_writ
             session
                 .dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
                     sheet: None,
-                    change: calc_host::SheetChange::Add { name: "Sheet2".into() },
+                    change: calc_host::SheetChange::Add {
+                        name: "Sheet2".into()
+                    },
                 }))
                 .accepted()
         );
@@ -10499,19 +16696,63 @@ fn dc_qrnem_format_conditions_add_5_8_12_refuse_and_cross_sheet_dxf_copy_on_writ
     model.context_changed(&host.session.borrow());
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let sheets = obj(invoke(&model, &book, "Worksheets", vec![]).unwrap());
-    let s1 = obj(invoke_kind(&model, &sheets, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap());
-    let s2 = obj(invoke_kind(&model, &sheets, "Item", InvokeKind::Get, vec![AutoValue::I4(2)]).unwrap());
+    let s1 = obj(invoke_kind(
+        &model,
+        &sheets,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    let s2 = obj(invoke_kind(
+        &model,
+        &sheets,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(2)],
+    )
+    .unwrap());
     let r1 = obj(invoke(&model, &s1, "Range", vec![AutoValue::text("A1:A5")]).unwrap());
     let r2 = obj(invoke(&model, &s2, "Range", vec![AutoValue::text("A1:A5")]).unwrap());
-    let fc1 = obj(invoke_kind(&model, &obj(invoke(&model, &r1, "FormatConditions", vec![]).unwrap()), "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
-    let fc2 = obj(invoke_kind(&model, &obj(invoke(&model, &r2, "FormatConditions", vec![]).unwrap()), "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let fc1 = obj(invoke_kind(
+        &model,
+        &obj(invoke(&model, &r1, "FormatConditions", vec![]).unwrap()),
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    let fc2 = obj(invoke_kind(
+        &model,
+        &obj(invoke(&model, &r2, "FormatConditions", vec![]).unwrap()),
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let int1 = obj(invoke(&model, &fc1, "Interior", vec![]).unwrap());
     let int2 = obj(invoke(&model, &fc2, "Interior", vec![]).unwrap());
-    assert_eq!(int(invoke(&model, &int1, "Color", vec![]).unwrap()), 0x0000FF);
-    assert_eq!(int(invoke(&model, &int2, "Color", vec![]).unwrap()), 0x0000FF);
+    assert_eq!(
+        int(invoke(&model, &int1, "Color", vec![]).unwrap()),
+        0x0000FF
+    );
+    assert_eq!(
+        int(invoke(&model, &int2, "Color", vec![]).unwrap()),
+        0x0000FF
+    );
     // Change Sheet1's rule to green: Sheet2's rule MUST stay red!
-    invoke_kind(&model, &int1, "Color", InvokeKind::Put, vec![AutoValue::I4(0x00FF00)]).unwrap();
-    assert_eq!(int(invoke(&model, &int1, "Color", vec![]).unwrap()), 0x00FF00);
+    invoke_kind(
+        &model,
+        &int1,
+        "Color",
+        InvokeKind::Put,
+        vec![AutoValue::I4(0x00FF00)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &int1, "Color", vec![]).unwrap()),
+        0x00FF00
+    );
     assert_eq!(
         int(invoke(&model, &int2, "Color", vec![]).unwrap()),
         0x0000FF,
@@ -10573,34 +16814,102 @@ fn dc_qrnem_styles_delete_builtin_refuses_and_live_handles_survive_delete() {
     );
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let styles = obj(invoke(&model, &book, "Styles", vec![]).unwrap());
-    let normal = obj(invoke_kind(&model, &styles, "Item", InvokeKind::Get, vec![AutoValue::text("Normal")]).unwrap());
-    let currency = obj(invoke_kind(&model, &styles, "Item", InvokeKind::Get, vec![AutoValue::text("Currency")]).unwrap());
+    let normal = obj(invoke_kind(
+        &model,
+        &styles,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Normal")],
+    )
+    .unwrap());
+    let currency = obj(invoke_kind(
+        &model,
+        &styles,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Currency")],
+    )
+    .unwrap());
     // Normal -> 1004; non-Normal built-in -> typed NotModelled citing dc-lj4j5 (not fake 1004).
     let del_normal = invoke_kind(&model, &normal, "Delete", InvokeKind::Method, vec![]);
-    assert!(matches!(del_normal, Err(AutoError::Excel { number: 1004, .. })), "{del_normal:?}");
+    assert!(
+        matches!(del_normal, Err(AutoError::Excel { number: 1004, .. })),
+        "{del_normal:?}"
+    );
     let del_builtin = invoke_kind(&model, &currency, "Delete", InvokeKind::Method, vec![]);
     assert!(
         matches!(&del_builtin, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-lj4j5"),
         "deleting non-Normal built-in must refuse typed citing dc-lj4j5: {del_builtin:?}"
     );
     // Live handles across deletion: deleting s1 must not shift s2 or alias s1 to s2 / recreated First.
-    let s1 = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("First")]).unwrap());
-    let s2 = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("Second")]).unwrap());
+    let s1 = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("First")],
+    )
+    .unwrap());
+    let s2 = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Second")],
+    )
+    .unwrap());
     let s2_font = obj(invoke(&model, &s2, "Font", vec![]).unwrap());
     invoke_kind(&model, &s1, "Delete", InvokeKind::Method, vec![]).unwrap();
     assert_eq!(text(&model, &s2, "Name"), "Second");
-    invoke_kind(&model, &s2_font, "Bold", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
-    assert!(matches!(invoke(&model, &s2_font, "Bold", vec![]).unwrap(), AutoValue::Bool(true)));
+    invoke_kind(
+        &model,
+        &s2_font,
+        "Bold",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    assert!(matches!(
+        invoke(&model, &s2_font, "Bold", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
     let a1 = range(&model, "A1");
-    invoke_kind(&model, &a1, "Style", InvokeKind::Put, vec![AutoValue::Object(s2.clone())]).unwrap();
-    assert_eq!(text(&model, &obj(invoke(&model, &a1, "Style", vec![]).unwrap()), "Name"), "Second");
+    invoke_kind(
+        &model,
+        &a1,
+        "Style",
+        InvokeKind::Put,
+        vec![AutoValue::Object(s2.clone())],
+    )
+    .unwrap();
+    assert_eq!(
+        text(
+            &model,
+            &obj(invoke(&model, &a1, "Style", vec![]).unwrap()),
+            "Name"
+        ),
+        "Second"
+    );
     let stale_s1 = invoke(&model, &s1, "Name", vec![]);
-    assert!(matches!(stale_s1, Err(AutoError::Excel { number: 424, .. })), "deleted handle must raise 424: {stale_s1:?}");
+    assert!(
+        matches!(stale_s1, Err(AutoError::Excel { number: 424, .. })),
+        "deleted handle must raise 424: {stale_s1:?}"
+    );
     // Re-adding "First" must NOT revive the deleted handle s1.
-    let s1_new = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("First")]).unwrap());
+    let s1_new = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("First")],
+    )
+    .unwrap());
     assert_eq!(text(&model, &s1_new, "Name"), "First");
     let still_stale = invoke(&model, &s1, "Name", vec![]);
-    assert!(matches!(still_stale, Err(AutoError::Excel { number: 424, .. })), "{still_stale:?}");
+    assert!(
+        matches!(still_stale, Err(AutoError::Excel { number: 424, .. })),
+        "{still_stale:?}"
+    );
 }
 
 /// dc-qrnem (rw12 Finding 21): ScrollRow preserves stored ScrollColumn across reopen, FreezePanes uses
@@ -10614,27 +16923,85 @@ fn dc_qrnem_window_scroll_freeze_and_workbook_windows_by_name() {
     let book = obj(invoke(&model, &app, "ActiveWorkbook", vec![]).unwrap());
     let book_name = text(&model, &book, "Name");
     let book_windows = obj(invoke(&model, &book, "Windows", vec![]).unwrap());
-    let by_name = obj(invoke_kind(&model, &book_windows, "Item", InvokeKind::Get, vec![AutoValue::text(&book_name)]).unwrap());
+    let by_name = obj(invoke_kind(
+        &model,
+        &book_windows,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text(&book_name)],
+    )
+    .unwrap());
     let window = obj(invoke(&model, &app, "ActiveWindow", vec![]).unwrap());
     assert_eq!(by_name.key, window.key);
 
     // Save ScrollRow=11, ScrollColumn=4, reopen, then put ScrollRow=15 alone -> ScrollColumn stays 4.
-    invoke_kind(&model, &window, "ScrollRow", InvokeKind::Put, vec![AutoValue::I4(11)]).unwrap();
-    invoke_kind(&model, &window, "ScrollColumn", InvokeKind::Put, vec![AutoValue::I4(4)]).unwrap();
+    invoke_kind(
+        &model,
+        &window,
+        "ScrollRow",
+        InvokeKind::Put,
+        vec![AutoValue::I4(11)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &window,
+        "ScrollColumn",
+        InvokeKind::Put,
+        vec![AutoValue::I4(4)],
+    )
+    .unwrap();
     let reopened = reopen_formatting(&host);
     let w2 = obj(invoke(&reopened, &reopened.application(), "ActiveWindow", vec![]).unwrap());
-    invoke_kind(&reopened, &w2, "ScrollRow", InvokeKind::Put, vec![AutoValue::I4(15)]).unwrap();
-    assert_eq!(int(invoke(&reopened, &w2, "ScrollRow", vec![]).unwrap()), 15);
-    assert_eq!(int(invoke(&reopened, &w2, "ScrollColumn", vec![]).unwrap()), 4);
+    invoke_kind(
+        &reopened,
+        &w2,
+        "ScrollRow",
+        InvokeKind::Put,
+        vec![AutoValue::I4(15)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&reopened, &w2, "ScrollRow", vec![]).unwrap()),
+        15
+    );
+    assert_eq!(
+        int(invoke(&reopened, &w2, "ScrollColumn", vec![]).unwrap()),
+        4
+    );
 
     // Macro-set scroll (11, 2) + active cell D20 + FreezePanes=True -> SplitRow=9, SplitColumn=2.
-    invoke_kind(&model, &window, "ScrollRow", InvokeKind::Put, vec![AutoValue::I4(11)]).unwrap();
-    invoke_kind(&model, &window, "ScrollColumn", InvokeKind::Put, vec![AutoValue::I4(2)]).unwrap();
+    invoke_kind(
+        &model,
+        &window,
+        "ScrollRow",
+        InvokeKind::Put,
+        vec![AutoValue::I4(11)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &window,
+        "ScrollColumn",
+        InvokeKind::Put,
+        vec![AutoValue::I4(2)],
+    )
+    .unwrap();
     let d20 = range(&model, "D20");
     invoke_kind(&model, &d20, "Select", InvokeKind::Method, vec![]).unwrap();
-    invoke_kind(&model, &window, "FreezePanes", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    invoke_kind(
+        &model,
+        &window,
+        "FreezePanes",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     assert_eq!(int(invoke(&model, &window, "SplitRow", vec![]).unwrap()), 9);
-    assert_eq!(int(invoke(&model, &window, "SplitColumn", vec![]).unwrap()), 2);
+    assert_eq!(
+        int(invoke(&model, &window, "SplitColumn", vec![]).unwrap()),
+        2
+    );
 }
 
 /// dc-qrnem (rw12 Finding 21): Range.Text records MacroObservation when reading a stale or file-cached
@@ -10651,14 +17018,39 @@ fn dc_qrnem_range_text_records_macro_observation_on_stale_cell() {
     let sheet = session.host().sheets()[0].id();
     let a1 = CellKey::new(sheet, 1, 1).unwrap();
     let b1 = CellKey::new(sheet, 1, 2).unwrap();
-    assert!(session.dispatch(SkinIntent::EnterCell { at: a1, text: "10".into() }).accepted());
-    assert!(session.dispatch(SkinIntent::EnterCell { at: b1, text: "=A1*2".into() }).accepted());
+    assert!(
+        session
+            .dispatch(SkinIntent::EnterCell {
+                at: a1,
+                text: "10".into()
+            })
+            .accepted()
+    );
+    assert!(
+        session
+            .dispatch(SkinIntent::EnterCell {
+                at: b1,
+                text: "=A1*2".into()
+            })
+            .accepted()
+    );
     while session.has_pending_calculation() {
         session.advance_calculation();
     }
     // Switch to manual mode and edit A1 so B1 becomes stale (last value 20).
-    assert!(session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual)).accepted());
-    assert!(session.dispatch(SkinIntent::EnterCell { at: a1, text: "99".into() }).accepted());
+    assert!(
+        session
+            .dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual))
+            .accepted()
+    );
+    assert!(
+        session
+            .dispatch(SkinIntent::EnterCell {
+                at: a1,
+                text: "99".into()
+            })
+            .accepted()
+    );
 
     let (_dummy, model) = setup_session(
         HostSession::open(
@@ -10675,7 +17067,9 @@ fn dc_qrnem_range_text_records_macro_observation_on_stale_cell() {
     assert_eq!(got, "20");
     let observed = session.take_macro_observations();
     assert!(
-        observed.iter().any(|o| o.at == b1 && o.provenance == calc_host::ObservedProvenance::Stale),
+        observed
+            .iter()
+            .any(|o| o.at == b1 && o.provenance == calc_host::ObservedProvenance::Stale),
         "Range.Text must record MacroObservation on stale cell under strict provenance: {observed:?}"
     );
 }
@@ -10688,19 +17082,72 @@ fn dc_iq8o8__style_locked_and_formula_hidden_survive_save() {
     let (host, model, _) = blank_report();
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let styles = obj(invoke(&model, &book, "Styles", vec![]).unwrap());
-    let mine = obj(invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("Mine8")]).unwrap());
-    invoke_kind(&model, &mine, "Locked", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
-    invoke_kind(&model, &mine, "FormulaHidden", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    let mine = obj(invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Mine8")],
+    )
+    .unwrap());
+    invoke_kind(
+        &model,
+        &mine,
+        "Locked",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &mine,
+        "FormulaHidden",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
     let cell = range(&model, "G2");
-    invoke_kind(&model, &cell, "Style", InvokeKind::Put, vec![AutoValue::text("Mine8")]).unwrap();
+    invoke_kind(
+        &model,
+        &cell,
+        "Style",
+        InvokeKind::Put,
+        vec![AutoValue::text("Mine8")],
+    )
+    .unwrap();
     let reopened = reopen_formatting(&host);
     let again = range(&reopened, "G2");
-    assert!(matches!(invoke(&reopened, &again, "Locked", vec![]).unwrap(), AutoValue::Bool(false)), "Locked lost on save");
+    assert!(
+        matches!(
+            invoke(&reopened, &again, "Locked", vec![]).unwrap(),
+            AutoValue::Bool(false)
+        ),
+        "Locked lost on save"
+    );
     let book = obj(invoke(&reopened, &reopened.application(), "ActiveWorkbook", vec![]).unwrap());
     let styles = obj(invoke(&reopened, &book, "Styles", vec![]).unwrap());
-    let style = obj(invoke_kind(&reopened, &styles, "Item", InvokeKind::Get, vec![AutoValue::text("Mine8")]).unwrap());
-    assert!(matches!(invoke(&reopened, &style, "Locked", vec![]).unwrap(), AutoValue::Bool(false)), "Style.Locked lost on save");
-    assert!(matches!(invoke(&reopened, &style, "FormulaHidden", vec![]).unwrap(), AutoValue::Bool(true)), "FormulaHidden lost on save");
+    let style = obj(invoke_kind(
+        &reopened,
+        &styles,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Mine8")],
+    )
+    .unwrap());
+    assert!(
+        matches!(
+            invoke(&reopened, &style, "Locked", vec![]).unwrap(),
+            AutoValue::Bool(false)
+        ),
+        "Style.Locked lost on save"
+    );
+    assert!(
+        matches!(
+            invoke(&reopened, &style, "FormulaHidden", vec![]).unwrap(),
+            AutoValue::Bool(true)
+        ),
+        "FormulaHidden lost on save"
+    );
 }
 
 /// rw12 finding 14 (dc-iq8o8): a write to an imported style no cell uses must not make Save fail with "Imported
@@ -10711,16 +17158,38 @@ fn dc_iq8o8__writing_an_unused_imported_style_does_not_break_save() {
     let (host, model, _) = blank_report();
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let styles = obj(invoke(&model, &book, "Styles", vec![]).unwrap());
-    invoke_kind(&model, &styles, "Add", InvokeKind::Method, vec![AutoValue::text("Mine9")]).unwrap();
+    invoke_kind(
+        &model,
+        &styles,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Mine9")],
+    )
+    .unwrap();
     // After a save and reopen the style is one the file holds, which no cell uses.
     let mut first = Vec::new();
-    host.session.borrow_mut().save(&SavePolicy::default(), &mut first).unwrap();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut first)
+        .unwrap();
     let (reopened_host, reopened) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(first)), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(first)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
     let book = obj(invoke(&reopened, &reopened.application(), "ActiveWorkbook", vec![]).unwrap());
     let styles = obj(invoke(&reopened, &book, "Styles", vec![]).unwrap());
-    let imported = obj(invoke_kind(&reopened, &styles, "Item", InvokeKind::Get, vec![AutoValue::text("Mine9")]).unwrap());
+    let imported = obj(invoke_kind(
+        &reopened,
+        &styles,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::text("Mine9")],
+    )
+    .unwrap());
     let writes = [
         ("WrapText", AutoValue::Bool(true)),
         ("Locked", AutoValue::Bool(false)),
@@ -10729,10 +17198,23 @@ fn dc_iq8o8__writing_an_unused_imported_style_does_not_break_save() {
     ];
     for (member, value) in writes {
         let r = invoke_kind(&reopened, &imported, member, InvokeKind::Put, vec![value]);
-        assert!(matches!(r, Err(AutoError::NotModelled { owner: "dc-lj4j5", .. })), "{member}: {r:?}");
+        assert!(
+            matches!(
+                r,
+                Err(AutoError::NotModelled {
+                    owner: "dc-lj4j5",
+                    ..
+                })
+            ),
+            "{member}: {r:?}"
+        );
     }
     let mut saved = Vec::new();
-    reopened_host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).expect("Save still works");
+    reopened_host
+        .session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut saved)
+        .expect("Save still works");
 }
 
 /// rw12 finding 7 (dc-6q9t4): every write path meets the protection of its own destination, not of what it reads.
@@ -10745,8 +17227,12 @@ fn dc_6q9t4__write_paths_meet_the_protection_of_their_destination() {
     let (_host, model, _) = blank_report();
     let sheets = worksheets(&model);
     let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-    let method = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| invoke_kind(&model, target, name, InvokeKind::Method, args);
-    let put = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| invoke_kind(&model, target, name, InvokeKind::Put, args);
+    let method = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, target, name, InvokeKind::Method, args)
+    };
+    let put = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, target, name, InvokeKind::Put, args)
+    };
     let protected_error = |r: &Reply| matches!(r, Err(AutoError::Excel { number: 1004, description }) if description.contains("protected sheet"));
     for (address, value) in [("A1", 3.0), ("A2", 1.0), ("A3", 2.0)] {
         put(&range(&model, address), "Value", vec![AutoValue::R8(value)]).unwrap();
@@ -10756,25 +17242,50 @@ fn dc_6q9t4__write_paths_meet_the_protection_of_their_destination() {
     }
     // A copy carries the source's Locked with its format, so each write gets its own unlocked cell.
     for address in ["B2", "C3", "E5", "H2"] {
-        put(&range(&model, address), "Locked", vec![AutoValue::Bool(false)]).unwrap();
+        put(
+            &range(&model, address),
+            "Locked",
+            vec![AutoValue::Bool(false)],
+        )
+        .unwrap();
     }
     method(&sheet, "Protect", vec![]).unwrap();
     let a = |name: &str| AutoValue::Object(range(&model, name));
     // Copy with a Destination: the locked source is only read.
     let r = method(&range(&model, "A1"), "Copy", vec![a("D4")]);
     assert!(protected_error(&r), "Copy onto a locked cell: {r:?}");
-    assert!(matches!(invoke(&model, &range(&model, "D4"), "Value", vec![]).unwrap(), AutoValue::Empty), "D4 was written");
+    assert!(
+        matches!(
+            invoke(&model, &range(&model, "D4"), "Value", vec![]).unwrap(),
+            AutoValue::Empty
+        ),
+        "D4 was written"
+    );
     let r = method(&range(&model, "A1"), "Copy", vec![a("B2")]);
-    assert!(r.is_ok(), "Copy of a locked cell onto an unlocked one: {r:?}");
-    assert!(matches!(invoke(&model, &range(&model, "B2"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 3.0));
+    assert!(
+        r.is_ok(),
+        "Copy of a locked cell onto an unlocked one: {r:?}"
+    );
+    assert!(
+        matches!(invoke(&model, &range(&model, "B2"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 3.0)
+    );
     // Cut moves its source too: a locked source is refused.
     let r = method(&range(&model, "A3"), "Cut", vec![a("B2")]);
     assert!(protected_error(&r), "Cut of a locked cell: {r:?}");
     // The clipboard route.
     method(&range(&model, "A1"), "Copy", vec![]).unwrap();
     let r = method(&range(&model, "D4"), "PasteSpecial", vec![]);
-    assert!(protected_error(&r), "PasteSpecial onto a locked cell: {r:?}");
-    assert!(matches!(invoke(&model, &range(&model, "D4"), "Value", vec![]).unwrap(), AutoValue::Empty), "D4 was pasted");
+    assert!(
+        protected_error(&r),
+        "PasteSpecial onto a locked cell: {r:?}"
+    );
+    assert!(
+        matches!(
+            invoke(&model, &range(&model, "D4"), "Value", vec![]).unwrap(),
+            AutoValue::Empty
+        ),
+        "D4 was pasted"
+    );
     let r = method(&range(&model, "C3"), "PasteSpecial", vec![]);
     assert!(r.is_ok(), "PasteSpecial onto an unlocked cell: {r:?}");
     // Borders.
@@ -10788,12 +17299,19 @@ fn dc_6q9t4__write_paths_meet_the_protection_of_their_destination() {
     assert!(put(&edge("E5"), "LineStyle", vec![AutoValue::I4(1)]).is_ok());
     // A conditional format.
     let conditions = obj(invoke(&model, &range(&model, "D4"), "FormatConditions", vec![]).unwrap());
-    let r = method(&conditions, "Add", vec![AutoValue::I4(1), AutoValue::I4(3), AutoValue::text("=1")]);
+    let r = method(
+        &conditions,
+        "Add",
+        vec![AutoValue::I4(1), AutoValue::I4(3), AutoValue::text("=1")],
+    );
     assert!(protected_error(&r), "a rule over a locked cell: {r:?}");
     // A one-cell Sort of an unlocked cell widens to its current region, which holds locked cells: H1:H3.
     let r = method(&range(&model, "H2"), "Sort", vec![a("H1")]);
     assert!(protected_error(&r), "a Sort of a locked region: {r:?}");
-    assert!(matches!(invoke(&model, &range(&model, "H1"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 3.0), "H1 was sorted");
+    assert!(
+        matches!(invoke(&model, &range(&model, "H1"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 3.0),
+        "H1 was sorted"
+    );
 }
 
 /// rw12 finding 7 (dc-6q9t4): a value write over a whole table of a protected sheet is refused before the table is
@@ -10804,22 +17322,41 @@ fn dc_6q9t4__a_refused_write_over_a_table_keeps_the_table() {
     let (_host, model, _) = blank_report();
     let sheets = worksheets(&model);
     let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-    let put = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| invoke_kind(&model, target, name, InvokeKind::Put, args);
+    let put = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, target, name, InvokeKind::Put, args)
+    };
     for (address, value) in [("A1", "h1"), ("B1", "h2")] {
-        put(&range(&model, address), "Value", vec![AutoValue::text(value)]).unwrap();
+        put(
+            &range(&model, address),
+            "Value",
+            vec![AutoValue::text(value)],
+        )
+        .unwrap();
     }
     for (address, value) in [("A2", 1.0), ("B2", 2.0)] {
         put(&range(&model, address), "Value", vec![AutoValue::R8(value)]).unwrap();
     }
     let tables = obj(invoke(&model, &sheet, "ListObjects", vec![]).unwrap());
-    let args = vec![AutoValue::I4(1), AutoValue::Object(range(&model, "A1:B2")), AutoValue::Missing, AutoValue::I4(1)];
+    let args = vec![
+        AutoValue::I4(1),
+        AutoValue::Object(range(&model, "A1:B2")),
+        AutoValue::Missing,
+        AutoValue::I4(1),
+    ];
     invoke_kind(&model, &tables, "Add", InvokeKind::Method, args).unwrap();
     let count = || int(invoke(&model, &tables, "Count", vec![]).unwrap());
     assert_eq!(count(), 1);
     invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, vec![]).unwrap();
     let r = put(&range(&model, "A1:B2"), "Value", vec![AutoValue::text("x")]);
-    assert!(matches!(&r, Err(AutoError::Excel { number: 1004, .. })), "{r:?}");
-    assert_eq!(count(), 1, "the table was unlisted before the write was refused");
+    assert!(
+        matches!(&r, Err(AutoError::Excel { number: 1004, .. })),
+        "{r:?}"
+    );
+    assert_eq!(
+        count(),
+        1,
+        "the table was unlisted before the write was refused"
+    );
 }
 
 /// rw12 finding 7 (dc-6q9t4): AdvancedFilter reads its list and writes its CopyToRange: a locked list is no obstacle
@@ -10833,31 +17370,68 @@ fn dc_6q9t4__advanced_filter_guards_its_destination_not_its_source() {
     let put = |a: &str, v: AutoValue| {
         invoke_kind(&model, &range(&model, a), "Value", InvokeKind::Put, vec![v]).unwrap();
     };
-    for (i, (name, qty)) in [("Name", "Qty"), ("apple", "5"), ("pear", "20")].iter().enumerate() {
+    for (i, (name, qty)) in [("Name", "Qty"), ("apple", "5"), ("pear", "20")]
+        .iter()
+        .enumerate()
+    {
         put(&format!("A{}", i + 1), AutoValue::text(name));
         match qty.parse::<f64>() {
             Ok(n) => put(&format!("B{}", i + 1), AutoValue::R8(n)),
             Err(_) => put(&format!("B{}", i + 1), AutoValue::text(qty)),
         }
     }
-    invoke_kind(&model, &range(&model, "G1"), "Locked", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "G1"),
+        "Locked",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
     invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, vec![]).unwrap();
     let run = |to: &str| {
-        let args = vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::Object(range(&model, to)), AutoValue::Bool(false)];
-        invoke_kind(&model, &range(&model, "A1:B3"), "AdvancedFilter", InvokeKind::Method, args)
+        let args = vec![
+            AutoValue::I4(2),
+            AutoValue::Missing,
+            AutoValue::Object(range(&model, to)),
+            AutoValue::Bool(false),
+        ];
+        invoke_kind(
+            &model,
+            &range(&model, "A1:B3"),
+            "AdvancedFilter",
+            InvokeKind::Method,
+            args,
+        )
     };
     let r = run("D1");
-    assert!(matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.contains("protected sheet")), "{r:?}");
+    assert!(
+        matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.contains("protected sheet")),
+        "{r:?}"
+    );
     // The output block G1:H3 is not all unlocked, so this is refused too; the point is that a locked source alone is not.
     let r = run("G1");
-    assert!(matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.contains("protected sheet")), "{r:?}");
+    assert!(
+        matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.contains("protected sheet")),
+        "{r:?}"
+    );
     for a in ["G1:H3"] {
         invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
-        invoke_kind(&model, &range(&model, a), "Locked", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, a),
+            "Locked",
+            InvokeKind::Put,
+            vec![AutoValue::Bool(false)],
+        )
+        .unwrap();
         invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, vec![]).unwrap();
     }
     let r = run("G1");
-    assert!(r.is_ok(), "a locked list over an unlocked CopyToRange: {r:?}");
+    assert!(
+        r.is_ok(),
+        "a locked list over an unlocked CopyToRange: {r:?}"
+    );
 }
 
 /// rw12 finding 7 (dc-6q9t4, dc-5oumk): Protect's Allow* arguments (5..16) are stored and the sheet protects;
@@ -10868,18 +17442,42 @@ fn dc_6q9t4__protect_allow_arguments_and_user_interface_only_are_refused_typed()
     let (_host, model, _) = blank_report();
     let sheets = worksheets(&model);
     let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-    let protect = |args: Vec<AutoValue>| invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, args);
-    let flag = |name: &str| matches!(invoke(&model, &sheet, name, vec![]).unwrap(), AutoValue::Bool(true));
+    let protect =
+        |args: Vec<AutoValue>| invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, args);
+    let flag = |name: &str| {
+        matches!(
+            invoke(&model, &sheet, name, vec![]).unwrap(),
+            AutoValue::Bool(true)
+        )
+    };
     for index in 5..16 {
         let mut args = vec![AutoValue::Missing; index];
         args.push(AutoValue::Bool(true));
         protect(args).unwrap_or_else(|e| panic!("arg {index}: {e:?}"));
-        assert!(flag("ProtectContents"), "arg {index} did not protect the sheet");
+        assert!(
+            flag("ProtectContents"),
+            "arg {index} did not protect the sheet"
+        );
         invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
     }
     protect(vec![]).unwrap();
-    let r = protect(vec![AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::Bool(true)]);
-    assert!(matches!(r, Err(AutoError::NotModelled { owner: "dc-ml3k0", .. })), "{r:?}");
+    let r = protect(vec![
+        AutoValue::Missing,
+        AutoValue::Missing,
+        AutoValue::Missing,
+        AutoValue::Missing,
+        AutoValue::Bool(true),
+    ]);
+    assert!(
+        matches!(
+            r,
+            Err(AutoError::NotModelled {
+                owner: "dc-ml3k0",
+                ..
+            })
+        ),
+        "{r:?}"
+    );
     assert!(!flag("ProtectionMode"));
 }
 
@@ -10892,20 +17490,58 @@ fn dc_ml3k0__protect_again_checks_the_password() {
     let (_host, model, _) = blank_report();
     let sheets = worksheets(&model);
     let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-    let protect = |args: Vec<AutoValue>| invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, args);
-    let mode = || matches!(invoke(&model, &sheet, "ProtectionMode", vec![]).unwrap(), AutoValue::Bool(true));
+    let protect =
+        |args: Vec<AutoValue>| invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, args);
+    let mode = || {
+        matches!(
+            invoke(&model, &sheet, "ProtectionMode", vec![]).unwrap(),
+            AutoValue::Bool(true)
+        )
+    };
     protect(vec![AutoValue::text("abc")]).unwrap();
-    let ui = |password: AutoValue| vec![password, AutoValue::Bool(true), AutoValue::Bool(true), AutoValue::Bool(true), AutoValue::Bool(true)];
+    let ui = |password: AutoValue| {
+        vec![
+            password,
+            AutoValue::Bool(true),
+            AutoValue::Bool(true),
+            AutoValue::Bool(true),
+            AutoValue::Bool(true),
+        ]
+    };
     let r = protect(ui(AutoValue::text("wrong")));
-    assert!(matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.starts_with("The password you supplied is not correct")), "{r:?}");
+    assert!(
+        matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.starts_with("The password you supplied is not correct")),
+        "{r:?}"
+    );
     assert!(!mode(), "a wrong password changed the protection");
     let r = protect(ui(AutoValue::Missing));
-    assert!(matches!(r, Err(AutoError::NotModelled { owner: "dc-9b7zd", .. })), "{r:?}");
+    assert!(
+        matches!(
+            r,
+            Err(AutoError::NotModelled {
+                owner: "dc-9b7zd",
+                ..
+            })
+        ),
+        "{r:?}"
+    );
     assert!(!mode());
     protect(ui(AutoValue::text("abc"))).unwrap();
-    assert!(mode(), "the same password did not re-protect with UserInterfaceOnly");
-    let put = invoke_kind(&model, &range(&model, "A1"), "Value", InvokeKind::Put, vec![AutoValue::R8(3.0)]);
-    assert!(put.is_ok(), "a locked cell under UserInterfaceOnly: {put:?}");
+    assert!(
+        mode(),
+        "the same password did not re-protect with UserInterfaceOnly"
+    );
+    let put = invoke_kind(
+        &model,
+        &range(&model, "A1"),
+        "Value",
+        InvokeKind::Put,
+        vec![AutoValue::R8(3.0)],
+    );
+    assert!(
+        put.is_ok(),
+        "a locked cell under UserInterfaceOnly: {put:?}"
+    );
 }
 
 /// Native-only: waits for the Windows descriptor regeneration (the `Protection` interface; RUN-ON-WINDOWS.txt, dc-ml3k0).
@@ -10914,23 +17550,53 @@ fn dc_ml3k0__protect_again_checks_the_password() {
 #[ignore = "Protection is not in the descriptor until it is regenerated on Windows"]
 fn dc_ml3k0__allow_flags_read_back_through_protection() {
     let names = [
-        "AllowFormattingCells", "AllowFormattingColumns", "AllowFormattingRows", "AllowInsertingColumns", "AllowInsertingRows",
-        "AllowInsertingHyperlinks", "AllowDeletingColumns", "AllowDeletingRows", "AllowSorting", "AllowFiltering",
+        "AllowFormattingCells",
+        "AllowFormattingColumns",
+        "AllowFormattingRows",
+        "AllowInsertingColumns",
+        "AllowInsertingRows",
+        "AllowInsertingHyperlinks",
+        "AllowDeletingColumns",
+        "AllowDeletingRows",
+        "AllowSorting",
+        "AllowFiltering",
         "AllowUsingPivotTables",
     ];
     let (_host, model, _) = blank_report();
     let sheets = worksheets(&model);
     let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
     for (index, set) in names.iter().enumerate() {
-        let mut args = vec![AutoValue::text("abc"), AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::Missing];
-        args.extend((0..11).map(|i| if i == index { AutoValue::Bool(true) } else { AutoValue::Missing }));
+        let mut args = vec![
+            AutoValue::text("abc"),
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::Missing,
+        ];
+        args.extend((0..11).map(|i| {
+            if i == index {
+                AutoValue::Bool(true)
+            } else {
+                AutoValue::Missing
+            }
+        }));
         invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, args).unwrap();
         let protection = obj(invoke(&model, &sheet, "Protection", vec![]).unwrap());
         for name in names {
-            let on = matches!(invoke(&model, &protection, name, vec![]).unwrap(), AutoValue::Bool(true));
+            let on = matches!(
+                invoke(&model, &protection, name, vec![]).unwrap(),
+                AutoValue::Bool(true)
+            );
             assert_eq!(on, name == *set, "{set} set alone, reading {name}");
         }
-        invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![AutoValue::text("abc")]).unwrap();
+        invoke_kind(
+            &model,
+            &sheet,
+            "Unprotect",
+            InvokeKind::Method,
+            vec![AutoValue::text("abc")],
+        )
+        .unwrap();
     }
 }
 
@@ -10962,19 +17628,47 @@ fn dc_9b7zd__unprotect_checks_the_password_hash_a_file_holds() {
         })
         .collect::<Vec<_>>();
     let package = existing_wire_support::build_zip(&entries);
-    let (_host, model) = setup_session(HostSession::open(Arc::new(MemorySource::new(package)), &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let (_host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(package)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
-    let contents = || matches!(invoke(&model, &sheet, "ProtectContents", vec![]).unwrap(), AutoValue::Bool(true));
-    let unprotect = |args: Vec<AutoValue>| invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, args);
+    let contents = || {
+        matches!(
+            invoke(&model, &sheet, "ProtectContents", vec![]).unwrap(),
+            AutoValue::Bool(true)
+        )
+    };
+    let unprotect =
+        |args: Vec<AutoValue>| invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, args);
     assert!(contents());
     let r = unprotect(vec![AutoValue::text("wrong")]);
-    assert!(matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.starts_with("The password you supplied is not correct")), "{r:?}");
+    assert!(
+        matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.starts_with("The password you supplied is not correct")),
+        "{r:?}"
+    );
     assert!(contents(), "a wrong password unprotected the sheet");
     let r = unprotect(vec![]);
-    assert!(matches!(r, Err(AutoError::NotModelled { owner: "dc-9b7zd", .. })), "{r:?}");
+    assert!(
+        matches!(
+            r,
+            Err(AutoError::NotModelled {
+                owner: "dc-9b7zd",
+                ..
+            })
+        ),
+        "{r:?}"
+    );
     assert!(contents());
     unprotect(vec![AutoValue::text("abc")]).unwrap();
-    assert!(!contents(), "the right password did not unprotect the sheet");
+    assert!(
+        !contents(),
+        "the right password did not unprotect the sheet"
+    );
 }
 
 /// dc-p7gpy (rw12 Finding 19): typed refusals must cite OPEN owning beads, never closed ones.
@@ -10986,30 +17680,78 @@ fn dc_p7gpy_refusals_cite_open_beads() {
 
     // 1. protection.rs: Unprotect of a passworded sheet without a password (the modal prompt) -> dc-9b7zd
     let sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
-    invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, vec![AutoValue::text("pw")]).unwrap();
+    invoke_kind(
+        &model,
+        &sheet,
+        "Protect",
+        InvokeKind::Method,
+        vec![AutoValue::text("pw")],
+    )
+    .unwrap();
     let protect = invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]);
     assert!(
         matches!(&protect, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-9b7zd"),
         "the Unprotect prompt must cite dc-9b7zd: {protect:?}"
     );
-    invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![AutoValue::text("pw")]).unwrap();
+    invoke_kind(
+        &model,
+        &sheet,
+        "Unprotect",
+        InvokeKind::Method,
+        vec![AutoValue::text("pw")],
+    )
+    .unwrap();
 
     // 2. chart_format.rs & chart_axes.rs: unstated Series.Border -> dc-yship (was closed dc-oxh8w.60);
     //    Chart.Axes without Type / secondary group -> dc-oxh8w.3 (was closed dc-oxh8w.48).
-    let charts = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let charts =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     let frame = obj(invoke_kind(
         &model,
         &charts,
         "Add",
         InvokeKind::Method,
-        vec![AutoValue::R8(0.0), AutoValue::R8(0.0), AutoValue::R8(240.0), AutoValue::R8(160.0)],
+        vec![
+            AutoValue::R8(0.0),
+            AutoValue::R8(0.0),
+            AutoValue::R8(240.0),
+            AutoValue::R8(160.0),
+        ],
     )
     .unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
-    invoke_kind(&model, &range(&model, "A1"), "Value2", InvokeKind::Put, vec![AutoValue::text("X")]).unwrap();
-    invoke_kind(&model, &range(&model, "B1"), "Value2", InvokeKind::Put, vec![AutoValue::text("Y")]).unwrap();
-    invoke_kind(&model, &range(&model, "A2"), "Value2", InvokeKind::Put, vec![AutoValue::R8(1.0)]).unwrap();
-    invoke_kind(&model, &range(&model, "B2"), "Value2", InvokeKind::Put, vec![AutoValue::R8(2.0)]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "A1"),
+        "Value2",
+        InvokeKind::Put,
+        vec![AutoValue::text("X")],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "B1"),
+        "Value2",
+        InvokeKind::Put,
+        vec![AutoValue::text("Y")],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "A2"),
+        "Value2",
+        InvokeKind::Put,
+        vec![AutoValue::R8(1.0)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "B2"),
+        "Value2",
+        InvokeKind::Put,
+        vec![AutoValue::R8(2.0)],
+    )
+    .unwrap();
     invoke_kind(
         &model,
         &chart,
@@ -11018,7 +17760,14 @@ fn dc_p7gpy_refusals_cite_open_beads() {
         vec![AutoValue::Object(range(&model, "A1:B2"))],
     )
     .unwrap();
-    let series = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let series = obj(invoke_kind(
+        &model,
+        &chart,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let border = obj(invoke(&model, &series, "Border", vec![]).unwrap());
     let unstated = invoke(&model, &border, "LineStyle", vec![]);
     assert!(
@@ -11030,7 +17779,13 @@ fn dc_p7gpy_refusals_cite_open_beads() {
         matches!(&axes_all, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.3"),
         "Chart.Axes() must cite dc-oxh8w.3: {axes_all:?}"
     );
-    let axes_sec = invoke_kind(&model, &chart, "Axes", InvokeKind::Method, vec![AutoValue::I4(2), AutoValue::I4(2)]);
+    let axes_sec = invoke_kind(
+        &model,
+        &chart,
+        "Axes",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2), AutoValue::I4(2)],
+    );
     assert!(
         matches!(&axes_sec, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.3"),
         "Chart.Axes secondary group must cite dc-oxh8w.3: {axes_sec:?}"
@@ -11116,7 +17871,13 @@ fn dc_p7gpy_remaining_host_and_automation_refusals_cite_open_beads() {
     // 3. report.rs ListObjects.Add unsupported SourceType -> dc-piw0 (was closed dc-piw0.1)
     let sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
     let lists = obj(invoke(&model, &sheet, "ListObjects", vec![]).unwrap());
-    let bad_list = invoke_kind(&model, &lists, "Add", InvokeKind::Method, vec![AutoValue::I4(0)]);
+    let bad_list = invoke_kind(
+        &model,
+        &lists,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::I4(0)],
+    );
     assert!(
         matches!(&bad_list, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-piw0"),
         "ListObjects.Add unsupported SourceType must cite open dc-piw0: {bad_list:?}"
@@ -11150,37 +17911,31 @@ fn dc_p7gpy_remaining_host_and_automation_refusals_cite_open_beads() {
 fn dc_y7tqj__worksheet_names_bare_lookup() {
     let (_host, model) = setup();
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
-    let sheet = obj(
-        invoke_kind(
-            &model,
-            &obj(invoke(&model, &book, "Worksheets", vec![]).unwrap()),
-            "Item",
-            InvokeKind::Get,
-            vec![AutoValue::I4(1)],
-        )
-        .unwrap(),
-    );
+    let sheet = obj(invoke_kind(
+        &model,
+        &obj(invoke(&model, &book, "Worksheets", vec![]).unwrap()),
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let sheet_scoped = obj(invoke(&model, &sheet, "Names", vec![]).unwrap());
-    let added = obj(
-        invoke_kind(
-            &model,
-            &sheet_scoped,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::text("Local"), AutoValue::text("=42")],
-        )
-        .unwrap(),
-    );
-    let bare = obj(
-        invoke_kind(
-            &model,
-            &sheet_scoped,
-            "Item",
-            InvokeKind::Method,
-            vec![AutoValue::text("Local")],
-        )
-        .expect("Worksheet.Names(\"Local\") bare lookup must succeed"),
-    );
+    let added = obj(invoke_kind(
+        &model,
+        &sheet_scoped,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Local"), AutoValue::text("=42")],
+    )
+    .unwrap());
+    let bare = obj(invoke_kind(
+        &model,
+        &sheet_scoped,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::text("Local")],
+    )
+    .expect("Worksheet.Names(\"Local\") bare lookup must succeed"));
     assert_eq!(bare.key, added.key);
 }
 
@@ -11201,10 +17956,30 @@ fn dc_y7tqj__paste_special_column_widths_and_comments_edges() {
     );
     fill(&host, (1, 1), &[&["1", "2"], &["3", "4"]]);
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, address), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
-    invoke_kind(&model, &range(&model, "A1"), "ColumnWidth", InvokeKind::Put, vec![AutoValue::I4(20)]).unwrap();
-    invoke_kind(&model, &range(&model, "B1"), "ColumnWidth", InvokeKind::Put, vec![AutoValue::I4(30)]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "A1"),
+        "ColumnWidth",
+        InvokeKind::Put,
+        vec![AutoValue::I4(20)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "B1"),
+        "ColumnWidth",
+        InvokeKind::Put,
+        vec![AutoValue::I4(30)],
+    )
+    .unwrap();
     // Set Hidden and outline_level on column E via the host's axis layout before pasting widths onto E1:F1
     // (mismatched row count: source is 2 rows, dest is 1 row).
     let sheet_id = host.session.borrow().host().sheets()[0].id();
@@ -11219,15 +17994,20 @@ fn dc_y7tqj__paste_special_column_widths_and_comments_edges() {
         hidden_outlined,
     )
     .unwrap();
-    assert!(host
-        .session
-        .borrow_mut()
-        .dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::AxisFormat(axis_edit)] })
-        .accepted());
+    assert!(
+        host.session
+            .borrow_mut()
+            .dispatch(SkinIntent::Edit {
+                edits: vec![calc_host::CellEdit::AxisFormat(axis_edit)]
+            })
+            .accepted()
+    );
     call("A1:B2", "Copy", vec![]).unwrap();
     call("E1:F1", "PasteSpecial", vec![AutoValue::I4(8)])
         .expect("xlPasteColumnWidths should accept mismatched row count");
-    assert!(matches!(invoke(&model, &range(&model, "F1"), "ColumnWidth", vec![]).unwrap(), AutoValue::R8(n) if n == 30.0));
+    assert!(
+        matches!(invoke(&model, &range(&model, "F1"), "ColumnWidth", vec![]).unwrap(), AutoValue::R8(n) if n == 30.0)
+    );
     let (after_a, after_e) = {
         let session = host.session.borrow();
         let layouts = session.host().model().definitions().axis_layouts();
@@ -11236,12 +18016,26 @@ fn dc_y7tqj__paste_special_column_widths_and_comments_edges() {
             layouts.get(sheet_id, calc_doc_model::Axis::Columns, 5),
         )
     };
-    assert_eq!(after_e.size(), after_a.size(), "xlPasteColumnWidths must copy column A's stored width to E");
-    assert!(!after_e.hidden(), "xlPasteColumnWidths copies the source's hidden state (Excel ww22)");
-    assert_eq!(after_e.outline_level(), 2, "xlPasteColumnWidths must preserve destination column outline_level");
+    assert_eq!(
+        after_e.size(),
+        after_a.size(),
+        "xlPasteColumnWidths must copy column A's stored width to E"
+    );
+    assert!(
+        !after_e.hidden(),
+        "xlPasteColumnWidths copies the source's hidden state (Excel ww22)"
+    );
+    assert_eq!(
+        after_e.outline_level(),
+        2,
+        "xlPasteColumnWidths must preserve destination column outline_level"
+    );
     // Paste:=21 is a 1004 in Excel (ww22).
     let paste_21 = call("E5", "PasteSpecial", vec![AutoValue::I4(21)]);
-    assert!(matches!(&paste_21, Err(AutoError::Excel { number: 1004, .. })), "got {paste_21:?}");
+    assert!(
+        matches!(&paste_21, Err(AutoError::Excel { number: 1004, .. })),
+        "got {paste_21:?}"
+    );
     // Validation/Comments paste must not be blocked by an unread conditional formatting container.
     let base = include_bytes!("fixtures/d2/structural-base.xlsx");
     let archive = existing_wire_support::parse_zip(base);
@@ -11271,11 +18065,25 @@ fn dc_y7tqj__paste_special_column_widths_and_comments_edges() {
         .collect();
     let pkg = existing_wire_support::build_zip(&entries);
     let (_cf_host, cf_model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(pkg)), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(pkg)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
-    let sheet_name = _cf_host.session.borrow().host().sheets()[0].name().text().to_string_lossy();
+    let sheet_name = _cf_host.session.borrow().host().sheets()[0]
+        .name()
+        .text()
+        .to_string_lossy();
     let cf_call = |addr: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&cf_model, &range(&cf_model, &format!("'{sheet_name}'!{addr}")), name, InvokeKind::Method, args)
+        invoke_kind(
+            &cf_model,
+            &range(&cf_model, &format!("'{sheet_name}'!{addr}")),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
     cf_call("A2", "Copy", vec![]).unwrap();
     cf_call("L40", "PasteSpecial", vec![AutoValue::I4(-4144)])
@@ -11290,9 +18098,18 @@ fn dc_y7tqj__paste_special_column_widths_and_comments_edges() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_y7tqj__autofilter_operators_12_to_14_refuse_typed() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
-    fill(&host, (1, 1), &[&["name", "qty"], &["a", "5"], &["b", "15"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[&["name", "qty"], &["a", "5"], &["b", "15"]],
+    );
     for op in [12, 13, 14] {
         let res = invoke_kind(
             &model,
@@ -11313,7 +18130,10 @@ fn dc_y7tqj__autofilter_operators_12_to_14_refuse_typed() {
         InvokeKind::Method,
         vec![AutoValue::I4(1), AutoValue::Missing, AutoValue::I4(15)],
     );
-    assert!(matches!(bad, Err(AutoError::Excel { number: 1004, .. })), "operator 15 must be 1004: {bad:?}");
+    assert!(
+        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        "operator 15 must be 1004: {bad:?}"
+    );
 }
 
 /// dc-y7tqj (rw12 finding 17e): hiding the active worksheet moves ActiveSheet and Selection off the
@@ -11329,16 +18149,42 @@ fn dc_y7tqj__worksheet_visible_false_moves_active_sheet() {
     let first_name = text(&model, &first, "Name");
     let added_name = text(&model, &added, "Name");
     invoke_kind(&model, &first, "Activate", InvokeKind::Method, vec![]).unwrap();
-    let active_name = || text(&model, &obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap()), "Name");
+    let active_name = || {
+        text(
+            &model,
+            &obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap()),
+            "Name",
+        )
+    };
     assert_eq!(active_name(), first_name);
-    invoke_kind(&model, &first, "Visible", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
-    assert_eq!(active_name(), added_name, "hiding ActiveSheet must activate a visible sheet");
+    invoke_kind(
+        &model,
+        &first,
+        "Visible",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
+    assert_eq!(
+        active_name(),
+        added_name,
+        "hiding ActiveSheet must activate a visible sheet"
+    );
     let sel_sheet = text(
         &model,
-        &obj(invoke(&model, &obj(invoke(&model, &app, "Selection", vec![]).unwrap()), "Worksheet", vec![]).unwrap()),
+        &obj(invoke(
+            &model,
+            &obj(invoke(&model, &app, "Selection", vec![]).unwrap()),
+            "Worksheet",
+            vec![],
+        )
+        .unwrap()),
         "Name",
     );
-    assert_eq!(sel_sheet, added_name, "Selection must move off the hidden sheet");
+    assert_eq!(
+        sel_sheet, added_name,
+        "Selection must move off the hidden sheet"
+    );
 }
 
 /// dc-971p.74 (Excel ww22): Worksheet.Move across a hidden sheet leaves the hidden sheet hidden and makes the moved
@@ -11351,23 +18197,98 @@ fn dc_971p_74__worksheet_move_across_a_hidden_sheet_activates_the_moved_sheet() 
     let sheets = worksheets(&model);
     let item = |n: i32| obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(n)]).unwrap());
     let a = item(1);
-    let hidden = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Object(a.clone())]).unwrap());
-    let c = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Object(hidden.clone())]).unwrap());
-    let (a_name, h_name, c_name) = (text(&model, &a, "Name"), text(&model, &hidden, "Name"), text(&model, &c, "Name"));
-    assert_eq!(sheet_names(&host), [a_name.clone(), h_name.clone(), c_name.clone()]);
-    invoke_kind(&model, &hidden, "Visible", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
-    let active_name = || text(&model, &obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap()), "Name");
+    let hidden = obj(invoke_kind(
+        &model,
+        &sheets,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(a.clone())],
+    )
+    .unwrap());
+    let c = obj(invoke_kind(
+        &model,
+        &sheets,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(hidden.clone())],
+    )
+    .unwrap());
+    let (a_name, h_name, c_name) = (
+        text(&model, &a, "Name"),
+        text(&model, &hidden, "Name"),
+        text(&model, &c, "Name"),
+    );
+    assert_eq!(
+        sheet_names(&host),
+        [a_name.clone(), h_name.clone(), c_name.clone()]
+    );
+    invoke_kind(
+        &model,
+        &hidden,
+        "Visible",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
+    let active_name = || {
+        text(
+            &model,
+            &obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap()),
+            "Name",
+        )
+    };
     invoke_kind(&model, &a, "Activate", InvokeKind::Method, vec![]).unwrap();
-    invoke_kind(&model, &c, "Move", InvokeKind::Method, vec![AutoValue::Object(a.clone())]).unwrap();
-    assert_eq!(sheet_names(&host), [c_name.clone(), a_name.clone(), h_name.clone()]);
-    assert_eq!(active_name(), c_name, "the moved sheet is active (A was active before)");
-    assert!(matches!(invoke_kind(&model, &hidden, "Visible", InvokeKind::Get, vec![]).unwrap(), AutoValue::I4(0)));
+    invoke_kind(
+        &model,
+        &c,
+        "Move",
+        InvokeKind::Method,
+        vec![AutoValue::Object(a.clone())],
+    )
+    .unwrap();
+    assert_eq!(
+        sheet_names(&host),
+        [c_name.clone(), a_name.clone(), h_name.clone()]
+    );
+    assert_eq!(
+        active_name(),
+        c_name,
+        "the moved sheet is active (A was active before)"
+    );
+    assert!(matches!(
+        invoke_kind(&model, &hidden, "Visible", InvokeKind::Get, vec![]).unwrap(),
+        AutoValue::I4(0)
+    ));
     // Move A after C with C active: A becomes active.
-    invoke_kind(&model, &a, "Move", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Object(c.clone())]).unwrap();
-    assert_eq!(sheet_names(&host), [c_name.clone(), a_name.clone(), h_name.clone()]);
+    invoke_kind(
+        &model,
+        &a,
+        "Move",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(c.clone())],
+    )
+    .unwrap();
+    assert_eq!(
+        sheet_names(&host),
+        [c_name.clone(), a_name.clone(), h_name.clone()]
+    );
     invoke_kind(&model, &c, "Activate", InvokeKind::Method, vec![]).unwrap();
-    invoke_kind(&model, &a, "Move", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Object(h_to_last(&model, &sheets))]).unwrap();
-    assert_eq!(active_name(), a_name, "the moved sheet is active (C was active before)");
+    invoke_kind(
+        &model,
+        &a,
+        "Move",
+        InvokeKind::Method,
+        vec![
+            AutoValue::Missing,
+            AutoValue::Object(h_to_last(&model, &sheets)),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        active_name(),
+        a_name,
+        "the moved sheet is active (C was active before)"
+    );
 }
 
 fn h_to_last(model: &WorkbookAutomation, sheets: &ObjectRef) -> ObjectRef {
@@ -11385,7 +18306,12 @@ fn h_to_last(model: &WorkbookAutomation, sheets: &ObjectRef) -> ObjectRef {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_y7tqj__advanced_filter_copy_edge_cases() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
     let sheet_id = host.session.borrow().host().sheets()[0].id();
     let set_text = |r: u32, c: u32, s: &str| {
@@ -11394,11 +18320,12 @@ fn dc_y7tqj__advanced_filter_copy_edge_cases() {
             s.encode_utf16().collect(),
         ))
         .unwrap();
-        host.session
-            .borrow_mut()
-            .dispatch(SkinIntent::Edit {
-                edits: vec![calc_host::CellEdit::Set { at, input: calc_doc_model::CellInput::Text(text) }],
-            });
+        host.session.borrow_mut().dispatch(SkinIntent::Edit {
+            edits: vec![calc_host::CellEdit::Set {
+                at,
+                input: calc_doc_model::CellInput::Text(text),
+            }],
+        });
     };
     set_text(1, 1, "Tag");
     set_text(1, 2, "Note");
@@ -11407,11 +18334,21 @@ fn dc_y7tqj__advanced_filter_copy_edge_cases() {
     set_text(3, 1, "TRUE");
     set_text(3, 2, "2026-01-01");
     let run = |args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, "A1:B3"), "AdvancedFilter", InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, "A1:B3"),
+            "AdvancedFilter",
+            InvokeKind::Method,
+            args,
+        )
     };
     // 1) Copying numeric/formula/bool/date-like text cells must succeed without E11 refusal.
-    run(vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::Object(range(&model, "E1"))])
-        .expect("AdvancedFilter must copy text cells without E11 parsing");
+    run(vec![
+        AutoValue::I4(2),
+        AutoValue::Missing,
+        AutoValue::Object(range(&model, "E1")),
+    ])
+    .expect("AdvancedFilter must copy text cells without E11 parsing");
     assert_eq!(cell_text_of(&model, "E2"), "123");
     assert_eq!(cell_text_of(&model, "F2"), "=1+1");
     assert_eq!(cell_text_of(&model, "E3"), "TRUE");
@@ -11432,14 +18369,27 @@ fn dc_y7tqj__advanced_filter_copy_edge_cases() {
 
     // 3) Excel ww22: a single-cell CopyTo clears stale cells below the extract, even isolated ones.
     set_text(10, 5, "stale");
-    run(vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::Object(range(&model, "E1"))]).unwrap();
-    assert_eq!(cell_text_of(&model, "E10"), "", "the stale cell below the extract is cleared");
+    run(vec![
+        AutoValue::I4(2),
+        AutoValue::Missing,
+        AutoValue::Object(range(&model, "E1")),
+    ])
+    .unwrap();
+    assert_eq!(
+        cell_text_of(&model, "E10"),
+        "",
+        "the stale cell below the extract is cleared"
+    );
     assert_eq!(cell_text_of(&model, "E3"), "TRUE");
 
     // 4) Foreign-workbook CopyToRange or CriteriaRange must refuse typed citing dc-hduqd.
     let (_other_host, other_model) = setup();
     let foreign_range = range(&other_model, "A1");
-    let foreign = run(vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::Object(foreign_range)]);
+    let foreign = run(vec![
+        AutoValue::I4(2),
+        AutoValue::Missing,
+        AutoValue::Object(foreign_range),
+    ]);
     assert!(
         matches!(&foreign, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-hduqd"),
         "foreign workbook CopyToRange must refuse typed citing dc-hduqd, got {foreign:?}"
@@ -11452,9 +18402,23 @@ fn dc_y7tqj__advanced_filter_copy_edge_cases() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_hduqd__advanced_filter_copy_chooses_columns_and_copies_formula_values() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
-    fill(&host, (1, 1), &[&["Item", "Qty", "Total"], &["a", "5", "=B2*2"], &["b", "30", "=B3*2"], &["c", "25", "=B4*2"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["Item", "Qty", "Total"],
+            &["a", "5", "=B2*2"],
+            &["b", "30", "=B3*2"],
+            &["c", "25", "=B4*2"],
+        ],
+    );
     fill(&host, (1, 6), &[&["Qty"], &[">20"]]);
     let run = |dest: &str| {
         invoke_kind(
@@ -11462,11 +18426,22 @@ fn dc_hduqd__advanced_filter_copy_chooses_columns_and_copies_formula_values() {
             &range(&model, "A1:C4"),
             "AdvancedFilter",
             InvokeKind::Method,
-            vec![AutoValue::I4(2), AutoValue::Object(range(&model, "F1:F2")), AutoValue::Object(range(&model, dest))],
+            vec![
+                AutoValue::I4(2),
+                AutoValue::Object(range(&model, "F1:F2")),
+                AutoValue::Object(range(&model, dest)),
+            ],
         )
     };
     let put = |address: &str, text: &str| {
-        invoke_kind(&model, &range(&model, address), "Value", InvokeKind::Put, vec![AutoValue::text(text)]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Value",
+            InvokeKind::Put,
+            vec![AutoValue::text(text)],
+        )
+        .unwrap();
     };
     // Formula values are copied.
     assert!(matches!(run("A8"), Ok(AutoValue::Bool(true))));
@@ -11480,7 +18455,11 @@ fn dc_hduqd__advanced_filter_copy_chooses_columns_and_copies_formula_values() {
     assert_eq!(cell_text_of(&model, "B13"), "b");
     assert_eq!(cell_text_of(&model, "A14"), "50");
     assert_eq!(cell_text_of(&model, "B14"), "c");
-    assert_eq!(cell_text_of(&model, "C12"), "", "only the requested columns are written");
+    assert_eq!(
+        cell_text_of(&model, "C12"),
+        "",
+        "only the requested columns are written"
+    );
     // A one-cell CopyTo holding a list header copies that column alone.
     put("H1", "Item");
     assert!(matches!(run("H1"), Ok(AutoValue::Bool(true))));
@@ -11488,8 +18467,14 @@ fn dc_hduqd__advanced_filter_copy_chooses_columns_and_copies_formula_values() {
     assert_eq!(cell_text_of(&model, "I1"), "");
     // An output header the list lacks, or a one-cell label that is not a header, is 1004.
     put("A20", "Nope");
-    assert!(matches!(run("A20:B20"), Err(AutoError::Excel { number: 1004, .. })));
-    assert!(matches!(run("A20"), Err(AutoError::Excel { number: 1004, .. })));
+    assert!(matches!(
+        run("A20:B20"),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
+    assert!(matches!(
+        run("A20"),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
 }
 
 /// ww24 e/ (Excel 16.0.20625.20108): Unique compares only the columns CopyToRange's header cells name (Item,Qty -> 3
@@ -11499,15 +18484,34 @@ fn dc_hduqd__advanced_filter_copy_chooses_columns_and_copies_formula_values() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_hduqd__advanced_filter_unique_over_the_copied_columns_and_blank_headers() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
     fill(
         &host,
         (1, 1),
-        &[&["Item", "Qty", "Region"], &["a", "10", "N"], &["b", "20", "S"], &["a", "10", "S"], &["c", "30", "N"], &["a", "10", "N"]],
+        &[
+            &["Item", "Qty", "Region"],
+            &["a", "10", "N"],
+            &["b", "20", "S"],
+            &["a", "10", "S"],
+            &["c", "30", "N"],
+            &["a", "10", "N"],
+        ],
     );
     let put = |address: &str, text: &str| {
-        invoke_kind(&model, &range(&model, address), "Value", InvokeKind::Put, vec![AutoValue::text(text)]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Value",
+            InvokeKind::Put,
+            vec![AutoValue::text(text)],
+        )
+        .unwrap();
     };
     let run = |dest: &str, unique: bool| {
         invoke_kind(
@@ -11515,21 +18519,40 @@ fn dc_hduqd__advanced_filter_unique_over_the_copied_columns_and_blank_headers() 
             &range(&model, "A1:C6"),
             "AdvancedFilter",
             InvokeKind::Method,
-            vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::Object(range(&model, dest)), AutoValue::Bool(unique)],
+            vec![
+                AutoValue::I4(2),
+                AutoValue::Missing,
+                AutoValue::Object(range(&model, dest)),
+                AutoValue::Bool(unique),
+            ],
         )
     };
     let rows = |first: &str, last: &str| {
-        let (c, a, b) = (first.as_bytes()[0] as char, first[1..].parse::<u32>().unwrap(), last[1..].parse::<u32>().unwrap());
-        (a..=b).filter(|r| !cell_text_of(&model, &format!("{c}{r}")).is_empty()).count()
+        let (c, a, b) = (
+            first.as_bytes()[0] as char,
+            first[1..].parse::<u32>().unwrap(),
+            last[1..].parse::<u32>().unwrap(),
+        );
+        (a..=b)
+            .filter(|r| !cell_text_of(&model, &format!("{c}{r}")).is_empty())
+            .count()
     };
     put("G1", "Item");
     put("H1", "Qty");
     assert!(matches!(run("G1:H1", true), Ok(AutoValue::Bool(true))));
-    assert_eq!(rows("G1", "G8"), 4, "Item,Qty: three records and the header");
+    assert_eq!(
+        rows("G1", "G8"),
+        4,
+        "Item,Qty: three records and the header"
+    );
     put("J1", "Item");
     put("K1", "Region");
     assert!(matches!(run("J1:K1", true), Ok(AutoValue::Bool(true))));
-    assert_eq!(rows("J1", "J8"), 5, "Item,Region: four records and the header");
+    assert_eq!(
+        rows("J1", "J8"),
+        5,
+        "Item,Region: four records and the header"
+    );
     put("M1", "Item");
     assert!(matches!(run("M1", true), Ok(AutoValue::Bool(true))));
     assert_eq!(rows("M1", "M8"), 4, "Item: three records and the header");
@@ -11537,8 +18560,14 @@ fn dc_hduqd__advanced_filter_unique_over_the_copied_columns_and_blank_headers() 
     put("P1", "Item");
     put("R1", "Region");
     match run("P1:R1", false) {
-        Err(AutoError::Excel { number: 1004, description }) => {
-            assert_eq!(description, "The extract range has a missing or invalid field name")
+        Err(AutoError::Excel {
+            number: 1004,
+            description,
+        }) => {
+            assert_eq!(
+                description,
+                "The extract range has a missing or invalid field name"
+            )
         }
         other => panic!("a blank CopyTo header cell: {other:?}"),
     }
@@ -11558,21 +18587,48 @@ fn dc_hduqd__advanced_filter_unique_over_the_copied_columns_and_blank_headers() 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_hduqd__advanced_filter_in_place_hides_rows_and_show_all_data_undoes_it() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
     fill(
         &host,
         (1, 1),
-        &[&["Item", "Qty", "Region"], &["a", "10", "N"], &["b", "20", "S"], &["a", "10", "S"], &["c", "30", "N"], &["a", "10", "N"]],
+        &[
+            &["Item", "Qty", "Region"],
+            &["a", "10", "N"],
+            &["b", "20", "S"],
+            &["a", "10", "S"],
+            &["c", "30", "N"],
+            &["a", "10", "N"],
+        ],
     );
     fill(&host, (1, 5), &[&["Qty"], &[">=10"]]);
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
-    let flag = |name: &str| matches!(invoke(&model, &sheet, name, vec![]).unwrap(), AutoValue::Bool(true));
+    let flag = |name: &str| {
+        matches!(
+            invoke(&model, &sheet, name, vec![]).unwrap(),
+            AutoValue::Bool(true)
+        )
+    };
     // Range.Hidden is not modelled (dc-oxh8w), so the rows are read from the model.
     let hidden = || -> Vec<bool> {
         let session = host.session.borrow();
         let sheet_id = session.host().sheets()[0].id();
-        (1..=6).map(|row| session.host().model().definitions().axis_layouts().get(sheet_id, calc_doc_model::Axis::Rows, row).hidden()).collect()
+        (1..=6)
+            .map(|row| {
+                session
+                    .host()
+                    .model()
+                    .definitions()
+                    .axis_layouts()
+                    .get(sheet_id, calc_doc_model::Axis::Rows, row)
+                    .hidden()
+            })
+            .collect()
     };
     let filter = || {
         invoke_kind(
@@ -11587,7 +18643,14 @@ fn dc_hduqd__advanced_filter_in_place_hides_rows_and_show_all_data_undoes_it() {
     assert!(matches!(first, Ok(AutoValue::Bool(true))), "{first:?}");
     assert_eq!(hidden(), [false; 6]);
     assert!(flag("FilterMode") && !flag("AutoFilterMode"));
-    invoke_kind(&model, &range(&model, "E2"), "Value", InvokeKind::Put, vec![AutoValue::text(">=20")]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "E2"),
+        "Value",
+        InvokeKind::Put,
+        vec![AutoValue::text(">=20")],
+    )
+    .unwrap();
     assert!(matches!(filter(), Ok(AutoValue::Bool(true))));
     assert_eq!(hidden(), [false, true, false, true, false, true]);
     assert!(flag("FilterMode") && !flag("AutoFilterMode"));
@@ -11598,7 +18661,10 @@ fn dc_hduqd__advanced_filter_in_place_hides_rows_and_show_all_data_undoes_it() {
     assert_eq!(hidden(), [false; 6]);
     assert!(!flag("FilterMode"));
     let again = invoke_kind(&model, &sheet, "ShowAllData", InvokeKind::Method, vec![]);
-    assert!(matches!(again, Err(AutoError::Excel { number: 1004, .. })), "{again:?}");
+    assert!(
+        matches!(again, Err(AutoError::Excel { number: 1004, .. })),
+        "{again:?}"
+    );
 }
 
 /// dc-y7tqj (rw12 finding 22a): Application.MultiThreadedCalculation puts must enforce UDF
@@ -11608,15 +18674,29 @@ fn dc_hduqd__advanced_filter_in_place_hides_rows_and_show_all_data_undoes_it() {
 fn dc_y7tqj_multithreaded_calculation_puts_respect_udf_write_protection() {
     struct StubContext(CellKey);
     impl UserFunctionContext for StubContext {
-        fn caller(&self) -> Option<CellKey> { Some(self.0) }
-        fn refuse(&mut self, reason: &'static str) -> String { reason.into() }
-        fn values_of(&mut self, _: &calc_value::ReferenceLike) -> Result<CalcValue, String> { Ok(CalcValue::empty()) }
-        fn worksheet_function(&mut self, _: &str, _: &[CalcValue]) -> Result<CalcValue, String> { Ok(CalcValue::empty()) }
+        fn caller(&self) -> Option<CellKey> {
+            Some(self.0)
+        }
+        fn refuse(&mut self, reason: &'static str) -> String {
+            reason.into()
+        }
+        fn values_of(&mut self, _: &calc_value::ReferenceLike) -> Result<CalcValue, String> {
+            Ok(CalcValue::empty())
+        }
+        fn worksheet_function(&mut self, _: &str, _: &[CalcValue]) -> Result<CalcValue, String> {
+            Ok(CalcValue::empty())
+        }
     }
     let (host, model) = setup();
     let sheet_id = host.session.borrow().host().sheets()[0].id();
     let cell = CellKey::new(sheet_id, 1, 1).unwrap();
-    let mtc = obj(invoke(&model, &model.application(), "MultiThreadedCalculation", vec![]).unwrap());
+    let mtc = obj(invoke(
+        &model,
+        &model.application(),
+        "MultiThreadedCalculation",
+        vec![],
+    )
+    .unwrap());
     let mut ctx = StubContext(cell);
     let loan = Loan(RefCell::new(&mut ctx));
     INVOCATION.set(&loan, || {
@@ -11632,8 +18712,14 @@ fn dc_y7tqj_multithreaded_calculation_puts_respect_udf_write_protection() {
             );
         }
     });
-    assert!(matches!(invoke(&model, &mtc, "Enabled", vec![]).unwrap(), AutoValue::Bool(true)));
-    assert!(matches!(invoke(&model, &mtc, "ThreadMode", vec![]).unwrap(), AutoValue::I4(0)));
+    assert!(matches!(
+        invoke(&model, &mtc, "Enabled", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert!(matches!(
+        invoke(&model, &mtc, "ThreadMode", vec![]).unwrap(),
+        AutoValue::I4(0)
+    ));
 }
 
 /// dc-y7tqj (rw12 finding 22b): Application.CalculationState must return xlPending (2), not
@@ -11642,7 +18728,12 @@ fn dc_y7tqj_multithreaded_calculation_puts_respect_udf_write_protection() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_y7tqj_calculation_state_stays_pending_after_cancel() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
     let sheet_id = host.session.borrow().host().sheets()[0].id();
     let at = |r, c| CellKey::new(sheet_id, r, c).unwrap();
@@ -11650,7 +18741,13 @@ fn dc_y7tqj_calculation_state_stays_pending_after_cancel() {
         let mut s = host.session.borrow_mut();
         s.dispatch(SkinIntent::SetCalcMode(CalcMode::Automatic));
         for (r, text) in [(1, "1"), (2, "=A1+1"), (3, "=A2+1"), (4, "=A3+1")] {
-            assert!(s.dispatch(SkinIntent::EnterCell { at: at(r, 1), text: text.into() }).accepted());
+            assert!(
+                s.dispatch(SkinIntent::EnterCell {
+                    at: at(r, 1),
+                    text: text.into()
+                })
+                .accepted()
+            );
         }
         while s.has_pending_calculation() {
             s.advance_calculation();
@@ -11658,14 +18755,27 @@ fn dc_y7tqj_calculation_state_stays_pending_after_cancel() {
         assert_eq!(s.host().calculation_state(), 0);
         // With budget=1, editing A1 leaves dirty formulas after one step; cancelling must keep xlPending (2).
         s.set_calculation_budget(calc_host::WorkBudget::evaluations(1));
-        assert!(s.dispatch(SkinIntent::EnterCell { at: at(1, 1), text: "2".into() }).accepted());
+        assert!(
+            s.dispatch(SkinIntent::EnterCell {
+                at: at(1, 1),
+                text: "2".into()
+            })
+            .accepted()
+        );
         assert!(s.has_pending_calculation());
         s.cancel_calculation();
         assert!(!s.has_pending_calculation());
-        assert_eq!(s.host().calculation_state(), 2, "cancelled calculation with dirty formulas must report xlPending (2)");
+        assert_eq!(
+            s.host().calculation_state(),
+            2,
+            "cancelled calculation with dirty formulas must report xlPending (2)"
+        );
     }
     let state = invoke(&model, &model.application(), "CalculationState", vec![]).unwrap();
-    assert!(matches!(state, AutoValue::I4(2)), "Application.CalculationState after cancel must be 2, got {state:?}");
+    assert!(
+        matches!(state, AutoValue::I4(2)),
+        "Application.CalculationState after cancel must be 2, got {state:?}"
+    );
 }
 
 /// dc-2rjye (Excel ww22): xlPasteAllMergingConditionalFormats (14) keeps the destination rule that overlaps the paste
@@ -11675,11 +18785,22 @@ fn dc_y7tqj_calculation_state_stays_pending_after_cancel() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_2rjye__paste_special_merges_conditional_formats_and_blank_on_blank_stays_empty() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
     fill(&host, (1, 1), &[&["10"]]);
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, address), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
     let add_rule = |address: &str, operator: i32, formula: &str| {
         let fcs = obj(invoke(&model, &range(&model, address), "FormatConditions", vec![]).unwrap());
@@ -11688,34 +18809,76 @@ fn dc_2rjye__paste_special_merges_conditional_formats_and_blank_on_blank_stays_e
             &fcs,
             "Add",
             InvokeKind::Method,
-            vec![AutoValue::I4(1), AutoValue::I4(operator), AutoValue::text(formula)],
+            vec![
+                AutoValue::I4(1),
+                AutoValue::I4(operator),
+                AutoValue::text(formula),
+            ],
         )
         .unwrap();
     };
     add_rule("A1", 5, "1");
     add_rule("C1", 5, "2");
     let sheet_id = host.session.borrow().host().sheets()[0].id();
-    let rules = || host.session.borrow().host().model().definitions().conditional_rules(sheet_id).to_vec();
+    let rules = || {
+        host.session
+            .borrow()
+            .host()
+            .model()
+            .definitions()
+            .conditional_rules(sheet_id)
+            .to_vec()
+    };
     let at_c1 = CellKey::new(sheet_id, 1, 3).unwrap();
     call("A1", "Copy", vec![]).unwrap();
     call("C1", "PasteSpecial", vec![AutoValue::I4(14)]).unwrap();
     let merged = rules();
-    assert_eq!(merged.len(), 3, "the source's own rule, the destination rule and the pasted rule: {merged:?}");
-    let on_c1: Vec<_> = merged.iter().filter(|r| r.areas.iter().any(|a| a.contains(at_c1))).collect();
+    assert_eq!(
+        merged.len(),
+        3,
+        "the source's own rule, the destination rule and the pasted rule: {merged:?}"
+    );
+    let on_c1: Vec<_> = merged
+        .iter()
+        .filter(|r| r.areas.iter().any(|a| a.contains(at_c1)))
+        .collect();
     assert_eq!(on_c1.len(), 2, "{merged:?}");
     assert!(on_c1[0].formulas == ["1"], "source rule first: {merged:?}");
-    assert!(on_c1[1].formulas == ["2"], "destination rule kept: {merged:?}");
+    assert!(
+        on_c1[1].formulas == ["2"],
+        "destination rule kept: {merged:?}"
+    );
     // xlPasteAll replaces the destination's rule.
     call("C1", "PasteSpecial", vec![AutoValue::I4(-4104)]).unwrap();
-    assert!(rules().iter().all(|r| r.formulas != ["2"]), "plain paste trims the destination rule: {:?}", rules());
+    assert!(
+        rules().iter().all(|r| r.formulas != ["2"]),
+        "plain paste trims the destination rule: {:?}",
+        rules()
+    );
     // xlPasteCommentsAndNotes (21) is a 1004.
-    assert!(matches!(call("C1", "PasteSpecial", vec![AutoValue::I4(21)]), Err(AutoError::Excel { number: 1004, .. })));
+    assert!(matches!(
+        call("C1", "PasteSpecial", vec![AutoValue::I4(21)]),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
     // Blank source onto blank destination stays empty for every Operation, SkipBlanks both ways.
     call("D1", "Copy", vec![]).unwrap();
     for op in [2, 3, 4, 5] {
         for skip in [false, true] {
-            call("E1", "PasteSpecial", vec![AutoValue::I4(-4163), AutoValue::I4(op), AutoValue::Bool(skip)]).unwrap();
-            assert_eq!(cell_text_of(&model, "E1"), "", "blank on blank stays empty on op {op}, skip {skip}");
+            call(
+                "E1",
+                "PasteSpecial",
+                vec![
+                    AutoValue::I4(-4163),
+                    AutoValue::I4(op),
+                    AutoValue::Bool(skip),
+                ],
+            )
+            .unwrap();
+            assert_eq!(
+                cell_text_of(&model, "E1"),
+                "",
+                "blank on blank stays empty on op {op}, skip {skip}"
+            );
         }
     }
 }
@@ -11727,15 +18890,35 @@ fn dc_2rjye__paste_special_merges_conditional_formats_and_blank_on_blank_stays_e
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_2rjye__paste_special_column_widths_tile_and_carry_hidden() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
     let put = |address: &str, name: &str, value: AutoValue| {
-        invoke_kind(&model, &range(&model, address), name, InvokeKind::Put, vec![value]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            name,
+            InvokeKind::Put,
+            vec![value],
+        )
+        .unwrap();
     };
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, address), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
-    let width = |address: &str| match invoke(&model, &range(&model, address), "ColumnWidth", vec![]).unwrap() {
+    let width = |address: &str| match invoke(&model, &range(&model, address), "ColumnWidth", vec![])
+        .unwrap()
+    {
         AutoValue::R8(n) => n,
         other => panic!("width {other:?}"),
     };
@@ -11743,28 +18926,60 @@ fn dc_2rjye__paste_special_column_widths_tile_and_carry_hidden() {
     put("B1", "ColumnWidth", AutoValue::I4(30));
     call("A1:B1", "Copy", vec![]).unwrap();
     call("E1:H1", "PasteSpecial", vec![AutoValue::I4(8)]).unwrap();
-    assert_eq!((width("E1"), width("F1"), width("G1"), width("H1")), (20.0, 30.0, 20.0, 30.0), "two pairs");
+    assert_eq!(
+        (width("E1"), width("F1"), width("G1"), width("H1")),
+        (20.0, 30.0, 20.0, 30.0),
+        "two pairs"
+    );
     call("J1:L1", "PasteSpecial", vec![AutoValue::I4(8)]).unwrap();
-    assert_eq!((width("J1"), width("K1")), (20.0, 30.0), "one pair across three columns");
+    assert_eq!(
+        (width("J1"), width("K1")),
+        (20.0, 30.0),
+        "one pair across three columns"
+    );
     assert_ne!(width("L1"), 20.0, "the third column is left alone");
     call("A1", "Copy", vec![]).unwrap();
     call("N1:P1", "PasteSpecial", vec![AutoValue::I4(8)]).unwrap();
-    assert_eq!((width("N1"), width("O1"), width("P1")), (20.0, 20.0, 20.0), "a single column tiles");
+    assert_eq!(
+        (width("N1"), width("O1"), width("P1")),
+        (20.0, 20.0, 20.0),
+        "a single column tiles"
+    );
     call("A1", "Copy", vec![]).unwrap();
-    call("R1", "PasteSpecial", vec![AutoValue::I4(8), AutoValue::I4(-4142), AutoValue::Bool(true)]).unwrap();
+    call(
+        "R1",
+        "PasteSpecial",
+        vec![
+            AutoValue::I4(8),
+            AutoValue::I4(-4142),
+            AutoValue::Bool(true),
+        ],
+    )
+    .unwrap();
     assert_eq!(width("R1"), 20.0, "SkipBlanks does not stop the widths");
     // Hidden state is copied.
     let sheet_id = host.session.borrow().host().sheets()[0].id();
     let axis = |column: u32| {
-        host.session.borrow().host().model().definitions().axis_layouts().get(sheet_id, calc_doc_model::Axis::Columns, column)
+        host.session
+            .borrow()
+            .host()
+            .model()
+            .definitions()
+            .axis_layouts()
+            .get(sheet_id, calc_doc_model::Axis::Columns, column)
     };
     let hidden = calc_doc_model::AxisFormat::new(Some(12.0), true, true).unwrap();
-    let edit = calc_doc_model::AxisFormatEdit::new(sheet_id, calc_doc_model::Axis::Columns, 20, hidden).unwrap();
-    assert!(host
-        .session
-        .borrow_mut()
-        .dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::AxisFormat(edit)] })
-        .accepted());
+    let edit =
+        calc_doc_model::AxisFormatEdit::new(sheet_id, calc_doc_model::Axis::Columns, 20, hidden)
+            .unwrap();
+    assert!(
+        host.session
+            .borrow_mut()
+            .dispatch(SkinIntent::Edit {
+                edits: vec![calc_host::CellEdit::AxisFormat(edit)]
+            })
+            .accepted()
+    );
     call("T1", "Copy", vec![]).unwrap();
     call("V1", "PasteSpecial", vec![AutoValue::I4(8)]).unwrap();
     assert!(axis(22).hidden(), "the hidden state is copied");
@@ -11776,15 +18991,35 @@ fn dc_2rjye__paste_special_column_widths_tile_and_carry_hidden() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_2rjye__paste_column_widths_ignores_operation_and_transpose() {
     let (_host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
     let put = |address: &str, name: &str, value: AutoValue| {
-        invoke_kind(&model, &range(&model, address), name, InvokeKind::Put, vec![value]).unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            name,
+            InvokeKind::Put,
+            vec![value],
+        )
+        .unwrap();
     };
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, address), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
-    let width = |address: &str| match invoke(&model, &range(&model, address), "ColumnWidth", vec![]).unwrap() {
+    let width = |address: &str| match invoke(&model, &range(&model, address), "ColumnWidth", vec![])
+        .unwrap()
+    {
         AutoValue::R8(n) => n,
         other => panic!("width {other:?}"),
     };
@@ -11793,17 +19028,38 @@ fn dc_2rjye__paste_column_widths_ignores_operation_and_transpose() {
     put("B1", "ColumnWidth", AutoValue::I4(30));
     call("A1:B2", "Copy", vec![]).unwrap();
     // xlPasteColumnWidths with Transpose:=True onto E5.
-    call("E5", "PasteSpecial", vec![AutoValue::I4(8), AutoValue::I4(-4142), AutoValue::Bool(false), AutoValue::Bool(true)])
-        .unwrap();
-    assert_eq!((width("E5"), width("F5")), (20.0, 30.0), "widths untransposed");
+    call(
+        "E5",
+        "PasteSpecial",
+        vec![
+            AutoValue::I4(8),
+            AutoValue::I4(-4142),
+            AutoValue::Bool(false),
+            AutoValue::Bool(true),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        (width("E5"), width("F5")),
+        (20.0, 30.0),
+        "widths untransposed"
+    );
     // Every Operation is ignored the same way.
     for (n, op) in [2, 3, 4, 5].iter().enumerate() {
         let col = ["H", "I", "J", "K"][n];
-        call(&format!("{col}5"), "PasteSpecial", vec![AutoValue::I4(8), AutoValue::I4(*op)]).unwrap();
+        call(
+            &format!("{col}5"),
+            "PasteSpecial",
+            vec![AutoValue::I4(8), AutoValue::I4(*op)],
+        )
+        .unwrap();
         assert_eq!(width(&format!("{col}5")), 20.0, "operation {op}");
     }
     let value = invoke(&model, &range(&model, "E5"), "Value2", vec![]).unwrap();
-    assert!(matches!(value, AutoValue::Empty), "no cell content: {value:?}");
+    assert!(
+        matches!(value, AutoValue::Empty),
+        "no cell content: {value:?}"
+    );
 }
 
 /// dc-y7tqj (rw12 finding 24c): Worksheet.Names validates deleted sheet, Name.Parent returns the
@@ -11815,7 +19071,14 @@ fn dc_y7tqj_worksheet_names_parent_scope_and_deleted_sheet() {
     let (_host, model) = setup();
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let sheets = obj(invoke(&model, &book, "Worksheets", vec![]).unwrap());
-    let s1 = obj(invoke_kind(&model, &sheets, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]).unwrap());
+    let s1 = obj(invoke_kind(
+        &model,
+        &sheets,
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let s2 = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
     let s1_name = text(&model, &s1, "Name");
     let s2_name = text(&model, &s2, "Name");
@@ -11823,26 +19086,43 @@ fn dc_y7tqj_worksheet_names_parent_scope_and_deleted_sheet() {
     let s2_names = obj(invoke(&model, &s2, "Names", vec![]).unwrap());
     let book_names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
 
-    let local = obj(
-        invoke_kind(&model, &s1_names, "Add", InvokeKind::Method, vec![AutoValue::text("Loc"), AutoValue::text("=1")])
-            .unwrap(),
-    );
-    let global = obj(
-        invoke_kind(&model, &book_names, "Add", InvokeKind::Method, vec![AutoValue::text("Glob"), AutoValue::text("=2")])
-            .unwrap(),
-    );
+    let local = obj(invoke_kind(
+        &model,
+        &s1_names,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Loc"), AutoValue::text("=1")],
+    )
+    .unwrap());
+    let global = obj(invoke_kind(
+        &model,
+        &book_names,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("Glob"), AutoValue::text("=2")],
+    )
+    .unwrap());
     let local_parent = obj(invoke(&model, &local, "Parent", vec![]).unwrap());
-    assert_eq!(local_parent.key, s1.key, "sheet-scoped Name.Parent must be Worksheet");
+    assert_eq!(
+        local_parent.key, s1.key,
+        "sheet-scoped Name.Parent must be Worksheet"
+    );
     assert_eq!(text(&model, &local_parent, "Name"), s1_name);
     let global_parent = obj(invoke(&model, &global, "Parent", vec![]).unwrap());
-    assert_eq!(global_parent.key, book.key, "workbook-scoped Name.Parent must be Workbook");
+    assert_eq!(
+        global_parent.key, book.key,
+        "workbook-scoped Name.Parent must be Workbook"
+    );
 
     let escape = invoke_kind(
         &model,
         &s1_names,
         "Add",
         InvokeKind::Method,
-        vec![AutoValue::text(&format!("{s2_name}!Escaped")), AutoValue::text("=3")],
+        vec![
+            AutoValue::text(&format!("{s2_name}!Escaped")),
+            AutoValue::text("=3"),
+        ],
     );
     assert!(
         matches!(&escape, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.43"),
@@ -11851,7 +19131,10 @@ fn dc_y7tqj_worksheet_names_parent_scope_and_deleted_sheet() {
     // Deleting Sheet2 must invalidate the held Sheet2.Names collection.
     invoke_kind(&model, &s2, "Delete", InvokeKind::Method, vec![]).unwrap();
     let after_del = invoke(&model, &s2_names, "Count", vec![]);
-    assert!(after_del.is_err(), "deleted sheet's Names collection must error, got {after_del:?}");
+    assert!(
+        after_del.is_err(),
+        "deleted sheet's Names collection must error, got {after_del:?}"
+    );
 }
 
 /// dc-y7tqj (rw12 finding 24d/24e/24f/24g): CutCopyMode accepts 0.0/Empty and refuses True/1/2
@@ -11864,28 +19147,101 @@ fn dc_y7tqj_cut_copy_activate_inches_and_goto_edges() {
     let app = model.application();
     // 24d: CutCopyMode = 0.0 / Empty clears; True / 1 / 2 refuse typed citing dc-oxh8w.49.
     for clear_val in [AutoValue::R8(0.0), AutoValue::Empty] {
-        invoke_kind(&model, &range(&model, "A1"), "Copy", InvokeKind::Method, vec![]).unwrap();
-        assert!(matches!(invoke(&model, &app, "CutCopyMode", vec![]).unwrap(), AutoValue::I4(1)));
-        invoke_kind(&model, &app, "CutCopyMode", InvokeKind::Put, vec![clear_val.clone()])
-            .unwrap_or_else(|e| panic!("CutCopyMode = {clear_val:?} must clear: {e:?}"));
-        assert!(matches!(invoke(&model, &app, "CutCopyMode", vec![]).unwrap(), AutoValue::Bool(false)));
+        invoke_kind(
+            &model,
+            &range(&model, "A1"),
+            "Copy",
+            InvokeKind::Method,
+            vec![],
+        )
+        .unwrap();
+        assert!(matches!(
+            invoke(&model, &app, "CutCopyMode", vec![]).unwrap(),
+            AutoValue::I4(1)
+        ));
+        invoke_kind(
+            &model,
+            &app,
+            "CutCopyMode",
+            InvokeKind::Put,
+            vec![clear_val.clone()],
+        )
+        .unwrap_or_else(|e| panic!("CutCopyMode = {clear_val:?} must clear: {e:?}"));
+        assert!(matches!(
+            invoke(&model, &app, "CutCopyMode", vec![]).unwrap(),
+            AutoValue::Bool(false)
+        ));
     }
     // ww22 (Excel 16.0.20625): True / 1 / 2 clear the marked copy as well (the refusal here was a guess).
     for val in [AutoValue::Bool(true), AutoValue::I4(1), AutoValue::I4(2)] {
-        invoke_kind(&model, &range(&model, "A1"), "Copy", InvokeKind::Method, vec![]).unwrap();
-        invoke_kind(&model, &app, "CutCopyMode", InvokeKind::Put, vec![val.clone()]).unwrap();
-        assert!(matches!(invoke(&model, &app, "CutCopyMode", vec![]).unwrap(), AutoValue::Bool(false)), "{val:?}");
+        invoke_kind(
+            &model,
+            &range(&model, "A1"),
+            "Copy",
+            InvokeKind::Method,
+            vec![],
+        )
+        .unwrap();
+        invoke_kind(
+            &model,
+            &app,
+            "CutCopyMode",
+            InvokeKind::Put,
+            vec![val.clone()],
+        )
+        .unwrap();
+        assert!(
+            matches!(
+                invoke(&model, &app, "CutCopyMode", vec![]).unwrap(),
+                AutoValue::Bool(false)
+            ),
+            "{val:?}"
+        );
     }
 
     // 24e: Range.Activate of B2:D5 with A1:B2 selected keeps the selection and makes B2 active (ww22).
-    invoke_kind(&model, &range(&model, "A1:B2"), "Select", InvokeKind::Method, vec![]).unwrap();
-    invoke_kind(&model, &range(&model, "B2:D5"), "Activate", InvokeKind::Method, vec![]).unwrap();
-    assert_eq!(text(&model, &obj(invoke(&model, &app, "Selection", vec![]).unwrap()), "Address"), "$A$1:$B$2");
-    assert_eq!(text(&model, &obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap()), "Address"), "$B$2");
+    invoke_kind(
+        &model,
+        &range(&model, "A1:B2"),
+        "Select",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "B2:D5"),
+        "Activate",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(
+        text(
+            &model,
+            &obj(invoke(&model, &app, "Selection", vec![]).unwrap()),
+            "Address"
+        ),
+        "$A$1:$B$2"
+    );
+    assert_eq!(
+        text(
+            &model,
+            &obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap()),
+            "Address"
+        ),
+        "$B$2"
+    );
 
     // 24f: InchesToPoints rejects "NaN", "inf", "-inf" with DISP_E_TYPEMISMATCH.
     for bad in ["NaN", "inf", "-inf", "Infinity"] {
-        let res = invoke_kind(&model, &app, "InchesToPoints", InvokeKind::Method, vec![AutoValue::text(bad)]);
+        let res = invoke_kind(
+            &model,
+            &app,
+            "InchesToPoints",
+            InvokeKind::Method,
+            vec![AutoValue::text(bad)],
+        );
         assert!(
             matches!(res, Err(AutoError::Status(s)) if s == 0x8002_0005u32 as i32),
             "InchesToPoints({bad:?}) must return DISP_E_TYPEMISMATCH, got {res:?}"
@@ -11893,17 +19249,44 @@ fn dc_y7tqj_cut_copy_activate_inches_and_goto_edges() {
     }
 
     // 24g: Goto tracks row insertion shifts via StoredReference and refuses foreign-workbook ranges.
-    invoke_kind(&model, &app, "Goto", InvokeKind::Method, vec![AutoValue::Object(range(&model, "C5"))]).unwrap();
+    invoke_kind(
+        &model,
+        &app,
+        "Goto",
+        InvokeKind::Method,
+        vec![AutoValue::Object(range(&model, "C5"))],
+    )
+    .unwrap();
     let row1 = obj(invoke(&model, &range(&model, "A1"), "EntireRow", vec![]).unwrap());
     invoke_kind(&model, &row1, "Insert", InvokeKind::Method, vec![]).unwrap();
-    invoke_kind(&model, &range(&model, "A1"), "Select", InvokeKind::Method, vec![]).unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, "A1"),
+        "Select",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap();
     invoke_kind(&model, &app, "Goto", InvokeKind::Method, vec![]).unwrap();
-    let sel = text(&model, &obj(invoke(&model, &app, "Selection", vec![]).unwrap()), "Address");
-    assert_eq!(sel, "$C$6", "Goto without Reference must track inserted row shift from C5 to C6");
+    let sel = text(
+        &model,
+        &obj(invoke(&model, &app, "Selection", vec![]).unwrap()),
+        "Address",
+    );
+    assert_eq!(
+        sel, "$C$6",
+        "Goto without Reference must track inserted row shift from C5 to C6"
+    );
 
     let (_other_host, other_model) = setup();
     let foreign_range = range(&other_model, "B2");
-    let foreign_goto = invoke_kind(&model, &app, "Goto", InvokeKind::Method, vec![AutoValue::Object(foreign_range)]);
+    let foreign_goto = invoke_kind(
+        &model,
+        &app,
+        "Goto",
+        InvokeKind::Method,
+        vec![AutoValue::Object(foreign_range)],
+    );
     assert!(
         matches!(&foreign_goto, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.49"),
         "Goto with foreign-workbook range must refuse typed citing dc-oxh8w.49, got {foreign_goto:?}"
@@ -11917,15 +19300,52 @@ fn dc_y7tqj_cut_copy_activate_inches_and_goto_edges() {
 fn dc_y7tqj_series_border_color_index_automatic_reads_back() {
     let (_host, model, chart, series) = labelled_chart();
     let border = obj(invoke(&model, &series, "Border", vec![]).unwrap());
-    invoke_kind(&model, &border, "ColorIndex", InvokeKind::Put, vec![AutoValue::I4(5)]).unwrap();
-    invoke_kind(&model, &border, "ColorIndex", InvokeKind::Put, vec![AutoValue::I4(-4105)]).unwrap();
+    invoke_kind(
+        &model,
+        &border,
+        "ColorIndex",
+        InvokeKind::Put,
+        vec![AutoValue::I4(5)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &border,
+        "ColorIndex",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4105)],
+    )
+    .unwrap();
     let got = invoke(&model, &border, "ColorIndex", vec![])
         .expect("Series.Border.ColorIndex = -4105 must read back");
     assert_eq!(int(got), -4105);
-    let area = obj(invoke(&model, &obj(invoke(&model, &chart, "ChartArea", vec![]).unwrap()), "Border", vec![]).unwrap());
-    invoke_kind(&model, &area, "ColorIndex", InvokeKind::Put, vec![AutoValue::I4(3)]).unwrap();
-    invoke_kind(&model, &area, "ColorIndex", InvokeKind::Put, vec![AutoValue::I4(-4105)]).unwrap();
-    assert_eq!(int(invoke(&model, &area, "ColorIndex", vec![]).unwrap()), -4105);
+    let area = obj(invoke(
+        &model,
+        &obj(invoke(&model, &chart, "ChartArea", vec![]).unwrap()),
+        "Border",
+        vec![],
+    )
+    .unwrap());
+    invoke_kind(
+        &model,
+        &area,
+        "ColorIndex",
+        InvokeKind::Put,
+        vec![AutoValue::I4(3)],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &area,
+        "ColorIndex",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4105)],
+    )
+    .unwrap();
+    assert_eq!(
+        int(invoke(&model, &area, "ColorIndex", vec![]).unwrap()),
+        -4105
+    );
 }
 
 /// dc-y7tqj (rw12 finding 24i): Chart.Location moving from a chart sheet onto a worksheet must roll
@@ -11946,16 +19366,14 @@ fn dc_y7tqj_chart_location_rolls_back_when_chart_sheet_removal_fails() {
     let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
     let charts = obj(invoke(&model, &book, "Charts", vec![]).unwrap());
     let chart = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method, vec![]).unwrap());
-    let sheet1 = obj(
-        invoke_kind(
-            &model,
-            &obj(invoke(&model, &book, "Worksheets", vec![]).unwrap()),
-            "Item",
-            InvokeKind::Get,
-            vec![AutoValue::I4(1)],
-        )
-        .unwrap(),
-    );
+    let sheet1 = obj(invoke_kind(
+        &model,
+        &obj(invoke(&model, &book, "Worksheets", vec![]).unwrap()),
+        "Item",
+        InvokeKind::Get,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
     let sheet1_name = text(&model, &sheet1, "Name");
     let moved = invoke_kind(
         &model,
@@ -11964,8 +19382,12 @@ fn dc_y7tqj_chart_location_rolls_back_when_chart_sheet_removal_fails() {
         InvokeKind::Method,
         vec![AutoValue::I4(2), AutoValue::text(&sheet1_name)],
     );
-    assert!(moved.is_err(), "removing a chart sheet in an .xlsm workbook must fail");
-    let sheet1_charts = obj(invoke_kind(&model, &sheet1, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    assert!(
+        moved.is_err(),
+        "removing a chart sheet in an .xlsm workbook must fail"
+    );
+    let sheet1_charts =
+        obj(invoke_kind(&model, &sheet1, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
     assert_eq!(
         int(invoke(&model, &sheet1_charts, "Count", vec![]).unwrap()),
         0,
@@ -11982,7 +19404,12 @@ fn dc_y7tqj_chart_location_rolls_back_when_chart_sheet_removal_fails() {
         .expect("chart sheet remains")
         .id();
     assert_eq!(
-        session.host().model().definitions().charts(chart_sheet_id).len(),
+        session
+            .host()
+            .model()
+            .definitions()
+            .charts(chart_sheet_id)
+            .len(),
         1,
         "chart sheet must retain its chart after Chart.Location rollback"
     );
@@ -11996,8 +19423,12 @@ fn dc_v55ku__a_one_cell_destination_guards_the_whole_rectangle_written() {
     let (_host, model, _) = blank_report();
     let sheets = worksheets(&model);
     let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-    let method = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| invoke_kind(&model, target, name, InvokeKind::Method, args);
-    let put = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| invoke_kind(&model, target, name, InvokeKind::Put, args);
+    let method = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, target, name, InvokeKind::Method, args)
+    };
+    let put = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, target, name, InvokeKind::Put, args)
+    };
     let protected_error = |r: &Reply| matches!(r, Err(AutoError::Excel { number: 1004, description }) if description.contains("protected sheet"));
     for (address, value) in [("A1", 1.0), ("A2", 2.0), ("B3", 9.0)] {
         put(&range(&model, address), "Value", vec![AutoValue::R8(value)]).unwrap();
@@ -12006,16 +19437,46 @@ fn dc_v55ku__a_one_cell_destination_guards_the_whole_rectangle_written() {
     method(&sheet, "Protect", vec![]).unwrap();
     let a = |name: &str| AutoValue::Object(range(&model, name));
     let r = method(&range(&model, "A1:A2"), "Copy", vec![a("B2")]);
-    assert!(protected_error(&r), "Copy of two cells onto B2 reaches locked B3: {r:?}");
-    assert!(matches!(invoke(&model, &range(&model, "B3"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 9.0), "B3 was written");
-    assert!(matches!(invoke(&model, &range(&model, "B2"), "Value", vec![]).unwrap(), AutoValue::Empty), "B2 was written");
+    assert!(
+        protected_error(&r),
+        "Copy of two cells onto B2 reaches locked B3: {r:?}"
+    );
+    assert!(
+        matches!(invoke(&model, &range(&model, "B3"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 9.0),
+        "B3 was written"
+    );
+    assert!(
+        matches!(
+            invoke(&model, &range(&model, "B2"), "Value", vec![]).unwrap(),
+            AutoValue::Empty
+        ),
+        "B2 was written"
+    );
     method(&range(&model, "A1:A2"), "Copy", vec![]).unwrap();
     let r = method(&range(&model, "B2"), "PasteSpecial", vec![]);
-    assert!(protected_error(&r), "Paste of two cells onto B2 reaches locked B3: {r:?}");
-    assert!(matches!(invoke(&model, &range(&model, "B3"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 9.0), "B3 was pasted");
+    assert!(
+        protected_error(&r),
+        "Paste of two cells onto B2 reaches locked B3: {r:?}"
+    );
+    assert!(
+        matches!(invoke(&model, &range(&model, "B3"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 9.0),
+        "B3 was pasted"
+    );
     // Transposed, the two cells make a row: B2:C2 reaches locked C2.
-    let r = method(&range(&model, "B2"), "PasteSpecial", vec![AutoValue::I4(-4104), AutoValue::I4(-4142), AutoValue::Bool(false), AutoValue::Bool(true)]);
-    assert!(protected_error(&r), "Transposed paste reaches locked C2: {r:?}");
+    let r = method(
+        &range(&model, "B2"),
+        "PasteSpecial",
+        vec![
+            AutoValue::I4(-4104),
+            AutoValue::I4(-4142),
+            AutoValue::Bool(false),
+            AutoValue::Bool(true),
+        ],
+    );
+    assert!(
+        protected_error(&r),
+        "Transposed paste reaches locked C2: {r:?}"
+    );
 }
 
 /// dc-5oumk (ww22 protect/observations.jsonl, Excel 16.0.20625.20108): on a sheet protected for contents ListObjects.Add
@@ -12033,62 +19494,156 @@ fn dc_5oumk__table_filter_and_insert_on_a_protected_sheet() {
         let (_host, model, _) = blank_report();
         let sheets = worksheets(&model);
         let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-        let put = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| invoke_kind(&model, target, name, InvokeKind::Put, args);
-        let method = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| invoke_kind(&model, target, name, InvokeKind::Method, args);
+        let put = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+            invoke_kind(&model, target, name, InvokeKind::Put, args)
+        };
+        let method = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+            invoke_kind(&model, target, name, InvokeKind::Method, args)
+        };
         for (address, value) in [("A20", "Name"), ("B20", "Qty")] {
-            put(&range(&model, address), "Value", vec![AutoValue::text(value)]).unwrap();
+            put(
+                &range(&model, address),
+                "Value",
+                vec![AutoValue::text(value)],
+            )
+            .unwrap();
         }
-        for (address, value) in [("A21", 1.0), ("B21", 5.0), ("A22", 2.0), ("B22", 15.0), ("D12", 99.0)] {
+        for (address, value) in [
+            ("A21", 1.0),
+            ("B21", 5.0),
+            ("A22", 2.0),
+            ("B22", 15.0),
+            ("D12", 99.0),
+        ] {
             put(&range(&model, address), "Value", vec![AutoValue::R8(value)]).unwrap();
         }
-        put(&range(&model, "D11"), "Locked", vec![AutoValue::Bool(false)]).unwrap();
+        put(
+            &range(&model, "D11"),
+            "Locked",
+            vec![AutoValue::Bool(false)],
+        )
+        .unwrap();
         let tables = obj(invoke(&model, &sheet, "ListObjects", vec![]).unwrap());
-        let add = vec![AutoValue::I4(1), AutoValue::Object(range(&model, "A20:B22")), AutoValue::Missing, AutoValue::I4(1)];
+        let add = vec![
+            AutoValue::I4(1),
+            AutoValue::Object(range(&model, "A20:B22")),
+            AutoValue::Missing,
+            AutoValue::I4(1),
+        ];
         invoke_kind(&model, &tables, "Add", InvokeKind::Method, add.clone()).unwrap();
         let table = obj(invoke(&model, &tables, "Item", vec![AutoValue::I4(1)]).unwrap());
-        for (address, value) in [("F1", AutoValue::text("h")), ("F2", AutoValue::R8(5.0)), ("F3", AutoValue::R8(15.0))] {
+        for (address, value) in [
+            ("F1", AutoValue::text("h")),
+            ("F2", AutoValue::R8(5.0)),
+            ("F3", AutoValue::R8(15.0)),
+        ] {
             put(&range(&model, address), "Value", vec![value]).unwrap();
         }
-        method(&range(&model, "F1:F3"), "AutoFilter", vec![AutoValue::I4(1), AutoValue::text(">10")]).unwrap();
-        let mut args = vec![AutoValue::Missing, AutoValue::Bool(true), AutoValue::Bool(true), AutoValue::Bool(true), AutoValue::Bool(mode == 2)];
+        method(
+            &range(&model, "F1:F3"),
+            "AutoFilter",
+            vec![AutoValue::I4(1), AutoValue::text(">10")],
+        )
+        .unwrap();
+        let mut args = vec![
+            AutoValue::Missing,
+            AutoValue::Bool(true),
+            AutoValue::Bool(true),
+            AutoValue::Bool(true),
+            AutoValue::Bool(mode == 2),
+        ];
         args.extend(std::iter::repeat_n(AutoValue::Bool(mode == 1), 11));
         method(&sheet, "Protect", args).unwrap();
         let tag = format!("mode {mode}");
         let r = invoke_kind(&model, &tables, "Add", InvokeKind::Method, add);
         assert!(excel(&r, 3000, table_text), "{tag} ListObjects.Add: {r:?}");
         let r = method(&table, "Delete", vec![]);
-        assert!(excel(&r, 1004, table_text), "{tag} ListObject.Delete: {r:?}");
-        assert_eq!(int(invoke(&model, &tables, "Count", vec![]).unwrap()), 1, "{tag} the table was deleted");
+        assert!(
+            excel(&r, 1004, table_text),
+            "{tag} ListObject.Delete: {r:?}"
+        );
+        assert_eq!(
+            int(invoke(&model, &tables, "Count", vec![]).unwrap()),
+            1,
+            "{tag} the table was deleted"
+        );
         let r = method(&sheet, "ShowAllData", vec![]);
         if mode == 0 || mode == 1 {
-            assert!(excel(&r, 1004, "Unable to get the ShowAllData property of the Worksheet class"), "{tag} {r:?}");
+            assert!(
+                excel(
+                    &r,
+                    1004,
+                    "Unable to get the ShowAllData property of the Worksheet class"
+                ),
+                "{tag} {r:?}"
+            );
         } else {
-            assert!(r.is_ok(), "{tag} ShowAllData under UserInterfaceOnly: {r:?}");
+            assert!(
+                r.is_ok(),
+                "{tag} ShowAllData under UserInterfaceOnly: {r:?}"
+            );
         }
         let r = put(&sheet, "AutoFilterMode", vec![AutoValue::Bool(false)]);
-        let removed = matches!(invoke(&model, &sheet, "AutoFilterMode", vec![]).unwrap(), AutoValue::Bool(false));
+        let removed = matches!(
+            invoke(&model, &sheet, "AutoFilterMode", vec![]).unwrap(),
+            AutoValue::Bool(false)
+        );
         if mode == 1 {
-            assert!(r.is_ok() && removed, "{tag} AutoFilterMode = False with AllowFiltering: {r:?}");
+            assert!(
+                r.is_ok() && removed,
+                "{tag} AutoFilterMode = False with AllowFiltering: {r:?}"
+            );
         } else {
-            assert!(excel(&r, 1004, "Unable to set the AutoFilterMode property of the Worksheet class"), "{tag} {r:?}");
+            assert!(
+                excel(
+                    &r,
+                    1004,
+                    "Unable to set the AutoFilterMode property of the Worksheet class"
+                ),
+                "{tag} {r:?}"
+            );
             assert!(!removed, "{tag} the filter was removed");
         }
         let r = method(&range(&model, "D11"), "Insert", vec![AutoValue::I4(-4121)]);
         if mode == 2 {
             assert!(r.is_ok(), "{tag} Insert under UserInterfaceOnly: {r:?}");
-            assert!(matches!(invoke(&model, &range(&model, "D13"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 99.0), "{tag} D12 did not shift");
+            assert!(
+                matches!(invoke(&model, &range(&model, "D13"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 99.0),
+                "{tag} D12 did not shift"
+            );
         } else {
-            assert!(excel(&r, 1004, "Unable to get the Insert property of the Range class"), "{tag} Range.Insert: {r:?}");
-            assert!(matches!(invoke(&model, &range(&model, "D12"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 99.0), "{tag} D12 shifted");
+            assert!(
+                excel(
+                    &r,
+                    1004,
+                    "Unable to get the Insert property of the Range class"
+                ),
+                "{tag} Range.Insert: {r:?}"
+            );
+            assert!(
+                matches!(invoke(&model, &range(&model, "D12"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 99.0),
+                "{tag} D12 shifted"
+            );
         }
         let r = method(&range(&model, "D11"), "Delete", vec![AutoValue::I4(-4162)]);
         if mode != 2 {
-            assert!(excel(&r, 1004, "Unable to get the Delete property of the Range class"), "{tag} Range.Delete: {r:?}");
+            assert!(
+                excel(
+                    &r,
+                    1004,
+                    "Unable to get the Delete property of the Range class"
+                ),
+                "{tag} Range.Delete: {r:?}"
+            );
         }
         // Unlist works in every mode and leaves the cells.
         let r = method(&table, "Unlist", vec![]);
         assert!(r.is_ok(), "{tag} Unlist: {r:?}");
-        assert_eq!(int(invoke(&model, &tables, "Count", vec![]).unwrap()), 0, "{tag} the table stayed");
+        assert_eq!(
+            int(invoke(&model, &tables, "Count", vec![]).unwrap()),
+            0,
+            "{tag} the table stayed"
+        );
     }
 }
 
@@ -12097,9 +19652,24 @@ fn dc_5oumk__table_filter_and_insert_on_a_protected_sheet() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_43__auto_filter_top10_count_must_be_1_to_500() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
-    fill(&host, (1, 1), &[&["name", "qty"], &["a", "5"], &["b", "15"], &["c", "25"], &["d", "35"]]);
+    fill(
+        &host,
+        (1, 1),
+        &[
+            &["name", "qty"],
+            &["a", "5"],
+            &["b", "15"],
+            &["c", "25"],
+            &["d", "35"],
+        ],
+    );
     let top = |count: i32| {
         invoke_kind(
             &model,
@@ -12110,7 +19680,10 @@ fn dc_oxh8w_43__auto_filter_top10_count_must_be_1_to_500() {
         )
     };
     for count in [0, 501] {
-        assert!(matches!(top(count), Err(AutoError::Excel { number: 1004, .. })), "count {count}");
+        assert!(
+            matches!(top(count), Err(AutoError::Excel { number: 1004, .. })),
+            "count {count}"
+        );
     }
     top(500).unwrap();
 }
@@ -12121,26 +19694,52 @@ fn dc_oxh8w_43__auto_filter_top10_count_must_be_1_to_500() {
 fn dc_oxh8w_43__paste_comments_from_a_note_less_source_deletes_the_destination_note() {
     let (host, model) = setup_session(
         HostSession::open(
-            Arc::new(MemorySource::new(include_bytes!("fixtures/d2/structural-base.xlsx").to_vec())),
+            Arc::new(MemorySource::new(
+                include_bytes!("fixtures/d2/structural-base.xlsx").to_vec(),
+            )),
             &OpenPolicy::default(),
             HostOptions::default(),
         )
         .unwrap(),
     );
-    let sheet_id =
-        host.session.borrow().host().sheets().iter().find(|s| s.name().text().to_string_lossy() == "S").expect("sheet S").id();
+    let sheet_id = host
+        .session
+        .borrow()
+        .host()
+        .sheets()
+        .iter()
+        .find(|s| s.name().text().to_string_lossy() == "S")
+        .expect("sheet S")
+        .id();
     let notes_at = |row: u32, column: u32| {
         let session = host.session.borrow();
         let key = CellKey::new(sheet_id, row, column).unwrap();
-        session.host().model().definitions().review_notes(sheet_id).iter().filter(|n| n.at == key).count()
+        session
+            .host()
+            .model()
+            .definitions()
+            .review_notes(sheet_id)
+            .iter()
+            .filter(|n| n.at == key)
+            .count()
     };
     assert_eq!(notes_at(2, 1), 1, "the fixture has a note on S!A2");
     let call = |address: &str, name: &str, args: Vec<AutoValue>| {
-        invoke_kind(&model, &range(&model, &format!("S!{address}")), name, InvokeKind::Method, args)
+        invoke_kind(
+            &model,
+            &range(&model, &format!("S!{address}")),
+            name,
+            InvokeKind::Method,
+            args,
+        )
     };
     call("L40", "Copy", vec![]).unwrap();
     call("A2", "PasteSpecial", vec![AutoValue::I4(-4144)]).unwrap();
-    assert_eq!(notes_at(2, 1), 0, "the note-less source removes the destination's note");
+    assert_eq!(
+        notes_at(2, 1),
+        0,
+        "the note-less source removes the destination's note"
+    );
 }
 
 /// dc-oxh8w.43 (ww24): xlPasteValidation onto a cell that has its own rule replaces that rule.
@@ -12149,13 +19748,21 @@ fn dc_oxh8w_43__paste_comments_from_a_note_less_source_deletes_the_destination_n
 fn dc_oxh8w_43__paste_validation_replaces_the_destinations_own_rule() {
     let (host, model) = setup_session(
         HostSession::open(
-            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_6yw/data-validation.xlsx").to_vec())),
+            Arc::new(MemorySource::new(
+                include_bytes!("fixtures/dc_6yw/data-validation.xlsx").to_vec(),
+            )),
             &OpenPolicy::default(),
             HostOptions::default(),
         )
         .unwrap(),
     );
-    let kind_at = |row: u32, column: u32| host.session.borrow().host().validation(at(&host, row, column)).map(|r| format!("{:?}", r.kind));
+    let kind_at = |row: u32, column: u32| {
+        host.session
+            .borrow()
+            .host()
+            .validation(at(&host, row, column))
+            .map(|r| format!("{:?}", r.kind))
+    };
     let ruled: Vec<(u32, u32, String)> = (1..=40u32)
         .flat_map(|r| (1..=8u32).map(move |c| (r, c)))
         .filter_map(|(r, c)| kind_at(r, c).map(|k| (r, c, k)))
@@ -12164,11 +19771,35 @@ fn dc_oxh8w_43__paste_validation_replaces_the_destinations_own_rule() {
         .iter()
         .find_map(|a| ruled.iter().find(|b| b.2 != a.2).map(|b| (a, b)))
         .expect("two rules of different kinds");
-    let sheet = host.session.borrow().host().sheets()[0].name().text().to_string_lossy();
-    let name = |(r, c, _): &(u32, u32, String)| format!("'{sheet}'!{}{r}", (b'A' + *c as u8 - 1) as char);
-    invoke_kind(&model, &range(&model, &name(a)), "Copy", InvokeKind::Method, vec![]).unwrap();
-    invoke_kind(&model, &range(&model, &name(b)), "PasteSpecial", InvokeKind::Method, vec![AutoValue::I4(6)]).unwrap();
-    assert_eq!(kind_at(b.0, b.1), Some(a.2.clone()), "the destination's own rule {} was replaced by {}", b.2, a.2);
+    let sheet = host.session.borrow().host().sheets()[0]
+        .name()
+        .text()
+        .to_string_lossy();
+    let name =
+        |(r, c, _): &(u32, u32, String)| format!("'{sheet}'!{}{r}", (b'A' + *c as u8 - 1) as char);
+    invoke_kind(
+        &model,
+        &range(&model, &name(a)),
+        "Copy",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap();
+    invoke_kind(
+        &model,
+        &range(&model, &name(b)),
+        "PasteSpecial",
+        InvokeKind::Method,
+        vec![AutoValue::I4(6)],
+    )
+    .unwrap();
+    assert_eq!(
+        kind_at(b.0, b.1),
+        Some(a.2.clone()),
+        "the destination's own rule {} was replaced by {}",
+        b.2,
+        a.2
+    );
 }
 
 /// dc-oxh8w.43 (ww24, Excel 16.0.20625): `Worksheets.Add(, , Count)` takes 1..255 sheets; 0, -1 and 256 raise 1004. The new
@@ -12177,15 +19808,31 @@ fn dc_oxh8w_43__paste_validation_replaces_the_destinations_own_rule() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_43__worksheets_add_count_and_name_counter() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
     let sheets = worksheets(&model);
     let add = |args: Vec<AutoValue>| invoke_kind(&model, &sheets, "Add", InvokeKind::Method, args);
     for count in [0, -1, 256] {
-        let r = add(vec![AutoValue::Missing, AutoValue::Missing, AutoValue::I4(count)]);
-        assert!(matches!(r, Err(AutoError::Excel { number: 1004, .. })), "count {count}: {r:?}");
+        let r = add(vec![
+            AutoValue::Missing,
+            AutoValue::Missing,
+            AutoValue::I4(count),
+        ]);
+        assert!(
+            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            "count {count}: {r:?}"
+        );
     }
-    assert_eq!(sheet_names(&host).join(","), "Sheet1", "a refused Add changes nothing");
+    assert_eq!(
+        sheet_names(&host).join(","),
+        "Sheet1",
+        "a refused Add changes nothing"
+    );
     add(vec![]).unwrap();
     assert_eq!(sheet_names(&host).join(","), "Sheet2,Sheet1");
     let first = obj(invoke(&model, &sheets, "Item", vec![AutoValue::text("Sheet1")]).unwrap());
@@ -12200,30 +19847,52 @@ fn dc_oxh8w_43__worksheets_add_count_and_name_counter() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_43__worksheet_copy_copies_notes() {
     let (host, model) = setup_session(
-        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
     );
     let source = host.session.borrow().host().sheets()[0].id();
     let receipt = {
         let mut session = host.session.borrow_mut();
         let revision = session.host().revision().get();
-        session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::ReviewAction {
-            at: CellKey::new(source, 1, 1).unwrap(),
-            revision,
-            action: calc_host::ReviewAction::Create {
-                parent: None,
-                threaded: false,
-                author: "A".into(),
-                text: "hi".into(),
-                timestamp: String::new(),
+        session.dispatch(calc_host::SkinIntent::Command(
+            calc_host::WorkbookCommand::ReviewAction {
+                at: CellKey::new(source, 1, 1).unwrap(),
+                revision,
+                action: calc_host::ReviewAction::Create {
+                    parent: None,
+                    threaded: false,
+                    author: "A".into(),
+                    text: "hi".into(),
+                    timestamp: String::new(),
+                },
             },
-        }))
+        ))
     };
     assert!(receipt.error.is_none(), "{receipt:?}");
-    let counts = |sheet| host.session.borrow().host().model().definitions().review_notes(sheet).len();
+    let counts = |sheet| {
+        host.session
+            .borrow()
+            .host()
+            .model()
+            .definitions()
+            .review_notes(sheet)
+            .len()
+    };
     assert_eq!(counts(source), 1);
     let sheets = worksheets(&model);
     let s = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
-    invoke_kind(&model, &s, "Copy", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Object(s.clone())]).unwrap();
+    invoke_kind(
+        &model,
+        &s,
+        "Copy",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(s.clone())],
+    )
+    .unwrap();
     let copy = host.session.borrow().host().sheets()[1].id();
     assert_eq!(counts(copy), 1, "the copy carries the note");
     assert_eq!(counts(source), 1, "the source keeps its own");
@@ -12235,25 +19904,53 @@ fn dc_oxh8w_43__worksheet_copy_copies_notes() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_59__chart_frame_geometry_reads_back_as_singles() {
     let (_host, model, sheet) = blank_report();
-    let objects = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
-    let frame = obj(
-        invoke_kind(
-            &model,
-            &objects,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::R8(50.7), AutoValue::R8(33.3), AutoValue::R8(211.9), AutoValue::R8(123.4)],
-        )
-        .unwrap(),
-    );
-    for (member, value) in [("Left", 50.7_f64), ("Top", 33.3), ("Width", 211.9), ("Height", 123.4)] {
-        let AutoValue::R8(got) = invoke(&model, &frame, member, vec![]).unwrap() else { panic!("{member}") };
-        assert_eq!(got.to_bits(), f64::from(value as f32).to_bits(), "{member} read {got}");
+    let objects =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(
+        &model,
+        &objects,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(50.7),
+            AutoValue::R8(33.3),
+            AutoValue::R8(211.9),
+            AutoValue::R8(123.4),
+        ],
+    )
+    .unwrap());
+    for (member, value) in [
+        ("Left", 50.7_f64),
+        ("Top", 33.3),
+        ("Width", 211.9),
+        ("Height", 123.4),
+    ] {
+        let AutoValue::R8(got) = invoke(&model, &frame, member, vec![]).unwrap() else {
+            panic!("{member}")
+        };
+        assert_eq!(
+            got.to_bits(),
+            f64::from(value as f32).to_bits(),
+            "{member} read {got}"
+        );
     }
     // Separate puts round likewise.
     for (member, value) in [("Left", 12.3_f64), ("Top", 45.6)] {
-        invoke_kind(&model, &frame, member, InvokeKind::Put, vec![AutoValue::R8(value)]).unwrap();
-        let AutoValue::R8(got) = invoke(&model, &frame, member, vec![]).unwrap() else { panic!("{member}") };
-        assert_eq!(got.to_bits(), f64::from(value as f32).to_bits(), "{member} put {value} read {got}");
+        invoke_kind(
+            &model,
+            &frame,
+            member,
+            InvokeKind::Put,
+            vec![AutoValue::R8(value)],
+        )
+        .unwrap();
+        let AutoValue::R8(got) = invoke(&model, &frame, member, vec![]).unwrap() else {
+            panic!("{member}")
+        };
+        assert_eq!(
+            got.to_bits(),
+            f64::from(value as f32).to_bits(),
+            "{member} put {value} read {got}"
+        );
     }
 }

@@ -404,7 +404,11 @@ impl HostSession {
     /// The cached or uncertified cell values macros have read since the last drain (bounded to
     /// the latest 1024), oldest first.
     pub fn take_macro_observations(&mut self) -> Vec<MacroObservation> {
-        self.workbook_events.observations.get_mut().drain(..).collect()
+        self.workbook_events
+            .observations
+            .get_mut()
+            .drain(..)
+            .collect()
     }
     pub(crate) fn record_macro_observation(&self, observation: MacroObservation) {
         let mut log = self.workbook_events.observations.borrow_mut();
@@ -617,12 +621,15 @@ impl HostSession {
         if let Some(owner) = self.event_owner() {
             match owner.document_event(self, &event) {
                 Ok(c) => cancel |= c,
-                Err(reason) => self.record_event_failure(WorkbookEvent::Document(event.clone()), reason),
+                Err(reason) => {
+                    self.record_event_failure(WorkbookEvent::Document(event.clone()), reason)
+                }
             }
         }
-        let _ = self.notify_observers(WorkbookEvent::Document(event.clone()), |observer, session| {
-            observer.document_event(session, &event, &mut cancel)
-        });
+        let _ = self.notify_observers(
+            WorkbookEvent::Document(event.clone()),
+            |observer, session| observer.document_event(session, &event, &mut cancel),
+        );
         cancel && matches!(event, DocumentEvent::BeforeClose)
     }
     /// The application finished a save: raises `AfterSave(Success)`.

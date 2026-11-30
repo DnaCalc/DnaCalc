@@ -35,8 +35,18 @@ impl WorkbookAutomation {
         handlers.on("Range", "Interior", InvokeKind::Get, Self::range_interior);
         // Series.Interior (chart_format.rs) registers Color; its handlers hand range interiors back here.
         for member in ["ColorIndex", "Pattern", "PatternColor"] {
-            handlers.on("Interior", member, InvokeKind::Get, Self::range_interior_get);
-            handlers.on("Interior", member, InvokeKind::Put, Self::range_interior_put);
+            handlers.on(
+                "Interior",
+                member,
+                InvokeKind::Get,
+                Self::range_interior_get,
+            );
+            handlers.on(
+                "Interior",
+                member,
+                InvokeKind::Put,
+                Self::range_interior_put,
+            );
         }
     }
 
@@ -44,12 +54,19 @@ impl WorkbookAutomation {
         format_arity(call, 0)?;
         self.with_range(target, |access, _, range, _| {
             let reference = self.retain_range(access, range)?;
-            Ok(AutoValue::Object(object("Interior", ObjectKey::RangeFormat(reference))))
+            Ok(AutoValue::Object(object(
+                "Interior",
+                ObjectKey::RangeFormat(reference),
+            )))
         })
     }
 
     /// Interior members of a range; the series interior shares the class name and keeps its own handlers.
-    pub(in crate::automation) fn range_interior_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(in crate::automation) fn range_interior_get(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Reply {
         if super::conditions::is_condition_part(target) {
             return self.condition_interior_get(target, call);
         }
@@ -62,7 +79,11 @@ impl WorkbookAutomation {
         })
     }
 
-    pub(in crate::automation) fn range_interior_put(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(in crate::automation) fn range_interior_put(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Reply {
         if super::conditions::is_condition_part(target) {
             return self.condition_interior_put(target, call);
         }
@@ -78,8 +99,14 @@ impl WorkbookAutomation {
     }
 }
 
-pub(super) fn read_interior_member(host: &HostState, fill: Option<&Fill>, member: &str) -> Result<i32, AutoError> {
-    let kind = fill.and_then(|f| f.pattern_type.as_deref()).unwrap_or("none");
+pub(super) fn read_interior_member(
+    host: &HostState,
+    fill: Option<&Fill>,
+    member: &str,
+) -> Result<i32, AutoError> {
+    let kind = fill
+        .and_then(|f| f.pattern_type.as_deref())
+        .unwrap_or("none");
     let cell = match kind {
         "none" => None,
         "solid" => fill.and_then(|f| f.fg_color.as_ref()),
@@ -90,7 +117,9 @@ pub(super) fn read_interior_member(host: &HostState, fill: Option<&Fill>, member
             .iter()
             .find(|(_, name)| *name == kind)
             .map(|(value, _)| *value)
-            .ok_or_else(|| AutoError::not_modelled(format!("Interior.Pattern stored as {kind}"), OWNER)),
+            .ok_or_else(|| {
+                AutoError::not_modelled(format!("Interior.Pattern stored as {kind}"), OWNER)
+            }),
         "Color" if kind == "none" => Ok(WHITE),
         "Color" => color_bgr(host, cell, WHITE),
         "ColorIndex" if kind == "none" => Ok(NO_COLOR),
@@ -116,10 +145,17 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
                 patch.color = Some(FillColor::Automatic);
             }
             4000 | 4001 => {
-                return Err(AutoError::not_modelled("Interior.Pattern gradient values", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Interior.Pattern gradient values",
+                    OWNER,
+                ));
             }
             value => {
-                let name = PATTERNS.iter().find(|(v, _)| *v == value).ok_or_else(format_error)?.1;
+                let name = PATTERNS
+                    .iter()
+                    .find(|(v, _)| *v == value)
+                    .ok_or_else(format_error)?
+                    .1;
                 patch.pattern = Some(name.into());
             }
         },
@@ -146,22 +182,28 @@ fn cell_fill(host: &HostState, style: u32) -> Result<Option<&Fill>, AutoError> {
     let styles = host.styles();
     let format = styles.cell_formats.get(style as usize);
     if format.is_none() && style != 0 {
-        return Err(AutoError::not_modelled(format!("Cell format {style} is unavailable"), OWNER));
+        return Err(AutoError::not_modelled(
+            format!("Cell format {style} is unavailable"),
+            OWNER,
+        ));
     }
     let id = format.and_then(|xf| {
-        xf.fill_id.or_else(|| styles.cell_style_formats.get(xf.xf_id? as usize)?.fill_id)
+        xf.fill_id
+            .or_else(|| styles.cell_style_formats.get(xf.xf_id? as usize)?.fill_id)
     });
     match id {
-        Some(id) => styles
-            .fills
-            .get(id as usize)
-            .map(Some)
-            .ok_or_else(|| AutoError::not_modelled(format!("Fill record {id} is unavailable"), OWNER)),
+        Some(id) => styles.fills.get(id as usize).map(Some).ok_or_else(|| {
+            AutoError::not_modelled(format!("Fill record {id} is unavailable"), OWNER)
+        }),
         None => Ok(styles.fills.first()),
     }
 }
 
-pub(super) fn color_bgr(host: &HostState, color: Option<&StyleColor>, automatic: i32) -> Result<i32, AutoError> {
+pub(super) fn color_bgr(
+    host: &HostState,
+    color: Option<&StyleColor>,
+    automatic: i32,
+) -> Result<i32, AutoError> {
     let Some(color) = color.filter(|color| !color.auto) else {
         return Ok(automatic);
     };
@@ -175,34 +217,60 @@ pub(super) fn color_index(host: &HostState, color: Option<&StyleColor>) -> Resul
     let Some(color) = color.filter(|color| !color.auto) else {
         return Ok(AUTOMATIC_COLOR);
     };
-    match color.indexed.as_deref().and_then(|index| index.parse::<i32>().ok()) {
+    match color
+        .indexed
+        .as_deref()
+        .and_then(|index| index.parse::<i32>().ok())
+    {
         Some(index @ 8..=63) => return Ok(index - 7),
         Some(64) => return Ok(AUTOMATIC_COLOR),
         _ => {}
     }
     if let Some(rgb) = host.resolved_style_color(color) {
         for index in 8..=63 {
-            if host.indexed_color(index).is_some_and(|entry| entry.eq_ignore_ascii_case(&rgb)) {
+            if host
+                .indexed_color(index)
+                .is_some_and(|entry| entry.eq_ignore_ascii_case(&rgb))
+            {
                 return Ok(index as i32 - 7);
             }
         }
     }
     // Outside the palette Excel reads the nearest entry (ww23: 0x123456 -> 52). One measured point: the metric is the
     // squared RGB distance, the first of equally near entries.
-    let rgb = host.resolved_style_color(color).and_then(|rgb| u32::from_str_radix(rgb.strip_prefix('#')?, 16).ok());
+    let rgb = host
+        .resolved_style_color(color)
+        .and_then(|rgb| u32::from_str_radix(rgb.strip_prefix('#')?, 16).ok());
     let Some(rgb) = rgb else {
-        return Err(AutoError::not_modelled("ColorIndex for an unresolved style color", OWNER));
+        return Err(AutoError::not_modelled(
+            "ColorIndex for an unresolved style color",
+            OWNER,
+        ));
     };
-    let channels = |v: u32| [(v >> 16) as i32 & 0xFF, (v >> 8) as i32 & 0xFF, v as i32 & 0xFF];
+    let channels = |v: u32| {
+        [
+            (v >> 16) as i32 & 0xFF,
+            (v >> 8) as i32 & 0xFF,
+            v as i32 & 0xFF,
+        ]
+    };
     let want = channels(rgb);
     (8..=63)
         .filter_map(|index| {
             let text = host.indexed_color(index)?;
             let entry = u32::from_str_radix(text.strip_prefix('#')?, 16).ok()?;
             let have = channels(entry);
-            Some((want.iter().zip(have).map(|(a, b)| (a - b) * (a - b)).sum::<i32>(), index))
+            Some((
+                want.iter()
+                    .zip(have)
+                    .map(|(a, b)| (a - b) * (a - b))
+                    .sum::<i32>(),
+                index,
+            ))
         })
         .min()
         .map(|(_, index)| index as i32 - 7)
-        .ok_or_else(|| AutoError::not_modelled("ColorIndex for a workbook without a palette", OWNER))
+        .ok_or_else(|| {
+            AutoError::not_modelled("ColorIndex for a workbook without a palette", OWNER)
+        })
 }

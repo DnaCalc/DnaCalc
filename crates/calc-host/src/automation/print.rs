@@ -11,8 +11,8 @@
 
 use super::report::report;
 use super::*;
-use crate::print_plan;
 use crate::print_members::{self, PrintError, PrintValue};
+use crate::print_plan;
 use crate::{CommandIngress, PageBreak, PageSetupChange, SkinIntent, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler, ReportItem};
 
@@ -80,7 +80,12 @@ impl WorkbookAutomation {
         on("Worksheet", "PageSetup", Get, Self::sheet_page_setup);
         on("Worksheet", "HPageBreaks", Get, Self::sheet_h_breaks);
         on("Worksheet", "VPageBreaks", Get, Self::sheet_v_breaks);
-        on("Worksheet", "ResetAllPageBreaks", Method, Self::sheet_reset_breaks);
+        on(
+            "Worksheet",
+            "ResetAllPageBreaks",
+            Method,
+            Self::sheet_reset_breaks,
+        );
         for member in print_members::MEMBERS {
             on("PageSetup", member, Get, Self::page_setup_get);
             on("PageSetup", member, Put, Self::page_setup_put);
@@ -139,7 +144,10 @@ impl WorkbookAutomation {
             if let Some(e) = receipt.error {
                 let text = format!("{e:?}");
                 if !text.contains(crate::page_setup::NO_CHANGES) {
-                    return Err(AutoError::not_modelled(format!("{label}: {text}"), "dc-oxh8w"));
+                    return Err(AutoError::not_modelled(
+                        format!("{label}: {text}"),
+                        "dc-oxh8w",
+                    ));
                 }
             }
             self.context_changed(session);
@@ -179,13 +187,20 @@ impl WorkbookAutomation {
     }
 
     fn manual_lines(s: &HostSession, sheet: SheetId, horizontal: bool) -> Vec<PageBreak> {
-        print_members::manual_breaks(&s.host().model().definitions().page_setup(sheet), horizontal)
+        print_members::manual_breaks(
+            &s.host().model().definitions().page_setup(sheet),
+            horizontal,
+        )
     }
 
     /// The breaks of one direction as Excel lists them (dc-oxh8w.11): the automatic breaks of the pagination route
     /// print preview takes, with the stored manual breaks, in position order. A pagination the route refuses
     /// (a partial-span manual break, titles inside the area) is refused here and not answered with a guess.
-    fn break_lines(s: &HostSession, sheet: SheetId, horizontal: bool) -> Result<Vec<BreakLine>, AutoError> {
+    fn break_lines(
+        s: &HostSession,
+        sheet: SheetId,
+        horizontal: bool,
+    ) -> Result<Vec<BreakLine>, AutoError> {
         let host = s.host();
         let manual = Self::manual_lines(s, sheet, horizontal);
         let geometry = print_plan::print_geometry(host, sheet);
@@ -193,17 +208,44 @@ impl WorkbookAutomation {
             .map_err(|e| AutoError::not_modelled(format!("page breaks: {e}"), "dc-oxh8w"))?;
         // Excel calls a break partial when the print range does not start in the first column (row) of the sheet.
         let partial = if horizontal {
-            plan.pages.iter().map(|p| p.body.0.3).min().is_some_and(|c| c > 1)
+            plan.pages
+                .iter()
+                .map(|p| p.body.0.3)
+                .min()
+                .is_some_and(|c| c > 1)
         } else {
-            plan.pages.iter().map(|p| p.body.0.2).min().is_some_and(|r| r > 1)
+            plan.pages
+                .iter()
+                .map(|p| p.body.0.2)
+                .min()
+                .is_some_and(|r| r > 1)
         };
         let breaks = plan.breaks();
-        let mut lines: std::collections::BTreeMap<u32, BreakLine> = std::collections::BTreeMap::new();
-        for &(line, _) in if horizontal { &breaks.rows } else { &breaks.columns } {
-            lines.insert(line, BreakLine { line, stored: None, partial });
+        let mut lines: std::collections::BTreeMap<u32, BreakLine> =
+            std::collections::BTreeMap::new();
+        for &(line, _) in if horizontal {
+            &breaks.rows
+        } else {
+            &breaks.columns
+        } {
+            lines.insert(
+                line,
+                BreakLine {
+                    line,
+                    stored: None,
+                    partial,
+                },
+            );
         }
         for b in manual {
-            lines.insert(b.id + 1, BreakLine { line: b.id + 1, stored: Some(b), partial });
+            lines.insert(
+                b.id + 1,
+                BreakLine {
+                    line: b.id + 1,
+                    stored: Some(b),
+                    partial,
+                },
+            );
         }
         Ok(lines.into_values().collect())
     }
@@ -212,7 +254,9 @@ impl WorkbookAutomation {
         no_args(call)?;
         let horizontal = Self::breaks_direction(target)?;
         self.read_host(target, |s, sheet, _| {
-            Ok(AutoValue::I4(Self::break_lines(s, sheet, horizontal)?.len() as i32))
+            Ok(AutoValue::I4(
+                Self::break_lines(s, sheet, horizontal)?.len() as i32,
+            ))
         })
     }
 
@@ -230,7 +274,11 @@ impl WorkbookAutomation {
             Ok(report(
                 workbook,
                 sheet,
-                if horizontal { "HPageBreak" } else { "VPageBreak" },
+                if horizontal {
+                    "HPageBreak"
+                } else {
+                    "VPageBreak"
+                },
                 ReportItem::PageBreak(horizontal, b.line),
             ))
         })
@@ -249,7 +297,11 @@ impl WorkbookAutomation {
             return Err(refused());
         }
         let first = range.areas()[0].first();
-        let line = if horizontal { first.row() } else { first.column() };
+        let line = if horizontal {
+            first.row()
+        } else {
+            first.column()
+        };
         self.print_change(sheet, call.label(), |s| {
             let setup = s.host().model().definitions().page_setup(sheet);
             let breaks = print_members::with_break(&setup, horizontal, line).map_err(error)?;
@@ -258,16 +310,26 @@ impl WorkbookAutomation {
         Ok(report(
             workbook,
             sheet,
-            if horizontal { "HPageBreak" } else { "VPageBreak" },
+            if horizontal {
+                "HPageBreak"
+            } else {
+                "VPageBreak"
+            },
             ReportItem::PageBreak(horizontal, line),
         ))
     }
 
     fn break_change(horizontal: bool, breaks: Vec<PageBreak>) -> PageSetupChange {
         if horizontal {
-            PageSetupChange { row_breaks: Some(breaks), ..Default::default() }
+            PageSetupChange {
+                row_breaks: Some(breaks),
+                ..Default::default()
+            }
         } else {
-            PageSetupChange { column_breaks: Some(breaks), ..Default::default() }
+            PageSetupChange {
+                column_breaks: Some(breaks),
+                ..Default::default()
+            }
         }
     }
 
@@ -294,9 +356,15 @@ impl WorkbookAutomation {
         no_args(call)?;
         let (horizontal, line) = Self::break_of(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
-        self.read_host(target, |s, sheet, _| Self::break_here(s, sheet, horizontal, line).map(|_| ()))?;
-        let at = if horizontal { CellKey::new(sheet, line, 1) } else { CellKey::new(sheet, 1, line) }
-            .map_err(|_| refused())?;
+        self.read_host(target, |s, sheet, _| {
+            Self::break_here(s, sheet, horizontal, line).map(|_| ())
+        })?;
+        let at = if horizontal {
+            CellKey::new(sheet, line, 1)
+        } else {
+            CellKey::new(sheet, 1, line)
+        }
+        .map_err(|_| refused())?;
         let area = GridArea::new(at, at).map_err(|_| refused())?;
         self.with_target(target, |access, _| {
             self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells)
@@ -308,7 +376,11 @@ impl WorkbookAutomation {
         let (horizontal, line) = Self::break_of(target)?;
         self.read_host(target, |s, sheet, _| {
             let b = Self::break_here(s, sheet, horizontal, line)?;
-            let kind = if b.stored.is_some() { XL_PAGE_BREAK_MANUAL } else { XL_PAGE_BREAK_AUTOMATIC };
+            let kind = if b.stored.is_some() {
+                XL_PAGE_BREAK_MANUAL
+            } else {
+                XL_PAGE_BREAK_AUTOMATIC
+            };
             Ok(AutoValue::I4(kind as i32))
         })
     }
@@ -330,11 +402,17 @@ impl WorkbookAutomation {
         let (horizontal, line) = Self::break_of(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
         self.print_change(sheet, call.label(), |s| {
-            if Self::break_here(s, sheet, horizontal, line)?.stored.is_none() {
+            if Self::break_here(s, sheet, horizontal, line)?
+                .stored
+                .is_none()
+            {
                 return Err(refused());
             }
             let setup = s.host().model().definitions().page_setup(sheet);
-            Ok(Self::break_change(horizontal, print_members::without_break(&setup, horizontal, line)))
+            Ok(Self::break_change(
+                horizontal,
+                print_members::without_break(&setup, horizontal, line),
+            ))
         })
     }
 
@@ -355,7 +433,8 @@ impl WorkbookAutomation {
                 let (horizontal, line) = Self::break_of(target)?;
                 let (_, sheet, _) = Self::report_key(target)?;
                 let found = self.read_host(target, |s, sheet, _| {
-                    Self::break_here(s, sheet, horizontal, line).map(|b| AutoValue::Bool(b.stored.is_some()))
+                    Self::break_here(s, sheet, horizontal, line)
+                        .map(|b| AutoValue::Bool(b.stored.is_some()))
                 })?;
                 if matches!(found, AutoValue::Bool(true)) {
                     return Ok(AutoValue::Empty);
@@ -363,16 +442,22 @@ impl WorkbookAutomation {
                 // An automatic break set to manual stays where it is and is stored.
                 self.print_change(sheet, call.label(), |s| {
                     let setup = s.host().model().definitions().page_setup(sheet);
-                    let breaks = print_members::with_break(&setup, horizontal, line).map_err(error)?;
+                    let breaks =
+                        print_members::with_break(&setup, horizontal, line).map_err(error)?;
                     Ok(Self::break_change(horizontal, breaks))
                 })
             }
             XL_PAGE_BREAK_AUTOMATIC => {
                 let (horizontal, line) = Self::break_of(target)?;
                 let stored = self.read_host(target, |s, sheet, _| {
-                    Self::break_here(s, sheet, horizontal, line).map(|b| AutoValue::Bool(b.stored.is_some()))
+                    Self::break_here(s, sheet, horizontal, line)
+                        .map(|b| AutoValue::Bool(b.stored.is_some()))
                 })?;
-                if matches!(stored, AutoValue::Bool(true)) { self.break_remove(target, call) } else { Ok(AutoValue::Empty) }
+                if matches!(stored, AutoValue::Bool(true)) {
+                    self.break_remove(target, call)
+                } else {
+                    Ok(AutoValue::Empty)
+                }
             }
             _ => Err(refused()),
         }

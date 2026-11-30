@@ -2,7 +2,7 @@
 //! axis edit, any other range through the cell shift, so references adjust as the Insert and Delete
 //! commands of the grid do.
 use super::*;
-use crate::{SortKey, SortOptions, Axis, AxisChange, AxisEdit, SkinIntent, WorkbookCommand};
+use crate::{Axis, AxisChange, AxisEdit, SkinIntent, SortKey, SortOptions, WorkbookCommand};
 use calc_value::{MAX_COLUMNS, MAX_ROWS};
 
 /// The open bead that owns the structural remainders this file refuses.
@@ -50,7 +50,10 @@ impl WorkbookAutomation {
             };
         };
         let held = match &destination.key {
-            ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. } => held.clone(),
+            ObjectKey::Range(held)
+            | ObjectKey::RangeView {
+                reference: held, ..
+            } => held.clone(),
             _ => return Err(geometry::type_mismatch()),
         };
         // A Copy only reads its source: the destination is what is written (a Cut also clears the source).
@@ -64,9 +67,15 @@ impl WorkbookAutomation {
             }
             let to = self.resolve(&mut Access::Session(session, false), &held)?;
             if to.area_count() != 1 {
-                return Err(AutoError::not_modelled("Range.Copy to several areas", OWNER));
+                return Err(AutoError::not_modelled(
+                    "Range.Copy to several areas",
+                    OWNER,
+                ));
             }
-            self.guard_area(session, Self::written_area(range.areas()[0], to.areas()[0], false))?;
+            self.guard_area(
+                session,
+                Self::written_area(range.areas()[0], to.areas()[0], false),
+            )?;
             if cut {
                 self.guard_locked(session, &range)?;
             }
@@ -94,15 +103,32 @@ impl WorkbookAutomation {
                 other => match geometry::integer(other)? {
                     0 => false,
                     1 => true,
-                    _ => return Err(AutoError::excel(1004, "Application-defined or object-defined error")),
+                    _ => {
+                        return Err(AutoError::excel(
+                            1004,
+                            "Application-defined or object-defined error",
+                        ));
+                    }
                 },
             }
         } else {
             false
         };
-        if let Some(other) = Some(call.arg(0)).filter(|a| !a.is_missing() && !matches!(a, AutoValue::Empty)) {
-            if ![XL_SHIFT_DOWN, XL_SHIFT_TO_RIGHT, XL_SHIFT_UP, XL_SHIFT_TO_LEFT].contains(&geometry::integer(other)?) {
-                return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+        if let Some(other) =
+            Some(call.arg(0)).filter(|a| !a.is_missing() && !matches!(a, AutoValue::Empty))
+        {
+            if ![
+                XL_SHIFT_DOWN,
+                XL_SHIFT_TO_RIGHT,
+                XL_SHIFT_UP,
+                XL_SHIFT_TO_LEFT,
+            ]
+            .contains(&geometry::integer(other)?)
+            {
+                return Err(AutoError::excel(
+                    1004,
+                    "Application-defined or object-defined error",
+                ));
             }
         }
         let shift = match call.arg(0) {
@@ -124,7 +150,9 @@ impl WorkbookAutomation {
             let axis_edit = |axis, first, count| {
                 AxisEdit::new(sheet, axis, change, first, count)
                     .map(SkinIntent::EditAxis)
-                    .map_err(|_| AutoError::excel(1004, "Application-defined or object-defined error"))
+                    .map_err(|_| {
+                        AutoError::excel(1004, "Application-defined or object-defined error")
+                    })
             };
             // The whole sheet is every row: deleting it clears every cell and adjusts references as Excel does.
             if (whole_rows || whole_columns) && from_after {
@@ -148,9 +176,15 @@ impl WorkbookAutomation {
                 Some(s) if s == vertical => true,
                 Some(s) if s == horizontal => false,
                 Some(_) => {
-                    return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                    return Err(AutoError::excel(
+                        1004,
+                        "Application-defined or object-defined error",
+                    ));
                 }
-                None => area.column_count() >= area.row_count() || area.column_count() == 1 && area.row_count() == 1,
+                None => {
+                    area.column_count() >= area.row_count()
+                        || area.column_count() == 1 && area.row_count() == 1
+                }
             };
             Ok(SkinIntent::Command(WorkbookCommand::ShiftCells {
                 area,
@@ -174,7 +208,11 @@ impl WorkbookAutomation {
         let refuse = |what: &str| Err(AutoError::not_modelled(format!("Range.Sort {what}"), OWNER));
         let given = |index: usize| !call.arg(index).is_missing();
         let number = |index: usize, default: i64| -> Result<i64, AutoError> {
-            if given(index) { geometry::integer(call.arg(index)) } else { Ok(default) }
+            if given(index) {
+                geometry::integer(call.arg(index))
+            } else {
+                Ok(default)
+            }
         };
         if given(3) || given(8) || given(15) {
             return refuse("Type, OrderCustom and SubField1");
@@ -188,8 +226,12 @@ impl WorkbookAutomation {
         if !(0..=2).contains(&header)
             || !(1..=2).contains(&orientation)
             || !(1..=2).contains(&method)
-            || ![number(12, 0)?, number(13, 0)?, number(14, 0)?].iter().all(|d| (0..=1).contains(d))
-            || ![order_a, order_b, order_c].iter().all(|o| (1..=2).contains(o))
+            || ![number(12, 0)?, number(13, 0)?, number(14, 0)?]
+                .iter()
+                .all(|d| (0..=1).contains(d))
+            || ![order_a, order_b, order_c]
+                .iter()
+                .all(|o| (1..=2).contains(o))
         {
             return Err(bad());
         }
@@ -216,7 +258,11 @@ impl WorkbookAutomation {
                 continue;
             }
             let AutoValue::Object(ObjectRef {
-                key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. },
+                key:
+                    ObjectKey::Range(held)
+                    | ObjectKey::RangeView {
+                        reference: held, ..
+                    },
                 ..
             }) = key
             else {
@@ -225,7 +271,12 @@ impl WorkbookAutomation {
             let descending = match number(order, 1)? {
                 1 => false,
                 2 => true,
-                _ => return Err(AutoError::excel(1004, "Application-defined or object-defined error")),
+                _ => {
+                    return Err(AutoError::excel(
+                        1004,
+                        "Application-defined or object-defined error",
+                    ));
+                }
             };
             keys.push((held.clone(), descending));
         }
@@ -238,7 +289,10 @@ impl WorkbookAutomation {
             if area.cell_count() == 1 {
                 area = crate::filter::current_region(session.host().model(), area.first());
                 if area.cell_count() == 1 {
-                    return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                    return Err(AutoError::excel(
+                        1004,
+                        "Application-defined or object-defined error",
+                    ));
                 }
             }
             // The region a one-cell Sort widened to is written too.
@@ -251,16 +305,25 @@ impl WorkbookAutomation {
                     || column < area.first().column()
                     || column > area.last().column()
                 {
-                    return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                    return Err(AutoError::excel(
+                        1004,
+                        "Application-defined or object-defined error",
+                    ));
                 }
-                sort_keys.push(SortKey { column, descending: *descending });
+                sort_keys.push(SortKey {
+                    column,
+                    descending: *descending,
+                });
             }
             Ok(SkinIntent::Command(WorkbookCommand::SortRowsWithOptions {
                 area,
                 keys: sort_keys,
                 header,
                 revision: session.host().revision().get(),
-                options: SortOptions { case_sensitive, custom_order: Vec::new() },
+                options: SortOptions {
+                    case_sensitive,
+                    custom_order: Vec::new(),
+                },
             }))
         })?;
         Ok(AutoValue::Bool(true))

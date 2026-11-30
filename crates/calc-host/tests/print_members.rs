@@ -41,7 +41,11 @@ fn set(session: &mut HostSession, sheet: SheetId, member: &str, value: V) -> V {
         revision,
         change,
     }));
-    assert!(receipt.accepted() || format!("{:?}", receipt.error).contains("no changes"), "{member}: {:?}", receipt.error);
+    assert!(
+        receipt.accepted() || format!("{:?}", receipt.error).contains("no changes"),
+        "{member}: {:?}",
+        receipt.error
+    );
     read(session.host(), sheet, member).expect(member)
 }
 
@@ -50,7 +54,6 @@ fn get(session: &HostSession, sheet: SheetId, member: &str) -> V {
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_8__defaults_of_an_untouched_sheet() {
     let (s, sheet) = open();
@@ -92,31 +95,50 @@ fn dc_oxh8w_8__defaults_of_an_untouched_sheet() {
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_8__orientation_zoom_and_fit_to_pages() {
     let (mut s, sheet) = open();
     assert_eq!(set(&mut s, sheet, "Orientation", V::Int(2)), V::Int(2));
     assert_eq!(set(&mut s, sheet, "Orientation", V::Int(1)), V::Int(1));
-    assert_eq!(write(s.host(), sheet, "Orientation", &V::Int(3)), Err(PrintError::Refused));
-    assert_eq!(write(s.host(), sheet, "Orientation", &V::Text("x".into())), Err(PrintError::Mismatch));
+    assert_eq!(
+        write(s.host(), sheet, "Orientation", &V::Int(3)),
+        Err(PrintError::Refused)
+    );
+    assert_eq!(
+        write(s.host(), sheet, "Orientation", &V::Text("x".into())),
+        Err(PrintError::Mismatch)
+    );
     assert_eq!(set(&mut s, sheet, "Zoom", V::Int(80)), V::Int(80));
-    assert_eq!(write(s.host(), sheet, "Zoom", &V::Int(9)), Err(PrintError::Refused));
-    assert_eq!(write(s.host(), sheet, "Zoom", &V::Int(401)), Err(PrintError::Refused));
-    assert_eq!(write(s.host(), sheet, "Zoom", &V::Bool(true)), Err(PrintError::Refused));
+    assert_eq!(
+        write(s.host(), sheet, "Zoom", &V::Int(9)),
+        Err(PrintError::Refused)
+    );
+    assert_eq!(
+        write(s.host(), sheet, "Zoom", &V::Int(401)),
+        Err(PrintError::Refused)
+    );
+    assert_eq!(
+        write(s.host(), sheet, "Zoom", &V::Bool(true)),
+        Err(PrintError::Refused)
+    );
     // Zoom = False: fit-to-pages is in force, then FitToPages* are read as set.
     assert_eq!(set(&mut s, sheet, "Zoom", V::Bool(false)), V::Bool(false));
     assert_eq!(set(&mut s, sheet, "FitToPagesWide", V::Int(2)), V::Int(2));
-    assert_eq!(set(&mut s, sheet, "FitToPagesTall", V::Bool(false)), V::Bool(false));
+    assert_eq!(
+        set(&mut s, sheet, "FitToPagesTall", V::Bool(false)),
+        V::Bool(false)
+    );
     assert_eq!(get(&s, sheet, "FitToPagesWide"), V::Int(2));
     // A number brings the scale back and leaves the fit counts alone.
     assert_eq!(set(&mut s, sheet, "Zoom", V::Int(125)), V::Int(125));
     assert_eq!(get(&s, sheet, "FitToPagesWide"), V::Int(2));
-    assert_eq!(write(s.host(), sheet, "FitToPagesWide", &V::Int(-1)), Err(PrintError::Refused));
+    assert_eq!(
+        write(s.host(), sheet, "FitToPagesWide", &V::Int(-1)),
+        Err(PrintError::Refused)
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_8__margins_are_points() {
     let (mut s, sheet) = open();
@@ -128,16 +150,25 @@ fn dc_oxh8w_8__margins_are_points() {
         ("HeaderMargin", 21.6),
         ("FooterMargin", 0.0),
     ] {
-        assert_eq!(set(&mut s, sheet, member, V::Real(points)), V::Real(points), "{member}");
+        assert_eq!(
+            set(&mut s, sheet, member, V::Real(points)),
+            V::Real(points),
+            "{member}"
+        );
     }
     // Another margin was not disturbed by the six writes.
     assert_eq!(get(&s, sheet, "LeftMargin"), V::Real(36.0));
-    assert_eq!(write(s.host(), sheet, "LeftMargin", &V::Real(-1.0)), Err(PrintError::Refused));
-    assert_eq!(write(s.host(), sheet, "LeftMargin", &V::Bool(true)), Err(PrintError::Mismatch));
+    assert_eq!(
+        write(s.host(), sheet, "LeftMargin", &V::Real(-1.0)),
+        Err(PrintError::Refused)
+    );
+    assert_eq!(
+        write(s.host(), sheet, "LeftMargin", &V::Bool(true)),
+        Err(PrintError::Mismatch)
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_8__print_options_and_flags() {
     let (mut s, sheet) = open();
@@ -151,76 +182,173 @@ fn dc_oxh8w_8__print_options_and_flags() {
         "DifferentFirstPageHeaderFooter",
         "OddAndEvenPagesHeaderFooter",
     ] {
-        assert_eq!(set(&mut s, sheet, member, V::Bool(true)), V::Bool(true), "{member}");
+        assert_eq!(
+            set(&mut s, sheet, member, V::Bool(true)),
+            V::Bool(true),
+            "{member}"
+        );
     }
     for member in ["AlignMarginsHeaderFooter", "ScaleWithDocHeaderFooter"] {
-        assert_eq!(set(&mut s, sheet, member, V::Bool(false)), V::Bool(false), "{member}");
+        assert_eq!(
+            set(&mut s, sheet, member, V::Bool(false)),
+            V::Bool(false),
+            "{member}"
+        );
     }
-    assert_eq!(write(s.host(), sheet, "Draft", &V::Int(1)), Err(PrintError::Mismatch));
+    assert_eq!(
+        write(s.host(), sheet, "Draft", &V::Int(1)),
+        Err(PrintError::Mismatch)
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_8__order_paper_first_page_comments_errors() {
     let (mut s, sheet) = open();
     assert_eq!(set(&mut s, sheet, "Order", V::Int(2)), V::Int(2));
-    assert_eq!(write(s.host(), sheet, "Order", &V::Int(3)), Err(PrintError::Refused));
+    assert_eq!(
+        write(s.host(), sheet, "Order", &V::Int(3)),
+        Err(PrintError::Refused)
+    );
     assert_eq!(set(&mut s, sheet, "PaperSize", V::Int(9)), V::Int(9));
-    assert_eq!(write(s.host(), sheet, "PaperSize", &V::Int(0)), Err(PrintError::Refused));
+    assert_eq!(
+        write(s.host(), sheet, "PaperSize", &V::Int(0)),
+        Err(PrintError::Refused)
+    );
     assert_eq!(set(&mut s, sheet, "FirstPageNumber", V::Int(5)), V::Int(5));
-    assert_eq!(set(&mut s, sheet, "FirstPageNumber", V::Int(-4105)), V::Int(-4105));
+    assert_eq!(
+        set(&mut s, sheet, "FirstPageNumber", V::Int(-4105)),
+        V::Int(-4105)
+    );
     assert_eq!(set(&mut s, sheet, "PrintComments", V::Int(1)), V::Int(1));
     assert_eq!(set(&mut s, sheet, "PrintComments", V::Int(16)), V::Int(16));
-    assert_eq!(set(&mut s, sheet, "PrintComments", V::Int(-4142)), V::Int(-4142));
-    assert_eq!(write(s.host(), sheet, "PrintComments", &V::Int(2)), Err(PrintError::Refused));
+    assert_eq!(
+        set(&mut s, sheet, "PrintComments", V::Int(-4142)),
+        V::Int(-4142)
+    );
+    assert_eq!(
+        write(s.host(), sheet, "PrintComments", &V::Int(2)),
+        Err(PrintError::Refused)
+    );
     for code in 0..=3 {
-        assert_eq!(set(&mut s, sheet, "PrintErrors", V::Int(code)), V::Int(code));
+        assert_eq!(
+            set(&mut s, sheet, "PrintErrors", V::Int(code)),
+            V::Int(code)
+        );
     }
-    assert_eq!(write(s.host(), sheet, "PrintErrors", &V::Int(4)), Err(PrintError::Refused));
+    assert_eq!(
+        write(s.host(), sheet, "PrintErrors", &V::Int(4)),
+        Err(PrintError::Refused)
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_8__headers_and_footers_keep_their_neighbour_sections() {
     let (mut s, sheet) = open();
-    assert_eq!(set(&mut s, sheet, "CenterHeader", V::Text("Report &P".into())), V::Text("Report &P".into()));
-    assert_eq!(set(&mut s, sheet, "LeftHeader", V::Text("&D".into())), V::Text("&D".into()));
-    assert_eq!(set(&mut s, sheet, "RightHeader", V::Text("Bob".into())), V::Text("Bob".into()));
+    assert_eq!(
+        set(&mut s, sheet, "CenterHeader", V::Text("Report &P".into())),
+        V::Text("Report &P".into())
+    );
+    assert_eq!(
+        set(&mut s, sheet, "LeftHeader", V::Text("&D".into())),
+        V::Text("&D".into())
+    );
+    assert_eq!(
+        set(&mut s, sheet, "RightHeader", V::Text("Bob".into())),
+        V::Text("Bob".into())
+    );
     assert_eq!(get(&s, sheet, "CenterHeader"), V::Text("Report &P".into()));
     let stored = s.host().model().definitions().page_setup(sheet);
     let header = stored.headers.get("oddHeader").unwrap();
-    assert_eq!(String::from_utf16_lossy(header.utf16_code_units()), "&L&D&CReport &P&RBob");
+    assert_eq!(
+        String::from_utf16_lossy(header.utf16_code_units()),
+        "&L&D&CReport &P&RBob"
+    );
     // Footer is its own string; clearing the last section removes the attribute.
-    assert_eq!(set(&mut s, sheet, "RightFooter", V::Text("x".into())), V::Text("x".into()));
-    assert_eq!(set(&mut s, sheet, "RightFooter", V::Text(String::new())), V::Text(String::new()));
-    assert!(s.host().model().definitions().page_setup(sheet).headers.get("oddFooter").is_none());
-    assert_eq!(write(s.host(), sheet, "LeftHeader", &V::Int(1)), Err(PrintError::Mismatch));
+    assert_eq!(
+        set(&mut s, sheet, "RightFooter", V::Text("x".into())),
+        V::Text("x".into())
+    );
+    assert_eq!(
+        set(&mut s, sheet, "RightFooter", V::Text(String::new())),
+        V::Text(String::new())
+    );
+    assert!(
+        s.host()
+            .model()
+            .definitions()
+            .page_setup(sheet)
+            .headers
+            .get("oddFooter")
+            .is_none()
+    );
+    assert_eq!(
+        write(s.host(), sheet, "LeftHeader", &V::Int(1)),
+        Err(PrintError::Mismatch)
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_8__print_area_and_titles() {
     let (mut s, sheet) = open();
-    assert_eq!(set(&mut s, sheet, "PrintArea", V::Text("A1:C10".into())), V::Text("$A$1:$C$10".into()));
-    assert_eq!(set(&mut s, sheet, "PrintArea", V::Text("$A$1:$B$2,$D$1:$E$2".into())), V::Text("$A$1:$B$2,$D$1:$E$2".into()));
-    assert_eq!(set(&mut s, sheet, "PrintArea", V::Text("C3".into())), V::Text("$C$3".into()));
-    assert_eq!(set(&mut s, sheet, "PrintArea", V::Bool(false)), V::Text(String::new()));
-    assert_eq!(write(s.host(), sheet, "PrintArea", &V::Text("nonsense!!".into())), Err(PrintError::Refused));
+    assert_eq!(
+        set(&mut s, sheet, "PrintArea", V::Text("A1:C10".into())),
+        V::Text("$A$1:$C$10".into())
+    );
+    assert_eq!(
+        set(
+            &mut s,
+            sheet,
+            "PrintArea",
+            V::Text("$A$1:$B$2,$D$1:$E$2".into())
+        ),
+        V::Text("$A$1:$B$2,$D$1:$E$2".into())
+    );
+    assert_eq!(
+        set(&mut s, sheet, "PrintArea", V::Text("C3".into())),
+        V::Text("$C$3".into())
+    );
+    assert_eq!(
+        set(&mut s, sheet, "PrintArea", V::Bool(false)),
+        V::Text(String::new())
+    );
+    assert_eq!(
+        write(s.host(), sheet, "PrintArea", &V::Text("nonsense!!".into())),
+        Err(PrintError::Refused)
+    );
     // Titles: rows and columns share one name and keep each other.
-    assert_eq!(set(&mut s, sheet, "PrintTitleRows", V::Text("$1:$2".into())), V::Text("$1:$2".into()));
-    assert_eq!(set(&mut s, sheet, "PrintTitleColumns", V::Text("$A:$B".into())), V::Text("$A:$B".into()));
+    assert_eq!(
+        set(&mut s, sheet, "PrintTitleRows", V::Text("$1:$2".into())),
+        V::Text("$1:$2".into())
+    );
+    assert_eq!(
+        set(&mut s, sheet, "PrintTitleColumns", V::Text("$A:$B".into())),
+        V::Text("$A:$B".into())
+    );
     assert_eq!(get(&s, sheet, "PrintTitleRows"), V::Text("$1:$2".into()));
-    assert_eq!(set(&mut s, sheet, "PrintTitleRows", V::Text(String::new())), V::Text(String::new()));
+    assert_eq!(
+        set(&mut s, sheet, "PrintTitleRows", V::Text(String::new())),
+        V::Text(String::new())
+    );
     assert_eq!(get(&s, sheet, "PrintTitleColumns"), V::Text("$A:$B".into()));
-    assert_eq!(write(s.host(), sheet, "PrintTitleRows", &V::Text("A1:B2".into())), Err(PrintError::Refused));
-    assert_eq!(write(s.host(), sheet, "PrintTitleColumns", &V::Text("$1:$2".into())), Err(PrintError::Refused));
+    assert_eq!(
+        write(s.host(), sheet, "PrintTitleRows", &V::Text("A1:B2".into())),
+        Err(PrintError::Refused)
+    );
+    assert_eq!(
+        write(
+            s.host(),
+            sheet,
+            "PrintTitleColumns",
+            &V::Text("$1:$2".into())
+        ),
+        Err(PrintError::Refused)
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_8__settings_survive_save_and_reopen() {
     let (mut s, sheet) = open();
@@ -230,7 +358,8 @@ fn dc_oxh8w_8__settings_survive_save_and_reopen() {
     set(&mut s, sheet, "PrintArea", V::Text("A1:B5".into()));
     set(&mut s, sheet, "PrintTitleRows", V::Text("$1:$1".into()));
     let mut bytes = Vec::new();
-    s.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    s.save(&calc_host::SavePolicy::default(), &mut bytes)
+        .unwrap();
     let source: Arc<dyn calc_host::PackageRead> = Arc::new(MemorySource::new(bytes));
     let again = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
     let sheet = again.host().sheets()[0].id();
@@ -238,11 +367,13 @@ fn dc_oxh8w_8__settings_survive_save_and_reopen() {
     assert_eq!(get(&again, sheet, "LeftMargin"), V::Real(36.0));
     assert_eq!(get(&again, sheet, "CenterHeader"), V::Text("Title".into()));
     assert_eq!(get(&again, sheet, "PrintArea"), V::Text("$A$1:$B$5".into()));
-    assert_eq!(get(&again, sheet, "PrintTitleRows"), V::Text("$1:$1".into()));
+    assert_eq!(
+        get(&again, sheet, "PrintTitleRows"),
+        V::Text("$1:$1".into())
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_8__manual_breaks_follow_the_stored_breaks() {
     use calc_host::print_members::{manual_breaks, with_break, without_break};
@@ -250,11 +381,38 @@ fn dc_oxh8w_8__manual_breaks_follow_the_stored_breaks() {
     let setup = s.host().model().definitions().page_setup(sheet);
     let rows = with_break(&setup, true, 21).unwrap();
     let columns = with_break(&setup, false, 5).unwrap();
-    apply(&mut s, sheet, PageSetupChange { row_breaks: Some(rows), column_breaks: Some(columns), ..Default::default() });
+    apply(
+        &mut s,
+        sheet,
+        PageSetupChange {
+            row_breaks: Some(rows),
+            column_breaks: Some(columns),
+            ..Default::default()
+        },
+    );
     let setup = s.host().model().definitions().page_setup(sheet);
-    assert_eq!(manual_breaks(&setup, true).iter().map(|b| b.id).collect::<Vec<_>>(), [20]);
-    assert_eq!(manual_breaks(&setup, false).iter().map(|b| b.id).collect::<Vec<_>>(), [4]);
-    apply(&mut s, sheet, PageSetupChange { row_breaks: Some(without_break(&setup, true, 21)), ..Default::default() });
+    assert_eq!(
+        manual_breaks(&setup, true)
+            .iter()
+            .map(|b| b.id)
+            .collect::<Vec<_>>(),
+        [20]
+    );
+    assert_eq!(
+        manual_breaks(&setup, false)
+            .iter()
+            .map(|b| b.id)
+            .collect::<Vec<_>>(),
+        [4]
+    );
+    apply(
+        &mut s,
+        sheet,
+        PageSetupChange {
+            row_breaks: Some(without_break(&setup, true, 21)),
+            ..Default::default()
+        },
+    );
     let setup = s.host().model().definitions().page_setup(sheet);
     assert!(manual_breaks(&setup, true).is_empty());
     assert_eq!(manual_breaks(&setup, false).len(), 1);
@@ -270,7 +428,13 @@ fn dc_oxh8w_11_page_count_follows_the_setup() {
     let (mut s, sheet) = open();
     assert_eq!(page_count(s.host(), sheet), Ok(0));
     let key = calc_host::value::CellKey::new(sheet, 120, 10).unwrap();
-    assert!(s.dispatch(SkinIntent::EnterCell { at: key, text: "1".into() }).accepted());
+    assert!(
+        s.dispatch(SkinIntent::EnterCell {
+            at: key,
+            text: "1".into()
+        })
+        .accepted()
+    );
     assert_eq!(page_count(s.host(), sheet), Ok(6));
     let plan = print_plan(s.host(), sheet, &print_geometry(s.host(), sheet), (0, 0)).unwrap();
     let breaks = plan.breaks();

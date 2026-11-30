@@ -135,9 +135,16 @@ impl TrialGraph {
             if !cells.insert(at) {
                 continue;
             }
-            if self.host.model.definitions().array_containing(at).is_some_and(|array| {
-                array.kind() == calc_doc_model::ArrayKind::Legacy && array.area().cell_count() > 1
-            }) {
+            if self
+                .host
+                .model
+                .definitions()
+                .array_containing(at)
+                .is_some_and(|array| {
+                    array.kind() == calc_doc_model::ArrayKind::Legacy
+                        && array.area().cell_count() > 1
+                })
+            {
                 return Err(unavailable("a scoped formula in a multi-cell legacy array"));
             }
             visit()?;
@@ -225,7 +232,9 @@ impl CalculationTrial {
     /// Whether this trial installed or attempted a multi-cell output.
     pub fn has_spill_effect(&self) -> bool {
         self.spills().any(|area| area.cell_count() > 1)
-            || self.anchors().any(|at| self.host.engine.blocked_spill_area(at).is_some())
+            || self
+                .anchors()
+                .any(|at| self.host.engine.blocked_spill_area(at).is_some())
     }
 }
 
