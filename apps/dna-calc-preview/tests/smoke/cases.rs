@@ -8129,10 +8129,45 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("one Enter commits the named argument", "__dnaProbe().stamp.model === 3"),
         ],
     },
+    Case {
+        name: "Classic F3 Paste List writes the name and its reference as two text cells",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}mn"),
+            Action::Wait(Check::Rendered("[data-dialog='name-manager'][data-dialog-ready='true']", true)),
+            Action::Into("name-manager-name", "RevenueBase"),
+            Action::Into("name-manager-formula", "=Sheet1!$B$2"),
+            Action::Keys("name-manager-formula", "\u{e007}"),
+            Action::Wait(Check::TextContains("name-manager-list", "RevenueBase")),
+            Action::Keys("name-manager-name", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='name-manager']")),
+            Action::Click("[data-cell=F2]"),
+            Action::Keys("grid", "\u{e033}"),
+            Action::Wait(Check::Rendered("[data-dialog='paste-name'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("opening Paste Name leaves the workbook unchanged", "__dnaProbe().stamp.model === 1")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::TextContains("dialog-message", "Use Paste List")),
+            Action::Wait(Check::Js("OK leaves the worksheet unchanged in Ready", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-field='paste-name.list']"),
+            Action::Wait(Check::Text("[data-cell=F2]", "RevenueBase")),
+            Action::Wait(Check::Text("[data-cell=G2]", "=Sheet1!$B$2")),
+            Action::Wait(Check::Attr("[data-cell=G2]", "data-provenance", "literal")),
+            Action::Wait(Check::Js("Paste List is one edit", "__dnaProbe().stamp.model === 2")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "F2"),
+            Check::Text("[data-cell=F2]", ""),
+            Check::Text("[data-cell=G2]", ""),
+            Check::Js("one Undo clears the list", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 29;
+const DIALOG_CASES: usize = 30;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -9942,6 +9977,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-paste-name",
         start: DIALOGS + 28,
+        end: DIALOGS + 29,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-paste-name-list",
+        start: DIALOGS + 29,
         end: PREVIEW_CASES.len(),
         core: 1,
         setup: &[],

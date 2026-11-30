@@ -878,3 +878,63 @@ fn paste_name_inserts_the_chosen_name_without_committing_the_draft() {
     assert_eq!(page.shown(at), "3");
     assert_eq!(session.stamp().unwrap().model.0, model.0 + 1);
 }
+
+/// Native-only: drives Paste List through the workbook and one undo record.
+#[test]
+fn paste_name_list_authors_names_and_refers_to_text_in_one_edit() {
+    use calc_skin::{Batch, Change, ModelChange, NameChange, NameScope};
+
+    let page = Page::open();
+    let session = page.session;
+    let start = session.stamp().unwrap();
+    session.submit(Batch {
+        id: String::new(),
+        workbook: Some(start.workbook),
+        base: Some(start.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: Some("Define Names".into()),
+        changes: [("TaxRate", "=5"), ("RevenueBase", "=Sheet1!$B$2")].into_iter()
+            .map(|(name, formula)| Change::Model(ModelChange::Name {
+                scope: NameScope::Workbook,
+                change: NameChange::Define { name: name.into(), formula: formula.into() },
+            })).collect(),
+    });
+    page.settle();
+    let base = session.stamp().unwrap().model;
+    assert_eq!(base.0, start.model.0 + 1);
+    let at = page.at(2, 6);
+    session.select_cell(at);
+    page.settle();
+    assert!(page.press("F3", Focus::Stage));
+    assert_eq!(dialog::open(session), Some("paste-name"));
+    dialog::poll(session);
+    assert!(dialog::is_ready(session));
+    assert_eq!(session.stamp().unwrap().model, base);
+    assert!(dialog::accept(session).is_err(), "OK requires an explicit Paste List action in Ready");
+    page.settle();
+    assert_eq!(dialog::open(session), Some("paste-name"));
+    assert_eq!(session.stamp().unwrap().model, base);
+    dialog::press(session, "paste-name.list");
+    page.settle();
+    assert_eq!(dialog::open(session), None);
+    assert_eq!(session.stamp().unwrap().model.0, base.0 + 1);
+    assert_eq!(session.active(), Some(at));
+    let entries = [
+        (page.at(2, 6), "RevenueBase"), (page.at(2, 7), "=Sheet1!$B$2"),
+        (page.at(3, 6), "TaxRate"), (page.at(3, 7), "=5"),
+    ];
+    page.host.with_session(calc_skin::SelectionCause::History, |book| {
+        for (at, expected) in entries {
+            let Some(calc_host::CellInput::Text(text)) = book.host().model().cell(at.cell().unwrap()) else {
+                panic!("Paste List entry is literal text: {at:?}");
+            };
+            assert_eq!(text.text().to_string_lossy(), expected);
+        }
+    });
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model.0, base.0 + 2);
+    for (at, _) in entries {
+        assert!(page.shown(at).is_empty());
+    }
+}
