@@ -14026,6 +14026,76 @@ fn dc_971p_64__sort_keeps_manually_hidden_rows_in_place() {
     check(&reopened, reopened.sheets()[0].id(), sorted);
 }
 
+/// Excel Data Sort under an active table filter sorts the visible rows among themselves and
+/// leaves the filtered-out rows where they are (Microsoft Support: Sort data in a range or
+/// table in Excel; the same rule as for a worksheet AutoFilter).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_under_an_active_table_filter_keeps_filtered_rows_in_place() {
+    use calc_host::{SortKey, TableChange as T, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (row, key) in [(1, "Header"), (2, "5"), (3, "3"), (4, "9"), (5, "1")] {
+        assert!(enter(&mut book, at(s, &format!("A{row}")), key).accepted());
+        assert!(enter(&mut book, at(s, &format!("B{row}")), &format!("L{row}")).accepted());
+    }
+    let created = table_action(
+        &mut book,
+        T::Create {
+            area: GridArea::new(at(s, "A1"), at(s, "B5")).unwrap(),
+            name: "Rows".into(),
+        },
+    );
+    assert!(created.accepted(), "{created:?}");
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    let revision = book.host().revision().get();
+    let filtered = book.dispatch(SkinIntent::Command(W::TableFilter {
+        sheet: s,
+        revision,
+        part,
+        change: calc_host::FilterChange::Column {
+            column: 1,
+            criteria: Some(calc_doc_model::FilterCriteria::Values {
+                values: vec!["3".into(), "9".into(), "1".into()],
+                blank: false,
+            }),
+        },
+    }));
+    assert!(filtered.accepted(), "{filtered:?}");
+    let hidden = |b: &HostSession| {
+        let table = &b.host().model().definitions().tables()[0];
+        table.filter.as_ref().unwrap().filtered_rows.iter().copied().collect::<Vec<_>>()
+    };
+    assert_eq!(hidden(&book), vec![2]);
+    let rows = |b: &HostSession| {
+        (2..=5)
+            .map(|r| {
+                (
+                    b.host().model().cell(at(s, &format!("A{r}"))).cloned(),
+                    b.host().model().cell(at(s, &format!("B{r}"))).cloned(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = rows(&book);
+    let revision = book.host().revision().get();
+    let sorted = book.dispatch(SkinIntent::Command(W::SortRows {
+        area: GridArea::new(at(s, "A1"), at(s, "B5")).unwrap(),
+        keys: vec![SortKey { column: 1, descending: false }],
+        header: true,
+        revision,
+    }));
+    assert!(sorted.accepted(), "{sorted:?}");
+    let keys: Vec<_> = rows(&book).into_iter().map(|(k, _)| k).collect();
+    assert_eq!(keys, [5., 1., 3., 9.].map(|v| Some(number(v))).to_vec());
+    // Each label travelled with its key.
+    let labels: Vec<_> = rows(&book).into_iter().map(|(_, l)| l).collect();
+    assert_eq!(labels, [before[0].1.clone(), before[3].1.clone(), before[1].1.clone(), before[2].1.clone()]);
+    assert_eq!(hidden(&book), vec![2]);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(rows(&book), before);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {

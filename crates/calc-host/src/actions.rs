@@ -2175,12 +2175,10 @@ pub fn prepare_sort_rows(
         if table.opaque
             || table.axis_opaque
             || table.column_formulas.iter().any(Option::is_some)
-            || table.filter.as_ref().is_some_and(|f| {
-                f.unsupported || !f.columns.is_empty() || !f.filtered_rows.is_empty()
-            })
+            || table.filter.as_ref().is_some_and(|f| f.unsupported)
         {
             return Err(unavailable(
-                "filtered tables or unread/calculated table metadata",
+                "tables with unread filter settings or unread/calculated table metadata",
             ));
         }
     }
@@ -2225,6 +2223,20 @@ pub fn prepare_sort_rows(
                 .collect()
         })
         .unwrap_or_default();
+    // A table's active filter leaves its filtered-out rows in place in the same way.
+    for table in host.model().definitions().tables() {
+        if table.area.sheet() == area.sheet() && table.area.intersection(data).is_some() {
+            if let Some(filter) = &table.filter {
+                fixed_rows.extend(
+                    filter
+                        .filtered_rows
+                        .iter()
+                        .copied()
+                        .filter(|r| (first..=area.last().row()).contains(r)),
+                );
+            }
+        }
+    }
     if let Some(geometry) = host.sheet_geometry(area.sheet()) {
         fixed_rows.extend(
             geometry
