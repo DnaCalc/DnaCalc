@@ -1,0 +1,158 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "cross-sheet",
+ "shape": [
+  "cross-sheet",
+  "3d"
+ ],
+ "description": "Chains through five sheets in both directions and 3-D references; a sheet is renamed, one is added inside the 3-D range, sheets are moved and deleted.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Alpha",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A3": 4,
+     "B1": "=Omega!A1*2",
+     "C1": "=SUM(Beta:Delta!A1)",
+     "E1": "=SUM(Gamma!D1:D20)",
+     "F1": "=Beta!B1+Delta!A1"
+    }
+   },
+   {
+    "name": "Beta",
+    "cells": {
+     "A1": "=Alpha!A1+1",
+     "A2": 10,
+     "A3": 11,
+     "B1": "=Alpha!B1+Omega!A1"
+    }
+   },
+   {
+    "name": "Gamma",
+    "cells": {
+     "A1": "=Beta!A1*2",
+     "A2": 20,
+     "A3": 21
+    },
+    "fill": [
+     [
+      "D1:D20",
+      "=Alpha!$A$1*ROW()"
+     ]
+    ]
+   },
+   {
+    "name": "Delta",
+    "cells": {
+     "A1": "=Gamma!A1-Alpha!A1",
+     "A2": 30,
+     "A3": 31
+    }
+   },
+   {
+    "name": "Omega",
+    "cells": {
+     "A1": "=Delta!A1+Beta!A1",
+     "A2": 40,
+     "A3": 41,
+     "C1": "=AVERAGE(Alpha:Omega!A1:A3)",
+     "C2": "=COUNT(Alpha:Omega!A:A)",
+     "C3": "=Alpha!E1+Alpha!C1",
+     "C4": "=MAX(Beta:Delta!A2:A3)"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Alpha!A1",
+   5
+  ],
+  [
+   "set",
+   "Gamma!A2",
+   99
+  ],
+  [
+   "rename-sheet",
+   "Gamma",
+   "Mid"
+  ],
+  [
+   "set",
+   "Alpha!A1",
+   6
+  ],
+  [
+   "add-sheet",
+   "X",
+   3
+  ],
+  [
+   "set",
+   "X!A1",
+   100
+  ],
+  [
+   "set",
+   "X!A2",
+   200
+  ],
+  [
+   "move-sheet",
+   "X",
+   1
+  ],
+  [
+   "set",
+   "X!A1",
+   150
+  ],
+  [
+   "move-sheet",
+   "X",
+   3
+  ],
+  [
+   "formula",
+   "Beta!A1",
+   "=Alpha!A1+Alpha!A2"
+  ],
+  [
+   "set",
+   "Alpha!A2",
+   7
+  ],
+  [
+   "delete-sheet",
+   "X"
+  ],
+  [
+   "set",
+   "Alpha!A1",
+   8
+  ],
+  [
+   "move-sheet",
+   "Omega",
+   1
+  ],
+  [
+   "set",
+   "Delta!A2",
+   300
+  ],
+  [
+   "delete-sheet",
+   "Beta"
+  ],
+  [
+   "set",
+   "Alpha!A1",
+   9
+  ]
+ ]
+}

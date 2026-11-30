@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "probe-basic",
+  "shape": ["chain", "spill", "name", "table"],
+  "description": "Pipeline probe: a short chain, a spill feeding a spill, a name, a table, an error constant; one step of most kinds.",
+  "workbook": {
+    "sheets": [
+      {"name": "In",
+       "cells": {"A1": 1.5, "A2": 2, "A3": 3.25, "A4": "text", "A5": true, "A6": {"e": "#N/A"}, "A7": {"bits": "3fb999999999999a"},
+                 "B1": "=A1*2", "C1": "=SUM(A1:A3)", "D1": "=SEQUENCE(3,2,A2)", "G1": "=D1#*Rate", "J1": "=SUM(G1#)",
+                 "K1": "=SUM(Sales[Amount])", "K2": "=COUNTA(A:A)", "K3": "=IFERROR(A6,\"na\")", "K4": "=A7*10"},
+       "fill": [["B2:B7", "=B1+A2"]]},
+      {"name": "T",
+       "cells": {"A1": "Item", "B1": "Amount", "A2": "x", "B2": 10, "A3": "y", "B3": 20.5, "A4": "z", "B4": 30},
+       "tables": [{"name": "Sales", "ref": "A1:B4"}]},
+      {"name": "Out", "cells": {"A1": "=In!C1+T!B2", "A2": "=In!J1", "A3": "=Rate*2"}}
+    ],
+    "names": [{"name": "Rate", "refers_to": "=In!$A$1"}]
+  },
+  "steps": [
+    ["set", "In!A1", 2.5],
+    ["set", "In!A2", 4],
+    ["formula", "In!C1", "=SUM(A1:A3)*2"],
+    ["set", "In!A3", "abc"],
+    ["set", "In!A3", null],
+    ["set", "In!A3", {"e": "#DIV/0!"}],
+    ["set", "In!A3", 7],
+    ["insert-rows", "In", 2, 2],
+    ["delete-rows", "In", 2, 1],
+    ["insert-cols", "In", 1, 1],
+    ["rename-sheet", "T", "Tab"],
+    ["name", "Rate", "=In!$B$3"],
+    ["set", "Tab!B2", 11],
+    ["calc-mode", "manual"],
+    ["set", "In!B1", 100],
+    ["calculate"],
+    ["calc-mode", "automatic"],
+    ["add-sheet", "New", 1],
+    ["formula", "New!A1", "=Out!A1+1"],
+    ["delete-sheet", "New"],
+    ["type", "In!B1", "1e3"]
+  ]
+}

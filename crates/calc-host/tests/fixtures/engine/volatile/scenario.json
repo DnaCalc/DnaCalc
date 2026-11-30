@@ -1,0 +1,160 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "volatile",
+ "shape": [
+  "volatile"
+ ],
+ "description": "RAND, NOW, RANDBETWEEN, RANDARRAY and their dependents on change-only sheets, OFFSET, INDIRECT, CELL and INFO with fixed values on a compared sheet; edits and the Calculate kinds show what is recalculated.",
+ "change_only_sheets": [
+  "Rand",
+  "Rand2"
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "name": "In",
+    "cells": {
+     "A1": 1,
+     "B1": "=A1+1",
+     "A2": "=OFFSET(A1,0,0)*3",
+     "A3": "=INDIRECT(\"A1\")+5",
+     "A4": "=CELL(\"row\",A1)",
+     "A5": "=INFO(\"recalc\")",
+     "A6": "=CELL(\"address\",B1)",
+     "A7": "=ROWS(INDIRECT(\"A1:A\"&A1+2))",
+     "A8": "=CELL(\"contents\",A1)",
+     "A9": "=CELL(\"type\",A1)",
+     "A10": "=CELL(\"col\",B1)",
+     "A11": "=SHEETS()",
+     "A12": "=SHEET()",
+     "A13": "=CELL(\"row\")",
+     "A14": "=ISFORMULA(B1)",
+     "A15": "=FORMULATEXT(B1)",
+     "A16": "=SUM(OFFSET(B1,0,0,1,1),A1)",
+     "A17": "=AREAS(A1:B2)",
+     "A18": "=COLUMN()+ROW()"
+    }
+   },
+   {
+    "name": "Rand",
+    "cells": {
+     "A1": "=RAND()",
+     "A2": "=NOW()",
+     "A3": "=RANDBETWEEN(1,1000000000)",
+     "A4": "=A1*2",
+     "A5": "=RANDARRAY(2,2)",
+     "A8": "=TODAY()",
+     "B1": "=In!A1+RAND()",
+     "C1": "=In!A1*2",
+     "C2": "=A4+1",
+     "C3": "=SUM(A5#)",
+     "C4": "=In!B1+0*RAND()"
+    }
+   },
+   {
+    "name": "Rand2",
+    "cells": {
+     "A1": "=RAND()",
+     "A2": "=In!B1+RAND()",
+     "A3": "=A1+Rand!A1",
+     "A4": "=In!A1"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "In!A1",
+   2
+  ],
+  [
+   "set",
+   "In!C5",
+   1
+  ],
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "In!A1",
+   3
+  ],
+  [
+   "calculate-sheet",
+   "Rand2"
+  ],
+  [
+   "calculate-range",
+   "Rand!A1"
+  ],
+  [
+   "calculate-range",
+   "Rand!A4"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-sheet",
+   "In"
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ],
+  [
+   "add-sheet",
+   "Z",
+   null
+  ],
+  [
+   "rename-sheet",
+   "Z",
+   "ZZ"
+  ],
+  [
+   "insert-rows",
+   "In",
+   1,
+   1
+  ],
+  [
+   "set",
+   "ZZ!A1",
+   5
+  ],
+  [
+   "delete-sheet",
+   "ZZ"
+  ],
+  [
+   "formula",
+   "Rand!C1",
+   "=In!A2*3"
+  ],
+  [
+   "set",
+   "In!A2",
+   4
+  ],
+  [
+   "name",
+   "Vol",
+   "=RAND()"
+  ],
+  [
+   "formula",
+   "In!D1",
+   "=1+2"
+  ]
+ ]
+}

@@ -1,0 +1,388 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "functions-compat",
+ "shape": [
+  "functions",
+  "compatibility"
+ ],
+ "description": "Information and logical functions, the pre-2010 statistical names, database functions, byte and regular-expression text functions over inputs that change one at a time.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "F",
+    "cells": {
+     "A1": 1.5,
+     "A2": 1,
+     "A3": 2,
+     "A4": 0.3,
+     "A5": 20,
+     "A6": 7,
+     "A7": "Hello, World",
+     "A8": 3,
+     "K1": "Kind",
+     "L1": "Qty",
+     "M1": "Price",
+     "K14": "Kind",
+     "L14": "Qty",
+     "K15": "a",
+     "L15": ">2",
+     "D1": 7.948,
+     "E1": 10.756,
+     "K2": "b",
+     "L2": 5,
+     "M2": 4.18,
+     "D2": 9.038,
+     "E2": 8.978,
+     "K3": "c",
+     "L3": 5,
+     "M3": 45.76,
+     "D3": 9.5,
+     "E3": 13.792,
+     "K4": "a",
+     "L4": 1,
+     "M4": 41.25,
+     "D4": 0.787,
+     "E4": 16.284,
+     "K5": "b",
+     "L5": 3,
+     "M5": 16.56,
+     "D5": 2.361,
+     "E5": 5.725,
+     "K6": "c",
+     "L6": 6,
+     "M6": 8.98,
+     "D6": 1.989,
+     "E6": 19.932,
+     "K7": "a",
+     "L7": 6,
+     "M7": 11.47,
+     "D7": 3.449,
+     "E7": 12.086,
+     "K8": "b",
+     "L8": 3,
+     "M8": 32.72,
+     "D8": 2.202,
+     "E8": 4.14,
+     "K9": "c",
+     "L9": 5,
+     "M9": 3.94,
+     "D9": 3.831,
+     "E9": 19.832,
+     "K10": "a",
+     "L10": 5,
+     "M10": 12.34,
+     "D10": 7.293,
+     "E10": 13.262,
+     "K11": "b",
+     "L11": 6,
+     "M11": 14.0,
+     "D11": 5.809,
+     "E11": 7.667,
+     "K12": "c",
+     "L12": 6,
+     "M12": 28.2,
+     "D12": 3.942,
+     "E12": 15.114,
+     "K13": "a",
+     "L13": 6,
+     "M13": 1.85,
+     "H1": "=ISBLANK(B1)",
+     "H2": "=ISBLANK(A1)",
+     "H3": "=ISERR(1/A8)",
+     "H4": "=ISERR(A1/(A8-A8))",
+     "H5": "=ISNA(MATCH(A8,D1:D12,0))",
+     "H6": "=ISNONTEXT(A7)",
+     "H7": "=ISNONTEXT(A1)",
+     "H8": "=ISREF(A1)",
+     "H9": "=ISREF(A1+1)",
+     "H10": "=ISEVEN(A8)",
+     "H11": "=ISODD(A8)",
+     "H12": "=NOT(A1>A2)",
+     "H13": "=IF(TRUE(),A1,A2)",
+     "H14": "=IF(FALSE(),A1,A2)",
+     "H15": "=IFNA(NA(),A8)",
+     "H16": "=ERROR.TYPE(1/(A8-A8))",
+     "H17": "=ERROR.TYPE(NA())",
+     "H18": "=IFERROR(ERROR.TYPE(A1),-1)",
+     "H19": "=STDEV(D1:D12)",
+     "H20": "=STDEVP(D1:D12)",
+     "H21": "=VAR(D1:D12)",
+     "H22": "=VARP(D1:D12)",
+     "H23": "=VARPA(D1:D12)",
+     "H24": "=STDEVPA(D1:D12)",
+     "H25": "=AVERAGEA(D1:D12)",
+     "H26": "=MAXA(D1:D12)",
+     "H27": "=MINA(D1:D12)",
+     "H28": "=MODE(ROUND(D1:D12,0))",
+     "H29": "=SUM(MODE.MULT(ROUND(D1:D12,0)))",
+     "H30": "=PERCENTILE(D1:D12,A4)",
+     "H31": "=PERCENTRANK(D1:D12,A1+2)",
+     "H32": "=QUARTILE(D1:D12,1)",
+     "H33": "=RANK(D3,D1:D12)",
+     "H34": "=COVAR(D1:D12,E1:E12)",
+     "H35": "=FORECAST(A1,E1:E12,D1:D12)",
+     "H36": "=FTEST(D1:D12,E1:E12)",
+     "H37": "=TTEST(D1:D12,E1:E12,2,2)",
+     "H38": "=ZTEST(D1:D12,A2,A3)",
+     "H39": "=CHITEST(D1:D6,E1:E6)",
+     "H40": "=CONFIDENCE(0.05,A3,A5)",
+     "H41": "=CRITBINOM(A5,A4,0.5)",
+     "H42": "=EXPONDIST(A1,A3,TRUE)",
+     "H43": "=HYPGEOMDIST(3,A6,A5,50)",
+     "H44": "=LOGINV(A4,A2,A3)",
+     "H45": "=LOGNORMDIST(A1,A2,A3)",
+     "H46": "=NORMDIST(A1,A2,A3,TRUE)",
+     "H47": "=NORMINV(A4,A2,A3)",
+     "H48": "=NORMSDIST(A1)",
+     "H49": "=NORMSINV(A4)",
+     "H50": "=DSUM(K1:M13,\"Price\",K14:L15)",
+     "H51": "=DAVERAGE(K1:M13,\"Price\",K14:L15)",
+     "H52": "=DCOUNT(K1:M13,\"Qty\",K14:L15)",
+     "H53": "=DCOUNTA(K1:M13,\"Kind\",K14:L15)",
+     "H54": "=IFERROR(DGET(K1:M13,\"Price\",K14:L15),\"many\")",
+     "H55": "=DMAX(K1:M13,\"Price\",K14:L15)",
+     "H56": "=DMIN(K1:M13,\"Price\",K14:L15)",
+     "H57": "=DPRODUCT(K1:M13,\"Qty\",K14:L15)",
+     "H58": "=IFERROR(DSTDEV(K1:M13,\"Price\",K14:L15),0)",
+     "H59": "=IFERROR(DSTDEVP(K1:M13,\"Price\",K14:L15),0)",
+     "H60": "=IFERROR(DVAR(K1:M13,\"Price\",K14:L15),0)",
+     "H61": "=IFERROR(DVARP(K1:M13,\"Price\",K14:L15),0)",
+     "H62": "=FINDB(\"o\",A7)",
+     "H63": "=LEFTB(A7,A8)",
+     "H64": "=MIDB(A7,A8,4)",
+     "H65": "=REPLACEB(A7,2,A8,\"xy\")",
+     "H66": "=RIGHTB(A7,A8)",
+     "H67": "=SEARCHB(\"O\",A7)",
+     "H68": "=BAHTTEXT(A5+A1)",
+     "H69": "=ENCODEURL(A7)",
+     "H70": "=REGEXTEST(A7,\"o.+o\")",
+     "H71": "=IFNA(REGEXEXTRACT(A7,\"[A-Z]\\w+\"),\"none\")",
+     "H72": "=REGEXREPLACE(A7,\"[aeiou]\",\"_\")",
+     "H73": "=PERCENTOF(L2:L5,L2:L13)",
+     "H74": "=SUM(TRIMRANGE(L1:L40))",
+     "H75": "=HYPERLINK(\"https://example.invalid/\"&A8,A7)",
+     "H76": "=CEILING(A1,A4)",
+     "H77": "=FLOOR(A1,A4)",
+     "H78": "=BETADIST(A4,A1+1,A3)",
+     "H79": "=BETAINV(A4,A1+1,A3)",
+     "H80": "=BINOMDIST(A6,A5,A4,TRUE)",
+     "H81": "=CHIDIST(A1,A8)",
+     "H82": "=CHIINV(A4,A8)",
+     "H83": "=FDIST(A1,A8,A5)",
+     "H84": "=FINV(A4,A8,A5)",
+     "H85": "=GAMMADIST(A1,A3,A2+1,TRUE)",
+     "H86": "=GAMMAINV(A4,A3,A2+1)",
+     "H87": "=NEGBINOMDIST(A6,A5,A4)",
+     "H88": "=POISSON(A6,A3,TRUE)",
+     "H89": "=TDIST(A1,A8,2)",
+     "H90": "=TINV(A4,A8)",
+     "H91": "=WEIBULL(A1,A3,A2+1,TRUE)",
+     "H92": "=N(A7)+N(A1)",
+     "H93": "=TYPE(A7)+TYPE(A1)+TYPE(D1:D2)",
+     "H94": "=ISFORMULA(H1)",
+     "H95": "=ISLOGICAL(A1>1)",
+     "H96": "=ISTEXT(A7)",
+     "H97": "=ISNUMBER(A1)",
+     "H98": "=ISERROR(NA())"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "F!A1",
+   1.20893790395
+  ],
+  [
+   "set",
+   "F!A2",
+   0.00538122340844
+  ],
+  [
+   "set",
+   "F!A3",
+   4.35779284309
+  ],
+  [
+   "set",
+   "F!A4",
+   0.795280184398
+  ],
+  [
+   "set",
+   "F!A5",
+   53
+  ],
+  [
+   "set",
+   "F!A6",
+   5
+  ],
+  [
+   "set",
+   "F!A7",
+   "Hello, World"
+  ],
+  [
+   "set",
+   "F!A8",
+   5
+  ],
+  [
+   "set",
+   "F!D3",
+   3.604
+  ],
+  [
+   "set",
+   "F!E7",
+   15.293
+  ],
+  [
+   "set",
+   "F!L4",
+   2
+  ],
+  [
+   "set",
+   "F!M6",
+   4.22
+  ],
+  [
+   "set",
+   "F!L15",
+   ">5"
+  ],
+  [
+   "set",
+   "F!A1",
+   4.53297773806
+  ],
+  [
+   "set",
+   "F!A2",
+   -1.99464513297
+  ],
+  [
+   "set",
+   "F!A3",
+   2.50587671714
+  ],
+  [
+   "set",
+   "F!A4",
+   0.137053369256
+  ],
+  [
+   "set",
+   "F!A5",
+   34
+  ],
+  [
+   "set",
+   "F!A6",
+   4
+  ],
+  [
+   "set",
+   "F!A7",
+   "12abc"
+  ],
+  [
+   "set",
+   "F!A8",
+   9
+  ],
+  [
+   "set",
+   "F!D3",
+   7.183
+  ],
+  [
+   "set",
+   "F!E7",
+   8.934
+  ],
+  [
+   "set",
+   "F!L4",
+   2
+  ],
+  [
+   "set",
+   "F!M6",
+   43.67
+  ],
+  [
+   "set",
+   "F!L15",
+   ">2"
+  ],
+  [
+   "set",
+   "F!A1",
+   1.72979320667
+  ],
+  [
+   "set",
+   "F!A2",
+   0.986309260545
+  ],
+  [
+   "set",
+   "F!A3",
+   0.493741072152
+  ],
+  [
+   "set",
+   "F!A4",
+   0.760432373223
+  ],
+  [
+   "set",
+   "F!A5",
+   12
+  ],
+  [
+   "set",
+   "F!A6",
+   3
+  ],
+  [
+   "set",
+   "F!A7",
+   "ALL CAPS here"
+  ],
+  [
+   "set",
+   "F!A8",
+   9
+  ],
+  [
+   "set",
+   "F!D3",
+   2.72
+  ],
+  [
+   "set",
+   "F!E7",
+   2.676
+  ],
+  [
+   "set",
+   "F!L4",
+   2
+  ],
+  [
+   "set",
+   "F!M6",
+   48.36
+  ],
+  [
+   "set",
+   "F!L15",
+   ">5"
+  ]
+ ]
+}

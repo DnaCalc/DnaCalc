@@ -1,0 +1,198 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "dynamic-refs",
+ "shape": [
+  "index",
+  "offset",
+  "indirect",
+  "choose"
+ ],
+ "description": "INDEX, OFFSET, INDIRECT, CHOOSE and lookups whose target moves with an input; the selector changes, then the newly read cell, the sheet named in a text is renamed, rows and columns are inserted.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "R",
+    "cells": {
+     "A1": 10,
+     "A2": 20,
+     "A3": 30,
+     "A4": 40,
+     "A5": 50,
+     "A6": 60,
+     "A7": 70,
+     "A8": 80,
+     "A9": 90,
+     "A10": 100,
+     "B1": 1,
+     "B2": 2,
+     "B3": 3,
+     "B4": 4,
+     "B5": 5,
+     "B6": 6,
+     "B7": 7,
+     "B8": 8,
+     "B9": 9,
+     "B10": 10,
+     "C1": 0.5,
+     "C2": 1.5,
+     "C3": 2.5,
+     "C4": 3.5,
+     "C5": 4.5,
+     "C6": 5.5,
+     "C7": 6.5,
+     "C8": 7.5,
+     "C9": 8.5,
+     "C10": 9.5,
+     "E1": 3,
+     "E2": 2,
+     "E3": "B",
+     "E4": "R2",
+     "G1": "=INDEX(A1:A10,E1)",
+     "G2": "=OFFSET(A1,E1,0)",
+     "G3": "=SUM(OFFSET(A1,0,0,E1,1))",
+     "G4": "=INDIRECT(\"A\"&E1)",
+     "G5": "=INDIRECT(E3&E1)",
+     "G6": "=SUM(INDIRECT(E3&\"1:\"&E3&E1))",
+     "G7": "=CHOOSE(E2,A1,B1,C1)",
+     "G8": "=SUM(CHOOSE(E2,A1:A10,B1:B10,C1:C10))",
+     "G9": "=SUM(INDEX(A:A,E2):INDEX(A:A,E1))",
+     "G10": "=INDIRECT(E4&\"!A\"&E2)",
+     "G11": "=SUM(INDIRECT(\"'\"&E4&\"'!A1:A\"&E1))",
+     "G12": "=OFFSET(R2!A1,E2,0)",
+     "G13": "=INDEX((A1:A10,B1:B10),E1,1,E2)",
+     "G14": "=VLOOKUP(E1,B1:C10,2,FALSE)",
+     "G15": "=XLOOKUP(E1*10,A1:A10,C1:C10)",
+     "G16": "=INDEX(A1:C10,E1,E2)",
+     "G17": "=COUNT(OFFSET(A1,0,0,E1,E2))",
+     "G18": "=ADDRESS(E1,E2)",
+     "G19": "=INDIRECT(ADDRESS(E1,E2))",
+     "G20": "=SUM(A1:INDEX(A1:A10,E1))",
+     "G21": "=SUM(OFFSET(INDIRECT(\"A\"&E2),0,0,E1))",
+     "G22": "=MATCH(E1*10,A:A,0)",
+     "G23": "=LOOKUP(E1*10,A1:A10,B1:B10)",
+     "G24": "=ROWS(OFFSET(A1,0,0,E1,E2))*COLUMNS(OFFSET(A1,0,0,E1,E2))",
+     "G25": "=INDEX(B1:B10,MATCH(MAX(A1:A10),A1:A10,0))",
+     "G26": "=SUM(INDIRECT(\"R\"&E1&\"C1:R\"&(E1+2)&\"C\"&E2,FALSE))",
+     "H1": "=SUM(G1:G17)"
+    }
+   },
+   {
+    "name": "R2",
+    "cells": {
+     "A1": 7,
+     "A2": 8,
+     "A3": 9,
+     "A4": 10,
+     "A5": 11,
+     "A6": 12,
+     "A7": 13
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "R!E1",
+   5
+  ],
+  [
+   "set",
+   "R!A5",
+   55
+  ],
+  [
+   "set",
+   "R!A3",
+   33
+  ],
+  [
+   "set",
+   "R!E2",
+   3
+  ],
+  [
+   "set",
+   "R!C1",
+   9.75
+  ],
+  [
+   "set",
+   "R!E3",
+   "C"
+  ],
+  [
+   "set",
+   "R2!A3",
+   900
+  ],
+  [
+   "set",
+   "R!E4",
+   "R3"
+  ],
+  [
+   "rename-sheet",
+   "R2",
+   "R3"
+  ],
+  [
+   "set",
+   "R3!A4",
+   1000
+  ],
+  [
+   "set",
+   "R!E1",
+   10
+  ],
+  [
+   "set",
+   "R!E1",
+   11
+  ],
+  [
+   "set",
+   "R!E1",
+   1
+  ],
+  [
+   "set",
+   "R!E2",
+   1
+  ],
+  [
+   "insert-rows",
+   "R",
+   1,
+   1
+  ],
+  [
+   "set",
+   "R!E2",
+   4
+  ],
+  [
+   "delete-rows",
+   "R",
+   1,
+   1
+  ],
+  [
+   "set",
+   "R!E1",
+   4
+  ],
+  [
+   "insert-cols",
+   "R",
+   2,
+   1
+  ],
+  [
+   "set",
+   "R!F1",
+   2
+  ]
+ ]
+}

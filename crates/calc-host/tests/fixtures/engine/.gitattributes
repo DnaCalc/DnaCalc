@@ -1,0 +1,7 @@
+# excel.json records the SHA-256 of scenario.json and book.xlsx, and the replay checks them: keep
+# every byte in every checkout (dc-h97ny).
+*/scenario.json -text
+*/excel.json -text
+*.xlsx -text
+summary.json text eol=lf
+make-scenarios.py text eol=lf
