@@ -422,6 +422,12 @@ authored_formula_example!(
     "regex-replace-group-order"
 );
 
+// dc-ebb.11: reverse XLOOKUP over an array of lookup values, beside UNIQUE's labels in HSTACK.
+authored_formula_example!(
+    dc_ebb11__reverse_xlookup_values_stack_beside_unique_labels,
+    "lookup-last-row-per-key"
+);
+
 fn check_captured_book(
     bytes: &[u8],
     captured: &[u8],
