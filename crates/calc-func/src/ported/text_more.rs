@@ -711,7 +711,7 @@ pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, Pattern
                 continue;
             }
             ')' => {
-                let (start, capture) = open_groups.pop().ok_or(Unsupported)?;
+                let (start, capture) = open_groups.pop().ok_or(Invalid)?;
                 if let Some(capture) = capture {
                     tokens.push(RegexToken::once(RegexAtom::GroupEnd(capture)));
                 }
@@ -763,8 +763,9 @@ pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, Pattern
             greedy,
         });
     }
+    // An unclosed group does not compile in PCRE2: REGEXTEST("a","(") is #VALUE! (Excel 16.0.20625, dc-zf7xt).
     if !open_groups.is_empty() {
-        return Err(Unsupported);
+        return Err(Invalid);
     }
     Ok(RegexPattern {
         tokens,
@@ -1277,6 +1278,14 @@ mod tests {
         assert_eq!(delimited(Side::After, &t("aaa"), &aa, -1, false, false, true), Delimited::Text(t("")));
         assert_eq!(delimited(Side::Before, &t("AaA"), &aa, -1, true, false, true), Delimited::Text(t("A")));
         assert_eq!(delimited(Side::Before, &t("aaa"), &aa, 1, false, false, true), Delimited::Text(t("")));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_unbalanced_group_does_not_compile() {
+        assert_eq!(regex_matches("a", "(", true, true), Err(Invalid));
+        assert_eq!(regex_matches("a", "a)", true, true), Err(Invalid));
+        assert!(regex_matches("a", "(a)", true, true).is_ok());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
