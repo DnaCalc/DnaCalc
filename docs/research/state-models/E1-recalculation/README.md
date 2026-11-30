@@ -1,6 +1,6 @@
 # E1: recalculation
 
-Four models of `crates/calc-engine/src/recalc.rs`, `contract.rs`, `edit.rs` and the host's owner step
+Five models of `crates/calc-engine/src/recalc.rs`, `contract.rs`, `edit.rs` and the host's owner step
 (`crates/calc-host/src/recalc.rs`), master 2026-11-30, iteration off (cycles are E2, suspension E3).
 
 | Model | Covers (code) | Promise | Bounds | Exit, states |
@@ -8,6 +8,7 @@ Four models of `crates/calc-engine/src/recalc.rs`, `contract.rs`, `edit.rs` and 
 | `Waves` | the scheduler: `next_node` 4331, `apply` 2239, `stage` 5145, `defer` 4927, `resume_cycle` 5094, `keep` 4850, `next_wave` 4763, `remaining` 1125 | the two wait tables agree; one result per formula per wave; nothing queued twice or after its result; nothing lost when the step runs out of work; kept as circular only behind a cycle of waits; waves bounded; the recalculation ends | 4 nodes (3 dirty, 2 anchors), 2 waves, 1 yield | 0; 23,422 |
 | `Spills` | `collision` 6790, sizing in `stage` 5203, readers of a changed area 5279, `next_wave`, the SpillReservation proof 6002 and its check (contract.rs:1458-1486), `finish` 3068 | no cell filled twice, no spill over an input; #SPILL! only while something is in the way | 2 anchors wanting one cell, 3 recalculations, 3 waves | 0 without a sizing anchor (598); **12 with one: dc-wlu0u** |
 | `Supersede` | host `step` 76-305, `commit_edit` (edit.rs:925), `supersede_recalc_scoped` 1855-2008, `step`'s and `finish`'s revision checks 2047, 3011, `contract.satisfy`, the pending set 3128 | a formula not pending shows the value of the inputs as they are (no edit lost, nothing old shown as current); it leaves pending only satisfied; once edits stop everything is calculated | n1 reads i1, n2 reads n1, n3 reads i2; 3 edits | 0; 520 |
+| `Levels` | the parallel first wave: `mod parallel` 2424-2775 (`evaluate_level`, `run_level`, `drain`) | a result staged from a worker's attempt was computed from staged values, never from the value published before; only formulas on a cycle of waits are left | one level of 3 formulas, each reading at most one other through an unknown edge | 0; 365 |
 | `Reads` | waits on a formula still to be evaluated (2343), rewave by the index (5279), versions in a read's stamp (`span_versions_at`, contract.rs:1021), `queue_certificate_repairs` 5583 | what is published was computed from final values; with stable results each admitted formula is evaluated exactly once | a producer and a reader, 3 waves | 0; 10 (stable), 55 (unstable) |
 
 **Finding dc-wlu0u** (`SpillsFindingStale.cfg`, exit 12; `SpillsFixed.cfg` exits 0 with reservations checked
@@ -17,11 +18,11 @@ after that anchor settled on a smaller one in the same recalculation. `SpillsSiz
 Seen to fail (exit 12): `WavesBrokenWake` (waiters not released: a formula is kept as circular without a cycle),
 `WavesBrokenUnwait`; `SupersedeBrokenReuse` (carry-over without the certificate), `SupersedeBrokenFinish`;
 `ReadsBrokenRepair`, `ReadsBrokenWait` (no wait: the value is still final through the repair, but the formula
-is evaluated twice).
+is evaluated twice); `LevelsBrokenPending`, `LevelsBrokenRedo`.
 
-**Left out:** viewport interest, segments and fences, level-parallel evaluation, async waits, early
-publication (`publish_ready`), scoped Manual commands, data tables, the dependency index itself (who reads
-what is given), values (only versions). **Model corrected:** a `Waves` mutation of the "skip evaluated nodes
+**Left out:** viewport interest, segments and fences, array formulas in the parallel wave, async waits,
+early publication (`publish_ready`, read: it publishes only what is certified against the published state),
+scoped Manual commands, the dependency index itself (who reads what is given), values (only versions). **Model corrected:** a `Waves` mutation of the "skip evaluated nodes
 in the order" check did not fail, because nothing in the model takes nodes out of order; it was replaced.
 
 Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (each under 5 s).
