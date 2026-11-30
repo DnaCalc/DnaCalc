@@ -162,7 +162,8 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::StepWorksheetZoom { .. }
         | Operation::ToggleFreezePanes { .. }
         | Operation::FreezeLeadingBand { .. }
-        | Operation::CopyCells { .. } => true,
+        | Operation::CopyCells { .. }
+        | Operation::CopyAreas { .. } => true,
         // These change the workbook in ways a second run would not repeat exactly.
         Operation::RunMacro { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
         // These leave the workbook as it is.
@@ -387,7 +388,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::ToggleFormulas { .. } => "Show Formulas",
         Operation::StepWorksheetZoom { .. } => "Worksheet zoom",
         Operation::ToggleFreezePanes { .. } | Operation::FreezeLeadingBand { .. } => "Freeze Panes",
-        Operation::CopyCells { .. } => "Copy",
+        Operation::CopyCells { .. } | Operation::CopyAreas { .. } => "Copy",
         Operation::PinBaseline { .. } => "Baseline",
     }
 }
@@ -436,7 +437,7 @@ impl Recovered {
     pub fn committed(&self) -> usize {
         self.entries
             .iter()
-            .filter(|entry| !matches!(entry.step, Step::Run(Operation::CopyCells { .. } | Operation::Calculate { .. }
+            .filter(|entry| !matches!(entry.step, Step::Run(Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::Calculate { .. }
                 | Operation::CalculateFull | Operation::CalculateRebuild | Operation::CalculateObserved)))
             .count()
     }
@@ -497,7 +498,8 @@ impl Recovered {
                         | Operation::StepWorksheetZoom { workbook, .. }
                         | Operation::ToggleFreezePanes { workbook, .. }
                         | Operation::FreezeLeadingBand { workbook, .. }
-                        | Operation::CopyCells { workbook, .. } => *workbook = rebase(*workbook),
+                        | Operation::CopyCells { workbook, .. }
+                        | Operation::CopyAreas { workbook, .. } => *workbook = rebase(*workbook),
                         _ => {}
                     }
                     Step::Run(operation)
