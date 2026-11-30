@@ -741,6 +741,12 @@ impl Session {
         }
     }
 
+    /// Copy an entry into the active draft without changing the workbook yet.
+    pub fn copy_into_edit(self, at: Key, text: String, value: Option<calc_skin::RawValue>) {
+        let current = self.active_entry().map_or_else(String::new, |entry| entry.input);
+        self.update(|client| client.copy_into_edit(at, text, value, &current));
+    }
+
     /// Opens the existing entry in the Formula Bar.
     pub fn begin_edit_on_formula_bar(self, at: Key) {
         self.dismiss_key_tips();

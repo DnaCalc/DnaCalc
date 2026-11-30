@@ -2344,6 +2344,46 @@ fn classic_ctrl_enter_rebases_and_fills_disjoint_selection_in_one_edit() {
     }
 }
 
+/// Native-only: drives Copy Value from Above through the same workbook packets as Classic.
+#[test]
+fn classic_copy_value_above_preserves_number_bits_and_formula_like_text() {
+    use calc_host::CellInput;
+
+    let page = Page::open();
+    let session = page.session;
+    let above = page.at(2, 2);
+    let target = page.at(3, 2);
+    for (formula, display) in [("=1/3", "0.3333333333333333"), ("=\"=A1\"", "=A1")] {
+        session.begin_edit(above, Some(formula.into()));
+        session.commit_edit();
+        page.settle();
+        let before = session.stamp().unwrap().model;
+        session.select_cell(target);
+        page.settle();
+        assert!(page.press("Ctrl+Shift+\"", Focus::Stage));
+        let draft = session.edit().expect("the value entered the cell draft");
+        assert_eq!((draft.mode, draft.at, draft.text.as_str()), (InputMode::Edit, target, display));
+        assert_eq!(session.stamp().unwrap().model, before);
+        assert!(page.shown(target).is_empty());
+        assert!(page.press("Enter", Focus::Editor));
+        assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+        page.host.with_session(SelectionCause::History, |book| {
+            let cell = book.host().model().cell(target.cell().unwrap()).unwrap();
+            match cell {
+                CellInput::Number(number) if formula == "=1/3" => {
+                    assert_eq!(number.to_bits(), (1.0f64 / 3.0).to_bits());
+                }
+                CellInput::Text(text) if formula == "=\"=A1\"" => {
+                    assert_eq!(text.text().to_string_lossy(), "=A1");
+                }
+                other => panic!("unexpected literal for {formula}: {other:?}"),
+            }
+        });
+        assert!(page.press("Ctrl+z", Focus::Stage));
+        assert!(page.shown(target).is_empty());
+    }
+}
+
 /// Native-only: drives Classic's Ctrl+Shift+Enter through the workbook carrier and authored model.
 #[test]
 fn classic_ctrl_shift_enter_authors_one_fixed_legacy_array() {

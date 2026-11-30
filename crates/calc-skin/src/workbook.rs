@@ -641,6 +641,8 @@ pub enum ModelChange {
         areas: Vec<Area>,
         text: String,
     },
+    /// Confirm an unchanged value copied into a worksheet draft, retaining its exact type.
+    EnterLiteral { at: Key, areas: Vec<Area>, value: RawValue },
     /// Enter one legacy array formula over a fixed worksheet rectangle.
     EnterLegacyArray {
         area: Area,

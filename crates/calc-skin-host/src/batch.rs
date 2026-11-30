@@ -1,6 +1,6 @@
 use crate::{CopiedCells, State, cell, grid_area, invalid, unavailable};
-use calc_doc_model::{CellInput, ModelRoot, ScenarioInput, ViewAnchor, WorksheetScenario, WorksheetScenarios};
-use calc_host::value::{CellKey, CoreRef, GridArea, SheetId};
+use calc_doc_model::{CellInput, CellText, FiniteNumber, ModelRoot, ScenarioInput, ViewAnchor, WorksheetScenario, WorksheetScenarios};
+use calc_host::value::{CellKey, CoreRef, ExcelText, GridArea, SheetId, WorksheetErrorCode};
 use calc_host::{
     Axis, CellEdit, CommandError, HostSession, IntentError, PasteArithmetic as HostPasteArithmetic,
     PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions,
@@ -652,7 +652,8 @@ pub(crate) fn prepare(
                     edits.extend(prepare_entry(&state.session, at, text)?);
                     areas.push(GridArea::cell(at));
                 }
-                ModelChange::EnterSelection { at, areas: selected, text } => {
+                ModelChange::EnterSelection { at, areas: selected, .. }
+                | ModelChange::EnterLiteral { at, areas: selected, .. } => {
                     let at = cell(*at)?;
                     let targets = selected.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
                     if targets.iter().any(|area| area.sheet() != at.sheet())
@@ -660,7 +661,13 @@ pub(crate) fn prepare(
                     {
                         return Err(invalid("The selection must contain the draft's cell on the same worksheet"));
                     }
-                    let entries = state.session.prepare_entries(at, text, &targets).map_err(|error| {
+                    let entries = match change {
+                        ModelChange::EnterSelection { text, .. } => state.session.prepare_entries(at, text, &targets),
+                        ModelChange::EnterLiteral { value, .. } => {
+                            state.session.prepare_literal_entries(at, literal_input(value)?, &targets)
+                        }
+                        _ => unreachable!("the two entry variants"),
+                    }.map_err(|error| {
                         match error {
                             IntentError::Validation(failure) => Refusal::Validation {
                                 target: SourceRef::Cells { sheet: Sheet::of(at.sheet()), areas: selected.clone() },
@@ -1566,6 +1573,17 @@ fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<C
         },
         other => refusal(other),
     })
+}
+
+fn literal_input(value: &RawValue) -> Result<CellInput, Refusal> {
+    match value {
+        RawValue::Number { bits } => FiniteNumber::from_bits(*bits).map(CellInput::Number),
+        RawValue::Text(units) => CellText::new(ExcelText::from_utf16_code_units(units.clone())).map(CellInput::Text),
+        RawValue::Logical(logical) => Some(CellInput::Logical(*logical)),
+        RawValue::Error(code) => WorksheetErrorCode::all().into_iter()
+            .find(|error| error.excel_spelling() == code).map(CellInput::Error),
+        RawValue::Blank | RawValue::Other { .. } => None,
+    }.ok_or_else(|| unavailable("dc-s2xup", "Copying this worksheet value into a draft"))
 }
 
 fn prepare_literal(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {

@@ -519,6 +519,11 @@ impl fmt::Debug for HostSession {
     }
 }
 
+enum CellEntry<'a> {
+    Text(&'a str),
+    Literal(CellInput),
+}
+
 impl HostSession {
     /// Toggles the native worksheet view's gridlines without editing the authored model.
     pub fn toggle_gridlines(&mut self, sheet: SheetId) -> Result<(), IntentError> {
@@ -1700,6 +1705,28 @@ impl HostSession {
         text: &str,
         areas: &[GridArea],
     ) -> Result<Vec<CellEdit>, IntentError> {
+        self.prepare_entries_from(origin, areas, CellEntry::Text(text))
+    }
+
+    /// Prepare an exact literal for the same validated worksheet entry route.
+    pub fn prepare_literal_entries(
+        &self,
+        origin: CellKey,
+        input: CellInput,
+        areas: &[GridArea],
+    ) -> Result<Vec<CellEdit>, IntentError> {
+        if matches!(input, CellInput::Formula(_)) {
+            return Err(IntentError::Workbook("Choose a literal cell value.".into()));
+        }
+        self.prepare_entries_from(origin, areas, CellEntry::Literal(input))
+    }
+
+    fn prepare_entries_from(
+        &self,
+        origin: CellKey,
+        areas: &[GridArea],
+        entry: CellEntry<'_>,
+    ) -> Result<Vec<CellEdit>, IntentError> {
         let count = areas.iter().map(|area| area.cell_count()).sum::<u64>();
         if count == 0 {
             return Err(IntentError::EmptySelection);
@@ -1709,8 +1736,13 @@ impl HostSession {
                 cells: count,
             }));
         }
-        let entry = interpret_entry_in(text, Some(&self.host.entry_environment()))
-            .map_err(IntentError::Entry)?;
+        let (entry, text) = match entry {
+            CellEntry::Text(text) => (
+                interpret_entry_in(text, Some(&self.host.entry_environment())).map_err(IntentError::Entry)?,
+                Some(text),
+            ),
+            CellEntry::Literal(input) => (Some(input), None),
+        };
         let mut edits = Vec::new();
         let mut seen = BTreeSet::new();
         for area in areas {
@@ -1728,15 +1760,15 @@ impl HostSession {
                 // number's spelling too (Excel 16.0.20527, 2026-11-16, Touchstone sheet cases:
                 // =GROUPBY(...) entered over a text cell reads back as its own text). An entry
                 // that begins with an apostrophe keeps its own reading.
-                let input = match input {
-                    Some(CellInput::Formula(_) | CellInput::Number(_) | CellInput::Logical(_) | CellInput::Error(_))
+                let input = match (input, text) {
+                    (input @ Some(CellInput::Formula(_) | CellInput::Number(_) | CellInput::Logical(_) | CellInput::Error(_)), Some(text))
                         if !text.starts_with('\'') && self.host.number_format(at) == Some("@") =>
                     {
                         calc_doc_model::CellText::new(ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
                             .map(CellInput::Text)
                             .or(input)
                     }
-                    other => other,
+                    (other, _) => other,
                 };
                 if let Err(failure) = self.host.check_entry(at, input.as_ref()) {
                     if failure.style == crate::validation::ErrorStyle::Stop {

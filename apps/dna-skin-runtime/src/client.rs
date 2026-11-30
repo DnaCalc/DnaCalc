@@ -19,7 +19,7 @@ use calc_skin::query::{self, Query};
 use calc_skin::{
     Answer, Batch, Budget, CellFormatting, Change, Envelope, FormulaOperation, FormulaQuery,
     Event, FormulaReply, Frame, LookOffer, Message, ModelChange, Operation, Packet, Preview, PreviewDepth, Refusal,
-    Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookReply, WorkbookRequest,
+    RawValue, Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookReply, WorkbookRequest,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::marker::PhantomData;
@@ -82,6 +82,7 @@ pub struct EditSession {
     workbook: WorkbookId,
     base: Revision,
     original: String,
+    copied_value: Option<RawValue>,
     evaluated: Option<DraftEvaluation>,
     wrap_on_commit: bool,
 }
@@ -339,11 +340,13 @@ impl Client {
         self.held
             .values()
             .chain(self.edit.as_ref())
-            .filter(|draft| draft.text != draft.original || (draft.wrap_on_commit && draft.text.contains('\n')))
+            .filter(|draft| draft.copied_value.is_some()
+                || draft.text != draft.original || (draft.wrap_on_commit && draft.text.contains('\n')))
             .map(|draft| Draft {
                 at: draft.at,
                 text: draft.text.clone(),
                 wrap_on_commit: draft.wrap_on_commit,
+                copied_value: draft.copied_value.clone(),
             })
             .collect()
     }
@@ -400,7 +403,7 @@ impl Client {
         let Some(stamp) = self.stamp() else {
             return Changes::default();
         };
-        for Draft { at, text, wrap_on_commit } in drafts {
+        for Draft { at, text, wrap_on_commit, copied_value } in drafts {
             self.held.insert(at, EditSession {
                 at,
                 text,
@@ -412,6 +415,7 @@ impl Client {
                 workbook: stamp.workbook,
                 base: stamp.model,
                 original: String::new(),
+                copied_value,
                 evaluated: None,
                 wrap_on_commit,
             });
@@ -716,6 +720,25 @@ impl Client {
         self.begin_draft(at, text, current, EditSurface::Cell, None)
     }
 
+    /// Replace the draft with an entry copied from the preceding row, retaining a literal's type.
+    pub fn copy_into_edit(&mut self, at: Key, text: String, value: Option<RawValue>, current: &str) -> Changes {
+        let mut changes = if self.edit.is_none() {
+            self.open_cell_edit(at, current, None)
+        } else {
+            Changes::default()
+        };
+        if !self.busy() && let Some(edit) = self.edit.as_mut().filter(|edit| edit.at == at) {
+            edit.text = text;
+            edit.mode = InputMode::Edit;
+            edit.copied_value = value;
+            edit.evaluated = None;
+            edit.overtype = false;
+            edit.wrap_on_commit = false;
+            changes.edit = true;
+        }
+        changes
+    }
+
     pub fn open_cell_edit(&mut self, at: Key, current: &str, caret: Option<u32>) -> Changes {
         self.begin_draft(at, None, current, EditSurface::Cell, caret)
     }
@@ -762,6 +785,7 @@ impl Client {
             workbook: stamp.workbook,
             base: stamp.model,
             original: current.to_owned(),
+            copied_value: None,
             evaluated: None,
             wrap_on_commit: false,
         });
@@ -791,6 +815,7 @@ impl Client {
         match &mut self.edit {
             Some(edit) if edit.text != text => {
                 edit.text = text;
+                edit.copied_value = None;
                 Changes {
                     edit: true,
                     ..Changes::default()
@@ -806,6 +831,7 @@ impl Client {
             return Changes::default();
         };
         edit.text = text;
+        edit.copied_value = None;
         edit.wrap_on_commit = true;
         Changes { edit: true, ..Changes::default() }
     }
@@ -818,6 +844,7 @@ impl Client {
         if edit.text == text {
             return self.say("");
         }
+        edit.copied_value = None;
         let before = std::mem::replace(&mut edit.text, text.clone());
         edit.evaluated = Some(DraftEvaluation { before, after: text, selection });
         Changes { edit: true, ..self.say("") }
@@ -948,9 +975,18 @@ impl Client {
             return Changes::default();
         }
         let wrapped = edit.wrap_on_commit && edit.text.contains('\n');
+        let copied_value = edit.copied_value;
+        if copied_value.is_some() && matches!(target, DraftTarget::LegacyArray) {
+            return self.refuse(Refusal::NotModelled {
+                owner: "dc-s2xup".into(), what: "Array entry on a copied worksheet value".into(),
+            });
+        }
         let (change, wrap_areas, label) = match target {
             DraftTarget::Cell => (
-                ModelChange::Enter { at: edit.at, text: edit.text },
+                match copied_value {
+                    Some(value) => ModelChange::EnterLiteral { at: edit.at, areas: vec![Area(edit.at, edit.at)], value },
+                    None => ModelChange::Enter { at: edit.at, text: edit.text },
+                },
                 wrapped.then(|| vec![Area(edit.at, edit.at)]),
                 None,
             ),
@@ -959,7 +995,10 @@ impl Client {
                     return self.refuse(Refusal::StaleSelection);
                 };
                 (
-                    ModelChange::EnterSelection { at: edit.at, areas: areas.clone(), text: edit.text },
+                    match copied_value {
+                        Some(value) => ModelChange::EnterLiteral { at: edit.at, areas: areas.clone(), value },
+                        None => ModelChange::EnterSelection { at: edit.at, areas: areas.clone(), text: edit.text },
+                    },
                     wrapped.then(|| areas.clone()),
                     Some("Enter Selection".into()),
                 )

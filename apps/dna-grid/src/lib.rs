@@ -602,6 +602,59 @@ impl Walk {
     }
 }
 
+fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
+    let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+        return Err("No worksheet cell is selected.".into());
+    };
+    if at.2 == 1 {
+        return Ok(());
+    }
+    let above = step(at, -1, 0);
+    let view = session.view();
+    let draft = session.draft_revision();
+    let selection = session.selection().map(|selection| selection.seq);
+    let revision = |stamp: Stamp| (stamp.workbook, stamp.model);
+    let current = move || session.active() == Some(at) && session.view() == view
+        && matches!(session.mode(), InputMode::Ready | InputMode::Enter | InputMode::Edit)
+        && session.draft_revision() == draft && session.selection().map(|selection| selection.seq) == selection
+        && session.stamp().map(revision) == Some(revision(stamp));
+    if copy_value {
+        session.ask_once(query::Cells { interest: Interest::Area(Area(above, above)) }, move |result| {
+            if !current() { return; }
+            match result {
+                Ok(answer) if revision(answer.stamp) == revision(stamp) => {
+                    let Some(cell) = answer.body.cells.into_iter().find(|cell| cell.at == above) else { return; };
+                    match cell.shown.provenance {
+                        Provenance::Empty => {}
+                        Provenance::Literal | Provenance::Calculated { .. } => {
+                            let value = cell.shown.value;
+                            if value != RawValue::Blank {
+                                session.copy_into_edit(at, value.display(), Some(value));
+                            }
+                        }
+                        Provenance::Refused { owner, reason } => session.refuse(Refusal::NotModelled { owner, what: reason }),
+                        _ => session.refuse(Refusal::Invalid { reason: "Calculate the cell above before copying its value.".into() }),
+                    }
+                }
+                Ok(_) => {}
+                Err(reason) => session.refuse(reason),
+            }
+        });
+    } else {
+        session.ask_once(query::Formula { at: above }, move |result| {
+            if !current() { return; }
+            match result {
+                Ok(answer) if revision(answer.stamp) == revision(stamp) && !answer.body.input.is_empty() => {
+                    session.copy_into_edit(at, answer.body.input, None);
+                }
+                Ok(_) => {}
+                Err(reason) => session.refuse(reason),
+            }
+        });
+    }
+    Ok(())
+}
+
 /// The grid's commands for `view`, with the keys of the Excel profile. A view that mounts the
 /// grid returns these from `View::commands`.
 pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
@@ -1228,31 +1281,15 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready"),
         ViewCommand::new(view, "grid.copy-formula-above", "Copy the formula from above", &["Ctrl+'"], move |_| {
-            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
-                return Err("No worksheet cell is selected.".into());
-            };
-            if at.2 == 1 {
-                return Ok(());
-            }
-            let view = session.view();
-            let revision = |stamp: calc_skin::Stamp| (stamp.workbook, stamp.model);
-            session.ask_once(query::Formula { at: step(at, -1, 0) }, move |result| {
-                if session.active() != Some(at) || session.view() != view || session.mode() != InputMode::Ready
-                    || session.stamp().map(revision) != Some(revision(stamp))
-                {
-                    return;
-                }
-                match result {
-                    Ok(answer) if revision(answer.stamp) == revision(stamp) && !answer.body.input.is_empty() => {
-                        session.begin_edit(at, Some(answer.body.input));
-                    }
-                    Ok(_) => {}
-                    Err(reason) => session.refuse(reason),
-                }
-            });
-            Ok(())
+            copy_from_above(session, false)
         })
-        .when("mode:ready && writable"),
+        .when("!mode:key-tips && !mode:object && !mode:point && writable")
+        .in_editor(),
+        ViewCommand::new(view, "grid.copy-value-above", "Copy the value from above", &["Ctrl+Shift+\"", "Ctrl+Shift+'"], move |_| {
+            copy_from_above(session, true)
+        })
+        .when("!mode:key-tips && !mode:object && !mode:point && writable")
+        .in_editor(),
         ViewCommand::new(view, "grid.toggle-point-mode", "Toggle formula pointing", &["F2"], move |_| {
             session.toggle_point_mode();
             Ok(())
