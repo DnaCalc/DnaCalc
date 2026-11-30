@@ -1,8 +1,8 @@
 ----------------------------- MODULE Recursion -----------------------------
 (* LAMBDA calls and defined names nested in one evaluation: the two limits and  *)
 (* the counters across a suspension (crates/calc-fml/src/eval/run.rs:            *)
-(* MAX_CALL_DEPTH 164, RECURSION_BUDGET 171, check_depth 2338, prepare_closure   *)
-(* 2505-2545, Instruction::Name 1288-1313, child_slice 2406-2451).  The formula  *)
+(* MAX_CALL_DEPTH 164, RECURSION_BUDGET 171, check_depth 2348, prepare_closure   *)
+(* 2515-2555, Instruction::Name 1288-1313, child_slice 2416-2461).  The formula  *)
 (* is the worst one: every body calls again, CallsPerBody times, with no base    *)
 (* case.                                                                         *)
 EXTENDS Naturals, Sequences
@@ -15,7 +15,7 @@ CONSTANTS
   MaxWaits,       \* suspensions on a pending input
   CheckDepth,     \* TRUE: the code, check_depth before a LAMBDA call or a name. FALSE: mutation
   RestoreOnYield, \* TRUE: the code, child_slice takes depth and budget back when a child yields
-  RestoreOnFault  \* TRUE: the code, child_slice takes them back when its block faults (2437-2438)
+  RestoreOnFault  \* TRUE: the code, child_slice takes them back when its block faults (2447-2448)
 
 VARIABLES
   chain,   \* the retained child cursors, outermost first: [cost, calls made by this body]

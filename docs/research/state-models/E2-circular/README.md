@@ -1,7 +1,7 @@
 # E2: circular references and iteration
 
 Four models of the cycle handling in `crates/calc-engine/src/recalc.rs` (module doc 28-70) and `edit.rs`,
-with the rule of bead dc-y2o.1, master 2026-11-30. No counterexample against the code at these bounds.
+with the rule of bead dc-y2o.1, at commit aecb8559e (2026-11-30). No counterexample against the code at these bounds.
 
 | Model | Covers (code) | Promise | Bounds | Exit, states |
 |---|---|---|---|---|
