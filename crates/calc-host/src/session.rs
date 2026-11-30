@@ -1404,12 +1404,12 @@ impl HostSession {
             }
             SkinIntent::EnterCell { at, text } => self
                 .prepare_cell_entry(at, &text)
-                .and_then(|edits| self.edit(edits, &mut receipt)),
+                .and_then(|edits| self.enter(edits, &mut receipt)),
             SkinIntent::EnterCellAndLayout { at, text, layout } => self
                 .prepare_entries(at, &text, &[GridArea::cell(at)])
                 .and_then(|mut edits| {
                     edits.extend(layout.into_iter().map(CellEdit::Layout));
-                    self.edit(edits, &mut receipt)
+                    self.enter(edits, &mut receipt)
                 }),
             SkinIntent::EnterEntries { entries } => {
                 let mut edits = Ok(Vec::new());
@@ -1426,12 +1426,12 @@ impl HostSession {
                         }
                     }
                 }
-                edits.and_then(|edits| self.edit(edits, &mut receipt))
+                edits.and_then(|edits| self.enter(edits, &mut receipt))
             }
             SkinIntent::EnterSelection { text } => match self.selection.active {
                 Some(at) => self
                     .prepare_entries(at, &text, &self.selection.areas)
-                    .and_then(|edits| self.edit(edits, &mut receipt)),
+                    .and_then(|edits| self.enter(edits, &mut receipt)),
                 None => Err(IntentError::EmptySelection),
             },
             SkinIntent::Edit { edits } => match history {
@@ -1440,13 +1440,18 @@ impl HostSession {
                 }
                 history => {
                     let edits = self.authored_edits(edits);
-                    self.edit_with_history(
+                    let anchors = self.spills_entered_into(&edits);
+                    let done = self.edit_with_history(
                         edits,
                         None,
                         None,
                         history.and_then(SkinHistory::single),
                         &mut receipt,
-                    )
+                    );
+                    if done.is_ok() {
+                        self.collapse_spills(anchors, &mut receipt);
+                    }
+                    done
                 }
             },
             SkinIntent::EditAxis(edit) => self.edit(vec![CellEdit::Axis(edit)], &mut receipt),
@@ -2076,6 +2081,63 @@ impl HostSession {
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         self.edit_coordinates(edits, None, None, receipt)
+    }
+
+    /// The anchors of the spills whose range a constant or formula set in `edits` lands in.
+    /// Under Manual calculation Excel collapses such a spill the moment the cell is entered,
+    /// without a calculation: the anchor shows #SPILL! and the other spilled cells are emptied
+    /// (Excel 16.0.20625.20108, engine case manual-spills; dc-sivbk).
+    fn spills_entered_into(&self, edits: &[CellEdit]) -> Vec<CellKey> {
+        let mut anchors: Vec<CellKey> = Vec::new();
+        if self.host.calc_mode() == CalcMode::Manual {
+            for edit in edits {
+                if let CellEdit::Set { at, .. } = edit
+                    && let Some(anchor) = self.host.spill_owner(*at)
+                    && anchor != *at
+                {
+                    anchors.push(anchor);
+                }
+            }
+            anchors.sort();
+            anchors.dedup();
+        }
+        anchors
+    }
+
+    /// Calculates each spill anchor alone, as an entry; what depends on it stays as it was.
+    fn collapse_spills(&mut self, anchors: Vec<CellKey>, receipt: &mut IntentReceipt) {
+        for anchor in anchors {
+            let budget = self.recalc_budget;
+            self.recalc_budget = WorkBudget::UNLIMITED;
+            let requested = self.request_calculation(
+                calc_engine::CalcScope::Range(vec![GridArea::cell(anchor)]),
+                calc_engine::EvalSelection::FormulaEntry,
+                false,
+                receipt,
+            );
+            while requested.is_ok()
+                && self.host.work.is_some()
+                && !matches!(
+                    receipt.recalc,
+                    Some(HostProgress::Waiting { .. } | HostProgress::Failed(_) | HostProgress::Cancelled)
+                )
+            {
+                self.recalculate(receipt);
+            }
+            self.recalc_budget = budget;
+        }
+    }
+
+    /// A cell entry: [`Self::edit`], then the collapse of the spills it entered into.
+    fn enter(
+        &mut self,
+        edits: Vec<CellEdit>,
+        receipt: &mut IntentReceipt,
+    ) -> Result<(), IntentError> {
+        let anchors = self.spills_entered_into(&edits);
+        self.edit(edits, receipt)?;
+        self.collapse_spills(anchors, receipt);
+        Ok(())
     }
 
     fn edit_coordinates(
