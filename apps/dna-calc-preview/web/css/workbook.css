@@ -73,7 +73,17 @@
     outline-offset: -2px;
 }
 .dna-book-name { inline-size: 7rem; }
+.dna-book-bridge { position: relative; }
 .dna-book-formula { flex: 1 1 8rem; min-width: 4rem; font-family: monospace !important; resize: none; }
+.dna-book-formula[data-expanded=true] { box-sizing: border-box; max-block-size: 35dvh; }
+.dna-book-formula-divider {
+    position: absolute;
+    z-index: 1;
+    inset: auto 0 -3px;
+    block-size: 7px;
+    cursor: row-resize;
+    touch-action: none;
+}
 .dna-book-fx { font-family: Georgia, serif; font-style: italic; color: var(--dna-ink-2); }
 .dna-book-search[hidden] { display: none; }
 .dna-book-seam { color: var(--dna-ink-2); white-space: nowrap; }

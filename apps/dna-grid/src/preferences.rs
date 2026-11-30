@@ -33,6 +33,10 @@ impl Flag {
         self.state.get_untracked()
     }
 
+    pub(super) fn observe(self) -> bool {
+        self.state.get()
+    }
+
     pub(super) fn set(self, enabled: bool) {
         self.state.set(enabled);
         #[cfg(target_arch = "wasm32")]
@@ -53,6 +57,7 @@ fn storage() -> Option<web_sys::Storage> {
 
 #[derive(Clone, Copy)]
 struct Preferences {
+    cell_dragging: Flag,
     overwrite_alert: Flag,
     direct_editing: Flag,
     table_names: Flag,
@@ -61,11 +66,16 @@ struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            cell_dragging: Flag::new("dnacalc.classic.cell-dragging"),
             overwrite_alert: Flag::new("dnacalc.classic.alert-before-overwriting"),
             direct_editing: Flag::new("dnacalc.classic.edit-directly-in-cells"),
             table_names: Flag::new("dnacalc.classic.table-names-in-formulas"),
         }
     }
+}
+
+pub(super) fn cell_dragging(session: Session) -> Flag {
+    session.local::<Preferences>().cell_dragging
 }
 
 pub(super) fn overwrite_alert(session: Session) -> Flag {
