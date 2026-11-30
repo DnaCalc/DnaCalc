@@ -3,6 +3,12 @@
 use dna_kit::Session;
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 
+pub(super) fn focus_grid(session: Session) {
+    if let Some(grid) = session.local::<super::autofit::GridElement>().0.try_get_untracked().flatten() {
+        let _ = grid.focus();
+    }
+}
+
 pub(super) fn focus_item(command: &str) {
     if let Some(button) = document()
         .query_selector(&format!("[data-command='{command}']"))

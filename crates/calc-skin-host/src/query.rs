@@ -2,7 +2,7 @@ use crate::{
     AnswerResult, State, batch, cell, contributions, dependencies, grid_area, invalid, inventory,
     issues, structure, survey, unavailable,
 };
-use calc_doc_model::{SheetKind, SheetVisibility};
+use calc_doc_model::{CellInput, SheetKind, SheetVisibility};
 use calc_host::value::{CalcValue, CellKey, CoreValue, GridArea};
 use calc_host::{HostState, ProjectedCell, ProjectedValue, ProjectionRequest, search::entry_text};
 use calc_skin::grid::{Area, Key, Sheet};
@@ -122,6 +122,48 @@ fn validation_editor(
         choices.push(query::InputChoice { label: "Blank".into(), entry: String::new() });
     }
     Ok(if choices.is_empty() { query::InputEditor::Field } else { query::InputEditor::Choices(choices) })
+}
+
+fn column_entries(
+    host: &HostState,
+    at: CellKey,
+    use_validation: bool,
+    meter: &mut QueryWork,
+) -> Result<query::ColumnEntryChoices, Refusal> {
+    if use_validation && host.validation(at).is_some_and(|rule| rule.dropdown) {
+        let mut entries = Vec::new();
+        for value in host.validation_list(at).unwrap_or_default() {
+            let value = raw(&value);
+            meter.work(1, 0, 0)?;
+            meter.charge_bytes(&value)?;
+            if !matches!(value, RawValue::Other { .. }) {
+                entries.push(value);
+            }
+        }
+        return Ok(query::ColumnEntryChoices { validation: true, entries });
+    }
+
+    let area = calc_host::adjacent_column_area(host, at);
+    meter.check()?;
+    let mut entries = BTreeMap::new();
+    for (key, input) in host.model().cells(area).into_iter().flatten() {
+        meter.work(1, 0, 0)?;
+        if key == at {
+            continue;
+        }
+        if let CellInput::Text(value) = input {
+            let text = value.text().utf16_code_units();
+            if !text.is_empty() {
+                let folded = String::from_utf16_lossy(text).to_lowercase();
+                if let std::collections::btree_map::Entry::Vacant(entry) = entries.entry(folded) {
+                    let value = RawValue::Text(text.to_vec());
+                    meter.charge_bytes(&value)?;
+                    entry.insert(value);
+                }
+            }
+        }
+    }
+    Ok(query::ColumnEntryChoices { validation: false, entries: entries.into_values().collect() })
 }
 
 pub(crate) fn raw(value: &CalcValue) -> RawValue {
@@ -375,7 +417,7 @@ pub(crate) fn invalidated(
                     .is_none_or(|at| intersects(&[GridArea::cell(at)], false))
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
-        WorkbookQuery::DataEdge { .. } => authored || recalculated,
+        WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -1058,6 +1100,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let destination = calc_host::data_edge(host, at, *direction);
             meter.check()?;
             query::DataEdgeFrom::encode(&Key::of(destination))?
+        }
+        WorkbookQuery::ColumnEntries { at, use_validation } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            query::ColumnEntries::encode(&column_entries(host, at, *use_validation, &mut meter)?)?
         }
         WorkbookQuery::InputCandidates { scope } => {
             query::InputCandidates::encode(&structure::inputs(state, scope, &mut meter)?)?
