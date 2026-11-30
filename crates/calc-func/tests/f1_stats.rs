@@ -8248,6 +8248,16 @@ fn chitest_pairs_by_cell_count_and_reads_negative_and_zero_expected() {
         error(call(name, vec![
             arr(vec![vec![10.0, 20.0], vec![30.0, 40.0]]), arr(vec![vec![0.0, 1.0], vec![1.0, 1.0]])]), Div0);
         error(call(name, vec![arr(vec![vec![1.0, 5.0]]), arr(vec![vec![0.0, -100.0]])]), Div0);
+        // dc-j9k.700/690 (Excel 16.0.20625): the pairs are read in order; an overflowing square, term or
+        // running sum is #NUM! at its pair, a zero expected value #DIV/0! at its pair, whichever comes first.
+        error(call(name, vec![col(&[1.0, 1.0, 1.0]), col(&[-1.99e299, 1.0, 0.0])]), Num);
+        error(call(name, vec![col(&[1.0, 1.0, 1.0]), col(&[0.0, 1.0, -1.99e299])]), Div0);
+        error(call(name, vec![col(&[1e200, 1.0, 1.0]), col(&[1.0, 1.0, 0.0])]), Num);
+        error(call(name, vec![col(&[1e160, 1.0, 1.0]), col(&[1e200, 1.0, 1.0])]), Num);
+        error(call(name, vec![col(&[1.0, 1e160, 1.0]), col(&[1.0, 1e200, 0.0])]), Num);
+        error(call(name, vec![col(&[1.0, 1e160, 1.0]), col(&[0.0, 1e200, 1.0])]), Div0);
+        error(call(name, vec![col(&[1e154, 1e154, 1.0]), col(&[1e-4, 1e-4, 0.0])]), Num);
+        error(call(name, vec![col(&[1e100, 1.0, 1.0]), col(&[1.0, 1.0, 0.0])]), Div0);
         // Errors in the ranges come first, the actual range before the expected one.
         let mut sheet = Sheet::new();
         sheet.column(1, 1, vec![n(1.0), t("x"), n(3.0)]);
