@@ -1025,6 +1025,13 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("editing && writable")
         .in_editor(),
+        ViewCommand::new(view, "grid.commit-legacy-array", "Enter Array Formula", &["Ctrl+Shift+Enter"], move |_| {
+            tab_run.set_value(None);
+            session.commit_legacy_array();
+            Ok(())
+        })
+        .when("editing && writable")
+        .in_editor(),
         ViewCommand::new(view, "grid.cycle-corner", "Move to the next selection corner", &["Ctrl+."], move |_| {
             let mut selection = session.selection().ok_or("No worksheet cell is selected.")?;
             let (Some(active), SourceRef::Cells { areas, .. }) = (selection.active, &selection.target) else {

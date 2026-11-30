@@ -361,6 +361,9 @@ impl State {
                         expects.push(batch::source_area(grid_area(*area)?));
                     }
                 }
+                Change::Model(ModelChange::EnterLegacyArray { area, .. }) => {
+                    expects.push(batch::source_area(grid_area(*area)?));
+                }
                 Change::Model(ModelChange::RewriteFormulaRun { extent, .. }) => {
                     expects.push(batch::source_area(grid_area(*extent)?));
                 }

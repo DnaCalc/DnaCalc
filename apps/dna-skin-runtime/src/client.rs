@@ -93,6 +93,13 @@ struct DraftEvaluation {
     selection: (usize, usize),
 }
 
+#[derive(Clone, Copy)]
+enum DraftTarget {
+    Cell,
+    Selection,
+    LegacyArray,
+}
+
 /// Where a change stands between the person's intent and the workbook.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Seam {
@@ -920,15 +927,20 @@ impl Client {
 
     /// Enter: sends the draft through the seam.
     pub fn commit_edit(&mut self) -> Changes {
-        self.commit_draft(false)
+        self.commit_draft(DraftTarget::Cell)
     }
 
     /// Ctrl+Enter: apply the draft to the worksheet selection in one transaction.
     pub fn commit_edit_selection(&mut self) -> Changes {
-        self.commit_draft(true)
+        self.commit_draft(DraftTarget::Selection)
     }
 
-    fn commit_draft(&mut self, fill_selection: bool) -> Changes {
+    /// Ctrl+Shift+Enter: author one fixed legacy array in the selection.
+    pub fn commit_legacy_array(&mut self) -> Changes {
+        self.commit_draft(DraftTarget::LegacyArray)
+    }
+
+    fn commit_draft(&mut self, target: DraftTarget) -> Changes {
         let Some(edit) = self.edit.clone() else {
             return Changes::default();
         };
@@ -936,19 +948,40 @@ impl Client {
             return Changes::default();
         }
         let wrapped = edit.wrap_on_commit && edit.text.contains('\n');
-        let (change, wrap_areas) = if fill_selection {
-            let Some(SourceRef::Cells { areas, .. }) = self.selection().map(|selection| &selection.target) else {
-                return self.refuse(Refusal::StaleSelection);
-            };
-            (
-                ModelChange::EnterSelection { at: edit.at, areas: areas.clone(), text: edit.text },
-                wrapped.then(|| areas.clone()),
-            )
-        } else {
-            (
+        let (change, wrap_areas, label) = match target {
+            DraftTarget::Cell => (
                 ModelChange::Enter { at: edit.at, text: edit.text },
                 wrapped.then(|| vec![Area(edit.at, edit.at)]),
-            )
+                None,
+            ),
+            DraftTarget::Selection => {
+                let Some(SourceRef::Cells { areas, .. }) = self.selection().map(|selection| &selection.target) else {
+                    return self.refuse(Refusal::StaleSelection);
+                };
+                (
+                    ModelChange::EnterSelection { at: edit.at, areas: areas.clone(), text: edit.text },
+                    wrapped.then(|| areas.clone()),
+                    Some("Enter Selection".into()),
+                )
+            }
+            DraftTarget::LegacyArray => {
+                let Some(SourceRef::Cells { areas, .. }) = self.selection().map(|selection| &selection.target) else {
+                    return self.refuse(Refusal::StaleSelection);
+                };
+                let [area] = areas.as_slice() else {
+                    return self.refuse(Refusal::Excel { reason: "Select one rectangular area for an array formula.".into() });
+                };
+                if area.0 != edit.at {
+                    return self.refuse(Refusal::NotModelled {
+                        owner: "dc-s2xup".into(), what: "Array entry from a different selection corner".into(),
+                    });
+                }
+                (
+                    ModelChange::EnterLegacyArray { area: *area, text: edit.text },
+                    wrapped.then(|| vec![*area]),
+                    Some("Enter Array Formula".into()),
+                )
+            }
         };
         let mut changes = vec![Change::Model(change)];
         if let Some(areas) = wrap_areas {
@@ -963,7 +996,7 @@ impl Client {
             base: Some(edit.base),
             expects: vec![cell_source(edit.at)],
             selection_seq: None,
-            label: fill_selection.then(|| "Enter Selection".into()),
+            label,
             changes,
         };
         self.start(batch, Submission::Draft)

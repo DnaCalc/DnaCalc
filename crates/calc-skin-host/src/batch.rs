@@ -680,6 +680,21 @@ pub(crate) fn prepare(
                     edits.extend(entries);
                     areas.extend(targets);
                 }
+                ModelChange::EnterLegacyArray { area, text } => {
+                    let area = grid_area(*area)?;
+                    let entry = state.session.prepare_legacy_array(area, text).map_err(|error| {
+                        match error {
+                            IntentError::Validation(failure) => Refusal::Validation {
+                                target: source_area(area),
+                                reason: failure.to_string(),
+                            },
+                            other => refusal(other),
+                        }
+                    })?;
+                    edits.push(entry);
+                    areas.push(area);
+                    ranges_with_metadata.push(area);
+                }
                 ModelChange::EnterBound { bound, text } => {
                     let at = crate::query::bound_cell(state, bound)?;
                     edits.extend(prepare_literal(&state.session, at, text)?);

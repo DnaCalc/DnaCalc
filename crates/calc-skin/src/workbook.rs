@@ -641,6 +641,11 @@ pub enum ModelChange {
         areas: Vec<Area>,
         text: String,
     },
+    /// Enter one legacy array formula over a fixed worksheet rectangle.
+    EnterLegacyArray {
+        area: Area,
+        text: String,
+    },
     /// An App input may change a scalar literal only while both binding identities agree.
     EnterBound {
         bound: Bound,

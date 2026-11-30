@@ -1538,6 +1538,41 @@ impl HostSession {
         self.prepare_entries(at, text, &[GridArea::cell(at)])
     }
 
+    /// Prepare Ctrl+Shift+Enter through the same authored formula path as a cell entry.
+    pub fn prepare_legacy_array(&self, area: GridArea, text: &str) -> Result<CellEdit, IntentError> {
+        crate::check_destination(&self.host, area, crate::PasteMode::All).map_err(IntentError::Copy)?;
+        let unsupported = |what| IntentError::Command(crate::CommandError::NotModelled {
+            owner: "dc-s2xup", what,
+        });
+        let definitions = self.host.model().definitions();
+        if definitions.tables().iter().any(|table| table.area.intersection(area).is_some())
+            || definitions.pivots().tables().any(|pivot| pivot.area.intersection(area).is_some())
+            || self.host.merged_areas(area.sheet()).iter().any(|merged| merged.intersection(area).is_some())
+        {
+            return Err(unsupported("Array entry over a merge, table or PivotTable"));
+        }
+        let Some(input @ CellInput::Formula(_)) =
+            interpret_entry_in(text, Some(&self.host.entry_environment())).map_err(IntentError::Entry)?
+        else {
+            return Err(IntentError::Workbook("Enter a formula for the selected array.".into()));
+        };
+        for at in cells_of(Some(area)) {
+            if self.host.number_format(at) == Some("@") {
+                return Err(unsupported("Array entry over cells formatted as text"));
+            }
+            if let Err(failure) = self.host.check_entry(at, Some(&input))
+                && failure.style == crate::validation::ErrorStyle::Stop
+            {
+                return Err(IntentError::Validation(failure));
+            }
+        }
+        let CellInput::Formula(formula) = input else { unreachable!("checked the entry type") };
+        Ok(self.authored(CellEdit::SetArray {
+            array: ArrayFormula::new(area, ArrayKind::Legacy),
+            formula,
+        }))
+    }
+
     /// Prepare a Name Manager change for inclusion in a workbook transaction.
     pub fn prepare_name_edit(&self, edit: crate::NameEdit) -> Result<Vec<CellEdit>, IntentError> {
         crate::names::prepare(&self.host, edit).map_err(IntentError::Workbook)

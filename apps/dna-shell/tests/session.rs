@@ -2291,6 +2291,69 @@ fn classic_ctrl_enter_rebases_and_fills_disjoint_selection_in_one_edit() {
     }
 }
 
+/// Native-only: drives Classic's Ctrl+Shift+Enter through the workbook carrier and authored model.
+#[test]
+fn classic_ctrl_shift_enter_authors_one_fixed_legacy_array() {
+    use calc_host::{ArrayKind, CellInput, FormulaForm};
+    use calc_skin::{Selection, SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    let active = page.at(1, 2);
+    let last = page.at(2, 2);
+    let target = SourceRef::Cells { sheet: page.sheet, areas: vec![Area(active, last)] };
+    session.select(Selection {
+        seq: 0,
+        target: target.clone(),
+        active: Some(active),
+        grouped: Vec::new(),
+        item: None,
+    });
+    page.settle();
+    session.edit_text("=SEQUENCE(3)".into());
+    assert_eq!(session.stamp().unwrap().model.0, 0);
+    assert!(page.press("Ctrl+Shift+Enter", Focus::Editor));
+    assert_eq!(session.stamp().unwrap().model.0, 1);
+    assert_eq!(session.active(), Some(active));
+    assert_eq!(session.selection().unwrap().target, target);
+    assert!(session.edit().is_none());
+    assert_eq!(page.shown(active), "1");
+    assert_eq!(page.shown(last), "2");
+    assert_eq!(page.shown(page.at(3, 2)), "");
+    let fixed_array = |book: &HostSession| {
+        let sheet = book.host().sheets()[0].id();
+        let at = |key: Key| calc_host::value::CellKey::new(sheet, key.2, key.3).unwrap();
+        let (anchor, member) = (at(active), at(last));
+        let model = book.host().model();
+        let array = model.definitions().array_containing(member).unwrap();
+        assert_eq!(array.kind(), ArrayKind::Legacy);
+        assert_eq!((array.area().first(), array.area().last()), (anchor, member));
+        let Some(CellInput::Formula(formula)) = model.cell(anchor) else {
+            panic!("the array anchor holds the formula")
+        };
+        assert_eq!(formula.form(), FormulaForm::Dynamic);
+        assert!(model.cell(member).is_none());
+    };
+    let bytes = page.host.with_session(SelectionCause::History, |book| {
+        fixed_array(book);
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    let reopened = HostSession::open(
+        Arc::new(MemorySource::new(bytes)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    fixed_array(&reopened);
+
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model.0, 2);
+    assert_eq!(page.shown(active), "");
+    assert_eq!(page.shown(last), "");
+}
+
 /// Native-only: drives the real workbook host through packets.
 #[test]
 fn classic_enter_returns_to_the_start_column_of_a_tab_run() {
