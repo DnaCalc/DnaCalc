@@ -1,6 +1,6 @@
 //! Move or copy a selected worksheet rectangle from its border.
 
-use calc_skin::{ModelChange, Stamp, address, grid::{Area, Key, Sheet}};
+use calc_skin::{InsertShift, ModelChange, Stamp, address, grid::{Area, Key, Sheet}};
 use dna_kit::{Invocation, Seam, Session, commands::CommandId};
 use leptos::{ev::PointerEvent, prelude::*, wasm_bindgen::JsCast, web_sys::Element};
 
@@ -42,6 +42,21 @@ pub(super) enum InsertAxis {
 }
 
 impl InsertAxis {
+    fn between(source: Area, target: Area) -> Option<Self> {
+        match (target.0.2 == source.0.2, target.0.3 == source.0.3) {
+            (false, true) => Some(Self::Row),
+            (true, false) => Some(Self::Column),
+            _ => None,
+        }
+    }
+
+    fn shift(self) -> InsertShift {
+        match self {
+            Self::Row => InsertShift::Down,
+            Self::Column => InsertShift::Right,
+        }
+    }
+
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Row => "row",
@@ -61,11 +76,7 @@ pub(super) fn preview(session: Session) -> Option<Preview> {
     let drag = session.local::<RangeDrag>().0.get()?;
     let target = drag.target?;
     let insert = if drag.insert {
-        match (target.0.2 == drag.source.0.2, target.0.3 == drag.source.0.3) {
-            (false, true) => Some(InsertAxis::Row),
-            (true, false) => Some(InsertAxis::Column),
-            _ => return None,
-        }
+        Some(InsertAxis::between(drag.source, target)?)
     } else {
         None
     };
@@ -152,7 +163,14 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
         return;
     };
     if event.shift_key() {
-        super::refuse_selection(session, "Inserting cells with a selection border drag");
+        let Some(axis) = InsertAxis::between(drag.source, to) else {
+            super::refuse_selection(session, "Inserting a selection outside its worksheet stripe");
+            return;
+        };
+        let _ = session.run(&Invocation {
+            command: CommandId::new("grid.insert-range"),
+            args: serde_json::json!({ "to": to, "shift": axis.shift(), "copy": event.ctrl_key() }),
+        });
         return;
     }
     let command = if event.ctrl_key() { "grid.copy-range" } else { "grid.move-range" };
@@ -167,6 +185,10 @@ pub(super) fn cancel_pointer(session: Session, event: &PointerEvent) {
     if state.get_untracked().is_some_and(|drag| drag.pointer == event.pointer_id()) {
         state.set(None);
     }
+}
+
+pub(super) fn captured(session: Session) -> bool {
+    session.local::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.started)
 }
 
 pub(super) fn cancel_active(session: Session) -> bool {
@@ -192,6 +214,19 @@ pub(super) fn commit(session: Session, invocation: &Invocation, copy: bool) -> R
         } else {
             ModelChange::MoveRange { from, to, alert_before_overwriting }
         }
+    })?;
+    session.submit(batch);
+    Ok(())
+}
+
+pub(super) fn commit_insert(session: Session, invocation: &Invocation) -> Result<(), String> {
+    let missing_destination = || "Choose a worksheet insertion boundary.".to_owned();
+    let to = serde_json::from_value(invocation.args["to"].clone()).map_err(|_| missing_destination())?;
+    let shift = serde_json::from_value(invocation.args["shift"].clone()).map_err(|_| missing_destination())?;
+    let copy = invocation.args["copy"].as_bool().ok_or_else(missing_destination)?;
+    let label = if copy { "Insert Copied Cells" } else { "Insert Cut Cells" };
+    let batch = super::range_batch(session, label, "Select one worksheet range.", |from| {
+        ModelChange::InsertRange { from, to, shift, copy }
     })?;
     session.submit(batch);
     Ok(())

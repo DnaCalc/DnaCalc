@@ -1454,8 +1454,8 @@ pub enum Action {
     DragToCell(&'static str, u32, &'static str),
     /// Drag the existing selection border, with optional Ctrl-copy or Escape cancellation.
     DragSelectionToCell(u32, &'static str, bool, bool),
-    /// Drag the existing selection border with Shift held, then cancel with Escape.
-    CancelInsertSelectionAt(u32, &'static str, &'static str),
+    /// Shift-drag the selection border. A preview selector cancels with Escape once it appears.
+    InsertSelectionAt(u32, &'static str, Option<&'static str>),
     /// Drag a visible trailing header edge, optionally cancelling before release.
     ResizeHeader(&'static str, bool, i32, bool),
     SetPainter(&'static str),
@@ -2935,13 +2935,13 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::DragSelectionToCell(row, col, _, _)
-        | Action::CancelInsertSelectionAt(row, col, _) => {
+        | Action::InsertSelectionAt(row, col, _) => {
             let (modifier, preview) = match action {
                 Action::DragSelectionToCell(_, _, copy, cancel) => (
                     copy.then_some("\u{e009}"),
                     cancel.then_some("move-preview"),
                 ),
-                Action::CancelInsertSelectionAt(_, _, preview) => (Some("\u{e008}"), Some(*preview)),
+                Action::InsertSelectionAt(_, _, preview) => (Some("\u{e008}"), *preview),
                 _ => unreachable!("only range drags enter this arm"),
             };
             let xy = if app.key == "classic-preview" {

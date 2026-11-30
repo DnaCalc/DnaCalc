@@ -945,6 +945,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             range_drag::commit(session, invocation, true)
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.insert-range", "Insert Selected Cells", &[], move |invocation| {
+            range_drag::commit_insert(session, invocation)
+        })
+        .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.cell-dragging-on", "Enable Fill Handle and Cell Drag-and-Drop", &[], move |_| {
             preferences::cell_dragging(session).set(true);
             Ok(())
@@ -2047,6 +2051,16 @@ fn worksheet(
         <div class="dna-sheet" data-dnacalc="grid" tabindex="0" node_ref=focus
             data-provenance-tints=move || provenance_tints().to_string()
             role="region" aria-label="Worksheet grid"
+            on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                if editable && event.key() == "Escape" && range_drag::captured(session)
+                    && (event.shift_key() || event.ctrl_key() || event.alt_key() || event.meta_key())
+                {
+                    // The drag modifiers do not change what Escape means while the pointer is captured.
+                    let _ = session.command("edit.cancel");
+                    event.prevent_default();
+                    event.stop_propagation();
+                }
+            }
             on:pointerdown=move |event| {
                 if editable {
                     fill_handle::outside_menu(session, &event);

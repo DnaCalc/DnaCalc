@@ -3,8 +3,8 @@
 use crate::copy::{FillMode, FillSeriesModifier};
 use crate::value::{CellKey, CoreRef, GridArea, WorksheetErrorCode};
 use crate::{
-    CellEdit, CellInput, CopyRefusal, CopySnapshot, FiniteNumber, HostState, PasteMode,
-    ProjectedValue, ProjectionRequest,
+    CellEdit, CellInput, CommandError, CopyRefusal, CopySnapshot, FiniteNumber, HostSession,
+    HostState, IntentError, PasteMode, ProjectedValue, ProjectionRequest, WorkbookCommand,
 };
 use calc_doc_model::{Axis, AxisFormatEdit};
 use calc_skin::FillHandleChoice;
@@ -247,6 +247,155 @@ impl PastePlan {
     pub(crate) fn for_replay(mut self, host: &HostState, recorded_scope: u64) -> Self {
         self.scope = (self.scope == Some(recorded_scope)).then_some(host.command_scope);
         self
+    }
+}
+
+impl HostSession {
+    /// Stage the gap, transfer and source closure with the existing shift and paste planners.
+    /// The live host receives one paste plan and records the resulting selection in its Undo step.
+    pub fn prepare_range_insert(
+        &mut self,
+        source: GridArea,
+        destination: GridArea,
+        down: bool,
+        copy: bool,
+    ) -> Result<PastePlan, IntentError> {
+        use calc_fml::reference::StructuralEdit;
+        let unavailable = |what| {
+            IntentError::Command(CommandError::NotModelled {
+                owner: "dc-s2xup",
+                what,
+            })
+        };
+        let workbook = |reason: &str| IntentError::Workbook(reason.to_owned());
+        let same_stripe = if down {
+            source.first().column() == destination.first().column()
+        } else {
+            source.first().row() == destination.first().row()
+        };
+        if source.sheet() != destination.sheet()
+            || !same_stripe
+            || source.row_count() != destination.row_count()
+            || source.column_count() != destination.column_count()
+        {
+            return Err(unavailable(
+                "Inserting a range outside its original worksheet stripe",
+            ));
+        }
+        let position = |cell: CellKey| if down { cell.row() } else { cell.column() };
+        let insertion = position(destination.first());
+        let source_end = position(source.last());
+        if (position(source.first())..=source_end).contains(&insertion)
+            || (!copy && insertion == source_end + 1)
+        {
+            return Err(workbook(
+                "Choose an insertion boundary outside the selected range",
+            ));
+        }
+        let first = source.first().min(destination.first());
+        let end = CellKey::new(
+            source.sheet(),
+            if down {
+                calc_doc_model::value::MAX_ROWS
+            } else {
+                source.last().row()
+            },
+            if down {
+                source.last().column()
+            } else {
+                calc_doc_model::value::MAX_COLUMNS
+            },
+        )
+        .expect("the stripe ends at the worksheet edge");
+        let tail = GridArea::new(first, end).expect("the stripe has valid worksheet coordinates");
+        if self
+            .host()
+            .engine
+            .spills()
+            .any(|spill| tail.intersection(spill.area()).is_some())
+            || self.host().model().view_part().anchors().any(|anchor| {
+                anchor
+                    .area()
+                    .is_some_and(|area| tail.intersection(area).is_some())
+            })
+        {
+            return Err(unavailable(
+                "Inserting a range across spill results or anchored view ranges",
+            ));
+        }
+        let shift = |area, insert| WorkbookCommand::ShiftCells {
+            area,
+            down,
+            insert,
+            from_after: false,
+        };
+        let map_shift_error = |error: IntentError| match error {
+            IntentError::Workbook(ref reason)
+                if reason.contains("not modelled") || reason.contains("need Excel readings") =>
+            {
+                unavailable(
+                    "Inserting a range with worksheet references or layout that need Excel readings",
+                )
+            }
+            _ => error,
+        };
+        let shift_area = |area: GridArea, edit: &StructuralEdit| {
+            edit.cell(area.first())
+                .zip(edit.cell(area.last()))
+                .and_then(|(first, last)| GridArea::new(first, last).ok())
+                .ok_or_else(|| workbook("The inserted range would cross the worksheet edge"))
+        };
+        let source = shift_area(
+            source,
+            &StructuralEdit::ShiftCells {
+                area: destination,
+                down,
+                insert: true,
+            },
+        )?;
+        let mut edits = self
+            .prepare_workbook_command(shift(destination, true))
+            .map_err(map_shift_error)?;
+        let with_gap = self.preview_edits(&edits)?;
+        let mut staged = self.for_staged_edits(with_gap);
+        let snapshot = CopySnapshot::capture(staged.host(), source)
+            .map_err(|error| IntentError::Workbook(error.to_string()))?;
+        let mut paste = prepare_paste(
+            staged.host(),
+            PasteSource::Snapshot {
+                snapshot: &snapshot,
+                cut: !copy,
+            },
+            destination,
+            PasteMode::All,
+        )
+        .map_err(IntentError::Workbook)?;
+        let target = if copy {
+            edits.append(&mut paste.edits);
+            destination
+        } else {
+            let after_paste = staged.preview_edits(&paste.edits)?;
+            let close = staged
+                .for_staged_edits(after_paste)
+                .prepare_workbook_command(shift(source, false))
+                .map_err(map_shift_error)?;
+            edits.append(&mut paste.edits);
+            edits.extend(close);
+            shift_area(
+                destination,
+                &StructuralEdit::ShiftCells {
+                    area: source,
+                    down,
+                    insert: false,
+                },
+            )?
+        };
+        paste.target = target;
+        paste.scope = Some(self.host().command_scope);
+        paste.revision = self.host().revision().get();
+        paste.coordinates = None;
+        paste.edits = edits;
+        Ok(paste.with_target_selection())
     }
 }
 
