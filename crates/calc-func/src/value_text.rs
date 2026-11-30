@@ -503,7 +503,19 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
             return Err(Unread::Rejected);
         }
     }
-    Ok(out)
+    // Excel 16.0.20625 (dc-j9k.693): spaces beside `/`, `-` or `:` are absorbed (`5 /4`, `5 - jan`,
+    // `5 : 30`); beside `.` or `,` they are not.
+    let joins = |t: Option<&Token>| matches!(t, Some(Token::Sep('/' | '-' | ':')));
+    let kept: Vec<Token> = out
+        .iter()
+        .enumerate()
+        .filter(|(i, t)| {
+            !(matches!(t, Token::Sep(' '))
+                && (joins(i.checked_sub(1).and_then(|j| out.get(j))) || joins(out.get(i + 1))))
+        })
+        .map(|(_, t)| t.clone())
+        .collect();
+    Ok(kept)
 }
 
 fn month_named(word: &str) -> Option<i64> {

@@ -712,7 +712,15 @@ pub(crate) fn complex_circular_parts(real: f64) -> (f64, f64) {
     }
 }
 
+/// A coefficient's reader for text the decimal grammar refuses: Excel reads these as VALUE does
+/// (`2/4` the date of the calculation's year, `12:30`, `50%`, `R5`; dc-j9k.693/692/643).
+pub(crate) type CoefficientReader<'a> = &'a mut dyn FnMut(&str) -> Option<f64>;
+
 pub(crate) fn parse_real_number(text: &str) -> Option<f64> {
+    parse_real_number_with(text, &mut |_| None)
+}
+
+fn parse_real_number_with(text: &str, reader: CoefficientReader<'_>) -> Option<f64> {
     let trimmed = text.trim_matches(' ');
     if trimmed.is_empty() {
         return None;
@@ -722,7 +730,16 @@ pub(crate) fn parse_real_number(text: &str) -> Option<f64> {
         .strip_prefix(['+', '-'])
         .unwrap_or(trimmed)
         .trim_matches(' ');
-    let parsed = parse_ascii_decimal_15(unsigned)?;
+    let Some(parsed) = parse_ascii_decimal_15(unsigned) else {
+        // The sign is the complex grammar's: the reader sees the text after it, with no space between
+        // (Excel 20625: `-12:30` is -0.52, `- 1/2` and `(1/2)` are #NUM!).
+        let rest = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
+        if rest.starts_with([' ', '+', '-']) || find_real_imag_split(rest).is_some() {
+            // A sign inside the text splits it for the complex grammar (`5-Apr`, `2026-05-04`, `5+4`).
+            return None;
+        }
+        return reader(rest).map(|value| if negative { 0.0 - value } else { value });
+    };
     // Complex coefficient strings have their own grammar. Only decimal lexeme
     // conversion is shared with numeric argument coercion; decorations are not.
     // parse_ascii_decimal_15 rejects scale positions outside -308..=308 (so nonzero < 1e-309 is
@@ -747,17 +764,21 @@ pub(crate) fn find_real_imag_split(body: &str) -> Option<usize> {
     }
     out
 }
-pub(crate) fn parse_imag_coeff(text: &str) -> Option<f64> {
+fn parse_imag_coeff_with(text: &str, reader: CoefficientReader<'_>) -> Option<f64> {
     let trimmed = text.trim_matches(' ');
     if trimmed.is_empty() || trimmed == "+" {
         Some(1.0)
     } else if trimmed == "-" {
         Some(-1.0)
     } else {
-        parse_real_number(trimmed)
+        parse_real_number_with(trimmed, reader)
     }
 }
 pub(crate) fn parse_complex_text(raw: &str) -> Option<ParsedComplex> {
+    parse_complex_text_with(raw, &mut |_| None)
+}
+
+pub(crate) fn parse_complex_text_with(raw: &str, reader: CoefficientReader<'_>) -> Option<ParsedComplex> {
     let text = raw.trim_matches(' ');
     if text.is_empty() {
         return None;
@@ -773,22 +794,22 @@ pub(crate) fn parse_complex_text(raw: &str) -> Option<ParsedComplex> {
                 if let Some(outer) = head.strip_suffix(['+', '-']) {
                     let exponent_sign = outer.ends_with(['e', 'E']);
                     if !exponent_sign && !outer.trim_matches(' ').is_empty() {
-                        let coefficient = parse_real_number(&body[split..])?;
+                        let coefficient = parse_real_number_with(&body[split..], reader)?;
                         // Excel answers +0.0 for `1--0i`: negating a zero coefficient must not leave -0.0.
                         let imaginary = if head.ends_with('-') { 0.0 - coefficient } else { coefficient };
-                        return Some(ParsedComplex::new(parse_real_number(outer)?, imaginary, Some(last)));
+                        return Some(ParsedComplex::new(parse_real_number_with(outer, reader)?, imaginary, Some(last)));
                     }
                 }
                 return Some(ParsedComplex::new(
-                    parse_real_number(&body[..split])?,
-                    parse_imag_coeff(&body[split..])?,
+                    parse_real_number_with(&body[..split], reader)?,
+                    parse_imag_coeff_with(&body[split..], reader)?,
                     Some(last),
                 ));
             }
-            return Some(ParsedComplex::new(0.0, parse_imag_coeff(body)?, Some(last)));
+            return Some(ParsedComplex::new(0.0, parse_imag_coeff_with(body, reader)?, Some(last)));
         }
     }
-    parse_real_number(text).map(|re| ParsedComplex::new(re, 0.0, None))
+    parse_real_number_with(text, reader).map(|re| ParsedComplex::new(re, 0.0, None))
 }
 
 pub(crate) fn suffix_from_operands(values: &[ParsedComplex]) -> Result<char, WorksheetErrorCode> {
