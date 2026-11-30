@@ -8391,6 +8391,25 @@ fn dc_j9k_659_beta_second_shape_half_of_dbl_max_is_num_not_div0() {
     error(cdf(b(0x3fd4_99df_588b_2726), b(0x7fd4_0d3a_3bc9_1779), b(0x7fe0_daed_8476_88c6)), Num);
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.662): BETADIST with both shapes near 2^1021..2^1022
+/// and a coordinate above the mean answers 1, not #NUM!: the continued fraction is skipped when
+/// the density prefactor is 0 (TOMS 708 bfrac), so its overflowing first term never matters.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_662_betadist_huge_shapes_zero_prefactor_skips_the_fraction() {
+    let b = f64::from_bits;
+    let a = b(0x7fd5_44d3_1e27_7b08);
+    let bb = b(0x7fc2_8230_eb18_a994);
+    for z in [0.9, 0.95, 0.99, 0.995] {
+        exact(call("BETADIST", vec![n(z), n(a), n(bb)]), 1.0);
+    }
+    exact(call("BETADIST", vec![n(0.5), n(a), n(bb)]), 0.0);
+    exact(
+        call("BETADIST", vec![n(b(0xbecc_dc7e_7782_9f0f)), n(a), n(bb), n(b(0xc045_24af_7a48_806c)), n(b(0x3fe2_977d_0ff7_8e37))]),
+        1.0,
+    );
+}
+
 /// Excel 20527 (dc-j9k.309, .354): a significance of 309 or more places is #DIV/0! (10^309
 /// overflows) in PERCENTRANK, PERCENTRANK.INC and PERCENTRANK.EXC, after the out-of-range
 /// (#N/A) and the single-member checks; 308 places still answer.
