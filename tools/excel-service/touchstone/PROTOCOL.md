@@ -32,7 +32,7 @@ A sweep client requires `"sweep": true` in the service hello. A relay forwards t
 from its broker. Sweep work is dispatched in small batches after foreground work, capped at
 one worker by default while preserving the interactive reserve. A broker with a larger
 `--sweep-workers` limit can expand while foreground workers are idle. The broker returns
-`sweep-deferred` for sweep requests still queued after 12 seconds. Clients can retain
+`sweep-deferred` for sweep requests still queued after 12 seconds (never for a request already being served: once a piece is dispatched or answered the request is kept). Clients can retain
 observations already received and retry the run from its recipe.
 
 A **group** holds calls of one function and one argument shape, columnar:

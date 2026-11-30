@@ -713,6 +713,11 @@ class Broker:
                    if piece.priority == "sweep" and piece.t_received <= cutoff}
         for key in expired:
             request = self.requests.get(key)
+            # dc-9mb8a: a request already being served (a piece dispatched or answered) is never expired
+            # as a whole: expiry is for requests that never started while foreground work waits.
+            if request is not None and any(p.t_dispatched is not None or p.frames or p.done
+                                           for p in request.pieces.values()):
+                continue
             self.batcher.discard_request(key[1], origin=key[0])
             for piece in request.pieces.values() if request else ():
                 self.fail_piece(piece, "sweep-deferred", "sweep yielded after waiting for an Excel worker")
