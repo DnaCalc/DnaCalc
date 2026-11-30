@@ -2629,3 +2629,20 @@ fn imsum_double_rounds_each_running_sum() {
         text(call("IMSUM", args), expected);
     }
 }
+
+/// Excel 16.0.20625.20108 (dc-bykyx): complex text may carry a second sign in front of the imaginary
+/// coefficient: `1+-2i` is 1-2i, `1--2i` is 1+2i. A bare `i` after the doubled sign and a missing real part are #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_text_accepts_a_doubled_sign_before_the_imaginary_coefficient() {
+    use f1_support::{call, error, exact, t, text};
+    for (input, imaginary) in [("1+-2i", -2.0), ("1-+2i", -2.0), ("1++2i", 2.0), ("1--2i", 2.0), ("1+ -2i", -2.0)] {
+        exact(call("IMAGINARY", vec![t(input)]), imaginary);
+        exact(call("IMREAL", vec![t(input)]), 1.0);
+    }
+    exact(call("IMAGINARY", vec![t("0+-3.8989i")]), f64::from_bits(0xc00f_30f2_7bb2_fec5));
+    text(call("IMSUM", vec![t("1--2i"), t("0")]), "1+2i");
+    for input in ["+-2i", "-+2i", "1+-i"] {
+        error(call("IMAGINARY", vec![t(input)]), Num);
+    }
+}
