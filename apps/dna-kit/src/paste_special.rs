@@ -22,6 +22,12 @@ const TRANSPOSE: FieldId = "paste.transpose";
 const LINK_BUTTON: FieldId = "paste.link";
 const LINK_REQUESTED: FieldId = "paste.link-requested";
 const COPY: FieldId = "paste.copy";
+const PASTE_ALL: PasteContents = PasteContents::Special {
+    part: PastePart::All,
+    transpose: false,
+    skip_blanks: false,
+    arithmetic: None,
+};
 
 struct Destination {
     target: Target,
@@ -35,16 +41,29 @@ impl Destination {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Clipboard {
-    copied: RwSignal<Option<(WorkbookId, u64)>>,
+struct Clipboard(RwSignal<ClipboardState>);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CopySource {
+    workbook: WorkbookId,
+    id: u64,
+    area: Area,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ClipboardState {
+    sequence: u64,
+    pending: Option<CopySource>,
+    copied: Option<CopySource>,
+    outline: Option<CopySource>,
 }
 
 impl Clipboard {
     fn copy_for(self, workbook: WorkbookId) -> Result<u64, String> {
-        self.copied
-            .get_untracked()
-            .filter(|(book, _)| *book == workbook)
-            .map(|(_, copy)| copy)
+        self.0.with_untracked(|state| {
+            [state.pending, state.copied].into_iter().flatten()
+                .find(|copy| copy.workbook == workbook).map(|copy| copy.id)
+        })
             .ok_or_else(|| "Copy worksheet cells before pasting.".into())
     }
 
@@ -56,6 +75,77 @@ impl Clipboard {
         }
         Ok(Destination { target, copy })
     }
+
+    fn copy(self, session: Session, workbook: WorkbookId, area: Area) -> Result<(), String> {
+        let id = self.0.with_untracked(|state| state.sequence.checked_add(1))
+            .ok_or("The workbook clipboard has no available copy identity.")?;
+        let copy = CopySource { workbook, id, area };
+        self.0.update(|state| {
+            state.sequence = id;
+            state.pending = Some(copy);
+            state.outline = Some(copy);
+        });
+        session.operate_then(
+            Operation::CopyCells { workbook, copy: id, from: area },
+            Some("Copied worksheet cells.".into()),
+            move |result| self.0.update(|state| {
+                let accepted = result.is_ok_and(|stamp| stamp.workbook == workbook);
+                if accepted && state.copied.is_none_or(|older| older.id < id) {
+                    state.copied = Some(copy);
+                }
+                if state.pending == Some(copy) {
+                    state.pending = None;
+                }
+                if !accepted && state.outline == Some(copy) {
+                    state.outline = None;
+                }
+            }),
+        );
+        Ok(())
+    }
+}
+
+/// The current copy outline, once the workbook has accepted the snapshot.
+pub fn copy_outline(session: Session) -> Option<Area> {
+    let workbook = session.stamp()?.workbook;
+    session.local::<Clipboard>().0.with(|state| {
+        let outline = state.outline?;
+        (outline.workbook == workbook && state.copied == Some(outline)).then_some(outline.area)
+    })
+}
+
+/// Clear the active copy outline. The accepted clipboard contents remain available.
+pub fn cancel_copy(session: Session) -> bool {
+    let clipboard = session.local::<Clipboard>();
+    let workbook = session.stamp().map(|stamp| stamp.workbook);
+    clipboard.0.try_update(|state| {
+        if workbook.is_some_and(|book| state.outline.is_some_and(|copy| copy.workbook == book)) {
+            state.outline = None;
+            true
+        } else {
+            false
+        }
+    }).unwrap_or(false)
+}
+
+/// In copy mode, Enter pastes through the workbook seam and clears that outline on success.
+pub fn paste_once(session: Session) -> Result<bool, String> {
+    let clipboard = session.local::<Clipboard>();
+    let Some(workbook) = session.stamp().map(|stamp| stamp.workbook) else { return Ok(false) };
+    let Some(outline) = clipboard.0.with_untracked(|state| state.outline)
+        .filter(|copy| copy.workbook == workbook)
+    else {
+        return Ok(false);
+    };
+    let to = clipboard.destination(session)?;
+    session.submit_then(to.batch("Paste", PASTE_ALL), move || {
+        clipboard.0.update(|state| {
+            if state.outline == Some(outline) {
+                state.outline = None;
+            }
+        });
+    });
+    Ok(true)
 }
 
 fn paste_batch(target: &Target, copy: u64, label: &str, contents: PasteContents) -> Batch {
@@ -116,20 +206,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 11] {
                     .ok_or("The workbook is unavailable.")?
                     .workbook;
                 let from = single_range(session)?;
-                let copy = clipboard
-                    .copied
-                    .get_untracked()
-                    .map_or(1, |(_, previous)| previous + 1);
-                clipboard.copied.set(Some((workbook, copy)));
-                session.operate(
-                    Operation::CopyCells {
-                        workbook,
-                        copy,
-                        from,
-                    },
-                    Some("Copied worksheet cells.".into()),
-                );
-                Ok(())
+                clipboard.copy(session, workbook, from)
             },
         )
         .when("mode:ready"),
@@ -151,7 +228,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 11] {
             &[],
             PasteContents::AllTransposed,
         ),
-        paste("classic.paste-all", "Paste", &[], special(PastePart::All)),
+        paste("classic.paste-all", "Paste", &["Ctrl+V"], PASTE_ALL),
         paste(
             "classic.paste-values-number-formats",
             "Paste Values and Number Formatting",

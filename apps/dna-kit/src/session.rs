@@ -1043,6 +1043,17 @@ impl Session {
         });
     }
 
+    /// Runs an operation through the workbook port and supplies its receipt.
+    pub fn operate_then(
+        self, operation: Operation, notice: Option<String>,
+        complete: impl FnOnce(Result<Stamp, Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.run_then(operation, notice, complete);
+            Changes::default()
+        });
+    }
+
     pub fn review_macro(
         self, procedure: Option<String>,
         complete: impl FnOnce(Result<calc_skin::MacroReview, Refusal>) + 'static,

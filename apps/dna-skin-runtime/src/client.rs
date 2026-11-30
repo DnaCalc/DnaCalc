@@ -153,6 +153,8 @@ enum Submission {
     ReviewWithEffects(Budget),
 }
 
+type OperationCompletion = Box<dyn FnOnce(Result<Stamp, Refusal>)>;
+
 enum Pending {
     Quiet,
     Open,
@@ -160,7 +162,7 @@ enum Pending {
     Select { client_seq: u64 },
     Preview,
     Commit { edit: bool },
-    Run { notice: Option<String>, operation: Operation },
+    Run { notice: Option<String>, operation: Operation, complete: Option<OperationCompletion> },
     Resolve,
     Navigate,
     Complete(Box<dyn FnOnce(Result<WorkbookReply, Refusal>)>),
@@ -1137,10 +1139,26 @@ impl Client {
     /// Runs a session operation. `notice` is what the Strip says when it succeeds
     /// ("Undid · Entered Sheet1!B2").
     pub fn run(&mut self, operation: Operation, notice: Option<String>) {
+        self.run_with_reply(operation, notice, None);
+    }
+
+    /// Run an operation and deliver its receipt after releasing the client borrow.
+    pub fn run_then(
+        &mut self,
+        operation: Operation,
+        notice: Option<String>,
+        complete: impl FnOnce(Result<Stamp, Refusal>) + 'static,
+    ) {
+        self.run_with_reply(operation, notice, Some(Box::new(complete)));
+    }
+
+    fn run_with_reply(
+        &mut self, operation: Operation, notice: Option<String>, complete: Option<OperationCompletion>,
+    ) {
         self.send(
             WorkbookRequest::Run(operation.clone()),
             None,
-            Pending::Run { notice, operation },
+            Pending::Run { notice, operation, complete },
         );
     }
 
@@ -1310,9 +1328,22 @@ impl Client {
                 changes.seam = true;
                 changes
             }
-            (Pending::Run { notice, operation }, Ok(WorkbookReply::Stamp(stamp))) => {
-                self.accepted.push(Accepted::Ran(operation, stamp));
-                self.say(notice.unwrap_or_default())
+            (Pending::Run { notice, operation, complete }, result) => {
+                let result = result.and_then(|reply| match reply {
+                    WorkbookReply::Stamp(stamp) => Ok(stamp),
+                    _ => Err(Refusal::Transport("Unexpected workbook reply".into())),
+                });
+                if let Some(complete) = complete {
+                    let receipt = result.clone();
+                    self.completions.push(Box::new(move || complete(receipt)));
+                }
+                match result {
+                    Ok(stamp) => {
+                        self.accepted.push(Accepted::Ran(operation, stamp));
+                        self.say(notice.unwrap_or_default())
+                    }
+                    Err(reason) => self.refuse(reason),
+                }
             }
             (Pending::Resolve, Ok(WorkbookReply::Answer(answer))) => {
                 match query::Resolve::decode(answer) {

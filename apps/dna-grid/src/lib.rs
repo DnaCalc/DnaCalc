@@ -805,6 +805,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             } else if matches!(direction, Walk::Down) && session.consume_end_mode() {
                 tab_run.set_value(None);
                 session.navigate(Target::Boundary(SheetBoundary::RowEnd));
+            } else if matches!(direction, Walk::Down) && !session.context().read_only
+                && dna_kit::paste_special::paste_once(session)?
+            {
+                tab_run.set_value(None);
             } else {
                 advance();
             }
@@ -1423,9 +1427,17 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
 
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
-    axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
+    if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
         || range_drop::cancel(session) || range_drag::cancel_active(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
+    {
+        return true;
+    }
+    let copied = dna_kit::paste_special::cancel_copy(session);
+    if copied {
+        session.cancel();
+    }
+    copied
 }
 
 pub fn mount(session: Session) -> impl IntoView {
@@ -1964,6 +1976,9 @@ fn worksheet(
     let worksheet_objects = editable.then(|| session.following::<query::Objects>());
     let chart_scroll = RwSignal::new((0, 0));
     let selected = Memo::new(move |_| selected_areas(session));
+    let copy_outline = Memo::new(move |_| {
+        editable.then(|| dna_kit::paste_special::copy_outline(session)).flatten()
+    });
     let fill_corner = Memo::new(move |_| {
         if editable && preferences::cell_dragging(session).observe() {
             fill_handle::corner(session)
@@ -2493,6 +2508,18 @@ fn worksheet(
                                 }
                             >
                                 {entry}
+                                {move || copy_outline.get().filter(|area| contains_cell(&[*area], key))
+                                    .and_then(|Area(first, last)| {
+                                        let top = row == first.2;
+                                        let bottom = row == last.2;
+                                        let start = column == first.3;
+                                        let end = column == last.3;
+                                        (top || bottom || start || end).then(|| view! {
+                                            <span data-dnacalc="copy-outline" aria-hidden="true" class="dna-copy-outline"
+                                                class:dna-copy-top=top class:dna-copy-bottom=bottom
+                                                class:dna-copy-start=start class:dna-copy-end=end />
+                                        })
+                                    })}
                                 {move || point_marks.with(|marks| point_marks::cell_marks(key, marks))}
                                 {move || (fill_corner.get() == Some(key)).then(|| fill_handle::handle(session))}
                                 {move || fill_preview.get().filter(|target| contains_cell(&[target.area()], key)).map(|target| {
