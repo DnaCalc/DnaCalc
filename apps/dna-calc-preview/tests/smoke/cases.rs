@@ -6664,6 +6664,51 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic can disable and restore the Fill Handle and selection border drag together",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Rendered("fill-handle", true)),
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "cell drag"),
+            Action::Wait(Check::Rendered("[data-command='grid.cell-dragging-off']", true)),
+            Action::Click("[data-command='grid.cell-dragging-off']"),
+            Action::Wait(Check::Rendered("fill-handle", false)),
+            Action::Wait(Check::Js("turning off the preference leaves revision zero",
+                "__dnaProbe().stamp.model === 0 && localStorage.getItem('dnacalc.classic.cell-dragging') === 'off'")),
+            Action::Reload,
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "10"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "10")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Rendered("fill-handle", false)),
+            Action::DragSelectionToCell(2, "D", false, false),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Wait(Check::Text("[data-cell=D2]", "")),
+            Action::Wait(Check::Js("a disabled border drag selects cells without a write",
+                "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "cell drag"),
+            Action::Wait(Check::Rendered("[data-command='grid.cell-dragging-on']", true)),
+            Action::Click("[data-command='grid.cell-dragging-on']"),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Rendered("[data-cell=B2] [data-dnacalc=fill-handle]", true)),
+            Action::DragSelectionToCell(2, "D", false, false),
+            Action::Wait(Check::Text("[data-cell=D2]", "10")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", ""),
+            Check::Text("[data-cell=D2]", "10"),
+            Check::Rendered("[data-cell=D2] [data-dnacalc=fill-handle]", true),
+            Check::Js("restoring dragging allows exactly one subsequent move",
+                "__dnaProbe().stamp.model === 2 && localStorage.getItem('dnacalc.classic.cell-dragging') === null"),
+        ],
+    },
+    Case {
         name: "Classic right-drag Fill Handle offers copy and series before writing cells",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=B5]", true)),
@@ -7765,132 +7810,151 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 28;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
-const FILL_HANDLE_SERIES_CANCEL: usize = DIALOGS - 1;
-const FILL_HANDLE_SERIES_DIALOG: usize = FILL_HANDLE_SERIES_CANCEL - 1;
-const FILL_HANDLE_FORMAT: usize = FILL_HANDLE_SERIES_DIALOG - 1;
-const FILL_HANDLE_RIGHT: usize = FILL_HANDLE_FORMAT - 1;
-const BORDER_OVERWRITE_ALERT: usize = FILL_HANDLE_RIGHT - 1;
-const BORDER_COPY: usize = BORDER_OVERWRITE_ALERT - 1;
-const BORDER_MOVE: usize = BORDER_COPY - 1;
-const BORDER_DATA_EDGE: usize = BORDER_MOVE - 1;
-const FILL_HANDLE_SHIFT: usize = BORDER_DATA_EDGE - 1;
-const FILL_HANDLE_INWARD: usize = FILL_HANDLE_SHIFT - 1;
-const FILL_HANDLE_CTRL_SERIES: usize = FILL_HANDLE_INWARD - 1;
-const FILL_HANDLE_CTRL_COPY: usize = FILL_HANDLE_CTRL_SERIES - 1;
-const POINT_DATA_EDGE_CELL: usize = FILL_HANDLE_CTRL_COPY - 1;
-const POINT_DATA_EDGE_BAR: usize = POINT_DATA_EDGE_CELL - 1;
-const MOVE_OTHER_SHEET_REFERENCE: usize = POINT_DATA_EDGE_BAR - 1;
-const POINT_SHEET_SPAN: usize = MOVE_OTHER_SHEET_REFERENCE - 1;
-const POINT_SHEET_SCROLL: usize = POINT_SHEET_SPAN - 1;
-const INLINE_CROSS_POINT_ESCAPE: usize = POINT_SHEET_SCROLL - 1;
-const INLINE_CROSS_POINT_COMMIT: usize = INLINE_CROSS_POINT_ESCAPE - 1;
-const POINT_SHEET_KEYS: usize = INLINE_CROSS_POINT_COMMIT - 1;
-const FIRST_POINT_RANGE: usize = POINT_SHEET_KEYS - 1;
-const CROSS_POINT_COMMIT: usize = FIRST_POINT_RANGE - 1;
-const CROSS_POINT_ESCAPE: usize = CROSS_POINT_COMMIT - 1;
-const OFFSHEET_POINT_MARK: usize = CROSS_POINT_ESCAPE - 1;
-const BAR_POINT_ARROW: usize = OFFSHEET_POINT_MARK - 1;
-const BAR_POINT_BANDS: usize = BAR_POINT_ARROW - 1;
-const BAR_POINT_CELL: usize = BAR_POINT_BANDS - 1;
-const HANDLE_SERIES: usize = BAR_POINT_CELL - 1;
-const HANDLE_FORMULA: usize = HANDLE_SERIES - 1;
-const MERGED_ENTER: usize = HANDLE_FORMULA - 1;
-const MERGED_TAB: usize = MERGED_ENTER - 1;
-const FROZEN_CHART: usize = MERGED_TAB - 1;
-const OBJECT_CONTEXT: usize = FROZEN_CHART - 1;
-const OBJECT_PANE: usize = OBJECT_CONTEXT - 1;
-const OBJECT_CHECKBOX: usize = OBJECT_PANE - 1;
-const OBJECT_PICTURE_TAB: usize = OBJECT_CHECKBOX - 1;
-const OBJECT_PICTURE: usize = OBJECT_PICTURE_TAB - 1;
-const OBJECT_ENTRY: usize = OBJECT_PICTURE - 1;
-const OBJECT_MULTI: usize = OBJECT_ENTRY - 1;
-const OBJECT_ALL: usize = OBJECT_MULTI - 1;
-const OBJECT_TAB: usize = OBJECT_ALL - 1;
-const SELECT_CHART: usize = OBJECT_TAB - 1;
-const HEADING_CTRL_ROWS: usize = SELECT_CHART - 1;
-const HEADING_CTRL_COLUMNS: usize = HEADING_CTRL_ROWS - 1;
-const EDIT_POINT: usize = HEADING_CTRL_COLUMNS - 1;
-const ZOOM_ROW_RESIZE: usize = EDIT_POINT - 1;
-const ZOOM_COL_RESIZE: usize = ZOOM_ROW_RESIZE - 1;
-const HEADING_DRAG_ROWS: usize = ZOOM_COL_RESIZE - 1;
-const HEADING_DRAG_COLUMNS: usize = HEADING_DRAG_ROWS - 1;
-const POINT_ENTER_KEYS: usize = HEADING_DRAG_COLUMNS - 1;
-const POINT_ENTER_HEADING: usize = POINT_ENTER_KEYS - 1;
-const MERGED_ARROWS_VERTICAL: usize = POINT_ENTER_HEADING - 1;
-const MERGED_ARROWS_HORIZONTAL: usize = MERGED_ARROWS_VERTICAL - 1;
-const AXIS_RESIZE_CANCEL: usize = MERGED_ARROWS_HORIZONTAL - 1;
-const HEADING_ROWS: usize = AXIS_RESIZE_CANCEL - 1;
-const HEADING_COLUMNS: usize = HEADING_ROWS - 1;
-const POINT_ALL_CELLS: usize = HEADING_COLUMNS - 2;
-const POINT_HEADINGS: usize = POINT_ALL_CELLS - 1;
-const DESELECT_DRAG: usize = POINT_HEADINGS - 1;
-const DESELECT_CLICK: usize = DESELECT_DRAG - 1;
-const HEADER_SELECTION: usize = DESELECT_CLICK - 1;
-const ROW_RESIZE: usize = HEADER_SELECTION - 1;
-const AXIS_RESIZE: usize = ROW_RESIZE - 1;
-const SELECT_EDITOR_TEXT: usize = AXIS_RESIZE - 1;
-const CURRENT_TABLE: usize = SELECT_EDITOR_TEXT - 1;
-const CURRENT_REGION: usize = CURRENT_TABLE - 1;
-const AUTOFIT_ROW_DIVIDER: usize = CURRENT_REGION - 1;
-const AUTOFIT_DIVIDERS: usize = AUTOFIT_ROW_DIVIDER - 1;
-const AUTOFIT_ROWS: usize = AUTOFIT_DIVIDERS - 1;
-const AUTOFIT_WIDE_COLUMNS: usize = AUTOFIT_ROWS - 1;
-const AUTOFIT_COLUMNS: usize = AUTOFIT_WIDE_COLUMNS - 1;
-const AUTHORED_COLUMN_WIDTH: usize = AUTOFIT_COLUMNS - 1;
-const FONT_SHORTCUTS: usize = AUTHORED_COLUMN_WIDTH - 1;
-const SHOW_FORMULAS: usize = FONT_SHORTCUTS - 1;
-const TABLE_ROW_SPACE: usize = SHOW_FORMULAS - 1;
-const COLUMN_SPACE: usize = TABLE_ROW_SPACE - 2;
-const HOME_CLEAR: usize = COLUMN_SPACE - 1;
-const HOME_AXIS: usize = HOME_CLEAR - 1;
-const SHEET_KEYS: usize = HOME_AXIS - 1;
-const FIND_REPEAT: usize = SHEET_KEYS - 1;
-const SELECT_ROWS: usize = FIND_REPEAT - 1;
-const ARROW_HIDDEN: usize = SELECT_ROWS - 1;
-const CYCLE_AREAS: usize = ARROW_HIDDEN - 1;
-const SELECT_VISIBLE_WIDE: usize = CYCLE_AREAS - 1;
-const SELECT_VISIBLE: usize = SELECT_VISIBLE_WIDE - 1;
-const COLLAPSE_SELECTION: usize = SELECT_VISIBLE - 1;
-const DELETE_LINE_END: usize = COLLAPSE_SELECTION - 1;
-const WRAP_KEY_TIP: usize = DELETE_LINE_END - 1;
-const WRAPPED_WORD: usize = WRAP_KEY_TIP - 1;
-const OFFSCREEN_F2: usize = WRAPPED_WORD - 1;
-const DIRECT_EDITING_PREFERENCE: usize = OFFSCREEN_F2 - 1;
-const DOUBLE_CLICK_CARET: usize = DIRECT_EDITING_PREFERENCE - 1;
-const WRAPPED_DISPLAY: usize = DOUBLE_CLICK_CARET - 1;
-const RESUME_RECOVERED: usize = WRAPPED_DISPLAY - 1;
-const ALT_ENTER_BAR: usize = RESUME_RECOVERED - 1;
-const ALT_ENTER: usize = ALT_ENTER_BAR - 1;
-const REPEAT_NUMBER_FORMAT: usize = ALT_ENTER - 1;
-const F9_SELECTION_BAR: usize = REPEAT_NUMBER_FORMAT - 1;
-const F9_SELECTION: usize = F9_SELECTION_BAR - 1;
-const COPY_FORMULA_ABOVE: usize = F9_SELECTION - 1;
-const CURRENCY_DATE_TIME: usize = COPY_FORMULA_ABOVE - 1;
-const NUMBER_SHORTCUTS: usize = CURRENCY_DATE_TIME - 1;
-const STAGE_ENTRY: usize = NUMBER_SHORTCUTS - 1;
-const ENTER_SELECTION: usize = STAGE_ENTRY - 1;
-const POINT_APPEND: usize = ENTER_SELECTION - 1;
-const POINT_MOUSE: usize = POINT_APPEND - 1;
-const POINT_DEFINED_NAME: usize = POINT_MOUSE - 1;
-const POINT_SPILL: usize = POINT_DEFINED_NAME - 1;
-const POINT_STRUCTURED_CURRENT_ROW: usize = POINT_SPILL - 1;
-const POINT_STRUCTURED: usize = POINT_STRUCTURED_CURRENT_ROW - 1;
-const REFERENCE_ANCHORS: usize = POINT_STRUCTURED - 1;
-const REFERENCE_CORNER_RESIZE: usize = REFERENCE_ANCHORS - 1;
-const REFERENCE_BORDER_MOVE: usize = REFERENCE_CORNER_RESIZE - 1;
-const SCROLL_LOCK_KEYS: usize = REFERENCE_BORDER_MOVE - 1;
-const VIEWPORT_FROZEN_KEYS: usize = SCROLL_LOCK_KEYS - 1;
-const VIEWPORT_PAGE_KEYS: usize = VIEWPORT_FROZEN_KEYS - 1;
-const POINT_MARKS_CARET: usize = VIEWPORT_PAGE_KEYS - 1;
-const POINT_MARKS: usize = POINT_MARKS_CARET - 1;
-const ANCHOR_F4: usize = POINT_MARKS - 2;
-const POINT_F2: usize = ANCHOR_F4 - 1;
-const INLINE_F2: usize = POINT_F2 - 1;
-const REVEAL_ACTIVE: usize = INLINE_F2 - 1;
-const CORNER_CYCLE: usize = REVEAL_ACTIVE - 1;
-const ADD_SELECTION: usize = CORNER_CYCLE - 2;
-const BEFORE_EXTENSIONS: usize = ADD_SELECTION - 1;
-const BEFORE_MAP: usize = BEFORE_EXTENSIONS - 7;
+// Compute the contiguous group starts in one pass so the compiler does not have to
+// resolve a chain of constants as the Classic suite grows.
+macro_rules! classic_group_starts {
+    ($end:expr; $($name:ident: $count:literal),+ $(,)?) => {
+        #[allow(non_camel_case_types)]
+        enum ClassicGroupIndex { $($name),+ }
+
+        const CLASSIC_GROUP_STARTS: &[usize] = &{
+            let mut cursor = $end;
+            [$({
+                cursor -= $count;
+                cursor
+            }),+]
+        };
+
+        $(const $name: usize = CLASSIC_GROUP_STARTS[ClassicGroupIndex::$name as usize];)+
+    };
+}
+
+classic_group_starts!(DIALOGS;
+    FILL_HANDLE_SERIES_CANCEL: 1,
+    FILL_HANDLE_SERIES_DIALOG: 1,
+    FILL_HANDLE_FORMAT: 1,
+    FILL_HANDLE_RIGHT: 1,
+    CELL_DRAGGING_OPTION: 1,
+    BORDER_OVERWRITE_ALERT: 1,
+    BORDER_COPY: 1,
+    BORDER_MOVE: 1,
+    BORDER_DATA_EDGE: 1,
+    FILL_HANDLE_SHIFT: 1,
+    FILL_HANDLE_INWARD: 1,
+    FILL_HANDLE_CTRL_SERIES: 1,
+    FILL_HANDLE_CTRL_COPY: 1,
+    POINT_DATA_EDGE_CELL: 1,
+    POINT_DATA_EDGE_BAR: 1,
+    MOVE_OTHER_SHEET_REFERENCE: 1,
+    POINT_SHEET_SPAN: 1,
+    POINT_SHEET_SCROLL: 1,
+    INLINE_CROSS_POINT_ESCAPE: 1,
+    INLINE_CROSS_POINT_COMMIT: 1,
+    POINT_SHEET_KEYS: 1,
+    FIRST_POINT_RANGE: 1,
+    CROSS_POINT_COMMIT: 1,
+    CROSS_POINT_ESCAPE: 1,
+    OFFSHEET_POINT_MARK: 1,
+    BAR_POINT_ARROW: 1,
+    BAR_POINT_BANDS: 1,
+    BAR_POINT_CELL: 1,
+    HANDLE_SERIES: 1,
+    HANDLE_FORMULA: 1,
+    MERGED_ENTER: 1,
+    MERGED_TAB: 1,
+    FROZEN_CHART: 1,
+    OBJECT_CONTEXT: 1,
+    OBJECT_PANE: 1,
+    OBJECT_CHECKBOX: 1,
+    OBJECT_PICTURE_TAB: 1,
+    OBJECT_PICTURE: 1,
+    OBJECT_ENTRY: 1,
+    OBJECT_MULTI: 1,
+    OBJECT_ALL: 1,
+    OBJECT_TAB: 1,
+    SELECT_CHART: 1,
+    HEADING_CTRL_COLUMNS: 2,
+    EDIT_POINT: 1,
+    ZOOM_ROW_RESIZE: 1,
+    ZOOM_COL_RESIZE: 1,
+    HEADING_DRAG_COLUMNS: 2,
+    POINT_ENTER_HEADING: 2,
+    MERGED_ARROWS_VERTICAL: 1,
+    MERGED_ARROWS_HORIZONTAL: 1,
+    AXIS_RESIZE_CANCEL: 1,
+    HEADING_ROWS: 1,
+    HEADING_COLUMNS: 1,
+    POINT_ALL_CELLS: 2,
+    POINT_HEADINGS: 1,
+    DESELECT_DRAG: 1,
+    DESELECT_CLICK: 1,
+    HEADER_SELECTION: 1,
+    ROW_RESIZE: 1,
+    AXIS_RESIZE: 1,
+    SELECT_EDITOR_TEXT: 1,
+    CURRENT_TABLE: 1,
+    CURRENT_REGION: 1,
+    AUTOFIT_ROW_DIVIDER: 1,
+    AUTOFIT_DIVIDERS: 1,
+    AUTOFIT_ROWS: 1,
+    AUTOFIT_WIDE_COLUMNS: 1,
+    AUTOFIT_COLUMNS: 1,
+    AUTHORED_COLUMN_WIDTH: 1,
+    FONT_SHORTCUTS: 1,
+    SHOW_FORMULAS: 1,
+    TABLE_ROW_SPACE: 1,
+    COLUMN_SPACE: 2,
+    HOME_CLEAR: 1,
+    HOME_AXIS: 1,
+    SHEET_KEYS: 1,
+    FIND_REPEAT: 1,
+    SELECT_ROWS: 1,
+    ARROW_HIDDEN: 1,
+    CYCLE_AREAS: 1,
+    SELECT_VISIBLE_WIDE: 1,
+    SELECT_VISIBLE: 1,
+    COLLAPSE_SELECTION: 1,
+    DELETE_LINE_END: 1,
+    WRAP_KEY_TIP: 1,
+    WRAPPED_WORD: 1,
+    OFFSCREEN_F2: 1,
+    DIRECT_EDITING_PREFERENCE: 1,
+    DOUBLE_CLICK_CARET: 1,
+    WRAPPED_DISPLAY: 1,
+    RESUME_RECOVERED: 1,
+    ALT_ENTER_BAR: 1,
+    ALT_ENTER: 1,
+    REPEAT_NUMBER_FORMAT: 1,
+    F9_SELECTION_BAR: 1,
+    F9_SELECTION: 1,
+    COPY_FORMULA_ABOVE: 1,
+    CURRENCY_DATE_TIME: 1,
+    NUMBER_SHORTCUTS: 1,
+    STAGE_ENTRY: 1,
+    ENTER_SELECTION: 1,
+    POINT_APPEND: 1,
+    POINT_MOUSE: 1,
+    POINT_DEFINED_NAME: 1,
+    POINT_SPILL: 1,
+    POINT_STRUCTURED_CURRENT_ROW: 1,
+    POINT_STRUCTURED: 1,
+    REFERENCE_ANCHORS: 1,
+    REFERENCE_CORNER_RESIZE: 1,
+    REFERENCE_BORDER_MOVE: 1,
+    SCROLL_LOCK_KEYS: 1,
+    VIEWPORT_FROZEN_KEYS: 1,
+    VIEWPORT_PAGE_KEYS: 1,
+    POINT_MARKS_CARET: 1,
+    POINT_MARKS: 1,
+    ANCHOR_F4: 2,
+    POINT_F2: 1,
+    INLINE_F2: 1,
+    REVEAL_ACTIVE: 1,
+    CORNER_CYCLE: 1,
+    ADD_SELECTION: 2,
+    BEFORE_EXTENSIONS: 1,
+    BEFORE_MAP: 7,
+);
 
 const BORDER_RECTANGLE: &[Action] = &[
     Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
@@ -9287,6 +9351,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-border-overwrite-alert",
         start: BORDER_OVERWRITE_ALERT,
+        end: CELL_DRAGGING_OPTION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-cell-dragging-option",
+        start: CELL_DRAGGING_OPTION,
         end: FILL_HANDLE_RIGHT,
         core: 1,
         setup: &[],
