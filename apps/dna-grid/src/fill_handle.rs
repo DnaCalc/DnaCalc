@@ -1,10 +1,11 @@
 //! A pointer drag from the corner of one worksheet selection.
 
+use super::worksheet_menu::{self, focus_item};
 use calc_skin::{DeleteShift, FillHandleChoice, InsertShift, ModelChange, Stamp, grid::{Area, Key, Sheet}};
 use dna_kit::{InputMode, Invocation, Seam, Session, ViewCommand, commands::CommandId};
 use leptos::{
     ev::{MouseEvent, PointerEvent}, leptos_dom::helpers::request_animation_frame, prelude::*,
-    wasm_bindgen::JsCast, web_sys::{Element, HtmlElement},
+    wasm_bindgen::JsCast, web_sys::Element,
 };
 
 #[derive(Clone, Copy)]
@@ -194,7 +195,7 @@ fn cancel(session: Session, event: PointerEvent) {
     }
 }
 
-fn focus_grid(session: Session) {
+pub(super) fn focus_grid(session: Session) {
     if let Some(grid) = session.local::<super::autofit::GridElement>().0.try_get_untracked().flatten() {
         let _ = grid.focus();
     }
@@ -333,14 +334,6 @@ fn choose(session: Session, action: MenuAction) -> Result<(), String> {
     }
 }
 
-fn focus_item(command: &str) {
-    if let Some(button) = document().query_selector(&format!("[data-command='{command}']")).ok().flatten()
-        .and_then(|element| element.dyn_into::<HtmlElement>().ok())
-    {
-        let _ = button.focus();
-    }
-}
-
 pub(super) fn menu_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     let mut commands: Vec<_> = MENU_ITEMS.into_iter().map(|(choice, command, label)| {
         ViewCommand::new(view, command, label, &[], move |_| choose(session, choice))
@@ -383,19 +376,10 @@ pub(super) fn menu(session: Session) -> impl IntoView {
             });
         }
     });
-    move || menu.get().map(|menu| {
-        view! {
-            <div class="dna-worksheet-menu" role="menu" aria-label="Fill Handle"
-                data-dnacalc=MENU_COMPONENT data-dna-key-component=MENU_COMPONENT
-                style:left=format!("clamp(0px, {}px, max(0px, calc(100vw - 13rem)))", menu.x)
-                style:top=format!("clamp(0px, {}px, max(0px, calc(100vh - 10rem)))", menu.y)>
-                {MENU_ITEMS.into_iter().map(|(_, command, label)| view! {
-                    <button type="button" role="menuitem" data-command=command
-                        on:click=move |_| { let _ = session.command(command); }>{label}</button>
-                }).collect_view()}
-            </div>
-        }
-    })
+    move || menu.get().map(|menu| worksheet_menu::panel(
+        session, MENU_COMPONENT, "Fill Handle", menu.x, menu.y, "10rem",
+        MENU_ITEMS.into_iter().map(|(_, command, label)| (command, label)),
+    ))
 }
 
 pub(super) fn handle(session: Session) -> impl IntoView {

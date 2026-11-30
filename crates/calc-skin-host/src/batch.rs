@@ -466,6 +466,7 @@ fn plan_range_transfer(
     from: Area,
     to: Area,
     cut: bool,
+    contents: Option<PasteContents>,
 ) -> Result<(GridArea, calc_host::PastePlan, usize), Refusal> {
     let moving = grid_area(from)?;
     let destination = grid_area(to)?;
@@ -474,17 +475,30 @@ fn plan_range_transfer(
     {
         return Err(invalid("Choose a different position for the whole range"));
     }
+    let mode = match contents {
+        None => PasteMode::All,
+        Some(PasteContents::Values) => PasteMode::Values,
+        Some(PasteContents::Link) => PasteMode::Formulas,
+        Some(PasteContents::Special {
+            part: PastePart::Formats, transpose: false, skip_blanks: false, arithmetic: None,
+        }) => PasteMode::Formats,
+        _ => return Err(invalid("Choose Values, Formats, or Link for this range copy")),
+    };
     let host = state.session.host();
     let excel = |reason| Refusal::Excel { reason };
-    calc_host::check_destination(host, destination, PasteMode::All)
+    calc_host::check_destination(host, destination, mode)
         .map_err(|error| excel(error.to_string()))?;
     let snapshot = calc_host::CopySnapshot::capture(host, moving)
         .map_err(|error| excel(error.to_string()))?;
-    let paste = calc_host::prepare_paste(
-        host, PasteSource::Snapshot { snapshot: &snapshot, cut }, destination, PasteMode::All,
-    ).map_err(excel)?.with_target_selection();
+    let source = if contents == Some(PasteContents::Link) {
+        PasteSource::Link(&snapshot)
+    } else {
+        PasteSource::Snapshot { snapshot: &snapshot, cut }
+    };
+    let paste = calc_host::prepare_paste(host, source, destination, mode)
+        .map_err(excel)?.with_target_selection();
     let overwritten = if cut { destination.subtract(moving) } else { vec![destination] };
-    let occupied = overwritten.into_iter()
+    let occupied = overwritten.into_iter().filter(|_| mode != PasteMode::Formats)
         .map(|area| host.model().cells(area).into_iter().flatten().count())
         .sum();
     Ok((moving, paste, occupied))
@@ -524,36 +538,41 @@ pub(crate) fn prepare(
     for change in &request.changes {
         match change {
             Change::Model(change) => match change {
-                ModelChange::MoveSpillCell { .. } | ModelChange::MoveRange { .. } | ModelChange::CopyRange { .. } => {
+                ModelChange::MoveSpillCell { .. } | ModelChange::MoveRange { .. }
+                | ModelChange::CopyRange { .. } | ModelChange::CopyRangeContents { .. } => {
                     if matches!(change, ModelChange::MoveSpillCell { expected, .. } if *expected != base) {
                         return Err(invalid("The spill changed. Review the move again."));
                     }
                     require_current_model(request, base.model)?;
+                    let cutting = matches!(change, ModelChange::MoveSpillCell { .. } | ModelChange::MoveRange { .. });
                     if request.changes.len() != 1 {
-                        let message = if matches!(change, ModelChange::CopyRange { .. }) {
-                            "Submit the cell copy as a single workbook change"
-                        } else {
+                        let message = if cutting {
                             "Submit the cell move as a single workbook change"
+                        } else {
+                            "Submit the cell copy as a single workbook change"
                         };
                         return Err(invalid(message));
                     }
-                    let cutting = !matches!(change, ModelChange::CopyRange { .. });
-                    let (source, paste, cell_move) = match change {
+                    let (source, paste, cell_move, occupied, alert) = match change {
                         ModelChange::MoveSpillCell { anchor, from, to, .. } => {
                             let (moving, paste) = plan_spill_move(state, *anchor, *from, *to)?;
-                            (moving, paste, Some((*from, *to)))
+                            (moving, paste, Some((*from, *to)), 0, false)
                         }
                         ModelChange::MoveRange { from, to, alert_before_overwriting }
                         | ModelChange::CopyRange { from, to, alert_before_overwriting } => {
-                            let (source, paste, occupied) = plan_range_transfer(state, *from, *to, cutting)?;
-                            if *alert_before_overwriting && occupied > 0 {
-                                let noun = if occupied == 1 { "cell" } else { "cells" };
-                                warnings.push(format!("Replace {occupied} occupied destination {noun}?"));
-                            }
-                            (source, paste, None)
+                            let (source, paste, occupied) = plan_range_transfer(state, *from, *to, cutting, None)?;
+                            (source, paste, None, occupied, *alert_before_overwriting)
+                        }
+                        ModelChange::CopyRangeContents { from, to, contents, alert_before_overwriting } => {
+                            let (source, paste, occupied) = plan_range_transfer(state, *from, *to, false, Some(*contents))?;
+                            (source, paste, None, occupied, *alert_before_overwriting)
                         }
                         _ => unreachable!("only paste changes enter this arm"),
                     };
+                    if alert && occupied > 0 {
+                        let noun = if occupied == 1 { "cell" } else { "cells" };
+                        warnings.push(format!("Replace {occupied} occupied destination {noun}?"));
+                    }
                     let host = state.session.host();
                     let target = paste.target();
                     let prepared = paste

@@ -8,6 +8,7 @@ use std::time::Duration;
 #[derive(Clone, Copy)]
 struct Drag {
     pointer: i32,
+    button: i16,
     stamp: Stamp,
     source: Area,
     grabbed: Key,
@@ -112,6 +113,7 @@ pub(super) fn begin(session: Session, at: Key, event: &PointerEvent) -> bool {
     };
     session.local::<RangeDrag>().0.set(Some(Drag {
         pointer: event.pointer_id(),
+        button: event.button(),
         stamp,
         source,
         grabbed: at,
@@ -148,6 +150,11 @@ fn destination(drag: Drag, viewport: &Element, event: &PointerEvent) -> Option<A
         && i64::from(to.1.2) - i64::from(last.2) == rows
         && i64::from(to.1.3) - i64::from(last.3) == columns;
     (exact && to != drag.source).then_some(to)
+}
+
+fn held(drag: Drag, event: &PointerEvent) -> bool {
+    let button = if drag.button == 2 { 2 } else { 1 };
+    event.buttons() & button != 0
 }
 
 fn same_workbook(session: Session, drag: Drag) -> bool {
@@ -220,7 +227,7 @@ pub(super) fn update(session: Session, event: &PointerEvent) {
     let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
         return;
     };
-    if event.buttons() & 1 == 0 {
+    if !held(drag, event) {
         cancel_pointer(session, event);
         return;
     }
@@ -273,6 +280,10 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
         restore_origin(session, drag);
         return;
     };
+    if drag.button == 2 {
+        super::range_drop::open(session, drag.source, to, event);
+        return;
+    }
     if event.shift_key() {
         let Some(axis) = InsertAxis::between(drag.source, to) else {
             super::refuse_selection(session, "Inserting a selection outside its worksheet stripe");
@@ -312,7 +323,7 @@ pub(super) fn lost_capture(session: Session, event: &PointerEvent) {
     let state = session.local::<RangeDrag>().0;
     if let Some(mut drag) = state.get_untracked().filter(|drag| {
         drag.pointer == event.pointer_id() && drag.capture == Capture::WorksheetChanging
-            && event.buttons() & 1 != 0 && same_workbook(session, *drag)
+            && held(*drag, event) && same_workbook(session, *drag)
     }) {
         drag.capture = Capture::Reacquire;
         state.set(Some(drag));
@@ -327,6 +338,14 @@ pub(super) fn unmount(session: Session) {
         drag.capture != Capture::Stable && same_workbook(session, drag)
     }) {
         cancel_active(session);
+    }
+}
+
+pub(super) fn suppress_context_menu(session: Session, event: &leptos::ev::MouseEvent) {
+    if super::range_drop::is_open(session)
+        || session.local::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.button == 2)
+    {
+        event.prevent_default();
     }
 }
 
@@ -389,9 +408,11 @@ pub(super) fn commit_insert(session: Session, invocation: &Invocation) -> Result
     let to = serde_json::from_value(invocation.args["to"].clone()).map_err(|_| missing_destination())?;
     let shift = serde_json::from_value(invocation.args["shift"].clone()).map_err(|_| missing_destination())?;
     let copy = invocation.args["copy"].as_bool().ok_or_else(missing_destination)?;
+    let from = invocation.args.get("from").cloned().map(serde_json::from_value).transpose()
+        .map_err(|_| missing_destination())?;
     let label = if copy { "Insert Copied Cells" } else { "Insert Cut Cells" };
-    let batch = super::range_batch(session, label, "Select one worksheet range.", |from| {
-        ModelChange::InsertRange { from, to, shift, copy }
+    let batch = super::range_batch(session, label, "Select one worksheet range.", |selected| {
+        ModelChange::InsertRange { from: from.unwrap_or(selected), to, shift, copy }
     })?;
     session.submit(batch);
     Ok(())

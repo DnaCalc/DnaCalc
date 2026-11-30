@@ -32,6 +32,8 @@ mod point_edge;
 mod point_marks;
 mod preferences;
 mod range_drag;
+mod range_drop;
+mod worksheet_menu;
 mod selection_pane;
 mod trace;
 
@@ -363,7 +365,7 @@ fn subtract_selection(session: Session, active: Key, previous: &[Area], removed:
 
 /// Look for the stroke on the outside of the selected rectangle at the pointer.
 fn selected_border(session: Session, at: Key, event: &leptos::ev::MouseEvent) -> Option<Direction> {
-    if event.button() != 0 || event.meta_key() || event.alt_key()
+    if !matches!(event.button(), 0 | 2) || event.meta_key() || event.alt_key()
         || session.mode() != InputMode::Ready
     {
         return None;
@@ -1373,6 +1375,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
     ];
     commands.extend(trace::commands(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
+    commands.extend(range_drop::commands(view, session));
     commands.extend(paging::commands(view, session));
     commands.extend(selection_pane::commands(view, session));
     commands.extend(object_menu::commands(view, session));
@@ -1382,7 +1385,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
     axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
-        || range_drag::cancel_active(session) || object_menu::cancel(session)
+        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_menu::cancel(session)
 }
 
 pub fn mount(session: Session) -> impl IntoView {
@@ -1923,6 +1926,7 @@ fn worksheet(
             release.remove();
             fill_handle::cancel_active(session);
             range_drag::unmount(session);
+            range_drop::cancel(session);
             object_menu::cancel(session);
             point_marks::clear_drag(session);
         });
@@ -2073,10 +2077,16 @@ fn worksheet(
             on:pointerdown=move |event| {
                 if editable {
                     fill_handle::outside_menu(session, &event);
+                    range_drop::outside(session, &event);
                     object_menu::outside(session, &event);
                 }
             }
-            on:contextmenu=move |event| { if editable { fill_handle::suppress_context_menu(session, &event); } }
+            on:contextmenu=move |event| {
+                if editable {
+                    fill_handle::suppress_context_menu(session, &event);
+                    range_drag::suppress_context_menu(session, &event);
+                }
+            }
             on:pointermove=move |event| {
                 if editable && !point_marks::move_border(session, &event) {
                     range_drag::update(session, &event);
@@ -2296,10 +2306,18 @@ fn worksheet(
                                 data-filter-header=filter_header.to_string()
                                 title=filter_header.then_some("AutoFilter is enabled for this column")
                                 on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                                    if event.button() != 0 || event.pointer_type() != "mouse" {
+                                    if event.pointer_type() != "mouse" {
                                         return;
                                     }
                                     let mode = session.mode();
+                                    if event.button() != 0 {
+                                        if event.button() == 2 && editable && mode == InputMode::Ready
+                                            && range_drag::begin(session, key, &event)
+                                        {
+                                            event.prevent_default();
+                                        }
+                                        return;
+                                    }
                                     if editable && mode.editing() {
                                         if let Some(viewport) = focus.get_untracked()
                                             && point_marks.with_untracked(|marks| point_fields.pick(|editor| {
@@ -2522,6 +2540,7 @@ fn worksheet(
             </div>
             {editable.then(|| axis_resize::tooltip(session))}
             {editable.then(|| fill_handle::menu(session))}
+            {editable.then(|| range_drop::view(session))}
             {editable.then(|| object_menu::view(session))}
             {move || move_preview.get().map(|preview| view! {
                 <output class="dna-move-address" aria-label={match (preview.insert, preview.copy) {
