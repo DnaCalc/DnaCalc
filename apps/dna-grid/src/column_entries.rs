@@ -15,6 +15,8 @@ use leptos::{
 
 const COMPONENT: &str = "column-entry-list";
 const APPLY: &str = "grid.apply-column-entry";
+const FILTER_COMPONENT: &str = "column-filter-list";
+const APPLY_FILTER: &str = "grid.apply-column-filter";
 const PICKER_ID: &str = "dna-column-entry-list";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -47,12 +49,14 @@ struct Picker {
     pending: RwSignal<Option<Request>>,
     list: RwSignal<Option<List>>,
     selected: RwSignal<usize>,
+    filter: RwSignal<Option<query::ColumnFilterChoices>>,
 }
 
 impl Picker {
     fn discard(self) {
         self.pending.set(None);
         self.list.set(None);
+        self.filter.set(None);
     }
 }
 
@@ -60,6 +64,7 @@ pub(super) fn cancel(session: Session) -> bool {
     let picker = session.local::<Picker>();
     let pending = picker.pending.try_update(Option::take).flatten().is_some();
     let open = picker.list.try_update(Option::take).flatten().is_some();
+    picker.filter.set(None);
     if open {
         super::worksheet_menu::focus_grid(session);
     }
@@ -128,9 +133,11 @@ fn open(session: Session) -> Result<(), String> {
             }
             match result {
                 Ok(answer)
-                    if answer.coverage == Coverage::Complete && !answer.body.entries.is_empty() =>
+                    if answer.coverage == Coverage::Complete
+                        && (answer.body.filter.is_some() || !answer.body.entries.is_empty()) =>
                 {
                     picker.selected.set(0);
+                    picker.filter.set(answer.body.filter.clone());
                     picker.list.set(Some(List {
                         request,
                         choices: answer.body,
@@ -163,21 +170,68 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
     let Some(value) = list.choices.entries.into_iter().nth(selected) else {
         return Ok(());
     };
-    let Request { at, stamp, .. } = list.request;
+    let at = list.request.at;
+    submit(
+        session,
+        list.request,
+        "Pick Cell Entry",
+        ModelChange::EnterLiteral {
+            at,
+            areas: vec![Area(at, at)],
+            value,
+        },
+    );
+    Ok(())
+}
+
+fn apply_filter(session: Session) -> Result<(), String> {
+    let picker = session.local::<Picker>();
+    let Some(filter) = picker.filter.try_update(Option::take).flatten() else {
+        return Ok(());
+    };
+    let Some(list) = picker.list.try_update(Option::take).flatten() else {
+        return Ok(());
+    };
+    super::worksheet_menu::focus_grid(session);
+    if !list.request.current(session) {
+        return Err("The worksheet changed. Open the filter list again.".into());
+    }
+    let clear = filter.values.iter().all(|(_, selected)| *selected) && filter.blank.unwrap_or(true);
+    let values = filter
+        .values
+        .into_iter()
+        .filter_map(|(value, selected)| selected.then_some(value))
+        .collect();
+    let label = if clear {
+        "Clear Column Filter"
+    } else {
+        "Apply Column Filter"
+    };
+    submit(
+        session,
+        list.request,
+        label,
+        ModelChange::SetColumnFilter {
+            at: list.request.at,
+            values,
+            blank: filter.blank.unwrap_or(false),
+            clear,
+        },
+    );
+    Ok(())
+}
+
+fn submit(session: Session, request: Request, label: &str, change: ModelChange) {
+    let stamp = request.stamp;
     session.submit(Batch {
         id: String::new(),
         workbook: Some(stamp.workbook),
         base: Some(stamp.model),
         expects: Vec::new(),
         selection_seq: None,
-        label: Some("Pick Cell Entry".into()),
-        changes: vec![Change::Model(ModelChange::EnterLiteral {
-            at,
-            areas: vec![Area(at, at)],
-            value,
-        })],
+        label: Some(label.into()),
+        changes: vec![Change::Model(change)],
     });
-    Ok(())
 }
 
 fn option_id(index: usize) -> String {
@@ -222,6 +276,15 @@ pub(super) fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
         )
         .when("mode:ready && writable")
         .in_component(COMPONENT),
+        ViewCommand::new(
+            view,
+            APPLY_FILTER,
+            "Apply Column Filter",
+            &["Enter"],
+            move |_| apply_filter(session),
+        )
+        .when("mode:ready && writable")
+        .in_component(FILTER_COMPONENT),
     ];
     commands.extend(
         [
@@ -286,6 +349,9 @@ pub(super) fn view(session: Session) -> impl IntoView {
     move || {
         picker.list.get().map(|list| {
             let List { choices, x, y, .. } = list;
+            if let Some(filter) = choices.filter {
+                return filter_list(session, picker, x, y, filter).into_any();
+            }
             let label = if choices.validation {
                 "Data Validation List"
             } else {
@@ -320,6 +386,59 @@ pub(super) fn view(session: Session) -> impl IntoView {
                     {options}
                 </div>
             }
+            .into_any()
         })
+    }
+}
+
+fn filter_list(
+    session: Session,
+    picker: Picker,
+    x: i32,
+    y: i32,
+    initial: query::ColumnFilterChoices,
+) -> impl IntoView {
+    let has_blank = initial.blank.is_some();
+    let options = initial.values.into_iter().enumerate().map(|(index, (value, _))| view! {
+        <label>
+            <input type="checkbox" value=value.clone()
+                prop:checked=move || picker.filter.with(|filter| {
+                    filter.as_ref().and_then(|filter| filter.values.get(index)).is_some_and(|(_, selected)| *selected)
+                })
+                on:change=move |event| picker.filter.update(|filter| {
+                    if let Some((_, selected)) = filter.as_mut().and_then(|filter| filter.values.get_mut(index)) {
+                        *selected = event_target_checked(&event);
+                    }
+                })/>
+            <span>{value}</span>
+        </label>
+    }).collect_view();
+    view! {
+        <div id=PICKER_ID class="dna-worksheet-menu dna-column-entry-list"
+            role="dialog" aria-label="AutoFilter" tabindex="0"
+            data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
+            style:left=format!("clamp(0px, {x}px, max(0px, calc(100vw - 12rem)))")
+            style:top=format!("clamp(0px, {y}px, max(0px, calc(100vh - 16rem)))")>
+            <div class="dna-filter-value-list" role="group" aria-label="Filter values">
+                {options}
+                {has_blank.then(|| view! {
+                    <label>
+                        <input type="checkbox" value=""
+                            prop:checked=move || picker.filter.with(|filter| filter.as_ref().and_then(|filter| filter.blank).unwrap_or(false))
+                            on:change=move |event| picker.filter.update(|filter| {
+                                if let Some(filter) = filter {
+                                    filter.blank = Some(event_target_checked(&event));
+                                }
+                            })/>
+                        <span>"(Blanks)"</span>
+                    </label>
+                })}
+            </div>
+            <div class="dna-filter-list-buttons">
+                <button type="button" data-command=APPLY_FILTER
+                    on:click=move |_| { let _ = session.command(APPLY_FILTER); }>"OK"</button>
+                <button type="button" on:click=move |_| { let _ = session.command("edit.cancel"); }>"Cancel"</button>
+            </div>
+        </div>
     }
 }

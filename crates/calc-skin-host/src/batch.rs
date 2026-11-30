@@ -1077,6 +1077,13 @@ pub(crate) fn prepare(
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(selected.sheet());
                 }
+                ModelChange::SetColumnFilter { at, values, blank, clear } => {
+                    require_current_model(request, base.model)?;
+                    let at = cell(*at)?;
+                    edits.extend(calc_host::prepare_filter_header(state.session.host(), at, values.clone(), *blank, *clear)
+                        .map_err(|reason| Refusal::Excel { reason })?);
+                    filter_sheets.insert(at.sheet());
+                }
                 ModelChange::SetValidation { selected, settings } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

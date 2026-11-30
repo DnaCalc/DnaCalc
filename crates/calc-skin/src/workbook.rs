@@ -713,6 +713,13 @@ pub enum ModelChange {
     ToggleAutoFilter {
         selected: Area,
     },
+    /// Apply value choices to the filter at an exact worksheet or table header.
+    SetColumnFilter {
+        at: Key,
+        values: Vec<String>,
+        blank: bool,
+        clear: bool,
+    },
     SetValidation {
         selected: Area,
         settings: ValidationSettings,

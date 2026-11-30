@@ -462,6 +462,16 @@ pub struct InputChoice {
 pub struct ColumnEntryChoices {
     pub validation: bool,
     pub entries: Vec<crate::RawValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<ColumnFilterChoices>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnFilterChoices {
+    /// Each displayed value and whether the current filter includes it.
+    pub values: Vec<(String, bool)>,
+    /// Whether the filter includes blank cells, when a blank appears in the data.
+    pub blank: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

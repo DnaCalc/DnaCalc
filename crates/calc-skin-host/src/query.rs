@@ -140,7 +140,16 @@ fn column_entries(
                 entries.push(value);
             }
         }
-        return Ok(query::ColumnEntryChoices { validation: true, entries });
+        return Ok(query::ColumnEntryChoices { validation: true, entries, filter: None });
+    }
+
+    if use_validation && let Some(area) = calc_host::filter_header_area(host, at) {
+        meter.work(u64::from(area.row_count() - 1), 0, 0)?;
+        let (values, blank) = calc_host::filter_header_values(host, at)
+            .map_err(|reason| Refusal::Excel { reason })?;
+        let filter = query::ColumnFilterChoices { values, blank };
+        meter.charge_bytes(&filter)?;
+        return Ok(query::ColumnEntryChoices { validation: false, entries: Vec::new(), filter: Some(filter) });
     }
 
     let area = calc_host::adjacent_column_area(host, at);
@@ -163,7 +172,7 @@ fn column_entries(
             }
         }
     }
-    Ok(query::ColumnEntryChoices { validation: false, entries: entries.into_values().collect() })
+    Ok(query::ColumnEntryChoices { validation: false, entries: entries.into_values().collect(), filter: None })
 }
 
 pub(crate) fn raw(value: &CalcValue) -> RawValue {

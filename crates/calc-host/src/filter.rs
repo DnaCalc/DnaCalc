@@ -785,6 +785,44 @@ pub(crate) fn apply(
     }
     Ok(hidden)
 }
+fn filter_on_header(host: &HostState, at: CellKey) -> Option<(&AutoFilter, Option<&str>)> {
+    let definitions = host.model().definitions();
+    let header = |filter: &AutoFilter| {
+        let area = filter.area;
+        area.sheet() == at.sheet() && area.first().row() == at.row()
+            && (area.first().column()..=area.last().column()).contains(&at.column())
+    };
+    definitions.tables().iter().find_map(|table| {
+        let filter = table.filter.as_ref()?;
+        header(filter).then_some((filter, Some(table.part.as_str())))
+    }).or_else(|| {
+        definitions.auto_filter(at.sheet()).filter(|filter| header(filter)).map(|filter| (filter, None))
+    })
+}
+
+/// The worksheet or table AutoFilter range for one of its header cells.
+pub fn filter_header_area(host: &HostState, at: CellKey) -> Option<GridArea> {
+    filter_on_header(host, at).map(|(filter, _)| filter.area)
+}
+
+/// Get choices for a filter header, with a blank choice only when a data row is blank.
+pub fn filter_header_values(host: &HostState, at: CellKey) -> Result<(Vec<(String, bool)>, Option<bool>), String> {
+    let (filter, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
+    let options = collect_filter_values(host, filter, table, at.column())?;
+    Ok((options.values, options.has_blank.then_some(options.blank)))
+}
+
+/// Prepare a worksheet or table's value choices through the existing AutoFilter command.
+pub fn prepare_filter_header(
+    host: &HostState, at: CellKey, values: Vec<String>, blank: bool, clear: bool,
+) -> Result<Vec<CellEdit>, String> {
+    let (_, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
+    prepare_for(host, at.sheet(), host.revision().get(), table, FilterChange::Column {
+        column: at.column(),
+        criteria: (!clear).then_some(FilterCriteria::Values { values, blank }),
+    })
+}
+
 /// Distinct raw values from the range, including rows excluded by other columns. File caches,
 /// stale values and refusals cannot become filter choices described as calculated.
 pub fn filter_values(
@@ -821,6 +859,20 @@ pub fn filter_values_for(
         host.model().definitions().auto_filter(sheet)
     }
     .ok_or("Enable AutoFilter first")?;
+    let options = collect_filter_values(host, f, table, column)?;
+    Ok((options.values, options.blank))
+}
+
+struct FilterValues {
+    values: Vec<(String, bool)>,
+    blank: bool,
+    has_blank: bool,
+}
+
+fn collect_filter_values(
+    host: &HostState, f: &AutoFilter, table: Option<&str>, column: u32,
+) -> Result<FilterValues, String> {
+    let sheet = f.area.sheet();
     validate_area(host, f.area, table)?;
     if !(f.area.first().column()..=f.area.last().column()).contains(&column) {
         return Err(refusal("column is outside its range"));
@@ -848,9 +900,11 @@ pub fn filter_values_for(
         None => true,
     };
     let mut values = BTreeMap::new();
+    let mut has_blank = false;
     for cell in page.cells() {
         let value = match cell.value() {
             ProjectedValue::Empty => {
+                has_blank = true;
                 blank |= !excluded.contains(&cell.at().row());
                 continue;
             }
@@ -867,6 +921,7 @@ pub fn filter_values_for(
             CoreRef::Logical(b) => if b { "TRUE" } else { "FALSE" }.into(),
             CoreRef::Error(e) => e.excel_spelling().into(),
             CoreRef::Empty => {
+                has_blank = true;
                 blank |= !excluded.contains(&cell.at().row());
                 continue;
             }
@@ -875,6 +930,7 @@ pub fn filter_values_for(
         if !text.is_empty() {
             values.insert(text, !excluded.contains(&cell.at().row()));
         } else {
+            has_blank = true;
             blank |= !excluded.contains(&cell.at().row());
         }
         if values.len() > 10000 {
@@ -883,7 +939,7 @@ pub fn filter_values_for(
             ));
         }
     }
-    Ok((values.into_iter().collect(), blank))
+    Ok(FilterValues { values: values.into_iter().collect(), blank, has_blank })
 }
 
 fn color_value(
