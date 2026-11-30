@@ -9,7 +9,7 @@ morning, source only: nothing was built or run but the checker. File:line refere
 | T1 fuzz sweep loop | 1 | 10 | 7 | 5,157,803 states | dc-106x5, dc-f3iqw |
 | T2 Touchstone broker | 1 | 6 | 6 | 2,080,934 | dc-7gy10, dc-jxl3s |
 | T3 slot runner | 1 | 6 | 10, and 2 recorded traces | 3,928 | dc-3kpw9, dc-17naw |
-| E4 plan cache, LET, LAMBDA | 4 | 14 | 23 | 3,722,032 | none |
+| E4 plan cache, LET, LAMBDA | 4 | 14 | 25 | 3,792,451 | none |
 | E1 recalculation | 5 | 18 | 36 | 1,610,152 | dc-wlu0u (fixed, a8e7a4eba) |
 | E3 suspension | 6 | 18 | 43 | 7,401,301 | dc-nlmd2 (fixed, c18e80b8d), dc-rs6q5, dc-cou15 |
 | E2 circular references | 4 | 17 | 31 | 155,959 | none |
@@ -22,7 +22,7 @@ recorded agy lanes), and skips or mistimes reviews. Engine, four: a stale #SPILL
 WEEKNUM pass state lost on resume; another lane reproduced both with a test that failed, and fixed them the same
 morning (with each fix as a switch the models exit 0: `SpillsAfterFix.cfg`, `ContinuationAfterFix.cfg`). Open, not reproduced by a run: a rejected async return leaves a formula parked (dc-rs6q5; what can deliver
 such a return is not established) and a random stream left behind after an in-place refusal (dc-cou15, P4).
-E4 and E2: no counterexample at their bounds. The code-as-is configs of E1, E2 and E3 also exit 0 at larger bounds (`*Large.cfg`, `*XL.cfg`; the largest, `ContinuationAfterFixXL.cfg`, 7,401,301 states in 40 s).
+E4 and E2: no counterexample at their bounds. The engine's code-as-is configs also exit 0 at larger bounds (`*Large.cfg`, `*XL.cfg`; the largest, `ContinuationAfterFixXL.cfg`, 7,401,301 states in 40 s).
 
 **False alarms and corrections.** One false counterexample: the RTD ledger alone admits an older incarnation once the
 newer is retired, but its owners never present that order (`RtdFreeOrder.cfg`, kept). One dependence that is no fault:
@@ -35,7 +35,7 @@ the 67 engine promises with none shown; four could not fail as written (a compar
 fairness assumption) and were restated. All 67 now have one. The tooling models have one or more mutations each, as
 asked, not one per promise (shown broken within 10 s a run: T1 7 of 10, T2 3 of 6, T3 4 of 6).
 
-**Cost.** One unattended run of about two and a half hours (from 06:57 SAST): 22 models, 2,892 lines of TLA+, 156 configs.
+**Cost.** One unattended run of about two and a half hours (from 06:57 SAST): 22 models, 2,892 lines of TLA+, 158 configs.
 Checker time is small: 257 s (T1), 195 s (T2), 124 s (PlanCache), 21 s (Frames), the rest within seconds; the tables
 added about 700 runs of at most 10 s. Nearly all the time went into reading code. No cargo build.
 

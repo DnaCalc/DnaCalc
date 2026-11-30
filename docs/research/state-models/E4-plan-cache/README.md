@@ -24,6 +24,6 @@ parameters, helper kernels (MAP, REDUCE), suspension inside a frame (E3). `Frame
 called, so a body called twice may differ between the calls.
 
 Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (`PlanCache.cfg` 119 s, `PlanCacheSweep4.cfg` 124 s,
-`Frames.cfg` 21 s). **Models corrected** after tabulating which mutation breaks which promise: five promises had none.
+`Frames.cfg` 21 s; larger bounds: `TemplatesLarge.cfg`, 6 edits, 0 with 3,792,451 states in 24 s; `RecursionLarge.cfg`, depth 6, 0 with 7,649). **Models corrected** after tabulating which mutation breaks which promise: five promises had none.
 "No owner's plan is collected" was restated over a ghost set of freed plans (its first form could not fail); the others
 got a mutation; `Recursion` stops counting the levels of an endless descent so that its liveness check can end.
