@@ -87,3 +87,40 @@ fn dc_jxqs7__a_stale_dynamic_array_keeps_its_last_spill_range_under_manual() {
         cell.spill()
     );
 }
+
+/// dc-sivbk: after the blocking cell is cleared under Manual and before any calculation, the
+/// collapsed spill's members stay empty (Excel 16.0.20625.20108, engine case manual-spills,
+/// states 7 and 8: B2, B3, C2 and C3 empty). The workbook is loaded from a saved file, so the
+/// members have file-cached values that the collapse must not bring back.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sivbk__clearing_the_blocker_under_manual_leaves_the_collapsed_members_empty() {
+    let open = |bytes: Vec<u8>, mode| {
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(mode),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let mut session = open(calc_host::blank_package(), CalcMode::Automatic);
+    let sheet = session.host().sheets()[0].id();
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    enter(&mut session, at(1, 1), "5");
+    enter(&mut session, at(1, 2), "=SEQUENCE(A1)");
+    enter(&mut session, at(1, 3), "=B1#*2");
+    let mut bytes = Vec::new();
+    session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    let mut session = open(bytes, CalcMode::Manual);
+    enter(&mut session, at(4, 2), "99");
+    assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+    assert_eq!(error_at(&session, at(1, 3)), Some(WorksheetErrorCode::Spill));
+    enter(&mut session, at(4, 2), "");
+    for cell in [at(2, 2), at(3, 2), at(2, 3), at(3, 3)] {
+        let v = format!("{:?}", project(session.host(), &ProjectionRequest { cells: vec![cell] }).unwrap().cells()[0].value());
+        assert!(is_empty(&session, cell), "{cell:?} stays empty {}", &v[..v.len().min(300)]);
+    }
+}
