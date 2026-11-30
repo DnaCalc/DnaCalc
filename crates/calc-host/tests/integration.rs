@@ -52,6 +52,9 @@ mod import;
 #[path = "incremental.rs"]
 mod incremental;
 
+#[path = "manual_spill_collapse.rs"]
+mod manual_spill_collapse;
+
 #[path = "names.rs"]
 mod names;
 
