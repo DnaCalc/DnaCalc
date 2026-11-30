@@ -1916,7 +1916,11 @@ fn worksheet(
     let fill_preview = Memo::new(move |_| editable.then(|| fill_handle::preview(session)).flatten());
     let move_preview = Memo::new(move |_| editable.then(|| range_drag::preview(session)).flatten());
     if editable {
+        let release = window_event_listener(leptos::ev::pointerup, move |event| {
+            range_drag::release_outside(session, &event);
+        });
         on_cleanup(move || {
+            release.remove();
             fill_handle::cancel_active(session);
             range_drag::unmount(session);
             object_menu::cancel(session);

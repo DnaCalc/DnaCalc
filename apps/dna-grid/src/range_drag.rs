@@ -300,6 +300,14 @@ pub(super) fn cancel_pointer(session: Session, event: &PointerEvent) {
     }
 }
 
+pub(super) fn release_outside(session: Session, event: &PointerEvent) {
+    if viewport(event).is_none()
+        && session.local::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.switched_sheet)
+    {
+        cancel_pointer(session, event);
+    }
+}
+
 pub(super) fn lost_capture(session: Session, event: &PointerEvent) {
     let state = session.local::<RangeDrag>().0;
     if let Some(mut drag) = state.get_untracked().filter(|drag| {

@@ -1457,7 +1457,7 @@ pub enum Action {
     /// Shift-drag the selection border. A preview selector cancels with Escape once it appears.
     InsertSelectionAt(u32, &'static str, Option<&'static str>),
     /// Keep the selection border held while Alt-hovering a worksheet tab, then drop on that sheet.
-    DragSelectionAcrossSheet(&'static str, &'static str),
+    DragSelectionAcrossSheet(&'static str, Option<&'static str>),
     /// Drag a visible trailing header edge, optionally cancelling before release.
     ResizeHeader(&'static str, bool, i32, bool),
     SetPainter(&'static str),
@@ -3016,15 +3016,20 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 ) {
                     return Err(reason);
                 }
-                if let Some(reason) = wait_for(
-                    app, session, &Check::Rendered(destination, true), Duration::from_secs(5),
-                ) {
-                    return Err(reason);
-                }
-                let xy = session.script(&format!(concat!(
-                    "const cell = document.querySelector({}).getBoundingClientRect();",
-                    "return [Math.round(cell.left+cell.width/2), Math.round(cell.top+cell.height/2)];"
-                ), json!(destination)))?;
+                let xy = if let Some(destination) = destination {
+                    if let Some(reason) = wait_for(
+                        app, session, &Check::Rendered(destination, true), Duration::from_secs(5),
+                    ) {
+                        return Err(reason);
+                    }
+                    session.script(&format!(concat!(
+                        "const cell = document.querySelector({}).getBoundingClientRect();",
+                        "return [Math.round(cell.left+cell.width/2), Math.round(cell.top+cell.height/2)];"
+                    ), json!(destination)))?
+                } else {
+                    // Move before releasing so the old grid reports lost capture while the button is still held.
+                    json!([xy[2].as_i64().unwrap_or(0) + 6, xy[3]])
+                };
                 session.post("/actions",json!({"actions":[
                     {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
                         {"type":"pointerMove","duration":200,"origin":"viewport","x":xy[0],"y":xy[1]}
