@@ -465,7 +465,35 @@ impl ParsedComplex {
         self.circular_reciprocal(Self::cos)
     }
     pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
-        self.circular_reciprocal(Self::sin)
+        // Off the real axis Excel 16.0.20625 (dc-j9k.604) forms 1/sin(x+iy) from the doubled-argument
+        // denominator `(cosh(2y) - 1) + 2 sin(x)^2` with the series sinh for |y| <= 0.01 (exp(2y) range, |y| <= 354); against 3,000
+        // random and 1,500 tiny-imaginary live answers it leaves 129 and 40 differing (1/IMSIN: 400, 1,351).
+        if self.im == 0.0 || self.im.abs() > 354.0 || !self.im.is_finite() {
+            return self.circular_reciprocal(Self::sin);
+        }
+        crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
+        let (sin, cos) = complex_circular_parts(self.re);
+        let (sinh_series, _) = Self::hyperbolic_parts(self.im);
+        let positive = crate::ported::exp_fn::exp_kernel(self.im);
+        let negative = crate::ported::excel_numeric::excel_x87_recip(positive);
+        let (sinh, cosh) = if self.im.abs() <= 0.01 {
+            ((sinh_series), (positive + negative) / 2.0)
+        } else {
+            ((positive - negative) / 2.0, (positive + negative) / 2.0)
+        };
+        let doubled = 2.0 * self.im;
+        let square = doubled * doubled;
+        let cosh_double = if doubled.abs() <= 0.0001 {
+            1.0 + square / 2.0
+        } else {
+            let exponential = crate::ported::exp_fn::exp_kernel(doubled);
+            (exponential + 1.0 / exponential) / 2.0
+        };
+        let denom = excel_x87_sub(cosh_double - 1.0, -2.0 * sin * sin);
+        if denom == 0.0 {
+            return Err(WorksheetErrorCode::Num);
+        }
+        Ok(Self::quotient(excel_x87_div(2.0 * sin * cosh, denom), excel_x87_div(-2.0 * cos * sinh, denom)))
     }
     fn circular_reciprocal(self, denominator: fn(Self) -> Self) -> Result<Self, WorksheetErrorCode> {
         // Excel applies the imaginary limit before evaluating the real angle (dc-j9k.397).
@@ -746,7 +774,8 @@ pub(crate) fn parse_complex_text(raw: &str) -> Option<ParsedComplex> {
                     let exponent_sign = outer.ends_with(['e', 'E']);
                     if !exponent_sign && !outer.trim_matches(' ').is_empty() {
                         let coefficient = parse_real_number(&body[split..])?;
-                        let imaginary = if head.ends_with('-') { -coefficient } else { coefficient };
+                        // Excel answers +0.0 for `1--0i`: negating a zero coefficient must not leave -0.0.
+                        let imaginary = if head.ends_with('-') { 0.0 - coefficient } else { coefficient };
                         return Some(ParsedComplex::new(parse_real_number(outer)?, imaginary, Some(last)));
                     }
                 }
@@ -775,3 +804,4 @@ pub(crate) fn suffix_from_operands(values: &[ParsedComplex]) -> Result<char, Wor
     }
     Ok(suffix.unwrap_or('i'))
 }
+

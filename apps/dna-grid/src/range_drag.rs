@@ -39,7 +39,8 @@ pub(super) fn preview(session: Session) -> Option<Preview> {
 }
 
 pub(super) fn begin(session: Session, at: Key, event: &PointerEvent) -> bool {
-    if event.shift_key() || !matches!(session.seam(), Seam::Idle)
+    if !super::preferences::cell_dragging(session).enabled()
+        || event.shift_key() || !matches!(session.seam(), Seam::Idle)
         || session.summary().is_some_and(|book| book.capabilities.read_only)
         || super::selected_border(session, at, event).is_none()
     {

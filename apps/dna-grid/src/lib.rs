@@ -878,6 +878,18 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             range_drag::commit(session, invocation, true)
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.cell-dragging-on", "Enable Fill Handle and Cell Drag-and-Drop", &[], move |_| {
+            preferences::cell_dragging(session).set(true);
+            Ok(())
+        })
+        .when("mode:ready"),
+        ViewCommand::new(view, "grid.cell-dragging-off", "Disable Fill Handle and Cell Drag-and-Drop", &[], move |_| {
+            fill_handle::cancel_active(session);
+            range_drag::cancel_active(session);
+            preferences::cell_dragging(session).set(false);
+            Ok(())
+        })
+        .when("mode:ready"),
         ViewCommand::new(view, "grid.overwrite-alerts-on", "Turn On Cell Overwrite Alerts", &[], move |_| {
             preferences::overwrite_alert(session).set(true);
             Ok(())
@@ -1824,7 +1836,13 @@ fn worksheet(
     let worksheet_objects = editable.then(|| session.following::<query::Objects>());
     let chart_scroll = RwSignal::new((0, 0));
     let selected = Memo::new(move |_| selected_areas(session));
-    let fill_corner = Memo::new(move |_| editable.then(|| fill_handle::corner(session)).flatten());
+    let fill_corner = Memo::new(move |_| {
+        if editable && preferences::cell_dragging(session).observe() {
+            fill_handle::corner(session)
+        } else {
+            None
+        }
+    });
     let fill_preview = Memo::new(move |_| editable.then(|| fill_handle::preview(session)).flatten());
     let move_preview = Memo::new(move |_| editable.then(|| range_drag::preview(session)).flatten());
     if editable {
@@ -2255,7 +2273,9 @@ fn worksheet(
                                         dragged_addition.set(false);
                                         return;
                                     }
-                                    if editable && !event.ctrl_key() && selected_border(session, key, &event).is_some() {
+                                    if editable && preferences::cell_dragging(session).enabled()
+                                        && !event.ctrl_key() && selected_border(session, key, &event).is_some()
+                                    {
                                         return;
                                     }
                                     let add = event.ctrl_key() || event.meta_key() || session.adding_selection();

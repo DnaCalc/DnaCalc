@@ -123,7 +123,8 @@ fn destination(event: &PointerEvent, Area(first, last): Area) -> Option<FillTarg
 
 fn begin(session: Session, event: PointerEvent) {
     let button = event.button();
-    if !matches!(button, 0 | 2) || button == 2 && event.shift_key()
+    if !super::preferences::cell_dragging(session).enabled()
+        || !matches!(button, 0 | 2) || button == 2 && event.shift_key()
         || event.pointer_type() != "mouse" || corner(session).is_none()
     {
         return;
