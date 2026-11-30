@@ -2,18 +2,18 @@
 # First/last are inclusive one-based call positions. Empty positions mark a zero-argument entry.
 # Combines CalcFml argument preparation with declared kernel-lifted parameters (Parameter::kernel_lifts).
 # Counts are over argument positions, modes and origins.
-# Entries: 548
-# Positions: 19178
-# elementwise: 16098
+# Entries: 549
+# Positions: 19180
+# elementwise: 16110
 # elementwise-when-lifted: 2048
-# first-reference: 88031
-# intersect: 10444
+# first-reference: 88041
+# intersect: 10454
 # per-reference: 3120
 # refused-when-lifted: 256
 # rejected: 96
 # special-form: 9198
 # unavailable: 4644
-# unmeasured: 17049
+# unmeasured: 17053
 # whole: 194220
 id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/array	dynamic/range	dynamic/reference-array	legacy-root/array	legacy-root/range	legacy-root/reference-array	legacy-aggregate/array	legacy-aggregate/range	legacy-aggregate/reference-array	legacy-array/array	legacy-array/range	legacy-array/reference-array	legacy-array-aggregate/array	legacy-array-aggregate/range	legacy-array-aggregate/reference-array	legacy-unknown/array	legacy-unknown/range	legacy-unknown/reference-array
 6815745	NORM.DIST	Call	Unspecified	1	1	x	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
@@ -1563,6 +1563,8 @@ id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/arra
 13238292	FILTERXML	Call	Unspecified	2	2	xpath	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13238293	HYPERLINK	Call	Unspecified	1	1	link_location	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13238293	HYPERLINK	Call	Unspecified	2	2	friendly_name	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
+13238294	USDOLLAR	Call	Unspecified	1	1	number	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
+13238294	USDOLLAR	Call	Unspecified	2	2	decimals	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13107201	CHAR	Call	Unspecified	1	1	number	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13107202	CODE	Call	Unspecified	1	1	text	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13107203	UNICHAR	Call	Unspecified	1	1	number	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference

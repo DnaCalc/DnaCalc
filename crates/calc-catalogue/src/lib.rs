@@ -2688,6 +2688,11 @@ const FILE_PREFIXES: &[(&str, FilePrefix, bool)] = &[
         true,
     ),
     (
+        file_spelling(FunctionId::from_raw(13238294)),
+        FilePrefix::Bare,
+        true,
+    ),
+    (
         file_spelling(FunctionId::from_raw(13238273)),
         FilePrefix::Bare,
         true,
@@ -2887,8 +2892,8 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn old_declarations_match() {
         for (fixture, count) in [
-            (include_str!("../tests/fixtures/func-prefixes.tsv"), 516),
-            (include_str!("../tests/fixtures/doc-prefixes.tsv"), 517),
+            (include_str!("../tests/fixtures/func-prefixes.tsv"), 517),
+            (include_str!("../tests/fixtures/doc-prefixes.tsv"), 518),
         ] {
             let mut previous = "";
             assert_eq!(fixture.lines().count(), count);
@@ -2915,7 +2920,7 @@ mod tests {
                 "{name}"
             );
         }
-        assert_eq!(FILE_PREFIXES.len(), 523);
+        assert_eq!(FILE_PREFIXES.len(), 524);
         assert!(FILE_PREFIXES.windows(2).all(|w| w[0].0 < w[1].0));
     }
 }

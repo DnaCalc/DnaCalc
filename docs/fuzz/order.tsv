@@ -1,5 +1,5 @@
 # Fuzz sweep priority order (usage x complexity) for every Notation::Call function in calc-catalogue.
-# Functions: 531 | Oracle workbooks scanned: 156 (78357 formula cells)
+# Functions: 532 | Oracle workbooks scanned: 156 (78357 formula cells)
 # Public corpus usage source: docs/fun/corpus-atlas-data.js (20,672 unique workbooks: 15,938 Enron + 2,258 libs + 2,364 GitHub + 112 Zenodo; EUSES per-function counts are not committed locally).
 # Complexity source: static call-graph analysis of crates/calc-func/src/ (entry wrapper + transitive domain kernel functions, excluding shared coercion/kit helpers).
 # Formula: usage_score = 1 + 1.5*log10(1+corpus_files) + 0.8*log10(1+corpus_calls) + 0.4*log10(1+oracle_calls);
@@ -490,50 +490,51 @@ rank	function	family	implementation	availability	usage_score	complexity_score	pr
 482	ISO.CEILING	rounding_more	Held	Unspecified	3.0158	10.2302	30.8521	3	10	4	42	8	0	0	exact	1335	1335	crates/calc-func/src/ported/ceiling_floor_family.rs
 483	BITLSHIFT	engineering	Held	Unspecified	2.6823	11.0255	29.5741	2	2	28	47	12	0	0	exact	8131	8131	crates/calc-func/src/ported/bitlshift_fn.rs
 484	BITRSHIFT	engineering	Held	Unspecified	2.6699	11.0255	29.4372	2	2	26	47	12	0	0	exact	8128	8128	crates/calc-func/src/ported/bitrshift_fn.rs
-485	ARABIC	math	Held	Unspecified	2.4382	11.1312	27.1397	2	3	3	34	11	1	0	exact	2115	2115	crates/calc-func/src/ported/arabic_fn.rs
-486	DECIMAL	math	Held	Unspecified	2.4769	10.5479	26.1264	2	3	4	37	7	1	0	exact	1230	1230	crates/calc-func/src/ported/decimal_fn.rs
-487	WEBSERVICE	fetching	Held	Unspecified	1.6924	14.1090	23.8776	1	1	0	71	28	2	0	-	0	0	crates/calc-func/src/catalogue/fetching.rs
-488	DEGREES	math	Held	Unspecified	4.4454	5.3699	23.8713	10	112	3	8	1	0	0	exact	1227	1227	crates/calc-func/src/ported/degrees.rs
-489	FORECAST.LINEAR	statistics	Held	Unspecified	2.7460	8.5088	23.3651	3	3	7	29	2	1	0	exact	2910	2910	crates/calc-func/src/catalogue/statistics.rs
-490	SHEETS	host_facts	Held	Unspecified	2.4354	9.3082	22.6695	2	2	6	19	9	0	0	exact	3107	3107	crates/calc-func/src/catalogue/host_facts.rs
-491	EXACT	text_functions	Held	Unspecified	6.2348	3.5850	22.3516	8	7212	61	5	0	0	0	exact	2856	2856	crates/calc-func/src/catalogue/text_functions.rs
-492	RTD	unheld	Held	Unspecified	1.6924	13.0241	22.0416	1	1	0	49	20	2	0	exact	1546	1546	crates/calc-func/src/udf.rs
-493	LENB	text_functions	Held	Unspecified	2.7882	7.5937	21.1725	2	3	29	13	4	0	0	exact	2083	2083	crates/calc-func/src/catalogue/text_functions.rs
-494	_EUROTOOL.EUROCONVERT	euro_tools	Held	Unspecified	1.0000	21.1592	21.1592	0	0	0	529	181	7	0	exact	4067	4067	crates/calc-func/src/format/mod.rs
-495	BITXOR	engineering	Held	Unspecified	2.6699	7.7863	20.7889	2	2	26	15	4	0	0	exact	5989	5989	crates/calc-func/src/ported/bitxor_fn.rs
-496	AREAS	lookup	Held	Unspecified	2.8664	7.1082	20.3750	3	3	15	9	4	0	0	exact	3075	3075	crates/calc-func/src/catalogue/lookup.rs
-497	AVEDEV	statistics	Held	Unspecified	3.4110	5.9004	20.1267	3	28	6	12	1	0	0	exact	1212	1212	crates/calc-func/src/catalogue/statistics.rs
-498	STANDARDIZE	statistics	Held	Unspecified	2.4086	8.3099	20.0155	2	2	5	22	4	0	0	exact	10310	10310	crates/calc-func/src/ported/standardize_fn.rs
-499	IMPORTCSV	importing	Held	Unspecified	1.0000	18.4333	18.4333	0	0	0	266	99	3	0	exact	3021	3021	crates/calc-func/src/catalogue/importing.rs
-500	IMPORTTEXT	importing	Held	Unspecified	1.0000	18.4333	18.4333	0	0	0	266	99	3	0	exact	3149	3149	crates/calc-func/src/catalogue/importing.rs
-501	TRUE	logical	Held	Unspecified	5.3893	3.3219	17.9030	6	3990	3	4	0	0	0	exact	2	2	crates/calc-func/src/catalogue/logical.rs
-502	GAMMALN.PRECISE	distributions	Held	Unspecified	2.6256	6.6024	17.3350	3	3	3	12	2	0	0	exact	14278	14278	crates/calc-func/src/ported/special_dist_family.rs
-503	DELTA	engineering	Held	Unspecified	2.7419	6.2239	17.0650	3	4	4	9	2	0	0	exact	1092	1092	crates/calc-func/src/ported/delta_fn.rs
-504	GAMMALN	distributions	Held	Unspecified	2.8477	5.9020	16.8068	2	12	3	7	2	0	0	exact	4538	4538	crates/calc-func/src/ported/special_dist_family.rs
-505	PHONETIC	text_format	Held	Unspecified	1.9332	8.1786	15.8109	1	1	3	20	4	0	0	exact	3056	3056	crates/calc-func/src/catalogue/text_format.rs
-506	PI	math	Held	Unspecified	7.7705	2.0000	15.5410	34	59218	38	1	0	0	0	exact	2	2	crates/calc-func/src/catalogue/math.rs
-507	GESTEP	engineering	Held	Unspecified	2.4769	6.2239	15.4160	2	3	4	9	2	0	0	exact	1096	1096	crates/calc-func/src/ported/gestep_fn.rs
-508	PIVOTBY	grouping	Held	Unspecified	2.9657	4.7004	13.9400	1	1	1524	12	0	0	0	-	0	0	crates/calc-func/src/catalogue/grouping.rs
-509	FORECAST.ETS.CONFINT	statistics	Held	Unspecified	4.5309	3.0000	13.5926	3	57	1102	3	0	0	0	numeric	4600	4525	crates/calc-func/src/catalogue/statistics.rs
-510	FISHERINV	statistics	Held	Unspecified	2.3382	5.6594	13.2329	2	2	3	10	1	0	0	exact	2087	2087	crates/calc-func/src/ported/fisherinv_fn.rs
-511	GROUPBY	grouping	Held	Unspecified	2.7863	4.7004	13.0968	1	1	542	12	0	0	0	-	0	0	crates/calc-func/src/catalogue/grouping.rs
-512	FORECAST.ETS	statistics	Held	Unspecified	4.3018	3.0000	12.9055	3	29	1102	3	0	0	0	numeric	3354	3216	crates/calc-func/src/catalogue/statistics.rs
-513	FIELDVALUE	host_facts	Held	Unspecified	1.6534	7.2457	11.9800	0	0	42	10	4	0	0	exact	40	40	crates/calc-func/src/catalogue/host_facts.rs
-514	FORECAST.ETS.STAT	statistics	Held	Unspecified	3.7945	3.0000	11.3834	2	8	1942	3	0	0	0	numeric	3111	3084	crates/calc-func/src/catalogue/statistics.rs
-515	FALSE	logical	Held	Unspecified	3.2719	3.3219	10.8689	6	8	3	4	0	0	0	exact	2	2	crates/calc-func/src/catalogue/logical.rs
-516	ISOMITTED	offset	Held	Unspecified	2.8164	3.3219	9.3559	3	3	11	4	0	0	0	-	0	0	crates/calc-func/src/catalogue/offset.rs
-517	FORECAST.ETS.SEASONALITY	statistics	Held	Unspecified	2.9094	3.0000	8.7282	1	1	1102	3	0	0	0	gross	5639	5637	crates/calc-func/src/catalogue/statistics.rs
-518	LET	unheld	Binding	Unspecified	7.6195	1.0000	0.7619	23	64341	56	0	0	0	0	-	0	0	-
-519	LAMBDA	unheld	Binding	Unspecified	4.7061	1.0000	0.4706	10	34	186	0	0	0	0	-	0	0	-
-520	JIS	text_format	Held	AbsentOnWindows	1.8128	2.0000	0.3626	1	1	1	1	0	0	0	exact	3082	3082	crates/calc-func/src/catalogue/text_format.rs
-521	CALL	unheld	NotHeld { owner: "dc-gh22" }	MacroSheetOnly	3.3371	1.0000	0.3337	5	28	0	0	0	0	0	-	0	0	-
-522	REGISTER.ID	unheld	NotHeld { owner: "dc-gh22" }	MacroSheetOnly	2.8433	1.0000	0.2843	5	6	0	0	0	0	0	-	0	0	-
-523	DETECTLANGUAGE	unheld	Deferred { class: ExternalService }	Unspecified	1.6924	1.0000	0.1692	1	1	0	0	0	0	0	-	0	0	-
-524	STOCKHISTORY	unheld	Deferred { class: ExternalService }	Unspecified	1.6924	1.0000	0.1692	1	1	0	0	0	0	0	-	0	0	-
-525	TRANSLATE	unheld	Deferred { class: ExternalService }	Unspecified	1.6924	1.0000	0.1692	1	1	0	0	0	0	0	-	0	0	-
-526	COPILOT	unheld	Deferred { class: ExternalService }	Unspecified	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	-	0	0	-
-527	FLATTEN	unheld	Deferred { class: ListsInCells }	ListsInCellsBeta	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	exact	1600	1600	-
-528	HAS	unheld	Deferred { class: ListsInCells }	ListsInCellsBeta	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	exact	2839	2839	-
-529	HASALL	unheld	Deferred { class: ListsInCells }	ListsInCellsBeta	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	exact	4182	4182	-
-530	HASANY	unheld	Deferred { class: ListsInCells }	ListsInCellsBeta	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	exact	2856	2856	-
-531	PY	unheld	Deferred { class: Python }	Unspecified	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	-	0	0	-
+485	USDOLLAR	text_format	Held	Unspecified	1.0000	28.0606	28.0606	0	0	0	0	0	0	0	-	0	0	crates/calc-func/src/ported/text_kernels.rs
+486	ARABIC	math	Held	Unspecified	2.4382	11.1312	27.1397	2	3	3	34	11	1	0	exact	2115	2115	crates/calc-func/src/ported/arabic_fn.rs
+487	DECIMAL	math	Held	Unspecified	2.4769	10.5479	26.1264	2	3	4	37	7	1	0	exact	1230	1230	crates/calc-func/src/ported/decimal_fn.rs
+488	WEBSERVICE	fetching	Held	Unspecified	1.6924	14.1090	23.8776	1	1	0	71	28	2	0	-	0	0	crates/calc-func/src/catalogue/fetching.rs
+489	DEGREES	math	Held	Unspecified	4.4454	5.3699	23.8713	10	112	3	8	1	0	0	exact	1227	1227	crates/calc-func/src/ported/degrees.rs
+490	FORECAST.LINEAR	statistics	Held	Unspecified	2.7460	8.5088	23.3651	3	3	7	29	2	1	0	exact	2910	2910	crates/calc-func/src/catalogue/statistics.rs
+491	SHEETS	host_facts	Held	Unspecified	2.4354	9.3082	22.6695	2	2	6	19	9	0	0	exact	3107	3107	crates/calc-func/src/catalogue/host_facts.rs
+492	EXACT	text_functions	Held	Unspecified	6.2348	3.5850	22.3516	8	7212	61	5	0	0	0	exact	2856	2856	crates/calc-func/src/catalogue/text_functions.rs
+493	RTD	unheld	Held	Unspecified	1.6924	13.0241	22.0416	1	1	0	49	20	2	0	exact	1546	1546	crates/calc-func/src/udf.rs
+494	LENB	text_functions	Held	Unspecified	2.7882	7.5937	21.1725	2	3	29	13	4	0	0	exact	2083	2083	crates/calc-func/src/catalogue/text_functions.rs
+495	_EUROTOOL.EUROCONVERT	euro_tools	Held	Unspecified	1.0000	21.1592	21.1592	0	0	0	529	181	7	0	exact	4067	4067	crates/calc-func/src/format/mod.rs
+496	BITXOR	engineering	Held	Unspecified	2.6699	7.7863	20.7889	2	2	26	15	4	0	0	exact	5989	5989	crates/calc-func/src/ported/bitxor_fn.rs
+497	AREAS	lookup	Held	Unspecified	2.8664	7.1082	20.3750	3	3	15	9	4	0	0	exact	3075	3075	crates/calc-func/src/catalogue/lookup.rs
+498	AVEDEV	statistics	Held	Unspecified	3.4110	5.9004	20.1267	3	28	6	12	1	0	0	exact	1212	1212	crates/calc-func/src/catalogue/statistics.rs
+499	STANDARDIZE	statistics	Held	Unspecified	2.4086	8.3099	20.0155	2	2	5	22	4	0	0	exact	10310	10310	crates/calc-func/src/ported/standardize_fn.rs
+500	IMPORTCSV	importing	Held	Unspecified	1.0000	18.4333	18.4333	0	0	0	266	99	3	0	exact	3021	3021	crates/calc-func/src/catalogue/importing.rs
+501	IMPORTTEXT	importing	Held	Unspecified	1.0000	18.4333	18.4333	0	0	0	266	99	3	0	exact	3149	3149	crates/calc-func/src/catalogue/importing.rs
+502	TRUE	logical	Held	Unspecified	5.3893	3.3219	17.9030	6	3990	3	4	0	0	0	exact	2	2	crates/calc-func/src/catalogue/logical.rs
+503	GAMMALN.PRECISE	distributions	Held	Unspecified	2.6256	6.6024	17.3350	3	3	3	12	2	0	0	exact	14278	14278	crates/calc-func/src/ported/special_dist_family.rs
+504	DELTA	engineering	Held	Unspecified	2.7419	6.2239	17.0650	3	4	4	9	2	0	0	exact	1092	1092	crates/calc-func/src/ported/delta_fn.rs
+505	GAMMALN	distributions	Held	Unspecified	2.8477	5.9020	16.8068	2	12	3	7	2	0	0	exact	4538	4538	crates/calc-func/src/ported/special_dist_family.rs
+506	PHONETIC	text_format	Held	Unspecified	1.9332	8.1786	15.8109	1	1	3	20	4	0	0	exact	3056	3056	crates/calc-func/src/catalogue/text_format.rs
+507	PI	math	Held	Unspecified	7.7705	2.0000	15.5410	34	59218	38	1	0	0	0	exact	2	2	crates/calc-func/src/catalogue/math.rs
+508	GESTEP	engineering	Held	Unspecified	2.4769	6.2239	15.4160	2	3	4	9	2	0	0	exact	1096	1096	crates/calc-func/src/ported/gestep_fn.rs
+509	PIVOTBY	grouping	Held	Unspecified	2.9657	4.7004	13.9400	1	1	1524	12	0	0	0	-	0	0	crates/calc-func/src/catalogue/grouping.rs
+510	FORECAST.ETS.CONFINT	statistics	Held	Unspecified	4.5309	3.0000	13.5926	3	57	1102	3	0	0	0	numeric	4600	4525	crates/calc-func/src/catalogue/statistics.rs
+511	FISHERINV	statistics	Held	Unspecified	2.3382	5.6594	13.2329	2	2	3	10	1	0	0	exact	2087	2087	crates/calc-func/src/ported/fisherinv_fn.rs
+512	GROUPBY	grouping	Held	Unspecified	2.7863	4.7004	13.0968	1	1	542	12	0	0	0	-	0	0	crates/calc-func/src/catalogue/grouping.rs
+513	FORECAST.ETS	statistics	Held	Unspecified	4.3018	3.0000	12.9055	3	29	1102	3	0	0	0	numeric	3354	3216	crates/calc-func/src/catalogue/statistics.rs
+514	FIELDVALUE	host_facts	Held	Unspecified	1.6534	7.2457	11.9800	0	0	42	10	4	0	0	exact	40	40	crates/calc-func/src/catalogue/host_facts.rs
+515	FORECAST.ETS.STAT	statistics	Held	Unspecified	3.7945	3.0000	11.3834	2	8	1942	3	0	0	0	numeric	3111	3084	crates/calc-func/src/catalogue/statistics.rs
+516	FALSE	logical	Held	Unspecified	3.2719	3.3219	10.8689	6	8	3	4	0	0	0	exact	2	2	crates/calc-func/src/catalogue/logical.rs
+517	ISOMITTED	offset	Held	Unspecified	2.8164	3.3219	9.3559	3	3	11	4	0	0	0	-	0	0	crates/calc-func/src/catalogue/offset.rs
+518	FORECAST.ETS.SEASONALITY	statistics	Held	Unspecified	2.9094	3.0000	8.7282	1	1	1102	3	0	0	0	gross	5639	5637	crates/calc-func/src/catalogue/statistics.rs
+519	LET	unheld	Binding	Unspecified	7.6195	1.0000	0.7619	23	64341	56	0	0	0	0	-	0	0	-
+520	LAMBDA	unheld	Binding	Unspecified	4.7061	1.0000	0.4706	10	34	186	0	0	0	0	-	0	0	-
+521	JIS	text_format	Held	AbsentOnWindows	1.8128	2.0000	0.3626	1	1	1	1	0	0	0	exact	3082	3082	crates/calc-func/src/catalogue/text_format.rs
+522	CALL	unheld	NotHeld { owner: "dc-gh22" }	MacroSheetOnly	3.3371	1.0000	0.3337	5	28	0	0	0	0	0	-	0	0	-
+523	REGISTER.ID	unheld	NotHeld { owner: "dc-gh22" }	MacroSheetOnly	2.8433	1.0000	0.2843	5	6	0	0	0	0	0	-	0	0	-
+524	DETECTLANGUAGE	unheld	Deferred { class: ExternalService }	Unspecified	1.6924	1.0000	0.1692	1	1	0	0	0	0	0	-	0	0	-
+525	STOCKHISTORY	unheld	Deferred { class: ExternalService }	Unspecified	1.6924	1.0000	0.1692	1	1	0	0	0	0	0	-	0	0	-
+526	TRANSLATE	unheld	Deferred { class: ExternalService }	Unspecified	1.6924	1.0000	0.1692	1	1	0	0	0	0	0	-	0	0	-
+527	COPILOT	unheld	Deferred { class: ExternalService }	Unspecified	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	-	0	0	-
+528	FLATTEN	unheld	Deferred { class: ListsInCells }	ListsInCellsBeta	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	exact	1600	1600	-
+529	HAS	unheld	Deferred { class: ListsInCells }	ListsInCellsBeta	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	exact	2839	2839	-
+530	HASALL	unheld	Deferred { class: ListsInCells }	ListsInCellsBeta	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	exact	4182	4182	-
+531	HASANY	unheld	Deferred { class: ListsInCells }	ListsInCellsBeta	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	exact	2856	2856	-
+532	PY	unheld	Deferred { class: Python }	Unspecified	1.0000	1.0000	0.1000	0	0	0	0	0	0	0	-	0	0	-

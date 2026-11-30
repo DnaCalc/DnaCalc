@@ -1827,3 +1827,17 @@ fn textsplit_fuzz_representatives_540_to_545() {
     assert_eq!((kept.as_array().unwrap().shape().rows, kept.as_array().unwrap().shape().cols), (2, 1));
     error(call("TEXTSPLIT", vec![h(0), h(0), h(0xbffb2f31c3e0d72f), h(0x40773ef8a55fec49), h(0x3f11c8a749cd7b73), h(0xbfa63aa8e6feeb65)]), Calc);
 }
+
+/// dc-7fjrd: USDOLLAR (BIFF 204) answers as DOLLAR does; Excel 20625 en-ZA, gt2 bank rows:
+/// `=USDOLLAR(1)` is "R1.00" and `=USDOLLAR(-1234.567,1)` is "-R1 234.6".
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn usdollar_answers_as_dollar() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::CurrentExcelHost)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    text(call_in(&env, None, None, "USDOLLAR", vec![n(1.0)]), "R1.00");
+    text(call_in(&env, None, None, "USDOLLAR", vec![n(-1234.567), n(1.0)]), "-R1 234.6");
+}
