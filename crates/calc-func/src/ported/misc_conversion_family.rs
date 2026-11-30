@@ -145,6 +145,13 @@ enum ConvertCategory {
     Time,
     Pressure,
     Volume,
+    Force,
+    Energy,
+    Power,
+    Magnetism,
+    Area,
+    Information,
+    Speed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -152,6 +159,7 @@ struct LinearUnit {
     category: ConvertCategory,
     factor_to_base: f64,
     prefix_exponent: i32,
+    binary_exponent: i32,
 }
 
 fn convert_direct_linear_unit(unit: &str) -> Option<LinearUnit> {
@@ -160,76 +168,91 @@ fn convert_direct_linear_unit(unit: &str) -> Option<LinearUnit> {
             category: ConvertCategory::Length,
             factor_to_base: 10_000_000_000.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "in" => Some(LinearUnit {
             category: ConvertCategory::Length,
             factor_to_base: 254_000_000.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "ft" => Some(LinearUnit {
             category: ConvertCategory::Length,
             factor_to_base: 3_048_000_000.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "yd" => Some(LinearUnit {
             category: ConvertCategory::Length,
             factor_to_base: 9_144_000_000.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "mi" => Some(LinearUnit {
             category: ConvertCategory::Length,
             factor_to_base: 16_093_440_000_000.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "Nmi" => Some(LinearUnit {
             category: ConvertCategory::Length,
             factor_to_base: 18_520_000_000_000.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "g" => Some(LinearUnit {
             category: ConvertCategory::Mass,
             factor_to_base: 1.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "lbm" => Some(LinearUnit {
             category: ConvertCategory::Mass,
             factor_to_base: 453.59237,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "ozm" => Some(LinearUnit {
             category: ConvertCategory::Mass,
             factor_to_base: 28.349_523_125,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "sec" => Some(LinearUnit {
             category: ConvertCategory::Time,
             factor_to_base: 1.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "mn" => Some(LinearUnit {
             category: ConvertCategory::Time,
             factor_to_base: 60.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "hr" => Some(LinearUnit {
             category: ConvertCategory::Time,
             factor_to_base: 3600.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "day" => Some(LinearUnit {
             category: ConvertCategory::Time,
             factor_to_base: 86_400.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "Pa" => Some(LinearUnit {
             category: ConvertCategory::Pressure,
             factor_to_base: 1.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "atm" => Some(LinearUnit {
             category: ConvertCategory::Pressure,
             factor_to_base: 101_325.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "psi" => Some(LinearUnit {
             category: ConvertCategory::Pressure,
@@ -237,46 +260,55 @@ fn convert_direct_linear_unit(unit: &str) -> Option<LinearUnit> {
             // 1.4503773773020920E-04, independently rounded to binary64.
             factor_to_base: f64::from_bits(0x40ba_eec1_ddf7_0f99),
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "l" => Some(LinearUnit {
             category: ConvertCategory::Volume,
             factor_to_base: 1.0,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "tsp" => Some(LinearUnit {
             category: ConvertCategory::Volume,
             factor_to_base: 0.004_928_921_593_75,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "tbs" => Some(LinearUnit {
             category: ConvertCategory::Volume,
             factor_to_base: 0.014_786_764_781_25,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "oz" => Some(LinearUnit {
             category: ConvertCategory::Volume,
             factor_to_base: 0.029_573_529_562_5,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "cup" => Some(LinearUnit {
             category: ConvertCategory::Volume,
             factor_to_base: 0.236_588_236_5,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "pt" => Some(LinearUnit {
             category: ConvertCategory::Volume,
             factor_to_base: 0.473_176_473,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "qt" => Some(LinearUnit {
             category: ConvertCategory::Volume,
             factor_to_base: 0.946_352_946,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         "gal" => Some(LinearUnit {
             category: ConvertCategory::Volume,
             factor_to_base: 3.785_411_784,
             prefix_exponent: 0,
+            binary_exponent: 0,
         }),
         _ => None,
     }
@@ -305,18 +337,221 @@ fn convert_prefix_exponent(prefix: &str) -> Option<i32> {
     }
 }
 
+/// Units beyond the original kernel: (name, category, factor to the category base, prefix power).
+/// A prefix power of 0 means the unit takes no prefix; 1, 2 or 3 scales the prefix exponent
+/// (km2 is 10^6 m2). Bases: m, g, sec, Pa, l, N, J, W, T, m2, bit, m/s.
+const CONVERT_EXTRA_UNITS: &[(&str, ConvertCategory, f64, i32)] = &[
+    ("sg", ConvertCategory::Mass, 14_593.902_937_206_36, 1),
+    ("u", ConvertCategory::Mass, 1.660_538_782e-24, 1),
+    ("grain", ConvertCategory::Mass, 0.064_798_91, 0),
+    ("cwt", ConvertCategory::Mass, 45_359.237, 0),
+    ("shweight", ConvertCategory::Mass, 45_359.237, 0),
+    ("uk_cwt", ConvertCategory::Mass, 50_802.345_44, 0),
+    ("lcwt", ConvertCategory::Mass, 50_802.345_44, 0),
+    ("hweight", ConvertCategory::Mass, 50_802.345_44, 0),
+    ("stone", ConvertCategory::Mass, 6_350.293_18, 0),
+    ("ton", ConvertCategory::Mass, 907_184.74, 0),
+    ("uk_ton", ConvertCategory::Mass, 1_016_046.908_8, 0),
+    ("LTON", ConvertCategory::Mass, 1_016_046.908_8, 0),
+    ("brton", ConvertCategory::Mass, 1_016_046.908_8, 0),
+    ("ang", ConvertCategory::Length, 1.0, 1),
+    ("ell", ConvertCategory::Length, 11_430_000_000.0, 0),
+    ("ly", ConvertCategory::Length, 9.460_730_472_58e25, 1),
+    ("parsec", ConvertCategory::Length, 3.085_677_581_491_37e26, 1),
+    ("pc", ConvertCategory::Length, 3.085_677_581_491_37e26, 1),
+    ("Picapt", ConvertCategory::Length, 3_527_777.777_777_778, 0),
+    ("Pica", ConvertCategory::Length, 3_527_777.777_777_778, 0),
+    ("pica", ConvertCategory::Length, 42_333_333.333_333_33, 0),
+    ("survey_mi", ConvertCategory::Length, 16_093_472_186_944.0, 0),
+    ("yr", ConvertCategory::Time, 31_557_600.0, 0),
+    ("d", ConvertCategory::Time, 86_400.0, 0),
+    ("min", ConvertCategory::Time, 60.0, 0),
+    ("s", ConvertCategory::Time, 1.0, 1),
+    ("p", ConvertCategory::Pressure, 1.0, 1),
+    ("at", ConvertCategory::Pressure, 98_066.5, 1),
+    ("mmHg", ConvertCategory::Pressure, 133.322_363_925, 0),
+    ("Torr", ConvertCategory::Pressure, 133.322_368_421_052_63, 0),
+    ("tspm", ConvertCategory::Volume, 0.005, 0),
+    ("us_pt", ConvertCategory::Volume, 0.473_176_473, 0),
+    ("uk_pt", ConvertCategory::Volume, 0.568_261_25, 0),
+    ("uk_qt", ConvertCategory::Volume, 1.136_522_5, 0),
+    ("uk_gal", ConvertCategory::Volume, 4.546_09, 0),
+    ("L", ConvertCategory::Volume, 1.0, 1),
+    ("lt", ConvertCategory::Volume, 1.0, 1),
+    ("barrel", ConvertCategory::Volume, 158.987_294_928, 0),
+    ("bushel", ConvertCategory::Volume, 35.239_070_166_88, 0),
+    ("GRT", ConvertCategory::Volume, 2_831.684_659_2, 0),
+    ("regton", ConvertCategory::Volume, 2_831.684_659_2, 0),
+    ("MTON", ConvertCategory::Volume, 1_132.673_863_68, 0),
+    ("N", ConvertCategory::Force, 1.0, 1),
+    ("dyn", ConvertCategory::Force, 1.0e-5, 1),
+    ("dy", ConvertCategory::Force, 1.0e-5, 1),
+    ("lbf", ConvertCategory::Force, 4.448_221_615_260_5, 0),
+    ("pond", ConvertCategory::Force, 0.009_806_65, 1),
+    ("J", ConvertCategory::Energy, 1.0, 1),
+    ("e", ConvertCategory::Energy, 1.0e-7, 1),
+    ("c", ConvertCategory::Energy, 4.184, 1),
+    ("cal", ConvertCategory::Energy, 4.186_8, 1),
+    ("eV", ConvertCategory::Energy, 1.602_176_487e-19, 1),
+    ("ev", ConvertCategory::Energy, 1.602_176_487e-19, 1),
+    ("HPh", ConvertCategory::Energy, 2_684_519.537_696_172_8, 0),
+    ("hh", ConvertCategory::Energy, 2_684_519.537_696_172_8, 0),
+    ("Wh", ConvertCategory::Energy, 3_600.0, 1),
+    ("wh", ConvertCategory::Energy, 3_600.0, 1),
+    ("flb", ConvertCategory::Energy, 1.355_817_948_331_400_4, 0),
+    ("BTU", ConvertCategory::Energy, 1_055.055_852_62, 0),
+    ("btu", ConvertCategory::Energy, 1_055.055_852_62, 0),
+    ("W", ConvertCategory::Power, 1.0, 1),
+    ("w", ConvertCategory::Power, 1.0, 1),
+    ("HP", ConvertCategory::Power, 745.699_871_582_270_2, 0),
+    ("h", ConvertCategory::Power, 745.699_871_582_270_2, 0),
+    ("PS", ConvertCategory::Power, 735.498_75, 0),
+    ("T", ConvertCategory::Magnetism, 1.0, 1),
+    ("ga", ConvertCategory::Magnetism, 1.0e-4, 1),
+    ("m2", ConvertCategory::Area, 1.0, 2),
+    ("m^2", ConvertCategory::Area, 1.0, 2),
+    ("ha", ConvertCategory::Area, 1.0e4, 0),
+    ("ar", ConvertCategory::Area, 100.0, 0),
+    ("Morgen", ConvertCategory::Area, 2_500.0, 0),
+    ("uk_acre", ConvertCategory::Area, 4_046.856_422_4, 0),
+    ("us_acre", ConvertCategory::Area, 4_046.872_609_874_25, 0),
+    ("ang2", ConvertCategory::Area, 1.0e-20, 2),
+    ("ang^2", ConvertCategory::Area, 1.0e-20, 2),
+    ("ft2", ConvertCategory::Area, 0.092_903_04, 0),
+    ("ft^2", ConvertCategory::Area, 0.092_903_04, 0),
+    ("in2", ConvertCategory::Area, 0.000_645_16, 0),
+    ("in^2", ConvertCategory::Area, 0.000_645_16, 0),
+    ("ly2", ConvertCategory::Area, 8.951_73e31, 2),
+    ("ly^2", ConvertCategory::Area, 8.951_73e31, 2),
+    ("mi2", ConvertCategory::Area, 2_589_988.110_336, 0),
+    ("mi^2", ConvertCategory::Area, 2_589_988.110_336, 0),
+    ("Nmi2", ConvertCategory::Area, 3_429_904.0, 0),
+    ("Nmi^2", ConvertCategory::Area, 3_429_904.0, 0),
+    ("Picapt2", ConvertCategory::Area, 1.244_598_765_432_099e-7, 0),
+    ("Picapt^2", ConvertCategory::Area, 1.244_598_765_432_099e-7, 0),
+    ("Pica2", ConvertCategory::Area, 1.244_598_765_432_099e-7, 0),
+    ("Pica^2", ConvertCategory::Area, 1.244_598_765_432_099e-7, 0),
+    ("yd2", ConvertCategory::Area, 0.836_127_36, 0),
+    ("yd^2", ConvertCategory::Area, 0.836_127_36, 0),
+    ("bit", ConvertCategory::Information, 1.0, 1),
+    ("byte", ConvertCategory::Information, 8.0, 1),
+    ("m/s", ConvertCategory::Speed, 1.0, 1),
+    ("m/sec", ConvertCategory::Speed, 1.0, 1),
+    ("m/h", ConvertCategory::Speed, 1.0 / 3_600.0, 1),
+    ("m/hr", ConvertCategory::Speed, 1.0 / 3_600.0, 1),
+    ("mph", ConvertCategory::Speed, 0.447_04, 0),
+    ("kn", ConvertCategory::Speed, 1_852.0 / 3_600.0, 0),
+    ("admkn", ConvertCategory::Speed, 1_852.184 / 3_600.0, 0),
+];
+
+/// Cubic units, in litres: (name, litres per unit, prefix power).
+const CONVERT_CUBIC_UNITS: &[(&str, f64, i32)] = &[
+    ("ang3", 1.0e-27, 3),
+    ("ang^3", 1.0e-27, 3),
+    ("ft3", 28.316_846_592, 0),
+    ("ft^3", 28.316_846_592, 0),
+    ("in3", 0.016_387_064, 0),
+    ("in^3", 0.016_387_064, 0),
+    ("ly3", 8.467_8e47, 3),
+    ("ly^3", 8.467_8e47, 3),
+    ("m3", 1_000.0, 3),
+    ("m^3", 1_000.0, 3),
+    ("mi3", 4_168_181_825.440_579_6, 0),
+    ("mi^3", 4_168_181_825.440_579_6, 0),
+    ("yd3", 764.554_857_984, 0),
+    ("yd^3", 764.554_857_984, 0),
+    ("Nmi3", 6_352_182_208_000.0, 0),
+    ("Nmi^3", 6_352_182_208_000.0, 0),
+    ("Picapt3", 4.390_5e-8, 0),
+    ("Picapt^3", 4.390_5e-8, 0),
+    ("Pica3", 4.390_5e-8, 0),
+    ("Pica^3", 4.390_5e-8, 0),
+];
+
+/// Metric prefix exponent, or binary exponent for the information prefixes.
+fn convert_any_prefix(prefix: &str, binary_allowed: bool) -> Option<(i32, i32)> {
+    if let Some(exponent) = convert_prefix_exponent(prefix) {
+        return Some((exponent, 0));
+    }
+    match prefix {
+        "a" => Some((-18, 0)),
+        "z" => Some((-21, 0)),
+        "y" => Some((-24, 0)),
+        "e" => Some((1, 0)),
+        "ki" if binary_allowed => Some((0, 10)),
+        "Mi" if binary_allowed => Some((0, 20)),
+        "Gi" if binary_allowed => Some((0, 30)),
+        "Ti" if binary_allowed => Some((0, 40)),
+        "Pi" if binary_allowed => Some((0, 50)),
+        "Ei" if binary_allowed => Some((0, 60)),
+        "Zi" if binary_allowed => Some((0, 70)),
+        "Yi" if binary_allowed => Some((0, 80)),
+        _ => None,
+    }
+}
+
+fn convert_extra_unit(unit: &str) -> Option<(ConvertCategory, f64, i32)> {
+    if let Some(row) = CONVERT_EXTRA_UNITS.iter().find(|row| row.0 == unit) {
+        return Some((row.1, row.2, row.3));
+    }
+    CONVERT_CUBIC_UNITS
+        .iter()
+        .find(|row| row.0 == unit)
+        .map(|row| (ConvertCategory::Volume, row.1, row.2))
+}
+
 fn convert_linear_unit(unit: &str) -> Option<LinearUnit> {
     if let Some(direct) = convert_direct_linear_unit(unit) {
         return Some(direct);
     }
+    if let Some((category, factor_to_base, _)) = convert_extra_unit(unit) {
+        return Some(LinearUnit {
+            category,
+            factor_to_base,
+            prefix_exponent: 0,
+            binary_exponent: 0,
+        });
+    }
     for base in ["sec", "Pa", "m", "g", "l"] {
         if let Some(prefix) = unit.strip_suffix(base) {
-            let mut resolved = convert_direct_linear_unit(base)?;
-            resolved.prefix_exponent = convert_prefix_exponent(prefix)?;
-            return Some(resolved);
+            if let Some((exponent, _)) = convert_any_prefix(prefix, false) {
+                let mut resolved = convert_direct_linear_unit(base)?;
+                resolved.prefix_exponent = exponent;
+                return Some(resolved);
+            }
         }
     }
-    None
+    // Longest base first, so "km/h" finds "m/h" before any shorter suffix.
+    let mut best: Option<(usize, LinearUnit)> = None;
+    let names = CONVERT_EXTRA_UNITS
+        .iter()
+        .map(|row| (row.0, row.1, row.2, row.3))
+        .chain(CONVERT_CUBIC_UNITS.iter().map(|row| (row.0, ConvertCategory::Volume, row.1, row.2)));
+    for (name, category, factor, power) in names {
+        if power == 0 || name.len() >= unit.len() {
+            continue;
+        }
+        let Some(prefix) = unit.strip_suffix(name) else {
+            continue;
+        };
+        let binary_allowed = category == ConvertCategory::Information;
+        let Some((decimal, binary)) = convert_any_prefix(prefix, binary_allowed) else {
+            continue;
+        };
+        if best.as_ref().is_some_and(|(len, _)| *len >= name.len()) {
+            continue;
+        }
+        best = Some((
+            name.len(),
+            LinearUnit {
+                category,
+                factor_to_base: factor,
+                prefix_exponent: decimal * power,
+                binary_exponent: binary,
+            },
+        ));
+    }
+    best.map(|(_, unit)| unit)
 }
 
 const CONVERT_DECIMAL_POW10: [f64; 79] = [
@@ -331,19 +566,47 @@ const CONVERT_DECIMAL_POW10: [f64; 79] = [
 ];
 
 fn convert_decimal_power10(exponent: i32) -> f64 {
-    debug_assert!((-39..=39).contains(&exponent));
-    CONVERT_DECIMAL_POW10[(exponent + 39) as usize]
+    if (-39..=39).contains(&exponent) {
+        return CONVERT_DECIMAL_POW10[(exponent + 39) as usize];
+    }
+    // Correctly rounded decimal literal, as the table above.
+    format!("1e{exponent}").parse().unwrap_or(f64::INFINITY)
 }
 
 fn convert_temperature(value: f64, from: &str, to: &str) -> Option<f64> {
     match (from, to) {
-        (left, right) if left == right && matches!(left, "K" | "C" | "F") => Some(value),
+        (left, right) if left == right && matches!(left, "K" | "C" | "F" | "kel" | "cel" | "fah" | "Rank" | "Reau") => Some(value),
         ("K", "C") => Some(value - 273.15),
         ("C", "K") => Some(value + 273.15),
         ("K", "F") => Some((value - 273.15) * 1.8 + 32.0),
         ("F", "K") => Some((value - 32.0) / 1.8 + 273.15),
         ("C", "F") => Some(value * 1.8 + 32.0),
         ("F", "C") => Some((value - 32.0) / 1.8),
+        _ => {
+            let kelvin = convert_to_kelvin(value, from)?;
+            convert_from_kelvin(kelvin, to)
+        }
+    }
+}
+
+fn convert_to_kelvin(value: f64, unit: &str) -> Option<f64> {
+    match unit {
+        "K" | "kel" => Some(value),
+        "C" | "cel" => Some(value + 273.15),
+        "F" | "fah" => Some((value + 459.67) / 1.8),
+        "Rank" => Some(value / 1.8),
+        "Reau" => Some(value * 1.25 + 273.15),
+        _ => None,
+    }
+}
+
+fn convert_from_kelvin(kelvin: f64, unit: &str) -> Option<f64> {
+    match unit {
+        "K" | "kel" => Some(kelvin),
+        "C" | "cel" => Some(kelvin - 273.15),
+        "F" | "fah" => Some(kelvin * 1.8 - 459.67),
+        "Rank" => Some(kelvin * 1.8),
+        "Reau" => Some((kelvin - 273.15) * 0.8),
         _ => None,
     }
 }
@@ -372,7 +635,12 @@ pub fn convert_kernel(
     let product = excel_x87_mul(number, from.factor_to_base);
     let core = excel_x87_div(product, to.factor_to_base);
     let prefix_delta = convert_decimal_power10(from.prefix_exponent - to.prefix_exponent);
-    Ok(excel_x87_mul(core, prefix_delta))
+    let scaled = excel_x87_mul(core, prefix_delta);
+    let binary = from.binary_exponent - to.binary_exponent;
+    if binary == 0 {
+        return Ok(scaled);
+    }
+    Ok(scaled * 2.0_f64.powi(binary))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -562,10 +830,8 @@ mod tests {
             convert_kernel(2.5, "ft", "sec"),
             Err(WorksheetErrorCode::NA)
         );
-        assert_eq!(
-            convert_kernel(1.0, "stone", "kg"),
-            Err(WorksheetErrorCode::NA)
-        );
+        // Excel answers stone (dc-e053w); it was #N/A before.
+        assert_close(convert_kernel(1.0, "stone", "kg").unwrap(), 6.35029318, 1.0e-12);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -604,6 +870,26 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{from}->{to} unexpectedly failed: {error:?}"));
             assert_eq!(actual.to_bits(), expected_bits, "{from}->{to}");
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn convert_answers_where_excel_20625_answers_gt2_rows() {
+        // Excel 16.0.20625 answers (bank rows gt2/CONVERT.json); each was #N/A.
+        let rows = [
+            (1.0, "byte", "bit", 0x4020_0000_0000_0000),
+            (1.0, "kibyte", "byte", 0x4090_0000_0000_0000),
+            (100.0, "km/h", "m/s", 0x403b_c71c_71c7_1c71),
+            (1.0, "km2", "m2", 0x412e_8480_0000_0000),
+            (1.0, "ha", "m^2", 0x40c3_8800_0000_0000),
+            (1.0, "cal", "J", 0x4010_bf48_7fcb_923a),
+        ];
+        for (number, from, to, bits) in rows {
+            let actual = convert_kernel(number, from, to)
+                .unwrap_or_else(|error| panic!("{from}->{to}: {error:?}"));
+            assert_eq!(actual.to_bits(), bits, "{from}->{to}");
+        }
+        assert_eq!(convert_kernel(1.0, "ft", "J"), Err(WorksheetErrorCode::NA));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
