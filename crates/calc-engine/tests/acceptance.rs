@@ -7951,3 +7951,64 @@ fn contract_a_resumed_evaluation_keeps_its_weeknum_pass_state() {
     assert_ne!(waited, l2_error(calc_value::WorksheetErrorCode::Num));
     assert!(matches!(waited.as_number(), Some(_)), "{waited:?}");
 }
+
+/// dc-rs6q5 (state model E3 AsyncReturn.tla, AsyncReturnFindingParked.cfg): an async answer that is
+/// the omitted-argument marker must not leave the formula parked for ever. The answer is delivered
+/// to the call, which ends as a synchronous callable returning the marker does (#VALUE!).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn contract_an_async_return_that_is_refused_does_not_leave_the_formula_parked() {
+    use async_provider::{Counts, Echo};
+    use calc_engine::{CalcScope, EvalSelection, begin_recalc_scoped};
+    use std::{cell::RefCell, rc::Rc};
+    let book = Workbook::new();
+    let s = book.alpha;
+    let b = key(s, 1, 2);
+    let root = l3_root(
+        &[(s, "Calc")],
+        vec![(b, formula("AsyncEcho(1)"))],
+        Definitions::default(),
+    );
+    let counts = Rc::new(RefCell::new(Counts::default()));
+    let mut functions = calc_fml::CallableTable::new();
+    functions
+        .register("AsyncEcho", Rc::new(Echo(counts.clone())))
+        .unwrap();
+    let mut state = EngineState::new(&root);
+    state.set_callable_bindings(&root, functions.bindings());
+    let mut work = begin_recalc_scoped(
+        &mut state,
+        &root,
+        NumericMode::Fast,
+        CalcScope::Range(vec![GridArea::cell(b)]),
+        EvalSelection::ForceAll,
+    )
+    .unwrap()
+    .with_functions(&functions);
+    assert!(matches!(
+        step(
+            &state,
+            &root,
+            &mut work,
+            WorkBudget::UNLIMITED,
+            &mut Unobserved
+        ),
+        RecalcProgress::Waiting { .. }
+    ));
+    let token = work.pending_async().next().unwrap().clone();
+    let _ = work.accept_async(&state, &root, &token, CalcValue::missing());
+    let progress = step(
+        &state,
+        &root,
+        &mut work,
+        WorkBudget::UNLIMITED,
+        &mut Unobserved,
+    );
+    assert_eq!(progress, RecalcProgress::Complete, "the cell stays parked");
+    assert_eq!(work.pending_async().count(), 0);
+    finish(&mut state, &root, work).unwrap();
+    assert_eq!(
+        l1_value(&state, b),
+        l2_error(calc_value::WorksheetErrorCode::Value)
+    );
+}

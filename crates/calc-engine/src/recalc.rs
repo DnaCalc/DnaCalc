@@ -6968,9 +6968,8 @@ impl RecalcWork {
         {
             return Err(AsyncRejection::ArgumentsChanged);
         }
-        if value.is_missing() {
-            return Err(AsyncRejection::InvalidValue);
-        }
+        // The omitted-argument marker is delivered like any answer: the call ends as a callable
+        // that returns it does, refused as MissingReturned, so the wait ends (dc-rs6q5).
         if !local
             .activation
             .as_mut()
