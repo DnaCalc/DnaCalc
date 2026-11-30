@@ -1,11 +1,11 @@
 # T1: the standing fuzz sweep loop
 
 `~/codex-runs/sweep/run.sh` looping over `cargo xtask fuzz sweep --runs N --tracker ...`
-(`tools/xtask-harness/src/fuzz/sweep.rs`, `execute`, 966-1135), as of master 2026-11-30.
-**Covers:** run directories on disk (recipe, counted failures, done, gave_up and its backoff, filed),
-STALLED, filing-failures, PAUSE, the restart scan, `ordered`, the backoff jump, filing in two steps
-(beads pushed, then `filed.json`), a kill at any step, tracker and broker outages. **Leaves out:** the
-inside of an attempt, seeds, budgets, the git and br steps of filing (one "tracker broken" flag), time.
+(`tools/xtask-harness/src/fuzz/sweep.rs`, `execute`, 966-1135), as of master 2026-11-30. **Covers:** run
+directories on disk (recipe, counted failures, done, gave_up and its backoff, filed), STALLED,
+filing-failures, PAUSE, the restart scan, `ordered`, the backoff jump, filing in two steps (beads pushed,
+then `filed.json`), a kill at any step, tracker and broker outages. **Leaves out:** the inside of an
+attempt, seeds, budgets, the git and br steps of filing (one "tracker broken" flag), wall-clock time.
 `last`, `give_ups`, `backoff_until` and `pending` are derived from disk, as the restart scan does.
 
 | Action | Code |
@@ -14,9 +14,11 @@ inside of an attempt, seeds, budgets, the git and br steps of filing (one "track
 | Head, File, Mark, Limit | sweep.rs:1018-1042; `file_clusters` 862-964; `note_filing_failure` 830 |
 | Pick, GiveUp | sweep.rs:1043-1081; `record_give_up` 267-308; `ordered` 163 |
 | Attempt* | sweep.rs:1082-1133; `attempt_run` 558-646; `is_transient_infra_error` 232; oracle.rs:524 |
-**Bounds:** 2 functions, 4 run directories, `--runs 2`, give up after 2 counted failures (code: 3),
-backoff 3 then 6 runs (code: 4 doubling to 512), STALLED after 2 filing failures; at most 1 transient
-error, 2 tracker breaks, 1 kill, 1 PAUSE, 1 broker outage (liveness assumes that bounded trouble).
+
+**Bounds:** 2 functions, 4 run directories, `--runs 2`, give-up after 2 counted failures (code: 3), backoff 3
+then 6 runs (code: 4 doubling to 512), STALLED after 2 filing failures; at most 1 transient error, 2
+tracker breaks, 1 kill, 1 PAUSE, 1 broker outage (liveness assumes that bounded trouble). The model was
+corrected once: with the owner's repair as one step `Broken.cfg` passed; it is now two. No false alarms.
 
 | `everystate -workers auto -config X.cfg Spec.tla` | Exit | Distinct states | Says |
 |---|---|---|---|
@@ -27,5 +29,3 @@ error, 2 tracker breaks, 1 kill, 1 PAUSE, 1 broker outage (liveness assumes that
 | `Broken.cfg` (no STALLED check, sweep.rs:1018) | 12 | 24,914 | seen to fail |
 | `BrokenDedup.cfg` (no `external_ref` check, sweep.rs:789) | 12 | 3,190 | seen to fail |
 | `BrokenLiveness.cfg` (nobody deletes STALLED) | 13 | 77,988 | liveness seen to fail |
-Model corrected once: with the owner's repair as one step `Broken.cfg` passed; it is now two steps
-(fix tracker, delete STALLED). No counterexample was a false alarm.
