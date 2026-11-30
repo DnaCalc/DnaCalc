@@ -36,7 +36,7 @@ fairness assumption) and were restated. All 67 now have one. The tooling models 
 asked, not one per promise (shown broken within 10 s a run: T1 7 of 10, T2 3 of 6, T3 4 of 6).
 
 **Cost.** One unattended run of about two and a half hours (from 06:57 SAST): 22 models, 2,892 lines of TLA+, 158 configs.
-Checker time is small: 257 s (T1), 195 s (T2), 124 s (PlanCache), 21 s (Frames), the rest within seconds; the tables
+Checker time is small: 257 s (T1), 195 s (T2), 124 s (PlanCache), up to 45 s at the larger bounds, the rest seconds; the tables
 added about 700 runs of at most 10 s. Nearly all the time went into reading code. No cargo build.
 
 **Worth using again?** Yes, where the state is small and the order of steps is the question: scheduler queues and
