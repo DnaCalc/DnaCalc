@@ -1456,6 +1456,8 @@ pub enum Action {
     DragSelectionToCell(u32, &'static str, bool, bool),
     /// Shift-drag the selection border. A preview selector cancels with Escape once it appears.
     InsertSelectionAt(u32, &'static str, Option<&'static str>),
+    /// Keep the selection border held while Alt-hovering a worksheet tab, then drop on that sheet.
+    DragSelectionAcrossSheet(&'static str, Option<&'static str>),
     /// Drag a visible trailing header edge, optionally cancelling before release.
     ResizeHeader(&'static str, bool, i32, bool),
     SetPainter(&'static str),
@@ -2984,6 +2986,65 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             if let Some(value) = modifier {
                 session.post("/actions",json!({"actions":[{"type":"key","id":"range-modifier","actions":[{"type":"keyUp","value":value}]}]}))?;
             }
+            result?;
+            release?;
+            Ok(())
+        }
+        Action::DragSelectionAcrossSheet(tab, destination) => {
+            let (origin_selector, tab_selector) = (json!("td.dna-active"), json!(tab));
+            let xy = session.script(&format!(concat!(
+                "const origin = document.querySelector({origin_selector}).getBoundingClientRect();",
+                "const tab = document.querySelector({tab_selector}).getBoundingClientRect();",
+                "return [Math.ceil(origin.left)+1, Math.round(origin.top+origin.height/2),",
+                "Math.round(tab.left+tab.width/2), Math.round(tab.top+tab.height/2)];"
+            ), origin_selector = origin_selector, tab_selector = tab_selector))?;
+            let result = (|| -> Result<(), String> {
+                session.post("/actions", json!({"actions": [
+                    {"type":"key","id":"range-modifier","actions":[
+                        {"type":"pause","duration":0},{"type":"pause","duration":0},
+                        {"type":"keyDown","value":"\u{e00a}"},{"type":"pause","duration":0}
+                    ]},
+                    {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
+                        {"type":"pointerMove","duration":0,"origin":"viewport","x":xy[0],"y":xy[1]},
+                        {"type":"pointerDown","button":0},
+                        {"type":"pointerMove","duration":100,"origin":"viewport","x":xy[0].as_i64().unwrap_or(0) + 12,"y":xy[1]},
+                        {"type":"pointerMove","duration":200,"origin":"viewport","x":xy[2],"y":xy[3]}
+                    ]}
+                ]}))?;
+                if let Some(reason) = wait_for(
+                    app, session, &Check::Attr(tab, "aria-current", "true"), Duration::from_secs(5),
+                ) {
+                    return Err(reason);
+                }
+                let xy = if let Some(destination) = destination {
+                    if let Some(reason) = wait_for(
+                        app, session, &Check::Rendered(destination, true), Duration::from_secs(5),
+                    ) {
+                        return Err(reason);
+                    }
+                    session.script(&format!(concat!(
+                        "const cell = document.querySelector({}).getBoundingClientRect();",
+                        "return [Math.round(cell.left+cell.width/2), Math.round(cell.top+cell.height/2)];"
+                    ), json!(destination)))?
+                } else {
+                    // Move before releasing so the old grid reports lost capture while the button is still held.
+                    json!([xy[2].as_i64().unwrap_or(0) + 6, xy[3]])
+                };
+                session.post("/actions",json!({"actions":[
+                    {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
+                        {"type":"pointerMove","duration":200,"origin":"viewport","x":xy[0],"y":xy[1]}
+                    ]}
+                ]}))?;
+                Ok(())
+            })();
+            let release = session.post("/actions",json!({"actions":[
+                {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
+                    {"type":"pointerUp","button":0}
+                ]}
+            ]}));
+            session.post("/actions",json!({"actions":[
+                {"type":"key","id":"range-modifier","actions":[{"type":"keyUp","value":"\u{e00a}"}]}
+            ]}))?;
             result?;
             release?;
             Ok(())

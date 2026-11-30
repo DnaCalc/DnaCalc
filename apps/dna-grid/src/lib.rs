@@ -1916,9 +1916,13 @@ fn worksheet(
     let fill_preview = Memo::new(move |_| editable.then(|| fill_handle::preview(session)).flatten());
     let move_preview = Memo::new(move |_| editable.then(|| range_drag::preview(session)).flatten());
     if editable {
+        let release = window_event_listener(leptos::ev::pointerup, move |event| {
+            range_drag::release_outside(session, &event);
+        });
         on_cleanup(move || {
+            release.remove();
             fill_handle::cancel_active(session);
-            range_drag::cancel_active(session);
+            range_drag::unmount(session);
             object_menu::cancel(session);
             point_marks::clear_drag(session);
         });
@@ -2061,6 +2065,11 @@ fn worksheet(
                     event.stop_propagation();
                 }
             }
+            on:keyup=move |event: leptos::ev::KeyboardEvent| {
+                if editable && event.key() == "Alt" && range_drag::captured(session) {
+                    range_drag::release_alt(session);
+                }
+            }
             on:pointerdown=move |event| {
                 if editable {
                     fill_handle::outside_menu(session, &event);
@@ -2087,7 +2096,7 @@ fn worksheet(
             }
             on:lostpointercapture=move |event| {
                 if editable && !point_marks::finish(session, &event, false) {
-                    range_drag::cancel_pointer(session, &event);
+                    range_drag::lost_capture(session, &event);
                 }
             }
             on:pointerleave=move |_| {

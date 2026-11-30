@@ -4930,6 +4930,87 @@ fn payment_functions_refuse_an_overflowing_exponent_product() {
     error(call("PPMT", vec![n(2.0), n(2.2471164185778949e307), n(1.7e308), n(99.5)]), Num);
 }
 
+/// Excel 16.0.20625 (rf7 broker, dc-j9k.223 follow-up): CUMIPMT and CUMPRINC are #NUM! where
+/// nper * ln(1 + rate) overflows, as PMT is, and keep their numbers below it (rate 2, nper 1e200 and 1e300);
+/// IPMT flushes a subnormal interest to zero but keeps -2.4e-308-sized results that are normal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cumulative_payments_refuse_an_overflowing_exponent_product_and_ipmt_flushes_subnormals() {
+    {
+        { let r = call("CUMIPMT", vec![n(2.0), n(1.6363308087894492e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1.6363308087894492e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1.6363308087894492e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1.6363308087894494e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1.6363308087894494e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1.6363308087894494e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1e+300), n(99.5), n(1.0), n(1.0), n(0.0)]); assert_eq!(number(r).to_bits(), 0xc068e00000000000_u64); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1e+300), n(99.5), n(1.0), n(1.0), n(1.0)]); assert_eq!(number(r).to_bits(), 0x0000000000000000_u64); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1e+300), n(99.5), n(1.0), n(2.0), n(0.0)]); assert_eq!(number(r).to_bits(), 0xc078e00000000000_u64); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1e+200), n(99.5), n(1.0), n(1.0), n(0.0)]); assert_eq!(number(r).to_bits(), 0xc068e00000000000_u64); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1e+200), n(99.5), n(1.0), n(1.0), n(1.0)]); assert_eq!(number(r).to_bits(), 0x0000000000000000_u64); }
+        { let r = call("CUMIPMT", vec![n(2.0), n(1e+200), n(99.5), n(1.0), n(2.0), n(0.0)]); assert_eq!(number(r).to_bits(), 0xc078e00000000000_u64); }
+        { let r = call("CUMIPMT", vec![n(3.0), n(1.2967614853529988e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(3.0), n(1.2967614853529988e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(3.0), n(1.2967614853529988e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(3.0), n(1.296761485352999e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(3.0), n(1.296761485352999e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(3.0), n(1.296761485352999e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(3.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(3.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(3.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(4.0), n(1.1169695463079406e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(4.0), n(1.1169695463079406e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(4.0), n(1.1169695463079406e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(4.0), n(1.1169695463079408e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(4.0), n(1.1169695463079408e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(4.0), n(1.1169695463079408e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(4.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(4.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMIPMT", vec![n(4.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1.6363308087894492e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1.6363308087894492e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1.6363308087894492e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1.6363308087894494e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1.6363308087894494e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1.6363308087894494e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1e+300), n(99.5), n(1.0), n(1.0), n(0.0)]); assert_eq!(number(r).to_bits(), 0x0000000000000000_u64); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1e+300), n(99.5), n(1.0), n(1.0), n(1.0)]); assert_eq!(number(r).to_bits(), 0xc050955555555555_u64); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1e+300), n(99.5), n(1.0), n(2.0), n(0.0)]); assert_eq!(number(r).to_bits(), 0x0000000000000000_u64); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1e+200), n(99.5), n(1.0), n(1.0), n(0.0)]); assert_eq!(number(r).to_bits(), 0x0000000000000000_u64); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1e+200), n(99.5), n(1.0), n(1.0), n(1.0)]); assert_eq!(number(r).to_bits(), 0xc050955555555555_u64); }
+        { let r = call("CUMPRINC", vec![n(2.0), n(1e+200), n(99.5), n(1.0), n(2.0), n(0.0)]); assert_eq!(number(r).to_bits(), 0x0000000000000000_u64); }
+        { let r = call("CUMPRINC", vec![n(3.0), n(1.2967614853529988e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(3.0), n(1.2967614853529988e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(3.0), n(1.2967614853529988e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(3.0), n(1.296761485352999e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(3.0), n(1.296761485352999e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(3.0), n(1.296761485352999e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(3.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(3.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(3.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(4.0), n(1.1169695463079406e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(4.0), n(1.1169695463079406e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(4.0), n(1.1169695463079406e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(4.0), n(1.1169695463079408e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(4.0), n(1.1169695463079408e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(4.0), n(1.1169695463079408e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(4.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(0.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(4.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(1.0), n(1.0)]); error(r, Num); }
+        { let r = call("CUMPRINC", vec![n(4.0), n(1.7976931348623157e+308), n(99.5), n(1.0), n(2.0), n(0.0)]); error(r, Num); }
+    }
+    let ipmt = |rate: f64, per: f64, nper: f64, pv: f64| number(call("IPMT", vec![n(rate), n(per), n(nper), n(pv)])).to_bits();
+    assert_eq!(ipmt(2.225073858507203e-308, 1.0, 360.0, 2.5207695260133703e-308), 0);
+    assert_eq!(ipmt(10.0, 3.0, 5.0, 1e-305), 0x80d18ae256e44d6d);
+    assert_eq!(ipmt(10.0, 3.0, 10.0, 1e-300), 0x81dac9a7b1a2e570);
+    assert_eq!(ipmt(2.225073858507203e-308, 1.0000000000000009, 360.0, 8.010265890625922e-306), 0);
+}
+
 /// Excel 16.0.20625.20108 (ww29 lx2, dc-j9k.221): PMT, IPMT, PPMT and CUMPRINC publish positive
 /// zero where the stored payment component is subnormal; they used to refuse as not modelled.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1,8 +1,9 @@
 //! Move or copy a selected worksheet rectangle from its border.
 
-use calc_skin::{InsertShift, ModelChange, Stamp, address, grid::{Area, Key, Sheet}};
+use calc_skin::{InsertShift, ModelChange, SourceRef, Stamp, address, grid::{Area, Key, Sheet}};
 use dna_kit::{Invocation, Seam, Session, commands::CommandId};
 use leptos::{ev::PointerEvent, prelude::*, wasm_bindgen::JsCast, web_sys::Element};
+use std::time::Duration;
 
 #[derive(Clone, Copy)]
 struct Drag {
@@ -10,11 +11,23 @@ struct Drag {
     stamp: Stamp,
     source: Area,
     grabbed: Key,
+    active: Key,
+    sheet: Sheet,
+    switched_sheet: bool,
+    tab_hover: Option<(Sheet, u64)>,
+    capture: Capture,
     start: (i32, i32),
     started: bool,
     copy: bool,
     insert: bool,
     target: Option<Area>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Capture {
+    Stable,
+    WorksheetChanging,
+    Reacquire,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -43,6 +56,9 @@ pub(super) enum InsertAxis {
 
 impl InsertAxis {
     fn between(source: Area, target: Area) -> Option<Self> {
+        if Sheet(target.0.0, target.0.1) != Sheet(source.0.0, source.0.1) {
+            return None;
+        }
         match (target.0.2 == source.0.2, target.0.3 == source.0.3) {
             (false, true) => Some(Self::Row),
             (true, false) => Some(Self::Column),
@@ -99,6 +115,11 @@ pub(super) fn begin(session: Session, at: Key, event: &PointerEvent) -> bool {
         stamp,
         source,
         grabbed: at,
+        active: session.active().unwrap_or(source.0),
+        sheet: Sheet(at.0, at.1),
+        switched_sheet: false,
+        tab_hover: None,
+        capture: Capture::Stable,
         start: (event.client_x(), event.client_y()),
         started: false,
         copy: event.ctrl_key(),
@@ -113,11 +134,15 @@ fn viewport(event: &PointerEvent) -> Option<Element> {
 }
 
 fn destination(drag: Drag, viewport: &Element, event: &PointerEvent) -> Option<Area> {
-    let at = super::pointer_cell(viewport, event, Sheet(drag.grabbed.0, drag.grabbed.1))?;
+    let at = super::pointer_cell(viewport, event, drag.sheet)?;
     let rows = i64::from(at.2) - i64::from(drag.grabbed.2);
     let columns = i64::from(at.3) - i64::from(drag.grabbed.3);
     let Area(first, last) = drag.source;
-    let to = Area(super::step(first, rows, columns), super::step(last, rows, columns));
+    let place = |at| {
+        let moved = super::step(at, rows, columns);
+        Key(drag.sheet.0, drag.sheet.1, moved.2, moved.3)
+    };
+    let to = Area(place(first), place(last));
     let exact = i64::from(to.0.2) - i64::from(first.2) == rows
         && i64::from(to.0.3) - i64::from(first.3) == columns
         && i64::from(to.1.2) - i64::from(last.2) == rows
@@ -125,11 +150,80 @@ fn destination(drag: Drag, viewport: &Element, event: &PointerEvent) -> Option<A
     (exact && to != drag.source).then_some(to)
 }
 
+fn same_workbook(session: Session, drag: Drag) -> bool {
+    session.stamp().is_some_and(|stamp| stamp.workbook == drag.stamp.workbook && stamp.model == drag.stamp.model)
+}
+
+fn select_origin(session: Session, drag: Drag) {
+    if let Some(mut selection) = session.selection() {
+        selection.target = SourceRef::Cells {
+            sheet: Sheet(drag.source.0.0, drag.source.0.1),
+            areas: vec![drag.source],
+        };
+        selection.active = Some(drag.active);
+        session.select(selection);
+    }
+}
+
+fn restore_origin(session: Session, drag: Drag) {
+    if drag.switched_sheet && same_workbook(session, drag) {
+        select_origin(session, drag);
+    }
+}
+
+fn tab_at(event: &PointerEvent) -> Option<Sheet> {
+    let element = document().element_from_point(event.client_x() as f32, event.client_y() as f32)?;
+    let tab = element.closest("button[data-worksheet-slot][data-worksheet-generation]").ok()??;
+    Some(Sheet(
+        tab.get_attribute("data-worksheet-slot")?.parse().ok()?,
+        tab.get_attribute("data-worksheet-generation")?.parse().ok()?,
+    ))
+}
+
+fn update_tab_hover(
+    session: Session,
+    state: RwSignal<Option<Drag>>,
+    drag: &mut Drag,
+    event: &PointerEvent,
+) -> bool {
+    if event.alt_key() {
+        session.use_alt_for_pointer();
+    }
+    let tab = event.alt_key().then(|| tab_at(event)).flatten().filter(|sheet| *sheet != drag.sheet);
+    if tab == drag.tab_hover.map(|(sheet, _)| sheet) {
+        return false;
+    }
+    drag.tab_hover = tab.map(|sheet| (sheet, event.time_stamp().to_bits()));
+    if let Some(hover @ (sheet, _)) = drag.tab_hover {
+        set_timeout(move || {
+            let Some(mut current) = state.try_get_untracked().flatten()
+                .filter(|current| current.tab_hover == Some(hover) && same_workbook(session, *current))
+            else { return };
+            current.sheet = sheet;
+            current.switched_sheet = true;
+            current.capture = Capture::WorksheetChanging;
+            current.target = None;
+            current.tab_hover = None;
+            state.set(Some(current));
+            if sheet == Sheet(current.source.0.0, current.source.0.1) {
+                select_origin(session, current);
+            } else {
+                session.select_cell(Key(sheet.0, sheet.1, 1, 1));
+            }
+        }, Duration::from_millis(400));
+    }
+    true
+}
+
 pub(super) fn update(session: Session, event: &PointerEvent) {
     let state = session.local::<RangeDrag>().0;
     let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
         return;
     };
+    if event.buttons() & 1 == 0 {
+        cancel_pointer(session, event);
+        return;
+    }
     let Some(viewport) = viewport(event) else { return; };
     let starting = !drag.started;
     if starting {
@@ -139,10 +233,16 @@ pub(super) fn update(session: Session, event: &PointerEvent) {
         drag.started = true;
         let _ = viewport.set_pointer_capture(drag.pointer);
     }
+    let reclaimed = drag.capture == Capture::Reacquire
+        && viewport.set_pointer_capture(drag.pointer).is_ok();
+    if reclaimed {
+        drag.capture = Capture::Stable;
+    }
+    let tab_changed = update_tab_hover(session, state, &mut drag, event);
     let target = destination(drag, &viewport, event);
     let copy = event.ctrl_key();
     let insert = event.shift_key();
-    if starting || target != drag.target || copy != drag.copy || insert != drag.insert {
+    if starting || reclaimed || tab_changed || target != drag.target || copy != drag.copy || insert != drag.insert {
         drag.target = target;
         drag.copy = copy;
         drag.insert = insert;
@@ -156,10 +256,21 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
         return;
     };
     state.set(None);
-    if !drag.started || session.stamp() != Some(drag.stamp) || source(session) != Some(drag.source) {
+    if !drag.started || !same_workbook(session, drag) {
+        return;
+    }
+    let origin = Sheet(drag.source.0.0, drag.source.0.1);
+    let selection_is_current = if drag.sheet == origin {
+        source(session) == Some(drag.source)
+    } else {
+        let first = Key(drag.sheet.0, drag.sheet.1, 1, 1);
+        source(session) == Some(Area(first, first))
+    };
+    if !selection_is_current || (!drag.switched_sheet && session.stamp() != Some(drag.stamp)) {
         return;
     }
     let Some(to) = viewport(event).and_then(|viewport| destination(drag, &viewport, event)) else {
+        restore_origin(session, drag);
         return;
     };
     if event.shift_key() {
@@ -176,14 +287,46 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
     let command = if event.ctrl_key() { "grid.copy-range" } else { "grid.move-range" };
     let _ = session.run(&Invocation {
         command: CommandId::new(command),
-        args: serde_json::json!(to),
+        args: if drag.sheet == origin { serde_json::json!(to) }
+            else { serde_json::json!({ "from": drag.source, "to": to }) },
     });
 }
 
 pub(super) fn cancel_pointer(session: Session, event: &PointerEvent) {
     let state = session.local::<RangeDrag>().0;
-    if state.get_untracked().is_some_and(|drag| drag.pointer == event.pointer_id()) {
+    if let Some(drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) {
         state.set(None);
+        restore_origin(session, drag);
+    }
+}
+
+pub(super) fn release_outside(session: Session, event: &PointerEvent) {
+    if viewport(event).is_none()
+        && session.local::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.switched_sheet)
+    {
+        cancel_pointer(session, event);
+    }
+}
+
+pub(super) fn lost_capture(session: Session, event: &PointerEvent) {
+    let state = session.local::<RangeDrag>().0;
+    if let Some(mut drag) = state.get_untracked().filter(|drag| {
+        drag.pointer == event.pointer_id() && drag.capture == Capture::WorksheetChanging
+            && event.buttons() & 1 != 0 && same_workbook(session, *drag)
+    }) {
+        drag.capture = Capture::Reacquire;
+        state.set(Some(drag));
+        return;
+    }
+    cancel_pointer(session, event);
+}
+
+pub(super) fn unmount(session: Session) {
+    let state = session.local::<RangeDrag>().0;
+    if !state.try_get_untracked().flatten().is_some_and(|drag| {
+        drag.capture != Capture::Stable && same_workbook(session, drag)
+    }) {
+        cancel_active(session);
     }
 }
 
@@ -191,8 +334,21 @@ pub(super) fn captured(session: Session) -> bool {
     session.local::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.started)
 }
 
+pub(super) fn release_alt(session: Session) {
+    session.use_alt_for_pointer();
+    session.local::<RangeDrag>().0.update(|drag| {
+        if let Some(drag) = drag {
+            drag.tab_hover = None;
+        }
+    });
+}
+
 pub(super) fn cancel_active(session: Session) -> bool {
-    session.local::<RangeDrag>().0.try_update(Option::take).flatten().is_some()
+    let drag = session.local::<RangeDrag>().0.try_update(Option::take).flatten();
+    if let Some(drag) = drag {
+        restore_origin(session, drag);
+    }
+    drag.is_some()
 }
 
 pub(super) fn address_of(Area(first, last): Area) -> String {
@@ -205,10 +361,19 @@ pub(super) fn address_of(Area(first, last): Area) -> String {
 }
 
 pub(super) fn commit(session: Session, invocation: &Invocation, copy: bool) -> Result<(), String> {
-    let to: Area = serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a worksheet destination.")?;
+    let destination = || "Choose a worksheet destination.";
+    let (from, to) = if invocation.args.is_object() {
+        (
+            Some(serde_json::from_value(invocation.args["from"].clone()).map_err(|_| destination())?),
+            serde_json::from_value(invocation.args["to"].clone()).map_err(|_| destination())?,
+        )
+    } else {
+        (None, serde_json::from_value(invocation.args.clone()).map_err(|_| destination())?)
+    };
     let label = if copy { "Copy Cells" } else { "Move Cells" };
     let alert_before_overwriting = super::preferences::overwrite_alert(session).enabled();
-    let batch = super::range_batch(session, label, "Select one worksheet range.", |from| {
+    let batch = super::range_batch(session, label, "Select one worksheet range.", |selected| {
+        let from = from.unwrap_or(selected);
         if copy {
             ModelChange::CopyRange { from, to, alert_before_overwriting }
         } else {

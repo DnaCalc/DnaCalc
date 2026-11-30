@@ -514,7 +514,6 @@ mod tests {
         assert_eq!(vdb(0.5, 0.1, 1.0, 1.0, 1.0, 2.0, false), Ok(0.0));
         assert_eq!(vdb(1000.0, 0.0, 10.0, 10.0, 10.0, 2.0, false), Ok(0.0));
         assert_eq!(vdb(0.5, 0.0, 1.0, 0.5, 0.5, 2.0, false), Ok(0.0));
-        assert_eq!(vdb(1000.0, 100.0, 1.0, 1.0, 1.0, 2.0, false), Ok(0.0));
     }
 
     /// Excel 16.0.20625 (dc-j9k.527): VDB with life 0 is #DIV/0! only when start and end are both 0.

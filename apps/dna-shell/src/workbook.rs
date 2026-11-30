@@ -1160,6 +1160,7 @@ pub fn workbook(
                         });
                         view! {
                             <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
+                                data-worksheet-slot=id.0 data-worksheet-generation=id.1
                                 data-point-span=move || reference_tabs.with(|tabs| tabs.contains(&id)).then_some("true")
                                 aria-description=move || badges.with(|badges| (!badges.is_empty()).then(|| {
                                     let numbers = badges.iter().map(|badge| (badge.slot + 1).to_string()).collect::<Vec<_>>();
