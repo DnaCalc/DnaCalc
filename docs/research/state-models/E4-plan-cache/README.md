@@ -1,0 +1,25 @@
+# E4: CalcFml's plan cache, with LET, LAMBDA and defined names
+
+Four models of `crates/calc-fml/src/eval` and its use by calc-engine, master 2026-11-30. No counterexample
+against the code at these bounds; every promise has a mutation that was seen to fail.
+
+| Model | Covers (code) | Promise | Bounds | Exit, states |
+|---|---|---|---|---|
+| `PlanCache` | the interner: `share`, `sweep_expired`, `evict_expired`, `Clone` (mod.rs:867-950); instances and closures as owners (closure.rs; run.rs:1259, 2512) | a formula gets its own normal form also when hashes collide; one allocation per form per cache; `sweep` holds each key of `plans` once; a closure runs only in an evaluation of its own plan; no owner's plan is collected | 3 forms (2 colliding), 2 cells, 5 allocations, a clone | 0; 1,300,582 (1 bucket per sweep, `PlanCache.cfg`), 1,235,094 (4, `PlanCacheSweep4.cfg`) |
+| `Frames` | slots at compile (compile.rs: `scope`, `floor`, `depth` 609, `let_call` 1621, `lambda` 1671, `name_block` 1959) against `locals` at run (run.rs: Local 1248, Store 1253, Lambda 1259, `prepare_closure` 2531, `child_slice` 2417-2447) | a LET name or parameter never reads a binding of another scope; no slot past the locals; nothing left pending | every formula of up to 6 nodes over LET, LAMBDA, call, name use, operand pair; 2 spellings | 0; 3,722,032 |
+| `Templates` | template reuse (calc-engine state.rs:411, recalc.rs:1307, 3363), proofs (read.rs:342), `name_bindings_valid` (contract.rs:1362), rebind of a key's users (edit.rs:629), name ids and versions (name_table.rs), host rebuild after `SetTables` (calc-host command.rs:1287) | a bound formula's plan means what compiling it now would: the sheet's or workbook's name N, its formula, or the table | 2 sheets, 1 cell each, 2 definitions, 5 edits (set, remove, table) | 0; 697,001 |
+| `Recursion` | `MAX_CALL_DEPTH`, `RECURSION_BUDGET`, `check_depth`, counters across a yield (run.rs:164-173, 2338, 2406-2451, 2520-2531) | nesting and budget stay within limits; counters match the frames after a suspension; recursion with no base case ends or is refused | depth 4 or 6, budget 100 or 10, 2 calls per body, 2 waits | 0; 604 and 187,006 |
+
+Seen to fail (exit 12): `PlanCacheBrokenEq` (no `==` after the hash), `PlanCacheBrokenSweep`, `PlanCacheBrokenPtrEq`;
+`FramesBrokenStore` (Store without truncate), `FramesBrokenFloor`, `FramesBrokenCapture`; `TemplatesBrokenProbes`,
+`TemplatesBrokenRebind`, `TemplatesBrokenSheet`; `RecursionBrokenDepth`, `RecursionBrokenYield`.
+`TemplatesNoHostRebuild` (exit 12) is not a mutation of calc-host but calc-engine alone: `SetTables` drops no
+template in the engine (edit.rs:408), so the promise rests on the host rebuilding it. Not a bead: the host does.
+
+**Left out:** anchors and R1C1 notation inside a plan (plans are anchor-free; the model keys templates by sheet
+only), callable-binding proofs, duplicate imported names, undo of names, lazy arguments that do not run, optional
+parameters, helper kernels (MAP, REDUCE), suspension inside a frame (E3). `Frames` writes a LAMBDA's body when it is
+called, so a body called twice may differ between the calls.
+
+Run: `everystate -workers auto -config <Name>.cfg <Model>.tla` (longest: `PlanCache.cfg`, 78 s; `Frames.cfg` 21 s).
+Model corrected: none of the four needed a change after its first run.

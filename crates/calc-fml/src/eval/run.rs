@@ -2016,6 +2016,16 @@ impl Run<'_, '_> {
                         [area] if area.cell_count() == 1 => self.reader.value_of(reference)?,
                         _ => CalcValue::error(WorksheetErrorCode::Value),
                     },
+                    // dc-ebb.11: XLOOKUP over an array of lookup values gives the array of the
+                    // cells' values, which a consumer such as HSTACK takes as values (Excel
+                    // 16.0.20527 `=LET(keys,A1:A5,labels,UNIQUE(keys),HSTACK(labels,
+                    // XLOOKUP(labels,keys,B1:B5,,,-1)))` spills 5|11|7 beside the labels).
+                    CoreRef::Reference(reference)
+                        if target.0.id() == calc_catalogue::lookup::XLOOKUP
+                            && matches!(reference.areas(), [area] if area.cell_count() == 1) =>
+                    {
+                        self.reader.value_of(reference)?
+                    }
                     _ => value,
                 };
                 cells.push(lifted_element(value));
