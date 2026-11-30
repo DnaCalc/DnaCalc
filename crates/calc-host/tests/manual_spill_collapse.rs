@@ -59,3 +59,31 @@ fn dc_sivbk__a_cell_entered_in_a_spill_range_collapses_it_under_manual() {
         assert!(is_empty(&session, at(row, 2)), "B{row} is emptied");
     }
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_jxqs7__a_stale_dynamic_array_keeps_its_last_spill_range_under_manual() {
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Automatic),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    enter(&mut session, at(1, 1), "5");
+    enter(&mut session, at(1, 2), "=SEQUENCE(A1)");
+    assert!(session.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    enter(&mut session, at(1, 1), "7");
+    let page = project(session.host(), &ProjectionRequest { cells: vec![at(1, 2)] }).unwrap();
+    let cell = &page.cells()[0];
+    assert!(matches!(cell.value(), ProjectedValue::Stale(_)), "{:?}", cell.value());
+    assert!(
+        matches!(cell.spill(), Some(calc_host::ProjectedSpill::Filled(_))),
+        "{:?}",
+        cell.spill()
+    );
+}

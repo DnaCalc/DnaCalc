@@ -237,7 +237,18 @@ pub fn project(
         .map(|&at| {
             let input = host.model.cell(at).cloned();
             let value = values.read(at, input.as_ref());
-            let spill = if let ProjectedValue::Calculated { value, .. } = &value {
+            // A stale array keeps the range it last calculated, as Excel shows it under Manual
+            // calculation until the array is calculated again (dc-jxqs7).
+            let held = matches!(
+                &value,
+                ProjectedValue::Stale(stale) if stale.last_value.is_some()
+            );
+            let spill = if held {
+                host.engine
+                    .spill_covering(at)
+                    .filter(|spill| !spill.is_fixed())
+                    .map(|spill| ProjectedSpill::Filled(spill.area()))
+            } else if let ProjectedValue::Calculated { value, .. } = &value {
                 let attempt = matches!(
                     value.core_ref(),
                     calc_value::CoreRef::Error(calc_value::WorksheetErrorCode::Spill)
