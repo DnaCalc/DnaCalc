@@ -229,7 +229,7 @@ fn shifted_month(year: i64, month: i64, offset: i64) -> Result<(i64, i64), W> {
 }
 
 /// Excel 16.0.20625 (dc-j9k.608): EDATE and EOMONTH answer #NUM! for a negative target year or one above
-/// 141071, and otherwise keep the year modulo 65536 (measured through the broker, bisected on four bases).
+/// 141071, and otherwise keep the year modulo 65536 (measured through the broker, bisected on five bases).
 fn wrapped_target_year(year: i64) -> Result<i64, W> {
     if !(0..=141_071).contains(&year) {
         return Err(W::Num);
@@ -684,7 +684,7 @@ mod tests {
             Ok(f64::from_bits(0x4142876d00000000))
         );
         // Cap: last admitted month index is December of year 141071.
-        assert_eq!(edate(2175.0, 1669992.0).is_ok(), true);
+        assert_eq!(edate(2175.0, 1669992.0), Ok(f64::from_bits(0x4146923800000000)));
         assert_eq!(edate(2175.0, 1669993.0), Err(W::Num));
         assert_eq!(edate(1.0, 1670063.0), Ok(f64::from_bits(0x4146923180000000)));
         assert_eq!(edate(1.0, 1670064.0), Err(W::Num));
@@ -698,6 +698,46 @@ mod tests {
             assert_eq!(edate(2175.0, months), Err(W::Num), "{months}");
             assert_eq!(eomonth(2175.0, months), Err(W::Num), "{months}");
         }
+        // Month length is taken from the year before the wrap (Excel 16.0.20625, rf7 broker, 38 rows): Feb 1964
+        // + 65536 years (67500, not leap) ends on the 28th, Feb 2100 (67636, leap) on a 29th that rolls to 1 March.
+        assert_eq!(eomonth(23417.0, 786432.0), Ok(f64::from_bits(0x40d6e2c000000000))); // 1964-02-28
+        assert_eq!(eomonth(23407.0, 786433.0), Ok(f64::from_bits(0x40d6e2c000000000))); // 1964-02-28
+        assert_eq!(eomonth(73091.0, 786432.0), Ok(f64::from_bits(0x40f1d96000000000))); // 2100-03-01
+        assert_eq!(eomonth(73081.0, 786433.0), Ok(f64::from_bits(0x40f1d96000000000))); // 2100-03-01
+        assert_eq!(eomonth(36566.0, 786432.0), Ok(f64::from_bits(0x40e1dd2000000000))); // 2000-02-29
+        assert_eq!(eomonth(36556.0, 786433.0), Ok(f64::from_bits(0x40e1dd2000000000))); // 2000-02-29
+        assert_eq!(eomonth(42.0, 786432.0), Ok(60.0)); // 60
+        assert_eq!(eomonth(32.0, 786433.0), Ok(f64::from_bits(0x4056c00000000000))); // 1900-03-31
+        assert_eq!(eomonth(109615.0, 786432.0), Ok(f64::from_bits(0x40fac42000000000))); // 2200-03-01
+        assert_eq!(eomonth(109605.0, 786433.0), Ok(f64::from_bits(0x40fac42000000000))); // 2200-03-01
+        assert_eq!(eomonth(146129.0, 786433.0), Ok(f64::from_bits(0x4101d77000000000))); // 2300-03-01
+        assert_eq!(eomonth(146139.0, 786432.0), Ok(f64::from_bits(0x4101d77000000000))); // 2300-03-01
+        assert_eq!(eomonth(23408.0, 786432.0), Ok(f64::from_bits(0x40d6e2c000000000))); // 1964-02-28
+        assert_eq!(eomonth(96456.0, 786433.0), Ok(f64::from_bits(0x40f78e4000000000))); // 2164-02-28
+        assert_eq!(eomonth(96457.0, 786432.0), Ok(f64::from_bits(0x40f78e4000000000))); // 2164-02-28
+        assert_eq!(eomonth(242553.0, 786433.0), Ok(f64::from_bits(0x410d9ca800000000))); // 2564-02-28
+        assert_eq!(eomonth(242554.0, 786432.0), Ok(f64::from_bits(0x410d9ca800000000))); // 2564-02-28
+        assert_eq!(eomonth(182653.0, 786433.0), Ok(f64::from_bits(0x41064cd000000000))); // 2400-02-29
+        assert_eq!(eomonth(182654.0, 786432.0), Ok(f64::from_bits(0x41064cd000000000))); // 2400-02-29
+        assert_eq!(edate(23417.0, 786432.0), Ok(f64::from_bits(0x40d6de4000000000))); // 1964-02-10
+        assert_eq!(edate(23407.0, 786433.0), Ok(f64::from_bits(0x40d6e2c000000000))); // 1964-02-28
+        assert_eq!(edate(73091.0, 786432.0), Ok(f64::from_bits(0x40f1d83000000000))); // 2100-02-10
+        assert_eq!(edate(73081.0, 786433.0), Ok(f64::from_bits(0x40f1d96000000000))); // 2100-03-01
+        assert_eq!(edate(36566.0, 786432.0), Ok(f64::from_bits(0x40e1dac000000000))); // 2000-02-10
+        assert_eq!(edate(36556.0, 786433.0), Ok(f64::from_bits(0x40e1dd2000000000))); // 2000-02-29
+        assert_eq!(edate(42.0, 786432.0), Ok(f64::from_bits(0x4045000000000000))); // 42
+        assert_eq!(edate(32.0, 786433.0), Ok(f64::from_bits(0x404e800000000000))); // 61
+        assert_eq!(edate(109615.0, 786432.0), Ok(f64::from_bits(0x40fac2f000000000))); // 2200-02-10
+        assert_eq!(edate(109605.0, 786433.0), Ok(f64::from_bits(0x40fac42000000000))); // 2200-03-01
+        assert_eq!(edate(146129.0, 786433.0), Ok(f64::from_bits(0x4101d77000000000))); // 2300-03-01
+        assert_eq!(edate(146139.0, 786432.0), Ok(f64::from_bits(0x4101d6d800000000))); // 2300-02-10
+        assert_eq!(edate(23408.0, 786432.0), Ok(f64::from_bits(0x40d6dc0000000000))); // 1964-02-01
+        assert_eq!(edate(96456.0, 786433.0), Ok(f64::from_bits(0x40f78e4000000000))); // 2164-02-28
+        assert_eq!(edate(96457.0, 786432.0), Ok(f64::from_bits(0x40f78c9000000000))); // 2164-02-01
+        assert_eq!(edate(242553.0, 786433.0), Ok(f64::from_bits(0x410d9ca800000000))); // 2564-02-28
+        assert_eq!(edate(242554.0, 786432.0), Ok(f64::from_bits(0x410d9bd000000000))); // 2564-02-01
+        assert_eq!(edate(182653.0, 786433.0), Ok(f64::from_bits(0x41064cd000000000))); // 2400-02-29
+        assert_eq!(edate(182654.0, 786432.0), Ok(f64::from_bits(0x41064bf000000000))); // 2400-02-01
         // Negative target years are #NUM! (no wrap).
         for months in [-700000.0, -786432.0, -2147483648.0, -2147483649.0] {
             assert_eq!(edate(2175.0, months), Err(W::Num), "{months}");

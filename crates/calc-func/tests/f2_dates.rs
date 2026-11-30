@@ -202,6 +202,40 @@ fn business_day_holiday_text_and_logical_cells_are_value_and_blanks_are_skipped(
     }
 }
 
+/// Excel 16.0.20625 (rf7, dc-2ay90 follow-up; broker sheet-case probes): a holiday held as text is read
+/// as a number or a date the way an argument is ("45001", "45001 ", "45001.5", "4500100%", "2023-03-16"
+/// all name 2023-03-16 in a cell, an array or a direct value), text that no reading accepts is #VALUE!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn business_day_holiday_text_is_read_as_a_number_or_date() {
+    let env = host();
+    let cells = |rows: Vec<Vec<CalcValue>>| CalcValue::array(calc_func::value::CalcArray::from_rows(rows).unwrap());
+    for (name, second) in [
+        ("NETWORKDAYS", 45009.0),
+        ("NETWORKDAYS.INTL", 45009.0),
+        ("WORKDAY", 5.0),
+        ("WORKDAY.INTL", 5.0),
+    ] {
+        let call = |holidays: CalcValue| {
+            let mut args = vec![n(45000.0), n(second)];
+            if name.ends_with(".INTL") {
+                args.push(n(1.0));
+            }
+            args.push(holidays);
+            c(&env, name, args)
+        };
+        let expected = format!("{:?}", call(n(45001.0)));
+        for text in ["45001", "45001 ", "45001.5", "4500100%", "2023-03-16", "2023/03/16"] {
+            assert_eq!(format!("{:?}", call(cells(vec![vec![t(text)]]))), expected, "{name} array {text:?}");
+            assert_eq!(format!("{:?}", call(cells(vec![vec![t(text)], vec![n(1.0)]]))), expected, "{name} {text:?} + 1");
+            assert_eq!(format!("{:?}", call(t(text))), expected, "{name} direct {text:?}");
+        }
+        for bad in ["bad", "", " ", "TRUE", "0x1"] {
+            error(call(cells(vec![vec![t(bad)]])), Value);
+        }
+    }
+}
+
 /// Excel 16.0.20625 reads a weekend string as a seven-day mask and a blank cell as code zero.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
