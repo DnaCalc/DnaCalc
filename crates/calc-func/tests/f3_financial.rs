@@ -4974,3 +4974,37 @@ fn cumipmt_keeps_the_payment_where_the_principal_flushes() {
         );
     }
 }
+
+/// Excel 16.0.20625.20108 (ww29 lx1, dc-j9k.617): RATE(-0.025, pmt, pv) with a huge negative pv
+/// answers a number. Where the secant step's numerator overflows and the asymptotic balance is
+/// not within tolerance, the secant restarts at the current rate with a fresh 0.001 offset.
+/// All 26 recorded rows (the fixture holds Excel's bits and the answer calc-func gave then).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_with_a_huge_pv_restarts_the_secant_when_the_numerator_overflows() {
+    // The second file adds 48 more Excel answers (positive pv, nper -0.5, and the #NUM! rows of
+    // other periods), asked with the broker on 2026-11-30.
+    let sets = [
+        include_str!("fixtures/rate-huge-pv-ww29.json"),
+        include_str!("fixtures/rate-huge-pv-ww29-extra.json"),
+    ];
+    let bits = |s: &str| f64::from_bits(u64::from_str_radix(&s[2..], 16).unwrap());
+    let mut failures = vec![];
+    for set in sets {
+        let d: serde_json::Value = serde_json::from_str(set).unwrap();
+        for w in d["witnesses"].as_array().unwrap() {
+            let args: Vec<_> = w["args"].as_array().unwrap().iter().map(|a| n(bits(a.as_str().unwrap()))).collect();
+            let expected = w["expected_bits"].as_str().unwrap();
+            let value = call("RATE", args).unwrap();
+            let same = if expected == "#NUM!" {
+                value.as_error() == Some(Num)
+            } else {
+                value.as_number().map(f64::to_bits) == Some(bits(expected).to_bits())
+            };
+            if !same {
+                failures.push(format!("{} want {expected} got {value:?}", w["id"].as_str().unwrap()));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
