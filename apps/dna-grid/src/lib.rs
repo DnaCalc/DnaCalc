@@ -1433,11 +1433,11 @@ pub fn cancel_interaction(session: Session) -> bool {
     {
         return true;
     }
-    let copied = dna_kit::paste_special::cancel_copy(session);
-    if copied {
+    let clipboard_cancelled = dna_kit::paste_special::cancel_clipboard(session);
+    if clipboard_cancelled {
         session.cancel();
     }
-    copied
+    clipboard_cancelled
 }
 
 pub fn mount(session: Session) -> impl IntoView {
@@ -1976,8 +1976,8 @@ fn worksheet(
     let worksheet_objects = editable.then(|| session.following::<query::Objects>());
     let chart_scroll = RwSignal::new((0, 0));
     let selected = Memo::new(move |_| selected_areas(session));
-    let copy_outline = Memo::new(move |_| {
-        editable.then(|| dna_kit::paste_special::copy_outline(session)).flatten()
+    let clipboard_outline = Memo::new(move |_| {
+        editable.then(|| dna_kit::paste_special::clipboard_outline(session)).flatten()
     });
     let fill_corner = Memo::new(move |_| {
         if editable && preferences::cell_dragging(session).observe() {
@@ -2508,7 +2508,7 @@ fn worksheet(
                                 }
                             >
                                 {entry}
-                                {move || copy_outline.get().filter(|area| contains_cell(&[*area], key))
+                                {move || clipboard_outline.get().filter(|area| contains_cell(&[*area], key))
                                     .and_then(|Area(first, last)| {
                                         let top = row == first.2;
                                         let bottom = row == last.2;

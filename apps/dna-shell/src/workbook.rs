@@ -1218,6 +1218,7 @@ pub fn workbook(
                     1 => "1 Notebook cell edited, not run".into(),
                     count => format!("{count} Notebook cells edited, not run"),
                 }}</span>
+                <span>{move || dna_kit::paste_special::cut_notice(session)}</span>
                 <span>{move || session.notice()}</span>
                 <span data-dnacalc="zoom" title="Worksheet zoom">{move || {
                     match session.worksheet_geometry() {
