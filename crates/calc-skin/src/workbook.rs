@@ -842,6 +842,14 @@ pub enum ModelChange {
         #[serde(default = "alert_before_overwriting_default")]
         alert_before_overwriting: bool,
     },
+    /// Copy one range's values or formats, or link its cells, without changing the clipboard.
+    CopyRangeContents {
+        from: Area,
+        to: Area,
+        contents: PasteContents,
+        #[serde(default = "alert_before_overwriting_default")]
+        alert_before_overwriting: bool,
+    },
     /// Insert a rectangular move or copy before the destination, shifting cells down or right.
     InsertRange { from: Area, to: Area, shift: InsertShift, copy: bool },
     /// Apply the explicitly chosen Copy Cells or Fill Series path to an adjoining area.

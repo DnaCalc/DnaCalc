@@ -1456,6 +1456,8 @@ pub enum Action {
     DragSelectionToCell(u32, &'static str, bool, bool),
     /// Shift-drag the selection border. A preview selector cancels with Escape once it appears.
     InsertSelectionAt(u32, &'static str, Option<&'static str>),
+    /// Drag the selected worksheet range's border with the right mouse button.
+    RightDragSelectionToCell(u32, &'static str),
     /// Keep the selection border held while Alt-hovering a worksheet tab, then drop on that sheet.
     DragSelectionAcrossSheet(&'static str, Option<&'static str>),
     /// Drag a visible trailing header edge, optionally cancelling before release.
@@ -2937,13 +2939,15 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::DragSelectionToCell(row, col, _, _)
-        | Action::InsertSelectionAt(row, col, _) => {
+        | Action::InsertSelectionAt(row, col, _)
+        | Action::RightDragSelectionToCell(row, col) => {
             let (modifier, preview) = match action {
                 Action::DragSelectionToCell(_, _, copy, cancel) => (
                     copy.then_some("\u{e009}"),
                     cancel.then_some("move-preview"),
                 ),
                 Action::InsertSelectionAt(_, _, preview) => (Some("\u{e008}"), *preview),
+                Action::RightDragSelectionToCell(_, _) => (None, None),
                 _ => unreachable!("only range drags enter this arm"),
             };
             let xy = if app.key == "classic-preview" {
@@ -2956,6 +2960,17 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             } else {
                 session.script(&format!("var s=document.querySelector('[data-dnacalc=selection]').getBoundingClientRect();var c=document.querySelector('[data-dnacalc=column-header][data-column=\"{col}\"]').getBoundingClientRect();var r=document.querySelector('[data-dnacalc=row-header][data-row=\"{row}\"]').getBoundingClientRect();return [Math.round(s.left+4),Math.round(s.top+3),Math.round(c.left+c.width/2),Math.round(r.top+r.height/2)];"))?
             };
+            let start = json!({"type":"pointerMove","duration":0,"origin":"viewport","x":xy[0],"y":xy[1]});
+            let end = json!({"type":"pointerMove","duration":200,"origin":"viewport","x":xy[2],"y":xy[3]});
+            if matches!(action, Action::RightDragSelectionToCell(..)) {
+                // Chromium's WebDriver restores a different buttons mask between action calls.
+                session.post("/actions", json!({"actions":[
+                    {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
+                        start,{"type":"pointerDown","button":2},end,{"type":"pointerUp","button":2}
+                    ]}
+                ]}))?;
+                return Ok(());
+            }
             let modifier_step = modifier.map_or_else(
                 || json!({"type":"pause","duration":0}),
                 |value| json!({"type":"keyDown","value":value}),
@@ -2964,9 +2979,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 session.post("/actions",json!({"actions":[
                     {"type":"key","id":"range-modifier","actions":[modifier_step,{"type":"pause","duration":0},{"type":"pause","duration":0}]},
                     {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
-                        {"type":"pointerMove","duration":0,"origin":"viewport","x":xy[0],"y":xy[1]},
-                        {"type":"pointerDown","button":0},
-                        {"type":"pointerMove","duration":200,"origin":"viewport","x":xy[2],"y":xy[3]}
+                        start,{"type":"pointerDown","button":0},end
                     ]}
                 ]}))?;
                 if let Some(preview) = preview {
