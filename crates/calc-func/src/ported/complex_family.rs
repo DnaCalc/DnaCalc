@@ -738,6 +738,18 @@ pub(crate) fn parse_complex_text(raw: &str) -> Option<ParsedComplex> {
         if last == 'i' || last == 'j' {
             let body = &text[..text.len() - last.len_utf8()];
             if let Some(split) = find_real_imag_split(body) {
+                // Excel 16.0.20625 (dc-bykyx): a second sign may precede the imaginary coefficient
+                // (`1+-2i` is 1-2i, `1--2i` is 1+2i). The coefficient must then be a number, and the
+                // real part must exist (`+-2i` and `1+-i` are #NUM!).
+                let head = body[..split].trim_end_matches(' ');
+                if let Some(outer) = head.strip_suffix(['+', '-']) {
+                    let exponent_sign = outer.ends_with(['e', 'E']);
+                    if !exponent_sign && !outer.trim_matches(' ').is_empty() {
+                        let coefficient = parse_real_number(&body[split..])?;
+                        let imaginary = if head.ends_with('-') { -coefficient } else { coefficient };
+                        return Some(ParsedComplex::new(parse_real_number(outer)?, imaginary, Some(last)));
+                    }
+                }
                 return Some(ParsedComplex::new(
                     parse_real_number(&body[..split])?,
                     parse_imag_coeff(&body[split..])?,
