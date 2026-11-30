@@ -1,0 +1,16 @@
+{
+ "bead": "dc-n59z1",
+ "claim": "Touchstone environment ffa7491775a8 (Excel build 20625, asked 2026-11-30) answers under the Windows user culture en-ZA, whose Excel International separators are \".\" and \" \".",
+ "evidence": [
+  "Its own answers to the GridCraft cases (family gridcraft, answers asked 2026-11-30): DOLLAR(1234.567) gives \"R1 234.57\" (the Rand sign R, U+0020 grouping); VALUE(\"1,234.5\") is #VALUE! and NUMBERVALUE(\" 1 000 \") is 1000 (U+0020 is the group separator); DATEVALUE(\"2/29/1900\") and DATEVALUE(\"3/1/1900\") are #VALUE! (the year-first en-ZA short-date order).",
+  "The machine is the one that answered environments 29bedb2b6722 and 145016f4397d (migration/evidence/dc-7ofm-touchstone-en-za.json); the user culture is a Windows setting that an Excel update does not change. No separate environment record was taken for this build."
+ ],
+ "env_id": "ffa7491775a8",
+ "service": "touchstone/1",
+ "profile": {
+  "locale": "en-ZA",
+  "decimal_separator": ".",
+  "thousands_separator": " "
+ },
+ "addins_open": []
+}

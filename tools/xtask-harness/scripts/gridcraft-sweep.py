@@ -370,6 +370,11 @@ def differs(expect, answer):
     return abs(got - want) > expect['relative_tolerance'] * max(abs(want), 1.0)
 
 
+# Cases whose Excel answer depends on the asking machine, not on the formula alone: clock, the user's locale, application mode.
+CLOCK = {'NOW', 'TODAY', 'INFO'}
+LOCALE = {'DOLLAR', 'USDOLLAR', 'FIXED', 'VALUE', 'NUMBERVALUE', 'DATEVALUE', 'TIMEVALUE', 'TEXT'}
+
+
 def cmd_overlay(answers):
     doc = json.loads((answers / 'gridcraft.json').read_text())
     prov = doc['capture_provenance']
@@ -380,11 +385,14 @@ def cmd_overlay(answers):
             unread += 1
         elif d:
             rows.append({'id': case['id'], 'formula': case['formula'], 'source': case['external']['source'],
-                         'gridcraft_expects': case['external']['expect'], 'excel': case['answer']['value']})
+                         'gridcraft_expects': case['external']['expect'], 'excel': case['answer']['value'],
+                         'depends_on': 'clock or application mode' if case['function'] in CLOCK else
+                         'the asking machine\'s locale' if case['function'] in LOCALE else None})
         else:
             agree += 1
     overlay = {'suite': 'gridcraft', 'commit': doc['cases'][0]['external']['commit'] if doc['cases'] else None,
                'excel_env_id': prov['env_id'], 'excel_asked_at': prov['timestamp'], 'cases': len(doc['cases']),
+               'excel_locale_note': 'asked on a machine whose Excel runs en-ZA (space grouping, R currency): rows with depends_on set are not formula differences',
                'gridcraft_agrees_with_excel': agree, 'unanswered': unread, 'differs': len(rows), 'differences': rows}
     SUITE.mkdir(parents=True, exist_ok=True)
     (SUITE / 'overlay.json').write_text(json.dumps(overlay, indent=1, ensure_ascii=True) + '\n')
