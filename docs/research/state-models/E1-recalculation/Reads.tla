@@ -16,7 +16,8 @@ CONSTANTS
                 \* dynamic read an earlier recalculation published)
   MaxWaves,
   WaitRule,     \* TRUE: the code, a read of a formula still to be evaluated waits
-  Repair        \* TRUE: the code, queue_certificate_repairs before the work can finish
+  Repair,       \* TRUE: the code, queue_certificate_repairs before the work can finish
+  CapWaves      \* TRUE: the code, past MAX_WAVES no further wave is opened (recalc.rs:4781)
 
 VARIABLES
   sched, done,  \* admitted formulas, and those evaluated in the current wave
@@ -47,15 +48,16 @@ EvalP ==
        \* its filled area changed: the readers the index knows, and itself (sizing)
        /\ rewave' = rewave \cup (IF pVal # 0 /\ v # pVal /\ RIndexed /\ ("R" \in done \/ "R" \notin sched)
                                    THEN {"R"} ELSE {})
-                           \cup (IF Unstable /\ v # pVal /\ waves < MaxWaves THEN {"P"} ELSE {})
-  /\ done' = done \cup {"P"} /\ evals' = [evals EXCEPT !["P"] = @ + 1]
+                           \cup (IF Unstable /\ v # pVal /\ (~CapWaves \/ waves < MaxWaves) THEN {"P"} ELSE {})
+  \* (without the cap the counters stop, to keep the mutated model finite)
+  /\ done' = done \cup {"P"} /\ evals' = [evals EXCEPT !["P"] = IF ~CapWaves /\ @ >= 3 THEN @ ELSE @ + 1]
   /\ UNCHANGED <<sched, pass, rVal, rSaw, waves, finished>>
 
 EvalR ==
   /\ ~finished /\ "R" \in sched /\ "R" \notin done
   /\ WaitRule => ~("P" \in sched /\ "P" \notin done)
   /\ rVal' = PValue /\ rSaw' = PVersion
-  /\ done' = done \cup {"R"} /\ evals' = [evals EXCEPT !["R"] = @ + 1]
+  /\ done' = done \cup {"R"} /\ evals' = [evals EXCEPT !["R"] = IF ~CapWaves /\ @ >= 3 THEN @ ELSE @ + 1]
   /\ UNCHANGED <<sched, pass, pVal, pPass, rewave, waves, finished>>
 
 RStale == "R" \in done /\ rSaw # PVersion
@@ -66,7 +68,9 @@ NextWave ==
   /\ LET roots == rewave \cup (IF Repair /\ RStale THEN {"R"} ELSE {}) IN
      /\ roots # {}
      /\ sched' = sched \cup roots /\ done' = done \ roots
-  /\ rewave' = {} /\ waves' = waves + 1 /\ pass' = pass + 1
+  /\ rewave' = {}
+  /\ waves' = IF ~CapWaves /\ waves >= MaxWaves THEN waves ELSE waves + 1
+  /\ pass' = IF ~CapWaves /\ waves >= MaxWaves THEN pass ELSE pass + 1
   /\ UNCHANGED <<pVal, pPass, rVal, rSaw, evals, finished>>
 
 Finish ==

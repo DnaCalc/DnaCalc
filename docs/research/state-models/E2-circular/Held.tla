@@ -13,7 +13,11 @@ CONSTANTS
   MaxEdits,
   FileA, FileB,   \* values the file stored for A1 and B1 (0: none)
   KeepSeesEntry,  \* TRUE: the code, a kept formula entered since its last result shows 0
-  KeepReaders     \* TRUE: the code, a formula that reads a kept one is kept too
+  KeepReaders,    \* TRUE: the code, a formula that reads a kept one is kept too
+  KeepHolds,      \* TRUE: the code, keep() gives the value the cell held (recalc.rs:4860-4881)
+  MembersAreRoots, \* TRUE: the code, the last cycle's formulas are roots of every recalculation (1511-1519)
+  RecordMembers,  \* TRUE: the code, finish() records the cycle's formulas (3195-3197)
+  EditDirtiesReaders \* TRUE: the code, an edit makes the readers of the edited cell pending
 
 Cells == {"A", "B", "R"}
 Empty == 999          \* the empty text a never-calculated formula with no stored value holds
@@ -50,13 +54,18 @@ Enter(c, r) ==
   /\ reads' = [reads EXCEPT ![c] = r]
   /\ const' = [const EXCEPT ![c] = IF r THEN @ ELSE edits + 2]
   /\ entered' = entered \cup {c}
-  /\ pending' = Cells            \* c, the formula that reads it, and R1 through A1
+  \* c and its readers: the other formula when it reads c, and R1 through A1
+  /\ pending' = pending \cup {c} \cup
+       (IF ~EditDirtiesReaders THEN {}
+        ELSE IF c = "A" THEN {"R"} \cup (IF reads["B"] THEN {"B"} ELSE {})
+        ELSE (IF reads["A"] THEN {"A", "R"} ELSE {}))
   /\ justCalc' = FALSE
   /\ UNCHANGED <<shown, members, before>>
 
 \* keep(): the value a formula left uncalculated holds
 HeldValue(c) ==
   IF KeepSeesEntry /\ c \in entered THEN 0
+  ELSE IF ~KeepHolds THEN 0
   ELSE IF shown[c].how \in {"calc", "held"} THEN shown[c].v
   ELSE IF shown[c].how = "file" THEN shown[c].v
   ELSE Empty
@@ -67,12 +76,21 @@ HeldValue(c) ==
 Recalc ==
   /\ (pending # {} \/ members # {})
   /\ before' = [c \in Cells |-> [v |-> shown[c].v, how |-> shown[c].how, entered |-> c \in entered]]
-  /\ IF Cycle
+  /\ LET roots == pending \cup (IF MembersAreRoots THEN members ELSE {})
+         \* the dirty closure: readers of the roots through the references as they are now
+         r1 == IF ~EditDirtiesReaders THEN roots ELSE
+               roots \cup (IF "A" \in roots THEN {"R"} \cup (IF reads["B"] THEN {"B"} ELSE {}) ELSE {})
+                     \cup (IF "B" \in roots /\ reads["A"] THEN {"A", "R"} ELSE {})
+         dirty == IF ~EditDirtiesReaders THEN r1 ELSE
+                  r1 \cup (IF "A" \in r1 THEN {"R"} \cup (IF reads["B"] THEN {"B"} ELSE {}) ELSE {})
+                     \cup (IF "B" \in r1 /\ reads["A"] THEN {"A", "R"} ELSE {}) IN
+     IF Cycle
        THEN /\ shown' = [c \in Cells |->
-                 IF c = "R" /\ ~KeepReaders THEN [v |-> HeldValue("A"), how |-> "calc"]
+                 IF c \notin dirty THEN shown[c]
+                 ELSE IF c = "R" /\ ~KeepReaders THEN [v |-> HeldValue("A"), how |-> "calc"]
                  ELSE [v |-> HeldValue(c), how |-> "held"]]
-            /\ members' = Cells
-       ELSE /\ shown' = [c \in Cells |-> [v |-> Truth(c), how |-> "calc"]]
+            /\ members' = IF RecordMembers THEN dirty ELSE {}
+       ELSE /\ shown' = [c \in Cells |-> IF c \in dirty THEN [v |-> Truth(c), how |-> "calc"] ELSE shown[c]]
             /\ members' = {}
   /\ entered' = {} /\ pending' = {} /\ justCalc' = TRUE
   /\ UNCHANGED <<reads, const, edits>>
@@ -96,6 +114,8 @@ NoCycleNothingHeld ==
   (justCalc /\ ~Cycle) => \A c \in Cells : shown[c].how = "calc" /\ shown[c].v = Truth(c)
 \* P5: what is held is among the formulas every recalculation calculates again.
 HeldAreMembers == justCalc => \A c \in Cells : shown[c].how = "held" => c \in members
-\* P6 (liveness): edits are followed by a recalculation.
-EditsAreCalculated == []<>(pending = {})
+\* P6 (liveness): edits are followed by a recalculation, and with no cycle left it leaves every
+\* formula right.  (First written as []<>(pending = {}), which only repeats the fairness assumption.)
+EditsAreCalculated ==
+  []<>(pending = {} /\ (~Cycle => \A c \in Cells : shown[c].how = "calc" /\ shown[c].v = Truth(c)))
 ==========================================================================

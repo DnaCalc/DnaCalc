@@ -13,7 +13,9 @@ CONSTANTS
   MaxEdits,
   SupersedeOnEdit,   \* TRUE: the code, a step first replaces work of an older revision (host recalc.rs:92)
   ReuseChecksCert,   \* TRUE: the code, a carried result needs a valid certificate (recalc.rs:1973)
-  FinishChecksRev    \* TRUE: the code, finish refuses work of an older revision (recalc.rs:3011)
+  FinishChecksRev,   \* TRUE: the code, finish refuses work of an older revision (recalc.rs:3011)
+  PendingChecksReq   \* TRUE: the code, a published formula stays pending unless its requirement
+                     \* is satisfied (recalc.rs:3128-3135)
 
 Nodes == {"n1", "n2", "n3"}
 Inputs == {"i1", "i2"}
@@ -92,7 +94,7 @@ Finish ==
   /\ FinishChecksRev => work.rev = rev
   /\ pubVal' = [n \in Nodes |-> IF n \in work.staged THEN work.val[n] ELSE pubVal[n]]
   /\ satisfied' = [n \in Nodes |-> IF n \in work.staged THEN work.cert[n] ELSE satisfied[n]]
-  /\ pending' = {n \in pending : n \notin work.staged \/ required[n] # work.cert[n]}
+  /\ pending' = {n \in pending : n \notin work.staged \/ (PendingChecksReq /\ required[n] # work.cert[n])}
   /\ pubRev' = work.rev /\ work' = NoWork
   /\ UNCHANGED <<rev, epoch, inVer, required, edits>>
 

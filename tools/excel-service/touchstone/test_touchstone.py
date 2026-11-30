@@ -399,6 +399,22 @@ class BatcherTests(unittest.TestCase):
             b.learn(big, 1e9)
         self.assertLessEqual(b.costs["X"], batcher.MAX_COST_US)
 
+    def test_discard_piece_removes_only_that_pieces_queued_items(self):
+        # dc-jxl3s (T2 FindingFailedPieceRuns): a failed piece's remaining items must not be sent to Excel.
+        b = batcher.Batcher()
+        failed = piece("a", "r1", "ABS", 8)
+        failed.serial = False
+        other = piece("a", "r1", "SQRT", 5)      # same request id, different piece: stays
+        b.add_piece(failed)
+        b.add_piece(other)
+        b.discard_piece(failed)
+        calls = 0
+        while b.has_work():
+            batch = b.next_batch()
+            self.assertEqual({g["f"] for g in batch.groups}, {"SQRT"})
+            calls += batch.calls
+        self.assertEqual(calls, 5)
+
     def test_requeue_puts_work_back_in_front(self):
         b = batcher.Batcher()
         b.add_piece(piece("a", "r1", "ABS", 10))
@@ -2491,6 +2507,35 @@ class BrokerTests(unittest.TestCase):
             letters, values = conn.submit_groups([{"f": "ID", "k": "n", "n": 2, "v": [ONE, TWO]}]).raw(30)
             self.assertEqual(values, [ONE, TWO])
             self.assertEqual(broker.slots[0].crashes, 1)
+        finally:
+            stop()
+
+    def test_fail_piece_discards_the_pieces_queued_items(self):
+        # dc-jxl3s: fail_piece must also take the piece's still-queued items out of the batcher.
+        broker, state, stop = start_broker(workers=1)
+        try:
+            p = piece("a", "rx", "ID", 6)
+            broker.batcher.add_piece(p)
+            self.assertTrue(broker.batcher.has_work())
+            broker.fail_piece(p, "excel-timeout", "test", notify=False)
+            self.assertTrue(p.done)
+            self.assertFalse(broker.batcher.has_work())
+        finally:
+            stop()
+
+    def test_a_substitute_running_a_suspect_batch_stays_the_isolation_worker_when_the_primary_returns(self):
+        # dc-7gy10 (T2 FindingIsolation): two workers must never run suspect batches at once.
+        broker, state, stop = start_broker(workers=3)
+        try:
+            primary = next(s for s in broker.slots if s.isolation)
+            substitute = next(s for s in broker.slots if s is not primary and not s.serial)
+            primary.state = "new"
+            substitute.state, substitute.suspect_batch = "busy", True
+            self.assertIs(broker.isolation_slot(), substitute)
+            primary.state = "idle"                       # recycle finished while the substitute still runs
+            self.assertIs(broker.isolation_slot(), substitute)
+            substitute.state, substitute.suspect_batch = "idle", False
+            self.assertIs(broker.isolation_slot(), primary)
         finally:
             stop()
 

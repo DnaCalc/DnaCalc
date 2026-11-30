@@ -166,12 +166,15 @@ class _Class:
                 yield from queue
 
     def discard_request(self, rid, origin=None):
+        self.discard_where(lambda piece: piece.rid == rid and (origin is None or piece.origin == origin))
+
+    def discard_where(self, matches):
         for fair_origin in list(self.order):
             shapes = self.origins[fair_origin].shapes
             for key, queue in list(shapes.items()):
                 kept = deque()
                 for item in queue:
-                    if item.piece.rid == rid and (origin is None or item.piece.origin == origin):
+                    if matches(item.piece):
                         self.calls -= item.n
                     else:
                         kept.append(item)
@@ -389,6 +392,15 @@ class Batcher:
         self.sweep_serial = deque(p for p in self.sweep_serial if not matches(p))
         for addins, queue in self.pinned.items():
             self.pinned[addins] = deque(p for p in queue if not matches(p))
+
+    def discard_piece(self, target):
+        """Drop every queued item of one piece (it has ended: nothing more of it goes to Excel)."""
+        for cls in self.classes():
+            cls.discard_where(lambda piece: piece is target)
+        self.serial = deque(p for p in self.serial if p is not target)
+        self.sweep_serial = deque(p for p in self.sweep_serial if p is not target)
+        for addins, queue in self.pinned.items():
+            self.pinned[addins] = deque(p for p in queue if p is not target)
 
     def serial_pending(self):
         return bool(self.serial)

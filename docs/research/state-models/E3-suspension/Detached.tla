@@ -10,12 +10,14 @@ CONSTANTS
   Kinds,          \* what can change under it: {"revision", "results", "inputs", "semantic", "callables", "numeric"}
   MaxChanges, MaxQuanta,
   Unchecked,      \* kinds advance() does not compare (the code: none)
-  GuardTerminal   \* TRUE: the code, cancel and expire do nothing once a result exists (179-190)
+  GuardTerminal,  \* TRUE: the code, cancel and expire do nothing once a result exists (179-190)
+  RefuseWaits     \* TRUE: the code, a quantum that would wait for a producer or a provider ends the
+                  \* work with a refusal (389-398).  FALSE: the work parks, and no cell resumes it
 
 VARIABLES
   ver,        \* kind -> the owner's current version
   cap,        \* kind -> the version the work captured when it began
-  phase,      \* "none" | "calculating" | "ready"
+  phase,      \* "none" | "calculating" | "ready" (| "parked", only in the RefuseWaits mutation)
   outcome,    \* "none" | "value" | "refused" | "expired" | "cancelled"
   quanta, changes,
   completes,     \* ghost: times complete() ran
@@ -48,7 +50,9 @@ Advance(o) ==
             /\ quanta' = quanta + 1
             /\ IF o = "yield" /\ quanta + 1 < MaxQuanta
                  THEN UNCHANGED <<phase, outcome, completes>>
-                 ELSE Complete(IF o = "refused" THEN "refused" ELSE "value")
+                 ELSE IF o = "refused" /\ ~RefuseWaits
+                   THEN phase' = "parked" /\ UNCHANGED <<outcome, completes>>
+                   ELSE Complete(IF o = "refused" THEN "refused" ELSE "value")
   /\ UNCHANGED <<ver, cap, changes>>
 
 Cancel ==

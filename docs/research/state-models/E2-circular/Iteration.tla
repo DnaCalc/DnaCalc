@@ -15,7 +15,9 @@ CONSTANTS
   MaxIter,       \* IterationSettings::max_iterations
   MaxChange,     \* IterationSettings::max_change
   Strict,        \* TRUE: the code, stop when the largest change is strictly below MaxChange
-  DecisionIsWork \* TRUE: the code, remaining() counts a stopping decision not yet taken
+  DecisionIsWork, \* TRUE: the code, remaining() counts a stopping decision not yet taken
+  NoEarlyPublish, \* TRUE: the code, publish_ready installs nothing while a cycle stands (2793-2794)
+  StopAtMax       \* TRUE: the code, the sweeps stop at MaxIterations (recalc.rs:4683)
 
 Order == <<"A", "B", "D">>
 VARIABLES
@@ -38,7 +40,7 @@ F(n, v) == IF n = "A" THEN (IF Grow THEN v["B"] + 1 ELSE (v["B"] + 1) \div 2)
 Abs(x, y) == IF x >= y THEN x - y ELSE y - x
 Max3(x, y, z) == IF x >= y /\ x >= z THEN x ELSE IF y >= z THEN y ELSE z
 Change(a, b) == Max3(Abs(a["A"], b["A"]), Abs(a["B"], b["B"]), Abs(a["D"], b["D"]))
-Stop(k, change) == k >= MaxIter \/ (IF Strict THEN change < MaxChange ELSE change <= MaxChange)
+Stop(k, change) == (StopAtMax /\ k >= MaxIter) \/ (IF Strict THEN change < MaxChange ELSE change <= MaxChange)
 
 \* one formula of the sweep is evaluated: a formula on the cycle reads what the others hold now
 Eval ==
@@ -50,7 +52,8 @@ Eval ==
 \* next_pass: the sweep is over; stop, or begin the next one
 EndSweep ==
   /\ ~finished /\ next = 3 /\ ~complete
-  /\ passes' = passes + 1
+  \* (without the stop the count halts one past MaxIter, to keep the mutated model finite)
+  /\ passes' = IF ~StopAtMax /\ passes > MaxIter THEN passes ELSE passes + 1
   /\ IF Stop(passes + 1, Change(start, val))
        THEN complete' = TRUE /\ UNCHANGED <<start, next>>
        ELSE start' = val /\ next' = 0 /\ UNCHANGED complete
@@ -64,7 +67,13 @@ YieldAndMaybeFinish ==
   /\ published' = val /\ finished' = TRUE
   /\ UNCHANGED <<val, start, next, passes, complete>>
 
-Next == Eval \/ EndSweep \/ YieldAndMaybeFinish
+\* publish_ready between two steps
+EarlyPublish ==
+  /\ ~NoEarlyPublish /\ ~finished /\ next = 3 /\ published # val
+  /\ published' = val
+  /\ UNCHANGED <<val, start, next, passes, complete, finished>>
+
+Next == Eval \/ EndSweep \/ YieldAndMaybeFinish \/ EarlyPublish
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
 --------------------------------------------------------------------------
