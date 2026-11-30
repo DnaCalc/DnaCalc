@@ -236,11 +236,12 @@ pub enum PointClick {
     Append,
 }
 
-/// A worksheet heading used to pick an entire row or column in a formula.
+/// A worksheet heading used to pick an entire row, column or sheet in a formula.
 #[derive(Clone, Copy)]
 pub enum PointBand {
     Row(u32),
     Column(u32),
+    Worksheet,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1268,19 +1269,32 @@ impl FormulaAssist {
 
     /// Insert, extend or append a clicked reference. Return `true` when the field took the click.
     pub fn point_click(self, row: u32, column: u32, gesture: PointClick) -> bool {
-        self.point_click_at((row, column), PointShape::Cells, gesture)
+        self.point_click_at((row, column), (row, column), PointShape::Cells, gesture)
     }
 
     /// Insert, extend or append a whole-band reference from a worksheet heading.
     pub fn point_band(self, band: PointBand, gesture: PointClick) -> bool {
-        let (cell, shape) = match band {
-            PointBand::Row(row) => ((row, 1), PointShape::Rows),
-            PointBand::Column(column) => ((1, column), PointShape::Columns),
-        };
-        self.point_click_at(cell, shape, gesture)
+        match band {
+            PointBand::Row(row) => self.point_click_at((row, 1), (row, 1), PointShape::Rows, gesture),
+            PointBand::Column(column) =>
+                self.point_click_at((1, column), (1, column), PointShape::Columns, gesture),
+            PointBand::Worksheet => {
+                let gesture = match gesture {
+                    PointClick::Extend => PointClick::Replace,
+                    gesture => gesture,
+                };
+                self.point_click_at((1, 1), (1, calc_func::value::MAX_COLUMNS), PointShape::Columns, gesture)
+            }
+        }
     }
 
-    fn point_click_at(self, cell: (u32, u32), shape: PointShape, gesture: PointClick) -> bool {
+    fn point_click_at(
+        self,
+        first: (u32, u32),
+        last: (u32, u32),
+        shape: PointShape,
+        gesture: PointClick,
+    ) -> bool {
         let Some(config) = self.point().try_get_value().flatten() else {
             return false;
         };
@@ -1294,17 +1308,17 @@ impl FormulaAssist {
         let (start, end) = self.selection();
         let (span, anchor, prepend_comma) = match self.pointing_at(&config, start, end) {
             Some(p) => match gesture {
-                PointClick::Replace => (p.span, cell, false),
+                PointClick::Replace => (p.span, first, false),
                 PointClick::Extend if p.shape == shape => (p.span, p.anchor, false),
                 PointClick::Extend => return false,
-                PointClick::Append => (TextSpan::new(p.span.end(), 0), cell, true),
+                PointClick::Append => (TextSpan::new(p.span.end(), 0), first, true),
             },
             None if expects_reference(&text, start, end) => {
-                (TextSpan::new(start, end - start), cell, false)
+                (TextSpan::new(start, end - start), first, false)
             }
             None => return false,
         };
-        self.point_to(&config, &text, Pointing { span, anchor, cursor: cell, shape, named: None }, prepend_comma);
+        self.point_to(&config, &text, Pointing { span, anchor, cursor: last, shape, named: None }, prepend_comma);
         true
     }
 

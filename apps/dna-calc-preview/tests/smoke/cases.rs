@@ -5028,6 +5028,63 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic worksheet corner points to all cells without taking editor focus",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Click("[class~='dna-sheet-corner']"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A:XFD")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Wait(Check::Rendered("[data-cell=F1] [class~='dna-formula-reference-top']", true)),
+            Action::Wait(Check::Rendered("[data-cell=A5] [class~='dna-formula-reference-start']", true)),
+            Action::Wait(Check::Js("picking the whole worksheet holds revision zero", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "F2"),
+            Check::Value("formula-bar", ""),
+            Check::Rendered("[data-dnacalc=formula-reference]", false),
+            Check::Js("cancelling the worksheet reference holds revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Point can append the whole of a different worksheet from its corner",
+        actions: &[
+            Action::WriteCast("Budget"),
+            Action::UploadDownloadTo("Budget.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=F2]", true)),
+            Action::Click("[data-cell=F2]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::Wait(Check::Js("the draft starts at Inputs F2 and revision zero",
+                "__dnaProbe().stamp.model === 0 && (window.pointOrigin = __dnaProbe().active.join(','))")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(B2")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Text("[data-cell=B2]", "1000")),
+            Action::CtrlClick("[class~='dna-sheet-corner']"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(B2,Monthly!A:XFD")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Wait(Check::Rendered("[data-cell=F1] [class~='dna-formula-reference-top']", true)),
+            Action::Wait(Check::Rendered("[data-cell=A5] [class~='dna-formula-reference-start']", true)),
+            Action::Wait(Check::Js("pointing holds the original edit cell and revision",
+                "__dnaProbe().active.join(',') === window.pointOrigin && __dnaProbe().stamp.model === 0")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true"),
+            Check::Value("name-box", "F2"),
+            Check::Value("formula-bar", ""),
+            Check::Js("cancelling returns to Inputs without an edit", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic heading Ctrl+Click toggles columns and Shift+Click extends them",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=D3]", true)),
@@ -7764,7 +7821,8 @@ const MERGED_ARROWS_HORIZONTAL: usize = MERGED_ARROWS_VERTICAL - 1;
 const AXIS_RESIZE_CANCEL: usize = MERGED_ARROWS_HORIZONTAL - 1;
 const HEADING_ROWS: usize = AXIS_RESIZE_CANCEL - 1;
 const HEADING_COLUMNS: usize = HEADING_ROWS - 1;
-const POINT_HEADINGS: usize = HEADING_COLUMNS - 1;
+const POINT_ALL_CELLS: usize = HEADING_COLUMNS - 2;
+const POINT_HEADINGS: usize = POINT_ALL_CELLS - 1;
 const DESELECT_DRAG: usize = POINT_HEADINGS - 1;
 const DESELECT_CLICK: usize = DESELECT_DRAG - 1;
 const HEADER_SELECTION: usize = DESELECT_CLICK - 1;
@@ -8879,8 +8937,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-point-headings",
         start: POINT_HEADINGS,
-        end: HEADING_COLUMNS,
+        end: POINT_ALL_CELLS,
         core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-point-all-cells",
+        start: POINT_ALL_CELLS,
+        end: HEADING_COLUMNS,
+        core: 2,
         setup: &[],
     },
     CaseGroup {

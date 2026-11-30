@@ -2354,6 +2354,11 @@ fn worksheet(
                         <thead><tr style:height=paned.then(|| pixels(layout.header_h))>
                             <th class="dna-sheet-corner" aria-label="Row headings"
                                 title=editable.then_some("Select all cells")
+                                on:pointerdown=move |event| {
+                                    if editable {
+                                        heading_point_down(session, point_fields, pointing_drag, event, PointBand::Worksheet);
+                                    }
+                                }
                                 on:click=move |event| {
                                     if editable { heading_click(session, event, None); }
                                 }></th>{headings}
