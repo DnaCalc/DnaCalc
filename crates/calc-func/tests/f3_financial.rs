@@ -542,6 +542,24 @@ fn fvschedule_uses_x87_factor_and_product_steps() {
         ),
         f64::from_bits(0x05d6_3851_ec36_e14f),
     );
+    // The other four cluster rows (sweep 00002966, live Excel answers): one schedule rate or the principal varied.
+    for (principal, rate4, expected) in [
+        (0x8080_0000_0000_0000u64, 0x4024_0000_0000_1000u64, 0x05d6_3851_ec36_f178u64),
+        (0x8080_0000_0000_0000, 0x4024_0000_0000_0285, 0x05d6_3851_ec36_e3da),
+        (0x8090_0000_0000_0000, 0x4024_0000_0000_0000, 0x05e6_3851_ec36_e14f),
+        (0x8080_0000_0000_0000, 0x4024_0000_0000_02b7, 0x05d6_3851_ec36_e40d),
+    ] {
+        exact(
+            call(
+                "FVSCHEDULE",
+                vec![
+                    n(f64::from_bits(principal)),
+                    schedule(&[0xc340_0000_0000_0000, 0x41c0_0000_0000_0000, 0x3cd2_03af_9ee7_5616, rate4, 0x3f84_7ae1_47ae_147b]),
+                ],
+            ),
+            f64::from_bits(expected),
+        );
+    }
 }
 
 /// Excel 20527 coerces a one-cell text reference but rejects text in array schedules.
