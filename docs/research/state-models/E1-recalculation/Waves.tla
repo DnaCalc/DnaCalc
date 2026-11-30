@@ -15,7 +15,11 @@ CONSTANTS
   MaxWaves,     \* MAX_WAVES (32 in the code)
   MaxYields,    \* budget yields in the middle of a cell
   WakeWaiters,  \* TRUE: the code, stage() releases the nodes that waited (recalc.rs:5311)
-  ClearWaitOnWake \* TRUE: the code, a released waiter leaves `waits_on` (recalc.rs:5313)
+  ClearWaitOnWake, \* TRUE: the code, a released waiter leaves `waits_on` (recalc.rs:5313)
+  RequeueOnYield,  \* TRUE: the code, a suspended node goes to the front of `ready` (recalc.rs:2248)
+  CapWaves,        \* TRUE: the code, past MAX_WAVES the roots are refused (recalc.rs:4781, 4820-4835)
+  UnwaitMembers    \* TRUE: the code, resume_cycle takes the chain's formulas out of both wait tables
+                   \* (recalc.rs:5104-5110); FALSE: keep -> stage then releases them as waiters
 
 None == 0
 VARIABLES
@@ -108,7 +112,7 @@ Waits(on) ==
             \* keep -> stage for each member releases the nodes that waited for it
             /\ LET woken == {m \in Nodes \ members : waitsOn[m] \in members} IN
                IF WakeWaiters
-                 THEN /\ ready' = ready \o SortSeq(woken)
+                 THEN /\ ready' = ready \o SortSeq(woken \cup (IF UnwaitMembers THEN {} ELSE Chain(current, on)))
                       /\ waitsOn' = [m \in Nodes |-> IF m \in members \cup woken THEN None ELSE waitsOn[m]]
                       /\ waiting' = [m \in Nodes |-> IF m \in members THEN <<>> ELSE w1[m]]
                  ELSE /\ ready' = ready
@@ -123,7 +127,8 @@ Waits(on) ==
 \* the budget ended inside the cell: Attempt::Suspended, the node goes to the front of `ready`
 Yield ==
   /\ current # None /\ yields > 0 /\ yields' = yields - 1
-  /\ ready' = <<current>> \o ready /\ current' = None
+  /\ ready' = IF RequeueOnYield THEN <<current>> \o ready ELSE ready
+  /\ current' = None
   /\ UNCHANGED <<order, next, waitsOn, waiting, scheduled, evaluated, kept, rewave, waves, done,
                  refused, evals, wrongKeep>>
 
@@ -142,8 +147,9 @@ KeepStuck ==
 NextWave(extra) ==
   /\ current = None /\ ~done /\ ready = <<>> /\ next = Len(order) /\ Waiters = {} /\ rewave # {}
   /\ extra \subseteq Nodes                         \* the dirty closure of the roots
-  /\ waves' = waves + 1
-  /\ IF waves + 1 > MaxWaves
+  \* (without the cap the count stops two past MAX_WAVES, to keep the mutated model finite)
+  /\ waves' = IF ~CapWaves /\ waves > MaxWaves + 1 THEN waves ELSE waves + 1
+  /\ IF CapWaves /\ waves + 1 > MaxWaves
        THEN /\ refused' = refused \cup rewave /\ evaluated' = evaluated \cup rewave
             /\ scheduled' = scheduled \cup rewave
             /\ evals' = [m \in Nodes |-> IF m \in rewave THEN 1 ELSE 0]

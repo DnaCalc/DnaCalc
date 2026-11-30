@@ -9,7 +9,10 @@ EXTENDS Naturals
 CONSTANTS
   OPending,     \* O is a formula this recalculation has still to evaluate
   UseMemo,      \* TRUE: the code, an affected formula's value under the substitution is kept
-  KeepPrivate   \* TRUE: the code, nothing of the substitution is staged. FALSE: mutation
+  KeepPrivate,  \* TRUE: the code, nothing of the substitution is staged. FALSE: mutation
+  Substitute,   \* TRUE: the code, an affected formula is evaluated under the substituted input
+  WaitOnPending \* TRUE: the code, a read of a cell still to be calculated ends the table cell's
+                \* evaluation with a wait (data_table.rs:83, 135).  FALSE: the read is tried again
 
 Real == 1       \* the value I really holds
 Sub == 2        \* the value the table cell substitutes
@@ -29,13 +32,14 @@ Start == /\ pc = "start" /\ pc' = "F" /\ memo' = [memo EXCEPT !["F"] = 8]
          /\ evals' = [evals EXCEPT !["F"] = @ + 1] /\ UNCHANGED <<staged, result>>
 \* F reads O, a cell the substitution does not reach: as the recalculation stands, or a wait
 ReadO == /\ pc = "F"
-         /\ IF OPending THEN pc' = "done" /\ result' = 9 ELSE pc' = "G" /\ UNCHANGED result
+         /\ IF OPending /\ ~WaitOnPending THEN UNCHANGED <<pc, result>>
+            ELSE IF OPending THEN pc' = "done" /\ result' = 9 ELSE pc' = "G" /\ UNCHANGED result
          /\ UNCHANGED <<staged, memo, evals>>
 \* F reads G, an affected formula: its value under the substitution (WhatIf::value)
 EvalG == /\ pc = "G"
-         /\ memo' = [memo EXCEPT !["G"] = Sub]
+         /\ memo' = [memo EXCEPT !["G"] = IF Substitute THEN Sub ELSE staged["G"]]
          /\ evals' = [evals EXCEPT !["G"] = IF UseMemo /\ memo["G"] # 0 THEN @ ELSE @ + 1]
-         /\ staged' = IF KeepPrivate THEN staged ELSE [staged EXCEPT !["G"] = Sub]
+         /\ staged' = IF KeepPrivate THEN staged ELSE [staged EXCEPT !["G"] = Sub]  \* (with Substitute)
          /\ pc' = "backF" /\ UNCHANGED result
 \* F reads G a second time (two references), then completes with G's substituted value
 ReadGAgain == /\ pc = "backF"

@@ -13,7 +13,10 @@ EXTENDS Naturals, FiniteSets, Sequences
 CONSTANTS
   Nodes,         \* the level's formulas, numbered in the order
   PendingRule,   \* TRUE: the code, a worker's read of a formula not yet staged does not finish
-  RedoUnfinished \* TRUE: the code, the owner evaluates an unfinished attempt again in its place
+  RedoUnfinished, \* TRUE: the code, the owner evaluates an unfinished attempt again in its place
+  DrainRuns,      \* TRUE: the code, the formulas released from waiting are evaluated (2688-2699)
+  LeaveWaiters    \* TRUE: the code, the level ends with formulas still waiting on each other; they are
+                  \* left to next_node (4408-4428).  FALSE: the level goes on until nothing waits
 
 None == 0
 Old == 100       \* every formula's published value before this recalculation
@@ -71,7 +74,7 @@ OwnerNext ==
 
 \* drain(): the formulas released from waiting
 Drain ==
-  /\ phase = "owner" /\ at = N /\ ready # <<>>
+  /\ phase = "owner" /\ at = N /\ ready # <<>> /\ DrainRuns
   /\ LET n == Head(ready) IN
      IF reads[n] # None /\ staged[reads[n]] = 0
        THEN /\ waitsOn' = [waitsOn EXCEPT ![n] = reads[n]] /\ ready' = Tail(ready)
@@ -84,7 +87,8 @@ Drain ==
 
 \* what is left waits on formulas that wait: the one-thread route keeps them as circular
 Finish ==
-  /\ phase = "owner" /\ at = N /\ ready = <<>> /\ phase' = "done"
+  /\ phase = "owner" /\ at = N /\ (ready = <<>> \/ ~DrainRuns) /\ phase' = "done"
+  /\ (LeaveWaiters \/ \A n \in Nodes : waitsOn[n] = None)
   /\ UNCHANGED <<reads, attempt, seen, staged, val, at, waitsOn, ready>>
 
 Next == WorkersDone \/ OwnerNext \/ Drain \/ Finish \/ \E n \in Nodes : Worker(n)
