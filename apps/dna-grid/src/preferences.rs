@@ -61,6 +61,7 @@ struct Preferences {
     overwrite_alert: Flag,
     direct_editing: Flag,
     table_names: Flag,
+    generate_getpivotdata: Flag,
 }
 
 impl Default for Preferences {
@@ -70,6 +71,7 @@ impl Default for Preferences {
             overwrite_alert: Flag::new("dnacalc.classic.alert-before-overwriting"),
             direct_editing: Flag::new("dnacalc.classic.edit-directly-in-cells"),
             table_names: Flag::new("dnacalc.classic.table-names-in-formulas"),
+            generate_getpivotdata: Flag::new("dnacalc.classic.generate-getpivotdata"),
         }
     }
 }
@@ -88,4 +90,8 @@ pub(super) fn direct_editing(session: Session) -> Flag {
 
 pub(super) fn table_names(session: Session) -> Flag {
     session.local::<Preferences>().table_names
+}
+
+pub(super) fn generate_getpivotdata(session: Session) -> Flag {
+    session.local::<Preferences>().generate_getpivotdata
 }

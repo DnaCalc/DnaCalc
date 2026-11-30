@@ -988,6 +988,16 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready"),
+        ViewCommand::new(view, "grid.generate-getpivotdata-on", "Generate GetPivotData", &[], move |_| {
+            preferences::generate_getpivotdata(session).set(true);
+            Ok(())
+        })
+        .when("mode:ready"),
+        ViewCommand::new(view, "grid.generate-getpivotdata-off", "Turn Off Generate GetPivotData", &[], move |_| {
+            preferences::generate_getpivotdata(session).set(false);
+            Ok(())
+        })
+        .when("mode:ready"),
         select_bands("grid.select-rows", "Select entire rows", "Shift+Space", true),
         select_bands("grid.select-columns", "Select entire columns", "Ctrl+Space", false),
         ViewCommand::new(view, "grid.select-heading", "Select Worksheet from Header", &[], move |invocation| {
@@ -1440,6 +1450,7 @@ fn point_inventory(session: Session) -> Memo<PointInventory> {
 struct PointReferences {
     inventory: Memo<PointInventory>,
     spills: Memo<Vec<Area>>,
+    worksheet: Memo<Option<VisibleWorksheet>>,
 }
 
 fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, references: PointReferences) {
@@ -1461,13 +1472,28 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, references
         },
     );
     let use_table_names = preferences::table_names(session);
-    assist.set_pointing_cell_range(move |(top, left, bottom, right)| {
+    let generate_getpivotdata = preferences::generate_getpivotdata(session);
+    assist.set_pointing_cell_range(move |(top, left, bottom, right), click| {
         if bridge.point_span().is_some() {
             return None;
         }
         let at = session.edit()?.at;
         let Sheet(slot, generation) = bridge.point_sheet().unwrap_or(Sheet(at.0, at.1));
         let area = Area(Key(slot, generation, top, left), Key(slot, generation, bottom, right));
+        let sheet_name = |sheet| session.summary()?.sheets.into_iter()
+            .find(|entry| entry.sheet == sheet).map(|entry| entry.name);
+        if click && area.0 == area.1 && generate_getpivotdata.enabled()
+            && let Some(formula) = references.worksheet.with_untracked(|worksheet| {
+                let (view, stamp) = worksheet.as_ref().zip(session.stamp())?;
+                if view.stamp.workbook != stamp.workbook || view.stamp.model != stamp.model {
+                    return None;
+                }
+                let cell = view.window.cells.iter().find(|cell| cell.at == area.0)?;
+                dna_formula_ui::editor::pointed_pivot_reference(at, cell.pivot_reference.as_ref()?, sheet_name)
+            })
+        {
+            return Some(PointedCellReference::Pivot(formula));
+        }
         if references.spills.with_untracked(|spills| spills.contains(&area)) {
             return Some(PointedCellReference::Spill(format!("{}#", address::address(top, left))));
         }
@@ -1478,10 +1504,7 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, references
                 return Some(PointedCellReference::Table(table));
             }
             let spelling = dna_formula_ui::editor::pointed_name_reference(
-                at, area, &inventory.names, |sheet| {
-                    session.summary()?.sheets.into_iter()
-                        .find(|entry| entry.sheet == sheet).map(|entry| entry.name)
-                },
+                at, area, &inventory.names, sheet_name,
             )?;
             Some(PointedCellReference::Name { spelling, area })
         })
@@ -1859,6 +1882,7 @@ struct VisibleWorksheet {
     frozen_columns: u32,
     row_bands: Vec<(u32, u32)>,
     column_bands: Vec<(u32, u32)>,
+    stamp: Stamp,
     window: CellWindow,
 }
 
@@ -1912,7 +1936,7 @@ fn worksheet(
         };
         let Live::Ready(window) = cells.at(Some(query::Cells { interest })) else { return None; };
         Some(VisibleWorksheet { area, geometry, frozen_rows, frozen_columns, row_bands,
-            column_bands, window: window.body })
+            column_bands, stamp: window.stamp, window: window.body })
     });
     let worksheet_objects = editable.then(|| session.following::<query::Objects>());
     let chart_scroll = RwSignal::new((0, 0));
@@ -1949,6 +1973,7 @@ fn worksheet(
     let point_viewport = StoredValue::new_local(None);
     let point_references = editable.then(|| PointReferences {
         inventory: point_inventory(session),
+        worksheet: worksheet_window,
         spills: Memo::new(move |_| worksheet_window.with(|view| {
             view.iter().flat_map(|view| &view.window.cells).filter_map(|cell| match cell.spill {
                 Some(SpillExtent::Filled(area)) => Some(area),
@@ -2138,7 +2163,7 @@ fn worksheet(
                 }))>
             {move || worksheet_window.with(|shown| {
                 let Some(VisibleWorksheet { area: Area(first, last), geometry, frozen_rows,
-                    frozen_columns, row_bands, column_bands, window }) = shown else {
+                    frozen_columns, row_bands, column_bands, window, .. }) = shown else {
                     return view! { <p class="dna-sheet-loading">"Loading worksheet…"</p> }.into_any();
                 };
                 let (first, last) = (*first, *last);

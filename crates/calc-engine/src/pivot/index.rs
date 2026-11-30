@@ -33,6 +33,26 @@ fn matches_item(item: &PivotItem, value: &CalcValue) -> Option<bool> {
     }
 }
 
+fn visible_item<'a>(
+    table: &PivotTable,
+    cache: &'a PivotCache,
+    field: usize,
+    index: u32,
+) -> Result<Option<&'a PivotItem>, ()> {
+    let item = table
+        .fields
+        .get(field)
+        .and_then(|f| f.items.get(index as usize))
+        .ok_or(())?;
+    if item.hidden || item.kind != "data" {
+        return Ok(None);
+    }
+    item.index
+        .and_then(|i| cache.fields.get(field)?.items.get(i as usize))
+        .map(Some)
+        .ok_or(())
+}
+
 /// Decode the compressed axis paths and find the displayed subtotal or item for the requested
 /// prefix. An omitted inner field requires its visible subtotal, not a fresh calculation.
 fn axis_position(
@@ -98,19 +118,10 @@ fn axis_position(
                         break;
                     }
                     (Some(value), Some(index)) => {
-                        let item = table
-                            .fields
-                            .get(field)
-                            .and_then(|f| f.items.get(*index as usize))
-                            .ok_or(())?;
-                        if item.hidden || item.kind != "data" {
+                        let Some(key) = visible_item(table, cache, field, *index)? else {
                             matched = false;
                             break;
-                        }
-                        let key = item
-                            .index
-                            .and_then(|i| cache.fields.get(field)?.items.get(i as usize))
-                            .ok_or(())?;
+                        };
                         if !matches_item(key, value).ok_or(())? {
                             matched = false;
                             break;
@@ -127,6 +138,124 @@ fn axis_position(
         }
     }
     Ok(found)
+}
+
+/// The arguments that retrieve one visible worksheet PivotTable result.
+#[derive(Clone, Debug)]
+pub struct DataReference {
+    /// The first cell of the PivotTable's output area.
+    pub anchor: CellKey,
+    /// The displayed value field's caption.
+    pub measure: String,
+    /// Ordered row and column field items, with subtotal and total fields omitted.
+    pub items: Vec<(String, CalcValue)>,
+}
+
+// An item's repeat count keeps a prefix from the previous position. Walk back only as far
+// as needed to recover that prefix, without decoding unrelated earlier paths in the axis.
+fn path_at(items: &[PivotAxisItem], position: usize) -> Option<Vec<u32>> {
+    let item = items.get(position)?;
+    let mut path: Vec<_> = item.indexes.iter().rev().copied().collect();
+    let mut needed = item.repeat as usize;
+    for previous in items[..position].iter().rev() {
+        if needed == 0 {
+            break;
+        }
+        let repeat = previous.repeat as usize;
+        if repeat <= needed {
+            path.extend(previous.indexes.get(..needed - repeat)?.iter().rev().copied());
+            needed = repeat;
+        }
+    }
+    path.reverse();
+    (needed == 0).then_some(path)
+}
+
+fn pointed_axis(
+    table: &PivotTable,
+    cache: &PivotCache,
+    fields: &[i32],
+    items: &[PivotAxisItem],
+    position: usize,
+    filters: &mut Vec<(String, CalcValue)>,
+) -> Option<Option<usize>> {
+    if fields.is_empty() {
+        return (position == 0).then_some(None);
+    }
+    let item = items.get(position)?;
+    let has_measures = fields.contains(&-2);
+    if item.kind == "grand" {
+        return Some(has_measures.then_some(item.data_index as usize));
+    }
+    if !matches!(item.kind.as_str(), "data" | "default") {
+        return None;
+    }
+    let path = path_at(items, position)?;
+    if path.len() > fields.len() {
+        return None;
+    }
+    let measure = if let Some(level) = fields.iter().position(|&field| field == -2) {
+        Some(*path.get(level)? as usize)
+    } else {
+        None
+    };
+    let start = filters.len();
+    for (&field, index) in fields.iter().zip(path) {
+        if field == -2 {
+            continue;
+        }
+        let field = usize::try_from(field).ok()?;
+        let key = visible_item(table, cache, field, index).ok()??;
+        let name = table.fields[field]
+            .attributes
+            .get("name")
+            .unwrap_or(&cache.fields.get(field)?.name);
+        let value = match key {
+            PivotItem::Missing => CalcValue::text(ExcelText::from_interop_assignment("(blank)")),
+            PivotItem::Number(_) | PivotItem::Text(_) | PivotItem::Date(_) | PivotItem::Boolean(_) => {
+                item_value(key).ok()?
+            }
+            _ => return None,
+        };
+        filters.push((name.clone(), value));
+    }
+    // A heading for an axis of ordinary fields can have no path. It holds no measure.
+    if filters.len() == start && fields.iter().any(|&field| field >= 0) {
+        return None;
+    }
+    Some(measure)
+}
+
+fn data_offset(table: &PivotTable, dimension: &str) -> Option<u32> {
+    table.location.get(dimension)?.parse().ok()
+}
+
+/// Resolve a clicked worksheet PivotTable data cell into GETPIVOTDATA arguments.
+pub fn data_reference(state: &PivotState, at: CellKey) -> Option<DataReference> {
+    let mut tables = state.sheet(at.sheet())?.tables.iter().filter(|table| table.area.contains(at));
+    let table = tables.next()?;
+    if table.collapsed || !table.unsupported.is_empty() || tables.next().is_some() {
+        return None;
+    }
+    let cache = state.caches.caches.get(&table.cache_id)?;
+    if cache.source_type != "worksheet" || !cache.unsupported.is_empty() {
+        return None;
+    }
+    let anchor = table.area.first();
+    let row = at.row().checked_sub(anchor.row().checked_add(data_offset(table, "firstDataRow")?)?)?;
+    let column = at.column().checked_sub(anchor.column().checked_add(data_offset(table, "firstDataCol")?)?)?;
+    let mut items = Vec::new();
+    let row = pointed_axis(table, cache, &table.row_fields, &table.row_items, row as usize, &mut items)?;
+    let column = pointed_axis(table, cache, &table.column_fields, &table.col_items, column as usize, &mut items)?;
+    let measure = match (row, column) {
+        (Some(_), Some(_)) => return None,
+        (Some(index), None) | (None, Some(index)) => index,
+        (None, None) if table.data_fields.len() == 1 => 0,
+        (None, None) => return None,
+    };
+    let data = table.data_fields.get(measure)?;
+    let name = data.name.as_deref().unwrap_or(&cache.fields.get(data.field as usize)?.name);
+    (items.len() <= 126).then(|| DataReference { anchor, measure: name.into(), items })
 }
 
 /// Resolve measured errors for model pivots. Successful requests
@@ -428,14 +557,13 @@ pub fn data_cell(
         Ok(None) => return missing,
         Err(()) => return Lookup::NotModelled,
     };
-    let offset = |key: &str| table.location.get(key).and_then(|s| s.parse::<u32>().ok());
-    let Some(r) = offset("firstDataRow")
+    let Some(r) = data_offset(table, "firstDataRow")
         .and_then(|r| table.area.first().row().checked_add(r))
         .and_then(|r| r.checked_add(row as u32))
     else {
         return Lookup::NotModelled;
     };
-    let Some(c) = offset("firstDataCol")
+    let Some(c) = data_offset(table, "firstDataCol")
         .and_then(|c| table.area.first().column().checked_add(c))
         .and_then(|c| c.checked_add(col as u32))
     else {

@@ -259,9 +259,11 @@ pub enum PointedCellReference {
     Spill(String),
     /// A defined name and the exact range the workbook resolved for it.
     Name { spelling: String, area: Area },
+    /// A GETPIVOTDATA call for a clicked data cell, with its own worksheet qualifier.
+    Pivot(String),
 }
 
-type PickedCellRange = dyn Fn((u32, u32, u32, u32)) -> Option<PointedCellReference>;
+type PickedCellRange = dyn Fn((u32, u32, u32, u32), bool) -> Option<PointedCellReference>;
 type PointingSheetNames = dyn Fn() -> Option<(String, Option<String>)>;
 
 /// The worksheet or smaller grid a formula field points into.
@@ -1109,14 +1111,15 @@ impl FormulaAssist {
         };
         let (start, end) = self.selection();
         if let Some(point) = self.pointing_at(&config, start, end) {
-            self.point_to(&config, &self.text.get_untracked(), point, false);
+            self.point_to(&config, &self.text.get_untracked(), point, false, false);
         }
     }
 
-    /// Let the worksheet owner recognize an exact table range, spill or defined name.
+    /// Let the worksheet owner recognize exact table ranges, spills, names and individual
+    /// clicks on PivotTable values. The second argument identifies a non-extending click.
     pub fn set_pointing_cell_range(
         self,
-        reference: impl Fn((u32, u32, u32, u32)) -> Option<PointedCellReference> + 'static,
+        reference: impl Fn((u32, u32, u32, u32), bool) -> Option<PointedCellReference> + 'static,
     ) {
         self.point().update_value(|config| {
             if let Some(config) = config {
@@ -1252,7 +1255,7 @@ impl FormulaAssist {
 
     fn move_point_to(self, config: &PointConfig, text: &str, point: Pointing, to: (u32, u32), extend: bool) {
         let anchor = if extend { point.anchor } else { to };
-        self.point_to(config, text, Pointing { anchor, cursor: to, ..point }, false);
+        self.point_to(config, text, Pointing { anchor, cursor: to, ..point }, false, false);
     }
 
     /// Whether this editor's textarea currently has the caret.
@@ -1330,12 +1333,15 @@ impl FormulaAssist {
             }
             None => return false,
         };
-        self.point_to(&config, &text, Pointing { span, anchor, cursor: last, shape, named: None }, prepend_comma);
+        self.point_to(
+            &config, &text, Pointing { span, anchor, cursor: last, shape, named: None },
+            prepend_comma, !matches!(gesture, PointClick::Extend),
+        );
         true
     }
 
     /// Writes a worksheet reference and remembers its editable extent.
-    fn point_to(self, config: &PointConfig, text: &str, point: Pointing, prepend_comma: bool) {
+    fn point_to(self, config: &PointConfig, text: &str, point: Pointing, prepend_comma: bool, click: bool) {
         if let Some(picked) = config.picked.as_ref() {
             picked();
         }
@@ -1343,9 +1349,9 @@ impl FormulaAssist {
         let address = crate::display::address;
         let special = config.cell_range.as_ref()
             .filter(|_| point.shape == PointShape::Cells)
-            .and_then(|reference| reference((top, left, bottom, right)));
+            .and_then(|reference| reference((top, left, bottom, right), click));
         let (reference, qualify, named) = match special {
-            Some(PointedCellReference::Table(text)) => (text, false, None),
+            Some(PointedCellReference::Table(text) | PointedCellReference::Pivot(text)) => (text, false, None),
             Some(PointedCellReference::Spill(text)) => (text, true, None),
             Some(PointedCellReference::Name { spelling, area }) =>
                 (spelling.clone(), false, Some((spelling, area))),

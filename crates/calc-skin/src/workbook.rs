@@ -489,6 +489,17 @@ pub struct WorkbookCell {
     /// The solid fill produced by the worksheet's conditional formatting, when a rule applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditional_fill: Option<[u8; 3]>,
+    /// The arguments that select this worksheet PivotTable result with GETPIVOTDATA.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pivot_reference: Option<PivotReference>,
+}
+
+/// Semantic reference to a displayed PivotTable value, subtotal or grand total.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotReference {
+    pub anchor: Key,
+    pub measure: String,
+    pub items: Vec<(String, RawValue)>,
 }
 
 /// Authored font effects shown in a worksheet cell.

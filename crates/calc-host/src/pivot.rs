@@ -25,6 +25,13 @@ pub struct PivotCacheInspection {
     pub unavailable: Option<String>,
 }
 
+pub use calc_engine::pivot::DataReference as PivotDataReference;
+
+/// The visible row, column and value-field identities for a pointed PivotTable cell.
+pub fn data_reference(host: &HostState, at: CellKey) -> Option<PivotDataReference> {
+    calc_engine::pivot::data_reference(host.model().definitions().pivots(), at)
+}
+
 #[derive(Debug)]
 pub(crate) struct RefreshTime {
     snapshot: std::sync::Weak<PivotSnapshot>,

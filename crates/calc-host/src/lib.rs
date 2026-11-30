@@ -305,3 +305,4 @@ mod pivot_style;
 pub use pivot_style::PivotStyleLook;
 
 pub use pivot::{PivotCacheInspection, inspect_cache as inspect_pivot_cache, source_fields as pivot_source_fields};
+pub use pivot::{PivotDataReference, data_reference as pivot_data_reference};

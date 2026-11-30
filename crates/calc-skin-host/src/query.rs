@@ -656,6 +656,19 @@ fn project_window(
     let host = state.session.host();
     let page = project_areas(host, &areas, budget)?;
     let mut conditional = BTreeMap::new();
+    let pivots = host.model().definitions().pivots();
+    let includes_pivot = areas.iter().any(|area| {
+        pivots.sheet(area.sheet()).is_some_and(|sheet| {
+            sheet.tables.iter().any(|table| table.area.intersection(*area).is_some())
+        })
+    });
+    // The reference describes the retained layout, even before the host publishes a pivot value.
+    // Keep room in the query budget for ordinary cell contents.
+    let mut pivot_bytes = if includes_pivot {
+        (budget.bytes / 2).min(2 * 1024 * 1024) as usize
+    } else {
+        0
+    };
     let cells = page
         .cells()
         .iter()
@@ -668,9 +681,26 @@ fn project_window(
             });
             let visible = !matches!(projected.value(), ProjectedValue::Empty)
                 || host.cell_style(at) != 0 || fill.is_some();
-            visible.then(|| {
+            let pivot_reference = (pivot_bytes > 0)
+                .then(|| calc_host::pivot_data_reference(host, at))
+                .flatten()
+                .map(|reference| PivotReference {
+                    anchor: Key::of(reference.anchor),
+                    measure: reference.measure,
+                    items: reference.items.into_iter().map(|(field, item)| (field, raw(&item))).collect(),
+                })
+                .filter(|reference| {
+                    let bytes = reference.retained_bytes();
+                    if bytes > pivot_bytes.min(calc_skin::tiles::MAX_TILE_BYTES / 8) {
+                        return false;
+                    }
+                    pivot_bytes -= bytes;
+                    true
+                });
+            (visible || pivot_reference.is_some()).then(|| {
                 let mut cell = show_cell(state, projected);
                 cell.conditional_fill = fill;
+                cell.pivot_reference = pivot_reference;
                 cell
             })
         })
@@ -920,6 +950,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         wrap_text,
         font_effects: crate::cell_format::font_effects(host, style),
         conditional_fill: None,
+        pivot_reference: None,
     }
 }
 

@@ -70,3 +70,56 @@ pub(crate) fn window(
     push(&fragment)?;
     Ok((packets, total))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_skin::grid::Key;
+    use calc_skin::tiles::{MAX_PUBLICATION_BYTES, decode_tiles};
+    use calc_skin::{CalcGeneration, PivotReference, Provenance, RawValue, Revision, Shown, WorkbookId};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn window_fragments_charge_pivot_reference_text_on_the_wire() {
+        let reference = PivotReference {
+            anchor: Key(1, 0, 1, 2),
+            measure: "Sum of Amount".into(),
+            items: vec![("Region".into(), RawValue::Text(vec![65_000; 2_400]))],
+        };
+        let cells: Vec<_> = (1..=80).map(|row| WorkbookCell {
+            at: Key(1, 0, row, 3),
+            input: row.to_string(),
+            showable_formula: false,
+            shown: Shown {
+                value: RawValue::Number { bits: f64::from(row).to_bits() },
+                provenance: Provenance::Literal,
+            },
+            text: row.to_string(),
+            spill: None,
+            style: 0,
+            borders: Default::default(),
+            wrap_text: false,
+            font_effects: Default::default(),
+            conditional_fill: None,
+            pivot_reference: Some(reference.clone()),
+        }).collect();
+        let stamp = Stamp {
+            workbook: WorkbookId(1),
+            model: Revision(0),
+            view: Revision(0),
+            calc: CalcGeneration(0),
+        };
+        let expected = cells.clone();
+        let (packets, _) = window(stamp, WatchId(1), 1, CellWindow {
+            areas: Vec::new(),
+            cells,
+        }, MAX_PUBLICATION_BYTES).unwrap();
+        assert!(packets.len() > 1);
+        let cells: Vec<_> = packets.into_iter().flat_map(|packet| {
+            let bytes = packet.bytes.unwrap();
+            assert!(bytes.len() <= MAX_TILE_BYTES);
+            decode_tiles::<WorkbookCell, Area>(&bytes).unwrap().cells
+        }).collect();
+        assert_eq!(expected, cells);
+    }
+}

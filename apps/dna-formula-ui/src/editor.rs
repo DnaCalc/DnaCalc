@@ -18,7 +18,7 @@ use calc_fml::reference::{
 };
 use calc_fml::syntax::parse_formula;
 use calc_func::value::{CellKey, SheetId, fold_workbook_name};
-use calc_skin::{InventoryItem, NameScope as DefinedNameScope, TableInfo, grid::{Area, Key, Sheet}};
+use calc_skin::{InventoryItem, NameScope as DefinedNameScope, PivotReference, RawValue, TableInfo, grid::{Area, Key, Sheet}};
 use std::collections::BTreeSet;
 
 struct DraftCatalog<'a> {
@@ -166,6 +166,37 @@ pub fn pointed_name_reference(
     let (_, name) = candidates().find(|(scope, _)| **scope == DefinedNameScope::Sheet(target))?;
     let qualifier = calc_fml::reference::format_sheet_qualifier(&sheet_name(target)?);
     Some(format!("{qualifier}!{name}"))
+}
+
+/// Spell the worksheet PivotTable result represented by the clicked data cell.
+pub fn pointed_pivot_reference(
+    at: Key,
+    pivot: &PivotReference,
+    sheet_name: impl FnOnce(Sheet) -> Option<String>,
+) -> Option<String> {
+    use std::fmt::Write;
+
+    fn quoted(text: &str) -> String {
+        format!("\"{}\"", text.replace('"', "\"\""))
+    }
+
+    let Key(slot, generation, row, column) = pivot.anchor;
+    let mut formula = format!("GETPIVOTDATA({},", quoted(&pivot.measure));
+    if Sheet(at.0, at.1) != Sheet(slot, generation) {
+        formula.push_str(&calc_fml::reference::format_sheet_qualifier(&sheet_name(Sheet(slot, generation))?));
+        formula.push('!');
+    }
+    write!(formula, "${}${row}", calc_skin::address::column_letters(column)).ok()?;
+    for (field, item) in &pivot.items {
+        let value = match item {
+            RawValue::Text(units) => quoted(&String::from_utf16(units).ok()?),
+            RawValue::Number { .. } | RawValue::Logical(_) => item.display(),
+            _ => return None,
+        };
+        write!(formula, ",{},{}", quoted(field), value).ok()?;
+    }
+    formula.push(')');
+    Some(formula)
 }
 
 /// Spell a pointed rectangle only when a structured selector covers those exact cells.

@@ -1,6 +1,6 @@
 //! Bounded, independent binary tile fragments shared by the two workbook pages.
 use crate::grid::{Area, Key, Sheet};
-use crate::{RawValue, WorkbookCell};
+use crate::{PivotReference, RawValue, WorkbookCell};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
 
@@ -24,12 +24,6 @@ impl TileCell for WorkbookCell {
     }
 
     fn retained_bytes(&self) -> usize {
-        let value = match &self.shown.value {
-            RawValue::Text(units) => units.len().saturating_mul(2),
-            RawValue::Error(code) => code.len(),
-            RawValue::Other { kind, display } => kind.len().saturating_add(display.len()),
-            _ => 0,
-        };
         let source = match &self.shown.provenance {
             crate::Provenance::External { source, .. } => source.len(),
             crate::Provenance::Refused { owner, reason } => {
@@ -40,8 +34,34 @@ impl TileCell for WorkbookCell {
         512usize
             .saturating_add(self.input.len())
             .saturating_add(self.text.len())
-            .saturating_add(value)
+            .saturating_add(value_bytes(&self.shown.value))
             .saturating_add(source)
+            .saturating_add(self.pivot_reference.as_ref().map_or(0, PivotReference::retained_bytes))
+    }
+}
+
+fn value_bytes(value: &RawValue) -> usize {
+    match value {
+        RawValue::Text(units) => units.len().saturating_mul(2),
+        RawValue::Error(code) => code.len(),
+        RawValue::Other { kind, display } => kind.len().saturating_add(display.len()),
+        _ => 0,
+    }
+}
+
+impl PivotReference {
+    /// Bound the retained and encoded size of the field captions and item arguments.
+    pub fn retained_bytes(&self) -> usize {
+        // JSON can use a six-byte escape for a caption's byte. A UTF-16 item unit can
+        // occupy five decimal digits and a comma in the encoded array.
+        let caption_bytes = |text: &str| text.len().saturating_mul(6);
+        self.items.iter().fold(64usize.saturating_add(caption_bytes(&self.measure)), |bytes, (field, item)| {
+            let item_bytes = match item {
+                RawValue::Text(units) => units.len().saturating_mul(6),
+                _ => value_bytes(item).saturating_mul(6),
+            };
+            bytes.saturating_add(64).saturating_add(caption_bytes(field)).saturating_add(item_bytes)
+        })
     }
 }
 
