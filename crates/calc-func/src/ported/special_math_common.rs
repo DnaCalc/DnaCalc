@@ -1982,6 +1982,13 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     } else if b0 < 40.0 {
         branch = "bup_160";
     } else if min_ab > 10_000.0 && lambda_ <= mul(0.03, min_ab) {
+        // Excel 16.0.20625 (fc5, dc-fd5ey): the asymptotic expansion answers #NUM! once the offset is
+        // so small beside the larger shape that lambda / shape falls below 2.4520410029253013e-146
+        // (bisected at lambda 10, 100, 1000 and shapes 1e5, 1e6: the edge depends on that ratio alone);
+        // an offset of exactly 0 still answers.
+        if lambda_ != 0.0 && lambda_ / a0.max(b0) < 2.4520410029253013e-146 {
+            return Err(WorksheetErrorCode::Num);
+        }
         branch = "basym";
     } else {
         branch = "bfrac";

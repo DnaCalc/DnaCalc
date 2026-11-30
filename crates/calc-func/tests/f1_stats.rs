@@ -8474,6 +8474,26 @@ fn dc_j9k_672_confidence_t_subnormal_scale_flushes_to_zero() {
     assert!(number(call("CONFIDENCE.T", vec![n(0.05), n(1.0), n(10.0)])) > 0.0);
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-fd5ey): BETADIST's asymptotic arm (both shapes above 1e4, the
+/// offset within 3% of the smaller) answers #NUM! once `lambda / larger shape` is below
+/// 2.4520410029253013e-146, a ULP-exact edge at lambda 1000 with shapes 1e5 and 4.078e148.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_fd5ey_betadist_basym_offset_below_the_shape_ratio_edge_is_num() {
+    let b = f64::from_bits;
+    let cdf = |x: u64, a: f64, bb: u64| call("BETADIST", vec![n(b(x)), n(a), n(b(bb))]);
+    // The answer just inside the edge is Excel's 0x3f48d1b2e5386d65; the expansion is one ULP off there
+    // (a separate, older difference), so only the edge itself is pinned bit for bit.
+    let inside = number(cdf(0x221e_4ffb_c6fe_1f53, 1e5, 0x5ec9_83f8_ff6b_e335)).to_bits();
+    assert!(inside.abs_diff(0x3f48_d1b2_e538_6d65) <= 1, "{inside:#018x}");
+    error(cdf(0x221e_4ffb_c6fe_1f52, 1e5, 0x5ec9_83f8_ff6b_e336), Num);
+    // Live rows of the same family (shapes 1e5 and 1e160, 1e5 and 1e140): an offset of 0 answers, others are #NUM!.
+    exact(call("BETADIST", vec![n(1e-155), n(1e5), n(1e160)]), b(0x3fe0_0371_e616_c2ac));
+    error(call("BETADIST", vec![n(1.01e-155), n(1e5), n(1e160)]), Num);
+    error(call("BETADIST", vec![n(0.99e-155), n(1e5), n(1e160)]), Num);
+    error(call("BETADIST", vec![n(1e-135), n(1e5), n(1e140)]), Num);
+}
+
 /// Excel 20527 (dc-j9k.309, .354): a significance of 309 or more places is #DIV/0! (10^309
 /// overflows) in PERCENTRANK, PERCENTRANK.INC and PERCENTRANK.EXC, after the out-of-range
 /// (#N/A) and the single-member checks; 308 places still answer.
