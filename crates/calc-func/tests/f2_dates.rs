@@ -169,6 +169,39 @@ fn business_days_check_holiday_serials_before_truncation() {
     }
 }
 
+/// Excel 16.0.20625 (ww29 lx1c, dc-2ay90): a holiday cell holding text (even ""), a logical, in an array
+/// is #VALUE! in WORKDAY, WORKDAY.INTL, NETWORKDAYS and NETWORKDAYS.INTL; blank cells are skipped.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn business_day_holiday_text_and_logical_cells_are_value_and_blanks_are_skipped() {
+    let env = host();
+    let cells = |rows: Vec<Vec<CalcValue>>| CalcValue::array(calc_func::value::CalcArray::from_rows(rows).unwrap());
+    for (name, second) in [
+        ("NETWORKDAYS", 45010.0),
+        ("NETWORKDAYS.INTL", 45010.0),
+        ("WORKDAY", 3.0),
+        ("WORKDAY.INTL", 3.0),
+    ] {
+        let call = |holidays: CalcValue| {
+            let mut args = vec![n(45000.0), n(second)];
+            if name.ends_with(".INTL") {
+                args.push(n(1.0));
+            }
+            args.push(holidays);
+            c(&env, name, args)
+        };
+        for bad in [t("bad"), t(""), b(true)] {
+            error(call(cells(vec![vec![bad.clone()]])), Value);
+            error(call(cells(vec![vec![bad.clone()], vec![n(45001.0)]])), Value);
+        }
+        // Blank cells hold no holiday.
+        let blank = CalcValue::empty();
+        let with_blank = call(cells(vec![vec![blank.clone()]]));
+        let without = call(cells(vec![vec![n(1.0)]]));
+        assert_eq!(format!("{with_blank:?}"), format!("{without:?}"), "{name} blank vs a harmless holiday");
+    }
+}
+
 /// Excel 16.0.20625 reads a weekend string as a seven-day mask and a blank cell as code zero.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
