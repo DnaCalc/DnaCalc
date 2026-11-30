@@ -5008,3 +5008,24 @@ fn rate_with_a_huge_pv_restarts_the_secant_when_the_numerator_overflows() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Excel 16.0.20625.20108 (broker, 2026-11-30): CUMIPMT and CUMPRINC share the PMT family's
+/// frontier, #NUM! where nper * ln(1 + rate) overflows (dc-j9k.223), and answer below it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cumulative_payments_share_the_exponent_overflow_frontier() {
+    for name in ["CUMIPMT", "CUMPRINC"] {
+        for (rate, nper) in [
+            (2.0, 1.6363308087894494e308),
+            (2.0, f64::MAX),
+            (3.0, 1.2967614853529992e308),
+            (4.0, f64::MAX),
+        ] {
+            error(call(name, vec![n(rate), n(nper), n(99.5), n(1.0), n(1.0), n(0.0)]), Num);
+        }
+    }
+    exact(call("CUMIPMT", vec![n(2.0), n(1.6e308), n(99.5), n(1.0), n(1.0), n(0.0)]), f64::from_bits(0xc068e00000000000));
+    exact(call("CUMIPMT", vec![n(3.0), n(1.2e308), n(99.5), n(1.0), n(1.0), n(0.0)]), f64::from_bits(0xc072a80000000000));
+    exact(call("CUMPRINC", vec![n(2.0), n(1.6e308), n(99.5), n(1.0), n(1.0), n(0.0)]), 0.0);
+    exact(call("CUMPRINC", vec![n(3.0), n(1.2e308), n(99.5), n(1.0), n(1.0), n(0.0)]), 0.0);
+}
