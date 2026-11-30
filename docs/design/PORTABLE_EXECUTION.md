@@ -39,10 +39,13 @@ Guarded stays the authority axis.
 - **Paths are resolved, never rewritten.** `c:\Temp\MyFile` stays that string inside the macro.
   The file facet resolves it through a per-session mount table (Plan 9 namespaces, Wine's drive
   map). The same table, with fewer mounts, is what a Guarded file grant is.
-- **COM without COM.** VBA needs the Automation object protocol (invoke by DISPID, type
-  information, enumerators, events, identity). It does not need activation, apartments,
-  marshalling, monikers or a registry. A table of portable classes keyed by CLSID and a table of
-  type libraries keyed by GUID replace them; no DCOM.
+- **Portable in-process COM, no DCOM.** VBA needs the Automation object protocol (invoke by
+  DISPID, type information, enumerators, events, identity), and off Windows it may also use
+  in-process interface-based early binding: `IUnknown` rules (`QueryInterface`, `AddRef`,
+  `Release`), dual vtables and activation through a class table, as an opt-in where it fits, in
+  particular for the Excel COM object model (owner, 2026-12-01; section 5.1). It does not need
+  apartments, marshalling, monikers, a registry or DCOM. A table of portable classes keyed by
+  CLSID and a table of type libraries keyed by GUID stand in for the registry.
 - **What runs on Linux today (measured, section 9).** Run, Guarded, headless: of 2,449 entry
   points in 976 admitted triage-clean projects, 1,104 succeed; 14 are denied a capability; 53
   stop at a `MsgBox` or `InputBox` the CLI cannot show; 1,241 stop at product gaps that have
@@ -449,12 +452,31 @@ host's own root as a default mount, and in every mode: writing through a `read` 
 | Invoke by DISPID, named arguments, default members, `For Each`, properties with arguments | the Automation call protocol CalcVBA already speaks to the host object model |
 | `WithEvents`, `Is`, `TypeName`, `Nothing`, error information | the same protocol |
 
-Not needed, and not built: class factories and the registry, apartments, marshalling and proxies,
-monikers, the running object table, DCOM. Those exist to cross process and machine boundaries. A
-portable class is an in-process Rust object behind the same trait the host's `Application` is
-behind (`ObjectModel::invoke`), with a descriptor for its type information. API_FACES 3.4 plans a
-binary COM ABI on Linux for native *callers* of DNA Calc; that is a different direction and VBA
-does not need it.
+Not needed, and not built: the registry, apartments, marshalling and proxies, monikers, the
+running object table, DCOM. Those exist to cross process and machine boundaries.
+
+**In-process COM stays available off Windows (owner, 2026-12-01).** The `IUnknown` rules
+(`QueryInterface`, `AddRef`, `Release`, identity through the controlling `IUnknown`), `IDispatch`
+and dual vtables are plain in-process conventions and port cleanly; only the cross-boundary
+machinery above is Windows-bound. So interface-based early binding is not excluded off Windows:
+
+- **Activation.** Late-bound `CreateObject` already needs activation, so the class table serves
+  both: CLSID or ProgID to a class factory that returns an `IUnknown`. `New Lib.Class` and
+  `CreateObject` go through it on every host.
+- **Two calling paths, one object.** A portable class is an in-process Rust object behind the same
+  trait the host's `Application` is behind (`ObjectModel::invoke`), with a descriptor for its type
+  information. Where it is worth it, the same object is also offered as a binary COM object with a
+  dual vtable on the platform ABI (API_FACES 3.4, dc-17spk.14), so early-bound callers bind by
+  vtable slot and `QueryInterface` answers the interfaces the descriptor fully describes.
+- **The Excel object model first.** Off Windows, CalcVBA early-bound code and native in-process
+  callers (recompiled add-ins, dc-17spk.9) reach `Application`, `Workbook`, `Worksheet` and the
+  rest through the descriptor-generated vtables, as on Windows, rather than only through
+  `ObjectModel::invoke`.
+- **Opt-in.** It is offered per class or library where appropriate, not forced: `Invoke` through
+  the trait stays the default path, and a class with no binary projection is late-bound only.
+
+Bead dc-17spk.14 carries the binary ABI; the CalcVBA side and the class-table activation are in
+dc-17spk.14 too (2026-12-01 comment).
 
 ### 5.2 Two tables
 
@@ -1044,6 +1066,12 @@ The owner took all six, and found the plan aligned with the intent:
 5. **Default mounts as recommended**, and the mount table is configurable host setup: these are
    defaults a user or deployer changes, not fixed rules (dc-0uw7j).
 6. **`Shell`: agreed**, reject plus the per-project command map. A careful mechanism may come later.
+
+Added 2026-12-01: **in-process COM off Windows is not excluded.** Interface-based early binding
+(`IUnknown` rules, `QueryInterface`, dual vtables) with activation through the class table is
+portable and stays an opt-in where appropriate, in particular for the Excel COM object model off
+Windows. Only the cross-boundary machinery (registry, apartments, marshalling, monikers, ROT,
+DCOM) is out (section 5.1, dc-17spk.14).
 
 The recommendations as first put to the owner:
 
