@@ -262,7 +262,12 @@ pub fn pmt(
     // `-excel_x87_mul(periods, log_growth)` is stored from PC=64, the balance fold is
     // `(pv + fv)/em + fv` with stored PC=64 operations (naturally handling `fv == -pv` and
     // `nper < 0` without overflow), and timing multiplies by `due_coefficient(r)` or `r`.
-    let neg_log = -excel_x87_mul(periods, alnrel(periodic_rate));
+    let exponent = excel_x87_mul(periods, alnrel(periodic_rate));
+    // Excel 16.0.20625 (dc-j9k.223): an exponent product that overflows binary64 is #NUM!.
+    if !exponent.is_finite() {
+        return Err(FinancialError::Num);
+    }
+    let neg_log = -exponent;
     let em = crate::ported::excel_numeric::excel_expm1_spilled(neg_log);
     // The stored denominator must be normal. Excel reports #NUM! for a
     // subnormal even when the balances cancel or the quotient could be finite.
@@ -802,7 +807,11 @@ fn end_payment_quotient(
         return None;
     }
     let log_growth = alnrel(periodic_rate);
-    let em = crate::ported::excel_numeric::excel_expm1_spilled(-excel_x87_mul(periods, log_growth));
+    let exponent = excel_x87_mul(periods, log_growth);
+    if !exponent.is_finite() {
+        return None;
+    }
+    let em = crate::ported::excel_numeric::excel_expm1_spilled(-exponent);
     if em.abs() < f64::MIN_POSITIVE || !em.is_finite() {
         return None;
     }

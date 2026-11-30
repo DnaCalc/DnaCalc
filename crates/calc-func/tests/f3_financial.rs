@@ -4907,3 +4907,25 @@ fn cumprinc_and_cumipmt_refuse_not_modelled_fallback_spans() {
         );
     }
 }
+
+/// Excel 16.0.20625.20108 (ww29 lx2, dc-j9k.223): PMT, IPMT and PPMT are #NUM! exactly when the
+/// exponent product `nper * ln(1 + rate)` overflows binary64 (rate 2: nper >= DBL_MAX / ln 3),
+/// where the stored `-inf` exponent used to give -1 for `expm1` and a payment of 0 or a number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn payment_functions_refuse_an_overflowing_exponent_product() {
+    let frontier = [
+        (2.0, [1.6363308087894492e308, 1.6363308087894494e308, f64::MAX]),
+        (3.0, [1.2967614853529988e308, 1.296761485352999e308, f64::MAX]),
+        (4.0, [1.1169695463079406e308, 1.1169695463079408e308, f64::MAX]),
+    ];
+    for (rate, periods) in frontier {
+        for nper in periods {
+            error(call("PMT", vec![n(rate), n(nper), n(99.5)]), Num);
+            error(call("IPMT", vec![n(rate), n(1.0), n(nper), n(99.5)]), Num);
+            error(call("PPMT", vec![n(rate), n(1.0), n(nper), n(99.5)]), Num);
+        }
+    }
+    // The per-sweep rows of the same probe: the period index does not matter.
+    error(call("PPMT", vec![n(2.0), n(2.2471164185778949e307), n(1.7e308), n(99.5)]), Num);
+}
