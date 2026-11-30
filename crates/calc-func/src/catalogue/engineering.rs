@@ -346,7 +346,13 @@ ported_shared_family! {
     53 imsub |s, a, sv| {
         let x = complex_of(s, 0, &a[0])?;
         let y = complex_of(s, 1, &a[1])?;
-        complex_text_num_on_mixed_suffix(Ok(x.sub(y)), &[x, y])
+        let difference = x.sub(y);
+        // Excel 16.0.20625 (dc-j9k.600): two number arguments whose real difference overflows give "0".
+        let numbers = matches!((a[0].core_ref(), a[1].core_ref()), (CoreRef::Number(_), CoreRef::Number(_)));
+        if numbers && difference.re.is_infinite() && difference.im == 0.0 {
+            return Ok(text_value("0"));
+        }
+        complex_text_num_on_mixed_suffix(Ok(difference), &[x, y])
     }
     54 imsum |s, a, sv| {
         fold_complexes(s, a, sv, ParsedComplex::new(0.0, 0.0, None), |acc, z| {
