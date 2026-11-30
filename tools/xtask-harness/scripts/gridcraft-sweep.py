@@ -85,7 +85,7 @@ def number(expr):
     if e.startswith('-'):
         sign, e = '-', e[1:].strip()
     if not NUMBER.match(e):
-        raise Skip('arithmetic or named constant in a number')
+        return arithmetic(sign + e)
     e = e.replace('_', '')
     if e.endswith('f64'):
         e = e[:-3]
@@ -96,6 +96,24 @@ def number(expr):
     if value != value or abs(value) == float('inf') or abs(value) > 1e307:
         raise Skip('number out of the formula range')
     return sign + repr_for_excel(e), -value if sign else value
+
+
+def arithmetic(expr):
+    """Literals joined by + - * / and parentheses: Excel computes it in doubles as Rust does; kept as written."""
+    text = expr.replace('_', '')
+    text = re.sub(r'(?<=[0-9.])f64\b', '', text)
+    if not re.match(r'^[-+*/(). 0-9eE]+$', text) or '**' in text or '//' in text:
+        raise Skip('named constant in a number')
+    for lit in re.findall(r'[0-9.]+(?:[eE][-+]?[0-9]+)?', text):
+        digits = re.sub(r'[eE].*$', '', lit).replace('.', '').lstrip('0')
+        if len(digits.rstrip('0')) > 15:
+            raise Skip('literal of more than 15 significant digits')
+    text = re.sub(r'(?<![0-9eE])(\d+)\.(?!\d)', r'\1.0', text)
+    try:
+        value = float(eval(text, {'__builtins__': {}}, {}))
+    except Exception:
+        raise Skip('arithmetic that does not evaluate')
+    return text.replace(' ', ''), value
 
 
 def repr_for_excel(e):
