@@ -3831,3 +3831,45 @@ fn dc_qyaoq__calculation_state_follows_the_last_calculation_s_iteration() {
     calculate(&mut session);
     assert_eq!(state(&session), 2, "calculate, iteration on again");
 }
+
+/// dc-01coz: under iteration Excel evaluates a formula that only reads a cycle at its place in the
+/// sweep of cells, so a reader before the cycle shows the cycle as it was, one between its members
+/// mixes new and old, and one after sees the new values (Excel 16.0.20625.20108, engine case
+/// iteration-reader, states 2 and 3: E2 `=E1-E3`, E3 `=E2*0.3`, readers `=E2+E3` in D2, H2, E4).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_01coz__readers_of_a_cycle_are_evaluated_at_their_place_in_the_sweep() {
+    let bytes = include_bytes!("fixtures/engine/iteration-reader/book.xlsx");
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
+    let mut session = HostSession::open(
+        source,
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Automatic),
+            ..HostOptions::default()
+        },
+    )
+    .expect("it opens");
+    assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+    set_iteration(&mut session, IterationSettings::new(true, 1, 0.001));
+    let sheet = session.host().sheets()[0].id();
+    let number = |session: &HostSession, row: u32, column: u32| {
+        let at = CellKey::new(sheet, row, column).unwrap();
+        match project(session.host(), &ProjectionRequest { cells: vec![at] })
+            .unwrap()
+            .cells()[0]
+            .value()
+        {
+            ProjectedValue::Calculated { value, .. } => value.as_number().unwrap(),
+            other => panic!("{at:?}: {other:?}"),
+        }
+    };
+    let enter = |session: &mut HostSession, text: &str| {
+        let at = CellKey::new(sheet, 1, 5).unwrap();
+        assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted());
+    };
+    enter(&mut session, "200");
+    assert_eq!((number(&session, 2, 4), number(&session, 2, 8), number(&session, 4, 5)), (100.0, 200.0, 230.0), "D2, H2, E4 after 200");
+    enter(&mut session, "300");
+    assert_eq!((number(&session, 2, 4), number(&session, 2, 8), number(&session, 4, 5)), (230.0, 300.0, 321.0), "D2, H2, E4 after 300");
+}

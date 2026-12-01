@@ -10,6 +10,7 @@ mod contributions;
 mod dependencies;
 mod effects;
 mod inventory;
+mod hyperlinks;
 mod issues;
 mod macros;
 mod names;

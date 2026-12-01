@@ -3907,7 +3907,12 @@ fn schedule(
                 .collect();
             match order_map(state, &placed) {
                 Ok(order) => acyclic(order),
-                Err(_) => order_with_cycles(state, inputs, &placed),
+                Err(_) => order_with_cycles(
+                    state,
+                    inputs,
+                    &placed,
+                    inputs.definitions().iteration().enabled(),
+                ),
             }
         }
     }
@@ -3935,6 +3940,7 @@ fn order_with_cycles(
     state: &EngineState,
     inputs: &ModelRoot,
     readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
+    iterating: bool,
 ) -> Scheduled {
     let (nodes, edges) = indexed_readers(readers_of);
     let component = tarjan(&edges);
@@ -3986,7 +3992,108 @@ fn order_with_cycles(
         }
     }
     debug_assert_eq!(order.len(), nodes.len(), "the components form no cycle");
+    if iterating {
+        interleave_readers(state, inputs, readers_of, &mut order, &cyclic);
+    }
     Scheduled { order, cyclic }
+}
+
+/// With iteration on, Excel sweeps the cells in cell order and evaluates a formula that only reads a
+/// cycle at its own place in that sweep, with the values the cycle holds then: a reader before the cycle
+/// shows the cycle as the last sweep left it, one between its members mixes new and old, and none is
+/// evaluated again after the last sweep (Excel 16.0.20625.20108, engine case iteration-reader; dc-01coz).
+/// The readers whose every precedent in the order is a member of one cycle are placed among its
+/// members in cell order.
+fn interleave_readers(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
+    order: &mut Vec<NodeId>,
+    cyclic: &BTreeSet<NodeId>,
+) {
+    let mut precedents: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+    for (node, readers) in readers_of {
+        for reader in readers {
+            precedents.entry(*reader).or_default().push(*node);
+        }
+    }
+    // The cycles: the members of `cyclic` in `order` that read one another, found as runs of
+    // members that reach each other; here each group of members joined through readers_of.
+    let mut group_of: BTreeMap<NodeId, usize> = BTreeMap::new();
+    let mut groups: Vec<Vec<NodeId>> = Vec::new();
+    for member in order.iter().filter(|node| cyclic.contains(node)) {
+        if group_of.contains_key(member) {
+            continue;
+        }
+        let index = groups.len();
+        let mut stack = vec![*member];
+        let mut held = Vec::new();
+        group_of.insert(*member, index);
+        while let Some(node) = stack.pop() {
+            held.push(node);
+            let linked = readers_of
+                .get(&node)
+                .into_iter()
+                .flatten()
+                .chain(precedents.get(&node).into_iter().flatten());
+            for other in linked {
+                if cyclic.contains(other) && !group_of.contains_key(other) {
+                    group_of.insert(*other, index);
+                    stack.push(*other);
+                }
+            }
+        }
+        groups.push(held);
+    }
+    let mut readers_in: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
+    for node in order.iter() {
+        if cyclic.contains(node) {
+            continue;
+        }
+        let Some(before) = precedents.get(node) else {
+            continue;
+        };
+        let mut owner = None;
+        let mut only_cycle = true;
+        for precedent in before {
+            match group_of.get(precedent) {
+                Some(group) if owner.is_none_or(|held| held == *group) => owner = Some(*group),
+                _ => only_cycle = false,
+            }
+        }
+        // Excel's reading covers cycles of two or more cells; a cell that refers only to itself keeps
+        // its readers after it (no Excel reading of that case yet).
+        if only_cycle && let Some(group) = owner && groups[group].len() > 1 {
+            readers_in.entry(group).or_default().push(*node);
+        }
+    }
+    if readers_in.is_empty() {
+        return;
+    }
+    let moved: BTreeSet<NodeId> = readers_in.values().flatten().copied().collect();
+    let mut merged: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
+    for (group, members) in groups.iter().enumerate() {
+        let mut all = members.clone();
+        all.extend(readers_in.get(&group).into_iter().flatten().copied());
+        sort_members(state, inputs, &mut all);
+        merged.insert(group, all);
+    }
+    let mut placed_groups = BTreeSet::new();
+    let mut next = Vec::with_capacity(order.len());
+    for node in order.iter() {
+        if moved.contains(node) {
+            continue;
+        }
+        match group_of.get(node) {
+            Some(group) => {
+                if placed_groups.insert(*group) {
+                    next.extend(merged[group].iter().copied());
+                }
+            }
+            None => next.push(*node),
+        }
+    }
+    *order = next;
 }
 
 /// Sorts the members of a cycle into the order Excel evaluates them in (dc-86f, Excel 16.0.20527,

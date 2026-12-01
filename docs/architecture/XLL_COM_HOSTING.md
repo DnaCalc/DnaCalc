@@ -349,6 +349,11 @@ CLSIDs, type libraries, interfaces) in HKCU or HKLM; Excel must keep working exa
 
 ## 9. X0 measurements (2026-11-01, dc-snz.16)
 
+> **Method retired (owner, 2026-12-01, `docs/plan/CLEAN_ROOM.md`):** the X0 traces used a debugger
+> attached to Excel, which the clean-room rules now forbid. Facts in this and later sections that rest
+> only on traced captures (not on an untraced control run) are re-established from our own side of
+> the interface under dc-w0wyr.
+
 The source, runner, verifier and small text captures are in
 [`crates/calc-xll-reference`](../../crates/calc-xll-reference/README.md). This is a native x64
 debugger observing real Excel, not a DNA Calc dispatcher or a second calculation verdict path.

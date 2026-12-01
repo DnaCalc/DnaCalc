@@ -33,6 +33,12 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
   `std::fs`, `std::process`, `std::os` or `std::net`. Native-only packages refuse to compile for
   wasm32.
 - **Layering:** the layering rules in `tools/xtask/architecture.json` are checked mechanically.
+- **Clean room (owner, 2026-12-01; `docs/plan/CLEAN_ROOM.md`):** we learn Excel only through its
+  documented public interfaces (COM object model, XLL SDK C API, Office.js, VBA, the UI, published
+  file formats) and by observing from our own side of them. Never a debugger, breakpoint, tracer,
+  hook or memory read on an Excel or Office process; never disassembly or decompilation; never an
+  undocumented export or interface, even if discoverable; never anything from inside the install;
+  an agent's recollection of Excel internals is not a source. Strike any plan step that needs one.
 - **Language (owner, 2026-11-13):** product code is Rust. C or C++ appears only in test fixtures that stand
   in for third-party add-ins, and in calc-xll-shim's variadic `Excel12` export (stable Rust cannot define a
   C-variadic function). The COM projection is Rust (`crates/calc-com-host`, on the one object model,

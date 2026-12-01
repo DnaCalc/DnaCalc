@@ -647,6 +647,20 @@ pub(crate) fn prepare(
                     inserted = Some((*sheet, name.clone()));
                     edits.push(edit);
                 }
+                ModelChange::SetCellHyperlink { at, target, display, tooltip } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Edit one worksheet hyperlink at a time."));
+                    }
+                    let at = cell(*at)?;
+                    let prepared = crate::hyperlinks::prepare(
+                        state, at, target, display.as_deref(), tooltip.as_deref(),
+                    )?;
+                    let area = GridArea::cell(at);
+                    areas.push(area);
+                    ranges_with_metadata.push(area);
+                    edits.extend(prepared);
+                }
                 ModelChange::ToggleLinkedCheckbox { sheet, id } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

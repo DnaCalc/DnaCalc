@@ -36,6 +36,11 @@ fn percentof(
             .and_then(|()| {
                 each_number(&site, one, services, Held::Numbers, &mut |n| {
                     *total = site.add(*total, n)?;
+                    // A running sum that overflows is #NUM! even if a later term would cancel
+                    // it (Excel 16.0.20625).
+                    if !total.is_finite() {
+                        return Err(Exit::Error(WorksheetErrorCode::Num));
+                    }
                     Ok(())
                 })
                 .map_err(|exit| match exit {

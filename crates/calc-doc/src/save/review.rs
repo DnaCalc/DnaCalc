@@ -1407,9 +1407,23 @@ pub(crate) fn check_note_shapes(
     Ok(())
 }
 
-/// Retain loaded hyperlink XML and relationship identities while replacing placements or
-/// writing an authored internal link. Axis-only saves can keep the structural writer.
-pub(crate) fn sorted_links(
+const HYPERLINK_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
+
+/// Validate link edits through the same worksheet and relationship writers used by Save.
+pub(crate) fn check_links(
+    package: &crate::opc::Package,
+    original: &XmlPart,
+    before: &[calc_doc_model::ReviewLink],
+    links: &[calc_doc_model::ReviewLink],
+) -> Result<(), SaveRefusal> {
+    rewrite_links(package, &mut Changes::default(), original, original, before, links).map(|_| ())
+}
+
+/// Retain loaded hyperlink tags and write new placements or destinations.
+pub(super) fn rewrite_links(
+    package: &crate::opc::Package,
+    out: &mut Changes,
     original: &XmlPart,
     current: &XmlPart,
     before: &[calc_doc_model::ReviewLink],
@@ -1484,15 +1498,27 @@ pub(crate) fn sorted_links(
             format!("{}:{}", label(link.area.first()), label(link.area.last()))
         };
         let Some(index) = link.source.map(|source| source as usize) else {
-            let location = link.location.as_deref().filter(|value| !value.trim().is_empty())
-                .ok_or_else(invalid)?;
-            if link.target.is_some() {
+            let location = link.location.as_deref().filter(|value| !value.trim().is_empty());
+            let address = link.target.as_deref();
+            if address.is_none() && location.is_none() {
                 return Err(invalid());
             }
             body.extend_from_slice(b"<hyperlink");
+            if let Some(address) = address {
+                if address.trim().is_empty() || address.chars().any(char::is_control) {
+                    return Err(invalid());
+                }
+                let id = parts::ensure_external_relationship(
+                    package, out, original.name(), HYPERLINK_REL, address,
+                )?;
+                body.extend_from_slice(b" xmlns:r=");
+                attribute_value(REL_ATTR, &mut body);
+                body.extend_from_slice(b" r:id=");
+                attribute_value(&id, &mut body);
+            }
             for (name, value) in [
                 ("ref", Some(area.as_str())),
-                ("location", Some(location)),
+                ("location", location),
                 ("display", link.display.as_deref()),
                 ("tooltip", link.tooltip.as_deref()),
             ] {
