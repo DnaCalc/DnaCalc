@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
+import testenv  # noqa: E402,F401
 import base64  # noqa: E402
 import batcher  # noqa: E402
 import peers  # noqa: E402
@@ -2263,7 +2264,8 @@ class RelayOutageTests(unittest.TestCase):
         from touchstone import client
         with tempfile.TemporaryDirectory() as folder, patch.object(client.time, "sleep"):
             with patch.dict(os.environ, {"TOUCHSTONE_SOCKET": str(Path(folder) / "excel.sock")}), \
-                 self.assertRaisesRegex(ConnectionError, "broker down"):
+                 patch.dict(os.environ), self.assertRaisesRegex(ConnectionError, "broker down"):
+                os.environ.pop("TOUCHSTONE_ENDPOINT", None)      # testenv names an endpoint; this test wants the relay path
                 client.Connection.open()
 
 
