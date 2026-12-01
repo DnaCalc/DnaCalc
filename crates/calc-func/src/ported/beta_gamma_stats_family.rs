@@ -210,6 +210,9 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
             BetaStart::LowerPower(x)
         });
     }
+    if ratio.is_nan() {
+        return Some(BetaStart::Interior(0.5));
+    }
     if !ratio.is_finite() {
         return Some(BetaStart::Failed);
     }
@@ -1887,6 +1890,20 @@ mod tests {
             beta_inv_kernel(0.25, f64::from_bits(0x20094c583ada5b53), 1e10, 0.0, 1.0).unwrap().to_bits(),
             0x3eb0c6f7a0b5ed8d
         );
+    }
+
+    /// Excel 16.0.20625 (dc-j9k.732, sweep seed 15615026059457534763): BETA.INV(0.5924, 9.16e307, 1, 1.5e-7, 3883.83)
+    /// answers 1941.9166273503774 (z = 0.5): the reflected shapes are (1, 9.16e307), where 2b is still
+    /// finite but the A&S ratio overflows.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_732_beta_inv_reflected_unit_first_shape_with_a_huge_second_shape() {
+        let f = f64::from_bits;
+        let (pp, aa) = (1.0 - f(0x3fe2f52ef79ac3f4), 1.0);
+        let st = beta_inverse_start(pp, aa, f(0x7fe04d51f1a5e2e4));
+        eprintln!("DBG {pp} {}", match st { Some(BetaStart::Failed)=>"failed".to_string(), Some(BetaStart::Interior(x))=>format!("int {x}"), Some(BetaStart::LowerPower(x))=>format!("lp {x}"), Some(BetaStart::LowerEndpoint)=>"le".into(), Some(BetaStart::UpperEndpoint)=>"ue".into(), None=>"none".into()});
+        let got = beta_inv_kernel(f(0x3fe2f52ef79ac3f4), f(0x7fe04d51f1a5e2e4), 1.0, f(0x3e7ad7f29abcaf48), f(0x40ae57aaa058d6f7));
+        assert_eq!(got.map(f64::to_bits), Ok(0x409e57aaa05c31f6));
     }
 
     /// Excel 16.0.20527 (dc-j9k.558-561): BETA.INV answers #NUM! when the (reflected) first shape's
