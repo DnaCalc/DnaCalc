@@ -827,7 +827,7 @@ impl WorkbookAutomation {
             .borrow_mut()
             .entry((meta.workbook, reference.clone()))
             .and_modify(|entry| entry.count += 1)
-            .or_insert(RangeLeases {
+            .or_insert_with(|| RangeLeases {
                 count: 1,
                 references,
                 reference: reference.clone(),
