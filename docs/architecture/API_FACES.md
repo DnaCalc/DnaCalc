@@ -409,20 +409,35 @@ Office.js splits cleanly into two complementary runtimes (`dc-17spk.5` and `dc-1
 
 - **No `DnaExcel` dialect (`harvest/14-harvest.md`):** Batch ordering, partial-failure hydration, `trackedObjects` reuse across runs, concurrent `sync()` rejection, and async `CustomFunctions` eligibility follow Excel's measured Office.js behaviour from experiments J1–J5 (`dc-1nbp.30`).
 
-### 5.2 Batch wire protocol over `dna-calc-protocol` and `dna-calc-worker`
+### 5.2 Batch wire protocol over the runtime's object model
 
-Office.js Face 1 reuses the existing worker transport (`apps/dna-calc-protocol/src/lib.rs`, `apps/dna-calc-worker/src/server.rs`, `apps/dna-calc-worker/src/worker.rs`, `apps/dna-calc/web/desktop-bridge.js`) rather than introducing a second RPC stack:
+Revised 2026-12-01 (`docs/architecture/HOST_LAYERS.md` 5.4-5.7, 8.3). The batch no longer rides on
+the legacy `dna-calc-protocol` and worker `Server`, which SKIN_ARCHITECTURE M3 deletes. It runs
+against the runtime's one object model through a facade scoped to the Office.js add-in (its
+`CallerContext`: actor, Guarded grant, calling workbook). The executor is built
+(`crates/calc-office-js`: `Executor`, `wire.rs`, `map.rs`, tests) but wired to no application, and
+`crates/calc-office-js/src/exec.rs:9` still imports `dna_calc_protocol::{Reply, Request}`; that import
+goes before the M3 switch commit.
 
-- Add `Request::AutomationBatch(AutomationBatchRequest)` and `Request::AutomationRelease(AutomationReleaseRequest)` to `apps/dna-calc-model/src/projection.rs` (re-exported by `dna-calc-protocol`), returning `Reply::AutomationBatch(AutomationBatchReply)`.
+- **Carrier:** an add-in batch is a request on the add-in's own connection to the runtime: over the
+  calc-skin wire's application channel where the add-in's frame runs beside a DNA Calc page (the page
+  relays it, HOST_LAYERS 5.7), or over the hosting API's object-model handoff in a hosted session.
+  The request and reply types (`AutomationBatchRequest`, `AutomationBatchReply`, release) live in
+  `calc-office-js`, not in `dna-calc-model`.
 - **Lossless internal wire values:** `AutomationBatch` encodes values in a tagged `WireAutoValue` format preserving `Empty`, `Null`, `Missing`, `Bool`, `I4`, `R8` (with exact IEEE-754 bits for `-0.0`), `Text` (UTF-16 code units if unpaired surrogates occur), `Error(CVErr)`, `Object(HandleId)`, and 2-D `Array`. Only the JS client adapter converts `WireAutoValue` to public Office.js `any[][]`, keeping capture/verdict records lossless (`14-object-model-and-js-answer.md` 3.10).
-- **Batch execution on `Server` (`apps/dna-calc-worker/src/server.rs`):**
-  1. `Server` owns one `Rc<WorkbookAutomation>` bound to its `Workbook`/`HostSession` (sharing `HostSession::workbook_events_switch()`, `ReferenceTracker`, and `WorkbookEventObserver` fan-out).
-  2. Each `BatchOp` (`ResolvePath`, `Invoke`, `Load`, `Track`, `Untrack`, `SubscribeEvent`, `UnsubscribeEvent`) executes sequentially on the owner lane:
-     - Check workbook incarnation and Guarded `reach` policy before invoking `WorkbookAutomation::invoke`.
+- **Batch execution on the runtime's owner thread:**
+  1. The executor holds a scoped facade over the runtime's `ExcelObjectModel` (one `Range` lease
+     table, one event switch and one observer fan-out per runtime), never a `WorkbookAutomation` of
+     its own.
+  2. Each `BatchOp` (`ResolvePath`, `Invoke`, `Load`, `Track`, `Untrack`, `SubscribeEvent`, `UnsubscribeEvent`) executes sequentially as a top-level frame of the runtime's call stack (HOST_LAYERS 5.8), with automation ingress:
+     - Check workbook incarnation and Guarded `reach` policy before invoking the object model.
      - Capture `Load` snapshots at their exact ordinal position in the batch.
      - On error, **stop at the first failing op**: do not run the suffix, do not roll back earlier committed ops, record the failing op ordinal, `OperationOutcome` (whether that op itself committed an authored edit), and mapped error.
-  3. Flush `Server`'s normal `HostDelta` tile updates so the grid UI reflects every committed edit immediately.
-- **No automatic replay on lost transport:** Each batch carries a unique `batch_id` (matching `Server::commands` `CommandJournal` in `server.rs:93`). Disconnection reports unknown outcome and never replays mutations automatically.
+  3. Committed edits reach every page through the runtime's change feed, as any other face's do.
+- **No automatic replay on lost transport:** Each batch carries a unique `batch_id`, deduplicated by the runtime's command journal. Disconnection reports unknown outcome and never replays mutations automatically.
+
+Where 5.3 and 5.4 below name the worker `Server` or `HostSession`, read the runtime and its scoped
+object model.
 
 ### 5.3 Identity and lifetime (Office.js Face 1)
 
