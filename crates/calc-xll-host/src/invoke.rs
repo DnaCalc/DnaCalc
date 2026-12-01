@@ -1,6 +1,6 @@
 use crate::{
     callbacks::{self, Frame},
-    native::{GetCurrentThreadId, XllFunction, current_sheet},
+    native::{XllFunction, current_sheet},
 };
 use calc_func::UserFunctionContext;
 use calc_value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
@@ -146,7 +146,7 @@ impl XllFunction {
                 XL_ERR,
             ));
         }
-        if self.state.borrow().thread != unsafe { GetCurrentThreadId() } {
+        if self.state.borrow().thread != crate::sys::current_thread_id() {
             return Err("dc-snz.2: XLL calls require the owning main lane in X1".into());
         }
         if signature.volatile {

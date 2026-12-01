@@ -8324,12 +8324,8 @@ mod async_contract_tests {
             .execute_current(Request::Intent(Intent::SetCalcMode { manual: true }), None)
             .reply
             .unwrap();
-        let counts = Rc::new(RefCell::new(Counts::default()));
-        let mut functions = calc_host::CallableTable::new();
-        functions
-            .register("AsyncEcho", Rc::new(Echo(counts.clone())))
-            .unwrap();
-        server.book_mut().set_user_functions(functions);
+        // Manual entry calculates the entered formula (dc-hpng4): enter it before the function is
+        // registered, so the entry is a #NAME? and the test's calculation is the first to call it.
         server
             .execute_current(
                 Request::Intent(Intent::EnterCell {
@@ -8340,6 +8336,12 @@ mod async_contract_tests {
             )
             .reply
             .unwrap();
+        let counts = Rc::new(RefCell::new(Counts::default()));
+        let mut functions = calc_host::CallableTable::new();
+        functions
+            .register("AsyncEcho", Rc::new(Echo(counts.clone())))
+            .unwrap();
+        server.book_mut().set_user_functions(functions);
         server.set_calculation_budget(calc_host::WorkBudget::evaluations(1));
         (server, b, counts)
     }
@@ -9131,7 +9133,8 @@ mod window_tests {
             let mut server = Server::new();
             let s = server.book.host().sheets()[0].id();
             server.book_mut().dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
-            for (address, text) in [(1, "5"), (2, "=A1*2")] {
+            for (address, text) in [(1, "5"), (2, "=A1*2"), (1, "6")] {
+                // A2 is calculated as 10 at entry (dc-hpng4); the last entry leaves it stale.
                 assert!(
                     server
                         .book_mut()
@@ -9180,11 +9183,11 @@ mod window_tests {
                 },
             )
             .unwrap();
-            // The file's cache of A2 is 10 only if the save calculated before writing.
+            // The file's cache of A2 is 12 (not the held 10) only if the save calculated before writing.
             let cached = matches!(
                 shown.cells()[0].value(),
                 calc_host::ProjectedValue::FileCached(cache)
-                    if format!("{:?}", cache.value()).contains("10.0")
+                    if format!("{:?}", cache.value()).contains("12.0")
             );
             assert_eq!(cached, calculates, "{setting:?}");
         }
@@ -10105,6 +10108,7 @@ mod printing_tests {
         s.execute_current(Request::Intent(Intent::SetCalcMode { manual: true }), None)
             .reply
             .unwrap();
+        // Manual entry calculates the entered cell only (dc-hpng4): re-entering A1 leaves A2 stale.
         s.execute_current(
             Request::Intent(Intent::EnterCell {
                 at: Key(sheet.0, sheet.1, 1, 1),
@@ -10114,11 +10118,29 @@ mod printing_tests {
         )
         .reply
         .unwrap();
+        s.execute_current(
+            Request::Intent(Intent::EnterCell {
+                at: Key(sheet.0, sheet.1, 2, 1),
+                text: "=A1".into(),
+            }),
+            None,
+        )
+        .reply
+        .unwrap();
+        s.execute_current(
+            Request::Intent(Intent::EnterCell {
+                at: Key(sheet.0, sheet.1, 1, 1),
+                text: "=2+3".into(),
+            }),
+            None,
+        )
+        .reply
+        .unwrap();
         assert!(preview(&mut s, sheet).unwrap_err().contains("uncalculated"));
         s.execute_current(Request::Intent(Intent::Recalculate), None)
             .reply
             .unwrap();
-        assert_eq!(preview(&mut s, sheet).unwrap().cells[0].text, "3");
+        assert_eq!(preview(&mut s, sheet).unwrap().cells[0].text, "5");
         let revision = s.book.host().revision().get();
         let change = PageSetupChange {
             print_area: Some("A1:XFD1048576".into()),

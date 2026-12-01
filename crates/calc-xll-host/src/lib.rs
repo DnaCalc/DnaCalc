@@ -4,38 +4,25 @@
 compile_error!("calc-xll-host is native-only");
 #[cfg(all(windows, not(target_arch = "x86_64")))]
 compile_error!("the first XLL host supports Windows x64 only");
+#[cfg(not(any(windows, unix)))]
+compile_error!("calc-xll-host needs Windows or Unix");
 
-#[cfg(windows)]
 mod call;
-#[cfg(not(target_arch = "wasm32"))]
 mod callback_abi;
-#[cfg(windows)]
 mod callbacks;
-#[cfg(windows)]
 mod international;
-#[cfg(windows)]
 mod invoke;
-#[cfg(windows)]
 mod native;
-#[cfg(windows)]
+mod sys;
 mod worker;
-#[cfg(windows)]
 pub use calc_fml::reference::format_workbook_sheet_qualifier;
-#[cfg(windows)]
 pub use calc_func::UserCallableIdentity as RtdProvider;
-#[cfg(windows)]
 pub use calc_func::{RtdConnection, RtdConnector, RtdLease, TopicKey};
-#[cfg(windows)]
 pub use calc_xll_abi::error_number;
-#[cfg(all(not(windows), not(target_arch = "wasm32")))]
-pub use callback_abi::dispatch;
-#[cfg(windows)]
-pub use callbacks::dispatch;
-#[cfg(windows)]
+pub use callbacks::{dispatch, md_callback12};
 pub use native::{AsyncReturn, RegistrationDocs, RegistrationInfo, XllHost};
 /// Owning-STA RTD service; worksheet results require admitted input reads. A topic is Excel's
 /// identity (ProgID, server, strings): the service shares one connection among every caller.
-#[cfg(windows)]
 pub trait RtdService {
     /// Join (or start) the connection of `topic` for `caller`. Returns its lease: the
     /// connection incarnation, never reused.
@@ -83,16 +70,7 @@ pub trait RtdService {
     fn has_live_servers(&self) -> bool;
 }
 
-#[cfg(not(windows))]
-pub struct XllHost;
-#[cfg(not(windows))]
-impl XllHost {
-    pub fn load(&self, _path: &std::path::Path) -> Result<(), String> {
-        Err("dc-snz.2: XLL loading requires Windows x64".into())
-    }
-}
-
-#[cfg(all(test, not(windows), not(target_arch = "wasm32")))]
+#[cfg(test)]
 mod tests {
     use calc_xll_abi::{FAILED, INVALID_COUNT, INVALID_OPER, XlOper12};
 

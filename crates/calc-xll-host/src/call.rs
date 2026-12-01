@@ -18,6 +18,7 @@ use calc_xll_abi::*;
 use libffi::middle::{Arg, Cif, CodePtr, Ret, Type};
 use std::{cell::Cell, rc::Rc};
 
+#[cfg(windows)]
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn WideCharToMultiByte(
@@ -54,6 +55,7 @@ fn refuse<T>(why: impl Into<String>) -> Outcome<T> {
 }
 
 /// The ANSI code page conversion Excel applies: unmappable characters become `?`.
+#[cfg(windows)]
 fn to_ansi(units: &[u16]) -> Vec<u8> {
     if units.is_empty() {
         return Vec::new();
@@ -88,6 +90,7 @@ fn to_ansi(units: &[u16]) -> Vec<u8> {
     }
     out
 }
+#[cfg(windows)]
 fn from_ansi(bytes: &[u8]) -> Vec<u16> {
     if bytes.is_empty() {
         return Vec::new();
@@ -114,6 +117,38 @@ fn from_ansi(bytes: &[u8]) -> Vec<u16> {
         );
     }
     out
+}
+
+/// Windows code page 1252, the ANSI page of an English Excel, for hosts without the Win32 converter.
+/// Bytes 0x81, 0x8D, 0x8F, 0x90 and 0x9D map to the same control code points Windows gives them.
+#[cfg(not(windows))]
+const CP1252_HIGH: [u16; 32] = [
+    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039,
+    0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
+];
+#[cfg(not(windows))]
+fn to_ansi(units: &[u16]) -> Vec<u8> {
+    units
+        .iter()
+        .map(|&unit| match unit {
+            0..=0x7f | 0xa0..=0xff => unit as u8,
+            _ => CP1252_HIGH
+                .iter()
+                .position(|&mapped| mapped == unit)
+                .map_or(b'?', |at| 0x80 + at as u8),
+        })
+        .collect()
+}
+#[cfg(not(windows))]
+fn from_ansi(bytes: &[u8]) -> Vec<u16> {
+    bytes
+        .iter()
+        .map(|&byte| match byte {
+            0x80..=0x9f => CP1252_HIGH[usize::from(byte - 0x80)],
+            _ => u16::from(byte),
+        })
+        .collect()
 }
 
 /// A single value: an array contributes its first element, as it does in Excel.
