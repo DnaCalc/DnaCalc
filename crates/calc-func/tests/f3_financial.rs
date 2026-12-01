@@ -5248,3 +5248,18 @@ fn cumulative_payments_share_the_exponent_overflow_frontier() {
     exact(call("CUMPRINC", vec![n(2.0), n(1.6e308), n(99.5), n(1.0), n(1.0), n(0.0)]), 0.0);
     exact(call("CUMPRINC", vec![n(3.0), n(1.2e308), n(99.5), n(1.0), n(1.0), n(0.0)]), 0.0);
 }
+
+/// Excel 16.0.20625 (Touchstone, fc7, dc-xax77): ACCRINT act/360 with the settlement on or before the first interest
+/// date: the issue stub's own period length is its 30/360 day count, as on the settlement-after-first side. Two
+/// rows differed (ACCRINT(issue, first, settlement, 0.05, 100, 2, 2, TRUE)); the answers below are Excel's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_act360_issue_stub_before_first_interest_dc_xax77() {
+    let acc = |issue: f64, first: f64, settlement: f64| {
+        let mut v = [issue, first, settlement, 0.05, 100.0, 2.0, 2.0].map(n).to_vec();
+        v.push(calc_func::value::CalcValue::logical(true));
+        dated("ACCRINT", v)
+    };
+    exact(acc(47949.0, 48822.0, 48450.0), f64::from_bits(0x401b_71c7_1c71_c71c));
+    exact(acc(47646.0, 47907.0, 47792.0), f64::from_bits(0x4000_38e3_8e38_e38e));
+}
