@@ -155,6 +155,9 @@ pub struct HostState {
     pub(crate) functions: calc_fml::CallableTable,
     /// The host's way to fetch a URL a workbook names; none gives Excel's failed-fetch results.
     pub(crate) fetch_route: Option<std::rc::Rc<dyn calc_func::FetchRoute>>,
+    /// The pictures the opened file cached, by wire URL (see `CachedPictureRoute`).
+    pub(crate) picture_cache:
+        std::rc::Rc<std::collections::BTreeMap<String, calc_doc_model::value::ImageValue>>,
     /// The host's way to read a file IMPORTCSV and IMPORTTEXT name; none gives Excel's unreadable-file result.
     pub(crate) import_route: Option<std::rc::Rc<dyn calc_func::ImportRoute>>,
     /// Execution policy and audit log enforced on formula outside-reach routes (dc-hk7im).
@@ -356,13 +359,24 @@ impl HostState {
     }
     /// Replaces user-function registrations while preserving the host’s installed service routes.
     pub fn set_user_functions(&mut self, mut functions: calc_fml::CallableTable) {
-        if let Some(route) = &self.fetch_route {
-            let mediated: std::rc::Rc<dyn calc_func::FetchRoute> =
-                std::rc::Rc::new(crate::formula_policy::MediatedFetchRoute::new(
-                    route.clone(),
-                    self.formula_policy.clone(),
-                ));
-            functions.register_fetch_route(&mediated);
+        if self.fetch_route.is_some() || !self.picture_cache.is_empty() {
+            let mediated: Option<std::rc::Rc<dyn calc_func::FetchRoute>> =
+                self.fetch_route.as_ref().map(|route| {
+                    std::rc::Rc::new(crate::formula_policy::MediatedFetchRoute::new(
+                        route.clone(),
+                        self.formula_policy.clone(),
+                    )) as std::rc::Rc<dyn calc_func::FetchRoute>
+                });
+            let route: std::rc::Rc<dyn calc_func::FetchRoute> =
+                if self.picture_cache.is_empty() {
+                    mediated.expect("a route is bound")
+                } else {
+                    std::rc::Rc::new(crate::formula_policy::CachedPictureRoute::new(
+                        mediated,
+                        self.picture_cache.clone(),
+                    ))
+                };
+            functions.register_fetch_route(&route);
         }
         if let Some(route) = &self.import_route {
             let mediated: std::rc::Rc<dyn calc_func::ImportRoute> =
@@ -462,11 +476,26 @@ impl HostState {
                     .then(|| (at, cache.clone()))
                 }))
         });
+        let caches: Vec<_> = caches.collect();
+        let pictures: std::collections::BTreeMap<_, _> = caches
+            .iter()
+            .filter_map(|(_, cache)| {
+                let picture = cache.value().to_value().image_value()?.clone();
+                (!picture.bytes.is_empty())
+                    .then(|| (calc_func::wire_url(&picture.source), picture))
+            })
+            .collect();
         let mut engine =
             EngineState::with_file_caches(&model, caches).map_err(OpenFailure::Caches)?;
         // Excel names the first circular cell of the saved calculation chain (dc-y2o.1).
         engine.set_calc_chain(loaded.calc_chain());
-        Ok(Self::from_parts(loaded, model, sheet_ids, engine, options))
+        let mut host = Self::from_parts(loaded, model, sheet_ids, engine, options);
+        host.picture_cache = std::rc::Rc::new(pictures);
+        if !host.picture_cache.is_empty() {
+            let functions = host.functions.clone();
+            host.set_user_functions(functions);
+        }
+        Ok(host)
     }
 
     pub(crate) fn from_parts(
@@ -501,6 +530,7 @@ impl HostState {
             cube_cache: Default::default(),
             functions: calc_fml::CallableTable::new(),
             fetch_route: None,
+            picture_cache: Default::default(),
             import_route: None,
             formula_policy: std::rc::Rc::new(std::cell::RefCell::new(
                 crate::formula_policy::FormulaPolicyState::default(),

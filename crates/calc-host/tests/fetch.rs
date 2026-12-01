@@ -658,3 +658,40 @@ fn dc_fetch_f0tp__excel_image_cache_survives_offline_save() {
     let reopened = open(saved);
     assert_eq!(read(&reopened), before);
 }
+
+/// Excel keeps an opened file's IMAGE pictures: a non-volatile formula is not recalculated on opening, so
+/// offline (no fetch route) in automatic mode the cached pictures stay, and survive a save.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_fetch_f0tp__excel_image_cache_survives_automatic_offline_open() {
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(include_bytes!("fixtures/fetch/excel-image.xlsx").to_vec()));
+    let mut host = HostState::open(source, &OpenPolicy::default(), HostOptions::default()).expect("the package opens");
+    for _ in 0..1000 {
+        match step(&mut host, WorkBudget::UNLIMITED, &mut Unobserved) {
+            HostProgress::Failed(why) => panic!("{why}"),
+            HostProgress::Calculating { .. } | HostProgress::Waiting { .. } | HostProgress::Published(_) => {}
+            _ => break,
+        }
+    }
+    let sheet = host.sheets()[0].id();
+    let cells: Vec<_> = (1..=2).map(|row| CellKey::new(sheet, row, 1).unwrap()).collect();
+    let formats = |book: &HostState| {
+        let page = project(book, &ProjectionRequest { cells: cells.clone() }).unwrap();
+        page.cells()
+            .iter()
+            .map(|cell| {
+                let value = match cell.value() {
+                    ProjectedValue::FileCached(file) => file.value().to_value(),
+                    ProjectedValue::Calculated { value, .. } => value.clone(),
+                    other => panic!("no picture: {other:?}"),
+                };
+                value.image_value().expect("the cached picture stays").format
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(formats(&host), [ImageFormat::Gif, ImageFormat::Png]);
+    let mut saved = Vec::new();
+    calc_host::save(&host, &calc_host::SavePolicy::default(), &mut saved).unwrap();
+    let reopened = open(saved);
+    assert_eq!(formats(&reopened), [ImageFormat::Gif, ImageFormat::Png]);
+}
