@@ -529,3 +529,27 @@ fn window_table_is_shared_by_every_automation_of_the_runtime() {
     assert_eq!(count(&a1), before);
     assert_eq!(runtime.window_record_count(), 0, "a closed window leaves no record behind");
 }
+
+/// dc-tz46c (ScreenUpdating): the runtime's `Application.ScreenUpdating` is the one value; a session
+/// that sets it (RestoreMacroCheckpoint, a skin) changes what the object model reads, and the other way.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn screen_updating_has_one_owner_the_runtime() {
+    let runtime = HostRuntime::new();
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let host = Rc::new(Host { session: RefCell::new(session) });
+    let model = Rc::new(WorkbookAutomation::with_runtime(host.clone(), &runtime));
+    model.context_changed(&host.session.borrow());
+    let read = || matches!(get(&model, "ScreenUpdating"), AutoValue::Bool(true));
+    assert!(read());
+    host.session.borrow().set_screen_updating(false);
+    assert!(!read(), "a session-side change is what the object model reads");
+    let app = model.application();
+    model.invoke(&app, &window_call(&app, "ScreenUpdating", InvokeKind::Put, vec![AutoValue::Bool(true)])).unwrap();
+    assert!(host.session.borrow().screen_updating(), "an object-model change is what the session reads");
+}
