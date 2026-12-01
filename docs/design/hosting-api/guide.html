@@ -1,0 +1,292 @@
+<title>DNA Calc Hosting API</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Recursive:wght,MONO@400..800,0..1&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<style>
+/* Layout: one reading column; petrol chrome hero; a layer diagram; amber marks what is new (same system as the portability page) */
+:root{
+  --bg:#EDF1F2; --paper:#FFFFFF; --paper-2:#F4F7F8; --ink:#1B2A30; --ink-2:#3F545D; --ink-3:#5B717B;
+  --line:#CFDADD; --line-soft:#E2E9EB;
+  --chrome:#193F49; --chrome-2:#12303A; --chrome-ink:#EDF1F2; --chrome-ink-2:#B4CBD1;
+  --teal:#318995; --teal-ink:#1B5F6B; --teal-soft:#DCEEF0; --cyan:#3DB6CF;
+  --amber:#FFB301; --amber-ink:#8A5A00; --amber-soft:#FFF1CC; --on-amber:#12303A;
+  --green:#3F8B76; --green-ink:#2E6E5B; --green-soft:#DDEFE8;
+  --signal:#FF8001; --signal-ink:#A35400; --signal-soft:#FFE8D1;
+  --red:#D02A23; --red-ink:#B3221C; --red-soft:#FBE3E1;
+  --code-bg:#12303A; --code-ink:#E4ECEE; --code-dim:#9DB6BD; --code-key:#6FD0E3; --code-str:#9ED8C2;
+  --sans:"Recursive","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --mono:"Recursive","Cascadia Code",Consolas,ui-monospace,monospace;
+  --serif:"Source Serif 4",Charter,Georgia,serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0C1C22; --paper:#1A262B; --paper-2:#22343C; --ink:#E4ECEE; --ink-2:#A4B8C2; --ink-3:#93AAB3;
+  --line:#344A52; --line-soft:#283A41; --chrome:#12303A; --chrome-2:#0A171C; --chrome-ink:#EDF1F2; --chrome-ink-2:#A9C2C9;
+  --teal:#318995; --teal-ink:#4FC0D8; --teal-soft:#17373E; --cyan:#3DB6CF;
+  --amber:#FFB301; --amber-ink:#FFD04D; --amber-soft:#3A3014; --on-amber:#12303A;
+  --green:#3F8B76; --green-ink:#74C7AB; --green-soft:#17332C;
+  --signal:#FF8001; --signal-ink:#F0A35C; --signal-soft:#3A2814;
+  --red:#D02A23; --red-ink:#E4625C; --red-soft:#3B1D1B;
+  --code-bg:#0A171C; --code-ink:#E4ECEE; --code-dim:#8FA9B1; --code-key:#6FD0E3; --code-str:#9ED8C2; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#0C1C22; --paper:#1A262B; --paper-2:#22343C; --ink:#E4ECEE; --ink-2:#A4B8C2; --ink-3:#93AAB3;
+  --line:#344A52; --line-soft:#283A41; --chrome:#12303A; --chrome-2:#0A171C; --chrome-ink:#EDF1F2; --chrome-ink-2:#A9C2C9;
+  --teal:#318995; --teal-ink:#4FC0D8; --teal-soft:#17373E; --cyan:#3DB6CF;
+  --amber:#FFB301; --amber-ink:#FFD04D; --amber-soft:#3A3014; --on-amber:#12303A;
+  --green:#3F8B76; --green-ink:#74C7AB; --green-soft:#17332C;
+  --signal:#FF8001; --signal-ink:#F0A35C; --signal-soft:#3A2814;
+  --red:#D02A23; --red-ink:#E4625C; --red-soft:#3B1D1B;
+  --code-bg:#0A171C; --code-ink:#E4ECEE; --code-dim:#8FA9B1; --code-key:#6FD0E3; --code-str:#9ED8C2; color-scheme:dark }
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.55}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1080px;margin:0 auto;padding-block:0 40px}
+a{color:var(--teal-ink)}
+code,.mono{font-family:var(--mono);font-variation-settings:"MONO" 1;font-size:.9em}
+code{background:var(--paper-2);border:1px solid var(--line-soft);border-radius:5px;padding:.05em .3em;overflow-wrap:anywhere}
+h1,h2,h3{text-wrap:balance;margin:0;line-height:1.15}
+.hero{background:var(--chrome);color:var(--chrome-ink);border-radius:0 0 14px 14px;padding:26px 22px 22px;margin-bottom:22px}
+.eyebrow{font-family:var(--mono);font-variation-settings:"MONO" 1;font-size:12.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--cyan)}
+.hero h1{font-size:clamp(30px,5.4vw,52px);font-weight:800;letter-spacing:-.02em;margin:.25em 0 .25em}
+.hero h1 em{font-style:normal;color:var(--amber)}
+.hero p{color:var(--chrome-ink-2);max-width:48em;font-size:17px;margin:.4em 0}
+.hero p b{color:var(--chrome-ink)}
+.facts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+.facts li{border:1px solid rgba(237,241,242,.22);border-radius:9px;padding:6px 10px;font-size:13.5px;color:var(--chrome-ink-2)}
+.facts b{color:var(--chrome-ink)}
+section{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:22px clamp(14px,3vw,30px) 24px;margin:0 0 18px}
+section h2{font-size:clamp(22px,3.2vw,30px);margin:0 0 8px}
+.tag{display:inline-block;font-family:var(--mono);font-variation-settings:"MONO" 1;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;border-radius:5px;padding:1px 7px;margin-bottom:8px}
+.tag.f{background:var(--teal-soft);color:var(--teal-ink)}.tag.o{background:var(--amber-soft);color:var(--amber-ink)}.tag.m{background:var(--green-soft);color:var(--green-ink)}
+.lead{font-size:18px;color:var(--ink-2);max-width:46em;margin:.2em 0 .6em}
+.prose{font-family:var(--serif);font-size:17px;max-width:44em}
+.tw{overflow-x:auto;margin:12px 0;border:1px solid var(--line);border-radius:9px}
+table{border-collapse:collapse;width:100%;font-size:14.5px;background:var(--paper)}
+th,td{text-align:left;vertical-align:top;padding:7px 11px;border-bottom:1px solid var(--line-soft)}
+th{background:var(--paper-2);font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.fig{margin:14px 0;border:1px solid var(--line);border-radius:9px;background:var(--paper-2);overflow-x:auto}
+.fig svg{display:block;width:100%;height:auto;min-width:640px}
+.fig figcaption{font-size:13.5px;color:var(--ink-3);padding:8px 12px;border-top:1px solid var(--line);background:var(--paper)}
+figure{margin:0}
+svg text{font-family:var(--sans);font-size:12.5px}
+.fig svg .b{stroke-width:1.5}
+.fig svg .ex{fill:var(--teal-soft);stroke:var(--teal)}
+.fig svg .nw{fill:var(--amber-soft);stroke:var(--amber)}
+.fig svg .ui{fill:var(--paper);stroke:var(--line)}
+.fig svg .sm{fill:var(--green-soft);stroke:var(--green)}
+.fig svg .en{fill:var(--paper);stroke:var(--ink-3)}
+.fig svg .t{fill:var(--ink);font-weight:700;font-size:14px}
+.fig svg .s{fill:var(--ink-2);font-size:12.5px}
+.fig svg .ln line{stroke:var(--ink-3);stroke-width:1.6}
+.fig svg .ln line.dash{stroke-dasharray:5 4}
+.fig svg .arr{fill:var(--ink-3)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:12px 0}
+.card{background:var(--paper-2);border:1px solid var(--line);border-radius:9px;padding:12px 14px;min-width:0}
+.card h4{margin:0 0 4px;font-size:15.5px}.card p{margin:.3em 0 0;font-size:14.5px;color:var(--ink-2)}
+.card.t{border-top:4px solid var(--teal)}.card.a{border-top:4px solid var(--amber)}.card.g{border-top:4px solid var(--green)}
+pre{background:var(--code-bg);color:var(--code-ink);border-radius:9px;padding:12px 14px;overflow-x:auto;font-family:var(--mono);font-variation-settings:"MONO" 1;font-size:13px;line-height:1.5}
+pre .c{color:var(--code-dim)}pre .k{color:var(--code-key)}pre .s{color:var(--code-str)}
+.note{border-left:4px solid var(--amber);background:var(--amber-soft);border-radius:0 9px 9px 0;padding:10px 14px;margin:12px 0;font-size:15px}
+.note.t{border-left-color:var(--teal);background:var(--teal-soft)}
+ol.dec{padding-left:1.3em}ol.dec li{margin:.5em 0}
+ol.dec li b{color:var(--ink)}
+.rec{font-size:12.5px;font-family:var(--mono);font-variation-settings:"MONO" 1;color:var(--green-ink);white-space:nowrap}
+footer{color:var(--ink-3);font-size:13.5px;padding:4px}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto}}
+</style>
+<div class="wrap">
+<header class="hero">
+  <div class="eyebrow">DNA Calc · architecture · 2026-12-01</div>
+  <h1>Hosting API: <em>our</em> way in, beside Excel's</h1>
+  <p>DNA Calc gets two binding interfaces. <b>The Excel object model</b> is defined by Excel and serves code written for Excel. <b>The hosting API</b> is defined by us and serves embedders: bulk typed data, calculation driving, and a host you configure in code, including a Windows persona on Linux.</p>
+  <ul class="facts">
+    <li>Status <b>design, nothing built</b></li>
+    <li>Epic <b>dc-oiypi</b></li>
+    <li>Milestones <b>M1–M6</b>, each with an acceptance test</li>
+    <li>Plan <b>Neon xhigh</b> (lane hapi1) + coordinator review</li>
+    <li>Doc <b>docs/architecture/HOSTING_API.md</b></li>
+  </ul>
+</header>
+
+<section>
+  <span class="tag f">The idea</span>
+  <h2>Two interfaces, one engine</h2>
+  <p class="lead">Both reach the same session. A caller can configure and load through the hosting API, run VBA or COM code through the object model, and read results back in bulk, all against the same workbooks.</p>
+  <div class="tw"><table>
+    <tr><th></th><th>The Excel object model</th><th>The hosting API</th></tr>
+    <tr><td><b>Defined by</b></td><td>Excel</td><td>us</td></tr>
+    <tr><td><b>Shape</b></td><td><code>Application</code>, <code>Workbook</code>, <code>Range</code>, member by member</td><td>sessions, bulk typed buffers, calculation stepping, host configuration, diagnostics</td></tr>
+    <tr><td><b>Reached through</b></td><td>COM on Windows; in-process binary COM off Windows as an opt-in (dc-17spk.14); the C API <code>xlc*</code> face; Office.js; VBA</td><td>a Rust crate, one C library, Python and .NET packages</td></tr>
+    <tr><td><b>For</b></td><td>VBA, .NET and Python Office automation, C++, COM add-ins</td><td>embedding the engine: throughput testing, calculation driving, servers and pipelines, test hosts</td></tr>
+    <tr><td><b>Changes when</b></td><td>we measure more of Excel</td><td>we need it, under versioned stability tiers</td></tr>
+  </table></div>
+  <div class="cols">
+    <div class="card t"><h4>The hosted engine</h4><p>An optimised engine with Excel's full calculation, full VBA through CalcVBA, and add-ins as each platform supports them, driven without a user interface.</p></div>
+    <div class="card a"><h4>Windows features on Linux</h4><p>The host configuration sets the OS persona, drive mounts, class table, clock, locale and random stream, so Windows-centric workbooks can be tested on Linux.</p></div>
+    <div class="card g"><h4>A cleaner core</h4><p>Building it forces two clean-ups the code needs anyway: a core without UI state, and an explicit runtime instead of thread-locals.</p></div>
+  </div>
+  <p class="prose">This is the whole system, not a function library. The worksheet-function bindings in <code>docs/design/calcfunc-bindings.md</code> (functions over caller values) stay a separate, smaller package and share the value wire.</p>
+</section>
+
+<section>
+  <span class="tag f">Layers</span>
+  <h2>Where it sits</h2>
+  <p class="lead">The hosting API is a fourth face beside COM, the C API and Office.js. It translates; the session core underneath commits every change through one transaction point.</p>
+  <figure class="fig">
+  <svg viewBox="0 0 900 486" role="img" aria-label="Layer diagram: clients, faces, the hosting crate, the runtime seam, the UI-free core and the engine">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arr"/></marker></defs>
+    <g class="ln">
+      <line x1="160" y1="70" x2="160" y2="94" marker-end="url(#ah)"/>
+      <line x1="480" y1="70" x2="480" y2="94" marker-end="url(#ah)"/>
+      <line x1="770" y1="70" x2="770" y2="94" marker-end="url(#ah)"/>
+      <line x1="160" y1="150" x2="160" y2="174" marker-end="url(#ah)"/>
+      <line x1="480" y1="150" x2="480" y2="174" marker-end="url(#ah)"/>
+      <line x1="160" y1="230" x2="160" y2="254" marker-end="url(#ah)"/>
+      <line x1="480" y1="230" x2="480" y2="254" marker-end="url(#ah)"/>
+      <line x1="450" y1="310" x2="450" y2="334" marker-end="url(#ah)"/>
+      <line x1="450" y1="390" x2="450" y2="414" marker-end="url(#ah)"/>
+      <line class="dash" x1="770" y1="150" x2="770" y2="334" marker-end="url(#ah)"/>
+    </g>
+    <rect class="b ex" x="20" y="16" width="280" height="54" rx="8"/><text x="34" y="38" class="t">Code written for Excel</text><text x="34" y="58" class="s">VBA · .NET / Python COM · C++ · XLLs · Office.js</text>
+    <rect class="b nw" x="320" y="16" width="320" height="54" rx="8"/><text x="334" y="38" class="t">Embedders</text><text x="334" y="58" class="s">Rust · C / C++ · Python · .NET · CalcVBA standalone</text>
+    <rect class="b ui" x="660" y="16" width="220" height="54" rx="8"/><text x="674" y="38" class="t">DNA Calc UI</text><text x="674" y="58" class="s">desktop and web skins</text>
+    <rect class="b ex" x="20" y="96" width="280" height="54" rx="8"/><text x="34" y="118" class="t">Object-model faces</text><text x="34" y="138" class="s">COM · C API xlc · Office.js</text>
+    <rect class="b nw" x="320" y="96" width="320" height="54" rx="8"/><text x="334" y="118" class="t">Bindings (M4–M5)</text><text x="334" y="138" class="s">C library dnacalc.h · Python · .NET</text>
+    <rect class="b ui" x="660" y="96" width="220" height="54" rx="8"/><text x="674" y="118" class="t">Skin layer</text><text x="674" y="138" class="s">SkinIntent · HostDelta: UI only</text>
+    <rect class="b ex" x="20" y="176" width="280" height="54" rx="8"/><text x="34" y="198" class="t">calc-object-model</text><text x="34" y="218" class="s">descriptor · ObjectModel::invoke</text>
+    <rect class="b nw" x="320" y="176" width="320" height="54" rx="8"/><text x="334" y="198" class="t">calc-hosting (M2)</text><text x="334" y="218" class="s">the hosting face: translates only</text>
+    <rect class="b sm" x="20" y="256" width="860" height="54" rx="8"/><text x="34" y="278" class="t">Seam 2 · HostRuntime + HostConfig (M1–M2)</text><text x="34" y="298" class="s">one book registry · policy · mounts · class table · add-ins · clock, locale, seed · hands out the object-model root</text>
+    <rect class="b sm" x="20" y="336" width="860" height="54" rx="8"/><text x="34" y="358" class="t">Seam 1 · calc-host without UI state (M1)</text><text x="34" y="378" class="s">HostSession · SessionCommand · CommandIngress · CalculationDomain · WorkbookAutomation · bulk I/O</text>
+    <rect class="b en" x="20" y="416" width="860" height="54" rx="8"/><text x="34" y="438" class="t">Engine</text><text x="34" y="458" class="s">calc-engine · calc-doc-model · calc-fml · calc-func · calc-doc · CalcVBA</text>
+  </svg>
+  <figcaption>Amber: new. Teal: Excel-defined and existing. Green: the two seams to formalise first. Grey: the UI, which keeps the skin layer and talks to the UI-free core directly.</figcaption>
+  </figure>
+  <div class="note"><b>The skin layer is not the seam.</b> <code>SkinIntent</code>, <code>HostDelta</code> and the skin receipts carry selection, the active cell, undo grouping, layout edits, macro checkpoints and render deltas. They stay the UI's interface and are never frozen as an API.</div>
+</section>
+
+<section>
+  <span class="tag o">Found in the code</span>
+  <h2>Two seams come first</h2>
+  <p class="lead">Both are worth doing on their own: they fix a leak, merge two registries, let the portability work set a Windows persona on Linux, and give the test harness one route.</p>
+  <div class="cols">
+    <div class="card g"><h4>Seam 1: a core without UI state</h4><p><code>calc-host</code> depends on <code>calc-skin</code> (<code>Cargo.toml:29</code>). <code>WorkbookAutomation</code> commits through <code>SkinIntent</code> (<code>mutation.rs:185, 384, 491, 508</code>). Calculation stepping is crate-private on the session (<code>session.rs:2620</code>) and the seed can only be set on the engine (<code>calc-engine/src/state.rs:1290</code>), so the harness reaches around the session. Fix: a UI-free <code>SessionCommand</code>; skin adapters move to <code>calc-skin-host</code>.</p></div>
+    <div class="card g"><h4>Seam 2: an explicit runtime</h4><p>Open books, files and policy live in thread-locals (<code>books.rs:104, 131</code>, <code>automation.rs:154</code>, <code>calc-vba/src/files.rs:16</code>, <code>policy.rs:27</code>). <code>Books::drop</code> leaks every workbook (<code>mem::forget</code>, <code>books.rs:100</code>). There are two registries of open books. <code>AddinHost::new</code> needs a desktop shell, and <code>FileSession::new</code> takes the OS persona from the build target. Fix: <code>HostRuntime</code> with a <code>HostConfig</code> builder.</p></div>
+  </div>
+</section>
+
+<section>
+  <span class="tag m">Rules</span>
+  <h2>What keeps it honest</h2>
+  <div class="cols">
+    <div class="card t"><h4>Translate only</h4><p>No workbook, evaluator, graph, registry or event switch of its own. Changes commit through the same <code>HostSession</code> point as COM, the C API and Office.js.</p></div>
+    <div class="card t"><h4>No more than Excel</h4><p>Bulk raw writes follow the C API's <code>xlSet</code>, which Excel has. Provenance tags, timings and audits are observation, not workbook behaviour.</p></div>
+    <div class="card t"><h4>Configuration is environment</h4><p>Host knobs set what Excel reads from its machine: OS persona, paths, clock, locale, random stream, classes, add-ins, Guarded level.</p></div>
+    <div class="card t"><h4>Guarded by default</h4><p>A hosted session starts Guarded. Unguarded is an explicit, audited opt-in in the host configuration.</p></div>
+  </div>
+</section>
+
+<section>
+  <span class="tag f">Scope</span>
+  <h2>What exists, what is missing</h2>
+  <div class="tw"><table>
+    <tr><th>Area</th><th>Exists today</th><th>Missing</th></tr>
+    <tr><td><b>Sessions, threading</b></td><td><code>HostSession</code>, parallel evaluation threads, CalcVBA's owner-thread rule</td><td>a runtime with clean drop; a <code>WrongThread</code> guard; an opt-in owner thread with CalcVBA's 256 MiB stack</td></tr>
+    <tr><td><b>Open, save</b></td><td>open with a repair report; save with cache policy; every format calc-doc reads</td><td>origin and macro-grant policy outside the apps; in-memory create and reset</td></tr>
+    <tr><td><b>Bulk I/O</b></td><td><code>CellEdit</code>, <code>project_values</code>, value provenance</td><td>packed rectangular and sparse writes and reads: value tags, provenance tags, IEEE bits, a UTF-16 pool</td></tr>
+    <tr><td><b>Calculation</b></td><td>modes, scopes, budgets, admission and completion receipts</td><td>public stepping and seed on the session; per-phase timings; one deterministic preset</td></tr>
+    <tr><td><b>Events</b></td><td>workbook event observers; cancellable <code>BeforeSave</code> and <code>BeforeClose</code></td><td>a non-UI change feed (pull queue)</td></tr>
+    <tr><td><b>User functions</b></td><td>one <code>CallableTable</code>, async steps</td><td>layered providers; C, Python and .NET callback adapters</td></tr>
+    <tr><td><b>Add-ins</b></td><td>XLL, COM, VBA <code>.xlam</code>, JS custom functions, Office.js, Guarded levels</td><td>a shell-free add-in host; Guarded on VBA add-ins; uniform <code>NotAvailableHere</code></td></tr>
+    <tr><td><b>Host configuration</b></td><td>host options, clock, file locations, host profiles, CalcVBA's Windows persona, mounts and codepage, type-library table</td><td>one <code>HostConfig</code> builder; a class-table API; locale and random injection</td></tr>
+    <tr><td><b>Diagnostics</b></td><td>open reports, calc events, formula, object-model and CalcVBA audits, portability scan, precedents</td><td>one audit collector; phase timings; one refusal and coverage summary</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <span class="tag o">One session, two faces</span>
+  <h2>What a caller would write</h2>
+  <p class="lead">A sketch of the intended Python surface. Names are not final.</p>
+<pre><span class="k">import</span> dnacalc                                   <span class="c"># name is an open question</span>
+
+cfg = dnacalc.HostConfig.windows_persona(
+    mounts={<span class="s">"C:"</span>: <span class="s">"/srv/books"</span>}, clock=<span class="s">"2026-12-01T09:00"</span>, seed=<span class="k">7</span>, guarded=<span class="k">True</span>)
+<span class="k">with</span> dnacalc.Runtime(cfg) <span class="k">as</span> rt:
+    wb  = rt.open(<span class="s">r"C:\models\budget.xlsm"</span>)
+    wb.write(<span class="s">"Inputs!A1:D25000"</span>, block)            <span class="c"># bulk, xlSet semantics</span>
+    app = wb.object_model()                      <span class="c"># Excel's Application, same workbooks</span>
+    app.Run(<span class="s">"Budget.Refresh"</span>)                    <span class="c"># VBA through the object model</span>
+    rt.calculate(mode=<span class="s">"full"</span>, budget_ms=<span class="k">2000</span>)
+    values, provenance = wb.read(<span class="s">"Report!B2:M500"</span>) <span class="c"># typed buffers, provenance tags</span>
+    rt.audit()                                   <span class="c"># Guarded denials, refusals, timings</span></pre>
+  <p class="prose">From C, the same session hands out the COM <code>Application</code> through <code>dnacalc_acquire_application</code>: on Windows today, off Windows once in-process COM lands (dc-17spk.14). The evaluator, the authored model, the commit point, the user-function registry, member semantics, policy and the book registry each exist once.</p>
+</section>
+
+<section>
+  <span class="tag o">Open: names</span>
+  <h2>Packaging</h2>
+  <div class="tw"><table>
+    <tr><th>Piece</th><th>Proposed name</th><th>Notes</th></tr>
+    <tr><td>Family</td><td><code>dnacalc-bindings</code></td><td>the full system; <code>calcfunc-bindings</code> stays function-only</td></tr>
+    <tr><td>Rust, portable</td><td><code>calc-hosting</code></td><td>wasm32-clean</td></tr>
+    <tr><td>Rust, native</td><td><code>calc-hosting-native</code></td><td>add-ins and the COM handoff</td></tr>
+    <tr><td>C library</td><td><code>dnacalc.h</code>, <code>dnacalc.dll</code>, <code>libdnacalc.so</code></td><td>plus a generated <code>dnacalc.bas</code> of <code>Declare PtrSafe</code> lines</td></tr>
+    <tr><td>Python</td><td><code>dnacalc</code></td><td>PyO3 stable ABI, NumPy buffers, GIL released while calculating</td></tr>
+    <tr><td>.NET</td><td><code>DnaCalc.Hosting</code></td><td>P/Invoke, <code>SafeHandle</code>, <code>Span&lt;T&gt;</code>, COM handoff as an RCW</td></tr>
+    <tr><td>JavaScript</td><td><code>@dnacalc/hosting</code></td><td>later, over wasm32</td></tr>
+  </table></div>
+  <p class="prose">hapi1 proposed <code>dnacalc-host</code> throughout. "Host" already names <code>calc-host</code>, host profiles and CalcVBA's host API, so this page proposes "hosting", or plain <code>dnacalc</code> where users type it. The ABI follows the function bindings: fixed-width value tags paired with provenance tags, row-major buffers, opaque handles with free functions, panics caught at every entry, and status codes kept apart from Excel errors.</p>
+</section>
+
+<section>
+  <span class="tag m">Payoff</span>
+  <h2>Drivers that move onto it</h2>
+  <div class="tw"><table>
+    <tr><th>Driver</th><th>Today</th><th>Buys</th></tr>
+    <tr><td><code>apps/dnacalc</code> CLI</td><td>hand-built session, events, files, TOML mounts</td><td>full host configuration; first consumer</td></tr>
+    <tr><td>xtask harness</td><td>six open paths; reaches around the session</td><td>one route; same counts before and after</td></tr>
+    <tr><td>Touchstone</td><td>Excel workers only</td><td>DNA Calc in process beside Excel, same batches</td></tr>
+    <tr><td>desktop <code>--engine</code>, worker</td><td>private multi-book, VBA, clock and UDF wiring</td><td>one bootstrap; Office.js against the handed-out object model</td></tr>
+    <tr><td>CalcVBA standalone</td><td>none</td><td>proves the C library through <code>Declare</code>, and the COM handoff</td></tr>
+    <tr><td>benchmarks</td><td>per-tool timing</td><td>one measured path behind "a very optimised engine"</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <span class="tag f">Plan</span>
+  <h2>Milestones</h2>
+  <p class="lead">In dependency order; each blocks the next. No dates.</p>
+  <div class="tw"><table>
+    <tr><th>Milestone</th><th>Delivers</th><th>Accepted when</th></tr>
+    <tr><td><b>M1</b> <span class="rec">dc-nm4hb</span></td><td>UI-free core: <code>SessionCommand</code>; <code>calc-host</code> without <code>calc-skin</code>; public stepping and seed; thread-locals replaced; one book registry; no leak</td><td>the architecture check forbids <code>calc-skin</code> in <code>calc-host</code>; two runtimes on one thread with no cross-talk; all tests green</td></tr>
+    <tr><td><b>M2</b> <span class="rec">dc-6t02m</span></td><td><code>calc-hosting</code> and <code>HostConfig</code>; shell-free add-ins; class table; file persona from configuration</td><td>on Linux a Windows-dialect <code>.xlsm</code> with mounts, a pinned clock, locale and seed, a Rust UDF and a Guarded denial runs twice bit-identically; wasm32 builds</td></tr>
+    <tr><td><b>M3</b> <span class="rec">dc-j9ogm</span></td><td>packed bulk I/O with provenance; CLI and harness moved over; throughput benchmark</td><td>corpus and scenario counts unchanged; a 100k-cell round trip keeps <code>-0.0</code>, subnormals and lone surrogates; benchmark against per-cell COM recorded</td></tr>
+    <tr><td><b>M4</b> <span class="rec">dc-gxib3</span></td><td>C library, COM handoff, CalcVBA standalone test</td><td>one C test does open, bulk write, recalc, read, C UDF, COM edit and audit on one session; a CalcVBA program does the same through <code>Declare</code> on Linux and Windows</td></tr>
+    <tr><td><b>M5</b> <span class="rec">dc-075t5</span></td><td>Python and .NET packages; Touchstone in-process adapter</td><td>one Touchstone batch runs against Excel and DNA Calc side by side</td></tr>
+    <tr><td><b>M6</b> <span class="rec">dc-xmofo</span></td><td>desktop and worker on <code>calc-hosting</code>; wasm later</td><td>their suites pass with no duplicated bootstrap</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <span class="tag o">Review</span>
+  <h2>Coordinator review of the plan</h2>
+  <ol class="dec">
+    <li><b>The code claims hold.</b> Spot-checked at <code>adf5db335</code>: the skin dependency, the five thread-locals, the leak, crate-private stepping, the engine-only seed, automation through <code>SkinIntent</code>, the shell-bound add-in host, the hard-coded file persona.</li>
+    <li><b>Names:</b> "hosting" or <code>dnacalc</code> rather than <code>dnacalc-host</code>, because "host" is already taken three times.</li>
+    <li><b>"No more than Excel" made concrete:</b> raw writes anchored on <code>xlSet</code>; provenance, timings and audits are observation only.</li>
+    <li><b>Guarded by default</b> for hosted sessions, which the plan left implicit.</li>
+    <li><b>Performance is measured:</b> M3 adds a throughput benchmark, and benchmarks move onto this path.</li>
+    <li><b>Timing against live work:</b> M1 rewrites <code>calc-host</code> and <code>calc-vba</code> internals that engine lanes are editing now (dc-hpng4 and neighbours). M1 starts after the current engine round lands, in small commits with the full check after each, and with no other lane in <code>calc-host</code>.</li>
+  </ol>
+  <div class="note t"><b>Risks the plan names:</b> callback re-entrancy and Python or .NET deadlocks (pull queues, strict owner-thread admission); regressions while removing thread-locals (thread the runtime through first, delete second); value-wire drift from the function bindings (one shared crate); Linux XLL expectations (typed <code>NotAvailableHere</code> until recompiled XLLs).</div>
+</section>
+
+<section>
+  <span class="tag m">Your call</span>
+  <h2>Questions for the owner</h2>
+  <ol class="dec">
+    <li><b>Names.</b> <code>dnacalc</code> for the C library and Python, <code>DnaCalc.Hosting</code> for .NET, <code>calc-hosting</code> for Rust; or another family name.</li>
+    <li><b>Threading of the C library.</b> Recommended: caller-thread affinity by default, plus an opt-in owner thread with CalcVBA's large stack.</li>
+    <li><b>Python.</b> Recommended: PyO3 directly over <code>calc-hosting</code>, as the function bindings do, sharing the C buffer layout.</li>
+    <li><b>A shared value wire</b> with the function bindings from M4. Recommended: yes.</li>
+  </ol>
+</section>
+<footer>Sources: <code>docs/architecture/HOSTING_API.md</code>; plan by lane hapi1 (Gemini Neon xhigh, read-only, DnaCalc <code>88492dd96</code>); API_FACES, PORTABLE_EXECUTION, CODE_EXECUTION_POLICY, calcfunc-bindings.</footer>
+</div>
