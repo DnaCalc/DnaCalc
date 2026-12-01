@@ -13,6 +13,14 @@ pub enum TableChange {
         /// Name of the new table.
         name: String,
     },
+    /// Create a table over `area` whose first row is a header row the caller inserts in the same
+    /// transaction: its headers are Excel's blank-header names (Column1, Column2, ...).
+    CreateInsertedHeaders {
+        /// Worksheet range for the new table, header row included.
+        area: GridArea,
+        /// Name of the new table.
+        name: String,
+    },
     /// Change the extent of an existing table.
     Resize {
         /// Package part name identifying the existing table.
@@ -656,7 +664,12 @@ pub(crate) fn prepare(
     validate(host, &tables)?;
     let mut edits = Vec::new();
     match change {
-        TableChange::Create { area, name } => {
+        change @ (TableChange::Create { .. } | TableChange::CreateInsertedHeaders { .. }) => {
+            let (area, name, inserted) = match change {
+                TableChange::Create { area, name } => (area, name, false),
+                TableChange::CreateInsertedHeaders { area, name } => (area, name, true),
+                _ => unreachable!(),
+            };
             bounds(host, area, None)?;
             // Excel (dc-piw0.10 Q11): any non-empty name of at most 255 characters that no table has is
             // the table's Name, kept as written; the displayName is derived from it.
@@ -668,7 +681,11 @@ pub(crate) fn prepare(
             }
             let display_name = derived_display_name(host, &tables, None, &name);
             let reserved = tables.iter().map(|t| t.part.clone()).collect::<Vec<_>>();
-            let columns = header_names(host, area, &[])?;
+            let columns = if inserted {
+                (1..=area.column_count()).map(|n| format!("Column{n}")).collect()
+            } else {
+                header_names(host, area, &[])?
+            };
             let id = host.next_table_id(&tables);
             let table = Table {
                 id,

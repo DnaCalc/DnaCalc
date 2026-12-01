@@ -5,8 +5,8 @@ Status: revised after independent review (bead dc-k4jeh, 2026-12-01). Draft writ
 hlr2 (Opus 5.5, blind pass first: `codex-runs/hlr2/phase1-blind.md`, then `review.md`) and hlr1
 (Gemini Neon xhigh, `codex-runs/hlr1/review.md` on dna-firehorse). Every finding used here was
 re-checked against the code; Appendix A records what was accepted, rejected and left open. Adds the
-owner's on-demand promotion requirement (dc-j5c2s, section 6). Nothing here is built. dc-jq042,
-dc-9cbv9 and dc-87f1t now wait on the construction milestone of section 8.2, not on this document.
+owner's on-demand promotion requirement (dc-j5c2s, section 6). dc-jq042 waits on the construction
+milestone of section 8.2; dc-9cbv9 (one registry) and dc-87f1t (the call stack) are inside it (8.3).
 
 This document answers the owner's objections of 2026-12-01 to the layer diagram of
 `docs/design/hosting-api/guide.html` (the "Where it sits" figure) and `docs/architecture/HOSTING_API.md`
@@ -1137,14 +1137,15 @@ milestone by attaching its `Server` to a runtime window instead of owning a sess
 4. A desktop page reload keeps the workbook, its selection and scroll.
 5. Every existing test and the corpus counts unchanged.
 
-It needs a bead (none exists yet); it blocks dc-jq042, dc-9cbv9 and dc-87f1t, which then proceed in
-the reshaped form of 3.4.
+Bead dc-rfrsj. It blocks dc-jq042, which then proceeds in the reshaped form of 3.4. dc-9cbv9 (the
+runtime owns every session) and dc-87f1t (the call stack of 5.8) are steps inside it, before the
+object model, face routing and skin steps that need them (8.3).
 
 ### 8.3 Consequences for the hosting milestones
 
 | Milestone | What stands | What changes |
 |---|---|---|
-| **M1** (dc-nm4hb, closed) | `HostRuntime` for workbooks; `SessionCommand` and `execute`; `calc-session-types`; `calc-host` without `calc-skin`; public stepping and seed; the leak fix for explicit runtimes | Its acceptance "UI-free core" reads "no UI and no live view state in the session". dc-9cbv9 (one registry: the runtime owns every session, the ownership rule of 5.8) moves inside the construction milestone, before its steps 4 (one object model) and 6 (skin attaches to the runtime), which need it (found while implementing, 2026-12-01). The other remaining M1 beads follow the milestone (8.2): dc-jq042 changes the log's type and deletes `SkinIntent`; dc-87f1t replaces the frame thread-locals with the call stack. `DEFAULT_RUNTIME` (`books.rs:178-179`) still leaks by design. |
+| **M1** (dc-nm4hb, closed) | `HostRuntime` for workbooks; `SessionCommand` and `execute`; `calc-session-types`; `calc-host` without `calc-skin`; public stepping and seed; the leak fix for explicit runtimes | Its acceptance "UI-free core" reads "no UI and no live view state in the session". dc-9cbv9 (one registry: the runtime owns every session, the ownership rule of 5.8) and dc-87f1t (the frame thread-locals replaced by the call stack, so a command issued from a running handler is a child frame) move inside the construction milestone, before its object-model, face-routing and skin steps, which need them (found while implementing and in review, 2026-12-01). dc-jq042 follows the milestone (8.2): it changes the log's type and deletes `SkinIntent`. `DEFAULT_RUNTIME` (`books.rs:178-179`) still leaks by design. |
 | **M2** (`calc-hosting`, `HostConfig`) | `HostConfig` as environment; Guarded by default | `calc-hosting` wraps the runtime, not a session; tiers 1-3 are lazy `OnceCell`s on it (section 6); `HostConfig` gains `allow_window`, `viewer`, `publish_rot`. The acceptance run also reads `ActiveCell`/`Selection` headless, promoting tier 2. |
 | **M3** (bulk buffers, internal drivers) | unchanged | Drivers move onto the runtime-first construction; the throughput benchmark doubles as the "no tier promoted" check of 6.1. |
 | **M4** (C ABI, COM handoff) | unchanged | `dnacalc_acquire_application` promotes tier 1 on a running runtime and needs no page; the C ABI gains `dnacalc_set_visible`/`dnacalc_pump`. |

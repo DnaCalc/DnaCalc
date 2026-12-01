@@ -1133,7 +1133,7 @@ pub(crate) fn prepare(
                     }
                     edits.extend(prepare_outline(state, *sheet, *rows, base.model, calc_host::OutlineChange::ShowLevel(*level))?);
                 }
-                ModelChange::CreateTable { selected } => {
+                ModelChange::CreateTable { selected, headers } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Create a table as one workbook change"));
@@ -1149,10 +1149,25 @@ pub(crate) fn prepare(
                         table.name.eq_ignore_ascii_case(name) || table.display_name.eq_ignore_ascii_case(name)
                     });
                     let name = (1..).map(|n| format!("Table{n}")).find(|name| !taken(name)).expect("an unused name");
-                    let command = calc_host::WorkbookCommand::Table {
-                        revision: base.model.0,
-                        change: calc_host::TableChange::Create { area, name },
+                    let revision = base.model.0;
+                    let (area, change) = if *headers {
+                        (area, calc_host::TableChange::Create { area, name })
+                    } else {
+                        // Excel inserts a header row above the range, shifting the range's columns down.
+                        let top = GridArea::new(
+                            area.first(),
+                            CellKey::new(area.sheet(), area.first().row(), area.last().column())
+                                .map_err(|_| invalid("The table does not fit on the worksheet"))?,
+                        )
+                        .expect("a row of the range");
+                        let shift = calc_host::WorkbookCommand::ShiftCells { area: top, down: true, insert: true, from_after: false };
+                        edits.extend(state.session.prepare_workbook_command(shift).map_err(refusal)?);
+                        let bottom = CellKey::new(area.sheet(), area.last().row() + 1, area.last().column())
+                            .map_err(|_| invalid("The table does not fit on the worksheet"))?;
+                        let area = GridArea::new(area.first(), bottom).expect("a taller range");
+                        (area, calc_host::TableChange::CreateInsertedHeaders { area, name })
                     };
+                    let command = calc_host::WorkbookCommand::Table { revision, change };
                     edits.extend(state.session.prepare_workbook_command(command).map_err(refusal)?);
                     filter_sheets.insert(area.sheet());
                 }
