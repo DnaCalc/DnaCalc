@@ -318,10 +318,11 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
             if next > 0.0 && next < 1.0 {
                 if next == x {
                     // Excel 16.0.20625 (dc-j9k.676, dc-j9k.678). A stalled step (next == x) answers at the
-                    // upper end of the unit interval (x = 1 - 2^-53) or on a converged residual; anywhere
+                    // upper end of the unit interval (x = 1 - 2^-53) or on a converged residual (within 1e-6 of p: T.INV at
+                    // 1e5..1e9 degrees of freedom stalls at 1.6e-9 of p and Excel answers, dc-j9k.708; 351 of 351 rows); anywhere
                     // else it is #NUM!: a cliff of the cdf (x = 0.7 at b = 1e-300, residual p) is the
                     // case this separates (55 of 55 fresh rows).
-                    return if x >= 1.0 - f64::EPSILON || best_err <= 1e-12 * p {
+                    return if x >= 1.0 - f64::EPSILON || best_err <= 1e-6 * p {
                         Ok(Some(best_x))
                     } else {
                         Err(WorksheetErrorCode::Num)
