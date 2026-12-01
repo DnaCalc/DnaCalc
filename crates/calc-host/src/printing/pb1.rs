@@ -188,7 +188,7 @@ fn compare(tag: &str, layout: &Layout) {
     let (excel_v, our_v) = (of(&excel_breaks, "V"), of(&breaks, "V"));
     let trailing = format!(
         "V\t{}1\t-4105",
-        calc_skin::address::column_letters(layout.print_area.map_or(layout.columns, |a| a.3) + 1)
+        calc_session_types::address::column_letters(layout.print_area.map_or(layout.columns, |a| a.3) + 1)
     );
     let mut with_trailing = our_v.clone();
     with_trailing.push(trailing);

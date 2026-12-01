@@ -1,7 +1,7 @@
 //! Border edge changes keyed by Excel's line style and weight, for `Range.Borders` (dc-oxh8w.33).
 use crate::FillColor;
 use calc_doc_model::{Border, BorderEdge};
-use calc_skin::BorderSide;
+use calc_session_types::BorderSide;
 use calc_value::{CellKey, GridArea, MAX_COLUMNS, MAX_ROWS};
 
 /// Excel's `XlLineStyle` families.

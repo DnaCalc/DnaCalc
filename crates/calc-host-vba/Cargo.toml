@@ -15,6 +15,7 @@ calc-func = { path = "../calc-func" }
 calc-doc = { path = "../calc-doc" }
 calc-host = { path = "../calc-host" }
 calc-object-model = { path = "../calc-object-model" }
+calc-skin = { path = "../calc-skin" }
 calc-vba = { path = "../calc-vba" }
 calc-macro-security = { path = "../calc-macro-security" }
 calc-value = { path = "../calc-value" }

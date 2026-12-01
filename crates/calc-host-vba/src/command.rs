@@ -131,7 +131,7 @@ impl WorkbookEvents {
         self: &Rc<Self>,
         session: &mut HostSession,
         request: &str,
-    ) -> (InvocationRecord, Vec<calc_host::ViewRequest>) {
+    ) -> (InvocationRecord, Vec<calc_skin::ViewRequest>) {
         self.application.view_requests.replace(Some(Vec::new()));
         let result = self.run_procedure(session, request, &[]);
         (result, self.application.view_requests.take().unwrap_or_default())
@@ -334,7 +334,7 @@ impl WorkbookEvents {
         name: &str,
         arguments: &[calc_object_model::AutoValue],
     ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
-        use calc_host::{ViewId, ViewRequest};
+        use calc_skin::{ViewId, ViewRequest};
         use calc_object_model::{AutoError, AutoValue};
 
         let verb = name.trim();

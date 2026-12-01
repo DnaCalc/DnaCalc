@@ -1,8 +1,8 @@
 //! Data-edge navigation over the host's authored and calculated occupied areas.
 
 use crate::HostState;
-use calc_skin::SheetBoundary;
-use calc_skin::grid::Direction;
+use calc_session_types::SheetBoundary;
+use calc_session_types::grid::Direction;
 use calc_value::{CellKey, GridArea, MAX_COLUMNS, MAX_ROWS};
 
 /// Find a worksheet boundary for the active cell without changing the workbook.

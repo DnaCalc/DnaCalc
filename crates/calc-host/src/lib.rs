@@ -269,7 +269,6 @@ pub use calc_fml::{
     CallableHandle, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
     RtdLease, TopicKey,
 };
-pub use calc_skin::{ViewId, ViewRequest};
 
 /// The existing reference-text binder's typed result, exposed to host consumers.
 pub use calc_fml::reference::TextReference as ReferenceTarget;

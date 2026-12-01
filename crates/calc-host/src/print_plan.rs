@@ -6,7 +6,7 @@
 use crate::HostState;
 use crate::printing::{Geometry, PageBreak as ModelBreak, PageSettings, PrintPlan, paginate};
 use crate::value::{CellKey, GridArea};
-use calc_skin::grid::Area;
+use calc_session_types::grid::Area;
 use calc_value::SheetId;
 
 /// The geometry pagination reads: sizes, the default font's rates and the merges.

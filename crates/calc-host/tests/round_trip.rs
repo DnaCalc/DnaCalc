@@ -31423,7 +31423,7 @@ fn dc_iq8o8__manual_save_keeps_the_workbooks_calculate_before_save() {
 }
 
 use calc_doc_model::{ViewAnchor, ViewPart};
-use calc_skin::AnchorId;
+use calc_session_types::AnchorId;
 use std::num::NonZeroU128;
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
