@@ -45,6 +45,9 @@ fn contract_seven_cell_scope_yields_and_delivers_receipts_through_the_wire() {
         );
     }
     server.take_events();
+    // Under Manual, Excel calculates each formula as it is entered (dc-hpng4), D1's callback
+    // included; the pure-scope calculation below must leave D1 as the entry made it.
+    let d1_at_entry = shown(server.book(), cell(1, 4));
     let areas: Vec<_> = seven_cell::PURE_SCOPE
         .iter()
         .map(|&(row, col)| Area::of(GridArea::cell(cell(row, col))))
@@ -89,11 +92,10 @@ fn contract_seven_cell_scope_yields_and_delivers_receipts_through_the_wire() {
     for (row, col, value) in [(1, 2, "2"), (1, 3, "4"), (1, 5, "1"), (10, 7, "1")] {
         assert_eq!(shown(server.book(), cell(row, col)).text, value);
     }
-    assert!(
-        !matches!(
-            shown(server.book(), cell(1, 4)).provenance,
-            Provenance::Calculated
-        ),
+    let d1_after = shown(server.book(), cell(1, 4));
+    assert_eq!(
+        (d1_after.text.as_str(), d1_after.provenance.clone()),
+        (d1_at_entry.text.as_str(), d1_at_entry.provenance.clone()),
         "D1's P01/P03 callback is not part of the pure scope"
     );
     let admitted = events
@@ -2443,7 +2445,8 @@ fn dc_971p_11__atlas_counts_and_paged_recovery_are_host_projections_over_message
             stale.census.calculated(),
             stale.census.refused()
         ),
-        (1, 0, 92)
+        (0, 1, 92),
+        "Manual entry calculates the entered formula (dc-hpng4)"
     );
 }
 
@@ -2490,8 +2493,10 @@ fn dc_971p_12__ledger_reasons_population_and_active_pages_use_the_existing_proje
         book.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual))
             .accepted()
     );
+    // Manual entry calculates the entered cell only (dc-hpng4): a reader of it stays stale.
+    assert!(book.enter(cell(206), "=A3").accepted());
     assert!(book.enter(cell(3), "=300").accepted());
-    let stale = view_model(&book, None, "stale", "", "", 0, Some(cell(3)));
+    let stale = view_model(&book, None, "stale", "", "", 0, Some(cell(206)));
     assert_eq!(stale.rows, 1);
     assert_eq!(stale.page[0].value, "3");
     assert!(stale.page[0].reason.contains("awaiting recalculation"));
@@ -2780,11 +2785,13 @@ fn contract_vba_load_is_wire_deduplicated_and_failed_load_preserves_the_project(
             server.advance_calculation();
         }
     };
-    force(&mut server);
+    // The Manual entry itself calculated the cell once (dc-hpng4).
     assert_eq!(shown(server.book(), at).text, "1");
-    exchange(&mut server, load); // A retried load must not reset module state.
     force(&mut server);
     assert_eq!(shown(server.book(), at).text, "2");
+    exchange(&mut server, load); // A retried load must not reset module state.
+    force(&mut server);
+    assert_eq!(shown(server.book(), at).text, "3");
     let bad = send(
         &mut server,
         Request::LoadVbaModule {
@@ -2795,7 +2802,7 @@ fn contract_vba_load_is_wire_deduplicated_and_failed_load_preserves_the_project(
     );
     assert!(matches!(bad, FromServer::Failed { .. }), "{bad:?}");
     force(&mut server);
-    assert_eq!(shown(server.book(), at).text, "3");
+    assert_eq!(shown(server.book(), at).text, "4");
 
     // Document handlers are selected by the runtime and share the registered UDF state.
     let modules = vec![
@@ -2840,8 +2847,8 @@ fn contract_vba_load_is_wire_deduplicated_and_failed_load_preserves_the_project(
     );
     assert_eq!(
         report(&mut server),
-        "1:0:10",
-        "Calculate runs after the formula observes its state"
+        "1:1:10",
+        "the Manual entry of =Probe() raised Calculate once (dc-hpng4); the forced calculation reads that state"
     );
     exchange(&mut server, load_events);
     send(
@@ -2853,7 +2860,7 @@ fn contract_vba_load_is_wire_deduplicated_and_failed_load_preserves_the_project(
     );
     assert_eq!(
         report(&mut server),
-        "2:1:10",
+        "2:2:10",
         "retried load keeps state; same-value writes raise Change"
     );
     send(&mut server, Request::SetVbaEventsEnabled { enabled: false });
@@ -2864,7 +2871,7 @@ fn contract_vba_load_is_wire_deduplicated_and_failed_load_preserves_the_project(
             text: "12".into(),
         }),
     );
-    assert_eq!(report(&mut server), "2:2:10");
+    assert_eq!(report(&mut server), "2:3:10");
     send(&mut server, Request::SetVbaEventsEnabled { enabled: true });
     let before_save = send(&mut server, Request::LoadVbaProject { modules: vec![wire::VbaModule {
         name: "ThisWorkbook".into(), target: wire::VbaModuleTarget::Workbook,
@@ -2882,7 +2889,7 @@ fn contract_vba_load_is_wire_deduplicated_and_failed_load_preserves_the_project(
     );
     assert_eq!(
         report(&mut server),
-        "3:2:13",
+        "3:3:13",
         "failed preparation preserves the whole prior project"
     );
     send(
