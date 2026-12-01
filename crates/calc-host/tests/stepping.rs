@@ -54,3 +54,23 @@ fn advance_steps_a_session_that_has_nothing_pending() {
     let (progress, _) = session.advance(WorkBudget::UNLIMITED, &mut Unobserved);
     assert!(matches!(progress, HostProgress::Current | HostProgress::Published(_)), "{progress:?}");
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_session_command_runs_without_a_skin_intent_and_skin_only_intents_are_not_commands() {
+    use calc_host::SessionCommand;
+    let mut session = session();
+    let sheet = session.host().sheets()[0].id();
+    let at = CellKey::new(sheet, 1, 1).unwrap();
+    let receipt = session.execute(SessionCommand::EnterCell { at, text: "=41+1".into() });
+    assert!(receipt.accepted(), "{receipt:?}");
+    while session.has_pending_calculation() {
+        session.advance(WorkBudget::UNLIMITED, &mut Unobserved);
+    }
+    assert_eq!(number_at(&session, at), Some(42.0));
+    assert!(session.execute(SessionCommand::Undo).accepted());
+    assert!(session.execute(SessionCommand::Redo).accepted());
+    let intent: SkinIntent = SessionCommand::Recalculate.into();
+    assert_eq!(intent.into_session_command(), Some(SessionCommand::Recalculate));
+    assert_eq!(SkinIntent::Select(Default::default()).into_session_command(), None);
+}
