@@ -4133,3 +4133,28 @@ fn hide_and_show_detail_collapse_and_expand_an_outline_group_in_one_edit() {
     let refused = operator.commit(revised(4, stamp(), detail(8, 8, false)));
     assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
 }
+
+/// A-068: the outline level buttons show every level up to the one chosen and collapse the rest.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn outline_level_buttons_expand_to_the_chosen_level_in_one_edit() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = |row| geometry().rows.iter().any(|&(at, _, hidden)| at == row && hidden);
+    let group = |first, last| ModelChange::GroupBands { sheet, rows: true, first, last, group: true };
+    operator.commit(revised(1, stamp(), group(2, 6))).unwrap();
+    operator.commit(revised(2, stamp(), group(3, 4))).unwrap();
+    let level = |level| ModelChange::OutlineLevel { sheet, rows: true, level };
+    operator.commit(revised(3, stamp(), level(1))).unwrap();
+    assert!((2..=6).all(hidden) && !hidden(7));
+    operator.commit(revised(4, stamp(), level(2))).unwrap();
+    assert!(hidden(3) && hidden(4) && !hidden(2) && !hidden(5) && !hidden(6));
+    operator.commit(revised(5, stamp(), level(3))).unwrap();
+    assert!((2..=7).all(|row| !hidden(row)));
+    operator.run(Operation::Undo).unwrap();
+    assert!(hidden(3) && hidden(4) && !hidden(2));
+    let refused = operator.commit(revised(6, stamp(), level(9)));
+    assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
+}

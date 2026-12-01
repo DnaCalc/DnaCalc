@@ -742,6 +742,12 @@ pub enum ModelChange {
         last: u32,
         show: bool,
     },
+    /// The outline level buttons: shows groups below `level` (1 through 8) and collapses the rest.
+    OutlineLevel {
+        sheet: Sheet,
+        rows: bool,
+        level: u8,
+    },
     ToggleAutoFilter {
         selected: Area,
     },

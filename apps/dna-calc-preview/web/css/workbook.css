@@ -438,6 +438,18 @@
     background: var(--dna-paper);
     color: var(--dna-ink);
 }
+.dna-outline-levels { display: flex; gap: 1px; position: absolute; inset-inline-start: 0; }
+.dna-outline-levels[data-axis="row"] { inset-block-start: 0; }
+.dna-outline-levels[data-axis="column"] { inset-block-end: 0; }
+.dna-outline-level-button {
+    margin: 0;
+    padding: 0 3px;
+    font: inherit;
+    line-height: 1.2;
+    border: 1px solid var(--dna-line);
+    background: var(--dna-paper);
+    color: var(--dna-ink);
+}
 .dna-outline-toggle[data-axis="column"] { inset-inline-end: 0; inset-block-start: auto; inset-block-end: 0; }
 .dna-axis-divider[data-axis="column"] {
     inset-block: 0;
