@@ -357,3 +357,40 @@ fn every_part_of_a_rich_workbook_damaged_in_turn_never_panics() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// The VBA project part (vbaProject.bin, a compound file of compressed streams) of two macro workbooks.
+
+const MACRO_BOOKS: [&[u8]; 2] = [
+    include_bytes!("fixtures/vba_udf_names/provider.xlsm"),
+    include_bytes!("fixtures/dc_4j0e/FormsWorkbook.xlsm"),
+];
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_damaged_vba_project_never_panics_the_open_or_the_load() {
+    for book in MACRO_BOOKS {
+        let parts = parts_of(book);
+        let index = parts.iter().position(|(name, _)| name.ends_with("vbaProject.bin")).expect("a VBA project part");
+        let original = parts[index].1.clone();
+        let step = (original.len() / 150).max(1);
+        let mut damaged: Vec<Vec<u8>> = Vec::new();
+        for length in (0..original.len()).step_by(step) {
+            damaged.push(original[..length].to_vec());
+        }
+        for at in (0..original.len()).step_by(step) {
+            let mut bytes = original.clone();
+            bytes[at] ^= 0xFF;
+            damaged.push(bytes);
+            let mut zeroed = original.clone();
+            let end = (at + 16).min(zeroed.len());
+            zeroed[at..end].fill(0xFF);
+            damaged.push(zeroed);
+        }
+        for bytes in damaged {
+            let mut copy = parts.clone();
+            copy[index].1 = bytes;
+            open_and_load(repack(&copy));
+        }
+    }
+}
