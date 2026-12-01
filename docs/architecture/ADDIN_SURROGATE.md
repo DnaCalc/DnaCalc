@@ -1,5 +1,9 @@
 # Add-in surrogate: the process boundary for native add-ins
 
+> **Under revisit (owner, 2026-12-01, bead dc-yn0th).** The surrogate architecture, including the
+> DNA Calc Stage 4 text below (the runtime in the surrogate), is to be revisited on its own. The host
+> layering (HOST_LAYERS.md) assumes no surrogate until then.
+
 Design note for dc-6332.15 (2026-11-16). It turns answer 13 section B.8 and answer 18 section 3.7
 (docs/architecture/review-2026-11/pro/) into our own decisions, with the harvest findings
 (harvest/13-harvest.md N4, harvest/18-harvest.md findings 3-5). There is no code in this note. The
