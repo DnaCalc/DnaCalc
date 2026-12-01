@@ -1696,16 +1696,15 @@ pub fn help_view(target: FunctionCallTarget<'static>) -> impl IntoView {
     let description = help::description(target)
         .unwrap_or("No description in calc-func's help text.")
         .to_owned();
-    // Microsoft's official description is Microsoft's text: show where it comes from.
+    // Our own description, with a link to Microsoft's article where there is one.
     let source = help::help(target)
-        .filter(|h| h.microsoft.is_some())
         .and_then(|h| h.source)
         .map(|url| {
             view! {
                 <p class="oc-help-source" data-onecalc="help-source">
-                    "Source: "
+                    "Microsoft's article: "
                     <a href=url target="_blank" rel="noopener noreferrer">
-                        "Microsoft"
+                        "Read on support.microsoft.com"
                     </a>
                 </p>
             }

@@ -45,10 +45,7 @@ mod tests {
         let sum = catalogue()
             .resolve_surface(Notation::Call, "SUM")
             .expect("SUM is in the catalogue");
-        assert_eq!(
-            description(sum),
-            Some("Use this function to add the values in cells.")
-        );
+        assert_eq!(description(sum), Some("Total of the numbers"));
         let plus = catalogue()
             .resolve_surface(Notation::Infix, "+")
             .expect("+ is in the catalogue");
@@ -69,15 +66,15 @@ mod tests {
         }
     }
 
-    /// Microsoft's text is attributed: every Microsoft description has its support article, and
-    /// every function has our own line too.
+    /// The shown description is our own line, never Microsoft's text; a function's source is a
+    /// link to its Microsoft article.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn microsoft_descriptions_carry_their_source() {
+    fn description_is_our_own_and_source_is_a_link() {
         for h in HELP {
             assert!(!h.own.is_empty(), "{}", h.spelling);
-            if h.microsoft.is_some() {
-                let source = h.source.unwrap_or_default();
+            assert_eq!(h.description(), h.own, "{}", h.spelling);
+            if let Some(source) = h.source {
                 assert!(
                     source.starts_with("https://support.microsoft.com/"),
                     "{}",
@@ -86,7 +83,11 @@ mod tests {
             }
         }
         let sum = help_of("SUM").unwrap();
-        assert_eq!(sum.own, "Total of the numbers");
-        assert_eq!(help_of("OP_IMPLICIT_INTERSECTION").unwrap().microsoft, None);
+        assert_eq!(sum.description(), "Total of the numbers");
+        assert_eq!(
+            description_of("ABS"),
+            Some("Absolute value: the number without its sign, its distance from zero")
+        );
+        assert_eq!(help_of("OP_IMPLICIT_INTERSECTION").unwrap().source, None);
     }
 }

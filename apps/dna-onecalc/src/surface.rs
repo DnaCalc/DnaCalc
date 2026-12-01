@@ -769,11 +769,8 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                 .map(|target| {
                     let name = target.spelling();
                     let signature = target.signature_help().display;
-                    // Microsoft's official description, marked as Microsoft's text in the tooltip.
+                    // Our own description; Microsoft's article is linked in the function help panel.
                     let description = match help::help(*target) {
-                        Some(h) if h.microsoft.is_some() => {
-                            format!("{} (Source: Microsoft)", h.description())
-                        }
                         Some(h) => h.description().to_owned(),
                         None => String::new(),
                     };

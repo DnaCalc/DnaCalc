@@ -37,7 +37,6 @@ fn export_catalogue(out: &Path) -> Result<(), String> {
             let signature = entry.signature_help();
             let help = entry.help().map(|help| {
                 json!({
-                    "microsoft": help.microsoft,
                     "source": help.source,
                     "own": help.own,
                 })

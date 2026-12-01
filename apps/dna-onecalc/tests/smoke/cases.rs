@@ -118,11 +118,11 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Check::Text("active-parameter", "number1"),
             Check::Text("signature", "SUM(number1, [number2], ...)"),
             Check::Text("help-name", "SUM"),
+            Check::Text("help-description", "Total of the numbers"),
             Check::Text(
-                "help-description",
-                "Use this function to add the values in cells.",
+                "help-source",
+                "Microsoft's article: Read on support.microsoft.com",
             ),
-            Check::Text("help-source", "Source: Microsoft"),
         ],
     },
     Case {
