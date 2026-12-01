@@ -17,6 +17,10 @@ pub(crate) struct Module {
     /// A native async handle was issued for a function of this module. Its add-in thread may run
     /// module code after `xlAsyncReturn`, so the image stays loaded: `Drop` never calls `dlclose`.
     pub(crate) async_issued: Cell<bool>,
+    /// xlAutoFree12, looked up on first use (dc-xiqbe.4): every DLLFree return asks for it.
+    auto_free12: std::cell::OnceCell<Result<usize, String>>,
+    /// How many times the loader's symbol table was queried through `address`.
+    pub(crate) address_lookups: Cell<u32>,
 }
 
 /// The glibc `link_map` head: the load address and the path the library was loaded from.
@@ -149,6 +153,8 @@ impl Module {
             measured_xloil: false,
             delay_cleanup: Cell::new(false),
             async_issued: Cell::new(false),
+            auto_free12: std::cell::OnceCell::new(),
+            address_lookups: Cell::new(0),
         })
     }
     fn open(path: &Path, flags: i32) -> Result<*mut c_void, String> {
@@ -217,7 +223,12 @@ impl Module {
     pub(crate) fn reserve_runtime_initialization(&self) -> Result<(), String> {
         Ok(())
     }
+    /// The module's `xlAutoFree12`, resolved once.
+    pub(crate) fn auto_free12(&self) -> Result<usize, String> {
+        self.auto_free12.get_or_init(|| self.address("xlAutoFree12")).clone()
+    }
     pub(crate) fn address(&self, name: &str) -> Result<usize, String> {
+        self.address_lookups.set(self.address_lookups.get() + 1);
         let symbol = CString::new(name).map_err(|_| "NUL in XLL export name")?;
         let ptr = unsafe { libc::dlsym(self.handle, symbol.as_ptr()) };
         if ptr.is_null() {
@@ -236,5 +247,19 @@ impl Drop for Module {
             return;
         }
         unsafe { libc::dlclose(self.handle) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Native-only: dlopens the C library.
+    #[test]
+    fn auto_free12_is_looked_up_once_per_module() {
+        let module = Module::open_library("libc.so.6").unwrap();
+        let before = module.address_lookups.get();
+        assert!(module.auto_free12().is_err());
+        assert!(module.auto_free12().is_err());
+        assert_eq!(module.address_lookups.get() - before, 1);
     }
 }

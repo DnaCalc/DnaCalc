@@ -137,6 +137,10 @@ pub(crate) struct Module {
     /// thread may run module code after `xlAsyncReturn`, so the image stays loaded until process
     /// exit: `Drop` never calls `FreeLibrary`.
     pub(crate) async_issued: Cell<bool>,
+    /// xlAutoFree12, looked up on first use (dc-xiqbe.4): every DLLFree return asks for it.
+    auto_free12: std::cell::OnceCell<Result<usize, String>>,
+    /// How many times the loader's symbol table was queried through `address`.
+    pub(crate) address_lookups: Cell<u32>,
 }
 impl fmt::Debug for Module {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -520,6 +524,8 @@ impl Module {
             image_size,
             delay_cleanup: Cell::new(false),
             async_issued: Cell::new(false),
+            auto_free12: std::cell::OnceCell::new(),
+            address_lookups: Cell::new(0),
         }))
     }
     pub(crate) fn loaded(name: &str) -> Result<Rc<Self>, String> {
@@ -572,9 +578,16 @@ impl Module {
             image_size: 0,
             delay_cleanup: Cell::new(false),
             async_issued: Cell::new(false),
+            auto_free12: std::cell::OnceCell::new(),
+            address_lookups: Cell::new(0),
         }))
     }
+    /// The module's `xlAutoFree12`, resolved once.
+    pub(crate) fn auto_free12(&self) -> Result<usize, String> {
+        self.auto_free12.get_or_init(|| self.address("xlAutoFree12")).clone()
+    }
     pub(crate) fn address(&self, name: &str) -> Result<usize, String> {
+        self.address_lookups.set(self.address_lookups.get() + 1);
         let name = CString::new(name).map_err(|_| "NUL in XLL export name")?;
         let ptr = unsafe { GetProcAddress(self.handle, name.as_ptr().cast()) };
         if ptr.is_null() {

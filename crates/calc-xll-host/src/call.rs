@@ -454,7 +454,7 @@ unsafe fn invoke(
                 let copy = unsafe { from_oper(oper, &frame.state.borrow().sheets, sheet) }
                     .map_err(Fail::Refuse)?;
                 if flags & DLL_FREE != 0 {
-                    match module.address("xlAutoFree12") {
+                    match module.auto_free12() {
                         Ok(free) => {
                             let free: unsafe extern "system" fn(*mut XlOper12) =
                                 unsafe { std::mem::transmute(free) };

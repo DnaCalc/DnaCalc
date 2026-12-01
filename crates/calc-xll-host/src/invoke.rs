@@ -317,7 +317,7 @@ impl XllFunction {
                 if flags & DLL_FREE != 0 {
                     auto_free = r
                         .module
-                        .address("xlAutoFree12")
+                        .auto_free12()
                         .ok()
                         .map(|address| (address, pointer));
                 } else if flags & XL_FREE != 0 {
@@ -441,7 +441,7 @@ impl XllFunction {
                         }
                     });
                 if flags & DLL_FREE != 0 {
-                    match r.module.address("xlAutoFree12") {
+                    match r.module.auto_free12() {
                         Ok(address) => *auto_free = Some((address, ptr)),
                         Err(why) => {
                             return Err(format!(
