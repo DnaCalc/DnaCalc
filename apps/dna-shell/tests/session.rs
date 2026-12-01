@@ -5357,3 +5357,28 @@ fn classic_ctrl_shift_end_and_home_extend_to_the_worksheet_boundaries() {
     assert_eq!(session.active(), Some(page.at(4, 3)));
     assert_eq!(session.stamp().unwrap().model, before);
 }
+
+/// Native-only: Ctrl+Shift+* selects the current region around the active cell, even inside a larger sheet.
+#[test]
+fn classic_ctrl_shift_asterisk_selects_the_current_region() {
+    use calc_skin::{SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    for at in [page.at(2, 2), page.at(2, 3), page.at(3, 2), page.at(3, 3), page.at(8, 8)] {
+        session.begin_edit(at, Some("1".into()));
+        session.commit_edit();
+        page.settle();
+    }
+    let before = session.stamp().unwrap().model;
+    session.select_cell(page.at(3, 2));
+    page.settle();
+    assert!(page.press("Ctrl+Shift+*", Focus::Stage));
+    page.settle();
+    let Some(SourceRef::Cells { areas, .. }) = session.selection().map(|selection| selection.target) else {
+        panic!("cells expected");
+    };
+    assert_eq!(areas, vec![Area(page.at(2, 2), page.at(3, 3))]);
+    assert_eq!(session.active(), Some(page.at(3, 2)));
+    assert_eq!(session.stamp().unwrap().model, before);
+}
