@@ -2,7 +2,7 @@
 //! Application.Goto (dc-oxh8w.46). Each moves the session's selection through `SkinIntent::Select`,
 //! so selection events, interests and the active sheet follow the one route every user selection takes.
 use super::*;
-use crate::{CommandIngress, IntentError, Selection, SkinIntent};
+use crate::{IntentError, Selection};
 use calc_doc_model::SheetVisibility;
 
 /// The open bead that owns what this file refuses (grouped sheets, Goto without a Reference).
@@ -97,9 +97,7 @@ impl WorkbookAutomation {
         class: &str,
         member: &str,
     ) -> Result<(), AutoError> {
-        let receipt =
-            session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(selection));
-        match receipt.error {
+        match HostRuntime::select_on(session, selection).error {
             None => Ok(()),
             Some(IntentError::UnknownSheet(_)) => Err(Self::failed(class, member)),
             Some(other) => Err(AutoError::excel(1004, other.to_string())),

@@ -5,7 +5,7 @@
 
 use super::report::report;
 use super::*;
-use crate::{CommandIngress, SheetChange, SessionCommand, SkinIntent, WorkbookCommand};
+use crate::{SheetChange, SessionCommand, WorkbookCommand};
 use calc_object_model::ReportItem;
 
 /// xlLocationAsNewSheet and xlLocationAsObject.
@@ -189,7 +189,7 @@ impl WorkbookAutomation {
             }
             // The chart's sheet is the active one, as after Excel's move.
             let first = CellKey::new(to, 1, 1).map_err(|_| geometry::type_mismatch())?;
-            session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(crate::Selection::cell(first)),
+            HostRuntime::select_on(session, crate::Selection::cell(first),
             );
             self.context_changed(session);
             result = Self::chart_of_sheet_or_object(&*self.metadata()?, to, &part);
