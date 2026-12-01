@@ -23,10 +23,12 @@ below apply to this snapshot. The 288 complex text comparisons are included in t
 
 ```sh
 cargo xtask witness judge --bank full --report judge.json --trace judge-trace.jsonl
-python3 crates/calc-func/witness-reference/reference.py judge-trace.jsonl new-tables --jobs 5
-python3 crates/calc-func/witness-reference/summarize.py new-tables --judge judge.json
+cargo xtask witness reference --trace judge-trace.jsonl --out new-tables --report judge.json --jobs 5
 python3 -m unittest discover -s crates/calc-func/witness-reference
 ```
+
+`witness reference` runs `reference.py` and then `summarize.py` on the trace (optional
+`--func A,B` limits it to those functions). It refuses an `--out` directory that is not new or empty.
 
 Run the Python steps on Linux with mpmath 1.3.0 available. Use a fresh output directory
 so a function that now matches every row does not retain an old table. The summary reconciles

@@ -751,14 +751,6 @@ impl WorkbookAutomation {
         }
         let enabled = geometry::boolean(call.arg(0))?;
         self.runtime().app.screen_updating.set(enabled);
-        if let Some(switch) = self
-            .snapshot
-            .borrow()
-            .as_ref()
-            .and_then(|state| state.screen_updating.as_ref())
-        {
-            switch.set(enabled);
-        }
         Ok(AutoValue::Empty)
     }
 

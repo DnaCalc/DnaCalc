@@ -90,7 +90,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-pub const USAGE: &str = "cargo xtask witness judge [--func <F>] [--bank pinned|full] [--release | --profile dev|release|perf] [--report <json>] [--trace <path>] [--values-only] [--study-cpu intel] | cargo xtask witness compare --before <trace> --after <trace> | cargo xtask witness refresh [--func <F>] [--context] [--classified-losses <tsv>] | cargo xtask witness pin [--func <F>] [--rows <N>] | cargo xtask witness read --func <F>[,<F>...] [--timeout <s>] [--inputs <json> [--new-only] [--repeat-calls]] | cargo xtask witness export --report <jsonl> [--func <F>] | cargo xtask witness discrepancies --report <jsonl> [--inputs <study-bank.json[.gz]>] [--func <F>] [--study-cpu intel]";
+pub const USAGE: &str = "cargo xtask witness judge [--func <F>] [--bank pinned|full] [--release | --profile dev|release|perf] [--report <json>] [--trace <path>] [--values-only] [--study-cpu intel] | cargo xtask witness compare --before <trace> --after <trace> | cargo xtask witness refresh [--func <F>] [--context] [--classified-losses <tsv>] | cargo xtask witness pin [--func <F>] [--rows <N>] | cargo xtask witness read --func <F>[,<F>...] [--timeout <s>] [--inputs <json> [--new-only] [--repeat-calls]] | cargo xtask witness export --report <jsonl> [--func <F>] | cargo xtask witness discrepancies --report <jsonl> [--inputs <study-bank.json[.gz]>] [--func <F>] [--study-cpu intel] | cargo xtask witness reference --trace <judge-trace.jsonl> --out <new-dir> [--report <judge.json>] [--func <F>[,<F>...]] [--jobs <N>]";
 
 const STUDIES: &str = "studies-manifest.tsv";
 const STUDIES_DIR: &str = "readings/excel-20527/studies/";
@@ -129,6 +129,7 @@ enum Verb {
     Read,
     Export,
     Discrepancies,
+    Reference,
 }
 
 struct Request {
@@ -149,6 +150,8 @@ struct Request {
     report: Option<PathBuf>,
     profile: Option<String>,
     intel_studies: bool,
+    out: Option<PathBuf>,
+    jobs: usize,
 }
 
 fn parse_args(raw: &[String]) -> Result<Request, String> {
@@ -161,6 +164,7 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
         "read" => Verb::Read,
         "export" => Verb::Export,
         "discrepancies" => Verb::Discrepancies,
+        "reference" => Verb::Reference,
         other => return Err(format!("unknown subcommand {other}")),
     };
     let mut request = Request {
@@ -185,6 +189,8 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
         report: None,
         profile: None,
         intel_studies: false,
+        out: None,
+        jobs: 1,
     };
     let mut it = rest.iter();
     while let Some(arg) = it.next() {
@@ -204,7 +210,15 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
             "--classified-losses" if verb == Verb::Refresh => {
                 request.classified_losses = Some(PathBuf::from(value()?))
             }
-            "--report" if matches!(verb, Verb::Judge | Verb::Export | Verb::Discrepancies) => {
+            "--out" if verb == Verb::Reference => request.out = Some(PathBuf::from(value()?)),
+            "--jobs" if verb == Verb::Reference => {
+                request.jobs = value()?
+                    .parse()
+                    .ok()
+                    .filter(|jobs| *jobs > 0)
+                    .ok_or("--jobs needs a positive number")?
+            }
+            "--report" if matches!(verb, Verb::Judge | Verb::Export | Verb::Discrepancies | Verb::Reference) => {
                 request.report = Some(PathBuf::from(value()?))
             }
             "--release" if verb == Verb::Judge && request.profile.is_none() => {
@@ -224,7 +238,7 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
                 }
                 request.intel_studies = true;
             }
-            "--trace" if verb == Verb::Judge => request.trace = Some(PathBuf::from(value()?)),
+            "--trace" if matches!(verb, Verb::Judge | Verb::Reference) => request.trace = Some(PathBuf::from(value()?)),
             "--bank" if verb == Verb::Judge => {
                 request.bank = match value()?.as_str() {
                     "pinned" => Bank::Pinned,
@@ -249,6 +263,9 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
         && (request.bank != Bank::Full || request.report.is_none())
     {
         return Err("--study-cpu intel requires --bank full and --report <json>".into());
+    }
+    if verb == Verb::Reference && (request.trace.is_none() || request.out.is_none()) {
+        return Err("reference needs --trace <judge-trace.jsonl> and --out <new-dir>".into());
     }
     if verb == Verb::Export && request.report.is_none() {
         return Err("export needs --report <jsonl>".into());
@@ -3922,6 +3939,56 @@ fn compare_traces(
     Ok(counts)
 }
 
+const REFERENCE_DIR: &str = "crates/calc-func/witness-reference";
+
+/// The two steps of `witness reference`, as argument lists for `python3`: the high-precision
+/// reference for every mismatching row of a judge trace (one table per function in a fresh
+/// directory), then the summary reconciled with the judge report. The scripts are the ones in
+/// `crates/calc-func/witness-reference`; this command adds no second copy of their logic.
+fn reference_commands(root: &Path, request: &Request) -> Result<Vec<Vec<String>>, String> {
+    let (trace, out) = request
+        .trace
+        .as_ref()
+        .zip(request.out.as_ref())
+        .ok_or("reference needs --trace and --out")?;
+    let script = |name: &str| root.join(REFERENCE_DIR).join(name).display().to_string();
+    let mut reference = vec![
+        "-I".to_owned(),
+        script("reference.py"),
+        trace.display().to_string(),
+        out.display().to_string(),
+    ];
+    if let Some(names) = &request.function {
+        reference.extend(names.split(',').map(str::to_owned));
+    }
+    reference.extend(["--jobs".to_owned(), request.jobs.to_string()]);
+    let mut summary = vec!["-I".to_owned(), script("summarize.py"), out.display().to_string()];
+    if let Some(report) = &request.report {
+        summary.extend(["--judge".to_owned(), report.display().to_string()]);
+    }
+    Ok(vec![reference, summary])
+}
+
+/// `cargo xtask witness reference`: classifies each mismatching judge-trace row against the
+/// mathematical value (mpmath, Linux or any host with mpmath 1.3.0). The output directory must be
+/// new or empty so a function that now matches every row keeps no stale table.
+fn run_reference(root: &Path, request: &Request) -> Result<ExitCode, String> {
+    let out = request.out.as_ref().ok_or("reference needs --out")?;
+    if out.read_dir().is_ok_and(|mut entries| entries.next().is_some()) {
+        return Err(format!("{}: --out must be a new or empty directory", out.display()));
+    }
+    for arguments in reference_commands(root, request)? {
+        let status = std::process::Command::new("python3")
+            .args(&arguments)
+            .status()
+            .map_err(|e| format!("python3: {e}"))?;
+        if !status.success() {
+            return Ok(ExitCode::from(status.code().unwrap_or(1).try_into().unwrap_or(1)));
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run_trace_comparison(request: &Request) -> Result<ExitCode, String> {
     let open = |path: &Option<PathBuf>| {
         let path = path.as_ref().ok_or("missing trace path".to_owned())?;
@@ -4148,6 +4215,9 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
     }
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let ws = Workspace::load(&cwd)?;
+    if request.verb == Verb::Reference {
+        return run_reference(&ws.root, request);
+    }
     let only = request.function.as_deref();
     let mut trace = request
         .trace
@@ -5591,6 +5661,35 @@ mod tests {
 
     fn args(text: &str) -> Vec<String> {
         text.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn reference_runs_the_two_scripts_on_a_trace() {
+        assert!(parse_args(&args("reference --out o")).is_err());
+        assert!(parse_args(&args("reference --trace t.jsonl")).is_err());
+        assert!(parse_args(&args("reference --trace t --out o --jobs 0")).is_err());
+        assert!(parse_args(&args("judge --out o")).is_err());
+        let r = parse_args(&args(
+            "reference --trace t.jsonl --out o --report j.json --func ATAN2,BESSELJ --jobs 3",
+        ))
+        .unwrap();
+        assert!(r.verb == Verb::Reference && r.jobs == 3);
+        let commands = reference_commands(Path::new("/r"), &r).unwrap();
+        let expected = |text: &str| text.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(
+            commands[0],
+            expected(
+                "-I /r/crates/calc-func/witness-reference/reference.py t.jsonl o ATAN2 BESSELJ --jobs 3"
+            )
+        );
+        assert_eq!(
+            commands[1],
+            expected("-I /r/crates/calc-func/witness-reference/summarize.py o --judge j.json")
+        );
+        let bare = parse_args(&args("reference --trace t --out o")).unwrap();
+        let commands = reference_commands(Path::new("/r"), &bare).unwrap();
+        assert_eq!(commands[0].len(), 6);
+        assert_eq!(commands[1].len(), 3);
     }
 
     #[test]
