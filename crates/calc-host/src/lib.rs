@@ -193,6 +193,7 @@ mod save_calculation;
 mod shift;
 pub use shift::shift_cell_edits;
 mod session;
+mod session_command;
 mod state;
 mod trial;
 pub use trial::{CalculationTrial, TrialGraph};
@@ -225,6 +226,7 @@ pub use session::{
     INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, ReplayOutcome,
     SkinEditUnit, SkinIntent, SubscriptionId, UNDO_LIMIT, replay,
 };
+pub use session_command::SessionCommand;
 pub use state::{HostOptions, HostState, OpenFailure, OpenReport, RecalcContext};
 pub use validation::{
     ErrorStyle, ValidationFailure, ValidationRule, ValidationScan, ValidationStatus,

@@ -1296,6 +1296,12 @@ impl HostSession {
         self.dispatch_from(CommandIngress::UserInterface, intent)
     }
 
+    /// Carries out a UI-free [`crate::SessionCommand`] through the same commit path as
+    /// [`HostSession::dispatch`], with the embedder's ingress ([`CommandIngress::Automation`]).
+    pub fn execute(&mut self, command: crate::SessionCommand) -> IntentReceipt {
+        self.dispatch_from(CommandIngress::Automation, command.into())
+    }
+
     /// Automation uses the same authored transaction and evaluator as the UI.
     /// Its synchronous automatic calculation precedes Change (P22, 20527 COM).
     pub fn dispatch_from(&mut self, ingress: CommandIngress, intent: SkinIntent) -> IntentReceipt {
