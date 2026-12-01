@@ -2976,3 +2976,28 @@ fn complex_coefficients_read_as_value_reads_them() {
         error(real(refused), calc_func::value::WorksheetErrorCode::Num);
     }
 }
+
+/// dc-j9k.448/458 (Excel 16.0.20625, clock in 2026): the sweep representatives. IMARGUMENT of a short date followed by a
+/// space is the angle of a positive real; IMSUM reads `5 /4` as the month/day date of the clock's year.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_family_reads_the_sweep_representatives_as_excel_does() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    use f1_support::{call_in, exact, missing, t, text};
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::CurrentExcelHost)),
+        now: Some(46_357.5),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    exact(call_in(&env, None, None, "IMARGUMENT", vec![t("2/5 ")]), 0.0);
+    text(
+        call_in(
+            &env,
+            None,
+            None,
+            "IMSUM",
+            vec![t("1e-300"), t("1"), missing(), t("-j"), t("1"), t("134217728"), t("5 /4"), t("1e-300")],
+        ),
+        "134263876-j",
+    );
+}
