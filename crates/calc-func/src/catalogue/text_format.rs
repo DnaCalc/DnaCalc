@@ -1538,4 +1538,7 @@ ported_shared_family! {
     19 encodeurl_fn |s, a, sv| { encodeurl(s, a) }
     20 filterxml_fn |s, a, sv| { filterxml(s, a) }
     21 hyperlink_fn |s, a, sv| { hyperlink(s, a) }
+    // USDOLLAR: the legacy name of DOLLAR (BIFF 204); Excel 20625 answers it as DOLLAR, in the
+    // locale's currency (R1.00 under en-ZA; gt2 bank row USDOLLAR, dc-7fjrd).
+    22 usdollar_fn |s, a, sv| { dollar(s, a) }
 }

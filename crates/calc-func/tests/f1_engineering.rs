@@ -2698,3 +2698,329 @@ fn imcsc_uses_the_doubled_argument_denominator() {
         text(call("IMCSC", vec![t(input)]), expected);
     }
 }
+
+/// Excel 16.0.20625 (Touchstone env 08b9a38a9bc7, dc-e053w): CONVERT over every unit group, prefixes,
+/// the temperature scales and their prefixed kelvin, a product past binary64 and a subnormal result.
+/// A sample of the 33,461 calls compared (all but 10 bit-identical; the 10, a binary prefix against a
+/// decimal prefix beyond 10^18 such as ("Gibit", "Ybit"), are 1 ulp off and stay open in dc-e053w).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn convert_matches_excel_20625_unit_tables() {
+    use f1_support::{call, n, t};
+    use calc_func::value::{CoreValue, WorksheetErrorCode};
+    use calc_func::value::WorksheetErrorCode::{NA, Num, Value};
+    let _: Option<WorksheetErrorCode> = None;
+    let rows: &[(u64, &str, &str, Result<u64, WorksheetErrorCode>)] = &[
+        (0x4004000000000000, "lbm", "brton", Ok(0x3f52492492492493)),
+        (0x4004000000000000, "daW", "W", Ok(0x4039000000000000)),
+        (0x4004000000000000, "m/sec", "admkn", Ok(0x40136d100517a895)),
+        (0x4004000000000000, "yd^3", "Nmi^3", Ok(0x3df4ad88215bb487)),
+        (0x4004000000000000, "oz", "in^3", Ok(0x40120c0000000000)),
+        (0x4004000000000000, "pg", "g", Ok(0x3d85fd7fe1796495)),
+        (0x4004000000000000, "J", "e", Ok(0x4177d78400000000)),
+        (0x4004000000000000, "zm/s", "m/s", Ok(0x3ba79ca10c924223)),
+        (0x4004000000000000, "cPa", "Pa", Ok(0x3f9999999999999a)),
+        (0x4004000000000000, "mi2", "Picapt^2", Ok(0x42c7a8d4d4000001)),
+        (0x4004000000000000, "Pbit", "bit", Ok(0x4321c37937e08000)),
+        (0x4004000000000000, "feV", "eV", Ok(0x3ce6849b86a12b9c)),
+        (0x4004000000000000, "gal", "mi^3", Ok(0x3d83f888dcb23706)),
+        (0x4004000000000000, "MTON", "m^3", Ok(0x4006a74a495eca8f)),
+        (0x4004000000000000, "HPh", "btu", Ok(0x40b8d9157d5c7767)),
+        (0x4004000000000000, "fm^3", "m^3", Ok(0x36ac8b8218854567)),
+        (0x4004000000000000, "bushel", "mi3", Ok(0x3db73d2fbfe4835e)),
+        (0x4004000000000000, "Gp", "p", Ok(0x41e2a05f20000000)),
+        (0x4004000000000000, "zm^3", "m^3", Ok(0x32f0747ddddf22a8)),
+        (0x4004000000000000, "zwh", "wh", Ok(0x3ba79ca10c924223)),
+        (0x4004000000000000, "hweight", "grain", Ok(0x413de84000000000)),
+        (0x4004000000000000, "yd", "mi", Ok(0x3f5745d1745d1746)),
+        (0x4004000000000000, "uk_cwt", "hweight", Ok(0x4004000000000000)),
+        (0x4004000000000000, "Pkel", "kel", Ok(0x4321c37937e08000)),
+        (0x4004000000000000, "m/hr", "m/sec", Ok(0x3f46c16c16c16c17)),
+        (0x4004000000000000, "cup", "cup", Ok(0x4004000000000000)),
+        (0x4004000000000000, "Nmi^3", "m3", Ok(0x420d94642b000000)),
+        (0x4004000000000000, "ft3", "ft^3", Ok(0x4004000000000000)),
+        (0x4004000000000000, "Morgen", "Pica^2", Ok(0x422762b3d6b066da)),
+        (0x4004000000000000, "ang^2", "ft2", Ok(0x3c13db1cec1a67f4)),
+        (0x4004000000000000, "hh", "btu", Ok(0x40b8d9157d5c7767)),
+        (0x4004000000000000, "ar", "uk_acre", Ok(0x3fafa1262e089610)),
+        (0x4004000000000000, "BTU", "J", Ok(0x40a49b477dc9597b)),
+        (0x4004000000000000, "daN", "N", Ok(0x4039000000000000)),
+        (0x4004000000000000, "ly3", "Nmi^3", Ok(0x47ef571698d6b673)),
+        (0x4004000000000000, "tbs", "ly3", Ok(0x3510b9b88e0c8af9)),
+        (0x4004000000000000, "bushel", "ang3", Ok(0x45f1ca8b069e99d1)),
+        (0x4004000000000000, "MeV", "eV", Ok(0x414312d000000000)),
+        (0x4004000000000000, "in3", "mi^3", Ok(0x3d0621d6d7c464e0)),
+        (0x4004000000000000, "Wh", "J", Ok(0x40c1940000000000)),
+        (0x4004000000000000, "ang3", "bushel", Ok(0x3a167ba8e21ee2da)),
+        (0x4004000000000000, "bit", "byte", Ok(0x3fd4000000000000)),
+        (0x4004000000000000, "shweight", "grain", Ok(0x413ab3f000000000)),
+        (0x4004000000000000, "Zibit", "bit", Ok(0x4464000000000000)),
+        (0x4004000000000000, "ly^3", "qt", Ok(0x4a97ea65e9ba7be7)),
+        (0x4004000000000000, "ly3", "oz", Ok(0x4ae7ea65e9ba7be7)),
+        (0x4004000000000000, "tbs", "cup", Ok(0x3fc4000000000000)),
+        (0x4004000000000000, "zang", "ang", Ok(0x3ba79ca10c924223)),
+        (0x4004000000000000, "Pica^3", "ang3", Ok(0x4417cce5df50bb55)),
+        (0x4004000000000000, "mi^3", "Pica3", Ok(0x4429bbb0fb54bfff)),
+        (0x4004000000000000, "mi2", "ft^2", Ok(0x41909de800000000)),
+        (0x4004000000000000, "katm", "atm", Ok(0x40a3880000000000)),
+        (0x4004000000000000, "Pica^3", "m3", Ok(0x3dde2baa6d3ad06a)),
+        (0x4004000000000000, "Pica2", "Morgen", Ok(0x3de11ac56841986c)),
+        (0x4004000000000000, "cbyte", "byte", Ok(0x3f9999999999999a)),
+        (0x4004000000000000, "HPh", "e", Ok(0x42ce84faeaff922a)),
+        (0x4004000000000000, "Zlt", "lt", Ok(0x4460f0cf064dd592)),
+        (0x4004000000000000, "dang^2", "ang^2", Ok(0x3f9999999999999a)),
+        (0x4004000000000000, "HP", "W", Ok(0x409d20ffabd71481)),
+        (0x4004000000000000, "regton", "Pica3", Ok(0x4242c56b80000000)),
+        (0x4004000000000000, "tsp", "ang3", Ok(0x452462b2dfff4103)),
+        (0x4004000000000000, "Gm/h", "m/h", Ok(0x41e2a05f20000000)),
+        (0x4004000000000000, "ly2", "uk_acre", Ok(0x45e6552e3c80573e)),
+        (0x4004000000000000, "Nmi3", "gal", Ok(0x428e861e255fe57f)),
+        (0x4004000000000000, "yeV", "eV", Ok(0x3b082db34012b251)),
+        (0x4004000000000000, "Nmi3", "Nmi3", Ok(0x4004000000000000)),
+        (0x4004000000000000, "kl", "l", Ok(0x40a3880000000000)),
+        (0x4004000000000000, "ozm", "LTON", Ok(0x3f12492492492493)),
+        (0x4004000000000000, "dyn", "lbf", Ok(0x3ed792ab4b255753)),
+        (0x4004000000000000, "brton", "uk_cwt", Ok(0x4049000000000000)),
+        (0x4004000000000000, "cadmkn", "admkn", Err(NA)),
+        (0x4004000000000000, "kiLTON", "LTON", Err(NA)),
+        (0x4004000000000000, "Pim^2", "m^2", Err(NA)),
+        (0x4004000000000000, "Tmi", "mi", Err(NA)),
+        (0x4004000000000000, "Md", "d", Err(NA)),
+        (0x4004000000000000, "Pilt", "lt", Err(NA)),
+        (0x4004000000000000, "Mmi^3", "mi^3", Err(NA)),
+        (0x4004000000000000, "mstone", "stone", Err(NA)),
+        (0x4004000000000000, "Elcwt", "lcwt", Err(NA)),
+        (0x4004000000000000, "Zig", "g", Err(NA)),
+        (0xc05f608a48ae6b2a, "lbf", "ypond", Ok(0xc5e6fe63d6ff6267)),
+        (0x3fd015c5eea34864, "mga", "T", Ok(0x3e5afc7a1c61024b)),
+        (0xbf77d2e0e12dd608, "tbs", "tbs", Ok(0xbf77d2e0e12dd608)),
+        (0xbf7fb503cd38f1e4, "ga", "ga", Ok(0xbf7fb503cd38f1e4)),
+        (0x3feb9f9c8f180a55, "W", "PS", Ok(0x3f533abc0c57e26c)),
+        (0xbf80b292539bb1ce, "J", "uWh", Ok(0xc0021e34ff2a45d2)),
+        (0xc07c0bcadbf00af1, "ga", "ga", Ok(0xc07c0bcadbf00af1)),
+        (0x4087c1c0bbe1833e, "hh", "flb", Ok(0x41d66e02eaa2ab3d)),
+        (0xbfe71428cd4c42bf, "PS", "Pw", Ok(0xbd62a9ddb43016fc)),
+        (0x40805508fbcf7184, "lbf", "lbf", Ok(0x40805508fbcf7184)),
+        (0x3eb01b1005dd6108, "LTON", "lcwt", Ok(0x3ef421d40754b94a)),
+        (0x3f609319afbb96f8, "kW", "w", Ok(0x40002fa7159d316e)),
+        (0x3fced3af9394a4f4, "admkn", "m/h", Ok(0x407be4fd3e266897)),
+        (0xbff4b50041dc3efc, "u", "ozm", Ok(0xbab775efecf7e176)),
+        (0xbeab8e56a9e3b9b0, "m/sec", "admkn", Ok(0xbebac3e358ffbfd8)),
+        (0xbe6f95f288ad6ffc, "msec", "s", Ok(0xbdd02c014c1f74ba)),
+        (0x40b35ab88fff3b12, "Mm/hr", "admkn", Ok(0x414465ed0185a2f5)),
+        (0x3ea4c156bcd70b30, "ton", "lcwt", Ok(0x3ee72a10ce30010f)),
+        (0x40ba15d57d7ac063, "pc", "yd", Ok(0x44286e9bf6d7db10)),
+        (0x40a2ff2855622c2c, "Ms", "sec", Ok(0x41e21dde530d93e8)),
+        (0xbfa71abd6d9101e0, "w", "HP", Ok(0xbf0fba28f98a1c51)),
+        (0x3f589da273515233, "ly^2", "us_acre", Ok(0x453b7c9bf1ad63c8)),
+        (0x40fbadb6f4d3296c, "parsec", "yd", Ok(0x4469eca3b53ae6a9)),
+        (0x3e8ea373da82cdea, "cal", "hh", Ok(0x3d590d77737f9892)),
+        (0xbf63e3fd342ce029, "ha", "mi2", Ok(0xbee3a90817d3bb27)),
+        (0x4085ad7a9f4a4cf8, "yr", "d", Ok(0x410eedc333c4c251)),
+        (0x4010705362ae4c28, "ga", "T", Ok(0x3f3aeeebbdf0ec30)),
+        (0x4109d599dac22de6, "fah", "Rank", Ok(0x4109e3f736eb23a9)),
+        (0x40a7370c5c758dbd, "N", "lbf", Ok(0x4084e0339d162092)),
+        (0x47d2ced32a16a1b1, "min", "min", Ok(0x47d2ced32a16a1b1)),
+        (0x4114021c0c3535ba, "Pa", "daat", Ok(0x3fd4b4afe2a1ee0c)),
+        (0xc0c67afa30e3143c, "l", "Picapt^3", Ok(0xc24e850a4ac95fbd)),
+        (0xbfc7e9a6619865ac, "F", "Reau", Ok(0xc02c9c4a0b582b60)),
+        (0xc08bdbebd71cc5d7, "BTU", "HPh", Ok(0xbfd66c71499acf6c)),
+        (0xc119a4b331e25dcb, "pm/h", "kn", Ok(0xbdef2dda26da3651)),
+        (0x7e37e43c8800759c, "pt", "Pica^3", Ok(0x7faeb20872fd9319)),
+        (0x40235f1a97e77929, "dy", "lbf", Ok(0x3ef6d5078d24e01e)),
+        (0x41230ec29aa3e162, "uk_acre", "ly^2", Ok(0x3b411127d9fc5c15)),
+        (0xbfeecdaff83d1a24, "uk_ton", "grain", Ok(0xc16cc9f8501f0b28)),
+        (0x40bf9dc3862fc094, "ga", "T", Ok(0x3fe9e6694978a109)),
+        (0x3fe09690eb2dad92, "ga", "ga", Ok(0x3fe09690eb2dad92)),
+        (0x3f6093c3ed5ecf29, "uk_ton", "lbm", Ok(0x4012219e4b9fb295)),
+        (0xbfed76dfb50ce101, "LTON", "uk_ton", Ok(0xbfed76dfb50ce101)),
+        (0x3f58748d4aa8a6dc, "uk_cwt", "uk_ton", Ok(0x3f1390710886ebe3)),
+        (0x3ea1945bec749ec8, "ha", "mi2", Ok(0x3e2160407505c907)),
+        (0xbf57afd4a4c22685, "in3", "ly^3", Ok(0xb465f3d55c3e9ff7)),
+        (0x3f67d5d7b1b4a031, "at", "atm", Ok(0x3f67d5d7b1b4a031)),
+        (0x3fd92fad231a22a0, "yd", "ft", Ok(0x3ff2e3c1da5399f8)),
+        (0x409bb7820e5124f8, "pL", "qt", Ok(0x3e2019ed0ce588d9)),
+        (0x3fcc137ab321f52c, "J", "HPh", Ok(0x3e75eedf847f561a)),
+        (0xc08a07c3e6e64800, "ft^2", "Picapt^2", Ok(0xc1c28807372170c2)),
+        (0xc0adc2501d3999fa, "PS", "w", Ok(0xc1455feee986b2e4)),
+        (0xc016ebab904823a1, "T", "ET", Ok(0xbc5a6cf68f1e07e0)),
+        (0xbea13c590e8eaabf, "PS", "h", Ok(0xbea0fffcbdcaca72)),
+        (0x40ba21a2c1c1fce3, "min", "min", Ok(0x40ba21a2c1c1fce3)),
+        (0xc06257c9aa09f5d5, "Torr", "psi", Ok(0xc006b349f8702b2e)),
+        (0x3fd11a8a1b340b32, "m/h", "cm/h", Ok(0x403ab977ca81517e)),
+        (0xbfdfb210e85cd1c2, "N", "dy", Ok(0xc0e82e8a864750c8)),
+        (0x3feb59845390fa9b, "grain", "stone", Ok(0x3ee24a28423fc439)),
+        (0x40bd3efc866d3a3c, "kn", "Mmph", Ok(0x3f81a53282af7413)),
+        (0xc128a5b3b05815dc, "byte", "bit", Ok(0xc158a5b3b05815dc)),
+        (0xbfe7028f559a4311, "byte", "Pibyte", Ok(0xbcc7028f559a4311)),
+        (0xc010f3fa8b31c11a, "byte", "bit", Ok(0xc040f3fa8b31c11a)),
+        (0x40894fb003d1e4a3, "Tibit", "Pbyte", Ok(0x3fbc7f7ac842e32c)),
+        (0xc0c5823109b0b8bb, "bit", "bit", Ok(0xc0c5823109b0b8bb)),
+        (0xbfcf65b34242b050, "byte", "byte", Ok(0xbfcf65b34242b050)),
+        (0x3f6b4f521ece62ac, "bit", "nbyte", Ok(0x41196f2cc45b94cf)),
+        (0xc074f9ca97aff3ae, "Mibyte", "kibit", Ok(0xc144f9ca97aff3ae)),
+        (0x3eaef742690e5ebb, "MK", "kel", Ok(0x3fed880611787850)),
+        (0x401906201e40795e, "Reau", "mK", Ok(0x40718f8506fda8c5)),
+        (0x4023158796c77525, "mK", "C", Ok(0xc071123f50d5d571)),
+        (0x3e9bee7cc74fce7f, "MK", "K", Ok(0x3fdaa33c7784180a)),
+        (0xc077196c33d5caee, "mK", "kel", Ok(0xbfd7a7584576925c)),
+        (0x3eab440790406dd8, "mK", "cel", Ok(0xc071126666662e8f)),
+        (0x3ea87040dfbf9f89, "mK", "Rank", Ok(0x3eb5fea0c95fa92f)),
+        (0x3fe887f29ebe6199, "K", "mK", Ok(0x4087f4c2ef05eb4f)),
+        (0x3fde4647a3ade220, "Rank", "mK", Ok(0x40706ccbc177e4ae)),
+        (0xc086a9986866743f, "kK", "F", Ok(0xc133ecda9f472ae4)),
+        (0xbe85f6f3f1a8b0a3, "kK", "C", Ok(0xc071126711ffb836)),
+        (0xbe9217fa264537eb, "MK", "kK", Ok(0xbf31ab6a495f989c)),
+        (0xbf8de03d99b7b6c0, "Reau", "kK", Ok(0x4071121bb5cc661b)),
+        (0xc01bef4c8690faaf, "MK", "mK", Ok(0xc1fa042a877afcae)),
+        (0x404265d21c8d173f, "Reau", "K", Ok(0x4073f24f3adc7208)),
+        (0xc07eda51bbbe8072, "F", "Rank", Ok(0xc040fccb4e97da98)),
+        (0xc0e07f871b98ff28, "Reau", "Rank", Ok(0xc0f270bd46ba3388)),
+        (0xc0885f3d6ba8328d, "F", "Rank", Ok(0xc07403c28564dffb)),
+        (0xbf804e9a81c79104, "Rank", "C", Ok(0xc071127884d92f7d)),
+        (0xc07008659d582e99, "Rank", "F", Ok(0xc086618ef7a1d9dc)),
+        (0x3fde2148cf7977ac, "Rank", "F", Ok(0xc07cb32fffb7a6c1)),
+        (0xc01fd697981cf1b0, "Reau", "F", Ok(0x402c2e9574df701a)),
+        (0xbf727591381d768d, "F", "F", Ok(0xbf727591381d768d)),
+        (0x40f34363717ad037, "C", "Reau", Ok(0x40eed238b5914d25)),
+        (0x40df0b6af89842d8, "Rank", "Rank", Ok(0x40df0b6af89842d8)),
+        (0x3fba647b091eaae0, "C", "F", Ok(0x404017c0d521cecd)),
+        (0x3fea37509f7d2e8c, "Rank", "Rank", Ok(0x3fea37509f7d2e8c)),
+        (0x401459550d88f5ca, "Rank", "Rank", Ok(0x401459550d88f5ca)),
+        (0xc0e9e2aac8fb9260, "C", "F", Ok(0xc0f74a001b48d08a)),
+        (0x3fe162e7c8a4a730, "Rank", "Reau", Ok(0xc06b48e9a8e9f442)),
+        (0xbfb131c11a395fd0, "C", "Reau", Ok(0xbfab82ce905bcc80)),
+        (0x40035e55a016f5fa, "C", "F", Ok(0x40422dd00868fbac)),
+        (0x4055d32224edbdad, "Rank", "K", Ok(0x40483fed0c9660f9)),
+        (0xc0f21518c5529582, "Rank", "C", Ok(0xc0e43995a80c1d96)),
+        (0xc006cf3fb547650f, "Rank", "K", Ok(0xbff9580de5dd8cbb)),
+        (0xc047477a12de1c93, "F", "C", Ok(0xc045d260435ef36f)),
+        (0x40e8a6dd2da44f37, "K", "Reau", Ok(0x40e39d604d793522)),
+        (0x40e4373024074d7d, "Reau", "Rank", Ok(0x40f6dcd0e0da22b2)),
+        (0xc025b9aa08feddb8, "C", "C", Ok(0xc025b9aa08feddb8)),
+        (0xbfc05ba114e63180, "K", "Reau", Ok(0xc06b53e95da80514)),
+        (0xc00cb626c56ef0aa, "Reau", "Rank", Ok(0x407e3984a37311e3)),
+        (0x3ffe84c80a273236, "Rank", "Rank", Ok(0x3ffe84c80a273236)),
+        (0xc0f1595ac8821dc4, "C", "K", Ok(0xc0f14848621bb75e)),
+        (0x408b813c9c9c608c, "Rank", "Rank", Ok(0x408b813c9c9c608c)),
+        (0x4004000000000000, "pc", "c", Ok(0x3d85fd7fe1796495)),
+        (0x7fd1ccf385ebc8a0, "ell", "yd", Ok(0x7fd640306766bac8)),
+        (0x7fd1ccf385ebc8a0, "in^2", "in^2", Ok(0x7fd1ccf385ebc8a0)),
+        (0x01a56e1fc2f8f359, "ev", "flb", Ok(0x0000000000000000)),
+    ];
+    let mut mismatches = Vec::new();
+    for &(x, from, to, expected) in rows {
+        let got = call("CONVERT", vec![n(f64::from_bits(x)), t(from), t(to)]);
+        let ok = match (&got, expected) {
+            (Ok(v), Ok(bits)) => matches!(v.core(), CoreValue::Number(y) if y.to_bits() == bits),
+            (Ok(v), Err(code)) => v.as_error() == Some(code),
+            _ => false,
+        };
+        if !ok {
+            mismatches.push(format!("{} {from} -> {to}: expected {expected:?}, got {got:?}", f64::from_bits(x)));
+        }
+    }
+    assert!(mismatches.is_empty(), "{} of {} differ:\n{}", mismatches.len(), rows.len(), mismatches.join("\n"));
+}
+
+/// dc-j9k.693/692/643 (Excel 16.0.20625, clock in 2026): complex coefficients the decimal grammar refuses read as
+/// VALUE reads them: month/day dates of the clock's year, times, percentages, currency, a whole and a fraction.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_coefficients_read_as_value_reads_them() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    use f1_support::{call_in, error, exact, t};
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::CurrentExcelHost)),
+        now: Some(46_357.5),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    let real = |text: &str| call_in(&env, None, None, "IMREAL", vec![t(text)]);
+    for (text, expected) in [
+        ("5/4", 46146.0_f64),
+        ("2/4 ", 46057.0),
+        ("5 /4", 46146.0),
+        ("5/ 4", 46146.0),
+        ("Apr 5", 46117.0),
+        ("jan 5", 46027.0),
+        ("1/2/3", 36925.0),
+        ("-1/2", -46024.0),
+        ("50%", 0.5),
+        ("1 000", 1000.0),
+        ("R5", 5.0),
+        ("(5)", -5.0),
+        ("1 1/2", 1.5),
+        ("5/4i", 0.0),
+        ("5/4+1i", 46146.0),
+        ("1+5/4i", 1.0),
+        ("2/4-3i", 46057.0),
+        ("1/2/3+1i", 36925.0),
+    ] {
+        let got = match real(text) {
+            Ok(v) => match v.core() {
+                calc_func::value::CoreValue::Number(x) => Some(*x),
+                _ => None,
+            },
+            Err(_) => None,
+        };
+        assert_eq!(got.map(f64::to_bits), Some(f64::to_bits(expected)), "{text:?}: {got:?}");
+    }
+    exact(real("12:30"), f64::from_bits(0x3fe0_aaaa_aaaa_aaab));
+    let text_of = |name: &str, arg: &str| match call_in(&env, None, None, name, vec![t(arg)]).unwrap().core() {
+        calc_func::value::CoreValue::Text(x) => String::from_utf16(x.utf16_code_units()).unwrap(),
+        other => format!("{other:?}"),
+    };
+    assert_eq!(text_of("IMCOS", "5/4"), "-0.656604326206134");
+    assert_eq!(text_of("IMTAN", "4/5"), "106.853080228628");
+    for refused in ["2/4\n", "5/4/2026", "$5", "1,000", "5-Apr", "5-4", "2026-05-04", "5/4%", "5 4", "1/2/2003", "\t5/4"] {
+        error(real(refused), calc_func::value::WorksheetErrorCode::Num);
+    }
+}
+
+/// dc-j9k.448/458 (Excel 16.0.20625, clock in 2026): the sweep representatives. IMARGUMENT of a short date followed by a
+/// space is the angle of a positive real; IMSUM reads `5 /4` as the month/day date of the clock's year.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_family_reads_the_sweep_representatives_as_excel_does() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    use f1_support::{call_in, exact, missing, t, text};
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::CurrentExcelHost)),
+        now: Some(46_357.5),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    exact(call_in(&env, None, None, "IMARGUMENT", vec![t("2/5 ")]), 0.0);
+    text(
+        call_in(
+            &env,
+            None,
+            None,
+            "IMSUM",
+            vec![t("1e-300"), t("1"), missing(), t("-j"), t("1"), t("134217728"), t("5 /4"), t("1e-300")],
+        ),
+        "134263876-j",
+    );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imdiv_real_quotient_is_the_x87_double_rounding_dc_j9k_682() {
+    // Excel 16.0.20625: 84.00048828125 / -1048575.9999847412 is the extended quotient stored to binary64,
+    // one unit below the binary64 quotient: "-0.000080109108240578", where the neighbouring divisors
+    // (-1048575.9999847411 .. 09) answer "-0.0000801091082405781".
+    let a = f64::from_bits(0x4055_0008_0000_0000);
+    let b = f64::from_bits(0xc12f_ffff_fffe_0000);
+    text(call("IMDIV", vec![n(a), n(b)]), "-0.000080109108240578");
+    text(call("IMDIV", vec![n(a), n(b.next_up())]), "-0.0000801091082405781");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imsqrt_radius_takes_two_stored_extended_square_roots_dc_j9k_709() {
+    // Excel 16.0.20625: the radius of a large negative real is sqrt(sqrt(x^2)) with each root an extended
+    // result stored to binary64: -4503599627371027 gives 67108864.000004, not 67108864.0000039.
+    text(
+        call("IMSQRT", vec![n(f64::from_bits(0xc330_0000_0000_0213))]),
+        "4.11091605201388E-09+67108864.000004i",
+    );
+}

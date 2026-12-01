@@ -521,6 +521,7 @@ pub struct LoadedWorkbook {
     /// The sheet `<workbookView activeTab>` names (dc-uar).
     active_sheet: Option<SheetId>,
     defined_names_not_loaded: usize,
+    defined_names_outside_model: usize,
     manifest: ManifestState,
     layout_warnings: Vec<LayoutWarning>,
     repairs: Vec<LoadRepair>,
@@ -1404,6 +1405,13 @@ impl LoadedWorkbook {
     /// names no sheet.
     pub fn defined_names_not_loaded(&self) -> usize {
         self.defined_names_not_loaded
+    }
+
+    /// The number of defined names the workbook part holds that are no block's locator and that
+    /// the model does not hold: those whose `localSheetId` names no sheet. Every other name is in
+    /// the model's definitions, where a sheet rename or removal rewrites it.
+    pub fn defined_names_outside_model(&self) -> usize {
+        self.defined_names_outside_model
     }
 
     /// The DNA view manifest's item part, whether or not it was read; `None` when the package
@@ -2431,7 +2439,7 @@ pub fn load_preserving_sheet_ids(
                 .iter()
                 .any(|block| block.anchor().is_some() && block.locator().is(&name.name))
     };
-    let names = defined_names
+    let names: Vec<calc_doc_model::DefinedName> = defined_names
         .iter()
         .filter(|name| !is_locator(name))
         .filter_map(|name| {
@@ -2452,6 +2460,12 @@ pub fn load_preserving_sheet_ids(
             })
         })
         .collect();
+    // A name the model does not hold is one whose localSheetId names no sheet.
+    let names_outside_model = defined_names
+        .iter()
+        .filter(|name| !is_locator(name))
+        .count()
+        - names.len();
     // Each authored filter owns its excluded rows; side-by-side tables share physical hiding.
     for sheet in &sheets {
         let physical = hidden_rows
@@ -2659,6 +2673,7 @@ pub fn load_preserving_sheet_ids(
         full_precision,
         active_sheet: issued.get(active_tab).copied(),
         defined_names_not_loaded: defined_names.len() - layout.locators_resolved,
+        defined_names_outside_model: names_outside_model,
         manifest: layout.state,
         layout_warnings: layout.warnings,
         repairs,

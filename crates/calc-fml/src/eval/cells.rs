@@ -288,6 +288,10 @@ impl CellReader for ReaderCells<'_, '_> {
         Err(Unreadable)
     }
 
+    fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
+        self.shared.reader.borrow_mut().rows_hold_a_cell(sheet, first_row, last_row)
+    }
+
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions> {
         self.shared.reader.borrow_mut().subtotal_exclusions(area)
     }

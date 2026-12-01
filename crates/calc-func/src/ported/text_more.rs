@@ -711,7 +711,7 @@ pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, Pattern
                 continue;
             }
             ')' => {
-                let (start, capture) = open_groups.pop().ok_or(Unsupported)?;
+                let (start, capture) = open_groups.pop().ok_or(Invalid)?;
                 if let Some(capture) = capture {
                     tokens.push(RegexToken::once(RegexAtom::GroupEnd(capture)));
                 }
@@ -763,8 +763,9 @@ pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, Pattern
             greedy,
         });
     }
+    // An unclosed group does not compile in PCRE2: REGEXTEST("a","(") is #VALUE! (Excel 16.0.20625, dc-zf7xt).
     if !open_groups.is_empty() {
-        return Err(Unsupported);
+        return Err(Invalid);
     }
     Ok(RegexPattern {
         tokens,
@@ -1067,21 +1068,42 @@ pub(crate) fn delimited(
         return Delimited::Text(whole);
     }
     // The boundaries: (start, length) of each delimiter found, left to right, not overlapping.
+    // A negative instance searches from the end: the scan runs right to left, so overlapping
+    // delimiters pair up from the right (Excel 16.0.20625, dc-n59z1).
     let mut boundaries = Vec::new();
-    let mut at = 0usize;
-    while at < units.len() {
-        let found = delimiters.iter().find_map(|delimiter| {
-            let needle = delimiter.utf16_code_units();
-            (at + needle.len() <= units.len()
-                && units_match(&units[at..at + needle.len()], needle, case_insensitive))
-            .then_some(needle.len())
-        });
-        match found {
-            Some(length) => {
-                boundaries.push((at, length));
-                at += length;
+    if instance < 0 {
+        let mut end = units.len();
+        while end > 0 {
+            let found = delimiters.iter().find_map(|delimiter| {
+                let needle = delimiter.utf16_code_units();
+                (needle.len() <= end && units_match(&units[end - needle.len()..end], needle, case_insensitive))
+                    .then_some(needle.len())
+            });
+            match found {
+                Some(length) => {
+                    boundaries.push((end - length, length));
+                    end -= length;
+                }
+                None => end -= 1,
             }
-            None => at += 1,
+        }
+        boundaries.reverse();
+    } else {
+        let mut at = 0usize;
+        while at < units.len() {
+            let found = delimiters.iter().find_map(|delimiter| {
+                let needle = delimiter.utf16_code_units();
+                (at + needle.len() <= units.len()
+                    && units_match(&units[at..at + needle.len()], needle, case_insensitive))
+                .then_some(needle.len())
+            });
+            match found {
+                Some(length) => {
+                    boundaries.push((at, length));
+                    at += length;
+                }
+                None => at += 1,
+            }
         }
     }
     if match_end {
@@ -1243,6 +1265,27 @@ mod tests {
             Err(Unsupported)
         );
         assert!(regex_matches("ABC", "b", false, true).unwrap().found.len() == 1);
+    }
+
+    /// A negative instance searches from the end, so overlapping delimiters pair up from the right
+    /// (Excel 16.0.20625, Touchstone 2026-11-30, GridCraft sweep dc-n59z1: TEXTBEFORE("aaa","aa",-1) is "a",
+    /// TEXTAFTER("aaa","aa",-1) is "", TEXTBEFORE("AaA","aa",-1,1) is "A").
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_negative_instance_pairs_overlapping_delimiters_from_the_right() {
+        let aa = [t("aa")];
+        assert_eq!(delimited(Side::Before, &t("aaa"), &aa, -1, false, false, true), Delimited::Text(t("a")));
+        assert_eq!(delimited(Side::After, &t("aaa"), &aa, -1, false, false, true), Delimited::Text(t("")));
+        assert_eq!(delimited(Side::Before, &t("AaA"), &aa, -1, true, false, true), Delimited::Text(t("A")));
+        assert_eq!(delimited(Side::Before, &t("aaa"), &aa, 1, false, false, true), Delimited::Text(t("")));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_unbalanced_group_does_not_compile() {
+        assert_eq!(regex_matches("a", "(", true, true), Err(Invalid));
+        assert_eq!(regex_matches("a", "a)", true, true), Err(Invalid));
+        assert!(regex_matches("a", "(a)", true, true).is_ok());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

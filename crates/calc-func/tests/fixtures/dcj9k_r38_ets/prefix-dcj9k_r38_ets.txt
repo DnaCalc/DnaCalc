@@ -3,3 +3,5 @@ FORECAST.ETS(5,{2;5;8;11},{1;2;3;4},0)
 FORECAST.ETS.CONFINT(5,{2;5;8;11},{1;2;3;4},0.95,0)
 FORECAST.ETS.SEASONALITY({2;5;8;11},{1;2;3;4})
 FORECAST.ETS.STAT({2;5;8;11},{1;2;3;4},8,0)
+# dc-7fjrd: USDOLLAR, the legacy name of DOLLAR (BIFF 204), kept out of the catalogue workbook so its captures stay valid.
+USDOLLAR(1234.567,1)

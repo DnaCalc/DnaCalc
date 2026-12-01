@@ -1397,6 +1397,13 @@ fn begin_with_scope(
     }
     state.certificate_context = Some(context);
     if !invalid.is_empty() {
+        // A formula entry under Manual calculates only the entered cell, so an invalidated
+        // producer can stay unsatisfied after this command. Its readers still hold stamps that
+        // read it: they stay candidates for the next command (dc-hpng4).
+        let readers = dirty_closure(state, inputs, invalid.iter().copied().collect(), &|node| {
+            invalidation_areas(state, inputs, node)
+        });
+        state.certificate_candidates.extend(readers.members().iter().copied());
         state.contract.invalidate(invalid);
     }
     let demanded = state.contract.demanded.clone();
@@ -3221,6 +3228,7 @@ pub fn finish(
         state.cycle_members.extend(work.cyclic);
     }
     update_circular_reported(state, &was_circular, &work.kept);
+    state.last_calculation_iterated = work.iteration.enabled();
     state.published_mode = Some(work.calculation.mode().clone());
     spill_changes.sort_by_key(|change| change.anchor);
     if let Some(evidence) = &mut differences {
@@ -5378,6 +5386,10 @@ impl ReferenceReader for Observed<'_, '_> {
         self.cells.read_denial()
     }
 
+    fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
+        self.cells.rows_hold_a_cell(sheet, first_row, last_row)
+    }
+
     fn read_fact(&mut self, fact: calc_fml::FactRead) {
         match fact.subject {
             calc_fml::FactSubject::Cell(at) => self.footprint.borrow_mut().push(GridArea::cell(at)),
@@ -6969,8 +6981,14 @@ impl RecalcWork {
         {
             return Err(AsyncRejection::ArgumentsChanged);
         }
-        // The omitted-argument marker is delivered like any answer: the call ends as a callable
-        // that returns it does, refused as MissingReturned, so the wait ends (dc-rs6q5).
+        // An asynchronous XLL answer of xltypeMissing is an empty value: Excel 16.0.20625.20142
+        // (2026-12-01, calc-xll-fixture MyAsync with async-missing.enable) shows 0 in the cell, a
+        // number, with the control run answering 2; it neither parks nor shows #VALUE! (dc-rs6q5).
+        let value = if value.is_missing() {
+            CalcValue::empty()
+        } else {
+            value
+        };
         if !local
             .activation
             .as_mut()

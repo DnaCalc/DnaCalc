@@ -13,7 +13,14 @@ pub(crate) fn excel_quotient(number: f64, significance: f64) -> f64 {
     if !quotient.is_finite() || quotient == 0.0 {
         return quotient;
     }
-    format!("{quotient:.14e}").parse().unwrap_or(quotient)
+    // Excel rounds an exact tie (the sixteenth digit 5, nothing after it) away from zero; Rust's
+    // formatting rounds it to even (dc-j9k.683: -7888841800.324318 / 5.829e-6 is exactly
+    // -1353280785859645, and Excel answers a multiple of ...650, not ...640).
+    let wide = format!("{:.60e}", quotient.abs());
+    let digits: String = wide.split('e').next().unwrap_or("").chars().filter(|c| *c != '.').collect();
+    let tie = digits.len() > 16 && digits.as_bytes()[15] == b'5' && digits[16..].bytes().all(|b| b == b'0');
+    let basis = if tie { quotient * (1.0 + f64::EPSILON) } else { quotient };
+    format!("{basis:.14e}").parse().unwrap_or(quotient)
 }
 
 fn normalize_zero(x: f64) -> f64 {
@@ -97,6 +104,32 @@ pub fn floor_precise_kernel(number: f64, significance: f64) -> Result<f64, Works
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn quotient_tie_rounds_away_from_zero_dc_j9k_683() {
+        // Excel 16.0.20625: CEILING.PRECISE(-7888841800.324318, 5.8294197942913125e-06) is
+        // 0xc1fd6362c4853086, the multiple -1353280785859650 (quotient exactly ...645).
+        let n = f64::from_bits(0xc1fd_6362_c485_3068);
+        let s = f64::from_bits(0x3ed8_734a_b635_6d1b);
+        assert_eq!(ceiling_precise_kernel(n, s).unwrap().to_bits(), 0xc1fd_6362_c485_3086);
+        assert_eq!(excel_quotient(2.5e15 + 5.0, 1.0), 2.5e15 + 10.0);
+        assert_eq!(excel_quotient(-1353280785859645.0, 1.0), -1353280785859650.0);
+        assert_eq!(excel_quotient(1353280785859644.0, 1.0), 1353280785859640.0);
+        // Measured rows (CEILING/FLOOR .PRECISE/.MATH all agree): ties go away from zero.
+        for (x, want) in [
+            (1353280785859645.0, 1353280785859650.0),
+            (1353280785859635.0, 1353280785859640.0),
+            (2500000000000005.0, 2500000000000010.0),
+            (4503599627370495.0, 4503599627370500.0),
+            (123456789012345.5, 123456789012346.0),
+        ] {
+            assert_eq!(ceiling_precise_kernel(x, 1.0), Ok(want));
+            assert_eq!(ceiling_precise_kernel(-x, 1.0), Ok(-want));
+            assert_eq!(floor_precise_kernel(x, 1.0), Ok(want));
+            assert_eq!(floor_math_kernel(-x, 1.0, 0.0), Ok(-want));
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

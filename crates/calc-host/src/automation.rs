@@ -33,7 +33,7 @@ type Reply = Result<AutoValue, AutoError>;
 mod application;
 mod books;
 pub use books::{
-    AppCalculate, BookFactory, BookRunner, BookTarget, opener_events_enabled, set_book_factory,
+    AppCalculate, BookFactory, BookRunner, BookTarget, HostRuntime, opener_events_enabled, set_book_factory,
     set_book_read_only,
 };
 
@@ -234,6 +234,9 @@ fn chart_parts(host: &crate::HostState) -> Vec<(SheetId, String)> {
 /// Construct once per application. `observer` attaches the session's existing event source;
 /// `context_changed` updates file identity and selection even with EnableEvents=False.
 pub struct WorkbookAutomation {
+    /// The runtime whose open workbooks this one sees. Weak: the runtime owns the runners that own
+    /// this workbook's session, so a strong reference would be a cycle.
+    runtime: std::rc::Weak<HostRuntime>,
     policy: calc_object_model::policy::PolicyChecker,
     host: Rc<dyn AutomationHost>,
     fallback: ValuesOnly<Rc<dyn AutomationHost>>,
@@ -288,6 +291,20 @@ impl WorkbookAutomation {
     /// Build a workbook Automation profile with the default member policy.
     pub fn new(host: Rc<dyn AutomationHost>) -> Self {
         Self::with_policy(host, Default::default())
+    }
+
+    /// Build a workbook Automation profile that joins `runtime` instead of the thread's default one.
+    pub fn with_runtime(host: Rc<dyn AutomationHost>, runtime: &Rc<HostRuntime>) -> Self {
+        let mut automation = Self::with_policy(host, Default::default());
+        automation.runtime = Rc::downgrade(runtime);
+        automation
+    }
+
+    /// The runtime this workbook joined; the thread's default one when that runtime has been dropped.
+    pub fn runtime(&self) -> Rc<HostRuntime> {
+        self.runtime
+            .upgrade()
+            .unwrap_or_else(HostRuntime::thread_default)
     }
 
     /// Build a workbook Automation profile with an explicit member policy.
@@ -416,6 +433,7 @@ impl WorkbookAutomation {
             Self::put_events,
         );
         Self {
+            runtime: Rc::downgrade(&HostRuntime::thread_default()),
             fallback: ValuesOnly::new(host.clone()),
             policy,
             host,
@@ -613,7 +631,7 @@ impl WorkbookAutomation {
         let previous = self.snapshot.borrow().clone();
         let (workbook, enabled) = match previous.as_ref() {
             Some(old) => (old.workbook, old.enabled.clone()),
-            None => (books::next_identity(), Rc::new(Cell::new(true))),
+            None => (self.runtime().next_identity(), Rc::new(Cell::new(true))),
         };
         let active = host
             .loaded()
@@ -673,7 +691,7 @@ impl WorkbookAutomation {
             if let Some(old) = previous.as_ref() {
                 enabled.set(old.enabled.get());
             }
-            books::next_identity()
+            self.runtime().next_identity()
         };
         let session_name = session.file_full_name();
         let full_name = if !session_name.is_empty() {

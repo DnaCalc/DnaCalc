@@ -637,7 +637,8 @@ fn least_squares(
     };
 
     let n = y.len();
-    let mean = |values: &[f64]| div(values.iter().fold(0.0, |sum, v| add(sum, *v)), n as f64);
+    // Excel 20625: a running sum that overflows is replaced by zero (dc-j9k.656: LINEST/TREND over DBL_MAX and 1e299).
+    let mean = |values: &[f64]| div(values.iter().fold(0.0, |sum, v| regression_intermediate(add(sum, *v))), n as f64);
     let means: Vec<f64> = columns.iter().map(|column| mean(column)).collect();
     let y_mean = if use_const { mean(y) } else { 0.0 };
     // The matrix's columns, each with the predictor it holds (None for the ones column).

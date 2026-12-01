@@ -4,7 +4,7 @@ use crate::{CellEdit, EdgeChange, HostState};
 use calc_doc_model::{
     Border, BorderEdge, CellFormat, Fill, Font, NumberFormat, StyleColor, StyleTable,
 };
-use calc_skin::BorderSide;
+use calc_session_types::BorderSide;
 use calc_value::{CellKey, GridArea};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -950,10 +950,10 @@ pub fn prepare_horizontal_borders(
     host: &HostState,
     area: GridArea,
     top: bool,
-    bottom: calc_skin::BorderStroke,
+    bottom: calc_session_types::BorderStroke,
 ) -> Result<Vec<CellEdit>, String> {
     use crate::{EdgeLine, EdgeWeight};
-    use calc_skin::BorderStroke;
+    use calc_session_types::BorderStroke;
     let bottom_edge = match bottom {
         BorderStroke::Thin => default_border(),
         BorderStroke::Thick => EdgeChange {

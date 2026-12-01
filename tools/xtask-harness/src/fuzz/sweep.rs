@@ -211,23 +211,42 @@ fn persistent_failures(run: &Path) -> Result<(u64, u64, Option<String>), String>
     let mut count = 0u64;
     let mut last_attempt = 0u64;
     let mut last_error = None;
+    let mut deferred_streak = 0u64;
+    let mut lost_streak = 0u64;
     for (n, dir) in numbered(run)? {
         let interrupted = dir.join("interrupted.json");
         if interrupted.is_file() {
             let doc: Value = read_json(&interrupted)?;
             let error = doc["error"].as_str();
-            if doc["harness_fault"] != "FunctionDeadline"
+            let deferred = error.is_some_and(|e| e.to_ascii_lowercase().contains("sweep-deferred"));
+            deferred_streak = if deferred { deferred_streak + 1 } else { 0 };
+            // dc-wu8nx: the same for a recipe whose every pass loses the broker connection.
+            let lost = error.is_some_and(|e| e.to_ascii_lowercase().contains("sweep broker connection ended"));
+            lost_streak = if lost { lost_streak + 1 } else { 0 };
+            // dc-9mb8a: a round the broker keeps deferring is not transient forever; after
+            // DEFERRED_LIMIT in a row each further deferral counts, so the recipe gives up and backs off.
+            let transient = doc["harness_fault"] != "FunctionDeadline"
                 && error.is_some_and(is_transient_infra_error)
-            {
+                && !(deferred && deferred_streak > DEFERRED_LIMIT)
+                && !(lost && lost_streak > CONNECTION_LOST_LIMIT);
+            if transient {
                 continue;
             }
             count += 1;
             last_attempt = n;
             last_error = error.map(str::to_owned);
+        } else {
+            deferred_streak = 0;
+            lost_streak = 0;
         }
     }
     Ok((count, last_attempt, last_error))
 }
+
+/// Consecutive sweep-deferred attempts of one recipe tolerated as transient (dc-9mb8a).
+const DEFERRED_LIMIT: u64 = 4;
+/// Consecutive passes of one recipe that lose the sweep broker connection tolerated as transient (dc-wu8nx).
+const CONNECTION_LOST_LIMIT: u64 = 3;
 
 fn is_transient_infra_error(error: &str) -> bool {
     let lower = error.to_ascii_lowercase();
@@ -1406,6 +1425,52 @@ mod tests {
         assert!(out.join("00000005/done.json").is_file());
         assert_eq!(numbered(out).unwrap().len(), 2);
         let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn sweep_deferred_streak_counts_as_failure_after_limit() {
+        let tmp = std::env::temp_dir().join(format!("dnacalc-fuzz-deferred-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let run = tmp.join("00000001");
+        let msg = "touchstone request failed: sweep-deferred: sweep yielded after waiting for an Excel worker";
+        for attempt in 1..=(DEFERRED_LIMIT + 3) {
+            let dir = run.join(format!("{attempt:08}"));
+            fs::create_dir_all(&dir).unwrap();
+            write_json(&dir.join("interrupted.json"), &json!({"error": msg})).unwrap();
+        }
+        let (count, last, _) = persistent_failures(&run).unwrap();
+        assert_eq!(count, 3, "deferrals past the limit count so the recipe gives up and backs off");
+        assert_eq!(last, DEFERRED_LIMIT + 3);
+        // an attempt that is not a deferral resets the streak
+        let dir = run.join(format!("{:08}", DEFERRED_LIMIT + 4));
+        fs::create_dir_all(&dir).unwrap();
+        write_json(&dir.join("interrupted.json"), &json!({"error": "timed out"})).unwrap();
+        let (count2, _, _) = persistent_failures(&run).unwrap();
+        assert_eq!(count2, 3);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn sweep_connection_lost_streak_counts_as_failure_after_limit() {
+        let tmp = std::env::temp_dir().join(format!("dnacalc-fuzz-connlost-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let run = tmp.join("00000001");
+        let msg = "touchstone request failed: connection lost: sweep broker connection ended (the peer closed the stream)";
+        for attempt in 1..=(CONNECTION_LOST_LIMIT + 3) {
+            let dir = run.join(format!("{attempt:08}"));
+            fs::create_dir_all(&dir).unwrap();
+            write_json(&dir.join("interrupted.json"), &json!({"error": msg})).unwrap();
+        }
+        let (count, last, _) = persistent_failures(&run).unwrap();
+        assert_eq!(count, 3, "lost connections past the limit count so the recipe backs off");
+        assert_eq!(last, CONNECTION_LOST_LIMIT + 3);
+        // an unrelated transient error resets the streak
+        let dir = run.join(format!("{:08}", CONNECTION_LOST_LIMIT + 4));
+        fs::create_dir_all(&dir).unwrap();
+        write_json(&dir.join("interrupted.json"), &json!({"error": "timed out"})).unwrap();
+        let (count2, _, _) = persistent_failures(&run).unwrap();
+        assert_eq!(count2, 3);
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

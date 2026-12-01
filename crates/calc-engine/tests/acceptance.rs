@@ -7954,7 +7954,7 @@ fn contract_a_resumed_evaluation_keeps_its_weeknum_pass_state() {
 
 /// dc-rs6q5 (state model E3 AsyncReturn.tla, AsyncReturnFindingParked.cfg): an async answer that is
 /// the omitted-argument marker must not leave the formula parked for ever. The answer is delivered
-/// to the call, which ends as a synchronous callable returning the marker does (#VALUE!).
+/// to the call as an empty value; Excel shows 0 (an async UDF returning xltypeMissing, measured).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn contract_an_async_return_that_is_refused_does_not_leave_the_formula_parked() {
@@ -8007,8 +8007,53 @@ fn contract_an_async_return_that_is_refused_does_not_leave_the_formula_parked() 
     assert_eq!(progress, RecalcProgress::Complete, "the cell stays parked");
     assert_eq!(work.pending_async().count(), 0);
     finish(&mut state, &root, work).unwrap();
-    assert_eq!(
-        l1_value(&state, b),
-        l2_error(calc_value::WorksheetErrorCode::Value)
-    );
+    // Excel 16.0.20625.20142 (2026-12-01): the cell shows the number 0, not #VALUE!.
+    assert_eq!(l1_value(&state, b).as_number(), Some(0.0));
+}
+
+/// Excel 16.0.20625.20108 (dc-nvvb9, eg2 probes13 and 14): COUNTBLANK counts the blank cells of a whole
+/// empty 16-row block (rows 1-16, 17-32, ...) at either end of its range when the sheet holds a cell
+/// further down; a sheet with no cell below counts exactly. Sheet W holds only A1 and A5000.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+#[allow(non_snake_case)]
+fn dc_nvvb9__countblank_counts_empty_sixteen_row_blocks() {
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let report = ids.issue().unwrap();
+    let w = ids.issue().unwrap();
+    let v = ids.issue().unwrap();
+    let sheets = vec![
+        sheet_entry(report, 1, "X"),
+        sheet_entry(w, 2, "W"),
+        sheet_entry(v, 3, "V"),
+    ];
+    let cases = [
+        ("COUNTBLANK(W!A1:C401)", 1247.0),
+        ("COUNTBLANK(W!A1:C400)", 1199.0),
+        ("COUNTBLANK(W!A1:C417)", 1295.0),
+        ("COUNTBLANK(W!A1:C33)", 143.0),
+        ("COUNTBLANK(W!A1:C4999)", 14996.0),
+        ("COUNTBLANK(W!A401:C417)", 96.0),
+        ("COUNTBLANK(W!A2:A33)", 47.0),
+        ("COUNTBLANK(V!A1:C401)", 1202.0),
+    ];
+    let mut operations = vec![
+        set(key(w, 1, 1), number(1.0)),
+        set(key(w, 5000, 1), number(1.0)),
+        set(key(v, 1, 1), number(1.0)),
+    ];
+    for (index, (text, _)) in cases.iter().enumerate() {
+        operations.push(set(key(report, index as u32 + 1, 1), formula(text)));
+    }
+    let root = ModelRoot::new(rev(0), sheets)
+        .unwrap()
+        .apply(&batch(0, operations))
+        .unwrap();
+    let mut state = EngineState::new(&root);
+    let mut recorder = Recorder::default();
+    recalc(&mut state, &root, &mut recorder);
+    for (index, (text, expected)) in cases.iter().enumerate() {
+        let (value, _, _) = calculated(&state, key(report, index as u32 + 1, 1));
+        assert_eq!(value, CalcValue::number(*expected), "{text}");
+    }
 }

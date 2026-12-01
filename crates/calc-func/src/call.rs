@@ -57,6 +57,15 @@ pub trait CellReader {
         visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
     ) -> Result<(), Unreadable>;
 
+    /// Whether `sheet` holds a cell (a constant or a formula, whatever its value) in rows
+    /// `first_row` to `last_row`, in any column; `None` when the reader cannot say. It reads no
+    /// value and names no dependency: COUNTBLANK asks it about the 16-row blocks of its range
+    /// and the rows below (dc-nvvb9), which Excel counts from the sheet's storage, not from the
+    /// cells the formula references.
+    fn rows_hold_a_cell(&mut self, _sheet: SheetId, _first_row: u32, _last_row: u32) -> Option<bool> {
+        None
+    }
+
     /// What SUBTOTAL and AGGREGATE leave out of `area`: the cells holding a SUBTOTAL or
     /// AGGREGATE formula, and the rows that are hidden or filtered out. An explicit `None` when
     /// the reader cannot say; those functions then refuse a reference argument as not modelled

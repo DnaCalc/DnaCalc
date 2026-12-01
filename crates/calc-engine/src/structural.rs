@@ -54,6 +54,15 @@ fn fml_edit(root: &ModelRoot, change: &StructuralChange) -> StructuralEdit {
             sheet: *sheet,
             name: name.text().to_string_lossy(),
         },
+        StructuralChange::MoveSheet { sheet, to } => StructuralEdit::MoveSheet {
+            sheet: *sheet,
+            order: root
+                .sheets()
+                .iter()
+                .map(|entry| (entry.id(), entry.name().text().to_string_lossy()))
+                .collect(),
+            to: *to,
+        },
         StructuralChange::RemoveSheet { sheet } => StructuralEdit::RemoveSheet {
             sheet: *sheet,
             order: root

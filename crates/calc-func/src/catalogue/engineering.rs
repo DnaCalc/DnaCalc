@@ -12,7 +12,7 @@
 use super::kit::{fail, given, num, out, out_text, text, text_value, values};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::complex_family::{
-    ParsedComplex, format_complex_text, normalize_zero, parse_complex_text, suffix_from_operands,
+    ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
 };
 use crate::ported::engineering_radix_family as radix;
 use crate::ported::excel_numeric::crt_log;
@@ -80,7 +80,24 @@ fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedCo
     match value.core_ref() {
         CoreRef::Number(n) => Ok(ParsedComplex::new(n, 0.0, None)),
         CoreRef::Text(t) => match String::from_utf16(t.utf16_code_units()) {
-            Ok(text) => parse_complex_text(&text).ok_or(Exit::Error(WorksheetErrorCode::Num)),
+            Ok(text) => {
+                // Coefficients the decimal grammar refuses are read as VALUE reads them (dc-j9k.693).
+                let mut refusal = None;
+                let parsed = parse_complex_text_with(&text, &mut |coefficient| {
+                    match site.read_text(index, &text_value(coefficient)) {
+                        Ok(read) => read,
+                        Err(Exit::Error(_)) => None,
+                        Err(other) => {
+                            refusal.get_or_insert(other);
+                            None
+                        }
+                    }
+                });
+                if let Some(refusal) = refusal {
+                    return Err(refusal);
+                }
+                parsed.ok_or(Exit::Error(WorksheetErrorCode::Num))
+            }
             Err(_) => Err(site.not_modelled(Some(index))),
         },
         CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),

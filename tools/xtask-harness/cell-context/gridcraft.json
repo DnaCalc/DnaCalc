@@ -1163,6 +1163,40 @@
    }
   },
   {
+   "id": "gc-e36c54da7c-1",
+   "function": "UNIQUE",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=UNIQUE({1.0;1.0},FALSE,TRUE)",
+   "layout_sha": "a0f3964302ac1e48f5839acdcf2fd8607815071bcf48c0c2ac72605a374a0f44",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/dynamic.rs:1267",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "error",
+     "code": "#CALC!"
+    }
+   }
+  },
+  {
+   "id": "gc-09a89821f2-1",
+   "function": "SEQUENCE",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=SEQUENCE(0.0)",
+   "layout_sha": "6d4ac9297506fe940ca7eb780442d87b3b35aa1c08db1ea00bec383cc6c0f7e0",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/dynamic.rs:1277",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "error",
+     "code": "#CALC!"
+    }
+   }
+  },
+  {
    "id": "gc-1c83edc13f-1",
    "function": "SEQUENCE",
    "layout": "empty",
@@ -1227,6 +1261,23 @@
     "expect": {
      "kind": "error",
      "code": "#VALUE!"
+    }
+   }
+  },
+  {
+   "id": "gc-cfc21c3fd2-1",
+   "function": "TOROW",
+   "layout": "empty",
+   "at": "Sheet1!H10",
+   "formula": "=TOROW({},1.0)",
+   "layout_sha": "caee98dd36336153bbfa6853f27d43193ba8d3b649f1ad32de8e82101225aefe",
+   "external": {
+    "suite": "gridcraft",
+    "source": "crates/functions/src/dynamic.rs:1306",
+    "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+    "expect": {
+     "kind": "error",
+     "code": "#CALC!"
     }
    }
   },

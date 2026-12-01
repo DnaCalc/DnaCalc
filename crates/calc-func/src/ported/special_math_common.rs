@@ -510,6 +510,12 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
     if a == 0.0 || x == 0.0 {
         return Ok(if x <= a { (0.0, 1.0) } else { (1.0, 0.0) });
     }
+    // Excel 16.0.20625 (dc-j9k.703, Touchstone): for a > 1 the ratio x / a above 2^1022 is #NUM!
+    // (POISSON.DIST(1, m, TRUE) at m > 2^1023, (2, m) at m > 1.5 * 2^1023, GAMMA.DIST(x, 3, 1)
+    // between 1.34e308 and 1.35e308); a <= 1 answers (the exponential and a < 1 arms).
+    if a > 1.0 && x / a > f64::from_bits(0x7fd0_0000_0000_0000) {
+        return Err(WorksheetErrorCode::Num);
+    }
     use crate::ported::discrete_dist::{poisson_mass, poisson_mass_checked};
     if a == 1.0 {
         // Excel dispatches a == 1 to the exponential CDF (W109: proven by the
@@ -1321,7 +1327,9 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
         );
     }
     let ab = excel_x87_add(small, large);
-    if small < 8.0 {
+    // Excel 16.0.20625 (fc8, dc-7me49): a smaller shape of exactly 8 still takes this form (BINOM.DIST(7 and 12,
+    // 20, 0.95, TRUE) differed by 12 ULP with the Stirling-pair form below).
+    if small <= 8.0 {
         let h = excel_x87_div(small, large);
         let ds = excel_x87_sub(stirling_error(large), stirling_error(ab));
         let s = excel_x87_add(gammaln_excel(small), ds);
@@ -1703,6 +1711,12 @@ fn bratio_bfrac_checked(a: f64, b: f64, x: f64, y: f64) -> Result<f64, Worksheet
     } else {
         bratio_brcomp(a, b, x, y)
     };
+    // TOMS 708 bfrac returns 0 before the fraction when the prefactor is 0 (Excel 16.0.20625,
+    // fc5, dc-j9k.662: huge shapes whose density underflows answer 1 where the fraction's first
+    // term would overflow to NaN).
+    if bf == 0.0 {
+        return Ok(0.0);
+    }
     Ok(crate::ported::excel_numeric::excel_beta_fraction(a, b, x, y, bf))
 }
 
@@ -1766,7 +1780,8 @@ fn bratio_bgrat_checked(
         r0
     };
     if r == 0.0 && (q == 0.0 || !q.is_finite()) {
-        return Ok((if w < TWO_TO_MINUS_970 { 0.0 } else { w }, 1));
+        // Excel 16.0.20625 (fc8, dc-j9k.676): only a unit shape flushes a normal seed below 2^-970.
+        return Ok((if w < TWO_TO_MINUS_970 && (b == 1.0 || w.is_subnormal()) { 0.0 } else { w }, 1));
     }
     let n = a + b;
     let s_n = crate::ported::discrete_dist::stirling_error(n);
@@ -1976,6 +1991,13 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     } else if b0 < 40.0 {
         branch = "bup_160";
     } else if min_ab > 10_000.0 && lambda_ <= mul(0.03, min_ab) {
+        // Excel 16.0.20625 (fc5, dc-fd5ey): the asymptotic expansion answers #NUM! once the offset is
+        // so small beside the larger shape that lambda / shape falls below 2.4520410029253013e-146
+        // (bisected at lambda 10, 100, 1000 and shapes 1e5, 1e6: the edge depends on that ratio alone);
+        // an offset of exactly 0 still answers.
+        if lambda_ != 0.0 && lambda_ / a0.max(b0) < 2.4520410029253013e-146 {
+            return Err(WorksheetErrorCode::Num);
+        }
         branch = "basym";
     } else {
         branch = "bfrac";

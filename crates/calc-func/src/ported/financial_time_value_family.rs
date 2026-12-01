@@ -275,8 +275,10 @@ pub fn pmt(
     if em.abs() < f64::MIN_POSITIVE || !em.is_finite() {
         return Err(FinancialError::Num);
     }
+    // Excel 16.0.20625 (dc-j9k.701): a subnormal stored quotient is flushed to zero
+    // before fv is added (PMT(99.5,-0.5,2.2250738585072014e-308) is 0).
     let quotient = excel_x87_add(
-        discounted_balance(present_value, future_value, em),
+        excel_underflow_to_zero(discounted_balance(present_value, future_value, em)),
         future_value,
     );
     let result = match timing {
@@ -284,7 +286,7 @@ pub fn pmt(
         PaymentTiming::EndOfPeriod => excel_x87_mul(quotient, periodic_rate),
     };
     if result.is_finite() {
-        Ok(result)
+        Ok(excel_underflow_to_zero(result))
     } else {
         Err(FinancialError::Num)
     }
@@ -347,11 +349,16 @@ pub fn nper(
     let numerator = excel_x87_sub(tf_pmt, excel_x87_mul(future_value, periodic_rate));
     let denominator = excel_x87_add(tf_pmt, excel_x87_mul(present_value, periodic_rate));
     let ratio = excel_x87_div(numerator, denominator);
+    let base = excel_x87_add(1.0, periodic_rate);
+    // Excel 16.0.20625 (fc5, dc-j9k.663): 1 + rate rounding to 1 is #DIV/0! before the ratio's sign
+    // is looked at (6 of 40 probed rows were #NUM! here).
+    if base == 1.0 {
+        return Err(FinancialError::Div0);
+    }
     // Live Excel (dc-j9k.234): a ratio at or below the smallest normal double is #NUM! as well.
     if ratio <= f64::MIN_POSITIVE || !ratio.is_finite() {
         return Err(FinancialError::Num);
     }
-    let base = excel_x87_add(1.0, periodic_rate);
     if base <= 0.0 {
         return Err(FinancialError::Num);
     }
@@ -1507,6 +1514,31 @@ mod tests {
             expected.to_bits(),
             "{actual} vs {expected}"
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn pmt_flushes_a_subnormal_discounted_balance_like_excel() {
+        // Excel 16.0.20625 answers (Touchstone, dc-j9k.701).
+        let rows: [(u64, u64, u64, u64); 6] = [
+            (0x4058e00000000000, 0xbfe0000000000000, 0x0010000000000000, 0x0),
+            (0x4058e00000000000, 0xbfe0000000000000, 1e-307f64.to_bits(), 0x0),
+            (0x4058e00000000000, 0xbfe0000000000000, 1e-306f64.to_bits(), 0x009ef7cde73b94d0),
+            (0x4058e00000000000, 0xbfe0000000000000, 1e-300f64.to_bits(), 0x01dd888b19594e37),
+            (0x3fb999999999999a, 0x4000000000000000, 3e-308f64.to_bits(), 0x0),
+            (0x3fb999999999999a, 0x4000000000000000, 1e-307f64.to_bits(), 0x8024b75daf56d59b),
+        ];
+        for (r, n, pv, want) in rows {
+            let got = pmt(
+                f64::from_bits(r),
+                f64::from_bits(n),
+                f64::from_bits(pv),
+                0.0,
+                PaymentTiming::EndOfPeriod,
+            )
+            .expect("pmt");
+            assert_eq!(got.to_bits(), want, "pmt({r:x},{n:x},{pv:x})");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

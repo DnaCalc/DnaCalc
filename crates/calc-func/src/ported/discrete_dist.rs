@@ -240,7 +240,13 @@ fn binom_exponent_checked(x: f64, n: f64, p: f64, q: f64) -> R {
     let d1 = deviance_checked(x, excel_x87_mul(n, p))?;
     let lc = excel_x87_sub(lc, d1);
     let lc = excel_x87_sub(lc, stirling_error(n - x));
-    let d2 = deviance_checked(n - x, excel_x87_mul(n, q))?;
+    // Excel 16.0.20625 (fc5, dc-j9k.659): the second call answers #NUM!, not #DIV/0!, once `n - x`
+    // reaches half of DBL_MAX (0x7fdfffffffffffff; one ULP below it is still #DIV/0!). The first
+    // call keeps #DIV/0! at that size.
+    let d2 = match deviance_checked(n - x, excel_x87_mul(n, q)) {
+        Err(WorksheetErrorCode::Div0) if n - x >= f64::MAX / 2.0 => return Err(NUM),
+        other => other?,
+    };
     let lc = excel_x87_sub(lc, d2);
     if lc.is_finite() {
         Ok(lc)
@@ -431,6 +437,18 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
     }
     // Live: the difference of the two tails on 383 of 421 rows, against 20 for the sum of masses.
     let q = 1.0 - p;
+    if s > 0.0 && binom_cumulative(s - 1.0, n, p, q) > 0.9 {
+        // Beyond a cumulative of 0.9 at s - 1 Excel subtracts the two upper tails, each the public
+        // BETA.DIST(p, k + 1, n - k, TRUE) (Touchstone 20625: 1,253 of 1,253 rows).
+        let up = |lo: f64| {
+            if lo >= n {
+                Ok(0.0)
+            } else {
+                crate::ported::beta_gamma_stats_family::beta_dist_kernel(p, lo + 1.0, n - lo, true, 0.0, 1.0)
+            }
+        };
+        return up(s - 1.0).and_then(|a| Ok(excel_x87_sub(a, up(s2)?))).and_then(finite);
+    }
     let upper = binom_cumulative(s2, n, p, q);
     finite(if s == 0.0 {
         upper
@@ -1169,6 +1187,28 @@ mod tests {
                 got, exp,
                 "HYPGEOM.DIST({s}, {n}, {k}, {big_n}, {cum}) [{label}] got {got:#018x}, expected {exp:#018x}"
             );
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn binom_dist_range_subtracts_upper_tails_past_a_cumulative_of_nine_tenths() {
+        // Excel 16.0.20625 through Touchstone (dc-j9k.447). Rows 0-1 straddle the switch:
+        // the cumulative at s - 1 is 0.8839 and 0.9201. Past 0.9 Excel's answer is
+        // BETA.DIST(p, s, n - s + 1) - BETA.DIST(p, s2 + 1, n - s2); the difference of the lower
+        // cumulatives rounds to 0 for the far-tail rows (3 and 4). The bead's representative
+        // (n = 2670262) is Excel's BETA.DIST exactly; our beta body misses it by 2e-13 (dc-7me49).
+        let rows: [(f64, f64, f64, f64, u64); 6] = [
+            (100.0, 0.3, 36.0, 38.0, 0x3fb5047ada4d1cb0),
+            (100.0, 0.3, 37.0, 39.0, 0x3fae2705b374d722),
+            (1000.0, 0.5, 510.0, 525.0, 0x3fcc3d003fbc2d50),
+            (60.0, 0.05, 45.0, 50.0, 0x36904623b2cf4aab),
+            (5000.0, 0.95, 4935.0, 5000.0, 0x3694c2cbf5a9757c),
+            (60.0, 0.77, 48.0, 60.0, 0x3fd6a7bc6eec3d30),
+        ];
+        for (n, p, s, s2, want) in rows {
+            let got = binom_dist_range_kernel(n, p, s, Some(s2)).unwrap().to_bits();
+            assert_eq!(got, want, "BINOM.DIST.RANGE({n}, {p}, {s}, {s2})");
         }
     }
 }

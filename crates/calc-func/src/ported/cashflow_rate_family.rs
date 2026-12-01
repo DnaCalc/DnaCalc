@@ -802,6 +802,10 @@ pub(crate) fn xirr_kernel(
                 exp_cnt += 1;
             }
         }
+    } else if fg == 0.0 {
+        // Excel 16.0.20625 (dc-j9k.667/668): a negative guess whose net value is exactly zero
+        // starts the bisection on [-1, guess]; no expansion toward -1 runs.
+        a = -1.0;
     } else {
         while fb * values[0] > 0.0 {
             if exp_cnt >= 98 {
@@ -1560,6 +1564,30 @@ mod tests {
             let got = xirr_kernel(&values, &dates, Some(guess)).unwrap();
             assert_close(got, expected);
         }
+    }
+
+    /// Excel 16.0.20625 through Touchstone (dc-j9k.667, dc-j9k.668): when the net value at a
+    /// negative guess is exactly zero, the search runs on `[-1, guess]` instead of `[0, guess]`.
+    /// With both flows on one date every rate is a root and the answer is `-1 + (1 + g) * 2^-k`;
+    /// an exact root at the guess is approached from below.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xirr_negative_guess_with_zero_net_value_searches_from_minus_one() {
+        for (guess, excel) in [
+            (-0.01_f64, 0xbfef_ffff_f814_7ae1_u64),
+            (-0.1, 0xbfef_ffff_f8cc_cccd),
+            (-0.25, 0xbfef_ffff_fa00_0000),
+            (-0.5, 0xbfef_ffff_f800_0000),
+            (f64::from_bits(0xbfe0_0000_0000_0018), 0xbfef_ffff_f800_0000),
+        ] {
+            let got = xirr_kernel(&[-100.0, 100.0], &[44013, 44013], Some(guess)).unwrap();
+            assert_eq!(got.to_bits(), excel, "same-date flows from {guess}: {got}");
+        }
+        let got = xirr_kernel(&[-100.0, 50.0], &[44013, 44378], Some(-0.5)).unwrap();
+        assert_eq!(got.to_bits(), 0xbfe0_0000_0400_0000, "exact root at the guess: {got}");
+        // Positive guesses keep the search on [0, guess] (Excel: 2^-25 * guess).
+        let got = xirr_kernel(&[-100.0, 100.0], &[44013, 44013], Some(0.5)).unwrap();
+        assert_eq!(got.to_bits(), 0x3e30_0000_0000_0000);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

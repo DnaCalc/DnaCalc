@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
+import testenv  # noqa: E402,F401
 import base64  # noqa: E402
 import batcher  # noqa: E402
 import peers  # noqa: E402
@@ -39,6 +40,7 @@ def number(bits):
 
 ONE = "3ff0000000000000"
 TWO = "4000000000000000"
+THIRTEEN = "402a000000000000"
 IMPLICIT_VBA_PARAMETERS = "Function Probe(x, y)\n    Probe = x + y\nEnd Function\n"
 
 
@@ -1854,6 +1856,17 @@ class AdmissionTests(unittest.TestCase):
             stop()
 
 
+BROKERS = {}
+
+
+def diag(state, name):
+    """A diagnostics file as the broker's background writer left it once its queue is empty (dc-lbq7e)."""
+    instance = BROKERS.get(state)
+    if instance is not None:
+        instance.io.drain(5)
+    return (state / name).read_text()
+
+
 def start_broker(workers=2, extra=None):
     """A broker over fake workers, in a thread.  Returns (broker, state_dir, stop_function)."""
     import broker as broker_module
@@ -1863,6 +1876,7 @@ def start_broker(workers=2, extra=None):
                               worker_command=[sys.executable, str(HERE / "fake_worker.py")],
                               **{"admission": None, "sweep_orphans": False, **(extra or {})})
     instance = broker_module.Broker(options)
+    BROKERS[state] = instance
     instance.cpu_name = lambda: "test cpu"
     failure = []
 
@@ -2106,6 +2120,96 @@ class StopAndStallTests(unittest.TestCase):
         self.assertEqual(conn.submit_groups([{"f": "ID", "k": "n", "n": 1, "v": [ONE]}]).raw(15)[1], [ONE])
 
 
+class IsolationRestartTests(unittest.TestCase):
+    """dc-lbq7e: a deadline kill on the isolation worker never holds the main loop, the other workers or the relays."""
+
+    def test_answers_keep_flowing_while_the_isolation_worker_never_comes_back(self):
+        from touchstone import client
+        broker, state, stop = start_broker(3, {"restart_wait_seconds": 1.5, "kill_wait_seconds": 1.0, "cooldown": 600.0})
+        release = threading.Event()
+        self.addCleanup(stop)
+        self.addCleanup(release.set)
+        conn = client.Connection.open(endpoint=state / "endpoint.json", socket_path=state / "none.sock", name="never")
+        self.addCleanup(conn.close)
+        isolation = broker.isolation_slot()
+        proc = isolation.proc
+        proc.await_restart = lambda: release.wait(60) and None         # the restarted Excel never reports
+        real_kill = proc.kill
+        proc.kill = lambda sweep=None: release.wait(60) or real_kill(sweep)        # and the kill itself hangs
+        broker.batcher.isolate.add("DEADLINEON")
+        killed = conn.submit_groups([{"f": "DEADLINEON", "k": "n", "n": 1, "v": [THIRTEEN]}])
+        self.assertEqual(killed.raw(10)[0], ["x"])
+        for _ in range(5):
+            started = time.monotonic()
+            self.assertEqual(conn.submit_groups([{"f": "ID", "k": "n", "n": 2, "v": [ONE, TWO]}]).raw(5)[1], [ONE, TWO])
+            self.assertLess(time.monotonic() - started, 3.0)
+        deadline = time.monotonic() + 15
+        while isolation.state != "down" and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual(isolation.state, "down", "the wait for the restart is bounded")
+        self.assertLess(time.monotonic() - broker.watchdog.last, 3.0, "the main loop kept ticking")
+        broker.batcher.isolate.add("ID")
+        self.assertEqual(conn.submit_groups([{"f": "ID", "k": "n", "n": 1, "v": [ONE]}]).raw(10)[1], [ONE])
+
+    def test_answers_keep_flowing_while_a_diagnostics_disk_write_hangs(self):
+        from touchstone import client
+        import broker as broker_module
+        stuck = threading.Event()
+        release = threading.Event()
+        real = broker_module.logs.append
+
+        def hanging_append(path, data, durable):
+            if path.suffix == ".gz":
+                stuck.set()
+                release.wait(60)
+            return real(path, data, durable)
+
+        with patch.object(broker_module.logs, "append", hanging_append):
+            broker, state, stop = start_broker(2)
+            self.addCleanup(stop)
+            self.addCleanup(release.set)
+            conn = client.Connection.open(endpoint=state / "endpoint.json", socket_path=state / "none.sock", name="disk")
+            self.addCleanup(conn.close)
+            groups = [{"f": "ID", "k": "n", "n": 100, "v": [TWO] * 100}]
+            for _ in range(4):
+                self.assertEqual(conn.submit_groups(groups).raw(5), (["n"] * 100, [TWO] * 100))
+            self.assertTrue(stuck.wait(5), "the batch log write was attempted")
+            self.assertLess(time.monotonic() - broker.watchdog.last, 3.0)
+            release.set()
+
+    def test_the_status_rename_is_retried_while_a_reader_holds_the_file(self):
+        import broker as broker_module
+        real = os.replace
+        attempts = []
+
+        def busy_twice(source, target):
+            attempts.append(source)
+            if len(attempts) <= 2:
+                raise PermissionError(5, "Access is denied")
+            return real(source, target)
+
+        with tempfile.TemporaryDirectory() as folder, patch("os.replace", busy_twice):
+            path = Path(folder) / "status.json"
+            broker_module.logs.write_atomic(path, "{}")
+            self.assertEqual(path.read_text(), "{}")
+            self.assertEqual(len(attempts), 3)
+        with tempfile.TemporaryDirectory() as folder, patch("os.replace", side_effect=PermissionError(5, "denied")):
+            with self.assertRaises(PermissionError):
+                broker_module.logs.write_atomic(Path(folder) / "status.json", "{}")
+
+    def test_a_silent_event_loop_has_its_thread_stacks_written(self):
+        import broker as broker_module
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "loop-stall.txt"
+            dog = broker_module.LoopWatchdog(path, 0.2)
+            self.addCleanup(dog.stop)
+            deadline = time.monotonic() + 5
+            while not path.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertIn("event loop silent", path.read_text())
+            self.assertIn("--- thread", path.read_text())
+
+
 class DiskFullTests(unittest.TestCase):
     def test_status_and_batch_writes_recover_while_the_broker_serves_answers(self):
         from contextlib import closing
@@ -2160,7 +2264,8 @@ class RelayOutageTests(unittest.TestCase):
         from touchstone import client
         with tempfile.TemporaryDirectory() as folder, patch.object(client.time, "sleep"):
             with patch.dict(os.environ, {"TOUCHSTONE_SOCKET": str(Path(folder) / "excel.sock")}), \
-                 self.assertRaisesRegex(ConnectionError, "broker down"):
+                 patch.dict(os.environ), self.assertRaisesRegex(ConnectionError, "broker down"):
+                os.environ.pop("TOUCHSTONE_ENDPOINT", None)      # testenv names an endpoint; this test wants the relay path
                 client.Connection.open()
 
 
@@ -2447,6 +2552,47 @@ class BrokerTests(unittest.TestCase):
         finally:
             temporary.cleanup()
 
+    def test_expire_sweeps_keeps_a_request_that_is_already_being_served(self):
+        import broker as broker_module
+        import batcher as batcher_module
+
+        class DummyConn:
+            origin = "origin-a"
+            def __init__(self):
+                self.sent = []
+            def send(self, kind, body, urgent=False):
+                self.sent.append((kind, body, urgent))
+
+        temporary = tempfile.TemporaryDirectory()
+        try:
+            state = Path(temporary.name)
+            options = SimpleNamespace(
+                state=state, workers=1, local_queue=state / "queue", hosts=[], admission=None,
+                worker_command=[sys.executable, str(HERE / "fake_worker.py")], sweep_orphans=False,
+            )
+            instance = broker_module.Broker(options)
+            instance.prepare()
+            conn = DummyConn()
+            grp = [{"f": "ID", "k": "n", "n": 1, "v": [ONE], "o": 0}]
+            old = time.monotonic() - (broker_module.SWEEP_QUEUE_SECONDS + 5.0)
+            served = batcher_module.Piece(conn, "rid-served", 0, grp, False, "sweep")
+            served.t_received = old
+            served.t_dispatched = old + 1.0       # first piece went to a worker and was answered
+            queued = batcher_module.Piece(conn, "rid-served", 1, grp, True, "sweep")
+            queued.t_received = old
+            request = broker_module.Request()
+            request.priority = "sweep"
+            request.pieces[0], request.pieces[1] = served, queued
+            instance.requests[("origin-a", "rid-served")] = request
+            instance.batcher.add_piece(queued)
+
+            instance.expire_sweeps()
+
+            self.assertIn(("origin-a", "rid-served"), instance.requests)
+            self.assertFalse(any(body.get("code") == "sweep-deferred" for _, body, _ in conn.sent))
+        finally:
+            temporary.cleanup()
+
     def test_answers_arrive_in_request_order_with_the_environment(self):
         broker, state, stop = start_broker()
         try:
@@ -2478,7 +2624,7 @@ class BrokerTests(unittest.TestCase):
             stop()
 
     def test_refusal_is_typed_and_logged_not_evaluated(self):
-        _, state, stop = start_broker()
+        broker, state, stop = start_broker()
         try:
             conn = self.connect(state)
             from touchstone import client
@@ -2487,7 +2633,7 @@ class BrokerTests(unittest.TestCase):
             with self.assertRaises(client.ServiceError) as caught:
                 conn.submit_groups([bad]).raw(10)
             self.assertIn("refused", str(caught.exception))
-            waits = (state / "log" / "waits.jsonl").read_text()
+            waits = diag(state, "log/waits.jsonl")
             self.assertIn("refused-kind", waits)
         finally:
             stop()
@@ -2551,7 +2697,7 @@ class BrokerTests(unittest.TestCase):
             conn = self.connect(state)
             letters, values = conn.submit_groups([{"f": "ID", "k": "n", "n": 1, "v": [ONE]}]).raw(30)
             self.assertEqual(values, [ONE])
-            self.assertIn("worker-down", (state / "log" / "waits.jsonl").read_text())
+            self.assertIn("worker-down", diag(state, "log/waits.jsonl"))
         finally:
             stop()
 
@@ -3017,7 +3163,7 @@ class SelfHealingTests(unittest.TestCase):
         self.assertEqual([r["requests"] for r in batches], [[{"id": rid, "origin": expected_origin}]] * 2)
         crash_list = state / "crash-list.jsonl"
         self.assertTrue(self.wait_for(crash_list.exists, 3))
-        crashes = [json.loads(line) for line in crash_list.read_text().splitlines()]
+        crashes = [json.loads(line) for line in diag(state, "crash-list.jsonl").splitlines()]
         self.assertEqual(len(crashes), 1)
         self.assertEqual((crashes[0]["id"], crashes[0]["origin"], crashes[0]["failures"]), (rid, expected_origin, 2))
         self.assertEqual(crashes[0]["pieces"][0]["groups"][0]["v"], [TWO])
@@ -3078,8 +3224,7 @@ class SelfHealingTests(unittest.TestCase):
                 await broker.on_submit(broker.conns[0], {"id": question, "seq": 0, "last": True,
                                  "groups": [{"f": "SLEEP", "k": "n", "n": calls, "v": [ONE] * calls, "o": 0}],
                                  "opts": {"priority": "interactive"}})
-            broker.write_status()
-            return json.loads((state / "status.json").read_text())
+            return broker.write_status()
 
         status = asyncio.run_coroutine_threadsafe(status_while_queued(), broker.loop).result(3)
         worker_queue = status["workers"][1]["queue"]
@@ -3108,7 +3253,7 @@ class SelfHealingTests(unittest.TestCase):
             self.assertEqual((crashed["reason"], crashed["function"], crashed["args"]), ("excel-crashed", "CRASHON", [self.CRASH_MARK]))
             self.assertEqual(other.raw(60)[1], [ONE, TWO, ONE])
             # never retried: the crash list holds the call once, and the shared workers saw at most the first crash
-            listed = [json.loads(line) for line in (state / "crash-list.jsonl").read_text().splitlines()]
+            listed = [json.loads(line) for line in diag(state, "crash-list.jsonl").splitlines()]
             self.assertEqual([(r["function"], r["args"]) for r in listed], [("CRASHON", [self.CRASH_MARK])])
             self.assertTrue(self.wait_for(lambda: all(s.state == "idle" for s in broker.slots), 20))
             cap = broker.opt("restart_cap", 3)
@@ -3136,10 +3281,10 @@ class SelfHealingTests(unittest.TestCase):
             self.assertEqual(letters, ["x"])
             self.assertEqual((answers[0]["reason"], answers[0]["function"], tuple(answers[0]["args"])),
                              ("excel-deadline", "DEADLINEON", (self.CRASH_MARK,)))
-            self.assertFalse((state / "crash-list.jsonl").exists() and (state / "crash-list.jsonl").read_text().strip())
+            self.assertFalse((state / "crash-list.jsonl").exists() and diag(state, "crash-list.jsonl").strip())
             self.assertEqual(broker.crash_times, {})
             self.assertEqual(len(broker.deadline_times["DEADLINEON"]), 1)
-            self.assertEqual(len((state / "deadline-list.jsonl").read_text().splitlines()), 1)
+            self.assertEqual(len(diag(state, "deadline-list.jsonl").splitlines()), 1)
             self.assertTrue(self.wait_for(lambda: all(s.state == "idle" for s in broker.slots), 20))
             # a real crash of another function is still counted as a crash
             crash = conn.submit_groups([{"f": "CRASHON", "k": "n", "n": 1, "v": [self.CRASH_MARK]}]).raw(60)
@@ -3160,8 +3305,8 @@ class SelfHealingTests(unittest.TestCase):
             self.assertIn("excel-deadline", str(caught.exception))
             # the request was killed twice at most, not once per call
             self.assertLessEqual(len(broker.deadline_times.get("DEADLINEON", [])) + len(
-                [1 for line in (state / "deadline-list.jsonl").read_text().splitlines() if '"quarantined"' in line]), 4)
-            rows = [json.loads(line) for line in (state / "deadline-list.jsonl").read_text().splitlines()]
+                [1 for line in diag(state, "deadline-list.jsonl").splitlines() if '"quarantined"' in line]), 4)
+            rows = [json.loads(line) for line in diag(state, "deadline-list.jsonl").splitlines()]
             self.assertTrue(any(r.get("quarantined") and r["function"] == "DEADLINEON" and r["calls"] == n for r in rows), rows)
             self.assertTrue(self.wait_for(lambda: all(s.state == "idle" for s in broker.slots), 20))
             # deadline restarts do not count against the cap (cap is 1; every worker is still up and uncapped)
@@ -3244,7 +3389,7 @@ class SelfHealingTests(unittest.TestCase):
             self.assertIn("excel-deadline", str(caught.exception))
             self.assertIn("DEADLINEON", str(caught.exception))
             self.assertNotIn("ID", str(caught.exception))
-            rows = [json.loads(line) for line in (state / "deadline-list.jsonl").read_text().splitlines()]
+            rows = [json.loads(line) for line in diag(state, "deadline-list.jsonl").splitlines()]
             self.assertTrue(rows)
             self.assertTrue(all(r["function"] == "DEADLINEON" for r in rows), rows)
             self.assertNotIn("ID", broker.deadline_times)
@@ -3305,7 +3450,7 @@ class SelfHealingTests(unittest.TestCase):
             with self.assertRaises(client.ServiceError) as caught:
                 pending.raw(90)
             self.assertIn("excel-crash-budget", str(caught.exception))
-            listed = (state / "crash-list.jsonl").read_text().splitlines()
+            listed = diag(state, "crash-list.jsonl").splitlines()
             self.assertEqual(len(listed), 3)
             self.assertTrue(self.wait_for(lambda: all(s.state == "idle" for s in broker.slots), 20))
             self.assertTrue(all(broker.window_attempts(s) < broker.opt("restart_cap", 3) for s in broker.slots))
@@ -3331,7 +3476,7 @@ class SelfHealingTests(unittest.TestCase):
             time.sleep(1.5)
             self.assertEqual(broker.window_attempts(w2), 3)         # no fourth try inside the window
             self.assertIn("restart cap", w2.down_reason)
-            waits = [json.loads(l) for l in (state / "log" / "waits.jsonl").read_text().splitlines()]
+            waits = [json.loads(l) for l in diag(state, "log/waits.jsonl").splitlines()]
             downs = [w for w in waits if w["kind"] == "worker-down" and w.get("worker") == "w2"]
             self.assertGreaterEqual(len(downs), 3)
             self.assertTrue(any("restart cap" in w.get("detail", "") for w in downs))
@@ -3395,7 +3540,7 @@ class SelfHealingTests(unittest.TestCase):
             self.assertTrue(broker.health_line().startswith("DEGRADED "), broker.health_line())
             time.sleep(1.0)
             self.assertEqual(slot.state, "down")                      # the cap holds even after the cool-down
-            self.assertIn("restart cap", (state / "log" / "waits.jsonl").read_text())
+            self.assertIn("restart cap", diag(state, "log/waits.jsonl"))
             # the last worker up is never taken down by the cap: it keeps restarting and nothing waits forever
             other = next(s for s in broker.slots if s is not slot)
             for _ in range(6):

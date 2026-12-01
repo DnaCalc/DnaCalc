@@ -656,6 +656,7 @@ pub mod text_format {
     19 "ENCODEURL" (1, 1) [V "text"] three_d (None, None, Some(&[])); ;
     20 "FILTERXML" (2, 2) [V "xml", V "xpath"] traits intersect_legacy_result; three_d (None, None, Some(&[])); ;
     21 "HYPERLINK" (1, 2) [V "link_location", V "friendly_name"] three_d (None, None, Some(&[])); ;
+    22 "USDOLLAR" (1, 2) [V "number", V "decimals"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     }
 }
 

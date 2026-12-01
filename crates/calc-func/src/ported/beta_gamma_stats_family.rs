@@ -79,7 +79,12 @@ pub(crate) fn beta_dist_kernel(
     }
     use crate::ported::excel_numeric::{excel_x87_div, excel_x87_sub};
     let width = excel_x87_sub(upper, lower);
+    // Excel 16.0.20625 (fc5, dc-o7sw8): the stored scaled coordinate flushes when subnormal, and the
+    // cumulative and the density are then 0 (a bound's value).
+    // The inverse's own search calls this on the unit interval, where its subnormal coordinates are
+    // live (the PDF-overflow edge of dc-iuwct.50), so only a scaled interval flushes.
     let z = excel_x87_div(excel_x87_sub(x, lower), width);
+    let z = if lower == 0.0 && upper == 1.0 { z } else { flush_subnormal(z) };
     if cumulative {
         // Excel's continued-fraction arm returns NUM when the larger shape
         // absorbs a smaller shape of at least 40, within this coordinate
@@ -99,6 +104,12 @@ pub(crate) fn beta_dist_kernel(
             Err(WorksheetErrorCode::Num)
         };
     }
+    // Excel 16.0.20625 (dc-9p5a6, 1,437 calls): the density is #NUM! where the argument x is literally 0
+    // and alpha <= 1, or literally 1 and beta <= 1, wherever x lies in [lower, upper]; at a bound it
+    // is otherwise 0 for every shape.
+    if (x == 0.0 && alpha <= 1.0) || (x == 1.0 && beta <= 1.0) {
+        return Err(WorksheetErrorCode::Num);
+    }
     if z > 0.0 && z < 1.0 {
         let pdf = crate::ported::discrete_dist::beta_density_checked(z, alpha, beta)?;
         let pdf = excel_x87_div(pdf, width);
@@ -108,15 +119,7 @@ pub(crate) fn beta_dist_kernel(
             Err(WorksheetErrorCode::Num)
         };
     }
-    let log_pdf = (alpha - 1.0) * crt_log(z) + (beta - 1.0) * crt_log(1.0 - z)
-        - beta_log_norm(alpha, beta)
-        - crt_log(upper - lower);
-    let pdf = crt_exp(log_pdf);
-    if pdf.is_finite() {
-        Ok(pdf)
-    } else {
-        Err(WorksheetErrorCode::Num)
-    }
+    Ok(0.0)
 }
 
 /// Lower-tail starting approximations from Abramowitz and Stegun 26.4.17 and
@@ -148,7 +151,9 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
         return if x == 1.0 && a + b == a {
             Some(BetaStart::Failed)
         } else if x <= 0.0 {
-            Some(BetaStart::LowerEndpoint)
+            // Excel 16.0.20625 (fc8, dc-j9k.559): both shapes above 1 and a start that underflows (a huge
+            // second shape, tiny p) is #NUM!; a first shape below 1 starts at 1e-6 (dc-j9k.558).
+            Some(BetaStart::Failed)
         } else if x >= 1.0 {
             Some(BetaStart::UpperEndpoint)
         } else {
@@ -226,6 +231,9 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
 fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul, excel_x87_sub};
     const MAX_TRIALS: usize = 700;
+    const STEP_LIMIT: usize = 500;
+    const STEP_TOLERANCE: f64 = 1e-12;
+    let mut iters = 0usize;
     let Some(start) = beta_inverse_start(p, a, b) else {
         return Ok(None);
     };
@@ -260,6 +268,16 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         if err_df < best_err {
             best_err = err_df;
             best_x = x;
+        }
+        // Excel 16.0.20625 (dc-j9k.678): at most 500 completed steps, then the residual of the iterate
+        // reached decides (BETAINV(1e-228, 30.9, 1e-10) answers, 1e-229 is #NUM!; on 700 fresh crawl
+        // rows 0 differ in answer-or-#NUM!, against 2 with the 700-trial cap alone).
+        if iters >= STEP_LIMIT {
+            return if best_err <= STEP_TOLERANCE * p {
+                Ok(Some(best_x))
+            } else {
+                Err(WorksheetErrorCode::Num)
+            };
         }
         let dens_zero = density == 0.0
             || ((a < 1.0 || b < 1.0)
@@ -299,9 +317,20 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
             let next = excel_x87_sub(x, last_adjustment);
             if next > 0.0 && next < 1.0 {
                 if next == x {
-                    return Ok(Some(best_x));
+                    // Excel 16.0.20625 (dc-j9k.676, dc-j9k.678). A stalled step (next == x) answers at the
+                    // upper end of the unit interval (x = 1 - 2^-53) or on a converged residual (within 1e-3 of p: T.INV at
+                    // 1e5..1e9 degrees of freedom stalls at 1.6e-9 of p and Excel answers, dc-j9k.708; 351 of 351 rows; BETA.INV(1e-12, a, 1)
+                    // for a 1e3..1e7 stalls at 2.2e-5 of p and answers, dc-c3olv: 9 of 9; at 8e-4 of p (p = 1e-14) Excel answers 9 of 13 a and the other 4 are #NUM!, dc-mtage); anywhere
+                    // else it is #NUM!: a cliff of the cdf (x = 0.7 at b = 1e-300, residual p) is the
+                    // case this separates (55 of 55 fresh rows).
+                    return if x >= 1.0 - f64::EPSILON || best_err <= 1e-3 * p {
+                        Ok(Some(best_x))
+                    } else {
+                        Err(WorksheetErrorCode::Num)
+                    };
                 }
                 x = next;
+                iters += 1;
                 break;
             }
             factor = excel_x87_div(factor, 3.0);
@@ -469,6 +498,10 @@ pub fn gamma_dist_kernel(
         // Excel 16.0.20527.20196 (dc-ymjf.2.141, frozen Touchstone controls SHA-256 50fe12bf):
         // subnormal `y = x / beta` flushes to `0.0` across all shapes.
         let y = flush_subnormal(x / beta);
+        // Excel 16.0.20625 (dc-j9k.686/687): an overflowing `x / beta` is #NUM! for every shape.
+        if !y.is_finite() {
+            return Err(WorksheetErrorCode::Num);
+        }
         // Inverse-problem identity, live Excel 16.0 b20228:
         // GAMMA.DIST(x,0.5,beta,TRUE) == ERF.PRECISE(SQRT(x/beta))
         // for beta in {1,2,4} on 68/68 (and beta=2 on the earlier 154/154
@@ -523,6 +556,9 @@ pub fn gamma_dist_kernel(
             return Err(WorksheetErrorCode::Num);
         }
         let y = flush_subnormal(excel_x87_div(x, beta));
+        if !y.is_finite() {
+            return Err(WorksheetErrorCode::Num);
+        }
         let r = crate::ported::discrete_dist::poisson_mass_checked(alpha, y)?;
         let pdf = excel_x87_mul(r, scale);
         return if pdf.is_finite() {
@@ -554,6 +590,9 @@ pub fn gamma_dist_kernel(
 ///   `105`-step cap returning `best_x` iff `best_err <= 1e-12 * target` else `#NUM!` (dc-iuwct.58),
 ///   `|next - x| <= f64::EPSILON * x` relative-step stop returning `best_x` without evaluating
 ///   `next`, and strict-minimum residual `best_x` publication.
+/// Half of DBL_MIN: the gamma inverse's stored residual below it is zero.
+const GAMMA_RESIDUAL_FLUSH: f64 = f64::MIN_POSITIVE / 2.0;
+
 pub(super) fn gamma_halley_unit(
     prob: f64,
     a: f64,
@@ -657,7 +696,7 @@ pub(super) fn gamma_halley_unit(
     let comp_prob = excel_x87_add(0.5, excel_x87_sub(0.5, prob));
     let switch_comp = prob > 0.9999;
     let target = if switch_comp { comp_prob } else { prob };
-    let eval_df = |x_val: f64| -> Result<f64, WorksheetErrorCode> {
+    let eval_df_raw = |x_val: f64| -> Result<f64, WorksheetErrorCode> {
         if !is_upper_q && !switch_comp {
             let cdf = gamma_dist_kernel(x_val, a, 1.0, true)?;
             Ok(excel_x87_sub(cdf, prob))
@@ -674,6 +713,15 @@ pub(super) fn gamma_halley_unit(
                 Ok(excel_x87_sub(flush_subnormal(p_val), comp_prob))
             }
         }
+    };
+
+    let eval_df = |x_val: f64| -> Result<f64, WorksheetErrorCode> {
+        // Excel 16.0.20625 (fc5, dc-j9k.671; fc7, dc-v8jcp): the stored residual flushes to zero below
+        // 2^-1023 (half of DBL_MIN), as the beta inverse's does when subnormal (dc-ufazo), so a tiny
+        // probability stops once |Q - p| is that small. 500 fresh GAMMA.INV rows with p in
+        // 1e-308..1e-299: 482 of 482 answers match at 2^-1023 (456 with the DBL_MIN threshold); the
+        // plateau runs from 1.1e-308 to 1.15e-308.
+        eval_df_raw(x_val).map(|d| if d.abs() < GAMMA_RESIDUAL_FLUSH { 0.0 } else { d })
     };
 
     let mut best_x = x;
@@ -996,6 +1044,53 @@ mod tests {
             assert_eq!(gamma_inv_kernel(0.9956675931736523, shape, scale), Err(WorksheetErrorCode::Num));
             assert!(gamma_inv_kernel(0.9980675931736522, shape, scale).is_ok());
         }
+    }
+
+    /// Excel 20625 gives 0 for the density at a bound where a unit shape meets the log of 0 (dc-9hu49).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_dist_density_at_a_bound_with_a_unit_shape_is_zero() {
+        assert_eq!(beta_dist_kernel(2.0, 1.0, 2.0, false, 2.0, 6.0), Ok(0.0));
+        assert_eq!(beta_dist_kernel(6.0, 2.0, 1.0, false, 2.0, 6.0), Ok(0.0));
+    }
+
+    /// Excel 16.0.20625 (Touchstone env 08b9a38a9bc7, dc-9p5a6; 1,437 calls over every shape in
+    /// 0.25, 0.5, 1, 1.5, 2, 3 and 10 at both bounds of (2,6), (0,1), (-1,1), (0,0.001), (1,3),
+    /// (-2,0), (1,2), (-1,0), (0.5,1.5), (0,2), (-3,1), (0,3) and (1e-300,1)): the density at a bound is 0
+    /// for every shape; the only #NUM! are where the argument x is literally 0 (shape alpha <= 1) or
+    /// literally 1 (shape beta <= 1), at a bound or inside the interval.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_dist_density_at_the_bounds_follows_excel_20625() {
+        let num = Err(WorksheetErrorCode::Num);
+        for shape in [0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 10.0] {
+            for other in [0.25, 1.0, 2.0] {
+                // Bounds that are neither 0 nor 1: 0 for every shape pair.
+                for (a, b, bound) in [(2.0, 6.0, 2.0), (2.0, 6.0, 6.0), (-1.0, 1.0, -1.0), (1.0, 3.0, 3.0), (0.0, 0.001, 0.001)] {
+                    assert_eq!(beta_dist_kernel(bound, shape, other, false, a, b), Ok(0.0), "{shape} {other} {bound}");
+                }
+                // x literally 0 at the bound: #NUM! for alpha <= 1, else 0.
+                for (a, b) in [(0.0, 1.0), (0.0, 3.0), (-2.0, 0.0)] {
+                    let x = 0.0;
+                    let want = if shape <= 1.0 { num } else { Ok(0.0) };
+                    assert_eq!(beta_dist_kernel(x, shape, other, false, a, b), want, "x=0 alpha {shape} beta {other} [{a},{b}]");
+                }
+                // x literally 1 at the bound: #NUM! for beta <= 1, else 0.
+                for (a, b) in [(0.0, 1.0), (-1.0, 1.0), (1.0, 3.0), (1e-300, 1.0)] {
+                    let want = if other <= 1.0 { num } else { Ok(0.0) };
+                    assert_eq!(beta_dist_kernel(1.0, shape, other, false, a, b), want, "x=1 alpha {shape} beta {other} [{a},{b}]");
+                }
+            }
+        }
+        // Inside the interval the literal 0 and 1 follow the same rule.
+        assert_eq!(beta_dist_kernel(0.0, 0.5, 0.5, false, -1.0, 1.0), num);
+        assert_eq!(beta_dist_kernel(0.0, 1.0, 1.0, false, -1.0, 1.0), num);
+        assert_eq!(beta_dist_kernel(1.0, 1.0, 1.0, false, 0.5, 2.0), num);
+        assert_eq!(beta_dist_kernel(1.0, 0.5, 0.5, false, 0.5, 2.0), num);
+        assert_eq!(beta_dist_kernel(0.0, 2.0, 3.0, false, -1.0, 1.0), Ok(0.75));
+        // The cumulative form is not affected: 0 at the lower bound, 1 at the upper.
+        assert_eq!(beta_dist_kernel(0.0, 0.5, 0.5, true, 0.0, 1.0), Ok(0.0));
+        assert_eq!(beta_dist_kernel(1.0, 0.5, 0.5, true, 0.0, 1.0), Ok(1.0));
     }
 
     /// BETA.DIST(x, a, b, TRUE) answers read from Excel 16.0 build 20527 (the question service,
@@ -1770,6 +1865,30 @@ mod tests {
         }
     }
 
+    /// Excel 16.0.20625 (Touchstone, fc8, dc-j9k.559): BETA.INV(p, 40, b) is #NUM! for b from 1e155 on, and also
+    /// where the lower-tail start exp(...) underflows to zero (p tiny, b >= 1e303); before, those answered the
+    /// 1e-6 endpoint start (7 of 36 rows of the p x b grid). A first shape below 1 keeps the 1e-6 start.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_559_beta_inv_underflowing_start_with_a_huge_second_shape() {
+        let num = Err(WorksheetErrorCode::Num);
+        for (p, b) in [
+            (1e-300, 1e303),
+            (1e-300, 1e305),
+            (1e-300, 1e306),
+            (1e-300, 1e307),
+            (1e-100, 1e306),
+            (1e-100, 1e307),
+            (1e-40, 1e307),
+        ] {
+            assert_eq!(beta_inv_kernel(p, 40.0, b, 0.0, 1.0), num, "p={p:e} b={b:e}");
+        }
+        assert_eq!(
+            beta_inv_kernel(0.25, f64::from_bits(0x20094c583ada5b53), 1e10, 0.0, 1.0).unwrap().to_bits(),
+            0x3eb0c6f7a0b5ed8d
+        );
+    }
+
     /// Excel 16.0.20527 (dc-j9k.558-561): BETA.INV answers #NUM! when the (reflected) first shape's
     /// square leaves the binary64 range: a*a overflows (a >= 2^512) or 10/(a*a) overflows
     /// (a < 2.3585344276198308e-154, with a large second shape). Edges bisected in Touchstone.
@@ -1798,5 +1917,39 @@ mod tests {
         };
         assert_eq!(five(0x0010000000000001, 0x0010000000000000, 0x3ff8000000000000, 0x3fb999999999999a, 0x4000000000000000), num);
         assert_eq!(five(0x3fdd97827c1998b0, 0x7fb3c3acfab6ce1e, 0x7fc03562a6521aa3, 0xc053c8f68b61246b, 0x3ff0000000000000), num);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_inverse_iteration_limit_and_stalled_step_match_excel() {
+        // Excel 16.0.20625 through Touchstone (dc-j9k.676, dc-j9k.678): None is #NUM!.
+        let rows: [(f64, f64, f64, Option<u64>); 13] = [
+            (1e-228, 30.9, 1e-10, Some(0x3e7a6d3a25bbfa11)),
+            (1e-229, 30.9, 1e-10, None),
+            (1e-250, 5.0, 1e-10, Some(0x360021bec6dfb1e6)),
+            (1e-220, 30.9, 1e-06, Some(0x3e81cd3e28b7f117)),
+            (1e-240, 30.9, 1e-06, None),
+            (8.854136092201444e-83, 2.0, 1e-300, None),
+            (4.88854323216571e-256, 5.0, 1e-300, None),
+            (3.114446291056572e-178, 19.918183748849444, 1e-300, None),
+            (1e-88, 0.1, 1e-300, None),
+            (0.1, 5.0, 1e-20, Some(0x3feffffde7210be9)),
+            (0.5, 5.0, 1e-27, Some(0x3feffffde7210be9)),
+            (1e-05, 5.0, 1e-24, Some(0x3feffffde7210be9)),
+            (0.09999999999999998, 100.0, 1e-20, Some(0x3feffffde7210be9)),
+        ];
+        for (p, a, b, want) in rows {
+            let got = beta_inv_kernel(p, a, b, 0.0, 1.0).ok().map(f64::to_bits);
+            assert_eq!(got, want, "BETAINV({p:e}, {a}, {b:e})");
+        }
+        // dc-j9k.678's representative (a lower bound of -1.6e63).
+        let rep = beta_inv_kernel(
+            f64::from_bits(0x01d0f0c985779e40),
+            f64::from_bits(0x403ec93d92a6ab49),
+            f64::from_bits(0x3db7b9284b7592c3),
+            f64::from_bits(0xcd0f3c798ee4dfa0),
+            1.0,
+        );
+        assert!(rep.is_err());
     }
 }

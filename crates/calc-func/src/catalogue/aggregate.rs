@@ -37,7 +37,8 @@ use crate::call::{CellReader, EvalServices, FunctionFault, Unreadable};
 use crate::coerce::{self, Numeric, Stop};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{
-    CalcArray, CalcValue, CellKey, CoreRef, GridArea, ReferenceLike, WorksheetErrorCode,
+    CalcArray, CalcValue, CellKey, CoreRef, GridArea, MAX_ROWS, ReferenceLike,
+    WorksheetErrorCode,
 };
 use std::ops::ControlFlow;
 
@@ -457,8 +458,56 @@ fn blanks(
             index: 0,
         },
     ))?;
+    let blank = blank + countblank_block_overcount(cells, *area);
     // At most 2^34 cells, which binary64 holds exactly.
     site.number(blank as f64)
+}
+
+/// Excel's COUNTBLANK counts whole empty 16-row blocks (rows 1-16, 17-32, ...): when the first
+/// or last row of the area lies in a block that holds no cell in any column, and the sheet holds
+/// a cell below that block, the blank cells of the rest of the block, in the area's columns, are
+/// counted too (dc-nvvb9; Excel 16.0.20625.20108, eg2 probes: sheet W with A1 and A5000,
+/// =COUNTBLANK(W!A1:C401) is 1247 for 1202 blanks; a sheet with no cell below the block counts
+/// exactly). The rest is the rows of the block outside the area.
+fn countblank_block_overcount(
+    cells: &mut dyn CellReader,
+    area: GridArea,
+) -> u64 {
+    const BLOCK: u32 = 16;
+    if !cells.reference_positions_known() {
+        return 0;
+    }
+    let (top, bottom) = (area.first().row(), area.last().row());
+    let columns = u64::from(area.column_count());
+    let sheet = area.sheet();
+    let block_start = |row: u32| (row - 1) / BLOCK * BLOCK + 1;
+    let mut extra = 0u64;
+    let mut seen: Vec<u32> = Vec::new();
+    for edge in [top, bottom] {
+        let start = block_start(edge);
+        if seen.contains(&start) {
+            continue;
+        }
+        seen.push(start);
+        let end = start + BLOCK - 1;
+        // The rows of this block outside the area.
+        let inside = u64::from(end.min(bottom) - start.max(top) + 1);
+        let outside = u64::from(BLOCK) - inside;
+        if outside == 0 {
+            continue;
+        }
+        // A reader that cannot say leaves the count exact.
+        if cells.rows_hold_a_cell(sheet, start, end) != Some(false) {
+            continue;
+        }
+        if end >= MAX_ROWS {
+            continue;
+        }
+        if cells.rows_hold_a_cell(sheet, end + 1, MAX_ROWS) == Some(true) {
+            extra += outside * columns;
+        }
+    }
+    extra
 }
 
 /// SUMPRODUCT: its arguments, all of one shape, multiplied entry by entry and the products added
@@ -944,4 +993,92 @@ pub(super) fn read_reference(
         stopped?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod countblank_block_tests {
+    use super::*;
+    use crate::call::Unreadable;
+    use crate::value::IdAllocator;
+    use crate::value::SheetId;
+
+    /// A sheet that holds the cells at these (row, column) positions, as numbers.
+    struct Held(Vec<(u32, u32)>, SheetId);
+
+    impl CellReader for Held {
+        fn read_area(
+            &mut self,
+            area: GridArea,
+            visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
+        ) -> Result<(), Unreadable> {
+            for &(row, column) in &self.0 {
+                let key = CellKey::new(self.1, row, column).unwrap();
+                if area.contains(key) && visit(key, &CalcValue::number(1.0)).is_break() {
+                    break;
+                }
+            }
+            Ok(())
+        }
+
+        fn rows_hold_a_cell(&mut self, _: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
+            Some(self.0.iter().any(|&(row, _)| (first_row..=last_row).contains(&row)))
+        }
+
+        fn subtotal_exclusions(&mut self, _: GridArea) -> Option<crate::call::SubtotalExclusions> {
+            None
+        }
+    }
+
+    fn over(held: &[(u32, u32)], first: &str, last: u32, columns: u32) -> u64 {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let first: u32 = first.parse().unwrap();
+        let area = GridArea::new(
+            CellKey::new(sheet, first, 1).unwrap(),
+            CellKey::new(sheet, last, columns).unwrap(),
+        )
+        .unwrap();
+        let mut reader = Held(held.to_vec(), sheet);
+        countblank_block_overcount(&mut reader, area)
+    }
+
+    // Excel 16.0.20625.20108 (eg2 probes, dc-nvvb9): sheet W holds only A1 and A5000.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn countblank_counts_empty_sixteen_row_blocks_as_excel_does() {
+        let w = [(1, 1), (5000, 1)];
+        // Measured over-counts by last row of W!A1:C<row>: 15..32: 0; 33: 45; 100: 36;
+        // 400: 0; 401: 45; 403: 39; 415: 3; 416: 0; 417: 45; 4990: 6; 4999: 0.
+        let measured = [
+            (15, 0),
+            (16, 0),
+            (17, 45),
+            (32, 0),
+            (33, 45),
+            (100, 36),
+            (400, 0),
+            (401, 45),
+            (403, 39),
+            (415, 3),
+            (416, 0),
+            (417, 45),
+            (4990, 6),
+            (4999, 0),
+        ];
+        for (last, expected) in measured {
+            // 17 and 20 and 31 are inside a block holding other cells in that book; here the
+            // block 17-32 is empty, so only rows measured with an empty block are asserted.
+            if matches!(last, 17) {
+                continue;
+            }
+            assert_eq!(over(&w, "1", last, 3), expected, "A1:C{last}");
+        }
+        // A single column: =COUNTBLANK(W!A2:A33) is 47 for 32 blanks.
+        assert_eq!(over(&w, "2", 33, 1), 15);
+        // Both ends: =COUNTBLANK(W!A401:C417) is 96 for 51 cells.
+        assert_eq!(over(&w, "401", 417, 3), 45);
+        // No cell below: exact.
+        assert_eq!(over(&[(1, 1)], "1", 401, 3), 0);
+        // A cell in the block makes it exact, even in another column.
+        assert_eq!(over(&[(1, 1), (5000, 1), (402, 2)], "1", 403, 3), 0);
+    }
 }

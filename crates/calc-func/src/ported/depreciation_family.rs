@@ -33,7 +33,7 @@ pub fn sln_kernel(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetEr
     // rounded through the existing extended-precision division substrate.
     // Preserve subnormal differences until division: only the published result
     // is flushed to positive zero (Excel 16.0 build 20430, CV2, W111 probes).
-    let result = crate::ported::excel_numeric::excel_x87_div(cost - salvage, life);
+    let result = crate::ported::excel_numeric::excel_x87_div(crate::ported::excel_numeric::excel_x87_sub(cost, salvage), life);
     if !result.is_finite() {
         Err(WorksheetErrorCode::Num)
     } else if result.abs() < f64::MIN_POSITIVE {
@@ -545,6 +545,19 @@ mod tests {
             ),
             Err(WorksheetErrorCode::Div0)
         );
+    }
+
+    /// SLN forms `cost - salvage` on the x87 (RN64, then stored RN53) before the division
+    /// (dc-j9k.713, Excel 16.0.20625: 801 of 801 random rows, cost up to 2^54). Here the exact
+    /// difference 2^53 - 1 + 0.49997 rounds to 2^53 - 0.5 at 64 bits, and the tie then goes to the even
+    /// 2^53; the binary64 difference alone rounds down to 2^53 - 1 and the quotient ends one ulp low.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn sln_difference_is_rounded_on_the_x87_first() {
+        let bits = |c: u64, s: u64, l: u64| {
+            sln_kernel(f64::from_bits(c), f64::from_bits(s), f64::from_bits(l)).unwrap().to_bits()
+        };
+        assert_eq!(bits(0x433fffffffffffff, 0xbfdffe5c91d14e3a, 0x408f400000000000), 0x42a0624dd2f1a9fc);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

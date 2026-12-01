@@ -85,6 +85,16 @@ fn address_name_is_reference(units: &[u16]) -> bool {
             .is_ok_and(|number| (1..=limit).contains(&number))
 }
 
+/// Whether a sheet name must be quoted in a reference qualifier (`'name'!A1`), by the rule
+/// ADDRESS's sheet text follows (Excel-measured by renaming a sheet through 70 names).
+pub fn sheet_name_needs_quotes(name: &str) -> bool {
+    let units: Vec<u16> = name.encode_utf16().collect();
+    match quote_sheet_text_if_needed(&ExcelText::from_utf16_code_units(units.clone())) {
+        Ok(text) => text != units,
+        Err(_) => true,
+    }
+}
+
 pub(crate) fn quote_sheet_text_if_needed(
     sheet_text: &ExcelText,
 ) -> Result<Vec<u16>, WorksheetErrorCode> {

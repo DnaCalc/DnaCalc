@@ -951,7 +951,22 @@ fn change_month_flag(s: i64, months: i64, last_day: bool) -> Option<i64> {
     } else {
         d.min(dim(ty, tm))
     };
-    excel_serial_from_ymd(WorkbookDateSystem::System1900, ty, tm, td).map(|v| v as i64)
+    // Excel 16.0.20625 (fc5, dc-j9k.665): a coupon date before 1900 (one period before a first interest
+    // date of serial 1..182) still counts; serial 0 itself is refused by the caller's own checks.
+    match excel_serial_from_ymd(WorkbookDateSystem::System1900, ty, tm, td) {
+        Some(v) => Some(v as i64),
+        None => Some(crate::ported::coupon_family::excel_serial_from_ymd_unbounded_1900(ty, tm, td)),
+    }
+}
+/// A coupon-grid step ACCRINT's walks take: Excel 16.0.20625 (fc6, dc-j9k.694-697) answers #NUM! when the grid
+/// leaves the date range (below serial 0, or past 9999-12-31 = 2958465) while it is stepped toward the issue
+/// or the settlement date.
+fn step_in_range(front: i64, months: i64, last_day: bool) -> Result<i64, BondCoreEvalError> {
+    let next = change_month_flag(front, months, last_day).ok_or(derr(WorksheetErrorCode::Num))?;
+    if !(0..=2_958_465).contains(&next) {
+        return Err(derr(WorksheetErrorCode::Num));
+    }
+    Ok(next)
 }
 /// F# `dateDiff360Us` (US 30/360) with the `ModifyStartDate`/`ModifyBothDates` modes.
 fn diff360_us(s: i64, e: i64, modify_both: bool) -> Result<f64, BondCoreEvalError> {
@@ -959,7 +974,10 @@ fn diff360_us(s: i64, e: i64, modify_both: bool) -> Result<f64, BondCoreEvalErro
         .ok_or(derr(WorksheetErrorCode::Value))?;
     let (ey, em, mut ed) = ymd_from_excel_serial(WorkbookDateSystem::System1900, e as f64)
         .ok_or(derr(WorksheetErrorCode::Value))?;
-    if last_day_of_feb(e) && (last_day_of_feb(s) || modify_both) {
+    // Excel 16.0.20625 (fc11, dc-j9k.717): the period-length form (`modify_both`) reads the 1900 February
+    // that has a 29th (serial 60) as a month-end February; the accrual-day form reads it as day 29.
+    let feb_end = |x: i64| last_day_of_feb(x) || (modify_both && x == 60);
+    if feb_end(e) && (feb_end(s) || modify_both) {
         ed = 30;
     }
     if ed == 31 && (sd >= 30 || modify_both) {
@@ -968,7 +986,7 @@ fn diff360_us(s: i64, e: i64, modify_both: bool) -> Result<f64, BondCoreEvalErro
     if sd == 31 {
         sd = 30;
     }
-    if last_day_of_feb(s) {
+    if feb_end(s) {
         sd = 30;
     }
     Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
@@ -1061,10 +1079,10 @@ fn issue_period_grid(
 ) -> Result<(i64, i64), BondCoreEvalError> {
     let mut b1 = first;
     while b1 > issue {
-        b1 = change_month_flag(b1, -num_months, last_day).ok_or(derr(WorksheetErrorCode::Num))?;
+        b1 = step_in_range(b1, -num_months, last_day)?;
     }
     while b1 < issue {
-        b1 = change_month_flag(b1, num_months, last_day).ok_or(derr(WorksheetErrorCode::Num))?;
+        b1 = step_in_range(b1, num_months, last_day)?;
     }
     let b0 = change_month_flag(b1, -num_months, last_day).ok_or(derr(WorksheetErrorCode::Num))?;
     Ok((b0, b1))
@@ -1114,6 +1132,12 @@ pub fn accrint_kernel(
     let end_flag = is_month_end(first);
     let pcd =
         change_month_flag(first, -num_months, end_flag).ok_or(derr(WorksheetErrorCode::Num))?;
+    // Excel 16.0.20625 (fc5, dc-j9k.665): a first interest date of serial 0, or a coupon date before
+    // 1900 that the act/act basis or calc_method FALSE must read as a serial, is #NUM!; the other
+    // bases count the calendar and answer.
+    if first == 0 || (pcd < 0 && (matches!(basis_, DayCountBasis::ActualActual) || !from_issue)) {
+        return Err(derr(WorksheetErrorCode::Num));
+    }
     let canonical = coup_days_accr(pcd, first, num_months, end_flag, fc, basis_)?;
     // W109 G6-02 publication identification (build 20228/CV2 NoCache): the
     // coupon and accrual fraction are both stored binary64 values, but their
@@ -1153,8 +1177,7 @@ pub fn accrint_kernel(
         let mut front = pcd;
         while front > issue {
             let ncd_i = front;
-            let pcd_i = change_month_flag(front, -num_months, end_flag)
-                .ok_or(derr(WorksheetErrorCode::Num))?;
+            let pcd_i = step_in_range(front, -num_months, end_flag)?;
             front = pcd_i;
             if issue <= pcd_i {
                 a += 1.0;
@@ -1166,7 +1189,8 @@ pub fn accrint_kernel(
                     _ => days_between_num(fd, ncd_i, basis_)?,
                 };
                 let coup_days_i = match basis_ {
-                    DayCountBasis::Us30_360 => diff360_us(pcd_i, ncd_i, true)?,
+                    // Excel 16.0.20625 (fc7, dc-xax77): act/360 takes the same 30/360 period length.
+                    DayCountBasis::Us30_360 | DayCountBasis::Actual360 => diff360_us(pcd_i, ncd_i, true)?,
                     DayCountBasis::ActualActual => act(pcd_i, ncd_i),
                     DayCountBasis::Actual365 => 365.0 / fc,
                     _ => days_between_denum(pcd_i, ncd_i, basis_)?,
@@ -1183,34 +1207,54 @@ pub fn accrint_kernel(
     // length; the FINAL period touching settlement is always days/canonical (it stays
     // fractional even when settlement lands exactly on the period-end coupon date).
     let mut p_start = first;
+    let mut back_steps = 0usize;
     while p_start > issue {
-        p_start = change_month_flag(p_start, -num_months, end_flag)
-            .ok_or(derr(WorksheetErrorCode::Num))?;
+        p_start = step_in_range(p_start, -num_months, end_flag)?;
+        back_steps += 1;
     }
     let mut terms: Vec<f64> = Vec::new();
+    // An issue on or after the first interest date walks no grid back from it, so there is nothing to restart.
+    let mut restarted = back_steps == 0;
     while p_start < settlement {
-        let p_end = change_month_flag(p_start, num_months, end_flag)
-            .ok_or(derr(WorksheetErrorCode::Num))?;
+        let p_end = step_in_range(p_start, num_months, end_flag)?;
+        back_steps = back_steps.saturating_sub(1);
+        // Excel 16.0.20625 (dc-s1dq8): the grid restarts at the first interest date itself once the walk
+        // reaches it (the chain's clipped copy of it ends the period before and starts none).
+        let restart = back_steps == 0 && !restarted && p_end != first;
+        if back_steps == 0 {
+            restarted = true;
+        }
         let ov_start = issue.max(p_start);
         let ov_end = settlement.min(p_end);
         if ov_end > ov_start {
             let is_last = ov_end == settlement;
             if ov_start == p_start && ov_end == p_end && !is_last {
-                terms.push(1.0);
+                // A whole period is 1.0; on the 30/360 forms it is the accrual days over the period length,
+                // which differ only when the period starts on serial 60 (1900-02-29).
+                terms.push(match basis_ {
+                    DayCountBasis::Us30_360 if p_start == 60 => {
+                        days_between_num(p_start, p_end, basis_)? / diff360_us(p_start, p_end, true)?
+                    }
+                    _ => 1.0,
+                });
             } else {
-                let denom = if matches!(basis_, DayCountBasis::ActualActual)
-                    && ov_start == issue
-                    && issue > p_start
-                    && !is_last
-                {
-                    act(p_start, p_end)
+                // Excel 16.0.20625 (fc5, dc-j9k.665): the issue stub takes its own period's length on
+                // every basis, as the settlement-before-first branch does (a 30/360 February-August
+                // grid has periods of 178 and 182 days, not 180).
+                let denom = if ov_start == issue && issue > p_start && !is_last {
+                    match basis_ {
+                        DayCountBasis::ActualActual => act(p_start, p_end),
+                        DayCountBasis::Actual365 => 365.0 / fc,
+                        DayCountBasis::Us30_360 | DayCountBasis::Actual360 => diff360_us(p_start, p_end, true)?,
+                        DayCountBasis::European30_360 => days_between_denum(p_start, p_end, basis_)?,
+                    }
                 } else {
                     canonical
                 };
                 terms.push(days_between_num(ov_start, ov_end, basis_)? / denom);
             }
         }
-        p_start = p_end;
+        p_start = if restart { first } else { p_end };
     }
     let mut a = 0.0;
     for t in terms.iter().rev() {

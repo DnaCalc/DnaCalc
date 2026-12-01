@@ -120,8 +120,8 @@ impl MacroWrites {
         }
     }
 
-    pub(crate) fn finish(self) -> (u64, Vec<calc_skin::Target>) {
-        use calc_skin::{
+    pub(crate) fn finish(self) -> (u64, Vec<calc_session_types::Target>) {
+        use calc_session_types::{
             SourceRef, Target,
             grid::{Area, Sheet},
         };
@@ -163,7 +163,7 @@ impl MacroWrites {
 /// One undo step: a committed edit, the edits that undo it, and the selection before and after.
 #[derive(Clone, Debug)]
 pub(crate) struct Step {
-    pub(crate) skin: Option<calc_skin::HistoryEntry>,
+    pub(crate) skin: Option<calc_session_types::HistoryEntry>,
     pub(crate) forward: Vec<CellEdit>,
     pub(crate) coordinates: Option<calc_fml::reference::StructuralEdit>,
     pub(crate) imported: Option<calc_doc::LoadedWorkbook>,
@@ -592,7 +592,7 @@ impl History {
             return;
         }
         if let Some(entry) = &mut step.skin {
-            entry.id = calc_skin::EntryId(self.next_skin_id);
+            entry.id = calc_session_types::EntryId(self.next_skin_id);
             self.next_skin_id = self
                 .next_skin_id
                 .checked_add(1)
@@ -635,7 +635,7 @@ impl History {
 
     pub(crate) fn skin_entries(
         &self,
-    ) -> (Vec<calc_skin::HistoryEntry>, Vec<calc_skin::HistoryEntry>) {
+    ) -> (Vec<calc_session_types::HistoryEntry>, Vec<calc_session_types::HistoryEntry>) {
         let entries = |steps: &[Step]| {
             steps
                 .iter()
@@ -646,7 +646,7 @@ impl History {
         (entries(&self.undo), entries(&self.redo))
     }
 
-    pub(crate) fn skin_entry_for_restore(&self, redo: bool) -> Option<&calc_skin::HistoryEntry> {
+    pub(crate) fn skin_entry_for_restore(&self, redo: bool) -> Option<&calc_session_types::HistoryEntry> {
         let steps = if redo { &self.redo } else { &self.undo };
         steps.last()?.skin.as_ref()
     }

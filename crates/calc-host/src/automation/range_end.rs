@@ -3,7 +3,7 @@
 //! Inside a block the result is its last cell in the direction. From an edge or an empty cell it is the next
 //! occupied cell, or the sheet's edge when there is no occupied cell in that direction.
 use super::*;
-use calc_skin::grid::Direction;
+use calc_session_types::grid::Direction;
 
 const XL_DOWN: i64 = -4121;
 const XL_UP: i64 = -4162;

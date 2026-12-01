@@ -1142,7 +1142,8 @@ fn stage_slice<T>(
                 .map(|(_, charts)| charts.len())
                 .sum::<usize>()
                 != host.loaded.sheets().iter().map(|s| s.charts().charts.len()).sum::<usize>();
-            if host.loaded.defined_names_not_loaded()!=0
+            if host.loaded.defined_names_outside_model() != 0
+                || !host.loaded.layout_warnings().is_empty()
                 || host.model.definitions().unloaded_cells().next().is_some()
                 || !host.loaded.sheet_reference_metadata_supported()
                 || authored_charts

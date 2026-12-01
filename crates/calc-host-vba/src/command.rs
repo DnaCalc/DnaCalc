@@ -131,7 +131,7 @@ impl WorkbookEvents {
         self: &Rc<Self>,
         session: &mut HostSession,
         request: &str,
-    ) -> (InvocationRecord, Vec<calc_host::ViewRequest>) {
+    ) -> (InvocationRecord, Vec<calc_skin::ViewRequest>) {
         self.application.view_requests.replace(Some(Vec::new()));
         let result = self.run_procedure(session, request, &[]);
         (result, self.application.view_requests.take().unwrap_or_default())
@@ -334,7 +334,7 @@ impl WorkbookEvents {
         name: &str,
         arguments: &[calc_object_model::AutoValue],
     ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
-        use calc_host::{ViewId, ViewRequest};
+        use calc_skin::{ViewId, ViewRequest};
         use calc_object_model::{AutoError, AutoValue};
 
         let verb = name.trim();
@@ -936,10 +936,13 @@ End Function
         assert_eq!(parts[2], parts[3], "the source workbook is active again: {refused}");
         assert_eq!(parts[4], "2", "{refused}");
         let before = text(run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CountBooks")]));
-        // local.xlsm holds defined names the save cannot rewrite, so dropping the other sheet is refused.
-        let failed = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CopyOneOfTwo")]);
-        assert!(matches!(failed, Err(AutoError::Excel { number: 1004, .. })), "{failed:?}");
-        assert_eq!(text(run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CountBooks")])), before, "no orphan BookN after a failed copy");
+        // local.xlsm holds defined names; a sheet rename or removal rewrites them with the cells' formulas (dc-wvm8d),
+        // so copying one of its two sheets to a new workbook succeeds as it does in Excel: one more open workbook.
+        let copied = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CopyOneOfTwo")]);
+        assert!(copied.is_ok(), "{copied:?}");
+        let after = text(run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CountBooks")]));
+        let books = |s: &str| s.split('/').next().unwrap().parse::<u32>().unwrap();
+        assert_eq!(books(&after), books(&before) + 1, "the copy is one new workbook: {before} -> {after}");
         // Anchors the host cannot place faithfully are typed refusals (dc-fa8cx), never an alias or a guessed order.
         for name in ["CopyBeforeForeign"] {
             let r = run(&mut session, &owner, &[AutoValue::text(&format!("Other.xlsm!{name}"))]);

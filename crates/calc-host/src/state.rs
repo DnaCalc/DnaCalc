@@ -566,9 +566,9 @@ impl HostState {
     }
 
     /// Independent counters for the skin model/view boundary.
-    pub fn skin_stamp(&self) -> calc_skin::Stamp {
-        calc_skin::Stamp {
-            workbook: calc_skin::WorkbookId(self.command_scope),
+    pub fn skin_stamp(&self) -> calc_session_types::Stamp {
+        calc_session_types::Stamp {
+            workbook: calc_session_types::WorkbookId(self.command_scope),
             model: self.revision().get().into(),
             view: self.skin_view.into(),
             calc: self.skin_calc.into(),
@@ -717,12 +717,13 @@ impl HostState {
     }
     /// `Application.CalculationState` (XlCalculationState): 2 (xlPending) while a recalculation
     /// waits or dirty formulas remain (including manual mode, after cancel, or after a failure);
-    /// 0 (xlDone) otherwise (dc-oxh8w.40, dc-y7tqj).
+    /// also after any calculation with iteration on while a cycle stands, until a calculation with
+    /// iteration off (dc-qyaoq); 0 (xlDone) otherwise (dc-oxh8w.40, dc-y7tqj).
     pub fn calculation_state(&self) -> i32 {
         let has_dirty = self.work.is_none()
             && self.pinned_calculations.get() == 0
             && self.engine.needs_recalc(&self.model);
-        if self.has_pending_calculation() || has_dirty {
+        if self.has_pending_calculation() || has_dirty || self.engine.iterated_cycles_pending() {
             2
         } else {
             0

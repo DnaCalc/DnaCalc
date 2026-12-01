@@ -1219,15 +1219,12 @@ fn p14_refused(
     refused
 }
 
+/// Enters through the Edit path, which Excel also leaves uncalculated under Manual calculation
+/// (`EnterCell` under Manual calculates the entered formula as Excel does, dc-hpng4).
 fn p14_enter(book: &mut HostSession, row: u32, column: u32, text: &str) {
     let at = CellKey::new(book.host().sheets()[0].id(), row, column).unwrap();
-    assert!(
-        book.dispatch(SkinIntent::EnterCell {
-            at,
-            text: text.into()
-        })
-        .accepted()
-    );
+    let edits = book.prepare_cell_entry(at, text).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
 }
 
 fn p14_visible(
@@ -3793,4 +3790,44 @@ fn dc_y2o__q20_c4_the_oracles_reference_only_i1_is_not_listed() {
     let session = session(&oracle());
     let host = session.host();
     assert!(!host.circular_cells().contains(&off_cell(host, "I1")));
+}
+
+/// dc-qyaoq: Excel 16.0.20625.20108 (manual-iteration case, excel.json calculation_state): with iteration on
+/// and a cycle standing, `Application.CalculationState` is 2 (xlPending) after the open and after every
+/// calculation; a calculation with iteration off leaves 0 (Excel also keeps 0 when iteration is then switched
+/// back on, before the next calculation; the host reads 2 there as the settings change is unapplied).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_qyaoq__calculation_state_follows_the_last_calculation_s_iteration() {
+    let bytes = include_bytes!("fixtures/engine/manual-iteration/book.xlsx");
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
+    let mut session = HostSession::open(
+        source,
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Automatic),
+            ..HostOptions::default()
+        },
+    )
+    .expect("it opens");
+    let state = |session: &HostSession| session.host().calculation_state();
+    let calculate = |session: &mut HostSession| {
+        let receipt = session.dispatch(SkinIntent::Recalculate);
+        assert!(receipt.accepted(), "{receipt:?}");
+        while session.has_pending_calculation() {
+            session.advance_calculation();
+        }
+    };
+    assert_eq!(state(&session), 2, "open, iteration on");
+    session.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
+    assert_eq!(state(&session), 2, "manual");
+    calculate(&mut session);
+    assert_eq!(state(&session), 2, "calculate, iteration on");
+    set_iteration(&mut session, IterationSettings::new(false, 10, 0.001));
+    assert_eq!(state(&session), 2, "iteration off, not yet calculated");
+    calculate(&mut session);
+    assert_eq!(state(&session), 0, "calculate, iteration off");
+    set_iteration(&mut session, IterationSettings::new(true, 10, 0.001));
+    calculate(&mut session);
+    assert_eq!(state(&session), 2, "calculate, iteration on again");
 }

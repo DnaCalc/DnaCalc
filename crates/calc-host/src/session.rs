@@ -188,7 +188,7 @@ pub enum SkinIntent {
     /// Takes back the last edit not yet undone, as a new transaction.
     Undo,
     /// Restore the authored state and supported application settings before the last macro.
-    RestoreMacroCheckpoint(calc_skin::EntryId),
+    RestoreMacroCheckpoint(calc_session_types::EntryId),
     /// Commits again the last edit undone, as a new transaction.
     Redo,
     /// Recalculates the workbook now, whatever the calculation mode ([`crate::calculate`]: what
@@ -452,11 +452,11 @@ pub struct SkinEditUnit {
     /// The ordinary workbook edits prepared for this unit.
     pub edits: Vec<CellEdit>,
     /// The origin, group and reviewed targets shown in history.
-    pub history: calc_skin::HistoryEntry,
+    pub history: calc_session_types::HistoryEntry,
 }
 
 enum SkinHistory {
-    Single(calc_skin::HistoryEntry),
+    Single(calc_session_types::HistoryEntry),
     Group {
         units: Vec<SkinEditUnit>,
         trail: Vec<calc_doc_model::ViewTrailEvent>,
@@ -464,7 +464,7 @@ enum SkinHistory {
 }
 
 impl SkinHistory {
-    fn single(self) -> Option<calc_skin::HistoryEntry> {
+    fn single(self) -> Option<calc_session_types::HistoryEntry> {
         match self {
             Self::Single(entry) => Some(entry),
             Self::Group { .. } => None,
@@ -922,12 +922,12 @@ impl HostSession {
     }
 
     /// Metadata from the same undo and redo steps used by workbook commands.
-    pub fn skin_history(&self) -> (Vec<calc_skin::HistoryEntry>, Vec<calc_skin::HistoryEntry>) {
+    pub fn skin_history(&self) -> (Vec<calc_session_types::HistoryEntry>, Vec<calc_session_types::HistoryEntry>) {
         self.history.skin_entries()
     }
 
     /// Returns the skin metadata of the exact step Undo or Redo would take.
-    pub fn skin_entry_for_restore(&self, redo: bool) -> Option<&calc_skin::HistoryEntry> {
+    pub fn skin_entry_for_restore(&self, redo: bool) -> Option<&calc_session_types::HistoryEntry> {
         self.history.skin_entry_for_restore(redo)
     }
 
@@ -956,21 +956,21 @@ impl HostSession {
         let after = self.host.skin_stamp();
         let kind = match (after.model != stamp.model, after.view != stamp.view) {
             (false, false) => return result,
-            (true, false) => calc_skin::ChangeKind::Model,
-            (false, true) => calc_skin::ChangeKind::Presentation,
-            (true, true) => calc_skin::ChangeKind::Both,
+            (true, false) => calc_session_types::ChangeKind::Model,
+            (false, true) => calc_session_types::ChangeKind::Presentation,
+            (true, true) => calc_session_types::ChangeKind::Both,
         };
         let (cells_touched, targets) = writes.finish();
         self.history.record(Step {
-            skin: Some(calc_skin::HistoryEntry {
-                id: calc_skin::EntryId(0),
+            skin: Some(calc_session_types::HistoryEntry {
+                id: calc_session_types::EntryId(0),
                 at: after,
                 label: procedure.to_owned(),
-                origin: calc_skin::Origin::Macro { run, procedure: procedure.to_owned() },
+                origin: calc_session_types::Origin::Macro { run, procedure: procedure.to_owned() },
                 kind,
                 targets,
                 cells_touched,
-                reversibility: calc_skin::Reversibility::Irreversible {
+                reversibility: calc_session_types::Reversibility::Irreversible {
                     reason: "The checkpoint restores the workbook and selected settings. VBA state and outside effects remain.".into(),
                 },
                 group: None,
@@ -1296,6 +1296,12 @@ impl HostSession {
         self.dispatch_from(CommandIngress::UserInterface, intent)
     }
 
+    /// Carries out a UI-free [`crate::SessionCommand`] through the same commit path as
+    /// [`HostSession::dispatch`], with the embedder's ingress ([`CommandIngress::Automation`]).
+    pub fn execute(&mut self, command: crate::SessionCommand) -> IntentReceipt {
+        self.dispatch_from(CommandIngress::Automation, command.into())
+    }
+
     /// Automation uses the same authored transaction and evaluator as the UI.
     /// Its synchronous automatic calculation precedes Change (P22, 20527 COM).
     pub fn dispatch_from(&mut self, ingress: CommandIngress, intent: SkinIntent) -> IntentReceipt {
@@ -1306,7 +1312,7 @@ impl HostSession {
     pub fn dispatch_skin_edit(
         &mut self,
         edits: Vec<CellEdit>,
-        history: calc_skin::HistoryEntry,
+        history: calc_session_types::HistoryEntry,
     ) -> IntentReceipt {
         self.dispatch_with_history(
             CommandIngress::UserInterface,
@@ -1319,7 +1325,7 @@ impl HostSession {
     pub fn dispatch_skin_paste(
         &mut self,
         paste: crate::PastePlan,
-        history: calc_skin::HistoryEntry,
+        history: calc_session_types::HistoryEntry,
     ) -> IntentReceipt {
         self.dispatch_with_history(
             CommandIngress::UserInterface,
@@ -1386,30 +1392,55 @@ impl HostSession {
                     crate::WorkbookCommand::Paste(plan) => plan.selection(),
                     _ => None,
                 };
-                crate::actions::prepare(&self.host, &mut self.sheet_keys, command)
+                let mut held = Vec::new();
+                let prepared = match &command {
+                    crate::WorkbookCommand::SortRowsWithOptions {
+                        area,
+                        keys,
+                        header,
+                        revision,
+                        options,
+                    } if self.host.calc_mode() == CalcMode::Manual => {
+                        crate::actions::prepare_sort_rows_moving(
+                            &self.host, *area, keys, *header, *revision, options,
+                        )
+                        .map(|(edits, rows)| {
+                            held = crate::copy::shown_values_of_moved_rows(&self.host, *area, &rows);
+                            edits
+                        })
+                    }
+                    _ => crate::actions::prepare(&self.host, &mut self.sheet_keys, command),
+                };
+                prepared
                     .map_err(IntentError::Workbook)
                     .and_then(|edits| {
                         if edits.is_empty() {
                             return Ok(());
                         }
                         let edits = self.authored_edits(edits);
-                        self.edit_with_history(
+                        let done = self.edit_with_history(
                             edits,
                             coordinates,
                             after_selection,
                             history.and_then(SkinHistory::single),
                             &mut receipt,
-                        )
+                        );
+                        if done.is_ok() {
+                            for (at, result) in held {
+                                self.host.engine.hold_result(at, result);
+                            }
+                        }
+                        done
                     })
             }
             SkinIntent::EnterCell { at, text } => self
                 .prepare_cell_entry(at, &text)
-                .and_then(|edits| self.edit(edits, &mut receipt)),
+                .and_then(|edits| self.enter(edits, &mut receipt)),
             SkinIntent::EnterCellAndLayout { at, text, layout } => self
                 .prepare_entries(at, &text, &[GridArea::cell(at)])
                 .and_then(|mut edits| {
                     edits.extend(layout.into_iter().map(CellEdit::Layout));
-                    self.edit(edits, &mut receipt)
+                    self.enter(edits, &mut receipt)
                 }),
             SkinIntent::EnterEntries { entries } => {
                 let mut edits = Ok(Vec::new());
@@ -1426,12 +1457,12 @@ impl HostSession {
                         }
                     }
                 }
-                edits.and_then(|edits| self.edit(edits, &mut receipt))
+                edits.and_then(|edits| self.enter(edits, &mut receipt))
             }
             SkinIntent::EnterSelection { text } => match self.selection.active {
                 Some(at) => self
                     .prepare_entries(at, &text, &self.selection.areas)
-                    .and_then(|edits| self.edit(edits, &mut receipt)),
+                    .and_then(|edits| self.enter(edits, &mut receipt)),
                 None => Err(IntentError::EmptySelection),
             },
             SkinIntent::Edit { edits } => match history {
@@ -1440,13 +1471,18 @@ impl HostSession {
                 }
                 history => {
                     let edits = self.authored_edits(edits);
-                    self.edit_with_history(
+                    let anchors = self.spills_entered_into(&edits);
+                    let done = self.edit_with_history(
                         edits,
                         None,
                         None,
                         history.and_then(SkinHistory::single),
                         &mut receipt,
-                    )
+                    );
+                    if done.is_ok() {
+                        self.collapse_spills(anchors, &mut receipt);
+                    }
+                    done
                 }
             },
             SkinIntent::EditAxis(edit) => self.edit(vec![CellEdit::Axis(edit)], &mut receipt),
@@ -1456,7 +1492,16 @@ impl HostSession {
                         let edits = self.authored_edits(edits);
                         let coordinates = cut
                             .then(|| crate::copy::move_coordinates(&self.host, from, to.first()));
-                        self.edit_coordinates(edits, coordinates, None, &mut receipt)
+                        let held = (!cut && self.host.calc_mode() == CalcMode::Manual)
+                            .then(|| crate::copy::shown_values_of_sources(&self.host, from, to))
+                            .unwrap_or_default();
+                        let done = self.edit_coordinates(edits, coordinates, None, &mut receipt);
+                        if done.is_ok() {
+                            for (at, result) in held {
+                                self.host.engine.hold_result(at, result);
+                            }
+                        }
+                        done
                     }
                     Err(refusal) => Err(IntentError::Copy(refusal)),
                 }
@@ -1505,8 +1550,15 @@ impl HostSession {
                 if self.host.calc_mode() != mode {
                     self.host.revoke_calculation_handles();
                 }
+                let leaving_manual = self.host.calc_mode() == CalcMode::Manual;
                 self.host.options.calc_mode = Some(mode);
                 if mode != CalcMode::Manual {
+                    // With iteration on Excel never holds a cycle as calculated, so leaving
+                    // manual calculation calculates the cycles again whatever was edited
+                    // (Excel 16.0.20625.20108, engine case manual-iteration, state 22; dc-t6eye).
+                    if leaving_manual && self.host.model().definitions().iteration().enabled() {
+                        calculate(&mut self.host);
+                    }
                     self.recalculate(&mut receipt);
                 }
                 Ok(())
@@ -2078,6 +2130,78 @@ impl HostSession {
         self.edit_coordinates(edits, None, None, receipt)
     }
 
+    /// The anchors of the spills whose range a constant or formula set in `edits` lands in.
+    /// Under Manual calculation Excel collapses such a spill the moment the cell is entered,
+    /// without a calculation: the anchor shows #SPILL! and the other spilled cells are emptied
+    /// (Excel 16.0.20625.20108, engine case manual-spills; dc-sivbk).
+    fn spills_entered_into(&self, edits: &[CellEdit]) -> Vec<CellKey> {
+        let mut anchors: Vec<CellKey> = Vec::new();
+        if self.host.calc_mode() == CalcMode::Manual {
+            for edit in edits {
+                if let CellEdit::Set { at, .. } = edit
+                    && let Some(anchor) = self.host.spill_owner(*at)
+                    && anchor != *at
+                {
+                    anchors.push(anchor);
+                }
+            }
+            anchors.sort();
+            anchors.dedup();
+        }
+        anchors
+    }
+
+    /// Calculates each spill anchor alone, as an entry; what depends on it stays as it was.
+    fn collapse_spills(&mut self, anchors: Vec<CellKey>, receipt: &mut IntentReceipt) {
+        for anchor in anchors {
+            let budget = self.recalc_budget;
+            self.recalc_budget = WorkBudget::UNLIMITED;
+            let requested = self.request_calculation(
+                calc_engine::CalcScope::Range(vec![GridArea::cell(anchor)]),
+                calc_engine::EvalSelection::FormulaEntry,
+                false,
+                receipt,
+            );
+            while requested.is_ok()
+                && self.host.work.is_some()
+                && !matches!(
+                    receipt.recalc,
+                    Some(HostProgress::Waiting { .. } | HostProgress::Failed(_) | HostProgress::Cancelled)
+                )
+            {
+                self.recalculate(receipt);
+            }
+            self.recalc_budget = budget;
+        }
+    }
+
+    /// A cell entry: [`Self::edit`], then the collapse of the spills it entered into.
+    fn enter(
+        &mut self,
+        edits: Vec<CellEdit>,
+        receipt: &mut IntentReceipt,
+    ) -> Result<(), IntentError> {
+        let mut anchors = self.spills_entered_into(&edits);
+        if self.host.calc_mode() == CalcMode::Manual {
+            // Excel calculates a formula as it is entered, from the values its precedents hold
+            // (stale ones included); what depends on it stays as it was (dc-hpng4; engine cases
+            // manual-entry, manual-range-ops).
+            anchors.extend(edits.iter().filter_map(|edit| match edit {
+                CellEdit::Set {
+                    at,
+                    input: calc_doc_model::CellInput::Formula(_),
+                } => Some(*at),
+                CellEdit::SetArray { array, .. } => Some(array.area().first()),
+                _ => None,
+            }));
+            anchors.sort();
+            anchors.dedup();
+        }
+        self.edit(edits, receipt)?;
+        self.collapse_spills(anchors, receipt);
+        Ok(())
+    }
+
     fn edit_coordinates(
         &mut self,
         edits: Vec<CellEdit>,
@@ -2193,7 +2317,7 @@ impl HostSession {
         edits: Vec<CellEdit>,
         coordinates: Option<calc_fml::reference::StructuralEdit>,
         after_selection: Option<Selection>,
-        skin: Option<calc_skin::HistoryEntry>,
+        skin: Option<calc_session_types::HistoryEntry>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let before = self.selection.clone();
@@ -2211,7 +2335,7 @@ impl HostSession {
         let skin = skin.map(|mut entry| {
             entry.at = self.host.skin_stamp();
             if let Err(reason) = &inverse {
-                entry.reversibility = calc_skin::Reversibility::Irreversible {
+                entry.reversibility = calc_session_types::Reversibility::Irreversible {
                     reason: reason.to_string(),
                 };
             }
@@ -2404,7 +2528,7 @@ impl HostSession {
 
     fn undo(
         &mut self,
-        checkpoint: Option<calc_skin::EntryId>,
+        checkpoint: Option<calc_session_types::EntryId>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         if self.history.macro_running() {
@@ -2417,7 +2541,7 @@ impl HostSession {
                 .history
                 .skin_entry_for_restore(false)
                 .is_some_and(|entry| {
-                    entry.id == id && matches!(entry.origin, calc_skin::Origin::Macro { .. })
+                    entry.id == id && matches!(entry.origin, calc_session_types::Origin::Macro { .. })
                 })
         {
             return Err(IntentError::Workbook(
@@ -2546,6 +2670,27 @@ impl HostSession {
         let (progress, deltas) = self.advance_observed(self.recalc_budget, &mut Unobserved);
         receipt.deltas += deltas;
         receipt.recalc = Some(progress);
+    }
+
+    /// Advances the workbook's calculation by one step under `budget`, reporting reads to
+    /// `observer`, and delivers any publication it completed. Returns the progress and the number
+    /// of deltas delivered. This is the same step a dispatch or continuation performs.
+    pub fn advance(
+        &mut self,
+        budget: WorkBudget,
+        observer: &mut dyn calc_engine::ReadObserver,
+    ) -> (HostProgress, usize) {
+        self.advance_observed(budget, observer)
+    }
+
+    /// The seed RAND, RANDBETWEEN and RANDARRAY draw from (mixed with each recalculation's tick).
+    pub fn random_seed(&self) -> u64 {
+        self.host.engine.random_seed()
+    }
+
+    /// Sets the random seed; a change makes the volatile draws recalculate from the new seed.
+    pub fn set_random_seed(&mut self, seed: u64) {
+        self.host.engine.set_random_seed(seed);
     }
 
     pub(crate) fn advance_observed(

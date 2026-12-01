@@ -715,6 +715,74 @@ fn binomial_range_bounds_the_truncated_trial_count() {
 }
 
 /// Excel 20527 validates the original count sign before truncating positive fractions.
+/// Excel 16.0.20625 (Touchstone, fc8, dc-7me49): the logarithm of the beta function takes its small-shape form
+/// when the smaller shape is 8 itself (not only below 8). BINOM.DIST(s, 20, 0.95, TRUE) has the shapes
+/// (20 - s, s + 1): s = 7 and s = 12 are the two of the 40 probed rows (n = 20, p = 0.95 and 0.05, s = 0..19)
+/// that differed, by 12 ULP each.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn binomial_cdf_with_a_smaller_shape_of_exactly_eight_dc_7me49() {
+    for (s, bits) in [
+        (6.0, 0x3d13_ffac_ea86_a634_u64),
+        (7.0, 0x3d67_e035_350f_c3ff),
+        (8.0, 0x3db7_2df7_8128_74df),
+        (11.0, 0x3e8a_90f4_365a_7628),
+        (12.0, 0x3ec7_f71d_594c_05d1),
+        (13.0, 0x3f01_cc2d_5bbd_1908),
+    ] {
+        exact(call("BINOM.DIST", vec![n(s), n(20.0), n(0.95), b(true)]), f64::from_bits(bits));
+    }
+}
+
+/// Excel 16.0.20625 (Touchstone, fc8, dc-j9k.676): BETA.DIST(x, a, DBL_MIN, TRUE) for x from about 0.946 up (a = 0.1,
+/// 0.5, 0.9, 1e-7) is the bgrat seed itself, a normal value below 2^-970 (2.8e-307 for a = 0.1), where we flushed it
+/// to 0; a subnormal `q * exp(g)` term adds nothing. A unit second shape still flushes (dc-iuwct.63).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_cdf_tiny_second_shape_keeps_the_bgrat_seed_dc_j9k_676() {
+    for (x, a, bits) in [
+        (0x3fee45a1cac08312, 0x3fb999999999999a, 0x00490d3baf6000ac),
+        (0x3fee4dd2f1a9fbe7, 0x3fb999999999999a, 0x004913f0c4171788),
+        (0x3fee5604189374bc, 0x3fb999999999999a, 0x00491ab243e2541e),
+        (0x3fee5e353f7ced91, 0x3fb999999999999a, 0x0049218051f25d65),
+        (0x3fee624dd2f1a9fc, 0x3fb999999999999a, 0x004924ec19710423),
+        (0x3fee666666666666, 0x3fb999999999999a, 0x0049285b11e45888),
+        (0x3fee6e978d4fdf3b, 0x3fb999999999999a, 0x00492f42a7c33f58),
+        (0x3fee8f5c28f5c28f, 0x3fb999999999999a, 0x00494b643aabef8e),
+        (0x3fee4dd2f1a9fbe7, 0x3fe0000000000000, 0x00306e0d03633501),
+        (0x3fee5604189374bc, 0x3fe0000000000000, 0x00307b46323d1501),
+        (0x3fee5e353f7ced91, 0x3fe0000000000000, 0x0030889964d4d552),
+        (0x3fee624dd2f1a9fc, 0x3fe0000000000000, 0x00308f4cd6e213a1),
+        (0x3fee666666666666, 0x3fe0000000000000, 0x00309606e6020d6e),
+        (0x3fee6e978d4fdf3b, 0x3fe0000000000000, 0x0030a38f0188f456),
+        (0x3fee8f5c28f5c28f, 0x3fe0000000000000, 0x0030dabf837c0c16),
+        (0x3fee45a1cac08312, 0x3feccccccccccccd, 0x399a24a8aabe4d71),
+        (0x3fee4dd2f1a9fbe7, 0x3feccccccccccccd, 0x399ab678d9709f22),
+        (0x3fee5604189374bc, 0x3feccccccccccccd, 0x002784aa6f5d57a4),
+        (0x3fee5e353f7ced91, 0x3feccccccccccccd, 0x00279ec20ebd9751),
+        (0x3fee624dd2f1a9fc, 0x3feccccccccccccd, 0x0027abe23630923a),
+        (0x3fee666666666666, 0x3feccccccccccccd, 0x0027b91007e0eaa6),
+        (0x3fee6e978d4fdf3b, 0x3feccccccccccccd, 0x0027d394f9ec12bd),
+        (0x3fee8f5c28f5c28f, 0x3feccccccccccccd, 0x00283fdb31055fc5),
+        (0x3fee45a1cac08312, 0x3e7ad7f29abcaf48, 0x018312d05580b00f),
+        (0x3fee4dd2f1a9fbe7, 0x3e7ad7f29abcaf48, 0x018312d055ec98d2),
+        (0x3fee5604189374bc, 0x3e7ad7f29abcaf48, 0x018312d056594673),
+        (0x3fee5e353f7ced91, 0x3e7ad7f29abcaf48, 0x018312d056c6bb14),
+        (0x3fee624dd2f1a9fc, 0x3e7ad7f29abcaf48, 0x018312d056fdc0b9),
+        (0x3fee666666666666, 0x3e7ad7f29abcaf48, 0x018312d05734f8f2),
+        (0x3fee6e978d4fdf3b, 0x3e7ad7f29abcaf48, 0x018312d057a40241),
+        (0x3fee8f5c28f5c28f, 0x3e7ad7f29abcaf48, 0x018312d05968475c),
+        (0x3fef0a3d70a3d70a, 0x3fb999999999999a, 0x0049bcc1c91f0d17),
+        (0x3fef0a3d70a3d70a, 0x3fe0000000000000, 0x0031ba0d3e1a6710),
+        (0x3fef0a3d70a3d70a, 0x3feccccccccccccd, 0x0029f7b6c5702921),
+    ] {
+        exact(
+            call("BETA.DIST", vec![n(f64::from_bits(x)), n(f64::from_bits(a)), n(f64::MIN_POSITIVE), b(true)]),
+            f64::from_bits(bits),
+        );
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn binomial_counts_validate_sign_before_truncation() {
@@ -8066,6 +8134,63 @@ fn dc_ymjf_2_154_poisson_and_gamma_extreme_count_overflows() {
     }
 }
 
+/// Excel 16.0.20625 (Touchstone, dc-j9k.703): the cumulative Poisson is Q(x + 1, mean), whose
+/// regularised gamma is #NUM! once mean / (x + 1) exceeds 2^1022 (x = 1: mean above 2^1023,
+/// x = 2: mean above 1.5 * 2^1023, ULP-exact; x >= 3 cannot reach it). The density never errors.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_703_poisson_cumulative_mean_over_shape_edge_is_num() {
+    let t = f64::from_bits(0x7fe0_0000_0000_0000); // 2^1023
+    let above = |v: f64| f64::from_bits(v.to_bits() + 1);
+    for name in ["POISSON.DIST", "POISSON"] {
+        let cdf = |x: f64, m: f64| call(name, vec![n(x), n(m), f1_support::b(true)]);
+        error(cdf(1.0, above(t)), Num);
+        error(cdf(1.0, f64::MAX), Num);
+        error(cdf(2.0, above(1.5 * t)), Num);
+        exact(cdf(3.0, f64::MAX), 0.0);
+        exact(cdf(0.0, f64::MAX), 0.0);
+        exact(call(name, vec![n(1.0), n(f64::MAX), f1_support::b(false)]), 0.0);
+    }
+    for name in ["GAMMA.DIST", "GAMMADIST"] {
+        let cdf = |x: f64, a: f64| call(name, vec![n(x), n(a), n(1.0), f1_support::b(true)]);
+        error(cdf(1.7e308, 2.0), Num);
+        error(cdf(1.7e308, 1.5), Num);
+        exact(cdf(1.7e308, 4.0), 1.0);
+        exact(cdf(8.9e307, 2.0), 1.0);
+    }
+}
+
+/// Excel 16.0.20625 (Touchstone, dc-j9k.708 / dc-j9k.704): T.INV, T.INV.2T, TINV and CONFIDENCE.T
+/// answer for degrees of freedom in the hundreds of thousands to millions (BETA.INV with a first
+/// shape of 334373.5 and second shape 0.5 answers there); we returned #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_708_t_inverse_with_large_degrees_of_freedom_answers() {
+    let bits = f64::from_bits;
+    exact(call("BETA.INV", vec![n(0.0002), n(334_373.5), n(0.5)]), bits(0x3fef_ffd4_a07e_e12f));
+    exact(call("T.INV", vec![n(bits(0x3fef_ff2e_48e8_a71e)), n(668_747.0)]), bits(0x400d_c096_8698_0baf));
+    exact(call("T.INV", vec![n(0.9999), n(100_000.0)]), bits(0x400d_c0d4_0351_b525));
+    exact(call("T.INV", vec![n(0.9999), n(1.0e6)]), bits(0x400d_c092_f1d7_73d8));
+    exact(call("T.INV.2T", vec![n(0.0002), n(1.0e6)]), bits(0x400d_c092_f1d7_73d8));
+    exact(call("T.INV", vec![n(0.99999), n(1.0e6)]), bits(0x4011_0f44_e552_612d));
+    exact(call("CONFIDENCE.T", vec![n(1e-12), n(2.0), n(1_168_942.0)]), bits(0x3f8b_0394_a364_219f));
+    exact(call("CONFIDENCE.T", vec![n(1e-12), n(2.0), n(1.0e6)]), bits(0x3f8d_34f9_aa83_0f3b));
+}
+
+/// Excel 16.0.20625 (Touchstone, dc-j9k.705): F.INV with a first degree of freedom of 1e10 and
+/// a tiny probability, whose beta inverse stalls one unit from the root.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_705_f_inverse_at_a_huge_first_degree_of_freedom() {
+    let bits = f64::from_bits;
+    exact(
+        call("F.INV", vec![n(bits(0x3e7a_d804_3256_3076)), n(1.0e10), n(10.0)]),
+        bits(0x3fc8_7840_98f6_fa8b),
+    );
+    exact(call("F.INV", vec![n(1.0e-7), n(1.0e10), n(10.0)]), bits(0x3fc8_783f_e1fc_b982));
+    exact(call("F.INV", vec![n(1.0e-7), n(1.0e9), n(10.0)]), bits(0x3fc8_783f_d680_7261));
+}
+
 /// Touchstone Excel 16.0.20625 (dc-j9k.459) distinguishes overflow of the Poisson
 /// normalizer in the gamma CDF from overflow in the deviance or the lower fraction.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -8248,6 +8373,16 @@ fn chitest_pairs_by_cell_count_and_reads_negative_and_zero_expected() {
         error(call(name, vec![
             arr(vec![vec![10.0, 20.0], vec![30.0, 40.0]]), arr(vec![vec![0.0, 1.0], vec![1.0, 1.0]])]), Div0);
         error(call(name, vec![arr(vec![vec![1.0, 5.0]]), arr(vec![vec![0.0, -100.0]])]), Div0);
+        // dc-j9k.700/690 (Excel 16.0.20625): the pairs are read in order; an overflowing square, term or
+        // running sum is #NUM! at its pair, a zero expected value #DIV/0! at its pair, whichever comes first.
+        error(call(name, vec![col(&[1.0, 1.0, 1.0]), col(&[-1.99e299, 1.0, 0.0])]), Num);
+        error(call(name, vec![col(&[1.0, 1.0, 1.0]), col(&[0.0, 1.0, -1.99e299])]), Div0);
+        error(call(name, vec![col(&[1e200, 1.0, 1.0]), col(&[1.0, 1.0, 0.0])]), Num);
+        error(call(name, vec![col(&[1e160, 1.0, 1.0]), col(&[1e200, 1.0, 1.0])]), Num);
+        error(call(name, vec![col(&[1.0, 1e160, 1.0]), col(&[1.0, 1e200, 0.0])]), Num);
+        error(call(name, vec![col(&[1.0, 1e160, 1.0]), col(&[0.0, 1e200, 1.0])]), Div0);
+        error(call(name, vec![col(&[1e154, 1e154, 1.0]), col(&[1e-4, 1e-4, 0.0])]), Num);
+        error(call(name, vec![col(&[1e100, 1.0, 1.0]), col(&[1.0, 1.0, 0.0])]), Div0);
         // Errors in the ranges come first, the actual range before the expected one.
         let mut sheet = Sheet::new();
         sheet.column(1, 1, vec![n(1.0), t("x"), n(3.0)]);
@@ -8365,6 +8500,136 @@ fn dc_j9k_571_572_beta_dist_deviance_div0_and_num_overflow() {
     error(beta(1e-6, 1.541e307, 1.959e307, false), Num);
     error(beta(0.3, 1e308, 1e308, false), Num);
     error(beta(1e-7, 5.73e307, 5.73e307, false), Num);
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.655/.659-.661): the second deviance call of the beta
+/// density (`n - k` = the second shape `b`, against `n * y`) answers #NUM!, not #DIV/0!, from
+/// `b = 0x7fdfffffffffffff` (half of DBL_MAX) upward; one ULP below, the series sum's overflow is
+/// still #DIV/0!. The first call (the first shape) keeps #DIV/0! at the same size.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_659_beta_second_shape_half_of_dbl_max_is_num_not_div0() {
+    let b = f64::from_bits;
+    let unit = 2.0_f64.powi(1021);
+    let cdf = |x: f64, a: f64, bb: f64| call("BETADIST", vec![n(x), n(a), n(bb)]);
+    let pdf = |x: f64, a: f64, bb: f64| call("BETA.DIST", vec![n(x), n(a), n(bb), f1_support::b(false)]);
+    for x in [0.3, 0.3226] {
+        error(cdf(x, 2.5 * unit, b(0x7fdf_ffff_ffff_fffe)), Div0);
+        error(cdf(x, 2.5 * unit, b(0x7fdf_ffff_ffff_ffff)), Num);
+        error(cdf(x, 2.5 * unit, b(0x7fe0_0000_0000_0000)), Num);
+    }
+    error(pdf(0.3, 2.5 * unit, b(0x7fdf_ffff_ffff_fffe)), Div0);
+    error(pdf(0.3, 2.5 * unit, b(0x7fdf_ffff_ffff_ffff)), Num);
+    // The first shape at the same size stays #DIV/0! (live Excel).
+    error(pdf(0.7, b(0x7fdf_ffff_ffff_ffff), 2.5 * unit), Div0);
+    // dc-j9k.659 sweep representative.
+    error(cdf(b(0x3fd4_99df_588b_2726), b(0x7fd4_0d3a_3bc9_1779), b(0x7fe0_daed_8476_88c6)), Num);
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.662): BETADIST with both shapes near 2^1021..2^1022
+/// and a coordinate above the mean answers 1, not #NUM!: the continued fraction is skipped when
+/// the density prefactor is 0 (TOMS 708 bfrac), so its overflowing first term never matters.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_662_betadist_huge_shapes_zero_prefactor_skips_the_fraction() {
+    let b = f64::from_bits;
+    let a = b(0x7fd5_44d3_1e27_7b08);
+    let bb = b(0x7fc2_8230_eb18_a994);
+    for z in [0.9, 0.95, 0.99, 0.995] {
+        exact(call("BETADIST", vec![n(z), n(a), n(bb)]), 1.0);
+    }
+    exact(call("BETADIST", vec![n(0.5), n(a), n(bb)]), 0.0);
+    exact(
+        call("BETADIST", vec![n(b(0xbecc_dc7e_7782_9f0f)), n(a), n(bb), n(b(0xc045_24af_7a48_806c)), n(b(0x3fe2_977d_0ff7_8e37))]),
+        1.0,
+    );
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-o7sw8): BETA.DIST with a scaled coordinate
+/// `(x - A) / (B - A)` that is subnormal (here 1e-300 / 1e10) is 0 for the cumulative and the
+/// density alike, for every shape tried (10 of 10 live answers); the quotient is stored flushed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_o7sw8_beta_dist_subnormal_scaled_coordinate_is_zero() {
+    for (a, bb) in [(2.0, 3.0), (0.5, 0.5), (1.0, 1.0), (1.0, 2.0), (2.0, 1.0)] {
+        for cumulative in [true, false] {
+            exact(
+                call("BETA.DIST", vec![n(1e-300), n(a), n(bb), f1_support::b(cumulative), n(0.0), n(1e10)]),
+                0.0,
+            );
+        }
+    }
+    // A normal scaled coordinate next to it still answers.
+    assert!(number(call("BETA.DIST", vec![n(1e-300), n(2.0), n(3.0), f1_support::b(true), n(0.0), n(1e-290)])) > 0.0);
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.671): the gamma inverse's stored residual `Q - p` (or
+/// `cdf - p`) flushes when subnormal, so at probabilities near DBL_MIN the solver stops at the first
+/// iterate whose residual is below DBL_MIN. Before, CHISQ.INV.RT(2^-1020, 100) was 11,678,144,632 ULP
+/// off (1789.6865 against Excel's 1789.6839) and 5 of 27 probed answers differed; after, 27 of 27 match.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_671_gamma_inverse_subnormal_residual_flushes() {
+    let b = f64::from_bits;
+    exact(call("CHISQ.INV.RT", vec![n(b(0x0040_0000_0000_0000)), n(100.0)]), b(0x409b_f6bc_46af_096d));
+    exact(call("CHISQ.INV.RT", vec![n(b(0x0010_0000_0000_0000)), n(100.0)]), b(0x409c_0521_e723_e4a6));
+    exact(call("CHISQ.INV.RT", vec![n(1e-307), n(100.0)]), b(0x409b_fb9c_5009_9770));
+    exact(call("CHISQ.INV.RT", vec![n(1e-307), n(1000.0)]), b(0x40ad_099c_6243_23ce));
+    // The left-tail solver shares the flush (GAMMA.INV rows that differed before).
+    exact(call("GAMMA.INV", vec![n(1e-300), n(50.0), n(1.0)]), b(0x3ef4_6dff_8c0d_4775));
+    exact(call("GAMMA.INV", vec![n(1e-307), n(50.0), n(1.0)]), b(0x3eed_9998_3d38_c759));
+    exact(call("GAMMA.INV", vec![n(1e-305), n(500.0), n(1.0)]), b(0x4049_29bf_9d99_efa3));
+    // dc-v8jcp (fc7): a residual between 2^-1023 and DBL_MIN is not flushed (GAMMA.INV differed before).
+    exact(call("GAMMA.INV", vec![n(1e-307), n(500.0), n(1.0)]), b(0x4048_e82b_1833_acf8));
+    exact(call("CHISQ.INV", vec![n(1e-307), n(1000.0)]), b(0x4058_e82b_1833_acf8));
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.672): CONFIDENCE.T with a standard deviation of
+/// DBL_MIN answers 0: the stored scale `sd / sqrt(n)` flushes when subnormal, and so does the product.
+/// Before, the answer was 0x001df5a3628699b9 (the sweep representative) or a refusal; 9 of 41 probed
+/// rows differed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_672_confidence_t_subnormal_scale_flushes_to_zero() {
+    let b = f64::from_bits;
+    exact(call("CONFIDENCE.T", vec![n(b(0x3f40_624d_d2f1_a9fc)), n(b(0x0010_0000_0000_0000)), n(b(0x4023_ffff_ffff_ffff))]), 0.0);
+    for size in [2.0, 5.0, 10.0, 100.0] {
+        for alpha in [0.05, 0.5] {
+            exact(call("CONFIDENCE.T", vec![n(alpha), n(f64::MIN_POSITIVE), n(size)]), 0.0);
+        }
+    }
+    // The normal-quantile siblings flush the same way (11 of 32 probed rows differed each).
+    for name in ["CONFIDENCE.NORM", "CONFIDENCE"] {
+        for size in [2.0, 5.0, 10.0, 100.0] {
+            for alpha in [0.05, 0.5] {
+                exact(call(name, vec![n(alpha), n(f64::MIN_POSITIVE), n(size)]), 0.0);
+            }
+        }
+        exact(call(name, vec![n(0.5), n(1e-307), n(10.0)]), 0.0);
+        exact(call(name, vec![n(0.5), n(1e-307), n(100.0)]), 0.0);
+    }
+    // A normal standard deviation is untouched.
+    assert!(number(call("CONFIDENCE.T", vec![n(0.05), n(1.0), n(10.0)])) > 0.0);
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-fd5ey): BETADIST's asymptotic arm (both shapes above 1e4, the
+/// offset within 3% of the smaller) answers #NUM! once `lambda / larger shape` is below
+/// 2.4520410029253013e-146, a ULP-exact edge at lambda 1000 with shapes 1e5 and 4.078e148.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_fd5ey_betadist_basym_offset_below_the_shape_ratio_edge_is_num() {
+    let b = f64::from_bits;
+    let cdf = |x: u64, a: f64, bb: u64| call("BETADIST", vec![n(b(x)), n(a), n(b(bb))]);
+    // The answer just inside the edge is Excel's 0x3f48d1b2e5386d65; the expansion is one ULP off there
+    // (a separate, older difference), so only the edge itself is pinned bit for bit.
+    let inside = number(cdf(0x221e_4ffb_c6fe_1f53, 1e5, 0x5ec9_83f8_ff6b_e335)).to_bits();
+    assert!(inside.abs_diff(0x3f48_d1b2_e538_6d65) <= 1, "{inside:#018x}");
+    error(cdf(0x221e_4ffb_c6fe_1f52, 1e5, 0x5ec9_83f8_ff6b_e336), Num);
+    // Live rows of the same family (shapes 1e5 and 1e160, 1e5 and 1e140): an offset of 0 answers, others are #NUM!.
+    exact(call("BETADIST", vec![n(1e-155), n(1e5), n(1e160)]), b(0x3fe0_0371_e616_c2ac));
+    error(call("BETADIST", vec![n(1.01e-155), n(1e5), n(1e160)]), Num);
+    error(call("BETADIST", vec![n(0.99e-155), n(1e5), n(1e160)]), Num);
+    error(call("BETADIST", vec![n(1e-135), n(1e5), n(1e140)]), Num);
 }
 
 /// Excel 20527 (dc-j9k.309, .354): a significance of 309 or more places is #DIV/0! (10^309
@@ -8604,3 +8869,152 @@ fn aggregate_k_cell_error_is_value() {
     exact(call_on(&mut sheet, "AGGREGATE", vec![n(14.0), n(4.0), data, k_two]), 3.0);
 }
 
+
+/// dc-j9k.686/687 (Excel 16.0.20625): x / beta overflowing is #NUM! for every shape, cumulative or density,
+/// before the normaliser's #DIV/0!; a finite quotient with a huge shape stays #DIV/0!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_dist_overflowing_scaled_coordinate_is_num() {
+    let min = f64::MIN_POSITIVE;
+    for cumulative in [true, false] {
+        for (x, alpha, beta) in [
+            (1e300, 2.0, 1e-10),
+            (1e300, 1.0, 1e-10),
+            (1e300, 0.5, 1e-10),
+            (1e300, 1e300, 1e-10),
+            (8e307, 1.5e308, 0.1),
+            (100.0, 8.6e307, min),
+        ] {
+            error(call("GAMMA.DIST", vec![n(x), n(alpha), n(beta), b(cumulative)]), Num);
+        }
+        error(call("GAMMA.DIST", vec![n(100.0), n(8.6e307), n(1e-300), b(cumulative)]), Div0);
+    }
+}
+
+/// dc-j9k.684 (Excel 16.0.20625): inside the last interval of a two- or three-point ascending timeline the
+/// confidence interval is zero, as for four or more points; the interval's ends (within 0.001) and earlier intervals are #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_confint_is_zero_inside_the_last_interval_of_short_histories() {
+    let b = f64::from_bits;
+    let confint = |t: f64, y: &[f64], x: &[f64]| call("FORECAST.ETS.CONFINT", vec![n(t), col(y), col(x)]);
+    // The sweep representative: two points, irregular step, target inside.
+    let y = [b(0x4075_9559_57c8_34a8), b(0x4078_0f8e_1616_cd7c)];
+    let x = [b(0xc057_b8d6_f9e9_c7b0), b(0x4078_754c_fd22_5dd0)];
+    exact(confint(b(0x4049_f0a6_5acc_849a), &y, &x), 0.0);
+    error(confint(-100.0, &y, &x), Num);
+    for (ys, xs) in [(vec![1.0, 3.0], vec![1.0, 2.0]), (vec![1.0, 3.0, 2.0], vec![1.0, 2.0, 3.0])] {
+        let k = xs.len();
+        let (a, c) = (xs[k - 2], xs[k - 1]);
+        for fraction in [0.25, 0.5, 0.9] {
+            exact(confint(a + fraction * (c - a), &ys, &xs), 0.0);
+        }
+        error(confint(c, &ys, &xs), Num);
+        error(confint(a, &ys, &xs), Num);
+        error(confint(xs[0] - 0.5, &ys, &xs), Num);
+    }
+    error(confint(1.5, &[1.0, 3.0, 2.0], &[1.0, 2.0, 3.0]), Num);
+}
+
+/// dc-fvnal (Excel 16.0.20625 through Touchstone, fc7): inside the last interval of an ascending timeline
+/// FORECAST.ETS.CONFINT is 0 exactly when -0.999 <= (target - last) / step <= -0.001 in binary64, else #NUM!.
+/// Bisected to the adjacent binary64 target on four timelines (steps 1, 3, 7 and 0.1).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_confint_last_interval_snaps_at_a_thousandth_of_a_step() {
+    let values = col(&[3.0, 5.0, 4.0, 7.0, 6.0, 9.0]);
+    let line = |start: f64, step: f64| -> CalcValue {
+        col(&(0..6).map(|k| start + step * f64::from(k)).collect::<Vec<_>>())
+    };
+    let rows: [(f64, f64, f64, bool); 12] = [
+        (1.0, 1.0, 5.001, true),
+        (1.0, 1.0, 5.0009999999999994, false),
+        (1.0, 1.0, 5.999, true),
+        (1.0, 1.0, 5.9990000000000006, false),
+        (1.0, 1.0, 5.005, true),
+        (1.0, 1.0, 5.99, true),
+        (10.0, 3.0, 22.003, true),
+        (10.0, 3.0, 22.002999999999997, false),
+        (10.0, 3.0, 24.997, true),
+        (10.0, 3.0, 24.997000000000003, false),
+        (0.0, 0.1, 0.4001, true),
+        (0.0, 0.1, 0.40009999999999996, false),
+    ];
+    for (start, step, target, zero) in rows {
+        let got = call("FORECAST.ETS.CONFINT", vec![n(target), values.clone(), line(start, step)]);
+        if zero {
+            exact(got, 0.0);
+        } else {
+            error(got, calc_func::value::WorksheetErrorCode::Num);
+        }
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_cancelled_result_is_zero_dc_j9k_711() {
+    // Excel 16.0.20625: a forecast under 3e-7 in magnitude and under a thousandth of the history's
+    // largest value is 0 (the cancellation residue of the fit), not the residue.
+    let ets = |target: f64, y: &[f64]| {
+        let t: Vec<f64> = (1..=y.len()).map(|i| i as f64).collect();
+        call("FORECAST.ETS", vec![n(target), col(y), col(&t)])
+    };
+    exact(ets(1.0, &[-1e-7, 1000.0]), 0.0);
+    exact(ets(1.0, &[2.5e-7, 1000.0]), 0.0);
+    exact(ets(1.0, &[1e-8, 1.001e-5]), 0.0);
+    exact(ets(1.0, &[1e-9, 1.0]), 0.0);
+    exact(ets(3.0, &[2.0000002, 1.0]), 0.0);
+    // The representative: the timeline [1e-7, 1e100], the target before it.
+    exact(
+        call("FORECAST.ETS", vec![n(-1e-12), col(&[-1e-7, 1000.0]), col(&[1e-7, 1e100])]),
+        0.0,
+    );
+    // Kept: at or above 3e-7, or within a thousandth of the largest value.
+    assert!(number(ets(1.0, &[3e-7, 1000.0])) != 0.0);
+    assert!(number(ets(1.0, &[1e-8, 9e-6])) != 0.0);
+    assert!(number(ets(1.0, &[1e-9, 1e-9])) != 0.0);
+}
+
+/// Excel 16.0.20625 (Touchstone, fc10, dc-c3olv): BETA.INV(p, a, 1) with a tiny p and a large a has a cdf that
+/// jumps in steps of up to 8e-4 of p; the Newton step stalls and Excel answers the best iterate (residual within
+/// 1e-3 of p), where ours answered #NUM! (and FINV(p, 2, d2) fell back to a bisection a few 1e-9 off).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inv_stalled_step_answers_within_a_thousandth_of_p_dc_c3olv() {
+    let rows: [(u64, u64, u64); 17] = [
+        (0x3d719799812dea11, 0x40f19ca800000000, 0x3feffcdce34ca644),
+        (0x3d719799812dea11, 0x40a3880000000000, 0x3fefa5f502c68db1),
+        (0x3d719799812dea11, 0x411e848000000000, 0x3fefff8c1c31e1b3),
+        (0x3d719799812dea11, 0x408f400000000000, 0x3fef20beb635a51b),
+        (0x3d719799812dea11, 0x40c3880000000000, 0x3fefe965589255f3),
+        (0x3d719799812dea11, 0x40f86a0000000000, 0x3feffdbc9d6b3211),
+        (0x3d719799812dea11, 0x412e848000000000, 0x3fefffc60de3be61),
+        (0x3d719799812dea11, 0x416312d000000000, 0x3feffffa3491fc3f),
+        (0x3d06849b86a12b9b, 0x40f86a0000000000, 0x3feffd5c077fe5dd),
+        (0x3d06849b86a12b9b, 0x412e848000000000, 0x3fefffbc63dd5a1c),
+        (0x3d06849b86a12b9b, 0x416312d000000000, 0x3feffff93d7eecd3),
+        (0x3d06849b86a12b9b, 0x40c7700000000000, 0x3fefea05a6832331),
+        (0x3d06849b86a12b9b, 0x40d3880000000000, 0x3feff2cecd6c20c7),
+        (0x3d06849b86a12b9b, 0x40dd4c0000000000, 0x3feff733b495e4d0),
+        (0x3d06849b86a12b9b, 0x40e3880000000000, 0x3feff96657d31a6d),
+        (0x3d06849b86a12b9b, 0x40e86a0000000000, 0x3feffab82bcf4d9d),
+        (0x3d06849b86a12b9b, 0x40f1170000000000, 0x3feffc3a6ad05c8f),
+    ];
+    for (p, a, excel) in rows {
+        exact(
+            call("BETA.INV", vec![n(f64::from_bits(p)), n(f64::from_bits(a)), n(1.0), n(0.0), n(1.0)]),
+            f64::from_bits(excel),
+        );
+    }
+    let finv: [(u64, u64, u64, u64); 3] = [
+        (0x3d719799812dea11, 0x4000000000000000, 0x41019ca800000000, 0x403ba2e3d0d91b87),
+        (0x3d719799812dea11, 0x4000000000000000, 0x40b3880000000000, 0x403bc8c8c67235e1),
+        (0x3d719799812dea11, 0x4000000000000000, 0x412e848000000000, 0x403ba1bf3173e31b),
+    ];
+    for (p, d1, d2, excel) in finv {
+        exact(
+            call("FINV", vec![n(f64::from_bits(p)), n(f64::from_bits(d1)), n(f64::from_bits(d2))]),
+            f64::from_bits(excel),
+        );
+    }
+}

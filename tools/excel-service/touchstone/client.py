@@ -33,6 +33,11 @@ DEFAULT_SOCKET = Path.home() / ".excel-service" / "excel.sock"
 DEFAULT_ENDPOINT = Path(r"C:\Work\DnaCalc\codex-runs\excel-service-v2") / "endpoint.json"
 
 
+def default_endpoint():
+    """The endpoint file of the broker to talk to: TOUCHSTONE_ENDPOINT, else the production broker's."""
+    return Path(os.environ.get("TOUCHSTONE_ENDPOINT") or DEFAULT_ENDPOINT)
+
+
 def local_vba_decoder():
     if __package__:
         from . import vba_policy

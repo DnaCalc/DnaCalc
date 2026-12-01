@@ -142,12 +142,22 @@ fn holidays(
     index: usize,
     sv: &mut EvalServices<'_>,
 ) -> Step<BTreeSet<i64>> {
-    let mut found = BTreeSet::new();
-    if index >= a.len() || a[index].is_missing() {
-        return Ok(found);
-    }
-    let system = system(site)?;
+    let numbers = holiday_numbers(site, a, index, sv)?;
+    holiday_serials(site, &numbers)
+}
+
+/// The numbers a holiday list holds, before any is checked as a date: an error value in the list is
+/// its own error here.
+fn holiday_numbers(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    index: usize,
+    sv: &mut EvalServices<'_>,
+) -> Step<Vec<f64>> {
     let mut numbers = Vec::new();
+    if index >= a.len() || a[index].is_missing() {
+        return Ok(numbers);
+    }
     values(site, a, index, index + 1, sv, &mut |held, value| {
         let n = if held {
             match value.core_ref() {
@@ -168,8 +178,18 @@ fn holidays(
         numbers.push(n);
         Ok(())
     })?;
+    Ok(numbers)
+}
+
+/// The holiday numbers as 1900 serials: one out of range is #NUM!.
+fn holiday_serials(site: &Site<'_>, numbers: &[f64]) -> Step<BTreeSet<i64>> {
+    let mut found = BTreeSet::new();
+    if numbers.is_empty() {
+        return Ok(found);
+    }
+    let system = system(site)?;
     for n in numbers {
-        found.insert(k::whole_serial(to_1900(system, n)).map_err(Exit::Error)?);
+        found.insert(k::whole_serial(to_1900(system, *n)).map_err(Exit::Error)?);
     }
     Ok(found)
 }
@@ -200,7 +220,17 @@ fn workday(
         if days.floor() == 0.0 {
             return serial_out(site, Ok(start.trunc()));
         }
-        let holidays = holidays(site, a, 3, sv)?;
+        // Excel 16.0.20625 (fc5, dc-j9k.679): an error value in the holidays answers first, then a weekend
+        // given as text is decoded (an invalid mask is #VALUE! beside out-of-range holidays), then the holidays
+        // are checked as dates; a numeric weekend is decoded after them.
+        let text_weekend = a.get(2).is_some_and(|value| matches!(value.core_ref(), CoreRef::Text(_)));
+        let numbers = holiday_numbers(site, a, 3, sv)?;
+        if text_weekend {
+            let mask = weekend(site, a, 2, true)?;
+            let holidays = holiday_serials(site, &numbers)?;
+            return serial_out(site, k::workday(start, days, mask, &holidays));
+        }
+        let holidays = holiday_serials(site, &numbers)?;
         let mask = weekend(site, a, 2, true)?;
         return serial_out(site, k::workday(start, days, mask, &holidays));
     }

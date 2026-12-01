@@ -165,6 +165,14 @@ fn enter(host: &Host, at: CellKey, text: &str) {
             .accepted()
     );
 }
+
+/// Enters a cell through the Edit path, which Excel also leaves uncalculated under Manual calculation;
+/// `enter` under Manual calculates the entered formula as Excel does (dc-hpng4).
+fn enter_held(host: &Host, at: CellKey, text: &str) {
+    let mut session = host.session.borrow_mut();
+    let edits = session.prepare_cell_entry(at, text).unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+}
 fn text(model: &WorkbookAutomation, object: &ObjectRef, name: &str) -> String {
     invoke(model, object, name, vec![])
         .unwrap()
@@ -1306,7 +1314,7 @@ fn invocation_uses_real_evaluator_context_and_swallowed_refusal_keeps_owning_bea
             );
         }
         let data = at(&host, 10, 1);
-        enter(&host, data, "7");
+        enter_held(&host, data, "7");
         let caller = at(&host, 20, 5);
         let mut functions = CallableTable::new();
         functions
@@ -1319,7 +1327,7 @@ fn invocation_uses_real_evaluator_context_and_swallowed_refusal_keeps_owning_bea
             )
             .unwrap();
         host.session.borrow_mut().set_user_functions(functions);
-        enter(&host, caller, "=IFERROR(Probe(),123)");
+        enter_held(&host, caller, "=IFERROR(Probe(),123)");
         model.context_changed(&host.session.borrow());
         host.commands.set(0);
         host.session.borrow_mut().dispatch(SkinIntent::Recalculate);
@@ -6193,7 +6201,7 @@ fn multiple_observers_receive_ordered_events_under_one_enable_events_switch() {
         );
     };
 
-    enter(&host, at(&host, 30, 1), "=1+2");
+    enter_held(&host, at(&host, 30, 1), "=1+2");
     calculate();
     select(30);
     select(30);
@@ -6226,7 +6234,7 @@ fn multiple_observers_receive_ordered_events_under_one_enable_events_switch() {
     };
     trace.borrow_mut().clear();
     set_events(false);
-    enter(&host, at(&host, 31, 1), "=2+3");
+    enter_held(&host, at(&host, 31, 1), "=2+3");
     calculate();
     select(31);
     assert!(trace.borrow().is_empty());

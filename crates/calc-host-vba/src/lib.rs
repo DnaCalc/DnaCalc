@@ -56,7 +56,7 @@ struct VbaAutomationHost {
     /// file system: the shell takes them with [`WorkbookEvents::take_output_files`] and puts them
     /// where its platform keeps files (a download in the browser, a file on the desktop).
     files: std::cell::RefCell<Vec<(String, Vec<u8>)>>,
-    view_requests: std::cell::RefCell<Option<Vec<calc_host::ViewRequest>>>,
+    view_requests: std::cell::RefCell<Option<Vec<calc_skin::ViewRequest>>>,
 }
 
 impl VbaAutomationHost {

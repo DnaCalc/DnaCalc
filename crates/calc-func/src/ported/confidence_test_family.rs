@@ -22,8 +22,11 @@ pub fn confidence_t_kernel(
     // Excel 20527: scale first, then multiply the quantile (512/512
     // controls; multiplying the quantile first matched 330/512).
     use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
-    let scale = excel_x87_div(standard_dev, excel_sqrt_staged(n));
-    Ok(excel_x87_mul(scale, t_inv_2t_kernel(alpha, n - 1.0)?))
+    // Excel 16.0.20625 (fc5, dc-j9k.672): both the stored scale and the stored product flush when
+    // subnormal (sd = DBL_MIN answers 0 at every size, where the product alone would be normal).
+    use crate::ported::beta_gamma_stats_family::flush_subnormal;
+    let scale = flush_subnormal(excel_x87_div(standard_dev, excel_sqrt_staged(n)));
+    Ok(flush_subnormal(excel_x87_mul(scale, t_inv_2t_kernel(alpha, n - 1.0)?)))
 }
 
 pub fn z_test_kernel(

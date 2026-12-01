@@ -1,0 +1,164 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "manual-names",
+ "shape": [
+  "manual",
+  "names",
+  "structure"
+ ],
+ "description": "Names redefined, deleted, renamed and defined again, and rows and a column inserted and deleted through the cells formulas and names read, under manual calculation.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "N",
+    "cells": {
+     "A1": 1,
+     "A2": 2,
+     "A3": 3,
+     "A4": 4,
+     "A5": 5,
+     "B1": "=Total*2",
+     "B2": "=Rate+A1",
+     "B3": "=SUM(Block)",
+     "B4": "=Twice(A2)",
+     "B5": "=A5+Rate",
+     "C1": 0.5,
+     "D1": "=SUM(A1:A5)",
+     "D2": "=A3*10",
+     "D3": "=INDEX(A1:A5,4)",
+     "D4": "=B3+D2"
+    }
+   }
+  ],
+  "names": [
+   {
+    "name": "Total",
+    "refers_to": "=N!$A$1+N!$A$2"
+   },
+   {
+    "name": "Rate",
+    "refers_to": "=N!$C$1"
+   },
+   {
+    "name": "Block",
+    "refers_to": "=N!$A$1:$A$5"
+   },
+   {
+    "name": "Twice",
+    "refers_to": "=LAMBDA(x,x*2)"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "N!A1",
+   10
+  ],
+  [
+   "name",
+   "Total",
+   "=N!$A$1+N!$A$3"
+  ],
+  [
+   "delete-name",
+   "Rate"
+  ],
+  [
+   "formula",
+   "N!E1",
+   "=Total+1"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "name",
+   "Rate",
+   "=N!$C$1*2"
+  ],
+  [
+   "rename-name",
+   "Block",
+   "Area"
+  ],
+  [
+   "calculate-range",
+   "N!B2"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "insert-rows",
+   "N",
+   2,
+   1
+  ],
+  [
+   "set",
+   "N!A2",
+   100
+  ],
+  [
+   "calculate-range",
+   "N!D1"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "delete-rows",
+   "N",
+   4,
+   1
+  ],
+  [
+   "formula",
+   "N!E2",
+   "=D2+1"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "delete-name",
+   "Twice"
+  ],
+  [
+   "set",
+   "N!A3",
+   7
+  ],
+  [
+   "calculate-sheet",
+   "N"
+  ],
+  [
+   "name",
+   "Twice",
+   "=LAMBDA(x,x*3)"
+  ],
+  [
+   "clear",
+   "N!A1:A2"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "delete-cols",
+   "N",
+   1,
+   1
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ]
+ ]
+}

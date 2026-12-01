@@ -6820,11 +6820,11 @@ mod notebook_tests {
                 text: "99".into(),
             },
         );
-        assert!(
-            server
-                .block_detail(GridArea::cell(key(1, 3)))
-                .blockers
-                .is_empty()
+        // Excel (dc-sivbk): under Manual, filling a cell inside a spill range collapses that spill
+        // at once (#SPILL!), so the anchor reports the entered cell as its blocker.
+        assert_eq!(
+            server.block_detail(GridArea::cell(key(1, 3))).blockers,
+            vec![Area::of(GridArea::cell(key(2, 4)))]
         );
     }
 }

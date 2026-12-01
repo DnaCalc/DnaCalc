@@ -237,7 +237,18 @@ pub fn project(
         .map(|&at| {
             let input = host.model.cell(at).cloned();
             let value = values.read(at, input.as_ref());
-            let spill = if let ProjectedValue::Calculated { value, .. } = &value {
+            // A stale array keeps the range it last calculated, as Excel shows it under Manual
+            // calculation until the array is calculated again (dc-jxqs7).
+            let held = matches!(
+                &value,
+                ProjectedValue::Stale(stale) if stale.last_value.is_some()
+            );
+            let spill = if held {
+                host.engine
+                    .spill_covering(at)
+                    .filter(|spill| !spill.is_fixed())
+                    .map(|spill| ProjectedSpill::Filled(spill.area()))
+            } else if let ProjectedValue::Calculated { value, .. } = &value {
                 let attempt = matches!(
                     value.core_ref(),
                     calc_value::CoreRef::Error(calc_value::WorksheetErrorCode::Spill)
@@ -498,6 +509,21 @@ fn filled_value(
     let anchor_stale = stale.binary_search(&anchor).is_ok();
     match host.engine.result(anchor) {
         Some(FormulaResult::Calculated { .. }) if !anchor_stale => ProjectedValue::Empty,
+        // The anchor was calculated, so the array it last filled is the engine's spill, and a cell
+        // the declared range covers beyond it is empty, whatever the file cached for it
+        // (Excel 16.0.20625.20108, engine case manual-spills, states 23 and 24; dc-c347c).
+        Some(FormulaResult::Calculated { .. }) => ProjectedValue::Empty,
+        // A blocked spill (#SPILL!) fills none of its range, and an edit after it leaves the members
+        // empty until the next calculation (Excel 16.0.20625.20108, engine case manual-spills,
+        // states 8 and 12; dc-sivbk): the file's cached members do not come back.
+        Some(FormulaResult::Calculated { value, .. })
+            if matches!(
+                value.core_ref(),
+                calc_value::CoreRef::Error(calc_value::WorksheetErrorCode::Spill)
+            ) =>
+        {
+            ProjectedValue::Empty
+        }
         Some(FormulaResult::FileCached(_)) if file_cache_stands => match cache {
             Some(cache) => ProjectedValue::FileCached(cache),
             None => ProjectedValue::Empty,

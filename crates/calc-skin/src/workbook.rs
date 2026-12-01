@@ -1,47 +1,10 @@
 use crate::grid::{Area, Key, Sheet};
-use crate::{AnchorId, Bound, DocId, RawValue, Selection, SelectionCause, SourceRef, Target, UnderlineStyle, ViewId};
+use crate::{AnchorId, Bound, CalcGeneration, ChangeKind, DocId, EntryId, HistoryEntry, RawValue, Revision, Selection, SelectionCause, SourceRef, Stamp, Target, UnderlineStyle, UnitId, ViewId, WatchId, WorkbookId, BorderSide, BorderStroke, FillHandleChoice};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-macro_rules! counter {
-    ($name:ident) => {
-        #[derive(
-            Clone,
-            Copy,
-            Debug,
-            Default,
-            PartialEq,
-            Eq,
-            PartialOrd,
-            Ord,
-            Hash,
-            Serialize,
-            Deserialize,
-        )]
-        #[serde(transparent)]
-        pub struct $name(pub u64);
 
-        impl From<u64> for $name {
-            fn from(value: u64) -> Self {
-                Self(value)
-            }
-        }
-    };
-}
 
-counter!(WorkbookId);
-counter!(Revision);
-counter!(CalcGeneration);
-counter!(WatchId);
-counter!(EntryId);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Stamp {
-    pub workbook: WorkbookId,
-    pub model: Revision,
-    pub view: Revision,
-    pub calc: CalcGeneration,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Provenance {
@@ -977,26 +940,8 @@ pub enum DeleteShift {
     EntireColumn,
 }
 
-/// The bottom line used by a horizontal border preset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BorderStroke {
-    Thin,
-    Thick,
-    Double,
-}
 
-/// A side of a rectangular worksheet selection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BorderSide {
-    Left,
-    Top,
-    Bottom,
-    Right,
-}
 
-impl BorderSide {
-    pub const ALL: [Self; 4] = [Self::Left, Self::Top, Self::Bottom, Self::Right];
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FillDirection {
@@ -1006,14 +951,6 @@ pub enum FillDirection {
     Left,
 }
 
-/// Pattern or content choice selected from the Fill Handle menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum FillHandleChoice {
-    Copy,
-    Series,
-    FormatsOnly,
-    WithoutFormatting,
-}
 
 /// Options from Classic's Fill Series dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -1095,12 +1032,6 @@ pub enum PresentationChange {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ChangeKind {
-    Model,
-    Presentation,
-    Both,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PreviewDepth {
@@ -1215,14 +1146,6 @@ impl Preview {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Origin {
-    User { view: ViewId },
-    Agent { agent: String, proposal: String },
-    Macro { run: String, procedure: String },
-    Automation,
-    Extension { id: String, view: ViewId },
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WritePolicy {
@@ -1232,37 +1155,13 @@ pub enum WritePolicy {
     Look,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Reversibility {
-    Reversible,
-    DocumentOnly { external_effects: Vec<String> },
-    Irreversible { reason: String },
-}
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HistoryEntry {
-    pub id: EntryId,
-    pub at: Stamp,
-    pub label: String,
-    pub origin: Origin,
-    pub kind: ChangeKind,
-    pub targets: Vec<Target>,
-    pub cells_touched: u64,
-    pub reversibility: Reversibility,
-    pub group: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proposal_unit: Option<UnitId>,
-    pub unreviewed: bool,
-}
 
 /// The agent's proposal identity within an open workbook.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ProposalId(pub String);
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct UnitId(pub String);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Proposal {

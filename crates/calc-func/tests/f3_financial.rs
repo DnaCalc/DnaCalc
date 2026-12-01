@@ -595,6 +595,188 @@ fn dated(
     )
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.665): ACCRINT answers when the first interest date is so
+/// early (serials 1 to about 182) that the coupon date one period before it falls before 1900;
+/// serial 0 stays #NUM!. 10 of 34 probed rows were #NUM! here before; the answers below are Excel's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_first_interest_before_the_one_period_epoch_dc_j9k_665() {
+    let acc = |first: f64, freq: f64, basis: f64| {
+        let v = [48920.0, first, 50856.0, 1.07, 152.0, freq, basis].map(n).to_vec();
+        let mut v = v;
+        v.push(calc_func::value::CalcValue::logical(true));
+        dated("ACCRINT", v)
+    };
+    let common = f64::from_bits(0x408a_f72a_1907_f6e6);
+    exact(acc(1.0, 2.0, 4.0), common);
+    exact(acc(2.0, 2.0, 4.0), common);
+    exact(acc(60.0, 2.0, 4.0), common);
+    exact(acc(100.0, 2.0, 4.0), common);
+    exact(acc(59.0, 2.0, 4.0), f64::from_bits(0x408a_fa74_2bc3_234b));
+    exact(acc(2.0, 2.0, 0.0), common);
+    exact(acc(2.0, 2.0, 2.0), common);
+    exact(acc(2.0, 2.0, 3.0), f64::from_bits(0x408a_f1b7_e630_88e8));
+    exact(acc(2.0, 1.0, 4.0), common);
+    exact(acc(2.0, 4.0, 4.0), common);
+    error(acc(0.0, 2.0, 4.0), Num);
+    // The issue stub takes its own period's length: the 30/360 February-August grid has periods of 178
+    // and 182 days (Aug 31 2030 as the first interest date: 10 + 81/178 + 29/180 periods, not 10 + 81/180 + 29/180).
+    let modern = |first: f64, basis: f64| {
+        let mut v = [48920.0, first, 50856.0, 1.07, 152.0, 2.0, basis].map(n).to_vec();
+        v.push(calc_func::value::CalcValue::logical(true));
+        dated("ACCRINT", v)
+    };
+    for first in [47726.0, 47907.0, 48273.0, 47542.0, 46812.0] {
+        exact(modern(first, 4.0), f64::from_bits(0x408a_fa74_2bc3_234b));
+    }
+    exact(modern(47725.0, 0.0), f64::from_bits(0x408a_ecb8_0cc8_7a9d));
+    // act/act on a pre-1900 coupon date is #NUM! (act/360 and the 30/360 bases answer).
+    error(acc(2.0, 2.0, 1.0), Num);
+    // The sweep representative.
+    let rep = [
+        0x40e7_e300_0000_0000_u64,
+        0x4000_0000_0000_0000,
+        0x40e8_d500_0000_0008,
+        0x405a_bfff_ffff_fffc,
+        0x4063_0100_0000_0000,
+        0x4000_0000_0000_0000,
+        0x4010_0000_0000_0080,
+        0x4067_c000_0000_0004,
+    ];
+    exact(dated("ACCRINT", rep.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(0x40f5_1234_bc71_c719));
+}
+
+/// Excel 16.0.20625 (Touchstone, fc8, dc-s1dq8): with the settlement past the first interest date, the coupon grid
+/// restarts at the first interest date itself. Dates step back from it to the issue's period; once the walk
+/// reaches it, the periods after it start from it, not from the clipped copy of it the back-chain produced
+/// (a first interest date on day 29-31 and a grid crossing February). The first row is the smallest case (389/180 periods); the rest are 9 of the 18 grid rows that differed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_grid_restarts_at_the_first_interest_date_dc_s1dq8() {
+    let rows: [([u64; 8], u64); 10] = [
+        ([0x40e7_5cc0_0000_0000, 0x40e7_7b20_0000_0000, 0x40e7_8e40_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4000_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4015_9c71_c71c_71c8),
+        ([0x40e7_8b40_0000_0000, 0x40e7_9d80_0000_0000, 0x40e7_a360_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4000_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4005_4424_4244_2442),
+        ([0x40e7_b1e0_0000_0000, 0x40e7_d6a0_0000_0000, 0x40e7_dfa0_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4013_f1c7_1c71_c71c),
+        ([0x40e7_34e0_0000_0000, 0x40e7_4200_0000_0000, 0x40e7_6140_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4000_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4013_7b5c_c0ed_7304),
+        ([0x40e7_8780_0000_0000, 0x40e7_9d80_0000_0000, 0x40e7_a720_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x400b_8e38_e38e_38e4),
+        ([0x40e7_1c00_0000_0000, 0x40e7_4d80_0000_0000, 0x40e7_6300_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4008_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x401f_0703_81c0_e070),
+        ([0x40e7_5cc0_0000_0000, 0x40e7_6fc0_0000_0000, 0x40e7_96c0_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4019_5922_9d4b_38e0),
+        ([0x40e7_20a0_0000_0000, 0x40e7_4da0_0000_0000, 0x40e7_62e0_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x401c_e38e_38e3_8e3a),
+        ([0x40e7_2c40_0000_0000, 0x40e7_4220_0000_0000, 0x40e7_6220_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4017_8571_6237_87a4),
+        ([0x40e7_58e0_0000_0000, 0x40e7_7b40_0000_0000, 0x40e7_a440_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x0000_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4020_8000_0000_0000),
+    ];
+    for (args, excel) in rows {
+        exact(dated("ACCRINT", args.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(excel));
+    }
+}
+
+/// Excel 16.0.20625 (Touchstone, fc11, dc-j9k.717): a first interest date of serial 60 (the 1900-02-29 that
+/// never existed) is a month-end February to the 30/360 period length (Feb 29 to May 29 is 89 days, so the
+/// period holding the issue date is 88/89 of a period) while the accrual days from it count its 29th
+/// (Feb 29 to Mar 1 is 2 days). Rows: issue 61 or 60, first 60, rate 1e-7, par 1000, quarterly, basis 0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_first_interest_on_serial_60_dc_j9k_717() {
+    let rows: [(u64, u64, u64); 5] = [
+        (0x404e_8000_0000_0000, 0x4063_0000_0000_0000, 0x3efa_809d_2e82_2455),
+        (0x404e_8000_0000_0000, 0x4069_0000_0000_0000, 0x3f04_1898_1060_a0dd),
+        (0x404e_0000_0000_0000, 0x4062_e000_0000_0000, 0x3efa_ccda_e2bf_dbb7),
+        (0x404e_0000_0000_0000, 0x4059_0000_0000_0000, 0x3ee7_4d3b_7ba7_5827),
+        (0x404e_8000_0000_0000, 0x407a_9000_0000_0000, 0x3f1a_1164_ed33_5d09),
+    ];
+    for (issue, settlement, excel) in &rows {
+        let args = [*issue, 0x404e_0000_0000_0000, *settlement, 0x3e7a_d7f2_9abc_af48, 0x408f_4000_0000_0000, 0x4010_0000_0000_0000, 0, 0x3ff0_0000_0000_0000];
+        exact(dated("ACCRINT", args.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(*excel));
+    }
+}
+
+/// Excel 16.0.20625 (Touchstone, fc6, dc-j9k.694-697): ACCRINT is #NUM! when the coupon grid, stepped from the
+/// first interest date to the period holding the issue date, leaves the date range (below serial 0, or past
+/// 9999-12-31); a grid date exactly at the edge (Jan 15 1900 = 15) still answers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_coupon_grid_leaving_the_date_range_is_num_dc_j9k_694() {
+    let b = f64::from_bits;
+    let acc = |issue: f64, first: f64, settle: f64, freq: f64, basis: f64, calc: Option<bool>| {
+        let mut v = vec![n(issue), n(first), n(settle), n(0.1), n(1000.0), n(freq), n(basis)];
+        if let Some(c) = calc {
+            v.push(calc_func::value::CalcValue::logical(c));
+        }
+        dated("ACCRINT", v)
+    };
+    // The first interest date 2000-01-15 on a quarterly grid reaches 1900-01-15 (serial 15), then 1899-10-15.
+    for basis in [0.0, 1.0, 2.0] {
+        error(acc(14.0, 36540.0, 59.0, 4.0, basis, None), Num);
+        error(acc(14.0, 36540.0, 45000.0, 4.0, basis, None), Num);
+        error(acc(1.0, 36540.0, 45000.0, 4.0, basis, None), Num);
+    }
+    error(acc(14.0, 36540.0, 59.0, 4.0, 0.0, Some(false)), Num);
+    error(acc(14.0, 36540.0, 45000.0, 4.0, 0.0, Some(false)), Num);
+    exact(acc(15.0, 36540.0, 59.0, 4.0, 0.0, None), b(0x4027_e38e_38e3_8d40));
+    exact(acc(15.0, 36540.0, 59.0, 4.0, 1.0, None), b(0x4055_abd3_7a6f_4dd4));
+    exact(acc(15.0, 36540.0, 45000.0, 4.0, 0.0, None), b(0x40c8_0e55_5555_5555));
+    exact(acc(15.0, 36540.0, 45000.0, 4.0, 0.0, Some(false)), b(0x40a2_4b55_5555_5556));
+    exact(acc(15.0, 36540.0, 59.0, 4.0, 0.0, Some(false)), b(0xc0c3_7587_1c71_c71d));
+    // The upper end: the period holding the settlement date ends past 9999-12-31.
+    error(acc(45351.0, 43009.0, 2958400.0, 4.0, 2.0, Some(true)), Num);
+    error(acc(45351.0, 43009.0, 2958465.0, 4.0, 2.0, Some(true)), Num);
+    exact(acc(45351.0, 43009.0, 2958300.0, 4.0, 2.0, Some(true)), b(0x4128_56c5_c71c_71c7));
+    exact(acc(45351.0, 43009.0, 2958300.0, 4.0, 0.0, Some(true)), b(0x4128_56c5_38e3_8e39));
+    // The four sweep representatives.
+    let rep = |bits: &[u64], logical: Option<bool>| {
+        let mut v: Vec<_> = bits.iter().map(|x| n(b(*x))).collect();
+        if let Some(c) = logical {
+            v.push(calc_func::value::CalcValue::logical(c));
+        }
+        dated("ACCRINT", v)
+    };
+    error(rep(&[0x40e6_24e0_0000_0000, 0x40e5_0020_0000_0004, 0x4146_9240_8000_0000, 0x3fb9_9999_9999_999a, 0x408f_4000_0000_0000, 0x4010_0000_0000_0000, 0x4000_0000_0000_0000], Some(true)), Num);
+    error(rep(&[0x3ff0_0000_0000_0000, 0x4145_ef73_0000_0000, 0x404d_8000_0000_0000, 0x3fe1_5b56_b61c_bcb0, 0x3fe0_0000_0000_0000, 0x4010_0000_0000_0000], None), Num);
+    error(rep(&[0x404e_8000_0000_0000, 0x4144_2751_8000_0000, 0x40fe_30a0_0000_0000, 0x3fdb_51da_68ba_2296, 0x408f_4000_0000_0000, 0x3ff0_0000_0000_0000, 0x4010_0000_0000_0000], None), Num);
+    error(rep(&[0, 0x4116_fcc6_0f91_fbf0, 0x40e6_24e0_0000_0000, 0x3ff0_0000_0000_0000, 0x412d_a5d1_2e9e_3b68, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0xbfe0_0000_0000_0000], None), Num);
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.663): NPER with a rate so small that 1 + rate is 1 is
+/// #DIV/0! (the logarithm of the base is 0) before the ratio's sign is looked at; 6 of 40 probed rows
+/// were #NUM! here (a non-positive ratio at rates of 1e-17 and 1e-168).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn nper_rate_that_leaves_one_unchanged_is_div0_before_the_ratio_check() {
+    let b = f64::from_bits;
+    // The sweep representative.
+    error(call("NPER", vec![n(b(0x9d20_0000_0000_0000)), n(b(0x3d71_9799_812d_ea11)), n(b(0x7e37_e43c_8800_759d)), n(b(0xbddb_7cdf_d9d7_bdbb))]), Div0);
+    for rate in [1e-168, -1e-168, 1e-17, -1e-17] {
+        for (pmt, pv, fv) in [(1e-12, 1e300, -1e-10), (-1e-12, 1e300, -1e-10), (1e-12, -1e300, -1e-10), (100.0, 1000.0, 0.0)] {
+            error(call("NPER", vec![n(rate), n(pmt), n(pv), n(fv)]), Div0);
+        }
+    }
+    // A rate that moves 1 still reports a non-positive ratio as #NUM!.
+    error(call("NPER", vec![n(0.1), n(-100.0), n(1000.0), n(0.0)]), Num);
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.681): AMORDEGRC with the purchase on the first period's end
+/// date has no stub period, so the schedule is one period shorter: the halving of the last two periods
+/// starts one period earlier and the last charge is 0. 26 of 180 probed rows differed before.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn amordegrc_equal_dates_shorten_the_schedule_by_one_period() {
+    let amor = |cost: f64, date: f64, salvage: f64, period: f64, rate: f64| {
+        dated("AMORDEGRC", [cost, date, date, salvage, period, rate].map(n).to_vec())
+    };
+    // The sweep representative and its neighbours: life 5, coefficient 1.5.
+    for (period, want) in [(0.0, 4e9), (1.0, 2.4e9), (2.0, 1.8e9), (3.0, 1.8e9), (4.0, 0.0), (5.0, 0.0)] {
+        exact(amor(1e10, 60.0, 1.0, period, 0.2), want);
+        exact(amor(1e10, 100.0, 1.0, period, 0.2), want);
+    }
+    // Life 4: the second period is already the first half.
+    for (period, want) in [(0.0, 375000.0), (1.0, 312500.0), (2.0, 312500.0), (3.0, 0.0)] {
+        exact(amor(1e6, 60.0, 1000.0, period, 0.25), want);
+    }
+    // A stub (dates apart) keeps the longer schedule.
+    exact(dated("AMORDEGRC", [1e6, 61.0, 100.0, 1000.0, 2.0, 0.2].map(n).to_vec()), f64::from_bits(0x410c_0f58_0000_0000));
+    exact(dated("AMORDEGRC", [1e10, 61.0, 100.0, 1.0, 3.0, 0.2].map(n).to_vec()), f64::from_bits(0x41d9_b089_c000_0000));
+}
+
 /// Excel 20527 shares AMOR's argument admission, but fractional periods have
 /// yielded different words for repeated identical AMORDEGRC calls.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5109,4 +5291,63 @@ fn cumulative_payments_share_the_exponent_overflow_frontier() {
     exact(call("CUMIPMT", vec![n(3.0), n(1.2e308), n(99.5), n(1.0), n(1.0), n(0.0)]), f64::from_bits(0xc072a80000000000));
     exact(call("CUMPRINC", vec![n(2.0), n(1.6e308), n(99.5), n(1.0), n(1.0), n(0.0)]), 0.0);
     exact(call("CUMPRINC", vec![n(3.0), n(1.2e308), n(99.5), n(1.0), n(1.0), n(0.0)]), 0.0);
+}
+
+/// Excel 16.0.20625 (Touchstone, fc7, dc-xax77): ACCRINT act/360 with the settlement on or before the first interest
+/// date: the issue stub's own period length is its 30/360 day count, as on the settlement-after-first side. Two
+/// rows differed (ACCRINT(issue, first, settlement, 0.05, 100, 2, 2, TRUE)); the answers below are Excel's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_act360_issue_stub_before_first_interest_dc_xax77() {
+    let acc = |issue: f64, first: f64, settlement: f64| {
+        let mut v = [issue, first, settlement, 0.05, 100.0, 2.0, 2.0].map(n).to_vec();
+        v.push(calc_func::value::CalcValue::logical(true));
+        dated("ACCRINT", v)
+    };
+    exact(acc(47949.0, 48822.0, 48450.0), f64::from_bits(0x401b_71c7_1c71_c71c));
+    exact(acc(47646.0, 47907.0, 47792.0), f64::from_bits(0x4000_38e3_8e38_e38e));
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5 and fc7, dc-n29iq): AMORDEGRC reduces the book value by each period's unrounded
+/// charge and reports the rounded one; the rate product is held exactly. The six rows of the bead (each differed by
+/// one unit) and AMORDEGRC(1e6, 100, 282, 1000, 1, 0.3) = 349313 (the product 0.3 * 1.5 is a binary64 tie).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn amordegrc_unrounded_book_chain_dc_n29iq() {
+    let rows: [(f64, f64, f64, f64); 7] = [
+        (282.0, 9.0, 0.1, 58446.0),
+        (465.0, 4.0, 0.15, 57220.0),
+        (465.0, 6.0, 0.15, 47684.0),
+        (282.0, 5.0, 0.15, 62068.0),
+        (465.0, 3.0, 0.25, 195313.0),
+        (282.0, 1.0, 0.3, 349313.0),
+        (282.0, 3.0, 0.1, 123144.0),
+    ];
+    for (first, period, rate, want) in rows {
+        let v = [1e6, 100.0, first, 1000.0, period, rate].map(n).to_vec();
+        exact(dated("AMORDEGRC", v), want);
+    }
+    // The life is read rounded up: rate 0.2499 (life 4.0016) takes the 2.0 coefficient, 0.25 (life 4) takes 1.5, and
+    // 0.1666 (life 6.0024) takes 2.5 where 0.1667 (5.9988) takes 2.0 (period 0, purchase on the first period's end).
+    for (rate, want) in [(0.2399, 479800.0), (0.2499, 499800.0), (0.25, 375000.0), (0.1666, 416500.0), (0.1667, 333400.0)] {
+        let v = [1e6, 100.0, 100.0, 0.0, 0.0, rate].map(n).to_vec();
+        exact(dated("AMORDEGRC", v), want);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_text_calc_method_is_value_before_any_range_check_dc_j9k_710() {
+    // Excel 16.0.20625: any text calc_method ("1", "0.1", "TRUE", "") is #VALUE!, ahead of the
+    // date, rate, par, frequency and basis checks that give #NUM! for a numeric calc_method.
+    let acc = |freq: f64, par: f64, calc: calc_func::value::CalcValue| {
+        let mut v = [43000.0, 43100.0, 43200.0, 0.05, par, freq, 0.0].map(n).to_vec();
+        v.push(calc);
+        dated("ACCRINT", v)
+    };
+    for s in ["1", "0.1", "TRUE", "abc", ""] {
+        error(acc(2.0, 1000.0, t(s)), Value);
+        error(acc(3.0, -6.0, t(s)), Value);
+    }
+    error(acc(3.0, -6.0, n(1.0)), Num);
 }

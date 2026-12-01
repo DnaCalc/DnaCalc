@@ -1221,13 +1221,10 @@ mod tests {
                 .accepted()
         );
         let b1 = CellKey::new(sheet, 1, 2).unwrap();
-        assert!(
-            book.dispatch(SkinIntent::EnterCell {
-                at: b1,
-                text: "=2".into()
-            })
-            .accepted()
-        );
+        // The Edit path leaves it uncalculated under Manual, as Excel does for a pasted formula
+        // (`EnterCell` calculates the entered formula, dc-hpng4).
+        let edits = book.prepare_cell_entry(b1, "=2").unwrap();
+        assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
         let needs_current = add(&mut book, NameScope::Workbook, "NeedsCurrent", "=$B$1+1");
         let version = book
             .host()
@@ -1351,13 +1348,9 @@ mod tests {
             } else {
                 (at(1, 2), "2")
             };
-            assert!(
-                book.dispatch(SkinIntent::EnterCell {
-                    at: target,
-                    text: text.into()
-                })
-                .accepted()
-            );
+            // The Edit path leaves it uncalculated under Manual (`EnterCell` calculates, dc-hpng4).
+            let edits = book.prepare_cell_entry(target, text).unwrap();
+            assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
             let results = book.host().engine.result_view();
             for id in [scalar, area] {
                 let version = book.host().name_node(id).unwrap().binding_version();

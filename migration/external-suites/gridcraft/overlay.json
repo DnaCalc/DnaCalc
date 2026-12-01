@@ -1,0 +1,557 @@
+{
+ "suite": "gridcraft",
+ "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+ "excel_env_id": "ffa7491775a8",
+ "excel_asked_at": "2026-11-30T10:58:38Z",
+ "excel_locale_note": "asked on a machine whose Excel runs en-ZA (space grouping, R currency): rows with depends_on set are not formula differences",
+ "cases": 733,
+ "gridcraft_agrees_with_excel": 678,
+ "unanswered": 10,
+ "differs": 45,
+ "differences": [
+  {
+   "id": "gc-9ff16ceecf-1",
+   "formula": "=SECOND(12.5/86400.0)",
+   "source": "crates/functions/src/date.rs:646",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x402a000000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "0x4028000000000000",
+   "depends_on": null
+  },
+  {
+   "id": "gc-0820dc3f5a-1",
+   "formula": "=NOW()",
+   "source": "crates/functions/src/date.rs:654",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x40e69bd000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "0x40e6a29116cbdc04",
+   "depends_on": "clock or application mode"
+  },
+  {
+   "id": "gc-d3c49f1c75-1",
+   "formula": "=TODAY()",
+   "source": "crates/functions/src/date.rs:655",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x40e69bc000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "0x40e6a28000000000",
+   "depends_on": "clock or application mode"
+  },
+  {
+   "id": "gc-0784adbf83-1",
+   "formula": "=DATEVALUE(\"2/29/1900\")",
+   "source": "crates/functions/src/date.rs:710",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x404e000000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "error:Value",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-088412253d-1",
+   "formula": "=DATEVALUE(\"3/1/1900\")",
+   "source": "crates/functions/src/date.rs:711",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x404e800000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "error:Value",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-4d43ae3b77-1",
+   "formula": "=DATEVALUE(\"1/2/2020 10:00\")",
+   "source": "crates/functions/src/date.rs:761",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x40e5670000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "error:Value",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-c953249c57-1",
+   "formula": "=TIMEVALUE(\"1/2/2020 12:00\")",
+   "source": "crates/functions/src/date.rs:767",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x3fe0000000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "error:Value",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-c98baaf455-1",
+   "formula": "=IMPOWER(\"2+3i\",3.0)",
+   "source": "crates/functions/src/engineering.rs:608",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "-46+9i"
+   },
+   "excel": "text:-46+9.00000000000001i",
+   "depends_on": null
+  },
+  {
+   "id": "gc-a36cf756d5-1",
+   "formula": "=PMT(1e-300,10.0,1e12)",
+   "source": "crates/functions/src/financial/tests.rs:232",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0xc2374876e8000000",
+    "relative_tolerance": 1e-15
+   },
+   "excel": "error:Num",
+   "depends_on": null
+  },
+  {
+   "id": "gc-d1d89a611f-1",
+   "formula": "=TYPE({\"x\"})",
+   "source": "crates/functions/src/info.rs:536",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x4000000000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "0x4050000000000000",
+   "depends_on": null
+  },
+  {
+   "id": "gc-a4096c8a9b-1",
+   "formula": "=INFO(\"RECALC\")",
+   "source": "crates/functions/src/info.rs:549",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "Automatic"
+   },
+   "excel": "text:Manual",
+   "depends_on": "clock or application mode"
+  },
+  {
+   "id": "gc-41a13d7069-1",
+   "formula": "=MATCH(20.0,{40.0,20.0,20.0,10.0},-1.0)",
+   "source": "crates/functions/src/lookup.rs:661",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x4008000000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "0x4000000000000000",
+   "depends_on": null
+  },
+  {
+   "id": "gc-1c45f9fc56-1",
+   "formula": "=MAXA({-1.0,TRUE})",
+   "source": "crates/functions/src/stat/tests.rs:187",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x3ff0000000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "0xbff0000000000000",
+   "depends_on": null
+  },
+  {
+   "id": "gc-4a403f8894-1",
+   "formula": "=MINA({1.0,\"x\"})",
+   "source": "crates/functions/src/stat/tests.rs:188",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x0000000000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "0x3ff0000000000000",
+   "depends_on": null
+  },
+  {
+   "id": "gc-0744a0633a-1",
+   "formula": "=T.INV.2T(0.0,1.0)",
+   "source": "crates/functions/src/stat/tests.rs:771",
+   "gridcraft_expects": {
+    "kind": "error",
+    "code": "#NUM!"
+   },
+   "excel": "error:Div0",
+   "depends_on": null
+  },
+  {
+   "id": "gc-1d708fb4ca-1",
+   "formula": "=HYPGEOMDIST(5.0,4.0,8.0,20.0)",
+   "source": "crates/functions/src/stat/tests.rs:818",
+   "gridcraft_expects": {
+    "kind": "error",
+    "code": "#NUM!"
+   },
+   "excel": "0x0000000000000000",
+   "depends_on": null
+  },
+  {
+   "id": "gc-e2bbd57458-1",
+   "formula": "=BETA.DIST(2.0,1.0,2.0,FALSE,2.0,6.0)",
+   "source": "crates/functions/src/stat/tests.rs:852",
+   "gridcraft_expects": {
+    "kind": "error",
+    "code": "#NUM!"
+   },
+   "excel": "0x0000000000000000",
+   "depends_on": null
+  },
+  {
+   "id": "gc-1f006586e3-1",
+   "formula": "=BETA.DIST(6.0,2.0,1.0,FALSE,2.0,6.0)",
+   "source": "crates/functions/src/stat/tests.rs:853",
+   "gridcraft_expects": {
+    "kind": "error",
+    "code": "#NUM!"
+   },
+   "excel": "0x0000000000000000",
+   "depends_on": null
+  },
+  {
+   "id": "gc-f3fa558448-1",
+   "formula": "=VALUE(\"1,234.5\")",
+   "source": "crates/functions/src/text.rs:1390",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x40934a0000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "error:Value",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-07fa6f1fc2-1",
+   "formula": "=VALUE(\"$10\")",
+   "source": "crates/functions/src/text.rs:1392",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0x4024000000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "error:Value",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-1b47acef28-1",
+   "formula": "=VALUE(\"$(5)\")",
+   "source": "crates/functions/src/text.rs:1397",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0xc014000000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "error:Value",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-8efb85fdfa-1",
+   "formula": "=VALUE(\"$ (1,000.50)\")",
+   "source": "crates/functions/src/text.rs:1398",
+   "gridcraft_expects": {
+    "kind": "number",
+    "bits": "0xc08f440000000000",
+    "relative_tolerance": 1e-09
+   },
+   "excel": "error:Value",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-7d0f90ea58-1",
+   "formula": "=NUMBERVALUE(\"1.5\",\",\",\" \")",
+   "source": "crates/functions/src/text.rs:1408",
+   "gridcraft_expects": {
+    "kind": "error",
+    "code": "#VALUE!"
+   },
+   "excel": "0x3ff8000000000000",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-4eedcdffcf-1",
+   "formula": "=FIXED(1234.567,1.0)",
+   "source": "crates/functions/src/text.rs:1410",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "1,234.6"
+   },
+   "excel": "text:1 234.6",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-8207e5bf90-1",
+   "formula": "=FIXED(1234.567,-1.0)",
+   "source": "crates/functions/src/text.rs:1411",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "1,230"
+   },
+   "excel": "text:1 230",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-951cd0fabc-1",
+   "formula": "=DOLLAR(1234.567)",
+   "source": "crates/functions/src/text.rs:1415",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "$1,234.57"
+   },
+   "excel": "text:R1 234.57",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-d05eb805d3-1",
+   "formula": "=DOLLAR(-1234.567,1.0)",
+   "source": "crates/functions/src/text.rs:1416",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "($1,234.6)"
+   },
+   "excel": "text:-R1 234.6",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-a31a05825d-1",
+   "formula": "=DOLLAR(0.5,0.0)",
+   "source": "crates/functions/src/text.rs:1417",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "$1"
+   },
+   "excel": "text:R1",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-3d28aaef1f-1",
+   "formula": "=USDOLLAR(1.0)",
+   "source": "crates/functions/src/text.rs:1418",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "$1.00"
+   },
+   "excel": "text:R1.00",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-1f5f5154c8-1",
+   "formula": "=USDOLLAR(-1234.567,1.0)",
+   "source": "crates/functions/src/text.rs:1419",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "($1,234.6)"
+   },
+   "excel": "text:-R1 234.6",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-bdff2d54a5-1",
+   "formula": "=DOLLAR(1e190,0.0)",
+   "source": "crates/functions/src/text.rs:1446",
+   "gridcraft_expects": {
+    "kind": "error",
+    "code": "#VALUE!"
+   },
+   "excel": "text:R10 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-9ac8b3fea7-1",
+   "formula": "=DOLLAR(-1e189,0.0)",
+   "source": "crates/functions/src/text.rs:1448",
+   "gridcraft_expects": {
+    "kind": "error",
+    "code": "#VALUE!"
+   },
+   "excel": "text:-R1 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-391ae6a840-1",
+   "formula": "=DOLLAR(1.23456789e188,2.0)",
+   "source": "crates/functions/src/text.rs:1450",
+   "gridcraft_expects": {
+    "kind": "error",
+    "code": "#VALUE!"
+   },
+   "excel": "text:R123 456 789 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000.00",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-45d86eecde-1",
+   "formula": "=DOLLAR(-1.23456789e186,2.0)",
+   "source": "crates/functions/src/text.rs:1451",
+   "gridcraft_expects": {
+    "kind": "error",
+    "code": "#VALUE!"
+   },
+   "excel": "text:-R1 234 567 890 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000.00",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-b61b31b88e-1",
+   "formula": "=DOLLAR(1e190,-1.0)",
+   "source": "crates/functions/src/text.rs:1453",
+   "gridcraft_expects": {
+    "kind": "error",
+    "code": "#VALUE!"
+   },
+   "excel": "text:R10 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000 000",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-2c3fe50c18-1",
+   "formula": "=DOLLAR(-0.0001,0.0)",
+   "source": "crates/functions/src/text.rs:1458",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "($0)"
+   },
+   "excel": "text:-R0",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-a22ff9f081-1",
+   "formula": "=DOLLAR(-0.0001,2.0)",
+   "source": "crates/functions/src/text.rs:1459",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "($0.00)"
+   },
+   "excel": "text:-R0.00",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-5e04a7c641-1",
+   "formula": "=DOLLAR(0.0,0.0)",
+   "source": "crates/functions/src/text.rs:1460",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "$0"
+   },
+   "excel": "text:R0",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-83df2a02a1-1",
+   "formula": "=DOLLAR(-0.0,0.0)",
+   "source": "crates/functions/src/text.rs:1461",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "$0"
+   },
+   "excel": "text:R0",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-a4d15519f8-1",
+   "formula": "=DOLLAR(0.0001,0.0)",
+   "source": "crates/functions/src/text.rs:1462",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "$0"
+   },
+   "excel": "text:R0",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-cc1976dbeb-1",
+   "formula": "=DOLLAR(-0.0001,-1.0)",
+   "source": "crates/functions/src/text.rs:1463",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "$0"
+   },
+   "excel": "text:R0",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-a97d242efe-1",
+   "formula": "=DOLLAR(-4.0,-1.0)",
+   "source": "crates/functions/src/text.rs:1464",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "$0"
+   },
+   "excel": "text:R0",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-cc7e445f0b-1",
+   "formula": "=DOLLAR(-5.0,-1.0)",
+   "source": "crates/functions/src/text.rs:1465",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "($10)"
+   },
+   "excel": "text:-R10",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-f65d54fef0-1",
+   "formula": "=DOLLAR(-0.4,0.0)",
+   "source": "crates/functions/src/text.rs:1466",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "($0)"
+   },
+   "excel": "text:-R0",
+   "depends_on": "the asking machine's locale"
+  },
+  {
+   "id": "gc-a5f557303e-1",
+   "formula": "=DOLLAR(-0.5,0.0)",
+   "source": "crates/functions/src/text.rs:1467",
+   "gridcraft_expects": {
+    "kind": "text",
+    "value": "($1)"
+   },
+   "excel": "text:-R1",
+   "depends_on": "the asking machine's locale"
+  }
+ ],
+ "calc_scenarios": {
+  "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
+  "excel_env_id": "ee9b4903d114",
+  "excel_asked_at": "2026-11-30T11:22:15Z",
+  "cases": 58,
+  "gridcraft_agrees_with_excel": 47,
+  "unanswered": 9,
+  "differs": 2,
+  "differences": [
+   {
+    "id": "gcc-736353cc0f-1",
+    "formula": "=SUM(B1#)",
+    "source": "crates/calc/src/tests.rs:51",
+    "gridcraft_expects": {
+     "kind": "error",
+     "code": "#REF!"
+    },
+    "excel": "error:Spill",
+    "depends_on": null
+   },
+   {
+    "id": "gcc-a2a7aeb35e-1",
+    "formula": "=LAMBDA(\u03bb,ISOMITTED(\u039b))()",
+    "source": "crates/calc/src/tests.rs:1076",
+    "gridcraft_expects": {
+     "kind": "logical",
+     "value": true
+    },
+    "excel": "error:Value",
+    "depends_on": null
+   }
+  ]
+ }
+}

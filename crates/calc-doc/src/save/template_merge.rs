@@ -172,6 +172,13 @@ fn workbook_rel<'a>(
         .find(|r| r.kind.ends_with(suffix))
 }
 
+/// The workbook CompatibilityVersion extension Excel writes (dc-e0vif); the target keeps its own.
+fn is_compatibility_version(node: &Node) -> bool {
+    node.element
+        .attribute("uri")
+        .is_some_and(|u| u.eq_ignore_ascii_case("{D14903EA-33C4-47F7-8F05-3474C54BE107}"))
+}
+
 pub(super) fn supported_extensions(root: &Node) -> bool {
     let mut nodes = vec![root];
     while let Some(node) = nodes.pop() {
@@ -179,15 +186,15 @@ pub(super) fn supported_extensions(root: &Node) -> bool {
             let visibility = crate::load::filter::VISIBILITY;
             if !node.children.iter().all(|e| {
                 e.element.name.is(MAIN_NAMESPACE, "ext")
-                    && e.element.attribute("uri") == Some(visibility)
-                    && e.children.iter().all(|v| {
-                        v.element.name.is(visibility, "visibility")
-                            && v.children.is_empty()
-                            && v.element
-                                .attributes
-                                .iter()
-                                .all(|a| matches!(a.name.local.as_str(), "manual" | "filtered"))
-                    })
+                    && (is_compatibility_version(e)
+                        || (e.element.attribute("uri") == Some(visibility)
+                            && e.children.iter().all(|v| {
+                                v.element.name.is(visibility, "visibility")
+                                    && v.children.is_empty()
+                                    && v.element.attributes.iter().all(|a| {
+                                        matches!(a.name.local.as_str(), "manual" | "filtered")
+                                    })
+                            })))
             }) {
                 return false;
             }
@@ -276,9 +283,12 @@ pub fn merge(
     let sw = read(sp, source.workbook_part())?;
     let tr = tree(&tw).map_err(|e| refused(e.to_string()))?;
     let sr = tree(&sw).map_err(|e| refused(e.to_string()))?;
-    if ["externalReferences", "pivotCaches", "extLst"]
+    // The template's CompatibilityVersion extension is dropped: the target workbook keeps its own (dc-e0vif).
+    let only_version = |n: &Node| n.children.iter().all(is_compatibility_version);
+    if ["externalReferences", "pivotCaches"]
         .iter()
         .any(|n| child(&sr, n).is_some())
+        || child(&sr, "extLst").is_some_and(|n| !only_version(n))
     {
         return Err(refused(
             "Template workbook references or extensions need an explicit merge",
@@ -764,8 +774,9 @@ pub fn rename_sheet(
                 && tree.children.iter().any(|n| {
                     matches!(
                         n.element.name.local.as_str(),
-                        "externalReferences" | "pivotCaches" | "extLst"
-                    )
+                        "externalReferences" | "pivotCaches"
+                    ) || (n.element.name.local == "extLst"
+                        && !n.children.iter().all(is_compatibility_version))
                 })
             {
                 return Err(refused(

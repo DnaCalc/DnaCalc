@@ -410,7 +410,13 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
             return fail(WorksheetErrorCode::Div0);
         }
         let delta = x - e;
-        statistic += delta * delta / e;
+        // Excel 16.0.20625 (dc-j9k.700/690): an overflowing square, term or running sum is #NUM! at its pair.
+        let square = delta * delta;
+        let term = square / e;
+        statistic += term;
+        if !(square.is_finite() && term.is_finite() && statistic.is_finite()) {
+            return fail(WorksheetErrorCode::Num);
+        }
         pairs += 1;
     }
     if pairs == 0 {

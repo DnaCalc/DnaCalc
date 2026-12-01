@@ -430,6 +430,8 @@ pub struct EngineState {
     /// iteration off those that read one (dc-10y); every recalculation calculates them again, as
     /// Excel calculates such a cell whenever it calculates (it saves each with `ca="1"`).
     pub(crate) cycle_members: BTreeSet<NodeId>,
+    /// Whether the last published calculation ran with iteration on (dc-qyaoq).
+    pub(crate) last_calculation_iterated: bool,
     /// The members of `cycle_members` whose evaluation never met the cycle (iteration off): calculated, so
     /// not circular cells to Excel (dc-y2o.1).
     pub(crate) cycle_unmet: BTreeSet<NodeId>,
@@ -668,6 +670,7 @@ impl EngineState {
             volatile_input_version: self.volatile_input_version,
             workbook_facts: self.workbook_facts.clone(),
             cycle_members: self.cycle_members.clone(),
+            last_calculation_iterated: self.last_calculation_iterated,
             cycle_unmet: self.cycle_unmet.clone(),
             calc_chain: self.calc_chain.clone(),
             entry_log: self.entry_log.clone(),
@@ -834,6 +837,7 @@ impl EngineState {
             volatile_input_version: 0,
             workbook_facts: None,
             cycle_members: BTreeSet::new(),
+            last_calculation_iterated: false,
             cycle_unmet: BTreeSet::new(),
             calc_chain: None,
             entry_log: Vec::new(),
@@ -1042,6 +1046,14 @@ impl EngineState {
             .collect();
         cells.sort();
         cells
+    }
+
+    /// Whether the last calculation ran with iteration on and cycles stand: Excel then reports
+    /// `Application.CalculationState` 2 (xlPending) after every calculation, until a calculation
+    /// with iteration off (excel.json of the manual-iteration, iteration and iteration-reader
+    /// cases; dc-qyaoq).
+    pub fn iterated_cycles_pending(&self) -> bool {
+        self.last_calculation_iterated && !self.cycle_members.is_empty()
     }
 
     /// Gives the saved calculation chain the workbook opened with, cells in chain order (dc-y2o.1).
@@ -1380,6 +1392,17 @@ impl EngineState {
             }
         }
         state
+    }
+
+    /// Shows `result` in the formula cell `at` as a held display with no stamp: it proves nothing and
+    /// the node stays pending. Under Manual calculation Excel places a copied or filled formula
+    /// together with the value its source cell shows (dc-brv78). Returns whether the cell holds a formula.
+    pub fn hold_result(&mut self, at: CellKey, result: FormulaResult) -> bool {
+        let Some(node) = self.node_at(at) else {
+            return false;
+        };
+        self.results.publish(node, at, result.without_stamp(), None);
+        true
     }
 
     /// Rebase a package extension while retaining unchanged live holdings as stale displays.
@@ -1819,6 +1842,7 @@ impl EngineState {
     pub(crate) fn apply_moves(&mut self, moves: Vec<(NodeId, Option<CellKey>)>) -> Vec<NodeId> {
         self.contract.coordinates = self.contract.advance();
         let mut removed = Vec::new();
+        let mut held_spills = Vec::new();
         let mut anchors = BTreeMap::new();
         for (node, anchor) in moves {
             if self.node(node).is_none() {
@@ -1830,7 +1854,14 @@ impl EngineState {
                     removed.push(node);
                 }
                 Some(at) => {
-                    // The node keeps its own result, which moves with it.
+                    // The node keeps its own result, which moves with it; a spill whose anchor
+                    // stays put stays published until the next calculation, as in Excel under
+                    // Manual calculation (engine case manual-spills, state 14; dc-jxqs7).
+                    if self.node(node).is_some_and(|record| record.anchor() == at)
+                        && let Some(spill) = self.spills.get(at)
+                    {
+                        held_spills.push(spill.clone());
+                    }
                     self.unbind_node(node);
                     anchors.insert(node, at);
                 }
@@ -1857,6 +1888,9 @@ impl EngineState {
         self.results.clear_orphans();
         self.retired.clear();
         self.spills = SpillIndex::default();
+        for spill in held_spills {
+            self.spills.insert(spill);
+        }
         self.cached_arrays.clear();
         self.blocked_spills.clear();
         self.spill_epoch = self

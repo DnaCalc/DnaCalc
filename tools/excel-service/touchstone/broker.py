@@ -25,6 +25,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -39,7 +40,27 @@ import logs  # noqa: E402
 import protocol  # noqa: E402
 import v1  # noqa: E402
 
-DEFAULT_STATE = Path(r"C:\Work\DnaCalc\codex-runs\excel-service-v2")
+DEFAULT_STATE = Path(os.environ.get("TOUCHSTONE_DEFAULT_STATE") or r"C:\Work\DnaCalc\codex-runs\excel-service-v2")
+TEST_ROOT_ENV = "TOUCHSTONE_TEST_STATE_ROOT"
+
+
+class ForeignStateError(RuntimeError):
+    """A test run (TOUCHSTONE_TEST_STATE_ROOT set) was about to act on a state folder that is not its own."""
+
+
+def require_own_state(state):
+    """Refuse to start, stop, signal or heal a broker whose state folder is outside the test root, when one is set
+    (dc-wd7co: the unit tests stopped the live broker twice). Without a test root every state is the caller's own."""
+    root = os.environ.get(TEST_ROOT_ENV)
+    if not root:
+        return
+    resolved = Path(state).resolve()
+    if not resolved.is_relative_to(Path(root).resolve()):
+        raise ForeignStateError(f"refusing to act on broker state {resolved}: this test run owns only {root}")
+
+
+def default_desktop():
+    return os.environ.get("TOUCHSTONE_DESKTOP") or "DnaCalcExcelV2"
 ANSWER_CACHE_SECONDS = 15 * 60
 ANSWER_CACHE_BYTES = 256 * 1024 * 1024
 FRAME_CALLS = 2000
@@ -78,6 +99,49 @@ ISOLATION_STALL_SECONDS = 10.0
 ISOLATION_FAIL_SECONDS = 300.0     # past any batch deadline: queued isolated calls fail and the worker restarts
 STOP_GRACE_SECONDS = 20.0          # stop waits this long for the run process to exit before it ends the tree
 STALL_NOTE_SECONDS = 1800.0
+KILL_WAIT_SECONDS = 40.0           # a worker kill that takes longer is abandoned (dc-lbq7e): the slot goes down, the loop goes on
+RESTART_WAIT_SLACK = 30.0          # past the worker's own start/restart limit, before the broker stops waiting for it
+LOOP_STALL_SECONDS = 20.0          # a main loop that has not ticked this long gets its thread stacks written to loop-stall.txt
+
+
+class LoopWatchdog:
+    """A thread that notices the event loop has not ticked for `limit` seconds and writes every thread's stack to
+    `path`, once per stall, so the next freeze names what it waited on (dc-lbq7e). It never touches broker state."""
+
+    def __init__(self, path, limit):
+        self.path, self.limit = Path(path), limit
+        self.last = time.monotonic()
+        self.reported = False
+        self.stopped = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True, name="loop-watchdog")
+        self.thread.start()
+
+    def tick(self):
+        self.last = time.monotonic()
+        self.reported = False
+
+    def stop(self):
+        self.stopped.set()
+
+    def _run(self):
+        while not self.stopped.wait(max(0.05, min(1.0, self.limit / 4))):
+            late = time.monotonic() - self.last
+            if late >= self.limit and not self.reported:
+                self.reported = True
+                self.dump(late)
+
+    def dump(self, late):
+        import traceback
+        names = {t.ident: t.name for t in threading.enumerate()}
+        lines = [f"event loop silent for {late:.0f}s at {logs.utc().isoformat(timespec='seconds')}"]
+        for ident, frame in sys._current_frames().items():
+            lines.append(f"--- thread {names.get(ident, ident)}")
+            lines.extend(traceback.format_stack(frame))
+        try:
+            with self.path.open("a", encoding="utf-8", errors="replace") as stream:
+                stream.write("\n".join(lines) + "\n")
+        except OSError:
+            pass
 
 
 @contextmanager
@@ -238,13 +302,14 @@ class Slot:
 class Broker:
     def __init__(self, options):
         self.options = options
+        require_own_state(options.state)
         self.state_dir = options.state.resolve()
         self.loop = None
         self.batcher = batcher.Batcher()
         self.admission = load_admission(options.admission)
         self.requests = {}
         self.slots = []
-        self.executor = ThreadPoolExecutor(max_workers=16, thread_name_prefix="engine")
+        self.executor = ThreadPoolExecutor(max_workers=48, thread_name_prefix="engine")
         self.vba_decode = asyncio.Semaphore(1)
         self.batch_no = 0
         self.stopping = False
@@ -288,12 +353,14 @@ class Broker:
     def prepare(self):
         for name in ("log", "excel"):
             (self.state_dir / name).mkdir(parents=True, exist_ok=True)
-        self.batch_log = logs.BatchLog(self.state_dir / "log", self.storage)
-        self.waits = logs.WaitsLog(self.state_dir / "log" / "waits.jsonl", self.storage)
-        self.crash_log = logs.LineLog(self.state_dir / "crash-list.jsonl", self.storage)
-        self.deadline_log = logs.LineLog(self.state_dir / "deadline-list.jsonl", self.storage)
-        self.leakage_log = logs.LineLog(self.state_dir / "log" / "leakage.jsonl", self.storage)
-        self.envs = logs.EnvLog(self.state_dir / "envs.jsonl", self.storage)
+        # dc-lbq7e: the event loop never waits on a disk: logs and diagnostics are written by one background thread.
+        self.io = logs.BackgroundWriter()
+        self.batch_log = logs.BatchLog(self.state_dir / "log", self.storage, background=True)
+        self.waits = logs.WaitsLog(self.state_dir / "log" / "waits.jsonl", self.storage, self.io)
+        self.crash_log = logs.LineLog(self.state_dir / "crash-list.jsonl", self.storage, self.io)
+        self.deadline_log = logs.LineLog(self.state_dir / "deadline-list.jsonl", self.storage, self.io)
+        self.leakage_log = logs.LineLog(self.state_dir / "log" / "leakage.jsonl", self.storage, self.io)
+        self.envs = logs.EnvLog(self.state_dir / "envs.jsonl", self.storage, self.io)
         self.load_persisted()
 
     def load_persisted(self):
@@ -328,16 +395,46 @@ class Broker:
                 "poisoned_requests": [[o, r, until] for (o, r), until in self.poisoned.items()],
                 "poisoned_deadlines": [[o, r, info["until"], info["detail"]]
                                        for (o, r), info in self.poisoned_deadlines.items()]}
-        self.isolated_dirty = not self.write_diagnostic("isolated.json", json.dumps(data))
+        self.isolated_dirty = False
+        self.write_diagnostic("isolated.json", json.dumps(data))
 
     def save_costs(self, force=False):
         if self.batcher.costs != self.costs_saved or force:
             text = json.dumps({k: round(v, 3) for k, v in self.batcher.costs.items()})
-            if self.write_diagnostic("costs.json", text):
-                self.costs_saved = dict(self.batcher.costs)
+            self.costs_saved = dict(self.batcher.costs)
+            self.write_diagnostic("costs.json", text)
 
-    def write_diagnostic(self, name, text):
-        return self.storage.attempt(name, logs.write_atomic, self.state_dir / name, text)
+    def write_diagnostic(self, name, text, wait=False):
+        """Queue the write for the diagnostics thread (the newest text per name wins); `wait` writes here, for
+        start-up and shutdown. Returns whether the write is known to have succeeded."""
+        io = getattr(self, "io", None)
+        if wait or io is None:
+            return self.storage.attempt(name, logs.write_atomic, self.state_dir / name, text)
+        io.post(name, lambda: self.storage.attempt(name, logs.write_atomic, self.state_dir / name, text))
+        return True
+
+    def restart_wait(self):
+        """How long the loop waits for a worker to start or restart: past the worker's own limit (startup + 30 s)."""
+        return self.opt("restart_wait_seconds", 60 + 30 + RESTART_WAIT_SLACK)
+
+    async def bounded(self, seconds, function, *args):
+        """Run a blocking worker call on the executor and wait at most `seconds` for it (dc-lbq7e). A call that is
+        still stuck is left to its thread; the caller sees TimeoutError and the event loop is never held."""
+        future = self.loop.run_in_executor(self.executor, function, *args)
+        try:
+            return await asyncio.wait_for(future, seconds)
+        except asyncio.TimeoutError:
+            raise engine.WorkerTimeout(f"{getattr(function, '__name__', 'worker call')} still running after {seconds:.0f}s") from None
+
+    async def kill_proc(self, proc):
+        """Kill a worker and its Excel without waiting past KILL_WAIT_SECONDS; a stuck kill is logged and dropped."""
+        try:
+            return await self.bounded(self.opt("kill_wait_seconds", KILL_WAIT_SECONDS), proc.kill)
+        except engine.WorkerTimeout as error:
+            self.log_event("kill-abandoned", detail=str(error)[:200])
+            return None
+        except Exception:
+            return None
 
     def cpu_name(self):
         try:
@@ -398,8 +495,10 @@ class Broker:
         if not initial and counted:
             slot.attempts.append(time.time())
         try:
-            hello = await self.loop.run_in_executor(self.executor, slot.proc.start)
+            hello = await self.bounded(self.restart_wait(), slot.proc.start)
         except Exception as error:
+            if isinstance(error, engine.WorkerTimeout):
+                await self.kill_proc(slot.proc)
             if initial:
                 slot.attempts.append(time.time())
             self.mark_down(slot, str(error))
@@ -458,7 +557,7 @@ class Broker:
             asyncio.create_task(self.heal_slot(slot))
 
     async def heal_slot(self, slot):
-        await self.loop.run_in_executor(self.executor, slot.proc.kill)
+        await self.kill_proc(slot.proc)
         slot.proc = self.new_process(slot)
         slot.restarts += 1
         ok = await self.start_slot(slot)
@@ -713,6 +812,11 @@ class Broker:
                    if piece.priority == "sweep" and piece.t_received <= cutoff}
         for key in expired:
             request = self.requests.get(key)
+            # dc-9mb8a: a request already being served (a piece dispatched or answered) is never expired
+            # as a whole: expiry is for requests that never started while foreground work waits.
+            if request is not None and any(p.t_dispatched is not None or p.frames or p.done
+                                           for p in request.pieces.values()):
+                continue
             self.batcher.discard_request(key[1], origin=key[0])
             for piece in request.pieces.values() if request else ():
                 self.fail_piece(piece, "sweep-deferred", "sweep yielded after waiting for an Excel worker")
@@ -786,7 +890,7 @@ class Broker:
         proc = slot.proc
         gen = slot.generation
         try:
-            hello = await self.loop.run_in_executor(self.executor, proc.recycle)
+            hello = await self.bounded(self.restart_wait(), proc.recycle)
             if slot.generation != gen:
                 return
             self.adopt_hello(slot, hello)
@@ -849,7 +953,9 @@ class Broker:
             t_dispatch = time.monotonic()
             result, failure = None, None
             try:
-                result = await self.loop.run_in_executor(self.executor, proc.run, message, deadline_ms / 1000 + 5)
+                # the thread's own limit is deadline + 5 s plus its kill; the loop stops waiting a little after that
+                result = await self.bounded(deadline_ms / 1000 + 5 + KILL_WAIT_SECONDS + RESTART_WAIT_SLACK, proc.run,
+                                            message, deadline_ms / 1000 + 5)
             except engine.WorkerTimeout as error:
                 failure = ("excel-timeout", str(error))
             except Exception as error:
@@ -976,14 +1082,14 @@ class Broker:
         if slot.generation != gen:
             return
         try:
-            hello = await self.loop.run_in_executor(self.executor, proc.await_restart)
+            hello = await self.bounded(self.restart_wait(), proc.await_restart)
             if slot.generation != gen:
                 return
             self.adopt_hello(slot, hello)
         except Exception as error:
             if slot.generation != gen:
                 return
-            await self.loop.run_in_executor(self.executor, proc.kill)
+            await self.kill_proc(proc)
             if slot.generation != gen:
                 return
             self.mark_down(slot, str(error))
@@ -1150,7 +1256,7 @@ class Broker:
         gen = slot.generation if expected_gen is None else expected_gen
         if counted:
             if self.cap_reached(slot) and any(s is not slot and s.state in ("idle", "busy", "new") for s in self.slots):
-                await self.loop.run_in_executor(self.executor, proc.kill)
+                await self.kill_proc(proc)
                 if slot.generation != gen:
                     return
                 self.mark_down(slot, f"restart cap reached ({self.opt('restart_cap', RESTART_CAP)} per hour) after a crash")
@@ -1169,7 +1275,7 @@ class Broker:
         if expected_gen is None:
             slot.generation += 1
         gen = slot.generation
-        await self.loop.run_in_executor(self.executor, proc_to_kill.kill)
+        await self.kill_proc(proc_to_kill)
         if slot.generation != gen:
             return
         if counted and self.cap_reached(slot) and any(s is not slot and s.state in ("idle", "busy", "new") for s in self.slots):
@@ -1242,7 +1348,7 @@ class Broker:
         proc = other.proc
         gen = other.generation
         try:
-            second = await self.loop.run_in_executor(self.executor, proc.run, message, 40)
+            second = await self.bounded(40 + KILL_WAIT_SECONDS + RESTART_WAIT_SLACK, proc.run, message, 40)
         except Exception as error:
             self.log_event("leak-check-failed", worker=other.name, detail=str(error)[:200])
             if other.generation != gen:
@@ -1302,14 +1408,17 @@ class Broker:
         proc = engine.WorkerProcess(self.state_dir / "excel", "fresh", mt=4, log_dir=self.state_dir / "excel" / "worker-logs",
                                     exe=self.worker_exe)
         try:
-            hello = await self.loop.run_in_executor(self.executor, proc.start)
+            hello = await self.bounded(self.restart_wait(), proc.start)
             message = {"id": 0, "groups": [g for g, _, _ in picked], "deadline_ms": 60000, "echo": False, "serial": False}
-            fresh = await self.loop.run_in_executor(self.executor, proc.run, message, 90)
+            fresh = await self.bounded(90 + KILL_WAIT_SECONDS + RESTART_WAIT_SLACK, proc.run, message, 90)
         except Exception as error:
             self.log_event("fresh-sample-failed", detail=str(error)[:200])
             return {"error": str(error)[:200]}
         finally:
-            await self.loop.run_in_executor(self.executor, proc.stop)
+            try:
+                await self.bounded(KILL_WAIT_SECONDS, proc.stop)
+            except Exception:
+                pass
         if fresh.get("error"):
             return {"error": fresh["error"]}
         different = 0
@@ -1546,7 +1655,7 @@ class Broker:
         previous = path.read_text(encoding="ascii").strip() if path.exists() else None
         current = ",".join(sorted(b for b in builds if b))
         self.build_changed = bool(previous) and previous != current
-        self.build_saved = self.write_diagnostic(path.name, current)
+        self.build_saved = self.write_diagnostic(path.name, current, wait=True)
 
     def schedule_fresh(self):
         trigger = self.state_dir / "leak-now"
@@ -1761,6 +1870,7 @@ class Broker:
                   "isolated_functions": sorted(self.batcher.isolate), "answer_cache_bytes": self.cache_bytes,
                   "leak_checks": self.leak_checks, "pending_leak_checks": len(self.pending_checks), "serial_registry": sorted(self.registry)}
         self.write_diagnostic("status.json", json.dumps(status))
+        return status
 
     async def run(self):
         self.loop = asyncio.get_running_loop()
@@ -1769,6 +1879,7 @@ class Broker:
             if not acquired:
                 raise RuntimeError("Touchstone broker already owns this state directory")
             self.prepare()
+            self.watchdog = LoopWatchdog(self.state_dir / "loop-stall.txt", self.opt("loop_stall_seconds", LOOP_STALL_SECONDS))
             stop = self.state_dir / "stop"
             stop.unlink(missing_ok=True)
             (self.state_dir / "run.pid").write_text(str(os.getpid()), encoding="ascii")
@@ -1791,6 +1902,7 @@ class Broker:
                 self.note_build()
                 self.write_health()
                 while not stop.exists():
+                    self.watchdog.tick()
                     self.expire_sweeps()
                     self.heal_isolation_stall()
                     self.write_status()
@@ -1803,8 +1915,10 @@ class Broker:
                         self.last_costs_save = time.monotonic()
                         self.save_costs()
                         self.envs.flush()
-                        if self.isolated_dirty:
+                        if self.isolated_dirty or "isolated.json" in self.storage.errors:
                             self.save_isolated()
+                        if "costs.json" in self.storage.errors:
+                            self.save_costs(force=True)
                         if not self.build_saved:
                             self.note_build()
                     await asyncio.sleep(0.5)
@@ -1818,14 +1932,19 @@ class Broker:
                     conn.close()
                 await asyncio.sleep(0.2)
                 for slot in self.slots:
-                    await self.loop.run_in_executor(self.executor, slot.proc.stop)
+                    try:
+                        await self.bounded(KILL_WAIT_SECONDS, slot.proc.stop)
+                    except Exception:
+                        pass
                 self.log_event("stopped", pid=os.getpid())
+                self.watchdog.stop()
                 self.batch_log.close()
                 self.save_costs()
+                self.io.drain(10)
                 stopped_at = logs.utc().isoformat(timespec="seconds")
                 status = {"pid": os.getpid(), "running": False, "utc": stopped_at, "health": f"DOWN broker stopped utc={stopped_at}"}
-                self.write_diagnostic("status.json", json.dumps(status))
-                self.write_diagnostic("health.txt", status["health"] + "\n")
+                self.write_diagnostic("status.json", json.dumps(status), wait=True)
+                self.write_diagnostic("health.txt", status["health"] + "\n", wait=True)
                 self.executor.shutdown(wait=False, cancel_futures=True)
         # Wait briefly after releasing service.lock for executor threads to exit; only remove run.pid when
         # none remain alive and run.pid still names this process, so command_stop can always find a live process.
@@ -1841,6 +1960,7 @@ class Broker:
 
 def command_start(options):
     state = options.state
+    require_own_state(state)
     state.mkdir(parents=True, exist_ok=True)
     # Serialize the preflight and the detached launch so a second launcher cannot remove its files.
     with state_lock(state / "start.lock") as launching:
@@ -1982,6 +2102,7 @@ def read_run_pid(state):
 def end_run_process(state, grace, pid=None):
     """After the lock is free the run process may still be alive (it left it alive twice on 2026-11-25).
     Wait `grace` seconds for it to exit, then end its process tree. Returns the sentence stop prints."""
+    require_own_state(state)
     pid_file = state / "run.pid"
     if pid is None:
         pid = read_run_pid(state)
@@ -2004,6 +2125,7 @@ def end_run_process(state, grace, pid=None):
 
 
 def command_stop(options):
+    require_own_state(options.state)
     deadline = time.monotonic() + 150
     grace = getattr(options, "stop_grace", STOP_GRACE_SECONDS)
     while time.monotonic() < deadline:
@@ -2056,7 +2178,7 @@ def main():
                         help="functions served in serial mode (default WEEKNUM; 'none' for an empty registry, to test the leak check)")
     parser.add_argument("--leak-every", type=int, default=100, help="reversed-order check on one batch in this many")
     parser.add_argument("--admission", default=None, help="module:factory of the admission plug-in")
-    parser.add_argument("--desktop", default="DnaCalcExcelV2")
+    parser.add_argument("--desktop", default=default_desktop())
     parser.add_argument("--json", action="store_true", help="status: the full status.json instead of the one-line health")
     parser.add_argument("--cooldown", type=float, default=None, help=f"seconds a down worker waits before a restart (default {HEAL_COOLDOWN:.0f})")
     parser.add_argument("--restart-cap", type=int, default=None, help=f"restarts per worker per hour (default {RESTART_CAP})")
@@ -2069,6 +2191,7 @@ def main():
                              "joined by +); it serves only requests whose opts name exactly that set (repeatable)")
     parser.add_argument("--since", default=None, help="e.g. 24h, 7d or an ISO time")
     options = parser.parse_args()
+    require_own_state(options.state)
     if options.sweep_workers < 1:
         parser.error("--sweep-workers must be positive")
     options.local_queue = options.local_queue or options.state / "queue"

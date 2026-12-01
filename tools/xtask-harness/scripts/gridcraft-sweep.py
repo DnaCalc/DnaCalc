@@ -21,14 +21,17 @@ reads a formula literal to 15), results that are arrays.
 import argparse, hashlib, json, pathlib, re, struct, subprocess, sys, time
 
 HERE = pathlib.Path(__file__).resolve()
+sys.path.insert(0, str(HERE.parent))
+import gridcraft_calc  # noqa: E402
 REPO = HERE.parents[3]
 DEFAULT_DIR = pathlib.Path.home() / 'codex-runs' / 'gt1' / 'gridcraft'
 SET = REPO / 'tools/xtask-harness/cell-context/gridcraft.json'
+SET_CALC = REPO / 'tools/xtask-harness/cell-context/gridcraft-calc.json'
 SUITE = REPO / 'migration/external-suites/gridcraft'
 URL = 'https://github.com/storytold/gridcraft'
 AT = 'Sheet1!H10'
 LAYOUT = {'sheets': [{'name': 'Sheet1', 'cells': {}}], 'names': {}}
-ERRORS = {'Null': '#NULL!', 'Div0': '#DIV/0!', 'Value': '#VALUE!', 'Ref': '#REF!', 'Name': '#NAME?', 'Num': '#NUM!', 'NA': '#N/A'}
+ERRORS = {'Spill': '#SPILL!', 'Calc': '#CALC!', 'Null': '#NULL!', 'Div0': '#DIV/0!', 'Value': '#VALUE!', 'Ref': '#REF!', 'Name': '#NAME?', 'Num': '#NUM!', 'NA': '#N/A'}
 NUMBER = re.compile(r'^[0-9][0-9_]*(\.[0-9_]*)?([eE][-+]?[0-9]+)?(f64)?$')
 
 
@@ -333,11 +336,18 @@ def cmd_extract(d):
     commit, cases, skipped = extract(d)
     doc = write_set(commit, cases)
     added, changed, removed = diff(old, doc['cases'])
+    old_calc = json.loads(SET_CALC.read_text())['cases'] if SET_CALC.exists() else []
+    calc_cases, calc_skipped = gridcraft_calc.extract_calc(d)
+    calc_doc = gridcraft_calc.to_set(commit, calc_cases)
+    SET_CALC.write_text(json.dumps(calc_doc, ensure_ascii=True, indent=1) + '\n')
+    c_added, c_changed, c_removed = diff(old_calc, calc_doc['cases'])
     SUITE.mkdir(parents=True, exist_ok=True)
     licence = (d / 'LICENSE-APACHE').exists()
     report = {'suite': 'gridcraft', 'url': URL, 'licence': 'Apache-2.0 OR MIT' if licence else 'unknown', 'commit': commit,
               'cases': len(cases), 'skipped_by_reason': dict(sorted(skipped.items(), key=lambda kv: -kv[1])),
-              'new': len(added), 'changed': len(changed), 'removed': len(removed)}
+              'new': len(added), 'changed': len(changed), 'removed': len(removed),
+              'calc_scenarios': {'cases': len(calc_cases), 'skipped_by_reason': dict(sorted(calc_skipped.items(), key=lambda kv: -kv[1])),
+                                 'new': len(c_added), 'changed': len(c_changed), 'removed': len(c_removed)}}
     (SUITE / 'extraction.json').write_text(json.dumps(report, indent=1) + '\n')
     print(json.dumps(report, indent=1))
     for label, ids in (('new', added), ('changed', changed), ('removed', removed)):
@@ -349,7 +359,8 @@ def cmd_extract(d):
 def cmd_ask(out):
     script = HERE.parent / 'cell-context-ask.py'
     out.mkdir(parents=True, exist_ok=True)
-    subprocess.run([sys.executable, '-I', str(script), '--out', str(out), '--family', 'gridcraft'], check=True)
+    for family in ('gridcraft', 'gridcraft-calc'):
+        subprocess.run([sys.executable, '-I', str(script), '--out', str(out), '--family', family], check=True)
 
 
 def excel_number(v):
@@ -361,34 +372,54 @@ def differs(expect, answer):
     if answer.startswith('unread:') or answer.startswith('entry:'):
         return None
     if expect['kind'] == 'error':
-        return answer != 'error:' + {v: k for k, v in ERRORS.items()}[expect['code']]
+        return answer != 'error:' + {v: k for k, v in ERRORS.items()}.get(expect['code'], 'code' + expect['code'])
     if expect['kind'] == 'text':
         return answer != 'text:' + expect['value']
+    if expect['kind'] == 'logical':
+        return answer != 'logical:' + ('True' if expect['value'] else 'False')
     if not answer.startswith('0x'):
         return True
     want, got = excel_number(expect['bits']), excel_number(answer)
     return abs(got - want) > expect['relative_tolerance'] * max(abs(want), 1.0)
 
 
+# Cases whose Excel answer depends on the asking machine, not on the formula alone: clock, the user's locale, application mode.
+CLOCK = {'NOW', 'TODAY', 'INFO'}
+LOCALE = {'DOLLAR', 'USDOLLAR', 'FIXED', 'VALUE', 'NUMBERVALUE', 'DATEVALUE', 'TIMEVALUE', 'TEXT'}
+
+
 def cmd_overlay(answers):
-    doc = json.loads((answers / 'gridcraft.json').read_text())
-    prov = doc['capture_provenance']
-    rows, agree, unread = [], 0, 0
-    for case in doc['cases']:
-        d = differs(case['external']['expect'], case['answer']['value'])
-        if d is None:
-            unread += 1
-        elif d:
-            rows.append({'id': case['id'], 'formula': case['formula'], 'source': case['external']['source'],
-                         'gridcraft_expects': case['external']['expect'], 'excel': case['answer']['value']})
-        else:
-            agree += 1
-    overlay = {'suite': 'gridcraft', 'commit': doc['cases'][0]['external']['commit'] if doc['cases'] else None,
-               'excel_env_id': prov['env_id'], 'excel_asked_at': prov['timestamp'], 'cases': len(doc['cases']),
-               'gridcraft_agrees_with_excel': agree, 'unanswered': unread, 'differs': len(rows), 'differences': rows}
+    sections = {}
+    for family in ('gridcraft', 'gridcraft-calc'):
+        file = answers / (family + '.json')
+        if not file.exists():
+            continue
+        doc = json.loads(file.read_text())
+        rows, agree, unread = [], 0, 0
+        for case in doc['cases']:
+            d = differs(case['external']['expect'], case['answer']['value'])
+            if d is None:
+                unread += 1
+            elif d:
+                rows.append({'id': case['id'], 'formula': case['formula'], 'source': case['external']['source'],
+                             'gridcraft_expects': case['external']['expect'], 'excel': case['answer']['value'],
+                             'depends_on': 'clock or application mode' if case['function'] in CLOCK else
+                             'the asking machine\'s locale' if case['function'] in LOCALE else None})
+            else:
+                agree += 1
+        prov = doc['capture_provenance']
+        sections[family] = {'commit': doc['cases'][0]['external']['commit'] if doc['cases'] else None,
+                            'excel_env_id': prov['env_id'], 'excel_asked_at': prov['timestamp'], 'cases': len(doc['cases']),
+                            'gridcraft_agrees_with_excel': agree, 'unanswered': unread, 'differs': len(rows), 'differences': rows}
+        print('overlay %s: %d cases, GridCraft agrees with Excel on %d, differs on %d, %d unanswered' % (family, len(doc['cases']), agree, len(rows), unread))
+    first = sections['gridcraft']
+    overlay = {'suite': 'gridcraft', 'commit': first['commit'], 'excel_env_id': first['excel_env_id'], 'excel_asked_at': first['excel_asked_at'],
+               'excel_locale_note': 'asked on a machine whose Excel runs en-ZA (space grouping, R currency): rows with depends_on set are not formula differences',
+               **{k: first[k] for k in ('cases', 'gridcraft_agrees_with_excel', 'unanswered', 'differs', 'differences')}}
+    if 'gridcraft-calc' in sections:
+        overlay['calc_scenarios'] = sections['gridcraft-calc']
     SUITE.mkdir(parents=True, exist_ok=True)
     (SUITE / 'overlay.json').write_text(json.dumps(overlay, indent=1, ensure_ascii=True) + '\n')
-    print('overlay: %d cases, GridCraft agrees with Excel on %d, differs on %d, %d unanswered' % (len(doc['cases']), agree, len(rows), unread))
 
 
 def main():

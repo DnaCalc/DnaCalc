@@ -3,7 +3,7 @@
  "url": "https://github.com/storytold/gridcraft",
  "licence": "Apache-2.0 OR MIT",
  "commit": "9a1e05f442cb9e8cc00e575d75a96c4c779f6430",
- "cases": 730,
+ "cases": 733,
  "skipped_by_reason": {
   "array argument is not a literal": 201,
   "named constant in a number": 86,
@@ -20,7 +20,6 @@
   "arithmetic that does not evaluate": 5,
   "array element is not a literal": 5,
   "number out of the formula range": 4,
-  "error expectation is not a literal": 3,
   "array rows are not an inline vec": 2,
   "argument helper list is not modelled": 2,
   "argument helper desc is not modelled": 2,
@@ -31,7 +30,22 @@
   "argument helper wide is not modelled": 1,
   "argument helper big is not modelled": 1
  },
- "new": 19,
+ "new": 0,
  "changed": 0,
- "removed": 0
+ "removed": 0,
+ "calc_scenarios": {
+  "cases": 58,
+  "skipped_by_reason": {
+   "line not read: a direct edit or loop": 80,
+   "expectation is not a literal": 10,
+   "asked cell holds no formula": 9,
+   "line not read: assertion shape": 9,
+   "scenario starts from another setup (iteration, helper book)": 8,
+   "input Excel would read differently or an unmodelled literal": 3,
+   "volatile formula": 2
+  },
+  "new": 0,
+  "changed": 0,
+  "removed": 0
+ }
 }

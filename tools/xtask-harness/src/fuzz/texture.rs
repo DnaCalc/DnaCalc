@@ -644,8 +644,8 @@ mod tests {
 
     #[test]
     fn texture_catalogue_extracts_interesting_cases_deterministically_and_replays_cleanly() {
-        let d1 = std::env::temp_dir().join("dnacalc-fuzz-texture-rate-1");
-        let d2 = std::env::temp_dir().join("dnacalc-fuzz-texture-rate-2");
+        let d1 = std::env::temp_dir().join(format!("dnacalc-fuzz-texture-rate-1-{}", std::process::id()));
+        let d2 = std::env::temp_dir().join(format!("dnacalc-fuzz-texture-rate-2-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d1);
         let _ = fs::remove_dir_all(&d2);
 
@@ -701,7 +701,7 @@ mod tests {
 
     #[test]
     fn texture_catalogue_merges_across_functions_without_duplicates() {
-        let tmp = std::env::temp_dir().join("dnacalc-fuzz-texture-merge-test");
+        let tmp = std::env::temp_dir().join(format!("dnacalc-fuzz-texture-merge-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let shared = tmp.join("shared-textures.json");
 

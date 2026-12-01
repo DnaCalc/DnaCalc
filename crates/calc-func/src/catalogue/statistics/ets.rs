@@ -1772,14 +1772,15 @@ pub(super) fn evaluate(
         return finite(site, first + (second - first) * along);
     }
     if output == Output::Confidence && target <= series.last {
-        // On directly observed, ascending timelines Excel returns zero inside
-        // the last historical interval. Points near either endpoint snap to
-        // the endpoint and return NUM, so keep to the independently measured
-        // interior until the exact snapping boundary is identified.
-        let fraction = (target - (series.last - series.step)) / series.step;
+        // On directly observed, ascending timelines Excel returns zero inside the last historical
+        // interval and #NUM! within a thousandth of a step of either end: zero exactly when
+        // -0.999 <= (target - last) / step <= -0.001 in binary64 (Excel 16.0.20625, fc7, dc-fvnal:
+        // bisected to the adjacent target on timelines of step 1, 3, 7 and 0.1). Two to twenty
+        // observations (fc6, dc-j9k.684: 2- and 3-point histories answer zero as 4-point ones do).
+        let along = (target - series.last) / series.step;
         if series.ordered && series.directly_observed
-            && (4..=20).contains(&series.values.len()) && season <= 1.0
-            && (1.0 / 128.0..=127.0 / 128.0).contains(&fraction)
+            && (2..=20).contains(&series.values.len()) && season <= 1.0
+            && (-0.999..=-0.001).contains(&along)
         {
             return site.number(0.0);
         }
@@ -1903,10 +1904,22 @@ fn evaluate_fitted(
     season: f64,
     horizon: f64,
 ) -> Step<CalcValue> {
-    or_general(
+    let value = or_general(
         evaluate_measured(site, series, output, statistic, confidence, season, horizon),
         || general(site, &series.values, season, output, statistic, horizon, confidence),
-    )
+    )?;
+    // Excel 16.0.20625 (dc-j9k.711): a forecast under 3e-7 in magnitude and under a thousandth of
+    // the history's largest value is the cancellation residue of the fit, and is returned as 0
+    // (bisected on [y1, y2] pairs, ratio between 1000 and 1001; 3e-7 itself is kept).
+    if output == Output::Forecast {
+        if let CoreRef::Number(v) = value.core_ref() {
+            let scale = series.values.iter().fold(0.0_f64, |m, y| m.max(y.abs()));
+            if v != 0.0 && v.abs() < 3e-7 && v.abs() < scale * 1e-3 {
+                return site.number(0.0);
+            }
+        }
+    }
+    Ok(value)
 }
 
 fn evaluate_measured(

@@ -202,6 +202,30 @@ fn business_day_holiday_text_and_logical_cells_are_value_and_blanks_are_skipped(
     }
 }
 
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.679): WORKDAY.INTL decodes a weekend given as text before it
+/// reads the holidays, so an invalid mask ("a", "", seven 1s) is #VALUE! even beside holidays that are
+/// out of range (negative or huge: #NUM! with a valid weekend, number or mask). 16 of 84 probed rows differed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn workday_intl_text_weekend_is_decoded_before_the_holidays_dc_j9k_679() {
+    let env = host();
+    let cells = |values: &[f64]| {
+        CalcValue::array(calc_func::value::CalcArray::from_rows(vec![values.iter().map(|v| n(*v)).collect()]).unwrap())
+    };
+    let call = |weekend: CalcValue, holidays: CalcValue| c(&env, "WORKDAY.INTL", vec![n(36496.0), n(32.0), weekend, holidays]);
+    for bad_weekend in [t("a"), t(""), t("1111111")] {
+        for holidays in [vec![-0.5, -37005.6, -3777.5], vec![-1.0], vec![36500.0], vec![0.0], vec![-1e10], vec![1e10]] {
+            error(call(bad_weekend.clone(), cells(&holidays)), Value);
+        }
+    }
+    // A valid weekend leaves the holiday range check to answer #NUM!.
+    for weekend in [t("0000011"), n(1.0)] {
+        error(call(weekend.clone(), cells(&[-1.0])), Num);
+        error(call(weekend.clone(), cells(&[1e10])), Num);
+        assert!(call(weekend.clone(), cells(&[36500.0])).is_ok());
+    }
+}
+
 /// Excel 16.0.20625 (rf7, dc-2ay90 follow-up; broker sheet-case probes): a holiday held as text is read
 /// as a number or a date the way an argument is ("45001", "45001 ", "45001.5", "4500100%", "2023-03-16"
 /// all name 2023-03-16 in a cell, an array or a direct value), text that no reading accepts is #VALUE!.
