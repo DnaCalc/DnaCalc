@@ -211,3 +211,88 @@ fn a_crc_that_does_not_match_is_reported_when_the_part_is_read_not_as_a_panic() 
     entry.crc32 = crc32(b"<a/>") ^ 1;
     let _ = open_bytes(build_zip(&[entry]));
 }
+
+// ---------------------------------------------------------------------------------------------
+// XML attacks inside a part of an otherwise valid package.
+
+const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#;
+const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#;
+const WORKBOOK: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="One" sheetId="1" r:id="rId1"/></sheets></workbook>"#;
+const WORKBOOK_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#;
+
+fn package_with_sheet(sheet: &[u8]) -> Vec<u8> {
+    build_zip(&[
+        RawEntry::stored("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
+        RawEntry::stored("_rels/.rels", ROOT_RELS.as_bytes()),
+        RawEntry::stored("xl/workbook.xml", WORKBOOK.as_bytes()),
+        RawEntry::stored("xl/_rels/workbook.xml.rels", WORKBOOK_RELS.as_bytes()),
+        RawEntry::stored("xl/worksheets/sheet1.xml", sheet),
+    ])
+}
+
+fn sheet_xml(body: &str) -> Vec<u8> {
+    format!(r#"<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{body}</worksheet>"#)
+        .into_bytes()
+}
+
+fn loads(sheet: &[u8]) -> bool {
+    let document = open_bytes(package_with_sheet(sheet)).expect("the package container is valid");
+    let mut ids = calc_doc::model::value::IdAllocator::<calc_doc::model::value::SheetId>::new();
+    calc_doc::load(&document, &mut ids).is_ok()
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_hostile_xml_harness_loads_a_plain_sheet() {
+    assert!(loads(&sheet_xml(r#"<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>"#)));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_document_type_declaration_with_entity_expansion_is_refused() {
+    let lol = r#"<?xml version="1.0"?><!DOCTYPE z [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>&b;</t></is></c></row></sheetData></worksheet>"#;
+    assert!(!loads(lol.as_bytes()));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn nesting_past_the_depth_limit_is_refused_not_a_stack_overflow() {
+    let depth = 100_000;
+    let body = format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
+    assert!(!loads(&sheet_xml(&body)));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn more_attributes_than_the_limit_are_refused() {
+    let attributes: String = (0..1000).map(|n| format!(r#" a{n}="x""#)).collect();
+    assert!(!loads(&sheet_xml(&format!("<sheetData><row r=\"1\"{attributes}/></sheetData>"))));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn invalid_utf8_and_an_unterminated_part_are_errors() {
+    let mut bad = sheet_xml(r#"<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>"#);
+    bad.extend_from_slice(&[0xFF, 0xFE, 0xC0, 0x80]);
+    bad.extend_from_slice(b"</t></is></c></row></sheetData></worksheet>");
+    let _ = loads(&bad); // an error or a lossy text, never a panic
+    assert!(!loads(b"<?xml version=\"1.0\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn huge_values_and_out_of_range_references_never_panic() {
+    let huge = "9".repeat(2_000_000);
+    for body in [
+        format!(r#"<sheetData><row r="1"><c r="A1"><v>{huge}</v></c></row></sheetData>"#),
+        format!(r#"<sheetData><row r="1"><c r="A1" s="{huge}"><v>1</v></c></row></sheetData>"#),
+        r#"<sheetData><row r="4294967295"><c r="XFD1048577"><v>1</v></c></row></sheetData>"#.to_string(),
+        r#"<sheetData><row r="0"><c r="A0"><v>1</v></c><c r="ZZZZZZZZ1"><v>1</v></c></row></sheetData>"#.to_string(),
+        r#"<sheetData><row r="1048577"><c r="A1048577"><v>1</v></c></row></sheetData>"#.to_string(),
+        r#"<sheetData><row r="2"><c r="A1"><v>1</v></c></row><row r="1"><c r="A1"><v>2</v></c></row></sheetData>"#.to_string(),
+        r#"<mergeCells count="4294967295"><mergeCell ref="A1:XFD1048576"/><mergeCell ref="B2:A1"/></mergeCells>"#.to_string(),
+        r#"<cols><col min="1" max="4294967295" width="1e308"/><col min="0" max="0"/></cols>"#.to_string(),
+    ] {
+        let _ = loads(&sheet_xml(&body));
+    }
+}
