@@ -34,7 +34,7 @@ the add-in beside it), `ExcelDna.ManagedHost.dll`, `ExcelDna.Loader.dll`, `Excel
 | `ExcelDna.PackedResources` | PE resources (packed assemblies, .dna) | no resources off Windows: loading is from files beside the .xll (`Pack="false"`) |
 | `ExcelDna.Integration` | WinForms log window, Win32 sync window on the Excel message loop (RTD update, `QueueAsMacro`), ribbon/command bars/COM add-ins (Excel COM, `System.Drawing`), registry diagnostics settings, `GetCurrentThreadId`/window handle lookup | fenced by `OperatingSystem.IsWindows()` with the Windows-only types behind `NoInlining` wrappers (the JIT would otherwise fail on the missing `System.Windows.Forms`): diagnostics settings from `EXCELDNA_DIAGNOSTICS_*` only, no log window (listener writes stderr), `SynchronizationManager` reports not installed, custom UI not loaded, no main window handle |
 | COM server, RTD over COM, ribbon, IntelliSense | Windows | **not available**: needs a COM-free replacement for RTD and the object model; owned by dc-viod1's open list below |
-| Packing (`ExcelDnaPack`, `CreateExcelAddIn` tasks) | embeds the managed host into a copy of the .xll | `exceldna-pack-linux` appends the files to the ELF host (below); MSBuild tasks not ported |
+| Packing (`ExcelDnaPack`, `CreateExcelAddIn` tasks) | embeds the managed host into a copy of the .xll | the `PackExcelAddInLinux` MSBuild task appends the files to the ELF host (below); `CreateExcelAddIn` not ported (the project supplies its `.dna`, stored as `<packed name>.dna`) |
 
 The managed assemblies are the Windows `net6.0-windows` build (dynamic registration, the shipping configuration) compiled on
 Linux with `EnableWindowsTargeting` and run on `Microsoft.NETCore.App`; only the WinForms/Win32 code paths are unreachable.
@@ -55,16 +55,21 @@ Tests: `exceldna_linux` (Name) and `exceldna_linux_options` (`RollForward="Disab
 
 ## Packing (done)
 
-`exceldna-pack-linux <host.so> <out.xll> <file>...` (`Source/ExcelDna.Host.Linux/pack_linux.cpp`) appends the managed assemblies, the add-in
-assembly and the `.dna` to the ELF host, with a trailer. At start the host unpacks them into its temp directory and links a `<name>.xll`
-there to the real file, so the managed loader's "beside the .xll" lookups and the dispatcher's module identity both work. The add-in project runs it as an MSBuild step: import `Source/ExcelDna.Host.Linux/ExcelDna.AddIn.Linux.targets` (properties `ExcelDnaLinuxHost`, `ExcelDnaLinuxPackTool`,
-`ExcelDnaLinuxManaged`, `ExcelDnaLinuxDna`; output `$(OutDir)packed/<AssemblyName>.xll`). `build.sh` does so and copies the result to
+The `PackExcelAddInLinux` MSBuild task (`Source/ExcelDna.AddIn.Tasks.Linux`, a small net10.0 assembly of its own) appends the managed
+assemblies, the add-in assembly, its copy-local managed dependencies and the `.dna` to the ELF host, with a trailer. At start the host unpacks
+them into its temp directory and links a `<name>.xll` there to the real file, so the managed loader's "beside the .xll" lookups and the
+dispatcher's module identity both work. The add-in project runs it after Build: import `Source/ExcelDna.Host.Linux/ExcelDna.AddIn.Linux.targets`
+(properties `ExcelDnaLinuxHost`, `ExcelDnaLinuxTasks`, `ExcelDnaLinuxManaged`, `ExcelDnaLinuxDna` (default `<Project>-AddIn.dna`, as on Windows),
+`ExcelDnaLinuxPackedName`, `ExcelDnaLinuxPackDependencies`; output `$(OutDir)packed/<name>.xll`). `build.sh` does so and copies the result to
 `packed/ExcelDnaTestAddIn.xll`; test `a_packed_exceldna_addin_is_one_file` loads that one file and calculates.
 
 ## Open
 
 - Windows regression build of the edited sources (`ExcelDna.sln`, all TFMs) and the Excel-DNA test suite: not run here.
 - `ExcelAsyncUtil.Run`/`Observe` and RTD (`ExcelRtdServer`) over COM: unavailable (`IsInstalled` false); native async (`ExcelAsyncHandle`) works.
-- `QueueAsMacro` runs its actions on a pool thread, in order, outside an Excel macro context: `XlCall` from an action refuses, as the C API
-  dispatcher has no command frame to run them in. Owner: dc-f3f0p.
-- The `ExcelDna.AddIn` NuGet package's own tasks (`CreateExcelAddIn`, `ExcelDnaPack`) are not ported: a Linux add-in imports the `.targets` above instead (NuGet packaging of it not done).
+- `QueueAsMacro` (dc-f3f0p): the add-in registers `SyncMacro_<guid>` (xlfRegister type 2) at xlAutoOpen and rings the host's doorbell
+  (`DnaCalcPostMacro`, bound by the host through `DnaCalcBindPostMacro`) from any thread. The host runs the macro on its own thread, in a
+  command frame, when the composition calls `XllHost::run_queued_macros` (as Excel runs it once idle). A host without a doorbell gets the
+  actions on a pool thread (XlCall refuses there). In the command frame the callbacks that need a workbook (EVALUATE, references) still
+  refuse: the composition has no command-time workbook context yet (bead dc-f3f0p note).
+- NuGet: `Package/ExcelDna.AddIn.Linux` (`dotnet pack -p:ExcelDnaLinuxBuild=<build dir>`) carries the targets (auto-imported), the host `.so` (`runtimes/linux-x64/native`), the managed assemblies and the packing task; `build.sh` packs it into `$OUT/nupkg` and builds `package-addin/` with one PackageReference to it (test `an_addin_built_from_the_nuget_package_packs_itself`). The Windows package's `CreateExcelAddIn`/`ExcelDnaPack` tasks stay Windows-targeted. Not done: publishing the package, a per-RID host for linux-arm64, and the host `.so` built by MSBuild rather than by `build.sh`'s g++ (bead dc-viod1).

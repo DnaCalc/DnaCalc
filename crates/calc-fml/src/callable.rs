@@ -440,6 +440,14 @@ impl CallableTable {
         Ok(())
     }
 
+    /// The refusal [`Self::add_from`] would give for `other`, found without copying anything.
+    pub fn conflicts_with(&self, other: &CallableTable) -> Result<(), String> {
+        match other.entries.keys().find(|key| self.entries.contains_key(*key)) {
+            Some(key) => Err(format!("duplicate or empty user function: {}", other.entries[key].name)),
+            None => Ok(()),
+        }
+    }
+
     /// The runtime tag of a live, classified callable.
     pub fn provider_kind(&self, handle: CallableHandle) -> Option<CallableProvider> {
         self.entries
@@ -859,6 +867,23 @@ mod tests {
             destination.descriptor(Some("Provider.xll"), "Twice"),
             Some(&descriptor)
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn conflict_check_matches_add_from_without_copying() {
+        let mut destination = CallableTable::new();
+        destination.register("Existing", Rc::new(Twice)).unwrap();
+        let mut clash = CallableTable::new();
+        clash.register("EXISTING", Rc::new(Twice)).unwrap();
+        let mut apart = CallableTable::new();
+        apart.register("Other", Rc::new(Twice)).unwrap();
+
+        let mut probe = CallableTable::new();
+        probe.register("Existing", Rc::new(Twice)).unwrap();
+        assert_eq!(destination.conflicts_with(&clash), probe.add_from(&clash));
+        assert!(destination.conflicts_with(&clash).is_err());
+        assert_eq!(destination.conflicts_with(&apart), Ok(()));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

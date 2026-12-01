@@ -1,0 +1,3 @@
+<DnaLibrary Name="Excel-DNA Linux Package" RuntimeVersion="v6.0">
+  <ExternalLibrary Path="PackageAddIn.dll" ComServer="false" Pack="false" />
+</DnaLibrary>

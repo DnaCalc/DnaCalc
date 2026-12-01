@@ -17,7 +17,7 @@ for s in $(ls *.cpp TypeConversion/*.cpp | grep -v 'PyCOM\|PyRibbon\|PyLogWriter
 done | xargs -P${JOBS:-5} -I{} sh -c '{}' ; for e in $PO/*.err; do [ -s $e ] && grep -l "error" $e; done
 # 2. the host layer: Interface.cpp (plugin interface), the trampoline pool, the refusals for the COM object model
 python3 $HERE/python/host/gen_stubs.py > $GEN/linux_dynamic_stubs.inc
-for s in $R/src/xlOil/Interface.cpp $HERE/python/host/linux_dynamic.cpp $HERE/python/host/linux_host_stubs.cpp; do
+for s in $R/src/xlOil/Interface.cpp $HERE/python/host/linux_dynamic.cpp $HERE/python/host/linux_host_stubs.cpp $HERE/python/host/linux_plugins.cpp; do
   o=$HO/$(basename $s .cpp).o
   if [ ! -f $o ] || [ $s -nt $o ] || [ -n "$FORCE" ]; then g++ $COMMON $PYFLAGS -I $GEN -I $HERE/python/host -I $R/src/xlOil-Dynamic/.. -c $s -o $o 2> $o.err || { echo FAIL $s; fail=1; }; fi
 done
@@ -38,3 +38,8 @@ rm -f $OUT/x.so; echo "stubbed symbols: $(wc -l < $GEN/missing.txt)"
 g++ $COMMON $LINKFLAGS -o $OUT/xloil_py_test.xll $HERE/python/driver/xloil_py_test.cpp $OUT/wlibc16.o $OUT/wstring_inst.o \
   -L$OUT -lxloil_host -lxloil_core -Wl,-rpath,$OUT -Wl,--no-undefined 2>&1 | head -20
 cp $HERE/python/driver/xloil_py_test.py $OUT/
+# the plugin xlOil_Python is this library (it carries the host layer too): the plugin loader looks for lib<name>.so
+ln -sf libxloil_host.so $OUT/libxloil_python.so
+# the XLL that loads it from its settings file (dc-vengg)
+g++ $COMMON $LINKFLAGS -o $OUT/xloil_plugin_test.xll $HERE/python/driver/xloil_plugin_test.cpp $OUT/wlibc16.o $OUT/wstring_inst.o \
+  -L$OUT -lxloil_host -lxloil_core -Wl,-rpath,$OUT -Wl,--no-undefined 2>&1 | head -20

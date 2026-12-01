@@ -296,6 +296,19 @@ impl XllHost {
     pub fn functions(&self) -> Result<UserFunctions, String> {
         self.functions_with_early_execution(&[])
     }
+    /// Whether [`Self::functions`] would register a worksheet function under `name`,
+    /// found without building the adapters.
+    pub fn registers_function(&self, name: &str) -> bool {
+        let state = self.state.borrow();
+        let wanted = calc_func::value::fold_workbook_name(name);
+        state.names.iter().any(|(registered, id)| {
+            state
+                .registrations
+                .get(id)
+                .is_some_and(|r| r.uses.get() != 0 && r.info.macro_type != 2)
+                && calc_func::value::fold_workbook_name(registered) == wanted
+        })
+    }
     /// Stored workbook formulas may use Excel's `_xll.` spelling. Both names bind
     /// the same adapter and registration owner; no provider is loaded a second time.
     pub fn functions_for_workbook(&self) -> Result<UserFunctions, String> {
@@ -413,6 +426,25 @@ impl XllHost {
             bound: false,
         }
         .invoke_run(arguments)
+    }
+    /// Run, on this (owning) thread and each in a command frame, the registered macros that add-in
+    /// threads posted through the host doorbell since the last call: what Excel does for Excel-DNA's
+    /// SyncMacro after a `QueueAsMacro`. Returns how many ran, or the first failure (the rest still run).
+    /// A composition calls this between calculations, as Excel runs queued macros when it is idle.
+    pub fn run_queued_macros(&self) -> Result<usize, String> {
+        let names = crate::callbacks::take_macro_posts(|name| {
+            self.state.borrow().names.contains_key(&calc_value::fold_workbook_name(name))
+        });
+        let mut first_error = None;
+        for name in &names {
+            if let Err(why) = self.run(name, &[CalcValue::number(0.0)]) {
+                first_error.get_or_insert(why);
+            }
+        }
+        match first_error {
+            Some(why) => Err(why),
+            None => Ok(names.len()),
+        }
     }
     pub fn registrations(&self) -> Vec<RegistrationInfo> {
         self.state
