@@ -113,6 +113,8 @@ pub struct HostRuntime {
     /// Shared handles to the workbooks' sessions the runtime commands reach (HOST_LAYERS 5.8).
     /// The one registry of open workbooks' sessions: the runtime's linked-calculation domain.
     pub(super) domain: RefCell<crate::CalculationDomain>,
+    /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
+    pub(super) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
     leak_on_drop: bool,
 }
 
@@ -131,6 +133,7 @@ impl HostRuntime {
             app: Default::default(),
             windows: Default::default(),
             domain: Default::default(),
+            leases: Default::default(),
             leak_on_drop,
         }
     }
@@ -178,6 +181,10 @@ impl HostRuntime {
     /// calculation and `Application.Run` see one set. Borrow it for one call, never across a macro.
     pub fn calculation_domain(&self) -> std::cell::RefMut<'_, crate::CalculationDomain> {
         self.domain.borrow_mut()
+    }
+    /// How many tracked `Range` leases the workbooks of this runtime hold, counting each acquisition.
+    pub fn range_lease_count(&self) -> usize {
+        self.leases.borrow().values().map(|lease| lease.count).sum()
     }
     pub(super) fn next_identity(&self) -> u64 {
         let mut books = self.books.borrow_mut();
@@ -570,7 +577,9 @@ impl WorkbookAutomation {
     }
     /// Whether this workbook owns the tracked range `reference`.
     pub(super) fn owns_range(&self, reference: &StoredReference) -> bool {
-        self.ranges.borrow().contains_key(reference)
+        self.lease_owner
+            .get()
+            .is_some_and(|owner| self.runtime().leases.borrow().contains_key(&(owner, reference.clone())))
     }
     /// Route a call to another open workbook `id`.
     fn call_book(
@@ -618,17 +627,17 @@ impl WorkbookAutomation {
     }
     /// The workbook other than this one that holds the tracked range `reference`.
     fn range_holder(&self, reference: &StoredReference, books: &[Listed]) -> Option<u64> {
-        if self.ranges.borrow().contains_key(reference) {
+        if self.owns_range(reference) {
             return None;
         }
+        let runtime = self.runtime();
+        let leases = runtime.leases.borrow();
         let own = self.metadata().ok()?.workbook;
         books
             .iter()
             .filter(|b| b.id != own)
             .find(|b| {
-                b.automation
-                    .as_ref()
-                    .is_some_and(|a| a.ranges.borrow().contains_key(reference))
+                leases.contains_key(&(b.id, reference.clone()))
             })
             .map(|b| b.id)
     }

@@ -7992,7 +7992,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic Alt+Down on an AutoFilter header applies the chosen values in one edit",
+        name: "Classic Alt+Down on an AutoFilter header applies the chosen values in one edit and Ctrl+Alt+L reapplies them",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=A1]", true)),
             Action::Click("[data-cell=A1]"),
@@ -8021,12 +8021,25 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=A2]", "Apple")),
             Action::Wait(Check::Absent("[data-cell=A3]")),
             Action::Wait(Check::Js("applying the filter authors one edit", "__dnaProbe().stamp.model === 5")),
+            // Editing a visible filtered cell leaves the rows as they were; Ctrl+Alt+L reapplies the filter in one edit.
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "Pear"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "Pear")),
+            Action::Wait(Check::Js("the cell edit is one more edit", "__dnaProbe().stamp.model === 6")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e009}\u{e00a}l\u{e000}"),
+            Action::Wait(Check::Absent("[data-cell=A2]")),
+            Action::Wait(Check::Js("reapplying authors one edit", "__dnaProbe().stamp.model === 7")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Text("[data-cell=A2]", "Pear")),
+            Action::KeyChord("\u{e009}", "z"),
             Action::KeyChord("\u{e009}", "z"),
         ],
         checks: &[
             Check::Text("[data-cell=A3]", "Pear"),
             Check::Attr("[data-cell=A1]", "data-filter-header", "true"),
-            Check::Js("Undo restores the row and leaves AutoFilter enabled", "__dnaProbe().stamp.model === 6"),
+            Check::Js("Undo restores the row and leaves AutoFilter enabled", "__dnaProbe().stamp.model === 10"),
         ],
     },
     Case {

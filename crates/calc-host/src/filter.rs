@@ -86,6 +86,27 @@ pub fn prepare_filter_toggle(
     prepare(host, sheet, revision, change)
 }
 
+/// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter.
+pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
+    let sheet = at.sheet();
+    if host.model().sheet_by_id(sheet).is_none() {
+        return Err("The worksheet is unavailable".into());
+    }
+    let definitions = host.model().definitions();
+    let revision = host.revision().get();
+    if let Some(table) = definitions
+        .tables()
+        .iter()
+        .find(|table| table.filter.is_some() && table.area.contains(at))
+    {
+        return prepare_for(host, sheet, revision, Some(&table.part), FilterChange::Reapply);
+    }
+    if definitions.auto_filter(sheet).is_none() {
+        return Err("There is no filter on this worksheet to reapply".into());
+    }
+    prepare(host, sheet, revision, FilterChange::Reapply)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// Change the range, criteria, or visibility of an AutoFilter.
 pub enum FilterChange {
