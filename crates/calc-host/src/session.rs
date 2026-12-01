@@ -495,6 +495,8 @@ pub struct HostSession {
     next_seq: u64,
     active_command: Rc<Cell<Option<u64>>>,
     screen_updating: RefCell<Rc<Cell<bool>>>,
+    /// `Application.DefaultFilePath`: the runtime's cell once an object model adopts it, until then the session's own.
+    default_file_path: RefCell<Rc<RefCell<Option<String>>>>,
 }
 
 struct CommandLoan {
@@ -687,7 +689,7 @@ impl HostSession {
 
     /// Update the session's configured `Application.DefaultFilePath` in Windows persona form.
     pub fn set_default_file_path(&mut self, directory: Option<String>) {
-        self.host.default_file_path = directory;
+        *self.default_file_path.borrow().borrow_mut() = directory;
     }
     /// Returns the supplied native location, or the workbook name when no location was supplied.
     pub fn file_full_name(&self) -> &str {
@@ -719,6 +721,7 @@ impl HostSession {
             next_seq: 1,
             active_command: Rc::new(Cell::new(None)),
             screen_updating: RefCell::new(Rc::new(Cell::new(true))),
+            default_file_path: RefCell::new(Rc::default()),
         }
     }
 
@@ -926,6 +929,17 @@ impl HostSession {
     /// Set the application presentation switch for this session.
     pub fn set_screen_updating(&self, enabled: bool) {
         self.screen_updating.borrow().set(enabled);
+    }
+
+    /// Adopt the runtime's DefaultFilePath cell. A directory the application set before the runtime had one seeds it.
+    pub(crate) fn share_default_file_path(&self, shared: Rc<RefCell<Option<String>>>) {
+        let mut mine = self.default_file_path.borrow_mut();
+        if !Rc::ptr_eq(&mine, &shared) {
+            if shared.borrow().is_none() {
+                *shared.borrow_mut() = mine.borrow().clone();
+            }
+            *mine = shared;
+        }
     }
 
     /// Adopt the runtime's ScreenUpdating cell, so the session and the object model read and write one value.

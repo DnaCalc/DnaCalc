@@ -660,6 +660,7 @@ impl WorkbookAutomation {
         let enabled = session.workbook_events_switch();
         // The session's ScreenUpdating is the runtime's cell: one value, whoever sets it.
         session.share_screen_updating(self.runtime().app.screen_updating.clone());
+        session.share_default_file_path(self.runtime().app.default_file_path.clone());
         let previous = self.snapshot.borrow().clone();
         let same_workbook = matches!(
             previous.as_ref(),

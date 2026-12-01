@@ -553,3 +553,33 @@ fn screen_updating_has_one_owner_the_runtime() {
     model.invoke(&app, &window_call(&app, "ScreenUpdating", InvokeKind::Put, vec![AutoValue::Bool(true)])).unwrap();
     assert!(host.session.borrow().screen_updating(), "an object-model change is what the session reads");
 }
+
+/// `Application.DefaultFilePath` has one owner (dc-tz46c): the runtime's cell. A directory the application
+/// sets on a session, and one a macro assigns, are the value every reader of the runtime sees.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn default_file_path_has_one_owner_the_runtime() {
+    let runtime = HostRuntime::new();
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let host = Rc::new(Host { session: RefCell::new(session) });
+    host.session.borrow_mut().set_default_file_path(Some(r"C:\Seed".into()));
+    let model = Rc::new(WorkbookAutomation::with_runtime(host.clone(), &runtime));
+    model.context_changed(&host.session.borrow());
+    let read = || match get(&model, "DefaultFilePath") {
+        AutoValue::Text(t) => t.to_string_lossy(),
+        other => format!("{other:?}"),
+    };
+    assert_eq!(read(), r"C:\Seed");
+    let app = model.application();
+    model
+        .invoke(&app, &window_call(&app, "DefaultFilePath", InvokeKind::Put, vec![AutoValue::text(r"C:\Macro")]))
+        .unwrap();
+    assert_eq!(read(), r"C:\Macro");
+    host.session.borrow_mut().set_default_file_path(Some(r"C:\Later".into()));
+    assert_eq!(read(), r"C:\Later", "the application's later change is what the object model reads");
+}
