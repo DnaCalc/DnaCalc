@@ -7,21 +7,21 @@ use std::{cell::RefCell, collections::HashMap};
 
 /// `WindowId = (WorkbookId, window number)`, as `Window.WindowNumber` counts per workbook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct WindowId {
+pub(crate) struct WindowId {
     pub workbook: u64,
     pub number: u32,
 }
 
 impl WindowId {
     /// A workbook's first window, the only one there is before `NewWindow`.
-    pub(super) fn first(workbook: u64) -> Self {
+    pub(crate) fn first(workbook: u64) -> Self {
         Self { workbook, number: 1 }
     }
 }
 
 /// One window: what a macro set on it. `None` means the workbook-derived default.
 #[derive(Default, Clone)]
-pub(super) struct WindowRecord {
+pub(crate) struct WindowRecord {
     pub caption: Option<String>,
     /// `XlWindowState`.
     pub state: Option<i32>,
@@ -31,7 +31,7 @@ pub(super) struct WindowRecord {
 }
 
 #[derive(Default)]
-pub(super) struct WindowTable {
+pub(crate) struct WindowTable {
     windows: RefCell<HashMap<WindowId, WindowRecord>>,
     /// The window numbers each workbook has, in opening order; absent means the one window, number 1.
     numbers: RefCell<HashMap<u64, Vec<u32>>>,
@@ -42,24 +42,24 @@ pub(super) struct WindowTable {
 impl WindowTable {
     /// The record of an open window (the default for one nothing was set on); `None` for a window that
     /// is not open, which has no state to answer from.
-    pub(super) fn get(&self, id: WindowId) -> Option<WindowRecord> {
+    pub(crate) fn get(&self, id: WindowId) -> Option<WindowRecord> {
         self.exists(id).then(|| self.windows.borrow().get(&id).cloned().unwrap_or_default())
     }
-    pub(super) fn record_count(&self) -> usize {
+    pub(crate) fn record_count(&self) -> usize {
         self.windows.borrow().len()
     }
-    pub(super) fn update(&self, id: WindowId, change: impl FnOnce(&mut WindowRecord)) {
+    pub(crate) fn update(&self, id: WindowId, change: impl FnOnce(&mut WindowRecord)) {
         if !self.exists(id) {
             return;
         }
         change(self.windows.borrow_mut().entry(id).or_default());
     }
     /// The window numbers workbook `workbook` has, in opening order.
-    pub(super) fn numbers(&self, workbook: u64) -> Vec<u32> {
+    pub(crate) fn numbers(&self, workbook: u64) -> Vec<u32> {
         self.numbers.borrow().get(&workbook).cloned().unwrap_or_else(|| vec![1])
     }
     /// `NewWindow`: a new window of `workbook`, which becomes its active one. Returns its number.
-    pub(super) fn open(&self, workbook: u64) -> u32 {
+    pub(crate) fn open(&self, workbook: u64) -> u32 {
         let mut numbers = self.numbers.borrow_mut();
         let held = numbers.entry(workbook).or_insert_with(|| vec![1]);
         let number = held.iter().copied().max().unwrap_or(0) + 1;
@@ -68,7 +68,7 @@ impl WindowTable {
         number
     }
     /// `Window.Close`: drop the window and its record. The workbook's last window is not closed here.
-    pub(super) fn close(&self, id: WindowId) -> bool {
+    pub(crate) fn close(&self, id: WindowId) -> bool {
         let mut numbers = self.numbers.borrow_mut();
         let held = numbers.entry(id.workbook).or_insert_with(|| vec![1]);
         if held.len() < 2 || !held.contains(&id.number) {
@@ -83,18 +83,18 @@ impl WindowTable {
         true
     }
     /// The number of the window of `workbook` that `ActiveWindow` answers.
-    pub(super) fn active(&self, workbook: u64) -> u32 {
+    pub(crate) fn active(&self, workbook: u64) -> u32 {
         self.active.borrow().get(&workbook).copied().unwrap_or_else(|| self.numbers(workbook)[0])
     }
-    pub(super) fn set_active(&self, id: WindowId) {
+    pub(crate) fn set_active(&self, id: WindowId) {
         self.active.borrow_mut().insert(id.workbook, id.number);
     }
     /// Whether `id` names a window that is open.
-    pub(super) fn exists(&self, id: WindowId) -> bool {
+    pub(crate) fn exists(&self, id: WindowId) -> bool {
         self.numbers(id.workbook).contains(&id.number)
     }
     /// A workbook closed: its windows and their records go with it.
-    pub(super) fn forget(&self, workbook: u64) {
+    pub(crate) fn forget(&self, workbook: u64) {
         self.numbers.borrow_mut().remove(&workbook);
         self.active.borrow_mut().remove(&workbook);
         self.windows.borrow_mut().retain(|id, _| id.workbook != workbook);

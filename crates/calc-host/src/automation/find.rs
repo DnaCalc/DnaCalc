@@ -18,7 +18,7 @@ const FIND_CELLS: u64 = 1_048_576;
 
 /// What a Find call leaves for the next one.
 #[derive(Clone, Debug)]
-pub(super) struct FindState {
+pub(crate) struct FindState {
     look_in: i64,
     look_at: i64,
     order: i64,

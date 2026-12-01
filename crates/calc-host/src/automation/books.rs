@@ -110,21 +110,21 @@ struct Books {
 pub struct HostRuntime {
     books: RefCell<Books>,
     /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
-    pub(super) app: super::app_state::AppState,
+    pub(crate) app: crate::runtime::app_state::AppState,
     /// The window table (HOST_LAYERS 5.3).
-    pub(super) windows: super::window_table::WindowTable,
+    pub(crate) windows: crate::runtime::window_table::WindowTable,
     /// Shared handles to the workbooks' sessions the runtime commands reach (HOST_LAYERS 5.8).
     /// The one registry of open workbooks' sessions: the runtime's linked-calculation domain.
-    pub(super) domain: RefCell<crate::CalculationDomain>,
+    pub(crate) domain: RefCell<crate::CalculationDomain>,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
-    pub(super) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
+    pub(crate) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
     /// What each open workbook keeps for the callers of it (HOST_LAYERS 5.4): one record per workbook, however many
     /// object-model scopes (COM client, VBA project) hold it.
-    pub(super) book_state: RefCell<std::collections::HashMap<u64, super::BookState>>,
+    pub(crate) book_state: RefCell<std::collections::HashMap<u64, super::BookState>>,
     /// Which workbook identity each session's scopes share, and how many scopes hold it.
     scopes: RefCell<Vec<ScopeSet>>,
     /// The change feed's subscribers (HOST_LAYERS 5.6).
-    pub(super) feed: RefCell<Vec<std::rc::Weak<super::feed::Subscription>>>,
+    pub(crate) feed: RefCell<Vec<std::rc::Weak<crate::runtime::feed::Subscription>>>,
     leak_on_drop: bool,
 }
 
@@ -183,10 +183,10 @@ impl HostRuntime {
             .count()
     }
     /// The object models of the workbooks still alive in this runtime.
-    pub(super) fn live_automations(&self) -> Vec<Rc<WorkbookAutomation>> {
+    pub(crate) fn live_automations(&self) -> Vec<Rc<WorkbookAutomation>> {
         self.books.borrow().entries.iter().filter_map(|e| e.automation.upgrade()).collect()
     }
-    fn with_books<T>(&self, f: impl FnOnce(&RefCell<Books>) -> T) -> T {
+    pub(crate) fn with_books<T>(&self, f: impl FnOnce(&RefCell<Books>) -> T) -> T {
         f(&self.books)
     }
     /// The calculation domain of this runtime: the same sessions `Workbooks` lists, so linked

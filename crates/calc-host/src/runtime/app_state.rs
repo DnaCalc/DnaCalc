@@ -3,11 +3,11 @@
 //! so a macro's `Application.StatusBar` is the value a COM client reads, and two runtimes never
 //! share it.
 //!
-//! [`HostRuntime`]: super::books::HostRuntime
-use super::{clipboard, find};
+//! [`HostRuntime`]: crate::automation::HostRuntime
+use crate::automation::{clipboard, find};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
-pub(super) struct AppState {
+pub(crate) struct AppState {
     /// `Application.ScreenUpdating`: a flag the application holds; no renderer is attached here.
     pub screen_updating: Rc<Cell<bool>>,
     /// `Application.MultiThreadedCalculation`: Enabled, ThreadMode (XlThreadMode) and the manual ThreadCount.

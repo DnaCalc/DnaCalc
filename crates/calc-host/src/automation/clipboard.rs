@@ -46,13 +46,13 @@ struct Combine {
 }
 
 /// What the last Copy or Cut left.
-pub(super) struct Clip {
+pub(crate) struct Clip {
     snapshot: CopySnapshot,
     cut: bool,
 }
 
 impl Clip {
-    pub(super) fn is_cut(&self) -> bool {
+    pub(crate) fn is_cut(&self) -> bool {
         self.cut
     }
 }

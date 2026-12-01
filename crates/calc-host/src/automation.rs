@@ -30,7 +30,6 @@ use std::{
 
 const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
-mod app_state;
 mod application;
 mod books;
 pub use books::{
@@ -39,15 +38,12 @@ pub use books::{
 };
 
 mod cells;
-mod clipboard;
-mod feed;
-pub use feed::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, RuntimeEvent, Subscription};
+pub(crate) mod clipboard;
+pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, RuntimeEvent, Subscription};
 mod formatting;
 mod protection;
-mod runtime_exec;
-pub use runtime_exec::{Actor, ViewCommand};
+pub use crate::runtime::{Actor, ViewCommand};
 mod window;
-mod window_table;
 pub(crate) use protection::ProtectionSave;
 pub(crate) use protection::{style_formula_hidden, style_locked};
 mod advanced_filter;
@@ -57,7 +53,7 @@ mod chart_export;
 mod chart_format;
 mod chart_labels;
 mod chart_sheets;
-mod find;
+pub(crate) mod find;
 mod formula;
 mod mutation;
 mod navigation;

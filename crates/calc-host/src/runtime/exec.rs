@@ -5,7 +5,9 @@
 //!
 //! The runtime holds a shared handle to each workbook's session ([`HostRuntime::adopt_session`]);
 //! the runtime's registry is the calculation domain: one set of sessions (dc-9cbv9).
-use super::*;
+use crate::automation::{HostRuntime, busy};
+use calc_object_model::AutoError;
+use std::{cell::RefCell, rc::Rc};
 use crate::{CommandIngress, IntentError, Selection, SkinIntent};
 
 /// Who issues a command. The origin decides the ingress and, later, the audit entry and the window.
@@ -79,7 +81,7 @@ impl HostRuntime {
 
     /// A face's `Select` on the session it holds (the same command as [`ViewCommand::Select`]), returning
     /// the receipt for callers that read its error.
-    pub(super) fn select_on(session: &mut crate::HostSession, selection: Selection) -> crate::IntentReceipt {
+    pub(crate) fn select_on(session: &mut crate::HostSession, selection: Selection) -> crate::IntentReceipt {
         session.dispatch_from(Actor::Face.ingress(), SkinIntent::Select(selection))
     }
     /// Apply a view command to a session the caller already holds: the one place a view command takes

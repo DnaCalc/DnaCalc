@@ -4,7 +4,11 @@
 //! or marked-copy change takes effect, whoever asks (a macro, a COM client, an XLL, a person). Each change is
 //! published on the runtime's feed to every subscriber; a page connection, the COM face and an embedder are
 //! subscribers of the same feed and none keeps a copy of the state. Names are provisional.
-use super::*;
+use super::exec::Actor;
+use calc_object_model::AutoError;
+use crate::automation::{HostRuntime, clipboard};
+use calc_value::{GridArea, SheetId};
+use std::{cell::Cell, cell::RefCell, rc::Rc};
 use std::collections::VecDeque;
 
 /// A command on application state (HOST_LAYERS 5.5).
@@ -35,7 +39,7 @@ impl std::fmt::Debug for MarkedCopy {
 }
 
 impl MarkedCopy {
-    pub(super) fn new(area: GridArea, clip: clipboard::Clip) -> Self {
+    pub(crate) fn new(area: GridArea, clip: clipboard::Clip) -> Self {
         let area = MarkedArea {
             sheet: area.sheet(),
             top: area.first().row(),
@@ -133,7 +137,7 @@ impl HostRuntime {
         subscription
     }
 
-    pub(super) fn publish(&self, actor: Actor, event: RuntimeEvent) {
+    pub(crate) fn publish(&self, actor: Actor, event: RuntimeEvent) {
         for subscription in self.feed.borrow().iter().filter_map(std::rc::Weak::upgrade) {
             subscription.queue.borrow_mut().push_back(FeedEvent { actor, event: event.clone() });
         }

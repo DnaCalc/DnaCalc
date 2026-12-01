@@ -7,8 +7,8 @@
 //! (`DisplayHorizontalScrollBar`, `DisplayVerticalScrollBar`, `DisplayWorkbookTabs`), `Caption` and `WindowState`
 //! are held in the runtime's window table (window_table.rs, one record per window; remainder: dc-p3rg9). Errors: out-of-range Zoom (10 to 400),
 //! scroll positions, invalid WindowState and non-numeric values are 1004; a wrong type is a type mismatch.
-use super::window_table::WindowId;
-use super::{Actor, ViewCommand};
+use crate::runtime::window_table::WindowId;
+use super::ViewCommand;
 use super::*;
 use crate::{SessionCommand, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler};
