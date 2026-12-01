@@ -243,3 +243,6 @@ inline int _scwprintf(const wchar_t* f, ...) { va_list a; va_start(a, f); int r 
 inline int wcscpy_s(wchar_t* d, size_t n, const wchar_t* s) { size_t l = xl_wlen(s); if (l + 1 > n) return 34; memcpy(d, s, (l + 1) * sizeof(wchar_t)); return 0; }
 template<size_t N> inline int wcscpy_s(wchar_t (&d)[N], const wchar_t* s) { return wcscpy_s(d, N, s); }
 }
+#include <thread>
+#include <chrono>
+inline void Sleep(unsigned long ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }

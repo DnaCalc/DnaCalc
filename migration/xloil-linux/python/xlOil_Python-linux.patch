@@ -1,0 +1,460 @@
+diff -ruN a/CPython.h b/CPython.h
+--- a/CPython.h	2026-12-01 18:03:13.362067596 +0200
++++ b/CPython.h	2026-12-01 17:53:15.691015372 +0200
+@@ -14,6 +14,7 @@
+ #endif
+ #undef _DEBUG
+ #include <Python.h>
++#include "PyWide.h"
+ #ifdef XLO_PY_HACK
+ #  define _DEBUG
+ #endif
+\ No newline at end of file
+diff -ruN a/Main.cpp b/Main.cpp
+--- a/Main.cpp	2026-12-01 18:03:13.392049919 +0200
++++ b/Main.cpp	2026-12-01 17:54:26.232834166 +0200
+@@ -186,7 +186,7 @@
+ 
+           // Set `sys.executable` - see comment above
+           checkReturnStatus(
+-            PyConfig_SetString(&config, &config.program_name, executablePath.c_str()));
++            PyConfig_SetBytesString(&config, &config.program_name, executablePath.string().c_str()));
+           
+           // Despite setting PYTHONPATH before the python DLL is loaded, somehow it 
+           // sometimes fails to find the value we set; so we explicitly pull it from
+@@ -194,7 +194,7 @@
+           // different env tables in different versions of the CRT but I have no idea
+           // how to fix this any other way.
+           checkReturnStatus(
+-            PyConfig_SetString(&config, &config.pythonpath_env, pythonPath.c_str()));
++            PyConfig_SetBytesString(&config, &config.pythonpath_env, utf16ToUtf8(pythonPath).c_str()));
+ 
+           config.use_environment = 1;
+           config.parse_argv = 0;        // No point parsing cmd line args
+@@ -202,7 +202,7 @@
+           checkReturnStatus(PyConfig_Read(&config));
+ 
+           checkReturnStatus(
+-            PyConfig_SetString(&config, &config.executable, executablePath.c_str()));
++            PyConfig_SetBytesString(&config, &config.executable, executablePath.string().c_str()));
+ 
+           checkReturnStatus(Py_InitializeFromConfig(&config));
+         }
+@@ -280,8 +280,7 @@
+           // https://bugs.python.org/issue37416
+           py::module::import("threading");
+ 
+-          if (spdlog::default_logger()->level() <= spdlog::level::info)
+-            XLO_INFO("Python started with environment: {}", getPythonEnvDetails());
++          XLO_INFO("Python started with environment: {}", getPythonEnvDetails());
+ 
+           XLO_DEBUG("Python importing xloil_core");
+           py::module::import(theInjectedModuleName);
+@@ -351,7 +350,7 @@
+             auto filename = utf8ToUtf16(addinModule);
+             // Replace the star with our addin name (minus the extension)
+             auto xllPath = fs::path(context->pathName()).replace_extension("");
+-            filename.replace(filename.find(L'*'), 1u, xllPath);
++            filename.replace(filename.find(L'*'), 1u, xllPath.wstring());
+ 
+             std::error_code err;
+             if (fs::exists(filename, err))
+diff -ruN a/PyCache.cpp b/PyCache.cpp
+--- a/PyCache.cpp	2026-12-01 18:03:13.157296343 +0200
++++ b/PyCache.cpp	2026-12-01 17:50:47.983410878 +0200
+@@ -81,14 +81,14 @@
+             throw pybind11::key_error(utf16ToUtf8(str));
+           return result;
+         }
+-        py::object get(const std::wstring_view& str, const py::object& default = py::none())
++        py::object get(const std::wstring_view& str, const py::object& default_ = py::none())
+         {
+           const ExcelObj* xlObj = getCached<ExcelObj>(str);
+           if (xlObj)
+             return PySteal(PyFromAny()(*xlObj));
+ 
+           auto* obj = _cache->fetch(str);
+-          return obj ? *obj : default;
++          return obj ? *obj : default_;
+         }
+         bool remove(const std::wstring& cacheRef)
+         {
+diff -ruN a/PyEvents.cpp b/PyEvents.cpp
+--- a/PyEvents.cpp	2026-12-01 18:03:13.508794258 +0200
++++ b/PyEvents.cpp	2026-12-01 17:53:15.692354417 +0200
+@@ -234,11 +234,11 @@
+         }
+         else
+         {
+-          _filename = path.filename();
+-          _directory = path.remove_filename();
++          _filename = path.filename().wstring();
++          _directory = path.remove_filename().wstring();
+           _watchSubDirs = false;
+         }
+-        _name = _directory / _filename;
++        _name = (_directory / _filename).wstring();
+         _action = action;
+       }
+ 
+@@ -254,7 +254,7 @@
+ 
+       void bind() override
+       {
+-        _coreEventHandler = Event::DirectoryChange(_directory, _watchSubDirs)->bind(
++        _coreEventHandler = Event::DirectoryChange(_directory.wstring(), _watchSubDirs)->bind(
+           [this](const wchar_t* directory, const wchar_t* filename, Event::FileAction action) 
+           { 
+             this->fire(directory, filename, action);
+diff -ruN a/PyFunctionRegister.cpp b/PyFunctionRegister.cpp
+--- a/PyFunctionRegister.cpp	2026-12-01 18:03:13.296603702 +0200
++++ b/PyFunctionRegister.cpp	2026-12-01 17:50:47.983241794 +0200
+@@ -345,7 +345,7 @@
+         else if (arg.flags.find("range") != string::npos)
+           flags |= FuncArg::Range;
+ 
+-        if (arg.default)
++        if (arg.default_)
+           flags |= FuncArg::Optional;
+ 
+         auto help = arg.help;
+@@ -354,11 +354,11 @@
+         if (help.empty() && arg.converter)
+         {
+           wstring argType = utf8ToUtf16(arg.converter->name());
+-          if (arg.default)
++          if (arg.default_)
+           {
+             arg.help = formatStr(L"[%s]", argType.c_str());
+             // Could do this but we'd need to reacquire the GIL
+-            //arg.help = formatStr(L"[%s]='%s'", argType.c_str(), pyToWStr(arg.default).c_str());
++            //arg.help = formatStr(L"[%s]='%s'", argType.c_str(), pyToWStr(arg.default_).c_str());
+           }
+           else
+             arg.help = formatStr(L"<%s>", argType.c_str());
+@@ -669,7 +669,7 @@
+             .def_readonly("name", &PyFuncArg::name)
+             .def_readonly("help", &PyFuncArg::help)
+             .def_readwrite("converter", &PyFuncArg::converter)
+-            .def_readwrite("default", &PyFuncArg::default)
++            .def_readwrite("default", &PyFuncArg::default_)
+             .def_readonly("flags", &PyFuncArg::flags)
+             .def("__str__", &PyFuncArg::str);
+ 
+diff -ruN a/PyFunctionRegister.h b/PyFunctionRegister.h
+--- a/PyFunctionRegister.h	2026-12-01 18:03:12.970705136 +0200
++++ b/PyFunctionRegister.h	2026-12-01 17:52:04.441654289 +0200
+@@ -8,6 +8,7 @@
+ #include <string>
+ #include <pybind11/pybind11.h>
+ 
++#include "PyHelpers.h"
+ namespace xloil {
+   class AddinContext;
+   struct FuncInfo;
+@@ -49,7 +50,7 @@
+       std::shared_ptr<IPyFromExcel> converter;
+       std::wstring name;
+       std::wstring help;
+-      pybind11::object default;
++      pybind11::object default_;
+       std::string flags;
+ 
+       bool isKeywords() const {
+@@ -134,7 +135,7 @@
+         {
+           for (; i < _numPositionalArgs; ++i)
+           {
+-            auto* defaultValue = _args[i].default.ptr();
++            auto* defaultValue = _args[i].default_.ptr();
+             pyArgs.push_back((*_args[i].converter)(xlArgs(i), defaultValue));
+           }
+ 
+@@ -148,7 +149,7 @@
+           if (_hasVariableArgs)
+           {
+             auto& converter = *_args[i].converter;
+-            const auto* defaultValue = _args[i].default.ptr();
++            const auto* defaultValue = _args[i].default_.ptr();
+ #ifdef _WIN64
+             const auto maxArgs = XL_MAX_VBA_FUNCTION_ARGS - _args.size();
+ #else
+diff -ruN a/PyFuture.h b/PyFuture.h
+--- a/PyFuture.h	2026-12-01 18:03:12.776815945 +0200
++++ b/PyFuture.h	2026-12-01 17:50:47.982856766 +0200
+@@ -22,7 +22,7 @@
+       struct CastFutureConverter
+       {
+         template<class T> auto operator()(T x) { return py::cast(x).release().ptr(); }
+-        template<>        auto operator()(PyObject* x) { return x; }
++        auto operator()(PyObject* x) { return x; }
+       };
+     }
+     /// <summary>
+@@ -63,7 +63,7 @@
+             if (!_future.valid())
+               throw pybind11::value_error();
+ 
+-            if (!_future._Is_ready())
++            if (!(_future.wait_for(std::chrono::seconds(0)) == std::future_status::ready))
+               return;
+ 
+             value = _future.get();
+@@ -101,7 +101,7 @@
+ 
+       bool done()
+       {
+-        return !_iter._future.valid() || _iter._future._Is_ready();
++        return !_iter._future.valid() || (_iter._future.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
+       }
+ 
+       Iter& await() { return _iter; }
+@@ -160,7 +160,7 @@
+             if (!_future.valid())
+               throw pybind11::value_error();
+ 
+-            if (!_future._Is_ready())
++            if (!(_future.wait_for(std::chrono::seconds(0)) == std::future_status::ready))
+               return;
+ 
+             _future.get(); // Ensure shared state is free'd
+@@ -198,7 +198,7 @@
+ 
+       bool done()
+       {
+-        return !_iter._future.valid() || _iter._future._Is_ready();
++        return !_iter._future.valid() || (_iter._future.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
+       }
+ 
+       Iter& await() { return _iter; }
+diff -ruN a/PyHelpers.cpp b/PyHelpers.cpp
+--- a/PyHelpers.cpp	2026-12-01 18:03:13.331621718 +0200
++++ b/PyHelpers.cpp	2026-12-01 17:53:15.691499736 +0200
+@@ -11,13 +11,13 @@
+   if (!p)
+     return wstring();
+   else if (PyUnicode_Check(p))
+-    wstr = PyUnicode_AsWideCharString((PyObject*)p, &len);
++    wstr = xloil::Python::xlPyAsWideString((PyObject*)p, &len);
+   else
+   {
+     auto str = PyObject_Str((PyObject*)p);
+     if (!str)
+       throw py::error_already_set();
+-    wstr = PyUnicode_AsWideCharString(str, &len);
++    wstr = xloil::Python::xlPyAsWideString(str, &len);
+     Py_XDECREF(str);
+   }
+ 
+diff -ruN a/PyHelpers.h b/PyHelpers.h
+--- a/PyHelpers.h	2026-12-01 18:03:11.952910357 +0200
++++ b/PyHelpers.h	2026-12-01 17:58:51.342305423 +0200
+@@ -8,6 +8,7 @@
+ #include <xloil/Throw.h>
+ #include <pybind11/pybind11.h>
+ #include <pybind11/stl.h>
++namespace py = pybind11;
+ #include <string>
+ 
+ /// Returns true if the object implements __iter__, compare with PyIter_Check which
+@@ -59,13 +60,13 @@
+   /// If you're absolutely sure the the given PyObject is a pybind wrapper 
+   /// for a <typeparam ref ="T"/> (for example because you checked p->ob_type)
+   /// then you can call this to safe a lot of messing around and a copy in
+-  /// `py::cast`.  The type *T* must be move-constructible.
++  /// `pybind11::cast`.  The type *T* must be move-constructible.
+   /// </summary>
+   /// <returns></returns>
+   template<class T>
+   inline auto unsafe_move(const PyObject* p)
+   {
+-    auto v_h = ((py::detail::instance*)p)->get_value_and_holder();
++    auto v_h = ((pybind11::detail::instance*)p)->get_value_and_holder();
+     return T(std::move(*v_h.value_ptr<T>()));
+   }
+ 
+@@ -99,10 +100,10 @@
+       constexpr bool is_convertible = false;
+       m_base.init(is_arithmetic, is_convertible);
+ 
+-      def(py::init([](Scalar i) {
++      def(pybind11::init([](Scalar i) {
+         return static_cast<TEnum>(i);
+         }),
+-        py::arg("value"));
++        pybind11::arg("value"));
+ 
+       auto valuePatcher = [patchValue](TEnum value) {
+         return (int)(patchValue + (unsigned)value);
+@@ -116,7 +117,7 @@
+     /// Add an enumeration entry
+     auto value(char const* name, TEnum value, const char* doc = nullptr)
+     {
+-      m_base.value(name, py::cast(value, py::return_value_policy::copy), doc);
++      m_base.value(name, pybind11::cast(value, pybind11::return_value_policy::copy), doc);
+       entries[name] = value;
+       return *this;
+     }
+diff -ruN a/PyObjectGC.cpp b/PyObjectGC.cpp
+--- a/PyObjectGC.cpp	2026-12-01 18:03:13.104767495 +0200
++++ b/PyObjectGC.cpp	2026-12-01 17:50:47.983468735 +0200
+@@ -1,7 +1,11 @@
+ 
++#include <condition_variable>
+ #include <pybind11/pybind11.h>
++#include <condition_variable>
+ #include <list>
++#include <condition_variable>
+ #include <mutex>
++#include <condition_variable>
+ #include <thread>
+ 
+ namespace py = pybind11;
+diff -ruN a/PyWide.h b/PyWide.h
+--- a/PyWide.h	1970-01-01 02:00:00.000000000 +0200
++++ b/PyWide.h	2026-12-01 17:53:15.662015790 +0200
+@@ -0,0 +1,36 @@
++#pragma once
++// dc-vengg Linux port: xlOil builds with -fshort-wchar (wchar_t = 16 bits = XCHAR) but libpython's
++// wchar_t APIs use the platform's 32-bit wchar_t, so every use goes through UTF-16 codecs instead.
++#include <Python.h>
++#include <string>
++#include <cstring>
++namespace xloil { namespace Python {
++  /// New reference to a str built from n UTF-16 code units.
++  inline PyObject* xlPyFromWide(const wchar_t* s, Py_ssize_t n)
++  {
++    int byteorder = -1;
++    return PyUnicode_DecodeUTF16((const char*)s, n * 2, nullptr, &byteorder);
++  }
++  /// Writes up to n UTF-16 units of str; returns the number written or -1 with a Python error set.
++  inline Py_ssize_t xlPyAsWide(PyObject* o, wchar_t* buf, Py_ssize_t n)
++  {
++    PyObject* b = PyUnicode_AsEncodedString(o, "utf-16-le", "surrogatepass");
++    if (!b) return -1;
++    Py_ssize_t units = PyBytes_GET_SIZE(b) / 2;
++    Py_ssize_t m = units < n ? units : n;
++    std::memcpy(buf, PyBytes_AS_STRING(b), m * 2);
++    Py_DECREF(b);
++    return m;
++  }
++  /// Like PyUnicode_AsWideCharString: a PyMem_Malloc'd, NUL-terminated buffer.
++  inline wchar_t* xlPyAsWideString(PyObject* o, Py_ssize_t* len)
++  {
++    PyObject* b = PyUnicode_AsEncodedString(o, "utf-16-le", "surrogatepass");
++    if (!b) return nullptr;
++    Py_ssize_t units = PyBytes_GET_SIZE(b) / 2;
++    auto* out = (wchar_t*)PyMem_Malloc((units + 1) * 2);
++    if (out) { std::memcpy(out, PyBytes_AS_STRING(b), units * 2); out[units] = 0; if (len) *len = units; }
++    Py_DECREF(b);
++    return out;
++  }
++}}
+diff -ruN a/TypeConversion/BasicTypes.cpp b/TypeConversion/BasicTypes.cpp
+--- a/TypeConversion/BasicTypes.cpp	2026-12-01 18:03:12.037479694 +0200
++++ b/TypeConversion/BasicTypes.cpp	2026-12-01 17:52:04.441531751 +0200
+@@ -108,7 +108,7 @@
+       {
+         auto operator()(const PyObject* obj) const
+         {
+-          ExcelObj excelObj(FromPyObj()(obj));
++          ExcelObj excelObj(FromPyObj<>()(obj));
+           if (excelObj.isType(ExcelType::ArrayValue))
+             return std::move(excelObj);
+           return makeCached<ExcelObj>(std::move(excelObj));
+diff -ruN a/TypeConversion/BasicTypes.h b/TypeConversion/BasicTypes.h
+--- a/TypeConversion/BasicTypes.h	2026-12-01 18:03:12.591460671 +0200
++++ b/TypeConversion/BasicTypes.h	2026-12-01 17:57:02.815742181 +0200
+@@ -108,7 +108,7 @@
+ 
+         PyObject* operator()(const PStringRef& pstr) const
+         {
+-          return PyUnicode_FromWideChar(const_cast<wchar_t*>(pstr.pstr()), pstr.length());
++          return xlPyFromWide(pstr.pstr(), pstr.length());
+         }
+         // Return empty string for Excel Nil value
+         PyObject* operator()(nullptr_t) const { return PyUnicode_New(0, 127); }
+@@ -319,7 +319,7 @@
+         const auto len = (char16_t)std::min<size_t>(
+           USHRT_MAX, PyUnicode_GET_LENGTH((PyObject*)obj));
+         BasicPString<wchar_t, TAlloc> pstr(len, allocator);
+-        PyUnicode_AsWideChar((PyObject*)obj, pstr.pstr(), pstr.length());
++        xlPyAsWide((PyObject*)obj, pstr.pstr(), pstr.length());
+         return ExcelObj(std::move(pstr));
+       }
+       static constexpr char* ourName = "str";
+@@ -385,7 +385,7 @@
+       template <class TAlloc = PStringAllocator<wchar_t>>
+       auto operator()(
+         const PyObject* obj, 
+-        const TAlloc& stringAllocator = PStringAllocator<wchar_t>())
++        const TAlloc& stringAllocator = PStringAllocator<wchar_t>()) -> ExcelObj
+       {
+         auto p = (PyObject*)obj; // Python API isn't const-aware
+         if (p == Py_None)
+@@ -395,7 +395,7 @@
+         }
+         else if (isExcelObjType(p))
+         {
+-          return py::unsafe_move<ExcelObj>(p);
++          return pybind11::unsafe_move<ExcelObj>(p);
+         }
+         else if (PyBool_Check(p)) // Must check this before `long`
+         {
+diff -ruN a/TypeConversion/NumpyFromExcel.cpp b/TypeConversion/NumpyFromExcel.cpp
+--- a/TypeConversion/NumpyFromExcel.cpp	2026-12-01 18:03:12.395894154 +0200
++++ b/TypeConversion/NumpyFromExcel.cpp	2026-12-01 17:52:04.441772809 +0200
+@@ -195,7 +195,7 @@
+     template<int TNpType>
+     size_t getItemSize(const ExcelArray&)
+     {
+-      return sizeof(TypeTraits<TNpType>::storage);
++      return sizeof(typename TypeTraits<TNpType>::storage);
+     }
+ 
+     template<>
+diff -ruN a/TypeConversion/NumpyHelpers.h b/TypeConversion/NumpyHelpers.h
+--- a/TypeConversion/NumpyHelpers.h	2026-12-01 18:03:12.174933670 +0200
++++ b/TypeConversion/NumpyHelpers.h	2026-12-01 17:55:59.769205735 +0200
+@@ -23,6 +23,8 @@
+ {
+   namespace Python
+   {
++    constexpr const char* dimsToStr(int n);
++
+     template <int> struct TypeTraits {};
+     template<> struct TypeTraits<NPY_BOOL> { using storage = bool; };
+     template<> struct TypeTraits<NPY_SHORT> { using storage = short; };
+@@ -117,7 +119,7 @@
+       // Alias so that either date or datetime arrays can be requested.
+       // TODO: strictly should drop time information if it exists
+       mod.add_object(
+-        (Declarer<Converter, 1, 1>::prefix + string("Array_date_") + dimsToStr(TNDims)).c_str(),
++        (Declarer<Converter, 1, 1>::prefix + std::string("Array_date_") + dimsToStr(TNDims)).c_str(),
+         datetime);
+     }
+ 
+diff -ruN a/TypeConversion/PyCustomType.cpp b/TypeConversion/PyCustomType.cpp
+--- a/TypeConversion/PyCustomType.cpp	2026-12-01 18:03:12.275015015 +0200
++++ b/TypeConversion/PyCustomType.cpp	2026-12-01 17:54:26.232923032 +0200
+@@ -106,7 +106,7 @@
+       }
+ 
+       template<bool TUseCache>
+-      auto callConverter(const ExcelObj& xl, const_result_ptr defaultVal)
++      PyObject* callConverter(const ExcelObj& xl, const_result_ptr defaultVal)
+       {
+         PyFromExcel<CustomConverterArrayHandler, TUseCache> typeConverter;
+         auto arg = PySteal(typeConverter(xl, defaultVal));
+diff -ruN a/TypeConversion/PyDictType.cpp b/TypeConversion/PyDictType.cpp
+--- a/TypeConversion/PyDictType.cpp	2026-12-01 18:03:12.205610320 +0200
++++ b/TypeConversion/PyDictType.cpp	2026-12-01 17:54:26.232644523 +0200
+@@ -19,7 +19,7 @@
+         TKeyConv _keyConv;
+         TValConv _valConv;
+       public:
+-        using PyFromExcelImpl::operator();
++        using PyFromExcelImpl<PyDictFromArray<TKeyConv, TValConv>>::operator();
+         static constexpr char* const ourName = "dict";
+ 
+         // Return empty dictionary for missing value

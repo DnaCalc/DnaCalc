@@ -760,6 +760,10 @@ pub enum ModelChange {
         /// "My table has headers": unticked, Excel inserts a header row (Column1, Column2, ...) above the range.
         headers: bool,
     },
+    /// Ctrl+Alt+L: apply the filter of the table at `at`, or of its worksheet, to the current values again.
+    ReapplyFilter {
+        at: Key,
+    },
     /// Apply value choices to the filter at an exact worksheet or table header.
     SetColumnFilter {
         at: Key,
