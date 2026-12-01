@@ -120,6 +120,7 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     command("H F I S", "Series", dna_kit::dialogs::fill_series::OPEN),
     pending("H F I J", "Justify"),
     command("H F I F", "Flash Fill", "grid.flash-fill"),
+    command("N T", "Table", dna_kit::dialogs::create_table::OPEN),
     group("A V", "Data Tools"),
     command("A V V", "Data Validation", dna_kit::dialogs::data_validation::OPEN),
     group("A G", "Group"),

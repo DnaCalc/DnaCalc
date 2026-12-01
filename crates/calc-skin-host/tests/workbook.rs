@@ -4134,6 +4134,37 @@ fn hide_and_show_detail_collapse_and_expand_an_outline_group_in_one_edit() {
     assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
 }
 
+/// A-070: Ctrl+T turns the selected range, or the current region of one cell, into a table with the next free
+/// name, and one Undo removes it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn create_table_names_the_next_free_table_and_one_undo_removes_it() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, vec![
+        enter(at(1, 1), "Item"), enter(at(1, 2), "Cost"),
+        enter(at(2, 1), "a"), enter(at(2, 2), "1"),
+        enter(at(3, 1), "b"), enter(at(3, 2), "2"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    // One cell stands for its current region.
+    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(2, 1)) };
+    operator.commit(revised(2, stamp(), created)).unwrap();
+    let bounds = geometry().table_bounds;
+    assert_eq!(bounds.len(), 1, "{bounds:?}");
+    assert_eq!(bounds[0].0, Area(at(1, 1), at(3, 2)));
+    // A range that overlaps the table is Excel's refusal.
+    let again = operator.commit(revised(3, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)) }));
+    assert!(matches!(again, Err(Refusal::Excel { .. })), "{again:?}");
+    operator.run(Operation::Undo).unwrap();
+    assert!(geometry().table_bounds.is_empty());
+}
+
 /// A-068: Ctrl+8 hides and shows the outline symbols of one worksheet view; the grouping itself is untouched.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -754,6 +754,10 @@ pub enum ModelChange {
     ToggleAutoFilter {
         selected: Area,
     },
+    /// Ctrl+T: makes a table over the range (the current region of a single cell) named with the next free "TableN".
+    CreateTable {
+        selected: Area,
+    },
     /// Apply value choices to the filter at an exact worksheet or table header.
     SetColumnFilter {
         at: Key,
