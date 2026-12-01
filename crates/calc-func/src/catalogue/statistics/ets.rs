@@ -1772,15 +1772,15 @@ pub(super) fn evaluate(
         return finite(site, first + (second - first) * along);
     }
     if output == Output::Confidence && target <= series.last {
-        // On directly observed, ascending timelines Excel returns zero inside
-        // the last historical interval. Points near either endpoint snap to
-        // the endpoint and return NUM, so keep to the independently measured
-        // interior until the exact snapping boundary is identified. Two to twenty observations
-        // (Excel 16.0.20625, fc6, dc-j9k.684: 2- and 3-point histories answer zero as 4-point ones do).
-        let fraction = (target - (series.last - series.step)) / series.step;
+        // On directly observed, ascending timelines Excel returns zero inside the last historical
+        // interval and #NUM! within a thousandth of a step of either end: zero exactly when
+        // -0.999 <= (target - last) / step <= -0.001 in binary64 (Excel 16.0.20625, fc7, dc-fvnal:
+        // bisected to the adjacent target on timelines of step 1, 3, 7 and 0.1). Two to twenty
+        // observations (fc6, dc-j9k.684: 2- and 3-point histories answer zero as 4-point ones do).
+        let along = (target - series.last) / series.step;
         if series.ordered && series.directly_observed
             && (2..=20).contains(&series.values.len()) && season <= 1.0
-            && (1.0 / 128.0..=127.0 / 128.0).contains(&fraction)
+            && (-0.999..=-0.001).contains(&along)
         {
             return site.number(0.0);
         }
