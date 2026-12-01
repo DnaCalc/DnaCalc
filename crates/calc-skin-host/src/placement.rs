@@ -100,7 +100,7 @@ pub(crate) fn find(
 ) -> Result<Placement, Refusal> {
     let mut work = QueryWork::new(budget, ALTERNATIVE);
     work.check()?;
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let existing = matches!(sheet, BackingSheet::Existing(_));
     let id = match sheet {
         BackingSheet::Existing(sheet) => {
@@ -110,7 +110,7 @@ pub(crate) fn find(
             }
             id
         }
-        BackingSheet::New(name) => state.session.prepare_worksheet_insert(name.to_owned())
+        BackingSheet::New(name) => state.session().prepare_worksheet_insert(name.to_owned())
             .map_err(batch::refusal)?.0,
     };
     let shape = shape.unwrap_or(PlacementShape {
@@ -247,9 +247,9 @@ pub(crate) fn find(
     };
     work.check()?;
     if existing {
-        batch::rules(&state.session, at)?;
+        batch::rules(&state.session(), at)?;
         if let Some(label) = label {
-            batch::rules(&state.session, label)?;
+            batch::rules(&state.session(), label)?;
         }
     }
     Ok(Placement {

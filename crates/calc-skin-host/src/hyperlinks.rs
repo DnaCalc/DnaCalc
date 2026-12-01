@@ -13,8 +13,8 @@ pub(crate) fn prepare(
     display: Option<&str>,
     tooltip: Option<&str>,
 ) -> Result<Vec<CellEdit>, Refusal> {
-    batch::rules(&state.session, at)?;
-    let host = state.session.host();
+    batch::rules(&state.session(), at)?;
+    let held = state.session(); let host = held.host();
     let area = GridArea::cell(at);
     let mut links = host.model().definitions().review_links(at.sheet()).to_vec();
     let mut matching = links
@@ -70,7 +70,7 @@ pub(crate) fn prepare(
         if entry != Some(&CellInput::Text(text.clone())) {
             edits.extend(
                 state
-                    .session
+                    .session()
                     .prepare_literal_entries(at, CellInput::Text(text), &[area])
                     .map_err(|error| match error {
                         calc_host::IntentError::Validation(failure) => Refusal::Validation {

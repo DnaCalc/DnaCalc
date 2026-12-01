@@ -48,7 +48,7 @@ pub(crate) fn chart_image(
     let SourceRef::Object { sheet, name } = object else {
         return Err(invalid("Choose a worksheet chart"));
     };
-    let chart = state.session.host().chart_named(sheet.id(), name)
+    let chart = state.session().host().chart_named(sheet.id(), name)
         .ok_or_else(|| invalid("Source missing"))?;
     let previous = bound.and_then(|bound| crate::comparison::chart(state, bound, object));
     render_chart_image(&chart, previous, meter)
@@ -219,7 +219,7 @@ pub(crate) fn result_observation(result: Option<&calc_host::FormulaResult>) -> q
 }
 
 pub(crate) fn anchor_source(state: &State, id: AnchorId) -> Result<SourceRef, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let anchor = host.model()
         .view_part()
         .anchor(id)
@@ -279,7 +279,7 @@ pub(crate) fn bound_cell(state: &State, bound: &Bound) -> Result<CellKey, Refusa
 }
 
 pub(crate) fn source_areas(state: &State, source: &SourceRef) -> Result<Vec<GridArea>, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     match source {
         SourceRef::Cells { sheet, areas } => {
             let id = checked_sheet(host, *sheet)?;
@@ -317,7 +317,7 @@ pub(crate) fn source_areas(state: &State, source: &SourceRef) -> Result<Vec<Grid
 }
 
 pub(crate) fn interest_areas(state: &State, interest: &Interest) -> Result<Vec<GridArea>, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     match interest {
         Interest::Sheet(sheet) => Ok(host
             .used_area(checked_sheet(host, *sheet)?)
@@ -412,7 +412,7 @@ pub(crate) fn invalidated(
                         Ok(areas) if !matches!(interest, Interest::Sheet(_)) => {
                             intersects(&areas, true)
                                 || areas.iter().any(|area| {
-                                    state.session.host().model().definitions().conditional_rules(area.sheet()).iter()
+                                    state.session().host().model().definitions().conditional_rules(area.sheet()).iter()
                                         .any(|rule| rule.areas.iter().any(|range| area.intersection(*range).is_some()))
                                 })
                         }
@@ -653,7 +653,7 @@ fn project_window(
     budget: Budget,
 ) -> Result<CellWindow, Refusal> {
     let areas = interest_areas(state, interest)?;
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let page = project_areas(host, &areas, budget)?;
     let mut conditional = BTreeMap::new();
     let pivots = host.model().definitions().pivots();
@@ -762,7 +762,7 @@ pub(crate) fn project_areas(
 }
 
 fn trial_for(state: &State, at: Key, budget: Budget) -> Result<Trial, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let cell = cell(at)?;
     checked_sheet(host, Sheet::of(cell.sheet()))?;
     let input = host.model().cell(cell);
@@ -819,7 +819,7 @@ pub(crate) fn shown_value(
     state: &State,
     value: &ProjectedValue,
 ) -> (Option<CalcValue>, Provenance) {
-    shown_value_for(state.session.host(), value)
+    shown_value_for(state.session().host(), value)
 }
 
 pub(crate) fn shown_value_for(
@@ -917,7 +917,7 @@ fn cell_borders(host: &HostState, style: u32) -> CellBorders {
 }
 
 pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCell {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let at = projected.at();
     let (value, provenance) = shown_value(state, projected.value());
     let input = entry_text(projected.input());
@@ -981,7 +981,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
 }
 
 pub(crate) fn address_book(state: &State) -> AddressBook {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     AddressBook {
         sheets: host
             .sheets()
@@ -1018,7 +1018,7 @@ pub(crate) struct SurveyAnswer {
 }
 
 pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> AnswerResult {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let stamp = state.stamp();
     // Reopening a view can use a completed workbook survey at the same cut.
     // Pending graph binding or calculation can change the answer without a new stamp.
@@ -1028,7 +1028,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         _ => None,
     }.filter(|_| stamp.calc.0 != 0
         && host.calculation_state() == 0
-        && !state.session.has_unfinished_calculation());
+        && !state.session().has_unfinished_calculation());
     let rtd = host.rtd_revision();
     if let Some(retained) = retained
         && let Some(prior) = retained.borrow().as_ref()
@@ -1141,7 +1141,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 let at = area.first();
                 let cell_to_move = (area.cell_count() == 1 && host.model().cell(at).is_some()
                     && host.spill_area(at).is_none_or(|spill| spill.cell_count() == 1)
-                    && batch::rules(&state.session, at).is_ok())
+                    && batch::rules(&state.session(), at).is_ok())
                     .then(|| Key::of(at));
                 blockers.push(SpillBlocker { area: Area::of(area), cell_to_move });
             }
@@ -1384,7 +1384,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let refusal = if state.read_only {
                 Some(Refusal::ReadOnly)
             } else {
-                batch::rules(&state.session, at).err()
+                batch::rules(&state.session(), at).err()
             };
             let validation = host.validation(at);
             let input_editor = if let Some(rule) = validation.as_ref().filter(|rule| {
@@ -1547,8 +1547,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             query::NotesOf::encode(&notes)?
         }
         WorkbookQuery::History => {
-            let (undo, redo) = state.session.history_depth();
-            let (undo_entries, redo_entries) = state.session.skin_history();
+            let (undo, redo) = state.session().history_depth();
+            let (undo_entries, redo_entries) = state.session().skin_history();
             query::History::encode(&query::HistoryList {
                 undo: undo_entries,
                 redo: redo_entries,
@@ -1581,7 +1581,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let cell = host.model().cell(at);
             let input = entry_text(cell);
             let is_formula = matches!(cell, Some(calc_doc_model::CellInput::Formula(_)));
-            let writable = !state.read_only && !is_formula && batch::rules(&state.session, at).is_ok();
+            let writable = !state.read_only && !is_formula && batch::rules(&state.session(), at).is_ok();
             query::BoundInput::encode(&query::BoundInputFacts {
                 input: if is_formula { calc_formula_kernel::display::formula(&input) } else { input },
                 writable,
@@ -1716,7 +1716,7 @@ fn fit_contents(
     rows: bool,
     meter: &mut QueryWork,
 ) -> Result<AutoFitContents, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let sheet = checked_sheet(host, Sheet::of(target.sheet()))?;
     let geometry = geometry(host, sheet);
     let unsupported = |what: &str| unavailable("dc-s2xup", what);
@@ -1855,7 +1855,7 @@ fn attach_result_aliases(
 
 fn close_summary(state: &State, meter: &mut QueryWork) -> Result<CloseSummary, Refusal> {
     let stamp = state.stamp();
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let after = host.model();
     let before = host.loaded().model();
     let mut result = CloseSummary {

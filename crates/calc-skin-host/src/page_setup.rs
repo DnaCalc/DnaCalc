@@ -28,7 +28,7 @@ fn shown(host: &calc_host::HostState, sheet: calc_host::value::SheetId, name: &s
 
 /// Every setting of the sheet, with Excel's default where the file states none.
 pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let id = crate::query::checked_sheet(host, sheet)?;
     let setup = host.model().definitions().page_setup(id);
     let get = |section: &str, name: &str| setup.get(section, name);
@@ -100,7 +100,7 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
 
 /// The edits of one Page Setup commit. Nothing to change is no edit, as OK without a change.
 pub(crate) fn prepare(state: &State, sheet: Sheet, setup: &PageSettings, revision: Revision) -> Result<Vec<CellEdit>, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let id = crate::query::checked_sheet(host, sheet)?;
     let mut attributes: Vec<(String, String, Option<String>)> = Vec::new();
     let mut set = |section: &str, name: &str, value: String| attributes.push((section.into(), name.into(), Some(value)));
@@ -204,7 +204,7 @@ pub(crate) fn prepare(state: &State, sheet: Sheet, setup: &PageSettings, revisio
         print_area: setup.print_area.clone(),
         print_titles: setup.print_titles.clone(),
     };
-    match state.session.prepare_workbook_command(WorkbookCommand::PageSetup { sheet: id, revision: revision.0, change }) {
+    match state.session().prepare_workbook_command(WorkbookCommand::PageSetup { sheet: id, revision: revision.0, change }) {
         Ok(edits) => Ok(edits),
         // Settings equal to the ones the sheet has are no change, and no error.
         Err(calc_host::IntentError::Workbook(reason)) if reason == "Page Setup has no changes" => Ok(Vec::new()),

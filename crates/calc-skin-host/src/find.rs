@@ -21,7 +21,7 @@ fn column(mut column: u32) -> String {
 /// The host search for a scope and options. A selection of more than one cell narrows the
 /// search to itself; Within Workbook searches every sheet.
 fn search(state: &State, scope: &FindScope, options: &FindOptions) -> Result<SearchOptions, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let sheet = crate::query::checked_sheet(host, scope.sheet)?;
     let areas = scope.areas.iter().map(|area| grid_area(*area)).collect::<Result<Vec<GridArea>, _>>()?;
     if areas.iter().any(|area| area.sheet() != sheet) {
@@ -45,7 +45,7 @@ fn search(state: &State, scope: &FindScope, options: &FindOptions) -> Result<Sea
 }
 
 pub(crate) fn find(state: &State, scope: &FindScope, options: &FindOptions) -> Result<FindMatches, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let search = search(state, scope, options)?;
     let found = match options.look_in {
         FindLookIn::Notes => calc_host::search::find_notes(host, &search),
@@ -104,7 +104,7 @@ pub(crate) fn replace(
     }
     let only = only.map(cell).transpose()?;
     let edits = state
-        .session
+        .session()
         .prepare_workbook_command(WorkbookCommand::Replace {
             options: search,
             replacement: replacement.to_owned(),

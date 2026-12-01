@@ -72,7 +72,7 @@ pub(crate) fn offer(
     {
         return Err(invalid("The workbook changed. Submit the proposal again."));
     }
-    let root = state.session.host().model().clone();
+    let root = state.session().host().model().clone();
     let units = prepare_units(state, declaration.units.iter())?;
     let review = ProposalReview {
         id: id.clone(),
@@ -175,7 +175,7 @@ fn prepare_units<'a>(
     for unit in units {
         let next = if let Some(previous) = prepared.last() {
             let owner =
-                crate::SkinHost::new(state.session.for_staged_edits(previous.after.clone()));
+                crate::SkinHost::new(state.session().for_staged_edits(previous.after.clone()));
             let mut staging = owner.state.borrow_mut();
             staging.selection_seq = state.selection_seq;
             staging.selection = state.selection.clone();
@@ -218,7 +218,8 @@ pub(crate) fn preview(
     let selected = selected(&staged, units, &[])?;
     let prepared = checked_units(state, &staged, &selected)?;
     let base = state.stamp();
-    let before = state.session.host().model();
+    let held = state.session();
+    let before = held.host().model();
     let Some(last) = prepared.last() else {
         return Ok(empty_preview(base));
     };
@@ -238,7 +239,7 @@ pub(crate) fn preview(
     }
     if let PreviewDepth::WithEffects { budget } = depth {
         effects::append(
-            state.session.host(),
+            state.session().host(),
             &mut preview,
             last.after.clone(),
             budget,
@@ -305,7 +306,8 @@ fn conflict(
     units: &[&ProposalUnit],
     conflicts: Vec<Target>,
 ) -> Refusal {
-    let now = state.session.host().model();
+    let held = state.session();
+    let now = held.host().model();
     let mut cells = BTreeSet::new();
     let mut unresolved = false;
     for target in &conflicts {
@@ -379,7 +381,7 @@ pub(crate) fn decide(
         }
     }
     if prepared.is_empty() {
-        state.session.record_trail(events).map_err(batch::refusal)?;
+        state.session_mut().record_trail(events).map_err(batch::refusal)?;
     } else {
         apply(state, &staged, &selected, prepared, events)?;
     }
@@ -397,7 +399,7 @@ pub(crate) fn decide(
     if !accept.is_empty() || !reject.is_empty() {
         state.proposal_revision += 1;
     }
-    if &state.selection != state.session.selection() {
+    if &state.selection != state.session().selection() {
         state.update_selection(SelectionCause::History);
     }
     Ok(state.stamp())
@@ -455,10 +457,10 @@ fn apply(
         }
     }
     let (receipt, events) = if let Some((plan, entry)) = paste {
-        (state.session.dispatch_skin_paste(plan, entry), events)
+        (state.session_mut().dispatch_skin_paste(plan, entry), events)
     } else {
         (
-            state.session.dispatch_skin_group(ordinary, events),
+            state.session_mut().dispatch_skin_group(ordinary, events),
             Vec::new(),
         )
     };
@@ -468,7 +470,7 @@ fn apply(
     let Some(commit) = receipt.committed else {
         return Err(invalid("The proposal did not commit a model change"));
     };
-    state.session.record_trail(events).map_err(batch::refusal)?;
+    state.session_mut().record_trail(events).map_err(batch::refusal)?;
     let touched = (!scope_changed).then(|| commit.input_writes().to_vec());
     state.record_touch(before, touched, commit.pending().to_vec());
     state.record_calculation(before, receipt.recalc.as_ref());
@@ -482,7 +484,8 @@ fn dna_cell_source(at: Key) -> SourceRef {
 }
 
 fn trail_enabled(state: &State) -> bool {
-    let part = state.session.host().model().view_part();
+    let held = state.session();
+    let part = held.host().model().view_part();
     !part.is_opaque() && part.trail().is_none_or(|trail| trail.enabled)
 }
 
@@ -570,7 +573,8 @@ pub(crate) fn history_trail_event(
     if !trail_enabled(state) {
         return None;
     }
-    let entry = state.session.skin_entry_for_restore(redo)?;
+    let held = state.session();
+    let entry = held.skin_entry_for_restore(redo)?;
     let Origin::Agent { proposal, .. } = &entry.origin else {
         return None;
     };

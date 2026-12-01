@@ -103,7 +103,7 @@ impl Connection {
             .split_once('.')
             .filter(|(module, name)| !module.is_empty() && !name.is_empty() && !name.contains('.'))
             .ok_or_else(|| invalid("Enter a procedure as Module.Procedure."))?;
-        let host = state.session.host();
+        let held = state.session(); let host = held.host();
         review.module_source = calc_host_vba::file_module_source(host, module)
             .map_err(|error| invalid(error.to_string()))?;
         if review
@@ -167,7 +167,8 @@ impl Connection {
         let project = if let Some(project) = &state.macros.project {
             project.clone()
         } else {
-            let host = state.session.host();
+            let project = {
+            let held = state.session(); let host = held.host();
             let name = host
                 .model()
                 .definitions()
@@ -179,10 +180,12 @@ impl Connection {
             )
             .map_err(|error| invalid(error.to_string()))?
             .ok_or_else(|| invalid("This workbook has no VBA project."))?;
+            project
+            };
             state.macros.project = Some(project.clone());
             project
         };
-        let (result, view_requests) = state.session.with_macro_history(
+        let (result, view_requests) = state.session_mut().with_macro_history(
             format!("{}:{id}", self.id),
             &approval.procedure,
             |session| project.run_procedure_with_views(session, &approval.procedure),
@@ -195,7 +198,7 @@ impl Connection {
         // An output needs a carrier that can display and deliver the file. No export is
         // delivered by the skin carrier as a side effect of confirming a macro review.
         let outputs = project.take_output_files();
-        if &state.selection != state.session.selection() {
+        if &state.selection != state.session().selection() {
             state.update_selection(SelectionCause::Macro {
                 procedure: result.entry.clone(),
             });

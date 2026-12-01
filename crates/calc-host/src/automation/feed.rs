@@ -76,13 +76,18 @@ pub enum RuntimeEvent {
     DisplayAlerts(bool),
     /// The marked copy: `None` when it was cleared.
     CopyMark(Option<MarkedArea>),
+    /// The selection of workbook `workbook` changed (a view event: the page follows it).
+    Selection {
+        /// The runtime's workbook identity.
+        workbook: u64,
+    },
 }
 
 impl RuntimeEvent {
     /// A view event is one a screen shows (the marked copy); `ScreenUpdating = False` withholds it. Status events
     /// pass (HOST_LAYERS 5.6).
     pub fn is_view(&self) -> bool {
-        matches!(self, RuntimeEvent::CopyMark(_))
+        matches!(self, RuntimeEvent::CopyMark(_) | RuntimeEvent::Selection { .. })
     }
 }
 
@@ -128,7 +133,7 @@ impl HostRuntime {
         subscription
     }
 
-    fn publish(&self, actor: Actor, event: RuntimeEvent) {
+    pub(super) fn publish(&self, actor: Actor, event: RuntimeEvent) {
         for subscription in self.feed.borrow().iter().filter_map(std::rc::Weak::upgrade) {
             subscription.queue.borrow_mut().push_back(FeedEvent { actor, event: event.clone() });
         }

@@ -14,7 +14,7 @@ pub(crate) fn capture(
     reads: &[BindingRead],
     budget: Budget,
 ) -> Result<(BindingSnapshot, Coverage), Refusal> {
-    if state.session.has_unfinished_calculation() {
+    if state.session().has_unfinished_calculation() {
         return Ok((
             BindingSnapshot::default(),
             Coverage::Partial {
@@ -83,7 +83,7 @@ fn read_one(
             work.work(1, 0, 0)?;
             let at = bound_cell(state, bound)?;
             let page = calc_host::project(
-                state.session.host(),
+                state.session().host(),
                 &calc_host::ProjectionRequest { cells: vec![at] },
             )
             .map_err(|error| invalid(error.to_string()))?;

@@ -237,7 +237,7 @@ fn prepare_outline(
     change: calc_host::OutlineChange,
 ) -> Result<Vec<CellEdit>, Refusal> {
     let command = calc_host::WorkbookCommand::Outline { sheet: sheet.id(), rows, revision: base.0, change };
-    state.session.prepare_workbook_command(command).map_err(refusal)
+    state.session().prepare_workbook_command(command).map_err(refusal)
 }
 
 fn require_current_model(request: &Batch, current: Revision) -> Result<(), Refusal> {
@@ -408,8 +408,8 @@ fn rewrite_run(
     for target in &targets {
         for row in target.first().row()..=target.last().row() {
             let member = CellKey::new(at.sheet(), row, at.column()).expect("member of the same run");
-            rules(&state.session, member)?;
-            if state.session.host().number_format(member) == Some("@") {
+            rules(&state.session(), member)?;
+            if state.session().host().number_format(member) == Some("@") {
                 return Err(Refusal::Excel {
                     reason: "A cell in the run is formatted as text".into(),
                 });
@@ -417,7 +417,7 @@ fn rewrite_run(
         }
     }
     let edits = state
-        .session
+        .session()
         .prepare_entries(at, text, &targets)
         .map_err(|error| match error {
             IntentError::Validation(failure) => Refusal::Validation {
@@ -438,9 +438,9 @@ fn plan_spill_move(
     let anchor = cell(anchor)?;
     let source = cell(from)?;
     let destination = cell(to)?;
-    rules(&state.session, source)?;
-    rules(&state.session, destination)?;
-    let host = state.session.host();
+    rules(&state.session(), source)?;
+    rules(&state.session(), destination)?;
+    let held = state.session(); let host = held.host();
     if host.model().cell(source).is_none() {
         return Err(invalid("Choose an occupied cell to move"));
     }
@@ -505,7 +505,7 @@ fn plan_range_transfer(
         }) => PasteMode::Formats,
         _ => return Err(invalid("Choose Values, Formats, or Link for this range copy")),
     };
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let excel = |reason| Refusal::Excel { reason };
     calc_host::check_destination(host, destination, mode)
         .map_err(|error| excel(error.to_string()))?;
@@ -538,7 +538,7 @@ pub(crate) fn prepare(
     {
         return Err(Refusal::StaleSelection);
     }
-    let before = state.session.host().model().clone();
+    let before = state.session().host().model().clone();
     let mut part = (**before.view_part()).clone();
     let mut edits = Vec::new();
     let mut areas = Vec::new();
@@ -594,7 +594,7 @@ pub(crate) fn prepare(
                         let noun = if occupied == 1 { "cell" } else { "cells" };
                         warnings.push(format!("Replace {occupied} occupied destination {noun}?"));
                     }
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     let target = paste.target();
                     let prepared = paste
                         .clone()
@@ -624,9 +624,9 @@ pub(crate) fn prepare(
                         InsertShift::Right => false,
                         _ => return Err(invalid("Shift cells down or right to insert a range")),
                     };
-                    let paste = state.session.prepare_range_insert(grid_area(*from)?, grid_area(*to)?, down, *copy)
+                    let paste = state.session_mut().prepare_range_insert(grid_area(*from)?, grid_area(*to)?, down, *copy)
                         .map_err(refusal)?;
-                    let prepared = paste.clone().into_edits(state.session.host()).map_err(|reason| Refusal::Excel { reason })?;
+                    let prepared = paste.clone().into_edits(state.session().host()).map_err(|reason| Refusal::Excel { reason })?;
                     areas.extend(prepared.iter().filter_map(|edit| match edit {
                         CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
                         CellEdit::Clear { area } => Some(*area),
@@ -661,7 +661,7 @@ pub(crate) fn prepare(
                             diffs: Vec::new(),
                         });
                     }
-                    let (id, edit) = state.session.prepare_worksheet_insert(name.clone()).map_err(refusal)?;
+                    let (id, edit) = state.session().prepare_worksheet_insert(name.clone()).map_err(refusal)?;
                     if Sheet::of(id) != *sheet {
                         return Err(invalid("The worksheet location changed. Request a fresh placement."));
                     }
@@ -673,9 +673,9 @@ pub(crate) fn prepare(
                         return Err(invalid("Insert the worksheet before entering its cells"));
                     }
                     require_current_model(request, base.model)?;
-                    let before = crate::query::checked_sheet(state.session.host(), *before)?;
-                    let name = state.session.next_default_sheet_name();
-                    let (id, edit) = state.session.prepare_worksheet_insert_at(name.clone(), Some(before)).map_err(refusal)?;
+                    let before = crate::query::checked_sheet(state.session().host(), *before)?;
+                    let name = state.session().next_default_sheet_name();
+                    let (id, edit) = state.session().prepare_worksheet_insert_at(name.clone(), Some(before)).map_err(refusal)?;
                     inserted = Some((Sheet::of(id), name));
                     edits.push(edit);
                 }
@@ -698,7 +698,7 @@ pub(crate) fn prepare(
                     if request.changes.len() != 1 {
                         return Err(invalid("Operate one worksheet checkbox at a time."));
                     }
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     let sheet = crate::query::checked_sheet(host, *sheet)?;
                     let control = host.form_controls(sheet).into_iter()
                         .find(|view| view.control.id == *id && view.control.kind == "CheckBox")
@@ -715,7 +715,7 @@ pub(crate) fn prepare(
                     let Some(CoreRef::Logical(checked)) = control.linked.as_ref().map(|value| value.core_ref()) else {
                         return Err(unsupported("Linked worksheet checkbox values other than Booleans"));
                     };
-                    rules(&state.session, at)?;
+                    rules(&state.session(), at)?;
                     edits.push(CellEdit::Set { at, input: CellInput::Logical(!checked) });
                     areas.push(GridArea::cell(at));
                 }
@@ -725,7 +725,7 @@ pub(crate) fn prepare(
                 } => {
                     let at = cell(*at)?;
                     if !inserted.as_ref().is_some_and(|(sheet, _)| sheet.id() == at.sheet()) {
-                        rules(&state.session, at)?;
+                        rules(&state.session(), at)?;
                     }
                     if let ModelChange::RewriteFormula { expected_old, .. } = change {
                         require_formula(
@@ -736,7 +736,7 @@ pub(crate) fn prepare(
                             request.base.unwrap_or(base.model),
                         )?;
                     }
-                    edits.extend(prepare_entry(&state.session, at, text)?);
+                    edits.extend(prepare_entry(&state.session(), at, text)?);
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::EnterSelection { at, areas: selected, .. }
@@ -749,9 +749,9 @@ pub(crate) fn prepare(
                         return Err(invalid("The selection must contain the draft's cell on the same worksheet"));
                     }
                     let entries = match change {
-                        ModelChange::EnterSelection { text, .. } => state.session.prepare_entries(at, text, &targets),
+                        ModelChange::EnterSelection { text, .. } => state.session().prepare_entries(at, text, &targets),
                         ModelChange::EnterLiteral { value, .. } => {
-                            state.session.prepare_literal_entries(at, literal_input(value)?, &targets)
+                            state.session().prepare_literal_entries(at, literal_input(value)?, &targets)
                         }
                         _ => unreachable!("the two entry variants"),
                     }.map_err(|error| {
@@ -769,14 +769,14 @@ pub(crate) fn prepare(
                             CellEdit::Clear { area } => area.first(),
                             _ => return Err(invalid("The selection entry produced an unsupported edit")),
                         };
-                        rules(&state.session, at)?;
+                        rules(&state.session(), at)?;
                     }
                     edits.extend(entries);
                     areas.extend(targets);
                 }
                 ModelChange::EnterLegacyArray { area, text } => {
                     let area = grid_area(*area)?;
-                    let entry = state.session.prepare_legacy_array(area, text).map_err(|error| {
+                    let entry = state.session().prepare_legacy_array(area, text).map_err(|error| {
                         match error {
                             IntentError::Validation(failure) => Refusal::Validation {
                                 target: source_area(area),
@@ -791,27 +791,27 @@ pub(crate) fn prepare(
                 }
                 ModelChange::EnterBound { bound, text } => {
                     let at = crate::query::bound_cell(state, bound)?;
-                    edits.extend(prepare_literal(&state.session, at, text)?);
+                    edits.extend(prepare_literal(&state.session(), at, text)?);
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::ReplaceReference { at, expected_old, occurrence, with } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
-                    rules(&state.session, at)?;
+                    rules(&state.session(), at)?;
                     require_formula(&before, at, expected_old, expected_old, request.base.unwrap_or(base.model))?;
                     let (text, target) = crate::references::replace(
-                        state.session.host(), at, expected_old, *occurrence, with,
+                        state.session().host(), at, expected_old, *occurrence, with,
                     )?;
                     if target == at {
                         warnings.push("This edit would refer to its own formula cell.".into());
                     }
-                    edits.extend(prepare_entry(&state.session, at, &text)?);
+                    edits.extend(prepare_entry(&state.session(), at, &text)?);
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::IncrementBound { bound } => {
                     require_current_model(request, base.model)?;
                     let at = crate::query::bound_cell(state, bound)?;
-                    literal_target(&state.session, at)?;
+                    literal_target(&state.session(), at)?;
                     let Some(CellInput::Number(count)) = before.cell(at) else {
                         return Err(invalid("The control needs a nonnegative integer"));
                     };
@@ -820,19 +820,20 @@ pub(crate) fn prepare(
                         return Err(invalid("The control needs an incrementable nonnegative integer"));
                     }
                     let next = (count as u64 + 1).to_string();
-                    edits.extend(prepare_literal(&state.session, at, &next)?);
+                    edits.extend(prepare_literal(&state.session(), at, &next)?);
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::ShowScenario { scenario } => {
                     require_current_model(request, base.model)?;
+                    let held = state.session();
                     let scenario = crate::inventory::worksheet_scenarios(
-                        state.session.host(), scenario.sheet,
+                        held.host(), scenario.sheet,
                     ).find(|entry| entry.name == scenario.name)
                         .ok_or_else(|| invalid("The worksheet scenario is unavailable"))?;
                     for input in &scenario.inputs {
                         let text = String::from_utf16(input.value.utf16_code_units())
                             .map_err(|_| unavailable("dc-zh096", "This scenario’s input text"))?;
-                        edits.extend(prepare_literal(&state.session, input.at, &text)?);
+                        edits.extend(prepare_literal(&state.session(), input.at, &text)?);
                         areas.push(GridArea::cell(input.at));
                     }
                 }
@@ -852,7 +853,7 @@ pub(crate) fn prepare(
                 }
                 ModelChange::ResetInputs { inputs } => {
                     require_current_model(request, base.model)?;
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     let opening = host.loaded().model();
                     let mut seen = BTreeSet::new();
                     for bound in inputs {
@@ -860,7 +861,7 @@ pub(crate) fn prepare(
                         if !seen.insert(at) {
                             continue;
                         }
-                        literal_target(&state.session, at)?;
+                        literal_target(&state.session(), at)?;
                         let original = host.source_at_open(at);
                         let input = original.and_then(|at| opening.cell(at));
                         if matches!(input, Some(CellInput::Formula(_)))
@@ -900,9 +901,9 @@ pub(crate) fn prepare(
                 ModelChange::ClearContents { areas: targets } => {
                     for target in targets {
                         let area = grid_area(*target)?;
-                        editability(&state.session, area, false)?;
+                        editability(&state.session(), area, false)?;
                         if removes_anchor && warnings.is_empty() {
-                            let host = state.session.host();
+                            let held = state.session(); let host = held.host();
                             let reads = host.spill_area(area.first()).unwrap_or(area);
                             if host.dependency_readers(reads).any(|at| !area.contains(at)) {
                                 warnings.push("Other formulas read the cells being cleared.".into());
@@ -948,7 +949,7 @@ pub(crate) fn prepare(
                             (mode, *transpose, PasteCellOptions { skip_blanks: *skip_blanks, arithmetic })
                         }
                     };
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     let to = grid_area(*to)?;
                     let Some(mode) = mode else {
                         // Excel's Column Widths uses axis edits independently of cell options.
@@ -1023,7 +1024,7 @@ pub(crate) fn prepare(
                     };
                     let from = GridArea::new(seed.0, seed.1).expect("an ordered seed range");
                     let target = GridArea::new(destination.0, destination.1).expect("an ordered fill range");
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     let excel = |reason| Refusal::Excel { reason };
                     let plan = fill_plan(host, from, target,
                         matches!(direction, FillDirection::Down | FillDirection::Up), false)?;
@@ -1038,7 +1039,7 @@ pub(crate) fn prepare(
                     let from = grid_area(*from)?;
                     let to = grid_area(*to)?;
                     let down = fill_axis(from, to)?;
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     let plan = match change {
                         ModelChange::ExtendFill { invert_series, .. } => {
                             prepare_fill_handle(host, from, to, down, *invert_series)
@@ -1066,7 +1067,7 @@ pub(crate) fn prepare(
                         FillSeriesKind::Growth => SeriesStep::Growth(options.step),
                         FillSeriesKind::Date(_) => return Err(unsupported("Fill Series date steps")),
                         FillSeriesKind::AutoFill => {
-                            let host = state.session.host();
+                            let held = state.session(); let host = held.host();
                             if let Some(plan) = selected_autofill(host, area, options.in_columns)? {
                                 let target = plan.target();
                                 areas.push(target);
@@ -1082,7 +1083,7 @@ pub(crate) fn prepare(
                     if span == 1 && options.stop.is_some() {
                         return Err(unsupported("Fill Series from a single starting cell to a stop value"));
                     }
-                    let planned = prepare_numeric_series(state.session.host(), area, options.in_columns, step, options.stop)
+                    let planned = prepare_numeric_series(state.session().host(), area, options.in_columns, step, options.stop)
                         .map_err(|error| match error {
                             SeriesRefusal::Destination(reason) => Refusal::Excel { reason: reason.to_string() },
                             SeriesRefusal::StartingValue => invalid("Enter a numeric starting value for the series."),
@@ -1097,7 +1098,7 @@ pub(crate) fn prepare(
                 }
                 ModelChange::FlashFill { selected } => {
                     require_current_model(request, base.model)?;
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     let excel = |reason| Refusal::Excel { reason };
                     let plan = prepare_paste(host, PasteSource::FlashFill, grid_area(*selected)?, PasteMode::Values)
                         .map_err(excel)?;
@@ -1108,7 +1109,7 @@ pub(crate) fn prepare(
                 ModelChange::SetColumnsHidden { sheet, bands, hidden }
                 | ModelChange::SetRowsHidden { sheet, bands, hidden } => {
                     require_current_model(request, base.model)?;
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     let visibility = if matches!(change, ModelChange::SetRowsHidden { .. }) {
                         prepare_row_visibility(host, sheet.id(), bands, *hidden)
                     } else {
@@ -1149,7 +1150,7 @@ pub(crate) fn prepare(
                     if request.changes.len() != 1 {
                         return Err(invalid("Create a table as one workbook change"));
                     }
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     let selected = grid_area(*selected)?;
                     let area = if selected.cell_count() == 1 {
                         calc_host::current_region(host.model(), selected.first())
@@ -1172,34 +1173,34 @@ pub(crate) fn prepare(
                         )
                         .expect("a row of the range");
                         let shift = calc_host::WorkbookCommand::ShiftCells { area: top, down: true, insert: true, from_after: false };
-                        edits.extend(state.session.prepare_workbook_command(shift).map_err(refusal)?);
+                        edits.extend(state.session().prepare_workbook_command(shift).map_err(refusal)?);
                         let bottom = CellKey::new(area.sheet(), area.last().row() + 1, area.last().column())
                             .map_err(|_| invalid("The table does not fit on the worksheet"))?;
                         let area = GridArea::new(area.first(), bottom).expect("a taller range");
                         (area, calc_host::TableChange::CreateInsertedHeaders { area, name })
                     };
                     let command = calc_host::WorkbookCommand::Table { revision, change };
-                    edits.extend(state.session.prepare_workbook_command(command).map_err(refusal)?);
+                    edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                     filter_sheets.insert(area.sheet());
                 }
                 ModelChange::ToggleAutoFilter { selected } => {
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;
-                    edits.extend(prepare_filter_toggle(state.session.host(), selected)
+                    edits.extend(prepare_filter_toggle(state.session().host(), selected)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(selected.sheet());
                 }
                 ModelChange::ReapplyFilter { at } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
-                    edits.extend(calc_host::prepare_filter_reapply(state.session.host(), at)
+                    edits.extend(calc_host::prepare_filter_reapply(state.session().host(), at)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(at.sheet());
                 }
                 ModelChange::SetColumnFilter { at, values, blank, clear } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
-                    edits.extend(calc_host::prepare_filter_header(state.session.host(), at, values.clone(), *blank, *clear)
+                    edits.extend(calc_host::prepare_filter_header(state.session().host(), at, values.clone(), *blank, *clear)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(at.sheet());
                 }
@@ -1209,7 +1210,7 @@ pub(crate) fn prepare(
                         return Err(invalid("Apply Data Validation as one workbook change"));
                     }
                     let selected = grid_area(*selected)?;
-                    if let Some(edit) = crate::validation::prepare(state.session.host(), selected, settings)? {
+                    if let Some(edit) = crate::validation::prepare(state.session().host(), selected, settings)? {
                         edits.push(edit);
                         areas.push(selected);
                         ranges_with_metadata.push(selected);
@@ -1221,7 +1222,7 @@ pub(crate) fn prepare(
                         return Err(invalid("Apply Data Validation as one workbook change"));
                     }
                     let selected = grid_area(*selected)?;
-                    if let Some(edit) = crate::validation_rule::prepare(state.session.host(), selected, rule)? {
+                    if let Some(edit) = crate::validation_rule::prepare(state.session().host(), selected, rule)? {
                         edits.push(edit);
                         areas.push(selected);
                         ranges_with_metadata.push(selected);
@@ -1272,7 +1273,7 @@ pub(crate) fn prepare(
                 }
                 ModelChange::SetAxisSize { sheet, rows, bands, size } => {
                     require_current_model(request, base.model)?;
-                    let prepared = calc_host::prepare_axis_sizes(state.session.host(), sheet.id(), *rows, bands, *size)
+                    let prepared = calc_host::prepare_axis_sizes(state.session().host(), sheet.id(), *rows, bands, *size)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                 }
@@ -1284,7 +1285,7 @@ pub(crate) fn prepare(
                         revision: base.model.0,
                         sizes: sizes.iter().map(|&(band, size)| (band, size.to_bits())).collect(),
                     };
-                    edits.extend(state.session.prepare_workbook_command(command).map_err(refusal)?);
+                    edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                 }
                 ModelChange::InsertCells { selected, .. } | ModelChange::DeleteCells { selected, .. } => {
                     require_current_model(request, base.model)?;
@@ -1324,7 +1325,7 @@ pub(crate) fn prepare(
                         }
                         None => {
                             let command = calc_host::WorkbookCommand::ShiftCells { area, down, insert, from_after: false };
-                            edits.extend(state.session.prepare_workbook_command(command).map_err(refusal)?);
+                            edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                             // Everything from the rectangle to the end of its rows or columns moves.
                             let end = if down {
                                 CellKey::new(area.sheet(), calc_host::value::MAX_ROWS, last.column())
@@ -1368,7 +1369,7 @@ pub(crate) fn prepare(
                         return Err(invalid("Apply borders as one workbook change"));
                     }
                     let selected = grid_area(*selected)?;
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     let affected = match change {
                         ModelChange::SetSideBorder { side, .. } => calc_host::border_affected_areas(selected, Some(*side)),
                         ModelChange::SetHorizontalBorders { top, .. } => {
@@ -1429,13 +1430,13 @@ pub(crate) fn prepare(
                     let at = cell(*at)?;
                     let table = before.definitions().pivots().tables().find(|table| table.area.contains(at))
                         .ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
-                    edits.extend(state.session.prepare_pivot_refresh(at.sheet(), &table.part).map_err(refusal)?);
+                    edits.extend(state.session().prepare_pivot_refresh(at.sheet(), &table.part).map_err(refusal)?);
                     pivot_cache = Some(table.cache_id);
                 }
                 ModelChange::SortRows { selected, keys, header, case_sensitive } => {
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;
-                    let host = state.session.host();
+                    let held = state.session(); let host = held.host();
                     if host.sheet_contents_protected(selected.sheet()) {
                         return Err(unavailable("dc-s2xup", "Sorting a protected worksheet"));
                     }
@@ -1478,7 +1479,7 @@ pub(crate) fn prepare(
                             }
                             SourceRef::Object { sheet, name } => {
                                 let key = before.sheet_by_id(sheet.id())
-                                    .filter(|_| state.session.host().has_named_chart(sheet.id(), name))
+                                    .filter(|_| state.session().host().has_named_chart(sheet.id(), name))
                                     .map(|entry| entry.key())
                                     .ok_or_else(|| invalid("The chart is unavailable"))?;
                                 ViewAnchor::object(*anchor, key, name.clone())
@@ -1631,8 +1632,8 @@ pub(crate) fn prepare(
         before.clone()
     } else {
         let after = match &paste_plan {
-            Some((paste, ..)) => state.session.preview_skin_paste(paste),
-            None => state.session.preview_edits(&edits),
+            Some((paste, ..)) => state.session_mut().preview_skin_paste(paste),
+            None => state.session_mut().preview_edits(&edits),
         }.map_err(refusal)?;
         if !ranges_with_metadata.is_empty() {
             properties.extend(range_properties(&before, &after, &ranges_with_metadata, &edits));
@@ -1780,7 +1781,7 @@ enum ScenarioCells<'a> {
 }
 
 fn scenario_records(state: &State, sheet: Sheet, edits: &[CellEdit]) -> Result<(SheetId, WorksheetScenarios), Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let id = crate::query::checked_sheet(host, sheet)?;
     if host.sheet_contents_protected(id) {
         return Err(Refusal::Protected(SourceRef::Sheet(sheet)));
@@ -1834,7 +1835,7 @@ fn save_scenario(
     source: ScenarioCells<'_>,
     edits: &mut Vec<CellEdit>,
 ) -> Result<ModelPropertyDiff, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let (id, mut records) = scenario_records(state, scenario.sheet, edits)?;
     let folded = scenario_name(&scenario.name)?;
     if records.unread != 0 {
@@ -1888,7 +1889,7 @@ fn save_scenario(
             }
             _ => display.clone(),
         };
-        let replay = prepare_literal(&state.session, at, &text)?;
+        let replay = prepare_literal(&state.session(), at, &text)?;
         let same = match replay.as_slice() {
             [CellEdit::Set { input, .. }] => Some(input) == current,
             [CellEdit::Clear { .. }] => current.is_none(),

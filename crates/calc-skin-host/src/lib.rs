@@ -32,6 +32,7 @@ mod wire_session;
 pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 
 use calc_host::value::{CellKey, GridArea, Selection as HostSelection};
+use calc_host::automation::HostRuntime;
 use calc_host::{
     CommandJournal, CommandStamp, CopySnapshot, HostProgress, HostSession, SkinIntent, ValueChange,
 };
@@ -90,7 +91,12 @@ struct CalculationChanges {
 }
 
 struct State {
-    session: HostSession,
+    /// The runtime's shared handle to the workbook's session (HOST_LAYERS 4.10, 5.8): the skin host holds no
+    /// session of its own.
+    session: Rc<RefCell<HostSession>>,
+    runtime: Rc<HostRuntime>,
+    workbook: u64,
+    feed: Rc<calc_host::automation::Subscription>,
     host_profile: calc_host::portability::HostProfile,
     macros: macros::MacroSession,
     selection_seq: u64,
@@ -118,12 +124,20 @@ struct State {
 }
 
 impl State {
+    fn session(&self) -> std::cell::Ref<'_, HostSession> {
+        self.session.borrow()
+    }
+
+    fn session_mut(&self) -> std::cell::RefMut<'_, HostSession> {
+        self.session.borrow_mut()
+    }
+
     fn stamp(&self) -> Stamp {
-        self.session.host().skin_stamp()
+        self.session().host().skin_stamp()
     }
 
     fn has_objects(&self, sheet: Sheet, names: &[String]) -> bool {
-        let host = self.session.host();
+        let held = self.session(); let host = held.host();
         let charts = host.model().definitions().charts(sheet.id());
         let shapes = host.shapes(sheet.id());
         let controls = host.loaded().sheet(sheet.id()).map(|sheet| sheet.shapes().controls.as_slice()).unwrap_or(&[]);
@@ -136,11 +150,33 @@ impl State {
     }
 
     fn update_selection(&mut self, cause: SelectionCause) {
-        self.selection = self.session.selection().clone();
+        let selection = self.session().selection().clone();
+        self.selection = selection;
         self.object_selection = None;
         self.selection_seq += 1;
         self.selection_cause = cause;
         self.selection_sender = None;
+    }
+
+    /// Take in what other faces did to this workbook through the runtime: a selection change an actor other
+    /// than a page made becomes one selection event, with the actor as its cause.
+    fn follow_runtime(&mut self) {
+        use calc_host::automation::{Actor, RuntimeEvent};
+        let mut cause = None;
+        for entry in self.feed.next_batch() {
+            if let RuntimeEvent::Selection { workbook } = entry.event
+                && workbook == self.workbook
+            {
+                cause = Some(match entry.actor {
+                    Actor::Agent => SelectionCause::Agent { agent: "agent".into() },
+                    Actor::User => SelectionCause::Open,
+                    Actor::Macro | Actor::Face | Actor::Hosting => SelectionCause::Macro { procedure: String::new() },
+                });
+            }
+        }
+        if self.selection != *self.session().selection() {
+            self.update_selection(cause.unwrap_or(SelectionCause::Open));
+        }
     }
 
     fn selection(&self) -> Selection {
@@ -183,7 +219,7 @@ impl State {
     }
 
     fn result_area(&self, at: CellKey) -> GridArea {
-        self.session
+        self.session()
             .host()
             .spill_area(at)
             .unwrap_or_else(|| GridArea::cell(at))
@@ -222,7 +258,7 @@ impl State {
                         calc_host::IterationStop::NoNumericSample => IterationStop::NoNumericSample,
                     };
                     let mut clock_delays = Vec::new();
-                    let host = self.session.host();
+                    let held = self.session(); let host = held.host();
                     if let Some(clock) = &self.clock
                         && observed.passes == 1
                         && host.model().definitions().iteration().max_iterations() == 1
@@ -291,7 +327,7 @@ impl State {
                     && delta.changes().len() + 2 * delta.spill_changes().len()
                         <= MAX_CALC_FOOTPRINT
                     && self
-                        .session
+                        .session()
                         .host()
                         .model()
                         .definitions()
@@ -416,22 +452,49 @@ impl SkinHost {
         Self::with_host_profile(session, read_only, HostProfile::new(HostKind::local()))
     }
 
-    /// Open a skin connection using the embedder's provisions.
+    /// Open a skin connection using the embedder's provisions. The host makes a runtime of its own and
+    /// adopts `session` into it, so the one route is [`SkinHost::attach`].
     pub fn with_host_profile(
-        mut session: HostSession,
+        session: HostSession,
         read_only: bool,
         host_profile: calc_host::portability::HostProfile,
     ) -> Self {
-        session.observe_result_differences();
-        session.set_observation_clock(snapshot::captured_unix_ms);
-        Self::initial_selection(&mut session);
-        let opened_at = session.host().skin_stamp();
-        Self {
+        let runtime = HostRuntime::new();
+        runtime.adopt_session(1, Rc::new(RefCell::new(session)));
+        Self::attach(runtime, 1, read_only, host_profile).expect("the session was just adopted")
+    }
+
+    /// Attach to workbook `workbook` of `runtime` (HOST_LAYERS 4.10, 5.7): the host holds the runtime's own
+    /// session handle and subscribes to its feed. A change another face makes (a macro's `Range.Select`, a
+    /// COM client) reaches the page connections as the same events a page edit raises. `None` when the runtime
+    /// holds no such workbook.
+    pub fn attach(
+        runtime: Rc<HostRuntime>,
+        workbook: u64,
+        read_only: bool,
+        host_profile: calc_host::portability::HostProfile,
+    ) -> Option<Self> {
+        let session = runtime.session_of(workbook)?;
+        {
+            let mut held = session.borrow_mut();
+            held.observe_result_differences();
+            held.set_observation_clock(snapshot::captured_unix_ms);
+            Self::initial_selection(&mut held);
+        }
+        let (opened_at, selection) = {
+            let held = session.borrow();
+            (held.host().skin_stamp(), held.selection().clone())
+        };
+        let feed = runtime.subscribe();
+        Some(Self {
             next_connection: Cell::new(1),
             state: Rc::new(RefCell::new(State {
-                selection: session.selection().clone(),
+                selection,
                 object_selection: None,
                 session,
+                runtime,
+                workbook,
+                feed,
                 host_profile,
                 macros: Default::default(),
                 selection_seq: 1,
@@ -454,7 +517,7 @@ impl SkinHost {
                 proposal_revision: 0,
                 clock: None,
             })),
-        }
+        })
     }
 
     fn initial_selection(session: &mut HostSession) {
@@ -501,25 +564,26 @@ impl SkinHost {
 
     /// Whether the workbook still has pending calculation slices to advance.
     pub fn has_pending_calculation(&self) -> bool {
-        self.state.borrow().session.has_pending_calculation()
+        self.state.borrow().session().has_pending_calculation()
     }
 
     /// Drive one host calculation slice. A carrier calls this while work remains.
     pub fn advance(&self) -> bool {
         let mut state = self.state.borrow_mut();
-        if state.session.has_pending_calculation() {
+        if state.session().has_pending_calculation() {
             let before = state.stamp();
-            let progress = state.session.advance_calculation();
+            let progress = state.session_mut().advance_calculation();
             state.record_calculation(before, Some(&progress));
         }
-        state.session.has_pending_calculation()
+        state.session().has_pending_calculation()
     }
 
     /// Adds the local RTD clock for this workbook and subsequent opens on the carrier.
     pub fn enable_model_clock(&self) {
         let mut state = self.state.borrow_mut();
         if state.clock.is_none() {
-            state.clock = Some(state.session.install_model_clock());
+            let clock = state.session_mut().install_model_clock();
+            state.clock = Some(clock);
         }
     }
 
@@ -529,10 +593,10 @@ impl SkinHost {
         let Some(clock) = &state.clock else {
             return false;
         };
-        let updates = clock.advance(elapsed, !state.session.has_unfinished_calculation());
+        let updates = clock.advance(elapsed, !state.session().has_unfinished_calculation());
         let mut changed = false;
         for update in updates {
-            changed |= state.session.update_rtd(
+            changed |= state.session_mut().update_rtd(
                 update.topic, update.lease, update.sequence, update.value,
             ) == calc_host::RtdDisposition::Accepted;
         }
@@ -547,8 +611,8 @@ impl SkinHost {
     ) -> R {
         let mut state = self.state.borrow_mut();
         let before = state.stamp();
-        let result = apply(&mut state.session);
-        if &state.selection != state.session.selection() {
+        let result = apply(&mut state.session_mut());
+        if &state.selection != state.session().selection() {
             state.update_selection(cause);
         }
         state.record_touch(before, None, Vec::new());
@@ -632,7 +696,7 @@ impl Connection {
     ) -> Result<(), Refusal> {
         let objects = target.object_names();
         let (areas, active) = if let Some((owner, names)) = objects {
-            let sheet = query::checked_sheet(state.session.host(), owner)?;
+            let sheet = query::checked_sheet(state.session().host(), owner)?;
             if !state.has_objects(owner, names)
                 || matches!(target, SourceRef::Objects { .. }) && names.len() < 2
             {
@@ -664,13 +728,17 @@ impl Connection {
         if !areas.iter().any(|area| area.contains(active)) {
             return Err(invalid("The active cell is outside selection"));
         }
-        let receipt = state.session.dispatch(SkinIntent::Select(HostSelection {
-            active: Some(active),
-            areas,
-        }));
-        if let Some(error) = receipt.error {
-            return Err(batch::refusal(error));
-        }
+        // A page's own gesture is a runtime command like any other face's (HOST_LAYERS 4.10, 5.5).
+        state
+            .runtime
+            .execute_view(
+                calc_host::automation::Actor::User,
+                calc_host::automation::ViewCommand::Select {
+                    workbook: state.workbook,
+                    selection: HostSelection { active: Some(active), areas },
+                },
+            )
+            .map_err(|error| Refusal::Excel { reason: error.description() })?;
         state.update_selection(cause);
         if objects.is_some() {
             state.object_selection = Some(target);
@@ -744,13 +812,13 @@ impl WorkbookPort for Connection {
             }
             Target::Boundary(boundary) => {
                 let active = state.selection.active.ok_or_else(|| invalid("No worksheet cell is selected"))?;
-                let at = calc_host::sheet_boundary(state.session.host(), active, boundary)
+                let at = calc_host::sheet_boundary(state.session().host(), active, boundary)
                     .ok_or_else(|| invalid("Navigation destination is outside the worksheet"))?;
                 (batch::source_area(GridArea::cell(at)), None)
             }
             Target::ExtendToBoundary(boundary) => {
                 let active = state.selection.active.ok_or_else(|| invalid("No worksheet cell is selected"))?;
-                let to = calc_host::sheet_boundary(state.session.host(), active, boundary)
+                let to = calc_host::sheet_boundary(state.session().host(), active, boundary)
                     .ok_or_else(|| invalid("Navigation destination is outside the worksheet"))?;
                 let area = GridArea::new(active, to).expect("navigation stays on the source worksheet");
                 (batch::source_area(area), Some(Key::of(active)))
@@ -770,7 +838,7 @@ impl WorkbookPort for Connection {
                 } else {
                     active
                 };
-                let to = calc_host::data_edge(state.session.host(), from, direction);
+                let to = calc_host::data_edge(state.session().host(), from, direction);
                 let area = if extend {
                     GridArea::new(active, to).expect("navigation stays on the source worksheet")
                 } else {
@@ -820,7 +888,7 @@ impl WorkbookPort for Connection {
             }),
         };
         if let PreviewDepth::WithEffects { budget } = depth {
-            effects::append(state.session.host(), &mut staged.preview, staged.after, budget);
+            effects::append(state.session().host(), &mut staged.preview, staged.after, budget);
         }
         Ok(staged.preview)
     }
@@ -914,7 +982,7 @@ impl WorkbookPort for Connection {
                         | PresentationChange::RemoveAnchor { anchor }
                         | PresentationChange::PutNote { anchor, .. } => Some(*anchor),
                         PresentationChange::RemoveNote { id } => state
-                            .session
+                            .session()
                             .host()
                             .model()
                             .view_part()
@@ -954,8 +1022,8 @@ impl WorkbookPort for Connection {
                     unreviewed: self.policy == WritePolicy::ApplyThenReview,
                 };
                 let receipt = match prepared.change {
-                    batch::PreparedChange::Paste(paste) => state.session.dispatch_skin_paste(paste, entry),
-                    batch::PreparedChange::Edits(edits) => state.session.dispatch_skin_edit(edits, entry),
+                    batch::PreparedChange::Paste(paste) => state.session_mut().dispatch_skin_paste(paste, entry),
+                    batch::PreparedChange::Edits(edits) => state.session_mut().dispatch_skin_edit(edits, entry),
                 };
                 if let Some(error) = receipt.error {
                     return Err(batch::refusal(error));
@@ -974,7 +1042,7 @@ impl WorkbookPort for Connection {
                     })
                 };
                 state.record_touch(before, touched, pending);
-                if &state.selection != state.session.selection() {
+                if &state.selection != state.session().selection() {
                     state.update_selection(SelectionCause::History);
                 }
                 Ok(state.stamp())
@@ -1065,7 +1133,7 @@ impl WorkbookPort for Connection {
                 SkinIntent::Redo
             }
             Operation::CancelCalculation => {
-                state.session.cancel_calculation();
+                state.session_mut().cancel_calculation();
                 return Ok(state.stamp());
             }
             Operation::Calculate {
@@ -1097,11 +1165,11 @@ impl WorkbookPort for Connection {
                     return Err(Refusal::StaleSelection);
                 }
                 if matches!(operation, Operation::ToggleOutlineSymbols { .. }) {
-                    state.session.toggle_outline_symbols(sheet.id()).map_err(batch::refusal)?;
+                    state.session_mut().toggle_outline_symbols(sheet.id()).map_err(batch::refusal)?;
                 } else if matches!(operation, Operation::ToggleFormulas { .. }) {
-                    state.session.toggle_formulas(sheet.id()).map_err(batch::refusal)?;
+                    state.session_mut().toggle_formulas(sheet.id()).map_err(batch::refusal)?;
                 } else {
-                    state.session.toggle_gridlines(sheet.id()).map_err(batch::refusal)?;
+                    state.session_mut().toggle_gridlines(sheet.id()).map_err(batch::refusal)?;
                 }
                 return Ok(state.stamp());
             }
@@ -1115,7 +1183,7 @@ impl WorkbookPort for Connection {
                     calc_skin::SheetViewMode::PageLayout => calc_host::SheetViewMode::PageLayout,
                     calc_skin::SheetViewMode::PageBreakPreview => calc_host::SheetViewMode::PageBreakPreview,
                 };
-                state.session.set_sheet_view_mode(sheet.id(), mode).map_err(batch::refusal)?;
+                state.session_mut().set_sheet_view_mode(sheet.id(), mode).map_err(batch::refusal)?;
                 return Ok(state.stamp());
             }
             Operation::StepWorksheetZoom { workbook, sheet, inward } => {
@@ -1123,7 +1191,7 @@ impl WorkbookPort for Connection {
                 if workbook != before.workbook {
                     return Err(Refusal::StaleSelection);
                 }
-                state.session.step_worksheet_zoom(sheet.id(), inward).map_err(batch::refusal)?;
+                state.session_mut().step_worksheet_zoom(sheet.id(), inward).map_err(batch::refusal)?;
                 return Ok(state.stamp());
             }
             Operation::ToggleFreezePanes { workbook, at, off_origin }
@@ -1134,7 +1202,7 @@ impl WorkbookPort for Connection {
                     return Err(Refusal::StaleSelection);
                 }
                 let sheet = at.sheet();
-                let view = state.session.host().sheet_view(sheet)
+                let view = state.session().host().sheet_view(sheet)
                     .ok_or_else(|| invalid("The worksheet is unavailable"))?;
                 let band = match operation {
                     Operation::FreezeLeadingBand { band, .. } => Some(band),
@@ -1179,26 +1247,26 @@ impl WorkbookPort for Connection {
                         return Err(invalid("The clipboard request has expired."));
                     }
                 }
-                let snapshot = CopySnapshot::capture_areas(state.session.host(), &areas)
+                let snapshot = CopySnapshot::capture_areas(state.session().host(), &areas)
                     .map_err(|error| Refusal::Excel { reason: error.to_string() })?;
                 local.copied = Some(CopiedCells { workbook, id: copy, areas, snapshot });
                 return Ok(before);
             }
         };
-        let definitions = state.session.host().model().definitions().clone();
+        let definitions = state.session().host().model().definitions().clone();
         let audit = match &intent {
             SkinIntent::Undo => proposal::history_trail_event(&state, false),
             SkinIntent::Redo => proposal::history_trail_event(&state, true),
             _ => None,
         };
-        let receipt = state.session.dispatch(intent);
+        let receipt = state.session_mut().dispatch(intent);
         if let Some(error) = receipt.error {
             return Err(batch::refusal(error));
         }
         if let Some(audit) = audit {
-            state.session.record_trail(vec![audit]).map_err(batch::refusal)?;
+            state.session_mut().record_trail(vec![audit]).map_err(batch::refusal)?;
         }
-        if &state.selection != state.session.selection() {
+        if &state.selection != state.session().selection() {
             state.update_selection(SelectionCause::History);
         }
         let pending = receipt
@@ -1207,7 +1275,7 @@ impl WorkbookPort for Connection {
             .map_or_else(Vec::new, |commit| commit.pending().to_vec());
         state.record_calculation(before, receipt.recalc.as_ref());
         // Undo can restore names and cells together, so a cell-only footprint would hide the name change.
-        let same_definitions = Arc::ptr_eq(&definitions, state.session.host().model().definitions());
+        let same_definitions = Arc::ptr_eq(&definitions, state.session().host().model().definitions());
         state.record_touch(
             before,
             receipt.committed.and_then(|change| {
@@ -1220,9 +1288,10 @@ impl WorkbookPort for Connection {
     }
 
     fn next_frame(&self) -> Result<Option<Frame>, Refusal> {
+        self.host.borrow_mut().follow_runtime();
         let state = self.host.borrow();
         let mut local = self.local.borrow_mut();
-        if !state.session.screen_updating() && !local.macro_ended {
+        if !state.session().screen_updating() && !local.macro_ended {
             return Ok(None);
         }
         local.macro_ended = false;
@@ -1231,13 +1300,13 @@ impl WorkbookPort for Connection {
         let mut events: Vec<_> = local.macro_views.drain(..).map(Event::MacroView).collect();
         let prior = local.last_stamp;
         let selection_changed = local.last_selection != state.selection_seq;
-        let rtd = state.session.host().rtd_revision();
+        let rtd = state.session().host().rtd_revision();
         let rtd_changed = local.last_rtd != rtd;
         let baseline_changed = local.last_baseline != state.baseline_revision;
         let proposals_changed = local.last_proposal != state.proposal_revision;
         for (&watch, slot) in &mut local.watches {
             let completed_snapshot = matches!(slot.query, WorkbookQuery::ConsistentBindings { .. })
-                && !state.session.has_unfinished_calculation()
+                && !state.session().has_unfinished_calculation()
                 && slot.answer.as_ref().is_some_and(|result| matches!(
                     result,
                     Ok(answer) if matches!(answer.coverage, Coverage::Partial {
@@ -1423,7 +1492,7 @@ impl Connection {
         let (locale, use_clock) = {
             let state = self.host.borrow();
             (
-                state.session.host().entry_environment().profile,
+                state.session().host().entry_environment().profile,
                 state.clock.is_some(),
             )
         };
@@ -1446,7 +1515,7 @@ impl Connection {
         SkinHost::initial_selection(&mut session);
         let stamp = session.host().skin_stamp();
         let mut state = self.host.borrow_mut();
-        state.session = session;
+        *state.session_mut() = session;
         state.macros.reset_project();
         state.clock = clock;
         state.opened_at = stamp;

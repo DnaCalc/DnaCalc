@@ -62,6 +62,16 @@ impl HostRuntime {
         let _ = self.domain.borrow_mut().insert_shared(crate::DomainWorkbookId::of_book(workbook), session);
     }
 
+    /// The shared session of workbook `workbook`, for a face that attaches to it (the skin host, HOST_LAYERS 4.10).
+    pub fn session_of(&self, workbook: u64) -> Option<Rc<RefCell<crate::HostSession>>> {
+        self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))
+    }
+
+    /// Tell every subscriber that `actor` changed workbook `workbook`'s selection.
+    pub fn announce_selection(&self, actor: Actor, workbook: u64) {
+        self.publish(actor, super::feed::RuntimeEvent::Selection { workbook });
+    }
+
     /// Stop holding workbook `workbook`'s session (it closed).
     pub fn release_session(&self, workbook: u64) {
         let _ = self.domain.borrow_mut().remove(crate::DomainWorkbookId::of_book(workbook));
@@ -117,6 +127,9 @@ impl HostRuntime {
         {
             let mut held = session.try_borrow_mut().map_err(|_| busy())?;
             Self::apply_view(actor, &mut held, &command)?;
+        }
+        if matches!(command, ViewCommand::Select { .. }) {
+            self.announce_selection(actor, workbook);
         }
         // Bring the object model's snapshot of the workbook up to date.
         let automations = self.live_automations();

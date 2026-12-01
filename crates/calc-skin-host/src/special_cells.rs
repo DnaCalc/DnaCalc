@@ -107,7 +107,7 @@ fn related_areas(
     all_levels: bool,
     meter: &mut QueryWork,
 ) -> Result<Vec<GridArea>, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let scope = SourceRef::Cells {
         sheet: Sheet::of(at.sheet()),
         areas: match direction {
@@ -189,7 +189,7 @@ pub(crate) fn find(
     meter: &mut QueryWork,
 ) -> Result<SpecialCellsFound, Refusal> {
     let mut work = |cells| meter.work(cells, 0, 0);
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let at = cell(active)?;
     let sheet = crate::query::checked_sheet(host, Sheet::of(at.sheet()))?;
     let selected = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;

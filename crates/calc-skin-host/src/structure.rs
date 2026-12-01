@@ -10,7 +10,7 @@ pub(crate) fn structure(
     scope: &SourceRef,
     meter: &mut QueryWork,
 ) -> Result<Structure, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let model = host.model();
     let areas = source_areas(state, scope)?;
     let mut tables = Vec::new();
@@ -90,7 +90,7 @@ pub(crate) fn inputs(
     scope: &SourceRef,
     meter: &mut QueryWork,
 ) -> Result<Vec<InputCandidate>, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let model = host.model();
     let visible = |sheet: &calc_doc_model::SheetEntry| {
         sheet.kind() == SheetKind::Worksheet && sheet.visibility() == SheetVisibility::Visible
@@ -102,7 +102,7 @@ pub(crate) fn inputs(
     let mut choices = BTreeMap::new();
     let mut offer = |at, signal, label| {
         if !matches!(model.cell(at), Some(CellInput::Formula(_)))
-            && batch::rules(&state.session, at).is_ok()
+            && batch::rules(&state.session(), at).is_ok()
         {
             choices.insert(at, InputCandidate { at: Key::of(at), label, signal });
         }
@@ -173,7 +173,7 @@ pub(crate) fn outputs(
     scope: &SourceRef,
     meter: &mut QueryWork,
 ) -> Result<Vec<Key>, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let mut outputs = BTreeSet::new();
     for area in source_areas(state, scope)? {
         for at in host.dependency_anchors(area) {

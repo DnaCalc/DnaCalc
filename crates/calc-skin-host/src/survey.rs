@@ -12,7 +12,7 @@ pub(crate) fn scoped_cells(
     scope: &SourceRef,
     meter: &mut QueryWork,
 ) -> Result<BTreeMap<SheetId, Vec<CellKey>>, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let model = host.model();
     let definitions = model.definitions();
     let mut by_sheet: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -83,7 +83,7 @@ pub(crate) fn census(
     scope: &SourceRef,
     meter: &mut QueryWork,
 ) -> Result<Census, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let cells_by_sheet = scoped_cells(state, scope, meter)?;
     let request = ProjectionRequest {
         cells: cells_by_sheet.values().flatten().copied().collect(),

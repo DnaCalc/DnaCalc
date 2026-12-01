@@ -122,7 +122,7 @@ pub(crate) fn prepare(
     selected: &[Area],
     format: &CellFormatting,
 ) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
-    let session = &state.session;
+    let session = &state.session();
     let host = session.host();
     let areas = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
     let Some(first) = areas.first() else {
@@ -463,7 +463,7 @@ fn sample_text(host: &HostState, value: Option<&calc_host::value::CalcValue>, co
 }
 
 fn value_at(state: &State, at: CellKey, budget: Budget) -> Result<Option<calc_host::value::CalcValue>, Refusal> {
-    let page = crate::query::project_areas(state.session.host(), &[GridArea::cell(at)], budget)?;
+    let page = crate::query::project_areas(state.session().host(), &[GridArea::cell(at)], budget)?;
     Ok(page.cells().first().and_then(|cell| crate::query::shown_value(state, cell.value()).0))
 }
 
@@ -474,7 +474,7 @@ pub(crate) fn facts(
     budget: Budget,
     mut work: impl FnMut() -> Result<(), Refusal>,
 ) -> Result<CellFormatFacts, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let areas = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
     let at = crate::cell(active)?;
     if areas.is_empty() || !areas.iter().any(|area| area.contains(at)) {
@@ -529,7 +529,7 @@ pub(crate) fn facts(
 }
 
 pub(crate) fn sample(state: &State, at: Key, code: &str, budget: Budget) -> Result<FormatSample, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let at = crate::cell(at)?;
     crate::query::checked_sheet(host, calc_skin::grid::Sheet::of(at.sheet()))?;
     FormatPatch { number_format: Some(code.into()), ..Default::default() }.validate().map_err(invalid)?;

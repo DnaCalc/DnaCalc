@@ -93,7 +93,7 @@ pub(crate) fn prepare(
     scope: NameScope,
     change: &NameChange,
 ) -> Result<(NamePlan, Vec<CellEdit>, bool), Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let model_scope = model_scope(host, &scope)?;
     let table = host.model().definitions().name_table();
     let require = |name| {
@@ -121,7 +121,7 @@ pub(crate) fn prepare(
     let used = matches!(change, NameChange::Remove { .. })
         && prior.is_some_and(|node| host.dependency_name_readers(node.id()).next().is_some());
     let edits = state
-        .session
+        .session()
         .prepare_name_edit(NameEdit {
             id: prior.map(|node| node.id()),
             version: prior.map(|node| node.binding_version()),

@@ -27,7 +27,7 @@ pub(crate) fn deps(
     group: DependencyGrouping,
     meter: &mut QueryWork,
 ) -> Result<Dependencies, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let roots = match of {
         SourceRef::Name { scope, name } => {
             vec![Node::Name(lookup_name(host, scope, name)?)]

@@ -18,11 +18,11 @@ const MAX_KEYS: usize = 32;
 const ALTERNATIVE: &str =
     "Choose fewer sort or filter columns, a smaller source, or a smaller row window";
 
-struct Source<'a> {
+struct Source {
     bounds: GridArea,
     first_row: u32,
     length: u32,
-    headers: Option<&'a [String]>,
+    headers: Option<Vec<String>>,
     totals: Option<GridArea>,
 }
 
@@ -43,7 +43,7 @@ pub(crate) fn table_area(state: &State, source: &SourceRef) -> Result<Option<Gri
     }))
 }
 
-fn resolve<'a>(state: &'a State, source: &SourceRef) -> Result<Source<'a>, Refusal> {
+fn resolve(state: &State, source: &SourceRef) -> Result<Source, Refusal> {
     let bounds = match source {
         SourceRef::Cells { .. } | SourceRef::Spill { .. } => {
             let areas = source_areas(state, source)?;
@@ -54,8 +54,8 @@ fn resolve<'a>(state: &'a State, source: &SourceRef) -> Result<Source<'a>, Refus
         }
         SourceRef::Table { name, part } => {
             let name = fold_workbook_name(name);
-            let table = state
-                .session
+            let held = state.session();
+            let table = held
                 .host()
                 .model()
                 .definitions()
@@ -80,7 +80,7 @@ fn resolve<'a>(state: &'a State, source: &SourceRef) -> Result<Source<'a>, Refus
     })
 }
 
-fn table_source<'a>(table: &'a Table, part: &TablePart) -> Result<Source<'a>, Refusal> {
+fn table_source(table: &Table, part: &TablePart) -> Result<Source, Refusal> {
     let bounds = table.area;
     let first = bounds.first();
     let last = bounds.last();
@@ -107,7 +107,7 @@ fn table_source<'a>(table: &'a Table, part: &TablePart) -> Result<Source<'a>, Re
         TablePart::Data => (
             data_first,
             data_length,
-            Some(table.columns.as_slice()),
+            Some(table.columns.clone()),
             totals,
             bounds,
         ),
@@ -137,7 +137,7 @@ fn table_source<'a>(table: &'a Table, part: &TablePart) -> Result<Source<'a>, Re
             let totals = totals.map(|totals| area(totals, totals_first, left, last.row(), right));
             let headers = &table.columns
                 [(left - first.column()) as usize..=(right - first.column()) as usize];
-            (data_first, data_length, Some(headers), totals, bounds)
+            (data_first, data_length, Some(headers.to_vec()), totals, bounds)
         }
     };
     Ok(Source {
@@ -219,12 +219,12 @@ pub(crate) fn read(
     work.counts.cells +=
         rows.len() as u64 * u64::from(columns) + source.totals.map_or(0, GridArea::cell_count);
     work.check()?;
-    if let Some(headers) = source.headers {
-        work.charge_bytes(&headers)?;
+    if let Some(headers) = &source.headers {
+        work.charge_bytes(headers)?;
     }
     let first_column = bounds.first().column();
     let last_column = bounds.last().column();
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let page = calc_host::project(
         host,
         &ProjectionRequest {
@@ -269,7 +269,7 @@ pub(crate) fn read(
         RowPage {
             bounds: Area::of(bounds),
             columns,
-            headers: source.headers.map(<[String]>::to_vec),
+            headers: source.headers,
             totals,
             source_rows: source.length,
             matched_rows: matched,
@@ -296,13 +296,13 @@ fn show<'a>(
 
 fn selected_rows(
     state: &State,
-    source: &Source<'_>,
+    source: &Source,
     filter: &[RowFilter],
     sort: &[RowSort],
     keys: &[u32],
     work: &mut QueryWork,
 ) -> Result<Vec<u32>, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let bounds = source.bounds;
     let first_column = bounds.first().column();
     let page = calc_host::project(

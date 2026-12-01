@@ -18,7 +18,7 @@ pub(crate) fn issues(
     scope: &SourceRef,
     meter: &mut QueryWork,
 ) -> Result<Issues, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let by_sheet = survey::scoped_cells(state, scope, meter)?;
     let cells = by_sheet.values().flatten().copied().collect();
     let page = calc_host::project(host, &ProjectionRequest { cells })

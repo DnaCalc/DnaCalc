@@ -21,7 +21,7 @@ pub(crate) struct Baseline {
 }
 
 fn number(state: &State, at: CellKey) -> Result<Option<u64>, Refusal> {
-    let page = project(state.session.host(), &ProjectionRequest { cells: vec![at] })
+    let page = project(state.session().host(), &ProjectionRequest { cells: vec![at] })
         .map_err(|error| invalid(error.to_string()))?;
     let Some(cell) = page.cells().first() else {
         return Ok(None);
@@ -50,7 +50,7 @@ pub(crate) fn cells(
     }
     let [left, right] = [cell(left)?, cell(right)?];
     meter.work(2, 0, 0)?;
-    let page = project(state.session.host(), &ProjectionRequest { cells: vec![left, right] })
+    let page = project(state.session().host(), &ProjectionRequest { cells: vec![left, right] })
         .map_err(|error| invalid(error.to_string()))?;
     let shown = |at| {
         page.cells().iter().find(|cell| cell.at() == at)
@@ -94,7 +94,7 @@ impl Baseline {
         bounds: &[Bound],
         budget: Budget,
     ) -> Result<Self, Refusal> {
-        let host = state.session.host();
+        let held = state.session(); let host = held.host();
         if host.has_pending_calculation() {
             return Err(invalid("Finish recalculation before pinning a baseline"));
         }

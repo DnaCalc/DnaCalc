@@ -4339,3 +4339,45 @@ fn insert_worksheet_before_places_a_new_sheet_ahead_of_the_active_one() {
     operator.run(Operation::Undo).unwrap();
     assert_eq!(names(), vec!["Sheet2", "Sheet1"]);
 }
+
+/// HOST_LAYERS 4.10, 5.7 (dc-5namd): the skin host is a face over the runtime's session. A selection another
+/// face makes through the runtime reaches a page connection as one `Event::Selection`, caused by that actor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_selection_made_through_the_runtime_reaches_the_page_connection() {
+    use calc_host::automation::{Actor, HostRuntime, ViewCommand};
+    use calc_host::portability::{HostKind, HostProfile};
+    use calc_host::value::{CellKey, Selection as HostSelection};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let runtime = HostRuntime::new();
+    runtime.adopt_session(7, Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), 7, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = port(&host);
+    page.next_frame().unwrap(); // the opening frame
+
+    let at = CellKey::new(sheet, 4, 2).unwrap();
+    runtime
+        .execute_view(Actor::Macro, ViewCommand::Select { workbook: 7, selection: HostSelection::cell(at) })
+        .unwrap();
+
+    let frame = page.next_frame().unwrap().expect("the selection is a frame");
+    let selections: Vec<_> = frame
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Selection { selection, cause } => Some((selection.active, cause.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(selections, vec![(Some(Key::of(at)), SelectionCause::Macro { procedure: String::new() })]);
+    // Once: the next frame has nothing more to say about it.
+    assert!(page.next_frame().unwrap().is_none_or(|f| f.events.is_empty()));
+}

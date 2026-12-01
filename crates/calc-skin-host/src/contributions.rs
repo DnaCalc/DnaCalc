@@ -9,7 +9,7 @@ pub(crate) fn contributions(
     at: Key,
     meter: &mut QueryWork,
 ) -> Result<Contributions, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let anchor = cell(at)?;
     if host.model().sheet_by_id(anchor.sheet()).is_none() {
         return Err(invalid("The worksheet is unavailable"));

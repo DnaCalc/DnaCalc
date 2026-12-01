@@ -92,13 +92,19 @@ impl WorkbookAutomation {
     }
 
     fn select_intent(
+        &self,
         session: &mut HostSession,
         selection: Selection,
         class: &str,
         member: &str,
     ) -> Result<(), AutoError> {
         match HostRuntime::select_on(session, selection).error {
-            None => Ok(()),
+            None => {
+                if let Ok(workbook) = self.workbook_identity() {
+                    self.runtime().announce_selection(self.actor(), workbook);
+                }
+                Ok(())
+            }
             Some(IntentError::UnknownSheet(_)) => Err(Self::failed(class, member)),
             Some(other) => Err(AutoError::excel(1004, other.to_string())),
         }
@@ -134,7 +140,7 @@ impl WorkbookAutomation {
             if !Self::visible_sheet(session, sheet) {
                 return Err(Self::failed("DnaCalc.View", "Select"));
             }
-            Self::select_intent(
+            self.select_intent(
                 session,
                 Self::range_selection(areas),
                 "DnaCalc.View",
@@ -171,7 +177,7 @@ impl WorkbookAutomation {
             if Self::session_active_sheet(session) != Some(sheet) {
                 return Err(Self::failed("Range", "Select"));
             }
-            Self::select_intent(session, Self::range_selection(areas), "Range", "Select")?;
+            self.select_intent(session, Self::range_selection(areas), "Range", "Select")?;
             self.context_changed(session);
             Ok(AutoValue::Bool(true))
         })
@@ -215,7 +221,7 @@ impl WorkbookAutomation {
                     areas: vec![*area],
                 }
             };
-            Self::select_intent(session, selection, "Range", "Activate")?;
+            self.select_intent(session, selection, "Range", "Activate")?;
             self.context_changed(session);
             Ok(AutoValue::Bool(true))
         })
@@ -260,7 +266,7 @@ impl WorkbookAutomation {
                 }
             }
         };
-        Self::select_intent(session, selection, class, member)?;
+        self.select_intent(session, selection, class, member)?;
         self.context_changed(session);
         Ok(())
     }
@@ -356,7 +362,7 @@ impl WorkbookAutomation {
                 if !Self::visible_sheet(session, sheet) {
                     return Err(Self::failed("Application", "Goto"));
                 }
-                Self::select_intent(session, Self::range_selection(areas), "Application", "Goto")?;
+                self.select_intent(session, Self::range_selection(areas), "Application", "Goto")?;
                 self.context_changed(session);
                 return Ok(AutoValue::Empty);
             }
@@ -388,7 +394,7 @@ impl WorkbookAutomation {
             if !Self::visible_sheet(session, sheet) {
                 return Err(Self::failed("Application", "Goto"));
             }
-            Self::select_intent(session, Self::range_selection(areas), "Application", "Goto")?;
+            self.select_intent(session, Self::range_selection(areas), "Application", "Goto")?;
             let stored = self.retain_range(&mut Access::Session(session, false), &range)?;
             let previous = self.runtime().app.last_goto.borrow_mut().replace((meta.workbook, stored));
             if let Some((holder, old)) = previous {

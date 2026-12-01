@@ -12,7 +12,7 @@ use calc_skin::{
 };
 
 pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<Vec<ConditionalRuleSummary>, Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let sheet = query::checked_sheet(host, sheet)?;
     let mut rules: Vec<_> = host
         .model()
@@ -52,7 +52,7 @@ pub(crate) fn prepare(
     rule: &NewConditionalRule,
     revision: Revision,
 ) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let sheet = query::checked_sheet(host, sheet)?;
     let areas: Vec<_> = rule
         .areas
@@ -101,7 +101,7 @@ pub(crate) fn arrange(
     order: &[u32],
     revision: Revision,
 ) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let sheet = query::checked_sheet(host, sheet)?;
     let areas = host
         .model()
@@ -122,7 +122,7 @@ pub(crate) fn edit(
     edit: &ConditionalRuleEdit,
     revision: Revision,
 ) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
-    let host = state.session.host();
+    let held = state.session(); let host = held.host();
     let sheet = query::checked_sheet(host, sheet)?;
     let index = edit.source_index as usize;
     let source = host
@@ -162,7 +162,7 @@ fn prepare_change(
         change,
     };
     state
-        .session
+        .session()
         .prepare_workbook_command(command)
         .map_err(batch::refusal)
 }
