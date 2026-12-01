@@ -1243,3 +1243,24 @@ fn gamma_inv_huge_alpha_runs_halley_like_chisq_inv_rt() {
         assert_eq!(witness_call::calculate("GAMMA.INV", &args, None, None, true), expected, "p={p} alpha={alpha}");
     }
 }
+
+/// dc-j9k.727, Excel 16.0 fuzz row fuzz-MIRR-r01-000132: the reinvestment growth (1.86e86^5)
+/// overflows, and the finance divisor (2.89e161^4) overflows at the last negative flow.
+/// Excel answers #DIV/0!, not #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_727_mirr_finance_divisor_overflow_beats_growth_overflow() {
+    use serde_json::json;
+    let args = [
+        json!([
+            ["0xc07c9a42a3783d03"],
+            ["0x3f97218230b8aec1"],
+            ["0x405c567ec405cb69"],
+            ["0x4192ba753fe71f8d"],
+            ["0xbf68c29e05cdf24b"]
+        ]),
+        json!("0x61748f293bc67af5"),
+        json!("0x51d7e2a847b731ac"),
+    ];
+    assert_eq!(witness_call::calculate("MIRR", &args, None, None, true), "error:Div0");
+}
