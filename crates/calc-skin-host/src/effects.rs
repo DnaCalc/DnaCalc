@@ -3,7 +3,7 @@ use calc_doc_model::{ArrayKind, CellInput, ModelRoot};
 use calc_host::value::{CellKey, GridArea};
 use calc_host::{
     CalculationTrial, CellRun, HostProgress, HostState, ProjectionRequest, ReadObserver,
-    TrialGraph, WorkBudget,
+    TrialError, TrialGraph, TrialUnavailable, WorkBudget,
 };
 use calc_skin::{Budget, Preview, Provenance, RawValue, Refusal, Shown, ValueEffect, grid::Key};
 use std::{
@@ -74,11 +74,11 @@ fn compare(
                 .any(|model| matches!(model.cell(*at), Some(CellInput::Formula(_))))
         });
         (
-            before.restrict(&cells, &mut visit)?,
-            after.restrict(&cells, &mut visit)?,
+            before.restrict(&cells, &mut visit).map_err(trial_refusal)?,
+            after.restrict(&cells, &mut visit).map_err(trial_refusal)?,
         )
     } else {
-        (before.whole()?, after.whole()?)
+        (before.whole().map_err(refusal)?, after.whole().map_err(refusal)?)
     };
     calculate(&mut before, &mut meter, edited_only)?;
     calculate(&mut after, &mut meter, edited_only)?;
@@ -135,6 +135,17 @@ fn add_outputs(
     Ok(())
 }
 
+fn refusal(unavailable: TrialUnavailable) -> Refusal {
+    Refusal::NotModelled { owner: unavailable.owner, what: unavailable.what }
+}
+
+fn trial_refusal(error: TrialError<Refusal>) -> Refusal {
+    match error {
+        TrialError::Unavailable(unavailable) => refusal(unavailable),
+        TrialError::Visit(refusal) => refusal,
+    }
+}
+
 fn prepare(
     source: &HostState,
     model: Arc<ModelRoot>,
@@ -145,7 +156,7 @@ fn prepare(
             meter.work(1, u64::from(matches!(input, CellInput::Formula(_))), 0)?;
         }
     }
-    TrialGraph::bind(source, model)
+    TrialGraph::bind(source, model).map_err(refusal)
 }
 
 fn calculate(

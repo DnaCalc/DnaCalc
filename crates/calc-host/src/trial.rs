@@ -2,10 +2,27 @@
 use crate::{HostProgress, HostState, ReadObserver, WorkBudget};
 use calc_doc_model::{CellInput, FormulaForm, ModelRoot};
 use calc_engine::{CalcScope, EvalSelection, Prerequisite};
-use calc_skin::Refusal;
 use calc_value::{CellKey, GridArea};
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
+
+/// A preview the host cannot authorize, with the work package that owns it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrialUnavailable {
+    /// The work package that owns the missing behaviour.
+    pub owner: String,
+    /// What is not available.
+    pub what: String,
+}
+
+/// Why [`TrialGraph::restrict`] stopped: the preview is unavailable, or the caller's `visit` refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrialError<E> {
+    /// The host cannot authorize this preview.
+    Unavailable(TrialUnavailable),
+    /// The caller's visit callback refused.
+    Visit(E),
+}
 
 /// Formula bindings for a retained model. No formula can advance before the requested scope is checked.
 pub struct TrialGraph {
@@ -14,7 +31,7 @@ pub struct TrialGraph {
 
 impl TrialGraph {
     /// Bind the graph of the retained model before evaluating any formula.
-    pub fn bind(source: &HostState, model: Arc<ModelRoot>) -> Result<Self, Refusal> {
+    pub fn bind(source: &HostState, model: Arc<ModelRoot>) -> Result<Self, TrialUnavailable> {
         if source.loaded.has_vba_project()
             || source
                 .loaded
@@ -81,11 +98,11 @@ impl TrialGraph {
     }
 
     /// Follow direct and transitive placed readers of scalar writes.
-    pub fn readers_of(
+    pub fn readers_of<E>(
         &self,
         writes: &[CellKey],
-        visit: &mut dyn FnMut() -> Result<(), Refusal>,
-    ) -> Result<BTreeSet<CellKey>, Refusal> {
+        visit: &mut dyn FnMut() -> Result<(), E>,
+    ) -> Result<BTreeSet<CellKey>, E> {
         let mut affected = BTreeSet::new();
         let mut pending: VecDeque<_> = writes.iter().copied().collect();
         while let Some(at) = pending.pop_front() {
@@ -103,7 +120,7 @@ impl TrialGraph {
     }
 
     /// Authorize a whole snapshot calculation when its plans are safe in isolation.
-    pub fn whole(self) -> Result<CalculationTrial, Refusal> {
+    pub fn whole(self) -> Result<CalculationTrial, TrialUnavailable> {
         if let Some(reason) = self.whole_refusal() {
             return Err(unavailable(reason));
         }
@@ -116,11 +133,11 @@ impl TrialGraph {
     /// Authorize the selected formulas and the placed formula prerequisites they read.
     /// When other formulas may spill, verify actual reads and output footprints before
     /// reporting isolated effects.
-    pub fn restrict(
+    pub fn restrict<E>(
         mut self,
         outputs: &BTreeSet<CellKey>,
-        visit: &mut dyn FnMut() -> Result<(), Refusal>,
-    ) -> Result<CalculationTrial, Refusal> {
+        visit: &mut dyn FnMut() -> Result<(), E>,
+    ) -> Result<CalculationTrial, TrialError<E>> {
         let mut cells = BTreeSet::new();
         let mut pending: VecDeque<_> = outputs.iter().copied().collect();
         while let Some(at) = pending.pop_front() {
@@ -145,9 +162,9 @@ impl TrialGraph {
                         && array.area().cell_count() > 1
                 })
             {
-                return Err(unavailable("a scoped formula in a multi-cell legacy array"));
+                return Err(TrialError::Unavailable(unavailable("a scoped formula in a multi-cell legacy array")));
             }
-            visit()?;
+            visit().map_err(TrialError::Visit)?;
             for edge in node.prerequisites().unwrap_or_default() {
                 let areas = match *edge {
                     Prerequisite::Name(_) => continue,
@@ -169,13 +186,13 @@ impl TrialGraph {
                     }
                 };
                 for area in areas {
-                    visit()?;
+                    visit().map_err(TrialError::Visit)?;
                     pending.extend(self.host.engine.anchors_in(area));
                 }
             }
         }
         if let Some((_, effect)) = self.excluded().find(|(at, _)| cells.contains(at)) {
-            return Err(unavailable(effect));
+            return Err(TrialError::Unavailable(unavailable(effect)));
         }
         self.host.work = None;
         if cells.is_empty() {
@@ -238,8 +255,8 @@ impl CalculationTrial {
     }
 }
 
-fn unavailable(what: &str) -> Refusal {
-    Refusal::NotModelled {
+fn unavailable(what: &str) -> TrialUnavailable {
+    TrialUnavailable {
         owner: "dc-zh096".into(),
         what: format!("Value preview for {what}"),
     }

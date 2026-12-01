@@ -196,7 +196,7 @@ mod session;
 mod session_command;
 mod state;
 mod trial;
-pub use trial::{CalculationTrial, TrialGraph};
+pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;
 
 pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView};

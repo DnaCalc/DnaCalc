@@ -430,6 +430,8 @@ pub struct EngineState {
     /// iteration off those that read one (dc-10y); every recalculation calculates them again, as
     /// Excel calculates such a cell whenever it calculates (it saves each with `ca="1"`).
     pub(crate) cycle_members: BTreeSet<NodeId>,
+    /// Whether the last published calculation ran with iteration on (dc-qyaoq).
+    pub(crate) last_calculation_iterated: bool,
     /// The members of `cycle_members` whose evaluation never met the cycle (iteration off): calculated, so
     /// not circular cells to Excel (dc-y2o.1).
     pub(crate) cycle_unmet: BTreeSet<NodeId>,
@@ -668,6 +670,7 @@ impl EngineState {
             volatile_input_version: self.volatile_input_version,
             workbook_facts: self.workbook_facts.clone(),
             cycle_members: self.cycle_members.clone(),
+            last_calculation_iterated: self.last_calculation_iterated,
             cycle_unmet: self.cycle_unmet.clone(),
             calc_chain: self.calc_chain.clone(),
             entry_log: self.entry_log.clone(),
@@ -834,6 +837,7 @@ impl EngineState {
             volatile_input_version: 0,
             workbook_facts: None,
             cycle_members: BTreeSet::new(),
+            last_calculation_iterated: false,
             cycle_unmet: BTreeSet::new(),
             calc_chain: None,
             entry_log: Vec::new(),
@@ -1042,6 +1046,14 @@ impl EngineState {
             .collect();
         cells.sort();
         cells
+    }
+
+    /// Whether the last calculation ran with iteration on and cycles stand: Excel then reports
+    /// `Application.CalculationState` 2 (xlPending) after every calculation, until a calculation
+    /// with iteration off (excel.json of the manual-iteration, iteration and iteration-reader
+    /// cases; dc-qyaoq).
+    pub fn iterated_cycles_pending(&self) -> bool {
+        self.last_calculation_iterated && !self.cycle_members.is_empty()
     }
 
     /// Gives the saved calculation chain the workbook opened with, cells in chain order (dc-y2o.1).
