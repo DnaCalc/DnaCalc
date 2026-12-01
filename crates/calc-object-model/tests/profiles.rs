@@ -289,10 +289,15 @@ fn cross_sheet_union_is_excel_1004_and_large_count_is_double() {
 struct Host {
     enabled: Cell<bool>,
     calls: RefCell<Vec<(String, usize)>>,
+    quits: Cell<u32>,
 }
 impl ApplicationHost for Host {
     fn hwnd(&self) -> isize {
         123
+    }
+    fn quit(&self) -> Result<(), AutoError> {
+        self.quits.set(self.quits.get() + 1);
+        Ok(())
     }
     fn run(&self, name: &str, args: &[AutoValue]) -> Result<AutoValue, AutoError> {
         self.calls.borrow_mut().push((name.into(), args.len()));
@@ -391,6 +396,43 @@ fn values_only_application_uses_host_and_descriptor_handlers() {
             .iter()
             .any(|s| s == "_Application.Run (Method)")
     );
+}
+
+/// dc-aei0r: `Application.Quit` reaches the host, which ends the process; a host that has no
+/// such thing (the default) refuses with a typed not-modelled error naming dc-4ov5z.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_quit_asks_the_host_to_quit() {
+    let model = ValuesOnly::new(Host::default());
+    let app = model.application();
+    assert!(matches!(
+        invoke(&model, &app, "Quit", InvokeKind::Method, vec![]).unwrap(),
+        AutoValue::Empty
+    ));
+    assert_eq!(model.host().quits.get(), 1);
+    assert!(
+        model
+            .handlers()
+            .implemented()
+            .iter()
+            .any(|s| s == "_Application.Quit (Method)")
+    );
+    struct Plain;
+    impl ApplicationHost for Plain {
+        fn hwnd(&self) -> isize {
+            1
+        }
+        fn run(&self, _: &str, _: &[AutoValue]) -> Result<AutoValue, AutoError> {
+            Ok(AutoValue::Empty)
+        }
+        fn events_enabled(&self) -> bool {
+            true
+        }
+        fn set_events_enabled(&self, _: bool) {}
+    }
+    let plain = ValuesOnly::new(Plain);
+    let error = invoke(&plain, &plain.application(), "Quit", InvokeKind::Method, vec![]).unwrap_err();
+    assert!(error.description().contains("dc-4ov5z") || format!("{error:?}").contains("dc-4ov5z"), "{error:?}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

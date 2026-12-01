@@ -43,6 +43,9 @@ impl SessionAccess {
     }
 }
 
+/// Set by `Application.Quit` from any COM call; the desktop's message loop ends when it is set.
+pub(crate) static QUIT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Session access for the workbook profile.
 struct DesktopAutomationHost {
     application: Rc<dyn calc_object_model::profile::ApplicationHost>,
@@ -69,6 +72,12 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
     }
     fn path(&self) -> Result<String, calc_object_model::AutoError> {
         self.application.path()
+    }
+    /// Application.Quit: the message loop sees the request and ends the process (dc-aei0r). Excel's
+    /// question about unsaved workbooks is not asked yet (dc-4ov5z).
+    fn quit(&self) -> Result<(), calc_object_model::AutoError> {
+        QUIT_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
     }
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), calc_object_model::AutoError> {
         std::fs::write(path, bytes).map_err(|error| {
