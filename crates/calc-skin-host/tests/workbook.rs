@@ -4381,3 +4381,28 @@ fn a_selection_made_through_the_runtime_reaches_the_page_connection() {
     // Once: the next frame has nothing more to say about it.
     assert!(page.next_frame().unwrap().is_none_or(|f| f.events.is_empty()));
 }
+
+/// dc-5namd: `Application.StatusBar` set by a macro through the runtime is seen on the page feed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_status_bar_set_through_the_runtime_reaches_the_page_connection() {
+    use calc_host::automation::{Actor, AppCommand, HostRuntime};
+    use calc_host::portability::{HostKind, HostProfile};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let runtime = HostRuntime::new();
+    runtime.adopt_session(3, Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), 3, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = port(&host);
+    page.next_frame().unwrap();
+    runtime.execute_app(Actor::Macro, AppCommand::SetStatusBar(Some("Working".into()))).unwrap();
+    let frame = page.next_frame().unwrap().expect("the status is a frame");
+    assert_eq!(frame.events, vec![Event::StatusBar { text: Some("Working".into()) }]);
+    assert!(page.next_frame().unwrap().is_none_or(|f| f.events.is_empty()));
+}

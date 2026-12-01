@@ -97,6 +97,9 @@ struct State {
     runtime: Rc<HostRuntime>,
     workbook: u64,
     feed: Rc<calc_host::automation::Subscription>,
+    /// The runtime's `Application.StatusBar` as the feed last reported it, with a change counter.
+    status: Option<String>,
+    status_seq: u64,
     host_profile: calc_host::portability::HostProfile,
     macros: macros::MacroSession,
     selection_seq: u64,
@@ -164,6 +167,10 @@ impl State {
         use calc_host::automation::{Actor, RuntimeEvent};
         let mut cause = None;
         for entry in self.feed.next_batch() {
+            if let RuntimeEvent::StatusBar(text) = &entry.event {
+                self.status = text.clone();
+                self.status_seq += 1;
+            }
             if let RuntimeEvent::Selection { workbook } = entry.event
                 && workbook == self.workbook
             {
@@ -495,6 +502,8 @@ impl SkinHost {
                 runtime,
                 workbook,
                 feed,
+                status: None,
+                status_seq: 0,
                 host_profile,
                 macros: Default::default(),
                 selection_seq: 1,
@@ -547,6 +556,7 @@ impl SkinHost {
                 watches: BTreeMap::new(),
                 last_stamp: None,
                 last_selection: 0,
+                last_status: self.state.borrow().status_seq,
                 last_rtd: 0,
                 last_baseline: 0,
                 last_look: self.state.borrow().look_revision,
@@ -636,6 +646,7 @@ struct Local {
     watches: BTreeMap<WatchId, Watch>,
     last_stamp: Option<Stamp>,
     last_selection: u64,
+    last_status: u64,
     last_rtd: u64,
     last_baseline: u64,
     last_look: u64,
@@ -1357,6 +1368,10 @@ impl WorkbookPort for Connection {
             }
             slot.answer = Some(answer);
             slot.footprint = query::footprint(&state, &slot.query);
+        }
+        if local.last_status != state.status_seq {
+            local.last_status = state.status_seq;
+            events.push(Event::StatusBar { text: state.status.clone() });
         }
         if selection_changed {
             let cause = if state

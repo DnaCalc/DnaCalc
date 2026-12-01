@@ -1400,6 +1400,8 @@ pub enum Event {
     History(HistoryEntry),
     MacroView(crate::ViewRequest),
     TryOn(LookOffer),
+    /// `Application.StatusBar` changed (text, or `None` for the default status); the runtime's application channel.
+    StatusBar { text: Option<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
