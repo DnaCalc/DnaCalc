@@ -229,6 +229,9 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
 fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul, excel_x87_sub};
     const MAX_TRIALS: usize = 700;
+    const STEP_LIMIT: usize = 500;
+    const STEP_TOLERANCE: f64 = 1e-12;
+    let mut iters = 0usize;
     let Some(start) = beta_inverse_start(p, a, b) else {
         return Ok(None);
     };
@@ -263,6 +266,19 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         if err_df < best_err {
             best_err = err_df;
             best_x = x;
+        }
+        // Excel 16.0.20625 (dc-j9k.678): at most 500 completed steps, then the residual of the iterate
+        // reached decides (BETAINV(1e-228, 30.9, 1e-10) answers, 1e-229 is #NUM!: 700 fresh crawl
+        // rows, 0 of 700 differ in answer-or-#NUM!, 2 of 700 before).
+        // Excel 16.0.20625 (dc-j9k.678): at most 500 completed steps, then the residual of the iterate
+        // reached decides (BETAINV(1e-228, 30.9, 1e-10) answers, 1e-229 is #NUM!; on 700 fresh crawl
+        // rows 0 differ in answer-or-#NUM!, against 2 with the 700-trial cap alone).
+        if iters >= STEP_LIMIT {
+            return if best_err <= STEP_TOLERANCE * p {
+                Ok(Some(best_x))
+            } else {
+                Err(WorksheetErrorCode::Num)
+            };
         }
         let dens_zero = density == 0.0
             || ((a < 1.0 || b < 1.0)
@@ -302,9 +318,20 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
             let next = excel_x87_sub(x, last_adjustment);
             if next > 0.0 && next < 1.0 {
                 if next == x {
-                    return Ok(Some(best_x));
+                    // Excel 16.0.20625 (dc-j9k.676, dc-j9k.678). A stalled step (next == x) answers at
+                    // the upper end of the unit interval (x = 1 - 2^-53); elsewhere only on a
+                    // near-converged residual reached in fewer than 502 completed steps. A cliff of
+                    // the cdf (x = 0.7 at b = 1e-300: residual p) and the crawl past 500 steps (a =
+                    // 30.9, b = 1e-10: p = 1e-228 answers, 1e-229 is #NUM!) are #NUM!. The step
+                    // count is bracketed by 700 + 300 fresh Excel rows: 2 misses at 504 and 514.
+                    return if x >= 1.0 - f64::EPSILON || best_err <= 1e-12 * p {
+                        Ok(Some(best_x))
+                    } else {
+                        Err(WorksheetErrorCode::Num)
+                    };
                 }
                 x = next;
+                iters += 1;
                 break;
             }
             factor = excel_x87_div(factor, 3.0);
@@ -1861,5 +1888,39 @@ mod tests {
         };
         assert_eq!(five(0x0010000000000001, 0x0010000000000000, 0x3ff8000000000000, 0x3fb999999999999a, 0x4000000000000000), num);
         assert_eq!(five(0x3fdd97827c1998b0, 0x7fb3c3acfab6ce1e, 0x7fc03562a6521aa3, 0xc053c8f68b61246b, 0x3ff0000000000000), num);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_inverse_iteration_limit_and_stalled_step_match_excel() {
+        // Excel 16.0.20625 through Touchstone (dc-j9k.676, dc-j9k.678): None is #NUM!.
+        let rows: [(f64, f64, f64, Option<u64>); 13] = [
+            (1e-228, 30.9, 1e-10, Some(0x3e7a6d3a25bbfa11)),
+            (1e-229, 30.9, 1e-10, None),
+            (1e-250, 5.0, 1e-10, Some(0x360021bec6dfb1e6)),
+            (1e-220, 30.9, 1e-06, Some(0x3e81cd3e28b7f117)),
+            (1e-240, 30.9, 1e-06, None),
+            (8.854136092201444e-83, 2.0, 1e-300, None),
+            (4.88854323216571e-256, 5.0, 1e-300, None),
+            (3.114446291056572e-178, 19.918183748849444, 1e-300, None),
+            (1e-88, 0.1, 1e-300, None),
+            (0.1, 5.0, 1e-20, Some(0x3feffffde7210be9)),
+            (0.5, 5.0, 1e-27, Some(0x3feffffde7210be9)),
+            (1e-05, 5.0, 1e-24, Some(0x3feffffde7210be9)),
+            (0.09999999999999998, 100.0, 1e-20, Some(0x3feffffde7210be9)),
+        ];
+        for (p, a, b, want) in rows {
+            let got = beta_inv_kernel(p, a, b, 0.0, 1.0).ok().map(f64::to_bits);
+            assert_eq!(got, want, "BETAINV({p:e}, {a}, {b:e})");
+        }
+        // dc-j9k.678's representative (a lower bound of -1.6e63).
+        let rep = beta_inv_kernel(
+            f64::from_bits(0x01d0f0c985779e40),
+            f64::from_bits(0x403ec93d92a6ab49),
+            f64::from_bits(0x3db7b9284b7592c3),
+            f64::from_bits(0xcd0f3c798ee4dfa0),
+            1.0,
+        );
+        assert!(rep.is_err());
     }
 }
