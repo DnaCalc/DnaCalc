@@ -31,11 +31,21 @@ therefore replaces every use of them in the core: `utf16ToUtf8`/`utf8ToUtf16` (o
   (narrow or wide), convert wide text to UTF-8 and write through one sink in `libxloil_core` (`shim/linux_log.cpp`): timestamped
   `[time] [xlOil] [level] text` lines, level `trace|debug|info|warn|error|off` (default warn; `XLOIL_LOG=1` makes it debug),
   to stderr or, when set, a file. No rotation, no popup window, no OutputDebugString sink.
-- Settings (dc-g5mi9): the test XLL reads `<xll name>.ini` beside it (TOML, as xlOil does). `[Addin] LogLevel`/`LogFile` go to the sink;
-  `[xlOil_Python]` is the plugin's settings table (`LoadModules` is proven by test; other keys reach xlOil_Python unchanged).
-  Plugin loading from `[xlOil] Plugins` and `xlOil.ini` lookup in `%APPDATA%` (the Windows search path) are not done.
-- `xlOil-COM`, `xlOil-Dynamic`, `LogWindow*`, `src/xlOil` (plugin loader, Interface.cpp, Settings.cpp),
-  xlOil_Python: not built yet.
+- Settings (dc-g5mi9, dc-vengg): `xloil_linux_open_addin(xllPath)` (`python/host/linux_plugins.cpp`, in `libxloil_host.so`; an
+  XLL's `xlAutoOpen` calls it) finds `<xll name>.ini` the way xlOil does: `XLOIL_SETTINGS_DIR` if set, else the user's settings
+  directory (`%APPDATA%\xlOil` on Windows; here `$APPDATA/xlOil` if APPDATA is set, else `$XDG_CONFIG_HOME/xlOil`, else
+  `~/.config/xlOil`), else beside the XLL. TOML, as xlOil reads it. `[Addin] LogLevel`/`LogFile` go to the sink;
+  `[xlOil_Python]` is the plugin's settings table (other keys reach xlOil_Python unchanged).
+- Log rotation (dc-vengg): `[Addin] LogMaxSize` (KB, default 1024) and `LogNumberOfFiles` (default 2) rotate the log file as
+  spdlog's rotating sink does (`x.log`, `x.1.log` newest .. `x.N.log`). A log file another process holds (`flock`) is replaced
+  by `<stem>.<pid>.log` (Windows: `<stem>.<thread id>.log`). No `LogFile` still means stderr (Windows writes `<ini name>.log`).
+- Plugins (dc-vengg): `[Addin] Plugins = ["xlOil_Python"]` and `PluginSearchPattern` (a glob in the XLL's directory) name
+  plugins; `AddinContext::loadPlugins` (upstream code) calls our `loadPluginForAddin`, which dlopens `<name>.so`, `lib<name>.so`
+  or `lib<lowercase name>.so` from this library's directory, then the XLL's, calls its entry point (`xloil_init`, else
+  `<lowercase name>_init`, i.e. xlOil_Python's `xloil_python_init`) with Load once and Attach per add-in. `libxloil_python.so`
+  is a symlink to `libxloil_host.so` (xlOil_Python and the host layer are one library). Detach on close and unload are not done
+  (dc-snz.21).
+- `xlOil-COM`, `xlOil-Dynamic`, `LogWindow*`: not built (the log window has no Linux form).
 - The registry (`RegGetValue`) reports "not found"; no windows are enumerated.
 
 ## Evidence and open items (2026-12-01)

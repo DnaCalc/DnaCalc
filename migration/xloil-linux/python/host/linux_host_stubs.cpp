@@ -100,20 +100,12 @@ namespace xloil
   { NOT_HERE("Workbook-local functions"); }
   void clearLocalFunctions(std::map<std::wstring, std::shared_ptr<const LocalWorksheetFunc>>&) {}
 
-  // Plugins are not loaded through settings files off Windows; a host calls xloil_python_init directly.
-  bool loadPluginForAddin(AddinContext&, const std::wstring&) noexcept { return false; }
-  bool detachPluginForAddin(AddinContext&, const std::wstring&) noexcept { return false; }
+  // Plugin loading and the Settings::plugins readers are in linux_plugins.cpp.
   const std::map<std::wstring, std::shared_ptr<AddinContext>>& currentAddinContexts()
   {
     static std::map<std::wstring, std::shared_ptr<AddinContext>> none;
     return none;
   }
-  namespace Settings
-  {
-    std::vector<std::wstring> plugins(const toml::view_node&) { return {}; }
-    std::wstring pluginSearchPattern(const toml::view_node&) { return {}; }
-  }
-
   namespace Python
   {
     bool unloadModule(const pybind11::handle&) { return false; }
