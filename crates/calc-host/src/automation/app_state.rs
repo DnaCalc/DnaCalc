@@ -1,0 +1,39 @@
+//! Application-scoped state (HOST_LAYERS 5.4, dc-0dh68): what Excel keeps once per application,
+//! not once per workbook or per object-model caller. One `AppState` belongs to each [`HostRuntime`],
+//! so a macro's `Application.StatusBar` is the value a COM client reads, and two runtimes never
+//! share it.
+//!
+//! [`HostRuntime`]: super::books::HostRuntime
+use super::{clipboard, find};
+use std::cell::{Cell, RefCell};
+
+pub(super) struct AppState {
+    /// `Application.ScreenUpdating`: a flag the application holds; no renderer is attached here.
+    pub screen_updating: Cell<bool>,
+    /// `Application.MultiThreadedCalculation`: Enabled, ThreadMode (XlThreadMode) and the manual ThreadCount.
+    pub multithreaded: Cell<(bool, i32, i32)>,
+    /// `Application.DisplayAlerts`: a flag the application holds; no dialog is shown here.
+    pub display_alerts: Cell<bool>,
+    /// `Application.StatusBar`: the text set, or None for the default status.
+    pub status_bar: RefCell<Option<String>>,
+    /// `Application.DefaultFilePath` assigned in this application; `None` falls back to the host.
+    pub default_file_path: RefCell<Option<String>>,
+    /// The settings `Range.Find` saves for the next call and for FindNext / FindPrevious.
+    pub find: RefCell<find::FindState>,
+    /// What the last Range.Copy or Range.Cut without a Destination left (dc-oxh8w.15): the marked copy.
+    pub clipboard: RefCell<Option<clipboard::Clip>>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            screen_updating: Cell::new(true),
+            multithreaded: Cell::new((true, 0, 1)),
+            display_alerts: Cell::new(true),
+            status_bar: RefCell::new(None),
+            default_file_path: RefCell::new(None),
+            find: RefCell::default(),
+            clipboard: RefCell::new(None),
+        }
+    }
+}

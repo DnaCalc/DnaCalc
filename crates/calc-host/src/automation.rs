@@ -30,6 +30,7 @@ use std::{
 
 const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
+mod app_state;
 mod application;
 mod books;
 pub use books::{
@@ -242,23 +243,9 @@ pub struct WorkbookAutomation {
     fallback: ValuesOnly<Rc<dyn AutomationHost>>,
     handlers: Handlers<Self>,
     snapshot: RefCell<Option<Rc<Snapshot>>>,
-    /// `Application.ScreenUpdating`: a flag the application holds; no renderer is attached here.
-    screen_updating: Cell<bool>,
-    /// `Application.MultiThreadedCalculation`: Enabled, ThreadMode (XlThreadMode) and the manual ThreadCount.
-    multithreaded: Cell<(bool, i32, i32)>,
-    /// `Application.DisplayAlerts`: a flag the application holds; no dialog is shown here.
-    display_alerts: Cell<bool>,
-    /// `Application.StatusBar`: the text set, or None for the default status.
-    status_bar: RefCell<Option<String>>,
-    /// `Application.DefaultFilePath` assigned in this session; `None` falls back to the host.
-    default_file_path: RefCell<Option<String>>,
     /// Tracker identities are interned. Every acquired wrapper owns one reference; views own
     /// their own acquisition too. The model drops its lease when the projection releases it.
     ranges: RefCell<HashMap<StoredReference, RangeLeases>>,
-    /// The settings `Range.Find` saves for the next call and for FindNext / FindPrevious.
-    find: RefCell<find::FindState>,
-    /// What the last Range.Copy or Range.Cut without a Destination left (dc-oxh8w.15).
-    clipboard: RefCell<Option<clipboard::Clip>>,
     /// The areas the last `Application.Goto` selected: `Goto` without a Reference returns to them (dc-oxh8w.49).
     last_goto: RefCell<Option<StoredReference>>,
     /// The view state a macro sets on windows, per workbook and sheet (dc-oxh8w.50).
@@ -439,14 +426,7 @@ impl WorkbookAutomation {
             host,
             handlers,
             snapshot: RefCell::new(None),
-            screen_updating: Cell::new(true),
-            multithreaded: Cell::new((true, 0, 1)),
-            display_alerts: Cell::new(true),
-            status_bar: RefCell::new(None),
-            default_file_path: RefCell::new(None),
             ranges: RefCell::default(),
-            find: RefCell::default(),
-            clipboard: RefCell::new(None),
             last_goto: RefCell::new(None),
             window_views: RefCell::new(HashMap::new()),
             window_captions: RefCell::new(HashMap::new()),
@@ -679,7 +659,7 @@ impl WorkbookAutomation {
     pub fn context_changed(&self, session: &HostSession) {
         let enabled = session.workbook_events_switch();
         let screen_updating = session.screen_updating_switch();
-        screen_updating.set(self.screen_updating.get());
+        screen_updating.set(self.runtime().app.screen_updating.get());
         let previous = self.snapshot.borrow().clone();
         let same_workbook = matches!(
             previous.as_ref(),

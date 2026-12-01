@@ -137,3 +137,43 @@ fn two_runtimes_on_one_thread_do_not_cross_talk_and_drop_cleanly() {
     drop(b);
     assert_eq!(b_drops.get(), 2);
 }
+
+fn put(model: &WorkbookAutomation, member: &str, value: AutoValue) {
+    let app = model.application();
+    let call = Call {
+        interface: app.interface,
+        member: Descriptor::get().member(app.interface, member, InvokeKind::Put).unwrap(),
+        args: vec![value],
+        lcid: 0,
+    };
+    model.invoke(&app, &call).unwrap();
+}
+fn get(model: &WorkbookAutomation, member: &str) -> AutoValue {
+    let app = model.application();
+    model.invoke(&app, &call(&app, member)).unwrap()
+}
+
+/// dc-0dh68 (HOST_LAYERS 5.4, G2/G4): application state belongs to the runtime, so a macro's
+/// `Application.StatusBar` is what a COM client reads, and two runtimes do not share it.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn application_state_is_one_per_runtime() {
+    let drops = Rc::new(Cell::new(0));
+    let (a, b) = (HostRuntime::new(), HostRuntime::new());
+    let (a1, a2, b1) = (book(&a, &drops), book(&a, &drops), book(&b, &drops));
+
+    put(&a1, "StatusBar", AutoValue::text("working"));
+    assert_eq!(get(&a2, "StatusBar").as_text().as_deref(), Some("working"));
+    assert!(matches!(get(&b1, "StatusBar"), AutoValue::Bool(false)));
+
+    put(&a1, "ScreenUpdating", AutoValue::Bool(false));
+    assert!(matches!(get(&a2, "ScreenUpdating"), AutoValue::Bool(false)));
+    assert!(matches!(get(&b1, "ScreenUpdating"), AutoValue::Bool(true)));
+
+    put(&a2, "DisplayAlerts", AutoValue::Bool(false));
+    assert!(matches!(get(&a1, "DisplayAlerts"), AutoValue::Bool(false)));
+    assert!(matches!(get(&b1, "DisplayAlerts"), AutoValue::Bool(true)));
+
+    put(&a2, "DefaultFilePath", AutoValue::text("C:\\work"));
+    assert_eq!(get(&a1, "DefaultFilePath").as_text().as_deref(), Some("C:\\work"));
+}

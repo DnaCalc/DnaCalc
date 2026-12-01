@@ -105,6 +105,8 @@ pub struct HostRuntime {
     /// `Application.EnableEvents` as the workbook that is opening another one holds it (Excel's switch is
     /// application-wide, so the opened book starts under it and its `Workbook_Open` does not fire when it is off).
     opener_events: std::cell::Cell<bool>,
+    /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
+    pub(super) app: super::app_state::AppState,
     leak_on_drop: bool,
 }
 
@@ -120,6 +122,7 @@ impl HostRuntime {
                 factory: None,
             }),
             opener_events: std::cell::Cell::new(true),
+            app: Default::default(),
             leak_on_drop,
         }
     }

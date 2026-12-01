@@ -85,7 +85,7 @@ impl WorkbookAutomation {
             AutoValue::Missing | AutoValue::Empty => return Err(error_1004()),
             other => Self::entry_of(other)?,
         };
-        let saved = self.find.borrow().clone();
+        let saved = self.runtime().app.find.borrow().clone();
         let look_in = number(2, saved.look_in)?;
         let look_at = number(3, saved.look_at)?;
         let order = number(4, saved.order)?;
@@ -114,7 +114,7 @@ impl WorkbookAutomation {
             what: Some(what),
             match_case,
         };
-        *self.find.borrow_mut() = state.clone();
+        *self.runtime().app.find.borrow_mut() = state.clone();
         self.find_from(target, call.arg(1), &state, direction == XL_PREVIOUS)
     }
 
@@ -128,7 +128,7 @@ impl WorkbookAutomation {
         if call.args.len() > 1 {
             return Err(geometry::bad_count());
         }
-        let state = self.find.borrow().clone();
+        let state = self.runtime().app.find.borrow().clone();
         if state.what.is_none() {
             return Ok(AutoValue::Empty);
         }
