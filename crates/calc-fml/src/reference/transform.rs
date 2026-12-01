@@ -95,6 +95,19 @@ pub enum StructuralEdit {
         /// Ordered worksheet identities and names before removal.
         order: Vec<(SheetId, String)>,
     },
+    /// `sheet` moved to the zero-based position `to` of the order after the move; `order` is the
+    /// workbook's sheets, with their names, in their order before it. A 3-D reference with `sheet`
+    /// at one end, moved across its other end, loses the moved end to the sheet that was next to
+    /// it inside the span (Excel 16.0.20625.20108, engine cases ref3d-end-across,
+    /// ref3d-start-across and ref3d-two-sheets; dc-6u6r3).
+    MoveSheet {
+        /// Worksheet identity being moved.
+        sheet: SheetId,
+        /// Ordered worksheet identities and names before the move.
+        order: Vec<(SheetId, String)>,
+        /// Zero-based position of the sheet after the move.
+        to: usize,
+    },
     /// The cells of `area` moved (cut and pasted) so that its top-left cell is `to`, on the same
     /// sheet or another (dc-09v, dc-gf0); `source_name` and `target_name` are the names of
     /// `area`'s sheet and `to`'s, as the workbook holds them. A defined name's reference moves
@@ -555,6 +568,9 @@ fn transform(
         }
         StructuralEdit::RemoveSheet { sheet, order } => {
             sheet_removal(tree.root(), *sheet, order, catalog, &mut replacements);
+        }
+        StructuralEdit::MoveSheet { sheet, order, to } => {
+            sheet_move(tree.root(), *sheet, order, *to, catalog, &mut replacements);
         }
     }
     if replacements.is_empty() {
@@ -1491,6 +1507,110 @@ fn sheet_removal(
     }
 }
 
+/// The sheet a 3-D span written `first:last` becomes when `moved` is moved to `to`: `None` when
+/// the moved sheet is not an end of the span or stays on its side of the other end; otherwise the
+/// span with the moved end replaced by the sheet next to it inside the old span, which is the
+/// other end when the span held two sheets (the result is then one sheet).
+fn span_after_move(
+    first: &str,
+    last: &str,
+    moved: SheetId,
+    order: &[(SheetId, String)],
+    to: usize,
+    catalog: &dyn ReferenceCatalog,
+) -> Option<String> {
+    let position = |name: &str| {
+        let id = catalog.sheet_named(name)?;
+        order.iter().position(|(sheet, _)| *sheet == id)
+    };
+    let (i, j) = (position(first)?, position(last)?);
+    if i == j {
+        return None;
+    }
+    let (p, q) = if order[i].0 == moved {
+        (i, j)
+    } else if order[j].0 == moved {
+        (j, i)
+    } else {
+        return None;
+    };
+    let mut after: Vec<SheetId> = order.iter().map(|(sheet, _)| *sheet).collect();
+    after.remove(p);
+    after.insert(to.min(after.len()), moved);
+    let now = |id: SheetId| after.iter().position(|sheet| *sheet == id);
+    let (moved_now, other_now) = (now(moved)?, now(order[q].0)?);
+    if (p < q) == (moved_now < other_now) {
+        return None;
+    }
+    let neighbour = if p < q { p + 1 } else { p - 1 };
+    let replacement = &order[neighbour].1;
+    let (new_first, new_last) = if p == i {
+        (replacement.as_str(), last)
+    } else {
+        (first, replacement.as_str())
+    };
+    Some(if neighbour == q {
+        format_sheet_qualifier(&order[q].1)
+    } else {
+        format_sheet_span_qualifier(new_first, new_last)
+    })
+}
+
+/// The replacements a sheet's move makes in 3-D spans ([`span_after_move`]).
+fn sheet_move(
+    root: &SyntaxNode,
+    moved: SheetId,
+    order: &[(SheetId, String)],
+    to: usize,
+    catalog: &dyn ReferenceCatalog,
+    out: &mut Vec<(TextSpan, String)>,
+) {
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        match node.kind() {
+            SyntaxKind::QualifiedReferenceExpr => {
+                if let [SyntaxChild::Token(token), SyntaxChild::Token(bang), ..] = node.children()
+                    && let Some((first, last)) = quoted_span(token)
+                    && let Some(text) = span_after_move(&first, &last, moved, order, to, catalog)
+                {
+                    out.push((TextSpan::covering(token.span(), bang.span()), format!("{text}!")));
+                }
+            }
+            SyntaxKind::SheetSpan3DReferenceExpr => {
+                let tokens: Vec<&Token> = node
+                    .children()
+                    .iter()
+                    .filter_map(|child| match child {
+                        SyntaxChild::Token(token)
+                            if matches!(
+                                token.kind(),
+                                TokenKind::Identifier | TokenKind::QuotedIdentifier | TokenKind::Bang
+                            ) =>
+                        {
+                            Some(token)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                if let [first, last, bang] = tokens[..]
+                    && let Some(text) = span_after_move(
+                        &unquoted(first.text()),
+                        &unquoted(last.text()),
+                        moved,
+                        order,
+                        to,
+                        catalog,
+                    )
+                {
+                    out.push((TextSpan::covering(first.span(), bang.span()), format!("{text}!")));
+                }
+            }
+            _ => {}
+        }
+        pending.extend(node.child_nodes());
+    }
+}
+
 /// A qualifier token's sheet name, without its quotes and with each doubled quote one quote.
 fn unquoted(text: &str) -> String {
     match text
@@ -1914,6 +2034,17 @@ mod tests {
         assert_eq!(transform_formula(f, at, &remove(2), &catalog).as_deref(), Some("SUM(Cc:Dd!A1)"));
         assert_eq!(transform_formula("SUM(Bb:Cc!A1)", at, &remove(4), &catalog), None);
         assert_eq!(transform_formula("SUM(Bb:Cc!A1)", at, &remove(2), &catalog).as_deref(), Some("SUM(Cc!A1)"));
+        // dc-6u6r3: an end sheet moved across the other end loses that end (Excel 16.0.20625.20108).
+        let shift = |sheet: usize, to: usize| StructuralEdit::MoveSheet { sheet: names[sheet].1, order: order.clone(), to };
+        assert_eq!(transform_formula(f, at, &shift(4, 2), &catalog).as_deref(), Some("SUM(Bb:Cc!A1)"));
+        assert_eq!(transform_formula(f, at, &shift(2, 4), &catalog).as_deref(), Some("SUM(Cc:Dd!A1)"));
+        assert_eq!(transform_formula("SUM(Bb:Cc!A1)", at, &shift(3, 2), &catalog).as_deref(), Some("SUM(Bb!A1)"));
+        assert_eq!(transform_formula("SUM(Bb:Cc!A1)", at, &shift(2, 3), &catalog).as_deref(), Some("SUM(Cc!A1)"));
+        // On its own side of the other end, or not an end: no rewrite.
+        assert_eq!(transform_formula(f, at, &shift(4, 5), &catalog), None);
+        assert_eq!(transform_formula(f, at, &shift(4, 3), &catalog), None);
+        assert_eq!(transform_formula(f, at, &shift(3, 5), &catalog), None);
+        assert_eq!(transform_formula(f, at, &shift(5, 1), &catalog), None);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

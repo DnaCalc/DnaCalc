@@ -52,6 +52,8 @@ mod import;
 #[path = "incremental.rs"]
 mod incremental;
 
+#[path = "sheet_move_refs.rs"]
+mod sheet_move_refs;
 #[path = "manual_spill_collapse.rs"]
 mod manual_spill_collapse;
 

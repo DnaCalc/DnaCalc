@@ -25,6 +25,8 @@ pub enum StructuralChange {
     RenameSheet { sheet: SheetId, name: SheetName },
     /// A sheet removed.
     RemoveSheet { sheet: SheetId },
+    /// A sheet moved to the zero-based position `to` of the order after the move.
+    MoveSheet { sheet: SheetId, to: usize },
 }
 
 /// Rewrites the references of formulas for a structural change: what a formula language knows
@@ -873,8 +875,18 @@ impl ModelRoot {
             }
             SheetEdit::Move { sheet, position } => {
                 let at = position_of(&parts, *sheet)?;
+                let to = (position.get() as usize - 1).min(parts.sheets.len() - 1);
+                // A 3-D span with the moved sheet at an end, moved across its other end, is
+                // rewritten (dc-6u6r3); the rewriter reads the order before the move.
+                let change = StructuralChange::MoveSheet { sheet: *sheet, to };
+                parts.cells = self.rewritten_cells(rewriter, &change, parts.cells);
+                let names = self.rewritten_names(rewriter, &change, parts.definitions.names());
+                parts.definitions = self.rewritten_objects(
+                    rewriter,
+                    &change,
+                    self.rewritten_rules(rewriter, &change, parts.definitions.with_names(names)),
+                );
                 let entry = parts.sheets.remove(at);
-                let to = (position.get() as usize - 1).min(parts.sheets.len());
                 parts.sheets.insert(to, entry);
             }
             SheetEdit::Remove { sheet } => {
