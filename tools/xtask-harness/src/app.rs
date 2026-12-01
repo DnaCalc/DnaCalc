@@ -1057,6 +1057,16 @@ fn process_is_gone(pid: u32) -> bool {
 /// Creates `root/tmp-<xtask pid>-<port>` for one driver and removes the `tmp-<pid>-*` folders left by
 /// runs whose process is gone (a killed browser skips its own cleanup).
 fn driver_scratch(root: &Path, port: u16) -> Result<PathBuf, String> {
+    // Chromium puts `org.chromium.Chromium.XXXXXX/SingletonSocket` (46 bytes) below TMPDIR and aborts when
+    // the socket path passes the 107 bytes of a Unix socket address: a deep clone path needs a short root.
+    let short;
+    let root = if root.as_os_str().len() + "/tmp-4294967294-65535".len() + SOCKET_TAIL > SOCKET_PATH_LIMIT {
+        short = if cfg!(unix) { PathBuf::from("/tmp") } else { std::env::temp_dir() }.join("dnacalc-smoke");
+        fs::create_dir_all(&short).map_err(|error| format!("cannot create {}: {error}", short.display()))?;
+        short.as_path()
+    } else {
+        root
+    };
     if let Ok(entries) = fs::read_dir(root) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -1073,6 +1083,9 @@ fn driver_scratch(root: &Path, port: u16) -> Result<PathBuf, String> {
     fs::create_dir_all(&dir).map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
     Ok(dir)
 }
+
+const SOCKET_PATH_LIMIT: usize = 107;
+const SOCKET_TAIL: usize = "/org.chromium.Chromium.XXXXXX/SingletonSocket".len();
 
 fn set_scratch_env(command: &mut Command, dir: &Path) {
     command.env("TMPDIR", dir).env("TEMP", dir).env("TMP", dir);
@@ -1523,6 +1536,8 @@ pub enum Action {
     RightDragSelectionToCell(u32, &'static str),
     /// Keep the selection border held while Alt-hovering a worksheet tab, then drop on that sheet.
     DragSelectionAcrossSheet(&'static str, Option<&'static str>),
+    /// Move a scrollbar thumb using the primary pointer and check the page while held.
+    DragThumb(&'static str, bool, Check),
     /// Drag a visible trailing header edge, optionally cancelling before release.
     ResizeHeader(&'static str, bool, i32, bool),
     SetPainter(&'static str),
@@ -2964,6 +2979,24 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             }
             session.post("/actions", json!({"actions":actions}))?;
             Ok(())
+        }
+        Action::DragThumb(name, rows, check) => {
+            let selector = serde_json::to_string(&select(app, name)).unwrap();
+            let points = session.script(&format!(
+                "const r=document.querySelector({selector}).getBoundingClientRect();const v={rows};\
+                 return [v?r.left+r.width/2:r.left+7,v?r.top+7:r.top+r.height/2,\
+                         v?r.left+r.width/2:r.left+r.width*.8,v?r.top+r.height*.8:r.top+r.height/2].map(Math.round);"
+            ))?;
+            let start = json!({"type":"pointerMove","origin":"viewport","x":points[0],"y":points[1]});
+            let end = json!({"type":"pointerMove","duration":200,"origin":"viewport","x":points[2],"y":points[3]});
+            session.post("/actions",json!({"actions":[
+                {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[start,{"type":"pointerDown","button":0},end]}
+            ]}))?;
+            let error = wait_for(app, session, check, Duration::from_secs(5));
+            session.post("/actions",json!({"actions":[
+                {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerUp","button":0}]}
+            ]}))?;
+            error.map_or(Ok(()), Err)
         }
         Action::ResizeHeader(name, rows, delta, cancel) => {
             let selector = serde_json::to_string(&select(app, name)).unwrap();
@@ -4762,12 +4795,23 @@ fn smoke_selected(
 mod tests {
     use super::*;
 
+    /// A deep clone path put Chromium's singleton socket past 107 bytes (`Socket path too long`, session not
+    /// created): the scratch folder moves to the system temp folder when the root is too long.
+    #[test]
+    fn the_driver_scratch_keeps_chromium_singleton_socket_paths_short() {
+        let deep = Path::new("/home/koderbot/projects/DnaCalc/DnaCalc-func/target/app-smoke-downloads");
+        let scratch = driver_scratch(deep, 44929).unwrap();
+        let socket = scratch.join("org.chromium.Chromium.IPwjkN").join("SingletonSocket");
+        assert!(socket.as_os_str().len() <= 107, "{}", socket.display());
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
     /// dc-bxiyz: a headless Chromium made 382 `scoped_dir` folders (24 GB) in /tmp; the driver and its
     /// browser now get a run-owned temporary folder that is removed with the driver, and leftovers of
     /// runs that died are swept.
     #[test]
     fn the_driver_gets_a_run_owned_temp_folder_removed_with_it_and_dead_runs_are_swept() {
-        let root = std::env::temp_dir().join(format!("dc-bxiyz-{}", std::process::id()));
+        let root = if cfg!(unix) { PathBuf::from("/tmp") } else { std::env::temp_dir() }.join(format!("dc-bxiyz-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         // a folder left by a run whose process no longer exists, and one of a live run (this process)

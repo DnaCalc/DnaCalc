@@ -3495,6 +3495,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic scrollbar thumbs show the moving row and column and retain the active cell",
+        actions: &[
+            Action::Window(640, 540),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::DragThumb(
+                "[data-sheet-scroll='row']", true,
+                Check::Js("the held vertical thumb shows a row below row 2",
+                    r#"/^Row [0-9]+$/.test(document.querySelector('[data-dnacalc=scroll-thumb-target]')?.textContent ?? '')
+                        && Number(document.querySelector('[data-dnacalc=scroll-thumb-target]').textContent.split(' ')[1]) > 2"#)),
+            Action::Wait(Check::Absent("scroll-thumb-target")),
+            Action::DragThumb(
+                "[data-sheet-scroll='column']", false,
+                Check::Js("the held horizontal thumb shows a column beyond B",
+                    r#"/^Column (?:[C-Z]|[A-Z]{2,3})$/.test(document.querySelector('[data-dnacalc=scroll-thumb-target]')?.textContent ?? '')"#)),
+        ],
+        checks: &[
+            Check::Absent("scroll-thumb-target"),
+            Check::Value("name-box", "B2"),
+            Check::Js(
+                "both axes scrolled and no workbook edit was recorded",
+                r#"(() => {
+                    const grid = document.querySelector('[data-dnacalc=grid]');
+                    return grid.scrollLeft > 25 && grid.scrollTop > 25 && __dnaProbe().stamp.model === 0;
+                })()"#,
+            ),
+        ],
+    },
+    Case {
         name: "Classic Ctrl+Backspace shows the active cell without changing its selection",
         actions: &[
             Action::Window(640, 540),
@@ -9348,6 +9377,7 @@ classic_group_starts!(DIALOGS;
     POINT_F2: 1,
     INLINE_F2: 1,
     REVEAL_ACTIVE: 1,
+    SCROLLBAR_THUMB: 1,
     HYPERLINK_EXTERNAL: 1,
     HYPERLINK_EDITOR: 1,
     HYPERLINK_GESTURE: 1,
@@ -10041,6 +10071,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-hyperlink-external",
         start: HYPERLINK_EXTERNAL,
+        end: SCROLLBAR_THUMB,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-scrollbar-thumb",
+        start: SCROLLBAR_THUMB,
         end: REVEAL_ACTIVE,
         core: 1,
         setup: &[],

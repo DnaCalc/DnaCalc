@@ -98,6 +98,49 @@
     min-width: 0;
     outline: none;
 }
+.dna-sheet-scroll-layout {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 15px;
+    grid-template-rows: minmax(0, 1fr) 15px;
+    min-width: 0;
+    min-height: 0;
+}
+.dna-sheet-scroll-layout > .dna-sheet { scrollbar-width: none; }
+.dna-sheet-scrollbar { position: relative; background: var(--dna-paper-2); }
+.dna-sheet-scrollbar[data-axis=row] { grid-area: 1 / 2; }
+.dna-sheet-scrollbar[data-axis=column] { grid-area: 2 / 1; }
+.dna-sheet-scrollbar input {
+    display: block;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    accent-color: var(--dna-ink-2);
+    touch-action: none;
+}
+.dna-sheet-scrollbar[data-axis=row] input { writing-mode: vertical-lr; direction: ltr; }
+.dna-sheet-scrollbar input:disabled { visibility: hidden; }
+.dna-sheet-scroll-tip {
+    position: absolute;
+    z-index: 11;
+    background: var(--dna-paper);
+    color: var(--dna-ink);
+    border: 1px solid var(--dna-line);
+    padding: var(--dna-gap-1) var(--dna-gap-2);
+    white-space: nowrap;
+    pointer-events: none;
+}
+.dna-sheet-scrollbar[data-axis=row] .dna-sheet-scroll-tip {
+    inset-inline-end: 100%;
+    inset-block-start: clamp(0px, var(--dna-sheet-thumb-position), 100% - 1.6rem);
+}
+.dna-sheet-scrollbar[data-axis=column] .dna-sheet-scroll-tip {
+    inset-block-end: 100%;
+    inset-inline-start: clamp(0px, var(--dna-sheet-thumb-position), 100% - 7rem);
+}
 .dna-sheet table { table-layout: fixed; border-spacing: 0; border-collapse: separate; user-select: none; }
 .dna-sheet-content {
     position: relative;
