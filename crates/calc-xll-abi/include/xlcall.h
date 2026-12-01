@@ -187,6 +187,8 @@ typedef struct xloper12 {
 #define xlfCaller 89
 #define xlfSetName 88
 #define xlfEvaluate 257
+#define xlfReftext 146
+#define xlfGetWorkspace 186
 #define xlfRegisterId 267
 #define xlfVolatile 237
 #define xlfRtd 379
