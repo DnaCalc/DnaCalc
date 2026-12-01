@@ -5,6 +5,8 @@ param([string]$RunDirectory = (Join-Path $PSScriptRoot ('runs/' + [DateTime]::Ut
     [switch]$PrivateComAddIn,[switch]$RibbonUI, [string]$WorkbookName, $OwnedExcel=$null,
     [switch]$ReleaseFixtureRegistrations)
 $ErrorActionPreference = 'Stop'
+# Owner 2026-12-01 (docs/plan/CLEAN_ROOM.md): no debugger on Excel. The tracer is removed; every run is untraced.
+$NoTrace = [switch]$true
 if ($ReleaseFixtureRegistrations -and
     ($HostExecutable -or -not $AddInDirectory -or $XllFileName -notin 'X1.xll','xlOil.xll' -or $Reload -or $ReloadNewHost)) {
     throw '-ReleaseFixtureRegistrations requires an Excel run with an external X1 or xlOil fixture and no reload.'

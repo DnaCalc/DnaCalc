@@ -1,5 +1,10 @@
 # X0: real Excel C API reference
 
+> **Retired method (owner, 2026-12-01, `docs/plan/CLEAN_ROOM.md`).** The native tracer described
+> below attached a debugger to Excel. That is no longer allowed: `native/trace.cpp` is removed and
+> `run.ps1` runs only without it. Traced captures in `traces/` are kept only until dc-w0wyr has
+> re-established their facts from our own side of the interface; do not cite them for new work.
+
 This folder contains Windows x64 measurement tools and an Excel-DNA test add-in.
 It is not a Cargo package or a DNA Calc XLL host. The owner direction is full
 `.xll` compatibility (Excel-DNA, xlw and xlOil) and broad COM support early.
