@@ -1321,7 +1321,9 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
         );
     }
     let ab = excel_x87_add(small, large);
-    if small < 8.0 {
+    // Excel 16.0.20625 (fc8, dc-7me49): a smaller shape of exactly 8 still takes this form (BINOM.DIST(7 and 12,
+    // 20, 0.95, TRUE) differed by 12 ULP with the Stirling-pair form below).
+    if small <= 8.0 {
         let h = excel_x87_div(small, large);
         let ds = excel_x87_sub(stirling_error(large), stirling_error(ab));
         let s = excel_x87_add(gammaln_excel(small), ds);

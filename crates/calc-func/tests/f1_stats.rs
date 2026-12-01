@@ -715,6 +715,25 @@ fn binomial_range_bounds_the_truncated_trial_count() {
 }
 
 /// Excel 20527 validates the original count sign before truncating positive fractions.
+/// Excel 16.0.20625 (Touchstone, fc8, dc-7me49): the logarithm of the beta function takes its small-shape form
+/// when the smaller shape is 8 itself (not only below 8). BINOM.DIST(s, 20, 0.95, TRUE) has the shapes
+/// (20 - s, s + 1): s = 7 and s = 12 are the two of the 40 probed rows (n = 20, p = 0.95 and 0.05, s = 0..19)
+/// that differed, by 12 ULP each.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn binomial_cdf_with_a_smaller_shape_of_exactly_eight_dc_7me49() {
+    for (s, bits) in [
+        (6.0, 0x3d13_ffac_ea86_a634_u64),
+        (7.0, 0x3d67_e035_350f_c3ff),
+        (8.0, 0x3db7_2df7_8128_74df),
+        (11.0, 0x3e8a_90f4_365a_7628),
+        (12.0, 0x3ec7_f71d_594c_05d1),
+        (13.0, 0x3f01_cc2d_5bbd_1908),
+    ] {
+        exact(call("BINOM.DIST", vec![n(s), n(20.0), n(0.95), b(true)]), f64::from_bits(bits));
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn binomial_counts_validate_sign_before_truncation() {
