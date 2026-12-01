@@ -304,18 +304,11 @@ impl WorkbookAutomation {
         if let Some(path) = self.host.default_file_path() {
             return Ok(AutoValue::text(path));
         }
-        if let Ok(Some(path)) = self.session_read(
-            "Application.DefaultFilePath",
-            |s| s.host().default_file_path.clone(),
-            |_| None,
-        ) {
-            return Ok(AutoValue::text(&path));
-        }
         Err(AutoError::not_modelled(call.label(), "dc-0uw7j"))
     }
 
     fn put_default_file_path(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_write(|session| {
+        self.with_write(|_| {
             if call.args.len() != 1 {
                 return Err(excel_error());
             }
@@ -332,7 +325,6 @@ impl WorkbookAutomation {
             } else {
                 trimmed.to_owned()
             };
-            session.set_default_file_path(Some(normalized.clone()));
             *self.runtime().app.default_file_path.borrow_mut() = Some(normalized);
             Ok(AutoValue::Empty)
         })

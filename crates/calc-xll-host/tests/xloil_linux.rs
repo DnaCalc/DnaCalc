@@ -138,3 +138,47 @@ fn an_xloil_python_udf_registers_calculates_and_recalculates_on_linux() {
     // The interpreter stays loaded for the life of the process (xlOil_Python is unloaded with the process).
     host.close().unwrap();
 }
+
+/// Native-only: reads the dynamic symbols of the xlOil build with `nm`.
+///
+/// The xlOil libraries are built with a 16-bit `wchar_t` (`-fshort-wchar`, like `XCHAR`), so no library may bind to
+/// glibc's 32-bit wide-string routines or to libstdc++'s 32-bit `std::wstring` members. At `-O1` and above the
+/// distribution's `_FORTIFY_SOURCE` turned `wmemcpy` into `__wmemcpy_chk`, a glibc import that copies four bytes per
+/// element and corrupted the heap; this holds the build to its own 16-bit routines at any optimisation level.
+#[test]
+#[ignore = "needs the xlOil Linux build: set XLOIL_LINUX_BUILD (migration/xloil-linux/README.md)"]
+fn the_xloil_libraries_import_no_32_bit_wide_string_routine() {
+    let dir = PathBuf::from(
+        std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD names the xlOil Linux build directory"),
+    );
+    let nm = |file: &std::path::Path, which: &str| -> Vec<String> {
+        let out = std::process::Command::new("nm").args(["-D", which]).arg(file).output().expect("nm is installed");
+        assert!(out.status.success(), "nm {}: {}", file.display(), String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|l| l.split_whitespace().last().map(str::to_owned))
+            .collect()
+    };
+    let mut checked = 0;
+    for name in ["libxloil_core.so", "libxloil_host.so", "xloil_udf_test.so", "xloil_py_test.xll"] {
+        let file = dir.join(name);
+        if !file.exists() {
+            continue;
+        }
+        checked += 1;
+        for symbol in nm(&file, "--undefined-only") {
+            let base = symbol.split('@').next().unwrap();
+            let wide_libc = ["wmem", "wcs", "__wmem", "__wcs", "__swprintf", "__vswprintf", "__mbsrtowcs", "mbsrtowcs"]
+                .iter()
+                .any(|p| base.starts_with(p));
+            assert!(!wide_libc, "{name} imports {symbol}: glibc's 32-bit wide-string routine");
+        }
+        for symbol in nm(&file, "--defined-only") {
+            assert!(
+                !symbol.starts_with("_ZNSt7__cxx1112basic_stringIw") && !symbol.starts_with("_ZNKSt7__cxx1112basic_stringIw"),
+                "{name} exports {symbol}: the 16-bit std::wstring members must stay private to the library"
+            );
+        }
+    }
+    assert!(checked > 0, "no xlOil library found in {}", dir.display());
+}

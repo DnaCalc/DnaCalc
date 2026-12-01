@@ -40,4 +40,12 @@ XL_HIDDEN wchar_t* wmemset(wchar_t* d, wchar_t c, size_t n) noexcept { return xl
 XL_HIDDEN wchar_t* wmemchr(const wchar_t* s, wchar_t c, size_t n) noexcept { return xl16_wmemchr(s, c, n); }
 XL_HIDDEN int wmemcmp(const wchar_t* a, const wchar_t* b, size_t n) noexcept { return xl16_wmemcmp(a, b, n); }
 XL_HIDDEN size_t wcslen(const wchar_t* s) noexcept { return xl16_wcslen(s); }
+XL_HIDDEN wchar_t* wcschr(const wchar_t* s, wchar_t c) noexcept { return xl16_wcschr(s, c); }
+XL_HIDDEN int wcscmp(const wchar_t* a, const wchar_t* b) noexcept { return xl16_wcscmp(a, b); }
+XL_HIDDEN int wcsncmp(const wchar_t* a, const wchar_t* b, size_t n) noexcept { return xl16_wcsncmp(a, b, n); }
+XL_HIDDEN wchar_t* wcsrchr(const wchar_t* s, wchar_t c) noexcept
+{
+  const wchar_t* last = nullptr;
+  for (;; ++s) { if (*s == c) last = s; if (!*s) return (wchar_t*)last; }
+}
 }

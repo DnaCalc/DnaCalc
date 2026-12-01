@@ -215,8 +215,6 @@ pub struct HostState {
     pub(crate) file: Option<calc_fml::WorkbookFile>,
     /// The application's facts INFO reads ([`HostState::set_application`]).
     pub(crate) application: Option<calc_fml::ApplicationFacts>,
-    /// The workbook session's configured Windows `Application.DefaultFilePath`, if supplied.
-    pub(crate) default_file_path: Option<String>,
     /// Worksheet window view overrides changed by automation (dc-p3rg9).
     pub(crate) sheet_view_overrides: std::collections::BTreeMap<SheetId, SheetViewOverride>,
     /// Sheet protection a macro set (`Some`) or removed (`None`), saved as `sheetProtection` (dc-9b7zd).
@@ -533,7 +531,6 @@ impl HostState {
             axis_edits: Vec::new(),
             file: None,
             application: Some(crate::facts::excel_application()),
-            default_file_path: None,
             sheet_view_overrides: std::collections::BTreeMap::new(),
             sheet_protection_saves: std::collections::BTreeMap::new(),
         };
@@ -556,7 +553,6 @@ impl HostState {
         host.axis_edits = self.axis_edits.clone();
         host.file = self.file.clone();
         host.application = self.application.clone();
-        host.default_file_path = self.default_file_path.clone();
         host.formula_policy = std::rc::Rc::new(std::cell::RefCell::new(
             crate::formula_policy::FormulaPolicyState::new(self.formula_policy()),
         ));
