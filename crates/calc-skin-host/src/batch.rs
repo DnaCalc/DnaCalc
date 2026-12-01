@@ -1126,6 +1126,13 @@ pub(crate) fn prepare(
                     let change = calc_host::OutlineChange::Detail { first: *first, last: *last, level: None, show: *show };
                     edits.extend(prepare_outline(state, *sheet, *rows, base.model, change)?);
                 }
+                ModelChange::OutlineLevel { sheet, rows, level } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Show an outline level as one workbook change"));
+                    }
+                    edits.extend(prepare_outline(state, *sheet, *rows, base.model, calc_host::OutlineChange::ShowLevel(*level))?);
+                }
                 ModelChange::ToggleAutoFilter { selected } => {
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;

@@ -56,3 +56,42 @@ pub(crate) fn heading_marks(
         {toggle}
     }
 }
+
+/// The level buttons in the corner: one set per axis that has groups, levels 1 through the deepest plus one.
+pub(crate) fn level_buttons(
+    session: Session,
+    sheet: Sheet,
+    geometry: &Option<WorksheetGeometry>,
+    editable: bool,
+) -> impl IntoView {
+    let set = |rows: bool| {
+        let groups = geometry.as_ref().map(|g| if rows { &g.row_groups } else { &g.column_groups })?;
+        let deepest = groups.iter().map(|g| g.level).max()?;
+        let axis = if rows { "row" } else { "column" };
+        let buttons = (1..=(deepest + 1).min(8)).map(|level| {
+            let label = format!("Show {axis} outline level {level}");
+            view! {
+                <button type="button" class="dna-outline-level-button" data-dnacalc="outline-level"
+                    data-axis=axis data-level=level aria-label=label.clone() disabled=!editable
+                    on:pointerdown=move |event| event.stop_propagation()
+                    on:click=move |event| {
+                        event.stop_propagation();
+                        let Some(stamp) = session.stamp() else { return; };
+                        session.submit(Batch {
+                            id: String::new(),
+                            workbook: Some(stamp.workbook),
+                            base: Some(stamp.model),
+                            expects: Vec::new(),
+                            selection_seq: None,
+                            label: Some(label.clone()),
+                            changes: vec![Change::Model(ModelChange::OutlineLevel { sheet, rows, level })],
+                        });
+                    }>
+                    {level}
+                </button>
+            }
+        }).collect_view();
+        Some(view! { <span class="dna-outline-levels" data-axis=axis>{buttons}</span> })
+    };
+    view! { {set(true)} {set(false)} }
+}

@@ -2694,7 +2694,7 @@ fn worksheet(
                                 }
                                 on:click=move |event| {
                                     if editable { heading_click(session, event, None); }
-                                }></th>{headings}
+                                }>{outline::level_buttons(session, Sheet(first.0, first.1), &geometry, editable)}</th>{headings}
                         </tr></thead>
                         <tbody>{rows}</tbody>
                     </table>

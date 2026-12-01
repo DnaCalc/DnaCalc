@@ -3509,9 +3509,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[aria-rowindex='4'] [data-dnacalc=outline-toggle]"),
             Action::Wait(Check::Rendered("[data-cell=B2]", true)),
             Action::Wait(Check::Attr("[aria-rowindex='4'] [data-dnacalc=outline-toggle]", "aria-label", "Hide detail")),
+            Action::Click("[data-dnacalc=outline-level][data-axis=row][data-level='1']"),
+            Action::Wait(Check::Absent("[data-cell=B2]")),
+            Action::Click("[data-dnacalc=outline-level][data-axis=row][data-level='2']"),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
         ],
         checks: &[
-            Check::Js("two outline edits and a group are recorded as three workbook edits", "__dnaProbe().stamp.model === 3"),
+            Check::Js("a group and four outline edits are recorded as five workbook edits", "__dnaProbe().stamp.model === 5"),
         ],
     },
     Case {
