@@ -9,16 +9,44 @@ use std::collections::BTreeMap;
 #[derive(Clone, Default, Debug)]
 pub struct SheetMap {
     sheets: BTreeMap<SheetId, usize>,
+    /// `by_handle[h - 1]` is the sheet with handle `h`: decode is an index, not a scan.
+    by_handle: Vec<SheetId>,
 }
 impl SheetMap {
     pub fn encode(&mut self, sheet: SheetId) -> usize {
         let next = self.sheets.len() + 1;
-        *self.sheets.entry(sheet).or_insert(next)
+        let handle = *self.sheets.entry(sheet).or_insert(next);
+        if handle == next {
+            self.by_handle.push(sheet);
+        }
+        handle
     }
     pub fn decode(&self, handle: usize) -> Option<SheetId> {
-        self.sheets
-            .iter()
-            .find_map(|(sheet, id)| (*id == handle).then_some(*sheet))
+        handle
+            .checked_sub(1)
+            .and_then(|index| self.by_handle.get(index).copied())
+    }
+}
+
+#[cfg(test)]
+mod sheet_map_tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn encode_and_decode_round_trip_and_reject_out_of_range_handles() {
+        let mut ids = calc_value::IdAllocator::<SheetId>::new();
+        let mut map = SheetMap::default();
+        let sheets: Vec<SheetId> = (0..1000).map(|_| ids.issue().unwrap()).collect();
+        for (index, sheet) in sheets.iter().enumerate() {
+            assert_eq!(map.encode(*sheet), index + 1);
+        }
+        for (index, sheet) in sheets.iter().enumerate() {
+            assert_eq!(map.encode(*sheet), index + 1, "re-encoding keeps the handle");
+            assert_eq!(map.decode(index + 1), Some(*sheet));
+        }
+        assert_eq!(map.decode(0), None);
+        assert_eq!(map.decode(1001), None);
     }
 }
 

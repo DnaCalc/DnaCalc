@@ -2403,6 +2403,7 @@ fn worksheet(
                     Some(calc_skin::SheetViewMode::PageBreakPreview) => "page-break-preview",
                     _ => "normal",
                 };
+                let page_breaks = geometry.as_ref().and_then(|g| g.page_breaks.clone()).unwrap_or_default();
                 let layout = geometry.as_ref().map(|g| worksheet_metrics(g).scaled(worksheet_display_zoom(g.zoom)))
                     .unwrap_or_default();
                 let column_scale = column_display_scale(show_formulas);
@@ -2533,6 +2534,8 @@ fn worksheet(
                         let occupied = cell.is_some_and(|cell| !cell.input.is_empty()
                             || !matches!(cell.shown.value, RawValue::Blank));
                         let location = format!("{}{row}", address::column_letters(column));
+                        let break_top = page_breaks.rows.iter().find(|b| b.0 == row).map(|b| b.1);
+                        let break_left = page_breaks.columns.iter().find(|b| b.0 == column).map(|b| b.1);
                         let is_selected = move || active.get() == Some(key)
                             || selected.with(|areas| areas.iter().any(|Area(first, last)| {
                                 (first.0, first.1) == (key.0, key.1)
@@ -2549,6 +2552,10 @@ fn worksheet(
                                 class:dna-frozen-column=column <= frozen_columns
                                 class:dna-frozen-row-edge=Some(row) == pane_row_edge
                                 class:dna-frozen-column-edge=Some(column) == pane_column_edge
+                                class:dna-page-break-top=break_top.is_some()
+                                class:dna-page-break-top-manual=break_top == Some(true)
+                                class:dna-page-break-left=break_left.is_some()
+                                class:dna-page-break-left-manual=break_left == Some(true)
                                 style:inset-block-start=pinned_top.clone()
                                 style:inset-inline-start=pinned_left(column)
                                 style=("--dna-sheet-cell-fill", fill)

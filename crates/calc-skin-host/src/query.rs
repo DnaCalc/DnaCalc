@@ -1644,6 +1644,15 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
         last.2 = last.2.saturating_sub(table.totals_rows);
         (whole, (first.2 <= last.2).then_some(Area(first, last)))
     }).collect();
+    let page_breaks = (view.as_ref().and_then(|v| v.mode) == Some(calc_host::SheetViewMode::PageBreakPreview))
+        .then(|| {
+            // The one pagination route; a sheet it refuses (an unsupported setting) shows no breaks.
+            let print = calc_host::print_plan::print_geometry(host, id);
+            let plan = calc_host::print_plan::print_plan(host, id, &print, (0, 0)).ok()?;
+            let breaks = plan.breaks();
+            Some(calc_skin::PageBreaks { rows: breaks.rows, columns: breaks.columns })
+        })
+        .flatten();
     WorksheetGeometry {
         rows: size
             .into_iter()
@@ -1671,6 +1680,7 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
             calc_host::SheetViewMode::PageLayout => calc_skin::SheetViewMode::PageLayout,
             calc_host::SheetViewMode::PageBreakPreview => calc_skin::SheetViewMode::PageBreakPreview,
         }),
+        page_breaks,
         show_grid_lines: view.and_then(|v| v.show_grid_lines),
         auto_filter_areas: definitions.auto_filter(id).into_iter().chain(
             tables.filter_map(|table| table.filter.as_ref())
