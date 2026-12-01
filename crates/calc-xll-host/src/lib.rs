@@ -19,7 +19,7 @@ pub use calc_fml::reference::format_workbook_sheet_qualifier;
 pub use calc_func::UserCallableIdentity as RtdProvider;
 pub use calc_func::{RtdConnection, RtdConnector, RtdLease, TopicKey};
 pub use calc_xll_abi::error_number;
-pub use callbacks::{dispatch, md_callback12};
+pub use callbacks::{dispatch, md_callback12, post_macro12};
 pub use native::{AsyncReturn, RegistrationDocs, RegistrationInfo, XllHost};
 /// Owning-STA RTD service; worksheet results require admitted input reads. A topic is Excel's
 /// identity (ProgID, server, strings): the service shares one connection among every caller.

@@ -332,6 +332,37 @@ pub unsafe extern "C" fn md_callback12(
     unsafe { dispatch(function, count, args, result) }
 }
 
+/// Names of registered macros that add-in threads asked the host to run, oldest first (dc-f3f0p).
+static MACRO_POSTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The doorbell an add-in rings from any thread to have one of its registered macros run in a
+/// command frame on the host's owning thread: Excel-DNA's SyncMacro behind QueueAsMacro, where
+/// Excel posts a window message and calls Application.Run. The host never runs anything here;
+/// [`crate::XllHost::run_queued_macros`] does, on its own thread. `name` is NUL-terminated UTF-16.
+///
+/// # Safety
+/// `name` is null or points at a readable NUL-terminated UTF-16 string.
+pub unsafe extern "C" fn post_macro12(name: *const u16) {
+    if name.is_null() {
+        return;
+    }
+    let mut units = Vec::new();
+    let mut at = name;
+    while unsafe { at.read_unaligned() } != 0 && units.len() < 4096 {
+        units.push(unsafe { at.read_unaligned() });
+        at = unsafe { at.add(1) };
+    }
+    MACRO_POSTS.lock().unwrap().push(String::from_utf16_lossy(&units));
+}
+
+/// Remove and return the posted macro names that `owns` accepts, in posting order.
+pub(crate) fn take_macro_posts(owns: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut posts = MACRO_POSTS.lock().unwrap();
+    let (mine, rest) = std::mem::take(&mut *posts).into_iter().partition(|n| owns(n));
+    *posts = rest;
+    mine
+}
+
 pub(crate) fn refuse_frame(frame: &mut Frame<'_>, why: &str) {
     refuse(frame, why)
 }
@@ -1414,6 +1445,18 @@ fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The doorbell keeps posting order and leaves names another host owns for that host.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn posted_macros_are_taken_in_order_by_their_owner_only() {
+        for name in ["zz_a_one", "zz_b_other", "zz_a_two"] {
+            let units: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+            unsafe { post_macro12(units.as_ptr()) };
+        }
+        unsafe { post_macro12(std::ptr::null()) };
+        assert_eq!(take_macro_posts(|n| n.starts_with("zz_a_")), ["zz_a_one", "zz_a_two"]);
+        assert_eq!(take_macro_posts(|n| n.starts_with("zz_a_")), Vec::<String>::new());
+        assert_eq!(take_macro_posts(|n| n == "zz_b_other"), ["zz_b_other"]);
+    }
     /// Native-only: constructs the owning XLL frame on Windows; command/lifecycle absence
     /// permits a session borrow, while foreign, uncalced and free-only frames refuse.
     #[test]

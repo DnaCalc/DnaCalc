@@ -427,6 +427,25 @@ impl XllHost {
         }
         .invoke_run(arguments)
     }
+    /// Run, on this (owning) thread and each in a command frame, the registered macros that add-in
+    /// threads posted through the host doorbell since the last call: what Excel does for Excel-DNA's
+    /// SyncMacro after a `QueueAsMacro`. Returns how many ran, or the first failure (the rest still run).
+    /// A composition calls this between calculations, as Excel runs queued macros when it is idle.
+    pub fn run_queued_macros(&self) -> Result<usize, String> {
+        let names = crate::callbacks::take_macro_posts(|name| {
+            self.state.borrow().names.contains_key(&calc_value::fold_workbook_name(name))
+        });
+        let mut first_error = None;
+        for name in &names {
+            if let Err(why) = self.run(name, &[CalcValue::number(0.0)]) {
+                first_error.get_or_insert(why);
+            }
+        }
+        match first_error {
+            Some(why) => Err(why),
+            None => Ok(names.len()),
+        }
+    }
     pub fn registrations(&self) -> Vec<RegistrationInfo> {
         self.state
             .borrow()

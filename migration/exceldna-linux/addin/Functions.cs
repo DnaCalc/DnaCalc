@@ -41,16 +41,19 @@ namespace ExcelDnaTestAddIn
             Task.Run(async () => { await Task.Delay(50); handle.SetResult(x * 2); });
         }
 
-        // ExcelAsyncUtil.QueueAsMacro from a worksheet function: on Linux the action runs on a pool thread (no Excel macro context);
-        // the function waits up to 5 s for it and returns its marker, or -1.
-        [ExcelFunction(Name = "DnaQueued")]
-        public static double Queued(double x)
+        // ExcelAsyncUtil.QueueAsMacro from a worksheet function: the action runs later, as a macro in a command frame the host
+        // opens on its main thread (Excel runs it after the calculation), so XlCall works in it. DnaQueueEval queues an
+        // xlfGetWorkspace item of the number; DnaQueuedResult reads what the action got (or "none" before it ran).
+        static object _queued = "none";
+        [ExcelFunction(Name = "DnaQueueWorkspace")]
+        public static string QueueEval(double item)
         {
-            var done = new System.Threading.ManualResetEventSlim();
-            double result = -1;
-            ExcelAsyncUtil.QueueAsMacro(() => { result = x + 1; done.Set(); });
-            return done.Wait(5000) ? result : -1;
+            ExcelAsyncUtil.QueueAsMacro(() => { _queued = XlCall.Excel(XlCall.xlfGetWorkspace, item); });
+            return "queued";
         }
+
+        [ExcelFunction(Name = "DnaQueuedResult", IsVolatile = true)]
+        public static object QueuedResult() => _queued;
 
         [ExcelFunction(Name = "DnaKind")]
         public static string Kind(object arg)
