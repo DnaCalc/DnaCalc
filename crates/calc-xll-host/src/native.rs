@@ -538,7 +538,7 @@ impl XllHost {
         let modules = self.state.borrow().modules.clone();
         let mut failures = Vec::new();
         for module in modules.iter().rev() {
-            if let Err(why) = self.unload_module(module) {
+            if let Err(why) = self.unload_module(module, false) {
                 failures.push(why);
             }
         }
@@ -552,18 +552,26 @@ impl XllHost {
     /// Remove one add-in at an execution boundary. Outstanding registry snapshots are
     /// invalidated before their module leases can be released; the host can then reload it.
     pub fn unload(&self, path: &Path) -> Result<(), String> {
+        let module = self.find_module(path)?;
+        self.unload_module(&module, false)
+    }
+    /// Remove one add-in the way the Add-in Manager does (dc-xiqbe.1): `xlAutoRemove`, then
+    /// `xlAutoClose`, then the module goes. `unload` and `close` keep the UNREGISTER route.
+    pub fn remove(&self, path: &Path) -> Result<(), String> {
+        let module = self.find_module(path)?;
+        self.unload_module(&module, true)
+    }
+    fn find_module(&self, path: &Path) -> Result<Rc<Module>, String> {
         let target = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
-        let module = self
-            .state
+        self.state
             .borrow()
             .modules
             .iter()
             .find(|m| std::fs::canonicalize(&m.path).ok().as_ref() == Some(&target))
             .cloned()
-            .ok_or("XLL is not loaded")?;
-        self.unload_module(&module)
+            .ok_or_else(|| "XLL is not loaded".to_owned())
     }
-    fn unload_module(&self, module: &Rc<Module>) -> Result<(), String> {
+    fn unload_module(&self, module: &Rc<Module>, manager_removal: bool) -> Result<(), String> {
         self.reap_cancelled_async();
         let service = self.state.borrow().rtd.clone();
         if service.is_some_and(|service| service.has_live_servers()) {
@@ -580,10 +588,20 @@ impl XllHost {
             XLOIL_0221_REMOVED.store(true, Ordering::Release);
         }
         let mut failures = Vec::new();
+        if manager_removal && let Ok(address) = module.address("xlAutoRemove") {
+            let mut frame = crate::callbacks::Frame::lifecycle(self.state.clone(), module.clone());
+            let guard = unsafe { crate::callbacks::enter(&mut frame) };
+            // ubs:ignore -- xlAutoRemove uses this fixed lifecycle ABI and a resolved, leased-module export.
+            let remove: unsafe extern "system" fn() -> i32 = unsafe { std::mem::transmute(address) };
+            if unsafe { remove() } as i16 == 0 {
+                failures.push(format!("xlAutoRemove returned zero: {}", module.path.display()));
+            }
+            drop(guard);
+        }
         // Unload and close are Excel's UNREGISTER route: the X2 AOT, net48 and net8 traces, the X3
         // xlw/xlOil traces and the X4/X5 traces (crates/calc-xll-reference/traces) show Excel
         // entering only xlAutoClose there. xlAutoRemove is the Add-in Manager's removal action
-        // (answer 13, A.3 #12) and belongs to a manager-removal route this host does not offer.
+        // (answer 13, A.3 #12) and belongs to the manager-removal route, `remove`.
         if let Ok(address) = module.address("xlAutoClose") {
             let mut frame = crate::callbacks::Frame::lifecycle(self.state.clone(), module.clone());
             let guard = unsafe { crate::callbacks::enter(&mut frame) };
