@@ -449,3 +449,52 @@ fn range_leases_are_one_table_in_the_runtime() {
     drop(a2);
     assert_eq!(a.range_lease_count(), 0, "a caller that goes away gives its leases back");
 }
+
+/// dc-r4or6 (HOST_LAYERS 5.3): `NewWindow` gives a workbook a second window with its own flags and the
+/// caption `Book:2`; `Windows.Count` counts windows; closing it restores the plain caption.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn new_window_adds_a_window_with_its_own_flags_and_caption() {
+    let drops = Rc::new(Cell::new(0));
+    let (a, b) = (HostRuntime::new(), HostRuntime::new());
+    let (a1, b1) = (book(&a, &drops), book(&b, &drops));
+    let object = |value: AutoValue| match value {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    };
+    let read = |m: &WorkbookAutomation, w: &ObjectRef, member: &str| {
+        m.invoke(w, &window_call(w, member, InvokeKind::Get, vec![])).unwrap()
+    };
+    let count = |m: &WorkbookAutomation| {
+        let windows = object(get(m, "Windows"));
+        match read(m, &windows, "Count") {
+            AutoValue::I4(n) => n,
+            other => panic!("{other:?}"),
+        }
+    };
+    let first = object(get(&a1, "ActiveWindow"));
+    let plain = read(&a1, &first, "Caption").as_text().unwrap();
+    assert!(!plain.contains(':'), "{plain}");
+    assert_eq!(count(&a1), 1);
+
+    let second = object(
+        a1.invoke(&first, &window_call(&first, "NewWindow", InvokeKind::Method, vec![])).unwrap(),
+    );
+    assert_eq!(count(&a1), 2);
+    assert_eq!(count(&b1), 1, "another runtime has its own windows");
+    assert!(matches!(read(&a1, &second, "WindowNumber"), AutoValue::I4(2)));
+    assert_eq!(read(&a1, &first, "Caption").as_text().unwrap(), format!("{plain}:1"));
+    assert_eq!(read(&a1, &second, "Caption").as_text().unwrap(), format!("{plain}:2"));
+    // The new window is the active one, and its flags are its own.
+    let active = object(get(&a1, "ActiveWindow"));
+    assert!(matches!(read(&a1, &active, "WindowNumber"), AutoValue::I4(2)));
+    a1.invoke(&second, &window_call(&second, "DisplayWorkbookTabs", InvokeKind::Put, vec![AutoValue::Bool(false)]))
+        .unwrap();
+    assert!(matches!(read(&a1, &second, "DisplayWorkbookTabs"), AutoValue::Bool(false)));
+    assert!(matches!(read(&a1, &first, "DisplayWorkbookTabs"), AutoValue::Bool(true)));
+
+    a1.invoke(&second, &window_call(&second, "Close", InvokeKind::Method, vec![])).unwrap();
+    assert_eq!(count(&a1), 1);
+    assert_eq!(read(&a1, &first, "Caption").as_text().unwrap(), plain);
+    assert!(a1.invoke(&second, &window_call(&second, "Caption", InvokeKind::Get, vec![])).is_err());
+}

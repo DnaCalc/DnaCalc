@@ -66,6 +66,9 @@ impl WorkbookAutomation {
         on("Window", "WindowState", Put, Self::window_put_state);
         on("Window", "Type", Get, Self::window_book_member);
         on("Window", "WindowNumber", Get, Self::window_book_member);
+        on("Workbook", "NewWindow", InvokeKind::Method, Self::book_new_window);
+        on("Window", "NewWindow", InvokeKind::Method, Self::window_new_window);
+        on("Window", "Close", InvokeKind::Method, Self::window_close);
         on("Window", "Visible", Get, Self::window_book_member);
         on(
             "Window",
@@ -100,9 +103,10 @@ impl WorkbookAutomation {
         no_args(call)?;
         self.with_target(target, |_, meta| {
             let id = self.active_book_id(meta.workbook)?;
+            let number = self.runtime().windows.active(id);
             Ok(AutoValue::Object(object(
                 "Window",
-                ObjectKey::BookWindow(id),
+                ObjectKey::BookWindow { workbook: id, number },
             )))
         })
     }
@@ -127,19 +131,86 @@ impl WorkbookAutomation {
     fn windows_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         if target.key == ObjectKey::Windows(0) {
-            return self.with_target(target, |_, _| {
-                Ok(AutoValue::I4(self.open_books()?.len() as i32))
-            });
+            return self.with_target(target, |_, _| Ok(AutoValue::I4(self.all_windows()?.len() as i32)));
         }
-        self.with_target(target, |_, _| Ok(AutoValue::I4(1)))
+        self.with_target(target, |_, meta| {
+            Ok(AutoValue::I4(self.runtime().windows.numbers(meta.workbook).len() as i32))
+        })
     }
 
-    fn window_caption_for(&self, id: u64, full_name: &str) -> String {
-        self.runtime()
-            .windows
-            .get(WindowId::first(id))
-            .caption
-            .unwrap_or_else(|| book_name(full_name).to_string())
+    /// The caption of a window: what a macro set, else the workbook's name, with `:number` once the
+    /// workbook has more than one window (`Book1:2`).
+    fn window_caption_for(&self, window: WindowId, full_name: &str) -> String {
+        let runtime = self.runtime();
+        runtime.windows.get(window).caption.unwrap_or_else(|| {
+            if runtime.windows.numbers(window.workbook).len() > 1 {
+                format!("{}:{}", book_name(full_name), window.number)
+            } else {
+                book_name(full_name).to_string()
+            }
+        })
+    }
+
+    /// Every window of every open workbook: workbook order, then opening order.
+    fn all_windows(&self) -> Result<Vec<(WindowId, String)>, AutoError> {
+        let runtime = self.runtime();
+        Ok(self
+            .open_books()?
+            .into_iter()
+            .flat_map(|book| {
+                runtime
+                    .windows
+                    .numbers(book.id)
+                    .into_iter()
+                    .map(move |number| (WindowId { workbook: book.id, number }, book.full_name.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect())
+    }
+
+    /// The window a `Window` object names, when it is still open.
+    fn live_window(&self, target: &ObjectRef) -> Result<WindowId, AutoError> {
+        let ObjectKey::BookWindow { workbook, number } = target.key else {
+            return Err(geometry::type_mismatch());
+        };
+        let id = WindowId { workbook, number };
+        if !self.runtime().windows.exists(id) {
+            return Err(refused());
+        }
+        Ok(id)
+    }
+
+    fn window_object(id: WindowId) -> AutoValue {
+        AutoValue::Object(object("Window", ObjectKey::BookWindow { workbook: id.workbook, number: id.number }))
+    }
+
+    fn book_new_window(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.with_target(target, |_, meta| {
+            let number = self.runtime().windows.open(meta.workbook);
+            Ok(Self::window_object(WindowId { workbook: meta.workbook, number }))
+        })
+    }
+    fn window_new_window(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let window = self.live_window(target)?;
+        self.with_target(target, |_, _| {
+            let number = self.runtime().windows.open(window.workbook);
+            Ok(Self::window_object(WindowId { workbook: window.workbook, number }))
+        })
+    }
+    /// `Window.Close`: closes one of a workbook's windows. Closing its last window closes the workbook (not modelled here).
+    fn window_close(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 2 {
+            return Err(geometry::bad_count());
+        }
+        let window = self.live_window(target)?;
+        self.with_target(target, |_, _| {
+            if !self.runtime().windows.close(window) {
+                return Err(AutoError::not_modelled("Window.Close of a workbook's last window", REMAINDER));
+            }
+            Ok(AutoValue::Bool(true))
+        })
     }
 
     /// `Application.Windows` indexes open workbooks (one window each) by 1-based index or caption/name;
@@ -150,53 +221,44 @@ impl WorkbookAutomation {
         }
         if target.key == ObjectKey::Windows(0) {
             return self.with_target(target, |_, _| {
-                let books = self.open_books()?;
-                let id = match call.arg(0) {
+                let windows = self.all_windows()?;
+                let found = match call.arg(0) {
                     AutoValue::Text(name) => {
                         let wanted = name.to_string_lossy();
-                        books
-                            .iter()
-                            .find(|b| {
-                                let cap = self.window_caption_for(b.id, &b.full_name);
-                                calc_value::workbook_names_equal(&cap, &wanted)
-                                    || calc_value::workbook_names_equal(
-                                        book_name(&b.full_name),
-                                        &wanted,
-                                    )
-                            })
-                            .map(|b| b.id)
-                            .ok_or_else(refused)?
+                        windows.iter().find(|(w, full)| {
+                            calc_value::workbook_names_equal(&self.window_caption_for(*w, full), &wanted)
+                                || calc_value::workbook_names_equal(book_name(full), &wanted)
+                        })
                     }
                     other => {
                         let i = geometry::integer(other).map_err(|_| refused())?;
-                        let idx = usize::try_from(i.checked_sub(1).ok_or_else(refused)?)
-                            .map_err(|_| refused())?;
-                        books.get(idx).map(|b| b.id).ok_or_else(refused)?
+                        let idx = usize::try_from(i.checked_sub(1).ok_or_else(refused)?).map_err(|_| refused())?;
+                        windows.get(idx)
                     }
                 };
-                Ok(AutoValue::Object(object(
-                    "Window",
-                    ObjectKey::BookWindow(id),
-                )))
+                Ok(Self::window_object(found.ok_or_else(refused)?.0))
             });
         }
         self.with_target(target, |_, meta| {
-            let matched = match call.arg(0) {
+            let numbers = self.runtime().windows.numbers(meta.workbook);
+            let found = match call.arg(0) {
                 AutoValue::Text(name) => {
                     let wanted = name.to_string_lossy();
-                    let cap = self.window_caption_for(meta.workbook, &meta.full_name);
-                    calc_value::workbook_names_equal(&cap, &wanted)
-                        || calc_value::workbook_names_equal(book_name(&meta.full_name), &wanted)
+                    numbers.iter().copied().find(|number| {
+                        let cap = self.window_caption_for(WindowId { workbook: meta.workbook, number: *number }, &meta.full_name);
+                        calc_value::workbook_names_equal(&cap, &wanted)
+                            || (numbers.len() == 1 && calc_value::workbook_names_equal(book_name(&meta.full_name), &wanted))
+                    })
                 }
-                other => geometry::integer(other).map_err(|_| refused())? == 1,
+                other => {
+                    let i = geometry::integer(other).map_err(|_| refused())?;
+                    usize::try_from(i.checked_sub(1).ok_or_else(refused)?)
+                        .ok()
+                        .and_then(|idx| numbers.get(idx).copied())
+                }
             };
-            if !matched {
-                return Err(refused());
-            }
-            Ok(AutoValue::Object(object(
-                "Window",
-                ObjectKey::BookWindow(meta.workbook),
-            )))
+            let number = found.ok_or_else(refused)?;
+            Ok(Self::window_object(WindowId { workbook: meta.workbook, number }))
         })
     }
 
@@ -212,23 +274,19 @@ impl WorkbookAutomation {
     /// Caption (the workbook's name), Type (xlWorkbook), WindowNumber (the one window), Visible and Activate.
     fn window_book_member(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let ObjectKey::BookWindow(workbook) = target.key else {
-            return Err(geometry::type_mismatch());
-        };
+        let window = self.live_window(target)?;
+        let workbook = window.workbook;
         match call.member.name.as_str() {
-            "Caption" => {
-                let held = self.runtime().windows.get(WindowId::first(workbook)).caption;
-                self.with_target(target, |_, meta| {
-                    Ok(AutoValue::text(
-                        &held
-                            .clone()
-                            .unwrap_or_else(|| book_name(&meta.full_name).to_string()),
-                    ))
-                })
-            }
-            "Type" | "WindowNumber" => self.with_target(target, |_, _| Ok(AutoValue::I4(1))),
+            "Caption" => self.with_target(target, |_, meta| {
+                Ok(AutoValue::text(&self.window_caption_for(window, &meta.full_name)))
+            }),
+            "Type" => self.with_target(target, |_, _| Ok(AutoValue::I4(1))),
+            "WindowNumber" => self.with_target(target, |_, _| Ok(AutoValue::I4(window.number as i32))),
             "Visible" => self.with_target(target, |_, _| Ok(AutoValue::Bool(true))),
-            _ => self.workbook_activate(&object("Workbook", ObjectKey::Workbook(workbook)), call),
+            _ => {
+                self.runtime().windows.set_active(window);
+                self.workbook_activate(&object("Workbook", ObjectKey::Workbook(workbook)), call)
+            }
         }
     }
     /// `Window.Caption = value`: text, numbers, booleans and Empty coerce to text (ww21: 12 -> "12", "" and Empty
@@ -237,9 +295,7 @@ impl WorkbookAutomation {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
         }
-        let ObjectKey::BookWindow(workbook) = target.key else {
-            return Err(geometry::type_mismatch());
-        };
+        let window = self.live_window(target)?;
         let caption = match call.arg(0) {
             AutoValue::Text(s) => s.to_string_lossy(),
             AutoValue::Empty => String::new(),
@@ -253,21 +309,19 @@ impl WorkbookAutomation {
         self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
         self.runtime()
             .windows
-            .update(WindowId::first(workbook), |w| w.caption = Some(caption));
+            .update(window, |w| w.caption = Some(caption));
         Ok(AutoValue::Empty)
     }
 
     /// `Window.WindowState`: defaults to `xlNormal` (-4143, ww21); accepts `xlNormal`, `xlMaximized`, `xlMinimized`.
     fn window_get_state(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let ObjectKey::BookWindow(workbook) = target.key else {
-            return Err(geometry::type_mismatch());
-        };
+        let window = self.live_window(target)?;
         self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
         let state = self
             .runtime()
             .windows
-            .get(WindowId::first(workbook))
+            .get(window)
             .state
             .unwrap_or(XL_NORMAL);
         Ok(AutoValue::I4(state))
@@ -277,9 +331,7 @@ impl WorkbookAutomation {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
         }
-        let ObjectKey::BookWindow(workbook) = target.key else {
-            return Err(geometry::type_mismatch());
-        };
+        let window = self.live_window(target)?;
         let state = i32::try_from(geometry::integer(call.arg(0)).map_err(|_| refused())?)
             .map_err(|_| refused())?;
         if !matches!(state, XL_NORMAL | XL_MAXIMIZED | XL_MINIMIZED) {
@@ -288,20 +340,22 @@ impl WorkbookAutomation {
         self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
         self.runtime()
             .windows
-            .update(WindowId::first(workbook), |w| w.state = Some(state));
+            .update(window, |w| w.state = Some(state));
         Ok(AutoValue::Empty)
     }
 
     fn window_index(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_target(target, |_, _| Ok(AutoValue::I4(1)))
+        let window = self.live_window(target)?;
+        self.with_target(target, |_, _| {
+            let index = self.all_windows()?.iter().position(|(w, _)| *w == window).ok_or_else(refused)?;
+            Ok(AutoValue::I4(index as i32 + 1))
+        })
     }
 
     /// The workbook's active worksheet and the stored view of it.
-    fn window_sheet(&self, target: &ObjectRef) -> Result<(u64, SheetId), AutoError> {
-        let ObjectKey::BookWindow(workbook) = target.key else {
-            return Err(geometry::type_mismatch());
-        };
+    fn window_sheet(&self, target: &ObjectRef) -> Result<(WindowId, SheetId), AutoError> {
+        let window = self.live_window(target)?;
         let mut found = None;
         self.with_target(target, |access, meta| {
             let sheet = match access {
@@ -315,14 +369,14 @@ impl WorkbookAutomation {
             found = Some(sheet);
             Ok(AutoValue::Empty)
         })?;
-        Ok((workbook, found.ok_or_else(refused)?))
+        Ok((window, found.ok_or_else(refused)?))
     }
 
     fn window_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let (workbook, sheet) = self.window_sheet(target)?;
+        let (window, sheet) = self.window_sheet(target)?;
         let member = call.member.name.as_str();
-        let held = self.runtime().windows.get(WindowId::first(workbook));
+        let held = self.runtime().windows.get(window);
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled(
@@ -374,7 +428,8 @@ impl WorkbookAutomation {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
         }
-        let (workbook, sheet) = self.window_sheet(target)?;
+        let (window, sheet) = self.window_sheet(target)?;
+        let workbook = window.workbook;
         let member = call.member.name.as_str();
         let value = call.arg(0);
         match member {
@@ -476,7 +531,7 @@ impl WorkbookAutomation {
                     .ok_or_else(refused)?;
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
-                self.runtime().windows.update(WindowId::first(workbook), |window| {
+                self.runtime().windows.update(window, |window| {
                     match window.flags.iter_mut().find(|(n, _)| *n == name) {
                         Some(slot) => slot.1 = on,
                         None => window.flags.push((name, on)),

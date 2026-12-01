@@ -651,7 +651,7 @@ impl WorkbookAutomation {
             | ObjectKey::Charts(id)
             | ObjectKey::Names(id)
             | ObjectKey::Styles(id)
-            | ObjectKey::BookWindow(id)
+            | ObjectKey::BookWindow { workbook: id, .. }
             | ObjectKey::Windows(id)
             | ObjectKey::SheetGroup { workbook: id, .. }
             | ObjectKey::SheetNames { workbook: id, .. }
@@ -806,6 +806,7 @@ impl WorkbookAutomation {
     }
     pub(super) fn unregister(&self, id: u64) {
         self.runtime().release_session(id);
+        self.runtime().windows.forget(id);
         self.runtime().with_books(|books| {
             let mut books = books.borrow_mut();
             books.entries.retain(|e| {
