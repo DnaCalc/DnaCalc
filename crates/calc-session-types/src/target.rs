@@ -69,6 +69,8 @@ pub enum Target {
     /// Navigate along the current selection through occupied runs or across blank gaps.
     DataEdge { direction: Direction, extend: bool },
     Boundary(SheetBoundary),
+    /// Extend the selection from its active cell to a worksheet boundary; the active cell stays.
+    ExtendToBoundary(SheetBoundary),
 }
 
 /// Both identities must resolve to the same source before a binding can write.

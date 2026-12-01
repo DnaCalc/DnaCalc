@@ -748,6 +748,13 @@ impl WorkbookPort for Connection {
                     .ok_or_else(|| invalid("Navigation destination is outside the worksheet"))?;
                 (batch::source_area(GridArea::cell(at)), None)
             }
+            Target::ExtendToBoundary(boundary) => {
+                let active = state.selection.active.ok_or_else(|| invalid("No worksheet cell is selected"))?;
+                let to = calc_host::sheet_boundary(state.session.host(), active, boundary)
+                    .ok_or_else(|| invalid("Navigation destination is outside the worksheet"))?;
+                let area = GridArea::new(active, to).expect("navigation stays on the source worksheet");
+                (batch::source_area(area), Some(Key::of(active)))
+            }
             Target::DataEdge { direction, extend } => {
                 let active = state.selection.active.ok_or_else(|| invalid("No worksheet cell is selected"))?;
                 let from = if extend {
