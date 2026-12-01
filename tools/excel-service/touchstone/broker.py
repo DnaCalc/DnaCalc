@@ -40,7 +40,27 @@ import logs  # noqa: E402
 import protocol  # noqa: E402
 import v1  # noqa: E402
 
-DEFAULT_STATE = Path(r"C:\Work\DnaCalc\codex-runs\excel-service-v2")
+DEFAULT_STATE = Path(os.environ.get("TOUCHSTONE_DEFAULT_STATE") or r"C:\Work\DnaCalc\codex-runs\excel-service-v2")
+TEST_ROOT_ENV = "TOUCHSTONE_TEST_STATE_ROOT"
+
+
+class ForeignStateError(RuntimeError):
+    """A test run (TOUCHSTONE_TEST_STATE_ROOT set) was about to act on a state folder that is not its own."""
+
+
+def require_own_state(state):
+    """Refuse to start, stop, signal or heal a broker whose state folder is outside the test root, when one is set
+    (dc-wd7co: the unit tests stopped the live broker twice). Without a test root every state is the caller's own."""
+    root = os.environ.get(TEST_ROOT_ENV)
+    if not root:
+        return
+    resolved = Path(state).resolve()
+    if not resolved.is_relative_to(Path(root).resolve()):
+        raise ForeignStateError(f"refusing to act on broker state {resolved}: this test run owns only {root}")
+
+
+def default_desktop():
+    return os.environ.get("TOUCHSTONE_DESKTOP") or "DnaCalcExcelV2"
 ANSWER_CACHE_SECONDS = 15 * 60
 ANSWER_CACHE_BYTES = 256 * 1024 * 1024
 FRAME_CALLS = 2000
@@ -282,6 +302,7 @@ class Slot:
 class Broker:
     def __init__(self, options):
         self.options = options
+        require_own_state(options.state)
         self.state_dir = options.state.resolve()
         self.loop = None
         self.batcher = batcher.Batcher()
@@ -1939,6 +1960,7 @@ class Broker:
 
 def command_start(options):
     state = options.state
+    require_own_state(state)
     state.mkdir(parents=True, exist_ok=True)
     # Serialize the preflight and the detached launch so a second launcher cannot remove its files.
     with state_lock(state / "start.lock") as launching:
@@ -2080,6 +2102,7 @@ def read_run_pid(state):
 def end_run_process(state, grace, pid=None):
     """After the lock is free the run process may still be alive (it left it alive twice on 2026-11-25).
     Wait `grace` seconds for it to exit, then end its process tree. Returns the sentence stop prints."""
+    require_own_state(state)
     pid_file = state / "run.pid"
     if pid is None:
         pid = read_run_pid(state)
@@ -2102,6 +2125,7 @@ def end_run_process(state, grace, pid=None):
 
 
 def command_stop(options):
+    require_own_state(options.state)
     deadline = time.monotonic() + 150
     grace = getattr(options, "stop_grace", STOP_GRACE_SECONDS)
     while time.monotonic() < deadline:
@@ -2154,7 +2178,7 @@ def main():
                         help="functions served in serial mode (default WEEKNUM; 'none' for an empty registry, to test the leak check)")
     parser.add_argument("--leak-every", type=int, default=100, help="reversed-order check on one batch in this many")
     parser.add_argument("--admission", default=None, help="module:factory of the admission plug-in")
-    parser.add_argument("--desktop", default="DnaCalcExcelV2")
+    parser.add_argument("--desktop", default=default_desktop())
     parser.add_argument("--json", action="store_true", help="status: the full status.json instead of the one-line health")
     parser.add_argument("--cooldown", type=float, default=None, help=f"seconds a down worker waits before a restart (default {HEAL_COOLDOWN:.0f})")
     parser.add_argument("--restart-cap", type=int, default=None, help=f"restarts per worker per hour (default {RESTART_CAP})")
@@ -2167,6 +2191,7 @@ def main():
                              "joined by +); it serves only requests whose opts name exactly that set (repeatable)")
     parser.add_argument("--since", default=None, help="e.g. 24h, 7d or an ISO time")
     options = parser.parse_args()
+    require_own_state(options.state)
     if options.sweep_workers < 1:
         parser.error("--sweep-workers must be positive")
     options.local_queue = options.local_queue or options.state / "queue"
