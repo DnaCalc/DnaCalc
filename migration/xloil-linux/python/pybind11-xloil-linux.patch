@@ -1,0 +1,51 @@
+diff --git a/include/pybind11/pytypes.h b/include/pybind11/pytypes.h
+index 3ed3d731..20993eb5 100644
+--- a/include/pybind11/pytypes.h
++++ b/include/pybind11/pytypes.h
+@@ -1523,18 +1523,33 @@ private:
+ };
+ /// @} pytypes
+ 
++// dc-vengg Linux port: xlOil builds with -fshort-wchar (16-bit wchar_t) but libpython's wchar_t APIs are 32-bit.
++inline PyObject *xlo_from_wide(const wchar_t *c, ssize_t n) {
++    if (n < 0) { n = 0; while (c[n]) ++n; }
++    int byteorder = -1;
++    return PyUnicode_DecodeUTF16((const char *) c, n * 2, nullptr, &byteorder);
++}
++inline std::wstring xlo_to_wide(PyObject *o) {
++    PyObject *b = PyUnicode_AsEncodedString(o, "utf-16-le", "surrogatepass");
++    if (!b) throw error_already_set();
++    std::wstring out((size_t) PyBytes_GET_SIZE(b) / 2, L'\0');
++    std::memcpy(&out[0], PyBytes_AS_STRING(b), out.size() * 2);
++    Py_DECREF(b);
++    return out;
++}
++
+ class wstr : public object {
+ public:
+     PYBIND11_OBJECT_CVT(wstr, object, PYBIND11_STR_CHECK_FUN, raw_str)
+ 
+-    wstr(const wchar_t *c, size_t n) : object(PyUnicode_FromWideChar(c, (ssize_t) n), stolen_t{}) {
++    wstr(const wchar_t *c, size_t n) : object(xlo_from_wide(c, (ssize_t) n), stolen_t{}) {
+         if (!m_ptr)
+             pybind11_fail("Could not allocate string object!");
+     }
+ 
+     // 'explicit' is omitted from the following constructors to allow implicit
+     // conversion to py::str from C++ string-like objects
+-    wstr(const wchar_t *c = L"") : object(PyUnicode_FromWideChar(c, -1), stolen_t{}) {
++    wstr(const wchar_t *c = L"") : object(xlo_from_wide(c, -1), stolen_t{}) {
+         if (!m_ptr)
+             pybind11_fail("Could not allocate string object!");
+     }
+@@ -1549,9 +1564,7 @@ public:
+     operator std::wstring() const {
+         if (!PyUnicode_Check(m_ptr))
+             pybind11_fail("Unable to extract string contents!");
+-        ssize_t length;
+-        wchar_t *buffer = PyUnicode_AsWideCharString(ptr(), &length);
+-        return std::wstring(buffer, (size_t) length);
++        return xlo_to_wide(ptr());
+     }
+ 
+     template <typename... Args>

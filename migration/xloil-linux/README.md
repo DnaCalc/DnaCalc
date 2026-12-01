@@ -68,3 +68,16 @@ therefore replaces every use of them in the core: `utf16ToUtf8`/`utf8ToUtf16` (o
 - `python/build-host.sh`: compiles `src/xlOil/Interface.cpp` (patched: no `FindFirstFile` plugin search off Windows) and the two files above.
 - State: `build-py/*.o` + host objects link into one `libxloil_host.so` (`-lxloil_core -lpython3.14`, `--no-undefined` clean) exporting
   `xloil_python_init`. Not yet run: nothing has called `xloil_python_init` or imported `xloil_core`.
+
+### Embedded CPython boots (pxl5, 2026-12-01)
+
+- `python/driver/xloil_py_test.{cpp,py}`: an XLL whose `xlAutoOpen` calls `xloil_python_init` (Load, then Attach) and a Python
+  module beside it with two `@xlo.func` functions. Test: `XLOIL_LINUX_BUILD=<dir> XLOIL_PYTHON_PACKAGE=<xlOil>/libs/xlOil_Python/Package
+  cargo test -p calc-xll-host --test xloil_linux -- --ignored an_xloil_python` (written, not passing yet).
+- Reached so far: the interpreter starts, `xloil_core` (pybind11 module) and numpy import, `xloil_core` exposes `_LogWriter`
+  (`PyLogWriter_linux.cpp`, stderr, replaces the spdlog one), `import xloil` begins. It stops at `xloil.Range`, which
+  `PyAppObjects.cpp` defines together with the COM-backed Application/Workbook/Worksheet classes (not built).
+- Needs: libpython loaded `RTLD_GLOBAL` before numpy's C extension modules (the driver `dlopen`s it); `std::filesystem::path` from
+  wide strings goes through `xloil::fsPath`/`fsWide` (shim `win32_linux.h`) because libstdc++ assumes 32-bit `wchar_t`;
+  `xloil/_paths.py` patched (no `ctypes.windll`); pybind11's `py::wstr` patched to UTF-16 codecs (`python/pybind11-xloil-linux.patch`).
+- Logging: `XLO_WARN`/`XLO_ERROR` print to stderr in the no-spdlog build; `XLOIL_LOG=1` adds info and debug.

@@ -234,10 +234,56 @@ index 7740761..b687873 100644
        case ExcelType::Missing: return functor(MissingVal());
        case ExcelType::Err:     return functor(CellError(val.err));
 diff --git a/include/xloil/Log.h b/include/xloil/Log.h
-index 2ee4eca..974c144 100644
+index 2ee4eca..955171c 100644
 --- a/include/xloil/Log.h
 +++ b/include/xloil/Log.h
-@@ -17,8 +17,10 @@
+@@ -4,11 +4,41 @@
+ 
+ #ifdef XLOIL_NO_SPDLOG
+ 
++#include <spdlog/fmt/bundled/format.h>
++#include <cstdio>
++#include <cstdlib>
++#include <string>
++namespace xloil { namespace detail {
++  // dc-vengg Linux port: no spdlog sink yet; warnings and errors go to stderr (narrow format strings),
++  // wide ones are written as UTF-8. XLOIL_LOG=debug also prints info and debug lines.
++  inline bool logVerbose() { static const bool v = std::getenv("XLOIL_LOG") != nullptr; return v; }
++  inline void logLine(const char* level, const std::string& msg) { std::fprintf(stderr, "[xlOil %s] %s\n", level, msg.c_str()); }
++  inline std::string logNarrow(const std::wstring& w)
++  {
++    std::string out;
++    for (size_t i = 0; i < w.size(); ++i)
++    {
++      unsigned c = (unsigned short)w[i];
++      if (c >= 0xD800 && c < 0xDC00 && i + 1 < w.size()) { c = 0x10000 + ((c - 0xD800) << 10) + ((unsigned short)w[++i] - 0xDC00); }
++      if (c < 0x80) out += (char)c;
++      else if (c < 0x800) { out += (char)(0xC0 | (c >> 6)); out += (char)(0x80 | (c & 63)); }
++      else if (c < 0x10000) { out += (char)(0xE0 | (c >> 12)); out += (char)(0x80 | ((c >> 6) & 63)); out += (char)(0x80 | (c & 63)); }
++      else { out += (char)(0xF0 | (c >> 18)); out += (char)(0x80 | ((c >> 12) & 63)); out += (char)(0x80 | ((c >> 6) & 63)); out += (char)(0x80 | (c & 63)); }
++    }
++    return out;
++  }
++  template <class... A> void logFmt(const char* level, const char* f, A&&... a)
++  { try { logLine(level, fmt::format(f, std::forward<A>(a)...)); } catch (...) { logLine(level, f); } }
++  template <class... A> void logFmt(const char* level, const wchar_t* f, A&&... a)
++  { try { logLine(level, logNarrow(fmt::format(std::wstring(f), std::forward<A>(a)...))); } catch (...) { logLine(level, logNarrow(f)); } }
++  template <class... A> void logFmt(const char* level, const std::string& f, A&&... a) { logFmt(level, f.c_str(), std::forward<A>(a)...); }
++  inline void logFmt(const char* level, const char* f) { logLine(level, f); }
++}}
+ #define XLO_TRACE(...) 
+-#define XLO_DEBUG(...) 
+-#define XLO_INFO(...) 
+-#define XLO_WARN(...) 
+-#define XLO_ERROR(...) 
++#define XLO_DEBUG(...) do { if (::xloil::detail::logVerbose()) ::xloil::detail::logFmt("debug", __VA_ARGS__); } while (0)
++#define XLO_INFO(...) do { if (::xloil::detail::logVerbose()) ::xloil::detail::logFmt("info", __VA_ARGS__); } while (0)
++#define XLO_WARN(...) ::xloil::detail::logFmt("warn", __VA_ARGS__)
++#define XLO_ERROR(...) ::xloil::detail::logFmt("error", __VA_ARGS__)
+ 
+ #else
+ 
+@@ -17,8 +47,10 @@
  
  #define SPDLOG_ACTIVE_LEVEL SPDLOG_LEVEL_TRACE
  
@@ -458,6 +504,21 @@ index 9dcacb2..c5d328e 100644
  
    typedef __int32 BOOL;			/* Boolean */
    typedef wchar_t XCHAR;			/* Wide Character */
+diff --git a/libs/xlOil_Python/Package/xloil/_paths.py b/libs/xlOil_Python/Package/xloil/_paths.py
+index 5f214ec..d75584d 100644
+--- a/libs/xlOil_Python/Package/xloil/_paths.py
++++ b/libs/xlOil_Python/Package/xloil/_paths.py
+@@ -43,6 +43,10 @@ def _get_environment_strings():
+         But avoids the depedency on pywin32
+     """
+    
++    if sys.platform != "win32":
++        # dc-vengg: no separate CRT environment block off Windows
++        return dict(os.environ)
++
+     import ctypes
+     import locale
+ 
 diff --git a/src/xlOil-Dynamic/PEHelper.h b/src/xlOil-Dynamic/PEHelper.h
 index 35ef172..b30bab1 100644
 --- a/src/xlOil-Dynamic/PEHelper.h
@@ -602,10 +663,19 @@ index 2f87636..96cc912 100644
  
      int getExcelVersion()
 diff --git a/src/xlOil/Interface.cpp b/src/xlOil/Interface.cpp
-index 60a887a..f7e325d 100644
+index 60a887a..24bd1d4 100644
 --- a/src/xlOil/Interface.cpp
 +++ b/src/xlOil/Interface.cpp
-@@ -71,6 +71,7 @@ namespace xloil
+@@ -64,13 +64,14 @@ namespace xloil
+ 
+     auto plugins = std::set<wstring>(pluginNames.cbegin(), pluginNames.cend());
+ 
+-    const auto xllDir = fs::path(pathName()).remove_filename();
+-    const auto coreDir = fs::path(Environment::coreDllPath()).remove_filename();
++    const auto xllDir = fsPath(pathName()).remove_filename();
++    const auto coreDir = fsPath(Environment::coreDllPath()).remove_filename();
+ 
+     // If the settings specify a search pattern for plugins, 
      // find the DLLs and add them to our plugins collection
      
      auto searchPattern = Settings::pluginSearchPattern(addinSettings);
@@ -630,15 +700,28 @@ index 60a887a..f7e325d 100644
      auto lastSlash = wcsrchr(_sourcePath.c_str(), separator);
      _sourceName = lastSlash ? lastSlash + 1 : _sourcePath.c_str();
      // TODO: implement std::string _functionPrefix;
-@@ -246,7 +248,7 @@ namespace xloil
-       auto path = fs::path(name());
+@@ -243,10 +245,10 @@ namespace xloil
+   {
+     if (_watchFile)
+     {
+-      auto path = fs::path(name());
++      auto path = fsPath(name());
        auto dir = path.remove_filename();
        if (!dir.empty())
 -        _fileWatcher = Event::DirectoryChange(dir, false)->weakBind(
-+        _fileWatcher = Event::DirectoryChange(dir.wstring(), false)->weakBind(
++        _fileWatcher = Event::DirectoryChange(fsWide(dir), false)->weakBind(
            static_pointer_cast<FileSource>(weak_from_this()),
            &FileSource::handleDirChange);
      }
+@@ -276,7 +278,7 @@ namespace xloil
+ 
+     if (_vbaModuleName.empty())
+     {
+-      if (fs::path(filename()).stem() == fs::path(_workbookName).stem())
++      if (fsPath(filename()).stem() == fsPath(_workbookName).stem())
+       {
+         _vbaModuleName = wstring(theAutoGenModulePrefix) + L"_linked__";
+         action = LocalFuncs::CLEAR_MODULES;
 diff --git a/src/xlOilHelpers/Environment.cpp b/src/xlOilHelpers/Environment.cpp
 index 348140b..16e19e2 100644
 --- a/src/xlOilHelpers/Environment.cpp
