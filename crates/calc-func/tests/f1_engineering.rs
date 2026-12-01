@@ -3001,3 +3001,26 @@ fn complex_family_reads_the_sweep_representatives_as_excel_does() {
         "134263876-j",
     );
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imdiv_real_quotient_is_the_x87_double_rounding_dc_j9k_682() {
+    // Excel 16.0.20625: 84.00048828125 / -1048575.9999847412 is the extended quotient stored to binary64,
+    // one unit below the binary64 quotient: "-0.000080109108240578", where the neighbouring divisors
+    // (-1048575.9999847411 .. 09) answer "-0.0000801091082405781".
+    let a = f64::from_bits(0x4055_0008_0000_0000);
+    let b = f64::from_bits(0xc12f_ffff_fffe_0000);
+    text(call("IMDIV", vec![n(a), n(b)]), "-0.000080109108240578");
+    text(call("IMDIV", vec![n(a), n(b.next_up())]), "-0.0000801091082405781");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imsqrt_radius_takes_two_stored_extended_square_roots_dc_j9k_709() {
+    // Excel 16.0.20625: the radius of a large negative real is sqrt(sqrt(x^2)) with each root an extended
+    // result stored to binary64: -4503599627371027 gives 67108864.000004, not 67108864.0000039.
+    text(
+        call("IMSQRT", vec![n(f64::from_bits(0xc330_0000_0000_0213))]),
+        "4.11091605201388E-09+67108864.000004i",
+    );
+}

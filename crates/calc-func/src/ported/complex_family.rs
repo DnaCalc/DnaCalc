@@ -105,19 +105,22 @@ impl ParsedComplex {
         // and has different rounding on ordinary inputs. W111's independent real and
         // complex-text captures distinguish these operation graphs, including the small
         // imaginary residual in (3e150+4e150i)/(3e150+4e150i).
+        // Excel 16.0.20625 (dc-j9k.682): the final quotients are x87 extended divisions stored to binary64
+        // (84.00048828125 / -1048575.9999847412 is one unit below the binary64 quotient).
+        use crate::ported::excel_numeric::excel_x87_div as xdiv;
         let (re, im) = if other.re.abs() >= other.im.abs() {
             let ratio = other.im / other.re;
             let denominator = other.re + other.im * ratio;
             (
-                (self.re + self.im * ratio) / denominator,
-                (self.im - self.re * ratio) / denominator,
+                xdiv(self.re + self.im * ratio, denominator),
+                xdiv(self.im - self.re * ratio, denominator),
             )
         } else {
             let ratio = other.re / other.im;
             let denominator = other.im + other.re * ratio;
             (
-                (self.re * ratio + self.im) / denominator,
-                (self.im * ratio - self.re) / denominator,
+                xdiv(self.re * ratio + self.im, denominator),
+                xdiv(self.im * ratio - self.re, denominator),
             )
         };
         Ok(Self::quotient(re, im))
@@ -251,7 +254,7 @@ impl ParsedComplex {
         if re_square.is_finite() && im_square.is_finite() && sum.is_infinite() {
             return Self::new(0.0, 0.0, None);
         }
-        let radius = sum.sqrt().sqrt();
+        let radius = crate::ported::excel_numeric::excel_sqrt_staged(crate::ported::excel_numeric::excel_sqrt_staged(sum));
         // IMSQRT publishes angle zero for the argument primitive's zero/ratio errors;
         // IMARGUMENT exposes #DIV/0! for those same input boundaries.
         let argument = self.argument().unwrap_or(0.0);
