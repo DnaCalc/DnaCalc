@@ -23,6 +23,7 @@ fn shown(session: &HostSession, at: CellKey) -> Option<f64> {
     let page = project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
     match page.cells()[0].value() {
         ProjectedValue::Calculated { value, .. } => value.as_number(),
+        ProjectedValue::Literal(value) => value.as_number(),
         ProjectedValue::Stale(stale) => stale.last_value().and_then(CalcValue::as_number),
         _ => None,
     }
@@ -71,4 +72,39 @@ fn dc_brv78__a_copy_of_two_cells_places_both_shown_values_under_manual() {
     assert!(session.dispatch(SkinIntent::Copy { from, to, cut: false }).accepted());
     assert_eq!(shown(&session, at(1, 11)), Some(2.0));
     assert_eq!(shown(&session, at(1, 12)), Some(3.0));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_brv78__a_sort_moves_the_shown_values_with_the_formulas_under_manual() {
+    use calc_host::{SortKey, SortOptions, WorkbookCommand};
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Automatic),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    for (row, key) in [(1, 30), (2, 10), (3, 20)] {
+        enter(&mut session, at(row, 1), &key.to_string());
+        enter(&mut session, at(row, 2), &format!("=A{row}*10"));
+    }
+    assert!(session.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    let area = GridArea::new(at(1, 1), at(3, 2)).unwrap();
+    let receipt = session.dispatch(SkinIntent::Command(WorkbookCommand::SortRowsWithOptions {
+        area,
+        keys: vec![SortKey { column: 1, descending: false }],
+        header: false,
+        revision: session.host().revision().get(),
+        options: SortOptions::default(),
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    for (row, key) in [(1, 10.0), (2, 20.0), (3, 30.0)] {
+        assert_eq!(shown(&session, at(row, 1)), Some(key));
+        assert_eq!(shown(&session, at(row, 2)), Some(key * 10.0), "B{row}");
+    }
 }

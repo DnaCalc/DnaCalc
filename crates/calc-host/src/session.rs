@@ -1392,20 +1392,45 @@ impl HostSession {
                     crate::WorkbookCommand::Paste(plan) => plan.selection(),
                     _ => None,
                 };
-                crate::actions::prepare(&self.host, &mut self.sheet_keys, command)
+                let mut held = Vec::new();
+                let prepared = match &command {
+                    crate::WorkbookCommand::SortRowsWithOptions {
+                        area,
+                        keys,
+                        header,
+                        revision,
+                        options,
+                    } if self.host.calc_mode() == CalcMode::Manual => {
+                        crate::actions::prepare_sort_rows_moving(
+                            &self.host, *area, keys, *header, *revision, options,
+                        )
+                        .map(|(edits, rows)| {
+                            held = crate::copy::shown_values_of_moved_rows(&self.host, *area, &rows);
+                            edits
+                        })
+                    }
+                    _ => crate::actions::prepare(&self.host, &mut self.sheet_keys, command),
+                };
+                prepared
                     .map_err(IntentError::Workbook)
                     .and_then(|edits| {
                         if edits.is_empty() {
                             return Ok(());
                         }
                         let edits = self.authored_edits(edits);
-                        self.edit_with_history(
+                        let done = self.edit_with_history(
                             edits,
                             coordinates,
                             after_selection,
                             history.and_then(SkinHistory::single),
                             &mut receipt,
-                        )
+                        );
+                        if done.is_ok() {
+                            for (at, result) in held {
+                                self.host.engine.hold_result(at, result);
+                            }
+                        }
+                        done
                     })
             }
             SkinIntent::EnterCell { at, text } => self
