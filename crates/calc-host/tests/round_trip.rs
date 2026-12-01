@@ -3103,7 +3103,15 @@ fn differential_run(
                     receipt.error
                 );
             }
-            let fresh_receipt = oracle.dispatch(SkinIntent::Recalculate);
+            let mut fresh_receipt = oracle.dispatch(SkinIntent::Recalculate);
+            // A Recalculate can return with the calculation still running (Calculating); the
+            // reference is read only when it has finished.
+            for _ in 0..1000 {
+                if !oracle.has_pending_calculation() {
+                    break;
+                }
+                fresh_receipt.recalc = Some(oracle.advance_calculation());
+            }
             if let Some(HostProgress::Failed(failure)) = &fresh_receipt.recalc {
                 println!(
                     "reference calculation failed for seed {seed} step {step}: {failure:?}; inputs {:?}",
@@ -31557,4 +31565,14 @@ fn skin_preview_stages_the_same_writes_as_commit_without_advancing_history() {
     assert!(session.dispatch(SkinIntent::Undo).accepted());
     assert!(session.host().model().cell(a1).is_none());
     assert!(session.host().model().cell(b1).is_none());
+}
+
+/// dc-hpng4: a Manual entry after an invalidated producer is left unsatisfied must keep the
+/// producer's readers as certificate candidates (seed 87122 step 48 tripped the engine assertion).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn d2_review__manual_entry_keeps_readers_of_an_unsatisfied_producer_as_candidates() {
+    let (mut a, mut b, mut c) = (0, 0, 0);
+    let p = differential_run(87122, 49, &mut a, &mut b, &mut c);
+    assert!(p.is_empty(), "{p:#?}");
 }
