@@ -147,3 +147,25 @@ fn the_addin_manager_name_is_the_dna_name_attribute() {
         assert_eq!(name, "Excel-DNA Linux Test");
     }
 }
+
+/// Native-only: dlopens the packed Excel-DNA Linux host and starts CoreCLR in the test process.
+/// `pack.sh` appends the managed assemblies and the .dna to the ELF host: the one file in `packed/` is the whole add-in.
+#[test]
+#[ignore = "needs the Excel-DNA Linux build: set EXCELDNA_LINUX_BUILD (migration/exceldna-linux/README.md)"]
+fn a_packed_exceldna_addin_is_one_file() {
+    let dir = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD")).join("packed");
+    let files: Vec<_> = std::fs::read_dir(&dir).expect("packed/ missing: run build.sh").map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let host = XllHost::new(0);
+    let library = dir.join("ExcelDnaPacked.xll");
+    if let Err(e) = host.load(&library) {
+        panic!("{e}: {:?}", host.diagnostics());
+    }
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    enter(&mut session, 1, 1, "=DnaAdd(2,3)");
+    assert_eq!(number(&session, 1, 1), Some(5.0), "{:?}", host.diagnostics());
+    session.set_user_functions(calc_host::CallableTable::new());
+    host.unload(&library).unwrap();
+    host.close().unwrap();
+}

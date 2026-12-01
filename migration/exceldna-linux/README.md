@@ -34,7 +34,7 @@ the add-in beside it), `ExcelDna.ManagedHost.dll`, `ExcelDna.Loader.dll`, `Excel
 | `ExcelDna.PackedResources` | PE resources (packed assemblies, .dna) | no resources off Windows: loading is from files beside the .xll (`Pack="false"`) |
 | `ExcelDna.Integration` | WinForms log window, Win32 sync window on the Excel message loop (RTD update, `QueueAsMacro`), ribbon/command bars/COM add-ins (Excel COM, `System.Drawing`), registry diagnostics settings, `GetCurrentThreadId`/window handle lookup | fenced by `OperatingSystem.IsWindows()` with the Windows-only types behind `NoInlining` wrappers (the JIT would otherwise fail on the missing `System.Windows.Forms`): diagnostics settings from `EXCELDNA_DIAGNOSTICS_*` only, no log window (listener writes stderr), `SynchronizationManager` reports not installed, custom UI not loaded, no main window handle |
 | COM server, RTD over COM, ribbon, IntelliSense | Windows | **not available**: needs a COM-free replacement for RTD and the object model; owned by dc-viod1's open list below |
-| Packing (`ExcelDnaPack`, `CreateExcelAddIn` tasks) | embeds the managed host into a copy of the .xll | not done: this build is a directory (host `.xll` + assemblies + `.dna`); `build.sh` is the packing step |
+| Packing (`ExcelDnaPack`, `CreateExcelAddIn` tasks) | embeds the managed host into a copy of the .xll | `exceldna-pack-linux` appends the files to the ELF host (below); MSBuild tasks not ported |
 
 The managed assemblies are the Windows `net6.0-windows` build (dynamic registration, the shipping configuration) compiled on
 Linux with `EnableWindowsTargeting` and run on `Microsoft.NETCore.App`; only the WinForms/Win32 code paths are unreachable.
@@ -53,9 +53,16 @@ The native host reads the root tag of `<add-in>.dna`: `Name` (the add-in manager
 `RuntimeFrameworkVersion`, `RollForward` (Linux default `LatestMajor` when absent) and `CustomRuntimeConfiguration` (a runtimeconfig.json beside the .xll).
 Tests: `exceldna_linux` (Name) and `exceldna_linux_options` (`RollForward="Disable"` with framework 6.0.0 refuses to start on a newer-only runtime). Do not export `DOTNET_ROLL_FORWARD` for the options test.
 
+## Packing (done)
+
+`exceldna-pack-linux <host.so> <out.xll> <file>...` (`Source/ExcelDna.Host.Linux/pack_linux.cpp`) appends the managed assemblies, the add-in
+assembly and the `.dna` to the ELF host, with a trailer. At start the host unpacks them into its temp directory and links a `<name>.xll`
+there to the real file, so the managed loader's "beside the .xll" lookups and the dispatcher's module identity both work. `build.sh` writes
+`packed/ExcelDnaPacked.xll`; test `a_packed_exceldna_addin_is_one_file` loads that one file and calculates.
+
 ## Open
 
 - Windows regression build of the edited sources (`ExcelDna.sln`, all TFMs) and the Excel-DNA test suite: not run here.
 - Async (`ExcelAsyncUtil.Run`/`Observe`), RTD, `QueueAsMacro`: need the main-thread macro/update path (`SynchronizationManager`);
   currently reported unavailable.
-- Packed (single-file) add-ins; `ExcelDna.AddIn` MSBuild tasks for a Linux target.
+- `ExcelDna.AddIn` MSBuild tasks (`ExcelDnaPack`, `CreateExcelAddIn`) for a Linux target: packing is the `exceldna-pack-linux` tool only.

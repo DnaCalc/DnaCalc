@@ -25,6 +25,13 @@ g++ -std=c++20 -O2 -fPIC -shared -fshort-wchar -U_FORTIFY_SOURCE -D_FORTIFY_SOUR
   -I "$X" -I "$SRC/Source/ExcelDna.Host.Linux" "$SRC/Source/ExcelDna.Host.Linux/host_linux.cpp" \
   "$SRC/Source/ExcelDna.Host.Linux/exports.S" -Wl,-z,nodelete -Wl,-z,now -ldl -o "$OUT/ExcelDnaTest.xll"
 
+# Packing: one file. The host with the managed assemblies and the .dna appended (pack_linux.cpp).
+g++ -std=c++20 -O2 "$SRC/Source/ExcelDna.Host.Linux/pack_linux.cpp" -o "$OUT/exceldna-pack-linux"
+mkdir -p "$OUT/packed"; rm -f "$OUT/packed/"*
+"$OUT/exceldna-pack-linux" "$OUT/ExcelDnaTest.xll" "$OUT/packed/ExcelDnaPacked.xll" \
+  "$OUT/managed/ExcelDna.ManagedHost.dll" "$OUT/managed/ExcelDna.Loader.dll" "$OUT/managed/ExcelDna.Integration.dll" \
+  "$OUT/addin/ExcelDnaTestAddIn.dll" "$HERE/addin/ExcelDnaPacked.dna"
+
 cp "$OUT/managed/ExcelDna.ManagedHost.dll" "$OUT/managed/ExcelDna.Loader.dll" "$OUT/managed/ExcelDna.Integration.dll" "$OUT/"
 [ -f "$OUT/managed/ExcelDna.ManagedHost.deps.json" ] || true
 cp "$OUT/addin/ExcelDnaTestAddIn.dll" "$OUT/"
