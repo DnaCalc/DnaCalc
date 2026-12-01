@@ -19,6 +19,11 @@ pub trait ApplicationHost {
     fn events_enabled(&self) -> bool;
     /// Set the application's shared EnableEvents switch.
     fn set_events_enabled(&self, enabled: bool);
+    /// Application.Quit: ends the application. The default refuses, naming the bead that owns a
+    /// host without one (dc-4ov5z).
+    fn quit(&self) -> Result<(), AutoError> {
+        Err(AutoError::not_modelled("_Application.Quit", "dc-4ov5z"))
+    }
     /// Record a projected refusal on an admitted worksheet invocation, when this host has one.
     /// The COM projection calls ObjectModel::record_refusal once; the values-only profile
     /// forwards it here so the native host can preserve a swallowed COM exception.
@@ -49,6 +54,9 @@ impl<T: ApplicationHost + ?Sized> ApplicationHost for std::rc::Rc<T> {
     }
     fn events_enabled(&self) -> bool {
         (**self).events_enabled()
+    }
+    fn quit(&self) -> Result<(), AutoError> {
+        (**self).quit()
     }
     fn set_events_enabled(&self, enabled: bool) {
         (**self).set_events_enabled(enabled);

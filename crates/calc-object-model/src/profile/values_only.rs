@@ -155,6 +155,7 @@ impl<H: ApplicationHost> ValuesOnly<H> {
             handlers.on("Range", member, InvokeKind::Get, Self::needs_workbook);
         }
         handlers.on("Application", "Run", InvokeKind::Method, Self::run);
+        handlers.on("Application", "Quit", InvokeKind::Method, Self::quit);
         handlers.on(
             "Application",
             "Union",
@@ -346,6 +347,11 @@ impl<H: ApplicationHost> ValuesOnly<H> {
             return Err(bad_count());
         }
         self.host.set_events_enabled(boolean(call.arg(0))?);
+        Ok(AutoValue::Empty)
+    }
+    fn quit(&self, _: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
+        Self::no_args(call)?;
+        self.host.quit()?;
         Ok(AutoValue::Empty)
     }
     fn run(&self, _: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {

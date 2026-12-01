@@ -1155,7 +1155,9 @@ Open the download page now?"
     let timer = ThreadTimer::start(TICK_ID, TICK_MS);
     // The loop ends when the page asks (the probe) or when the person closes the window.
     run_message_loop(
-        || app.quit.get() || calc_platform_desktop::client_size(frame).is_none(),
+        || app.quit.get()
+            || crate::automation::QUIT_REQUESTED.load(std::sync::atomic::Ordering::SeqCst)
+            || calc_platform_desktop::client_size(frame).is_none(),
         |message| match message {
             ThreadMessage::Timer(TICK_ID) => app.tick(),
             ThreadMessage::Background => app.fetched(),
