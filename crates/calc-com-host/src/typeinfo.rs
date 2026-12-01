@@ -8,7 +8,7 @@ use calc_object_model::{
 use std::{cell::RefCell, collections::HashMap, ptr};
 use windows::{
     Win32::System::{Com::*, Ole::*, Variant::*},
-    core::{Interface, PCWSTR},
+    core::{GUID, Interface, PCWSTR},
 };
 
 struct Types {
@@ -20,7 +20,7 @@ pub(crate) fn get(id: InterfaceId) -> Result<ITypeInfo, AutoError> {
     TYPES.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.is_none() {
-            *cache = Some(build());
+            *cache = Some(build(None));
         }
         match cache.as_ref().unwrap() {
             Ok(types) => types.interfaces.get(&id).cloned().ok_or(AutoError::Status(
@@ -34,13 +34,37 @@ pub(crate) fn get(id: InterfaceId) -> Result<ITypeInfo, AutoError> {
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
-fn build() -> Result<Types, AutoError> {
+/// The file type library's interface id for a descriptor interface: Excel's id with a fixed mask,
+/// so DNA Calc's saved library never repeats an Excel interface id (and no key of Excel's is shadowed).
+fn own_iid(excel: GUID) -> GUID {
+    const MASK: u128 = 0x6d3a_c41f_9e27_4b08_a15c_72f0_d8e3_b694;
+    GUID::from_u128(excel.to_u128() ^ MASK)
+}
+
+/// What a saved library is: its file and its library and class ids.
+struct Saved<'a> {
+    file: &'a [u16],
+    libid: GUID,
+    clsid: GUID,
+}
+
+fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
     unsafe {
-        let library =
-            CreateTypeLib2(SYS_WIN64, windows::core::w!("DnaCalcObjects.tlb")).map_err(status)?;
+        let file = match saved {
+            Some(saved) => PCWSTR(saved.file.as_ptr()),
+            None => windows::core::w!("DnaCalcObjects.tlb"),
+        };
+        let library = CreateTypeLib2(SYS_WIN64, file).map_err(status)?;
         library
             .SetName(windows::core::w!("DnaCalcObjects"))
             .map_err(status)?;
+        if let Some(saved) = saved {
+            library.SetGuid(&saved.libid).map_err(status)?;
+            library.SetVersion(1, 0).map_err(status)?;
+            library
+                .SetDocString(windows::core::w!("DNA Calc Object Library"))
+                .map_err(status)?;
+        }
         let descriptor = Descriptor::get();
         let mut creates = HashMap::new();
         let mut interfaces = HashMap::new();
@@ -52,7 +76,9 @@ fn build() -> Result<Types, AutoError> {
             let create = library
                 .CreateTypeInfo(PCWSTR(name.as_ptr()), TKIND_DISPATCH)
                 .map_err(status)?;
-            create.SetGuid(&guid(id)).map_err(status)?;
+            create
+                .SetGuid(&if saved.is_some() { own_iid(guid(id)) } else { guid(id) })
+                .map_err(status)?;
             create
                 .SetTypeFlags(TYPEFLAG_FDISPATCHABLE.0 as u32)
                 .map_err(status)?;
@@ -88,11 +114,69 @@ fn build() -> Result<Types, AutoError> {
                 return Err(status(why));
             }
         }
+        if let Some(saved) = saved {
+            // The coclass a client creates: DnaCalc.Application, whose default interface is
+            // the Application dispinterface.
+            let application = Descriptor::get().id("Application").ok_or(AutoError::Status(
+                windows::Win32::Foundation::DISP_E_BADINDEX.0,
+            ))?;
+            let default = interfaces.get(&application).ok_or(AutoError::Status(
+                windows::Win32::Foundation::DISP_E_BADINDEX.0,
+            ))?;
+            let class = library
+                .CreateTypeInfo(windows::core::w!("DnaCalcApplication"), TKIND_COCLASS)
+                .map_err(status)?;
+            class.SetGuid(&saved.clsid).map_err(status)?;
+            class
+                .SetTypeFlags((TYPEFLAG_FCANCREATE.0 | TYPEFLAG_FAPPOBJECT.0) as u32)
+                .map_err(status)?;
+            let mut href = 0u32;
+            class.AddRefTypeInfo(default, &mut href).map_err(status)?;
+            class.AddImplType(0, href).map_err(status)?;
+            class
+                .SetImplTypeFlags(0, IMPLTYPEFLAG_FDEFAULT)
+                .map_err(status)?;
+            class.LayOut().map_err(status)?;
+            library.SaveAllChanges().map_err(status)?;
+        }
         Ok(Types {
             _library: library,
             interfaces,
         })
     }
+}
+
+/// The library id of DNA Calc's own type library.
+pub const LIBID: GUID = GUID::from_u128(0x7c1e5a42_3d9b_4f60_a6b1_5e2d8c4f9a17);
+
+fn braced(g: &GUID) -> String {
+    format!(
+        "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
+        g.data1, g.data2, g.data3, g.data4[0], g.data4[1], g.data4[2], g.data4[3], g.data4[4],
+        g.data4[5], g.data4[6], g.data4[7]
+    )
+}
+
+/// The class id and library id DNA Calc registers, as `{XXXXXXXX-...}` text: the registration
+/// code compares them with its own constants before it writes a key.
+pub fn identity() -> (String, String) {
+    (braced(&crate::automation::APPLICATION_CLSID), braced(&LIBID))
+}
+
+/// Writes DNA Calc's own type library (own library id and interface ids, the Application
+/// coclass) to `path`, for registration (`--register-com`). It is built from the same
+/// descriptor as the in-memory type information; Excel's interface ids are masked, never reused.
+pub fn write_type_library(path: &std::path::Path) -> Result<(), String> {
+    let (libid, clsid) = (&LIBID, &crate::automation::APPLICATION_CLSID);
+    use std::os::windows::ffi::OsStrExt;
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    build(Some(&Saved {
+        file: &file,
+        libid: *libid,
+        clsid: *clsid,
+    }))
+    .map(|_| ())
+    .map_err(|e| e.description())
 }
 
 /// Add one member's FUNCDESC and names (the dispatch view of the descriptor member).

@@ -12,6 +12,7 @@
 //!   announced to the thread that asked (`winhttp.rs`, `background.rs`);
 //! - [`dialogs`]: the native file open and save dialogs (`dialogs.rs`);
 //! - [`origin`]: a file's Mark of the Web and whether its path is on the network (`origin.rs`).
+//! - [`com_registration`]: mode 1 COM registration, the per-user keys that let `CreateObject("DnaCalc.Application")` start the desktop (`com_registration.rs`).
 //! - [`macro_security`]: the per-user macro security level both applications store (`macro_security.rs`).
 //! - [`surrogate`]: the add-in surrogate's byte connection, and on Windows its launch, job object and
 //!   supervisor (`surrogate.rs`, docs/architecture/ADDIN_SURROGATE.md).
@@ -22,6 +23,7 @@ compile_error!(
 );
 
 pub mod assets;
+pub mod com_registration;
 pub mod macro_security;
 pub mod origin;
 pub mod surrogate;
