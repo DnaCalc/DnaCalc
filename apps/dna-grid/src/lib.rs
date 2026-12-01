@@ -926,7 +926,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             } else {
                 // Excel asks Rows or Columns for a cell range.
                 let Some(ask) = ask else {
-                    return Err("Select whole rows or whole columns first (Excel's Rows or Columns question for Show and Hide Detail is open under dc-s2xup).".into());
+                    return Err("Select whole rows or whole columns first.".into());
                 };
                 return session.command(ask).map_err(|error| format!("{error:?}"));
             };
@@ -1285,9 +1285,9 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: true }),
         outline("grid.ungroup", "Ungroup", &["Alt+Shift+ArrowLeft"], Some(dna_kit::dialogs::outline_group::UNGROUP_CELLS),
             |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: false }),
-        outline("grid.show-detail", "Show Detail", &[], None,
+        outline("grid.show-detail", "Show Detail", &[], Some(dna_kit::dialogs::outline_group::SHOW_DETAIL_CELLS),
             |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: true }),
-        outline("grid.hide-detail", "Hide Detail", &[], None,
+        outline("grid.hide-detail", "Hide Detail", &[], Some(dna_kit::dialogs::outline_group::HIDE_DETAIL_CELLS),
             |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: false }),
         visibility("grid.hide-columns", "Hide Columns", &["Ctrl+0"], false, true),
         visibility("grid.hide-rows", "Hide Rows", &["Ctrl+9"], true, true),
@@ -1304,6 +1304,17 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 return Err("No worksheet is selected.".into());
             };
             session.operate(Operation::ToggleGridlines {
+                workbook: stamp.workbook,
+                sheet: Sheet(at.0, at.1),
+            }, None);
+            Ok(())
+        })
+        .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.toggle-outline-symbols", "Show or Hide Outline Symbols", &["Ctrl+8"], move |_| {
+            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+                return Err("No worksheet is selected.".into());
+            };
+            session.operate(Operation::ToggleOutlineSymbols {
                 workbook: stamp.workbook,
                 sheet: Sheet(at.0, at.1),
             }, None);
