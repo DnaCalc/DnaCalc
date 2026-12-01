@@ -269,7 +269,10 @@ pub(crate) struct WorkbookEventState {
     observers: BTreeMap<WorkbookEventObserverId, Rc<dyn WorkbookEventObserver>>,
     application_observer: Option<WorkbookEventObserverId>,
     next_observer: u64,
-    enabled: Rc<Cell<bool>>,
+    /// `Application.EnableEvents`: the runtime's cell once the session joins one; one value for every workbook.
+    enabled: std::cell::RefCell<Rc<Cell<bool>>>,
+    /// Names this session's workbook to the runtime's scope table (what the switch used to be before it was shared).
+    pub(crate) identity: Rc<()>,
     next: u64,
     failures: VecDeque<WorkbookEventFailure>,
     omitted: u64,
@@ -285,7 +288,8 @@ impl Default for WorkbookEventState {
             observers: BTreeMap::new(),
             application_observer: None,
             next_observer: 1,
-            enabled: Rc::new(Cell::new(true)),
+            enabled: std::cell::RefCell::new(Rc::new(Cell::new(true))),
+            identity: Rc::new(()),
             next: 1,
             failures: VecDeque::new(),
             omitted: 0,
@@ -328,15 +332,28 @@ impl HostSession {
     }
     /// Set the session-wide event delivery switch used by the owner and observers.
     pub fn set_workbook_events_enabled(&mut self, enabled: bool) {
-        self.workbook_events.enabled.set(enabled);
+        self.workbook_events.enabled.borrow().set(enabled);
     }
     /// Return the current event delivery setting.
     pub fn workbook_events_enabled(&self) -> bool {
-        self.workbook_events.enabled.get()
+        self.workbook_events.enabled.borrow().get()
+    }
+    /// Adopt the runtime's `EnableEvents` cell, so every workbook of the application reads and sets one value.
+    pub(crate) fn share_events_switch(&self, shared: Rc<Cell<bool>>) {
+        let mut own = self.workbook_events.enabled.borrow_mut();
+        // A session whose events were switched off before it joined a runtime keeps them off for the application.
+        if !Rc::ptr_eq(&own, &shared) && !own.get() {
+            shared.set(false);
+        }
+        *own = shared;
+    }
+    /// The token that names this session's workbook in the runtime's scope table.
+    pub(crate) fn events_identity(&self) -> Rc<()> {
+        self.workbook_events.identity.clone()
     }
     /// The projection and VBA use this same switch, including during synchronous callbacks.
     pub fn workbook_events_switch(&self) -> Rc<Cell<bool>> {
-        self.workbook_events.enabled.clone()
+        self.workbook_events.enabled.borrow().clone()
     }
     /// Replace the application observer, preserving independently registered observers.
     pub fn set_workbook_event_observer(&mut self, observer: Option<Rc<dyn WorkbookEventObserver>>) {
@@ -433,14 +450,12 @@ impl HostSession {
         }
     }
     fn event_owner(&self) -> Option<Rc<dyn WorkbookEventHandler>> {
-        self.workbook_events
-            .enabled
-            .get()
+        self.workbook_events_enabled()
             .then(|| self.workbook_events.owner.clone())
             .flatten()
     }
     fn event_owner_still_active(&self, owner: &Rc<dyn WorkbookEventHandler>) -> bool {
-        self.workbook_events.enabled.get()
+        self.workbook_events.enabled.borrow().get()
             && self
                 .workbook_events
                 .owner

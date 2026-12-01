@@ -192,7 +192,8 @@ struct Snapshot {
     references: Rc<dyn ReferenceHandles>,
     full_name: String,
     active: Option<CellKey>,
-    enabled: Rc<Cell<bool>>,
+    /// Names the session's workbook to the runtime's scope table.
+    identity: Rc<()>,
     workbook: u64,
     from_session: bool,
     /// The sheets that are chart sheets (dc-oxh8w.23); the rest of a workbook's sheets are worksheets.
@@ -617,11 +618,11 @@ impl WorkbookAutomation {
     /// Seed snapshot metadata from a `HostState` before a `HostSession` installs the handler.
     pub fn context_changed_from_host(&self, host: &crate::HostState, full_name: &str) {
         let previous = self.snapshot.borrow().clone();
-        let (workbook, enabled) = match previous.as_ref() {
-            Some(old) => (old.workbook, old.enabled.clone()),
+        let (workbook, identity) = match previous.as_ref() {
+            Some(old) => (old.workbook, old.identity.clone()),
             None => {
-                let enabled = Rc::new(Cell::new(true));
-                (self.runtime().join_scope(&enabled), enabled)
+                let identity = Rc::new(());
+                (self.runtime().join_scope(&identity), identity)
             }
         };
         let active = host
@@ -635,7 +636,7 @@ impl WorkbookAutomation {
             references: host.reference_view(),
             full_name: full_name.to_owned(),
             active,
-            enabled,
+            identity,
             workbook,
             from_session: false,
             chart_sheets: Rc::new(sheet_kinds(host, "chart sheet")),
@@ -653,7 +654,7 @@ impl WorkbookAutomation {
                 references: old.references.clone(),
                 full_name: full_name.to_owned(),
                 active: old.active,
-                enabled: old.enabled.clone(),
+                identity: old.identity.clone(),
                 workbook: old.workbook,
                 from_session: old.from_session,
                 chart_sheets: old.chart_sheets.clone(),
@@ -664,25 +665,24 @@ impl WorkbookAutomation {
     }
     /// Refresh the workbook identity and selection used by the Automation profile.
     pub fn context_changed(&self, session: &HostSession) {
-        let enabled = session.workbook_events_switch();
+        // EnableEvents, like ScreenUpdating, is the runtime's cell: one value, whoever sets it.
+        session.share_events_switch(self.runtime().app.enable_events.clone());
+        let identity = session.events_identity();
         // The session's ScreenUpdating is the runtime's cell: one value, whoever sets it.
         session.share_screen_updating(self.runtime().app.screen_updating.clone());
         session.share_default_file_path(self.runtime().app.default_file_path.clone());
         let previous = self.snapshot.borrow().clone();
         let same_workbook = matches!(
             previous.as_ref(),
-            Some(old) if Rc::ptr_eq(&old.enabled, &enabled) || !old.from_session
+            Some(old) if Rc::ptr_eq(&old.identity, &identity) || !old.from_session
         );
         let workbook = if same_workbook {
             previous.as_ref().expect("previous snapshot").workbook
         } else {
             if let Some(old) = previous.as_ref() {
-                enabled.set(old.enabled.get());
-            }
-            if let Some(old) = previous.as_ref() {
                 self.runtime().leave_scope(old.workbook);
             }
-            self.runtime().join_scope(&enabled)
+            self.runtime().join_scope(&identity)
         };
         let session_name = session.file_full_name();
         let full_name = if !session_name.is_empty() {
@@ -709,7 +709,7 @@ impl WorkbookAutomation {
             references: session.host().reference_view(),
             full_name,
             active,
-            enabled,
+            identity,
             workbook,
             from_session: true,
             chart_sheets: Rc::new(sheet_kinds(session.host(), "chart sheet")),
@@ -1239,9 +1239,9 @@ impl WorkbookAutomation {
         })
     }
     fn events(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, meta| {
+        self.with_target(target, |_, _| {
             no_args(call)?;
-            Ok(AutoValue::Bool(meta.enabled.get()))
+            Ok(AutoValue::Bool(self.runtime().app.enable_events.get()))
         })
     }
     fn workbook_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1537,9 +1537,8 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         self.with_access(|_| {
-            self.metadata()?
-                .enabled
-                .set(geometry::boolean(call.arg(0))?);
+            self.metadata()?;
+            self.runtime().app.enable_events.set(geometry::boolean(call.arg(0))?);
             Ok(AutoValue::Empty)
         })
     }

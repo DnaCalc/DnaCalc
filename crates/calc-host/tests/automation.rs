@@ -6433,6 +6433,8 @@ fn enable_events_is_rechecked_between_automation_event_levels() {
         )
         .unwrap();
         let (host, model) = setup_session(session);
+        // EnableEvents belongs to the application (the thread's default runtime here), so an earlier case's False stays.
+        host.session.borrow_mut().set_workbook_events_enabled(true);
         let receiver = Rc::new(Receiver {
             model: model.clone(),
             disable_at,

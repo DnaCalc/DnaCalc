@@ -12,6 +12,8 @@ pub(super) struct AppState {
     pub screen_updating: Rc<Cell<bool>>,
     /// `Application.MultiThreadedCalculation`: Enabled, ThreadMode (XlThreadMode) and the manual ThreadCount.
     pub multithreaded: Cell<(bool, i32, i32)>,
+    /// `Application.EnableEvents`: one switch for every workbook of the application; sessions share this cell.
+    pub enable_events: Rc<Cell<bool>>,
     /// `Application.DisplayAlerts`: a flag the application holds; no dialog is shown here.
     pub display_alerts: Cell<bool>,
     /// `Application.StatusBar`: the text set, or None for the default status.
@@ -32,6 +34,7 @@ impl Default for AppState {
         Self {
             screen_updating: Rc::new(Cell::new(true)),
             multithreaded: Cell::new((true, 0, 1)),
+            enable_events: Rc::new(Cell::new(true)),
             display_alerts: Cell::new(true),
             status_bar: RefCell::new(None),
             default_file_path: Rc::default(),

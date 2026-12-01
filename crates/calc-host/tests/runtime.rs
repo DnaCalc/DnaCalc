@@ -800,3 +800,34 @@ fn this_workbook_differs_per_scope_and_active_workbook_does_not() {
     second.released(&range);
     assert_eq!(runtime.range_lease_count(), before);
 }
+
+/// `Application.EnableEvents` has one owner (dc-tz46c): the runtime's cell. A macro in one workbook switching it
+/// off is what the other workbook's object model and the other workbook's session see; two runtimes do not share it.
+/// Native-only: opens workbooks from a fixture file.
+#[test]
+fn enable_events_has_one_owner_the_runtime() {
+    let open = |runtime: &Rc<HostRuntime>| {
+        let session = HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let host = Rc::new(Host { session: RefCell::new(session) });
+        let model = Rc::new(WorkbookAutomation::with_runtime(host.clone(), runtime));
+        model.context_changed(&host.session.borrow());
+        (model, host)
+    };
+    let (a, b) = (HostRuntime::new(), HostRuntime::new());
+    let (a1, h1) = open(&a);
+    let (a2, h2) = open(&a);
+    let (b1, h3) = open(&b);
+    put(&a1, "EnableEvents", AutoValue::Bool(false));
+    assert!(matches!(get(&a2, "EnableEvents"), AutoValue::Bool(false)));
+    assert!(!h2.session.borrow().workbook_events_enabled(), "the other workbook's session reads the runtime's switch");
+    assert!(matches!(get(&b1, "EnableEvents"), AutoValue::Bool(true)));
+    assert!(h3.session.borrow().workbook_events_enabled());
+    h2.session.borrow_mut().set_workbook_events_enabled(true);
+    assert!(matches!(get(&a1, "EnableEvents"), AutoValue::Bool(true)), "a session-side change is what the object model reads");
+    assert!(h1.session.borrow().workbook_events_enabled());
+}

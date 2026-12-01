@@ -214,7 +214,11 @@ fn mutable_owner(
         Some(backend),
     )
     .unwrap();
+    let events = session.workbook_events_enabled();
     project.clone().install(session);
+    // EnableEvents belongs to the application (this thread's default runtime), so an earlier backend's False stays:
+    // each backend starts from a fresh application with the switch it set up on the session.
+    session.set_workbook_events_enabled(events);
     project
 }
 

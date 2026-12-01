@@ -84,7 +84,7 @@ struct Entry {
 }
 
 struct ScopeSet {
-    session: std::rc::Weak<std::cell::Cell<bool>>,
+    session: std::rc::Weak<()>,
     id: u64,
     count: usize,
 }
@@ -109,9 +109,6 @@ struct Books {
 /// thread-locals would touch destroyed ones.
 pub struct HostRuntime {
     books: RefCell<Books>,
-    /// `Application.EnableEvents` as the workbook that is opening another one holds it (Excel's switch is
-    /// application-wide, so the opened book starts under it and its `Workbook_Open` does not fire when it is off).
-    opener_events: std::cell::Cell<bool>,
     /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
     pub(super) app: super::app_state::AppState,
     /// The window table (HOST_LAYERS 5.3).
@@ -142,7 +139,6 @@ impl HostRuntime {
                 read_only: Vec::new(),
                 factory: None,
             }),
-            opener_events: std::cell::Cell::new(true),
             app: Default::default(),
             windows: Default::default(),
             domain: Default::default(),
@@ -175,7 +171,7 @@ impl HostRuntime {
     }
     /// Whether the call that is opening a workbook in this runtime runs with `Application.EnableEvents` on.
     pub fn opener_events_enabled(&self) -> bool {
-        self.opener_events.get()
+        self.app.enable_events.get()
     }
     /// How many registered workbooks are still alive.
     pub fn open_workbook_count(&self) -> usize {
@@ -208,7 +204,7 @@ impl HostRuntime {
     }
     /// The identity of the workbook whose session has events switch `session`: the one its other scopes hold, else a
     /// new one. Every call that returns an identity counts one scope on it; give it back with [`Self::leave_scope`].
-    pub(super) fn join_scope(&self, session: &Rc<std::cell::Cell<bool>>) -> u64 {
+    pub(super) fn join_scope(&self, session: &Rc<()>) -> u64 {
         let mut scopes = self.scopes.borrow_mut();
         scopes.retain(|set| set.session.strong_count() > 0 && set.count > 0);
         if let Some(set) = scopes.iter_mut().find(|set| std::ptr::eq(set.session.as_ptr(), Rc::as_ptr(session))) {
@@ -295,12 +291,10 @@ pub fn opener_events_enabled() -> bool {
 }
 
 /// Run `open` for `runtime` with the opener's `EnableEvents` visible to the factory, restoring the previous value after.
-fn with_opener_events<T>(runtime: &Rc<HostRuntime>, enabled: bool, open: impl FnOnce() -> T) -> T {
-    let previous = runtime.opener_events.replace(enabled);
+fn with_opener_events<T>(runtime: &Rc<HostRuntime>, open: impl FnOnce() -> T) -> T {
     let previous_opening = OPENING.with(|o| o.borrow_mut().replace(Rc::downgrade(runtime)));
     let out = open();
     OPENING.with(|o| *o.borrow_mut() = previous_opening);
-    runtime.opener_events.set(previous);
     out
 }
 
@@ -551,17 +545,16 @@ impl WorkbookAutomation {
             })
     }
     fn books_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_app_target(target, |meta| {
+        self.with_app_target(target, |_| {
             if call.args.len() > 1 {
                 return Err(geometry::bad_count());
             }
-            let events = meta.map_or_else(|| self.runtime().opener_events_enabled(), |meta| meta.enabled.get());
             // Template: the default worksheet workbook (xlWBATWorksheet = -4167), or a template file.
             let factory = self.factory()?;
             let id = match call.arg(0) {
-                AutoValue::Missing => with_opener_events(&self.runtime(), events, || factory.add())?,
+                AutoValue::Missing => with_opener_events(&self.runtime(), || factory.add())?,
                 AutoValue::Text(path) => {
-                    with_opener_events(&self.runtime(), events, || factory.add_from(&path.to_string_lossy()))?
+                    with_opener_events(&self.runtime(), || factory.add_from(&path.to_string_lossy()))?
                 }
                 other => match template_kind(other) {
                     Some(-4167) => factory.add()?,
@@ -583,8 +576,7 @@ impl WorkbookAutomation {
         })
     }
     fn books_open(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_app_target(target, |meta| {
-            let events = meta.map_or_else(|| self.runtime().opener_events_enabled(), |meta| meta.enabled.get());
+        self.with_app_target(target, |_| {
             if call.args.is_empty() || call.args.len() > 15 {
                 return Err(geometry::bad_count());
             }
@@ -596,7 +588,7 @@ impl WorkbookAutomation {
             };
             let (read_only, password) = open_options(call)?;
             let factory = self.factory()?;
-            let id = with_opener_events(&self.runtime(), events, || {
+            let id = with_opener_events(&self.runtime(), || {
                 factory.open_with_options(&path.to_string_lossy(), read_only, password.as_deref())
             })?;
             set_book_read_only(id, read_only);
