@@ -77,7 +77,7 @@ fn an_exceldna_addin_registers_and_calculates_on_linux() {
     names.sort();
     assert_eq!(
         names,
-        ["DnaAdd", "DnaDivide", "DnaGreet", "DnaKind", "DnaOptional", "DnaSquares", "DnaSumRange"],
+        ["DnaAdd", "DnaAsyncDouble", "DnaDivide", "DnaGreet", "DnaKind", "DnaOptional", "DnaSquares", "DnaSumRange"],
         "{:?}",
         host.diagnostics()
     );
@@ -90,6 +90,9 @@ fn an_exceldna_addin_registers_and_calculates_on_linux() {
     assert_eq!(text(&session, 1, 3), "Hello, DNA");
     enter(&mut session, 1, 1, "10");
     assert_eq!(number(&session, 1, 2), Some(13.0));
+    // Native async (ExcelAsyncHandle, completed from a thread-pool thread through xlAsyncReturn).
+    enter(&mut session, 2, 1, "=DnaAsyncDouble(A1)");
+    assert_eq!(number(&session, 2, 1), Some(20.0), "{:?}", host.diagnostics());
 
     // Arrays in (double[,]), arrays out (object[,]), errors, optional arguments, and the object-typed argument kinds.
     enter(&mut session, 3, 1, "1");

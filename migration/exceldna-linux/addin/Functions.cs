@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using ExcelDna.Integration;
 
 namespace ExcelDnaTestAddIn
@@ -32,6 +33,13 @@ namespace ExcelDnaTestAddIn
 
         [ExcelFunction(Name = "DnaOptional")]
         public static string Optional(string text, [ExcelArgument(Name = "suffix")] string suffix = "!") => text + suffix;
+
+        // Native async: the last parameter is an ExcelAsyncHandle (registered as type X); the result comes back by xlAsyncReturn.
+        [ExcelFunction(Name = "DnaAsyncDouble")]
+        public static void AsyncDouble(double x, ExcelAsyncHandle handle)
+        {
+            Task.Run(async () => { await Task.Delay(50); handle.SetResult(x * 2); });
+        }
 
         [ExcelFunction(Name = "DnaKind")]
         public static string Kind(object arg)
