@@ -38,6 +38,7 @@ mod range_drop;
 mod worksheet_menu;
 mod selection_pane;
 mod hyperlinks;
+mod scrollbars;
 mod trace;
 
 const PAGE_ROWS: u32 = 36;
@@ -2131,7 +2132,7 @@ fn worksheet(
             }
         },
     );
-    view! {
+    let worksheet = view! {
         <div class="dna-sheet" data-dnacalc="grid" tabindex="0" node_ref=focus
             data-provenance-tints=move || provenance_tints().to_string()
             role="region" aria-label="Worksheet grid"
@@ -2264,7 +2265,9 @@ fn worksheet(
                     view! { <colgroup><col style:width=pixels(layout.header_w)/>{widths}</colgroup> }
                 };
                 let headings = columns.iter().copied().map(|column| {
+                    let letters = address::column_letters(column);
                     view! { <th scope="col" style:width=pixels(column_width(column))
+                        data-sheet-column=letters.clone()
                         class:dna-frozen-column=column <= frozen_columns
                         class:dna-frozen-column-edge=Some(column) == pane_column_edge
                         style:inset-inline-start=pinned_left(column)
@@ -2285,7 +2288,7 @@ fn worksheet(
                                 heading_point_enter(point_fields, pointing_drag, event, PointBand::Column(column));
                             }
                         }>
-                        {address::column_letters(column)}
+                        {letters.clone()}
                         {editable.then(|| autofit_divider(session, false, column))}
                     </th> }
                 }).collect_view();
@@ -2689,5 +2692,10 @@ fn worksheet(
             })}
         </div>
     }
-    .add_any_attr(wheel)
+    .add_any_attr(wheel);
+    if editable {
+        scrollbars::layout(focus, content, chart_scroll, worksheet).into_any()
+    } else {
+        worksheet.into_any()
+    }
 }

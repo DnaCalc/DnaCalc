@@ -28,7 +28,8 @@ recorded as a crash in every comparison, and a surrogate never turns a crash int
 
 ## 2. The unit is the session, not the DLL
 
-**Decision.** There is one compatibility process (the *surrogate*) per session. Add-ins are not
+**Decision.** There is one compatibility process (the *surrogate*) per session (for DNA Calc, per
+runtime, which holds all of the application's open workbooks; below). Add-ins are not
 split one process per DLL. A session's surrogate holds every add-in the session loads, each
 add-in's runtime group (an xlOil core with its Python and plugins; an Excel-DNA XLL with its payload
 and generated COM/RTD classes), and whatever those add-ins call synchronously:
@@ -36,10 +37,15 @@ and generated COM/RTD classes), and whatever those add-ins call synchronously:
 - **OneCalc:** the `Session` (dna-onecalc) and its `AddinHost` run in the surrogate. The page and
   the window stay in the controller (the process the person started). OneCalc stays values-only.
   Nothing in this design adds a workbook, a caller address or a reference to OneCalc.
-- **DNA Calc:** the one active calculation session runs in the surrogate: `calc-host`, the engine,
-  the authored state, VBA, the ordinary and `#` XLL lane, the `$` pool, the COM/RTD STA and the
-  compatibility windows. The controller keeps the window, the page and the durable copy of the
-  document (section 7).
+- **DNA Calc:** the runtime runs in the surrogate, with every workbook it has open (revised
+  2026-12-01, `docs/architecture/HOST_LAYERS.md` 7 and 10.2 D6: add-ins are loaded once per
+  application and serve every workbook, so they cannot be split by workbook): `calc-host` with its
+  window table and application state, the engine, the authored state, VBA, the ordinary and `#` XLL
+  lane, the `$` pool, the COM/RTD STA, `LocalAutomation` and the hidden compatibility windows. A
+  surrogate crash therefore affects every open workbook; each is restored from the controller's
+  journal. The controller keeps the visible window, the page and the durable copy of each document
+  (section 7), and journals the latest window records and the open-workbook list with the commit
+  stream so a replacement surrogate restores the person's sheets, selections and scroll positions.
 
 **Why this cut.** XLL callbacks read references, ask for the caller, call worksheet functions
 and nest `xlUDF` calls into other add-ins. VBA and native code share the owner thread. If the
@@ -49,10 +55,21 @@ into IPC. What crosses is the traffic that already crosses a seam today:
 | Application | Existing seam | What it carries |
 |---|---|---|
 | OneCalc | `dna-onecalc/src/port.rs` `Request`/`Reply` and the `Link` trait (serde types, already used between page and session) | formula text, values as text and kinds, add-in lists, file bytes |
-| DNA Calc | `dna-calc-model` `WorkbookTransport` and the `wire` `Request`/`Reply`/`Event` messages (already used between page and workbook worker) | commands, projections, events, file bytes |
+| DNA Calc | the `calc-skin` wire between the page and `calc-skin-host` over the runtime (HOST_LAYERS 4.10, 5.7; the legacy `dna-calc-model` `WorkbookTransport` goes with the legacy page at SKIN_ARCHITECTURE M3) | commands, batches and previews, frames and tiles, the application channel (window list, status, admission), file bytes |
 
 The surrogate transport is a third implementation of those seams, beside the in-process and
 browser-worker ones. Commands and projections are not designed a second time.
+
+For DNA Calc two more channels cross beside the skin wire, because not every write or request
+starts at the page. (1) The commit-durability exchange of section 7: every authored commit, from the
+page, VBA, an XLL or an out-of-process COM client, waits for the controller's durable append.
+(2) Surrogate-initiated requests: dialogs, pickers, clipboard, window state and `Application.Visible`.
+These may arrive with no open controller request (`parent` empty), for example when an
+out-of-process COM client runs a macro that shows a `MsgBox`; the controller serves them from its
+idle loop, not only from the constrained pump of section 5. Excel-object-model window members that
+describe the visible window (`Application.WindowState`, `Window.Width`) reach the controller's
+window through named requests on this channel. The visible viewer is the same controller role that
+shows a window for a hosted runtime (HOST_LAYERS 6.2).
 
 **In-process conformance mode stays.** The same composition runs in one process with the local
 transport. Every XLL comparison (X1-X5 traces, `xll-accept`, the D-series batches) runs in this
