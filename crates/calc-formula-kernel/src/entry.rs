@@ -87,8 +87,9 @@ impl std::error::Error for EntryRefusal {}
 /// - A classic error literal (`#DIV/0!`, `#N/A` and the others, in any case) is that error;
 ///   `#GETTING_DATA` is `#N/A`, and the newer errors (`#SPILL!`, `#CALC!` and the others) are
 ///   text, as Excel stores them when typed.
-/// - A plain decimal number (optional sign, digits, an optional point and exponent) of at most 15
-///   significant digits is that number.
+/// - A plain decimal number (optional sign, digits, an optional point and exponent) is its value
+///   cut to 15 significant digits; 1e308 or more in size, and what is below 1e-309, stays text,
+///   and what is below the smallest normal number down to 1e-309 is 0 (dc-itgfz).
 /// - A text that Excel may read as a number in another form is refused
 ///   ([`EntryRefusal::NumberShaped`]).
 /// - Every other text is text.
@@ -106,7 +107,7 @@ pub fn interpret_entry(text: &str) -> Result<Option<Entry>, EntryRefusal> {
 /// (2001-02-20), `12:30 PM` 0.5208..., while `1,000`, `$5` and `3/4/2020` stayed text. A reading
 /// that is not modelled (a date without a year when the host has no clock, say) is refused, as is
 /// a text starting with `+` or `-` that reads as no number, which Excel's entry may take for a
-/// formula, and a plain number of more than 15 significant digits, which Excel rounds. The number
+/// formula. A plain number is cut to 15 significant digits ([`typed_number`]). The number
 /// format Excel gives such a cell (a date's, a percentage's) is not set.
 pub fn interpret_entry_in(
     text: &str,
@@ -145,14 +146,10 @@ pub fn interpret_entry_in(
         return Ok(Some(error));
     }
     if is_plain_number(text) {
-        if significant_digits(text) <= 15
-            && let Some(number) = text.parse::<f64>().ok().filter(|number| number.is_finite())
-        {
-            return Ok(Some(Entry::Number(number)));
-        }
-        return Err(EntryRefusal::NumberShaped {
-            text: text.to_owned(),
-        });
+        return match typed_number(text) {
+            Some(number) => Ok(Some(Entry::Number(number))),
+            None => cell_text(text).map(Some),
+        };
     }
     if let Some(environment) = environment.filter(|environment| environment.profile.is_some()) {
         let units: Vec<u16> = text.encode_utf16().collect();
@@ -162,7 +159,7 @@ pub fn interpret_entry_in(
         return match read_number_text(&units, environment) {
             Ok(Some(number)) if number.is_finite() => Ok(Some(Entry::Number(number))),
             Ok(Some(_)) => Err(refused()),
-            Ok(None) if text.starts_with(['+', '-']) => Err(refused()),
+            Ok(None) if text != "-" && text.starts_with(['+', '-']) => Err(refused()),
             Ok(None) => cell_text(text).map(Some),
             Err(()) => Err(refused()),
         };
@@ -238,19 +235,44 @@ pub fn is_plain_number(text: &str) -> bool {
     at == bytes.len()
 }
 
-/// The significant digits of a plain number's mantissa: its digits without leading zeros and,
-/// after a point, without trailing zeros.
-fn significant_digits(text: &str) -> usize {
-    let mantissa = text
-        .split(['e', 'E'])
-        .next()
-        .unwrap_or("")
-        .trim_start_matches(['+', '-']);
-    let mut digits: String = mantissa.chars().filter(|c| c.is_ascii_digit()).collect();
-    if mantissa.contains('.') {
-        digits = digits.trim_end_matches('0').to_owned();
+/// What Excel's entry reader makes of a plain number: its value after a cut (not a rounding) to
+/// 15 significant digits, `None` where Excel keeps the typed text instead. A value of 1e308 or more
+/// in size is text; one below the smallest normal number down to 1e-309 is 0 (Excel enters no
+/// subnormal number); one smaller still is text (Excel 16.0.20625.20108, engine cases
+/// edit-number-limits and edit-types, edges bisected on 2026-11-30; dc-itgfz).
+fn typed_number(text: &str) -> Option<f64> {
+    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, exponent),
+        None => (text, "0"),
+    };
+    let negative = mantissa.starts_with('-');
+    let mantissa = mantissa.trim_start_matches(['+', '-']);
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let all: String = whole.chars().chain(fraction.chars()).collect();
+    let leading = all.len() - all.trim_start_matches('0').len();
+    let digits = all.trim_start_matches('0');
+    if digits.is_empty() {
+        return Some(if negative { -0.0 } else { 0.0 });
     }
-    digits.trim_start_matches('0').len()
+    // The exponent of the cut's last digit: the point sits after `whole` digits.
+    let exponent: i64 = exponent.trim_start_matches('+').parse().unwrap_or_else(|_| {
+        if exponent.starts_with('-') { i64::MIN / 4 } else { i64::MAX / 4 }
+    });
+    let kept = digits.len().min(15);
+    let point = i64::try_from(whole.len()).ok()? - i64::try_from(leading).ok()? + exponent;
+    let last_digit = point.saturating_sub(i64::try_from(kept).ok()?);
+    let value: f64 = format!("{}e{}", &digits[..kept], last_digit).parse().ok()?;
+    let size = value.abs();
+    let value = if size >= 1e308 {
+        return None;
+    } else if size >= f64::MIN_POSITIVE {
+        value
+    } else if size >= 1e-309 {
+        return Some(0.0);
+    } else {
+        return None;
+    };
+    Some(if negative { -value } else { value })
 }
 
 /// Whether Excel may read `text` other than as text: it holds a digit and only characters that

@@ -76,6 +76,64 @@ mod tests {
         assert_eq!(interpret_entry("1.50000000000000000"), Ok(number(1.5)));
     }
 
+    /// dc-itgfz: Excel's entry reader cuts a typed number to 15 significant digits (cut, not
+    /// rounded), keeps 1e308 or more in size as text, reads what is below the smallest normal
+    /// number down to 1e-309 as 0 and keeps what is smaller still as text (Excel 16.0.20625.20108,
+    /// engine cases edit-number-limits and edit-types, and the bisected edges).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn typed_numbers_follow_excels_limits() {
+        let bits = |hex: u64| number(f64::from_bits(hex));
+        for typed in ["9.99999999999999e307", "999999999999999e293", "9.999999999999995e307"] {
+            assert_eq!(interpret_entry(typed), Ok(bits(0x7fe1ccf385ebc89b)), "{typed}");
+        }
+        assert_eq!(interpret_entry("-9.99999999999999e307"), Ok(bits(0xffe1ccf385ebc89b)));
+        for typed in [
+            "1e308",
+            "1.0e308",
+            "-1e308",
+            "0.1e309",
+            "10e307",
+            "1000000000000000e293",
+            "1.79769313486231e308",
+            "1e309",
+            "1e99999",
+            "9.99999999999999e-310",
+            "5e-310",
+            "1e-310",
+            "1e-320",
+            "4.9e-324",
+            "0.5e-309",
+            "12345e-314",
+            "1e-99999",
+        ] {
+            assert_eq!(interpret_entry(typed), Ok(text(typed)), "{typed}");
+        }
+        for typed in [
+            "1e-308",
+            "-1e-308",
+            "2.225e-308",
+            "1e-309",
+            "1.0e-309",
+            "0.1e-308",
+            "10e-310",
+            "9.9999999999999e-309",
+            "2.2250738585072e-308",
+            "2.2250738585072014e-308",
+            "2.2250738585072009e-308",
+        ] {
+            assert_eq!(interpret_entry(typed), Ok(number(0.0)), "{typed}");
+        }
+        assert_eq!(interpret_entry("2.3e-308"), Ok(number(2.3e-308)));
+        assert_eq!(interpret_entry("2.22507385850721e-308"), Ok(number(2.22507385850721e-308)));
+        assert_eq!(interpret_entry("9.99999999999999e-308"), Ok(number(9.99999999999999e-308)));
+        assert_eq!(interpret_entry("123456789012345678"), Ok(number(1.23456789012345e17)));
+        assert_eq!(interpret_entry("0.1234567890123456789"), Ok(number(0.123456789012345)));
+        assert_eq!(interpret_entry("9.999999999999999e307"), Ok(number(9.99999999999999e307)));
+        assert_eq!(interpret_entry("0"), Ok(number(0.0)));
+        assert_eq!(interpret_entry("0e999"), Ok(number(0.0)));
+    }
+
     /// dc-mx3x: the grid refuses a formula Excel's entry refuses, and stores nothing; a near
     /// neighbour Excel takes enters.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -188,6 +246,8 @@ mod tests {
             "5e",
             "5-",
             "5+",
+            // dc-itgfz: Excel 16.0.20625.20108 held a lone "-" typed into a cell as the text "-".
+            "-",
         ] {
             assert_eq!(entry(typed), Ok(text(typed)), "{typed:?}");
         }
@@ -220,8 +280,6 @@ mod tests {
             " 12",
             "+A1",
             "-x",
-            "1234567890123456",
-            "1e999",
         ] {
             assert!(
                 matches!(
