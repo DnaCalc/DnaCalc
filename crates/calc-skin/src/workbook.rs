@@ -380,6 +380,13 @@ pub enum SheetViewMode {
     PageBreakPreview,
 }
 
+/// The first row, or column, of every printed page after the first in that direction, with whether the break is stored.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageBreaks {
+    pub rows: Vec<(u32, bool)>,
+    pub columns: Vec<(u32, bool)>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetGeometry {
     pub rows: Vec<(u32, Option<f64>, bool)>,
@@ -398,6 +405,9 @@ pub struct WorksheetGeometry {
     /// The sheet view's stored mode (Alt,W,L / P / I); `None` means the file states none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view_mode: Option<SheetViewMode>,
+    /// In Page Break Preview, the print pagination's page breaks; `None` in every other mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_breaks: Option<PageBreaks>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub show_formulas: bool,
     #[serde(default)]
