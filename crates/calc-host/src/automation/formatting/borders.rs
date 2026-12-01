@@ -5,7 +5,7 @@ use super::*;
 use crate::format_edges::{span, strips as side_strips};
 use crate::{EdgeChange, EdgeLine, EdgeWeight, EdgesPatch, FillColor, decompose_edge};
 use calc_doc_model::{Border, BorderEdge};
-use calc_skin::BorderSide;
+use calc_session_types::BorderSide;
 
 const AUTOMATIC_COLOR: i32 = -4105;
 const NO_LINE: i32 = -4142;

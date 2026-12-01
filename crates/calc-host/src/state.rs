@@ -566,9 +566,9 @@ impl HostState {
     }
 
     /// Independent counters for the skin model/view boundary.
-    pub fn skin_stamp(&self) -> calc_skin::Stamp {
-        calc_skin::Stamp {
-            workbook: calc_skin::WorkbookId(self.command_scope),
+    pub fn skin_stamp(&self) -> calc_session_types::Stamp {
+        calc_session_types::Stamp {
+            workbook: calc_session_types::WorkbookId(self.command_scope),
             model: self.revision().get().into(),
             view: self.skin_view.into(),
             calc: self.skin_calc.into(),

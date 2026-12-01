@@ -9,6 +9,7 @@ members = [
     "crates/calc-func",
     "crates/calc-fml",
     "crates/calc-syntax",
+    "crates/calc-session-types",
     "crates/calc-skin",
     "crates/calc-skin-host",
     "crates/calc-formula-kernel",

@@ -416,7 +416,7 @@ dependencies = [
  "calc-formula-kernel",
  "calc-func",
  "calc-object-model",
- "calc-skin",
+ "calc-session-types",
  "calc-value",
  "calc-vba",
  "calc-verdict",
@@ -437,6 +437,7 @@ dependencies = [
  "calc-host",
  "calc-macro-security",
  "calc-object-model",
+ "calc-skin",
  "calc-value",
  "calc-vba",
  "cfb",
@@ -516,10 +517,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-session-types"
+version = "0.1.0"
+dependencies = [
+ "calc-syntax",
+ "calc-value",
+ "serde",
+ "wasm-bindgen",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "calc-skin"
 version = "0.1.0"
 dependencies = [
  "calc-macro-security",
+ "calc-session-types",
  "calc-syntax",
  "calc-value",
  "serde",

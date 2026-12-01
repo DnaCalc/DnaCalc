@@ -1,8 +1,8 @@
 //! Worksheet pagination used by preview, browser print, and the Excel object model.
 
-use calc_skin::grid::{Area, Key};
-use calc_skin::metrics::{ColumnBand, GridMetrics, RowBand, SheetBands, Sizes, sheet_metrics};
-pub use calc_skin::print::*;
+use calc_session_types::grid::{Area, Key};
+use calc_session_types::metrics::{ColumnBand, GridMetrics, RowBand, SheetBands, Sizes, sheet_metrics};
+pub use calc_session_types::print::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Default)]

@@ -11,6 +11,7 @@ portability = "portable"
 
 [dependencies]
 calc-macro-security = { path = "../calc-macro-security" }
+calc-session-types = { path = "../calc-session-types" }
 calc-syntax = { path = "../calc-syntax" }
 calc-value = { path = "../calc-value" }
 serde = { version = "=1.0.229", features = ["derive"] }
