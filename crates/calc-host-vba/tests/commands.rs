@@ -103,7 +103,7 @@ Public Function PumpEvents() As Double
  PumpEvents = 7
 End Function
 Public Sub NeedsWindow()
- Application.ActiveWindow.NewWindow
+ Application.ActiveWindow.Split = True
 End Sub
 ";
 
@@ -924,5 +924,29 @@ End Sub
                 .any(|d| d.layer == "formula" && d.capability == "network" && d.subject == "https://evil.example/via-name"),
             "expected defined-name WEBSERVICE network denial, got {denials:?}"
         );
+    }
+}
+
+/// dc-87f1t: the policy a VBA project runs under is the one its own grant names, even when two projects of
+/// different policies run interleaved on one thread (the policy is carried per call, not left behind by the
+/// last project loaded).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn two_projects_with_different_policies_on_one_thread_keep_their_own_policy() {
+    for backend in backends() {
+        let (mut guarded, guarded_owner) = project(calc_macro_security::VbaPolicy::Guarded, backend);
+        let (mut full, full_owner) = project(calc_macro_security::VbaPolicy::Full, backend);
+        for round in 0..2 {
+            let denied = guarded_owner.run_procedure(&mut guarded, "Module1.CaughtDenial", &[]);
+            assert!(
+                denied.denials.iter().any(|d| d.capability == "com.activate" && d.layer == "vba-host"),
+                "round {round}: the guarded project is denied: {denied:?}"
+            );
+            let allowed = full_owner.run_procedure(&mut full, "Module1.CaughtDenial", &[]);
+            assert!(
+                !allowed.denials.iter().any(|d| d.capability == "com.activate" && d.layer == "vba-host"),
+                "round {round}: the full project is not denied by the other's policy: {allowed:?}"
+            );
+        }
     }
 }

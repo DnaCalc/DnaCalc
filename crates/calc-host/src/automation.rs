@@ -762,7 +762,7 @@ impl WorkbookAutomation {
             | ObjectKey::Charts(id)
             | ObjectKey::Names(id)
             | ObjectKey::Styles(id)
-            | ObjectKey::BookWindow(id)
+            | ObjectKey::BookWindow { workbook: id, .. }
             | ObjectKey::Windows(id)
             | ObjectKey::SheetGroup { workbook: id, .. }
             | ObjectKey::Style { workbook: id, .. }
