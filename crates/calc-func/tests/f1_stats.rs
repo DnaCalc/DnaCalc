@@ -8892,3 +8892,28 @@ fn forecast_ets_confint_last_interval_snaps_at_a_thousandth_of_a_step() {
         }
     }
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_cancelled_result_is_zero_dc_j9k_711() {
+    // Excel 16.0.20625: a forecast under 3e-7 in magnitude and under a thousandth of the history's
+    // largest value is 0 (the cancellation residue of the fit), not the residue.
+    let ets = |target: f64, y: &[f64]| {
+        let t: Vec<f64> = (1..=y.len()).map(|i| i as f64).collect();
+        call("FORECAST.ETS", vec![n(target), col(y), col(&t)])
+    };
+    exact(ets(1.0, &[-1e-7, 1000.0]), 0.0);
+    exact(ets(1.0, &[2.5e-7, 1000.0]), 0.0);
+    exact(ets(1.0, &[1e-8, 1.001e-5]), 0.0);
+    exact(ets(1.0, &[1e-9, 1.0]), 0.0);
+    exact(ets(3.0, &[2.0000002, 1.0]), 0.0);
+    // The representative: the timeline [1e-7, 1e100], the target before it.
+    exact(
+        call("FORECAST.ETS", vec![n(-1e-12), col(&[-1e-7, 1000.0]), col(&[1e-7, 1e100])]),
+        0.0,
+    );
+    // Kept: at or above 3e-7, or within a thousandth of the largest value.
+    assert!(number(ets(1.0, &[3e-7, 1000.0])) != 0.0);
+    assert!(number(ets(1.0, &[1e-8, 9e-6])) != 0.0);
+    assert!(number(ets(1.0, &[1e-9, 1e-9])) != 0.0);
+}
