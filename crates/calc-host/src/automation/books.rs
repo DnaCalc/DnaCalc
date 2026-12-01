@@ -93,26 +93,99 @@ struct Books {
     factory: Option<Rc<dyn BookFactory>>,
 }
 
-impl Drop for Books {
-    /// The open workbooks live as long as the application thread. Dropping them while the thread
-    /// tears down its other thread-locals would touch destroyed ones, so they are left to the process.
+/// One application's runtime (HOSTING_API 3, seam 2): the open workbooks, their identities and
+/// activation order, the workbook factory and the opener's `EnableEvents` switch. Workbooks that
+/// share a runtime see each other (`Workbooks`, `Application.Run`); two runtimes never do. A
+/// runtime made with [`HostRuntime::new`] drops its workbooks and runners with it. The thread's
+/// default runtime ([`HostRuntime::thread_default`], what [`WorkbookAutomation::new`] joins) is left
+/// to the process at thread exit, because dropping it while the thread tears down its other
+/// thread-locals would touch destroyed ones.
+pub struct HostRuntime {
+    books: RefCell<Books>,
+    /// `Application.EnableEvents` as the workbook that is opening another one holds it (Excel's switch is
+    /// application-wide, so the opened book starts under it and its `Workbook_Open` does not fire when it is off).
+    opener_events: std::cell::Cell<bool>,
+    leak_on_drop: bool,
+}
+
+impl HostRuntime {
+    fn build(leak_on_drop: bool) -> Self {
+        Self {
+            books: RefCell::new(Books {
+                entries: Vec::new(),
+                next: 1,
+                active: 0,
+                history: Vec::new(),
+                read_only: Vec::new(),
+                factory: None,
+            }),
+            opener_events: std::cell::Cell::new(true),
+            leak_on_drop,
+        }
+    }
+    /// A new, empty runtime. Join it with [`WorkbookAutomation::with_runtime`].
+    pub fn new() -> Rc<Self> {
+        Rc::new(Self::build(false))
+    }
+    /// The runtime the calling thread's workbooks join when none is named.
+    pub fn thread_default() -> Rc<Self> {
+        DEFAULT_RUNTIME.with(Rc::clone)
+    }
+    /// Install the factory `Workbooks.Add` and `Workbooks.Open` use in this runtime.
+    pub fn set_book_factory(&self, factory: Option<Rc<dyn BookFactory>>) {
+        self.books.borrow_mut().factory = factory;
+    }
+    /// Record whether open workbook `id` was opened read-only (`Workbooks.Open ReadOnly:=True`).
+    pub fn set_book_read_only(&self, id: u64, read_only: bool) {
+        let mut books = self.books.borrow_mut();
+        books.read_only.retain(|r| *r != id);
+        if read_only {
+            books.read_only.push(id);
+        }
+    }
+    /// Whether the call that is opening a workbook in this runtime runs with `Application.EnableEvents` on.
+    pub fn opener_events_enabled(&self) -> bool {
+        self.opener_events.get()
+    }
+    /// How many registered workbooks are still alive.
+    pub fn open_workbook_count(&self) -> usize {
+        self.books
+            .borrow()
+            .entries
+            .iter()
+            .filter(|e| e.automation.strong_count() > 0)
+            .count()
+    }
+    fn with_books<T>(&self, f: impl FnOnce(&RefCell<Books>) -> T) -> T {
+        f(&self.books)
+    }
+    pub(super) fn next_identity(&self) -> u64 {
+        let mut books = self.books.borrow_mut();
+        let id = books.next;
+        books.next = id.checked_add(1).expect("workbook identity exhausted");
+        id
+    }
+}
+
+impl Drop for HostRuntime {
     fn drop(&mut self) {
-        std::mem::forget(std::mem::take(&mut self.entries));
+        if self.leak_on_drop {
+            std::mem::forget(std::mem::take(&mut self.books.get_mut().entries));
+        }
     }
 }
 
 thread_local! {
-    static BOOKS: RefCell<Books> = RefCell::new(Books { entries: Vec::new(), next: 1, active: 0, history: Vec::new(), read_only: Vec::new(), factory: None });
+    static DEFAULT_RUNTIME: Rc<HostRuntime> = Rc::new(HostRuntime::build(true));
+    /// The runtime whose `Workbooks.Add` / `Workbooks.Open` is calling the factory right now.
+    static OPENING: RefCell<Option<std::rc::Weak<HostRuntime>>> = const { RefCell::new(None) };
 }
 
-/// The next workbook identity of this application; identities are unique across its workbooks.
-pub(super) fn next_identity() -> u64 {
-    BOOKS.with(|books| {
-        let mut books = books.borrow_mut();
-        let id = books.next;
-        books.next = id.checked_add(1).expect("workbook identity exhausted");
-        id
-    })
+/// The runtime a factory call belongs to: the one opening a workbook, else the thread's default.
+fn opening_runtime() -> Rc<HostRuntime> {
+    OPENING
+        .with(|opening| opening.borrow().as_ref().and_then(std::rc::Weak::upgrade))
+        .unwrap_or_else(HostRuntime::thread_default)
 }
 
 /// Whether `name` ends in a workbook file extension: a saved book does, while an unsaved one from a template
@@ -128,39 +201,30 @@ fn has_file_extension(name: &str) -> bool {
     })
 }
 
-thread_local! {
-    /// `Application.EnableEvents` as the workbook that is opening another one holds it (Excel's switch is
-    /// application-wide, so the opened book starts under it and its `Workbook_Open` does not fire when it is off).
-    static OPENER_EVENTS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-}
-
 /// Whether the call that is opening a workbook runs with `Application.EnableEvents` on.
 pub fn opener_events_enabled() -> bool {
-    OPENER_EVENTS.with(|events| events.get())
+    opening_runtime().opener_events_enabled()
 }
 
-/// Run `open` with the opener's `EnableEvents` visible to the factory, restoring the previous value after.
-fn with_opener_events<T>(enabled: bool, open: impl FnOnce() -> T) -> T {
-    let previous = OPENER_EVENTS.with(|events| events.replace(enabled));
+/// Run `open` for `runtime` with the opener's `EnableEvents` visible to the factory, restoring the previous value after.
+fn with_opener_events<T>(runtime: &Rc<HostRuntime>, enabled: bool, open: impl FnOnce() -> T) -> T {
+    let previous = runtime.opener_events.replace(enabled);
+    let previous_opening = OPENING.with(|o| o.borrow_mut().replace(Rc::downgrade(runtime)));
     let out = open();
-    OPENER_EVENTS.with(|events| events.set(previous));
+    OPENING.with(|o| *o.borrow_mut() = previous_opening);
+    runtime.opener_events.set(previous);
     out
 }
 
-/// Install the factory `Workbooks.Add` and `Workbooks.Open` use on this thread.
+/// Install the factory `Workbooks.Add` and `Workbooks.Open` use in this thread's default runtime.
 pub fn set_book_factory(factory: Option<Rc<dyn BookFactory>>) {
-    BOOKS.with(|books| books.borrow_mut().factory = factory);
+    HostRuntime::thread_default().set_book_factory(factory);
 }
 
-/// Record whether open workbook `id` was opened read-only (`Workbooks.Open ReadOnly:=True`).
+/// Record whether open workbook `id` was opened read-only (`Workbooks.Open ReadOnly:=True`), in the
+/// runtime that is opening it.
 pub fn set_book_read_only(id: u64, read_only: bool) {
-    BOOKS.with(|books| {
-        let mut books = books.borrow_mut();
-        books.read_only.retain(|r| *r != id);
-        if read_only {
-            books.read_only.push(id);
-        }
-    });
+    opening_runtime().set_book_read_only(id, read_only);
 }
 
 /// One open workbook as the collection lists it.
@@ -194,7 +258,7 @@ impl WorkbookAutomation {
         owned: bool,
     ) {
         let Ok(meta) = self.metadata() else { return };
-        BOOKS.with(|books| {
+        self.runtime().with_books(|books| {
             let mut books = books.borrow_mut();
             books.entries.retain(|e| e.automation.strong_count() > 0);
             let existing = books
@@ -229,7 +293,7 @@ impl WorkbookAutomation {
     /// The open workbooks in opening order, with this one when it was never registered.
     pub(super) fn open_books(&self) -> Result<Vec<Listed>, AutoError> {
         let meta = self.metadata()?;
-        let mut listed: Vec<Listed> = BOOKS.with(|books| {
+        let mut listed: Vec<Listed> = self.runtime().with_books(|books| {
             books
                 .borrow()
                 .entries
@@ -323,7 +387,7 @@ impl WorkbookAutomation {
     }
     pub(super) fn active_book_id(&self, fallback: u64) -> Result<u64, AutoError> {
         let books = self.open_books()?;
-        let active = BOOKS.with(|books| books.borrow().active);
+        let active = self.runtime().with_books(|books| books.borrow().active);
         Ok(books
             .iter()
             .find(|b| {
@@ -372,8 +436,8 @@ impl WorkbookAutomation {
         })
     }
     pub(super) fn factory(&self) -> Result<Rc<dyn BookFactory>, AutoError> {
-        BOOKS
-            .with(|books| books.borrow().factory.clone())
+        self.runtime()
+            .with_books(|books| books.borrow().factory.clone())
             .ok_or_else(|| {
                 AutoError::not_modelled(
                     "Workbooks.Add and Workbooks.Open without a workbook factory",
@@ -390,9 +454,9 @@ impl WorkbookAutomation {
             // Template: the default worksheet workbook (xlWBATWorksheet = -4167), or a template file.
             let factory = self.factory()?;
             let id = match call.arg(0) {
-                AutoValue::Missing => with_opener_events(events, || factory.add())?,
+                AutoValue::Missing => with_opener_events(&self.runtime(), events, || factory.add())?,
                 AutoValue::Text(path) => {
-                    with_opener_events(events, || factory.add_from(&path.to_string_lossy()))?
+                    with_opener_events(&self.runtime(), events, || factory.add_from(&path.to_string_lossy()))?
                 }
                 other => match template_kind(other) {
                     Some(-4167) => factory.add()?,
@@ -427,15 +491,15 @@ impl WorkbookAutomation {
             };
             let (read_only, password) = open_options(call)?;
             let factory = self.factory()?;
-            let id = with_opener_events(events, || {
+            let id = with_opener_events(&self.runtime(), events, || {
                 factory.open_with_options(&path.to_string_lossy(), read_only, password.as_deref())
             })?;
             set_book_read_only(id, read_only);
             Ok(Self::book_object(id))
         })
     }
-    fn make_active(id: u64) {
-        BOOKS.with(|books| {
+    fn make_active(&self, id: u64) {
+        self.runtime().with_books(|books| {
             let mut books = books.borrow_mut();
             books.active = id;
             books.history.retain(|h| *h != id);
@@ -455,7 +519,7 @@ impl WorkbookAutomation {
     fn workbook_read_only(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            Ok(AutoValue::Bool(BOOKS.with(|books| {
+            Ok(AutoValue::Bool(self.runtime().with_books(|books| {
                 books.borrow().read_only.contains(&meta.workbook)
             })))
         })
@@ -463,7 +527,7 @@ impl WorkbookAutomation {
     pub(super) fn workbook_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            Self::make_active(meta.workbook);
+            self.make_active(meta.workbook);
             Ok(AutoValue::Empty)
         })
     }
@@ -617,7 +681,7 @@ impl WorkbookAutomation {
             "FullName" => AutoValue::text(&book.full_name),
             "Path" => AutoValue::text(book_path(&book.full_name)),
             _ => {
-                Self::make_active(id);
+                self.make_active(id);
                 AutoValue::Empty
             }
         }))
@@ -654,7 +718,7 @@ impl WorkbookAutomation {
             )
         })?;
         let closed = if save == Some(true) {
-            let read_only = BOOKS.with(|books| books.borrow().read_only.contains(&book.id));
+            let read_only = self.runtime().with_books(|books| books.borrow().read_only.contains(&book.id));
             let destination = match filename.filter(|f| !f.is_empty()) {
                 Some(dest) => {
                     if read_only && dest.eq_ignore_ascii_case(&book.full_name) {
@@ -691,11 +755,11 @@ impl WorkbookAutomation {
         if !closed {
             return Ok(AutoValue::Empty);
         }
-        Self::unregister(book.id);
+        self.unregister(book.id);
         Ok(AutoValue::Empty)
     }
-    pub(super) fn unregister(id: u64) {
-        BOOKS.with(|books| {
+    pub(super) fn unregister(&self, id: u64) {
+        self.runtime().with_books(|books| {
             let mut books = books.borrow_mut();
             books.entries.retain(|e| {
                 e.automation
@@ -725,7 +789,7 @@ impl WorkbookAutomation {
             }
             for book in &books {
                 if book.runner.as_ref().ok_or_else(busy)?.close()? {
-                    Self::unregister(book.id);
+                    self.unregister(book.id);
                 }
             }
             Ok(AutoValue::Empty)

@@ -8177,6 +8177,20 @@ fn dc_j9k_708_t_inverse_with_large_degrees_of_freedom_answers() {
     exact(call("CONFIDENCE.T", vec![n(1e-12), n(2.0), n(1.0e6)]), bits(0x3f8d_34f9_aa83_0f3b));
 }
 
+/// Excel 16.0.20625 (Touchstone, dc-j9k.705): F.INV with a first degree of freedom of 1e10 and
+/// a tiny probability, whose beta inverse stalls one unit from the root.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_705_f_inverse_at_a_huge_first_degree_of_freedom() {
+    let bits = f64::from_bits;
+    exact(
+        call("F.INV", vec![n(bits(0x3e7a_d804_3256_3076)), n(1.0e10), n(10.0)]),
+        bits(0x3fc8_7840_98f6_fa8b),
+    );
+    exact(call("F.INV", vec![n(1.0e-7), n(1.0e10), n(10.0)]), bits(0x3fc8_783f_e1fc_b982));
+    exact(call("F.INV", vec![n(1.0e-7), n(1.0e9), n(10.0)]), bits(0x3fc8_783f_d680_7261));
+}
+
 /// Touchstone Excel 16.0.20625 (dc-j9k.459) distinguishes overflow of the Poisson
 /// normalizer in the gamma CDF from overflow in the deviance or the lower fraction.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

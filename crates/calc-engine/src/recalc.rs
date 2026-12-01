@@ -1397,6 +1397,13 @@ fn begin_with_scope(
     }
     state.certificate_context = Some(context);
     if !invalid.is_empty() {
+        // A formula entry under Manual calculates only the entered cell, so an invalidated
+        // producer can stay unsatisfied after this command. Its readers still hold stamps that
+        // read it: they stay candidates for the next command (dc-hpng4).
+        let readers = dirty_closure(state, inputs, invalid.iter().copied().collect(), &|node| {
+            invalidation_areas(state, inputs, node)
+        });
+        state.certificate_candidates.extend(readers.members().iter().copied());
         state.contract.invalidate(invalid);
     }
     let demanded = state.contract.demanded.clone();
