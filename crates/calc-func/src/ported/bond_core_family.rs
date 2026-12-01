@@ -1204,12 +1204,23 @@ pub fn accrint_kernel(
     // length; the FINAL period touching settlement is always days/canonical (it stays
     // fractional even when settlement lands exactly on the period-end coupon date).
     let mut p_start = first;
+    let mut back_steps = 0usize;
     while p_start > issue {
         p_start = step_in_range(p_start, -num_months, end_flag)?;
+        back_steps += 1;
     }
     let mut terms: Vec<f64> = Vec::new();
+    // An issue on or after the first interest date walks no grid back from it, so there is nothing to restart.
+    let mut restarted = back_steps == 0;
     while p_start < settlement {
         let p_end = step_in_range(p_start, num_months, end_flag)?;
+        back_steps = back_steps.saturating_sub(1);
+        // Excel 16.0.20625 (dc-s1dq8): the grid restarts at the first interest date itself once the walk
+        // reaches it (the chain's clipped copy of it ends the period before and starts none).
+        let restart = back_steps == 0 && !restarted && p_end != first;
+        if back_steps == 0 {
+            restarted = true;
+        }
         let ov_start = issue.max(p_start);
         let ov_end = settlement.min(p_end);
         if ov_end > ov_start {
@@ -1233,7 +1244,7 @@ pub fn accrint_kernel(
                 terms.push(days_between_num(ov_start, ov_end, basis_)? / denom);
             }
         }
-        p_start = p_end;
+        p_start = if restart { first } else { p_end };
     }
     let mut a = 0.0;
     for t in terms.iter().rev() {

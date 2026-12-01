@@ -151,7 +151,9 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
         return if x == 1.0 && a + b == a {
             Some(BetaStart::Failed)
         } else if x <= 0.0 {
-            Some(BetaStart::LowerEndpoint)
+            // Excel 16.0.20625 (fc8, dc-j9k.559): both shapes above 1 and a start that underflows (a huge
+            // second shape, tiny p) is #NUM!; a first shape below 1 starts at 1e-6 (dc-j9k.558).
+            Some(BetaStart::Failed)
         } else if x >= 1.0 {
             Some(BetaStart::UpperEndpoint)
         } else {
@@ -1859,6 +1861,30 @@ mod tests {
                 "cb27 S1c BETA.INV({p:#018x}, {a:#018x}, {b:#018x}): got {got:#018x}, expected {expected:#018x}"
             );
         }
+    }
+
+    /// Excel 16.0.20625 (Touchstone, fc8, dc-j9k.559): BETA.INV(p, 40, b) is #NUM! for b from 1e155 on, and also
+    /// where the lower-tail start exp(...) underflows to zero (p tiny, b >= 1e303); before, those answered the
+    /// 1e-6 endpoint start (7 of 36 rows of the p x b grid). A first shape below 1 keeps the 1e-6 start.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_559_beta_inv_underflowing_start_with_a_huge_second_shape() {
+        let num = Err(WorksheetErrorCode::Num);
+        for (p, b) in [
+            (1e-300, 1e303),
+            (1e-300, 1e305),
+            (1e-300, 1e306),
+            (1e-300, 1e307),
+            (1e-100, 1e306),
+            (1e-100, 1e307),
+            (1e-40, 1e307),
+        ] {
+            assert_eq!(beta_inv_kernel(p, 40.0, b, 0.0, 1.0), num, "p={p:e} b={b:e}");
+        }
+        assert_eq!(
+            beta_inv_kernel(0.25, f64::from_bits(0x20094c583ada5b53), 1e10, 0.0, 1.0).unwrap().to_bits(),
+            0x3eb0c6f7a0b5ed8d
+        );
     }
 
     /// Excel 16.0.20527 (dc-j9k.558-561): BETA.INV answers #NUM! when the (reflected) first shape's
