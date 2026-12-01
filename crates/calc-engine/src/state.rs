@@ -1417,6 +1417,8 @@ impl EngineState {
             return false;
         };
         self.results.publish(node, at, result.without_stamp(), None);
+        // The shown value is a held cache like any other: a formula entered later reads it (dc-7fpkr).
+        self.entered.remove(&node);
         true
     }
 

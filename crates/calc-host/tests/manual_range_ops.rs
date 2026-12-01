@@ -108,3 +108,15 @@ fn dc_brv78__a_sort_moves_the_shown_values_with_the_formulas_under_manual() {
         assert_eq!(shown(&session, at(row, 2)), Some(key * 10.0), "B{row}");
     }
 }
+
+/// dc-7fpkr: a formula entered under Manual reads the shown value of a pending precedent (Excel
+/// 16.0.20625.20108, engine case manual-range-ops, state 7: M1 `=B2+B3` over filled stale B2, B3 = 2).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7fpkr__an_entered_formula_reads_the_shown_values_of_pending_precedents() {
+    let (mut session, at) = manual_book();
+    let (from, to) = (GridArea::cell(at(1, 2)), GridArea::new(at(2, 2), at(6, 2)).unwrap());
+    assert!(session.dispatch(SkinIntent::Copy { from, to, cut: false }).accepted());
+    enter(&mut session, at(1, 13), "=B2+B3");
+    assert_eq!(shown(&session, at(1, 13)), Some(4.0));
+}
