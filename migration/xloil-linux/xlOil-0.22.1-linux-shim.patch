@@ -1,3 +1,83 @@
+diff --git a/include/xloil/AppObjects.h b/include/xloil/AppObjects.h
+index 220e78e..d7e17de 100644
+--- a/include/xloil/AppObjects.h
++++ b/include/xloil/AppObjects.h
+@@ -58,7 +58,7 @@ namespace xloil
+   {
+   public:
+     NullComObjectException(const char* message)
+-      : std::exception(message)
++      : std::exception()
+     {}
+     NullComObjectException()
+       : std::exception()
+diff --git a/include/xloil/DynamicRegister.h b/include/xloil/DynamicRegister.h
+index b772b1d..6ab15d0 100644
+--- a/include/xloil/DynamicRegister.h
++++ b/include/xloil/DynamicRegister.h
+@@ -44,7 +44,7 @@ namespace xloil
+     {
+       if (_hasReturn)
+       {
+-        auto ret = static_cast<DynamicCallback<ExcelObj*, void>>(_callback)(_context.get(), args);
++        auto ret = reinterpret_cast<DynamicCallback<ExcelObj*, void>>(const_cast<void*>(_callback))(_context.get(), args);
+         // It's not safe to return an FPArray* or int here, so we just discard it. In practice, 
+         // call() is used for local functions which can't return FPArrays, and the return
+         // values for local Subroutines/Commands are not used by Excel.
+@@ -54,7 +54,7 @@ namespace xloil
+       {
+         // Only async functions can get here, but we would never invoke call() on an 
+         // async function ourselves.
+-        static_cast<DynamicCallback<void, void>>(_callback)(_context.get(), args);
++        reinterpret_cast<DynamicCallback<void, void>>(const_cast<void*>(_callback))(_context.get(), args);
+         return nullptr;
+       }
+     }
+@@ -145,18 +145,18 @@ namespace xloil
+     DynamicExcelFunc<TRet> function;
+   };
+ 
+-  inline ExcelObj* LambdaSpec<ExcelObj*>::call(const ExcelObj** args) const
++  template<> inline ExcelObj* LambdaSpec<ExcelObj*>::call(const ExcelObj** args) const
+   {
+     return function(*info(), args);
+   }
+ 
+-  inline ExcelObj* LambdaSpec<int>::call(const ExcelObj** args) const
++  template<> inline ExcelObj* LambdaSpec<int>::call(const ExcelObj** args) const
+   {
+     function(*info(), args);
+     return nullptr;
+   }
+ 
+-  inline ExcelObj* LambdaSpec<void>::call(const ExcelObj** args) const
++  template<> inline ExcelObj* LambdaSpec<void>::call(const ExcelObj** args) const
+   {
+     function(*info(), args);
+     return nullptr;
+diff --git a/include/xloil/Events.h b/include/xloil/Events.h
+index cc50594..10fa640 100644
+--- a/include/xloil/Events.h
++++ b/include/xloil/Events.h
+@@ -150,7 +150,7 @@ namespace xloil
+       /// is destroyed.
+       /// </summary>
+       template<class T, class U, class D>
+-      auto weakBind(std::weak_ptr<U>&& wptr, const D T::* func)
++      auto weakBind(std::weak_ptr<U>&& wptr, D T::* func)
+       {
+         if (wptr.expired())
+           XLO_THROW("Internal: weakBind called with null pointer");
+@@ -171,7 +171,9 @@ namespace xloil
+         _lock.lock();
+         std::vector<handler> copy(_handlers.begin(), _handlers.end());
+         _lock.unlock();
++#ifndef XLOIL_NO_SPDLOG
+         if (spdlog::default_logger()->level() <= spdlog::level::debug)
++#endif
+           XLO_DEBUG(L"Firing event {0}{1}", _name, detail::concatParameters(std::forward<Args>(args)...));
+         return _collector(copy, std::forward<Args>(args)...);
+       }
 diff --git a/include/xloil/ExcelCall.h b/include/xloil/ExcelCall.h
 index 9efb7cd..830200a 100644
 --- a/include/xloil/ExcelCall.h
@@ -168,6 +248,46 @@ index 2ee4eca..974c144 100644
  #include <xlOil/WindowsSlim.h>
  #include <spdlog/spdlog.h> 
  
+diff --git a/include/xloil/ObjectCache.h b/include/xloil/ObjectCache.h
+index 4a35767..9e3420c 100644
+--- a/include/xloil/ObjectCache.h
++++ b/include/xloil/ObjectCache.h
+@@ -61,22 +61,14 @@ namespace xloil
+       using base = typename std::unordered_map<std::wstring, Val>;
+ 
+       template <class T>
+-      _NODISCARD typename base::const_iterator search(const T& _Keyval) const
++      typename base::const_iterator search(const T& _Keyval) const
+       {
+-        size_type _Bucket = std::hash<T>()(_Keyval) & _Mask;
+-        for (auto _Where = begin(_Bucket); _Where != end(_Bucket); ++_Where)
+-          if (_Where->first == _Keyval)
+-            return _Where;
+-        return (end());
++        return this->find(std::wstring(_Keyval));
+       }
+       template <class T>
+-      _NODISCARD typename base::iterator search(const T& _Keyval)
++      typename base::iterator search(const T& _Keyval)
+       {
+-        size_type _Bucket = std::hash<T>()(_Keyval) & _Mask;
+-        for (auto _Where = begin(_Bucket); _Where != end(_Bucket); ++_Where)
+-          if (_Where->first == _Keyval)
+-            return _Where;
+-        return (end());
++        return this->find(std::wstring(_Keyval));
+       }
+     };
+ 
+@@ -299,7 +291,7 @@ namespace xloil
+ 
+       auto cacheKey = fullKey.view(0, fullKey.length() - PADDING);
+ 
+-      decltype(_cache)::iterator found;
++      typename decltype(_cache)::iterator found;
+ 
+       uint16_t iPos = 0;
+       {
 diff --git a/include/xloil/PString.h b/include/xloil/PString.h
 index 4621a8d..4c25b50 100644
 --- a/include/xloil/PString.h
@@ -235,6 +355,34 @@ index 4621a8d..4c25b50 100644
  
      /// <summary>
      /// Constructs a view of an existing Pascal string given its
+diff --git a/include/xloil/Plugin.h b/include/xloil/Plugin.h
+index c0f31be..2fb7b40 100644
+--- a/include/xloil/Plugin.h
++++ b/include/xloil/Plugin.h
+@@ -13,8 +13,10 @@ namespace xloil
+   /// <param name="plugin"></param>
+   inline void linkPluginToCoreLogger(AddinContext*, const PluginContext& plugin)
+   {
++#ifndef XLOIL_NO_SPDLOG
+     if (plugin.action == PluginContext::Load)
+       spdlog::set_default_logger(loggerRegistry().default_logger());
++#endif
+   }
+   /// <summary>
+   /// Throws if the version of xlOil used to build the plugin does not exactly match
+diff --git a/include/xloil/RtdServer.h b/include/xloil/RtdServer.h
+index ba826ab..8068815 100644
+--- a/include/xloil/RtdServer.h
++++ b/include/xloil/RtdServer.h
+@@ -177,7 +177,7 @@ namespace xloil
+         // The offical way to check readiness is 
+         // _future.wait_for(std::chrono::seconds(0)) == std::future_status::ready
+         // But the clearly much more efficient _future._Is_ready seems to have appeared.
+-        return !_future.valid() || _future._Is_ready();
++        return !_future.valid() || (_future.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
+       }
+       void wait() override
+       {
 diff --git a/include/xloil/StaticRegister.h b/include/xloil/StaticRegister.h
 index 4381e30..35e9a48 100644
 --- a/include/xloil/StaticRegister.h

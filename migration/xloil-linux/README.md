@@ -41,3 +41,19 @@ therefore replaces every use of them in the core: `utf16ToUtf8`/`utf8ToUtf16` (o
   x86 `_Name@N` export decoration is applied unless `_WIN64`; MSVC `fpclassify` numbering made every
   `ExcelObj(double)` an error; `GetModuleHandle` has to match by file name; calc-xll-host now resolves a bare
   module name among loaded modules (`sys/unix.rs`, like Windows).
+
+## xlOil_Python (dc-vengg, pxl5, 2026-12-01)
+
+- `python/prepare-python-sources.sh <xlOil>/libs/xlOil_Python <out>`: xlOil_Python's sources are UTF-16/CRLF; this makes
+  UTF-8/LF copies and applies `python/xlOil_Python-linux.patch` (pybind11 pinned to xlOil's fork `cunnane/pybind11`
+  commit `1f857db1ce7d2af8d8fce410db1d007b00b72cc0`, cloned beside the other dependencies).
+- `python/build-python.sh`: compiles the subset below at `-O0` (24 of 33 sources: all of TypeConversion, PyCore, PyHelpers, PyFunctionRegister,
+  PyAddin, PyCache, PyEvents, PyAddress, PyRunLater, PyObjectGC, EventLoop, AsyncFunctions, Main).
+- The wide-character clash: the core is built `-fshort-wchar` (16-bit `wchar_t`, like `XCHAR`) but libpython's `wchar_t`
+  APIs are 32-bit. `PyWide.h` replaces every use (`PyUnicode_FromWideChar`, `AsWideChar`, `AsWideCharString`, `PyConfig_SetString`)
+  with UTF-16 codecs / `PyConfig_SetBytesString`.
+- Other fixes: MSVC-only constructs (`default` as an identifier, in-class explicit specialisation, `std::future::_Is_ready`,
+  unqualified lookup into dependent bases, `std::exception(const char*)`, unordered_map bucket internals in `ObjectCache.h`).
+- Not built: PyCOM, PyRibbon, PyAppObjects, PyRtd, PyStatusBar, PyAppCallRun, PyLogWriter, PyImage, PySource (COM, OLE, registry, spdlog sink).
+- State: all 24 objects compile; linking `libxloil_python.so` is not done: the undefined symbols are in
+  `src/xlOil` (Interface, plugin loader), `xlOil-Dynamic` (asmjit thunks, `DynamicSpec`), `xlOil-COM` (Event definitions, `ExcelThread`, RTD).
