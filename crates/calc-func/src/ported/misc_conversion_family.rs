@@ -693,9 +693,17 @@ pub fn convert_kernel(
     } else {
         excel_x87_div(product, to.factor_to_base)
     };
-    let prefix_delta = convert_decimal_power10(from.prefix_exponent - to.prefix_exponent);
-    let scaled = excel_x87_mul(core, prefix_delta);
     let binary = from.binary_exponent - to.binary_exponent;
+    let prefix_exponent = from.prefix_exponent - to.prefix_exponent;
+    // Excel 16.0.20625 (dc-fbf74): with a binary prefix on the source unit the decimal prefix factor is
+    // the stored reciprocal of the opposite power of ten (all 1,184 two-information-unit calls; the
+    // literal 10^e is 1 ulp off from 10^18 up). Decimal-only pairs keep the literal.
+    let prefix_delta = if binary > 0 && prefix_exponent != 0 {
+        excel_x87_div(1.0, convert_decimal_power10(-prefix_exponent))
+    } else {
+        convert_decimal_power10(prefix_exponent)
+    };
+    let scaled = excel_x87_mul(core, prefix_delta);
     let result = if binary == 0 {
         scaled
     } else {
@@ -852,6 +860,31 @@ mod tests {
             delta <= tolerance,
             "expected {expected}, got {actual}, delta {delta}"
         );
+    }
+
+    /// A binary information prefix on the source unit against a decimal prefix of 10^18 or more
+    /// (dc-fbf74, Excel 16.0.20625: the 10 of 1,290 information calls that were 1 ulp off, all of the
+    /// 1,184 two-information-unit rows now match): Excel multiplies by the reciprocal of the opposite
+    /// power of ten, `RN53(RN64(1 / 10^-e))`, not by the literal `10^e`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn binary_information_prefix_against_a_large_decimal_prefix_uses_the_reciprocal_factor() {
+        let rows: [(&str, &str, u64, u64); 10] = [
+            ("Gibit", "Ybit", 0xbf7c92389127d97e, 0xbc61452cdfa2dafa),
+            ("Yibyte", "ybyte", 0x4011c5c41e0e6100, 0x4a0d66f4e3375bd8),
+            ("Mibit", "abyte", 0x40aecf10a9416526, 0x457ab8f04013172f),
+            ("Gibit", "abyte", 0xc0a9e386e74c50cb, 0xc61674769b6302ed),
+            ("Mibyte", "Ybyte", 0x3f5eede5e861589f, 0x3ba2b21361cfc42e),
+            ("Eibit", "zbyte", 0x3f76022be81e415a, 0x4762a45432c98f1f),
+            ("Yibit", "Ybit", 0x3fedb8dbd885dfee, 0x3ff1f745ddb163c0),
+            ("Gibyte", "zbyte", 0xbe9210505c9f531b, 0xc4ce99e479f6ee78),
+            ("kibit", "zbyte", 0xbf7be6c857aac789, 0xc447a22c146ffe1a),
+            ("kibyte", "zbit", 0xc0884ee435368ca4, 0xc5b496fe7ba7373c),
+        ];
+        for (from, to, x, excel) in rows {
+            let got = convert_kernel(f64::from_bits(x), from, to).unwrap().to_bits();
+            assert_eq!(got, excel, "CONVERT({x:#018x}, {from}, {to})");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
