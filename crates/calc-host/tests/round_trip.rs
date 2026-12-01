@@ -11141,8 +11141,8 @@ mod async_contract {
             book.set_user_functions(functions);
             let first = at(s, "C1");
             let second = at(s, if competing { "B2" } else { "F3" });
-            assert!(enter(&mut book, first, "=PoolArray(1)").accepted());
-            assert!(enter(&mut book, second, "=PoolArray(10)").accepted());
+            assert!(enter_held(&mut book, first, "=PoolArray(1)").accepted());
+            assert!(enter_held(&mut book, second, "=PoolArray(10)").accepted());
             book.set_calculation_budget(WorkBudget::evaluations(1));
             book.dispatch(SkinIntent::Recalculate);
             for _ in 0..1000 {
@@ -11207,7 +11207,7 @@ mod async_contract {
             .unwrap();
         book.set_user_functions(functions);
         for (address, start) in [("A1", 1), ("D1", 10), ("G1", 20)] {
-            assert!(enter(&mut book, at(s, address), &format!("=PoolArray({start})")).accepted());
+            assert!(enter_held(&mut book, at(s, address), &format!("=PoolArray({start})")).accepted());
         }
         let _subscription = subscribe(
             &mut book,
