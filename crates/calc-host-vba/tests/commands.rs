@@ -103,7 +103,7 @@ Public Function PumpEvents() As Double
  PumpEvents = 7
 End Function
 Public Sub NeedsWindow()
- Application.ActiveWindow.NewWindow
+ Application.ActiveWindow.Split = True
 End Sub
 ";
 
