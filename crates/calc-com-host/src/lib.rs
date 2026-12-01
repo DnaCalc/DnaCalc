@@ -112,6 +112,8 @@ mod values;
 #[cfg(windows)]
 pub use automation::{APPLICATION_CLSID, LocalAutomation};
 #[cfg(windows)]
+pub use typeinfo::{identity, write_type_library};
+#[cfg(windows)]
 pub use projection::Projection;
 #[cfg(windows)]
 mod rtd;

@@ -5,6 +5,9 @@
 //! - `--engine`: the command-line harness through CalcHost's checked route (`engine.rs`), whose
 //!   case files are the same ones the OneCalc harness runs (`dna-onecalc-desktop`).
 //!
+//! `--register-com`, `--unregister-com` and `--com-status` manage the per-user COM registration of
+//! `DnaCalc.Application` (`com_cli.rs`).
+//!
 //! This executable does not depend on `dna-onecalc`; OneCalc's harness is the other executable.
 //! Each exports its own `MdCallBack12` and carries its own version resource.
 #[cfg(target_arch = "wasm32")]
@@ -13,6 +16,8 @@ compile_error!("dna-calc-desktop is native-only");
 mod app;
 #[cfg(windows)]
 mod automation;
+#[cfg(windows)]
+mod com_cli;
 #[cfg(windows)]
 mod embedded;
 #[cfg(windows)]
@@ -70,6 +75,10 @@ fn run() -> Result<(), String> {
     if all.first().map(String::as_str) == Some("--version") {
         println!("DNA Calc {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
+    }
+    // Mode 1 COM registration (dc-aei0r): per-user keys of DNA Calc's own, nothing else.
+    if let Some(command) = all.first().filter(|arg| com_cli::is_command(arg)) {
+        return com_cli::run(command);
     }
     // `--open FILE` and a file path as the first argument are app mode: the page with that workbook.
     let first_is_file = all.first().is_some_and(|arg| !arg.starts_with("--"));
@@ -156,7 +165,7 @@ fn run() -> Result<(), String> {
             }
             "--help" => {
                 println!(
-                    "dna-calc-desktop [FILE | --open FILE] --app (--assets DIR | --url URL | a `page` folder beside the executable) [--xll PATH ...] [--trust-macros | --macros off|guarded|unguarded] | --engine --xll PATH [--xll PATH ...] (PATH an .xll or a VBA .xlam) [--workbook FILE [--enable-macros | --trust-macros]] [--formula TEXT | --cases PATH] [--sheet NAME] [--workbook-name NAME] [--early-execution NAME] [--command NAME ...] [--early-command NAME ...]"
+                    "dna-calc-desktop --register-com | --unregister-com | --com-status | [FILE | --open FILE] --app (--assets DIR | --url URL | a `page` folder beside the executable) [--xll PATH ...] [--trust-macros | --macros off|guarded|unguarded] | --engine --xll PATH [--xll PATH ...] (PATH an .xll or a VBA .xlam) [--workbook FILE [--enable-macros | --trust-macros]] [--formula TEXT | --cases PATH] [--sheet NAME] [--workbook-name NAME] [--early-execution NAME] [--command NAME ...] [--early-command NAME ...]"
                 );
                 return Ok(());
             }
@@ -301,6 +310,9 @@ fn main() -> std::process::ExitCode {
                         "--probe",
                         "--hidden",
                         "--message-file",
+                        "--register-com",
+                        "--unregister-com",
+                        "--com-status",
                     ]
                     .contains(&a.as_str())
                 });
