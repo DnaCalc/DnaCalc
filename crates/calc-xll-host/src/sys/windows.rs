@@ -394,7 +394,7 @@ impl Module {
     /// in the process takes it through `DnaCalcSetShimCallback12`. An add-in with none of these
     /// still reaches the executable's own MdCallBack12 export.
     pub(crate) fn bind_host(&self) -> Result<(), String> {
-        let callback = crate::callbacks::md_callback12 as usize;
+        let callback = crate::callbacks::md_callback12 as *const () as usize;
         for name in [c"SetExcel12EntryPt", c"DnaCalcBindMdCallBack12"] {
             let address = unsafe { GetProcAddress(self.handle, name.as_ptr().cast()) };
             if !address.is_null() {
