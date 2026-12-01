@@ -21,6 +21,11 @@ pub use calc_func::{RtdConnection, RtdConnector, RtdLease, TopicKey};
 pub use calc_xll_abi::error_number;
 pub use callbacks::{dispatch, md_callback12, post_macro12};
 pub use native::{AsyncReturn, RegistrationDocs, RegistrationInfo, XllHost};
+/// Where XLC_MESSAGE status text goes: the composition root implements it over the runtime's
+/// `AppCommand::SetStatusBar`, so the one status bar is the runtime's. `None` restores Excel's own text.
+pub trait StatusSink {
+    fn set_status_bar(&self, text: Option<String>);
+}
 /// Owning-STA RTD service; worksheet results require admitted input reads. A topic is Excel's
 /// identity (ProgID, server, strings): the service shares one connection among every caller.
 pub trait RtdService {

@@ -404,6 +404,10 @@ pub fn run(
     } = opened;
     addins.enable_async_continuations()?;
     let rtd = addins.enable_rtd()?;
+    // XLC_MESSAGE reaches the runtime's one status bar as a command; the run reports what the feed carried.
+    let runtime = calc_host::automation::HostRuntime::thread_default();
+    let status_feed = runtime.subscribe();
+    addins.native().set_status_sink(Rc::new(RuntimeStatus(runtime)))?;
     let mut book = session.borrow_mut();
     book.set_rtd_connector(rtd.clone());
     let mut functions = addins.callables_with_early_execution(early_execution)?;
@@ -894,6 +898,15 @@ pub fn run(
         );
         shell.pump_for(Duration::from_millis(200));
     }
+    let status_message = status_feed
+        .next_batch()
+        .into_iter()
+        .filter_map(|fed| match fed.event {
+            calc_host::automation::RuntimeEvent::StatusBar(text) => Some(text),
+            _ => None,
+        })
+        .last()
+        .flatten();
     let native = addins.native();
     if !native.diagnostics().is_empty() {
         return Err(format!("native refusals: {:?}", native.diagnostics()));
@@ -919,7 +932,15 @@ pub fn run(
         return Err("removed native entry still executes".into());
     }
     Ok(
-        serde_json::json!({"host":"DNA Calc / CalcHost P07","workbook_project":project.is_some(),"macros_refused":macros_refused,"registrations":addins.registrations().len(),"early_execution_registrations":early_execution,"results":results,"formula_entries":formula_entries,"async_returns":returns,"revoked_tokens":revoked,"rtd_updates":rtd_updates,"rtd_retired":rtd_retired,"rtd_subscriptions_after_close":rtd.subscriptions(),"status_message":native.status_message(),
+        serde_json::json!({"host":"DNA Calc / CalcHost P07","workbook_project":project.is_some(),"macros_refused":macros_refused,"registrations":addins.registrations().len(),"early_execution_registrations":early_execution,"results":results,"formula_entries":formula_entries,"async_returns":returns,"revoked_tokens":revoked,"rtd_updates":rtd_updates,"rtd_retired":rtd_retired,"rtd_subscriptions_after_close":rtd.subscriptions(),"status_message":status_message,
         "reload_results":[],"commands":commands,"live_callback_allocations":native.live_callback_allocations(),"closed_registration":"#NAME?","closed_name":stale_name,"workbook_event_failures":event_failures}),
     )
+}
+
+/// The XLL host's status sink over the runtime: the C API is a face, so the command carries `Actor::Face`.
+struct RuntimeStatus(Rc<calc_host::automation::HostRuntime>);
+impl calc_xll_host::StatusSink for RuntimeStatus {
+    fn set_status_bar(&self, text: Option<String>) {
+        let _ = self.0.execute_app(calc_host::automation::Actor::Face, calc_host::automation::AppCommand::SetStatusBar(text));
+    }
 }

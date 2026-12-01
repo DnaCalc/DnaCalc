@@ -224,7 +224,7 @@ pub(crate) fn submit(
                     hwnd,
                     thread: crate::sys::current_thread_id(),
                     closed,
-                    status_message: None,
+                    status: None,
                     workers: None,
                     pending_async: BTreeMap::new(),
                     async_continuations: false,

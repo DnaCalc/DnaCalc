@@ -122,7 +122,7 @@ pub(crate) struct State {
     pub hwnd: usize,
     pub thread: u32,
     pub closed: bool,
-    pub status_message: Option<String>,
+    pub status: Option<Rc<dyn crate::StatusSink>>,
     pub workers: Option<Rc<crate::worker::Pool>>,
     pub pending_async: BTreeMap<usize, crate::callbacks::PendingOwner>,
     pub async_continuations: bool,
@@ -171,7 +171,7 @@ impl XllHost {
                 hwnd,
                 thread: crate::sys::current_thread_id(),
                 closed: false,
-                status_message: None,
+                status: None,
                 workers: Some(Rc::new(crate::worker::Pool::new())),
                 pending_async: BTreeMap::new(),
                 async_continuations: false,
@@ -486,8 +486,14 @@ impl XllHost {
                 .iter()
                 .any(|m| m.handle == handle)
     }
-    pub fn status_message(&self) -> Option<String> {
-        self.state.borrow().status_message.clone()
+    /// Sets the sink XLC_MESSAGE writes the status bar through (once).
+    pub fn set_status_sink(&self, sink: Rc<dyn crate::StatusSink>) -> Result<(), String> {
+        let mut state = self.state.borrow_mut();
+        if state.closed || state.status.is_some() {
+            return Err("dc-58e8s: status sink already set or host closed".into());
+        }
+        state.status = Some(sink);
+        Ok(())
     }
     pub fn live_callback_allocations(&self) -> usize {
         self.state.borrow().allocations.lock().unwrap().len()

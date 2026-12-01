@@ -760,11 +760,11 @@ fn run(
             let show = values[0]
                 .as_logical()
                 .unwrap_or_else(|| values[0].as_number().is_some_and(|n| n != 0.));
-            frame.state.borrow_mut().status_message = if show {
-                values.get(1).map(text).transpose()?
-            } else {
-                None
-            };
+            let message = if show { values.get(1).map(text).transpose()? } else { None };
+            let sink = frame.state.borrow().status.clone();
+            if let Some(sink) = sink {
+                sink.set_status_bar(message);
+            }
             // Excel 16.0.20527 answers FALSE in a `#` function (x13) and TRUE
             // during xlw's xlAutoOpen (X3).
             CalcValue::logical(frame.kind == FrameKind::Lifecycle)
