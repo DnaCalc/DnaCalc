@@ -103,3 +103,52 @@ fn biff_record_attacks_never_panic() {
         open_and_load(bytes);
     }
 }
+
+/// Compound-file header and FAT attacks on a valid .xls: every header field set to hostile values, the
+/// FAT and directory chains made into loops, and every sector's first bytes overwritten in turn.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn compound_file_header_chain_and_directory_attacks_never_panic() {
+    let valid = small_xls();
+    let hostile32 = [0u32, 1, 2, 0x7FFF_FFFF, 0xFFFF_FFFC, 0xFFFF_FFFD, 0xFFFF_FFFE, 0xFFFF_FFFF];
+    // header fields after the 8-byte signature: 0x1E sector shift (u16), 0x20 mini shift (u16),
+    // 0x28 directory sectors, 0x2C FAT sectors, 0x30 first directory sector, 0x38 mini cutoff,
+    // 0x3C first mini FAT, 0x40 mini FAT sectors, 0x44 first DIFAT, 0x48 DIFAT sectors
+    for field in [0x28usize, 0x2C, 0x30, 0x38, 0x3C, 0x40, 0x44, 0x48] {
+        for value in hostile32 {
+            let mut bytes = valid.clone();
+            bytes[field..field + 4].copy_from_slice(&value.to_le_bytes());
+            open_and_load(bytes);
+        }
+    }
+    for field in [0x18usize, 0x1A, 0x1C, 0x1E, 0x20] {
+        for value in [0u16, 1, 7, 8, 9, 12, 13, 15, 16, 0xFFFF] {
+            let mut bytes = valid.clone();
+            bytes[field..field + 2].copy_from_slice(&value.to_le_bytes());
+            open_and_load(bytes);
+        }
+    }
+    // the first FAT sector's entries and the DIFAT array: every 4-byte entry set to a loop or end marks
+    for entry in 0..109 {
+        let at = 0x4C + entry * 4;
+        for value in [0u32, 1, 0xFFFF_FFFE, 0x7FFF_FFFF] {
+            let mut bytes = valid.clone();
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            open_and_load(bytes);
+        }
+    }
+    // each 512-byte sector: its first 8 bytes and its last 8 bytes overwritten by 0xFF and by 0x00
+    for sector in 0..valid.len() / 512 {
+        for fill in [0xFFu8, 0x00] {
+            for range in [0..8, 504..512] {
+                let mut bytes = valid.clone();
+                for at in range {
+                    if let Some(byte) = bytes.get_mut(sector * 512 + at) {
+                        *byte = fill;
+                    }
+                }
+                open_and_load(bytes);
+            }
+        }
+    }
+}
