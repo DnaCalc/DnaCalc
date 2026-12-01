@@ -2632,6 +2632,27 @@ impl HostSession {
         receipt.recalc = Some(progress);
     }
 
+    /// Advances the workbook's calculation by one step under `budget`, reporting reads to
+    /// `observer`, and delivers any publication it completed. Returns the progress and the number
+    /// of deltas delivered. This is the same step a dispatch or continuation performs.
+    pub fn advance(
+        &mut self,
+        budget: WorkBudget,
+        observer: &mut dyn calc_engine::ReadObserver,
+    ) -> (HostProgress, usize) {
+        self.advance_observed(budget, observer)
+    }
+
+    /// The seed RAND, RANDBETWEEN and RANDARRAY draw from (mixed with each recalculation's tick).
+    pub fn random_seed(&self) -> u64 {
+        self.host.engine.random_seed()
+    }
+
+    /// Sets the random seed; a change makes the volatile draws recalculate from the new seed.
+    pub fn set_random_seed(&mut self, seed: u64) {
+        self.host.engine.set_random_seed(seed);
+    }
+
     pub(crate) fn advance_observed(
         &mut self,
         budget: WorkBudget,
