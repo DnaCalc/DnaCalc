@@ -214,18 +214,24 @@ fn trimrange(
         if let CoreRef::Error(code) = arguments[0].core_ref() {
             return Err(Exit::Error(code));
         }
-        let mode = |index: usize| -> Step<u8> {
+        // Both arguments are coerced (left to right: an error returns, text is #VALUE!) before
+        // either is checked: only 0 to 3 exactly is a mode, 2.9 is #VALUE! (Excel 16.0.20625).
+        let read = |index: usize| -> Step<Option<f64>> {
             match arguments.get(index) {
-                None => Ok(3),
-                Some(value) if value.is_missing() => Ok(3),
-                // Only 0 to 3 exactly: 2.9 is #VALUE! (Excel 16.0.20527).
-                Some(value) => match site.number_argument(index, value)? {
-                    n if (0.0..=3.0).contains(&n) && n.fract() == 0.0 => Ok(n as u8),
-                    _ => Err(Exit::Error(WorksheetErrorCode::Value)),
-                },
+                None => Ok(None),
+                Some(value) if value.is_missing() => Ok(None),
+                Some(value) => site.number_argument(index, value).map(Some),
             }
         };
-        let (rows, cols) = (mode(1)?, mode(2)?);
+        let (rows, cols) = (read(1)?, read(2)?);
+        let mode = |read: Option<f64>| -> Step<u8> {
+            match read {
+                None => Ok(3),
+                Some(n) if (0.0..=3.0).contains(&n) && n.fract() == 0.0 => Ok(n as u8),
+                Some(_) => Err(Exit::Error(WorksheetErrorCode::Value)),
+            }
+        };
+        let (rows, cols) = (mode(rows)?, mode(cols)?);
         // The retained unswept scalar controls keep their number, text or logical value.
         if matches!(
             arguments[0].core_ref(),
@@ -378,6 +384,38 @@ mod tests {
             )
             .unwrap(),
         ))
+    }
+
+    /// Excel 16.0.20625: the two trim arguments are coerced left to right (an error returns, text
+    /// is #VALUE!) before either is checked against 0..3, so `TRIMRANGE(r,-5,#REF!)` is #REF!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn trimrange_coerces_both_modes_before_checking_their_range() {
+        let range = || {
+            CalcValue::array(
+                CalcArray::from_rows(vec![vec![CalcValue::number(1.0)], vec![CalcValue::number(2.0)]]).unwrap(),
+            )
+        };
+        let n = CalcValue::number;
+        let e = |code| CalcValue::error(code);
+        let text = |t: &str| CalcValue::text(crate::value::ExcelText::from_utf16_code_units(t.encode_utf16().collect()));
+        let cases = [
+            (n(-5.0), e(WorksheetErrorCode::Ref), WorksheetErrorCode::Ref),
+            (n(9.0), e(WorksheetErrorCode::Div0), WorksheetErrorCode::Div0),
+            (n(1.5), e(WorksheetErrorCode::Num), WorksheetErrorCode::Num),
+            (e(WorksheetErrorCode::Ref), n(-5.0), WorksheetErrorCode::Ref),
+            (e(WorksheetErrorCode::Ref), e(WorksheetErrorCode::Div0), WorksheetErrorCode::Ref),
+            (text("a"), e(WorksheetErrorCode::Ref), WorksheetErrorCode::Value),
+            (n(-5.0), text("a"), WorksheetErrorCode::Value),
+            (n(9.0), n(-1.0), WorksheetErrorCode::Value),
+            (e(WorksheetErrorCode::Ref), text("a"), WorksheetErrorCode::Ref),
+        ];
+        for (rows, cols, expected) in cases {
+            assert_eq!(
+                call(TRIMRANGE, vec![range(), rows, cols]),
+                Ok(CalcValue::error(expected))
+            );
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
