@@ -86,6 +86,9 @@ mod round_trip;
 #[path = "runtime.rs"]
 mod runtime;
 
+#[path = "stepping.rs"]
+mod stepping;
+
 #[path = "threads.rs"]
 mod threads;
 

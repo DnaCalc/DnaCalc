@@ -670,6 +670,26 @@ fn accrint_grid_restarts_at_the_first_interest_date_dc_s1dq8() {
     }
 }
 
+/// Excel 16.0.20625 (Touchstone, fc11, dc-j9k.717): a first interest date of serial 60 (the 1900-02-29 that
+/// never existed) is a month-end February to the 30/360 period length (Feb 29 to May 29 is 89 days, so the
+/// period holding the issue date is 88/89 of a period) while the accrual days from it count its 29th
+/// (Feb 29 to Mar 1 is 2 days). Rows: issue 61 or 60, first 60, rate 1e-7, par 1000, quarterly, basis 0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_first_interest_on_serial_60_dc_j9k_717() {
+    let rows: [(u64, u64, u64); 5] = [
+        (0x404e_8000_0000_0000, 0x4063_0000_0000_0000, 0x3efa_809d_2e82_2455),
+        (0x404e_8000_0000_0000, 0x4069_0000_0000_0000, 0x3f04_1898_1060_a0dd),
+        (0x404e_0000_0000_0000, 0x4062_e000_0000_0000, 0x3efa_ccda_e2bf_dbb7),
+        (0x404e_0000_0000_0000, 0x4059_0000_0000_0000, 0x3ee7_4d3b_7ba7_5827),
+        (0x404e_8000_0000_0000, 0x407a_9000_0000_0000, 0x3f1a_1164_ed33_5d09),
+    ];
+    for (issue, settlement, excel) in &rows {
+        let args = [*issue, 0x404e_0000_0000_0000, *settlement, 0x3e7a_d7f2_9abc_af48, 0x408f_4000_0000_0000, 0x4010_0000_0000_0000, 0, 0x3ff0_0000_0000_0000];
+        exact(dated("ACCRINT", args.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(*excel));
+    }
+}
+
 /// Excel 16.0.20625 (Touchstone, fc6, dc-j9k.694-697): ACCRINT is #NUM! when the coupon grid, stepped from the
 /// first interest date to the period holding the issue date, leaves the date range (below serial 0, or past
 /// 9999-12-31); a grid date exactly at the edge (Jan 15 1900 = 15) still answers.
