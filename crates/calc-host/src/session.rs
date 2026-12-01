@@ -2141,7 +2141,22 @@ impl HostSession {
         edits: Vec<CellEdit>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
-        let anchors = self.spills_entered_into(&edits);
+        let mut anchors = self.spills_entered_into(&edits);
+        if self.host.calc_mode() == CalcMode::Manual {
+            // Excel calculates a formula as it is entered, from the values its precedents hold
+            // (stale ones included); what depends on it stays as it was (dc-hpng4; engine cases
+            // manual-entry, manual-range-ops).
+            anchors.extend(edits.iter().filter_map(|edit| match edit {
+                CellEdit::Set {
+                    at,
+                    input: calc_doc_model::CellInput::Formula(_),
+                } => Some(*at),
+                CellEdit::SetArray { array, .. } => Some(array.area().first()),
+                _ => None,
+            }));
+            anchors.sort();
+            anchors.dedup();
+        }
         self.edit(edits, receipt)?;
         self.collapse_spills(anchors, receipt);
         Ok(())

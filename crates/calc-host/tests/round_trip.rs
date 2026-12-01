@@ -372,7 +372,7 @@ fn contract_scoped_cut_and_cell_shifts_follow_survivors_through_undo_redo() {
         ("Z3", "=3+3"),
         ("AB1", "=99"),
     ] {
-        assert!(enter(&mut book, at(calc, address), text).accepted());
+        assert!(enter_held(&mut book, at(calc, address), text).accepted());
     }
     let source = GridArea::new(at(calc, "Z1"), at(calc, "Z3")).unwrap();
     book.set_calculation_budget(WorkBudget::evaluations(1));
@@ -927,6 +927,16 @@ fn enter(session: &mut HostSession, at: CellKey, text: &str) -> IntentReceipt {
         at,
         text: text.to_owned(),
     });
+    assert!(receipt.accepted(), "{text}: {receipt:?}");
+    receipt
+}
+
+/// Enters a cell through the Edit path, which Excel also leaves uncalculated under Manual calculation
+/// (a pasted or filled formula waits for Calculate). `enter` under Manual calculates the entered
+/// formula as Excel does (dc-hpng4); tests that set up a formula nobody has calculated yet use this.
+fn enter_held(session: &mut HostSession, at: CellKey, text: &str) -> IntentReceipt {
+    let edits = session.prepare_cell_entry(at, text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+    let receipt = session.dispatch(SkinIntent::Edit { edits });
     assert!(receipt.accepted(), "{text}: {receipt:?}");
     receipt
 }
@@ -3083,10 +3093,10 @@ fn differential_run(
             let mut oracle = self::session(&fixture());
             oracle.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
             for (at, input) in &after {
-                let receipt = oracle.dispatch(SkinIntent::EnterCell {
-                    at: *at,
-                    text: entry_text(input),
-                });
+                // The Edit path leaves each entry uncalculated until the one Recalculate below:
+                // `EnterCell` under Manual would calculate each from the values then held (dc-hpng4).
+                let edits = oracle.prepare_cell_entry(*at, &entry_text(input)).unwrap();
+                let receipt = oracle.dispatch(SkinIntent::Edit { edits });
                 assert!(
                     receipt.accepted(),
                     "the oracle's entry: {:?}",
@@ -4887,16 +4897,16 @@ fn dc_hsa5_6__qualified_name_calls_keep_caller_arguments_and_binding_watches() {
             })))
             .accepted()
         );
-        assert!(enter(&mut book, at(other, "F1"), "=[0]!OwnFunc(CallerMarker())").accepted());
+        assert!(enter_held(&mut book, at(other, "F1"), "=[0]!OwnFunc(CallerMarker())").accepted());
         assert!(
-            enter(
+            enter_held(
                 &mut book,
                 at(other, "F2"),
                 "=IFERROR('Sheet1'!NotDefined(CallerMarker()),17)"
             )
             .accepted()
         );
-        assert!(enter(&mut book, at(other, "F4"), "='Sheet1'!Maker(A1)").accepted());
+        assert!(enter_held(&mut book, at(other, "F4"), "='Sheet1'!Maker(A1)").accepted());
         assert!(book.dispatch(SkinIntent::Recalculate).accepted());
         drain(&mut book);
         assert_eq!(
@@ -5263,7 +5273,7 @@ fn contract_scoped_axis_successors_and_undo_keep_the_transformed_area() {
         ("Z3", "=3+3"),
         ("AA100", "=77"),
     ] {
-        assert!(enter(&mut book, at(s, address), text).accepted());
+        assert!(enter_held(&mut book, at(s, address), text).accepted());
     }
     book.set_calculation_budget(WorkBudget::evaluations(1));
     assert!(
@@ -5428,8 +5438,8 @@ fn contract_removing_an_active_sheet_scope_completes_empty() {
 fn contract_prepared_save_keeps_its_model_and_results_after_the_live_host_changes() {
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
-    assert!(enter(&mut book, at(s, "A1"), "1").accepted());
-    assert!(enter(&mut book, at(s, "B1"), "=A1+1").accepted());
+    assert!(enter_held(&mut book, at(s, "A1"), "1").accepted());
+    assert!(enter_held(&mut book, at(s, "B1"), "=A1+1").accepted());
     assert_eq!(
         calculated(book.host(), at(s, "B1")),
         Some(CalcValue::number(2.0))
@@ -5438,7 +5448,7 @@ fn contract_prepared_save_keeps_its_model_and_results_after_the_live_host_change
         book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual))
             .accepted()
     );
-    assert!(enter(&mut book, at(s, "E1"), "=SUM(SEQUENCE(8192))").accepted());
+    assert!(enter_held(&mut book, at(s, "E1"), "=SUM(SEQUENCE(8192))").accepted());
     book.set_calculation_budget(WorkBudget::evaluations(1));
     assert!(
         book.dispatch(SkinIntent::CalculateRange {
@@ -5458,7 +5468,7 @@ fn contract_prepared_save_keeps_its_model_and_results_after_the_live_host_change
     );
     assert!(book.has_pending_calculation());
     book.set_calculation_budget(WorkBudget::UNLIMITED);
-    assert!(enter(&mut book, at(s, "A1"), "10").accepted());
+    assert!(enter_held(&mut book, at(s, "A1"), "10").accepted());
     assert!(
         book.dispatch(SkinIntent::SetCalcMode(CalcMode::Automatic))
             .accepted()
@@ -5923,7 +5933,7 @@ fn contract_save_pin_during_prefix_publication_keeps_only_its_installed_values()
         ("B1", "=3"),
         ("C1", "=B1*2"),
     ] {
-        assert!(enter(&mut book, at(s, address), text).accepted());
+        assert!(enter_held(&mut book, at(s, address), text).accepted());
     }
     let (subscription, _) = subscribe(&mut book, Interest::Area(GridArea::cell(at(s, "A1"))));
     book.set_calculation_budget(WorkBudget::evaluations(1));
@@ -5949,7 +5959,7 @@ fn contract_save_pin_during_prefix_publication_keeps_only_its_installed_values()
     assert!(book.take_calculation_events().is_empty());
     book.cancel_calculation();
     book.set_calculation_budget(WorkBudget::UNLIMITED);
-    assert!(enter(&mut book, at(s, "B1"), "4").accepted());
+    assert!(enter_held(&mut book, at(s, "B1"), "4").accepted());
     assert!(
         book.dispatch(SkinIntent::SetCalcMode(CalcMode::Automatic))
             .accepted()
@@ -5982,10 +5992,10 @@ fn contract_worker_sized_first_spill_reuse_retains_its_scope_origin_and_stale_qu
     let s = book.host().sheets()[0].id();
     book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
     for &(row, col, text, _) in seven_cell::CELLS {
-        assert!(enter(&mut book, CellKey::new(s, row, col).unwrap(), text).accepted());
+        assert!(enter_held(&mut book, CellKey::new(s, row, col).unwrap(), text).accepted());
     }
     for (address, text) in [("A1", "2"), ("F1", "10")] {
-        assert!(enter(&mut book, at(s, address), text).accepted());
+        assert!(enter_held(&mut book, at(s, address), text).accepted());
     }
     let background = GridArea::new(at(s, "I1"), at(s, "I512")).unwrap();
     assert!(
@@ -6022,7 +6032,7 @@ fn contract_worker_sized_first_spill_reuse_retains_its_scope_origin_and_stale_qu
         .accepted()
     );
     assert!(book.has_pending_calculation());
-    assert!(enter(&mut book, at(s, "A1"), "20").accepted());
+    assert!(enter_held(&mut book, at(s, "A1"), "20").accepted());
     for _ in 0..64 {
         if !book.has_pending_calculation() {
             break;
@@ -6125,7 +6135,7 @@ fn contract_p06_manual_save_preserves_permitted_scalar_caches_with_dirty_metadat
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
     for (address, text) in [("A1", "1"), ("B1", "=A1*2"), ("C1", "=B1+1")] {
-        assert!(enter(&mut book, at(s, address), text).accepted());
+        assert!(enter_held(&mut book, at(s, address), text).accepted());
     }
     assert_eq!(
         calculated(book.host(), at(s, "C1")),
@@ -6137,7 +6147,7 @@ fn contract_p06_manual_save_preserves_permitted_scalar_caches_with_dirty_metadat
         book.dispatch(SkinIntent::SetCalculateBeforeSave(false))
             .accepted()
     );
-    assert!(enter(&mut book, at(s, "A1"), "5").accepted());
+    assert!(enter_held(&mut book, at(s, "A1"), "5").accepted());
     book.take_calculation_events();
     let saved = book.prepare_save(&SavePolicy::default()).unwrap();
     assert_eq!(
@@ -6158,7 +6168,7 @@ fn contract_p06_manual_save_preserves_permitted_scalar_caches_with_dirty_metadat
         value(&open(&strict), at(s, "B1")),
         ProjectedValue::FileCached(_)
     ));
-    assert!(enter(&mut book, at(s, "A1"), "7").accepted());
+    assert!(enter_held(&mut book, at(s, "A1"), "7").accepted());
     book.dispatch(SkinIntent::SetCalcMode(CalcMode::Automatic));
     assert_eq!(
         calculated(book.host(), at(s, "C1")),
@@ -6201,7 +6211,7 @@ fn contract_p06_manual_save_preserves_permitted_scalar_caches_with_dirty_metadat
     assert!(part_text(&current, "xl/workbook.xml").contains("calcCompleted=\"1\""));
     let mut imported = HostSession::new(reopened);
     let s = imported.host().sheets()[0].id();
-    assert!(enter(&mut imported, at(s, "A1"), "9").accepted());
+    assert!(enter_held(&mut imported, at(s, "A1"), "9").accepted());
     let mut again = Vec::new();
     imported.save(&SavePolicy::default(), &mut again).unwrap();
     let again = open(&again);
@@ -6211,7 +6221,7 @@ fn contract_p06_manual_save_preserves_permitted_scalar_caches_with_dirty_metadat
     };
     assert_eq!(cache.value(), &cached_of(&CalcValue::number(2.0)));
     // Re-entry, even with identical spelling, cannot attach an orphaned old cache to a new node.
-    assert!(enter(&mut imported, at(s, "B1"), "=A1*2").accepted());
+    assert!(enter_held(&mut imported, at(s, "B1"), "=A1*2").accepted());
     let mut reentered = Vec::new();
     imported
         .save(&SavePolicy::default(), &mut reentered)
@@ -6949,7 +6959,7 @@ fn contract_paste_cut_drops_overwritten_scope_locations_before_undo() {
             ("D1", "=4"),
             ("E1", "=5"),
         ] {
-            assert!(enter(&mut book, at(s, address), text).accepted());
+            assert!(enter_held(&mut book, at(s, address), text).accepted());
         }
         let source = GridArea::new(at(s, "A1"), at(s, "B1")).unwrap();
         let destination = at(s, if overlapping { "B1" } else { "D1" });
@@ -7284,12 +7294,12 @@ fn contract_vba_vm_slices_resume_the_same_counted_cached_read_in_vm_and_jit() {
             ("D1", "=CountAndPeek(B1,2000)"),
             ("E1", "=EntryCount()"),
         ] {
-            enter(&mut book, at(s, address), text);
+            enter_held(&mut book, at(s, address), text);
         }
         book.dispatch(SkinIntent::CalculateRange {
             areas: vec![GridArea::cell(at(s, "B1"))],
         });
-        enter(&mut book, at(s, "A1"), "10");
+        enter_held(&mut book, at(s, "A1"), "10");
         book.take_calculation_events();
         book.set_calculation_budget(WorkBudget::evaluations(1));
         book.dispatch(SkinIntent::CalculateRange {
@@ -7494,8 +7504,8 @@ fn contract_vba_reload_revokes_live_publication_and_keeps_old_prefix_effects_onc
         let s = book.host().sheets()[0].id();
         book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
         book.set_user_functions(functions);
-        enter(&mut book, at(s, "A1"), "2");
-        enter(&mut book, at(s, "D1"), "=Counted(A1,2000)");
+        enter_held(&mut book, at(s, "A1"), "2");
+        enter_held(&mut book, at(s, "D1"), "=Counted(A1,2000)");
         book.set_calculation_budget(WorkBudget::evaluations(1));
         book.take_calculation_events();
         book.dispatch(SkinIntent::CalculateRange {
@@ -7536,7 +7546,7 @@ fn contract_vba_reload_revokes_live_publication_and_keeps_old_prefix_effects_onc
                 |event| matches!(event,calc_engine::CalcEvent::Completed(c) if c.command==old)
             )
         );
-        enter(&mut book, at(s, "E1"), "=EntryCount()");
+        enter_held(&mut book, at(s, "E1"), "=EntryCount()");
         book.dispatch(SkinIntent::CalculateRange {
             areas: vec![GridArea::cell(at(s, "E1"))],
         });
@@ -7927,8 +7937,8 @@ fn contract_vba_volatile_spill_sizing_and_skipped_calls_use_executed_effects() {
             book.set_user_functions(
                 calc_vba::load_module_with_backend("Sizing", &source, 100_000, backend).unwrap(),
             );
-            enter(&mut book, at(s, "A1"), "=_xlfn.SEQUENCE(SizeUdf())");
-            enter(&mut book, at(s, "H1"), "=EntryCount()");
+            enter_held(&mut book, at(s, "A1"), "=_xlfn.SEQUENCE(SizeUdf())");
+            enter_held(&mut book, at(s, "H1"), "=EntryCount()");
             for address in ["A1", "H1"] {
                 book.dispatch(SkinIntent::CalculateRange {
                     areas: vec![GridArea::cell(at(s, address))],
@@ -7967,8 +7977,8 @@ fn contract_vba_volatile_spill_sizing_and_skipped_calls_use_executed_effects() {
         let s = book.host().sheets()[0].id();
         book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
         book.set_user_functions(calc_vba::load_module_with_backend("Skipped","Public Function Mark() As Long\n Application.Volatile True\n Mark=7\nEnd Function\nPublic Function Quiet() As Long\n Application.Volatile False\n Quiet=1\nEnd Function\nPublic Function Plain() As Long\n Plain=2\nEnd Function\n",100_000,backend).unwrap());
-        enter(&mut book, at(s, "A1"), "TRUE");
-        enter(&mut book, at(s, "B1"), "=IF(A1,Mark(),2)");
+        enter_held(&mut book, at(s, "A1"), "TRUE");
+        enter_held(&mut book, at(s, "B1"), "=IF(A1,Mark(),2)");
         let force = |book: &mut HostSession| {
             book.dispatch(SkinIntent::CalculateRange {
                 areas: vec![GridArea::cell(at(s, "B1"))],
@@ -7978,7 +7988,7 @@ fn contract_vba_volatile_spill_sizing_and_skipped_calls_use_executed_effects() {
             }
         };
         force(&mut book);
-        enter(&mut book, at(s, "A1"), "FALSE");
+        enter_held(&mut book, at(s, "A1"), "FALSE");
         force(&mut book);
         let ProjectedValue::Calculated { calculation, .. } = value(book.host(), at(s, "B1")) else {
             panic!("calculated")
@@ -7990,10 +8000,10 @@ fn contract_vba_volatile_spill_sizing_and_skipped_calls_use_executed_effects() {
         );
         assert!(calculation.stamp().unwrap().reads.invocations.is_empty());
         // The three states a user function leaves in the certificate (dc-hsa5.19, Pro A8).
-        enter(&mut book, at(s, "B2"), "=Quiet()");
-        enter(&mut book, at(s, "B3"), "=Plain()");
-        enter(&mut book, at(s, "B4"), "=Mark()");
-        enter(&mut book, at(s, "B5"), "=1+1");
+        enter_held(&mut book, at(s, "B2"), "=Quiet()");
+        enter_held(&mut book, at(s, "B3"), "=Plain()");
+        enter_held(&mut book, at(s, "B4"), "=Mark()");
+        enter_held(&mut book, at(s, "B5"), "=1+1");
         book.dispatch(SkinIntent::CalculateRange {
             areas: vec![GridArea::new(at(s, "B2"), at(s, "B5")).unwrap()],
         });
@@ -8043,15 +8053,15 @@ fn contract_vba_spill_placement_wait_retains_the_array_without_repeating_the_eff
                     book.advance_calculation();
                 }
             };
-            enter(&mut book, at(s, "C1"), "3");
-            enter(
+            enter_held(&mut book, at(s, "C1"), "3");
+            enter_held(
                 &mut book,
                 at(s, "B1"),
                 "=IF(TRUE,SEQUENCE(C1+RANDBETWEEN(0,0)),A2)",
             );
             force(&mut book, &["B1"]);
-            enter(&mut book, at(s, "A2"), "=SEQUENCE(1,2,Counted())");
-            enter(&mut book, at(s, "C1"), "1");
+            enter_held(&mut book, at(s, "A2"), "=SEQUENCE(1,2,Counted())");
+            enter_held(&mut book, at(s, "C1"), "1");
             force(&mut book, &["A2", "B1"]);
             let result = value(book.host(), at(s, "A2"));
             let ProjectedValue::Calculated { value, calculation } = result else {
@@ -8066,7 +8076,7 @@ fn contract_vba_spill_placement_wait_retains_the_array_without_repeating_the_eff
             assert_eq!(calls.len(), 1);
             assert!(calls[0].completed);
             assert_eq!(calls[0].identity.evaluation, 0);
-            enter(&mut book, at(s, "H1"), "=EntryCount()");
+            enter_held(&mut book, at(s, "H1"), "=EntryCount()");
             force(&mut book, &["H1"]);
             assert_eq!(
                 calculated(book.host(), at(s, "H1")),
@@ -8107,7 +8117,7 @@ End Function
             ("B2", "=Observe(2,A2,FALSE)"),
             ("B3", "=Observe(3,0,A3)"),
         ] {
-            assert!(enter(&mut book, at(s, cell), input).accepted());
+            assert!(enter_held(&mut book, at(s, cell), input).accepted());
         }
         let full = || SkinIntent::Calculate {
             scope: calc_engine::CalcScope::Workbook,
@@ -8131,9 +8141,9 @@ End Function
         };
         check(&mut book, full(), [1.0, 1.0, 1.0]);
         check(&mut book, SkinIntent::Recalculate, [1.0, 1.0, 2.0]);
-        assert!(enter(&mut book, at(s, "A1"), "5").accepted());
+        assert!(enter_held(&mut book, at(s, "A1"), "5").accepted());
         check(&mut book, SkinIntent::Recalculate, [2.0, 2.0, 3.0]);
-        assert!(enter(&mut book, at(s, "A3"), "FALSE").accepted());
+        assert!(enter_held(&mut book, at(s, "A3"), "FALSE").accepted());
         check(&mut book, SkinIntent::Recalculate, [2.0, 2.0, 4.0]);
         check(&mut book, SkinIntent::Recalculate, [2.0, 2.0, 4.0]);
         check(&mut book, full(), [3.0, 3.0, 5.0]);
@@ -8221,9 +8231,9 @@ fn contract_vba_input_edit_starts_a_new_invocation_without_replaying_a_resume() 
         book.set_user_functions(
             calc_vba::load_module_with_backend("Edited", source, 100_000, backend).unwrap(),
         );
-        enter(&mut book, at(s, "A1"), "1");
-        enter(&mut book, at(s, "D1"), "=Counted(A1,2000)");
-        enter(&mut book, at(s, "E1"), "=EntryCount()");
+        enter_held(&mut book, at(s, "A1"), "1");
+        enter_held(&mut book, at(s, "D1"), "=Counted(A1,2000)");
+        enter_held(&mut book, at(s, "E1"), "=EntryCount()");
         book.set_calculation_budget(WorkBudget::evaluations(1));
         book.take_calculation_events();
         book.dispatch(SkinIntent::CalculateRange {
@@ -8238,7 +8248,7 @@ fn contract_vba_input_edit_starts_a_new_invocation_without_replaying_a_resume() 
                 _ => None,
             })
             .unwrap();
-        enter(&mut book, at(s, "A1"), "10");
+        enter_held(&mut book, at(s, "A1"), "10");
         let revision = book.host().revision();
         while book.has_pending_calculation() {
             book.advance_calculation();
@@ -8652,9 +8662,9 @@ mod async_contract {
                 .accepted()
             );
         }
-        enter(&mut book, at(s, "A1"), "1");
-        enter(&mut book, at(s, "B1"), formula);
-        enter(&mut book, at(s, "C1"), "=B1*2");
+        enter_held(&mut book, at(s, "A1"), "1");
+        enter_held(&mut book, at(s, "B1"), formula);
+        enter_held(&mut book, at(s, "C1"), "=B1*2");
         book.set_calculation_budget(WorkBudget::evaluations(budget));
         (book, s, counts)
     }
@@ -8778,7 +8788,7 @@ mod async_contract {
             );
             let image = save.finish().unwrap();
             assert_eq!(image.pin().destination, calc_host::ResultDestination::Live);
-            enter(&mut book, at(s, "A1"), "9");
+            enter_held(&mut book, at(s, "A1"), "9");
             let mut bytes = Vec::new();
             image.write(&mut bytes).unwrap();
             let reopened = session(&bytes);
@@ -8813,7 +8823,7 @@ mod async_contract {
             if cancel {
                 save.cancel(&mut book);
             } else {
-                enter(&mut book, at(s, "A1"), "9");
+                enter_held(&mut book, at(s, "A1"), "9");
             }
             assert_eq!(
                 save.advance(&mut book, WorkBudget::evaluations(1)),
@@ -8856,8 +8866,8 @@ mod async_contract {
             assert_eq!(drive_save(&mut save, &book), P::Waiting);
         }
         assert_eq!((counts.borrow().prefix, counts.borrow().resumes), (1, 1));
-        assert!(enter(&mut book, at(s, "A1"), "9").accepted());
-        assert!(enter(&mut book, at(s, "B1"), "99").accepted());
+        assert!(enter_held(&mut book, at(s, "A1"), "9").accepted());
+        assert!(enter_held(&mut book, at(s, "B1"), "99").accepted());
         assert_eq!(
             book.complete_async(&token, CalcValue::number(40.0)),
             D::Rejected(R::UnknownToken)
@@ -9012,7 +9022,7 @@ mod async_contract {
         );
         assert_eq!((counts.borrow().prefix, counts.borrow().suffix), (1, 1));
         let mut bytes = Vec::new();
-        enter(&mut book, at(s, "A1"), "99");
+        enter_held(&mut book, at(s, "A1"), "99");
         prepared.write(&mut bytes).unwrap();
         let reopened = session(&bytes);
         let t = reopened.host().sheets()[0].id();
@@ -9080,7 +9090,7 @@ mod async_contract {
             if cancel {
                 book.cancel_calculation();
             } else {
-                enter(&mut book, at(s, "A1"), "9");
+                enter_held(&mut book, at(s, "A1"), "9");
             }
             assert_eq!(drive_save(&mut save, &book), P::Failed);
             assert!(book.finish_calculated_save(save).is_err());
@@ -9317,7 +9327,7 @@ mod async_contract {
         ] {
             for budget in [1, usize::MAX] {
                 let (mut book, s, counts) = configured(formula, None, budget);
-                enter(&mut book, at(s, "D1"), "=A1*10");
+                enter_held(&mut book, at(s, "D1"), "=A1*10");
                 book.dispatch(SkinIntent::Recalculate);
                 for _ in 0..200 {
                     if !book.host().pending_async().is_empty() {
@@ -9566,7 +9576,7 @@ mod async_contract {
             ))
             .accepted()
         );
-        assert!(enter(&mut book, at(s, "B1"), "=777").accepted());
+        assert!(enter_held(&mut book, at(s, "B1"), "=777").accepted());
         drain(&mut book);
         let before = book.host().revision();
         assert!(matches!(
@@ -9687,7 +9697,7 @@ mod async_contract {
                     .unwrap();
                 book.set_user_functions(functions);
                 for (address, text) in [("B1", "=LateRead()"), ("C1", "=B1+1"), ("D1", "=10+1")] {
-                    enter(&mut book, at(s, address), text);
+                    enter_held(&mut book, at(s, address), text);
                 }
                 book.set_calculation_budget(WorkBudget::evaluations(budget));
                 book.dispatch(SkinIntent::Recalculate);
@@ -9919,7 +9929,7 @@ mod async_contract {
                 )
                 .unwrap();
             book.set_user_functions(functions);
-            enter(&mut book, at(s, "B1"), "=IFERROR(Nested(3)+39,999)");
+            enter_held(&mut book, at(s, "B1"), "=IFERROR(Nested(3)+39,999)");
             book.dispatch(SkinIntent::Recalculate);
             drain(&mut book);
             let entries = entries.borrow();
@@ -10018,7 +10028,7 @@ mod async_contract {
                 "the save uses admitted RTD value20, not later value80"
             );
         }
-        enter(&mut book, at(s, "B1"), "=RtdProbe()+2");
+        enter_held(&mut book, at(s, "B1"), "=RtdProbe()+2");
         book.dispatch(SkinIntent::Recalculate);
         drain(&mut book);
         assert_eq!(
@@ -10447,7 +10457,7 @@ mod async_contract {
             .user_function_bindings()
             .bind(None, "RtdProbe")
             .unwrap();
-        enter(&mut book, at(s, "B1"), "=RtdProbe()+1");
+        enter_held(&mut book, at(s, "B1"), "=RtdProbe()+1");
         let revision = book.host().revision();
         assert_eq!(
             book.update_rtd(probe_topic(), RtdLease(17), 1, CalcValue::number(20.0)),
@@ -10549,7 +10559,7 @@ mod async_contract {
     fn contract_p07_old_and_new_async_requests_return_in_reverse_order() {
         let (mut book, s, counts) = setup("=AsyncEcho(A1)+1");
         let old = token(&book);
-        enter(&mut book, at(s, "A1"), "2");
+        enter_held(&mut book, at(s, "A1"), "2");
         for _ in 0..100 {
             book.advance_calculation();
             if book
@@ -10852,10 +10862,10 @@ mod async_contract {
                 .unwrap();
             book.set_user_functions(functions);
             if refused {
-                enter(&mut book, at(s, "B1"), "=HiddenPoolRead()");
-                enter(&mut book, at(s, "D1"), "=PoolProbe(3)");
+                enter_held(&mut book, at(s, "B1"), "=HiddenPoolRead()");
+                enter_held(&mut book, at(s, "D1"), "=PoolProbe(3)");
             }
-            enter(&mut book, at(s, "C1"), "=RAND()");
+            enter_held(&mut book, at(s, "C1"), "=RAND()");
             book.set_calculation_budget(WorkBudget::evaluations(1));
             book.dispatch(SkinIntent::Recalculate);
             drain(&mut book);
@@ -11315,8 +11325,8 @@ mod async_contract {
             )
             .unwrap();
         book.set_user_functions(functions);
-        enter(&mut book, at(s, "B1"), "=YieldLate()");
-        enter(&mut book, at(s, "D1"), "=10+1");
+        enter_held(&mut book, at(s, "B1"), "=YieldLate()");
+        enter_held(&mut book, at(s, "D1"), "=10+1");
         book.set_calculation_budget(WorkBudget::evaluations(1));
         book.dispatch(SkinIntent::Recalculate);
         drain(&mut book);
@@ -11692,7 +11702,7 @@ fn dc_hsa5_8__sparse_result_columns_compact_without_recalculation() {
     // Editing one member leaves independently certified neighbors intact. Each changed plan
     // leaves a vacant physical row, which bounded compaction later removes.
     for n in 2..20 {
-        assert!(enter(&mut book, addresses[1], &format!("=$B$2+{n}")).accepted());
+        assert!(enter_held(&mut book, addresses[1], &format!("=$B$2+{n}")).accepted());
         assert_eq!(
             session_calculated(&book, addresses[0]),
             Some(CalcValue::number(1.0))
@@ -11702,7 +11712,7 @@ fn dc_hsa5_8__sparse_result_columns_compact_without_recalculation() {
             Some(CalcValue::number(n as f64))
         );
     }
-    assert!(enter(&mut book, addresses[1], "=$B$2+1").accepted());
+    assert!(enter_held(&mut book, addresses[1], "=$B$2+1").accepted());
     let fragmented = book.host().result_storage_stats();
     assert_eq!(
         (fragmented.grouped_columns, fragmented.grouped_members),
@@ -11740,8 +11750,8 @@ fn dc_hsa5_8__sparse_result_columns_compact_without_recalculation() {
         book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual))
             .accepted()
     );
-    assert!(enter(&mut book, addresses[0], "9").accepted());
-    assert!(enter(&mut book, at(s, "C1"), "=7").accepted());
+    assert!(enter_held(&mut book, addresses[0], "9").accepted());
+    assert!(enter_held(&mut book, at(s, "C1"), "=7").accepted());
     let held = value(book.host(), addresses[1]);
     let pending = value(book.host(), at(s, "C1"));
     assert!(matches!(pending, ProjectedValue::Stale { .. }));
@@ -12125,7 +12135,7 @@ fn contract_p03_vba_range_value_reads_reenter_but_unused_ranges_do_not() {
                         .unwrap(),
                     );
                     if let Some(target) = held_target {
-                        enter(
+                        enter_held(
                             &mut book,
                             at(s, "H1"),
                             &format!("=HoldRange(INDIRECT(\"{target}\"))"),
@@ -12146,11 +12156,11 @@ fn contract_p03_vba_range_value_reads_reenter_but_unused_ranges_do_not() {
                         book.take_calculation_events();
                     }
                     for (address, text) in [("B1", formula), ("C1", "=B1+1")] {
-                        enter(&mut book, at(s, address), text);
+                        enter_held(&mut book, at(s, address), text);
                     }
                     if let Some(seed) = seed {
-                        enter(&mut book, at(s, "F1"), "1");
-                        enter(&mut book, at(s, "D1"), &format!("={seed}"));
+                        enter_held(&mut book, at(s, "F1"), "1");
+                        enter_held(&mut book, at(s, "D1"), &format!("={seed}"));
                         assert!(
                             book.dispatch(SkinIntent::CalculateRange {
                                 areas: vec![GridArea::cell(at(s, "D1"))]
@@ -12171,9 +12181,9 @@ fn contract_p03_vba_range_value_reads_reenter_but_unused_ranges_do_not() {
                             "the producer supplied its held spill child"
                         );
                         book.take_calculation_events();
-                        enter(&mut book, at(s, "F1"), "20");
+                        enter_held(&mut book, at(s, "F1"), "20");
                     } else {
-                        enter(&mut book, at(s, "D1"), &format!("={producer}"));
+                        enter_held(&mut book, at(s, "D1"), &format!("={producer}"));
                     }
                     book.set_calculation_budget(WorkBudget::evaluations(budget));
                     assert!(book.dispatch(SkinIntent::Recalculate).accepted());
@@ -12247,7 +12257,7 @@ fn contract_p03_vba_range_value_reads_reenter_but_unused_ranges_do_not() {
                             assert_ne!(stamp.reads.invocations[0].runtime, invocations[0].runtime);
                         }
                     }
-                    enter(&mut book, at(s, "Z1"), "=EntryStats()");
+                    enter_held(&mut book, at(s, "Z1"), "=EntryStats()");
                     assert!(
                         book.dispatch(SkinIntent::CalculateRange {
                             areas: vec![GridArea::cell(at(s, "Z1"))]
@@ -15973,8 +15983,8 @@ fn dc_971p_38__formula_keys_require_current_values_and_invalid_key_lists_are_ato
         book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual))
             .accepted()
     );
-    assert!(enter(&mut book, at(s, "A1"), "=3").accepted());
-    assert!(enter(&mut book, at(s, "A2"), "=1").accepted());
+    assert!(enter_held(&mut book, at(s, "A1"), "=3").accepted());
+    assert!(enter_held(&mut book, at(s, "A2"), "=1").accepted());
     let area = GridArea::new(at(s, "A1"), at(s, "A2")).unwrap();
     let sort = |book: &mut HostSession, keys| {
         let revision = book.host().revision().get();
@@ -19548,7 +19558,7 @@ fn dc_971p_40__validation_audit_keeps_file_caches_and_stale_results_unavailable(
         book.host().validation_status(at(s, "A1")),
         Some(ValidationStatus::Invalid(_))
     ));
-    enter(&mut book, at(s, "A1"), "=2");
+    enter_held(&mut book, at(s, "A1"), "=2");
     assert!(matches!(
         book.host().validation_status(at(s, "A1")),
         Some(ValidationStatus::Unavailable { .. })
@@ -22624,7 +22634,7 @@ fn dc_971p_37__conditional_colour_priority_and_stale_rules_are_atomic() {
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
     for (address, input) in [("A1", "Amount"), ("A2", "1"), ("A3", "2"), ("A4", "3")] {
-        assert!(enter(&mut book, at(s, address), input).accepted());
+        assert!(enter_held(&mut book, at(s, address), input).accepted());
     }
     for (formula, colour, stop) in [("A2=2", "#0000ff", true), ("A2>0", "#ff0000", false)] {
         let revision = book.host().revision().get();
@@ -22686,12 +22696,12 @@ fn dc_971p_37__conditional_colour_priority_and_stale_rules_are_atomic() {
         vec![3]
     );
     // A condition must not fall back to the underlying fill when its formula is unavailable.
-    assert!(enter(&mut book, at(s, "D1"), "=1+1").accepted());
+    assert!(enter_held(&mut book, at(s, "D1"), "=1+1").accepted());
     assert!(
         book.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual))
             .accepted()
     );
-    assert!(enter(&mut book, at(s, "D1"), "=3+1").accepted());
+    assert!(enter_held(&mut book, at(s, "D1"), "=3+1").accepted());
     let revision = book.host().revision().get();
     let receipt = book.dispatch(SkinIntent::Command(W::Conditional {
         sheet: s,
@@ -26641,7 +26651,7 @@ fn dc_971p_47__flash_fill_ambiguity_and_source_provenance_refuse() {
         ("B1", "Ada"),
         ("B2", "Grace"),
     ] {
-        assert!(enter(&mut book, at(s, a), t).accepted());
+        assert!(enter_held(&mut book, at(s, a), t).accepted());
     }
     let area = GridArea::new(at(s, "B1"), at(s, "B3")).unwrap();
     let before = (book.host().revision(), book.history_depth());
@@ -26652,13 +26662,13 @@ fn dc_971p_47__flash_fill_ambiguity_and_source_provenance_refuse() {
     );
     assert_eq!((book.host().revision(), book.history_depth()), before);
     assert!(book.host().model().cell(at(s, "B3")).is_none());
-    assert!(enter(&mut book, at(s, "A1"), "Ada Lovelace").accepted());
-    assert!(enter(&mut book, at(s, "A2"), "Grace Hopper").accepted());
+    assert!(enter_held(&mut book, at(s, "A1"), "Ada Lovelace").accepted());
+    assert!(enter_held(&mut book, at(s, "A2"), "Grace Hopper").accepted());
     assert!(
         book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual))
             .accepted()
     );
-    assert!(enter(&mut book, at(s, "A3"), "=\"Alan Turing\"").accepted());
+    assert!(enter_held(&mut book, at(s, "A3"), "=\"Alan Turing\"").accepted());
     assert!(
         calc_host::prepare_paste(book.host(), P::FlashFill, area, M::All)
             .unwrap_err()
@@ -26672,7 +26682,7 @@ fn dc_971p_47__flash_fill_ambiguity_and_source_provenance_refuse() {
     assert!(
         calc_host::prepare_paste_oriented(book.host(), P::FlashFill, area, M::All, true).is_err()
     );
-    assert!(enter(&mut book, at(s, "B3"), "=1").accepted());
+    assert!(enter_held(&mut book, at(s, "B3"), "=1").accepted());
     assert!(
         calc_host::prepare_paste(book.host(), P::FlashFill, area, M::All)
             .unwrap_err()
@@ -27904,15 +27914,15 @@ fn dc_8wp_2__refresh_refuses_stale_source_overwrite_and_unmeasured_layouts_atomi
         book.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual))
             .accepted()
     );
-    assert!(enter(&mut book, at(sheet, "B2"), "=6+6").accepted());
+    assert!(enter_held(&mut book, at(sheet, "B2"), "=6+6").accepted());
     refresh(&mut book);
     assert!(book.dispatch(SkinIntent::Recalculate).accepted());
     assert!(
         book.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Automatic))
             .accepted()
     );
-    assert!(enter(&mut book, at(sheet, "A4"), "North").accepted());
-    assert!(enter(&mut book, at(sheet, "D7"), "keep").accepted());
+    assert!(enter_held(&mut book, at(sheet, "A4"), "North").accepted());
+    assert!(enter_held(&mut book, at(sheet, "D7"), "keep").accepted());
     // The output would grow over the nonblank D7. Excel (measured, tests/pivot_m5.rs) does not refuse: the pivot takes its corner cell, an error, and D7 stays.
     let revision = book.host().revision();
     let result = book.dispatch(SkinIntent::Command(

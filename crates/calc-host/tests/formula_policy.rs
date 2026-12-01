@@ -188,14 +188,9 @@ fn guarded_formula_policy_denies_and_audits_all_formula_routes_without_macros() 
     ];
     for (idx, text) in formulas.iter().enumerate() {
         let at = CellKey::new(sheet, (idx + 1) as u32, 1).unwrap();
-        assert!(
-            session
-                .dispatch(SkinIntent::EnterCell {
-                    at,
-                    text: (*text).into(),
-                })
-                .accepted()
-        );
+        // The Edit path: Excel leaves it uncalculated under Manual (EnterCell calculates, dc-hpng4).
+        let edits = session.prepare_cell_entry(at, text).unwrap();
+        assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
     }
     session.dispatch(SkinIntent::Calculate {
         scope: calc_host::CalcScope::Workbook,

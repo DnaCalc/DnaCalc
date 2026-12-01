@@ -1219,15 +1219,12 @@ fn p14_refused(
     refused
 }
 
+/// Enters through the Edit path, which Excel also leaves uncalculated under Manual calculation
+/// (`EnterCell` under Manual calculates the entered formula as Excel does, dc-hpng4).
 fn p14_enter(book: &mut HostSession, row: u32, column: u32, text: &str) {
     let at = CellKey::new(book.host().sheets()[0].id(), row, column).unwrap();
-    assert!(
-        book.dispatch(SkinIntent::EnterCell {
-            at,
-            text: text.into()
-        })
-        .accepted()
-    );
+    let edits = book.prepare_cell_entry(at, text).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
 }
 
 fn p14_visible(
