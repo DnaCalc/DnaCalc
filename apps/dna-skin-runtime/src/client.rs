@@ -191,6 +191,8 @@ struct NavigationFlags {
 #[derive(Default)]
 pub struct Client {
     next_request: u64,
+    scroll_seq: u64,
+    reported_scroll: Option<(Sheet, u32, u32)>,
     next_watch: u64,
     next_batch: u64,
     pending: BTreeMap<u64, Pending>,
@@ -696,6 +698,18 @@ impl Client {
             selection: true,
             ..Changes::default()
         }
+    }
+
+    /// Reports the settled top left cell (1-based) of `sheet` to the runtime (HOST_LAYERS 5.7). The grid calls
+    /// this when a scroll has settled, not per scroll event; a report equal to the last one is not sent again.
+    pub fn report_scroll(&mut self, sheet: Sheet, row: u32, column: u32) {
+        if self.reported_scroll == Some((sheet, row, column)) {
+            return;
+        }
+        self.reported_scroll = Some((sheet, row, column));
+        self.scroll_seq += 1;
+        let client_seq = self.scroll_seq;
+        self.send(WorkbookRequest::ReportScroll { sheet, row, column, client_seq }, None, Pending::Quiet);
     }
 
     pub fn select_cell(&mut self, at: Key) -> Changes {
@@ -1680,6 +1694,24 @@ mod tests {
         // Esc drops it.
         assert!(client.cancel().edit);
         assert!(client.edit().is_none());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_settled_scroll_is_reported_once_with_a_rising_sequence() {
+        let mut client = opened();
+        let sheet = Sheet(0, 0);
+        client.report_scroll(sheet, 40, 3);
+        client.report_scroll(sheet, 40, 3);
+        client.report_scroll(sheet, 80, 3);
+        let sent: Vec<_> = sent(&mut client).into_iter().map(|(_, request)| request).collect();
+        assert_eq!(
+            sent,
+            vec![
+                WorkbookRequest::ReportScroll { sheet, row: 40, column: 3, client_seq: 1 },
+                WorkbookRequest::ReportScroll { sheet, row: 80, column: 3, client_seq: 2 },
+            ]
+        );
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

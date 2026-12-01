@@ -4406,3 +4406,45 @@ fn a_status_bar_set_through_the_runtime_reaches_the_page_connection() {
     assert_eq!(frame.events, vec![Event::StatusBar { text: Some("Working".into()) }]);
     assert!(page.next_frame().unwrap().is_none_or(|f| f.events.is_empty()));
 }
+
+/// dc-e3kz8 (HOST_LAYERS 5.7): the page's settled scroll report is the runtime's record; an older report is refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_settled_scroll_report_is_kept_by_the_runtime() {
+    use calc_host::automation::HostRuntime;
+    use calc_host::portability::{HostKind, HostProfile};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let sheet_id = session.host().sheets()[0].id();
+    let shared = Rc::new(RefCell::new(session));
+    let runtime = HostRuntime::new();
+    runtime.adopt_session(5, shared.clone());
+    let host = SkinHost::attach(runtime, 5, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let report = |row, column, client_seq| {
+        let reply = page.handle(Packet {
+            envelope: Envelope::new(
+                client_seq,
+                Message::WorkbookRequest(WorkbookRequest::ReportScroll {
+                    sheet: Sheet::of(sheet_id),
+                    row,
+                    column,
+                    client_seq,
+                }),
+            ),
+            bytes: None,
+        });
+        reply.envelope.message
+    };
+    assert_eq!(report(40, 3, 1), Message::WorkbookReply(WorkbookReply::Accepted));
+    assert_eq!(shared.borrow().host().sheet_view(sheet_id).unwrap().top_left, Some((40, 3)));
+    // An older report does not move it back.
+    assert!(matches!(report(2, 2, 1), Message::Failure(_)));
+    assert_eq!(shared.borrow().host().sheet_view(sheet_id).unwrap().top_left, Some((40, 3)));
+}

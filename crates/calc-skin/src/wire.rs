@@ -40,6 +40,14 @@ pub enum WorkbookRequest {
         client_seq: u64,
     },
     Navigate(Target),
+    /// The page's settled scroll position of `sheet` (HOST_LAYERS 5.7): the 1-based top left cell, sequenced by
+    /// the client. The runtime keeps it, so a reload finds the sheet where the person left it.
+    ReportScroll {
+        sheet: crate::grid::Sheet,
+        row: u32,
+        column: u32,
+        client_seq: u64,
+    },
     ReviewMacro { procedure: Option<String> },
     Preview {
         batch: Batch,

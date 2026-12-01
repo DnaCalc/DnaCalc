@@ -565,6 +565,7 @@ impl SkinHost {
                 next_publication: 1,
                 awaiting_tiles: None,
                 last_client_seq: 0,
+                last_scroll_seq: 0,
                 macro_review: Default::default(),
                 macro_views: Vec::new(),
                 macro_ended: false,
@@ -655,6 +656,7 @@ struct Local {
     next_publication: u64,
     awaiting_tiles: Option<u64>,
     last_client_seq: u64,
+    last_scroll_seq: u64,
     macro_review: macros::PendingReview,
     macro_views: Vec<ViewRequest>,
     macro_ended: bool,
@@ -1412,6 +1414,23 @@ impl WorkbookPort for Connection {
 }
 
 impl Connection {
+    /// A settled scroll report goes to the runtime as a view command by the person; stale reports are refused.
+    fn report_scroll(&self, sheet: Sheet, row: u32, column: u32, client_seq: u64) -> Result<(), Refusal> {
+        let mut local = self.local.borrow_mut();
+        if client_seq <= local.last_scroll_seq {
+            return Err(invalid("The scroll report is older than one already taken"));
+        }
+        local.last_scroll_seq = client_seq;
+        let state = self.host.borrow();
+        state
+            .runtime
+            .execute_view(
+                calc_host::automation::Actor::User,
+                calc_host::automation::ViewCommand::Scroll { workbook: state.workbook, sheet: sheet.id(), row, column },
+            )
+            .map_err(|error| Refusal::Excel { reason: error.description() })
+    }
+
     /// Dispatch one control packet on this connection. The origin and write policy stay at the host.
     pub fn handle(&self, packet: Packet) -> Packet {
         let request = packet.envelope.request;
@@ -1588,6 +1607,10 @@ impl Connection {
                 client_seq,
             } => {
                 self.select(selection, client_seq)?;
+                WorkbookReply::Accepted
+            }
+            WorkbookRequest::ReportScroll { sheet, row, column, client_seq } => {
+                self.report_scroll(sheet, row, column, client_seq)?;
                 WorkbookReply::Accepted
             }
             WorkbookRequest::Navigate(target) => {
