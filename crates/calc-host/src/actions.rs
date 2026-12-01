@@ -2215,6 +2215,19 @@ pub fn prepare_sort_rows(
     revision: u64,
     options: &SortOptions,
 ) -> Result<Vec<CellEdit>, String> {
+    prepare_sort_rows_moving(host, area, keys, header, revision, options).map(|(edits, _)| edits)
+}
+
+/// [`prepare_sort_rows`], with the rows the sort moves: the source row of each target row. Under Manual
+/// calculation Excel moves a sorted cell's shown value with its formula (dc-brv78).
+pub(crate) fn prepare_sort_rows_moving(
+    host: &HostState,
+    area: GridArea,
+    keys: &[SortKey],
+    header: bool,
+    revision: u64,
+    options: &SortOptions,
+) -> Result<(Vec<CellEdit>, BTreeMap<u32, u32>), String> {
     let unavailable =
         |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing was changed");
     if revision != host.revision().get() {
@@ -2449,12 +2462,12 @@ pub fn prepare_sort_rows(
         ));
     }
     if data.row_count() < 2 {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), BTreeMap::new()));
     }
     let (case_widths, custom) = sort_option_keys(host, data, keys, &page, options)?;
     let count = data.row_count();
     if count < 2 {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), BTreeMap::new()));
     }
     let label = sort_label;
     // Empty keys stay last in both directions. Original row index is an explicit tie key.
@@ -2577,7 +2590,7 @@ pub fn prepare_sort_rows(
         );
     }
     crate::copy_metadata::permute_rows(host, data, &rows, &mut edits).map_err(|e| e.to_string())?;
-    Ok(edits)
+    Ok((edits, rows))
 }
 
 fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Result<(), String> {
