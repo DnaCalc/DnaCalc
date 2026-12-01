@@ -1105,6 +1105,19 @@ impl WorkbookPort for Connection {
                 }
                 return Ok(state.stamp());
             }
+            Operation::SetSheetView { workbook, sheet, mode } => {
+                self.check_write(&state)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                let mode = match mode {
+                    calc_skin::SheetViewMode::Normal => calc_host::SheetViewMode::Normal,
+                    calc_skin::SheetViewMode::PageLayout => calc_host::SheetViewMode::PageLayout,
+                    calc_skin::SheetViewMode::PageBreakPreview => calc_host::SheetViewMode::PageBreakPreview,
+                };
+                state.session.set_sheet_view_mode(sheet.id(), mode).map_err(batch::refusal)?;
+                return Ok(state.stamp());
+            }
             Operation::StepWorksheetZoom { workbook, sheet, inward } => {
                 self.check_write(&state)?;
                 if workbook != before.workbook {

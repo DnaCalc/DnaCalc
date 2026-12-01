@@ -116,6 +116,7 @@ pub(crate) struct SheetViewOverride {
     pub show_formulas: Option<bool>,
     pub show_zeros: Option<bool>,
     pub show_outline_symbols: Option<bool>,
+    pub mode: Option<calc_doc::SheetViewMode>,
 }
 
 /// One open workbook: the workbook calc-doc loaded from a package (which keeps the package for a
@@ -1353,6 +1354,9 @@ impl HostState {
             if let Some(v) = o.show_outline_symbols {
                 view.show_outline_symbols = Some(v);
             }
+            if let Some(v) = o.mode {
+                view.mode = Some(v);
+            }
         }
         Some(view)
     }
@@ -1377,6 +1381,17 @@ impl HostState {
             .entry(sheet)
             .or_default()
             .show_grid_lines = Some(show);
+    }
+
+    pub(crate) fn set_sheet_view_mode(&mut self, sheet: SheetId, mode: calc_doc::SheetViewMode) {
+        let current = self
+            .sheet_view(sheet)
+            .and_then(|view| view.mode)
+            .unwrap_or(calc_doc::SheetViewMode::Normal);
+        if current != mode {
+            self.skin_view += 1;
+        }
+        self.sheet_view_overrides.entry(sheet).or_default().mode = Some(mode);
     }
 
     pub(crate) fn set_sheet_outline_symbols(&mut self, sheet: SheetId, show: bool) {

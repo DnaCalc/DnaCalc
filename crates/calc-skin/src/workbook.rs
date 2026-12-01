@@ -372,6 +372,14 @@ pub struct CloseSummary {
     pub layout_edited: bool,
 }
 
+/// The worksheet window's display mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SheetViewMode {
+    Normal,
+    PageLayout,
+    PageBreakPreview,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetGeometry {
     pub rows: Vec<(u32, Option<f64>, bool)>,
@@ -387,6 +395,9 @@ pub struct WorksheetGeometry {
     /// The sheet view's outline symbols flag (Ctrl+8); `None` means shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_outline_symbols: Option<bool>,
+    /// The sheet view's stored mode (Alt,W,L / P / I); `None` means the file states none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_mode: Option<SheetViewMode>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub show_formulas: bool,
     #[serde(default)]
@@ -1342,6 +1353,8 @@ pub enum Operation {
     CancelCalculation,
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },
     ToggleFormulas { workbook: WorkbookId, sheet: Sheet },
+    /// Alt,W,L / Alt,W,P / Alt,W,I: sets the worksheet view's mode.
+    SetSheetView { workbook: WorkbookId, sheet: Sheet, mode: SheetViewMode },
     /// Ctrl+8: hides or shows the outline symbols of the worksheet view.
     ToggleOutlineSymbols { workbook: WorkbookId, sheet: Sheet },
     /// Step the saved zoom of one worksheet independently of the shell's scale.

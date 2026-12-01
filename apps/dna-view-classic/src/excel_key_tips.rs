@@ -148,10 +148,10 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     command("W F C", "Freeze First Column", "grid.freeze-first-column"),
     group("W V", "Show"),
     command("W V G", "Gridlines", "grid.toggle-gridlines"),
-    pending("W L", "Normal View"),
-    pending("W P", "Page Layout View"),
+    command("W L", "Normal View", "grid.view-normal"),
+    command("W P", "Page Layout View", "grid.view-page-layout"),
     command("W U", "Customisation Studio", "studio.open"),
-    pending("W I", "Page Break Preview"),
+    command("W I", "Page Break Preview", "grid.view-page-break-preview"),
     group("R P", "Protect"),
     pending("R P S", "Protect Sheet"),
     // Dialog launchers (lane m3d): each opens a dialog of dna_kit::dialogs.

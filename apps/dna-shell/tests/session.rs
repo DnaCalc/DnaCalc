@@ -456,6 +456,42 @@ fn classic_gridlines_key_tip_persists_as_a_worksheet_view() {
     );
 }
 
+/// Native-only: drives the Classic view key tips through CalcHost and round-trips a scratch XLSX.
+#[test]
+fn classic_sheet_view_key_tips_persist_the_view_mode() {
+    let page = Page::open();
+    let session = page.session;
+    page.settle();
+    let mode = |page: &Page, sheet: Sheet| {
+        page.host.with_session(SelectionCause::Open, |book| book.host().sheet_view(sheet.id()).unwrap().mode)
+    };
+    for (keys, expected) in [
+        (["F10", "w", "p"], calc_host::SheetViewMode::PageLayout),
+        (["F10", "w", "i"], calc_host::SheetViewMode::PageBreakPreview),
+    ] {
+        for key in keys {
+            assert!(page.press(key, Focus::Stage));
+        }
+        page.settle();
+        assert_eq!(mode(&page, page.sheet), Some(expected));
+    }
+    let bytes = page.host.with_session(SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("View.xlsx".into(), bytes);
+    page.settle();
+    let opened = session.active().unwrap();
+    let opened = Sheet(opened.0, opened.1);
+    assert_eq!(mode(&page, opened), Some(calc_host::SheetViewMode::PageBreakPreview));
+    for key in ["F10", "w", "l"] {
+        assert!(page.press(key, Focus::Stage));
+    }
+    page.settle();
+    assert_eq!(mode(&page, opened), Some(calc_host::SheetViewMode::Normal));
+}
+
 /// Native-only: drives the Classic zoom command through CalcHost and round-trips an authored XLSX.
 #[test]
 fn classic_worksheet_zoom_steps_save_and_reopen_without_a_model_edit() {
