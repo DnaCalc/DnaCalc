@@ -91,6 +91,17 @@ impl WorkbookAutomation {
             .or_else(|| session.host().sheets().first().map(|s| s.id()))
     }
 
+    /// Select on `session` and tell the runtime's feed, as every selection this object model makes does.
+    pub(super) fn select_announced(&self, session: &mut HostSession, selection: Selection) -> crate::IntentReceipt {
+        let receipt = HostRuntime::select_on(session, selection);
+        if receipt.error.is_none()
+            && let Ok(workbook) = self.workbook_identity()
+        {
+            self.runtime().announce_selection(self.actor(), workbook);
+        }
+        receipt
+    }
+
     fn select_intent(
         &self,
         session: &mut HostSession,
@@ -98,13 +109,8 @@ impl WorkbookAutomation {
         class: &str,
         member: &str,
     ) -> Result<(), AutoError> {
-        match HostRuntime::select_on(session, selection).error {
-            None => {
-                if let Ok(workbook) = self.workbook_identity() {
-                    self.runtime().announce_selection(self.actor(), workbook);
-                }
-                Ok(())
-            }
+        match self.select_announced(session, selection).error {
+            None => Ok(()),
             Some(IntentError::UnknownSheet(_)) => Err(Self::failed(class, member)),
             Some(other) => Err(AutoError::excel(1004, other.to_string())),
         }

@@ -76,7 +76,7 @@ impl WorkbookAutomation {
         let reply = self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
-            Self::copy_one(session, source, before, after, call)?;
+            self.copy_one(session, source, before, after, call)?;
             self.context_changed(session);
             Ok(AutoValue::Empty)
         });
@@ -108,7 +108,7 @@ impl WorkbookAutomation {
             }
             let mut after = after;
             for source in listed {
-                let added = Self::copy_one(session, source, before, after, call)?;
+                let added = self.copy_one(session, source, before, after, call)?;
                 if after.is_some() {
                     after = Some(added);
                 }
@@ -244,7 +244,7 @@ impl WorkbookAutomation {
             }
             if let Some((first, _)) = sheets.iter().find(|(_, name)| kept(name)) {
                 let at = CellKey::new(*first, 1, 1).map_err(|_| geometry::type_mismatch())?;
-                HostRuntime::select_on(session, crate::Selection::cell(at),
+                self.select_announced(session, crate::Selection::cell(at),
                 );
             }
             Self::settle_as(session, progress, "Worksheet.Copy")?;
@@ -317,6 +317,7 @@ impl WorkbookAutomation {
 
     /// Copies one worksheet next to an anchor; returns the new sheet.
     fn copy_one(
+        &self,
         session: &mut HostSession,
         source: SheetId,
         before: Option<SheetId>,
@@ -545,7 +546,7 @@ impl WorkbookAutomation {
         progress = receipt.recalc.or(progress);
         // The clone becomes the active sheet.
         let first = CellKey::new(added, 1, 1).map_err(|_| geometry::type_mismatch())?;
-        HostRuntime::select_on(session, crate::Selection::cell(first),
+        self.select_announced(session, crate::Selection::cell(first),
         );
         Self::settle(session, progress, call)?;
         Ok(added)

@@ -189,7 +189,7 @@ impl WorkbookAutomation {
             }
             // The chart's sheet is the active one, as after Excel's move.
             let first = CellKey::new(to, 1, 1).map_err(|_| geometry::type_mismatch())?;
-            HostRuntime::select_on(session, crate::Selection::cell(first),
+            self.select_announced(session, crate::Selection::cell(first),
             );
             self.context_changed(session);
             result = Self::chart_of_sheet_or_object(&*self.metadata()?, to, &part);

@@ -288,7 +288,7 @@ impl WorkbookAutomation {
             let added = first_added.expect("at least one sheet");
             // The new sheet becomes the active one.
             let first = CellKey::new(added, 1, 1).map_err(|_| geometry::type_mismatch())?;
-            HostRuntime::select_on(session, crate::Selection::cell(first),
+            self.select_announced(session, crate::Selection::cell(first),
             );
             Self::settle(session, progress, call)?;
             self.context_changed(session);
@@ -420,7 +420,7 @@ impl WorkbookAutomation {
                         let a1 = CellKey::new(next_sheet, 1, 1).expect("A1 is valid");
                         crate::Selection::cell(a1)
                     });
-                HostRuntime::select_on(session, selection);
+                self.select_announced(session, selection);
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -486,7 +486,7 @@ impl WorkbookAutomation {
             }
             // The first moved sheet (tab order) becomes the active sheet.
             if let Some(first) = first {
-                Self::activate_moved(session, first)?;
+                self.activate_moved(session, first)?;
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -494,7 +494,7 @@ impl WorkbookAutomation {
     }
 
     /// Makes `sheet` the active sheet with the selection it last held (A1 when it never held one).
-    fn activate_moved(session: &mut HostSession, sheet: SheetId) -> Result<(), AutoError> {
+    fn activate_moved(&self, session: &mut HostSession, sheet: SheetId) -> Result<(), AutoError> {
         if Self::session_active_sheet(session) == Some(sheet) {
             return Ok(());
         }
@@ -509,7 +509,7 @@ impl WorkbookAutomation {
             }
         };
         let receipt =
-            HostRuntime::select_on(session, selection);
+            self.select_announced(session, selection);
         match receipt.error {
             None => Ok(()),
             Some(other) => Err(AutoError::excel(1004, other.to_string())),

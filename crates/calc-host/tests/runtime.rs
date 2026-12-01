@@ -831,3 +831,25 @@ fn enable_events_has_one_owner_the_runtime() {
     assert!(matches!(get(&a1, "EnableEvents"), AutoValue::Bool(true)), "a session-side change is what the object model reads");
     assert!(h1.session.borrow().workbook_events_enabled());
 }
+
+/// dc-s684m (3): a sheet the object model adds becomes the active one, and that selection reaches the runtime's feed
+/// like a `Range.Select` does.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn adding_a_worksheet_announces_the_selection_it_makes() {
+    use calc_host::automation::RuntimeEvent;
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let model = book(&runtime, &drops);
+    let feed = runtime.subscribe();
+    let app = model.application();
+    let workbook = obj_of(member(&model, &app, "ActiveWorkbook", InvokeKind::Get, vec![]));
+    let sheets = obj_of(member(&model, &workbook, "Worksheets", InvokeKind::Get, vec![]));
+    model.invoke(&sheets, &window_call(&sheets, "Add", InvokeKind::Method, vec![])).unwrap();
+    let selections = feed
+        .next_batch()
+        .into_iter()
+        .filter(|entry| matches!(entry.event, RuntimeEvent::Selection { .. }))
+        .count();
+    assert_eq!(selections, 1);
+}
