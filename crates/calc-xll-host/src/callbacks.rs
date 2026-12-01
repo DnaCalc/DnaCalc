@@ -585,7 +585,7 @@ unsafe fn answer(
         return CallbackReply::operand(XlOper12 {
             value: XlValue12 {
                 big_data: XlBigData {
-                    data: unsafe { crate::native::GetModuleHandleW(std::ptr::null()) }.cast(),
+                    data: crate::sys::process_instance() as *mut u8,
                     byte_count: 0,
                 },
             },
@@ -706,11 +706,7 @@ fn run(
         }
         XL_STACK => {
             require(0)?;
-            let mut low = 0usize;
-            let mut high = 0usize;
-            unsafe {
-                crate::native::GetCurrentThreadStackLimits(&mut low, &mut high);
-            }
+            let (low, high) = crate::sys::stack_limits();
             let current = &low as *const usize as usize;
             if !(low..high).contains(&current) {
                 return Err(err("cannot establish current stack bounds"));
@@ -1517,7 +1513,7 @@ mod tests {
     #[test]
     fn p08_early_execution_requires_an_explicit_compatible_registration_grant() {
         let host = crate::native::XllHost::new(0);
-        let module = Module::loaded("kernel32.dll").unwrap();
+        let module = Module::loaded(if cfg!(windows) { "kernel32.dll" } else { "libc.so.6" }).unwrap();
         for (signature, allowed) in [
             ("BB$", true),
             ("BB", false),
@@ -1622,7 +1618,7 @@ mod tests {
             assert_eq!(value.value.big_data.byte_count, 0);
             assert_eq!(
                 value.value.big_data.data,
-                crate::native::GetModuleHandleW(std::ptr::null()).cast()
+                crate::sys::process_instance() as *mut u8
             );
         }
         assert!(host.diagnostics().is_empty());
@@ -1808,8 +1804,9 @@ mod tests {
     #[test]
     fn cancelled_native_call_keeps_its_module_lease_until_a_late_return() {
         let host = crate::native::XllHost::new(0);
-        let module = crate::native::Module::loaded("kernel32.dll").unwrap();
-        let origin = crate::native::Module::loaded("ntdll.dll").unwrap();
+        let (first, second) = if cfg!(windows) { ("kernel32.dll", "ntdll.dll") } else { ("libc.so.6", "libm.so.6") };
+        let module = crate::native::Module::loaded(first).unwrap();
+        let origin = crate::native::Module::loaded(second).unwrap();
         host.state.borrow_mut().modules.push(module.clone());
         let registration = Rc::new(Registration {
             info: RegistrationInfo {
@@ -1856,5 +1853,61 @@ mod tests {
         assert!(host.take_async_returns().is_empty());
         assert!(lease.upgrade().is_none());
         host.close().unwrap();
+    }
+
+    /// Native-only: dc-17spk.16. One command frame on any host serves the C API commands the
+    /// add-in loader and an in-process embedder use: xlSheetId, xlSheetNm, xlCoerce, xlFree,
+    /// xlcMessage and a worksheet function, with exact statuses and no leaked allocation.
+    #[test]
+    fn one_command_frame_serves_sheet_coerce_free_message_and_sum() {
+        let host = crate::XllHost::new(0);
+        let mut ids = calc_value::IdAllocator::<calc_value::SheetId>::new();
+        let sheet = ids.issue().unwrap();
+        host.set_sheet(sheet, "Sheet1".into(), true);
+        let module = Module::loaded(std::env::current_exe().unwrap().to_str().unwrap()).unwrap();
+        let mut frame = Frame::lifecycle(host.state.clone(), module);
+        let _guard = unsafe { enter(&mut frame) };
+        let mut arena = Arena::new();
+        let call = |function: i32, operands: &mut [XlOper12], result: &mut XlOper12| {
+            let mut pointers: Vec<*mut XlOper12> =
+                operands.iter_mut().map(|o| o as *mut XlOper12).collect();
+            unsafe { dispatch(function, pointers.len() as i32, pointers.as_mut_ptr(), result) }
+        };
+
+        let mut id = XlOper12::default();
+        assert_eq!(call(XL_SHEET_ID, &mut [arena.text("sheet1").unwrap()], &mut id), SUCCESS);
+        assert_eq!(id.xltype, XL_REF);
+        assert_eq!(call(XL_SHEET_ID, &mut [arena.text("nowhere").unwrap()], &mut XlOper12::default()), FAILED);
+
+        let mut name = XlOper12::default();
+        assert_eq!(call(XL_SHEET_NM, &mut [id], &mut name), SUCCESS);
+        assert_eq!(name.xltype, XL_STR);
+        assert_eq!(host.live_callback_allocations(), 1);
+        assert_eq!(call(XL_FREE_FN, &mut [name], &mut XlOper12::default()), SUCCESS);
+        assert_eq!(host.live_callback_allocations(), 0);
+
+        let mut coerced = XlOper12::default();
+        assert_eq!(
+            call(XL_COERCE, &mut [arena.text("16.0").unwrap(), XlOper12::integer(XL_INT as i32)], &mut coerced),
+            SUCCESS
+        );
+        assert_eq!((coerced.xltype, unsafe { coerced.value.integer }), (XL_INT, 16));
+
+        let mut message = XlOper12::default();
+        let operands = &mut [XlOper12::boolean(true), arena.text("Loading").unwrap()];
+        assert_eq!(call(XLC_MESSAGE, operands, &mut message), SUCCESS);
+        assert_eq!((message.xltype, unsafe { message.value.integer }), (XL_BOOL, 1));
+
+        let mut sum = XlOper12::default();
+        let operands = &mut [XlOper12::number(1.5), XlOper12::number(2.), XlOper12::number(3.)];
+        assert_eq!(call(4, operands, &mut sum), SUCCESS);
+        assert_eq!((sum.xltype, unsafe { sum.value.number }), (XL_NUM, 6.5));
+
+        assert_eq!(call(XL_COERCE, &mut [], &mut XlOper12::default()), INVALID_COUNT);
+        assert_eq!(host.live_callback_allocations(), 0);
+        // Only the malformed xlCoerce is refused; every served command left no diagnostic.
+        let diagnostics = host.diagnostics();
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert!(diagnostics[0].contains("xlCoerce expects"));
     }
 }

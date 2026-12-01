@@ -1,12 +1,16 @@
 //! GET.WORKSPACE(37): English formula syntax with the current Windows regional
 //! settings. This desktop host currently has one English interface language.
-use calc_value::{ArrayShape, CalcArray, CalcValue, ExcelText};
+#[cfg(windows)]
+use calc_value::{ArrayShape, CalcArray, ExcelText};
+use calc_value::CalcValue;
 
+#[cfg(windows)]
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetLocaleInfoEx(name: *const u16, kind: u32, output: *mut u16, count: i32) -> i32;
 }
 
+#[cfg(windows)]
 fn regional(kind: u32) -> Result<String, String> {
     let mut buffer = [0u16; 128];
     let count = unsafe {
@@ -25,18 +29,22 @@ fn regional(kind: u32) -> Result<String, String> {
     }
     Ok(String::from_utf16_lossy(&buffer[..count as usize - 1]))
 }
+#[cfg(windows)]
 fn number(kind: u32) -> Result<u32, String> {
     regional(kind)?
         .parse()
         .map_err(|_| format!("invalid Windows regional number {kind}"))
 }
+#[cfg(windows)]
 fn text(value: &str) -> CalcValue {
     CalcValue::text(ExcelText::from_interop_assignment(value))
 }
+#[cfg(windows)]
 fn num(value: u32) -> CalcValue {
     CalcValue::number(f64::from(value))
 }
 
+#[cfg(windows)]
 pub(crate) fn settings() -> Result<CalcValue, String> {
     let decimal = regional(0x0e)?;
     // Excel's legacy international array uses an ordinary space for NBSP grouping.
@@ -116,4 +124,10 @@ pub(crate) fn settings() -> Result<CalcValue, String> {
         )
         .ok_or("invalid international settings shape")?,
     ))
+}
+
+/// GET.WORKSPACE(37) reads the Windows regional settings; no other host has them to report.
+#[cfg(not(windows))]
+pub(crate) fn settings() -> Result<CalcValue, String> {
+    Err("dc-snz.2: GET.WORKSPACE(37) international settings need the Windows regional settings".into())
 }

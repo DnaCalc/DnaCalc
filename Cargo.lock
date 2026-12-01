@@ -645,6 +645,7 @@ dependencies = [
  "calc-func",
  "calc-value",
  "calc-xll-abi",
+ "libc",
  "libffi",
  "sha2",
 ]
