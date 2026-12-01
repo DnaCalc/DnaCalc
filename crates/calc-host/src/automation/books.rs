@@ -186,6 +186,10 @@ impl HostRuntime {
     pub fn range_lease_count(&self) -> usize {
         self.leases.borrow().values().map(|lease| lease.count).sum()
     }
+    /// How many windows hold a record (a window nothing was set on holds none).
+    pub fn window_record_count(&self) -> usize {
+        self.windows.record_count()
+    }
     pub(super) fn next_identity(&self) -> u64 {
         let mut books = self.books.borrow_mut();
         let id = books.next;

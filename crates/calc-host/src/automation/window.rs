@@ -142,7 +142,7 @@ impl WorkbookAutomation {
     /// workbook has more than one window (`Book1:2`).
     fn window_caption_for(&self, window: WindowId, full_name: &str) -> String {
         let runtime = self.runtime();
-        runtime.windows.get(window).caption.unwrap_or_else(|| {
+        runtime.windows.get(window).and_then(|held| held.caption).unwrap_or_else(|| {
             if runtime.windows.numbers(window.workbook).len() > 1 {
                 format!("{}:{}", book_name(full_name), window.number)
             } else {
@@ -322,7 +322,7 @@ impl WorkbookAutomation {
             .runtime()
             .windows
             .get(window)
-            .state
+            .and_then(|held| held.state)
             .unwrap_or(XL_NORMAL);
         Ok(AutoValue::I4(state))
     }
@@ -376,7 +376,7 @@ impl WorkbookAutomation {
         no_args(call)?;
         let (window, sheet) = self.window_sheet(target)?;
         let member = call.member.name.as_str();
-        let held = self.runtime().windows.get(window);
+        let held = self.runtime().windows.get(window).ok_or_else(refused)?;
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled(

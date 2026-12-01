@@ -40,10 +40,18 @@ pub(super) struct WindowTable {
 }
 
 impl WindowTable {
-    pub(super) fn get(&self, id: WindowId) -> WindowRecord {
-        self.windows.borrow().get(&id).cloned().unwrap_or_default()
+    /// The record of an open window (the default for one nothing was set on); `None` for a window that
+    /// is not open, which has no state to answer from.
+    pub(super) fn get(&self, id: WindowId) -> Option<WindowRecord> {
+        self.exists(id).then(|| self.windows.borrow().get(&id).cloned().unwrap_or_default())
+    }
+    pub(super) fn record_count(&self) -> usize {
+        self.windows.borrow().len()
     }
     pub(super) fn update(&self, id: WindowId, change: impl FnOnce(&mut WindowRecord)) {
+        if !self.exists(id) {
+            return;
+        }
         change(self.windows.borrow_mut().entry(id).or_default());
     }
     /// The window numbers workbook `workbook` has, in opening order.

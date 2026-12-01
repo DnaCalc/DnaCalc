@@ -498,3 +498,34 @@ fn new_window_adds_a_window_with_its_own_flags_and_caption() {
     assert_eq!(read(&a1, &first, "Caption").as_text().unwrap(), plain);
     assert!(a1.invoke(&second, &window_call(&second, "Caption", InvokeKind::Get, vec![])).is_err());
 }
+
+/// dc-r4or6: the window table is the runtime's, not a workbook automation's: a window opened through one
+/// automation is counted by another on the same runtime, and a window that is not open has no record.
+/// Native-only: opens workbooks from a fixture file.
+#[test]
+fn window_table_is_shared_by_every_automation_of_the_runtime() {
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let (a1, a2) = (book(&runtime, &drops), book(&runtime, &drops));
+    let object = |value: AutoValue| match value {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    };
+    let count = |m: &WorkbookAutomation| {
+        let windows = object(get(m, "Windows"));
+        match m.invoke(&windows, &window_call(&windows, "Count", InvokeKind::Get, vec![])).unwrap() {
+            AutoValue::I4(n) => n,
+            other => panic!("{other:?}"),
+        }
+    };
+    let before = count(&a1);
+    let first = object(get(&a1, "ActiveWindow"));
+    let second = object(a2.invoke(&first, &window_call(&first, "NewWindow", InvokeKind::Method, vec![])).unwrap());
+    assert_eq!(count(&a1), before + 1, "the other automation counts the window a2 opened");
+    a2.invoke(&second, &window_call(&second, "DisplayWorkbookTabs", InvokeKind::Put, vec![AutoValue::Bool(false)]))
+        .unwrap();
+    assert_eq!(runtime.window_record_count(), 1, "the runtime holds the record the owner wrote");
+    a2.invoke(&second, &window_call(&second, "Close", InvokeKind::Method, vec![])).unwrap();
+    assert_eq!(count(&a1), before);
+    assert_eq!(runtime.window_record_count(), 0, "a closed window leaves no record behind");
+}
