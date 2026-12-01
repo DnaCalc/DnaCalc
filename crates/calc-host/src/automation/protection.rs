@@ -253,8 +253,8 @@ impl WorkbookAutomation {
 
     /// The protection a sheet has now: what a macro set, else what the file holds (contents only).
     fn sheet_protection(&self, host: &HostState, sheet: SheetId) -> Option<SheetProtect> {
-        if let Some(held) = self.sheet_protect.borrow().get(&sheet) {
-            return held.clone();
+        if let Some(held) = self.with_book_state(|state| state.sheet_protect.get(&sheet).cloned()) {
+            return held;
         }
         let loaded = host.loaded().sheet(sheet).filter(|s| s.protected())?;
         let file = loaded.protection();
@@ -503,9 +503,7 @@ impl WorkbookAutomation {
             self.validate(target, &meta)?;
             match self.sheet_protection(session.host(), sheet) {
                 None => {
-                    self.sheet_protect
-                        .borrow_mut()
-                        .insert(sheet, Some(protect.clone()));
+                    self.with_book_state(|state| state.sheet_protect.insert(sheet, Some(protect.clone())));
                     session
                         .host
                         .sheet_protection_saves
@@ -525,9 +523,7 @@ impl WorkbookAutomation {
                     if !held.password_matches(&given)? {
                         return Err(wrong_password());
                     }
-                    self.sheet_protect
-                        .borrow_mut()
-                        .insert(sheet, Some(protect.clone()));
+                    self.with_book_state(|state| state.sheet_protect.insert(sheet, Some(protect.clone())));
                     session
                         .host
                         .sheet_protection_saves
@@ -588,7 +584,7 @@ impl WorkbookAutomation {
             if held.has_password() && !held.password_matches(&given.clone().unwrap_or_default())? {
                 return Err(wrong_password());
             }
-            self.sheet_protect.borrow_mut().insert(sheet, None);
+            self.with_book_state(|state| state.sheet_protect.insert(sheet, None));
             session.host.sheet_protection_saves.insert(sheet, None);
             Ok(AutoValue::Empty)
         })

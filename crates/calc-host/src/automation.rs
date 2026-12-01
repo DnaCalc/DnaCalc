@@ -249,16 +249,19 @@ pub struct WorkbookAutomation {
     /// their own acquisition too. The model drops its lease when the projection releases it.
     /// The leases live in the runtime's one table (HOST_LAYERS 5.4); this is the workbook they are held for.
     lease_owner: std::cell::Cell<Option<u64>>,
-    /// The areas the last `Application.Goto` selected: `Goto` without a Reference returns to them (dc-oxh8w.49).
-    last_goto: RefCell<Option<StoredReference>>,
+}
+
+/// What the runtime keeps for one open workbook, whichever scope (COM client, VBA project) asks (HOST_LAYERS 5.4).
+#[derive(Default)]
+pub(super) struct BookState {
     /// The protection a macro set on each sheet (`None`: it unprotected a sheet the file protects) (dc-oxh8w.68).
-    sheet_protect: RefCell<HashMap<SheetId, Option<protection::SheetProtect>>>,
+    sheet_protect: HashMap<SheetId, Option<protection::SheetProtect>>,
     /// The rows an in-place `AdvancedFilter` hid, by sheet, with the sheet's row and column insertions and deletions
     /// counted then (dc-hduqd): FilterMode and ShowAllData read it; a structural edit since drops it.
-    in_place: RefCell<HashMap<SheetId, (usize, std::collections::BTreeSet<u32>)>>,
+    in_place: HashMap<SheetId, (usize, std::collections::BTreeSet<u32>)>,
     /// Stable handles for `ObjectKey::Style { index }`: each entry is `(xf_id, folded_name)` so
     /// deleting an earlier style neither shifts live handles nor aliases a deleted handle.
-    style_handles: RefCell<Vec<(u32, String)>>,
+    style_handles: Vec<(u32, String)>,
 }
 
 pub(super) struct RangeLeases {
@@ -434,10 +437,6 @@ impl WorkbookAutomation {
             handlers,
             snapshot: RefCell::new(None),
             lease_owner: std::cell::Cell::new(None),
-            last_goto: RefCell::new(None),
-            sheet_protect: RefCell::new(HashMap::new()),
-            in_place: RefCell::new(HashMap::new()),
-            style_handles: RefCell::new(Vec::new()),
         }
     }
     /// Read the workbook profile's registered member handlers.
@@ -615,7 +614,10 @@ impl WorkbookAutomation {
         let previous = self.snapshot.borrow().clone();
         let (workbook, enabled) = match previous.as_ref() {
             Some(old) => (old.workbook, old.enabled.clone()),
-            None => (self.runtime().next_identity(), Rc::new(Cell::new(true))),
+            None => {
+                let enabled = Rc::new(Cell::new(true));
+                (self.runtime().join_scope(&enabled), enabled)
+            }
         };
         let active = host
             .loaded()
@@ -672,7 +674,10 @@ impl WorkbookAutomation {
             if let Some(old) = previous.as_ref() {
                 enabled.set(old.enabled.get());
             }
-            self.runtime().next_identity()
+            if let Some(old) = previous.as_ref() {
+                self.runtime().leave_scope(old.workbook);
+            }
+            self.runtime().join_scope(&enabled)
         };
         let session_name = session.file_full_name();
         let full_name = if !session_name.is_empty() {
@@ -831,6 +836,10 @@ impl WorkbookAutomation {
     }
     pub(super) fn release_stored(&self, reference: &StoredReference) {
         let Some(owner) = self.lease_owner.get() else { return };
+        self.release_stored_of(owner, reference);
+    }
+    /// Give back one lease of `reference` held for workbook `owner`.
+    pub(super) fn release_stored_of(&self, owner: u64, reference: &StoredReference) {
         let runtime = self.runtime();
         let mut leases = runtime.leases.borrow_mut();
         let key = (owner, reference.clone());
@@ -1554,16 +1563,22 @@ impl ObjectModel for WorkbookAutomation {
 
 impl Drop for WorkbookAutomation {
     fn drop(&mut self) {
-        if let Some(owner) = self.lease_owner.get() {
-            // Dropping the entries gives the leases this workbook still holds back (`RangeLeases::drop`).
-            let held: Vec<_> = {
-                let runtime = self.runtime();
-                let mut leases = runtime.leases.borrow_mut();
-                let keys: Vec<_> = leases.keys().filter(|(book, _)| *book == owner).cloned().collect();
-                keys.iter().filter_map(|k| leases.remove(k)).collect()
-            };
-            drop(held);
+        // The last scope of a workbook takes the leases and the state record it still holds with it.
+        let workbook = self.snapshot.get_mut().as_ref().map(|snapshot| snapshot.workbook);
+        if let Some(workbook) = workbook {
+            self.runtime().leave_scope(workbook);
         }
+    }
+}
+
+impl WorkbookAutomation {
+    /// This workbook's state record in the runtime (HOST_LAYERS 5.4), made on first use. The record is the workbook's,
+    /// not this scope's: every object-model scope of the workbook reads and writes the same one.
+    pub(super) fn with_book_state<T>(&self, use_state: impl FnOnce(&mut BookState) -> T) -> T {
+        let workbook = self.workbook_identity().unwrap_or(0);
+        let runtime = self.runtime();
+        let mut records = runtime.book_state.borrow_mut();
+        use_state(records.entry(workbook).or_default())
     }
 }
 

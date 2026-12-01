@@ -380,7 +380,7 @@ impl WorkbookAutomation {
             }
         }
         if let Some(held) = in_place_rows.into_inner() {
-            self.in_place.borrow_mut().insert(held.0, (held.1, held.2));
+            self.with_book_state(|state| state.in_place.insert(held.0, (held.1, held.2)));
         }
         Ok(AutoValue::Bool(true))
     }
@@ -464,8 +464,7 @@ impl WorkbookAutomation {
         host: &HostState,
         sheet: SheetId,
     ) -> Option<std::collections::BTreeSet<u32>> {
-        let held = self.in_place.borrow();
-        let (edits, rows) = held.get(&sheet)?;
-        (*edits == Self::axis_edit_count(host, sheet)).then(|| rows.clone())
+        let (edits, rows) = self.with_book_state(|state| state.in_place.get(&sheet).cloned())?;
+        (edits == Self::axis_edit_count(host, sheet)).then_some(rows)
     }
 }

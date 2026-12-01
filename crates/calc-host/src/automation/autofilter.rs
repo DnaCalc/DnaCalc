@@ -295,7 +295,7 @@ impl WorkbookAutomation {
                     return Err(error_1004());
                 };
                 let edits = Self::row_visibility_edits(session.host(), sheet, Vec::new(), &rows);
-                self.in_place.borrow_mut().remove(&sheet);
+                self.with_book_state(|state| state.in_place.remove(&sheet));
                 return Ok(SessionCommand::Edit { edits });
             }
             Ok(SessionCommand::Command(WorkbookCommand::AutoFilter {

@@ -325,7 +325,7 @@ impl WorkbookAutomation {
             }
             // Excel: the destination is the last range Goto selected. Before any Goto, Excel's answer is
             // not recorded here (dc-oxh8w.49, RUN-ON-WINDOWS item 4): typed refusal.
-            AutoValue::Missing | AutoValue::Empty if self.last_goto.borrow().is_none() => {
+            AutoValue::Missing | AutoValue::Empty if self.runtime().app.last_goto.borrow().is_none() => {
                 return Err(AutoError::not_modelled(
                     "Application.Goto without a Reference before any Goto",
                     OWNER,
@@ -339,11 +339,14 @@ impl WorkbookAutomation {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
             let remembered = if held.is_none() && call.arg(0).as_text().is_none() {
-                self.last_goto.borrow().clone()
+                self.runtime().app.last_goto.borrow().clone()
             } else {
                 None
             };
-            if let Some(held_goto) = remembered {
+            if let Some((holder, held_goto)) = remembered {
+                if holder != meta.workbook {
+                    return Err(AutoError::not_modelled("Application.Goto back to another workbook's range", OWNER));
+                }
                 let range = self.resolve(&mut Access::Session(session, false), &held_goto)?;
                 let areas = range.areas();
                 let sheet = areas
@@ -387,9 +390,9 @@ impl WorkbookAutomation {
             }
             Self::select_intent(session, Self::range_selection(areas), "Application", "Goto")?;
             let stored = self.retain_range(&mut Access::Session(session, false), &range)?;
-            let previous = self.last_goto.borrow_mut().replace(stored);
-            if let Some(old) = previous {
-                self.release_stored(&old);
+            let previous = self.runtime().app.last_goto.borrow_mut().replace((meta.workbook, stored));
+            if let Some((holder, old)) = previous {
+                self.release_stored_of(holder, &old);
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)

@@ -83,6 +83,12 @@ struct Entry {
     owned: bool,
 }
 
+struct ScopeSet {
+    session: std::rc::Weak<std::cell::Cell<bool>>,
+    id: u64,
+    count: usize,
+}
+
 struct Books {
     entries: Vec<Entry>,
     next: u64,
@@ -115,6 +121,11 @@ pub struct HostRuntime {
     pub(super) domain: RefCell<crate::CalculationDomain>,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
     pub(super) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
+    /// What each open workbook keeps for the callers of it (HOST_LAYERS 5.4): one record per workbook, however many
+    /// object-model scopes (COM client, VBA project) hold it.
+    pub(super) book_state: RefCell<std::collections::HashMap<u64, super::BookState>>,
+    /// Which workbook identity each session's scopes share, and how many scopes hold it.
+    scopes: RefCell<Vec<ScopeSet>>,
     leak_on_drop: bool,
 }
 
@@ -134,6 +145,8 @@ impl HostRuntime {
             windows: Default::default(),
             domain: Default::default(),
             leases: Default::default(),
+            book_state: Default::default(),
+            scopes: Default::default(),
             leak_on_drop,
         }
     }
@@ -189,6 +202,47 @@ impl HostRuntime {
     /// How many windows hold a record (a window nothing was set on holds none).
     pub fn window_record_count(&self) -> usize {
         self.windows.record_count()
+    }
+    /// The identity of the workbook whose session has events switch `session`: the one its other scopes hold, else a
+    /// new one. Every call that returns an identity counts one scope on it; give it back with [`Self::leave_scope`].
+    pub(super) fn join_scope(&self, session: &Rc<std::cell::Cell<bool>>) -> u64 {
+        let mut scopes = self.scopes.borrow_mut();
+        scopes.retain(|set| set.session.strong_count() > 0 && set.count > 0);
+        if let Some(set) = scopes.iter_mut().find(|set| std::ptr::eq(set.session.as_ptr(), Rc::as_ptr(session))) {
+            set.count += 1;
+            return set.id;
+        }
+        let id = self.next_identity();
+        scopes.push(ScopeSet { session: Rc::downgrade(session), id, count: 1 });
+        id
+    }
+    /// A scope of workbook `id` is gone; the last one takes the workbook's leases and record with it.
+    pub(super) fn leave_scope(&self, id: u64) {
+        let last = {
+            let mut scopes = self.scopes.borrow_mut();
+            match scopes.iter_mut().find(|set| set.id == id) {
+                Some(set) => {
+                    set.count = set.count.saturating_sub(1);
+                    set.count == 0
+                }
+                None => true,
+            }
+        };
+        if last {
+            // Dropping the entries gives the leases this workbook still holds back (`RangeLeases::drop`).
+            let held: Vec<_> = {
+                let mut leases = self.leases.borrow_mut();
+                let keys: Vec<_> = leases.keys().filter(|(book, _)| *book == id).cloned().collect();
+                keys.iter().filter_map(|k| leases.remove(k)).collect()
+            };
+            drop(held);
+            let record = self.book_state.borrow_mut().remove(&id);
+            drop(record);
+        }
+    }
+    /// How many workbooks hold a state record (HOST_LAYERS 5.4): a workbook nothing was set on holds none.
+    pub fn book_record_count(&self) -> usize {
+        self.book_state.borrow().len()
     }
     pub(super) fn next_identity(&self) -> u64 {
         let mut books = self.books.borrow_mut();

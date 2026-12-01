@@ -14,13 +14,15 @@ impl WorkbookAutomation {
     ) -> Result<u32, AutoError> {
         let style = styles.cell_styles.get(pos).ok_or_else(format_error)?;
         let key = (style.xf_id, style.name.to_lowercase());
-        let mut handles = self.style_handles.borrow_mut();
-        if let Some(existing) = handles.iter().position(|entry| *entry == key) {
-            return Ok(existing as u32);
-        }
-        let id = u32::try_from(handles.len()).map_err(|_| format_error())?;
-        handles.push(key);
-        Ok(id)
+        self.with_book_state(|state| {
+            let handles = &mut state.style_handles;
+            if let Some(existing) = handles.iter().position(|entry| *entry == key) {
+                return Ok(existing as u32);
+            }
+            let id = u32::try_from(handles.len()).map_err(|_| format_error())?;
+            handles.push(key);
+            Ok(id)
+        })
     }
 
     /// Resolve a stable `ObjectKey::Style { index: handle }` to its current position in `cell_styles`.
@@ -29,14 +31,13 @@ impl WorkbookAutomation {
         styles: &calc_doc_model::StyleTable,
         handle: u32,
     ) -> Result<usize, AutoError> {
-        let handles = self.style_handles.borrow();
-        let (xf_id, name_lower) = handles
-            .get(handle as usize)
+        let (xf_id, name_lower) = self
+            .with_book_state(|state| state.style_handles.get(handle as usize).cloned())
             .ok_or_else(|| AutoError::excel(424, "Object required"))?;
         styles
             .cell_styles
             .iter()
-            .position(|s| s.xf_id == *xf_id && s.name.to_lowercase() == *name_lower)
+            .position(|s| s.xf_id == xf_id && s.name.to_lowercase() == name_lower)
             .ok_or_else(|| AutoError::excel(424, "Object required"))
     }
 

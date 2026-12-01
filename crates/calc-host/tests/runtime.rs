@@ -583,3 +583,62 @@ fn default_file_path_has_one_owner_the_runtime() {
     host.session.borrow_mut().set_default_file_path(Some(r"C:\Later".into()));
     assert_eq!(read(), r"C:\Later", "the application's later change is what the object model reads");
 }
+
+fn obj_of(value: AutoValue) -> ObjectRef {
+    match value {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    }
+}
+fn member(model: &WorkbookAutomation, object: &ObjectRef, name: &str, kind: InvokeKind, args: Vec<AutoValue>) -> AutoValue {
+    model.invoke(object, &window_call(object, name, kind, args)).unwrap()
+}
+
+/// dc-hsr68 (HOST_LAYERS 5.4): the callers of one workbook (a COM client and a VBA project hold two
+/// object-model scopes on one session) are one workbook of the runtime: a sheet protection or a
+/// `Goto` made through one is what the other reads, and the `Range` a caller acquired is the one
+/// lease in the runtime's table. `ThisWorkbook` stays per scope.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn two_callers_of_one_workbook_share_its_state() {
+    let runtime = HostRuntime::new();
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let host = Rc::new(Host { session: RefCell::new(session) });
+    let vba = Rc::new(WorkbookAutomation::with_runtime(host.clone(), &runtime));
+    vba.context_changed(&host.session.borrow());
+    vba.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    let com = Rc::new(WorkbookAutomation::with_runtime(host.clone(), &runtime));
+    com.context_changed(&host.session.borrow());
+    assert_eq!(vba.workbook_identity().unwrap(), com.workbook_identity().unwrap());
+
+    let sheet = |m: &WorkbookAutomation| obj_of(get(m, "ActiveSheet"));
+    let (vba_sheet, com_sheet) = (sheet(&vba), sheet(&com));
+    assert!(matches!(
+        member(&com, &com_sheet, "ProtectContents", InvokeKind::Get, vec![]),
+        AutoValue::Bool(false)
+    ));
+    member(&vba, &vba_sheet, "Protect", InvokeKind::Method, vec![]);
+    assert!(matches!(
+        member(&com, &com_sheet, "ProtectContents", InvokeKind::Get, vec![]),
+        AutoValue::Bool(true)
+    ));
+
+    // One lease: a Range the VBA scope acquired and the COM scope releases leaves the table empty.
+    let before = runtime.range_lease_count();
+    let range = obj_of(member(&vba, &vba_sheet, "Range", InvokeKind::Get, vec![AutoValue::text("C3:D4")]));
+    assert_eq!(runtime.range_lease_count(), before + 1);
+    let app = vba.application();
+    member(&vba, &app, "Goto", InvokeKind::Method, vec![AutoValue::Object(range)]);
+    // Goto with no Reference returns to the area the other scope went to.
+    member(&com, &com.application(), "Goto", InvokeKind::Method, vec![]);
+    let selection = obj_of(get(&com, "Selection"));
+    assert_eq!(
+        member(&com, &selection, "Address", InvokeKind::Get, vec![]).as_text().as_deref(),
+        Some("$C$3:$D$4")
+    );
+}

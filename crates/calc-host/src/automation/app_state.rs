@@ -22,6 +22,9 @@ pub(super) struct AppState {
     pub find: RefCell<find::FindState>,
     /// What the last Range.Copy or Range.Cut without a Destination left (dc-oxh8w.15): the marked copy.
     pub clipboard: RefCell<Option<clipboard::Clip>>,
+    /// The areas the last `Application.Goto` selected, with the workbook that holds them: `Goto` without a Reference
+    /// returns to them (dc-oxh8w.49). One per application, as Excel's is.
+    pub last_goto: RefCell<Option<(u64, calc_func::StoredReference)>>,
 }
 
 impl Default for AppState {
@@ -34,6 +37,7 @@ impl Default for AppState {
             default_file_path: Rc::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),
+            last_goto: RefCell::new(None),
         }
     }
 }
