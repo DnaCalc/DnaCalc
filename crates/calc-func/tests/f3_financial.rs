@@ -5248,3 +5248,45 @@ fn cumulative_payments_share_the_exponent_overflow_frontier() {
     exact(call("CUMPRINC", vec![n(2.0), n(1.6e308), n(99.5), n(1.0), n(1.0), n(0.0)]), 0.0);
     exact(call("CUMPRINC", vec![n(3.0), n(1.2e308), n(99.5), n(1.0), n(1.0), n(0.0)]), 0.0);
 }
+
+/// Excel 16.0.20625 (Touchstone, fc7, dc-xax77): ACCRINT act/360 with the settlement on or before the first interest
+/// date: the issue stub's own period length is its 30/360 day count, as on the settlement-after-first side. Two
+/// rows differed (ACCRINT(issue, first, settlement, 0.05, 100, 2, 2, TRUE)); the answers below are Excel's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_act360_issue_stub_before_first_interest_dc_xax77() {
+    let acc = |issue: f64, first: f64, settlement: f64| {
+        let mut v = [issue, first, settlement, 0.05, 100.0, 2.0, 2.0].map(n).to_vec();
+        v.push(calc_func::value::CalcValue::logical(true));
+        dated("ACCRINT", v)
+    };
+    exact(acc(47949.0, 48822.0, 48450.0), f64::from_bits(0x401b_71c7_1c71_c71c));
+    exact(acc(47646.0, 47907.0, 47792.0), f64::from_bits(0x4000_38e3_8e38_e38e));
+}
+
+/// Excel 16.0.20625 (Touchstone, fc5 and fc7, dc-n29iq): AMORDEGRC reduces the book value by each period's unrounded
+/// charge and reports the rounded one; the rate product is held exactly. The six rows of the bead (each differed by
+/// one unit) and AMORDEGRC(1e6, 100, 282, 1000, 1, 0.3) = 349313 (the product 0.3 * 1.5 is a binary64 tie).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn amordegrc_unrounded_book_chain_dc_n29iq() {
+    let rows: [(f64, f64, f64, f64); 7] = [
+        (282.0, 9.0, 0.1, 58446.0),
+        (465.0, 4.0, 0.15, 57220.0),
+        (465.0, 6.0, 0.15, 47684.0),
+        (282.0, 5.0, 0.15, 62068.0),
+        (465.0, 3.0, 0.25, 195313.0),
+        (282.0, 1.0, 0.3, 349313.0),
+        (282.0, 3.0, 0.1, 123144.0),
+    ];
+    for (first, period, rate, want) in rows {
+        let v = [1e6, 100.0, first, 1000.0, period, rate].map(n).to_vec();
+        exact(dated("AMORDEGRC", v), want);
+    }
+    // The life is read rounded up: rate 0.2499 (life 4.0016) takes the 2.0 coefficient, 0.25 (life 4) takes 1.5, and
+    // 0.1666 (life 6.0024) takes 2.5 where 0.1667 (5.9988) takes 2.0 (period 0, purchase on the first period's end).
+    for (rate, want) in [(0.2399, 479800.0), (0.2499, 499800.0), (0.25, 375000.0), (0.1666, 416500.0), (0.1667, 333400.0)] {
+        let v = [1e6, 100.0, 100.0, 0.0, 0.0, rate].map(n).to_vec();
+        exact(dated("AMORDEGRC", v), want);
+    }
+}

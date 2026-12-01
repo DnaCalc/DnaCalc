@@ -178,7 +178,9 @@ fn amordegrc_coefficient(rate: f64) -> Result<f64, AmorDepreciationEvalError> {
     if !rate.is_finite() || rate <= 0.0 || rate >= AMORDEGRC_RATE_LIMIT {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
-    let life = 1.0 / rate;
+    // Excel 16.0.20625 (fc7, dc-n29iq): the life is read rounded up (rates 0.2067, 0.2081 and 0.23, lives 4.8 to 4.3,
+    // take the 2.0 coefficient of a 5-year life).
+    let life = (1.0 / rate).ceil();
     if life < 3.0 {
         Ok(1.0)
     } else if life < 5.0 {
@@ -303,6 +305,13 @@ pub fn amorlinc_kernel(
     Ok(0.0)
 }
 
+/// `a * b * c` with `a * b` held exactly and one final rounding: the x87 extended product Excel stores once.
+fn mul3(a: f64, b: f64, c: f64) -> f64 {
+    let hi = a * b;
+    let lo = a.mul_add(b, -hi);
+    hi.mul_add(c, lo * c)
+}
+
 pub fn amordegrc_kernel(
     cost: f64,
     date_purchased: f64,
@@ -358,23 +367,27 @@ pub fn amordegrc_kernel(
     // Excel 16.0.20625 (fc5, dc-j9k.681): a purchase on the first period's end date has no stub, so the
     // schedule is one period shorter (the halving starts one period earlier and the last charge is 0).
     let total_periods = (1.0 / rate).ceil() as i64 - i64::from(purchase == first);
+    // Excel 16.0.20625 (fc7, dc-n29iq): the book value after the rounded first charge is then reduced by each
+    // period's UNROUNDED charge; only the charge a period reports is rounded. A regular charge is
+    // `book * rate * coefficient` with the rate product held exactly (AMORDEGRC(1e6, 100, 282, 1000, 1, 0.3)
+    // is 349313). On 996 fresh Excel rows 992 now match, 957 before.
     let mut book_value = cost - first_depreciation;
     for current in 1..=normalized_period {
         if book_value < salvage || book_value <= 0.0 {
             return Ok(0.0);
         }
         let remaining_periods = total_periods - current;
-        let depreciation = if remaining_periods > 2 {
-            round_half_away_from_zero(book_value * depreciation_rate)
+        let charge = if remaining_periods > 2 {
+            mul3(book_value, rate, coefficient)
         } else if remaining_periods == 2 {
-            round_half_away_from_zero(book_value * 0.5)
+            book_value * 0.5
         } else {
             book_value
         };
         if current == normalized_period {
-            return Ok(depreciation.max(0.0));
+            return Ok(round_half_away_from_zero(charge).max(0.0));
         }
-        book_value = (book_value - depreciation).max(0.0);
+        book_value = (book_value - charge).max(0.0);
     }
     Ok(0.0)
 }

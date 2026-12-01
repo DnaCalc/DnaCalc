@@ -1186,7 +1186,8 @@ pub fn accrint_kernel(
                     _ => days_between_num(fd, ncd_i, basis_)?,
                 };
                 let coup_days_i = match basis_ {
-                    DayCountBasis::Us30_360 => diff360_us(pcd_i, ncd_i, true)?,
+                    // Excel 16.0.20625 (fc7, dc-xax77): act/360 takes the same 30/360 period length.
+                    DayCountBasis::Us30_360 | DayCountBasis::Actual360 => diff360_us(pcd_i, ncd_i, true)?,
                     DayCountBasis::ActualActual => act(pcd_i, ncd_i),
                     DayCountBasis::Actual365 => 365.0 / fc,
                     _ => days_between_denum(pcd_i, ncd_i, basis_)?,
