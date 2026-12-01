@@ -4061,7 +4061,9 @@ fn interleave_readers(
                 _ => only_cycle = false,
             }
         }
-        if only_cycle && let Some(group) = owner {
+        // Excel's reading covers cycles of two or more cells; a cell that refers only to itself keeps
+        // its readers after it (no Excel reading of that case yet).
+        if only_cycle && let Some(group) = owner && groups[group].len() > 1 {
             readers_in.entry(group).or_default().push(*node);
         }
     }
