@@ -17,7 +17,7 @@ pub(super) struct AppState {
     /// `Application.StatusBar`: the text set, or None for the default status.
     pub status_bar: RefCell<Option<String>>,
     /// `Application.DefaultFilePath` assigned in this application; `None` falls back to the host.
-    pub default_file_path: RefCell<Option<String>>,
+    pub default_file_path: Rc<RefCell<Option<String>>>,
     /// The settings `Range.Find` saves for the next call and for FindNext / FindPrevious.
     pub find: RefCell<find::FindState>,
     /// What the last Range.Copy or Range.Cut without a Destination left (dc-oxh8w.15): the marked copy.
@@ -31,7 +31,7 @@ impl Default for AppState {
             multithreaded: Cell::new((true, 0, 1)),
             display_alerts: Cell::new(true),
             status_bar: RefCell::new(None),
-            default_file_path: RefCell::new(None),
+            default_file_path: Rc::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),
         }

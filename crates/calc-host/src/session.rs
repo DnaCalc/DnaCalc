@@ -495,6 +495,8 @@ pub struct HostSession {
     next_seq: u64,
     active_command: Rc<Cell<Option<u64>>>,
     screen_updating: RefCell<Rc<Cell<bool>>>,
+    /// `Application.DefaultFilePath`: the runtime's cell once an object model adopts it, until then the session's own.
+    default_file_path: RefCell<Rc<RefCell<Option<String>>>>,
 }
 
 struct CommandLoan {
@@ -687,7 +689,7 @@ impl HostSession {
 
     /// Update the session's configured `Application.DefaultFilePath` in Windows persona form.
     pub fn set_default_file_path(&mut self, directory: Option<String>) {
-        self.host.default_file_path = directory;
+        *self.default_file_path.borrow().borrow_mut() = directory;
     }
     /// Returns the supplied native location, or the workbook name when no location was supplied.
     pub fn file_full_name(&self) -> &str {
@@ -719,6 +721,7 @@ impl HostSession {
             next_seq: 1,
             active_command: Rc::new(Cell::new(None)),
             screen_updating: RefCell::new(Rc::new(Cell::new(true))),
+            default_file_path: RefCell::new(Rc::default()),
         }
     }
 
@@ -926,6 +929,17 @@ impl HostSession {
     /// Set the application presentation switch for this session.
     pub fn set_screen_updating(&self, enabled: bool) {
         self.screen_updating.borrow().set(enabled);
+    }
+
+    /// Adopt the runtime's DefaultFilePath cell. A directory the application set before the runtime had one seeds it.
+    pub(crate) fn share_default_file_path(&self, shared: Rc<RefCell<Option<String>>>) {
+        let mut mine = self.default_file_path.borrow_mut();
+        if !Rc::ptr_eq(&mine, &shared) {
+            if shared.borrow().is_none() {
+                *shared.borrow_mut() = mine.borrow().clone();
+            }
+            *mine = shared;
+        }
     }
 
     /// Adopt the runtime's ScreenUpdating cell, so the session and the object model read and write one value.
@@ -1749,6 +1763,28 @@ impl HostSession {
         &self,
         name: String,
     ) -> Result<(calc_value::SheetId, CellEdit), IntentError> {
+        self.prepare_worksheet_insert_at(name, None)
+    }
+
+    /// The first unused "SheetN" name, counting up from one past the number of worksheets.
+    pub fn next_default_sheet_name(&self) -> String {
+        let model = self.host.model();
+        (model.sheets().len() as u64 + 1..)
+            .map(|n| format!("Sheet{n}"))
+            .find(|name| {
+                !model.sheets().iter().any(|sheet| {
+                    calc_value::workbook_names_equal(&sheet.name().text().to_string_lossy(), name)
+                })
+            })
+            .expect("a free sheet name exists")
+    }
+
+    /// Plan a worksheet insertion before the worksheet `before`, or at the end when `before` is `None`.
+    pub fn prepare_worksheet_insert_at(
+        &self,
+        name: String,
+        before: Option<calc_value::SheetId>,
+    ) -> Result<(calc_value::SheetId, CellEdit), IntentError> {
         if self.host.loaded().structure_protected() {
             return Err(IntentError::Workbook(
                 "Workbook structure is protected".into(),
@@ -1777,10 +1813,20 @@ impl HostSession {
             },
         )
         .map_err(IntentError::Workbook)?;
-        Ok((
-            sheet,
-            edits.pop().expect("adding a worksheet prepares one edit"),
-        ))
+        let mut edit = edits.pop().expect("adding a worksheet prepares one edit");
+        if let Some(before) = before {
+            let index = self
+                .host
+                .model()
+                .sheets()
+                .iter()
+                .position(|candidate| candidate.id() == before)
+                .ok_or_else(|| IntentError::Workbook("The worksheet is unavailable".into()))?;
+            if let CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { position, .. }) = &mut edit {
+                *position = std::num::NonZeroU32::new(index as u32 + 1).unwrap();
+            }
+        }
+        Ok((sheet, edit))
     }
 
     /// Stage worksheet insertion, cell contents, worksheet properties, PivotTable caches and view-part edits as for commit.

@@ -4278,3 +4278,22 @@ fn outline_level_buttons_expand_to_the_chosen_level_in_one_edit() {
     let refused = operator.commit(revised(6, stamp(), level(9)));
     assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
 }
+
+/// Shift+F11: a new worksheet goes before the one named, takes the next free "SheetN", and Undo removes it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn insert_worksheet_before_places_a_new_sheet_ahead_of_the_active_one() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let names = || host.with_session(SelectionCause::Open, |s| {
+        s.host().sheets().iter().map(|sheet| sheet.name().text().to_string_lossy()).collect::<Vec<_>>()
+    });
+    assert_eq!(names(), vec!["Sheet1"]);
+    operator.commit(revised(1, stamp(), ModelChange::InsertWorksheetBefore { before: sheet })).unwrap();
+    assert_eq!(names(), vec!["Sheet2", "Sheet1"]);
+    operator.commit(revised(2, stamp(), ModelChange::InsertWorksheetBefore { before: sheet })).unwrap();
+    assert_eq!(names(), vec!["Sheet2", "Sheet3", "Sheet1"]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(names(), vec!["Sheet2", "Sheet1"]);
+}
