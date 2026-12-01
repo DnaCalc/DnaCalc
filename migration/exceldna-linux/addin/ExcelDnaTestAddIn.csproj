@@ -9,4 +9,5 @@
   <ItemGroup>
     <Reference Include="ExcelDna.Integration"><HintPath>$(ExcelDnaIntegration)</HintPath><Private>false</Private></Reference>
   </ItemGroup>
+  <Import Project="$(ExcelDnaLinuxTargets)" Condition="'$(ExcelDnaLinuxTargets)' != ''" />
 </Project>

@@ -16,8 +16,6 @@ mkdir -p "$OUT"
 # its Windows-only calls (COM, user32) are reached only by features this build reports as unavailable.
 dotnet build "$SRC/Source/ExcelDna.ManagedHost/ExcelDna.ManagedHost.csproj" -f net6.0-windows -c Release \
   -p:EnableWindowsTargeting=true -o "$OUT/managed" -v q
-dotnet build "$HERE/addin/ExcelDnaTestAddIn.csproj" -c Release -p:ExcelDnaIntegration="$OUT/managed/ExcelDna.Integration.dll" \
-  -p:EnableWindowsTargeting=true -o "$OUT/addin" -v q
 
 # Native side: the ELF host, built against the portable xlcall.h. -fshort-wchar because that header demands a 16-bit XCHAR;
 # the host itself uses no wide-character routine. -z nodelete: CoreCLR cannot unload, so neither does the host.
@@ -25,13 +23,15 @@ g++ -std=c++20 -O2 -fPIC -shared -fshort-wchar -U_FORTIFY_SOURCE -D_FORTIFY_SOUR
   -I "$X" -I "$SRC/Source/ExcelDna.Host.Linux" "$SRC/Source/ExcelDna.Host.Linux/host_linux.cpp" \
   "$SRC/Source/ExcelDna.Host.Linux/exports.S" -Wl,-z,nodelete -Wl,-z,now -ldl -o "$OUT/ExcelDnaTest.xll"
 
-# Packing: one file. The host with the managed assemblies and the .dna appended (pack_linux.cpp).
+# The add-in project packs itself (ExcelDna.AddIn.Linux.targets, after Build): packed/ExcelDnaTestAddIn.xll is the one-file add-in.
 g++ -std=c++20 -O2 "$SRC/Source/ExcelDna.Host.Linux/pack_linux.cpp" -o "$OUT/exceldna-pack-linux"
 mkdir -p "$OUT/packed"; rm -f "$OUT/packed/"*
-"$OUT/exceldna-pack-linux" "$OUT/ExcelDnaTest.xll" "$OUT/packed/ExcelDnaPacked.xll" \
-  "$OUT/managed/ExcelDna.ManagedHost.dll" "$OUT/managed/ExcelDna.Loader.dll" "$OUT/managed/ExcelDna.Integration.dll" \
-  "$OUT/addin/ExcelDnaTestAddIn.dll" "$HERE/addin/ExcelDnaPacked.dna"
+dotnet build "$HERE/addin/ExcelDnaTestAddIn.csproj" -c Release -p:ExcelDnaIntegration="$OUT/managed/ExcelDna.Integration.dll" \
+  -p:EnableWindowsTargeting=true -o "$OUT/addin" -v q \
+  -p:ExcelDnaLinuxHost="$OUT/ExcelDnaTest.xll" -p:ExcelDnaLinuxPackTool="$OUT/exceldna-pack-linux" -p:ExcelDnaLinuxManaged="$OUT/managed" \
+  -p:ExcelDnaLinuxDna="$HERE/addin/ExcelDnaTestAddIn.dna" -p:ExcelDnaLinuxTargets="$SRC/Source/ExcelDna.Host.Linux/ExcelDna.AddIn.Linux.targets"
 
+cp "$OUT/addin/packed/"* "$OUT/packed/"
 cp "$OUT/managed/ExcelDna.ManagedHost.dll" "$OUT/managed/ExcelDna.Loader.dll" "$OUT/managed/ExcelDna.Integration.dll" "$OUT/"
 [ -f "$OUT/managed/ExcelDna.ManagedHost.deps.json" ] || true
 cp "$OUT/addin/ExcelDnaTestAddIn.dll" "$OUT/"

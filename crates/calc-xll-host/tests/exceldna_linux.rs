@@ -164,7 +164,7 @@ fn a_packed_exceldna_addin_is_one_file() {
     let files: Vec<_> = std::fs::read_dir(&dir).expect("packed/ missing: run build.sh").map(|e| e.unwrap().file_name()).collect();
     assert_eq!(files.len(), 1, "{files:?}");
     let host = XllHost::new(0);
-    let library = dir.join("ExcelDnaPacked.xll");
+    let library = dir.join("ExcelDnaTestAddIn.xll");
     if let Err(e) = host.load(&library) {
         panic!("{e}: {:?}", host.diagnostics());
     }

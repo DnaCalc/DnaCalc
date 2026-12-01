@@ -57,8 +57,9 @@ Tests: `exceldna_linux` (Name) and `exceldna_linux_options` (`RollForward="Disab
 
 `exceldna-pack-linux <host.so> <out.xll> <file>...` (`Source/ExcelDna.Host.Linux/pack_linux.cpp`) appends the managed assemblies, the add-in
 assembly and the `.dna` to the ELF host, with a trailer. At start the host unpacks them into its temp directory and links a `<name>.xll`
-there to the real file, so the managed loader's "beside the .xll" lookups and the dispatcher's module identity both work. `build.sh` writes
-`packed/ExcelDnaPacked.xll`; test `a_packed_exceldna_addin_is_one_file` loads that one file and calculates.
+there to the real file, so the managed loader's "beside the .xll" lookups and the dispatcher's module identity both work. The add-in project runs it as an MSBuild step: import `Source/ExcelDna.Host.Linux/ExcelDna.AddIn.Linux.targets` (properties `ExcelDnaLinuxHost`, `ExcelDnaLinuxPackTool`,
+`ExcelDnaLinuxManaged`, `ExcelDnaLinuxDna`; output `$(OutDir)packed/<AssemblyName>.xll`). `build.sh` does so and copies the result to
+`packed/ExcelDnaTestAddIn.xll`; test `a_packed_exceldna_addin_is_one_file` loads that one file and calculates.
 
 ## Open
 
@@ -66,4 +67,4 @@ there to the real file, so the managed loader's "beside the .xll" lookups and th
 - `ExcelAsyncUtil.Run`/`Observe` and RTD (`ExcelRtdServer`) over COM: unavailable (`IsInstalled` false); native async (`ExcelAsyncHandle`) works.
 - `QueueAsMacro` runs its actions on a pool thread, in order, outside an Excel macro context: `XlCall` from an action refuses, as the C API
   dispatcher has no command frame to run them in. Owner: dc-f3f0p.
-- `ExcelDna.AddIn` MSBuild tasks (`ExcelDnaPack`, `CreateExcelAddIn`) for a Linux target: packing is the `exceldna-pack-linux` tool only.
+- The `ExcelDna.AddIn` NuGet package's own tasks (`CreateExcelAddIn`, `ExcelDnaPack`) are not ported: a Linux add-in imports the `.targets` above instead (NuGet packaging of it not done).
