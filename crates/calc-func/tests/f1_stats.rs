@@ -715,6 +715,74 @@ fn binomial_range_bounds_the_truncated_trial_count() {
 }
 
 /// Excel 20527 validates the original count sign before truncating positive fractions.
+/// Excel 16.0.20625 (Touchstone, fc8, dc-7me49): the logarithm of the beta function takes its small-shape form
+/// when the smaller shape is 8 itself (not only below 8). BINOM.DIST(s, 20, 0.95, TRUE) has the shapes
+/// (20 - s, s + 1): s = 7 and s = 12 are the two of the 40 probed rows (n = 20, p = 0.95 and 0.05, s = 0..19)
+/// that differed, by 12 ULP each.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn binomial_cdf_with_a_smaller_shape_of_exactly_eight_dc_7me49() {
+    for (s, bits) in [
+        (6.0, 0x3d13_ffac_ea86_a634_u64),
+        (7.0, 0x3d67_e035_350f_c3ff),
+        (8.0, 0x3db7_2df7_8128_74df),
+        (11.0, 0x3e8a_90f4_365a_7628),
+        (12.0, 0x3ec7_f71d_594c_05d1),
+        (13.0, 0x3f01_cc2d_5bbd_1908),
+    ] {
+        exact(call("BINOM.DIST", vec![n(s), n(20.0), n(0.95), b(true)]), f64::from_bits(bits));
+    }
+}
+
+/// Excel 16.0.20625 (Touchstone, fc8, dc-j9k.676): BETA.DIST(x, a, DBL_MIN, TRUE) for x from about 0.946 up (a = 0.1,
+/// 0.5, 0.9, 1e-7) is the bgrat seed itself, a normal value below 2^-970 (2.8e-307 for a = 0.1), where we flushed it
+/// to 0; a subnormal `q * exp(g)` term adds nothing. A unit second shape still flushes (dc-iuwct.63).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_cdf_tiny_second_shape_keeps_the_bgrat_seed_dc_j9k_676() {
+    for (x, a, bits) in [
+        (0x3fee45a1cac08312, 0x3fb999999999999a, 0x00490d3baf6000ac),
+        (0x3fee4dd2f1a9fbe7, 0x3fb999999999999a, 0x004913f0c4171788),
+        (0x3fee5604189374bc, 0x3fb999999999999a, 0x00491ab243e2541e),
+        (0x3fee5e353f7ced91, 0x3fb999999999999a, 0x0049218051f25d65),
+        (0x3fee624dd2f1a9fc, 0x3fb999999999999a, 0x004924ec19710423),
+        (0x3fee666666666666, 0x3fb999999999999a, 0x0049285b11e45888),
+        (0x3fee6e978d4fdf3b, 0x3fb999999999999a, 0x00492f42a7c33f58),
+        (0x3fee8f5c28f5c28f, 0x3fb999999999999a, 0x00494b643aabef8e),
+        (0x3fee4dd2f1a9fbe7, 0x3fe0000000000000, 0x00306e0d03633501),
+        (0x3fee5604189374bc, 0x3fe0000000000000, 0x00307b46323d1501),
+        (0x3fee5e353f7ced91, 0x3fe0000000000000, 0x0030889964d4d552),
+        (0x3fee624dd2f1a9fc, 0x3fe0000000000000, 0x00308f4cd6e213a1),
+        (0x3fee666666666666, 0x3fe0000000000000, 0x00309606e6020d6e),
+        (0x3fee6e978d4fdf3b, 0x3fe0000000000000, 0x0030a38f0188f456),
+        (0x3fee8f5c28f5c28f, 0x3fe0000000000000, 0x0030dabf837c0c16),
+        (0x3fee45a1cac08312, 0x3feccccccccccccd, 0x399a24a8aabe4d71),
+        (0x3fee4dd2f1a9fbe7, 0x3feccccccccccccd, 0x399ab678d9709f22),
+        (0x3fee5604189374bc, 0x3feccccccccccccd, 0x002784aa6f5d57a4),
+        (0x3fee5e353f7ced91, 0x3feccccccccccccd, 0x00279ec20ebd9751),
+        (0x3fee624dd2f1a9fc, 0x3feccccccccccccd, 0x0027abe23630923a),
+        (0x3fee666666666666, 0x3feccccccccccccd, 0x0027b91007e0eaa6),
+        (0x3fee6e978d4fdf3b, 0x3feccccccccccccd, 0x0027d394f9ec12bd),
+        (0x3fee8f5c28f5c28f, 0x3feccccccccccccd, 0x00283fdb31055fc5),
+        (0x3fee45a1cac08312, 0x3e7ad7f29abcaf48, 0x018312d05580b00f),
+        (0x3fee4dd2f1a9fbe7, 0x3e7ad7f29abcaf48, 0x018312d055ec98d2),
+        (0x3fee5604189374bc, 0x3e7ad7f29abcaf48, 0x018312d056594673),
+        (0x3fee5e353f7ced91, 0x3e7ad7f29abcaf48, 0x018312d056c6bb14),
+        (0x3fee624dd2f1a9fc, 0x3e7ad7f29abcaf48, 0x018312d056fdc0b9),
+        (0x3fee666666666666, 0x3e7ad7f29abcaf48, 0x018312d05734f8f2),
+        (0x3fee6e978d4fdf3b, 0x3e7ad7f29abcaf48, 0x018312d057a40241),
+        (0x3fee8f5c28f5c28f, 0x3e7ad7f29abcaf48, 0x018312d05968475c),
+        (0x3fef0a3d70a3d70a, 0x3fb999999999999a, 0x0049bcc1c91f0d17),
+        (0x3fef0a3d70a3d70a, 0x3fe0000000000000, 0x0031ba0d3e1a6710),
+        (0x3fef0a3d70a3d70a, 0x3feccccccccccccd, 0x0029f7b6c5702921),
+    ] {
+        exact(
+            call("BETA.DIST", vec![n(f64::from_bits(x)), n(f64::from_bits(a)), n(f64::MIN_POSITIVE), b(true)]),
+            f64::from_bits(bits),
+        );
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn binomial_counts_validate_sign_before_truncation() {

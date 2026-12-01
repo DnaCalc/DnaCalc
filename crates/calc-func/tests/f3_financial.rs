@@ -646,6 +646,30 @@ fn accrint_first_interest_before_the_one_period_epoch_dc_j9k_665() {
     exact(dated("ACCRINT", rep.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(0x40f5_1234_bc71_c719));
 }
 
+/// Excel 16.0.20625 (Touchstone, fc8, dc-s1dq8): with the settlement past the first interest date, the coupon grid
+/// restarts at the first interest date itself. Dates step back from it to the issue's period; once the walk
+/// reaches it, the periods after it start from it, not from the clipped copy of it the back-chain produced
+/// (a first interest date on day 29-31 and a grid crossing February). The first row is the smallest case (389/180 periods); the rest are 9 of the 18 grid rows that differed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_grid_restarts_at_the_first_interest_date_dc_s1dq8() {
+    let rows: [([u64; 8], u64); 10] = [
+        ([0x40e7_5cc0_0000_0000, 0x40e7_7b20_0000_0000, 0x40e7_8e40_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4000_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4015_9c71_c71c_71c8),
+        ([0x40e7_8b40_0000_0000, 0x40e7_9d80_0000_0000, 0x40e7_a360_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4000_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4005_4424_4244_2442),
+        ([0x40e7_b1e0_0000_0000, 0x40e7_d6a0_0000_0000, 0x40e7_dfa0_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4013_f1c7_1c71_c71c),
+        ([0x40e7_34e0_0000_0000, 0x40e7_4200_0000_0000, 0x40e7_6140_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4000_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4013_7b5c_c0ed_7304),
+        ([0x40e7_8780_0000_0000, 0x40e7_9d80_0000_0000, 0x40e7_a720_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x400b_8e38_e38e_38e4),
+        ([0x40e7_1c00_0000_0000, 0x40e7_4d80_0000_0000, 0x40e7_6300_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4008_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x401f_0703_81c0_e070),
+        ([0x40e7_5cc0_0000_0000, 0x40e7_6fc0_0000_0000, 0x40e7_96c0_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4019_5922_9d4b_38e0),
+        ([0x40e7_20a0_0000_0000, 0x40e7_4da0_0000_0000, 0x40e7_62e0_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x401c_e38e_38e3_8e3a),
+        ([0x40e7_2c40_0000_0000, 0x40e7_4220_0000_0000, 0x40e7_6220_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4017_8571_6237_87a4),
+        ([0x40e7_58e0_0000_0000, 0x40e7_7b40_0000_0000, 0x40e7_a440_0000_0000, 0x3fa9_9999_9999_999a, 0x4059_0000_0000_0000, 0x4010_0000_0000_0000, 0x0000_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4020_8000_0000_0000),
+    ];
+    for (args, excel) in rows {
+        exact(dated("ACCRINT", args.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(excel));
+    }
+}
+
 /// Excel 16.0.20625 (Touchstone, fc6, dc-j9k.694-697): ACCRINT is #NUM! when the coupon grid, stepped from the
 /// first interest date to the period holding the issue date, leaves the date range (below serial 0, or past
 /// 9999-12-31); a grid date exactly at the edge (Jan 15 1900 = 15) still answers.

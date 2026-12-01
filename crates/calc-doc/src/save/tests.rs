@@ -391,3 +391,18 @@ fn authored_internal_hyperlink_round_trips_a_quoted_location_and_tooltip() {
     assert_eq!(link.display.as_deref(), Some("Visit details"));
     assert_eq!(link.tooltip.as_deref(), Some(tooltip));
 }
+
+/// dc-e0vif: a new workbook's CompatibilityVersion 2 survives a save and reopen.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_new_workbooks_compatibility_version_survives_a_save_dc_e0vif() {
+    let package = open(Arc::new(MemorySource::new(crate::blank_package())), &OpenPolicy::default()).unwrap();
+    let book = load(&package, &mut Default::default()).unwrap();
+    assert_eq!(book.compatibility_version(), 2);
+    let snapshot = book.snapshot_with_values(book.model(), Default::default());
+    let mut bytes = Vec::new();
+    write(prepare_save(&snapshot, &SavePolicy::default()).unwrap(), &mut bytes).unwrap();
+    let reopened = open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).unwrap();
+    let reopened = load(&reopened, &mut Default::default()).unwrap();
+    assert_eq!(reopened.compatibility_version(), 2);
+}

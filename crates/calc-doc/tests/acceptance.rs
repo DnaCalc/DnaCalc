@@ -31,7 +31,7 @@
 #![allow(non_snake_case)]
 
 #[path = "cdoc_m1_1_support/allocation.rs"]
-mod allocation;
+pub mod allocation;
 mod cdoc_m1_1_support;
 
 use calc_doc::model::value::{

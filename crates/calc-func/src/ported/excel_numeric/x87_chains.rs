@@ -1124,8 +1124,13 @@ fn beta_bgrat<F: Fpu>(
     let eg = exp_ext::<F>(&g);
     let u = F::mul(&lr, &eg, CW);
     if F::store(&u, CW) == 0.0 {
-        let total = F::store(&F::add(&lw, &F::mul(&lq, &eg, CW), CW), CW);
-        return (if total < TWO_TO_MINUS_970 { 0.0 } else { total }, 1);
+        let qe = F::store(&F::mul(&lq, &eg, CW), CW);
+        // Excel 16.0.20625 (fc8, dc-j9k.676): a subnormal `q * exp(g)` adds nothing (BETA.DIST(0.95, 0.1, DBL_MIN)
+        // answers the seed w = 2.79888e-307, not w + 9.4e-309), and for a shape other than 1 a normal total below
+        // 2^-970 is kept (the unit-shape controls of dc-iuwct.63 and dc-j9k.44.1 still flush it).
+        let qe = if qe.is_subnormal() { 0.0 } else { qe };
+        let total = F::store(&F::add(&lw, &load(qe), CW), CW);
+        return (if total < TWO_TO_MINUS_970 && (b == 1.0 || total.is_subnormal()) { 0.0 } else { total }, 1);
     }
 
     let v = F::div(&quarter, &F::mul(&lnu, &lnu, CW), CW);
