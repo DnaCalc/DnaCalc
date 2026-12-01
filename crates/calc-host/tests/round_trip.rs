@@ -23583,6 +23583,14 @@ fn dc_971p_38__existing_excel_table_revision_identities_survive_sorting() {
     assert_eq!(reopened.host().model().definitions().tables(), tables);
 }
 
+/// The blank package carries Excel's CompatibilityVersion 2 extension (dc-e0vif); these cases set their own.
+fn without_ext_lst(xml: &str) -> String {
+    match (xml.find("<extLst>"), xml.find("</extLst>")) {
+        (Some(a), Some(b)) => format!("{}{}", &xml[..a], &xml[b + "</extLst>".len()..]),
+        _ => xml.to_owned(),
+    }
+}
+
 /// The workbook setting is independent of locale, build and formula form. Retained W111
 /// Version2 LEN("A😀B") is3; the Version1 catalogue counts4 UTF-16 units.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -23590,7 +23598,7 @@ fn dc_971p_38__existing_excel_table_revision_identities_survive_sorting() {
 fn recorded_workbook_compatibility_version_survives_host_save_and_reopen() {
     for (version, expected) in [(1, 4.0), (2, 3.0)] {
         let bytes = package_with_part("xl/workbook.xml", |xml| {
-            xml.replace("</workbook>",
+            without_ext_lst(xml).replace("</workbook>",
             &format!("<extLst><ext uri=\"{{D14903EA-33C4-47F7-8F05-3474C54BE107}}\"><v:version xmlns:v=\"http://schemas.microsoft.com/office/spreadsheetml/2024/workbookCompatibilityVersion\" setVersion=\"{version}\"/></ext></extLst></workbook>"))
         });
         let mut book = session(&bytes);
@@ -23643,7 +23651,7 @@ fn workbook_compatibility_metadata_is_qualified_and_unknown_versions_stay_unknow
         (extension(uri, namespace, "setVersion=\"3\""), 3, None),
     ] {
         let bytes = package_with_part("xl/workbook.xml", |xml| {
-            xml.replace("</workbook>", &format!("{extra}</workbook>"))
+            without_ext_lst(xml).replace("</workbook>", &format!("{extra}</workbook>"))
         });
         let mut book = session(&bytes);
         assert_eq!(
