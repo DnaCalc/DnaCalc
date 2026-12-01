@@ -201,10 +201,12 @@ impl AddinHost {
         Ok(())
     }
 
-    /// Runs the XLL's close routine and removes its registrations.
+    /// Add-in Manager removal: runs the XLL's remove then close routines and removes its registrations.
     pub fn unload(&mut self, path: &Path) -> Result<(), String> {
-        self.native.unload(path)?;
-        if let Some(index) = self.xlls.iter().position(|loaded| loaded == path) {
+        self.native.remove(path)?;
+        let target = std::fs::canonicalize(path).ok();
+        let same = |loaded: &PathBuf| loaded == path || (target.is_some() && std::fs::canonicalize(loaded).ok() == target);
+        if let Some(index) = self.xlls.iter().position(same) {
             self.xlls.remove(index);
             self.floors.remove(index);
         }

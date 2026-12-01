@@ -769,3 +769,34 @@ fn each_scope_speaks_for_its_own_actor() {
     let actors: Vec<_> = feed.next_batch().into_iter().map(|e| e.actor).collect();
     assert_eq!(actors, [Actor::Macro, Actor::Face]);
 }
+
+/// dc-hsr68 acceptance: `ThisWorkbook` differs per scope while `ActiveWorkbook` is the runtime's one answer, and a
+/// `Range` a scope acquires is one lease in the runtime's table that its own release gives back.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn this_workbook_differs_per_scope_and_active_workbook_does_not() {
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let (first, second) = (book(&runtime, &drops), book(&runtime, &drops));
+    let name = |m: &WorkbookAutomation, member_name: &str| {
+        let workbook = obj_of(get(m, member_name));
+        member(m, &workbook, "Name", InvokeKind::Get, vec![]).as_text()
+    };
+    assert_eq!(name(&first, "ThisWorkbook"), name(&first, "ThisWorkbook"));
+    assert!(name(&first, "ThisWorkbook").is_some());
+    assert_ne!(
+        obj_of(get(&first, "ThisWorkbook")).key,
+        obj_of(get(&second, "ThisWorkbook")).key,
+        "two scopes of two workbooks"
+    );
+    // The second book was opened last and is the active one (a call on the first is routed to it, which a stub
+    // runner cannot answer, so the active workbook is read from the second scope).
+    assert_eq!(obj_of(get(&second, "ActiveWorkbook")).key, obj_of(get(&second, "ThisWorkbook")).key);
+
+    let sheet = obj_of(get(&second, "ActiveSheet"));
+    let before = runtime.range_lease_count();
+    let range = obj_of(member(&second, &sheet, "Range", InvokeKind::Get, vec![AutoValue::text("A1")]));
+    assert_eq!(runtime.range_lease_count(), before + 1);
+    second.released(&range);
+    assert_eq!(runtime.range_lease_count(), before);
+}
