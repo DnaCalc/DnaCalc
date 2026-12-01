@@ -255,6 +255,10 @@ ported_shared_family! {
         // date in turn (a logical is #VALUE!, a negative serial #NUM!), then the rate, par and
         // frequency as numbers (a logical is #VALUE!), the frequency's range, the basis as a
         // number, and only then the rate, par and basis ranges inside the kernel.
+        // dc-j9k.710: a text calc_method (even "1") is #VALUE! before every other check.
+        if given(a, 7) && matches!(a[7].core_ref(), crate::value::CoreRef::Text(_)) {
+            return fail(WorksheetErrorCode::Value);
+        }
         let (issue, first, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
         let rate = num_without_logical(s, a, 3)?;
         let par = if given(a, 4) { num_without_logical(s, a, 4)? } else { 1000.0 };
