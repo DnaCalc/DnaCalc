@@ -1298,7 +1298,7 @@ pub(super) fn plan(
         let add: Vec<NewRelationship<'_>> = relationships_added
             .iter()
             .zip(&ids)
-            .map(|((kind, target), id)| NewRelationship { id, kind, target })
+            .map(|((kind, target), id)| NewRelationship { id, kind, target, mode: crate::opc::TargetMode::Internal })
             .collect();
         let xml = read_part(package, relationships.part())?;
         let remove = chain.is_some().then_some(CALC_CHAIN);
@@ -1642,7 +1642,9 @@ pub(super) fn plan(
                 .rewritten
                 .remove(sheet.part().name())
                 .map(|b| original.with_bytes(b));
-            let bytes = super::review::sorted_links(
+            let bytes = super::review::rewrite_links(
+                package,
+                &mut out,
                 &original,
                 current.as_ref().unwrap_or(&original),
                 base.definitions().review_links(sheet.id()),
