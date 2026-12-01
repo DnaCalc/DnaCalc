@@ -49,9 +49,13 @@ pub fn percentrank(
         let upper = pos;
         let lower_x = values[lower];
         let upper_x = values[upper];
-        let lower_rank = exact_rank(lower, values.len(), mode);
-        let upper_rank = exact_rank(upper, values.len(), mode);
-        lower_rank + (x - lower_x) * (upper_rank - lower_rank) / (upper_x - lower_x)
+        // Excel 16.0.20625 (dc-j9k.716): the interpolated rank is `rank(lower) + fraction * step`
+        // with the step `1 / (n + 1)` (exclusive) or `1 / (n - 1)` (inclusive), formed on the x87.
+        let (first, den) = match mode {
+            PercentRankMode::Inclusive => (lower as f64, values.len() as f64 - 1.0),
+            PercentRankMode::Exclusive => (lower as f64 + 1.0, values.len() as f64 + 1.0),
+        };
+        crate::ported::excel_numeric::excel_x87_rank_interpolation(first, den, x, lower_x, upper_x)
     };
     publish_truncated(base, significance)
 }
@@ -122,6 +126,26 @@ mod tests {
             percentrank(&mut values, 3.5, 6, PercentRankMode::Exclusive),
             Ok(0.583333)
         );
+    }
+
+    /// Excel 16.0.20625 (Touchstone, fc11, dc-j9k.716): the interpolated rank is formed on the x87 (the
+    /// lower rank and the scaled fraction stored, the sum stored again), so a 15-digit reading near a tie
+    /// differs from the plain binary64 form by one digit. Five rows read at 110 places.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_716_exclusive_interpolation_reads_excels_fifteen_digits() {
+        let rows: [(&[u64], u64, u64); 5] = [
+            (&[0x406752aba00f9fa4, 0x407a001d94990018, 0xc03d7021706a61f0, 0x407f3d2eb3c90cc2, 0x40790913615721fc], 0x407ef46d125f2b02, 0x3fea609801eb826d),
+            (&[0x406a28cbc9a3ec34, 0x4051519255d625a8, 0x407a28e7ececc778, 0x407b7ef921fe1a26, 0x4079d601383e676e], 0x407ade461a752766, 0x3fe8293f97de6314),
+            (&[0xc05e21b0f7aa5938, 0xc06a9dd863170860, 0x405753171d3f8d20, 0x406e3021bcd0ad3c], 0x4055f44edd460316, 0x3fe30933ef0dfedc),
+            (&[0xc07663e11708d8b2, 0x406ad0d7bd1dd9f0, 0x407bd9a1bb3594d0, 0xc073355f215564dc], 0xc074286323a8e650, 0x3fd5c7eff5e29867),
+            (&[0xc0444c1613b96f28, 0x407447a4ad40536e, 0x4066f8e8b5fe8088, 0x4047e88fa2f9e680], 0x4065f7f9c806d93a, 0x3fe2d271ddb0bc02),
+        ];
+        for (values, x, excel) in rows {
+            let mut v: Vec<f64> = values.iter().map(|b| f64::from_bits(*b)).collect();
+            let got = percentrank(&mut v, f64::from_bits(x), 110, PercentRankMode::Exclusive).unwrap();
+            assert_eq!(got.to_bits(), excel);
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
