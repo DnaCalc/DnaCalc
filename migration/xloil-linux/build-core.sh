@@ -3,7 +3,7 @@
 # usage: [XLOIL_WORK=..] [XLOIL_OUT=..] [OPT=-O1] [FORCE=1] build-core.sh
 . "$(dirname "$0")/env.sh"
 O=$OUT/core; mkdir -p $O
-SRCS="$(ls $R/src/xlOil-XLL/*.cpp | grep -v 'Log\|XlCall') $R/src/xlOilHelpers/Environment.cpp $R/src/xlOilHelpers/GuidUtils_linux.cpp $SHIM/linux_events.cpp"
+SRCS="$(ls $R/src/xlOil-XLL/*.cpp | grep -v 'Log\|XlCall') $R/src/xlOilHelpers/Environment.cpp $R/src/xlOilHelpers/GuidUtils_linux.cpp $SHIM/linux_events.cpp $SHIM/linux_log.cpp"
 fail=0
 for s in $SRCS; do
   o=$O/$(basename $s .cpp).o

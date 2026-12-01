@@ -948,6 +948,20 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable")
     };
+    let sheet_view = |id: &'static str, label: &'static str, mode: calc_skin::SheetViewMode| {
+        ViewCommand::new(view, id, label, &[], move |_| {
+            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+                return Err("No worksheet is selected.".into());
+            };
+            session.operate(Operation::SetSheetView {
+                workbook: stamp.workbook,
+                sheet: Sheet(at.0, at.1),
+                mode,
+            }, None);
+            Ok(())
+        })
+        .when("mode:ready && writable")
+    };
     let autofit = |id, label: &'static str, rows| {
         ViewCommand::new(view, id, label, &[], move |invocation| {
             autofit::fit(session, rows, label, &invocation.args)
@@ -1346,6 +1360,9 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable"),
+        sheet_view("grid.view-normal", "Normal View", calc_skin::SheetViewMode::Normal),
+        sheet_view("grid.view-page-layout", "Page Layout View", calc_skin::SheetViewMode::PageLayout),
+        sheet_view("grid.view-page-break-preview", "Page Break Preview", calc_skin::SheetViewMode::PageBreakPreview),
         ViewCommand::new(view, "grid.toggle-outline-symbols", "Show or Hide Outline Symbols", &["Ctrl+8"], move |_| {
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
                 return Err("No worksheet is selected.".into());
@@ -2381,6 +2398,11 @@ fn worksheet(
                 }
                 let hide_gridlines = geometry.as_ref().is_some_and(|g| g.show_grid_lines == Some(false));
                 let show_formulas = geometry.as_ref().is_some_and(|g| g.show_formulas);
+                let view_mode = match geometry.as_ref().and_then(|g| g.view_mode) {
+                    Some(calc_skin::SheetViewMode::PageLayout) => "page-layout",
+                    Some(calc_skin::SheetViewMode::PageBreakPreview) => "page-break-preview",
+                    _ => "normal",
+                };
                 let layout = geometry.as_ref().map(|g| worksheet_metrics(g).scaled(worksheet_display_zoom(g.zoom)))
                     .unwrap_or_default();
                 let column_scale = column_display_scale(show_formulas);
@@ -2778,7 +2800,7 @@ fn worksheet(
                 view! {
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned
-                        style:width=table_width
+                        style:width=table_width data-view-mode=view_mode
                         data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>
                         {column_widths}

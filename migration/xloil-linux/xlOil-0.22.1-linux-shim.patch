@@ -234,22 +234,33 @@ index 7740761..b687873 100644
        case ExcelType::Missing: return functor(MissingVal());
        case ExcelType::Err:     return functor(CellError(val.err));
 diff --git a/include/xloil/Log.h b/include/xloil/Log.h
-index 2ee4eca..955171c 100644
+index 2ee4eca..77da8ad 100644
 --- a/include/xloil/Log.h
 +++ b/include/xloil/Log.h
-@@ -4,11 +4,41 @@
+@@ -4,11 +4,47 @@
  
  #ifdef XLOIL_NO_SPDLOG
  
+-#define XLO_TRACE(...) 
+-#define XLO_DEBUG(...) 
+-#define XLO_INFO(...) 
+-#define XLO_WARN(...) 
+-#define XLO_ERROR(...) 
++#include <xloil/ExportMacro.h>
 +#include <spdlog/fmt/bundled/format.h>
 +#include <cstdio>
 +#include <cstdlib>
 +#include <string>
 +namespace xloil { namespace detail {
-+  // dc-vengg Linux port: no spdlog sink yet; warnings and errors go to stderr (narrow format strings),
-+  // wide ones are written as UTF-8. XLOIL_LOG=debug also prints info and debug lines.
-+  inline bool logVerbose() { static const bool v = std::getenv("XLOIL_LOG") != nullptr; return v; }
-+  inline void logLine(const char* level, const std::string& msg) { std::fprintf(stderr, "[xlOil %s] %s\n", level, msg.c_str()); }
++  // dc-vengg/dc-g5mi9 Linux port: no spdlog (its wide formatting assumes a 32-bit wchar_t). Lines are formatted here
++  // and written as UTF-8 by the core library (linux_log.cpp): level and file come from the add-in's ini
++  // ([Addin] LogLevel, LogFile); with no file, lines go to stderr. Default level warn; XLOIL_LOG=1 makes it debug.
++  enum LogLevel { LogTrace = 0, LogDebug = 1, LogInfo = 2, LogWarn = 3, LogError = 4, LogOff = 5 };
++  XLOIL_EXPORT bool logEnabled(int level);
++  XLOIL_EXPORT void logWrite(int level, const std::string& msg);
++  /// level: "trace", "debug", "info", "warn", "error", "off" (null or empty keeps the current level);
++  /// file: a path to append to (null or empty writes to stderr). Returns false if the file cannot be opened.
++  XLOIL_EXPORT bool logConfigure(const char* level, const char* file);
 +  inline std::string logNarrow(const std::wstring& w)
 +  {
 +    std::string out;
@@ -264,26 +275,22 @@ index 2ee4eca..955171c 100644
 +    }
 +    return out;
 +  }
-+  template <class... A> void logFmt(const char* level, const char* f, A&&... a)
-+  { try { logLine(level, fmt::format(f, std::forward<A>(a)...)); } catch (...) { logLine(level, f); } }
-+  template <class... A> void logFmt(const char* level, const wchar_t* f, A&&... a)
-+  { try { logLine(level, logNarrow(fmt::format(std::wstring(f), std::forward<A>(a)...))); } catch (...) { logLine(level, logNarrow(f)); } }
-+  template <class... A> void logFmt(const char* level, const std::string& f, A&&... a) { logFmt(level, f.c_str(), std::forward<A>(a)...); }
-+  inline void logFmt(const char* level, const char* f) { logLine(level, f); }
++  template <class... A> void logFmt(int level, const char* f, A&&... a)
++  { try { logWrite(level, fmt::format(f, std::forward<A>(a)...)); } catch (...) { logWrite(level, f); } }
++  template <class... A> void logFmt(int level, const wchar_t* f, A&&... a)
++  { try { logWrite(level, logNarrow(fmt::format(std::wstring(f), std::forward<A>(a)...))); } catch (...) { logWrite(level, logNarrow(f)); } }
++  template <class... A> void logFmt(int level, const std::string& f, A&&... a) { logFmt(level, f.c_str(), std::forward<A>(a)...); }
++  inline void logFmt(int level, const char* f) { logWrite(level, f); }
 +}}
- #define XLO_TRACE(...) 
--#define XLO_DEBUG(...) 
--#define XLO_INFO(...) 
--#define XLO_WARN(...) 
--#define XLO_ERROR(...) 
-+#define XLO_DEBUG(...) do { if (::xloil::detail::logVerbose()) ::xloil::detail::logFmt("debug", __VA_ARGS__); } while (0)
-+#define XLO_INFO(...) do { if (::xloil::detail::logVerbose()) ::xloil::detail::logFmt("info", __VA_ARGS__); } while (0)
-+#define XLO_WARN(...) ::xloil::detail::logFmt("warn", __VA_ARGS__)
-+#define XLO_ERROR(...) ::xloil::detail::logFmt("error", __VA_ARGS__)
++#define XLO_TRACE(...) do { if (::xloil::detail::logEnabled(::xloil::detail::LogTrace)) ::xloil::detail::logFmt(::xloil::detail::LogTrace, __VA_ARGS__); } while (0)
++#define XLO_DEBUG(...) do { if (::xloil::detail::logEnabled(::xloil::detail::LogDebug)) ::xloil::detail::logFmt(::xloil::detail::LogDebug, __VA_ARGS__); } while (0)
++#define XLO_INFO(...) do { if (::xloil::detail::logEnabled(::xloil::detail::LogInfo)) ::xloil::detail::logFmt(::xloil::detail::LogInfo, __VA_ARGS__); } while (0)
++#define XLO_WARN(...) do { if (::xloil::detail::logEnabled(::xloil::detail::LogWarn)) ::xloil::detail::logFmt(::xloil::detail::LogWarn, __VA_ARGS__); } while (0)
++#define XLO_ERROR(...) do { if (::xloil::detail::logEnabled(::xloil::detail::LogError)) ::xloil::detail::logFmt(::xloil::detail::LogError, __VA_ARGS__); } while (0)
  
  #else
  
-@@ -17,8 +47,10 @@
+@@ -17,8 +53,10 @@
  
  #define SPDLOG_ACTIVE_LEVEL SPDLOG_LEVEL_TRACE
  

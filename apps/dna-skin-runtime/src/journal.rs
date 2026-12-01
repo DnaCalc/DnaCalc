@@ -160,6 +160,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::ToggleGridlines { .. }
         | Operation::ToggleFormulas { .. }
         | Operation::ToggleOutlineSymbols { .. }
+        | Operation::SetSheetView { .. }
         | Operation::StepWorksheetZoom { .. }
         | Operation::ToggleFreezePanes { .. }
         | Operation::FreezeLeadingBand { .. }
@@ -388,6 +389,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::ToggleGridlines { .. } => "Gridlines",
         Operation::ToggleFormulas { .. } => "Show Formulas",
         Operation::ToggleOutlineSymbols { .. } => "Outline symbols",
+        Operation::SetSheetView { .. } => "Sheet view",
         Operation::StepWorksheetZoom { .. } => "Worksheet zoom",
         Operation::ToggleFreezePanes { .. } | Operation::FreezeLeadingBand { .. } => "Freeze Panes",
         Operation::CopyCells { .. } | Operation::CopyAreas { .. } => "Copy",
@@ -498,6 +500,7 @@ impl Recovered {
                         Operation::ToggleGridlines { workbook, .. }
                         | Operation::ToggleFormulas { workbook, .. }
                         | Operation::ToggleOutlineSymbols { workbook, .. }
+                        | Operation::SetSheetView { workbook, .. }
                         | Operation::StepWorksheetZoom { workbook, .. }
                         | Operation::ToggleFreezePanes { workbook, .. }
                         | Operation::FreezeLeadingBand { workbook, .. }

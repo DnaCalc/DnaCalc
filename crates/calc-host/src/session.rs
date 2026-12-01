@@ -549,6 +549,13 @@ impl HostSession {
         Ok(())
     }
 
+    /// Sets the worksheet view's mode (Normal, Page Layout, Page Break Preview).
+    pub fn set_sheet_view_mode(&mut self, sheet: SheetId, mode: calc_doc::SheetViewMode) -> Result<(), IntentError> {
+        self.host.sheet_view(sheet).ok_or(IntentError::UnknownSheet(sheet))?;
+        self.host.set_sheet_view_mode(sheet, mode);
+        Ok(())
+    }
+
     /// Toggle how the worksheet displays authored formulas.
     pub fn toggle_formulas(&mut self, sheet: SheetId) -> Result<(), IntentError> {
         let view = self

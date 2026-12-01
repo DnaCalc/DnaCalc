@@ -1,0 +1,13 @@
+/home/ubuntu/work/exceldna-linux-build/addin/ExcelDnaTestAddIn.deps.json
+/home/ubuntu/work/exceldna-linux-build/addin/ExcelDnaTestAddIn.dll
+/home/ubuntu/work/exceldna-linux-build/addin/ExcelDnaTestAddIn.pdb
+/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/obj/Release/net10.0/ExcelDnaTestAddIn.csproj.AssemblyReference.cache
+/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/obj/Release/net10.0/ExcelDnaTestAddIn.GeneratedMSBuildEditorConfig.editorconfig
+/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/obj/Release/net10.0/ExcelDnaTestAddIn.AssemblyInfoInputs.cache
+/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/obj/Release/net10.0/ExcelDnaTestAddIn.AssemblyInfo.cs
+/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/obj/Release/net10.0/ExcelDnaTestAddIn.csproj.CoreCompileInputs.cache
+/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/obj/Release/net10.0/ExcelDnaTestAddIn.sourcelink.json
+/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/obj/Release/net10.0/ExcelDnaTestAddIn.dll
+/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/obj/Release/net10.0/refint/ExcelDnaTestAddIn.dll
+/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/obj/Release/net10.0/ExcelDnaTestAddIn.pdb
+/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/obj/Release/net10.0/ref/ExcelDnaTestAddIn.dll

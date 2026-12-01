@@ -3553,6 +3553,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Alt,W,P and Alt,W,I store the sheet view mode and Alt,W,L restores Normal",
+        actions: &[
+            Action::Window(640, 540),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}wp"),
+            Action::Wait(Check::Attr("[data-view-mode]", "data-view-mode", "page-layout")),
+            Action::Keys("grid", "\u{e03a}wi"),
+            Action::Wait(Check::Attr("[data-view-mode]", "data-view-mode", "page-break-preview")),
+            Action::Keys("grid", "\u{e03a}wl"),
+            Action::Wait(Check::Attr("[data-view-mode]", "data-view-mode", "normal")),
+        ],
+        checks: &[
+            Check::Attr("[data-view-mode]", "data-view-mode", "normal"),
+        ],
+    },
+    Case {
         name: "Classic Ctrl+T asks for headers and creates one table over the current region in one edit",
         actions: &[
             Action::Window(640, 540),
@@ -9559,7 +9576,7 @@ classic_group_starts!(DIALOGS;
     REVEAL_ACTIVE: 1,
     SCROLLBAR_THUMB: 1,
     CREATE_TABLE: 2,
-    OUTLINE_SYMBOLS: 1,
+    OUTLINE_SYMBOLS: 2,
     OUTLINE_GROUP: 1,
     HYPERLINK_EXTERNAL: 1,
     HYPERLINK_EDITOR: 1,
@@ -10269,7 +10286,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "classic-outline-symbols",
         start: OUTLINE_SYMBOLS,
         end: CREATE_TABLE,
-        core: 1,
+        core: 2,
         setup: &[],
     },
     CaseGroup {

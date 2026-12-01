@@ -1666,6 +1666,11 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
         zoom: view.as_ref().and_then(|v| v.zoom).unwrap_or(100),
         show_formulas: view.as_ref().and_then(|v| v.show_formulas).unwrap_or(false),
         show_outline_symbols: view.as_ref().and_then(|v| v.show_outline_symbols),
+        view_mode: view.as_ref().and_then(|v| v.mode).map(|mode| match mode {
+            calc_host::SheetViewMode::Normal => calc_skin::SheetViewMode::Normal,
+            calc_host::SheetViewMode::PageLayout => calc_skin::SheetViewMode::PageLayout,
+            calc_host::SheetViewMode::PageBreakPreview => calc_skin::SheetViewMode::PageBreakPreview,
+        }),
         show_grid_lines: view.and_then(|v| v.show_grid_lines),
         auto_filter_areas: definitions.auto_filter(id).into_iter().chain(
             tables.filter_map(|table| table.filter.as_ref())
