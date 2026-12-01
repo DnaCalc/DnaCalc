@@ -3,10 +3,13 @@
 
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::Session;
+use calc_skin::address::{column_letters, parse_address};
+use calc_skin::grid::{Area, Key};
 use calc_skin::ModelChange;
 
 pub const OPEN: &str = "classic.create-table";
 
+const RANGE: FieldId = "create-table.range";
 const HEADERS: FieldId = "create-table.headers";
 
 pub static FAMILY: Family = Family {
@@ -23,11 +26,15 @@ pub static FAMILY: Family = Family {
         tabs: vec![Tab {
             id: "create-table",
             label: "Create Table",
-            fields: vec![Field::new(HEADERS, "My table has &headers", Kind::Check)],
+            fields: vec![
+                Field::new(RANGE, "Where is the &data for your table?", Kind::Edit { max_length: 255 }),
+                Field::new(HEADERS, "My table has &headers", Kind::Check),
+            ],
         }],
     },
     begin: Family::no_read,
-    poll: |_, _, state| {
+    poll: |_, target, state| {
+        state.set_text(RANGE, absolute(target.areas[0]));
         state.set_flag(HEADERS, true);
         crate::Live::Ready(())
     },
@@ -52,14 +59,27 @@ fn one_area(session: Session) -> Result<Target, String> {
     Ok(target)
 }
 
+/// The range as Excel shows it in the dialog: `=$A$1:$B$3`.
+fn absolute(area: Area) -> String {
+    let cell = |at: Key| format!("${}${}", column_letters(at.3), at.2);
+    if area.0 == area.1 { format!("={}", cell(area.0)) } else { format!("={}:{}", cell(area.0), cell(area.1)) }
+}
+
+/// A range typed in the dialog: `A1`, `$A$1:$B$3`, with or without a leading `=`, on the sheet the dialog opened over.
+fn parse_range(text: &str, sheet: calc_skin::grid::Sheet) -> Option<Area> {
+    let text = text.trim();
+    let text = text.strip_prefix('=').unwrap_or(text).trim();
+    let (first, last) = text.split_once(':').unwrap_or((text, text));
+    let (r1, c1) = parse_address(first)?;
+    let (r2, c2) = parse_address(last)?;
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    Some(Area(key(r1.min(r2), c1.min(c2)), key(r1.max(r2), c1.max(c2))))
+}
+
 fn commit(state: &State, target: &Target) -> Result<Commit, String> {
-    if state.flag(HEADERS) != Some(true) {
-        return Err(
-            "A table without headers needs Excel's inserted header row (open under dc-3j32t); tick \"My table has headers\"."
-                .into(),
-        );
-    }
-    Ok(Commit::Edit(target.batch("Create Table", ModelChange::CreateTable { selected: target.areas[0] })))
+    let selected = parse_range(state.text(RANGE), target.sheet).ok_or("The reference is not valid.")?;
+    let headers = state.flag(HEADERS) == Some(true);
+    Ok(Commit::Edit(target.batch("Create Table", ModelChange::CreateTable { selected, headers })))
 }
 
 #[cfg(test)]
@@ -80,14 +100,30 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn headers_default_on_and_ok_creates_one_table_over_the_selection() {
+    fn range_field_and_headers_choose_the_table() {
         let mut state = State::new((FAMILY.spec)(&target()), []);
+        state.set_text(RANGE, absolute(target().areas[0]));
         state.set_flag(HEADERS, true);
         state.settle();
+        assert_eq!(state.text(RANGE), "=$B$2:$C$4");
         let Ok(Commit::Edit(batch)) = commit(&state, &target()) else { panic!("an edit") };
-        assert_eq!(batch.changes, vec![Change::Model(ModelChange::CreateTable { selected: target().areas[0] })]);
+        assert_eq!(
+            batch.changes,
+            vec![Change::Model(ModelChange::CreateTable { selected: target().areas[0], headers: true })]
+        );
         assert_eq!(batch.label.as_deref(), Some("Create Table"));
+        // Unticked headers and a typed range, upside down and without the equals sign.
         state.set_flag(HEADERS, false);
+        state.set_text(RANGE, "D6:$A$5");
+        let Ok(Commit::Edit(batch)) = commit(&state, &target()) else { panic!("an edit") };
+        assert_eq!(
+            batch.changes,
+            vec![Change::Model(ModelChange::CreateTable {
+                selected: Area(Key(0, 1, 5, 1), Key(0, 1, 6, 4)),
+                headers: false
+            })]
+        );
+        state.set_text(RANGE, "Sheet2!A1");
         assert!(commit(&state, &target()).is_err());
     }
 }

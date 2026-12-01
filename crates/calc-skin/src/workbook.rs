@@ -757,6 +757,8 @@ pub enum ModelChange {
     /// Ctrl+T: makes a table over the range (the current region of a single cell) named with the next free "TableN".
     CreateTable {
         selected: Area,
+        /// "My table has headers": unticked, Excel inserts a header row (Column1, Column2, ...) above the range.
+        headers: bool,
     },
     /// Apply value choices to the filter at an exact worksheet or table header.
     SetColumnFilter {
