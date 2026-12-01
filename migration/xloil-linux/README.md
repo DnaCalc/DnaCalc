@@ -57,3 +57,14 @@ therefore replaces every use of them in the core: `utf16ToUtf8`/`utf8ToUtf16` (o
 - Not built: PyCOM, PyRibbon, PyAppObjects, PyRtd, PyStatusBar, PyAppCallRun, PyLogWriter, PyImage, PySource (COM, OLE, registry, spdlog sink).
 - State: all 24 objects compile; linking `libxloil_python.so` is not done: the undefined symbols are in
   `src/xlOil` (Interface, plugin loader), `xlOil-Dynamic` (asmjit thunks, `DynamicSpec`), `xlOil-COM` (Event definitions, `ExcelThread`, RTD).
+
+### libxloil_host.so (pxl5): linking xlOil_Python (2026-12-01)
+
+- `python/host/gen_stubs.py` + `linux_dynamic.cpp`: replaces xlOil-Dynamic's PE thunks. 960 exported C functions
+  `xloil_stub_<arity>_<slot>` (arities 0..32, 64 slots up to 8 args, 16 above) with the Excel C API signature; a slot holds a
+  callback and context, and registration is the ordinary `xlfRegister` naming `libxloil_host.so`.
+- `python/host/linux_host_stubs.cpp`: the xlOil-COM events (defined, never fired), `InXllContext`, `runExcelThreadImpl` (runs inline),
+  and refusals for `thisApp`, COM objects, `ExcelRange`, RTD async, workbook-local functions, `Settings::plugins`, plugin loading.
+- `python/build-host.sh`: compiles `src/xlOil/Interface.cpp` (patched: no `FindFirstFile` plugin search off Windows) and the two files above.
+- State: `build-py/*.o` + host objects link into one `libxloil_host.so` (`-lxloil_core -lpython3.14`, `--no-undefined` clean) exporting
+  `xloil_python_init`. Not yet run: nothing has called `xloil_python_init` or imported `xloil_core`.

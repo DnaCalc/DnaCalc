@@ -601,6 +601,44 @@ index 2f87636..96cc912 100644
      }
  
      int getExcelVersion()
+diff --git a/src/xlOil/Interface.cpp b/src/xlOil/Interface.cpp
+index 60a887a..f7e325d 100644
+--- a/src/xlOil/Interface.cpp
++++ b/src/xlOil/Interface.cpp
+@@ -71,6 +71,7 @@ namespace xloil
+     // find the DLLs and add them to our plugins collection
+     
+     auto searchPattern = Settings::pluginSearchPattern(addinSettings);
++#ifdef _WIN32
+     if (!searchPattern.empty())
+     {
+       WIN32_FIND_DATA fileData;
+@@ -89,6 +90,7 @@ namespace xloil
+         } while (FindNextFile(fileHandle, &fileData));
+       }
+     }
++#endif // no plugin search pattern off Windows (dc-vengg)
+ 
+     for (auto& plugin : plugins)
+     {
+@@ -224,7 +226,7 @@ namespace xloil
+     , _watchFile(watchFile)
+   {
+     const auto isUrl = wcsncmp(sourcePath, L"http", 4) == 0;
+-    const auto separator = isUrl ? L'/' : L'\\';
++    const auto separator = (isUrl || wcschr(sourcePath, L'/')) ? L'/' : L'\\';
+     auto lastSlash = wcsrchr(_sourcePath.c_str(), separator);
+     _sourceName = lastSlash ? lastSlash + 1 : _sourcePath.c_str();
+     // TODO: implement std::string _functionPrefix;
+@@ -246,7 +248,7 @@ namespace xloil
+       auto path = fs::path(name());
+       auto dir = path.remove_filename();
+       if (!dir.empty())
+-        _fileWatcher = Event::DirectoryChange(dir, false)->weakBind(
++        _fileWatcher = Event::DirectoryChange(dir.wstring(), false)->weakBind(
+           static_pointer_cast<FileSource>(weak_from_this()),
+           &FileSource::handleDirChange);
+     }
 diff --git a/src/xlOilHelpers/Environment.cpp b/src/xlOilHelpers/Environment.cpp
 index 348140b..16e19e2 100644
 --- a/src/xlOilHelpers/Environment.cpp
