@@ -422,7 +422,7 @@ pub struct UserView {
     pub selection: CellKey,
     /// The selected areas, in selection order, as `Application.Selection` reads them (the recorded hidden
     /// Excel answers `$B$2:$C$3` for a multi-cell selection). Empty: the selection is the active cell alone.
-    pub areas: Vec<crate::value::GridArea>,
+    pub areas: std::sync::Arc<[crate::value::GridArea]>,
     /// The application and workbook settings VBA reads (`Application.Calculation` and the
     /// others), as the host holds them for this evaluation. `None` when the host does not model
     /// them: the reads are then typed refusals.
@@ -705,5 +705,28 @@ mod rtd_call_tests {
         assert!(context.topics.is_empty(), "an error argument connects nothing");
         assert!(read_rtd_call(&mut context, &[text("P"), text("remotehost"), text("t")], false).is_err());
         assert!(read_rtd_call(&mut context, &[text("P"), text("")], false).is_err());
+    }
+}
+
+#[cfg(test)]
+mod user_view_tests {
+    use super::*;
+
+    /// A clone of the view the evaluator takes for each formula shares the selected areas: no
+    /// per-evaluation heap allocation (dc-qdco5).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cloning_a_user_view_shares_its_areas() {
+        let sheet = crate::value::IdAllocator::<crate::value::SheetId>::new().issue().unwrap();
+        let at = CellKey::new(sheet, 2, 2).unwrap();
+        let view = UserView {
+            active_sheet: sheet,
+            selection: at,
+            areas: std::sync::Arc::from(vec![crate::value::GridArea::cell(at)]),
+            settings: None,
+        };
+        let copy = view.clone();
+        assert!(std::sync::Arc::ptr_eq(&view.areas, &copy.areas));
+        assert_eq!(copy.areas.len(), 1);
     }
 }

@@ -1266,7 +1266,7 @@ impl SpreadsheetContext for ContextBridge<'_> {
             .map_err(|_| "reentrant selection read")?
             .user_view();
         match view {
-            Some(view) if !view.areas.is_empty() => ReferenceLike::from_areas(view.areas)
+            Some(view) if !view.areas.is_empty() => ReferenceLike::from_areas(view.areas.to_vec())
                 .map_err(|error| runtime::ContextError::Vba(1004, error.to_string()))
                 .and_then(|selection| self.range(&selection)),
             Some(view) => self.range(&ReferenceLike::cell(view.selection)),

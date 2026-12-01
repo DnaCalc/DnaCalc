@@ -1148,7 +1148,7 @@ impl WorkbookAutomation {
             {
                 // A worksheet function reads the user's whole selection, as the hidden Excel does.
                 sheet_name(meta, view.selection.sheet())?;
-                let selection = ReferenceLike::from_areas(view.areas)
+                let selection = ReferenceLike::from_areas(view.areas.to_vec())
                     .map_err(|error| AutoError::excel(1004, error.to_string()))?;
                 return self.acquire(access, &selection, RangeAxis::Cells);
             }

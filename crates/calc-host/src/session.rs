@@ -2852,7 +2852,7 @@ impl HostSession {
         self.host.user_view = self.selection.active.map(|at| calc_func::UserView {
             active_sheet: at.sheet(),
             selection: at,
-            areas: self.selection.areas.clone(),
+            areas: self.selection.areas.as_slice().into(),
             settings: None,
         });
         let following: Vec<SubscriptionId> = self
