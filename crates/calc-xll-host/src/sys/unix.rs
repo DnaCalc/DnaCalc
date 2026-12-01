@@ -217,6 +217,12 @@ impl Module {
             unsafe extern "C" fn(i32, i32, *const *mut calc_xll_abi::XlOper12, *mut calc_xll_abi::XlOper12) -> i32,
         ) = unsafe { std::mem::transmute(bind) };
         unsafe { bind(crate::callbacks::md_callback12) };
+        // Optional: an add-in that can queue macros takes the doorbell too (dc-f3f0p).
+        if let Ok(doorbell) = self.address("DnaCalcBindPostMacro") {
+            // ubs:ignore -- the export takes the one doorbell pointer; it comes from the leased module.
+            let doorbell: unsafe extern "C" fn(unsafe extern "C" fn(*const u16)) = unsafe { std::mem::transmute(doorbell) };
+            unsafe { doorbell(crate::callbacks::post_macro12) };
+        }
         Ok(())
     }
     /// Runtime initialization limits are measured for Windows hosts only.

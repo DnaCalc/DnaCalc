@@ -65,6 +65,9 @@ there to the real file, so the managed loader's "beside the .xll" lookups and th
 
 - Windows regression build of the edited sources (`ExcelDna.sln`, all TFMs) and the Excel-DNA test suite: not run here.
 - `ExcelAsyncUtil.Run`/`Observe` and RTD (`ExcelRtdServer`) over COM: unavailable (`IsInstalled` false); native async (`ExcelAsyncHandle`) works.
-- `QueueAsMacro` runs its actions on a pool thread, in order, outside an Excel macro context: `XlCall` from an action refuses, as the C API
-  dispatcher has no command frame to run them in. Owner: dc-f3f0p.
+- `QueueAsMacro` (dc-f3f0p): the add-in registers `SyncMacro_<guid>` (xlfRegister type 2) at xlAutoOpen and rings the host's doorbell
+  (`DnaCalcPostMacro`, bound by the host through `DnaCalcBindPostMacro`) from any thread. The host runs the macro on its own thread, in a
+  command frame, when the composition calls `XllHost::run_queued_macros` (as Excel runs it once idle). A host without a doorbell gets the
+  actions on a pool thread (XlCall refuses there). In the command frame the callbacks that need a workbook (EVALUATE, references) still
+  refuse: the composition has no command-time workbook context yet (bead dc-f3f0p note).
 - The `ExcelDna.AddIn` NuGet package's own tasks (`CreateExcelAddIn`, `ExcelDnaPack`) are not ported: a Linux add-in imports the `.targets` above instead (NuGet packaging of it not done).

@@ -71,13 +71,13 @@ fn number(session: &HostSession, row: u32, column: u32) -> Option<f64> {
 #[ignore = "needs the Excel-DNA Linux build: set EXCELDNA_LINUX_BUILD (migration/exceldna-linux/README.md)"]
 fn an_exceldna_addin_registers_and_calculates_on_linux() {
     let (host, library) = load();
-    // Excel-DNA registers its own RegistrationInfo_<guid> helper beside the add-in's functions, as it does in Excel.
+    // Excel-DNA registers its own RegistrationInfo_<guid> and SyncMacro_<guid> (the queued-macro entry) helpers beside the add-in's functions, as it does in Excel.
     let mut names: Vec<_> =
-        host.registrations().into_iter().map(|r| r.name).filter(|n| !n.starts_with("RegistrationInfo_")).collect();
+        host.registrations().into_iter().map(|r| r.name).filter(|n| !n.starts_with("RegistrationInfo_") && !n.starts_with("SyncMacro_")).collect();
     names.sort();
     assert_eq!(
         names,
-        ["DnaAdd", "DnaAsyncDouble", "DnaDivide", "DnaGreet", "DnaKind", "DnaOptional", "DnaQueued", "DnaSquares", "DnaSumRange"],
+        ["DnaAdd", "DnaAsyncDouble", "DnaDivide", "DnaGreet", "DnaKind", "DnaOptional", "DnaQueueWorkspace", "DnaQueuedResult", "DnaSquares", "DnaSumRange"],
         "{:?}",
         host.diagnostics()
     );
@@ -94,9 +94,16 @@ fn an_exceldna_addin_registers_and_calculates_on_linux() {
     enter(&mut session, 2, 1, "=DnaAsyncDouble(A1)");
     assert_eq!(number(&session, 2, 1), Some(20.0), "{:?}", host.diagnostics());
 
-    // ExcelAsyncUtil.QueueAsMacro: the queued action runs (on a pool thread: there is no Excel macro context here).
-    enter(&mut session, 2, 2, "=DnaQueued(41)");
-    assert_eq!(number(&session, 2, 2), Some(42.0), "{:?}", host.diagnostics());
+    // ExcelAsyncUtil.QueueAsMacro: the action waits for the host's command frame (Excel runs it after the calculation), where
+    // XlCall.Excel(xlfGetWorkspace, 2) answers the version as it does in any macro (dc-f3f0p).
+    enter(&mut session, 2, 2, "=DnaQueuedResult()");
+    assert_eq!(text(&session, 2, 2), "none");
+    enter(&mut session, 2, 3, "=DnaQueueWorkspace(2)");
+    assert_eq!(text(&session, 2, 3), "queued");
+    assert_eq!(host.run_queued_macros(), Ok(1), "{:?}", host.diagnostics());
+    assert_eq!(host.run_queued_macros(), Ok(0));
+    enter(&mut session, 2, 4, "=DnaQueuedResult()");
+    assert_eq!(text(&session, 2, 4), "16.0", "{:?}", host.diagnostics());
 
     // Arrays in (double[,]), arrays out (object[,]), errors, optional arguments, and the object-typed argument kinds.
     enter(&mut session, 3, 1, "1");
