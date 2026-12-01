@@ -177,3 +177,51 @@ fn application_state_is_one_per_runtime() {
     put(&a2, "DefaultFilePath", AutoValue::text("C:\\work"));
     assert_eq!(get(&a1, "DefaultFilePath").as_text().as_deref(), Some("C:\\work"));
 }
+
+fn window_call<'a>(window: &ObjectRef, member: &str, kind: InvokeKind, args: Vec<AutoValue>) -> Call<'a> {
+    Call {
+        interface: window.interface,
+        member: Descriptor::get().member(window.interface, member, kind).unwrap(),
+        args,
+        lcid: 0,
+    }
+}
+
+/// dc-1rixo (HOST_LAYERS 5.3): window-level display flags belong to the window, not to the sheet
+/// shown in it, and the window table is one per runtime. (Reading a window another workbook's
+/// object model made needs the one object model of dc-hsr68.)
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn window_flags_belong_to_the_window_not_the_sheet() {
+    let drops = Rc::new(Cell::new(0));
+    let (a, b) = (HostRuntime::new(), HostRuntime::new());
+    let (a1, b1) = (book(&a, &drops), book(&b, &drops));
+    let window = |m: &WorkbookAutomation| match get(m, "ActiveWindow") {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    };
+    let read = |m: &WorkbookAutomation, member: &str| {
+        let w = window(m);
+        m.invoke(&w, &window_call(&w, member, InvokeKind::Get, vec![])).unwrap()
+    };
+    let w = window(&a1);
+    a1.invoke(&w, &window_call(&w, "DisplayWorkbookTabs", InvokeKind::Put, vec![AutoValue::Bool(false)]))
+        .unwrap();
+    assert!(matches!(read(&a1, "DisplayWorkbookTabs"), AutoValue::Bool(false)));
+
+    // Activate another sheet: Worksheets.Add makes the new sheet active.
+    let app = a1.application();
+    let book_ref = match a1.invoke(&app, &call(&app, "ActiveWorkbook")).unwrap() {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    };
+    let sheets = match a1.invoke(&book_ref, &call(&book_ref, "Worksheets")).unwrap() {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    };
+    a1.invoke(&sheets, &window_call(&sheets, "Add", InvokeKind::Method, vec![])).unwrap();
+    assert!(matches!(read(&a1, "DisplayWorkbookTabs"), AutoValue::Bool(false)));
+
+    // Another runtime has its own table.
+    assert!(matches!(read(&b1, "DisplayWorkbookTabs"), AutoValue::Bool(true)));
+}

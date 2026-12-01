@@ -43,6 +43,7 @@ mod clipboard;
 mod formatting;
 mod protection;
 mod window;
+mod window_table;
 pub(crate) use protection::ProtectionSave;
 pub(crate) use protection::{style_formula_hidden, style_locked};
 mod advanced_filter;
@@ -248,12 +249,6 @@ pub struct WorkbookAutomation {
     ranges: RefCell<HashMap<StoredReference, RangeLeases>>,
     /// The areas the last `Application.Goto` selected: `Goto` without a Reference returns to them (dc-oxh8w.49).
     last_goto: RefCell<Option<StoredReference>>,
-    /// The view state a macro sets on windows, per workbook and sheet (dc-oxh8w.50).
-    window_views: RefCell<HashMap<(u64, SheetId), window::View>>,
-    /// Window captions a macro set, by workbook (dc-p3rg9).
-    window_captions: RefCell<HashMap<u64, String>>,
-    /// Window states (`XlWindowState`) a macro set, by workbook (dc-p3rg9).
-    window_states: RefCell<HashMap<u64, i32>>,
     /// The protection a macro set on each sheet (`None`: it unprotected a sheet the file protects) (dc-oxh8w.68).
     sheet_protect: RefCell<HashMap<SheetId, Option<protection::SheetProtect>>>,
     /// The rows an in-place `AdvancedFilter` hid, by sheet, with the sheet's row and column insertions and deletions
@@ -428,9 +423,6 @@ impl WorkbookAutomation {
             snapshot: RefCell::new(None),
             ranges: RefCell::default(),
             last_goto: RefCell::new(None),
-            window_views: RefCell::new(HashMap::new()),
-            window_captions: RefCell::new(HashMap::new()),
-            window_states: RefCell::new(HashMap::new()),
             sheet_protect: RefCell::new(HashMap::new()),
             in_place: RefCell::new(HashMap::new()),
             style_handles: RefCell::new(Vec::new()),

@@ -107,6 +107,8 @@ pub struct HostRuntime {
     opener_events: std::cell::Cell<bool>,
     /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
     pub(super) app: super::app_state::AppState,
+    /// The window table (HOST_LAYERS 5.3).
+    pub(super) windows: super::window_table::WindowTable,
     leak_on_drop: bool,
 }
 
@@ -123,6 +125,7 @@ impl HostRuntime {
             }),
             opener_events: std::cell::Cell::new(true),
             app: Default::default(),
+            windows: Default::default(),
             leak_on_drop,
         }
     }
