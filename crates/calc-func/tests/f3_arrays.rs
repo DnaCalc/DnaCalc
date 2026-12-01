@@ -735,3 +735,18 @@ fn sort_descending_orders_adjacent_binary64_keys_and_checks_numeric_mode() {
         Err(FunctionFault::ExactUnavailable { .. })
     ));
 }
+
+/// Excel 16.0.20625 (Touchstone, dc-j9k.721): a sum of either argument that overflows is #NUM!,
+/// even when the other sum is zero, when a later term would cancel it, or when both overflow.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn percentof_overflowing_sums_are_num() {
+    let m = f64::MAX;
+    error(call("PERCENTOF", vec![col(&[1.0]), col(&[m, m])]), Num);
+    error(call("PERCENTOF", vec![col(&[1.0]), col(&[-m, -m])]), Num);
+    error(call("PERCENTOF", vec![col(&[m, m]), col(&[1.0])]), Num);
+    error(call("PERCENTOF", vec![col(&[m, m]), col(&[0.0])]), Num);
+    error(call("PERCENTOF", vec![col(&[m, m, -m]), col(&[2.0])]), Num);
+    error(call("PERCENTOF", vec![col(&[1.0]), col(&[m, m, -m])]), Num);
+    exact(call("PERCENTOF", vec![col(&[1.0]), col(&[4.0])]), 0.25);
+}
