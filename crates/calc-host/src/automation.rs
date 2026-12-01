@@ -248,7 +248,8 @@ pub struct WorkbookAutomation {
     snapshot: RefCell<Option<Rc<Snapshot>>>,
     /// Tracker identities are interned. Every acquired wrapper owns one reference; views own
     /// their own acquisition too. The model drops its lease when the projection releases it.
-    ranges: RefCell<HashMap<StoredReference, RangeLeases>>,
+    /// The leases live in the runtime's one table (HOST_LAYERS 5.4); this is the workbook they are held for.
+    lease_owner: std::cell::Cell<Option<u64>>,
     /// The areas the last `Application.Goto` selected: `Goto` without a Reference returns to them (dc-oxh8w.49).
     last_goto: RefCell<Option<StoredReference>>,
     /// The protection a macro set on each sheet (`None`: it unprotected a sheet the file protects) (dc-oxh8w.68).
@@ -261,9 +262,19 @@ pub struct WorkbookAutomation {
     style_handles: RefCell<Vec<(u32, String)>>,
 }
 
-struct RangeLeases {
+pub(super) struct RangeLeases {
     count: usize,
     references: Rc<dyn ReferenceHandles>,
+    reference: StoredReference,
+}
+impl Drop for RangeLeases {
+    /// A lease table that goes away (its runtime, or the workbook it was held for) gives every held
+    /// lease back to the session's reference tracker.
+    fn drop(&mut self) {
+        for _ in 0..self.count {
+            self.references.release(&self.reference);
+        }
+    }
 }
 
 enum Access<'a> {
@@ -423,7 +434,7 @@ impl WorkbookAutomation {
             host,
             handlers,
             snapshot: RefCell::new(None),
-            ranges: RefCell::default(),
+            lease_owner: std::cell::Cell::new(None),
             last_goto: RefCell::new(None),
             sheet_protect: RefCell::new(HashMap::new()),
             in_place: RefCell::new(HashMap::new()),
@@ -808,24 +819,31 @@ impl WorkbookAutomation {
             Access::Session(session, _) => session.host().reference_view().retain(range),
         }
         .map_err(|e| AutoError::not_modelled(format!("Range reference {e}"), OWNER))?;
-        let references = self.metadata()?.references.clone();
-        self.ranges
+        let meta = self.metadata()?;
+        let references = meta.references.clone();
+        self.lease_owner.set(Some(meta.workbook));
+        self.runtime()
+            .leases
             .borrow_mut()
-            .entry(reference.clone())
+            .entry((meta.workbook, reference.clone()))
             .and_modify(|entry| entry.count += 1)
             .or_insert(RangeLeases {
                 count: 1,
                 references,
+                reference: reference.clone(),
             });
         Ok(reference)
     }
     pub(super) fn release_stored(&self, reference: &StoredReference) {
-        let mut ranges = self.ranges.borrow_mut();
-        if let Some(entry) = ranges.get_mut(reference) {
+        let Some(owner) = self.lease_owner.get() else { return };
+        let runtime = self.runtime();
+        let mut leases = runtime.leases.borrow_mut();
+        let key = (owner, reference.clone());
+        if let Some(entry) = leases.get_mut(&key) {
             entry.references.release(reference);
             entry.count -= 1;
             if entry.count == 0 {
-                ranges.remove(reference);
+                leases.remove(&key);
             }
         }
     }
@@ -1541,10 +1559,15 @@ impl ObjectModel for WorkbookAutomation {
 
 impl Drop for WorkbookAutomation {
     fn drop(&mut self) {
-        for (reference, entry) in self.ranges.get_mut().drain() {
-            for _ in 0..entry.count {
-                entry.references.release(&reference);
-            }
+        if let Some(owner) = self.lease_owner.get() {
+            // Dropping the entries gives the leases this workbook still holds back (`RangeLeases::drop`).
+            let held: Vec<_> = {
+                let runtime = self.runtime();
+                let mut leases = runtime.leases.borrow_mut();
+                let keys: Vec<_> = leases.keys().filter(|(book, _)| *book == owner).cloned().collect();
+                keys.iter().filter_map(|k| leases.remove(k)).collect()
+            };
+            drop(held);
         }
     }
 }
