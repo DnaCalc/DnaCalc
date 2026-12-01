@@ -7954,7 +7954,7 @@ fn contract_a_resumed_evaluation_keeps_its_weeknum_pass_state() {
 
 /// dc-rs6q5 (state model E3 AsyncReturn.tla, AsyncReturnFindingParked.cfg): an async answer that is
 /// the omitted-argument marker must not leave the formula parked for ever. The answer is delivered
-/// to the call, which ends as a synchronous callable returning the marker does (#VALUE!).
+/// to the call as an empty value; Excel shows 0 (an async UDF returning xltypeMissing, measured).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn contract_an_async_return_that_is_refused_does_not_leave_the_formula_parked() {
@@ -8007,10 +8007,8 @@ fn contract_an_async_return_that_is_refused_does_not_leave_the_formula_parked() 
     assert_eq!(progress, RecalcProgress::Complete, "the cell stays parked");
     assert_eq!(work.pending_async().count(), 0);
     finish(&mut state, &root, work).unwrap();
-    assert_eq!(
-        l1_value(&state, b),
-        l2_error(calc_value::WorksheetErrorCode::Value)
-    );
+    // Excel 16.0.20625.20142 (2026-12-01): the cell shows the number 0, not #VALUE!.
+    assert_eq!(l1_value(&state, b).as_number(), Some(0.0));
 }
 
 /// Excel 16.0.20625.20108 (dc-nvvb9, eg2 probes13 and 14): COUNTBLANK counts the blank cells of a whole
