@@ -8960,3 +8960,47 @@ fn forecast_ets_cancelled_result_is_zero_dc_j9k_711() {
     assert!(number(ets(1.0, &[1e-8, 9e-6])) != 0.0);
     assert!(number(ets(1.0, &[1e-9, 1e-9])) != 0.0);
 }
+
+/// Excel 16.0.20625 (Touchstone, fc10, dc-c3olv): BETA.INV(p, a, 1) with a tiny p and a large a has a cdf that
+/// jumps in steps of up to 8e-4 of p; the Newton step stalls and Excel answers the best iterate (residual within
+/// 1e-3 of p), where ours answered #NUM! (and FINV(p, 2, d2) fell back to a bisection a few 1e-9 off).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inv_stalled_step_answers_within_a_thousandth_of_p_dc_c3olv() {
+    let rows: [(u64, u64, u64); 17] = [
+        (0x3d719799812dea11, 0x40f19ca800000000, 0x3feffcdce34ca644),
+        (0x3d719799812dea11, 0x40a3880000000000, 0x3fefa5f502c68db1),
+        (0x3d719799812dea11, 0x411e848000000000, 0x3fefff8c1c31e1b3),
+        (0x3d719799812dea11, 0x408f400000000000, 0x3fef20beb635a51b),
+        (0x3d719799812dea11, 0x40c3880000000000, 0x3fefe965589255f3),
+        (0x3d719799812dea11, 0x40f86a0000000000, 0x3feffdbc9d6b3211),
+        (0x3d719799812dea11, 0x412e848000000000, 0x3fefffc60de3be61),
+        (0x3d719799812dea11, 0x416312d000000000, 0x3feffffa3491fc3f),
+        (0x3d06849b86a12b9b, 0x40f86a0000000000, 0x3feffd5c077fe5dd),
+        (0x3d06849b86a12b9b, 0x412e848000000000, 0x3fefffbc63dd5a1c),
+        (0x3d06849b86a12b9b, 0x416312d000000000, 0x3feffff93d7eecd3),
+        (0x3d06849b86a12b9b, 0x40c7700000000000, 0x3fefea05a6832331),
+        (0x3d06849b86a12b9b, 0x40d3880000000000, 0x3feff2cecd6c20c7),
+        (0x3d06849b86a12b9b, 0x40dd4c0000000000, 0x3feff733b495e4d0),
+        (0x3d06849b86a12b9b, 0x40e3880000000000, 0x3feff96657d31a6d),
+        (0x3d06849b86a12b9b, 0x40e86a0000000000, 0x3feffab82bcf4d9d),
+        (0x3d06849b86a12b9b, 0x40f1170000000000, 0x3feffc3a6ad05c8f),
+    ];
+    for (p, a, excel) in rows {
+        exact(
+            call("BETA.INV", vec![n(f64::from_bits(p)), n(f64::from_bits(a)), n(1.0), n(0.0), n(1.0)]),
+            f64::from_bits(excel),
+        );
+    }
+    let finv: [(u64, u64, u64, u64); 3] = [
+        (0x3d719799812dea11, 0x4000000000000000, 0x41019ca800000000, 0x403ba2e3d0d91b87),
+        (0x3d719799812dea11, 0x4000000000000000, 0x40b3880000000000, 0x403bc8c8c67235e1),
+        (0x3d719799812dea11, 0x4000000000000000, 0x412e848000000000, 0x403ba1bf3173e31b),
+    ];
+    for (p, d1, d2, excel) in finv {
+        exact(
+            call("FINV", vec![n(f64::from_bits(p)), n(f64::from_bits(d1)), n(f64::from_bits(d2))]),
+            f64::from_bits(excel),
+        );
+    }
+}
