@@ -376,12 +376,8 @@ unsafe fn sheet_callback(
                 let Ok(name) = value.and_then(|v| text(&v).map_err(|(_, why)| why)) else {
                     return CallbackReply::status(INVALID_OPER);
                 };
-                frame
-                    .state
-                    .borrow()
-                    .sheet_names
-                    .iter()
-                    .find_map(|(s, n)| n.eq_ignore_ascii_case(&name).then_some(*s))
+                let state = frame.state.borrow();
+                sheet_by_name(&state.sheet_names, selected, &name)
             }
             _ => return CallbackReply::status(INVALID_OPER),
         }
@@ -413,6 +409,42 @@ unsafe fn sheet_callback(
             Err(_) => CallbackReply::status(FAILED),
         }
     }
+}
+/// The sheet an `xlSheetId` name designates. `[Book]Sheet` matches a whole stored name; a bare
+/// `Sheet` matches the sheet part of the names in the selected sheet's workbook, or in the only
+/// workbook there is. Comparison uses the engine's workbook-name case fold.
+fn sheet_by_name(
+    names: &std::collections::BTreeMap<calc_value::SheetId, String>,
+    selected: Option<calc_value::SheetId>,
+    wanted: &str,
+) -> Option<calc_value::SheetId> {
+    let wanted = calc_value::fold_workbook_name(wanted);
+    if let Some((sheet, _)) = names.iter().find(|(_, n)| calc_value::fold_workbook_name(n) == wanted) {
+        return Some(*sheet);
+    }
+    let split = |name: &str| -> (Option<String>, String) {
+        match name.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+            Some((book, sheet)) => (Some(calc_value::fold_workbook_name(book)), calc_value::fold_workbook_name(sheet)),
+            None => (None, calc_value::fold_workbook_name(name)),
+        }
+    };
+    if wanted.starts_with('[') {
+        return None;
+    }
+    let books: std::collections::BTreeSet<_> = names.values().map(|n| split(n).0).collect();
+    let book = selected.and_then(|s| names.get(&s)).map(|n| split(n).0);
+    let book = match book {
+        Some(book) => book,
+        None if books.len() == 1 => books.into_iter().next()?,
+        None => return None,
+    };
+    names
+        .iter()
+        .find(|(_, n)| {
+            let (b, sheet) = split(n);
+            b == book && sheet == wanted
+        })
+        .map(|(s, _)| *s)
 }
 fn text(value: &CalcValue) -> Result<String, (i32, String)> {
     match value.core_ref() {
@@ -1877,7 +1909,7 @@ mod tests {
         let host = crate::XllHost::new(0);
         let mut ids = calc_value::IdAllocator::<calc_value::SheetId>::new();
         let sheet = ids.issue().unwrap();
-        host.set_sheet(sheet, "Sheet1".into(), true);
+        host.set_sheet(sheet, "[Book1]Sheet1".into(), true);
         let module = Module::loaded(std::env::current_exe().unwrap().to_str().unwrap()).unwrap();
         let mut frame = Frame::lifecycle(host.state.clone(), module);
         let _guard = unsafe { enter(&mut frame) };
@@ -1892,6 +1924,14 @@ mod tests {
         assert_eq!(call(XL_SHEET_ID, &mut [arena.text("sheet1").unwrap()], &mut id), SUCCESS);
         assert_eq!(id.xltype, XL_REF);
         assert_eq!(call(XL_SHEET_ID, &mut [arena.text("nowhere").unwrap()], &mut XlOper12::default()), FAILED);
+        // dc-xiqbe.2: qualified stored names answer unqualified and case-folded Unicode lookups.
+        let other = ids.issue().unwrap();
+        host.set_sheet(other, "[Book1]Données".into(), false);
+        for wanted in ["[book1]données", "données"] {
+            let mut found = XlOper12::default();
+            assert_eq!(call(XL_SHEET_ID, &mut [arena.text(wanted).unwrap()], &mut found), SUCCESS, "{wanted}");
+            assert_eq!(unsafe { found.value.reference.sheet }, host.state.borrow_mut().sheets.encode(other), "{wanted}");
+        }
 
         let mut name = XlOper12::default();
         assert_eq!(call(XL_SHEET_NM, &mut [id], &mut name), SUCCESS);

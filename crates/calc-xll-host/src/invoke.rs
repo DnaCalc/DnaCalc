@@ -252,12 +252,14 @@ impl XllFunction {
             // Match cached calls by the values actually passed to native code,
             // after reference reads, missing-argument padding and ABI coercion.
             values[argument - 1] = value.clone();
+            let current_named = sheet.is_some_and(|s| self.state.borrow().sheet_names.contains_key(&s));
             let slot = marshal(
                 *kind,
                 &value,
                 &mut arena,
                 &mut self.state.borrow_mut().sheets,
                 sheet,
+                current_named,
             );
             match slot {
                 Ok(slot) => slots.push(slot),
@@ -598,6 +600,7 @@ fn marshal(
     arena: &mut Arena,
     sheets: &mut SheetMap,
     current_sheet: Option<calc_value::SheetId>,
+    current_named: bool,
 ) -> Result<u64, String> {
     use XllType::*;
     Ok(match kind {
@@ -605,7 +608,9 @@ fn marshal(
             if kind == Oper12Reference {
                 if let Some(reference) = value.as_reference() {
                     if let [area] = reference.areas() {
-                        if Some(area.sheet()) == current_sheet {
+                        // XL_SREF needs xlSheetNm to name the caller's sheet; without a bound name the
+                        // add-in would get xlretFailed, so the reference carries its sheet as XL_REF.
+                        if current_named && Some(area.sheet()) == current_sheet {
                             return Ok(arena.store(XlOper12 {
                                 value: XlValue12 {
                                     single_reference: XlSRef12 {
@@ -706,6 +711,26 @@ mod tests {
     use super::*;
     use crate::native::{Module, Registration, RegistrationInfo};
     use std::rc::Rc;
+
+    /// Native-only: dc-xiqbe.2. A reference argument on the caller's sheet is passed as XL_SREF
+    /// only when xlSheetNm can name that sheet; otherwise as XL_REF carrying the sheet identity.
+    #[test]
+    fn reference_argument_is_sref_only_when_the_sheet_is_named() {
+        let mut ids = calc_value::IdAllocator::<calc_value::SheetId>::new();
+        let sheet = ids.issue().unwrap();
+        let cell = calc_value::CellKey::new(sheet, 2, 3).unwrap();
+        let value = CalcValue::reference(calc_value::ReferenceLike::cell(cell));
+        for (named, expected) in [(true, XL_SREF), (false, XL_REF)] {
+            let mut arena = Arena::new();
+            let mut sheets = SheetMap::default();
+            let slot = marshal(XllType::Oper12Reference, &value, &mut arena, &mut sheets, Some(sheet), named).unwrap();
+            let oper = unsafe { (slot as *const XlOper12).read_unaligned() };
+            assert_eq!(oper.xltype & TYPE_MASK, expected, "named={named}");
+            if !named {
+                assert_eq!(sheets.decode(unsafe { oper.value.reference.sheet }), Some(sheet));
+            }
+        }
+    }
 
     /// Every byte defined, padding included, as native code would leave it.
     #[repr(C, align(8))]
