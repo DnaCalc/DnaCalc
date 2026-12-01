@@ -974,7 +974,10 @@ fn diff360_us(s: i64, e: i64, modify_both: bool) -> Result<f64, BondCoreEvalErro
         .ok_or(derr(WorksheetErrorCode::Value))?;
     let (ey, em, mut ed) = ymd_from_excel_serial(WorkbookDateSystem::System1900, e as f64)
         .ok_or(derr(WorksheetErrorCode::Value))?;
-    if last_day_of_feb(e) && (last_day_of_feb(s) || modify_both) {
+    // Excel 16.0.20625 (fc11, dc-j9k.717): the period-length form (`modify_both`) reads the 1900 February
+    // that has a 29th (serial 60) as a month-end February; the accrual-day form reads it as day 29.
+    let feb_end = |x: i64| last_day_of_feb(x) || (modify_both && x == 60);
+    if feb_end(e) && (feb_end(s) || modify_both) {
         ed = 30;
     }
     if ed == 31 && (sd >= 30 || modify_both) {
@@ -983,7 +986,7 @@ fn diff360_us(s: i64, e: i64, modify_both: bool) -> Result<f64, BondCoreEvalErro
     if sd == 31 {
         sd = 30;
     }
-    if last_day_of_feb(s) {
+    if feb_end(s) {
         sd = 30;
     }
     Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
@@ -1226,7 +1229,14 @@ pub fn accrint_kernel(
         if ov_end > ov_start {
             let is_last = ov_end == settlement;
             if ov_start == p_start && ov_end == p_end && !is_last {
-                terms.push(1.0);
+                // A whole period is 1.0; on the 30/360 forms it is the accrual days over the period length,
+                // which differ only when the period starts on serial 60 (1900-02-29).
+                terms.push(match basis_ {
+                    DayCountBasis::Us30_360 if p_start == 60 => {
+                        days_between_num(p_start, p_end, basis_)? / diff360_us(p_start, p_end, true)?
+                    }
+                    _ => 1.0,
+                });
             } else {
                 // Excel 16.0.20625 (fc5, dc-j9k.665): the issue stub takes its own period's length on
                 // every basis, as the settlement-before-first branch does (a 30/360 February-August
