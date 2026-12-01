@@ -1264,3 +1264,16 @@ fn dc_j9k_727_mirr_finance_divisor_overflow_beats_growth_overflow() {
     ];
     assert_eq!(witness_call::calculate("MIRR", &args, None, None, true), "error:Div0");
 }
+
+/// dc-j9k.730, Excel fuzz row fuzz-NUMBERVALUE-r01-000138: the numeric group separator argument
+/// 0.000321... reads as "0", which is every character of the text 0; the text empties to 0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_730_numbervalue_text_made_only_of_group_separators_is_zero() {
+    let args = [
+        serde_json::json!("0x0000000000000000"),
+        serde_json::json!("0xc0441c1188304c41"),
+        serde_json::json!("0x3f35173f033aec0a"),
+    ];
+    assert_eq!(witness_call::calculate("NUMBERVALUE", &args, None, None, true), "0x0000000000000000");
+}
