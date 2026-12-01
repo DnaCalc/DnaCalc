@@ -296,3 +296,64 @@ fn huge_values_and_out_of_range_references_never_panic() {
         let _ = loads(&sheet_xml(&body));
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Every part reader: the parts of rich workbooks, each damaged in turn and repacked stored.
+
+const RICH: [&[u8]; 2] = [
+    include_bytes!("fixtures/cdoc_m1_1/package.xlsx"),
+    include_bytes!("fixtures/cdoc_m1_1/pivot-saved.xlsx"),
+];
+
+fn parts_of(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let document = open_bytes(bytes.to_vec()).expect("the rich fixture opens");
+    document
+        .package()
+        .parts()
+        .iter()
+        .map(|part| (part.name().to_owned(), document.package().read_part(part.name()).expect("part reads")))
+        .collect()
+}
+
+fn repack(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let entries: Vec<RawEntry> = parts.iter().map(|(name, bytes)| RawEntry::stored(name, bytes)).collect();
+    build_zip(&entries)
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn every_part_of_a_rich_workbook_damaged_in_turn_never_panics() {
+    for fixture in RICH {
+        let parts = parts_of(fixture);
+        assert!(parts.len() > 5);
+        // control: the repacked package still opens and loads
+        open_and_load(repack(&parts));
+        for index in 0..parts.len() {
+            let original = &parts[index].1;
+            let mut damaged: Vec<Vec<u8>> = Vec::new();
+            // truncations at eleven points, empty part, and a part of NULs
+            for tenth in 0..=10 {
+                damaged.push(original[..original.len() * tenth / 10].to_vec());
+            }
+            damaged.push(vec![0; original.len().min(4096)]);
+            // thirty-two single bytes inverted, evenly spread
+            for step in 0..32 {
+                if original.is_empty() {
+                    break;
+                }
+                let mut bytes = original.clone();
+                let at = original.len() * step / 32;
+                bytes[at] ^= 0xFF;
+                damaged.push(bytes);
+            }
+            // every '>' replaced and every quote removed: broken markup throughout
+            damaged.push(original.iter().map(|&b| if b == b'>' { b'<' } else { b }).collect());
+            damaged.push(original.iter().copied().filter(|&b| b != b'"').collect());
+            for bytes in damaged {
+                let mut copy = parts.clone();
+                copy[index].1 = bytes;
+                open_and_load(repack(&copy));
+            }
+        }
+    }
+}
