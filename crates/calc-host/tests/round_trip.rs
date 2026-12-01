@@ -804,13 +804,13 @@ fn contract_p05_published_spill_discharges_blank_reader_before_a_refused_callbac
             .enumerate()
         {
             if index > 0 {
-                let book = domain.session_mut(id).unwrap();
+                let mut book = domain.session_mut(id).unwrap();
                 let sheet = book.host().sheets()[0].id();
                 assert!(
                     book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual))
                         .accepted()
                 );
-                assert!(enter(book, at(sheet, "Z1"), height).accepted());
+                assert!(enter(&mut *book, at(sheet, "Z1"), height).accepted());
             }
             domain.request_calculation(&[id], true).unwrap();
             let mut finished = false;
@@ -834,27 +834,28 @@ fn contract_p05_published_spill_discharges_blank_reader_before_a_refused_callbac
             let host = domain.host(id).unwrap();
             let sheet = host.sheets()[0].id();
             assert_eq!(
-                calculated(host, at(sheet, "C10")),
+                calculated(&*host, at(sheet, "C10")),
                 Some(CalcValue::number(expected))
             );
             if height == "12" {
                 assert_eq!(
-                    calculated(host, at(sheet, "A10")),
+                    calculated(&*host, at(sheet, "A10")),
                     Some(CalcValue::number(10.0))
                 );
             } else {
                 assert!(matches!(
-                    value(host, at(sheet, "A10")),
+                    value(&*host, at(sheet, "A10")),
                     ProjectedValue::Empty
                 ));
             }
             assert!(
                 matches!(
-                    value(host, at(sheet, "E10")),
+                    value(&*host, at(sheet, "E10")),
                     ProjectedValue::NotModeled { .. }
                 ),
                 "disabled macro remains a refusal"
             );
+            drop(host);
             let events = domain.session_mut(id).unwrap().take_calculation_events();
             let completed = events.iter().position(|event|matches!(event,calc_engine::CalcEvent::Completed(receipt) if receipt.coverage.refused==1)).unwrap();
             let published = events
@@ -865,9 +866,10 @@ fn contract_p05_published_spill_discharges_blank_reader_before_a_refused_callbac
         }
         // A newly admitted requirement cannot be discharged by the preceding
         // command's installed stamp, nor by a refused producer's old footprint.
-        let book = domain.session_mut(id).unwrap();
+        let mut book = domain.session_mut(id).unwrap();
         let sheet = book.host().sheets()[0].id();
-        assert!(enter(book, at(sheet, "Z1"), "=DisabledSource()").accepted());
+        assert!(enter(&mut *book, at(sheet, "Z1"), "=DisabledSource()").accepted());
+        drop(book);
         domain.request_calculation(&[id], true).unwrap();
         for _ in 0..100 {
             if matches!(
@@ -878,8 +880,8 @@ fn contract_p05_published_spill_discharges_blank_reader_before_a_refused_callbac
             }
         }
         let host = domain.host(id).unwrap();
-        assert!(calculated(host, at(sheet, "A1")).is_none());
-        assert!(calculated(host, at(sheet, "C10")).is_none());
+        assert!(calculated(&*host, at(sheet, "A1")).is_none());
+        assert!(calculated(&*host, at(sheet, "C10")).is_none());
     }
 }
 
@@ -6558,16 +6560,16 @@ fn contract_p06_domain_save_updates_dirty_peers_after_handlers_and_skips_disable
                     assert_eq!(calls.get(), usize::from(did_calculate));
                     if did_calculate {
                         assert_eq!(
-                            calculated(domain.host(peer).unwrap(), at(p, "B1")),
+                            calculated(&*domain.host(peer).unwrap(), at(p, "B1")),
                             Some(CalcValue::number(10.0))
                         );
                         assert_eq!(
-                            calculated(domain.host(peer).unwrap(), at(p, "C1")),
+                            calculated(&*domain.host(peer).unwrap(), at(p, "C1")),
                             Some(CalcValue::number(5.0))
                         );
                     } else {
                         assert!(
-                            matches!(value(domain.host(peer).unwrap(), at(p,"C1")), ProjectedValue::Stale(held) if held.last_value().unwrap().as_number() == Some(1.0))
+                            matches!(value(&*domain.host(peer).unwrap(), at(p,"C1")), ProjectedValue::Stale(held) if held.last_value().unwrap().as_number() == Some(1.0))
                         );
                     }
                     let image = domain.take_save(save).unwrap();
@@ -6641,9 +6643,11 @@ fn contract_p06_save_refuses_an_active_narrow_cut_then_calculates_its_dirty_prec
                     .is_err(),
                 "an excluded dirty precedent cannot be discharged by disjoint save admissions"
             );
-            let session = domain.session_mut(id).unwrap();
-            while session.has_pending_calculation() {
-                session.advance_calculation();
+            {
+                let mut session = domain.session_mut(id).unwrap();
+                while session.has_pending_calculation() {
+                    session.advance_calculation();
+                }
             }
             let save = domain
                 .begin_save(id, &SavePolicy::default(), context())

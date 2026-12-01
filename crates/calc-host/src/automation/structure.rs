@@ -3,7 +3,7 @@
 //! events are the ones every other Automation write uses.
 use super::*;
 use crate::{
-    CommandError, CommandIngress, HostProgress, IntentError, NameEdit, SheetChange, SessionCommand, SkinIntent,
+    CommandError, HostProgress, IntentError, NameEdit, SheetChange, SessionCommand,
     WorkbookCommand,
 };
 use calc_doc_model::SheetVisibility;
@@ -288,7 +288,7 @@ impl WorkbookAutomation {
             let added = first_added.expect("at least one sheet");
             // The new sheet becomes the active one.
             let first = CellKey::new(added, 1, 1).map_err(|_| geometry::type_mismatch())?;
-            session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(crate::Selection::cell(first)),
+            HostRuntime::select_on(session, crate::Selection::cell(first),
             );
             Self::settle(session, progress, call)?;
             self.context_changed(session);
@@ -420,7 +420,7 @@ impl WorkbookAutomation {
                         let a1 = CellKey::new(next_sheet, 1, 1).expect("A1 is valid");
                         crate::Selection::cell(a1)
                     });
-                session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(selection));
+                HostRuntime::select_on(session, selection);
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -509,7 +509,7 @@ impl WorkbookAutomation {
             }
         };
         let receipt =
-            session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(selection));
+            HostRuntime::select_on(session, selection);
         match receipt.error {
             None => Ok(()),
             Some(other) => Err(AutoError::excel(1004, other.to_string())),

@@ -4153,16 +4153,50 @@ fn create_table_names_the_next_free_table_and_one_undo_removes_it() {
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
     // One cell stands for its current region.
-    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(2, 1)) };
+    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(2, 1)), headers: true };
     operator.commit(revised(2, stamp(), created)).unwrap();
     let bounds = geometry().table_bounds;
     assert_eq!(bounds.len(), 1, "{bounds:?}");
     assert_eq!(bounds[0].0, Area(at(1, 1), at(3, 2)));
     // A range that overlaps the table is Excel's refusal.
-    let again = operator.commit(revised(3, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)) }));
+    let again = operator.commit(revised(3, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)), headers: true }));
     assert!(matches!(again, Err(Refusal::Excel { .. })), "{again:?}");
     operator.run(Operation::Undo).unwrap();
     assert!(geometry().table_bounds.is_empty());
+}
+
+/// dc-3j32t: with "My table has headers" unticked, Excel inserts a header row above the range (Column1, Column2)
+/// and the table covers it; one Undo restores the cells and removes the table.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn create_table_without_headers_inserts_a_header_row_and_one_undo_removes_it() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let text = |at: Key| {
+        let answer = ask(&operator, query::Cells { interest: Interest::Area(Area(at, at)) });
+        answer.cells[0].shown.value.clone()
+    };
+    let words = |s: &str| RawValue::Text(s.encode_utf16().collect());
+    let mut data = batch(1, vec![enter(at(2, 1), "a"), enter(at(2, 2), "1"), enter(at(3, 1), "b"), enter(at(3, 2), "2")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(3, 2)), headers: false };
+    operator.commit(revised(2, stamp(), created)).unwrap();
+    let bounds = geometry().table_bounds;
+    assert_eq!(bounds.len(), 1, "{bounds:?}");
+    assert_eq!(bounds[0].0, Area(at(2, 1), at(4, 2)));
+    assert_eq!(text(at(2, 1)), words("Column1"));
+    assert_eq!(text(at(2, 2)), words("Column2"));
+    assert_eq!(text(at(3, 1)), words("a"));
+    assert_eq!(text(at(4, 1)), words("b"));
+    operator.run(Operation::Undo).unwrap();
+    assert!(geometry().table_bounds.is_empty());
+    assert_eq!(text(at(2, 1)), words("a"));
+    assert_eq!(text(at(3, 1)), words("b"));
 }
 
 /// A-068: Ctrl+8 hides and shows the outline symbols of one worksheet view; the grouping itself is untouched.

@@ -317,3 +317,86 @@ fn ingress_follows_from_the_actor() {
         assert_eq!(actor.ingress(), CommandIngress::Automation, "{actor:?}");
     }
 }
+
+/// dc-9cbv9 (HOST_LAYERS 5.8): the runtime's registry is the calculation domain. A session the runtime
+/// holds is a domain member under the same identity; a second runtime on the thread sees none of it;
+/// releasing the workbook removes it from the domain.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn runtime_registry_is_the_calculation_domain() {
+    let open = || {
+        Rc::new(RefCell::new(
+            HostSession::open(
+                Arc::new(MemorySource::new(calc_host::blank_package())),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap(),
+        ))
+    };
+    let (first, second) = (HostRuntime::new(), HostRuntime::new());
+    let (a, b) = (open(), open());
+    first.adopt_session(1, a.clone());
+    first.adopt_session(2, b.clone());
+    let ids: Vec<u64> = first.calculation_domain().workbook_ids().map(|id| id.get()).collect();
+    assert_eq!(ids, vec![1, 2]);
+    assert_eq!(second.calculation_domain().workbook_ids().count(), 0, "two runtimes do not cross-talk");
+    // The domain lends the very session the holder has: one set, not a copy.
+    let id = first.calculation_domain().workbook_ids().next().unwrap();
+    let before = a.borrow().host().revision();
+    let shared = first.calculation_domain().session(id).unwrap().host().revision();
+    assert_eq!(shared, before);
+    // Linked calculation over the runtime's own registry.
+    {
+        let mut domain = first.calculation_domain();
+        let ids: Vec<_> = domain.workbook_ids().collect();
+        domain.request_calculation(&ids, true).unwrap();
+        while !matches!(domain.advance(calc_host::WorkBudget::evaluations(100)), calc_host::DomainProgress::Complete) {}
+    }
+    first.release_session(1);
+    let left: Vec<u64> = first.calculation_domain().workbook_ids().map(|id| id.get()).collect();
+    assert_eq!(left, vec![2]);
+}
+
+/// dc-1fbu1 (HOST_LAYERS 5.5): Zoom and Scroll are runtime view commands; the window the object model
+/// shows reads what a runtime caller commanded, and a macro's `Window.Zoom` is the same command.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn runtime_zoom_and_scroll_are_what_the_window_reads() {
+    use calc_host::automation::{Actor, ViewCommand};
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(
+        HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    ));
+    let host = Rc::new(SharedHost { session: session.clone() });
+    let model = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
+    model.context_changed(&session.borrow());
+    model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    let workbook = model.workbook_identity().unwrap();
+    runtime.adopt_session(workbook, session.clone());
+    let sheet = session.borrow().host().sheets()[0].id();
+    let window = match get(&model, "ActiveWindow") {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    };
+    let read = |member: &str| {
+        model.invoke(&window, &window_call(&window, member, InvokeKind::Get, vec![])).unwrap()
+    };
+
+    runtime.execute_view(Actor::Hosting, ViewCommand::Zoom { workbook, sheet, percent: 150 }).unwrap();
+    runtime.execute_view(Actor::User, ViewCommand::Scroll { workbook, sheet, row: 5, column: 3 }).unwrap();
+    assert!(matches!(read("Zoom"), AutoValue::I4(150)));
+    assert!(matches!(read("ScrollRow"), AutoValue::I4(5)));
+    assert!(matches!(read("ScrollColumn"), AutoValue::I4(3)));
+    // Out of range is refused and nothing changes.
+    assert!(runtime.execute_view(Actor::Hosting, ViewCommand::Zoom { workbook, sheet, percent: 9 }).is_err());
+    assert!(matches!(read("Zoom"), AutoValue::I4(150)));
+    // The object model's setter is the same command.
+    model.invoke(&window, &window_call(&window, "Zoom", InvokeKind::Put, vec![AutoValue::I4(80)])).unwrap();
+    assert!(matches!(read("Zoom"), AutoValue::I4(80)));
+}

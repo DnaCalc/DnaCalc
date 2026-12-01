@@ -3424,3 +3424,39 @@ fn a_vba_function_reads_the_users_whole_selection_as_hidden_excel_does() {
         assert_eq!(text(9).as_deref(), Some("$B$2"), "{backend:?}");
     }
 }
+
+/// dc-9cbv9 (HOST_LAYERS 5.8): a workbook that `Workbooks.Add` makes is a member of the runtime's
+/// calculation domain, in the same registry `Workbooks` lists; `Close` removes it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_9cbv9__workbooks_add_joins_the_runtime_calculation_domain() {
+    let mut caller_session = opened(LOCAL, "CallerBook.xlsm");
+    let caller = calc_host_vba::prepare(
+        caller_session.host(),
+        "CallerBook.xlsm",
+        &[calc_host_vba::ModuleSource {
+            name: "Module1".into(),
+            target: calc_host_vba::ModuleTarget::Standard,
+            source: "Public Function AddOne() As String\n Dim b As Workbook\n Set b = Workbooks.Add\n AddOne = b.Name\nEnd Function\nPublic Function AddClose() As String\n Dim b As Workbook\n Set b = Workbooks.Add\n b.Close False\n AddClose = \"closed\"\nEnd Function\n".into(),
+        }],
+        1_000_000,
+        Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        max_steps: 1_000_000,
+        backend: Some(calc_vba::Backend::Interpreter),
+        loader: None,
+        saver: None,
+        grant: None,
+    });
+    let members = || calc_host::automation::HostRuntime::thread_default().calculation_domain().workbook_ids().count();
+    let before = members();
+    let record = caller.run_procedure(&mut caller_session, "Module1.AddOne", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!(members(), before + 1, "the added workbook is a domain member");
+    let record = caller.run_procedure(&mut caller_session, "Module1.AddClose", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!(members(), before + 1, "a closed workbook leaves the domain");
+    calc_host::automation::set_book_factory(None);
+}

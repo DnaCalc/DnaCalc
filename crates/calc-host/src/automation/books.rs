@@ -76,6 +76,7 @@ pub enum BookTarget {
 }
 
 struct Entry {
+    id: u64,
     automation: std::rc::Weak<WorkbookAutomation>,
     runner: Option<Rc<dyn BookRunner>>,
     /// The application owns this workbook's session (`Workbooks.Add`/`Open`, or adopted), so it can close it.
@@ -110,7 +111,8 @@ pub struct HostRuntime {
     /// The window table (HOST_LAYERS 5.3).
     pub(super) windows: super::window_table::WindowTable,
     /// Shared handles to the workbooks' sessions the runtime commands reach (HOST_LAYERS 5.8).
-    pub(super) sessions: RefCell<std::collections::HashMap<u64, Rc<RefCell<crate::HostSession>>>>,
+    /// The one registry of open workbooks' sessions: the runtime's linked-calculation domain.
+    pub(super) domain: RefCell<crate::CalculationDomain>,
     leak_on_drop: bool,
 }
 
@@ -128,7 +130,7 @@ impl HostRuntime {
             opener_events: std::cell::Cell::new(true),
             app: Default::default(),
             windows: Default::default(),
-            sessions: Default::default(),
+            domain: Default::default(),
             leak_on_drop,
         }
     }
@@ -171,6 +173,11 @@ impl HostRuntime {
     }
     fn with_books<T>(&self, f: impl FnOnce(&RefCell<Books>) -> T) -> T {
         f(&self.books)
+    }
+    /// The calculation domain of this runtime: the same sessions `Workbooks` lists, so linked
+    /// calculation and `Application.Run` see one set. Borrow it for one call, never across a macro.
+    pub fn calculation_domain(&self) -> std::cell::RefMut<'_, crate::CalculationDomain> {
+        self.domain.borrow_mut()
     }
     pub(super) fn next_identity(&self) -> u64 {
         let mut books = self.books.borrow_mut();
@@ -271,9 +278,25 @@ impl WorkbookAutomation {
         owned: bool,
     ) {
         let Ok(meta) = self.metadata() else { return };
+        let runtime = self.runtime();
+        let gone: Vec<u64> = runtime.with_books(|books| {
+            let mut books = books.borrow_mut();
+            let mut gone = Vec::new();
+            books.entries.retain(|e| {
+                let alive = e.automation.strong_count() > 0;
+                if !alive {
+                    gone.push(e.id);
+                }
+                alive
+            });
+            gone
+        });
+        // A workbook whose object model is gone leaves the one registry with it.
+        for id in gone {
+            runtime.release_session(id);
+        }
         self.runtime().with_books(|books| {
             let mut books = books.borrow_mut();
-            books.entries.retain(|e| e.automation.strong_count() > 0);
             let existing = books
                 .entries
                 .iter_mut()
@@ -289,6 +312,7 @@ impl WorkbookAutomation {
                     }
                 }
                 None => books.entries.push(Entry {
+                    id: meta.workbook,
                     automation: Rc::downgrade(self),
                     runner,
                     owned,
@@ -772,6 +796,7 @@ impl WorkbookAutomation {
         Ok(AutoValue::Empty)
     }
     pub(super) fn unregister(&self, id: u64) {
+        self.runtime().release_session(id);
         self.runtime().with_books(|books| {
             let mut books = books.borrow_mut();
             books.entries.retain(|e| {

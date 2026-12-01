@@ -108,6 +108,7 @@ pub(crate) fn load(
             .external_books()
             .map(|(number, book)| (number, book.clone()))
             .collect();
+        drop(host);
         for (number, book) in links {
             let Some(source_path) = resolve(
                 &path,
