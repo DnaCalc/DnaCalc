@@ -397,7 +397,7 @@ impl WorkbookAutomation {
     }
     /// The open workbooks in opening order, with this one when it was never registered.
     pub(super) fn open_books(&self) -> Result<Vec<Listed>, AutoError> {
-        let meta = self.metadata()?;
+        let meta = self.metadata().ok();
         let mut listed: Vec<Listed> = self.runtime().with_books(|books| {
             books
                 .borrow()
@@ -416,7 +416,7 @@ impl WorkbookAutomation {
                 })
                 .collect()
         });
-        if !listed.iter().any(|b| b.id == meta.workbook) {
+        if let Some(meta) = meta.filter(|meta| !listed.iter().any(|b| b.id == meta.workbook)) {
             listed.push(Listed {
                 id: meta.workbook,
                 automation: None,
@@ -510,13 +510,13 @@ impl WorkbookAutomation {
         })
     }
     fn books_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, _| {
+        self.with_app_target(target, |_| {
             no_args(call)?;
             Ok(AutoValue::I4(self.open_books()?.len() as i32))
         })
     }
     fn books_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, _| {
+        self.with_app_target(target, |_| {
             if call.args.len() != 1 {
                 return Err(geometry::bad_count());
             }
@@ -551,11 +551,11 @@ impl WorkbookAutomation {
             })
     }
     fn books_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, meta| {
+        self.with_app_target(target, |meta| {
             if call.args.len() > 1 {
                 return Err(geometry::bad_count());
             }
-            let events = meta.enabled.get();
+            let events = meta.map_or_else(|| self.runtime().opener_events_enabled(), |meta| meta.enabled.get());
             // Template: the default worksheet workbook (xlWBATWorksheet = -4167), or a template file.
             let factory = self.factory()?;
             let id = match call.arg(0) {
@@ -583,8 +583,8 @@ impl WorkbookAutomation {
         })
     }
     fn books_open(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, meta| {
-            let events = meta.enabled.get();
+        self.with_app_target(target, |meta| {
+            let events = meta.map_or_else(|| self.runtime().opener_events_enabled(), |meta| meta.enabled.get());
             if call.args.is_empty() || call.args.len() > 15 {
                 return Err(geometry::bad_count());
             }

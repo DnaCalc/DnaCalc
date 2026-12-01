@@ -113,7 +113,7 @@ impl WorkbookAutomation {
 
     fn app_windows(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_target(target, |_, _| {
+        self.with_app_target(target, |_| {
             Ok(AutoValue::Object(object("Windows", ObjectKey::Windows(0))))
         })
     }
@@ -131,7 +131,7 @@ impl WorkbookAutomation {
     fn windows_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         if target.key == ObjectKey::Windows(0) {
-            return self.with_target(target, |_, _| Ok(AutoValue::I4(self.all_windows()?.len() as i32)));
+            return self.with_app_target(target, |_| Ok(AutoValue::I4(self.all_windows()?.len() as i32)));
         }
         self.with_target(target, |_, meta| {
             Ok(AutoValue::I4(self.runtime().windows.numbers(meta.workbook).len() as i32))
@@ -440,7 +440,7 @@ impl WorkbookAutomation {
                 }
                 let zoom = n as u16;
                 return self.with_write(|session| {
-                    HostRuntime::apply_view(Actor::Face, session, &ViewCommand::Zoom { workbook, sheet, percent: zoom })?;
+                    HostRuntime::apply_view(self.actor(), session, &ViewCommand::Zoom { workbook, sheet, percent: zoom })?;
                     Ok(AutoValue::Empty)
                 });
             }
@@ -463,7 +463,7 @@ impl WorkbookAutomation {
                         .and_then(|v| v.top_left)
                         .unwrap_or((1, 1));
                     let (row, column) = if row { (n, c) } else { (r, n) };
-                    HostRuntime::apply_view(Actor::Face, session, &ViewCommand::Scroll { workbook, sheet, row, column })?;
+                    HostRuntime::apply_view(self.actor(), session, &ViewCommand::Scroll { workbook, sheet, row, column })?;
                     Ok(AutoValue::Empty)
                 });
             }

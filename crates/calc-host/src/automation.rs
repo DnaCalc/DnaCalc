@@ -251,6 +251,8 @@ pub struct WorkbookAutomation {
     /// their own acquisition too. The model drops its lease when the projection releases it.
     /// The leases live in the runtime's one table (HOST_LAYERS 5.4); this is the workbook they are held for.
     lease_owner: std::cell::Cell<Option<u64>>,
+    /// Who this scope speaks for (HOST_LAYERS 5.4 `CallerContext`): a COM client by default, a VBA project when set.
+    actor: std::cell::Cell<Actor>,
 }
 
 /// What the runtime keeps for one open workbook, whichever scope (COM client, VBA project) asks (HOST_LAYERS 5.4).
@@ -439,6 +441,7 @@ impl WorkbookAutomation {
             handlers,
             snapshot: RefCell::new(None),
             lease_owner: std::cell::Cell::new(None),
+            actor: std::cell::Cell::new(Actor::Face),
         }
     }
     /// Read the workbook profile's registered member handlers.
@@ -982,6 +985,28 @@ impl WorkbookAutomation {
             f(&mut access, &meta)
         })
     }
+    /// Access for the application-level collections (`Workbooks`, `Application.Windows`): they need no workbook, so
+    /// the workbook this object model holds is `None` when it holds none (a runtime with no workbook open).
+    fn with_app_target<T>(
+        &self,
+        target: &ObjectRef,
+        f: impl FnOnce(Option<&Snapshot>) -> Result<T, AutoError>,
+    ) -> Result<T, AutoError> {
+        let mut once = Some(f);
+        let reached = self.with_access(|_| {
+            let meta = self.metadata().ok();
+            if let Some(meta) = &meta {
+                self.validate(target, meta)?;
+            }
+            let run = once.take().expect("one call");
+            run(meta.as_deref())
+        });
+        match (reached, once) {
+            // No session to reach: the object model holds no workbook.
+            (Err(AutoError::Disconnected), Some(run)) => run(None),
+            (reached, _) => reached,
+        }
+    }
     fn fallback_member(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let interface = Descriptor::get().ty(call.interface).name.as_str();
         let owner = match (interface, call.member.name.as_str()) {
@@ -1001,7 +1026,7 @@ impl WorkbookAutomation {
             .dispatch(&self.fallback, target, call, owner)
     }
     fn delegate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, _| self.fallback_member(target, call))
+        self.with_app_target(target, |_| self.fallback_member(target, call))
     }
     fn application_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if let AutoValue::Object(ObjectRef {
@@ -1574,6 +1599,14 @@ impl Drop for WorkbookAutomation {
 }
 
 impl WorkbookAutomation {
+    /// The actor this scope's commands run as.
+    pub fn actor(&self) -> Actor {
+        self.actor.get()
+    }
+    /// Make this scope speak for `actor` (a VBA project is `Actor::Macro`).
+    pub fn set_actor(&self, actor: Actor) {
+        self.actor.set(actor);
+    }
     /// This workbook's state record in the runtime (HOST_LAYERS 5.4), made on first use. The record is the workbook's,
     /// not this scope's: every object-model scope of the workbook reads and writes the same one.
     pub(super) fn with_book_state<T>(&self, use_state: impl FnOnce(&mut BookState) -> T) -> T {

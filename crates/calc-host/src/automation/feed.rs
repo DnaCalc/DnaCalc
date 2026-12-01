@@ -51,19 +51,28 @@ impl MarkedCopy {
 /// The marked area of a copy or cut, in 1-based rows and columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MarkedArea {
+    /// The sheet.
     pub sheet: SheetId,
+    /// First row.
     pub top: u32,
+    /// First column.
     pub left: u32,
+    /// Last row.
     pub bottom: u32,
+    /// Last column.
     pub right: u32,
+    /// Whether it was a cut.
     pub cut: bool,
 }
 
 /// One change of application state, as the feed carries it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RuntimeEvent {
+    /// The status bar text, or `None` for the default status.
     StatusBar(Option<String>),
+    /// `ScreenUpdating` changed.
     ScreenUpdating(bool),
+    /// `DisplayAlerts` changed.
     DisplayAlerts(bool),
     /// The marked copy: `None` when it was cleared.
     CopyMark(Option<MarkedArea>),
@@ -80,7 +89,9 @@ impl RuntimeEvent {
 /// An event with the actor that caused it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedEvent {
+    /// Who caused it.
     pub actor: Actor,
+    /// What changed.
     pub event: RuntimeEvent,
 }
 

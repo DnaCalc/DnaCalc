@@ -109,7 +109,7 @@ impl WorkbookAutomation {
                     )
                 })?;
             let marked = MarkedCopy::new(range.areas()[0], Clip { snapshot, cut });
-            self.runtime().execute_app(Actor::Face, AppCommand::MarkCopy(marked))?;
+            self.runtime().execute_app(self.actor(), AppCommand::MarkCopy(marked))?;
             Ok(AutoValue::Bool(true))
         })
     }
@@ -330,7 +330,7 @@ impl WorkbookAutomation {
         self.mutate(target, call, intent)?;
         if cut {
             // A pasted Cut is spent; a Copy stays for further pastes.
-            self.runtime().execute_app(Actor::Face, AppCommand::ClearMark)?;
+            self.runtime().execute_app(self.actor(), AppCommand::ClearMark)?;
         }
         Ok(AutoValue::Bool(true))
     }

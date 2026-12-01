@@ -700,3 +700,72 @@ fn status_bar_and_marked_copy_reach_every_subscriber_through_the_runtime_feed() 
         [RuntimeEvent::StatusBar(None)]
     ));
 }
+
+/// A host with no workbook: every session access is refused.
+struct NoWorkbook;
+impl ApplicationHost for NoWorkbook {
+    fn hwnd(&self) -> isize {
+        1
+    }
+    fn run(&self, _: &str, _: &[AutoValue]) -> Reply {
+        Err(AutoError::Disconnected)
+    }
+    fn events_enabled(&self) -> bool {
+        true
+    }
+    fn set_events_enabled(&self, _: bool) {}
+}
+impl AutomationHost for NoWorkbook {
+    fn with_invocation(&self, _: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Reply) -> Option<Reply> {
+        None
+    }
+    fn with_session(&self, _: &mut dyn FnMut(&HostSession) -> Reply) -> Reply {
+        Err(AutoError::Disconnected)
+    }
+    fn with_session_mut(&self, _: &mut dyn FnMut(&mut HostSession) -> Reply) -> Reply {
+        Err(AutoError::Disconnected)
+    }
+}
+
+/// dc-hsr68 (nrv1 review): the application-level collections (`Workbooks`, `Application.Windows`) need no workbook,
+/// so an object model that holds none (a runtime with no workbook open, a face made before the first `Workbooks.Add`)
+/// answers them; a workbook-less caller of a runtime that has one sees it.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn application_collections_answer_on_a_runtime_with_no_workbook() {
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let bare = Rc::new(WorkbookAutomation::with_runtime(Rc::new(NoWorkbook), &runtime));
+    // No snapshot: nothing was ever connected to this object model.
+    assert_eq!(count(&bare), 0);
+    let app = bare.application();
+    let windows = obj_of(member(&bare, &app, "Windows", InvokeKind::Get, vec![]));
+    assert!(matches!(member(&bare, &windows, "Count", InvokeKind::Get, vec![]), AutoValue::I4(0)));
+    // Workbooks.Add without a factory is a typed refusal, not a disconnected object model.
+    let books = obj_of(member(&bare, &app, "Workbooks", InvokeKind::Get, vec![]));
+    let added = bare.invoke(&books, &window_call(&books, "Add", InvokeKind::Method, vec![]));
+    assert!(matches!(added, Err(AutoError::NotModelled { .. })), "{added:?}");
+
+    let b1 = book(&runtime, &drops);
+    assert_eq!(count(&bare), 1);
+    assert_eq!(count(&b1), 1);
+}
+
+/// dc-hsr68 (HOST_LAYERS 5.4): each object-model scope carries the actor it speaks for, so one feed tells a macro's
+/// `StatusBar` from a COM client's.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn each_scope_speaks_for_its_own_actor() {
+    use calc_host::automation::Actor;
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let vba = book(&runtime, &drops);
+    vba.set_actor(Actor::Macro);
+    let com = book(&runtime, &drops);
+    assert_eq!((vba.actor(), com.actor()), (Actor::Macro, Actor::Face));
+    let feed = runtime.subscribe();
+    put(&vba, "StatusBar", AutoValue::text("from a macro"));
+    put(&com, "StatusBar", AutoValue::text("from com"));
+    let actors: Vec<_> = feed.next_batch().into_iter().map(|e| e.actor).collect();
+    assert_eq!(actors, [Actor::Macro, Actor::Face]);
+}

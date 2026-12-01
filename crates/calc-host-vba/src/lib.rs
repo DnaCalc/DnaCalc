@@ -585,6 +585,7 @@ fn prepare_project(
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
     let application = Rc::new(VbaAutomationHost::new());
     let automation = Rc::new(WorkbookAutomation::new(application.clone()));
+    automation.set_actor(calc_host::automation::Actor::Macro);
     automation.context_changed_from_host(host, name);
     automation.register();
     // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a stricter
