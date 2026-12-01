@@ -3228,6 +3228,7 @@ pub fn finish(
         state.cycle_members.extend(work.cyclic);
     }
     update_circular_reported(state, &was_circular, &work.kept);
+    state.last_calculation_iterated = work.iteration.enabled();
     state.published_mode = Some(work.calculation.mode().clone());
     spill_changes.sort_by_key(|change| change.anchor);
     if let Some(evidence) = &mut differences {
