@@ -399,8 +399,29 @@ impl AddinHost {
             return Err(format!("JavaScript add-in already loaded: {id}"));
         }
         let addin = crate::load_js_addin(policy, id, namespace, source, metadata_json)?;
-        self.callables()?.add_from(addin.callables())?;
+        self.check_js_names(&addin)?;
         self.js.push((id.to_owned(), addin));
+        Ok(())
+    }
+
+    /// The refusal `callables()?.add_from(..)` would give, without building a table of every UDF.
+    fn check_js_names(&self, addin: &calc_js_host::JsAddin) -> Result<(), String> {
+        let incoming = addin.callables();
+        for (_, module) in &self.vba {
+            module.conflicts_with(incoming)?;
+        }
+        for (_, loaded) in &self.vba_addins {
+            loaded.project.functions().conflicts_with(incoming)?;
+        }
+        for (_, loaded) in &self.js {
+            loaded.callables().conflicts_with(incoming)?;
+        }
+        for (provider, name) in incoming.registrations() {
+            if provider.is_none() && self.native.registers_function(name) {
+                return Err(format!("duplicate or empty user function: {name}"));
+            }
+        }
+        // Empty names and providers are refused by the registration itself.
         Ok(())
     }
 

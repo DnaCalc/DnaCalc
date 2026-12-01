@@ -135,3 +135,28 @@ fn a_late_registration_is_attributed_to_the_add_in_that_made_it_and_survives_ano
     );
     host.close_addins().unwrap();
 }
+
+/// Native-only: the file is unix-only because it loads C add-ins; this case needs none.
+/// dc-j9pom: a JavaScript add-in whose names collide with a loaded one is refused with the
+/// duplicate-name text, and nothing is loaded; a distinct one loads beside the native add-in.
+#[test]
+fn a_js_add_in_with_a_taken_name_is_refused_and_a_distinct_one_loads() {
+    let document = Document {
+        workbook: "Book1",
+        active_sheet: Some("Sheet1"),
+        sheets: &[],
+    };
+    let mut host = AddinHost::new(&document).unwrap();
+    let library = build_addin();
+    host.load(&library).unwrap();
+    let metadata = r#"{"functions":[{"id":"RUN","name":"RUN","parameters":[],"result":{}}]}"#;
+    let source = "CustomFunctions.associate('RUN', () => 1)";
+    let policy = calc_macro_security::MacroSecurity::Unguarded;
+    host.load_js_addin(policy, "a", "Probe", source, metadata).unwrap();
+    let error = host.load_js_addin(policy, "b", "Probe", source, metadata).unwrap_err();
+    assert_eq!(error, "duplicate or empty user function: PROBE.RUN");
+    host.load_js_addin(policy, "c", "Other", source, metadata).unwrap();
+    let table = host.callables().unwrap();
+    assert!(table.contains("Probe.RUN") && table.contains("Other.RUN") && table.contains("DnaPortableAdd"));
+    host.close_addins().unwrap();
+}
