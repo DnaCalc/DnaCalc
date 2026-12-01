@@ -733,6 +733,15 @@ pub enum ModelChange {
         last: u32,
         group: bool,
     },
+    /// Collapses (`show` false) or expands the outline group holding the rows or columns `first` through
+    /// `last`, or the group whose summary band that is.
+    OutlineDetail {
+        sheet: Sheet,
+        rows: bool,
+        first: u32,
+        last: u32,
+        show: bool,
+    },
     ToggleAutoFilter {
         selected: Area,
     },

@@ -4108,3 +4108,28 @@ fn group_and_ungroup_add_and_remove_one_outline_level_in_one_edit() {
     let refused = operator.commit(revised(next, stamp(), group(3, 3, true, true)));
     assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
 }
+
+/// A-068: Hide Detail collapses a group onto its summary row and Show Detail expands it, each in one edit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn hide_and_show_detail_collapse_and_expand_an_outline_group_in_one_edit() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = |row| geometry().rows.iter().any(|&(at, _, hidden)| at == row && hidden);
+    operator.commit(revised(1, stamp(), ModelChange::GroupBands { sheet, rows: true, first: 2, last: 4, group: true })).unwrap();
+    let detail = |first, last, show| ModelChange::OutlineDetail { sheet, rows: true, first, last, show };
+    operator.commit(revised(2, stamp(), detail(2, 4, false))).unwrap();
+    assert!(geometry().row_groups[0].collapsed);
+    assert!(hidden(2) && hidden(3) && hidden(4) && !hidden(5));
+    // The summary row stands for its group.
+    operator.commit(revised(3, stamp(), detail(5, 5, true))).unwrap();
+    assert!(!geometry().row_groups[0].collapsed);
+    assert!(!hidden(2) && !hidden(4));
+    operator.run(Operation::Undo).unwrap();
+    assert!(geometry().row_groups[0].collapsed && hidden(3));
+    // Rows outside any group are Excel's refusal, not ours.
+    let refused = operator.commit(revised(4, stamp(), detail(8, 8, false)));
+    assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
+}

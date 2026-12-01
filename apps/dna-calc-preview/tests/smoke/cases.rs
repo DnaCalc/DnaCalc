@@ -3495,6 +3495,26 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Data tab key tips group rows and the outline button collapses and expands them",
+        actions: &[
+            Action::Window(640, 540),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[aria-rowindex='2'] th[scope='row']"),
+            Action::ShiftClick("[aria-rowindex='3'] th[scope='row']"),
+            Action::Keys("grid", "\u{e03a}agg"),
+            Action::Wait(Check::Rendered("[aria-rowindex='4'] [data-dnacalc=outline-toggle]", true)),
+            Action::Click("[aria-rowindex='4'] [data-dnacalc=outline-toggle]"),
+            Action::Wait(Check::Absent("[data-cell=B2]")),
+            Action::Wait(Check::Attr("[aria-rowindex='4'] [data-dnacalc=outline-toggle]", "aria-label", "Show detail")),
+            Action::Click("[aria-rowindex='4'] [data-dnacalc=outline-toggle]"),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Wait(Check::Attr("[aria-rowindex='4'] [data-dnacalc=outline-toggle]", "aria-label", "Hide detail")),
+        ],
+        checks: &[
+            Check::Js("two outline edits and a group are recorded as three workbook edits", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
+    Case {
         name: "Classic scrollbar thumbs show the moving row and column and retain the active cell",
         actions: &[
             Action::Window(640, 540),
@@ -9378,6 +9398,7 @@ classic_group_starts!(DIALOGS;
     INLINE_F2: 1,
     REVEAL_ACTIVE: 1,
     SCROLLBAR_THUMB: 1,
+    OUTLINE_GROUP: 1,
     HYPERLINK_EXTERNAL: 1,
     HYPERLINK_EDITOR: 1,
     HYPERLINK_GESTURE: 1,
@@ -10071,6 +10092,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-hyperlink-external",
         start: HYPERLINK_EXTERNAL,
+        end: OUTLINE_GROUP,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-outline-group",
+        start: OUTLINE_GROUP,
         end: SCROLLBAR_THUMB,
         core: 1,
         setup: &[],

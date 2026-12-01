@@ -29,6 +29,7 @@ mod edit_cell;
 mod fill_handle;
 mod object_menu;
 mod objects;
+mod outline;
 mod paging;
 mod point_edge;
 mod point_marks;
@@ -906,8 +907,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable")
     };
-    let outline = |id, label: &'static str, chord: &'static str, group| {
-        ViewCommand::new(view, id, label, &[chord], move |_| {
+    let outline = |id, label: &'static str, chords: &'static [&'static str], make: fn(Sheet, bool, u32, u32) -> ModelChange| {
+        ViewCommand::new(view, id, label, chords, move |_| {
             let Some(SourceRef::Cells { sheet, areas }) =
                 session.selection().map(|selection| selection.target)
             else {
@@ -924,7 +925,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 (false, first.3, last.3)
             } else {
                 // Excel asks Rows or Columns for a cell range; that question is not built yet.
-                return Err("Select whole rows or whole columns to group them (the Group dialog for cell ranges is open under dc-s2xup).".into());
+                return Err("Select whole rows or whole columns to group them (the Rows or Columns question for cell ranges is open under dc-s2xup).".into());
             };
             session.submit(Batch {
                 id: String::new(),
@@ -933,7 +934,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 expects: Vec::new(),
                 selection_seq: None,
                 label: Some(label.into()),
-                changes: vec![Change::Model(ModelChange::GroupBands { sheet, rows, first: from, last: to, group })],
+                changes: vec![Change::Model(make(sheet, rows, from, to))],
             });
             Ok(())
         })
@@ -1277,8 +1278,14 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable"),
-        outline("grid.group", "Group", "Alt+Shift+ArrowRight", true),
-        outline("grid.ungroup", "Ungroup", "Alt+Shift+ArrowLeft", false),
+        outline("grid.group", "Group", &["Alt+Shift+ArrowRight"],
+            |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: true }),
+        outline("grid.ungroup", "Ungroup", &["Alt+Shift+ArrowLeft"],
+            |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: false }),
+        outline("grid.show-detail", "Show Detail", &[],
+            |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: true }),
+        outline("grid.hide-detail", "Hide Detail", &[],
+            |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: false }),
         visibility("grid.hide-columns", "Hide Columns", &["Ctrl+0"], false, true),
         visibility("grid.hide-rows", "Hide Rows", &["Ctrl+9"], true, true),
         visibility("grid.unhide-rows", "Unhide Rows", &["Ctrl+Shift+("], true, false),
@@ -2324,6 +2331,7 @@ fn worksheet(
                             }
                         }>
                         {letters.clone()}
+                        {outline::heading_marks(session, Sheet(first.0, first.1), &geometry, false, column, editable)}
                         {editable.then(|| autofit_divider(session, false, column))}
                     </th> }
                 }).collect_view();
@@ -2663,6 +2671,7 @@ fn worksheet(
                                 }
                             }>
                             {row}
+                            {outline::heading_marks(session, Sheet(first.0, first.1), &geometry, true, row, editable)}
                             {editable.then(|| autofit_divider(session, true, row))}
                         </th>
                         {contents}</tr> }
