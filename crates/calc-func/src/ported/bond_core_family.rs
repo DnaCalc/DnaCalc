@@ -1145,7 +1145,8 @@ pub fn accrint_kernel(
     // store. This rare double-rounding site is decisive on the b43 rate ladder
     // and the frozen publication held-out; all earlier day-count arithmetic
     // remains the identified plain-SSE2 graph.
-    let coupon = par * rate_ / fc;
+    // dc-j9k.723 (Excel 20625): par * rate is the x87 double-rounded product, then divided by the frequency.
+    let coupon = crate::ported::excel_numeric::excel_x87_mul(par, rate_) / fc;
 
     if !from_issue {
         // ---- calc_method FALSE: FLAT fraction (with the whole-period skip). ----
@@ -1570,6 +1571,27 @@ mod tests {
             )
             .expect("valid ACCRINT publication witness");
             assert_eq!(got.to_bits(), expected);
+        }
+    }
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn accrint_coupon_product_is_double_rounded_through_x87_dc_j9k_723() {
+        // Excel 16.0.20625 (Touchstone, fc14): par * rate is an x87 PC64 product stored to binary64
+        // before it is divided by the frequency. Plain binary64 par * rate was 1 ulp high on
+        // near-integer par and rate (par = 2^20 - few ulp, rate = 40 +- few ulp).
+        let cases: [([u64; 7], u64); 6] = [
+            ([0x40dd_df40_0000_0000, 0x40e5_c900_0000_0000, 0x40ea_c660_0000_0000, 0x4043_ffff_ffff_ffff, 0x412f_ffff_ffff_fffc, 0x4010_0000_0000_0000, 0], 0x41e4_be38_e38e_38e0),
+            ([0x40dddf4000000000, 0x40e5c90000000000, 0x40eac66000000000, 0x4043fffffffffffd, 0x412ffffffffffffc, 0x3ff0000000000000, 0x0000000000000000], 0x41e4be38e38e38de),
+            ([0x40dddf4000000000, 0x40ddfb0000000000, 0x40de140000000000, 0x4043fffffffffffd, 0x412ffffffffffffc, 0x3ff0000000000000, 0x0000000000000000], 0x41771c71c71c71c0),
+            ([0x40e57c0000000000, 0x40e5888000000000, 0x40e5d38000000000, 0x4043fffffffffffd, 0x412ffffffffffffc, 0x3ff0000000000000, 0x0000000000000000], 0x419331c71c71c716),
+            ([0x40dddf4000000000, 0x40e5c90000000000, 0x40eac66000000000, 0x4043ffffffffffff, 0x412ffffffffffffc, 0x3ff0000000000000, 0x0000000000000000], 0x41e4be38e38e38e0),
+            ([0x40dddf4000000000, 0x40ddfb0000000000, 0x40de140000000000, 0x4043ffffffffffff, 0x412ffffffffffffc, 0x3ff0000000000000, 0x0000000000000000], 0x41771c71c71c71c2),
+        ];
+        for (args, expected) in cases {
+            let a = args.map(f64::from_bits);
+            let got = accrint_kernel(a[0], a[1], a[2], a[3], Some(a[4]), a[5], Some(a[6]), None)
+                .expect("valid ACCRINT witness");
+            assert_eq!(got.to_bits(), expected, "{args:x?}");
         }
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
