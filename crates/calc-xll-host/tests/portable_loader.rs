@@ -13,6 +13,9 @@ use calc_xll_host::XllHost;
 use std::{path::PathBuf, process::Command, sync::Arc};
 
 fn build_addin(name: &str) -> PathBuf {
+    build_addin_with(name, &[], &[])
+}
+fn build_addin_with(name: &str, defines: &[&str], extra: &[&str]) -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let include = manifest.join("../calc-xll-abi/include");
     let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
@@ -21,6 +24,8 @@ fn build_addin(name: &str) -> PathBuf {
     let build = Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-fshort-wchar", "-I"])
         .arg(&include)
+        .args(defines)
+        .args(extra.iter().map(|f| manifest.join("tests/fixtures").join(f)))
         .arg(manifest.join("tests/fixtures/portable_addin.c"))
         .arg(include.join("xlcall.c"))
         .arg("-o")
@@ -123,4 +128,24 @@ fn a_windows_pe_xll_is_refused_off_windows() {
     let refusal = host.load(&xll).unwrap_err();
     assert!(refusal.contains("dlopen"), "{refusal}");
     assert!(host.registrations().is_empty());
+}
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// dc-xiqbe.3: an add-in with SetExcel12EntryPt and no DnaCalcBindMdCallBack12 export is bound.
+#[test]
+fn an_addin_exporting_only_set_excel12_entry_pt_is_bound_before_xl_auto_open() {
+    let library = build_addin_with("set_entry_addin", &["-DDnaCalcBindMdCallBack12=DnaCalcPrivateBind"], &["set_entry_pt.c"]);
+    let host = XllHost::new(0);
+    if let Err(e) = host.load(&library) {
+        panic!("{e}: {:?}", host.diagnostics());
+    }
+    let mut names: Vec<_> = host.registrations().into_iter().map(|r| r.name).collect();
+    names.sort();
+    assert_eq!(names, ["DnaPortableAdd", "DnaPortableGreet", "DnaPortableHostSum"]);
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    enter(&mut session, 1, 1, "2");
+    enter(&mut session, 1, 2, "=DnaPortableHostSum(A1,3)");
+    assert_eq!(number(&session, 1, 2), Some(5.0));
+    host.close().unwrap();
 }

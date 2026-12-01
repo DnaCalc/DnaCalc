@@ -1,4 +1,36 @@
 use calc_xll_abi::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The host callback, 0 until known. An embedded host (python.exe, dotnet.exe, a test binary)
+/// sets it through `DnaCalcSetShimCallback12`; otherwise the first call looks `MdCallBack12` up
+/// in the main executable once and keeps the answer (dc-xiqbe.3).
+static CALLBACK: AtomicUsize = AtomicUsize::new(0);
+
+/// Bind the host callback that `Excel12v` forwards to; null unbinds it.
+#[unsafe(no_mangle)]
+pub extern "system" fn DnaCalcSetShimCallback12(callback: Option<Callback12>) {
+    CALLBACK.store(callback.map_or(0, |f| f as usize), Ordering::Release);
+}
+
+#[cfg(windows)]
+fn resolve_main_callback() -> usize {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    }
+    let main = unsafe { GetModuleHandleW(std::ptr::null()) };
+    let address = unsafe { GetProcAddress(main, c"MdCallBack12".as_ptr().cast()) } as usize;
+    if address != 0 {
+        CALLBACK.store(address, Ordering::Release);
+    }
+    address
+}
+#[cfg(not(windows))]
+fn resolve_main_callback() -> usize {
+    0
+}
 
 #[unsafe(no_mangle)]
 pub extern "system" fn XLCallVer() -> i32 {
@@ -39,27 +71,13 @@ pub unsafe extern "system" fn Excel12v(
     count: i32,
     args: *const *mut XlOper12,
 ) -> i32 {
-    #[cfg(windows)]
-    {
-        use std::ffi::c_void;
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            fn GetModuleHandleW(name: *const u16) -> *mut c_void;
-            fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
-        }
-        let main = unsafe { GetModuleHandleW(std::ptr::null()) };
-        let address = unsafe { GetProcAddress(main, c"MdCallBack12".as_ptr().cast()) };
-        if address.is_null() {
-            return FAILED;
-        }
-        let callback: Callback12 = unsafe { std::mem::transmute(address) };
-        unsafe { callback(function, count, args, result) }
+    let address = CALLBACK.load(Ordering::Acquire);
+    let address = if address != 0 { address } else { resolve_main_callback() };
+    if address == 0 {
+        return FAILED;
     }
-    #[cfg(not(windows))]
-    {
-        let _ = (function, result, count, args);
-        FAILED
-    }
+    let callback: Callback12 = unsafe { std::mem::transmute(address) };
+    unsafe { callback(function, count, args, result) }
 }
 
 #[cfg(test)]
@@ -80,5 +98,18 @@ mod tests {
         assert_eq!(unsafe { LPenHelper(16398, &mut info) }, 0);
         assert_eq!((info.mode, info.characters, info.first), (0, 99, 7));
         assert_eq!(unsafe { LPenHelper(0, &mut info) }, -1);
+    }
+
+    unsafe extern "system" fn answer(function: i32, count: i32, _args: *const *mut XlOper12, _result: *mut XlOper12) -> i32 {
+        function * 100 + count
+    }
+    /// Native-only: the bound callback, not the executable's export, answers Excel12v.
+    #[test]
+    fn set_callback_routes_excel12v_and_unbinding_fails() {
+        DnaCalcSetShimCallback12(Some(answer));
+        assert_eq!(unsafe { Excel12v(7, std::ptr::null_mut(), 3, std::ptr::null()) }, 703);
+        assert_eq!(unsafe { Excel12v(8, std::ptr::null_mut(), 0, std::ptr::null()) }, 800);
+        DnaCalcSetShimCallback12(None);
+        assert_eq!(unsafe { Excel12v(7, std::ptr::null_mut(), 3, std::ptr::null()) }, FAILED);
     }
 }

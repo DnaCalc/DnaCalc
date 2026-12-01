@@ -383,8 +383,32 @@ impl Module {
             Some(std::slice::from_raw_parts(bytes, size))
         }
     }
-    /// Windows add-ins reach the host through the executable's own MdCallBack12 export.
+    /// dc-xiqbe.3: hand the host callback to the add-in before xlAutoOpen, so an embedded host
+    /// (python.exe, dotnet.exe, a test binary) whose executable has no MdCallBack12 export still
+    /// works. The add-in's `SetExcel12EntryPt` (Excel 2010 SDK, Excel-DNA) or
+    /// `DnaCalcBindMdCallBack12` takes it when exported; an XLCALL32.DLL (calc-xll-shim) already
+    /// in the process takes it through `DnaCalcSetShimCallback12`. An add-in with none of these
+    /// still reaches the executable's own MdCallBack12 export.
     pub(crate) fn bind_host(&self) -> Result<(), String> {
+        let callback = crate::callbacks::md_callback12 as usize;
+        for name in [c"SetExcel12EntryPt", c"DnaCalcBindMdCallBack12"] {
+            let address = unsafe { GetProcAddress(self.handle, name.as_ptr().cast()) };
+            if !address.is_null() {
+                // ubs:ignore -- both exports take the one callback pointer; they come from the loaded module.
+                let bind: unsafe extern "system" fn(usize) = unsafe { std::mem::transmute(address) };
+                unsafe { bind(callback) };
+            }
+        }
+        let shim_name: Vec<u16> = "XLCALL32.DLL".encode_utf16().chain(Some(0)).collect();
+        let shim = unsafe { GetModuleHandleW(shim_name.as_ptr()) };
+        if !shim.is_null() {
+            let address = unsafe { GetProcAddress(shim, c"DnaCalcSetShimCallback12".as_ptr().cast()) };
+            if !address.is_null() {
+                // ubs:ignore -- the export has this signature in calc-xll-shim's bridge.rs.
+                let set: unsafe extern "system" fn(usize) = unsafe { std::mem::transmute(address) };
+                unsafe { set(callback) };
+            }
+        }
         Ok(())
     }
     pub(crate) fn reserve_runtime_initialization(&self) -> Result<(), String> {

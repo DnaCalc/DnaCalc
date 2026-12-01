@@ -196,16 +196,17 @@ impl Module {
             .unwrap_or_else(|| PathBuf::from(name));
         Ok(Self::wrap(handle, full))
     }
-    /// Hand the host callback to an add-in built from the portable xlcall source. Its `Excel12v`
-    /// reaches the dispatcher only through this binding, so an add-in without it is refused.
+    /// Hand the host callback to an add-in before xlAutoOpen. Either our `DnaCalcBindMdCallBack12`
+    /// (the portable xlcall source) or the Excel 2010 SDK / Excel-DNA `SetExcel12EntryPt` takes it
+    /// (dc-xiqbe.3); an add-in with neither cannot reach the dispatcher and is refused.
     pub(crate) fn bind_host(&self) -> Result<(), String> {
-        let bind = self.address("DnaCalcBindMdCallBack12").map_err(|_| {
+        let bind = self.address("DnaCalcBindMdCallBack12").or_else(|_| self.address("SetExcel12EntryPt")).map_err(|_| {
             format!(
-                "{} is not built against the portable xlcall header (no DnaCalcBindMdCallBack12 export)",
+                "{} exports neither DnaCalcBindMdCallBack12 nor SetExcel12EntryPt: no way to hand it the host callback",
                 self.path.display()
             )
         })?;
-        // ubs:ignore -- the export has this fixed signature in xlcall.c and comes from the leased module.
+        // ubs:ignore -- both exports take the one callback pointer; they come from the leased module.
         let bind: unsafe extern "C" fn(
             unsafe extern "C" fn(i32, i32, *const *mut calc_xll_abi::XlOper12, *mut calc_xll_abi::XlOper12) -> i32,
         ) = unsafe { std::mem::transmute(bind) };
