@@ -189,7 +189,7 @@ impl WorkbookAutomation {
         // Any failure from here on leaves no new workbook behind and the active workbook as it was.
         let abandon = |error: AutoError| {
             let _ = runner.close();
-            Self::unregister(id);
+            self.unregister(id);
             error
         };
         runner.keep_sheets(names).map_err(abandon)?;

@@ -83,6 +83,9 @@ mod report_objects;
 #[path = "round_trip.rs"]
 mod round_trip;
 
+#[path = "runtime.rs"]
+mod runtime;
+
 #[path = "threads.rs"]
 mod threads;
 
