@@ -164,6 +164,22 @@ impl Module {
             .unwrap_or_else(|| PathBuf::from(name));
         Ok(Self::wrap(handle, full))
     }
+    /// Hand the host callback to an add-in built from the portable xlcall source. Its `Excel12v`
+    /// reaches the dispatcher only through this binding, so an add-in without it is refused.
+    pub(crate) fn bind_host(&self) -> Result<(), String> {
+        let bind = self.address("DnaCalcBindMdCallBack12").map_err(|_| {
+            format!(
+                "{} is not built against the portable xlcall header (no DnaCalcBindMdCallBack12 export)",
+                self.path.display()
+            )
+        })?;
+        // ubs:ignore -- the export has this fixed signature in xlcall.c and comes from the leased module.
+        let bind: unsafe extern "C" fn(
+            unsafe extern "C" fn(i32, i32, *const *mut calc_xll_abi::XlOper12, *mut calc_xll_abi::XlOper12) -> i32,
+        ) = unsafe { std::mem::transmute(bind) };
+        unsafe { bind(crate::callbacks::md_callback12) };
+        Ok(())
+    }
     /// Runtime initialization limits are measured for Windows hosts only.
     pub(crate) fn reserve_runtime_initialization(&self) -> Result<(), String> {
         Ok(())

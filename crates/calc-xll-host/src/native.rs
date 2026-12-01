@@ -200,6 +200,7 @@ impl XllHost {
             return Err("XLL already loaded by this host".into());
         }
         let open = module.address("xlAutoOpen")?;
+        module.bind_host()?;
         module.reserve_runtime_initialization()?;
         // xlAutoOpen runs at an execution boundary. A failed load must restore names and
         // use counts it changed in previously loaded add-ins, as well as remove its own entries.

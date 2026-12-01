@@ -7,7 +7,6 @@
 #include "xlcall.h"
 #include <stdlib.h>
 #include <string.h>
-#include <wchar.h>
 
 typedef char xloper12_is_32_bytes[sizeof(XLOPER12) == 32 ? 1 : -1];
 typedef char xloper12_type_at_24[offsetof(XLOPER12, xltype) == 24 ? 1 : -1];
@@ -16,7 +15,7 @@ typedef char xchar_is_16_bits[sizeof(XCHAR) == 2 ? 1 : -1];
 
 /* A counted string operand: element 0 is the length. Freed by the caller of text(). */
 static void text(XLOPER12 *oper, const wchar_t *chars) {
-    size_t length = wcslen(chars);
+    size_t length = xlcall_wcslen(chars);
     XCHAR *buffer = (XCHAR *)malloc((length + 1) * sizeof(XCHAR));
     buffer[0] = (XCHAR)length;
     memcpy(buffer + 1, chars, length * sizeof(XCHAR));
@@ -50,7 +49,7 @@ EXPORT LPXLOPER12 __stdcall DnaPortableGreet(LPXLOPER12 name) {
     }
     {
         static const wchar_t hello[] = L"Hello, ";
-        size_t given = (size_t)name->val.str[0], prefix = wcslen(hello);
+        size_t given = (size_t)name->val.str[0], prefix = xlcall_wcslen(hello);
         XCHAR *buffer = (XCHAR *)malloc((prefix + given + 1) * sizeof(XCHAR));
         buffer[0] = (XCHAR)(prefix + given);
         memcpy(buffer + 1, hello, prefix * sizeof(XCHAR));
@@ -67,17 +66,18 @@ EXPORT void __stdcall xlAutoFree12(LPXLOPER12 oper) {
 }
 
 static int register_function(LPXLOPER12 dll, const wchar_t *procedure, const wchar_t *types, const wchar_t *name) {
-    XLOPER12 parts[4], id;
-    LPXLOPER12 arguments[5];
+    XLOPER12 parts[5], id;
+    LPXLOPER12 arguments[6];
     int index, status;
     text(&parts[0], procedure);
     text(&parts[1], types);
     text(&parts[2], name);
-    number(&parts[3], 1.0);
+    text(&parts[3], L"");
+    number(&parts[4], 1.0);
     arguments[0] = dll;
-    for (index = 0; index < 4; index++) arguments[index + 1] = &parts[index];
-    status = Excel12v(xlfRegister, &id, 5, arguments);
-    for (index = 0; index < 3; index++) free(parts[index].val.str);
+    for (index = 0; index < 5; index++) arguments[index + 1] = &parts[index];
+    status = Excel12v(xlfRegister, &id, 6, arguments);
+    for (index = 0; index < 4; index++) free(parts[index].val.str);
     return status == xlretSuccess;
 }
 

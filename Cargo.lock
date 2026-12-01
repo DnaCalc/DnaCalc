@@ -643,6 +643,7 @@ dependencies = [
  "calc-catalogue",
  "calc-fml",
  "calc-func",
+ "calc-host",
  "calc-value",
  "calc-xll-abi",
  "libc",

@@ -383,6 +383,10 @@ impl Module {
             Some(std::slice::from_raw_parts(bytes, size))
         }
     }
+    /// Windows add-ins reach the host through the executable's own MdCallBack12 export.
+    pub(crate) fn bind_host(&self) -> Result<(), String> {
+        Ok(())
+    }
     pub(crate) fn reserve_runtime_initialization(&self) -> Result<(), String> {
         if self.measured_xloil && XLOIL_0221_REMOVED.load(Ordering::Acquire) {
             return Err("dc-snz.21: reopening the measured xlOil 0.22.1 runtime after teardown is not modelled; restart the host".into());

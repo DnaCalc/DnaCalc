@@ -18,6 +18,7 @@ extern "C" {
 
 #ifdef _WIN32
 #include <windows.h>
+#include <stddef.h>
 #else
 #include <stddef.h>
 #include <stdint.h>
@@ -209,6 +210,13 @@ typedef int (*DnaCalcMdCallBack12)(int xlfn, int count, LPXLOPER12 *opers, LPXLO
 /* Exported by every add-in that includes xlcall.c: the loader calls it once, after dlopen. */
 EXPORT void DnaCalcBindMdCallBack12(DnaCalcMdCallBack12 callback);
 #endif
+
+/* The C library's wcslen assumes a 32-bit wchar_t off Windows; this one counts XCHAR units. */
+static inline size_t xlcall_wcslen(const XCHAR *chars) {
+    size_t length = 0;
+    while (chars[length]) length++;
+    return length;
+}
 
 /* XLL text: a counted string. L"\005hello" on Windows and, with -fshort-wchar, here. */
 #define XLTEXT(s) L##s

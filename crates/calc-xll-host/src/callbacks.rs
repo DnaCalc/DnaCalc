@@ -318,6 +318,20 @@ pub unsafe fn dispatch(
     .unwrap_or(FAILED)
 }
 
+/// The C-ABI entry an add-in recompiled off Windows calls through its own `Excel12v`
+/// (`DnaCalcBindMdCallBack12`, xlcall.c): the argument order of Excel's MdCallBack12.
+///
+/// # Safety
+/// As [`dispatch`].
+pub unsafe extern "C" fn md_callback12(
+    function: i32,
+    count: i32,
+    args: *const *mut XlOper12,
+    result: *mut XlOper12,
+) -> i32 {
+    unsafe { dispatch(function, count, args, result) }
+}
+
 pub(crate) fn refuse_frame(frame: &mut Frame<'_>, why: &str) {
     refuse(frame, why)
 }
