@@ -39,6 +39,45 @@ impl Default for FindState {
     }
 }
 
+/// What the Find settings hold, for a face that shares them (the page's Find dialog).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FindSettings {
+    /// The last Find what (`None` before any).
+    pub what: Option<String>,
+    /// LookIn is xlFormulas (False: xlValues).
+    pub formulas: bool,
+    /// LookAt is xlWhole.
+    pub whole: bool,
+    /// SearchOrder is xlByColumns.
+    pub by_columns: bool,
+    /// MatchCase.
+    pub match_case: bool,
+}
+
+impl HostRuntime {
+    /// The Find settings Excel keeps between Find calls (dialog and `Range.Find` alike).
+    pub fn find_settings(&self) -> FindSettings {
+        let state = self.app.find.borrow();
+        FindSettings {
+            what: state.what.clone(),
+            formulas: state.look_in == XL_FORMULAS,
+            whole: state.look_at == XL_WHOLE,
+            by_columns: state.order == XL_BY_COLUMNS,
+            match_case: state.match_case,
+        }
+    }
+    /// A Find through a face other than `Range.Find` leaves its settings for the next `FindNext`.
+    pub fn remember_find(&self, settings: FindSettings) {
+        *self.app.find.borrow_mut() = FindState {
+            look_in: if settings.formulas { XL_FORMULAS } else { XL_VALUES },
+            look_at: if settings.whole { XL_WHOLE } else { XL_PART },
+            order: if settings.by_columns { XL_BY_COLUMNS } else { XL_BY_ROWS },
+            what: settings.what,
+            match_case: settings.match_case,
+        };
+    }
+}
+
 fn error_1004() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }

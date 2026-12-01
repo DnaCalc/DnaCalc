@@ -4501,3 +4501,43 @@ fn a_page_copy_is_the_runtimes_marked_copy() {
     runtime.execute_app(Actor::Macro, AppCommand::ClearMark).unwrap();
     assert!(paste(3, c1).is_err());
 }
+
+/// dc-tz46c: the page's Find dialog and `Range.Find` share one set of settings, the runtime's: what a page searched with
+/// is what a macro's `FindNext` repeats.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_page_find_leaves_its_settings_with_the_runtime() {
+    use calc_host::automation::HostRuntime;
+    use calc_host::portability::{HostKind, HostProfile};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let sheet = Sheet::of(session.host().sheets()[0].id());
+    let runtime = HostRuntime::new();
+    runtime.adopt_session(8, Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), 8, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = port(&host);
+    let a1 = Key(sheet.0, sheet.1, 1, 1);
+    page.commit(batch(1, vec![enter(a1, "apple")])).unwrap();
+    while host.advance() {}
+    let settings = runtime.find_settings();
+    assert_eq!((settings.what, settings.whole, settings.by_columns, settings.match_case), (None, false, false, false));
+    let options = FindOptions {
+        text: "app".into(),
+        within: FindWithin::Sheet,
+        order: FindOrder::ByColumns,
+        look_in: FindLookIn::Values,
+        match_case: true,
+        entire_cell: true,
+    };
+    let scope = FindScope { sheet, areas: vec![Area(a1, a1)] };
+    page.ask(WorkbookQuery::Find { scope, options }, BUDGET).unwrap();
+    let settings = runtime.find_settings();
+    assert_eq!(settings.what.as_deref(), Some("app"));
+    assert!(settings.whole && settings.by_columns && settings.match_case && !settings.formulas);
+}

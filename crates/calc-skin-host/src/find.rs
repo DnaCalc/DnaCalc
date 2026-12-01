@@ -27,6 +27,17 @@ fn search(state: &State, scope: &FindScope, options: &FindOptions) -> Result<Sea
     if areas.iter().any(|area| area.sheet() != sheet) {
         return Err(invalid("Search the selection on one worksheet"));
     }
+    // The dialog's settings are Excel's Find settings: a later FindNext repeats them. Comments are not a LookIn
+    // Range.Find models, so they leave the saved ones alone.
+    if options.look_in != FindLookIn::Notes {
+        state.runtime.remember_find(calc_host::automation::FindSettings {
+            what: Some(options.text.clone()),
+            formulas: options.look_in == FindLookIn::Formulas,
+            whole: options.entire_cell,
+            by_columns: options.order == FindOrder::ByColumns,
+            match_case: options.match_case,
+        });
+    }
     let several = areas.len() > 1 || areas.first().is_some_and(|area| area.first() != area.last());
     Ok(SearchOptions {
         sheet,
