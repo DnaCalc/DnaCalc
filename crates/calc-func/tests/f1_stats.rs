@@ -8160,6 +8160,23 @@ fn dc_j9k_703_poisson_cumulative_mean_over_shape_edge_is_num() {
     }
 }
 
+/// Excel 16.0.20625 (Touchstone, dc-j9k.708 / dc-j9k.704): T.INV, T.INV.2T, TINV and CONFIDENCE.T
+/// answer for degrees of freedom in the hundreds of thousands to millions (BETA.INV with a first
+/// shape of 334373.5 and second shape 0.5 answers there); we returned #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_708_t_inverse_with_large_degrees_of_freedom_answers() {
+    let bits = f64::from_bits;
+    exact(call("BETA.INV", vec![n(0.0002), n(334_373.5), n(0.5)]), bits(0x3fef_ffd4_a07e_e12f));
+    exact(call("T.INV", vec![n(bits(0x3fef_ff2e_48e8_a71e)), n(668_747.0)]), bits(0x400d_c096_8698_0baf));
+    exact(call("T.INV", vec![n(0.9999), n(100_000.0)]), bits(0x400d_c0d4_0351_b525));
+    exact(call("T.INV", vec![n(0.9999), n(1.0e6)]), bits(0x400d_c092_f1d7_73d8));
+    exact(call("T.INV.2T", vec![n(0.0002), n(1.0e6)]), bits(0x400d_c092_f1d7_73d8));
+    exact(call("T.INV", vec![n(0.99999), n(1.0e6)]), bits(0x4011_0f44_e552_612d));
+    exact(call("CONFIDENCE.T", vec![n(1e-12), n(2.0), n(1_168_942.0)]), bits(0x3f8b_0394_a364_219f));
+    exact(call("CONFIDENCE.T", vec![n(1e-12), n(2.0), n(1.0e6)]), bits(0x3f8d_34f9_aa83_0f3b));
+}
+
 /// Touchstone Excel 16.0.20625 (dc-j9k.459) distinguishes overflow of the Poisson
 /// normalizer in the gamma CDF from overflow in the deviance or the lower fraction.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
