@@ -3827,7 +3827,15 @@ fn dc_qyaoq__calculation_state_follows_the_last_calculation_s_iteration() {
     assert_eq!(state(&session), 2, "iteration off, not yet calculated");
     calculate(&mut session);
     assert_eq!(state(&session), 0, "calculate, iteration off");
+    // dc-x8do8 (manual-iteration states 17-21): after the calculation with iteration off a set and the
+    // switch to iteration on both leave the state 0 until the next calculation.
+    let b1 = session.host().sheets()[0].id();
+    let b1 = CellKey::new(b1, 1, 2).unwrap();
+    assert!(session.dispatch(SkinIntent::EnterCell { at: b1, text: "400".into() }).accepted());
+    assert_eq!(state(&session), 0, "set, iteration off");
+    calculate(&mut session);
     set_iteration(&mut session, IterationSettings::new(true, 10, 0.001));
+    assert_eq!(state(&session), 0, "iteration on, not yet calculated");
     calculate(&mut session);
     assert_eq!(state(&session), 2, "calculate, iteration on again");
 }

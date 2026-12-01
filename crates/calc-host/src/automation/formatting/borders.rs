@@ -363,7 +363,7 @@ impl WorkbookAutomation {
         plan: impl Fn(GridArea) -> Result<Vec<(GridArea, FormatPatch)>, AutoError>,
     ) -> Reply {
         let neither =
-            |_: &HostSession, _: Option<ReferenceLike>| -> Result<SkinIntent, AutoError> {
+            |_: &HostSession, _: Option<ReferenceLike>| -> Result<SessionCommand, AutoError> {
                 Err(AutoError::not_modelled(
                     format!("{} without a range", call.label()),
                     OWNER,
@@ -382,9 +382,7 @@ impl WorkbookAutomation {
                 }
                 for (area, patch) in stages {
                     patch.validate().map_err(|_| format_error())?;
-                    let receipt = session.dispatch_from(
-                        crate::CommandIngress::Automation,
-                        SkinIntent::Command(WorkbookCommand::FormatCells {
+                    let receipt = session.execute(SessionCommand::Command(WorkbookCommand::FormatCells {
                             areas: vec![area],
                             patch,
                         }),

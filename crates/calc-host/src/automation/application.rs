@@ -1,6 +1,6 @@
 //! Application state flags that need no workbook: `Application.ScreenUpdating`.
 use super::*;
-use crate::SkinIntent;
+use crate::SessionCommand;
 use crate::facts::EXCEL_OPERATING_SYSTEM;
 
 /// The Excel build the captures record (16.0.20527).
@@ -419,7 +419,7 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(excel_error());
             }
-            Ok(SkinIntent::SetCalculateBeforeSave(geometry::boolean(
+            Ok(SessionCommand::SetCalculateBeforeSave(geometry::boolean(
                 call.arg(0),
             )?))
         })
@@ -438,7 +438,7 @@ impl WorkbookAutomation {
                     "dc-oxh8w.64",
                 ));
             }
-            Ok(SkinIntent::SetFullPrecision)
+            Ok(SessionCommand::SetFullPrecision)
         })
     }
 
@@ -498,7 +498,7 @@ impl WorkbookAutomation {
                 return Err(excel_error());
             }
             let current = session.host().model().definitions().iteration();
-            Ok(SkinIntent::Edit {
+            Ok(SessionCommand::Edit {
                 edits: vec![crate::CellEdit::SetIteration(change(current, call.arg(0))?)],
             })
         })
@@ -708,7 +708,7 @@ impl WorkbookAutomation {
                     ));
                 }
             };
-            Ok(SkinIntent::SetCalcMode(mode))
+            Ok(SessionCommand::SetCalcMode(mode))
         })
     }
 

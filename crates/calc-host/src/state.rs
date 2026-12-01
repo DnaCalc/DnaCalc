@@ -722,7 +722,7 @@ impl HostState {
     pub fn calculation_state(&self) -> i32 {
         let has_dirty = self.work.is_none()
             && self.pinned_calculations.get() == 0
-            && self.engine.needs_recalc(&self.model);
+            && self.engine.needs_recalc_for_state(&self.model);
         if self.has_pending_calculation() || has_dirty || self.engine.iterated_cycles_pending() {
             2
         } else {

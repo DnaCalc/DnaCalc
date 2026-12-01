@@ -46,6 +46,8 @@ Guarded stays the authority axis.
   particular for the Excel COM object model (owner, 2026-12-01; section 5.1). It does not need
   apartments, marshalling, monikers, a registry or DCOM. A table of portable classes keyed by
   CLSID and a table of type libraries keyed by GUID stand in for the registry.
+  This is the portable (off-Windows) layer only: on Windows, out-of-process COM with its
+  registration modes is required as well (owner, 2026-12-01; API_FACES 3.3).
 - **What runs on Linux today (measured, section 9).** Run, Guarded, headless: of 2,449 entry
   points in 976 admitted triage-clean projects, 1,104 succeed; 14 are denied a capability; 53
   stop at a `MsgBox` or `InputBox` the CLI cannot show; 1,241 stop at product gaps that have

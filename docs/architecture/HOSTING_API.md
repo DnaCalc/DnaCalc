@@ -12,7 +12,7 @@ DNA Calc offers two ways in for integration and hosting:
 |---|---|---|
 | Defined by | Excel | us |
 | Shape | `Application`, `Workbook`, `Range`, ... member by member (`calc-object-model` descriptor, `ObjectModel::invoke`) | sessions, bulk typed buffers, calculation driving, host configuration, diagnostics |
-| Reached through | COM on Windows; in-process binary COM off Windows as an opt-in (dc-17spk.14); the C API `xlc*` face; Office.js; VBA | a Rust crate, one C ABI library, Python and .NET packages |
+| Reached through | COM on Windows, in process and out of process (API_FACES 3.3); in-process binary COM off Windows as an opt-in (dc-17spk.14); the C API `xlc*` face; Office.js; VBA | a Rust crate, one C ABI library, Python and .NET packages |
 | For | code written for Excel: VBA, .NET and Python Office automation, C++, COM add-ins | embedding the engine: high-throughput testing, calculation driving, servers and pipelines, test hosts that set up a Windows persona on Linux |
 | Changes when | Excel's behaviour is measured | we need it (versioned, section 6) |
 
@@ -38,6 +38,11 @@ code through the object model, then read results back in bulk.
    OS persona, paths and mounts, clock, locale, random stream, class tables, Guarded level, add-ins.
 4. **Guarded by default.** A hosted session starts Guarded (CODE_EXECUTION_POLICY); Unguarded is an
    explicit opt-in in the host configuration, audited like any grant.
+5. **Out-of-process COM stays a face of its own (owner, 2026-12-01).** On Windows the Excel object
+   model is also callable out of process, as Excel's is (API_FACES 3.3: `CreateObject`, `GetObject`,
+   Python, PowerShell; registration modes 0-2). The hosting API's in-process COM handoff does not
+   replace it: a Python script may embed the engine through `dnacalc` or automate a running DNA Calc
+   through COM, and both must work.
 
 ## 3. Where it sits
 

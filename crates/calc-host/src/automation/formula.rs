@@ -1,8 +1,8 @@
 //! `Range.Formula` (get and put) and `Range.Text` (dc-piw0.6). The put enters the text through
-//! the session's typed-entry path (`SkinIntent::EnterEntries`: `interpret_entry_in`, the formula
+//! the session's typed-entry path (`SessionCommand::EnterEntries`: `interpret_entry_in`, the formula
 //! parser, relocation across the range, one recalculation), the get reads what the session holds.
 use super::*;
-use crate::{CellInput, SkinIntent};
+use crate::{CellInput, SessionCommand};
 
 /// Why a Range.Formula answer is the simplest Excel-like one: ~/codex-runs/eng4/excel-questions.md.
 impl WorkbookAutomation {
@@ -324,7 +324,7 @@ impl WorkbookAutomation {
                     }
                 }
             }
-            Ok(SkinIntent::EnterEntries { entries })
+            Ok(SessionCommand::EnterEntries { entries })
         })
     }
 }

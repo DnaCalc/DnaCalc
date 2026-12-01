@@ -8,7 +8,7 @@
 //! are held per workbook for the macro session (remainder: dc-p3rg9). Errors: out-of-range Zoom (10 to 400),
 //! scroll positions, invalid WindowState and non-numeric values are 1004; a wrong type is a type mismatch.
 use super::*;
-use crate::{CommandIngress, SkinIntent, WorkbookCommand};
+use crate::{SessionCommand, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler};
 
 const REMAINDER: &str = "dc-p3rg9";
@@ -529,9 +529,7 @@ impl WorkbookAutomation {
             } else {
                 (0, 0)
             };
-            let receipt = session.dispatch_from(
-                CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::FreezePanes { sheet, rows, columns }),
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::FreezePanes { sheet, rows, columns }),
             );
             if let Some(error) = receipt.error {
                 return Err(AutoError::not_modelled(format!("Window.FreezePanes: {error:?}"), REMAINDER));

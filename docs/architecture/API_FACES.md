@@ -186,7 +186,39 @@ The core already exists and is `portable`: `crates/calc-object-model` (`Descript
 
 ### 3.3 Out-of-process COM on Windows (`dc-17spk.2`)
 
-Out-of-process COM exposes DNA Calc's STA projection to external Windows clients while upholding the hard constraint of `XLL_COM_HOSTING.md` section 8 (**never write, alter, or shadow Microsoft Excel's HKLM or HKCU ProgIDs, CLSIDs, TypeLibs, or interface keys**).
+**Owner rule (2026-12-01).** On Windows, DNA Calc's object model is callable **out of process**, as
+Excel's is. A Python script (`win32com.client.Dispatch`), PowerShell (`New-Object -ComObject`),
+VBScript, .NET or another Office application's VBA automates DNA Calc the way it automates Excel:
+start it with `CreateObject`, attach to a running one with `GetObject` (class or workbook path),
+read and write ranges, run macros, receive events. In-process COM (add-ins, the hosting API's COM
+handoff, CalcVBA) does not replace this; both are required.
+
+**Registration modes.** Out-of-process activation needs registry entries; DNA Calc offers three
+levels, and only the first is the default:
+
+| Mode | What it registers | When |
+|---|---|---|
+| 0. None (default) | nothing; a running DNA Calc publishes itself in the Running Object Table, so workbook-path `GetObject` works | always |
+| 1. Own identity | per user (`HKCU\Software\Classes`, no admin): `DnaCalc.Application` and `DnaCalc.Application.1`, our own CLSIDs with `LocalServer32`, our own type library (own LIBID and interface IIDs) for early-bound and makepy-style clients | opt-in: `dna-calc-desktop --register-com` or an installer checkbox; `--unregister-com` removes exactly what it wrote |
+| 2. Excel-compatible | scripts written for `Excel.Application` reach DNA Calc unchanged | explicit, never default, never chosen by an installer, see below |
+
+Excel-compatible mode is deliberately careful:
+
+1. **2a, ProgID only.** `Excel.Application` (and `Excel.Sheet`/`Excel.Workbook` for files) map to
+   DNA Calc's own CLSID. Covers late-bound clients: Python, PowerShell, VBScript, late-bound VBA.
+   Excel's CLSIDs, interface keys and type library are untouched.
+2. **2b, full.** Additionally Excel's coclass CLSIDs and the dual interfaces' IIDs with a DNA Calc
+   type library, for early-bound clients compiled against Excel's interop assemblies. Only on a
+   machine where Excel is not installed.
+3. **Refuses when Excel is installed** (Excel's class registered in HKLM or HKCU) unless the user
+   adds an explicit `--shadow-installed-excel`, and 2b refuses then regardless.
+4. **Per user only, reversible:** never HKLM; before writing, the existing keys are saved to a
+   backup with a manifest; `--unregister-com` restores them exactly; `--com-status` reports the mode.
+5. **Never on our machines with Excel:** agents and tests run mode 2 only on a Windows machine or
+   sandbox without Office. On the Excel oracle machine only modes 0 and 1 are used, and mode 1's keys
+   never touch Excel's (`XLL_COM_HOSTING.md` section 8).
+
+Modes 0 and 1 uphold the hard constraint of `XLL_COM_HOSTING.md` section 8 (**never write, alter, or shadow Microsoft Excel's HKLM or HKCU ProgIDs, CLSIDs, TypeLibs, or interface keys**); mode 2 is the user's explicit exception to it, under the safeguards above. Tracking: mode 1 `dc-aei0r`, mode 2 `dc-b22nf`.
 
 **Already landed in `4094ef5c2` (cross-built with `cargo-xwin`, queued for native Windows acceptance in `docs/plan/windows-queue.md#dc-17spk2-desktop-automation`):**
 1. **DNA-owned activation identity (`crates/calc-com-host/src/automation.rs:19`):** `APPLICATION_CLSID = {B363DB86-B412-4C60-91F2-9D538F75BB65}` (`DnaCalc.Application`), completely independent of Excel's `{00024500-...}` coclass.

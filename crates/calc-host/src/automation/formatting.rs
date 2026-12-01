@@ -1,7 +1,7 @@
 //! Worksheet formatting uses the authored Format Cells command and style table.
 use super::*;
 use crate::{
-    Axis, AxisFormat, FormatPatch, HostState, SkinIntent, WorkbookCommand, format_samples,
+    Axis, AxisFormat, FormatPatch, HostState, SessionCommand, WorkbookCommand, format_samples,
     style_alignment,
 };
 
@@ -294,7 +294,7 @@ impl WorkbookAutomation {
                 }
             }
             let (first, last) = axis_span(*area, axis);
-            Ok(SkinIntent::Command(WorkbookCommand::AxisFormat {
+            Ok(SessionCommand::Command(WorkbookCommand::AxisFormat {
                 sheet: area.sheet(),
                 rows,
                 first,
@@ -438,7 +438,7 @@ impl WorkbookAutomation {
         self.mutate_areas_with_owner(target, call, OWNER, |_, range| {
             let patch = patch()?;
             patch.validate().map_err(|_| format_error())?;
-            Ok(SkinIntent::Command(WorkbookCommand::FormatCells {
+            Ok(SessionCommand::Command(WorkbookCommand::FormatCells {
                 areas: range.areas().to_vec(),
                 patch,
             }))

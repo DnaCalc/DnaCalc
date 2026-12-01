@@ -911,6 +911,21 @@ impl EngineState {
         })
     }
 
+    /// [`EngineState::needs_recalc`] for Application.CalculationState (dc-x8do8): after a calculation
+    /// with iteration off, the cycle members and their readers (the cells Excel calculates whenever it
+    /// calculates) are pending without making Excel report xlPending, whether after an edit or after
+    /// switching iteration on (Excel 16.0.20625.20108, manual-iteration states 17-20).
+    pub fn needs_recalc_for_state(&self, inputs: &ModelRoot) -> bool {
+        let ignored = !self.last_calculation_iterated;
+        self.pending.iter().chain(&self.range_redemand).any(|node| {
+            !(ignored && self.cycle_members.contains(node))
+                && !(self.tables_deferred
+                    && self.node(*node).is_some_and(|record| {
+                        crate::data_table::is_table_cell(inputs, record.anchor())
+                    }))
+        })
+    }
+
     /// The state of an opened file's snapshot, as [`EngineState::new`] makes it, with the results
     /// the file cached for its formulas published as [`FormulaResult::FileCached`]. A cache is
     /// never counts as calculated: qualified boundary reads can consume it while every node

@@ -2,7 +2,7 @@
 //! with every other Automation client. Invocation contexts never reach this ingress.
 use super::*;
 use crate::{
-    CellEdit, CellInput, CommandIngress, HostProgress, SkinIntent, TableChange, WorkbookCommand,
+    CellEdit, CellInput, HostProgress, SessionCommand, TableChange, WorkbookCommand,
 };
 use std::collections::HashSet;
 
@@ -161,7 +161,7 @@ impl WorkbookAutomation {
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
-        mut intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SkinIntent, AutoError>,
+        mut intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
         self.mutate_pre(
             target,
@@ -180,9 +180,7 @@ impl WorkbookAutomation {
     }
     fn dispatch_table(session: &mut HostSession, change: TableChange) -> Result<(), AutoError> {
         let revision = session.host().revision().get();
-        let receipt = session.dispatch_from(
-            CommandIngress::Automation,
-            SkinIntent::Command(WorkbookCommand::Table { revision, change }),
+        let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Table { revision, change }),
         );
         match receipt.error {
             Some(error) => Err(AutoError::not_modelled(
@@ -315,7 +313,7 @@ impl WorkbookAutomation {
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
-        intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SkinIntent, AutoError>,
+        intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
         self.mutate_areas_with_owner(target, call, OWNER, intent)
     }
@@ -324,7 +322,7 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         call: &Call<'_>,
         owner: &'static str,
-        mut intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SkinIntent, AutoError>,
+        mut intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
         self.mutate_pre(
             target,
@@ -342,7 +340,7 @@ impl WorkbookAutomation {
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
-        intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SkinIntent, AutoError>,
+        intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
         self.mutate_range_with_owner(target, call, OWNER, intent)
     }
@@ -351,7 +349,7 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         call: &Call<'_>,
         owner: &'static str,
-        mut intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SkinIntent, AutoError>,
+        mut intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
         self.mutate_pre(
             target,
@@ -376,12 +374,12 @@ impl WorkbookAutomation {
         session: &HostSession,
         reference: ReferenceLike,
         value: Option<&AutoValue>,
-    ) -> Result<SkinIntent, AutoError> {
+    ) -> Result<SessionCommand, AutoError> {
         self.guard_locked(session, &reference)?;
         let range = &reference;
         let areas = range.areas();
         if value.is_none() || matches!(value, Some(AutoValue::Empty)) {
-            return Ok(SkinIntent::Edit {
+            return Ok(SessionCommand::Edit {
                 edits: areas.iter().map(|&area| CellEdit::Clear { area }).collect(),
             });
         }
@@ -488,7 +486,7 @@ impl WorkbookAutomation {
                 }
             }
         }
-        Ok(SkinIntent::Edit { edits })
+        Ok(SessionCommand::Edit { edits })
     }
     /// `Application.Calculate`, `CalculateFull` and `CalculateFullRebuild` act on every open workbook (Excel
     /// 16.0.20625, ww22: with the active workbook clean and another dirty, Calculate refreshed the dirty one and raised
@@ -505,14 +503,14 @@ impl WorkbookAutomation {
     pub fn calculate_here(&self, kind: AppCalculate) -> Result<(), AutoError> {
         self.with_write(|session| {
             let intent = match kind {
-                AppCalculate::Dirty => SkinIntent::Recalculate,
-                AppCalculate::Full => SkinIntent::Calculate {
+                AppCalculate::Dirty => SessionCommand::Recalculate,
+                AppCalculate::Full => SessionCommand::Calculate {
                     scope: crate::CalcScope::Workbook,
                     selection: crate::EvalSelection::ForceAll,
                 },
-                AppCalculate::Rebuild => SkinIntent::Rebuild,
+                AppCalculate::Rebuild => SessionCommand::Rebuild,
             };
-            let receipt = session.dispatch_from(CommandIngress::Automation, intent);
+            let receipt = session.execute(intent);
             if let Some(error) = receipt.error {
                 return Err(AutoError::not_modelled(
                     format!("Application.Calculate: {error}"),
@@ -540,7 +538,7 @@ impl WorkbookAutomation {
             let ObjectKey::Worksheet { sheet, .. } = target.key else {
                 return Err(geometry::type_mismatch());
             };
-            Ok(SkinIntent::Calculate {
+            Ok(SessionCommand::Calculate {
                 scope: crate::CalcScope::Sheet(sheet),
                 selection: crate::EvalSelection::ForceAll,
             })
@@ -549,7 +547,7 @@ impl WorkbookAutomation {
     fn calculate_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.mutate(target, call, |_, range| {
             no_args(call)?;
-            Ok(SkinIntent::CalculateRange {
+            Ok(SessionCommand::CalculateRange {
                 areas: range.ok_or_else(geometry::type_mismatch)?.areas().to_vec(),
             })
         })
@@ -558,7 +556,7 @@ impl WorkbookAutomation {
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
-        intent: impl FnMut(&HostSession, Option<ReferenceLike>) -> Result<SkinIntent, AutoError>,
+        intent: impl FnMut(&HostSession, Option<ReferenceLike>) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
         self.mutate_with_owner(target, call, OWNER, intent)
     }
@@ -567,7 +565,7 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         call: &Call<'_>,
         owner: &'static str,
-        intent: impl FnMut(&HostSession, Option<ReferenceLike>) -> Result<SkinIntent, AutoError>,
+        intent: impl FnMut(&HostSession, Option<ReferenceLike>) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
         self.mutate_pre(target, call, owner, |_, _| Ok(PreWrite::Same), intent)
     }
@@ -620,7 +618,7 @@ impl WorkbookAutomation {
         call: &Call<'_>,
         owner: &'static str,
         mut pre: impl FnMut(&mut HostSession, Option<&ReferenceLike>) -> Result<PreWrite, AutoError>,
-        mut intent: impl FnMut(&HostSession, Option<ReferenceLike>) -> Result<SkinIntent, AutoError>,
+        mut intent: impl FnMut(&HostSession, Option<ReferenceLike>) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
         self.with_write(|session| {
             let meta = self.metadata()?;
@@ -644,7 +642,7 @@ impl WorkbookAutomation {
             let mut progress = None;
             if !done {
                 let intent = intent(session, reference)?;
-                let receipt = session.dispatch_from(CommandIngress::Automation, intent);
+                let receipt = session.execute(intent);
                 if let Some(error) = receipt.error {
                     return Err(AutoError::not_modelled(
                         format!("{}: {error}", call.label()),

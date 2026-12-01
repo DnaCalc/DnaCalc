@@ -74,7 +74,7 @@ impl WorkbookAutomation {
             } {
                 return Err(AutoError::excel(1004, reason));
             }
-            Ok(SkinIntent::Command(command))
+            Ok(SessionCommand::Command(command))
         })
     }
 

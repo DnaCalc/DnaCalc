@@ -2,7 +2,7 @@
 //! axis edit, any other range through the cell shift, so references adjust as the Insert and Delete
 //! commands of the grid do.
 use super::*;
-use crate::{Axis, AxisChange, AxisEdit, SkinIntent, SortKey, SortOptions, WorkbookCommand};
+use crate::{Axis, AxisChange, AxisEdit, SessionCommand, SortKey, SortOptions, WorkbookCommand};
 use calc_value::{MAX_COLUMNS, MAX_ROWS};
 
 /// The open bead that owns the structural remainders this file refuses.
@@ -79,7 +79,7 @@ impl WorkbookAutomation {
             if cut {
                 self.guard_locked(session, &range)?;
             }
-            Ok(SkinIntent::Copy {
+            Ok(SessionCommand::Copy {
                 from: range.areas()[0],
                 to: to.areas()[0],
                 cut,
@@ -149,7 +149,7 @@ impl WorkbookAutomation {
             };
             let axis_edit = |axis, first, count| {
                 AxisEdit::new(sheet, axis, change, first, count)
-                    .map(SkinIntent::EditAxis)
+                    .map(SessionCommand::EditAxis)
                     .map_err(|_| {
                         AutoError::excel(1004, "Application-defined or object-defined error")
                     })
@@ -186,7 +186,7 @@ impl WorkbookAutomation {
                         || area.column_count() == 1 && area.row_count() == 1
                 }
             };
-            Ok(SkinIntent::Command(WorkbookCommand::ShiftCells {
+            Ok(SessionCommand::Command(WorkbookCommand::ShiftCells {
                 area,
                 down,
                 insert,
@@ -315,7 +315,7 @@ impl WorkbookAutomation {
                     descending: *descending,
                 });
             }
-            Ok(SkinIntent::Command(WorkbookCommand::SortRowsWithOptions {
+            Ok(SessionCommand::Command(WorkbookCommand::SortRowsWithOptions {
                 area,
                 keys: sort_keys,
                 header,
