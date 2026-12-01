@@ -5310,3 +5310,20 @@ fn classic_data_tab_key_tips_group_collapse_expand_and_ungroup_rows() {
         assert_eq!(state(), expected, "{keys:?}");
     }
 }
+
+/// Native-only: drives Shift+F11 through the shell and a real workbook session.
+#[test]
+fn classic_shift_f11_inserts_a_worksheet_before_the_active_one() {
+    let page = Page::open();
+    let session = page.session;
+    session.select_cell(page.at(1, 1));
+    page.settle();
+    let before = session.summary().unwrap().sheets.len();
+    assert!(page.press("Shift+F11", Focus::Stage));
+    page.settle();
+    let sheets = session.summary().unwrap().sheets;
+    assert_eq!(sheets.len(), before + 1);
+    assert_eq!(sheets[1].sheet, page.sheet, "the original worksheet moved one place right");
+    assert_ne!(sheets[0].sheet, page.sheet);
+    // Activating the new worksheet follows the refreshed summary, which a browser case covers.
+}

@@ -8310,6 +8310,22 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "__dnaProbe().active.slice(2).join(',') === '2,2' && __dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Shift+F11 inserts a worksheet before the active one, shows it and Undo removes it",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Wait(Check::Js("the new worksheet leads the tabs and the old one follows",
+                "[...document.querySelectorAll(\"[aria-label='Worksheets'] button\")].map(button => button.textContent.trim()).join('|').includes('Sheet2') && __dnaProbe().stamp.model === 1")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("Undo removes the worksheet", "__dnaProbe().stamp.model === 2 && document.querySelectorAll(\"[aria-label='Worksheets'] button\").length <= 1")),
+        ],
+        checks: &[
+            Check::Rendered("[data-cell=A1]", true),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -9371,6 +9387,7 @@ macro_rules! classic_group_starts {
 }
 
 classic_group_starts!(DIALOGS;
+    INSERT_WORKSHEET: 1,
     FILL_HANDLE_SERIES_CANCEL: 1,
     FILL_HANDLE_SERIES_DIALOG: 1,
     FILL_HANDLE_FORMAT: 1,
@@ -11231,6 +11248,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-fill-handle-series-cancel",
         start: FILL_HANDLE_SERIES_CANCEL,
+        end: INSERT_WORKSHEET,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-insert-worksheet",
+        start: INSERT_WORKSHEET,
         end: DIALOGS,
         core: 1,
         setup: &[],

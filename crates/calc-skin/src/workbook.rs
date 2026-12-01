@@ -650,6 +650,8 @@ pub enum ModelChange {
         name: String,
         sheet: Sheet,
     },
+    /// Shift+F11: create a worksheet named "SheetN" before `before`; the host picks the name and the identity.
+    InsertWorksheetBefore { before: Sheet },
     Enter {
         at: Key,
         text: String,

@@ -664,6 +664,10 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
 
 /// The grid's commands for `view`, with the keys of the Excel profile. A view that mounts the
 /// grid returns these from `View::commands`.
+/// The worksheets known when Shift+F11 committed; the first summary with another one selects it (Excel activates what it inserts).
+#[derive(Clone, Copy, Default)]
+struct AwaitingNewSheet(StoredValue<Option<Vec<Sheet>>>);
+
 pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     let tab_run = StoredValue::new(None);
     let last_number_format = StoredValue::new(None::<(calc_skin::Stamp, &'static str)>);
@@ -1370,6 +1374,25 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.insert-worksheet", "Insert Worksheet", &["Shift+F11"], move |_| {
+            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+                return Err("Select a worksheet cell.".into());
+            };
+            let known: Vec<Sheet> = session.summary().map(|book| book.sheets.iter().map(|sheet| sheet.sheet).collect()).unwrap_or_default();
+            // Excel activates the worksheet it inserts.
+            session.local::<AwaitingNewSheet>().0.set_value(Some(known));
+            session.submit(Batch {
+                id: String::new(),
+                workbook: Some(stamp.workbook),
+                base: Some(stamp.model),
+                expects: Vec::new(),
+                selection_seq: None,
+                label: Some("Insert Worksheet".into()),
+                changes: vec![Change::Model(ModelChange::InsertWorksheetBefore { before: Sheet(at.0, at.1) })],
+            });
+            Ok(())
+        })
+        .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.edit-cell", "Edit the cell", &["F2"], move |_| {
             let at = session.active().ok_or("No cell is selected.")?;
             edit_cell::from_key(session, at);
@@ -1672,6 +1695,15 @@ fn formula_bar_pointing(
     Effect::new(move |_| {
         if session.edit().is_none() && (bridge.point_sheet().is_some() || bridge.point_span().is_some()) {
             bridge.show_point_sheet(None, None);
+        }
+    });
+    Effect::new(move |_| {
+        let awaiting = session.local::<AwaitingNewSheet>().0;
+        let Some(book) = session.summary() else { return };
+        let Some(known) = awaiting.get_value() else { return };
+        if let Some(created) = book.sheets.iter().map(|sheet| sheet.sheet).find(|sheet| !known.contains(sheet)) {
+            awaiting.set_value(None);
+            session.select_cell(Key(created.0, created.1, 1, 1));
         }
     });
     Effect::new(move |previous: Option<Option<(Sheet, Sheet)>>| {
