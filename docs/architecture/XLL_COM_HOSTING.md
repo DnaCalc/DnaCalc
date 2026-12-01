@@ -346,6 +346,9 @@ per-process class objects (CoRegisterClassObject), registration-free COM through
 manifests, a process-local Running Object Table entry for GetObject, and hooking activation calls.
 Hard constraint: nothing may change or shadow the machine's COM registrations for Excel (ProgIDs,
 CLSIDs, type libraries, interfaces) in HKCU or HKLM; Excel must keep working exactly as before.
+One explicit exception (owner, 2026-12-01): the user-chosen Excel-compatible registration mode
+(API_FACES 3.3, mode 2), never default, per user, reversible, refused where Excel is installed
+unless the user insists; never used by our agents on a machine with Excel.
 
 ## 9. X0 measurements (2026-11-01, dc-snz.16)
 
