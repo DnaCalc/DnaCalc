@@ -3,7 +3,7 @@
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::metrics::GridMetrics;
 use calc_skin::{
-    Batch, Change, DrawingKind, ModelChange, ObjectCorner, ObjectFrame, RawValue, Selection, SourceRef,
+    Batch, Budget, Change, DrawingKind, ModelChange, ObjectCorner, ObjectFrame, RawValue, Selection, SourceRef,
     WorksheetObjects, query,
 };
 use dna_kit::{InputMode, Invocation, Session, commands::CommandId};
@@ -70,7 +70,10 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
     let sheet = Sheet(active.0, active.1);
     let stamp = session.stamp().ok_or("Open the object's workbook first.")?;
     let view = session.view();
-    session.ask_once(query::Objects { sheet }, move |answer| {
+    // Tab and Shift+Tab wait for this answer, and the answer draws every chart: a page's
+    // 100 ms wall-clock budget refused it on a loaded machine (dc-zcrao).
+    let budget = Budget { cells: 4096, nodes: 4096, edges: 4096, bytes: 4 * 1024 * 1024, millis: 2_000 };
+    session.ask_once_with_budget(query::Objects { sheet }, budget, move |answer| {
         if session.view() != view
             || !session.stamp().is_some_and(|current| current.workbook == stamp.workbook && current.model == stamp.model)
         {

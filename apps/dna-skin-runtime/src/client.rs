@@ -323,7 +323,17 @@ impl Client {
     /// Asks once and gives the typed answer to `complete`. A dialog's OK uses this where its
     /// outcome is read from the workbook, as Go To Special's is.
     pub fn ask_once<Q: Query>(&mut self, query: Q, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static) {
-        let request = WorkbookRequest::Ask { query: query.request(), budget: PAGE_BUDGET };
+        self.ask_once_with_budget(query, PAGE_BUDGET, complete);
+    }
+
+    /// As [`Client::ask_once`], for an answer the user waits for that a page's budget may not cover.
+    pub fn ask_once_with_budget<Q: Query>(
+        &mut self,
+        query: Q,
+        budget: Budget,
+        complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static,
+    ) {
+        let request = WorkbookRequest::Ask { query: query.request(), budget };
         self.complete(request, move |reply| {
             complete(reply.and_then(|reply| match reply {
                 WorkbookReply::Answer(answer) => Q::decode(answer),

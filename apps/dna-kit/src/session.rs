@@ -342,6 +342,19 @@ impl Session {
         });
     }
 
+    /// Asks the workbook once within `budget`; see [`Client::ask_once_with_budget`].
+    pub fn ask_once_with_budget<Q: Query>(
+        self,
+        query: Q,
+        budget: Budget,
+        complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.ask_once_with_budget(query, budget, complete);
+            Changes::default()
+        });
+    }
+
     /// Sends a recorded step again; see [`Client::replay`].
     pub fn replay(
         self,
