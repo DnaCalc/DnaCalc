@@ -239,6 +239,14 @@ fn trimrange(
         ) {
             return Ok(Err(Ok(arguments[0].clone())));
         }
+        // A blank scalar has no value to keep: whole when nothing is trimmed, else #REF!.
+        if matches!(arguments[0].core_ref(), CoreRef::Empty | CoreRef::Missing) {
+            return Ok(Err(if rows == 0 && cols == 0 {
+                Ok(arguments[0].clone())
+            } else {
+                Err(Exit::Error(WorksheetErrorCode::Ref))
+            }));
+        }
         if let CoreRef::Array(array) = arguments[0].core_ref() {
             return Ok(Err(trim_array(array, rows, cols)));
         }
@@ -277,6 +285,10 @@ fn trimrange(
         });
     }
     let Some((top, bottom, left, right)) = bounds else {
+        // Nothing to trim away: the range itself, held or blank (Excel 16.0.20625).
+        if rows == 0 && cols == 0 {
+            return Site::finish(Ok(CalcValue::reference(ReferenceLike::area(area))));
+        }
         return Site::finish(Err(Exit::Error(WorksheetErrorCode::Ref)));
     };
     let (first, last) = (area.first(), area.last());
@@ -315,6 +327,9 @@ fn trim_array(array: &CalcArray, rows: u8, cols: u8) -> Step<CalcValue> {
         col_held.first(),
         col_held.last(),
     ) else {
+        if rows == 0 && cols == 0 {
+            return Ok(CalcValue::array(array.clone()));
+        }
         return Err(Exit::Error(WorksheetErrorCode::Ref));
     };
     let span = |mode: u8, low: usize, high: usize, first: usize, last: usize| {
@@ -415,6 +430,39 @@ mod tests {
                 call(TRIMRANGE, vec![range(), rows, cols]),
                 Ok(CalcValue::error(expected))
             );
+        }
+    }
+
+    /// Excel 16.0.20625 (Touchstone, dc-j9k.719/.720): with no trimming asked (both modes 0) the
+    /// argument comes back whole even when it holds no value (a blank 2x2 range answers its
+    /// blank cells, a blank scalar answers 0); any other mode on a range or scalar with no
+    /// value is #REF!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn trimrange_without_trimming_keeps_a_blank_argument() {
+        let n = CalcValue::number;
+        let blank = || {
+            CalcValue::array(
+                CalcArray::from_rows(vec![
+                    vec![CalcValue::empty(), CalcValue::empty()],
+                    vec![CalcValue::empty(), CalcValue::empty()],
+                ])
+                .unwrap(),
+            )
+        };
+        assert_eq!(call(TRIMRANGE, vec![blank(), n(0.0), n(0.0)]), Ok(blank()));
+        assert_eq!(
+            call(TRIMRANGE, vec![CalcValue::empty(), n(0.0), n(0.0)]),
+            Ok(CalcValue::empty())
+        );
+        for (rows, cols) in [(0.0, 1.0), (1.0, 0.0), (3.0, 3.0), (0.0, 2.0)] {
+            for argument in [blank(), CalcValue::empty()] {
+                assert_eq!(
+                    call(TRIMRANGE, vec![argument, n(rows), n(cols)]),
+                    Ok(CalcValue::error(WorksheetErrorCode::Ref)),
+                    "{rows} {cols}"
+                );
+            }
         }
     }
 
