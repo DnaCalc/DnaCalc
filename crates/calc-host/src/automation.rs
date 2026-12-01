@@ -1129,6 +1129,16 @@ impl WorkbookAutomation {
                     .map_err(|error| AutoError::excel(1004, error.to_string()))?;
                 return self.acquire(access, &selection, RangeAxis::Cells);
             }
+            if let Access::Invocation(context) = access
+                && let Some(view) = context.user_view()
+                && !view.areas.is_empty()
+            {
+                // A worksheet function reads the user's whole selection, as the hidden Excel does.
+                sheet_name(meta, view.selection.sheet())?;
+                let selection = ReferenceLike::from_areas(view.areas)
+                    .map_err(|error| AutoError::excel(1004, error.to_string()))?;
+                return self.acquire(access, &selection, RangeAxis::Cells);
+            }
             self.active_cell_range(access, meta, "_Application.Selection without a user view")
         })
     }

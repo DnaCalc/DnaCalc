@@ -3392,3 +3392,35 @@ fn designer_controls_are_members_of_the_form_and_of_the_code_that_shows_it() {
         assert!(refusal.contains("TextBox1"), "{backend:?}: {refusal}");
     }
 }
+
+/// dc-minol (HOST_LAYERS 1.3, 8.2 acceptance 3): a worksheet function reads `Selection` as Excel's
+/// hidden session answers (fixture/vba/active-objects-measured.json, `same-sheet-selection-elsewhere`):
+/// the user's whole selection (`$B$2:$C$3`), its active cell (`$B$2`) and its sheet, not the caller's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_vba_function_reads_the_users_whole_selection_as_hidden_excel_does() {
+    use calc_host::{Selection, value::{CellKey, GridArea}};
+    for backend in backends() {
+        let mut session = opened(&calc_host::blank_package(), "owner.xlsm");
+        let _project = mutable_owner(
+            &mut session,
+            "",
+            "Public Function SelAddr() As String\n SelAddr = Selection.Address\nEnd Function\nPublic Function CellAddr() As String\n CellAddr = ActiveCell.Address\nEnd Function\n",
+            10000,
+            backend,
+        );
+        let sheet = session.host().sheets()[0].id();
+        let cell = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let selection = Selection {
+            active: Some(cell(2, 2)),
+            areas: vec![GridArea::new(cell(2, 2), cell(3, 3)).unwrap()],
+        };
+        assert!(session.dispatch(SkinIntent::Select(selection)).accepted());
+        enter(&mut session, 1, 8, "=SelAddr()");
+        enter(&mut session, 1, 9, "=CellAddr()");
+        full(&mut session);
+        let text = |c| value(&session, 1, c).as_text().map(|t| t.to_string_lossy());
+        assert_eq!(text(8).as_deref(), Some("$B$2:$C$3"), "{backend:?}");
+        assert_eq!(text(9).as_deref(), Some("$B$2"), "{backend:?}");
+    }
+}

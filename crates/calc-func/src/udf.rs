@@ -414,12 +414,15 @@ pub trait UserFunction: fmt::Debug {
 }
 
 /// The sheet and the selection a person has active in the host.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserView {
     /// Sheet selected in the caller's captured workbook view.
     pub active_sheet: crate::value::SheetId,
-    /// The selected cell (a host with a one-cell selection; a larger one is not modelled).
+    /// The active cell of the selection.
     pub selection: CellKey,
+    /// The selected areas, in selection order, as `Application.Selection` reads them (the recorded hidden
+    /// Excel answers `$B$2:$C$3` for a multi-cell selection). Empty: the selection is the active cell alone.
+    pub areas: Vec<crate::value::GridArea>,
     /// The application and workbook settings VBA reads (`Application.Calculation` and the
     /// others), as the host holds them for this evaluation. `None` when the host does not model
     /// them: the reads are then typed refusals.
