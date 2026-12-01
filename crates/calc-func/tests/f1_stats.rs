@@ -8134,6 +8134,32 @@ fn dc_ymjf_2_154_poisson_and_gamma_extreme_count_overflows() {
     }
 }
 
+/// Excel 16.0.20625 (Touchstone, dc-j9k.703): the cumulative Poisson is Q(x + 1, mean), whose
+/// regularised gamma is #NUM! once mean / (x + 1) exceeds 2^1022 (x = 1: mean above 2^1023,
+/// x = 2: mean above 1.5 * 2^1023, ULP-exact; x >= 3 cannot reach it). The density never errors.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_703_poisson_cumulative_mean_over_shape_edge_is_num() {
+    let t = f64::from_bits(0x7fe0_0000_0000_0000); // 2^1023
+    let above = |v: f64| f64::from_bits(v.to_bits() + 1);
+    for name in ["POISSON.DIST", "POISSON"] {
+        let cdf = |x: f64, m: f64| call(name, vec![n(x), n(m), f1_support::b(true)]);
+        error(cdf(1.0, above(t)), Num);
+        error(cdf(1.0, f64::MAX), Num);
+        error(cdf(2.0, above(1.5 * t)), Num);
+        exact(cdf(3.0, f64::MAX), 0.0);
+        exact(cdf(0.0, f64::MAX), 0.0);
+        exact(call(name, vec![n(1.0), n(f64::MAX), f1_support::b(false)]), 0.0);
+    }
+    for name in ["GAMMA.DIST", "GAMMADIST"] {
+        let cdf = |x: f64, a: f64| call(name, vec![n(x), n(a), n(1.0), f1_support::b(true)]);
+        error(cdf(1.7e308, 2.0), Num);
+        error(cdf(1.7e308, 1.5), Num);
+        exact(cdf(1.7e308, 4.0), 1.0);
+        exact(cdf(8.9e307, 2.0), 1.0);
+    }
+}
+
 /// Touchstone Excel 16.0.20625 (dc-j9k.459) distinguishes overflow of the Poisson
 /// normalizer in the gamma CDF from overflow in the deviance or the lower fraction.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
