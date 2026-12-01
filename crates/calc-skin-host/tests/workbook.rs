@@ -4254,6 +4254,22 @@ fn toggle_outline_symbols_flips_the_sheet_view_flag_and_keeps_the_groups() {
     assert_eq!(geometry().show_outline_symbols, Some(true));
 }
 
+/// A-075: Normal, Page Layout and Page Break Preview are a stored per-sheet view mode.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn set_sheet_view_stores_the_mode_per_worksheet_and_restores_normal() {
+    use calc_skin::SheetViewMode;
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    assert_eq!(geometry().view_mode, None);
+    for mode in [SheetViewMode::PageLayout, SheetViewMode::PageBreakPreview, SheetViewMode::Normal] {
+        operator.run(Operation::SetSheetView { workbook: stamp().workbook, sheet, mode }).unwrap();
+        assert_eq!(geometry().view_mode, Some(mode));
+    }
+}
+
 /// A-068: the outline level buttons show every level up to the one chosen and collapse the rest.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

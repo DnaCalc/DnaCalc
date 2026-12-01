@@ -287,6 +287,9 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             if existing.show_zeros.is_none() {
                 existing.show_zeros = o.show_zeros;
             }
+            if o.mode.is_some() {
+                existing.mode = o.mode;
+            }
             if existing.show_outline_symbols.is_none() {
                 existing.show_outline_symbols = o.show_outline_symbols;
             }
