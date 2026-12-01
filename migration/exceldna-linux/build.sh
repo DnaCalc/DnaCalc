@@ -24,11 +24,12 @@ g++ -std=c++20 -O2 -fPIC -shared -fshort-wchar -U_FORTIFY_SOURCE -D_FORTIFY_SOUR
   "$SRC/Source/ExcelDna.Host.Linux/exports.S" -Wl,-z,nodelete -Wl,-z,now -ldl -o "$OUT/ExcelDnaTest.xll"
 
 # The add-in project packs itself (ExcelDna.AddIn.Linux.targets, after Build): packed/ExcelDnaTestAddIn.xll is the one-file add-in.
-g++ -std=c++20 -O2 "$SRC/Source/ExcelDna.Host.Linux/pack_linux.cpp" -o "$OUT/exceldna-pack-linux"
+# The packing step is an MSBuild task (PackExcelAddInLinux, ExcelDna.AddIn.Tasks.Linux), built here as the NuGet package would carry it.
+dotnet build "$SRC/Source/ExcelDna.AddIn.Tasks.Linux/ExcelDna.AddIn.Tasks.Linux.csproj" -c Release -o "$OUT/tasks" -v q
 mkdir -p "$OUT/packed"; rm -f "$OUT/packed/"*
 dotnet build "$HERE/addin/ExcelDnaTestAddIn.csproj" -c Release -p:ExcelDnaIntegration="$OUT/managed/ExcelDna.Integration.dll" \
   -p:EnableWindowsTargeting=true -o "$OUT/addin" -v q \
-  -p:ExcelDnaLinuxHost="$OUT/ExcelDnaTest.xll" -p:ExcelDnaLinuxPackTool="$OUT/exceldna-pack-linux" -p:ExcelDnaLinuxManaged="$OUT/managed" \
+  -p:ExcelDnaLinuxHost="$OUT/ExcelDnaTest.xll" -p:ExcelDnaLinuxTasks="$OUT/tasks/ExcelDna.AddIn.Tasks.Linux.dll" -p:ExcelDnaLinuxManaged="$OUT/managed" \
   -p:ExcelDnaLinuxDna="$HERE/addin/ExcelDnaTestAddIn.dna" -p:ExcelDnaLinuxTargets="$SRC/Source/ExcelDna.Host.Linux/ExcelDna.AddIn.Linux.targets"
 
 cp "$OUT/addin/packed/"* "$OUT/packed/"
