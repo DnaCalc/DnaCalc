@@ -178,3 +178,47 @@ fn dc_jxqs7__a_row_inserted_through_a_spill_keeps_the_stale_spill_under_manual()
         assert!(shown[i].contains(&format!("{want:?}")), "B{} {shown:?}", i + 1);
     }
 }
+
+/// dc-t6eye: with iteration on, a switch from manual to automatic calculation calculates the
+/// cycles again, though nothing was edited (Excel 16.0.20625.20108, engine case manual-iteration,
+/// state 22: the counter A1 =A1+1 with 3 iterations goes 90 -> 93).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_t6eye__leaving_manual_calculation_runs_the_cycles_under_iteration() {
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Automatic),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let a1 = CellKey::new(sheet, 1, 1).unwrap();
+    assert!(
+        session
+            .dispatch(SkinIntent::Edit {
+                edits: vec![calc_host::CellEdit::SetIteration(calc_host::IterationSettings::new(
+                    true, 3, 0.001
+                ))]
+            })
+            .accepted()
+    );
+    enter(&mut session, a1, "=A1+1");
+    let counter = |session: &HostSession| {
+        let page = project(session.host(), &ProjectionRequest { cells: vec![a1] }).unwrap();
+        match page.cells()[0].value() {
+            ProjectedValue::Calculated { value, .. } => match value.core_ref() {
+                CoreRef::Number(n) => n,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(session.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+    let before = counter(&session);
+    assert!(session.dispatch(SkinIntent::SetCalcMode(CalcMode::Automatic)).accepted());
+    assert_eq!(counter(&session), before + 3.0);
+}

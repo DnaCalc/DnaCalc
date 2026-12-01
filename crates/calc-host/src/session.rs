@@ -1510,8 +1510,15 @@ impl HostSession {
                 if self.host.calc_mode() != mode {
                     self.host.revoke_calculation_handles();
                 }
+                let leaving_manual = self.host.calc_mode() == CalcMode::Manual;
                 self.host.options.calc_mode = Some(mode);
                 if mode != CalcMode::Manual {
+                    // With iteration on Excel never holds a cycle as calculated, so leaving
+                    // manual calculation calculates the cycles again whatever was edited
+                    // (Excel 16.0.20625.20108, engine case manual-iteration, state 22; dc-t6eye).
+                    if leaving_manual && self.host.model().definitions().iteration().enabled() {
+                        calculate(&mut self.host);
+                    }
                     self.recalculate(&mut receipt);
                 }
                 Ok(())
