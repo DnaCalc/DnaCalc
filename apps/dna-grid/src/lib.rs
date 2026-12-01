@@ -22,6 +22,7 @@ use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bind
 use std::collections::BTreeMap;
 
 mod autofit;
+mod autosum;
 mod axis_resize;
 mod column_completion;
 mod column_entries;
@@ -1372,6 +1373,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 changes: vec![Change::Model(ModelChange::ReapplyFilter { at })],
             });
             Ok(())
+        })
+        .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.auto-sum", "AutoSum", &["Alt+="], move |_| {
+            autosum::auto_sum(session, &selected_areas(session))
         })
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.insert-worksheet", "Insert Worksheet", &["Shift+F11"], move |_| {

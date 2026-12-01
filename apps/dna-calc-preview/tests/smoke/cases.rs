@@ -8326,6 +8326,33 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Rendered("[data-cell=A1]", true),
         ],
     },
+    Case {
+        name: "Classic Alt+= writes SUM over the numbers above into the cell and Enter commits it",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "1")),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "2")),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-cell=A4]"),
+            Action::KeyChord("\u{e00a}", "="),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1:A3)")),
+            Action::Wait(Check::Js("the draft is not yet an edit", "__dnaProbe().stamp.model === 3")),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "6")),
+        ],
+        checks: &[
+            Check::Js("the SUM is one more edit", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -9387,6 +9414,7 @@ macro_rules! classic_group_starts {
 }
 
 classic_group_starts!(DIALOGS;
+    AUTO_SUM: 1,
     INSERT_WORKSHEET: 1,
     FILL_HANDLE_SERIES_CANCEL: 1,
     FILL_HANDLE_SERIES_DIALOG: 1,
@@ -11255,6 +11283,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-insert-worksheet",
         start: INSERT_WORKSHEET,
+        end: AUTO_SUM,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-auto-sum",
+        start: AUTO_SUM,
         end: DIALOGS,
         core: 1,
         setup: &[],
