@@ -613,6 +613,13 @@ pub enum Change {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ModelChange {
+    /// Insert or edit one worksheet cell's hyperlink together with its display text.
+    SetCellHyperlink {
+        at: Key,
+        target: HyperlinkTarget,
+        display: Option<String>,
+        tooltip: Option<String>,
+    },
     /// Toggle the Boolean written to the named worksheet checkbox's linked cell.
     ToggleLinkedCheckbox { sheet: Sheet, id: u32 },
     /// Move a current spill anchor or an authored cell blocking its intended footprint.

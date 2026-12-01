@@ -8,6 +8,7 @@ pub mod fill_series;
 pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
+mod hyperlink;
 pub mod insert_delete;
 pub mod number_format;
 pub mod page_setup;
@@ -25,6 +26,7 @@ pub const FAMILIES: &[&Family] = &[
     &insert_delete::INSERT_FAMILY,
     &insert_delete::DELETE_FAMILY,
     &go_to::FAMILY,
+    &hyperlink::FAMILY,
     &go_to::SPECIAL_FAMILY,
     &paste_name::FAMILY,
     &create_names::FAMILY,

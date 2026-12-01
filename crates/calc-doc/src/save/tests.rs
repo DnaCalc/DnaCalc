@@ -392,6 +392,62 @@ fn authored_internal_hyperlink_round_trips_a_quoted_location_and_tooltip() {
     assert_eq!(link.tooltip.as_deref(), Some(tooltip));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn authored_external_hyperlink_round_trips_an_opc_relationship() {
+    let package = open(
+        Arc::new(MemorySource::new(
+            crate::blank_package_for_sheets(&["Source"]).unwrap(),
+        )),
+        &OpenPolicy::default(),
+    )
+    .unwrap();
+    let book = load(&package, &mut Default::default()).unwrap();
+    let model = book.model();
+    let sheet = model.sheets()[0].id();
+    let at = CellKey::new(sheet, 2, 2).unwrap();
+    let address = "https://example.invalid/notes?x=1&y=2";
+    let authored = calc_doc_model::ReviewLink {
+        area: GridArea::cell(at),
+        source: None,
+        target: Some(address.into()),
+        location: Some("details".into()),
+        display: Some("Notes".into()),
+        tooltip: None,
+    };
+    let edited = prepare_edit(
+        model,
+        &OpBatch {
+            base: model.revision(),
+            operations: vec![WorkbookOp::SetReviewLinks {
+                sheet,
+                links: vec![authored.clone()],
+            }],
+        },
+    )
+    .unwrap()
+    .into_model();
+    let snapshot = book.snapshot_with_values(&edited, Default::default());
+    let mut bytes = Vec::new();
+    write(prepare_save(&snapshot, &SavePolicy::default()).unwrap(), &mut bytes).unwrap();
+    let package = open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).unwrap();
+    let reopened = load(&package, &mut Default::default()).unwrap();
+    let sheet = reopened.model().sheets()[0].id();
+    let source = reopened.sheet(sheet).unwrap().part().name();
+    let rels = package.package.relationships_of(Some(source)).unwrap();
+    let relation = rels.items().iter().find(|rel| rel.kind.ends_with("/hyperlink")).unwrap();
+    assert_eq!(relation.mode, crate::opc::TargetMode::External);
+    assert_eq!(relation.target, address);
+    assert_eq!(relation.resolved, None);
+    assert_eq!(
+        reopened.model().definitions().review_links(sheet),
+        &[calc_doc_model::ReviewLink {
+            source: Some(0),
+            ..authored
+        }],
+    );
+}
+
 /// dc-e0vif: a new workbook's CompatibilityVersion 2 survives a save and reopen.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
