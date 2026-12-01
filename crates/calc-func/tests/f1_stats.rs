@@ -8134,6 +8134,63 @@ fn dc_ymjf_2_154_poisson_and_gamma_extreme_count_overflows() {
     }
 }
 
+/// Excel 16.0.20625 (Touchstone, dc-j9k.703): the cumulative Poisson is Q(x + 1, mean), whose
+/// regularised gamma is #NUM! once mean / (x + 1) exceeds 2^1022 (x = 1: mean above 2^1023,
+/// x = 2: mean above 1.5 * 2^1023, ULP-exact; x >= 3 cannot reach it). The density never errors.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_703_poisson_cumulative_mean_over_shape_edge_is_num() {
+    let t = f64::from_bits(0x7fe0_0000_0000_0000); // 2^1023
+    let above = |v: f64| f64::from_bits(v.to_bits() + 1);
+    for name in ["POISSON.DIST", "POISSON"] {
+        let cdf = |x: f64, m: f64| call(name, vec![n(x), n(m), f1_support::b(true)]);
+        error(cdf(1.0, above(t)), Num);
+        error(cdf(1.0, f64::MAX), Num);
+        error(cdf(2.0, above(1.5 * t)), Num);
+        exact(cdf(3.0, f64::MAX), 0.0);
+        exact(cdf(0.0, f64::MAX), 0.0);
+        exact(call(name, vec![n(1.0), n(f64::MAX), f1_support::b(false)]), 0.0);
+    }
+    for name in ["GAMMA.DIST", "GAMMADIST"] {
+        let cdf = |x: f64, a: f64| call(name, vec![n(x), n(a), n(1.0), f1_support::b(true)]);
+        error(cdf(1.7e308, 2.0), Num);
+        error(cdf(1.7e308, 1.5), Num);
+        exact(cdf(1.7e308, 4.0), 1.0);
+        exact(cdf(8.9e307, 2.0), 1.0);
+    }
+}
+
+/// Excel 16.0.20625 (Touchstone, dc-j9k.708 / dc-j9k.704): T.INV, T.INV.2T, TINV and CONFIDENCE.T
+/// answer for degrees of freedom in the hundreds of thousands to millions (BETA.INV with a first
+/// shape of 334373.5 and second shape 0.5 answers there); we returned #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_708_t_inverse_with_large_degrees_of_freedom_answers() {
+    let bits = f64::from_bits;
+    exact(call("BETA.INV", vec![n(0.0002), n(334_373.5), n(0.5)]), bits(0x3fef_ffd4_a07e_e12f));
+    exact(call("T.INV", vec![n(bits(0x3fef_ff2e_48e8_a71e)), n(668_747.0)]), bits(0x400d_c096_8698_0baf));
+    exact(call("T.INV", vec![n(0.9999), n(100_000.0)]), bits(0x400d_c0d4_0351_b525));
+    exact(call("T.INV", vec![n(0.9999), n(1.0e6)]), bits(0x400d_c092_f1d7_73d8));
+    exact(call("T.INV.2T", vec![n(0.0002), n(1.0e6)]), bits(0x400d_c092_f1d7_73d8));
+    exact(call("T.INV", vec![n(0.99999), n(1.0e6)]), bits(0x4011_0f44_e552_612d));
+    exact(call("CONFIDENCE.T", vec![n(1e-12), n(2.0), n(1_168_942.0)]), bits(0x3f8b_0394_a364_219f));
+    exact(call("CONFIDENCE.T", vec![n(1e-12), n(2.0), n(1.0e6)]), bits(0x3f8d_34f9_aa83_0f3b));
+}
+
+/// Excel 16.0.20625 (Touchstone, dc-j9k.705): F.INV with a first degree of freedom of 1e10 and
+/// a tiny probability, whose beta inverse stalls one unit from the root.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_705_f_inverse_at_a_huge_first_degree_of_freedom() {
+    let bits = f64::from_bits;
+    exact(
+        call("F.INV", vec![n(bits(0x3e7a_d804_3256_3076)), n(1.0e10), n(10.0)]),
+        bits(0x3fc8_7840_98f6_fa8b),
+    );
+    exact(call("F.INV", vec![n(1.0e-7), n(1.0e10), n(10.0)]), bits(0x3fc8_783f_e1fc_b982));
+    exact(call("F.INV", vec![n(1.0e-7), n(1.0e9), n(10.0)]), bits(0x3fc8_783f_d680_7261));
+}
+
 /// Touchstone Excel 16.0.20625 (dc-j9k.459) distinguishes overflow of the Poisson
 /// normalizer in the gamma CDF from overflow in the deviance or the lower fraction.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -8891,4 +8948,29 @@ fn forecast_ets_confint_last_interval_snaps_at_a_thousandth_of_a_step() {
             error(got, calc_func::value::WorksheetErrorCode::Num);
         }
     }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_cancelled_result_is_zero_dc_j9k_711() {
+    // Excel 16.0.20625: a forecast under 3e-7 in magnitude and under a thousandth of the history's
+    // largest value is 0 (the cancellation residue of the fit), not the residue.
+    let ets = |target: f64, y: &[f64]| {
+        let t: Vec<f64> = (1..=y.len()).map(|i| i as f64).collect();
+        call("FORECAST.ETS", vec![n(target), col(y), col(&t)])
+    };
+    exact(ets(1.0, &[-1e-7, 1000.0]), 0.0);
+    exact(ets(1.0, &[2.5e-7, 1000.0]), 0.0);
+    exact(ets(1.0, &[1e-8, 1.001e-5]), 0.0);
+    exact(ets(1.0, &[1e-9, 1.0]), 0.0);
+    exact(ets(3.0, &[2.0000002, 1.0]), 0.0);
+    // The representative: the timeline [1e-7, 1e100], the target before it.
+    exact(
+        call("FORECAST.ETS", vec![n(-1e-12), col(&[-1e-7, 1000.0]), col(&[1e-7, 1e100])]),
+        0.0,
+    );
+    // Kept: at or above 3e-7, or within a thousandth of the largest value.
+    assert!(number(ets(1.0, &[3e-7, 1000.0])) != 0.0);
+    assert!(number(ets(1.0, &[1e-8, 9e-6])) != 0.0);
+    assert!(number(ets(1.0, &[1e-9, 1e-9])) != 0.0);
 }

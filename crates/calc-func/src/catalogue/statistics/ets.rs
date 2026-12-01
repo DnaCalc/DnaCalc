@@ -1904,10 +1904,22 @@ fn evaluate_fitted(
     season: f64,
     horizon: f64,
 ) -> Step<CalcValue> {
-    or_general(
+    let value = or_general(
         evaluate_measured(site, series, output, statistic, confidence, season, horizon),
         || general(site, &series.values, season, output, statistic, horizon, confidence),
-    )
+    )?;
+    // Excel 16.0.20625 (dc-j9k.711): a forecast under 3e-7 in magnitude and under a thousandth of
+    // the history's largest value is the cancellation residue of the fit, and is returned as 0
+    // (bisected on [y1, y2] pairs, ratio between 1000 and 1001; 3e-7 itself is kept).
+    if output == Output::Forecast {
+        if let CoreRef::Number(v) = value.core_ref() {
+            let scale = series.values.iter().fold(0.0_f64, |m, y| m.max(y.abs()));
+            if v != 0.0 && v.abs() < 3e-7 && v.abs() < scale * 1e-3 {
+                return site.number(0.0);
+            }
+        }
+    }
+    Ok(value)
 }
 
 fn evaluate_measured(
