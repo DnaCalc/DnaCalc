@@ -8787,3 +8787,37 @@ fn forecast_ets_confint_is_zero_inside_the_last_interval_of_short_histories() {
     }
     error(confint(1.5, &[1.0, 3.0, 2.0], &[1.0, 2.0, 3.0]), Num);
 }
+
+/// dc-fvnal (Excel 16.0.20625 through Touchstone, fc7): inside the last interval of an ascending timeline
+/// FORECAST.ETS.CONFINT is 0 exactly when -0.999 <= (target - last) / step <= -0.001 in binary64, else #NUM!.
+/// Bisected to the adjacent binary64 target on four timelines (steps 1, 3, 7 and 0.1).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_confint_last_interval_snaps_at_a_thousandth_of_a_step() {
+    let values = col(&[3.0, 5.0, 4.0, 7.0, 6.0, 9.0]);
+    let line = |start: f64, step: f64| -> CalcValue {
+        col(&(0..6).map(|k| start + step * f64::from(k)).collect::<Vec<_>>())
+    };
+    let rows: [(f64, f64, f64, bool); 12] = [
+        (1.0, 1.0, 5.001, true),
+        (1.0, 1.0, 5.0009999999999994, false),
+        (1.0, 1.0, 5.999, true),
+        (1.0, 1.0, 5.9990000000000006, false),
+        (1.0, 1.0, 5.005, true),
+        (1.0, 1.0, 5.99, true),
+        (10.0, 3.0, 22.003, true),
+        (10.0, 3.0, 22.002999999999997, false),
+        (10.0, 3.0, 24.997, true),
+        (10.0, 3.0, 24.997000000000003, false),
+        (0.0, 0.1, 0.4001, true),
+        (0.0, 0.1, 0.40009999999999996, false),
+    ];
+    for (start, step, target, zero) in rows {
+        let got = call("FORECAST.ETS.CONFINT", vec![n(target), values.clone(), line(start, step)]);
+        if zero {
+            exact(got, 0.0);
+        } else {
+            error(got, calc_func::value::WorksheetErrorCode::Num);
+        }
+    }
+}
