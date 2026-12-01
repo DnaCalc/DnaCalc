@@ -5314,3 +5314,20 @@ fn amordegrc_unrounded_book_chain_dc_n29iq() {
         exact(dated("AMORDEGRC", v), want);
     }
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_text_calc_method_is_value_before_any_range_check_dc_j9k_710() {
+    // Excel 16.0.20625: any text calc_method ("1", "0.1", "TRUE", "") is #VALUE!, ahead of the
+    // date, rate, par, frequency and basis checks that give #NUM! for a numeric calc_method.
+    let acc = |freq: f64, par: f64, calc: calc_func::value::CalcValue| {
+        let mut v = [43000.0, 43100.0, 43200.0, 0.05, par, freq, 0.0].map(n).to_vec();
+        v.push(calc);
+        dated("ACCRINT", v)
+    };
+    for s in ["1", "0.1", "TRUE", "abc", ""] {
+        error(acc(2.0, 1000.0, t(s)), Value);
+        error(acc(3.0, -6.0, t(s)), Value);
+    }
+    error(acc(3.0, -6.0, n(1.0)), Num);
+}
