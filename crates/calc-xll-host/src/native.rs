@@ -296,6 +296,19 @@ impl XllHost {
     pub fn functions(&self) -> Result<UserFunctions, String> {
         self.functions_with_early_execution(&[])
     }
+    /// Whether [`Self::functions`] would register a worksheet function under `name`,
+    /// found without building the adapters.
+    pub fn registers_function(&self, name: &str) -> bool {
+        let state = self.state.borrow();
+        let wanted = calc_func::value::fold_workbook_name(name);
+        state.names.iter().any(|(registered, id)| {
+            state
+                .registrations
+                .get(id)
+                .is_some_and(|r| r.uses.get() != 0 && r.info.macro_type != 2)
+                && calc_func::value::fold_workbook_name(registered) == wanted
+        })
+    }
     /// Stored workbook formulas may use Excel's `_xll.` spelling. Both names bind
     /// the same adapter and registration owner; no provider is loaded a second time.
     pub fn functions_for_workbook(&self) -> Result<UserFunctions, String> {
