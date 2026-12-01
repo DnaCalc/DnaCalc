@@ -7,7 +7,7 @@ use crate::{
     HostState, IntentError, PasteMode, ProjectedValue, ProjectionRequest, WorkbookCommand,
 };
 use calc_doc_model::{Axis, AxisFormatEdit};
-use calc_skin::FillHandleChoice;
+use calc_session_types::FillHandleChoice;
 use std::collections::{HashMap, HashSet};
 
 /// The arithmetic of an explicit Fill Series step.

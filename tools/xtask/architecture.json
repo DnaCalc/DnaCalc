@@ -1,6 +1,15 @@
 {
   "dependency_rules": [
     {
+      "package": "calc-host",
+      "scope": "direct",
+      "forbidden": [
+        "calc-skin",
+        "calc-skin-host"
+      ],
+      "reason": "Hosting API section 3 and 8.M1: the workbook session core is UI-free; the skin types it needs live in calc-session-types"
+    },
+    {
       "package": "calc-skin",
       "scope": "closure",
       "forbidden": [

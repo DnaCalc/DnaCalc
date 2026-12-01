@@ -188,7 +188,7 @@ pub enum SkinIntent {
     /// Takes back the last edit not yet undone, as a new transaction.
     Undo,
     /// Restore the authored state and supported application settings before the last macro.
-    RestoreMacroCheckpoint(calc_skin::EntryId),
+    RestoreMacroCheckpoint(calc_session_types::EntryId),
     /// Commits again the last edit undone, as a new transaction.
     Redo,
     /// Recalculates the workbook now, whatever the calculation mode ([`crate::calculate`]: what
@@ -452,11 +452,11 @@ pub struct SkinEditUnit {
     /// The ordinary workbook edits prepared for this unit.
     pub edits: Vec<CellEdit>,
     /// The origin, group and reviewed targets shown in history.
-    pub history: calc_skin::HistoryEntry,
+    pub history: calc_session_types::HistoryEntry,
 }
 
 enum SkinHistory {
-    Single(calc_skin::HistoryEntry),
+    Single(calc_session_types::HistoryEntry),
     Group {
         units: Vec<SkinEditUnit>,
         trail: Vec<calc_doc_model::ViewTrailEvent>,
@@ -464,7 +464,7 @@ enum SkinHistory {
 }
 
 impl SkinHistory {
-    fn single(self) -> Option<calc_skin::HistoryEntry> {
+    fn single(self) -> Option<calc_session_types::HistoryEntry> {
         match self {
             Self::Single(entry) => Some(entry),
             Self::Group { .. } => None,
@@ -922,12 +922,12 @@ impl HostSession {
     }
 
     /// Metadata from the same undo and redo steps used by workbook commands.
-    pub fn skin_history(&self) -> (Vec<calc_skin::HistoryEntry>, Vec<calc_skin::HistoryEntry>) {
+    pub fn skin_history(&self) -> (Vec<calc_session_types::HistoryEntry>, Vec<calc_session_types::HistoryEntry>) {
         self.history.skin_entries()
     }
 
     /// Returns the skin metadata of the exact step Undo or Redo would take.
-    pub fn skin_entry_for_restore(&self, redo: bool) -> Option<&calc_skin::HistoryEntry> {
+    pub fn skin_entry_for_restore(&self, redo: bool) -> Option<&calc_session_types::HistoryEntry> {
         self.history.skin_entry_for_restore(redo)
     }
 
@@ -956,21 +956,21 @@ impl HostSession {
         let after = self.host.skin_stamp();
         let kind = match (after.model != stamp.model, after.view != stamp.view) {
             (false, false) => return result,
-            (true, false) => calc_skin::ChangeKind::Model,
-            (false, true) => calc_skin::ChangeKind::Presentation,
-            (true, true) => calc_skin::ChangeKind::Both,
+            (true, false) => calc_session_types::ChangeKind::Model,
+            (false, true) => calc_session_types::ChangeKind::Presentation,
+            (true, true) => calc_session_types::ChangeKind::Both,
         };
         let (cells_touched, targets) = writes.finish();
         self.history.record(Step {
-            skin: Some(calc_skin::HistoryEntry {
-                id: calc_skin::EntryId(0),
+            skin: Some(calc_session_types::HistoryEntry {
+                id: calc_session_types::EntryId(0),
                 at: after,
                 label: procedure.to_owned(),
-                origin: calc_skin::Origin::Macro { run, procedure: procedure.to_owned() },
+                origin: calc_session_types::Origin::Macro { run, procedure: procedure.to_owned() },
                 kind,
                 targets,
                 cells_touched,
-                reversibility: calc_skin::Reversibility::Irreversible {
+                reversibility: calc_session_types::Reversibility::Irreversible {
                     reason: "The checkpoint restores the workbook and selected settings. VBA state and outside effects remain.".into(),
                 },
                 group: None,
@@ -1312,7 +1312,7 @@ impl HostSession {
     pub fn dispatch_skin_edit(
         &mut self,
         edits: Vec<CellEdit>,
-        history: calc_skin::HistoryEntry,
+        history: calc_session_types::HistoryEntry,
     ) -> IntentReceipt {
         self.dispatch_with_history(
             CommandIngress::UserInterface,
@@ -1325,7 +1325,7 @@ impl HostSession {
     pub fn dispatch_skin_paste(
         &mut self,
         paste: crate::PastePlan,
-        history: calc_skin::HistoryEntry,
+        history: calc_session_types::HistoryEntry,
     ) -> IntentReceipt {
         self.dispatch_with_history(
             CommandIngress::UserInterface,
@@ -2283,7 +2283,7 @@ impl HostSession {
         edits: Vec<CellEdit>,
         coordinates: Option<calc_fml::reference::StructuralEdit>,
         after_selection: Option<Selection>,
-        skin: Option<calc_skin::HistoryEntry>,
+        skin: Option<calc_session_types::HistoryEntry>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let before = self.selection.clone();
@@ -2301,7 +2301,7 @@ impl HostSession {
         let skin = skin.map(|mut entry| {
             entry.at = self.host.skin_stamp();
             if let Err(reason) = &inverse {
-                entry.reversibility = calc_skin::Reversibility::Irreversible {
+                entry.reversibility = calc_session_types::Reversibility::Irreversible {
                     reason: reason.to_string(),
                 };
             }
@@ -2494,7 +2494,7 @@ impl HostSession {
 
     fn undo(
         &mut self,
-        checkpoint: Option<calc_skin::EntryId>,
+        checkpoint: Option<calc_session_types::EntryId>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         if self.history.macro_running() {
@@ -2507,7 +2507,7 @@ impl HostSession {
                 .history
                 .skin_entry_for_restore(false)
                 .is_some_and(|entry| {
-                    entry.id == id && matches!(entry.origin, calc_skin::Origin::Macro { .. })
+                    entry.id == id && matches!(entry.origin, calc_session_types::Origin::Macro { .. })
                 })
         {
             return Err(IntentError::Workbook(
