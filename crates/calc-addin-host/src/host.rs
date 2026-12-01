@@ -1,6 +1,8 @@
+#[cfg(windows)]
 use calc_com_host::{Projection, RtdClient, RtdInput};
 use calc_fml::CallableTable;
 use calc_macro_security::MacroSecurity;
+#[cfg(windows)]
 use calc_platform_desktop::Shell;
 use calc_value::{CalcValue, SheetId};
 use calc_xll_host::{AsyncReturn, RegistrationInfo, XllHost};
@@ -24,7 +26,9 @@ pub struct Document<'a> {
 /// window chain. Drop it before the shell.
 pub struct AddinHost {
     native: Rc<XllHost>,
+    #[cfg(windows)]
     projection: Rc<Projection>,
+    #[cfg(windows)]
     rtd: Option<Rc<RtdClient>>,
     xlls: Vec<PathBuf>,
     /// For each loaded XLL, the highest registration id there was before it loaded: a
@@ -57,6 +61,7 @@ impl calc_vba::events::EventReadContext for NoWorkbookReads {
 
 /// Publishes the window chain's object model and tells it the workbook, in the order Excel's
 /// startup does: sheet identities first, then the object model, then the names it exposes.
+#[cfg(windows)]
 fn attach(
     shell: &Shell,
     native: &Rc<XllHost>,
@@ -75,8 +80,15 @@ fn attach(
     Ok(projection)
 }
 
+#[cfg(windows)]
+use calc_platform_desktop::pump_pending;
+/// No message loop to pump without the Windows shell.
+#[cfg(not(windows))]
+fn pump_pending() {}
+
 impl AddinHost {
     /// An empty add-in set against `document`, with its object model attached to `shell`.
+    #[cfg(windows)]
     pub fn new(shell: &Shell, document: &Document<'_>) -> Result<Self, String> {
         Self::with_profile(shell, document, calc_vba::Profile::Full)
     }
@@ -84,6 +96,7 @@ impl AddinHost {
     /// [`Self::new`] for an application with a profile. OneCalc hosts functions only
     /// ([`calc_vba::Profile::ValuesOnly`]): VBA functions with `As Range` parameters register as
     /// refusals ("needs a workbook: open in DNA Calc"). DNA Calc takes the full profile.
+    #[cfg(windows)]
     pub fn with_profile(
         shell: &Shell,
         document: &Document<'_>,
@@ -105,9 +118,37 @@ impl AddinHost {
         })
     }
 
+    /// An empty add-in set against `document` with no window chain and no Excel object model
+    /// (dc-n3p3t): native XLLs, VBA and JavaScript add-ins load; COM add-ins, RTD and the
+    /// object-model events need the Windows shell.
+    #[cfg(unix)]
+    pub fn new(document: &Document<'_>) -> Result<Self, String> {
+        Self::with_profile(document, calc_vba::Profile::Full)
+    }
+
+    /// [`Self::new`] with a profile, as on Windows.
+    #[cfg(unix)]
+    pub fn with_profile(document: &Document<'_>, profile: calc_vba::Profile) -> Result<Self, String> {
+        let native = Rc::new(XllHost::new(0));
+        for (id, name) in document.sheets {
+            native.set_sheet(*id, format!("[{}]{name}", document.workbook), true);
+        }
+        Ok(Self {
+            native,
+            xlls: Vec::new(),
+            floors: Vec::new(),
+            vba: Vec::new(),
+            js: Vec::new(),
+            vba_addins: Vec::new(),
+            workbook: document.workbook.to_owned(),
+            profile,
+        })
+    }
+
     /// Replaces the native host and its object model with new, empty ones (the previous one's
     /// add-ins are closed first), as a process that reloads every XLL from nothing needs. VBA
     /// modules stay loaded; the RTD client and every XLL are gone.
+    #[cfg(windows)]
     pub fn restart(&mut self, shell: &Shell, document: &Document<'_>) -> Result<(), String> {
         self.projection.close_addins()?;
         let native = Rc::new(XllHost::new(shell.hwnd()));
@@ -212,8 +253,9 @@ impl AddinHost {
             limit,
             std::time::Duration::from_millis(10),
             signature,
-            calc_platform_desktop::pump_pending,
+            pump_pending,
             || {
+                #[cfg(windows)]
                 let _ = self.after_calculate();
             },
         );
@@ -439,6 +481,7 @@ impl AddinHost {
     }
 
     /// Starts the RTD client the XLLs' real-time-data calls connect through.
+    #[cfg(windows)]
     pub fn enable_rtd(&mut self) -> Result<Rc<RtdClient>, String> {
         let client = Rc::new(RtdClient::new()?);
         self.native.set_rtd_service(client.clone())?;
@@ -447,12 +490,14 @@ impl AddinHost {
     }
 
     /// The RTD client, once [`Self::enable_rtd`] started it.
+    #[cfg(windows)]
     pub fn rtd(&self) -> Option<&Rc<RtdClient>> {
         self.rtd.as_ref()
     }
 
     /// The RTD updates that have arrived, oldest first (none without a client). While the owner
     /// is evaluating, only the updates its evaluation may see are taken.
+    #[cfg(windows)]
     pub fn poll_rtd(&self, evaluating: bool) -> Result<Vec<RtdInput>, String> {
         match &self.rtd {
             None => Ok(Vec::new()),
@@ -467,38 +512,51 @@ impl AddinHost {
     }
 
     /// Runs a command through the early-bound Excel `Application.Run` of the object model.
+    #[cfg(windows)]
     pub fn run_early(&self, name: &str) -> Result<CalcValue, String> {
         self.projection.run_early(name)
     }
 
     /// Names the active sheet to the object model.
+    #[cfg(windows)]
     pub fn set_active_sheet(&self, name: &str) -> Result<(), String> {
         self.projection.set_sheet(name)
     }
 
     /// Tells add-ins that a cell's input changed (the `SheetChange` event).
+    #[cfg(windows)]
     pub fn sheet_changed(&self, row: u32, column: u32) -> Result<(), String> {
         self.projection.sheet_change(row, column)
     }
 
     /// Tells add-ins a calculation finished (the `AfterCalculate` event).
+    #[cfg(windows)]
     pub fn after_calculate(&self) -> Result<(), String> {
         self.projection.after_calculate()
     }
 
     /// Turns the application's events on or off for the add-ins.
+    #[cfg(windows)]
     pub fn enable_events(&self, enabled: bool) -> Result<(), String> {
         self.projection.enable_events(enabled)
     }
 
     /// The ribbon XML COM add-ins supplied, as (add-in, XML).
+    #[cfg(windows)]
     pub fn ribbons(&self) -> Result<Vec<(String, String)>, String> {
         self.projection.ribbons()
     }
 
     /// Closes every COM add-in. [`Drop`] does it too; closing twice is harmless.
+    #[cfg(windows)]
     pub fn close_addins(&self) -> Result<(), String> {
         self.projection.close_addins()
+    }
+
+    /// Closes every loaded XLL. [`Drop`] does it too; closing twice is harmless.
+    #[cfg(unix)]
+    pub fn close_addins(&self) -> Result<(), String> {
+        self.native.close()
     }
 
     /// The native host, for what an application reads of it: counters, diagnostics, the C API's
@@ -508,6 +566,7 @@ impl AddinHost {
     }
 
     /// A weak observer can deliver session events without keeping the native host alive.
+    #[cfg(windows)]
     pub fn projection_handle(&self) -> Rc<Projection> {
         self.projection.clone()
     }
@@ -516,6 +575,7 @@ impl AddinHost {
     }
 
     /// The Excel object model add-ins see.
+    #[cfg(windows)]
     pub fn projection(&self) -> &Projection {
         &self.projection
     }
@@ -523,13 +583,13 @@ impl AddinHost {
 
 impl Drop for AddinHost {
     fn drop(&mut self) {
-        if let Err(why) = self.projection.close_addins() {
+        if let Err(why) = self.close_addins() {
             eprintln!("desktop shutdown: {why}");
         }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use calc_value::{CalcValue, WorksheetErrorCode};
