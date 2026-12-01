@@ -24,17 +24,19 @@ mod js;
 mod settle;
 #[cfg(not(target_arch = "wasm32"))]
 pub use js::load_js_addin;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod host;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub use host::{AddinHost, Document, VbaAddinLoad};
 
 #[cfg(windows)]
 pub use calc_com_host::{Projection, RtdClient, RtdInput};
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub use calc_fml::CallableTable;
 #[cfg(windows)]
 pub use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdProvider, XllHost};
+#[cfg(all(unix, not(target_arch = "wasm32")))]
+pub use calc_xll_host::{AsyncReturn, RegistrationInfo, XllHost};
 
 /// Must run before this process creates a thread or loads an add-in. Older Excel-DNA releases
 /// run their Excel-only start-up when the process is called `EXCEL.EXE`; this opts a host with
@@ -47,7 +49,7 @@ pub fn prepare_process() {
 
 /// A value as the harnesses' JSON reports show it: numbers, logicals and text as themselves,
 /// an error as `{"error": "#N/A"}`, a blank as null, anything else as its debug text.
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub fn value_json(value: &calc_value::CalcValue) -> serde_json::Value {
     use calc_value::CoreRef;
     match value.core_ref() {
