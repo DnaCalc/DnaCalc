@@ -6973,8 +6973,14 @@ impl RecalcWork {
         {
             return Err(AsyncRejection::ArgumentsChanged);
         }
-        // The omitted-argument marker is delivered like any answer: the call ends as a callable
-        // that returns it does, refused as MissingReturned, so the wait ends (dc-rs6q5).
+        // An asynchronous XLL answer of xltypeMissing is an empty value: Excel 16.0.20625.20142
+        // (2026-12-01, calc-xll-fixture MyAsync with async-missing.enable) shows 0 in the cell, a
+        // number, with the control run answering 2; it neither parks nor shows #VALUE! (dc-rs6q5).
+        let value = if value.is_missing() {
+            CalcValue::empty()
+        } else {
+            value
+        };
         if !local
             .activation
             .as_mut()

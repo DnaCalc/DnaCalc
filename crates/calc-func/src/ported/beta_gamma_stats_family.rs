@@ -268,9 +268,6 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
             best_x = x;
         }
         // Excel 16.0.20625 (dc-j9k.678): at most 500 completed steps, then the residual of the iterate
-        // reached decides (BETAINV(1e-228, 30.9, 1e-10) answers, 1e-229 is #NUM!: 700 fresh crawl
-        // rows, 0 of 700 differ in answer-or-#NUM!, 2 of 700 before).
-        // Excel 16.0.20625 (dc-j9k.678): at most 500 completed steps, then the residual of the iterate
         // reached decides (BETAINV(1e-228, 30.9, 1e-10) answers, 1e-229 is #NUM!; on 700 fresh crawl
         // rows 0 differ in answer-or-#NUM!, against 2 with the 700-trial cap alone).
         if iters >= STEP_LIMIT {
@@ -318,12 +315,10 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
             let next = excel_x87_sub(x, last_adjustment);
             if next > 0.0 && next < 1.0 {
                 if next == x {
-                    // Excel 16.0.20625 (dc-j9k.676, dc-j9k.678). A stalled step (next == x) answers at
-                    // the upper end of the unit interval (x = 1 - 2^-53); elsewhere only on a
-                    // near-converged residual reached in fewer than 502 completed steps. A cliff of
-                    // the cdf (x = 0.7 at b = 1e-300: residual p) and the crawl past 500 steps (a =
-                    // 30.9, b = 1e-10: p = 1e-228 answers, 1e-229 is #NUM!) are #NUM!. The step
-                    // count is bracketed by 700 + 300 fresh Excel rows: 2 misses at 504 and 514.
+                    // Excel 16.0.20625 (dc-j9k.676, dc-j9k.678). A stalled step (next == x) answers at the
+                    // upper end of the unit interval (x = 1 - 2^-53) or on a converged residual; anywhere
+                    // else it is #NUM!: a cliff of the cdf (x = 0.7 at b = 1e-300, residual p) is the
+                    // case this separates (55 of 55 fresh rows).
                     return if x >= 1.0 - f64::EPSILON || best_err <= 1e-12 * p {
                         Ok(Some(best_x))
                     } else {

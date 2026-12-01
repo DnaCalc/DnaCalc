@@ -34,6 +34,10 @@ static ASYNC_LAST_TYPE: AtomicUsize = AtomicUsize::new(usize::MAX);
 static ASYNC_MARKER_DELAY: AtomicUsize = AtomicUsize::new(0);
 static ASYNC_RESULT_SENTINEL: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// `async-missing.enable` beside the XLL: `MyAsync` answers with an `xltypeMissing` operand
+/// instead of `value + 1` (dc-rs6q5: what Excel does with such an asynchronous return).
+static ASYNC_ANSWER_MISSING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 static REGISTRATIONS: Mutex<Vec<(f64, String)>> = Mutex::new(Vec::new());
 static WORKERS: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
 static OVERLAP: Mutex<(usize, usize, usize)> = Mutex::new((0, 0, 0));
@@ -306,6 +310,10 @@ pub unsafe extern "system" fn xlAutoOpen() -> i32 {
     }
     ASYNC_RESULT_SENTINEL.store(
         directory.is_some_and(|path| path.join("async-result-sentinel.enable").is_file()),
+        Ordering::Release,
+    );
+    ASYNC_ANSWER_MISSING.store(
+        directory.is_some_and(|path| path.join("async-missing.enable").is_file()),
         Ordering::Release,
     );
     let marker_delay = if let Some(path) = directory.map(|path| path.join("async-delay-ms.txt")) {
@@ -770,6 +778,7 @@ pub unsafe extern "system" fn MyAsync(value: *const f64, handle: *const XlOper12
     let pointer = handle_data.data as usize;
     let byte_count = handle_data.byte_count;
     let sentinel = ASYNC_RESULT_SENTINEL.load(Ordering::Acquire);
+    let answer_missing = ASYNC_ANSWER_MISSING.load(Ordering::Acquire);
     let worker = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(delay));
         let mut handle = XlOper12 {
@@ -781,7 +790,14 @@ pub unsafe extern "system" fn MyAsync(value: *const f64, handle: *const XlOper12
             },
             xltype: XL_BIG_DATA,
         };
-        let mut answer = XlOper12::number(value + 1.);
+        let mut answer = if answer_missing {
+            XlOper12 {
+                xltype: XL_MISSING,
+                ..XlOper12::default()
+            }
+        } else {
+            XlOper12::number(value + 1.)
+        };
         let mut result = if sentinel {
             XlOper12::number(13.25)
         } else {
