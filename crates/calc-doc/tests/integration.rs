@@ -25,6 +25,9 @@ mod dc_4j0e_xls_sweep;
 #[path = "dc_5sr_xlsb.rs"]
 mod dc_5sr_xlsb;
 
+#[path = "hostile_biff.rs"]
+mod hostile_biff;
+
 #[path = "hostile_zip.rs"]
 mod hostile_zip;
 
