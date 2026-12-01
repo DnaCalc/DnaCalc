@@ -1212,9 +1212,6 @@ pub fn mirr(
     )?;
     // The reinvestment compounding overflows after the positive stream and before the finance
     // discounts (Excel 20625, MIRR with reinvestment rate -1e241, every sign pattern, dc-j9k.499).
-    if !growth.is_finite() {
-        return Err(FinancialError::Num);
-    }
     let finance_base = excel_x87_add(1.0, finance_rate);
     let finance_discount = discounted_cashflows(
         finance_base,
@@ -1222,6 +1219,14 @@ pub fn mirr(
             .iter()
             .map(|value| if *value < 0.0 { Some(*value) } else { None }),
     );
+    // An unusable finance divisor (zero or overflowed power) still reports #DIV/0! over the
+    // growth overflow (Excel fuzz row fuzz-MIRR-r01-000132, dc-j9k.727).
+    if !growth.is_finite() {
+        return Err(match finance_discount {
+            Err(FinancialError::Div0) => FinancialError::Div0,
+            _ => FinancialError::Num,
+        });
+    }
     let finance_discount = match finance_discount {
         // An unusable finance discount does not hide the earlier positive
         // normalization overflow in the scaled-compounding case.

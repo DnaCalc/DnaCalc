@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "IKrjWGN0xYE=",
+  "success": true,
+  "projectFilePath": "/home/ubuntu/projects/DnaCalc/DnaCalc-engine/migration/exceldna-linux/addin/ExcelDnaTestAddIn.csproj",
+  "expectedPackageFiles": [
+    "/home/ubuntu/.nuget/packages/microsoft.windowsdesktop.app.ref/10.0.15/microsoft.windowsdesktop.app.ref.10.0.15.nupkg.sha512"
+  ],
+  "logs": []
+}

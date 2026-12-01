@@ -1243,3 +1243,51 @@ fn gamma_inv_huge_alpha_runs_halley_like_chisq_inv_rt() {
         assert_eq!(witness_call::calculate("GAMMA.INV", &args, None, None, true), expected, "p={p} alpha={alpha}");
     }
 }
+
+/// dc-j9k.727, Excel 16.0 fuzz row fuzz-MIRR-r01-000132: the reinvestment growth (1.86e86^5)
+/// overflows, and the finance divisor (2.89e161^4) overflows at the last negative flow.
+/// Excel answers #DIV/0!, not #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_727_mirr_finance_divisor_overflow_beats_growth_overflow() {
+    use serde_json::json;
+    let args = [
+        json!([
+            ["0xc07c9a42a3783d03"],
+            ["0x3f97218230b8aec1"],
+            ["0x405c567ec405cb69"],
+            ["0x4192ba753fe71f8d"],
+            ["0xbf68c29e05cdf24b"]
+        ]),
+        json!("0x61748f293bc67af5"),
+        json!("0x51d7e2a847b731ac"),
+    ];
+    assert_eq!(witness_call::calculate("MIRR", &args, None, None, true), "error:Div0");
+}
+
+/// dc-j9k.730, Excel fuzz row fuzz-NUMBERVALUE-r01-000138: the numeric group separator argument
+/// 0.000321... reads as "0", which is every character of the text 0; the text empties to 0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_730_numbervalue_text_made_only_of_group_separators_is_zero() {
+    let args = [
+        serde_json::json!("0x0000000000000000"),
+        serde_json::json!("0xc0441c1188304c41"),
+        serde_json::json!("0x3f35173f033aec0a"),
+    ];
+    assert_eq!(witness_call::calculate("NUMBERVALUE", &args, None, None, true), "0x0000000000000000");
+}
+
+/// dc-j9k.731, Excel fuzz row fuzz-DCOUNT-r01-000165: DCOUNT counts the numbers of a matching
+/// record set and does not return a #N/A held in the counted column.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_731_dcount_skips_an_error_in_the_counted_column() {
+    use serde_json::json;
+    let args = [
+        json!({"range": [["Name", "Age", "Score"], ["Alice", null, "0x4055400000000000"], ["Bob", "text", true], ["Carol", "0x4044000000000000", {"error": "NA"}]]}),
+        json!("0x4008000000000000"),
+        json!({"range": [["Name"], [""]]}),
+    ];
+    assert_eq!(witness_call::calculate("DCOUNT", &args, None, None, true), "0x3ff0000000000000");
+}
