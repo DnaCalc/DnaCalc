@@ -817,7 +817,7 @@ mod tests {
 
     #[test]
     fn sweep_writes_versioned_recipe_and_passes_storage_policy_audit() {
-        let tmp = std::env::temp_dir().join("dnacalc-fuzz-storage-recipe-test");
+        let tmp = std::env::temp_dir().join(format!("dnacalc-fuzz-storage-recipe-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let mut cfg = FuzzConfig::default_for("PV");
         cfg.seed = 20261124;

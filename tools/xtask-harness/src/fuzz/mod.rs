@@ -1203,8 +1203,8 @@ mod tests {
     #[test]
     fn dry_run_is_bit_identical_from_same_seed_across_rate_irr_and_yield() {
         for func in ["RATE", "IRR", "YIELD"] {
-            let d1 = std::env::temp_dir().join(format!("dnacalc-fuzz-test-{func}-1"));
-            let d2 = std::env::temp_dir().join(format!("dnacalc-fuzz-test-{func}-2"));
+            let d1 = std::env::temp_dir().join(format!("dnacalc-fuzz-test-{func}-1-{}", std::process::id()));
+            let d2 = std::env::temp_dir().join(format!("dnacalc-fuzz-test-{func}-2-{}", std::process::id()));
             let _ = fs::remove_dir_all(&d1);
             let _ = fs::remove_dir_all(&d2);
             let mut c1 = FuzzConfig::default_for(func);
