@@ -1178,7 +1178,7 @@ impl Session {
             services.with_user_view(calc_func::UserView {
                 active_sheet: self.formula_cell.sheet(),
                 selection: self.formula_cell,
-                areas: Vec::new(),
+                areas: std::sync::Arc::from(Vec::new()),
                 settings: None,
             })
         } else {

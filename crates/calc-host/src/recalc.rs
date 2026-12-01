@@ -459,7 +459,7 @@ impl HostState {
             Some(calc_func::UserView {
                 active_sheet: sheet,
                 selection: calc_value::CellKey::new(sheet, 1, 1).ok()?,
-                areas: Vec::new(),
+                areas: std::sync::Arc::from(Vec::new()),
                 settings: None,
             })
         })?;
