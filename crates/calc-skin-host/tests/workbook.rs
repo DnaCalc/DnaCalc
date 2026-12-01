@@ -4199,6 +4199,43 @@ fn create_table_without_headers_inserts_a_header_row_and_one_undo_removes_it() {
     assert_eq!(text(at(3, 1)), words("b"));
 }
 
+/// A-081: Ctrl+Alt+L reapplies the sheet's filter to the current values, as one edit; a sheet with no filter refuses.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn reapply_filter_hides_and_shows_rows_by_the_current_values_in_one_edit() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || -> Vec<u32> {
+        ask(&operator, query::Geometry { sheet }).rows.iter().filter(|row| row.2).map(|row| row.0).collect()
+    };
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, vec![enter(at(1, 1), "h"), enter(at(2, 1), "a"), enter(at(3, 1), "b"), enter(at(4, 1), "a")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let refused = operator.commit(revised(2, stamp(), ModelChange::ReapplyFilter { at: at(1, 1) }));
+    assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
+    operator.commit(revised(3, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(4, 1)) })).unwrap();
+    operator
+        .commit(revised(4, stamp(), ModelChange::SetColumnFilter { at: at(1, 1), values: vec!["a".into()], blank: false, clear: false }))
+        .unwrap();
+    assert_eq!(hidden(), vec![3]);
+    // Editing a filtered cell leaves the rows as they were until the filter is reapplied.
+    let mut edit = batch(5, vec![enter(at(2, 1), "b"), enter(at(3, 1), "a")]);
+    let now = stamp();
+    edit.workbook = Some(now.workbook);
+    edit.base = Some(now.model);
+    operator.commit(edit).unwrap();
+    assert_eq!(hidden(), vec![3]);
+    let before = stamp().model;
+    operator.commit(revised(6, stamp(), ModelChange::ReapplyFilter { at: at(2, 1) })).unwrap();
+    assert_eq!(hidden(), vec![2]);
+    assert_eq!(stamp().model, Revision(before.0 + 1));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(hidden(), vec![3]);
+}
+
 /// A-068: Ctrl+8 hides and shows the outline symbols of one worksheet view; the grouping itself is untouched.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
