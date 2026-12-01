@@ -1670,7 +1670,28 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
             tables.filter_map(|table| table.filter.as_ref())
         ).map(|filter| Area::of(filter.area)).collect(),
         table_bounds,
+        row_groups: outline_bands(definitions, id, calc_doc_model::Axis::Rows),
+        column_groups: outline_bands(definitions, id, calc_doc_model::Axis::Columns),
     }
+}
+
+fn outline_bands(
+    definitions: &calc_doc_model::Definitions,
+    sheet: calc_host::value::SheetId,
+    axis: calc_doc_model::Axis,
+) -> Vec<calc_skin::OutlineBand> {
+    definitions
+        .axis_layouts()
+        .outline_groups(sheet, axis)
+        .into_iter()
+        .map(|group| calc_skin::OutlineBand {
+            first: group.first,
+            last: group.last,
+            level: group.level,
+            summary: group.summary,
+            collapsed: group.collapsed,
+        })
+        .collect()
 }
 
 fn fit_contents(

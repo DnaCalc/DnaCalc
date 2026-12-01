@@ -211,6 +211,8 @@ mod tests {
             show_formulas: false,
             auto_filter_areas: Vec::new(),
             table_bounds: Vec::new(),
+            row_groups: Vec::new(),
+            column_groups: Vec::new(),
         }
     }
 
