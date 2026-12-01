@@ -28,14 +28,10 @@ fn backends() -> Vec<calc_vba::Backend> {
 
 fn enter(session: &mut HostSession, row: u32, column: u32, text: &str) {
     let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
-    assert!(
-        session
-            .dispatch(SkinIntent::EnterCell {
-                at,
-                text: text.into()
-            })
-            .accepted()
-    );
+    // The Edit path leaves a formula uncalculated under Manual calculation, as a pasted formula is in Excel;
+    // EnterCell calculates it (dc-hpng4), which would add a recalculation these tests count.
+    let edits = session.prepare_cell_entry(at, text).unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
 }
 
 fn full(session: &mut HostSession) {
