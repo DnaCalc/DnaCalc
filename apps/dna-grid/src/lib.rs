@@ -1127,6 +1127,26 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         boundary("grid.row-start", "Go to the start of the row", "Home", SheetBoundary::RowStart),
         boundary("grid.sheet-start", "Go to the start of the worksheet", "Ctrl+Home", SheetBoundary::SheetStart),
         boundary("grid.used-end", "Go to the last used cell", "Ctrl+End", SheetBoundary::UsedEnd),
+        ViewCommand::new(view, "grid.extend-to-sheet-start", "Extend the selection to the start of the worksheet", &["Ctrl+Shift+Home"], move |_| {
+            tab_run.set_value(None);
+            if session.adding_selection() {
+                refuse_selection(session, "Worksheet boundaries in Add to Selection mode");
+                return Ok(());
+            }
+            session.navigate(Target::ExtendToBoundary(SheetBoundary::SheetStart));
+            Ok(())
+        })
+        .when("mode:ready"),
+        ViewCommand::new(view, "grid.extend-to-used-end", "Extend the selection to the last used cell", &["Ctrl+Shift+End"], move |_| {
+            tab_run.set_value(None);
+            if session.adding_selection() {
+                refuse_selection(session, "Worksheet boundaries in Add to Selection mode");
+                return Ok(());
+            }
+            session.navigate(Target::ExtendToBoundary(SheetBoundary::UsedEnd));
+            Ok(())
+        })
+        .when("mode:ready"),
         ViewCommand::new(view, "grid.reveal-active", "Scroll to the active cell", &["Ctrl+Backspace"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<ViewportScroll>().reveal_active.set(Some(active));

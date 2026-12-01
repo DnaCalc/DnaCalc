@@ -5327,3 +5327,33 @@ fn classic_shift_f11_inserts_a_worksheet_before_the_active_one() {
     assert_ne!(sheets[0].sheet, page.sheet);
     // Activating the new worksheet follows the refreshed summary, which a browser case covers.
 }
+
+/// Native-only: Ctrl+Shift+End and Ctrl+Shift+Home extend the selection from its active cell to the worksheet boundary.
+#[test]
+fn classic_ctrl_shift_end_and_home_extend_to_the_worksheet_boundaries() {
+    use calc_skin::{SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    for at in [page.at(1, 1), page.at(1, 5), page.at(5, 2)] {
+        session.begin_edit(at, Some("1".into()));
+        session.commit_edit();
+        page.settle();
+    }
+    let before = session.stamp().unwrap().model;
+    let selected = || match session.selection().map(|selection| selection.target) {
+        Some(SourceRef::Cells { areas, .. }) => areas,
+        other => panic!("cells expected, saw {other:?}"),
+    };
+    session.select_cell(page.at(2, 2));
+    page.settle();
+    assert!(page.press("Ctrl+Shift+End", Focus::Stage));
+    assert_eq!(selected(), vec![Area(page.at(2, 2), page.at(5, 5))]);
+    assert_eq!(session.active(), Some(page.at(2, 2)));
+    session.select_cell(page.at(4, 3));
+    page.settle();
+    assert!(page.press("Ctrl+Shift+Home", Focus::Stage));
+    assert_eq!(selected(), vec![Area(page.at(1, 1), page.at(4, 3))]);
+    assert_eq!(session.active(), Some(page.at(4, 3)));
+    assert_eq!(session.stamp().unwrap().model, before);
+}
