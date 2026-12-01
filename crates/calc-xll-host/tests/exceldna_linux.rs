@@ -183,3 +183,24 @@ fn a_packed_exceldna_addin_is_one_file() {
     host.unload(&library).unwrap();
     host.close().unwrap();
 }
+
+/// Native-only: dlopens an Excel-DNA Linux add-in built from the `ExcelDna.AddIn.Linux` NuGet package (`package-addin/`): its one
+/// PackageReference imports the targets, which pack the add-in with the package's host, managed assemblies and task (dc-viod1).
+#[test]
+#[ignore = "needs the Excel-DNA Linux build: set EXCELDNA_LINUX_BUILD (migration/exceldna-linux/README.md)"]
+fn an_addin_built_from_the_nuget_package_packs_itself() {
+    let dir = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD")).join("package-addin/packed");
+    let library = dir.join("PackageAddIn.xll");
+    assert!(library.exists(), "{} is missing: run build.sh", library.display());
+    let host = XllHost::new(0);
+    if let Err(e) = host.load(&library) {
+        panic!("{e}: {:?}", host.diagnostics());
+    }
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    enter(&mut session, 1, 1, "=DnaAdd(4,3)");
+    assert_eq!(number(&session, 1, 1), Some(7.0), "{:?}", host.diagnostics());
+    session.set_user_functions(calc_host::CallableTable::new());
+    host.unload(&library).unwrap();
+    host.close().unwrap();
+}

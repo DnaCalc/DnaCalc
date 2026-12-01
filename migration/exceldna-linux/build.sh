@@ -33,6 +33,16 @@ dotnet build "$HERE/addin/ExcelDnaTestAddIn.csproj" -c Release -p:ExcelDnaIntegr
   -p:ExcelDnaLinuxDna="$HERE/addin/ExcelDnaTestAddIn.dna" -p:ExcelDnaLinuxTargets="$SRC/Source/ExcelDna.Host.Linux/ExcelDna.AddIn.Linux.targets"
 
 cp "$OUT/addin/packed/"* "$OUT/packed/"
+
+# The NuGet package (Package/ExcelDna.AddIn.Linux) and an add-in that uses only a PackageReference to it.
+cp "$OUT/ExcelDnaTest.xll" "$OUT/ExcelDna.Host.Linux.so"
+for stale in nupkg nuget-packages package-addin package-addin-src; do [ -d "$OUT/$stale" ] && rm -r "$OUT/$stale"; done
+mkdir -p "$OUT/nupkg"
+dotnet pack "$SRC/Package/ExcelDna.AddIn.Linux/ExcelDna.AddIn.Linux.csproj" -c Release -p:ExcelDnaLinuxBuild="$OUT" -o "$OUT/nupkg" -v q
+cp -r "$HERE/package-addin" "$OUT/package-addin-src"; cp "$HERE/addin/Functions.cs" "$OUT/package-addin-src/"
+dotnet build "$OUT/package-addin-src/PackageAddIn.csproj" -c Release -o "$OUT/package-addin" -v q \
+  -p:RestoreSources="$OUT/nupkg" -p:RestorePackagesPath="$OUT/nuget-packages"
+rm -r "$OUT/package-addin-src"
 cp "$OUT/managed/ExcelDna.ManagedHost.dll" "$OUT/managed/ExcelDna.Loader.dll" "$OUT/managed/ExcelDna.Integration.dll" "$OUT/"
 [ -f "$OUT/managed/ExcelDna.ManagedHost.deps.json" ] || true
 cp "$OUT/addin/ExcelDnaTestAddIn.dll" "$OUT/"
