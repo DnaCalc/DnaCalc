@@ -1,0 +1,9 @@
+/* dc-vengg: keep the 16-bit std::wstring members private to each xlOil library (see env.sh). */
+{
+  global: *;
+  local:
+    _ZNSt7__cxx1112basic_stringIw*; _ZNKSt7__cxx1112basic_stringIw*;
+    _ZSt*IwSt11char_traitsIw*; _ZNSt11char_traitsIw*;
+    _ZNSt17basic_string_viewIw*; _ZNKSt17basic_string_viewIw*;
+    _ZNSt4hashINSt7__cxx1112basic_stringIw*; _ZNKSt4hashINSt7__cxx1112basic_stringIw*;
+};

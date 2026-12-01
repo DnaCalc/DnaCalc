@@ -1,7 +1,40 @@
 #!/bin/bash
-# build the xlOil_Python subset as objects
-S=/tmp/pxl5/py; O=/tmp/pxl5/build-py; mkdir -p $O
-X=/home/ubuntu/projects/DnaCalc/DnaCalc-engine/crates/calc-xll-abi/include; D=/home/ubuntu/work/xlOil-deps; R=/home/ubuntu/work/xlOil
-FLAGS="-include /home/ubuntu/work/xlOil-shim/wlibc16.h -include /home/ubuntu/work/xlOil-shim/compat.h -std=c++20 -O0 -fPIC -D_GLIBCXX_EXTERN_TEMPLATE=0 -DXLOIL_NO_SPDLOG -DFMT_HEADER_ONLY=1 -fshort-wchar -fno-strict-aliasing -fpermissive -w -I /home/ubuntu/work/xlOil-shim -I $R/include -I $R/src -I $S -I $R/external/boost-1.67 -I $D/pybind11-xloil/include -I $R/external -I $D/spdlog/include -I $D/tomlplusplus/include -I $X -I $D -I /usr/lib/x86_64-linux-gnu/python3-numpy/numpy/_core/include $(python3-config --includes)"
-cd $S
-ls *.cpp TypeConversion/*.cpp | grep -v 'PyCOM\|PyRibbon\|PyLogWriter.cpp\|PyImage\|PySource' | timeout 1700 xargs -P5 -I{} sh -c "o=$O/\$(echo {} | tr / _).o; [ \$o -nt {} ] || g++ $FLAGS -c {} -o \$o 2> \$o.err || echo FAIL {}"
+# dc-vengg: build xlOil_Python for Linux: libxloil_host.so (xlOil_Python + the Linux host layer) and the test XLL.
+# Needs build-core.sh run first (same XLOIL_WORK / XLOIL_OUT / OPT). Output goes to $XLOIL_OUT, which is the
+# directory the Rust tests take as XLOIL_LINUX_BUILD.
+. "$(dirname "$0")/../env.sh"
+PY=$OUT/py; PO=$OUT/py-obj; HO=$OUT/host-obj; GEN=$OUT/hostgen; mkdir -p $PO $HO $GEN
+[ -f $PY/Main.cpp ] || "$HERE/python/prepare-python-sources.sh" "$R/libs/xlOil_Python" "$PY"
+NUMPY=$(python3 -c 'import numpy; print(numpy.get_include())')
+PYFLAGS="-I $PY -I $D/pybind11-xloil/include -I $NUMPY $(python3-config --includes)"
+PYLIB=${PYLIB:--lpython3.14}
+fail=0
+# 1. the xlOil_Python objects (COM, ribbon, image and workbook-linked sources stay out)
+cd $PY
+for s in $(ls *.cpp TypeConversion/*.cpp | grep -v 'PyCOM\|PyRibbon\|PyLogWriter.cpp\|PyImage\|PySource'); do
+  o=$PO/$(echo $s | tr / _).o
+  if [ ! -f $o ] || [ $s -nt $o ] || [ -n "$FORCE" ]; then echo "g++ $COMMON $PYFLAGS -c $s -o $o 2> $o.err || echo FAIL $s"; fi
+done | xargs -P${JOBS:-5} -I{} sh -c '{}' ; for e in $PO/*.err; do [ -s $e ] && grep -l "error" $e; done
+# 2. the host layer: Interface.cpp (plugin interface), the trampoline pool, the refusals for the COM object model
+python3 $HERE/python/host/gen_stubs.py > $GEN/linux_dynamic_stubs.inc
+for s in $R/src/xlOil/Interface.cpp $HERE/python/host/linux_dynamic.cpp $HERE/python/host/linux_host_stubs.cpp; do
+  o=$HO/$(basename $s .cpp).o
+  if [ ! -f $o ] || [ $s -nt $o ] || [ -n "$FORCE" ]; then g++ $COMMON $PYFLAGS -I $GEN -I $HERE/python/host -I $R/src/xlOil-Dynamic/.. -c $s -o $o 2> $o.err || { echo FAIL $s; fail=1; }; fi
+done
+[ $fail = 0 ] || exit 1
+# 3. link: the symbols no object defines (the COM-backed object model) become throwing stubs
+wlibc16_obj; wstring_obj
+OBJS="$PO/*.o $HO/*.o $OUT/wlibc16.o $OUT/wstring_inst.o"
+g++ -shared -o $OUT/x.so $OBJS -L$OUT -lxloil_core $PYLIB 2>&1 | head -3
+nm -D --undefined-only $OUT/x.so | awk '{print $2}' | grep -E "xloil|Excel" | sed 's/@.*//' | sort -u > $GEN/undef_all.txt
+nm -D --defined-only $OUT/libxloil_core.so | awk '{print $3}' | sort -u > $GEN/core_defs.txt
+comm -23 $GEN/undef_all.txt $GEN/core_defs.txt > $GEN/missing.txt
+python3 $HERE/python/host/gen_unavailable.py $GEN/missing.txt > $GEN/unavailable.S
+g++ -c $GEN/unavailable.S -o $HO/unavailable.o.tmp && mv $HO/unavailable.o.tmp $GEN/unavailable.o
+g++ $LINKFLAGS -o $OUT/libxloil_host.so $OBJS $GEN/unavailable.o -L$OUT -lxloil_core $PYLIB -Wl,--no-undefined -Wl,-rpath,$OUT 2>&1 \
+  | grep "undefined reference" | sed 's/.*undefined reference to .//' | sort -u | head -20
+rm -f $OUT/x.so; echo "stubbed symbols: $(wc -l < $GEN/missing.txt)"
+# 4. the test XLL (xlAutoOpen starts xlOil_Python) and the Python module it imports
+g++ $COMMON $LINKFLAGS -o $OUT/xloil_py_test.xll $HERE/python/driver/xloil_py_test.cpp $OUT/wlibc16.o $OUT/wstring_inst.o \
+  -L$OUT -lxloil_host -lxloil_core -Wl,-rpath,$OUT -Wl,--no-undefined 2>&1 | head -20
+cp $HERE/python/driver/xloil_py_test.py $OUT/

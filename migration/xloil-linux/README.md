@@ -11,8 +11,11 @@ ELF shared object against calc-xll-abi's portable `xlcall.h` and loaded by the L
 - `shim/`: force-included `compat.h` and `win32_linux.h` (the Win32/CRT subset the core uses),
   `wstring_inst.cpp` (the 16-bit `std::wstring` instantiation), `linux_events.cpp`
   (`Event::AfterCalculate`), `xloil_udf_test.cpp` (the UDF fixture).
-- `build-core.sh`: builds `libxloil_core.so` and `xloil_udf_test.so`.
-- Test: `XLOIL_LINUX_BUILD=<build dir> cargo test -p calc-xll-host --test xloil_linux`.
+- `env.sh`: paths and flags every script uses. `XLOIL_WORK` (default `~/work`) holds the patched upstream clone `xlOil/` and
+  the dependency clones `xlOil-deps/`; `XLOIL_OUT` (default `$XLOIL_WORK/xloil-linux-build`) receives the build; `OPT` defaults to `-O1`.
+- Build: `build-core.sh`, then `python/build-python.sh` (run with bash, not sourced). One output directory holds
+  `libxloil_core.so`, `libxloil_host.so`, `xloil_udf_test.so`, `xloil_py_test.xll`.
+- Test: `XLOIL_LINUX_BUILD=$XLOIL_OUT XLOIL_PYTHON_PACKAGE=<xlOil>/libs/xlOil_Python/Package cargo test -p calc-xll-host --test xloil_linux -- --ignored`.
 
 ## How the build works
 
@@ -34,9 +37,13 @@ therefore replaces every use of them in the core: `utf16ToUtf8`/`utf8ToUtf16` (o
 - `XLOIL_LINUX_BUILD=<dir> cargo test -p calc-xll-host --test xloil_linux -- --ignored`: a UDF written with
   `XLO_FUNC_START` registers through the real `xlfRegister` path, `=XlOilAdd(A1,3)` gives 5, `=XlOilGreet("DNA")`
   gives "Hello, DNA", and changing A1 recalculates.
-- Build paths in `build-core.sh` are this machine's (`~/work/xlOil`, `~/work/xlOil-deps`, `~/work/xlOil-shim`).
-- Built at `-O0` only. At `-O1` the core crashes in registration (a `std::wstring` copy reads a corrupt pointer;
-  ASan and UBSan at `-O0`/`-O1`+UBSan run clean, so it is optimiser-sensitive undefined behaviour not yet found).
+- Optimised build (pxl6): the -O1 crash was `_FORTIFY_SOURCE` (Ubuntu turns it on from -O1). It rewrites `wmemcpy` to
+  glibc's `__wmemcpy_chk`, which copies 4 bytes per element, so every 16-bit wide-string copy overran its buffer. The
+  builds now pass `-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0`. Two related hazards are closed: every library carries its own
+  `wlibc16.o` (`wcschr`, `wcsrchr`, `wmem*` ... as hidden 16-bit definitions) so none binds to glibc's, and
+  `shim/wstring-local.map` keeps each library's 16-bit `std::wstring` members private (libstdc++ had been binding its
+  internal wide-string calls to ours). Test `the_xloil_libraries_import_no_32_bit_wide_string_routine` reads the
+  dynamic symbols of the built libraries and fails on either.
 - Fixes the port needed beyond the Win32 shim: `Event::AfterCalculate` is defined nowhere off Windows;
   x86 `_Name@N` export decoration is applied unless `_WIN64`; MSVC `fpclassify` numbering made every
   `ExcelObj(double)` an error; `GetModuleHandle` has to match by file name; calc-xll-host now resolves a bare
@@ -47,7 +54,7 @@ therefore replaces every use of them in the core: `utf16ToUtf8`/`utf8ToUtf16` (o
 - `python/prepare-python-sources.sh <xlOil>/libs/xlOil_Python <out>`: xlOil_Python's sources are UTF-16/CRLF; this makes
   UTF-8/LF copies and applies `python/xlOil_Python-linux.patch` (pybind11 pinned to xlOil's fork `cunnane/pybind11`
   commit `1f857db1ce7d2af8d8fce410db1d007b00b72cc0`, cloned beside the other dependencies).
-- `python/build-python.sh`: compiles the subset below at `-O0` (24 of 33 sources: all of TypeConversion, PyCore, PyHelpers, PyFunctionRegister,
+- `python/build-python.sh`: compiles the subset below at `$OPT` (default -O1; 24 of 33 sources: all of TypeConversion, PyCore, PyHelpers, PyFunctionRegister,
   PyAddin, PyCache, PyEvents, PyAddress, PyRunLater, PyObjectGC, EventLoop, AsyncFunctions, Main).
 - The wide-character clash: the core is built `-fshort-wchar` (16-bit `wchar_t`, like `XCHAR`) but libpython's `wchar_t`
   APIs are 32-bit. `PyWide.h` replaces every use (`PyUnicode_FromWideChar`, `AsWideChar`, `AsWideCharString`, `PyConfig_SetString`)
@@ -79,7 +86,7 @@ Python package), register through `xlfRegister` and calculate from worksheet for
   "Hello from Python, DNA", A1 -> 10 recalculates to 13. Default run: 2 ignored (they need this build).
 - Build order: `python/prepare-python-sources.sh` (patch the UTF-16 sources), `build-core.sh`, `python/build-python.sh` (objects),
   `python/build-host.sh` (Interface.cpp, trampolines, stubs), `python/link-host.sh` (`libxloil_host.so`), `python/build-driver.sh`
-  (`xloil_py_test.xll` from `python/driver/`). The scripts use this machine's paths (`/tmp/pxl5`, `~/work/xlOil*`).
+  (`xloil_py_test.xll` from `python/driver/`). The scripts take their paths from `env.sh`.
 - `python/driver/xloil_py_test.xll` is the XLL: `xlAutoOpen` calls `initAppContext`, then `xloil_python_init` Load and Attach (with
   `UseLoaderThread=false` so registration finishes before `xlAutoOpen` returns), importing `xloil_py_test.py` beside it. The XLL
   must not end in `.so` (Python would import it as an extension module).
@@ -94,6 +101,6 @@ Python package), register through `xlfRegister` and calculate from worksheet for
   `python/host/gen_unavailable.py`: each undefined symbol becomes a function that throws "not available on Linux (<symbol>)".
   Not built: PyCOM, PyRibbon, PyImage, PySource (workbook-linked modules, OneDrive), Python RTD async functions run through
   `rtdAsync` (throws), workbook-local functions, the file watcher (never fires).
-- Open: -O0 only (the core crashes at -O1, see above); build paths are machine-local; no async/RTD, ribbon, COM or
+- Open: no async/RTD, ribbon, COM or
   `xlOil.ini` settings (an empty settings table is passed); the `Detach`/`Unload` path (`unloadModule`) is a stub; DNA Calc
   desktop/runner and the hosting API do not load the Python add-in yet (bead dc-vengg).
