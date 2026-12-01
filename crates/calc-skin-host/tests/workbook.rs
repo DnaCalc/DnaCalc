@@ -4448,3 +4448,56 @@ fn a_settled_scroll_report_is_kept_by_the_runtime() {
     assert!(matches!(report(2, 2, 1), Message::Failure(_)));
     assert_eq!(shared.borrow().host().sheet_view(sheet_id).unwrap().top_left, Some((40, 3)));
 }
+
+/// dc-tz46c: a page's Copy is the runtime's marked copy (one owner of CutCopyMode): the feed carries it, and clearing it
+/// from the object model side (`Application.CutCopyMode = False`) ends what the page can paste.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_page_copy_is_the_runtimes_marked_copy() {
+    use calc_host::automation::{Actor, AppCommand, HostRuntime, RuntimeEvent};
+    use calc_host::portability::{HostKind, HostProfile};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let sheet = Sheet::of(session.host().sheets()[0].id());
+    let runtime = HostRuntime::new();
+    runtime.adopt_session(7, Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), 7, false, HostProfile::new(HostKind::local())).unwrap();
+    let feed = runtime.subscribe();
+    let page = port(&host);
+    let a1 = Key(sheet.0, sheet.1, 1, 1);
+    let b1 = Key(sheet.0, sheet.1, 1, 2);
+    let c1 = Key(sheet.0, sheet.1, 1, 3);
+    page.commit(batch(1, vec![enter(a1, "5")])).unwrap();
+    while host.advance() {}
+    let workbook = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    page.run(Operation::CopyCells { workbook, copy: 1, from: Area(a1, a1) }).unwrap();
+    let marked: Vec<_> = feed
+        .next_batch()
+        .into_iter()
+        .filter_map(|fed| match fed.event {
+            RuntimeEvent::CopyMark(mark) => Some((fed.actor, mark.map(|m| (m.top, m.left, m.bottom, m.right, m.cut)))),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marked, vec![(Actor::User, Some((1, 1, 1, 1, false)))]);
+    let paste = |batch_id, to| {
+        let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut paste = batch(
+            batch_id,
+            vec![Change::Model(ModelChange::PasteCopied { copy: 1, to: Area(to, to), contents: PasteContents::Values })],
+        );
+        paste.workbook = Some(stamp.workbook);
+        paste.base = Some(stamp.model);
+        page.commit(paste)
+    };
+    paste(2, b1).unwrap();
+    // The object model clears the mark: nothing is left to paste.
+    runtime.execute_app(Actor::Macro, AppCommand::ClearMark).unwrap();
+    assert!(paste(3, c1).is_err());
+}

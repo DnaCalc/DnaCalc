@@ -552,7 +552,6 @@ impl SkinHost {
             formula: RefCell::default(),
             local: RefCell::new(Local {
                 journal: CommandJournal::new(128, 1024 * 1024),
-                copied: None,
                 watches: BTreeMap::new(),
                 last_stamp: None,
                 last_selection: 0,
@@ -643,7 +642,6 @@ struct Watch {
 
 struct Local {
     journal: CommandJournal<Result<Stamp, Refusal>>,
-    copied: Option<CopiedCells>,
     watches: BTreeMap<WatchId, Watch>,
     last_stamp: Option<Stamp>,
     last_selection: u64,
@@ -665,8 +663,14 @@ struct Local {
 struct CopiedCells {
     workbook: WorkbookId,
     id: u64,
-    areas: Vec<GridArea>,
-    snapshot: CopySnapshot,
+    snapshot: Rc<CopySnapshot>,
+}
+
+/// What a page's Copy left on the runtime's clipboard (the one owner of the marked copy): `None` once anything cleared it
+/// or a macro's own `Range.Copy` replaced it.
+fn copied_cells(state: &State) -> Option<CopiedCells> {
+    let (page, snapshot) = state.runtime.page_copy()?;
+    Some(CopiedCells { workbook: WorkbookId(page.workbook), id: page.id, snapshot })
 }
 
 pub struct Connection {
@@ -886,8 +890,9 @@ impl WorkbookPort for Connection {
         } else {
             self.check_write(&state)
         };
+        let copied = copied_cells(&state);
         let mut staged = match access.and_then(|()| {
-            batch::prepare(&mut state, request, local.copied.as_ref())
+            batch::prepare(&mut state, request, copied.as_ref())
         }) {
             Ok(staged) => staged,
             Err(refusal) => return Ok(Preview {
@@ -931,9 +936,10 @@ impl WorkbookPort for Connection {
         {
             return receipt;
         }
+        let copied = copied_cells(&state);
         let result =
             (|| {
-                let prepared = batch::prepare(&mut state, &request, local.copied.as_ref())?;
+                let prepared = batch::prepare(&mut state, &request, copied.as_ref())?;
                 let Some(kind) = prepared.preview.kind() else {
                     return Ok(before);
                 };
@@ -1251,8 +1257,7 @@ impl WorkbookPort for Connection {
                     return Err(Refusal::StaleSelection);
                 }
                 let areas = from.into_iter().map(grid_area).collect::<Result<Vec<_>, _>>()?;
-                let mut local = self.local.borrow_mut();
-                if let Some(previous) = local.copied.as_ref().filter(|c| c.workbook == workbook) {
+                if let Some((previous, _)) = state.runtime.page_copy().filter(|(page, _)| page.workbook == workbook.0) {
                     if copy == previous.id && areas == previous.areas {
                         return Ok(before);
                     }
@@ -1262,7 +1267,14 @@ impl WorkbookPort for Connection {
                 }
                 let snapshot = CopySnapshot::capture_areas(state.session().host(), &areas)
                     .map_err(|error| Refusal::Excel { reason: error.to_string() })?;
-                local.copied = Some(CopiedCells { workbook, id: copy, areas, snapshot });
+                let page = calc_host::automation::PageCopy { workbook: workbook.0, id: copy, areas };
+                state
+                    .runtime
+                    .execute_app(
+                        calc_host::automation::Actor::User,
+                        calc_host::automation::AppCommand::MarkCopy(calc_host::automation::MarkedCopy::from_page(snapshot, page)),
+                    )
+                    .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
                 return Ok(before);
             }
         };
@@ -1565,8 +1577,11 @@ impl Connection {
         *state.dependency_atlas.get_mut() = None;
         state.baseline = None;
         state.update_selection(SelectionCause::Open);
+        // A reload ends what the page copied; a mark someone else left stays.
+        if state.runtime.page_copy().is_some() {
+            let _ = state.runtime.execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::ClearMark);
+        }
         let mut local = self.local.borrow_mut();
-        local.copied = None;
         local.macro_views.clear();
         local.macro_ended = false;
         Ok(stamp)

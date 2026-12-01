@@ -39,6 +39,7 @@ pub use books::{
 
 mod cells;
 pub(crate) mod clipboard;
+pub use crate::automation::clipboard::PageCopy;
 pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, RuntimeEvent, Subscription};
 mod formatting;
 mod protection;

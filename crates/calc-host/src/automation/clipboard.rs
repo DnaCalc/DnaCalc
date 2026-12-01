@@ -47,11 +47,33 @@ struct Combine {
 
 /// What the last Copy or Cut left.
 pub(crate) struct Clip {
-    snapshot: CopySnapshot,
+    snapshot: Rc<CopySnapshot>,
     cut: bool,
+    /// Set when a page's Copy left it: the page's token for pasting it back.
+    page: Option<PageCopy>,
+}
+
+/// A page's Copy (the skin's clipboard token): which workbook and copy request left it, and the areas copied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageCopy {
+    /// The workbook the page copied from.
+    pub workbook: u64,
+    /// The page's copy request number.
+    pub id: u64,
+    /// The copied areas, as the page named them.
+    pub areas: Vec<GridArea>,
 }
 
 impl Clip {
+    pub(crate) fn page(&self) -> Option<&PageCopy> {
+        self.page.as_ref()
+    }
+    pub(crate) fn snapshot_rc(&self) -> Rc<CopySnapshot> {
+        Rc::clone(&self.snapshot)
+    }
+    pub(crate) fn from_page(snapshot: CopySnapshot, page: PageCopy) -> Self {
+        Self { snapshot: Rc::new(snapshot), cut: false, page: Some(page) }
+    }
     pub(crate) fn is_cut(&self) -> bool {
         self.cut
     }
@@ -108,7 +130,7 @@ impl WorkbookAutomation {
                         ),
                     )
                 })?;
-            let marked = MarkedCopy::new(range.areas()[0], Clip { snapshot, cut });
+            let marked = MarkedCopy::new(range.areas()[0], Clip { snapshot: Rc::new(snapshot), cut, page: None });
             self.runtime().execute_app(self.actor(), AppCommand::MarkCopy(marked))?;
             Ok(AutoValue::Bool(true))
         })

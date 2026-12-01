@@ -8,6 +8,7 @@ use super::exec::Actor;
 use calc_object_model::AutoError;
 use crate::automation::{HostRuntime, clipboard};
 use calc_value::{GridArea, SheetId};
+use crate::copy as calc_host_copy;
 use std::{cell::Cell, cell::RefCell, rc::Rc};
 use std::collections::VecDeque;
 
@@ -39,6 +40,19 @@ impl std::fmt::Debug for MarkedCopy {
 }
 
 impl MarkedCopy {
+    /// What a page's Copy leaves (never a cut): the snapshot of `areas` and the page's token for it.
+    pub fn from_page(snapshot: calc_host_copy::CopySnapshot, page: clipboard::PageCopy) -> Self {
+        let area = MarkedArea {
+            sheet: snapshot.area().sheet(),
+            top: snapshot.area().first().row(),
+            left: snapshot.area().first().column(),
+            bottom: snapshot.area().last().row(),
+            right: snapshot.area().last().column(),
+            cut: false,
+        };
+        Self { area, clip: clipboard::Clip::from_page(snapshot, page) }
+    }
+
     pub(crate) fn new(area: GridArea, clip: clipboard::Clip) -> Self {
         let area = MarkedArea {
             sheet: area.sheet(),
@@ -135,6 +149,14 @@ impl HostRuntime {
         feed.retain(|held| held.strong_count() > 0);
         feed.push(Rc::downgrade(&subscription));
         subscription
+    }
+
+    /// What the marked copy holds when a page's Copy left it: the page's token and the snapshot a paste writes.
+    /// `None` with nothing marked, or when the mark is a macro's `Range.Copy` (which no page can paste).
+    pub fn page_copy(&self) -> Option<(clipboard::PageCopy, Rc<crate::CopySnapshot>)> {
+        let clipboard = self.app.clipboard.borrow();
+        let clip = clipboard.as_ref()?;
+        Some((clip.page()?.clone(), clip.snapshot_rc()))
     }
 
     pub(crate) fn publish(&self, actor: Actor, event: RuntimeEvent) {
