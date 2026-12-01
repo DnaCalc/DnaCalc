@@ -113,6 +113,15 @@ function Send-Line([string]$Text) {
     [Console]::Out.Flush()
 }
 
+# Stage timing for development: when DNACALC_CAPTURE_TIMING_FILE names a file, each stage appends a line
+# "<seconds since the worker started> <stage>" to it. Nothing else reads it; a capture is unchanged.
+$TimingClock = [System.Diagnostics.Stopwatch]::StartNew()
+function Write-Timing([string]$Stage) {
+    $file = $env:DNACALC_CAPTURE_TIMING_FILE
+    if ([string]::IsNullOrEmpty($file)) { return }
+    Add-Content -LiteralPath $file -Value ('{0:N1} {1}' -f $TimingClock.Elapsed.TotalSeconds, $Stage)
+}
+
 # Text as 4 lower-case hex digits per UTF-16 code unit, so that any text survives the JSON exactly.
 function Get-Units($Text) {
     if ($null -eq $Text) { return $null }
@@ -865,6 +874,193 @@ function Read-Spill($Cell) {
     }
 }
 
+# --- bulk reading (dc-8s1j9) ----------------------------------------------------------------------
+# Reading each inventory cell through COM costs about ten calls (about 13 cells a second), which timed
+# out the workbooks of 50,000 formula cells. Get-BulkReads reads the same properties, through the same
+# Get-ComProperty, a rectangle at a time: Formula2, Formula and Value2 of a block of a sheet's inventory
+# cells as arrays, and, for rectangles whose cells are all inventory cells, the flags HasFormula,
+# HasArray, SavedAsArray and HasSpill, which Excel reports for a range as True (every cell), False (no
+# cell) or nothing (mixed). A field a rectangle cannot report is left out and the caller then reads it
+# from the cell as before, so a record never differs from the per-cell route's. Nothing here changes
+# Excel's state or swallows a failure: a failed or mistyped read leaves the field to the cell.
+$BulkBlockArea = 100000
+$BulkFlagNames = @('HasFormula', 'HasArray', 'SavedAsArray', 'HasSpill')
+
+# The sorted (row, column) entries of one sheet as loose blocks: consecutive rows whose bounding rectangle
+# stays at most four times as large as the number of entries in it (and below $BulkBlockArea cells).
+function Get-LooseBlocks($Entries) {
+    $blocks = New-Object System.Collections.ArrayList
+    $current = $null
+    foreach ($entry in $Entries) {
+        if ($null -ne $current) {
+            $r1 = [Math]::Max($current.r1, $entry.row)
+            $c0 = [Math]::Min($current.c0, $entry.column)
+            $c1 = [Math]::Max($current.c1, $entry.column)
+            $area = ($r1 - $current.r0 + 1) * ($c1 - $c0 + 1)
+            $count = $current.entries.Count + 1
+            if ($area -le $BulkBlockArea -and $area -le [Math]::Max(64, 4 * $count)) {
+                $current.r1 = $r1; $current.c0 = $c0; $current.c1 = $c1
+                [void]$current.entries.Add($entry)
+                continue
+            }
+            [void]$blocks.Add($current)
+        }
+        $current = @{ r0 = $entry.row; r1 = $entry.row; c0 = $entry.column; c1 = $entry.column; entries = (New-Object System.Collections.ArrayList) }
+        [void]$current.entries.Add($entry)
+    }
+    if ($null -ne $current) { [void]$blocks.Add($current) }
+    return , $blocks
+}
+
+# The sorted entries of one sheet as exact rectangles: runs of consecutive columns in a row, joined with
+# the run of the next row when it spans the same columns.
+function Get-ExactRectangles($Entries) {
+    $runs = New-Object System.Collections.ArrayList
+    $run = $null
+    foreach ($entry in $Entries) {
+        if ($null -ne $run -and $run.row -eq $entry.row -and $run.c1 + 1 -eq $entry.column) {
+            $run.c1 = $entry.column
+            [void]$run.entries.Add($entry)
+            continue
+        }
+        if ($null -ne $run) { [void]$runs.Add($run) }
+        $run = @{ row = $entry.row; c0 = $entry.column; c1 = $entry.column; entries = (New-Object System.Collections.ArrayList) }
+        [void]$run.entries.Add($entry)
+    }
+    if ($null -ne $run) { [void]$runs.Add($run) }
+    $open = @{}
+    $done = New-Object System.Collections.ArrayList
+    foreach ($run in $runs) {
+        foreach ($stale in @($open.Keys)) {
+            if ($open[$stale].r1 -lt $run.row - 1) { [void]$done.Add($open[$stale]); $open.Remove($stale) }
+        }
+        $key = "$($run.c0)|$($run.c1)"
+        if ($open.ContainsKey($key) -and $open[$key].r1 -eq $run.row - 1) {
+            $open[$key].r1 = $run.row
+            [void]$open[$key].entries.AddRange($run.entries)
+        } else {
+            if ($open.ContainsKey($key)) { [void]$done.Add($open[$key]) }
+            $open[$key] = @{ r0 = $run.row; r1 = $run.row; c0 = $run.c0; c1 = $run.c1; entries = (New-Object System.Collections.ArrayList) }
+            [void]$open[$key].entries.AddRange($run.entries)
+        }
+    }
+    foreach ($stale in @($open.Keys)) { [void]$done.Add($open[$stale]) }
+    return , $done
+}
+
+function Get-RectangleRange($Sheet, $Rectangle) {
+    $first = $Sheet.Cells.Item($Rectangle.r0, $Rectangle.c0)
+    $last = $Sheet.Cells.Item($Rectangle.r1, $Rectangle.c1)
+    # The comma keeps PowerShell from enumerating the Range into its cells on return.
+    return , $Sheet.Range($first, $last)
+}
+
+# One element of a range read: the array's [row, column] for a rectangle of more than one cell, the value
+# itself for one cell; $Found tells whether the read has the shape of the rectangle.
+function Get-RangeElement($Read, $Rectangle, $Row, $Column, [ref]$Found) {
+    $Found.Value = $false
+    $rows = $Rectangle.r1 - $Rectangle.r0 + 1
+    $columns = $Rectangle.c1 - $Rectangle.c0 + 1
+    if ($rows -eq 1 -and $columns -eq 1) { $Found.Value = $true; return $Read }
+    if ($Read -is [System.Array] -and $Read.Rank -eq 2 -and $Read.GetLength(0) -eq $rows -and $Read.GetLength(1) -eq $columns) {
+        $Found.Value = $true
+        return $Read[($Read.GetLowerBound(0) + $Row - $Rectangle.r0), ($Read.GetLowerBound(1) + $Column - $Rectangle.c0)]
+    }
+    return $null
+}
+
+# The bulk reads of the entries (sheet, row, column), a hashtable by Get-Key: for each cell an ordered
+# table with any of Formula2, Formula, Value2 (the raw read; a failed read leaves the field out) and the
+# flags HasFormula, HasArray, SavedAsArray, HasSpill that Excel reports as one boolean for the whole
+# rectangle. An entry or a field that is absent is read from the cell.
+function Get-BulkReads($Workbook, $Entries) {
+    $reads = @{}
+    $bySheet = @{}
+    foreach ($entry in $Entries) {
+        if (-not $bySheet.ContainsKey($entry.sheet)) { $bySheet[$entry.sheet] = New-Object System.Collections.ArrayList }
+        [void]$bySheet[$entry.sheet].Add($entry)
+    }
+    foreach ($sheetName in @($bySheet.Keys)) {
+        try {
+            $sheet = $Workbook.Sheets.Item($sheetName)
+            $sorted = @($bySheet[$sheetName] | Sort-Object -Property @{ Expression = { $_.row } }, @{ Expression = { $_.column } })
+        } catch { continue }
+        foreach ($block in (Get-LooseBlocks $sorted)) {
+            try {
+                $range = Get-RectangleRange $sheet $block
+                $formula2 = Get-ComProperty $range 'Formula2'
+                $formula = Get-ComProperty $range 'Formula'
+                $value = Get-ComProperty $range 'Value2'
+            } catch { continue }
+            foreach ($entry in $block.entries) {
+                $key = Get-Key $entry.sheet $entry.row $entry.column
+                $table = [ordered]@{}
+                $found = $false
+                $item = Get-RangeElement $formula2 $block $entry.row $entry.column ([ref]$found)
+                if ($found -and $item -is [string]) { $table['Formula2'] = $item }
+                $item = Get-RangeElement $formula $block $entry.row $entry.column ([ref]$found)
+                if ($found -and $item -is [string]) { $table['Formula'] = $item }
+                $item = Get-RangeElement $value $block $entry.row $entry.column ([ref]$found)
+                if ($found) { $table['Value2'] = $item }
+                $reads[$key] = $table
+            }
+        }
+        foreach ($rectangle in (Get-ExactRectangles $sorted)) {
+            try { $range = Get-RectangleRange $sheet $rectangle } catch { continue }
+            foreach ($name in $BulkFlagNames) {
+                try {
+                    $flag = Get-ComProperty $range $name
+                    if ($flag -isnot [bool]) { continue }
+                } catch { continue }
+                foreach ($entry in $rectangle.entries) {
+                    $key = Get-Key $entry.sheet $entry.row $entry.column
+                    if (-not $reads.ContainsKey($key)) { $reads[$key] = [ordered]@{} }
+                    $reads[$key][$name] = $flag
+                }
+            }
+        }
+    }
+    return , $reads
+}
+
+# The cell of an entry, read once (through Read-Cell) when a field is not in the bulk reads.
+function Use-Cell($Holder, $Workbook, $Entry) {
+    if (-not $Holder.ContainsKey('cell')) { $Holder['cell'] = Read-Cell $Workbook $Entry }
+    return $Holder['cell']
+}
+
+# Read-Value, from the bulk read when it has Value2.
+function Read-ValueBulk($Bulk, $Holder, $Workbook, $Entry, $RuntimeType) {
+    if ($Bulk.Contains('Value2')) {
+        $value = $Bulk['Value2']
+        $RuntimeType.Value = if ($null -eq $value) { $null } else { $value.GetType().FullName }
+        return (Convert-Value $value)
+    }
+    return (Read-Value (Use-Cell $Holder $Workbook $Entry) $RuntimeType)
+}
+
+# Read-FormulaMetadata, from the bulk reads where they have a field.
+function Read-FormulaMetadataBulk($Bulk, $Holder, $Workbook, $Entry) {
+    $metadata = [ordered]@{}
+    foreach ($name in 'Formula', 'Formula2', 'HasArray', 'SavedAsArray') {
+        try {
+            if ($Bulk.Contains($name)) { $read = $Bulk[$name] }
+            else { $read = Get-ComProperty (Use-Cell $Holder $Workbook $Entry) $name }
+            if ($name -eq 'Formula' -or $name -eq 'Formula2') { $read = Get-Units $read }
+            $metadata[$name] = [ordered]@{ value = $read }
+        } catch {
+            $metadata[$name] = [ordered]@{ unread = $_.Exception.Message }
+        }
+    }
+    return $metadata
+}
+
+# Read-Spill, with a cell that Excel reports as not spilling (Range.HasSpill False) answered from the bulk read.
+function Read-SpillBulk($Bulk, $Holder, $Workbook, $Entry) {
+    if ($Bulk.Contains('HasSpill') -and $Bulk['HasSpill'] -eq $false) { return $null }
+    return (Read-Spill (Use-Cell $Holder $Workbook $Entry))
+}
+
 # One field of an item of a setting that lists several things (add-ins, links, connections): such a
 # setting separates its items with ';' and an item's fields with '|', so a field writes '%', ';'
 # and '|' as %25, %3B and %7C, and a name that holds a separator stays one field of one item
@@ -1179,7 +1375,9 @@ try {
     if ((Get-ComProperty $excel 'Iteration') -ne $wantedIteration) { $excel.Iteration = $wantedIteration }
     if ((Get-ComProperty $excel 'MaxIterations') -ne $wantedCount) { $excel.MaxIterations = $wantedCount }
     if ((Get-ComProperty $excel 'MaxChange') -ne $wantedChange) { $excel.MaxChange = $wantedChange }
+    Write-Timing 'before-rebuild'
     $excel.CalculateFullRebuild()
+    Write-Timing 'after-rebuild'
     $fileCalcMode = Get-FileCalcMode $openPath
     # Data-model mode: CUBE formulas query the in-file model asynchronously; wait for them. No refresh.
     if (Test-DataModelOnly $package) { $excel.CalculateUntilAsyncQueriesDone() }
@@ -1406,15 +1604,20 @@ try {
     }
     Add-Setting 'connections' ($connectionSettings -join ';')
 
+    Write-Timing 'before-bulk-reads'
+    $bulkReads = Get-BulkReads $workbook @($package.formulas | Where-Object { -not $entryRejected.ContainsKey((Get-Key $_.sheet $_.row $_.column)) })
+    Write-Timing 'after-bulk-reads'
     foreach ($entry in $package.formulas) {
         $rejectedKey = Get-Key $entry.sheet $entry.row $entry.column
         if ($entryRejected.ContainsKey($rejectedKey)) {
             [void]$Output.cells.Add([ordered]@{sheet=$entry.sheet;row=$entry.row;column=$entry.column;requested_formula=(Get-Units $entryRejected[$rejectedKey].requested);entry_rejected=$entryRejected[$rejectedKey]})
             continue
         }
-        $cell = Read-Cell $workbook $entry
+        $bulk = $bulkReads[(Get-Key $entry.sheet $entry.row $entry.column)]
+        if ($null -eq $bulk) { $bulk = [ordered]@{} }
+        $holder = @{}
         try {
-            $has = Get-ComProperty $cell 'HasFormula'
+            if ($bulk.Contains('HasFormula')) { $has = $bulk['HasFormula'] } else { $has = Get-ComProperty (Use-Cell $holder $workbook $entry) 'HasFormula' }
             if ($has -isnot [bool]) {
                 Add-Failure 'inventory' $entry ('the package holds a formula here, and Excel reads HasFormula as ' + (Get-Shown $has))
             } elseif (-not $has) {
@@ -1424,17 +1627,18 @@ try {
             Add-Failure 'inventory' $entry "the package holds a formula here, and Range.HasFormula cannot be read: $($_.Exception.Message)"
         }
         try {
-            $formula = Get-ComProperty $cell 'Formula2'
+            if ($bulk.Contains('Formula2')) { $formula = $bulk['Formula2'] } else { $formula = Get-ComProperty (Use-Cell $holder $workbook $entry) 'Formula2' }
             if ($formula -isnot [string]) { throw ('it reads as ' + (Get-Shown $formula)) }
         } catch {
             throw "Range.Formula2 cannot be read at $($entry.sheet)!R$($entry.row)C$($entry.column) ($($_.Exception.Message)); this capture reads formula text through Formula2 only, so it is refused"
         }
-        $legacyFormula = Get-ComProperty $cell 'Formula'
+        if ($bulk.Contains('Formula')) { $legacyFormula = $bulk['Formula'] } else { $legacyFormula = Get-ComProperty (Use-Cell $holder $workbook $entry) 'Formula' }
         if ($legacyFormula -isnot [string]) { throw 'Range.Formula did not return text' }
         $runtimeType = $null
-        $rawValue = Read-Value $cell ([ref]$runtimeType)
-        [void]$Output.cells.Add([ordered]@{ sheet = $entry.sheet; row = $entry.row; column = $entry.column; formula = (Get-Units $formula); formula_legacy = (Get-Units $legacyFormula); value = $rawValue; value_runtime_type = $runtimeType; formula_metadata = (Read-FormulaMetadata $cell); spill = (Read-Spill $cell) })
+        $rawValue = Read-ValueBulk $bulk $holder $workbook $entry ([ref]$runtimeType)
+        [void]$Output.cells.Add([ordered]@{ sheet = $entry.sheet; row = $entry.row; column = $entry.column; formula = (Get-Units $formula); formula_legacy = (Get-Units $legacyFormula); value = $rawValue; value_runtime_type = $runtimeType; formula_metadata = (Read-FormulaMetadataBulk $bulk $holder $workbook $entry); spill = (Read-SpillBulk $bulk $holder $workbook $entry) })
     }
+    Write-Timing 'after-cell-reads'
     # The inventory cells that spill, by sheet, each covering the rows and columns of its
     # SpillingToRange from itself.
     $spilling = @{}
@@ -1478,21 +1682,43 @@ try {
         }
         if ($hasFormula -is [bool] -and -not $hasFormula) { continue }
         try {
-            $found = Get-ComProperty ($usedRange.SpecialCells(-4123)) 'Cells'
+            $special = $usedRange.SpecialCells(-4123)
+            $found = Get-ComProperty $special 'Cells'
             if ($null -eq $found) { throw 'its Cells read as nothing' }
         } catch {
             Add-Failure 'inventory' $null "the formula cells of sheet $sheetName cannot be listed: SpecialCells(xlCellTypeFormulas) failed: $($_.Exception.Message)"
             continue
         }
-        foreach ($cell in $found) {
-            try {
-                $row = Get-ComProperty $cell 'Row'
-                $column = Get-ComProperty $cell 'Column'
-                if (-not ($row -is [int] -and $column -is [int])) { throw ('its Row and Column read as ' + (Get-Shown $row) + ' and ' + (Get-Shown $column)) }
-            } catch {
-                Add-Failure 'inventory' $null "a formula cell Excel lists on sheet $sheetName cannot be placed: $($_.Exception.Message)"
-                continue
+        # The listed cells' places, from the rectangles (Areas) of the range, four reads each (dc-8s1j9);
+        # when an area cannot be read, from each cell (Row and Column), a failed one recorded.
+        $listed = New-Object System.Collections.ArrayList
+        try {
+            foreach ($area in (Get-ComProperty $special 'Areas')) {
+                $top = Get-ComProperty $area 'Row'
+                $left = Get-ComProperty $area 'Column'
+                $height = Get-ComProperty (Get-ComProperty $area 'Rows') 'Count'
+                $width = Get-ComProperty (Get-ComProperty $area 'Columns') 'Count'
+                if (-not ($top -is [int] -and $left -is [int] -and $height -is [int] -and $width -is [int])) { throw 'an area cannot be placed' }
+                for ($r = 0; $r -lt $height; $r++) {
+                    for ($c = 0; $c -lt $width; $c++) { [void]$listed.Add(@{ row = $top + $r; column = $left + $c }) }
+                }
             }
+        } catch {
+            $listed.Clear()
+            foreach ($cell in $found) {
+                try {
+                    $row = Get-ComProperty $cell 'Row'
+                    $column = Get-ComProperty $cell 'Column'
+                    if (-not ($row -is [int] -and $column -is [int])) { throw ('its Row and Column read as ' + (Get-Shown $row) + ' and ' + (Get-Shown $column)) }
+                    [void]$listed.Add(@{ row = $row; column = $column })
+                } catch {
+                    Add-Failure 'inventory' $null "a formula cell Excel lists on sheet $sheetName cannot be placed: $($_.Exception.Message)"
+                }
+            }
+        }
+        foreach ($place in $listed) {
+            $row = $place.row
+            $column = $place.column
             if (-not $inventory.ContainsKey((Get-Key $sheetName $row $column))) {
                 $member = $false
                 if ($spilling.ContainsKey($sheetName)) {
@@ -1508,6 +1734,7 @@ try {
             }
         }
     }
+    Write-Timing 'after-cross-check'
     $Output.environment = [ordered]@{
         excel_build = $fileVersion
         channel = $channel[0]
@@ -1519,6 +1746,7 @@ try {
     $format = 51
     if ($req.output.ToLowerInvariant().EndsWith('.xlsm')) { $format = 52 }
     $workbook.SaveAs($req.output, $format)
+    Write-Timing 'after-save'
     $workbook.Close($false)
     $workbook = $null
 
@@ -1544,13 +1772,18 @@ try {
     }
 
     $workbook = Open-Workbook $excel $req.output
+    Write-Timing 'before-reopen-reads'
+    $bulkReads = Get-BulkReads $workbook @($package.formulas | Where-Object { -not $entryRejected.ContainsKey((Get-Key $_.sheet $_.row $_.column)) })
     foreach ($entry in $package.formulas) {
         if ($entryRejected.ContainsKey((Get-Key $entry.sheet $entry.row $entry.column))) { continue }
-        $cell = Read-Cell $workbook $entry
+        $bulk = $bulkReads[(Get-Key $entry.sheet $entry.row $entry.column)]
+        if ($null -eq $bulk) { $bulk = [ordered]@{} }
+        $holder = @{}
         $runtimeType = $null
-        $rawValue = Read-Value $cell ([ref]$runtimeType)
-        [void]$Output.reopened.Add([ordered]@{ sheet = $entry.sheet; row = $entry.row; column = $entry.column; value = $rawValue; value_runtime_type = $runtimeType; formula_metadata = (Read-FormulaMetadata $cell); spill = (Read-Spill $cell) })
+        $rawValue = Read-ValueBulk $bulk $holder $workbook $entry ([ref]$runtimeType)
+        [void]$Output.reopened.Add([ordered]@{ sheet = $entry.sheet; row = $entry.row; column = $entry.column; value = $rawValue; value_runtime_type = $runtimeType; formula_metadata = (Read-FormulaMetadataBulk $bulk $holder $workbook $entry); spill = (Read-SpillBulk $bulk $holder $workbook $entry) })
     }
+    Write-Timing 'after-reopen-reads'
     $workbook.Close($false)
     $workbook = $null
     if ($wantedSecurity -ne $securityBefore) { $excel.AutomationSecurity = $securityBefore }
