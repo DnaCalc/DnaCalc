@@ -4134,6 +4134,24 @@ fn hide_and_show_detail_collapse_and_expand_an_outline_group_in_one_edit() {
     assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
 }
 
+/// A-068: Ctrl+8 hides and shows the outline symbols of one worksheet view; the grouping itself is untouched.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn toggle_outline_symbols_flips_the_sheet_view_flag_and_keeps_the_groups() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::GroupBands { sheet, rows: true, first: 2, last: 4, group: true })).unwrap();
+    assert_ne!(geometry().show_outline_symbols, Some(false));
+    let toggle = || Operation::ToggleOutlineSymbols { workbook: stamp().workbook, sheet };
+    operator.run(toggle()).unwrap();
+    assert_eq!(geometry().show_outline_symbols, Some(false));
+    assert_eq!(geometry().row_groups.len(), 1);
+    operator.run(toggle()).unwrap();
+    assert_eq!(geometry().show_outline_symbols, Some(true));
+}
+
 /// A-068: the outline level buttons show every level up to the one chosen and collapse the rest.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

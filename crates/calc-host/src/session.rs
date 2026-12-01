@@ -536,6 +536,17 @@ impl HostSession {
         Ok(())
     }
 
+    /// Toggle the worksheet view's outline symbols (Ctrl+8) without editing the authored model.
+    pub fn toggle_outline_symbols(&mut self, sheet: SheetId) -> Result<(), IntentError> {
+        let view = self
+            .host
+            .sheet_view(sheet)
+            .ok_or(IntentError::UnknownSheet(sheet))?;
+        self.host
+            .set_sheet_outline_symbols(sheet, !view.show_outline_symbols.unwrap_or(true));
+        Ok(())
+    }
+
     /// Toggle how the worksheet displays authored formulas.
     pub fn toggle_formulas(&mut self, sheet: SheetId) -> Result<(), IntentError> {
         let view = self

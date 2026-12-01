@@ -28,6 +28,8 @@ pub const FAMILIES: &[&Family] = &[
     &insert_delete::DELETE_FAMILY,
     &outline_group::GROUP_FAMILY,
     &outline_group::UNGROUP_FAMILY,
+    &outline_group::SHOW_DETAIL_FAMILY,
+    &outline_group::HIDE_DETAIL_FAMILY,
     &go_to::FAMILY,
     &hyperlink::FAMILY,
     &go_to::SPECIAL_FAMILY,

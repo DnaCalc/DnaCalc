@@ -13,6 +13,11 @@ fn marks(groups: &[OutlineBand], index: u32) -> (u8, Option<OutlineBand>) {
     (level, summary)
 }
 
+/// Ctrl+8 hides the outline symbols (the level bars, the +/- buttons and the level buttons) of a worksheet view.
+fn symbols(geometry: &Option<WorksheetGeometry>) -> bool {
+    geometry.as_ref().is_none_or(|g| g.show_outline_symbols != Some(false))
+}
+
 pub(crate) fn heading_marks(
     session: Session,
     sheet: Sheet,
@@ -21,7 +26,7 @@ pub(crate) fn heading_marks(
     index: u32,
     editable: bool,
 ) -> impl IntoView {
-    let groups = geometry.as_ref().map(|g| if rows { &g.row_groups } else { &g.column_groups });
+    let groups = symbols(geometry).then(|| geometry.as_ref().map(|g| if rows { &g.row_groups } else { &g.column_groups })).flatten();
     let (level, summary) = groups.map_or((0, None), |groups| marks(groups, index));
     let axis = if rows { "row" } else { "column" };
     let toggle = summary.map(|group| {
@@ -65,7 +70,7 @@ pub(crate) fn level_buttons(
     editable: bool,
 ) -> impl IntoView {
     let set = |rows: bool| {
-        let groups = geometry.as_ref().map(|g| if rows { &g.row_groups } else { &g.column_groups })?;
+        let groups = geometry.as_ref().filter(|_| symbols(geometry)).map(|g| if rows { &g.row_groups } else { &g.column_groups })?;
         let deepest = groups.iter().map(|g| g.level).max()?;
         let axis = if rows { "row" } else { "column" };
         let buttons = (1..=(deepest + 1).min(8)).map(|level| {

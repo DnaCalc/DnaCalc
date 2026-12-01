@@ -1,4 +1,4 @@
-//! Group and Ungroup: Excel's Rows or Columns question for a selection of cells.
+//! Group, Ungroup, Show Detail and Hide Detail: Excel's Rows or Columns question for a selection of cells.
 //!
 //! `Alt+Shift+Right` and `Alt+Shift+Left` act at once on whole rows or whole columns and open the
 //! dialog on any other range; the answer groups the rows or columns the range spans.
@@ -9,6 +9,8 @@ use calc_skin::ModelChange;
 
 pub const GROUP_CELLS: &str = "classic.group-cells";
 pub const UNGROUP_CELLS: &str = "classic.ungroup-cells";
+pub const SHOW_DETAIL_CELLS: &str = "classic.show-detail-cells";
+pub const HIDE_DETAIL_CELLS: &str = "classic.hide-detail-cells";
 
 const AXIS: FieldId = "outline.axis";
 
@@ -28,7 +30,7 @@ pub static GROUP_FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     custom: Family::no_custom,
-    commit: |state, target| commit(state, target, "Group", true),
+    commit: |state, target| commit(state, target, "Group", |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: true }),
     act: Family::no_act,
     done: Family::no_done,
     modal: true,
@@ -50,7 +52,51 @@ pub static UNGROUP_FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     custom: Family::no_custom,
-    commit: |state, target| commit(state, target, "Ungroup", false),
+    commit: |state, target| commit(state, target, "Ungroup", |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: false }),
+    act: Family::no_act,
+    done: Family::no_done,
+    modal: true,
+};
+
+pub static SHOW_DETAIL_FAMILY: Family = Family {
+    id: "show-detail-bands",
+    command: SHOW_DETAIL_CELLS,
+    label: "Show Detail",
+    chords: &[],
+    when: "mode:ready && writable",
+    target: one_area,
+    spec: |_| spec("show-detail-bands", "Show Detail"),
+    begin: Family::no_read,
+    poll: |_, _, state| ready(state),
+    end: Family::no_end,
+    enabled: Family::always,
+    shown: Family::always,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    custom: Family::no_custom,
+    commit: |state, target| commit(state, target, "Show Detail", |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: true }),
+    act: Family::no_act,
+    done: Family::no_done,
+    modal: true,
+};
+
+pub static HIDE_DETAIL_FAMILY: Family = Family {
+    id: "hide-detail-bands",
+    command: HIDE_DETAIL_CELLS,
+    label: "Hide Detail",
+    chords: &[],
+    when: "mode:ready && writable",
+    target: one_area,
+    spec: |_| spec("hide-detail-bands", "Hide Detail"),
+    begin: Family::no_read,
+    poll: |_, _, state| ready(state),
+    end: Family::no_end,
+    enabled: Family::always,
+    shown: Family::always,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    custom: Family::no_custom,
+    commit: |state, target| commit(state, target, "Hide Detail", |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: false }),
     act: Family::no_act,
     done: Family::no_done,
     modal: true,
@@ -87,7 +133,12 @@ fn one_area(session: Session) -> Result<Target, String> {
     Ok(target)
 }
 
-fn commit(state: &State, target: &Target, label: &'static str, group: bool) -> Result<Commit, String> {
+fn commit(
+    state: &State,
+    target: &Target,
+    label: &'static str,
+    make: fn(calc_skin::grid::Sheet, bool, u32, u32) -> ModelChange,
+) -> Result<Commit, String> {
     let rows = match state.choice(AXIS) {
         Some("rows") => true,
         Some("columns") => false,
@@ -95,13 +146,7 @@ fn commit(state: &State, target: &Target, label: &'static str, group: bool) -> R
     };
     let calc_skin::grid::Area(first, last) = target.areas[0];
     let (from, to) = if rows { (first.2, last.2) } else { (first.3, last.3) };
-    Ok(Commit::Edit(target.batch(label, ModelChange::GroupBands {
-        sheet: target.sheet,
-        rows,
-        first: from,
-        last: to,
-        group,
-    })))
+    Ok(Commit::Edit(target.batch(label, make(target.sheet, rows, from, to))))
 }
 
 #[cfg(test)]
@@ -137,6 +182,12 @@ mod tests {
             sheet: Sheet(0, 1), rows: true, first: 2, last: 4, group: true,
         })]);
         assert_eq!((batch.base, batch.label.as_deref()), (Some(Revision(3)), Some("Group")));
+        let Ok(Commit::Edit(batch)) = (HIDE_DETAIL_FAMILY.commit)(&state, &target()) else { panic!("an edit") };
+        assert_eq!(batch.changes, vec![Change::Model(ModelChange::OutlineDetail {
+            sheet: Sheet(0, 1), rows: true, first: 2, last: 4, show: false,
+        })]);
+        let Ok(Commit::Edit(batch)) = (SHOW_DETAIL_FAMILY.commit)(&state, &target()) else { panic!("an edit") };
+        assert_eq!(batch.label.as_deref(), Some("Show Detail"));
         state.set(AXIS, Value::Choice(Some("columns".into())));
         let Ok(Commit::Edit(batch)) = (UNGROUP_FAMILY.commit)(&state, &target()) else { panic!("an edit") };
         assert_eq!(batch.changes, vec![Change::Model(ModelChange::GroupBands {

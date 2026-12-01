@@ -384,6 +384,9 @@ pub struct WorksheetGeometry {
     pub frozen_columns: u32,
     pub zoom: u16,
     pub show_grid_lines: Option<bool>,
+    /// The sheet view's outline symbols flag (Ctrl+8); `None` means shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_outline_symbols: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub show_formulas: bool,
     #[serde(default)]
@@ -1327,6 +1330,8 @@ pub enum Operation {
     CancelCalculation,
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },
     ToggleFormulas { workbook: WorkbookId, sheet: Sheet },
+    /// Ctrl+8: hides or shows the outline symbols of the worksheet view.
+    ToggleOutlineSymbols { workbook: WorkbookId, sheet: Sheet },
     /// Step the saved zoom of one worksheet independently of the shell's scale.
     StepWorksheetZoom { workbook: WorkbookId, sheet: Sheet, inward: bool },
     /// Freeze the leading bands before the confirmed active cell, or unfreeze the sheet.

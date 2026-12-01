@@ -209,6 +209,7 @@ mod tests {
             zoom: 100,
             show_grid_lines: None,
             show_formulas: false,
+            show_outline_symbols: None,
             auto_filter_areas: Vec::new(),
             table_bounds: Vec::new(),
             row_groups: Vec::new(),
