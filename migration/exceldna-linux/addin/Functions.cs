@@ -41,6 +41,17 @@ namespace ExcelDnaTestAddIn
             Task.Run(async () => { await Task.Delay(50); handle.SetResult(x * 2); });
         }
 
+        // ExcelAsyncUtil.QueueAsMacro from a worksheet function: on Linux the action runs on a pool thread (no Excel macro context);
+        // the function waits up to 5 s for it and returns its marker, or -1.
+        [ExcelFunction(Name = "DnaQueued")]
+        public static double Queued(double x)
+        {
+            var done = new System.Threading.ManualResetEventSlim();
+            double result = -1;
+            ExcelAsyncUtil.QueueAsMacro(() => { result = x + 1; done.Set(); });
+            return done.Wait(5000) ? result : -1;
+        }
+
         [ExcelFunction(Name = "DnaKind")]
         public static string Kind(object arg)
         {

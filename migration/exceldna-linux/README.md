@@ -63,6 +63,7 @@ there to the real file, so the managed loader's "beside the .xll" lookups and th
 ## Open
 
 - Windows regression build of the edited sources (`ExcelDna.sln`, all TFMs) and the Excel-DNA test suite: not run here.
-- Async (`ExcelAsyncUtil.Run`/`Observe`), RTD, `QueueAsMacro`: need the main-thread macro/update path (`SynchronizationManager`);
-  currently reported unavailable.
+- `ExcelAsyncUtil.Run`/`Observe` and RTD (`ExcelRtdServer`) over COM: unavailable (`IsInstalled` false); native async (`ExcelAsyncHandle`) works.
+- `QueueAsMacro` runs its actions on a pool thread, in order, outside an Excel macro context: `XlCall` from an action refuses, as the C API
+  dispatcher has no command frame to run them in. Owner: dc-f3f0p.
 - `ExcelDna.AddIn` MSBuild tasks (`ExcelDnaPack`, `CreateExcelAddIn`) for a Linux target: packing is the `exceldna-pack-linux` tool only.
