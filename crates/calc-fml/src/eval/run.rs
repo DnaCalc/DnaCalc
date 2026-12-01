@@ -585,7 +585,7 @@ fn evaluate_slice(
         invocation: services.invocation.clone(),
         external_inputs: services.external_inputs,
         rtd_connector: services.rtd_connector,
-        user_view: services.user_view,
+        user_view: services.user_view.clone(),
         reference_handles: services.reference_handles,
         observation_reader: observation_reader.as_ref(),
         reader: &reader,
@@ -5015,7 +5015,7 @@ impl UserCallContext<'_, '_, '_> {
 
 impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
     fn user_view(&self) -> Option<calc_func::UserView> {
-        self.run.user_view
+        self.run.user_view.clone()
     }
     fn callable_identity(&self) -> Option<calc_func::UserCallableIdentity> {
         Some(self.callable)
@@ -5415,7 +5415,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
             invocation: self.frame.clone(),
             external_inputs: self.run.external_inputs,
             rtd_connector: self.run.rtd_connector,
-            user_view: self.run.user_view,
+            user_view: self.run.user_view.clone(),
             reference_handles: self.run.reference_handles,
             observation_reader: self.run.observation_reader,
             function_diagnostics: self.run.function_diagnostics.as_deref_mut(),

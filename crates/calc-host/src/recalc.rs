@@ -450,7 +450,7 @@ impl HostState {
     /// The sheet and cell the person has active: the session's selection, else the workbook's
     /// active sheet (its first sheet) at A1, as Excel always has an active sheet.
     pub fn user_view(&self) -> Option<calc_func::UserView> {
-        let view = self.user_view.or_else(|| {
+        let view = self.user_view.clone().or_else(|| {
             let sheet = self
                 .loaded()
                 .active_sheet()
@@ -459,6 +459,7 @@ impl HostState {
             Some(calc_func::UserView {
                 active_sheet: sheet,
                 selection: calc_value::CellKey::new(sheet, 1, 1).ok()?,
+                areas: Vec::new(),
                 settings: None,
             })
         })?;

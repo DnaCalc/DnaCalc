@@ -754,7 +754,7 @@ macro_rules! shared_of {
             environment: $work.environment,
             random_seed: $work.random_seed,
             external_inputs: $work.external_inputs.as_deref(),
-            user_view: $work.user_view,
+            user_view: $work.user_view.clone(),
             workbook_facts: $work.workbook_facts.as_ref(),
             progress: &$work.progress,
             spills: &$work.spills,
@@ -6444,7 +6444,7 @@ fn evaluate_unstamped(
             if let Some(connector) = rtd_connector.as_deref() {
                 services = services.with_rtd_connector(connector);
             }
-            if let Some(view) = shared.user_view {
+            if let Some(view) = shared.user_view.clone() {
                 services = services.with_user_view(view);
             }
             if let Some(invocation) = invocation {

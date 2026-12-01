@@ -17827,6 +17827,7 @@ fn dc_p7gpy_refusals_cite_open_beads() {
             Some(calc_func::UserView {
                 active_sheet: self.0.sheet(),
                 selection: self.0,
+                areas: Vec::new(),
                 settings: None,
             })
         }
