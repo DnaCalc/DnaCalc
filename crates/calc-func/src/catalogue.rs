@@ -55,7 +55,7 @@ mod math;
 mod offset;
 mod random;
 mod reference_text;
-mod rounding;
+pub(crate) mod rounding;
 mod rounding_more;
 mod statistics;
 mod subtotal;

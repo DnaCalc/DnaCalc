@@ -297,6 +297,15 @@ pub(super) fn nearest_digits(site: &Site<'_>, number: f64, places: f64) -> Step<
     nearest_digits_with(site, number, places, stored)
 }
 
+/// ROUND(number, places) for the ported kernels that round inside their own arithmetic (DB's
+/// rate): the one ROUND path ([`nearest_digits`]) under the Fast numeric mode those kernels run in.
+/// `None` where ROUND would refuse (a result Excel's handling of which is not modelled).
+pub(crate) fn round_in_kernel(number: f64, places: f64) -> Option<f64> {
+    let mode = crate::value::NumericMode::Fast;
+    let services = EvalServices::new(&mode);
+    nearest_digits(&Site::new(ROUND, &services), number, places).ok()
+}
+
 /// EUROTOOL publishes its decimal reading directly. The captured add-in
 /// conversion of7840 ESP to NLG retains the upper double, while worksheet
 /// ROUND(7840/166.386,19) publishes the lower radix16-scaled double.
