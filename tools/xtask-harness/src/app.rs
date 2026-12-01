@@ -1021,7 +1021,61 @@ impl Drop for DriverProcess {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if let Some(dir) = SCRATCH
+            .lock()
+            .ok()
+            .and_then(|mut map| map.remove(&self.child.id()))
+        {
+            let _ = fs::remove_dir_all(dir);
+        }
     }
+}
+
+/// The run-owned temporary folder of each driver started here, by driver process id (dc-bxiyz: snap
+/// Chromium left 382 `scoped_dir` folders, 24 GB, in /tmp when its runs were killed).
+static SCRATCH: std::sync::Mutex<std::collections::BTreeMap<u32, PathBuf>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn register_scratch(driver_pid: u32, dir: PathBuf) {
+    if let Ok(mut map) = SCRATCH.lock() {
+        map.insert(driver_pid, dir);
+    }
+}
+
+fn process_is_gone(pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        !Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        false // other platforms keep their folders until the run's download root is cleaned
+    }
+}
+
+/// Creates `root/tmp-<xtask pid>-<port>` for one driver and removes the `tmp-<pid>-*` folders left by
+/// runs whose process is gone (a killed browser skips its own cleanup).
+fn driver_scratch(root: &Path, port: u16) -> Result<PathBuf, String> {
+    if let Ok(entries) = fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let pid = name
+                .strip_prefix("tmp-")
+                .and_then(|rest| rest.split('-').next())
+                .and_then(|text| text.parse::<u32>().ok());
+            if pid.is_some_and(process_is_gone) {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    let dir = root.join(format!("tmp-{}-{port}", std::process::id()));
+    fs::create_dir_all(&dir).map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+    Ok(dir)
+}
+
+fn set_scratch_env(command: &mut Command, dir: &Path) {
+    command.env("TMPDIR", dir).env("TEMP", dir).env("TMP", dir);
 }
 
 /// One browser session over a driver.
@@ -1243,6 +1297,8 @@ pub(crate) fn open_attached(
         }
         _ => command.arg(format!("--port={port}")),
     };
+    let scratch = driver_scratch(download_root, port)?;
+    set_scratch_env(&mut command, &scratch);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1250,6 +1306,7 @@ pub(crate) fn open_attached(
     let child = command
         .spawn()
         .map_err(|e| format!("cannot start {}: {e}", program.display()))?;
+    register_scratch(child.id(), scratch);
     let driver = DriverProcess { child, port };
     let started = Instant::now();
     loop {
@@ -4704,6 +4761,36 @@ fn smoke_selected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// dc-bxiyz: a headless Chromium made 382 `scoped_dir` folders (24 GB) in /tmp; the driver and its
+    /// browser now get a run-owned temporary folder that is removed with the driver, and leftovers of
+    /// runs that died are swept.
+    #[test]
+    fn the_driver_gets_a_run_owned_temp_folder_removed_with_it_and_dead_runs_are_swept() {
+        let root = std::env::temp_dir().join(format!("dc-bxiyz-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        // a folder left by a run whose process no longer exists, and one of a live run (this process)
+        let dead = root.join("tmp-4294967294-1");
+        let live = root.join(format!("tmp-{}-2", std::process::id()));
+        for dir in [&dead, &live] {
+            fs::create_dir_all(dir.join("org.chromium.Chromium.scoped_dir.x")).unwrap();
+        }
+        let scratch = driver_scratch(&root, 3).unwrap();
+        assert!(!dead.exists(), "the dead run's folder is swept");
+        assert!(live.exists(), "a live run's folder is left alone");
+        assert!(scratch.starts_with(&root));
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.arg("--list").stdout(Stdio::null());
+        set_scratch_env(&mut command, &scratch);
+        let child = command.spawn().unwrap();
+        let pid = child.id();
+        register_scratch(pid, scratch.clone());
+        fs::write(scratch.join("leftover"), b"x").unwrap();
+        drop(DriverProcess { child, port: 3 });
+        assert!(!scratch.exists(), "the driver's folder goes with the driver");
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn served_paths_stay_inside_the_folder() {
