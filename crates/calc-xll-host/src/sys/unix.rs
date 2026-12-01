@@ -45,6 +45,37 @@ fn loaded_path(_handle: *mut c_void) -> Option<PathBuf> {
     None
 }
 
+/// The full path of a loaded library whose file name is `name` (no directory part). Windows
+/// resolves a bare module name among the modules in the process; `dlopen(RTLD_NOLOAD)` only
+/// matches the string a library was opened with, so walk the loaded objects instead.
+#[cfg(target_os = "linux")]
+fn loaded_path_by_file_name(name: &str) -> Option<PathBuf> {
+    struct Search<'a> {
+        name: &'a str,
+        found: Option<PathBuf>,
+    }
+    unsafe extern "C" fn visit(info: *mut libc::dl_phdr_info, _size: libc::size_t, data: *mut c_void) -> libc::c_int {
+        let search = unsafe { &mut *data.cast::<Search>() };
+        let path = unsafe { (*info).dlpi_name };
+        if path.is_null() {
+            return 0;
+        }
+        let path = PathBuf::from(unsafe { CStr::from_ptr(path) }.to_string_lossy().into_owned());
+        if path.file_name().is_some_and(|file| file == search.name) {
+            search.found = Some(path);
+            return 1;
+        }
+        0
+    }
+    let mut search = Search { name, found: None };
+    unsafe { libc::dl_iterate_phdr(Some(visit), (&mut search as *mut Search).cast()) };
+    search.found
+}
+#[cfg(not(target_os = "linux"))]
+fn loaded_path_by_file_name(_name: &str) -> Option<PathBuf> {
+    None
+}
+
 fn last_error() -> String {
     let text = unsafe { libc::dlerror() };
     if text.is_null() {
@@ -146,7 +177,8 @@ impl Module {
             let handle = unsafe { libc::dlopen(std::ptr::null(), libc::RTLD_NOW) };
             return Ok(Self::wrap(handle, exe));
         }
-        let handle = Self::open(path, libc::RTLD_NOW | libc::RTLD_NOLOAD)
+        let by_file_name = (path.components().count() == 1).then(|| loaded_path_by_file_name(name)).flatten();
+        let handle = Self::open(by_file_name.as_deref().unwrap_or(path), libc::RTLD_NOW | libc::RTLD_NOLOAD)
             .map_err(|_| format!("registration module is not loaded: {name}"))?;
         let full = loaded_path(handle)
             .or_else(|| std::fs::canonicalize(path).ok())

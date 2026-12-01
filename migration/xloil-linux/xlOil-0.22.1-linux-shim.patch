@@ -1,0 +1,640 @@
+diff --git a/include/xloil/ExcelCall.h b/include/xloil/ExcelCall.h
+index 9efb7cd..830200a 100644
+--- a/include/xloil/ExcelCall.h
++++ b/include/xloil/ExcelCall.h
+@@ -38,7 +38,10 @@ namespace xloil
+  
+       template<class T> void add(const T& arg)
+       {
+-        _temporary.emplace_back(arg);
++        if constexpr (std::is_convertible_v<const std::remove_reference_t<decltype(arg)>&, const ExcelObj&> && !std::is_constructible_v<ExcelObj, std::remove_reference_t<decltype(arg)>&>)
++          _temporary.emplace_back(static_cast<const ExcelObj&>(arg));
++        else
++          _temporary.emplace_back(arg);
+         _argVec.push_back(&_temporary.back());
+       }
+       void add(const ExcelObj& arg)
+@@ -61,7 +64,10 @@ namespace xloil
+       }
+       template<class T> void add(T&& arg)
+       {
+-        _temporary.emplace_back(arg);
++        if constexpr (std::is_convertible_v<const std::remove_reference_t<decltype(arg)>&, const ExcelObj&> && !std::is_constructible_v<ExcelObj, std::remove_reference_t<decltype(arg)>&>)
++          _temporary.emplace_back(static_cast<const ExcelObj&>(arg));
++        else
++          _temporary.emplace_back(arg);
+         _argVec.push_back(&_temporary.back());
+       }
+ 
+diff --git a/include/xloil/ExcelObj.h b/include/xloil/ExcelObj.h
+index 7740761..b687873 100644
+--- a/include/xloil/ExcelObj.h
++++ b/include/xloil/ExcelObj.h
+@@ -134,22 +134,23 @@ namespace xloil
+       std::enable_if_t<std::is_floating_point<T>::value, int> = 0>
+     explicit ExcelObj(T d)
+     {
+-      const auto type = fpclassify(d);
+-      if (type <= 0)
+-      {
+-        xltype = msxll::xltypeNum;
+-        val.num = (double)d;
+-      }
+-      else if (type == FP_NAN)
++      // MSVC's fpclassify numbers (FP_NAN = 2, finite <= 0) differ from glibc's (FP_NAN = 0, FP_NORMAL = 4),
++      // so classify with isnan/isinf.
++      if (std::isnan(d))
+       {
+         val.err = msxll::xlerrNA;
+         xltype = msxll::xltypeErr;
+       }
+-      else // if (type == FP_INFINITE)
++      else if (std::isinf(d))
+       {
+         val.err = msxll::xlerrNum;
+         xltype = msxll::xltypeErr;
+       }
++      else
++      {
++        xltype = msxll::xltypeNum;
++        val.num = (double)d;
++      }
+     }
+ 
+     /// <summary>
+@@ -207,7 +208,7 @@ namespace xloil
+     /// </summary>
+     template<size_t N>
+     explicit ExcelObj(const wchar_t(*str)[N])
+-      : ExcelObj(std::move(PString<>(str)))
++      : ExcelObj(std::move(PString(str)))
+     {}
+ 
+     /// <summary>
+@@ -236,7 +237,6 @@ namespace xloil
+       xltype = msxll::xltypeStr;
+     }
+ 
+-    template<>
+     explicit ExcelObj(BasicPString<wchar_t, PStringAllocator<wchar_t>>&& pstr)
+     {
+       val.str.data = pstr.release();
+@@ -425,7 +425,7 @@ namespace xloil
+     /// </summary>
+     bool operator==(const std::wstring_view& that) const
+     {
+-      return cast<PStringRef>() == that;
++      return castPString() == that;
+     }
+ 
+     /// <summary>
+@@ -434,7 +434,7 @@ namespace xloil
+     /// </summary>
+     bool operator==(const wchar_t* that) const
+     {
+-      return cast<PStringRef>() == that;
++      return castPString() == that;
+     }
+ 
+     /// <summary>
+@@ -444,7 +444,7 @@ namespace xloil
+     template<size_t N>
+     bool operator==(const wchar_t(*that)[N]) const
+     {
+-      return cast<PStringRef>() == that;
++      return castPString() == that;
+     }
+ 
+     /// <summary>
+@@ -612,7 +612,7 @@ namespace xloil
+     ///   * PStringRef
+     /// </summary>
+     template <class T> T cast() const;
+-    template <> PStringRef cast() const;
++    PStringRef castPString() const { return PStringRef((xltype & msxll::xltypeStr) == 0 ? nullptr : val.str.data); }
+ 
+     /// <summary>
+     /// Retuns a `std::wstring_view` of the string data in the object.
+@@ -621,7 +621,7 @@ namespace xloil
+     /// <returns></returns>
+     std::wstring_view asStringView() const
+     {
+-      return cast<PStringRef>();
++      return castPString();
+     }
+ 
+     /// <summary>
+@@ -701,6 +701,7 @@ namespace xloil
+     static void overwriteComplex(ExcelObj& to, const ExcelObj& from);
+     void createFromChars(const char* chars, size_t len);
+   };
++  template<> PStringRef ExcelObj::cast() const;
+ 
+   /// <summary>
+   /// Holder class which allows the type converter implementation to select
+@@ -848,9 +849,10 @@ namespace xloil
+     return CellError(val.err);
+   }
+ 
++
+   template<> inline PStringRef ExcelObj::cast() const
+   {
+-    return PStringRef((xltype & msxll::xltypeStr) == 0 ? nullptr : val.str.data);
++    return castPString();
+   }
+ 
+   template<> inline const XLOIL_XLOPER* ExcelObj::cast() const
+@@ -875,7 +877,7 @@ namespace xloil
+       case ExcelType::Int:     return functor(val.w);
+       case ExcelType::Bool:    return functor(val.xbool != 0);
+       case ExcelType::Num:     return functor(val.num);
+-      case ExcelType::Str:     return functor(cast<PStringRef>());
++      case ExcelType::Str:     return functor(castPString());
+       case ExcelType::Multi:   return functor(static_cast<const ArrayVal&>(*this));
+       case ExcelType::Missing: return functor(MissingVal());
+       case ExcelType::Err:     return functor(CellError(val.err));
+diff --git a/include/xloil/Log.h b/include/xloil/Log.h
+index 2ee4eca..974c144 100644
+--- a/include/xloil/Log.h
++++ b/include/xloil/Log.h
+@@ -17,8 +17,10 @@
+ 
+ #define SPDLOG_ACTIVE_LEVEL SPDLOG_LEVEL_TRACE
+ 
++#ifdef _WIN32
+ #define SPDLOG_WCHAR_FILENAMES
+ #define SPDLOG_WCHAR_TO_UTF8_SUPPORT
++#endif
+ #include <xlOil/WindowsSlim.h>
+ #include <spdlog/spdlog.h> 
+ 
+diff --git a/include/xloil/PString.h b/include/xloil/PString.h
+index 4621a8d..4c25b50 100644
+--- a/include/xloil/PString.h
++++ b/include/xloil/PString.h
+@@ -55,7 +55,7 @@ namespace xloil
+     public:
+       using size_type = std::remove_const_t<TChar>;
+       using char_type = std::remove_const_t<TChar>;
+-      using value_type = typename TChar;
++      using value_type = TChar;
+       using const_value_type = const std::remove_const_t<value_type>;
+ 
+       /// <summary>
+@@ -271,7 +271,8 @@ namespace xloil
+    
+   public:
+     using base = detail::PStringImpl<TChar>;
+-    using base::size_type;
++    using size_type = typename base::size_type; using char_type = typename base::char_type; using traits = typename base::traits;
++    using PStringImpl = base; using base::length; using base::bound; using base::writeOrThrow;
+     using allocator_type = TAlloc;
+     using base::_data;
+ 
+@@ -298,7 +299,7 @@ namespace xloil
+     explicit BasicPString(const std::basic_string_view<TChar>& str, TAlloc allocator = TAlloc())
+       : BasicPString((TChar)str.length(), allocator)
+     {
+-      overwrite(str.data(), (TChar)str.length());
++      this->overwrite(str.data(), (TChar)str.length());
+     }
+ 
+     /// <summary>
+@@ -309,7 +310,7 @@ namespace xloil
+     BasicPString(const TChar* str, TAlloc allocator = TAlloc())
+       : BasicPString((TChar)traits::length(str), allocator)
+     {
+-      overwrite(str, length());
++      this->overwrite(str, length());
+     }
+ 
+     /// <summary>
+@@ -351,12 +352,12 @@ namespace xloil
+       _alloc.deallocate(_data, length() + (size_type)1);
+     }
+ 
+-    operator PStringImpl<TChar>() const
++    operator base() const
+     {
+       return BasicPStringRef<TChar>(this->_data);
+     }
+ 
+-    operator PStringImpl<TChar>()
++    operator base()
+     {
+       return BasicPStringRef<TChar>(this->_data);
+     }
+@@ -454,8 +455,8 @@ namespace xloil
+   {
+   public:
+     using base = detail::PStringImpl<TChar>;
+-    using size_type = typename base::size_type;
+-    using char_type = typename base::char_type;
++    using size_type = typename base::size_type; using char_type = typename base::char_type; using traits = typename base::traits;
++    using PStringImpl = base; using base::length; using base::bound; using base::_data;
+ 
+     /// <summary>
+     /// Constructs a view of an existing Pascal string given its
+diff --git a/include/xloil/StaticRegister.h b/include/xloil/StaticRegister.h
+index 4381e30..35e9a48 100644
+--- a/include/xloil/StaticRegister.h
++++ b/include/xloil/StaticRegister.h
+@@ -306,7 +306,7 @@ namespace xloil
+     template<> struct VoidArgType<FPArray&> { static constexpr auto value = FuncArg::Array | FuncArg::ReturnVal; };
+     template<> struct VoidArgType<const AsyncHandle&> { static constexpr auto value = FuncArg::AsyncHandle; };
+ 
+-#ifndef _WIN64
++#if defined(_WIN32) && !defined(_WIN64)
+ #define XLOIL_STDCALL __stdcall
+ #else
+ #define XLOIL_STDCALL
+diff --git a/include/xloil/StringUtils.h b/include/xloil/StringUtils.h
+index b1b57d7..81cfbcb 100644
+--- a/include/xloil/StringUtils.h
++++ b/include/xloil/StringUtils.h
+@@ -7,11 +7,22 @@ namespace xloil
+ {
+   /// <summary>
+   /// Converts a UTF-16 wstring to a UTF-8 string
++  /// (own code: libstdc++'s codecvt<wchar_t> assumes a 32-bit wchar_t, which -fshort-wchar breaks)
+   /// </summary>
+   inline std::string utf16ToUtf8(const std::wstring_view& str)
+   {
+-    std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
+-    return converter.to_bytes(str.data(), str.data() + str.length());
++    std::string o;
++    for (size_t i = 0; i < str.size(); ++i)
++    {
++      uint32_t c = (uint16_t)str[i];
++      if (c >= 0xD800 && c < 0xDC00 && i + 1 < str.size() && (uint16_t)str[i + 1] >= 0xDC00 && (uint16_t)str[i + 1] < 0xE000)
++        c = 0x10000 + ((c - 0xD800) << 10) + ((uint16_t)str[++i] - 0xDC00);
++      if (c < 0x80) o += (char)c;
++      else if (c < 0x800) { o += (char)(0xC0 | c >> 6); o += (char)(0x80 | (c & 63)); }
++      else if (c < 0x10000) { o += (char)(0xE0 | c >> 12); o += (char)(0x80 | ((c >> 6) & 63)); o += (char)(0x80 | (c & 63)); }
++      else { o += (char)(0xF0 | c >> 18); o += (char)(0x80 | ((c >> 12) & 63)); o += (char)(0x80 | ((c >> 6) & 63)); o += (char)(0x80 | (c & 63)); }
++    }
++    return o;
+   }
+ 
+   /// <summary>
+@@ -19,8 +30,17 @@ namespace xloil
+   /// </summary>
+   inline std::wstring utf8ToUtf16(const std::string_view& str)
+   {
+-    std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
+-    return converter.from_bytes(str.data(), str.data() + str.length());
++    std::wstring o;
++    for (size_t i = 0; i < str.size();)
++    {
++      uint8_t b = (uint8_t)str[i]; uint32_t c; int extra;
++      if (b < 0x80) { c = b; extra = 0; } else if (b >> 5 == 6) { c = b & 31; extra = 1; } else if (b >> 4 == 14) { c = b & 15; extra = 2; } else { c = b & 7; extra = 3; }
++      ++i;
++      for (int e = 0; e < extra && i < str.size(); ++e, ++i) c = (c << 6) | ((uint8_t)str[i] & 63);
++      if (c >= 0x10000) { c -= 0x10000; o += (wchar_t)(0xD800 + (c >> 10)); o += (wchar_t)(0xDC00 + (c & 1023)); }
++      else o += (wchar_t)c;
++    }
++    return o;
+   }
+ 
+   namespace detail
+diff --git a/include/xloil/XlCallSlim.h b/include/xloil/XlCallSlim.h
+index 9dcacb2..c5d328e 100644
+--- a/include/xloil/XlCallSlim.h
++++ b/include/xloil/XlCallSlim.h
+@@ -26,7 +26,7 @@ namespace msxll
+ {
+   typedef unsigned char BYTE;
+   typedef unsigned short WORD;
+-  typedef unsigned long DWORD;
++  typedef uint32_t DWORD;
+ 
+   typedef __int32 BOOL;			/* Boolean */
+   typedef wchar_t XCHAR;			/* Wide Character */
+diff --git a/src/xlOil-Dynamic/PEHelper.h b/src/xlOil-Dynamic/PEHelper.h
+index 35ef172..b30bab1 100644
+--- a/src/xlOil-Dynamic/PEHelper.h
++++ b/src/xlOil-Dynamic/PEHelper.h
+@@ -63,7 +63,7 @@ namespace xloil
+     /// <returns></returns>
+     void* maxFunctionAddress() const 
+     { 
+-#ifdef _WIN64
++#if defined(_WIN64) || !defined(_WIN32)
+       return (BYTE*)_imageBase + MAXDWORD; 
+ #else
+       return (void*)MAXDWORD;
+@@ -77,7 +77,7 @@ namespace xloil
+   inline std::string 
+     decorateCFunction(const char* name, const size_t numPtrArgs)
+   {
+-#ifdef _WIN64
++#if defined(_WIN64) || !defined(_WIN32)
+     (void)numPtrArgs;
+     return std::string(name);
+ #else
+diff --git a/src/xlOil-XLL/Caller.cpp b/src/xlOil-XLL/Caller.cpp
+index d453dec..60b369b 100644
+--- a/src/xlOil-XLL/Caller.cpp
++++ b/src/xlOil-XLL/Caller.cpp
+@@ -25,6 +25,7 @@ namespace
+   // called_from_Excel_dlg(). These functions tell the caller whether
+   // the current worksheet function was called from one or either of
+   // these dialog boxes.
++#ifdef _WIN32
+   struct xldlg_enum_struct
+   {
+     bool is_dlg;
+@@ -105,6 +106,10 @@ namespace
+     EnumWindows((WNDENUMPROC)xldlg_enum_proc, (LPARAM)&es);
+     return es.is_dlg;
+   }
++#else
++  // No Excel dialog windows to enumerate off Windows.
++  bool called_from_paste_fn_dlg() { return false; }
++#endif
+ }
+ 
+ namespace xloil
+diff --git a/src/xlOil-XLL/Date.cpp b/src/xlOil-XLL/Date.cpp
+index fe14120..5ff8ff2 100644
+--- a/src/xlOil-XLL/Date.cpp
++++ b/src/xlOil-XLL/Date.cpp
+@@ -1,3 +1,5 @@
++#include <sstream>
++#include <xloil/StringUtils.h>
+ #include <xlOil/Date.h>
+ #include <cmath>
+ #include <chrono>
+@@ -65,7 +67,7 @@ namespace xloil
+     double intpart;
+     if (std::modf(serial, &intpart) != 0.0)
+     {
+-      auto us = microseconds(long long((serial - intpart) * microsecsPerDay));
++      auto us = microseconds((long long)((serial - intpart) * microsecsPerDay));
+       auto secs = duration_cast<seconds>(us);
+       us -= duration_cast<microseconds>(secs);
+       auto mins = duration_cast<minutes>(secs);
+@@ -119,57 +121,32 @@ namespace xloil
+     return serial;
+   }
+ 
+-  // Thanks to:
+-  // https://stackoverflow.com/questions/13059091/creating-an-input-stream-from-constant-memory/13059195#13059195
+-  struct wmembuf : std::wstreambuf 
+-  {
+-    wmembuf(wchar_t const* base, size_t size) 
+-    {
+-      str(base, size);
+-    }
+-    void str(wchar_t const* base, size_t size)
+-    {
+-      wchar_t* p = const_cast<wchar_t*>(base);
+-      this->setg(p, p, p + size);
+-    }
+-  };
+-  struct wimemstream : virtual wmembuf, std::wistream
+-  {
+-    using std::wistream::imbue;
+-    wimemstream(wchar_t const* base, size_t size)
+-      : wmembuf(base, size)
+-      , std::wistream(static_cast<std::wstreambuf*>(this))
+-    {}
+-    void str(wchar_t const* base, size_t size)
+-    {
+-      wmembuf::str(base, size);
+-    }
+-  };
+-
+   vector<wstring> theDateFormats;
+ 
++  // Parses through narrow (UTF-8) streams: libstdc++'s wide stream classes assume a 32-bit
++  // wchar_t, which the Linux build (-fshort-wchar) does not have. Date strings are ASCII.
+   bool stringToDateTime(
+     const std::wstring_view& str,
+-    std::tm& result, 
++    std::tm& result,
+     const wchar_t* format)
+   {
+-    wimemstream stream(str.data(), str.length());
++    const auto narrow = xloil::utf16ToUtf8(str);
+     memset(&result, 0, sizeof(std::tm));
+ 
+     if (format)
+     {
+-      stream >> std::get_time(&result, format);
++      std::istringstream stream(narrow);
++      stream >> std::get_time(&result, xloil::utf16ToUtf8(format).c_str());
+       return !stream.fail();
+     }
+     else
+     {
+       for (auto& form : theDateFormats)
+       {
+-        stream >> std::get_time(&result, form.c_str());
++        std::istringstream stream(narrow);
++        stream >> std::get_time(&result, xloil::utf16ToUtf8(form).c_str());
+         if (!stream.fail())
+           return true;
+-        stream.clear();
+-        stream.str(str.data(), str.length());
+       }
+       return false;
+     }
+diff --git a/src/xlOil-XLL/State.cpp b/src/xlOil-XLL/State.cpp
+index 2f87636..96cc912 100644
+--- a/src/xlOil-XLL/State.cpp
++++ b/src/xlOil-XLL/State.cpp
+@@ -23,7 +23,7 @@ namespace xloil
+         {
+           return GetModuleFileName(handle, buf, (DWORD)len);
+         });
+-      ourDllName = std::filesystem::path(ourDllPath).filename();
++      { auto sl = ourDllPath.find_last_of(L"/\\"); ourDllName = sl == std::wstring::npos ? ourDllPath : ourDllPath.substr(sl + 1); }
+     }
+ 
+     int getExcelVersion()
+diff --git a/src/xlOilHelpers/Environment.cpp b/src/xlOilHelpers/Environment.cpp
+index 348140b..16e19e2 100644
+--- a/src/xlOilHelpers/Environment.cpp
++++ b/src/xlOilHelpers/Environment.cpp
+@@ -160,30 +160,41 @@ namespace xloil
+       return false;
+     }
+ 
+-    static wregex registryExpander(L"<(HK[A-Z][A-Z])\\\\([^>]*)>",
+-      std::regex_constants::optimize | std::regex_constants::ECMAScript);
+-
++    // Expands "<HKxx\\path>" tokens. Scanned by hand instead of with std::wregex: libstdc++'s wide
++    // regex machinery assumes a 32-bit wchar_t, which the Linux build (-fshort-wchar) does not have.
+     wstring expandWindowsRegistryStrings(const std::wstring& str)
+     {
+       wstring result;
+-
+-      wsregex_iterator next(str.begin(), str.end(), registryExpander);
+-      wsregex_iterator end;
+-      wsmatch match;
+-      wstring regValue;
+-      if (next == end)
+-        return str;
+-      while (next != end)
++      size_t pos = 0;
++      bool any = false;
++      while (pos < str.size())
+       {
+-        match = *next;
+-        assert(match.size() == 3);
+-        result += match.prefix().str();
+-        if (getWindowsRegistryValue(match[1].str(), match[2].str(), regValue))
++        const auto open = str.find(L"<HK", pos);
++        if (open == wstring::npos)
++          break;
++        // <HK[A-Z][A-Z]\\[^>]*>
++        const auto close = str.find(L'>', open);
++        const bool shapeOk = open + 6 < str.size()
++          && str[open + 3] >= L'A' && str[open + 3] <= L'Z'
++          && str[open + 4] >= L'A' && str[open + 4] <= L'Z'
++          && str[open + 5] == L'\\'
++          && close != wstring::npos && close > open + 5;
++        if (!shapeOk)
++        {
++          result.append(str, pos, open + 3 - pos);
++          pos = open + 3;
++          continue;
++        }
++        any = true;
++        result.append(str, pos, open - pos);
++        wstring regValue;
++        if (getWindowsRegistryValue(str.substr(open + 1, 4), str.substr(open + 6, close - open - 6), regValue))
+           result += regValue;
+-        next++;
++        pos = close + 1;
+       }
+-      result += match.suffix().str();
+-
++      if (!any)
++        return str;
++      result.append(str, pos, wstring::npos);
+       return result;
+     }
+ 
+diff --git a/src/xlOilHelpers/GuidUtils_linux.cpp b/src/xlOilHelpers/GuidUtils_linux.cpp
+new file mode 100644
+index 0000000..dda7e11
+--- /dev/null
++++ b/src/xlOilHelpers/GuidUtils_linux.cpp
+@@ -0,0 +1,115 @@
++// Linux replacement for GuidUtils.cpp: the same name-based (RFC 4122 v5, SHA-1) GUIDs without
++// bcrypt/combaseapi. Part of the dc-vengg Linux patch set.
++#include "GuidUtils.h"
++#include "Exception.h"
++#include <xloil/StringUtils.h>
++#include <cstdint>
++#include <cstring>
++#include <cwctype>
++#include <random>
++#include <vector>
++
++using xloil::Helpers::Exception;
++
++namespace
++{
++  struct Sha1
++  {
++    uint32_t h[5] = { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 };
++    uint64_t total = 0; uint8_t buf[64]; size_t fill = 0;
++    static uint32_t rol(uint32_t x, int n) { return (x << n) | (x >> (32 - n)); }
++    void block(const uint8_t* p)
++    {
++      uint32_t w[80];
++      for (int i = 0; i < 16; ++i) w[i] = (uint32_t)p[4*i] << 24 | (uint32_t)p[4*i+1] << 16 | (uint32_t)p[4*i+2] << 8 | p[4*i+3];
++      for (int i = 16; i < 80; ++i) w[i] = rol(w[i-3] ^ w[i-8] ^ w[i-14] ^ w[i-16], 1);
++      uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
++      for (int i = 0; i < 80; ++i)
++      {
++        uint32_t f, k;
++        if (i < 20) { f = (b & c) | (~b & d); k = 0x5A827999; }
++        else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
++        else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
++        else { f = b ^ c ^ d; k = 0xCA62C1D6; }
++        uint32_t t = rol(a, 5) + f + e + k + w[i];
++        e = d; d = c; c = rol(b, 30); b = a; a = t;
++      }
++      h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
++    }
++    void add(const uint8_t* p, size_t n)
++    {
++      total += n;
++      while (n) { size_t k = std::min(n, 64 - fill); memcpy(buf + fill, p, k); fill += k; p += k; n -= k; if (fill == 64) { block(buf); fill = 0; } }
++    }
++    void finish(uint8_t out[20])
++    {
++      uint64_t bits = total * 8; uint8_t pad = 0x80; add(&pad, 1); pad = 0;
++      while (fill != 56) add(&pad, 1);
++      uint8_t len[8]; for (int i = 0; i < 8; ++i) len[i] = (uint8_t)(bits >> (56 - 8 * i));
++      add(len, 8);
++      for (int i = 0; i < 5; ++i) { out[4*i] = h[i] >> 24; out[4*i+1] = h[i] >> 16; out[4*i+2] = h[i] >> 8; out[4*i+3] = (uint8_t)h[i]; }
++    }
++  };
++
++  void swapBytes(uint8_t* g, int l, int r) { std::swap(g[l], g[r]); }
++  void swapByteOrder(uint8_t* g) { swapBytes(g, 0, 3); swapBytes(g, 1, 2); swapBytes(g, 4, 5); swapBytes(g, 6, 7); }
++}
++
++namespace xloil
++{
++  void stableGuidFromString(_GUID& result, const _GUID& id, const std::wstring& path)
++  {
++    // .ToUpperInvariant() of the path, as the Windows build does
++    std::wstring upper(path);
++    for (auto& c : upper)
++      c = (wchar_t)std::towupper((wint_t)(uint16_t)c);
++    const std::string name = utf16ToUtf8(upper);
++
++    uint8_t ns[16]; memcpy(ns, &id, 16); swapByteOrder(ns);
++    Sha1 sha; sha.add(ns, 16); sha.add((const uint8_t*)name.data(), name.size());
++    uint8_t hash[20]; sha.finish(hash);
++    uint8_t* g = (uint8_t*)&result; memcpy(g, hash, 16);
++    g[6] = (uint8_t)((g[6] & 0x0F) | (5 << 4));
++    g[8] = (uint8_t)((g[8] & 0x3F) | 0x80);
++    swapByteOrder(g);
++  }
++
++  std::wstring guidToWString(const _GUID& guid, GuidToString mode)
++  {
++    char buf[64];
++    switch (mode)
++    {
++    case GuidToString::PUNCTUATED:
++      snprintf(buf, sizeof buf, "{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", guid.Data1, guid.Data2, guid.Data3,
++        guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
++      break;
++    case GuidToString::HEX:
++      snprintf(buf, sizeof buf, "%08x%04x%04x%02x%02x%02x%02x%02x%02x%02x%02x", guid.Data1, guid.Data2, guid.Data3,
++        guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
++      break;
++    case GuidToString::BASE62:
++    {
++      static const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
++      std::string out;
++      const uint64_t* parts = (const uint64_t*)&guid;
++      for (int i = 0; i < 2; ++i)
++      {
++        uint64_t v = parts[i]; std::string s;
++        do { s += digits[v % 62]; v /= 62; } while (v);
++        out.append(s.rbegin(), s.rend());
++      }
++      snprintf(buf, sizeof buf, "%s", out.c_str());
++      break;
++    }
++    }
++    return utf8ToUtf16(buf);
++  }
++
++  bool createGuid(_GUID& guid)
++  {
++    std::random_device rd; uint8_t* g = (uint8_t*)&guid;
++    for (int i = 0; i < 16; ++i) g[i] = (uint8_t)rd();
++    g[7] = (uint8_t)((g[7] & 0x0F) | 0x40); g[8] = (uint8_t)((g[8] & 0x3F) | 0x80);
++    return true;
++  }
++}
