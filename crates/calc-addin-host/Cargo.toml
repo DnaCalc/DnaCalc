@@ -15,17 +15,17 @@ portability = "native-only"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 calc-js-host = { path = "../calc-js-host" }
 calc-macro-security = { path = "../calc-macro-security" }
-
-[target.'cfg(windows)'.dependencies]
 calc-value = { path = "../calc-value" }
 calc-func = { path = "../calc-func" }
 calc-fml = { path = "../calc-fml" }
 calc-vba = { path = "../calc-vba" }
 calc-xll-host = { path = "../calc-xll-host" }
+serde_json = "=1.0.154"
+
+[target.'cfg(windows)'.dependencies]
 calc-com-host = { path = "../calc-com-host" }
 calc-object-model = { path = "../calc-object-model" }
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
-serde_json = "=1.0.154"
 
 [target.'cfg(windows)'.dev-dependencies]
 calc-xll-fixture = { path = "../calc-xll-fixture" }

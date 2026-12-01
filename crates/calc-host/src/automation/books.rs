@@ -105,6 +105,12 @@ pub struct HostRuntime {
     /// `Application.EnableEvents` as the workbook that is opening another one holds it (Excel's switch is
     /// application-wide, so the opened book starts under it and its `Workbook_Open` does not fire when it is off).
     opener_events: std::cell::Cell<bool>,
+    /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
+    pub(super) app: super::app_state::AppState,
+    /// The window table (HOST_LAYERS 5.3).
+    pub(super) windows: super::window_table::WindowTable,
+    /// Shared handles to the workbooks' sessions the runtime commands reach (HOST_LAYERS 5.8).
+    pub(super) sessions: RefCell<std::collections::HashMap<u64, Rc<RefCell<crate::HostSession>>>>,
     leak_on_drop: bool,
 }
 
@@ -120,6 +126,9 @@ impl HostRuntime {
                 factory: None,
             }),
             opener_events: std::cell::Cell::new(true),
+            app: Default::default(),
+            windows: Default::default(),
+            sessions: Default::default(),
             leak_on_drop,
         }
     }
@@ -155,6 +164,10 @@ impl HostRuntime {
             .iter()
             .filter(|e| e.automation.strong_count() > 0)
             .count()
+    }
+    /// The object models of the workbooks still alive in this runtime.
+    pub(super) fn live_automations(&self) -> Vec<Rc<WorkbookAutomation>> {
+        self.books.borrow().entries.iter().filter_map(|e| e.automation.upgrade()).collect()
     }
     fn with_books<T>(&self, f: impl FnOnce(&RefCell<Books>) -> T) -> T {
         f(&self.books)

@@ -298,7 +298,7 @@ impl WorkbookAutomation {
 
     fn get_default_file_path(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        if let Some(path) = self.default_file_path.borrow().as_deref() {
+        if let Some(path) = self.runtime().app.default_file_path.borrow().as_deref() {
             return Ok(AutoValue::text(path));
         }
         if let Some(path) = self.host.default_file_path() {
@@ -333,7 +333,7 @@ impl WorkbookAutomation {
                 trimmed.to_owned()
             };
             session.set_default_file_path(Some(normalized.clone()));
-            *self.default_file_path.borrow_mut() = Some(normalized);
+            *self.runtime().app.default_file_path.borrow_mut() = Some(normalized);
             Ok(AutoValue::Empty)
         })
     }
@@ -602,7 +602,7 @@ impl WorkbookAutomation {
 
     fn get_mtc_enabled(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        Ok(AutoValue::Bool(self.multithreaded.get().0))
+        Ok(AutoValue::Bool(self.runtime().app.multithreaded.get().0))
     }
 
     fn put_mtc_enabled(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -610,8 +610,8 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(excel_error());
             }
-            let (_, mode, count) = self.multithreaded.get();
-            self.multithreaded
+            let (_, mode, count) = self.runtime().app.multithreaded.get();
+            self.runtime().app.multithreaded
                 .set((geometry::boolean(call.arg(0))?, mode, count));
             Ok(AutoValue::Empty)
         })
@@ -620,7 +620,7 @@ impl WorkbookAutomation {
     /// xlThreadModeAutomatic (0) or xlThreadModeManual (1).
     fn get_mtc_mode(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        Ok(AutoValue::I4(self.multithreaded.get().1))
+        Ok(AutoValue::I4(self.runtime().app.multithreaded.get().1))
     }
 
     fn put_mtc_mode(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -632,8 +632,8 @@ impl WorkbookAutomation {
                 Ok(mode @ (0 | 1)) => mode as i32,
                 _ => return Err(AutoError::excel(1004, "Unable to set the ThreadMode property of the MultiThreadedCalculation class")),
             };
-            let (enabled, _, count) = self.multithreaded.get();
-            self.multithreaded.set((enabled, mode, count));
+            let (enabled, _, count) = self.runtime().app.multithreaded.get();
+            self.runtime().app.multithreaded.set((enabled, mode, count));
             Ok(AutoValue::Empty)
         })
     }
@@ -641,7 +641,7 @@ impl WorkbookAutomation {
     /// Automatic mode uses every logical processor; manual mode the count set.
     fn get_mtc_count(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        let (_, mode, count) = self.multithreaded.get();
+        let (_, mode, count) = self.runtime().app.multithreaded.get();
         if mode == 0 {
             let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
             return Ok(AutoValue::I4(i32::try_from(processors).unwrap_or(i32::MAX)));
@@ -659,8 +659,8 @@ impl WorkbookAutomation {
                 Ok(count @ 1..=1024) => count as i32,
                 _ => return Err(AutoError::excel(1004, "Unable to set the ThreadCount property of the MultiThreadedCalculation class")),
             };
-            let (enabled, mode, _) = self.multithreaded.get();
-            self.multithreaded.set((enabled, mode, count));
+            let (enabled, mode, _) = self.runtime().app.multithreaded.get();
+            self.runtime().app.multithreaded.set((enabled, mode, count));
             Ok(AutoValue::Empty)
         })
     }
@@ -715,7 +715,7 @@ impl WorkbookAutomation {
     /// The text in the status bar, or False when Excel's own status shows.
     fn get_status_bar(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(match &*self.status_bar.borrow() {
+        Ok(match &*self.runtime().app.status_bar.borrow() {
             Some(text) => AutoValue::text(text),
             None => AutoValue::Bool(false),
         })
@@ -736,13 +736,13 @@ impl WorkbookAutomation {
                 ));
             }
         };
-        *self.status_bar.borrow_mut() = text;
+        *self.runtime().app.status_bar.borrow_mut() = text;
         Ok(AutoValue::Empty)
     }
 
     fn get_screen_updating(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(AutoValue::Bool(self.screen_updating.get()))
+        Ok(AutoValue::Bool(self.runtime().app.screen_updating.get()))
     }
 
     fn put_screen_updating(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -750,7 +750,7 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let enabled = geometry::boolean(call.arg(0))?;
-        self.screen_updating.set(enabled);
+        self.runtime().app.screen_updating.set(enabled);
         if let Some(switch) = self
             .snapshot
             .borrow()
@@ -764,14 +764,14 @@ impl WorkbookAutomation {
 
     fn get_display_alerts(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(AutoValue::Bool(self.display_alerts.get()))
+        Ok(AutoValue::Bool(self.runtime().app.display_alerts.get()))
     }
 
     fn put_display_alerts(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
         }
-        self.display_alerts.set(geometry::boolean(call.arg(0))?);
+        self.runtime().app.display_alerts.set(geometry::boolean(call.arg(0))?);
         Ok(AutoValue::Empty)
     }
 
@@ -779,7 +779,7 @@ impl WorkbookAutomation {
     /// Range.Copy or Range.Cut.
     fn get_cut_copy_mode(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(match self.clipboard.borrow().as_ref() {
+        Ok(match self.runtime().app.clipboard.borrow().as_ref() {
             None => AutoValue::Bool(false),
             Some(clip) if clip.is_cut() => AutoValue::I4(2),
             Some(_) => AutoValue::I4(1),
@@ -798,15 +798,15 @@ impl WorkbookAutomation {
                 | AutoValue::Empty
                 | AutoValue::I2(0)
                 | AutoValue::I4(0)
-                | AutoValue::Currency(0) => *self.clipboard.borrow_mut() = None,
-                AutoValue::R4(v) if *v == 0.0 => *self.clipboard.borrow_mut() = None,
-                AutoValue::R8(v) if *v == 0.0 => *self.clipboard.borrow_mut() = None,
+                | AutoValue::Currency(0) => *self.runtime().app.clipboard.borrow_mut() = None,
+                AutoValue::R4(v) if *v == 0.0 => *self.runtime().app.clipboard.borrow_mut() = None,
+                AutoValue::R8(v) if *v == 0.0 => *self.runtime().app.clipboard.borrow_mut() = None,
                 // ww22 (Excel 16.0.20625): True, 1, 2 (also as Double) clear a marked copy or cut and stay off from off.
                 AutoValue::I2(1 | 2) | AutoValue::I4(1 | 2) | AutoValue::Bool(true) => {
-                    *self.clipboard.borrow_mut() = None
+                    *self.runtime().app.clipboard.borrow_mut() = None
                 }
-                AutoValue::R4(v) if *v == 1.0 || *v == 2.0 => *self.clipboard.borrow_mut() = None,
-                AutoValue::R8(v) if *v == 1.0 || *v == 2.0 => *self.clipboard.borrow_mut() = None,
+                AutoValue::R4(v) if *v == 1.0 || *v == 2.0 => *self.runtime().app.clipboard.borrow_mut() = None,
+                AutoValue::R8(v) if *v == 1.0 || *v == 2.0 => *self.runtime().app.clipboard.borrow_mut() = None,
                 _ => return Err(excel_error()),
             }
             Ok(AutoValue::Empty)

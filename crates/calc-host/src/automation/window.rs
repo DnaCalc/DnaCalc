@@ -5,8 +5,9 @@
 //! worksheet `Display*` flags (`DisplayGridlines`, `DisplayHeadings`, `DisplayFormulas`, `DisplayZeros`,
 //! `DisplayOutline`) update the host's sheet view and persist to `<sheetView>` on save. Workbook-level flags
 //! (`DisplayHorizontalScrollBar`, `DisplayVerticalScrollBar`, `DisplayWorkbookTabs`), `Caption` and `WindowState`
-//! are held per workbook for the macro session (remainder: dc-p3rg9). Errors: out-of-range Zoom (10 to 400),
+//! are held in the runtime's window table (window_table.rs, one record per window; remainder: dc-p3rg9). Errors: out-of-range Zoom (10 to 400),
 //! scroll positions, invalid WindowState and non-numeric values are 1004; a wrong type is a type mismatch.
+use super::window_table::WindowId;
 use super::*;
 use crate::{SessionCommand, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler};
@@ -27,12 +28,6 @@ const FLAGS: &[(&str, bool)] = &[
     ("DisplayVerticalScrollBar", true),
     ("DisplayWorkbookTabs", true),
 ];
-
-/// Workbook-level window flags held for the macro session (`<workbookView>` persistence stays dc-p3rg9).
-#[derive(Default, Clone)]
-pub(super) struct View {
-    flags: Vec<(&'static str, bool)>,
-}
 
 fn refused() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
@@ -138,17 +133,11 @@ impl WorkbookAutomation {
         self.with_target(target, |_, _| Ok(AutoValue::I4(1)))
     }
 
-    fn window_caption_for(
-        &self,
-        id: u64,
-        full_name: &str,
-        holder: Option<&WorkbookAutomation>,
-    ) -> String {
-        let map = holder.unwrap_or(self);
-        map.window_captions
-            .borrow()
-            .get(&id)
-            .cloned()
+    fn window_caption_for(&self, id: u64, full_name: &str) -> String {
+        self.runtime()
+            .windows
+            .get(WindowId::first(id))
+            .caption
             .unwrap_or_else(|| book_name(full_name).to_string())
     }
 
@@ -167,11 +156,7 @@ impl WorkbookAutomation {
                         books
                             .iter()
                             .find(|b| {
-                                let cap = self.window_caption_for(
-                                    b.id,
-                                    &b.full_name,
-                                    b.automation.as_deref(),
-                                );
+                                let cap = self.window_caption_for(b.id, &b.full_name);
                                 calc_value::workbook_names_equal(&cap, &wanted)
                                     || calc_value::workbook_names_equal(
                                         book_name(&b.full_name),
@@ -198,7 +183,7 @@ impl WorkbookAutomation {
             let matched = match call.arg(0) {
                 AutoValue::Text(name) => {
                     let wanted = name.to_string_lossy();
-                    let cap = self.window_caption_for(meta.workbook, &meta.full_name, None);
+                    let cap = self.window_caption_for(meta.workbook, &meta.full_name);
                     calc_value::workbook_names_equal(&cap, &wanted)
                         || calc_value::workbook_names_equal(book_name(&meta.full_name), &wanted)
                 }
@@ -231,7 +216,7 @@ impl WorkbookAutomation {
         };
         match call.member.name.as_str() {
             "Caption" => {
-                let held = self.window_captions.borrow().get(&workbook).cloned();
+                let held = self.runtime().windows.get(WindowId::first(workbook)).caption;
                 self.with_target(target, |_, meta| {
                     Ok(AutoValue::text(
                         &held
@@ -265,7 +250,9 @@ impl WorkbookAutomation {
             _ => return Err(refused()),
         };
         self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
-        self.window_captions.borrow_mut().insert(workbook, caption);
+        self.runtime()
+            .windows
+            .update(WindowId::first(workbook), |w| w.caption = Some(caption));
         Ok(AutoValue::Empty)
     }
 
@@ -277,10 +264,10 @@ impl WorkbookAutomation {
         };
         self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
         let state = self
-            .window_states
-            .borrow()
-            .get(&workbook)
-            .copied()
+            .runtime()
+            .windows
+            .get(WindowId::first(workbook))
+            .state
             .unwrap_or(XL_NORMAL);
         Ok(AutoValue::I4(state))
     }
@@ -298,7 +285,9 @@ impl WorkbookAutomation {
             return Err(refused());
         }
         self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
-        self.window_states.borrow_mut().insert(workbook, state);
+        self.runtime()
+            .windows
+            .update(WindowId::first(workbook), |w| w.state = Some(state));
         Ok(AutoValue::Empty)
     }
 
@@ -332,12 +321,7 @@ impl WorkbookAutomation {
         no_args(call)?;
         let (workbook, sheet) = self.window_sheet(target)?;
         let member = call.member.name.as_str();
-        let held = self
-            .window_views
-            .borrow()
-            .get(&(workbook, sheet))
-            .cloned()
-            .unwrap_or_default();
+        let held = self.runtime().windows.get(WindowId::first(workbook));
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled(
@@ -495,12 +479,12 @@ impl WorkbookAutomation {
                     .ok_or_else(refused)?;
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
-                let mut views = self.window_views.borrow_mut();
-                let entry = views.entry((workbook, sheet)).or_default();
-                match entry.flags.iter_mut().find(|(n, _)| *n == name) {
-                    Some(slot) => slot.1 = on,
-                    None => entry.flags.push((name, on)),
-                }
+                self.runtime().windows.update(WindowId::first(workbook), |window| {
+                    match window.flags.iter_mut().find(|(n, _)| *n == name) {
+                        Some(slot) => slot.1 = on,
+                        None => window.flags.push((name, on)),
+                    }
+                });
                 Ok(AutoValue::Empty)
             }
         }

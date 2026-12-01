@@ -3024,3 +3024,19 @@ fn imsqrt_radius_takes_two_stored_extended_square_roots_dc_j9k_709() {
         "4.11091605201388E-09+67108864.000004i",
     );
 }
+
+/// Fuzz dc-j9k.726: Excel reads the coefficient "44/2" as 1 February 1944 (IMLOG10 is 4.20690679293086). Without a locale
+/// profile the date is not modelled, so the call is refused rather than answering #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imlog10_date_like_coefficient_without_profile_is_refused_dc_j9k_726() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    f1_support::refused(call("IMLOG10", vec![t("44/2")]));
+    error(call("IMLOG10", vec![t("abc")]), Num);
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::CurrentExcelHost)),
+        now: Some(46_357.5),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    f1_support::text(f1_support::call_in(&env, None, None, "IMLOG10", vec![t("44/2")]), "4.20690679293086");
+}

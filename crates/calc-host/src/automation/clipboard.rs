@@ -108,7 +108,7 @@ impl WorkbookAutomation {
                         ),
                     )
                 })?;
-            *self.clipboard.borrow_mut() = Some(Clip { snapshot, cut });
+            *self.runtime().app.clipboard.borrow_mut() = Some(Clip { snapshot, cut });
             Ok(AutoValue::Bool(true))
         })
     }
@@ -258,7 +258,8 @@ impl WorkbookAutomation {
         let member = call.label().to_string();
         let mut cut = false;
         let intent = |session: &HostSession, range: Option<ReferenceLike>| {
-            let clipboard = self.clipboard.borrow();
+            let runtime = self.runtime();
+            let clipboard = runtime.app.clipboard.borrow();
             let Some(clip) = clipboard.as_ref() else {
                 return Err(failed("PasteSpecial"));
             };
@@ -328,7 +329,7 @@ impl WorkbookAutomation {
         self.mutate(target, call, intent)?;
         if cut {
             // A pasted Cut is spent; a Copy stays for further pastes.
-            *self.clipboard.borrow_mut() = None;
+            *self.runtime().app.clipboard.borrow_mut() = None;
         }
         Ok(AutoValue::Bool(true))
     }

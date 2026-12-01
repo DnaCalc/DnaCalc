@@ -9,6 +9,10 @@ workbook commands, recalculation, projection and save.
 - `HostSession` is the application entry point. It submits `SkinIntent`s, owns undo, redo and the
   calculation lifecycle, and publishes changes to subscribers (`src/session.rs:385`,
   `src/session.rs:918`, `src/lib.rs:33`).
+- `automation::HostRuntime` is the application (HOST_LAYERS 5.2): open workbooks, the application
+  state of Excel's `Application` (`AppState`), the window table, and `execute_view(Actor, ViewCommand)`,
+  whose ingress follows from the actor (`src/automation/runtime_exec.rs`). Sessions reach it through
+  `adopt_session`; dc-9cbv9 makes it their only owner.
 - Session save accepts an Excel save context; document writing happens through the prepared save
   (`src/session.rs:759`, `src/save.rs:157`). Workbook event sources and failure records go through
   the session and its event contract (`src/events.rs`).

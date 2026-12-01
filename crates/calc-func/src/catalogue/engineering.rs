@@ -85,6 +85,15 @@ fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedCo
                 let mut refusal = None;
                 let parsed = parse_complex_text_with(&text, &mut |coefficient| {
                     match site.read_text(index, &text_value(coefficient)) {
+                        // Without a locale profile text that could be a date, time or percentage is not
+                        // read at all: a refusal, never #NUM! (fuzz dc-j9k.726: IMLOG10("44/2") is 16103's log).
+                        Ok(None)
+                            if coefficient.bytes().any(|b| b.is_ascii_digit())
+                                && coefficient.bytes().any(|b| !matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E')) =>
+                        {
+                            refusal.get_or_insert(site.not_modelled(Some(index)));
+                            None
+                        }
                         Ok(read) => read,
                         Err(Exit::Error(_)) => None,
                         Err(other) => {
