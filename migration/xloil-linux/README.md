@@ -27,7 +27,13 @@ therefore replaces every use of them in the core: `utf16ToUtf8`/`utf8ToUtf16` (o
 
 ## Not in this build (each is refused or absent, not faked)
 
-- Logging: `XLOIL_NO_SPDLOG` makes `XLO_*` log macros no-ops (needs a wide-to-UTF-8 sink for spdlog).
+- Logging (dc-g5mi9): spdlog stays out (`XLOIL_NO_SPDLOG`: its wide formatting assumes a 32-bit `wchar_t`). `XLO_*` format with fmt
+  (narrow or wide), convert wide text to UTF-8 and write through one sink in `libxloil_core` (`shim/linux_log.cpp`): timestamped
+  `[time] [xlOil] [level] text` lines, level `trace|debug|info|warn|error|off` (default warn; `XLOIL_LOG=1` makes it debug),
+  to stderr or, when set, a file. No rotation, no popup window, no OutputDebugString sink.
+- Settings (dc-g5mi9): the test XLL reads `<xll name>.ini` beside it (TOML, as xlOil does). `[Addin] LogLevel`/`LogFile` go to the sink;
+  `[xlOil_Python]` is the plugin's settings table (`LoadModules` is proven by test; other keys reach xlOil_Python unchanged).
+  Plugin loading from `[xlOil] Plugins` and `xlOil.ini` lookup in `%APPDATA%` (the Windows search path) are not done.
 - `xlOil-COM`, `xlOil-Dynamic`, `LogWindow*`, `src/xlOil` (plugin loader, Interface.cpp, Settings.cpp),
   xlOil_Python: not built yet.
 - The registry (`RegGetValue`) reports "not found"; no windows are enumerated.
@@ -101,6 +107,5 @@ Python package), register through `xlfRegister` and calculate from worksheet for
   `python/host/gen_unavailable.py`: each undefined symbol becomes a function that throws "not available on Linux (<symbol>)".
   Not built: PyCOM, PyRibbon, PyImage, PySource (workbook-linked modules, OneDrive), Python RTD async functions run through
   `rtdAsync` (throws), workbook-local functions, the file watcher (never fires).
-- Open: no async/RTD, ribbon, COM or
-  `xlOil.ini` settings (an empty settings table is passed); the `Detach`/`Unload` path (`unloadModule`) is a stub; DNA Calc
+- Open: no async/RTD, ribbon or COM; the `Detach`/`Unload` path (`unloadModule`) is a stub; DNA Calc
   desktop/runner and the hosting API do not load the Python add-in yet (bead dc-vengg).
