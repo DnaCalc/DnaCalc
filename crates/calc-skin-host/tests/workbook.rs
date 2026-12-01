@@ -4270,6 +4270,32 @@ fn set_sheet_view_stores_the_mode_per_worksheet_and_restores_normal() {
     }
 }
 
+/// dc-971p.57: Page Break Preview carries the print pagination's breaks (the first row and column of each page after
+/// the first, and whether stored); Normal and Page Layout carry none.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn page_break_preview_geometry_carries_the_pagination_breaks() {
+    use calc_skin::SheetViewMode;
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, (1..=120).map(|row| enter(at(row, 1), "x")).collect());
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    assert_eq!(geometry().page_breaks, None);
+    let set = |mode| operator.run(Operation::SetSheetView { workbook: stamp().workbook, sheet, mode }).unwrap();
+    set(SheetViewMode::PageBreakPreview);
+    let breaks = geometry().page_breaks.expect("breaks in Page Break Preview");
+    assert!(breaks.rows.len() >= 1, "{breaks:?}");
+    assert!((40..=60).contains(&breaks.rows[0].0), "{breaks:?}");
+    assert!(breaks.rows.iter().all(|&(_, manual)| !manual) && breaks.columns.is_empty(), "{breaks:?}");
+    set(SheetViewMode::PageLayout);
+    assert_eq!(geometry().page_breaks, None);
+}
+
 /// A-068: the outline level buttons show every level up to the one chosen and collapse the rest.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -168,6 +168,43 @@ impl FetchRoute for MediatedFetchRoute {
     }
 }
 
+/// The pictures an opened file cached, by the wire URL they were fetched from. Excel does not fetch a good
+/// IMAGE cell again on calculation and shows a saved picture on reopening with no fetch, so a request for
+/// a cached URL is answered from the file: offline, or with a route bound, the picture stays.
+#[derive(Debug)]
+pub(crate) struct CachedPictureRoute {
+    inner: Option<Rc<dyn FetchRoute>>,
+    pictures: Rc<std::collections::BTreeMap<String, calc_doc_model::value::ImageValue>>,
+}
+
+impl CachedPictureRoute {
+    pub(crate) fn new(
+        inner: Option<Rc<dyn FetchRoute>>,
+        pictures: Rc<std::collections::BTreeMap<String, calc_doc_model::value::ImageValue>>,
+    ) -> Self {
+        Self { inner, pictures }
+    }
+}
+
+impl FetchRoute for CachedPictureRoute {
+    fn decide(&self, request: &FetchRequest) -> Option<CalcValue> {
+        if request.kind == FetchKind::Picture {
+            if let Some(picture) = self.pictures.get(&request.url) {
+                return Some(CalcValue::image(picture.clone()));
+            }
+        }
+        match &self.inner {
+            Some(inner) => inner.decide(request),
+            // No route: the failed fetch (the catalogue's answer, as when nothing is bound).
+            None => Some(CalcValue::error(WorksheetErrorCode::Value)),
+        }
+    }
+
+    fn begin(&self, request: FetchRequest) -> u64 {
+        self.inner.as_ref().map_or(0, |inner| inner.begin(request))
+    }
+}
+
 /// Mediates `IMPORTCSV` and `IMPORTTEXT` calls through the host's [`FormulaPolicy`].
 #[derive(Debug)]
 pub(crate) struct MediatedImportRoute {

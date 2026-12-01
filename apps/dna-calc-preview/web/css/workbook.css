@@ -481,6 +481,20 @@
 .dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column):has(> .dna-inline-editor) { z-index: 8; }
 .dna-sheet-paned .dna-sheet-corner { position: sticky; inset-inline-start: 0; z-index: 2; }
 .dna-sheet .dna-sheet-paned .dna-frozen-column-edge { border-inline-end-color: var(--dna-ink-2); }
+/* Page Break Preview: a page's first row and column carry Excel's blue break line, dashed when automatic. */
+.dna-sheet td.dna-page-break-top { box-shadow: inset 0 2px 0 0 #2b579a; }
+.dna-sheet td.dna-page-break-left { box-shadow: inset 2px 0 0 0 #2b579a; }
+.dna-sheet td.dna-page-break-top.dna-page-break-left { box-shadow: inset 0 2px 0 0 #2b579a, inset 2px 0 0 0 #2b579a; }
+.dna-sheet td.dna-page-break-top:not(.dna-page-break-top-manual) {
+  box-shadow: none;
+  background-image: repeating-linear-gradient(90deg, #2b579a 0 6px, transparent 6px 10px);
+  background-size: 100% 2px; background-repeat: no-repeat; background-position: top;
+}
+.dna-sheet td.dna-page-break-left:not(.dna-page-break-left-manual):not(.dna-page-break-top) {
+  box-shadow: none;
+  background-image: repeating-linear-gradient(180deg, #2b579a 0 6px, transparent 6px 10px);
+  background-size: 2px 100%; background-repeat: no-repeat; background-position: left;
+}
 .dna-sheet .dna-sheet-paned .dna-frozen-row-edge { border-block-end-color: var(--dna-ink-2); }
 .dna-sheet .dna-selected:not(.dna-active) {
     background: color-mix(in srgb, var(--dna-accent-ink) 12%, var(--dna-sheet-cell-fill, var(--dna-paper)));
