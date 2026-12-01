@@ -3,11 +3,27 @@
 use crate::{
     HostProgress, HostSession, HostState, ReadObserver, RecalcFailed, Unobserved, WorkBudget,
 };
+use std::cell::{Ref, RefCell, RefMut};
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+/// A session the domain shares with whoever lends it to running code (HOST_LAYERS 5.8): the runtime's
+/// registry holds the one handle that outlives every call.
+pub(crate) type SharedSession = Rc<RefCell<HostSession>>;
 
 /// Identity assigned to a workbook when it joins a calculation domain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DomainWorkbookId(u64);
+impl DomainWorkbookId {
+    /// The domain identity of the runtime's workbook `id` (one registry: the identities are the same).
+    pub(crate) fn of_book(id: u64) -> Self {
+        Self(id)
+    }
+    /// The number this identity carries.
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
 /// Identity of a domain save request. Use it to collect or cancel that request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DomainSaveId(u64);
@@ -101,7 +117,7 @@ struct DomainSave {
 /// ```
 #[derive(Default)]
 pub struct CalculationDomain {
-    workbooks: BTreeMap<DomainWorkbookId, HostSession>,
+    workbooks: BTreeMap<DomainWorkbookId, SharedSession>,
     links: BTreeMap<(DomainWorkbookId, u32), DomainWorkbookId>,
     work: Option<DomainWork>,
     save: Option<DomainSave>,
@@ -124,24 +140,59 @@ impl CalculationDomain {
             return Err(DomainError::Busy);
         }
         let id = DomainWorkbookId(crate::state::next_command_scope());
-        self.workbooks.insert(id, session);
+        self.workbooks.insert(id, Rc::new(RefCell::new(session)));
         Ok(id)
     }
+    /// Register a shared session under the identity `id` (the runtime's workbook identity), so the
+    /// runtime and the domain are one registry. A session already registered under `id` is replaced.
+    pub(crate) fn insert_shared(
+        &mut self,
+        id: DomainWorkbookId,
+        session: SharedSession,
+    ) -> Result<(), DomainError> {
+        if self.work.is_some() {
+            return Err(DomainError::Busy);
+        }
+        self.workbooks.insert(id, session);
+        Ok(())
+    }
+    /// Drop a workbook from the domain: its links, both as destination and as source, go with it.
+    pub(crate) fn remove(&mut self, id: DomainWorkbookId) -> Result<(), DomainError> {
+        if self.work.is_some() {
+            return Err(DomainError::Busy);
+        }
+        if self.workbooks.remove(&id).is_none() {
+            return Err(DomainError::UnknownWorkbook);
+        }
+        let consumers: Vec<_> =
+            self.links.iter().filter(|(_, source)| **source == id).map(|(k, _)| *k).collect();
+        self.links.retain(|(destination, _), source| *destination != id && *source != id);
+        for (destination, number) in consumers {
+            if let Some(book) = self.workbooks.get(&destination) {
+                let _ = book.borrow_mut().host.set_linked_workbook(number, None);
+            }
+        }
+        Ok(())
+    }
+    /// The shared handle of a registered workbook's session.
+    pub(crate) fn shared(&self, id: DomainWorkbookId) -> Option<SharedSession> {
+        self.workbooks.get(&id).cloned()
+    }
     /// Get the authored and calculated state of a registered workbook.
-    pub fn host(&self, id: DomainWorkbookId) -> Option<&HostState> {
-        self.session(id).map(HostSession::host)
+    pub fn host(&self, id: DomainWorkbookId) -> Option<Ref<'_, HostState>> {
+        self.session(id).map(|s| Ref::map(s, HostSession::host))
     }
     /// Get a registered workbook's session by domain identity.
-    pub fn session(&self, id: DomainWorkbookId) -> Option<&HostSession> {
-        self.workbooks.get(&id)
+    pub fn session(&self, id: DomainWorkbookId) -> Option<Ref<'_, HostSession>> {
+        self.workbooks.get(&id).map(|s| s.borrow())
     }
     /// Before allowing an edit, invalidate destination contexts. No result from the old
     /// cut can remain current merely because a source later calculates an equal value.
-    pub fn host_mut(&mut self, id: DomainWorkbookId) -> Result<&mut HostState, DomainError> {
-        Ok(&mut self.session_mut(id)?.host)
+    pub fn host_mut(&mut self, id: DomainWorkbookId) -> Result<RefMut<'_, HostState>, DomainError> {
+        Ok(RefMut::map(self.session_mut(id)?, |s| &mut s.host))
     }
     /// Get mutable session access between calculations and invalidate dependent link snapshots.
-    pub fn session_mut(&mut self, id: DomainWorkbookId) -> Result<&mut HostSession, DomainError> {
+    pub fn session_mut(&mut self, id: DomainWorkbookId) -> Result<RefMut<'_, HostSession>, DomainError> {
         if self.work.is_some() {
             return Err(DomainError::Busy);
         }
@@ -149,7 +200,7 @@ impl CalculationDomain {
             return Err(DomainError::UnknownWorkbook);
         }
         self.invalidate_consumers(id);
-        Ok(self.workbooks.get_mut(&id).expect("checked workbook"))
+        self.workbooks[&id].try_borrow_mut().map_err(|_| DomainError::Busy)
     }
     fn invalidate_consumers(&mut self, id: DomainWorkbookId) {
         let mut changed = BTreeSet::from([id]);
@@ -157,10 +208,8 @@ impl CalculationDomain {
             let before = changed.len();
             for (&(destination, number), source) in &self.links {
                 if changed.contains(source) {
-                    let _ = self
-                        .workbooks
-                        .get_mut(&destination)
-                        .expect("connected workbook")
+                    let _ = self.workbooks[&destination]
+                        .borrow_mut()
                         .host
                         .set_linked_workbook(number, None);
                     changed.insert(destination);
@@ -184,11 +233,9 @@ impl CalculationDomain {
         if !self.workbooks.contains_key(&source) {
             return Err(DomainError::UnknownWorkbook);
         }
-        let host = self
-            .workbooks
-            .get_mut(&destination)
-            .ok_or(DomainError::UnknownWorkbook)?;
-        host.host
+        let host = self.workbooks.get(&destination).ok_or(DomainError::UnknownWorkbook)?;
+        host.borrow_mut()
+            .host
             .set_linked_workbook(number, None)
             .map_err(|_| DomainError::UnknownLink)?;
         self.links.insert((destination, number), source);
@@ -204,11 +251,9 @@ impl CalculationDomain {
         if self.work.is_some() {
             return Err(DomainError::Busy);
         }
-        let host = self
-            .workbooks
-            .get_mut(&destination)
-            .ok_or(DomainError::UnknownWorkbook)?;
-        host.host
+        let host = self.workbooks.get(&destination).ok_or(DomainError::UnknownWorkbook)?;
+        host.borrow_mut()
+            .host
             .set_linked_workbook(number, None)
             .map_err(|_| DomainError::UnknownLink)?;
         self.links.remove(&(destination, number));
@@ -279,18 +324,13 @@ impl CalculationDomain {
             || self
                 .workbooks
                 .values()
-                .any(|session| session.host.work.is_some())
+                .any(|session| session.borrow().host.work.is_some())
         {
             return Err(DomainError::Busy);
         }
         self.request_calculation(targets, true)?;
         for id in &self.work.as_ref().expect("admitted rebuild").order {
-            self.workbooks
-                .get_mut(id)
-                .expect("admitted workbook")
-                .host
-                .engine
-                .rebuild_bindings();
+            self.workbooks[id].borrow_mut().host.engine.rebuild_bindings();
         }
         Ok(())
     }
@@ -320,7 +360,9 @@ impl CalculationDomain {
                 .filter(|((destination, _), _)| *destination == id)
                 .map(|((_, number), source)| (*number, work.pins[source].clone()))
                 .collect();
-            let host = &mut self.workbooks.get_mut(&id).expect("admitted workbook").host;
+            let shared = self.workbooks[&id].clone();
+            let mut held = shared.borrow_mut();
+            let host = &mut held.host;
             for (number, pin) in pins {
                 host.set_linked_workbook(number, Some(pin))
                     .expect("connected link");
@@ -366,7 +408,8 @@ impl CalculationDomain {
             }
             work.started = true;
         }
-        let session = self.workbooks.get_mut(&id).expect("admitted workbook");
+        let shared = self.workbooks[&id].clone();
+        let mut session = shared.borrow_mut();
         let progress = if observed == Some(id) {
             session.advance_observed(budget, observer).0
         } else {
@@ -418,8 +461,7 @@ impl CalculationDomain {
                         }
                     }
                     if let Some(scope) = work.remainder.take() {
-                        let host =
-                            &mut self.workbooks.get_mut(&id).expect("admitted workbook").host;
+                        let host = &mut session.host;
                         host.requested_calculation =
                             Some((scope, crate::EvalSelection::DirtyAndVolatile));
                         crate::calculate(host);
@@ -461,11 +503,7 @@ impl CalculationDomain {
             ));
         }
         let before = self.host(workbook).expect("checked workbook").revision();
-        let normalized = self
-            .workbooks
-            .get_mut(&workbook)
-            .expect("checked workbook")
-            .normalize_save_context(context);
+        let normalized = self.workbooks[&workbook].borrow_mut().normalize_save_context(context);
         if self.host(workbook).expect("checked workbook").revision() != before {
             self.invalidate_consumers(workbook);
         }
@@ -483,7 +521,7 @@ impl CalculationDomain {
                     &crate::CalcScope::Workbook
                 };
                 if !crate::save::save_can_wait_for(
-                    self.host(id).expect("domain workbook"),
+                    &self.host(id).expect("domain workbook"),
                     required,
                 ) {
                     return Err(crate::save::operation_failed(
@@ -519,7 +557,8 @@ impl CalculationDomain {
         if save.terminal.is_some() {
             return;
         }
-        let host = &self.workbooks[&save.workbook].host;
+        let saved = self.workbooks[&save.workbook].borrow();
+        let host = &saved.host;
         if let Some(workbook_scope) = &save.demand.scope {
             let valid = self.workbooks.iter().all(|(id, session)| {
                 if *id != save.workbook && !save.demand.calculate_before_save {
@@ -530,7 +569,7 @@ impl CalculationDomain {
                 } else {
                     &crate::CalcScope::Workbook
                 };
-                crate::save::save_scope_satisfied(&session.host, scope)
+                crate::save::save_scope_satisfied(&session.borrow().host, scope)
             });
             if !valid {
                 save.terminal = Some(Err(crate::save::operation_failed(
@@ -583,10 +622,7 @@ impl CalculationDomain {
         if save.terminal.is_none() {
             if let Some(work) = self.work.take() {
                 for id in work.order {
-                    self.workbooks
-                        .get_mut(&id)
-                        .expect("admitted workbook")
-                        .cancel_calculation();
+                    self.workbooks[&id].borrow_mut().cancel_calculation();
                 }
             }
             save.terminal = Some(Err(crate::SaveFailed::Cancelled));
@@ -602,8 +638,9 @@ impl CalculationDomain {
     ) -> Result<crate::AsyncDisposition, DomainError> {
         Ok(self
             .workbooks
-            .get_mut(&id)
+            .get(&id)
             .ok_or(DomainError::UnknownWorkbook)?
+            .borrow_mut()
             .complete_async(token, value))
     }
 }

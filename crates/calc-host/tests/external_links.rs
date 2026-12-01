@@ -565,8 +565,8 @@ fn dc_ylr__available_source_calculates_its_formulas_in_its_own_context() {
         let sheet = host.sheets()[0].id();
         for (column, expected) in [(1, "70"), (2, "71"), (3, "73"), (5, "9")] {
             let at = CellKey::new(sheet, 1, column).unwrap();
-            assert_eq!(shown_value(host, at), expected);
-            let page = project(host, &ProjectionRequest { cells: vec![at] }).unwrap();
+            assert_eq!(shown_value(&*host, at), expected);
+            let page = project(&*host, &ProjectionRequest { cells: vec![at] }).unwrap();
             let ProjectedValue::Calculated { calculation, .. } = page.cells()[0].value() else {
                 panic!("not calculated");
             };
@@ -579,7 +579,7 @@ fn dc_ylr__available_source_calculates_its_formulas_in_its_own_context() {
             );
         }
         assert_eq!(
-            shown_value(host, CellKey::new(sheet, 1, 4).unwrap()),
+            shown_value(&*host, CellKey::new(sheet, 1, 4).unwrap()),
             "Ref (external link)"
         );
     }
@@ -690,13 +690,14 @@ fn dc_ylr__transitive_workbooks_refresh_and_disconnect_without_reusing_old_proof
     domain.request_calculation(&[target], true).unwrap();
     drain_domain(&mut domain, WorkBudget::evaluations(1));
     let at = CellKey::new(domain.host(target).unwrap().sheets()[0].id(), 1, 1).unwrap();
-    assert_eq!(shown_value(domain.host(target).unwrap(), at), "11");
-    let host = domain.host_mut(source).unwrap();
+    assert_eq!(shown_value(&*domain.host(target).unwrap(), at), "11");
+    let mut host = domain.host_mut(source).unwrap();
     let input = CellKey::new(host.sheets()[0].id(), 1, 2).unwrap();
+    let base = host.revision();
     calc_host::dispatch(
-        host,
+        &mut *host,
         HostCommand {
-            base: host.revision(),
+            base,
             edits: vec![CellEdit::Set {
                 at: input,
                 input: CellInput::Number(FiniteNumber::new(7.0).unwrap()),
@@ -704,9 +705,10 @@ fn dc_ylr__transitive_workbooks_refresh_and_disconnect_without_reusing_old_proof
         },
     )
     .unwrap();
+    drop(host);
     assert!(!matches!(
         project(
-            domain.host(target).unwrap(),
+            &*domain.host(target).unwrap(),
             &ProjectionRequest { cells: vec![at] }
         )
         .unwrap()
@@ -728,7 +730,7 @@ fn dc_ylr__transitive_workbooks_refresh_and_disconnect_without_reusing_old_proof
         )
         .unwrap();
     drain_domain(&mut domain, WorkBudget::evaluations(1));
-    assert_eq!(shown_value(domain.host(target).unwrap(), at), "17");
+    assert_eq!(shown_value(&*domain.host(target).unwrap(), at), "17");
     let image = domain.take_save(save).unwrap();
     let mut bytes = Vec::new();
     image.write(&mut bytes).unwrap();
@@ -753,12 +755,12 @@ fn dc_ylr__transitive_workbooks_refresh_and_disconnect_without_reusing_old_proof
     );
     domain.request_rebuild(&[target]).unwrap();
     drain_domain(&mut domain, WorkBudget::evaluations(1));
-    assert_eq!(shown_value(domain.host(target).unwrap(), at), "17");
+    assert_eq!(shown_value(&*domain.host(target).unwrap(), at), "17");
     domain.disconnect(target, 1).unwrap();
     domain.request_calculation(&[target], false).unwrap();
     drain_domain(&mut domain, WorkBudget::UNLIMITED);
     assert_eq!(
-        shown_value(domain.host(target).unwrap(), at),
+        shown_value(&*domain.host(target).unwrap(), at),
         "112 (external link)"
     );
     domain.connect(target, 1, middle).unwrap();
@@ -784,7 +786,7 @@ fn contract_p06_save_false_does_not_invalidate_unchanged_linked_consumers() {
     drain_domain(&mut domain, WorkBudget::UNLIMITED);
     let at = CellKey::new(domain.host(target).unwrap().sheets()[0].id(), 1, 1).unwrap();
     let before = project(
-        domain.host(target).unwrap(),
+        &*domain.host(target).unwrap(),
         &ProjectionRequest { cells: vec![at] },
     )
     .unwrap();
@@ -807,7 +809,7 @@ fn contract_p06_save_false_does_not_invalidate_unchanged_linked_consumers() {
         .unwrap();
     domain.take_save(save).unwrap();
     let after = project(
-        domain.host(target).unwrap(),
+        &*domain.host(target).unwrap(),
         &ProjectionRequest { cells: vec![at] },
     )
     .unwrap();
@@ -835,16 +837,16 @@ fn contract_p06_domain_save_refuses_a_changed_cut_without_reentering_a_live_asyn
     domain.connect(target, 1, source).unwrap();
     let pin = domain.host(source).unwrap().linked_snapshot();
     let counts = Rc::new(RefCell::new(async_provider::Counts::default()));
-    let host = domain.host_mut(target).unwrap();
+    let mut host = domain.host_mut(target).unwrap();
     let mut functions = calc_fml::CallableTable::new();
     functions
         .register("AsyncEcho", Rc::new(async_provider::Echo(counts.clone())))
         .unwrap();
     host.set_user_functions(functions);
     host.set_linked_workbook(1, Some(pin)).unwrap();
-    calc_host::calculate(host);
+    calc_host::calculate(&mut *host);
     for _ in 0..1000 {
-        step(host, WorkBudget::evaluations(1), &mut Unobserved);
+        step(&mut *host, WorkBudget::evaluations(1), &mut Unobserved);
         if !host.pending_async().is_empty() {
             break;
         }
@@ -852,6 +854,7 @@ fn contract_p06_domain_save_refuses_a_changed_cut_without_reentering_a_live_asyn
     let token = host.pending_async()[0].clone();
     let s = host.sheets()[0].id();
     assert_eq!(counts.borrow().prefix, 1);
+    drop(host);
     let save = domain
         .begin_save(
             target,

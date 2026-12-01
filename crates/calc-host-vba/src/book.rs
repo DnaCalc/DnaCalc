@@ -20,7 +20,8 @@ type FileSaver = Rc<dyn Fn(&str, &[u8]) -> Result<(), String>>;
 /// A workbook whose session the application holds.
 struct OwnedBook {
     events: Rc<WorkbookEvents>,
-    session: RefCell<HostSession>,
+    /// The loan of the session: the runtime's registry holds the same handle (HOST_LAYERS 5.8).
+    session: Rc<RefCell<HostSession>>,
     saver: Option<FileSaver>,
 }
 
@@ -134,8 +135,12 @@ impl WorkbookEvents {
         self.adopt_with_saver(session, activate, None);
     }
     fn adopt_with_saver(self: &Rc<Self>, session: HostSession, activate: bool, saver: Option<FileSaver>) {
-        let runner = Rc::new(OwnedBook { events: self.clone(), session: RefCell::new(session), saver });
+        let session = Rc::new(RefCell::new(session));
+        let runner = Rc::new(OwnedBook { events: self.clone(), session: session.clone(), saver });
         self.automation.register_owned(runner, activate);
+        if let Ok(id) = self.automation.workbook_identity() {
+            self.automation.runtime().adopt_session(id, session);
+        }
     }
 }
 
@@ -206,12 +211,14 @@ impl Factory {
         };
         let id = events.automation.workbook_identity()?;
         calc_host::automation::set_book_read_only(id, read_only);
+        let session = Rc::new(RefCell::new(session));
         let runner = Rc::new(OwnedBook {
             events: events.clone(),
-            session: RefCell::new(session),
+            session: session.clone(),
             saver: self.options.saver.clone(),
         });
         events.automation.register_owned(runner.clone(), true);
+        events.automation.runtime().adopt_session(id, session);
         // EnableEvents is off in the opener: Excel raises no Workbook_Open (the switch itself is per book here).
         if has_file_project && calc_host::automation::opener_events_enabled() {
             runner.session.borrow_mut().notify_workbook_open();

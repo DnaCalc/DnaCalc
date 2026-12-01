@@ -4,7 +4,7 @@
 //! user-interface order, every other actor is automation order. Names are provisional.
 //!
 //! The runtime holds a shared handle to each workbook's session ([`HostRuntime::adopt_session`]);
-//! the owner of the construction (HOST_LAYERS 4.9) will hand it the only one (dc-9cbv9).
+//! the runtime's registry is the calculation domain: one set of sessions (dc-9cbv9).
 use super::*;
 use crate::{CommandIngress, IntentError, Selection, SkinIntent};
 
@@ -43,12 +43,14 @@ pub enum ViewCommand {
 impl HostRuntime {
     /// Hold a shared handle to workbook `workbook`'s session, so runtime commands can reach it.
     pub fn adopt_session(&self, workbook: u64, session: Rc<RefCell<crate::HostSession>>) {
-        self.sessions.borrow_mut().insert(workbook, session);
+        // A workbook is a domain member from the moment the runtime holds its session. Busy (a domain
+        // calculation in progress) cannot happen on the thread that is adopting.
+        let _ = self.domain.borrow_mut().insert_shared(crate::DomainWorkbookId::of_book(workbook), session);
     }
 
     /// Stop holding workbook `workbook`'s session (it closed).
     pub fn release_session(&self, workbook: u64) {
-        self.sessions.borrow_mut().remove(&workbook);
+        let _ = self.domain.borrow_mut().remove(crate::DomainWorkbookId::of_book(workbook));
     }
 
     /// Run a view command as `actor`. A workbook the runtime does not hold, or whose session is lent to
@@ -56,10 +58,9 @@ impl HostRuntime {
     pub fn execute_view(&self, actor: Actor, command: ViewCommand) -> Result<(), AutoError> {
         let ViewCommand::Select { workbook, selection } = command;
         let session = self
-            .sessions
+            .domain
             .borrow()
-            .get(&workbook)
-            .cloned()
+            .shared(crate::DomainWorkbookId::of_book(workbook))
             .ok_or_else(|| AutoError::excel(1004, "Select method failed: the workbook is not open"))?;
         {
             let mut held = session.try_borrow_mut().map_err(|_| busy())?;
