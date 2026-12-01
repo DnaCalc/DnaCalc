@@ -1,0 +1,93 @@
+//! Create Table (`Ctrl+T`, `Ctrl+L`): Excel asks whether the table has headers, then makes the table
+//! over the selected range, or over the current region of a single cell.
+
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::Session;
+use calc_skin::ModelChange;
+
+pub const OPEN: &str = "classic.create-table";
+
+const HEADERS: FieldId = "create-table.headers";
+
+pub static FAMILY: Family = Family {
+    id: "create-table",
+    command: OPEN,
+    label: "Create Table",
+    chords: &["Ctrl+T", "Ctrl+L"],
+    when: "mode:ready && writable",
+    target: one_area,
+    spec: |_| Spec {
+        id: "create-table",
+        title: "Create Table",
+        accept: "OK",
+        tabs: vec![Tab {
+            id: "create-table",
+            label: "Create Table",
+            fields: vec![Field::new(HEADERS, "My table has &headers", Kind::Check)],
+        }],
+    },
+    begin: Family::no_read,
+    poll: |_, _, state| {
+        state.set_flag(HEADERS, true);
+        crate::Live::Ready(())
+    },
+    end: Family::no_end,
+    enabled: Family::always,
+    shown: Family::always,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    custom: Family::no_custom,
+    commit,
+    act: Family::no_act,
+    done: Family::no_done,
+    modal: true,
+};
+
+/// Excel acts on one rectangle: several areas get its "multiple selections" refusal.
+fn one_area(session: Session) -> Result<Target, String> {
+    let target = Target::selection(session)?;
+    if target.areas.len() != 1 {
+        return Err("This command cannot be used on multiple selections.".into());
+    }
+    Ok(target)
+}
+
+fn commit(state: &State, target: &Target) -> Result<Commit, String> {
+    if state.flag(HEADERS) != Some(true) {
+        return Err(
+            "A table without headers needs Excel's inserted header row (open under dc-3j32t); tick \"My table has headers\"."
+                .into(),
+        );
+    }
+    Ok(Commit::Edit(target.batch("Create Table", ModelChange::CreateTable { selected: target.areas[0] })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_skin::grid::{Area, Key, Sheet};
+    use calc_skin::{Change, Revision, WorkbookId};
+
+    fn target() -> Target {
+        Target {
+            workbook: WorkbookId(1),
+            revision: Revision(3),
+            sheet: Sheet(0, 1),
+            areas: vec![Area(Key(0, 1, 2, 2), Key(0, 1, 4, 3))],
+            active: Key(0, 1, 2, 2),
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn headers_default_on_and_ok_creates_one_table_over_the_selection() {
+        let mut state = State::new((FAMILY.spec)(&target()), []);
+        state.set_flag(HEADERS, true);
+        state.settle();
+        let Ok(Commit::Edit(batch)) = commit(&state, &target()) else { panic!("an edit") };
+        assert_eq!(batch.changes, vec![Change::Model(ModelChange::CreateTable { selected: target().areas[0] })]);
+        assert_eq!(batch.label.as_deref(), Some("Create Table"));
+        state.set_flag(HEADERS, false);
+        assert!(commit(&state, &target()).is_err());
+    }
+}
