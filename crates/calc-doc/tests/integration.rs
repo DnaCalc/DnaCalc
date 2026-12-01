@@ -28,6 +28,9 @@ mod dc_5sr_xlsb;
 #[path = "hostile_biff.rs"]
 mod hostile_biff;
 
+#[path = "hostile_errors.rs"]
+mod hostile_errors;
+
 #[path = "hostile_zip.rs"]
 mod hostile_zip;
 
