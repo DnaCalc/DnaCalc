@@ -12,7 +12,11 @@ workbook commands, recalculation, projection and save.
 - `automation::HostRuntime` is the application (HOST_LAYERS 5.2): open workbooks, the application
   state of Excel's `Application` (`AppState`), the window table, and `execute_view(Actor, ViewCommand)`,
   whose ingress follows from the actor (`src/automation/runtime_exec.rs`). Sessions reach it through
-  `adopt_session`; dc-9cbv9 makes it their only owner.
+  `adopt_session`; dc-9cbv9 makes it their only owner. `execute_app(Actor, AppCommand)` is the one place
+  `StatusBar`, `ScreenUpdating`, `DisplayAlerts` and the marked copy change; each change is published on the
+  runtime's one change feed (`subscribe()`, `Subscription::next_batch`, which withholds view events while
+  `ScreenUpdating` is False) (`src/automation/feed.rs`, dc-rnn68). The scopes of one session share one
+  workbook identity and one `BookState` record in the runtime (dc-hsr68).
 - Session save accepts an Excel save context; document writing happens through the prepared save
   (`src/session.rs:759`, `src/save.rs:157`). Workbook event sources and failure records go through
   the session and its event contract (`src/events.rs`).

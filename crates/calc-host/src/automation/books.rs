@@ -126,6 +126,8 @@ pub struct HostRuntime {
     pub(super) book_state: RefCell<std::collections::HashMap<u64, super::BookState>>,
     /// Which workbook identity each session's scopes share, and how many scopes hold it.
     scopes: RefCell<Vec<ScopeSet>>,
+    /// The change feed's subscribers (HOST_LAYERS 5.6).
+    pub(super) feed: RefCell<Vec<std::rc::Weak<super::feed::Subscription>>>,
     leak_on_drop: bool,
 }
 
@@ -147,6 +149,7 @@ impl HostRuntime {
             leases: Default::default(),
             book_state: Default::default(),
             scopes: Default::default(),
+            feed: Default::default(),
             leak_on_drop,
         }
     }

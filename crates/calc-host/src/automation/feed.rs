@@ -1,0 +1,157 @@
+//! The runtime's application commands and its one change feed (HOST_LAYERS 5.5, 5.6, dc-rnn68).
+//!
+//! `HostRuntime::execute_app(actor, command)` is the one place a `StatusBar`, `ScreenUpdating`, `DisplayAlerts`
+//! or marked-copy change takes effect, whoever asks (a macro, a COM client, an XLL, a person). Each change is
+//! published on the runtime's feed to every subscriber; a page connection, the COM face and an embedder are
+//! subscribers of the same feed and none keeps a copy of the state. Names are provisional.
+use super::*;
+use std::collections::VecDeque;
+
+/// A command on application state (HOST_LAYERS 5.5).
+#[derive(Debug)]
+pub enum AppCommand {
+    /// `Application.StatusBar`: text, or `None` for the default status.
+    SetStatusBar(Option<String>),
+    /// `Application.ScreenUpdating`.
+    SetScreenUpdating(bool),
+    /// `Application.DisplayAlerts`.
+    SetDisplayAlerts(bool),
+    /// Mark what `Range.Copy` or `Range.Cut` left on the clipboard (the marching ants).
+    MarkCopy(MarkedCopy),
+    /// `Application.CutCopyMode = False`, or a pasted cut: nothing is marked any more.
+    ClearMark,
+}
+
+/// What a `Range.Copy` or `Range.Cut` left: the area marked and the snapshot a paste writes.
+pub struct MarkedCopy {
+    area: MarkedArea,
+    clip: clipboard::Clip,
+}
+
+impl std::fmt::Debug for MarkedCopy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("MarkedCopy").field(&self.area).finish()
+    }
+}
+
+impl MarkedCopy {
+    pub(super) fn new(area: GridArea, clip: clipboard::Clip) -> Self {
+        let area = MarkedArea {
+            sheet: area.sheet(),
+            top: area.first().row(),
+            left: area.first().column(),
+            bottom: area.last().row(),
+            right: area.last().column(),
+            cut: clip.is_cut(),
+        };
+        Self { area, clip }
+    }
+}
+
+/// The marked area of a copy or cut, in 1-based rows and columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarkedArea {
+    pub sheet: SheetId,
+    pub top: u32,
+    pub left: u32,
+    pub bottom: u32,
+    pub right: u32,
+    pub cut: bool,
+}
+
+/// One change of application state, as the feed carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RuntimeEvent {
+    StatusBar(Option<String>),
+    ScreenUpdating(bool),
+    DisplayAlerts(bool),
+    /// The marked copy: `None` when it was cleared.
+    CopyMark(Option<MarkedArea>),
+}
+
+impl RuntimeEvent {
+    /// A view event is one a screen shows (the marked copy); `ScreenUpdating = False` withholds it. Status events
+    /// pass (HOST_LAYERS 5.6).
+    pub fn is_view(&self) -> bool {
+        matches!(self, RuntimeEvent::CopyMark(_))
+    }
+}
+
+/// An event with the actor that caused it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeedEvent {
+    pub actor: Actor,
+    pub event: RuntimeEvent,
+}
+
+/// One subscriber's queue on the runtime's feed. Dropping it unsubscribes.
+pub struct Subscription {
+    queue: RefCell<VecDeque<FeedEvent>>,
+    screen_updating: Rc<Cell<bool>>,
+}
+
+impl Subscription {
+    /// The events since the last call, in order. While `ScreenUpdating` is False the view events stay queued
+    /// (the status events still pass); the batch that follows the reset releases them.
+    pub fn next_batch(&self) -> Vec<FeedEvent> {
+        let mut queue = self.queue.borrow_mut();
+        if self.screen_updating.get() {
+            return queue.drain(..).collect();
+        }
+        let (view, pass): (Vec<_>, Vec<_>) = queue.drain(..).partition(|entry| entry.event.is_view());
+        *queue = view.into();
+        pass
+    }
+}
+
+impl HostRuntime {
+    /// Subscribe to the runtime's change feed from now on.
+    pub fn subscribe(&self) -> Rc<Subscription> {
+        let subscription = Rc::new(Subscription {
+            queue: RefCell::default(),
+            screen_updating: self.app.screen_updating.clone(),
+        });
+        let mut feed = self.feed.borrow_mut();
+        feed.retain(|held| held.strong_count() > 0);
+        feed.push(Rc::downgrade(&subscription));
+        subscription
+    }
+
+    fn publish(&self, actor: Actor, event: RuntimeEvent) {
+        for subscription in self.feed.borrow().iter().filter_map(std::rc::Weak::upgrade) {
+            subscription.queue.borrow_mut().push_back(FeedEvent { actor, event: event.clone() });
+        }
+    }
+
+    /// Run an application command as `actor`: change the state once and publish it on the feed. A command that
+    /// changes nothing publishes nothing.
+    pub fn execute_app(&self, actor: Actor, command: AppCommand) -> Result<(), AutoError> {
+        let event = match command {
+            AppCommand::SetStatusBar(text) => {
+                let changed = *self.app.status_bar.borrow() != text;
+                changed.then(|| {
+                    *self.app.status_bar.borrow_mut() = text.clone();
+                    RuntimeEvent::StatusBar(text)
+                })
+            }
+            AppCommand::SetScreenUpdating(enabled) => (self.app.screen_updating.replace(enabled) != enabled)
+                .then_some(RuntimeEvent::ScreenUpdating(enabled)),
+            AppCommand::SetDisplayAlerts(enabled) => (self.app.display_alerts.replace(enabled) != enabled)
+                .then_some(RuntimeEvent::DisplayAlerts(enabled)),
+            AppCommand::MarkCopy(MarkedCopy { area, clip }) => {
+                *self.app.clipboard.borrow_mut() = Some(clip);
+                Some(RuntimeEvent::CopyMark(Some(area)))
+            }
+            AppCommand::ClearMark => self
+                .app
+                .clipboard
+                .borrow_mut()
+                .take()
+                .map(|_| RuntimeEvent::CopyMark(None)),
+        };
+        if let Some(event) = event {
+            self.publish(actor, event);
+        }
+        Ok(())
+    }
+}

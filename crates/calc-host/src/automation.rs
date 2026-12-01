@@ -40,6 +40,8 @@ pub use books::{
 
 mod cells;
 mod clipboard;
+mod feed;
+pub use feed::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, RuntimeEvent, Subscription};
 mod formatting;
 mod protection;
 mod runtime_exec;

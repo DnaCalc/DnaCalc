@@ -728,7 +728,7 @@ impl WorkbookAutomation {
                 ));
             }
         };
-        *self.runtime().app.status_bar.borrow_mut() = text;
+        self.runtime().execute_app(Actor::Face, AppCommand::SetStatusBar(text))?;
         Ok(AutoValue::Empty)
     }
 
@@ -742,7 +742,7 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let enabled = geometry::boolean(call.arg(0))?;
-        self.runtime().app.screen_updating.set(enabled);
+        self.runtime().execute_app(Actor::Face, AppCommand::SetScreenUpdating(enabled))?;
         Ok(AutoValue::Empty)
     }
 
@@ -755,7 +755,8 @@ impl WorkbookAutomation {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
         }
-        self.runtime().app.display_alerts.set(geometry::boolean(call.arg(0))?);
+        let enabled = geometry::boolean(call.arg(0))?;
+        self.runtime().execute_app(Actor::Face, AppCommand::SetDisplayAlerts(enabled))?;
         Ok(AutoValue::Empty)
     }
 
@@ -782,15 +783,15 @@ impl WorkbookAutomation {
                 | AutoValue::Empty
                 | AutoValue::I2(0)
                 | AutoValue::I4(0)
-                | AutoValue::Currency(0) => *self.runtime().app.clipboard.borrow_mut() = None,
-                AutoValue::R4(v) if *v == 0.0 => *self.runtime().app.clipboard.borrow_mut() = None,
-                AutoValue::R8(v) if *v == 0.0 => *self.runtime().app.clipboard.borrow_mut() = None,
+                | AutoValue::Currency(0) => self.runtime().execute_app(Actor::Face, AppCommand::ClearMark)?,
+                AutoValue::R4(v) if *v == 0.0 => self.runtime().execute_app(Actor::Face, AppCommand::ClearMark)?,
+                AutoValue::R8(v) if *v == 0.0 => self.runtime().execute_app(Actor::Face, AppCommand::ClearMark)?,
                 // ww22 (Excel 16.0.20625): True, 1, 2 (also as Double) clear a marked copy or cut and stay off from off.
                 AutoValue::I2(1 | 2) | AutoValue::I4(1 | 2) | AutoValue::Bool(true) => {
-                    *self.runtime().app.clipboard.borrow_mut() = None
+                    self.runtime().execute_app(Actor::Face, AppCommand::ClearMark)?
                 }
-                AutoValue::R4(v) if *v == 1.0 || *v == 2.0 => *self.runtime().app.clipboard.borrow_mut() = None,
-                AutoValue::R8(v) if *v == 1.0 || *v == 2.0 => *self.runtime().app.clipboard.borrow_mut() = None,
+                AutoValue::R4(v) if *v == 1.0 || *v == 2.0 => self.runtime().execute_app(Actor::Face, AppCommand::ClearMark)?,
+                AutoValue::R8(v) if *v == 1.0 || *v == 2.0 => self.runtime().execute_app(Actor::Face, AppCommand::ClearMark)?,
                 _ => return Err(excel_error()),
             }
             Ok(AutoValue::Empty)

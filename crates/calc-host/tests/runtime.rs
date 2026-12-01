@@ -642,3 +642,61 @@ fn two_callers_of_one_workbook_share_its_state() {
         Some("$C$3:$D$4")
     );
 }
+
+/// dc-rnn68 (HOST_LAYERS 5.5, 5.6, G10, G12): a macro's `StatusBar` and `Range.Copy` are application commands the
+/// runtime executes and publishes on its one change feed; every subscriber (a page connection is one) receives
+/// them, `ScreenUpdating = False` withholds the view events (the marked copy) but not the status, and the reset
+/// the session does at a macro's end releases them.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn status_bar_and_marked_copy_reach_every_subscriber_through_the_runtime_feed() {
+    use calc_host::automation::{Actor, AppCommand, RuntimeEvent};
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let a1 = book(&runtime, &drops);
+    let (page, other) = (runtime.subscribe(), runtime.subscribe());
+    let sheet = obj_of(get(&a1, "ActiveSheet"));
+    let range = |at: &str| obj_of(member(&a1, &sheet, "Range", InvokeKind::Get, vec![AutoValue::text(at)]));
+
+    put(&a1, "StatusBar", AutoValue::text("working"));
+    member(&a1, &range("B2:C3"), "Copy", InvokeKind::Method, vec![]);
+    for subscriber in [&page, &other] {
+        let batch: Vec<_> = subscriber.next_batch().into_iter().map(|e| e.event).collect();
+        match batch.as_slice() {
+            [RuntimeEvent::StatusBar(Some(text)), RuntimeEvent::CopyMark(Some(mark))] => {
+                assert_eq!(text, "working");
+                assert_eq!((mark.top, mark.left, mark.bottom, mark.right, mark.cut), (2, 2, 3, 3, false));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(subscriber.next_batch().is_empty());
+    }
+
+    // ScreenUpdating False: the status passes, the marked copy waits.
+    put(&a1, "ScreenUpdating", AutoValue::Bool(false));
+    put(&a1, "StatusBar", AutoValue::text("two"));
+    member(&a1, &range("D4"), "Cut", InvokeKind::Method, vec![]);
+    put(&a1, "CutCopyMode", AutoValue::Bool(false));
+    let batch: Vec<_> = page.next_batch().into_iter().map(|e| e.event).collect();
+    assert!(
+        matches!(batch.as_slice(), [RuntimeEvent::ScreenUpdating(false), RuntimeEvent::StatusBar(Some(t))] if t == "two"),
+        "{batch:?}"
+    );
+    // The macro ends: the session resets ScreenUpdating (RestoreMacroCheckpoint's path) and the page gets both marks.
+    runtime.execute_app(Actor::Hosting, AppCommand::SetScreenUpdating(true)).unwrap();
+    let batch: Vec<_> = page.next_batch().into_iter().map(|e| e.event).collect();
+    assert!(
+        matches!(
+            batch.as_slice(),
+            [RuntimeEvent::CopyMark(Some(m)), RuntimeEvent::CopyMark(None), RuntimeEvent::ScreenUpdating(true)] if m.cut
+        ),
+        "{batch:?}"
+    );
+    // A subscriber that went away stops receiving.
+    drop(other);
+    put(&a1, "StatusBar", AutoValue::Bool(false));
+    assert!(matches!(
+        page.next_batch().into_iter().map(|e| e.event).collect::<Vec<_>>().as_slice(),
+        [RuntimeEvent::StatusBar(None)]
+    ));
+}
