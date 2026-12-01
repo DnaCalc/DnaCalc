@@ -31,9 +31,6 @@ pub struct AddinHost {
     #[cfg(windows)]
     rtd: Option<Rc<RtdClient>>,
     xlls: Vec<PathBuf>,
-    /// For each loaded XLL, the highest registration id there was before it loaded: a
-    /// registration belongs to the last XLL whose floor is below its id.
-    floors: Vec<u64>,
     vba: Vec<(String, CallableTable)>,
     js: Vec<(String, calc_js_host::JsAddin)>,
     /// VBA add-ins (.xlam): each file's project, compiled with its references (dc-0f1k.4).
@@ -109,7 +106,6 @@ impl AddinHost {
             projection,
             rtd: None,
             xlls: Vec::new(),
-            floors: Vec::new(),
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
@@ -128,7 +124,10 @@ impl AddinHost {
 
     /// [`Self::new`] with a profile, as on Windows.
     #[cfg(unix)]
-    pub fn with_profile(document: &Document<'_>, profile: calc_vba::Profile) -> Result<Self, String> {
+    pub fn with_profile(
+        document: &Document<'_>,
+        profile: calc_vba::Profile,
+    ) -> Result<Self, String> {
         let native = Rc::new(XllHost::new(0));
         for (id, name) in document.sheets {
             native.set_sheet(*id, format!("[{}]{name}", document.workbook), true);
@@ -136,7 +135,6 @@ impl AddinHost {
         Ok(Self {
             native,
             xlls: Vec::new(),
-            floors: Vec::new(),
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
@@ -157,7 +155,6 @@ impl AddinHost {
         self.projection = projection;
         self.rtd = None;
         self.xlls.clear();
-        self.floors.clear();
         self.workbook = document.workbook.to_owned();
         Ok(())
     }
@@ -176,13 +173,6 @@ impl AddinHost {
     /// Loads an XLL, running its open routine. A failure rolls the whole load back; the error
     /// says what is left registered afterwards, so a caller can see the rollback was complete.
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
-        let floor = self
-            .native
-            .registrations()
-            .iter()
-            .map(|r| r.id)
-            .max()
-            .unwrap_or(0);
         if let Err(why) = self.native.load(path) {
             let active = self
                 .native
@@ -197,7 +187,6 @@ impl AddinHost {
             ));
         }
         self.xlls.push(path.to_owned());
-        self.floors.push(floor);
         Ok(())
     }
 
@@ -205,10 +194,11 @@ impl AddinHost {
     pub fn unload(&mut self, path: &Path) -> Result<(), String> {
         self.native.remove(path)?;
         let target = std::fs::canonicalize(path).ok();
-        let same = |loaded: &PathBuf| loaded == path || (target.is_some() && std::fs::canonicalize(loaded).ok() == target);
+        let same = |loaded: &PathBuf| {
+            loaded == path || (target.is_some() && std::fs::canonicalize(loaded).ok() == target)
+        };
         if let Some(index) = self.xlls.iter().position(same) {
             self.xlls.remove(index);
-            self.floors.remove(index);
         }
         Ok(())
     }
@@ -217,20 +207,21 @@ impl AddinHost {
     /// named, macro type 1), in registration order.
     pub fn xll_functions(&self) -> Vec<(PathBuf, Vec<String>)> {
         let registrations = self.registrations();
+        // A registration belongs to the add-in that made it (`origin`), whenever it was made.
+        let same_file = |a: &Path, b: &Path| {
+            a == b
+                || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+        };
         self.xlls
             .iter()
-            .zip(&self.floors)
-            .enumerate()
-            .map(|(index, (path, floor))| {
-                let ceiling = self.floors.get(index + 1).copied().unwrap_or(u64::MAX);
+            .map(|path| {
                 let mut own: Vec<_> = registrations
                     .iter()
                     .filter(|r| {
-                        r.id > *floor
-                            && r.id <= ceiling
-                            && r.macro_type == 1
+                        r.macro_type == 1
                             && r.use_count > 0
                             && !r.name.is_empty()
+                            && (same_file(&r.origin, path) || same_file(&r.module, path))
                     })
                     .collect();
                 own.sort_by_key(|r| r.id);
@@ -457,7 +448,9 @@ impl AddinHost {
             return Ok(table);
         }
         if level == MacroSecurity::Unguarded {
-            table = self.native.functions_with_early_execution(early_execution)?;
+            table = self
+                .native
+                .functions_with_early_execution(early_execution)?;
             for (_, module) in &self.vba {
                 table.add_from(module)?;
             }
