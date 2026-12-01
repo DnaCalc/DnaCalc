@@ -229,6 +229,17 @@ fn axis_properties(
     properties
 }
 
+fn prepare_outline(
+    state: &State,
+    sheet: Sheet,
+    rows: bool,
+    base: Revision,
+    change: calc_host::OutlineChange,
+) -> Result<Vec<CellEdit>, Refusal> {
+    let command = calc_host::WorkbookCommand::Outline { sheet: sheet.id(), rows, revision: base.0, change };
+    state.session.prepare_workbook_command(command).map_err(refusal)
+}
+
 fn require_current_model(request: &Batch, current: Revision) -> Result<(), Refusal> {
     let expected = request
         .base
@@ -1094,24 +1105,26 @@ pub(crate) fn prepare(
                     };
                     edits.extend(visibility.map_err(|reason| Refusal::Excel { reason })?);
                 }
-                ModelChange::GroupBands { sheet, rows, first, last, group } => {
+                ModelChange::GroupBands { sheet, rows, first, last, group: add } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Group or ungroup as one workbook change"));
                     }
                     let (first, last) = (*first, *last);
-                    let change = if *group {
+                    let change = if *add {
                         calc_host::OutlineChange::Group { first, last }
                     } else {
                         calc_host::OutlineChange::Ungroup { first, last }
                     };
-                    let command = calc_host::WorkbookCommand::Outline {
-                        sheet: sheet.id(),
-                        rows: *rows,
-                        revision: base.model.0,
-                        change,
-                    };
-                    edits.extend(state.session.prepare_workbook_command(command).map_err(refusal)?);
+                    edits.extend(prepare_outline(state, *sheet, *rows, base.model, change)?);
+                }
+                ModelChange::OutlineDetail { sheet, rows, first, last, show } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Show or hide detail as one workbook change"));
+                    }
+                    let change = calc_host::OutlineChange::Detail { first: *first, last: *last, level: None, show: *show };
+                    edits.extend(prepare_outline(state, *sheet, *rows, base.model, change)?);
                 }
                 ModelChange::ToggleAutoFilter { selected } => {
                     require_current_model(request, base.model)?;

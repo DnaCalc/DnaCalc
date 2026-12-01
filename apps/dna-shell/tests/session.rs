@@ -5273,3 +5273,39 @@ fn classic_alt_shift_arrows_group_and_ungroup_whole_rows_and_columns() {
     assert!(page.press("Ctrl+z", Focus::Stage));
     assert_eq!(groups().0, vec![band(2, 3, 4)]);
 }
+
+/// Native-only: walks the Data tab key tips for Group, Hide Detail, Show Detail and Ungroup.
+#[test]
+fn classic_data_tab_key_tips_group_collapse_expand_and_ungroup_rows() {
+    use calc_skin::{Selection, SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    let geometry = session.watch(query::Geometry { sheet: page.sheet });
+    session.select(Selection {
+        seq: 0,
+        target: SourceRef::Cells { sheet: page.sheet, areas: vec![Area(page.at(2, 1), page.at(3, 16_384))] },
+        active: Some(page.at(2, 1)),
+        grouped: Vec::new(),
+        item: None,
+    });
+    page.settle();
+    let state = || match session.read(geometry) {
+        Live::Ready(answer) => (
+            answer.body.row_groups.first().map(|group| group.collapsed),
+            answer.body.rows.iter().any(|&(row, _, hidden)| row == 2 && hidden),
+        ),
+        _ => panic!("the geometry is not ready"),
+    };
+    for (keys, expected) in [
+        (["F10", "a", "g", "g"].as_slice(), (Some(false), false)),
+        (["F10", "a", "h"].as_slice(), (Some(true), true)),
+        (["F10", "a", "j"].as_slice(), (Some(false), false)),
+        (["F10", "a", "u", "u"].as_slice(), (None, false)),
+    ] {
+        for key in keys {
+            assert!(page.press(key, Focus::Stage), "{keys:?}");
+        }
+        assert_eq!(state(), expected, "{keys:?}");
+    }
+}
