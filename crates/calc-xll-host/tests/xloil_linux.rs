@@ -88,3 +88,53 @@ fn an_xloil_udf_registers_calculates_and_recalculates_on_linux() {
     host.unload(&library).unwrap();
     host.close().unwrap();
 }
+
+/// Native-only: dlopens the xlOil_Python build and starts an embedded CPython.
+///
+/// `xloil_py_test.so` calls `xloil_python_init` (Load, then Attach), which imports `xloil_py_test.py` beside
+/// it; the `@xlo.func` functions it defines are registered through xlOil's dynamic registration (here a pool of
+/// exported trampolines in `libxloil_host.so`) and called from formulas. `XLOIL_PYTHON_PACKAGE` names the
+/// directory holding xlOil's `xloil` Python package (`libs/xlOil_Python/Package` in the xlOil clone).
+#[test]
+#[ignore = "needs the xlOil_Python Linux build: XLOIL_LINUX_BUILD and XLOIL_PYTHON_PACKAGE (migration/xloil-linux/README.md)"]
+fn an_xloil_python_udf_registers_calculates_and_recalculates_on_linux() {
+    let dir = PathBuf::from(
+        std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD names the xlOil Linux build directory"),
+    );
+    let package = std::env::var("XLOIL_PYTHON_PACKAGE").expect("XLOIL_PYTHON_PACKAGE names the xloil package parent");
+    // SAFETY: set before the host starts any thread of its own.
+    unsafe {
+        std::env::set_var("PYTHONPATH", &package);
+        std::env::set_var("PYTHONEXECUTABLE", "/usr/bin/python3");
+    }
+    let library = dir.join("xloil_py_test.so");
+    assert!(library.exists(), "{} is missing: build the xlOil patch set first", library.display());
+    let host = XllHost::new(0);
+    if let Err(e) = host.load(&library) {
+        panic!("{e}: {:?}", host.diagnostics());
+    }
+    let mut names: Vec<_> = host.registrations().into_iter().map(|r| r.name).collect();
+    names.sort();
+    assert_eq!(names, ["PyAdd", "PyGreet"], "{:?}", host.diagnostics());
+
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    enter(&mut session, 1, 1, "2");
+    enter(&mut session, 1, 2, "=PyAdd(A1,3)");
+    enter(&mut session, 1, 3, "=PyGreet(\"DNA\")");
+    assert_eq!(
+        value(session.host(), at(&session, 1, 2)).and_then(|v| v.as_number()),
+        Some(5.0),
+        "{:?}",
+        host.diagnostics()
+    );
+    match value(session.host(), at(&session, 1, 3)).unwrap().core_ref() {
+        CoreRef::Text(t) => assert_eq!(String::from_utf16_lossy(t.utf16_code_units()), "Hello from Python, DNA"),
+        other => panic!("expected text, got {other:?}"),
+    }
+    enter(&mut session, 1, 1, "10");
+    assert_eq!(value(session.host(), at(&session, 1, 2)).and_then(|v| v.as_number()), Some(13.0));
+    session.set_user_functions(calc_host::CallableTable::new());
+    // The interpreter stays loaded for the life of the process (xlOil_Python is unloaded with the process).
+    host.close().unwrap();
+}

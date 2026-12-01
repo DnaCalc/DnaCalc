@@ -1,0 +1,44 @@
+// dc-vengg: an XLL whose xlAutoOpen starts xlOil_Python (xloil_python_init Load, then Attach for this XLL),
+// which imports xloil_py_test.py beside it; the @xlo.func functions it defines register through the
+// dynamic registration pool and are called from formulas by the Linux dispatcher.
+#include <xloil/Interface.h>
+#include <xloil/ExcelObj.h>
+#include <xloil/Log.h>
+#include <xloil/Version.h>
+#define TOML_ABI_NAMESPACES 0
+#include <toml++/toml.h>
+#include <dlfcn.h>
+#include <string>
+#include <cstdio>
+
+using namespace xloil;
+extern "C" int xloil_python_init(AddinContext*, const PluginContext&);
+
+extern "C" int xlAutoOpen()
+{
+  // Extension modules (numpy) resolve the Python C API from the global namespace.
+  dlopen("libpython3.14.so.1.0", RTLD_NOW | RTLD_GLOBAL);
+  Dl_info info;
+  if (!dladdr((void*)&xlAutoOpen, &info)) return 0;
+  std::string path = info.dli_fname;
+  std::wstring wpath(path.begin(), path.end());
+  static auto settings = std::make_shared<toml::table>();
+  static AddinContext ctx(wpath, settings, L"");
+  static toml::table pySettings;
+  PluginContext load{ PluginContext::Load, L"xlOil_Python", pySettings,
+    XLOIL_MAJOR_VERSION, XLOIL_MINOR_VERSION, XLOIL_PATCH_VERSION };
+  int rc = xloil_python_init(&ctx, load);
+  fprintf(stderr, "xloil_python_init(Load) = %d\n", rc);
+  if (rc != 0) return 0;
+  PluginContext attach{ PluginContext::Attach, L"xlOil_Python", pySettings,
+    XLOIL_MAJOR_VERSION, XLOIL_MINOR_VERSION, XLOIL_PATCH_VERSION };
+  rc = xloil_python_init(&ctx, attach);
+  fprintf(stderr, "xloil_python_init(Attach) = %d\n", rc);
+  return rc == 0 ? 1 : 0;
+}
+
+extern "C" void xlAutoFree12(msxll::XLOPER12* p)
+{
+  if (!p) return;
+  delete static_cast<ExcelObj*>(p);
+}

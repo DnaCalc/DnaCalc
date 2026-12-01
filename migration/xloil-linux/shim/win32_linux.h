@@ -246,3 +246,45 @@ template<size_t N> inline int wcscpy_s(wchar_t (&d)[N], const wchar_t* s) { retu
 #include <thread>
 #include <chrono>
 inline void Sleep(unsigned long ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+
+// dc-vengg: std::filesystem::path converts wstring through the 32-bit wchar_t codecvt, which breaks with
+// -fshort-wchar. These go through UTF-16 <-> UTF-8 explicitly.
+#include <filesystem>
+#include <string>
+#include <string_view>
+namespace xloil
+{
+  inline std::string xlWideToUtf8(const wchar_t* s, size_t n)
+  {
+    std::string out;
+    for (size_t i = 0; i < n; ++i)
+    {
+      unsigned c = (unsigned short)s[i];
+      if (c >= 0xD800 && c < 0xDC00 && i + 1 < n) c = 0x10000 + ((c - 0xD800) << 10) + ((unsigned short)s[++i] - 0xDC00);
+      if (c < 0x80) out += (char)c;
+      else if (c < 0x800) { out += (char)(0xC0 | (c >> 6)); out += (char)(0x80 | (c & 63)); }
+      else if (c < 0x10000) { out += (char)(0xE0 | (c >> 12)); out += (char)(0x80 | ((c >> 6) & 63)); out += (char)(0x80 | (c & 63)); }
+      else { out += (char)(0xF0 | (c >> 18)); out += (char)(0x80 | ((c >> 12) & 63)); out += (char)(0x80 | ((c >> 6) & 63)); out += (char)(0x80 | (c & 63)); }
+    }
+    return out;
+  }
+  inline std::wstring xlUtf8ToWide(const std::string& s)
+  {
+    std::wstring out;
+    for (size_t i = 0; i < s.size();)
+    {
+      unsigned char b = s[i];
+      unsigned c; int n;
+      if (b < 0x80) { c = b; n = 1; } else if (b < 0xE0) { c = b & 31; n = 2; } else if (b < 0xF0) { c = b & 15; n = 3; } else { c = b & 7; n = 4; }
+      for (int k = 1; k < n && i + k < s.size(); ++k) c = (c << 6) | (s[i + k] & 63);
+      i += n;
+      if (c >= 0x10000) { c -= 0x10000; out += (wchar_t)(0xD800 + (c >> 10)); out += (wchar_t)(0xDC00 + (c & 1023)); }
+      else out += (wchar_t)c;
+    }
+    return out;
+  }
+  inline std::filesystem::path fsPath(const std::wstring& w) { return std::filesystem::path(xlWideToUtf8(w.data(), w.size())); }
+  inline std::filesystem::path fsPath(const std::wstring_view& w) { return std::filesystem::path(xlWideToUtf8(w.data(), w.size())); }
+  inline std::filesystem::path fsPath(const wchar_t* w) { size_t n = 0; while (w[n]) ++n; return std::filesystem::path(xlWideToUtf8(w, n)); }
+  inline std::wstring fsWide(const std::filesystem::path& p) { return xlUtf8ToWide(p.string()); }
+}

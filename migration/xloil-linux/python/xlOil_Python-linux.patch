@@ -12,7 +12,34 @@ diff -ruN a/CPython.h b/CPython.h
 \ No newline at end of file
 diff -ruN a/Main.cpp b/Main.cpp
 --- a/Main.cpp	2026-12-01 18:03:13.392049919 +0200
-+++ b/Main.cpp	2026-12-01 17:54:26.232834166 +0200
++++ b/Main.cpp	2026-12-01 18:25:17.182012173 +0200
+@@ -103,7 +103,7 @@
+ 
+       auto addinDir(AddinContext& ctx)
+       {
+-        return fs::path(ctx.pathName()).remove_filename().wstring();
++        return xloil::fsWide(xloil::fsPath(ctx.pathName()).remove_filename());
+       }
+ 
+       void startInterpreter(const std::wstring& setSysPath)
+@@ -125,7 +125,7 @@
+         // Some code assumes `sys.executable` points to a valid python.exe, in particular
+         // site.py uses this to check for the presence of a virtual environment. In an 
+         // embedded interpreter, this has to be done explicitly - see below.
+-        auto executablePath = fs::path(getEnvironmentVar(L"PYTHONEXECUTABLE"));
++        auto executablePath = xloil::fsPath(getEnvironmentVar(L"PYTHONEXECUTABLE"));
+ 
+         // 
+         // In Py <= 3.7 some fun C signal handling is required to work-around the 
+@@ -137,7 +137,7 @@
+         if (!setSysPath.empty())
+           Py_SetPath(setSysPath.c_str());
+ 
+-        static auto programName = fs::path(getEnvironmentVar(L"PYTHONEXECUTABLE")).wstring();
++        static auto programName = xloil::fsWide(xloil::fsPath(getEnvironmentVar(L"PYTHONEXECUTABLE")));
+         // Python API docs say that setting Py_SetProgramName should set sys.executable.  
+         // However it's bugged in Windows, see https://bugs.python.org/issue34725,  
+         // fortunately an undocumented call _Py_SetProgramFullPath in Py 3.7 can fix this. 
 @@ -186,7 +186,7 @@
  
            // Set `sys.executable` - see comment above
@@ -50,18 +77,20 @@ diff -ruN a/Main.cpp b/Main.cpp
  
            XLO_DEBUG("Python importing xloil_core");
            py::module::import(theInjectedModuleName);
-@@ -351,7 +350,7 @@
+@@ -350,8 +349,8 @@
+           {
              auto filename = utf8ToUtf16(addinModule);
              // Replace the star with our addin name (minus the extension)
-             auto xllPath = fs::path(context->pathName()).replace_extension("");
+-            auto xllPath = fs::path(context->pathName()).replace_extension("");
 -            filename.replace(filename.find(L'*'), 1u, xllPath);
-+            filename.replace(filename.find(L'*'), 1u, xllPath.wstring());
++            auto xllPath = xloil::fsPath(context->pathName()).replace_extension("");
++            filename.replace(filename.find(L'*'), 1u, xloil::fsWide(xllPath));
  
              std::error_code err;
              if (fs::exists(filename, err))
 diff -ruN a/PyCache.cpp b/PyCache.cpp
 --- a/PyCache.cpp	2026-12-01 18:03:13.157296343 +0200
-+++ b/PyCache.cpp	2026-12-01 17:50:47.983410878 +0200
++++ b/PyCache.cpp	2026-12-01 18:13:42.188655934 +0200
 @@ -81,14 +81,14 @@
              throw pybind11::key_error(utf16ToUtf8(str));
            return result;
@@ -81,19 +110,28 @@ diff -ruN a/PyCache.cpp b/PyCache.cpp
          {
 diff -ruN a/PyEvents.cpp b/PyEvents.cpp
 --- a/PyEvents.cpp	2026-12-01 18:03:13.508794258 +0200
-+++ b/PyEvents.cpp	2026-12-01 17:53:15.692354417 +0200
++++ b/PyEvents.cpp	2026-12-01 18:16:06.711842545 +0200
+@@ -226,7 +226,7 @@
+           bool subDirs)
+         : _coreEventHandler(nullptr)
+       {
+-        auto path = fs::path(objectPath);
++        auto path = xloil::fsPath(objectPath);
+         if (fs::is_directory(path))
+         {
+           _directory = path;
 @@ -234,11 +234,11 @@
          }
          else
          {
 -          _filename = path.filename();
 -          _directory = path.remove_filename();
-+          _filename = path.filename().wstring();
-+          _directory = path.remove_filename().wstring();
++          _filename = xloil::fsWide(path.filename());
++          _directory = xloil::fsWide(path.remove_filename());
            _watchSubDirs = false;
          }
 -        _name = _directory / _filename;
-+        _name = (_directory / _filename).wstring();
++        _name = xloil::fsWide(_directory / _filename);
          _action = action;
        }
  
@@ -102,13 +140,22 @@ diff -ruN a/PyEvents.cpp b/PyEvents.cpp
        void bind() override
        {
 -        _coreEventHandler = Event::DirectoryChange(_directory, _watchSubDirs)->bind(
-+        _coreEventHandler = Event::DirectoryChange(_directory.wstring(), _watchSubDirs)->bind(
++        _coreEventHandler = Event::DirectoryChange(xloil::fsWide(_directory), _watchSubDirs)->bind(
            [this](const wchar_t* directory, const wchar_t* filename, Event::FileAction action) 
            { 
              this->fire(directory, filename, action);
+@@ -271,7 +271,7 @@
+         if (action != _action || (!_filename.empty() && _filename != filename))
+           return;
+ 
+-        const auto target = fs::path(directory) / filename;
++        const auto target = xloil::fsPath(directory) / xloil::fsPath(filename);
+ 
+         try
+         {
 diff -ruN a/PyFunctionRegister.cpp b/PyFunctionRegister.cpp
 --- a/PyFunctionRegister.cpp	2026-12-01 18:03:13.296603702 +0200
-+++ b/PyFunctionRegister.cpp	2026-12-01 17:50:47.983241794 +0200
++++ b/PyFunctionRegister.cpp	2026-12-01 18:13:42.188655934 +0200
 @@ -345,7 +345,7 @@
          else if (arg.flags.find("range") != string::npos)
            flags |= FuncArg::Range;
@@ -229,7 +276,7 @@ diff -ruN a/PyFuture.h b/PyFuture.h
        Iter& await() { return _iter; }
 diff -ruN a/PyHelpers.cpp b/PyHelpers.cpp
 --- a/PyHelpers.cpp	2026-12-01 18:03:13.331621718 +0200
-+++ b/PyHelpers.cpp	2026-12-01 17:53:15.691499736 +0200
++++ b/PyHelpers.cpp	2026-12-01 18:13:42.188655934 +0200
 @@ -11,13 +11,13 @@
    if (!p)
      return wstring();
@@ -295,9 +342,102 @@ diff -ruN a/PyHelpers.h b/PyHelpers.h
        entries[name] = value;
        return *this;
      }
+diff -ruN a/PyLogWriter_linux.cpp b/PyLogWriter_linux.cpp
+--- a/PyLogWriter_linux.cpp	1970-01-01 02:00:00.000000000 +0200
++++ b/PyLogWriter_linux.cpp	2026-12-01 18:25:11.278094727 +0200
+@@ -0,0 +1,89 @@
++// dc-vengg Linux port: xlOil's python `_LogWriter` without spdlog. Messages at or above the writer's level go to
++// stderr; there is no log file or window yet (core logging is a no-op build, XLOIL_NO_SPDLOG).
++#include "PyCore.h"
++#include "PyHelpers.h"
++#include <pybind11/stl.h>
++#include <cstdio>
++#include <string>
++#include <vector>
++
++namespace py = pybind11;
++
++namespace xloil
++{
++  namespace Python
++  {
++    namespace
++    {
++      const char* const theLevelNames[] = { "trace", "debug", "info", "warn", "error", "critical", "off" };
++
++      class LogWriter
++      {
++        int _level = 2;       // info
++        int _flushLevel = 4;  // error
++
++        int toLevel(const py::object& level)
++        {
++          if (PyLong_Check(level.ptr()))
++            return (int)std::min(PyLong_AsUnsignedLong(level.ptr()) / 10, 6ul);
++          std::string s = py::str(level);
++          for (auto& c : s) c = (char)tolower(c);
++          for (int i = 0; i < 7; ++i)
++            if (!s.empty() && strncmp(s.c_str(), theLevelNames[i], s.size()) == 0)
++              return i;
++          return 6;
++        }
++
++        void write(const py::object& msg, const py::args& args, int level)
++        {
++          if (level < _level)
++            return;
++          std::string text = py::str(msg);
++          if (args.size() > 0)
++          {
++            try { text = py::str(msg).attr("__mod__")(py::tuple(args)).cast<std::string>(); }
++            catch (const py::error_already_set&) { PyErr_Clear(); }
++          }
++          std::fprintf(stderr, "[python %s] %s\n", theLevelNames[level], text.c_str());
++        }
++
++      public:
++        void writeToLog(const py::object& msg, const py::args& args, const py::kwargs& kwargs)
++        {
++          write(msg, args, kwargs.contains("level") ? toLevel(kwargs["level"]) : 2);
++        }
++        void flush() { std::fflush(stderr); }
++        void trace(const py::object& m, const py::args& a) { write(m, a, 0); }
++        void debug(const py::object& m, const py::args& a) { write(m, a, 1); }
++        void info(const py::object& m, const py::args& a) { write(m, a, 2); }
++        void warn(const py::object& m, const py::args& a) { write(m, a, 3); }
++        void error(const py::object& m, const py::args& a) { write(m, a, 4); }
++        std::string getLogLevel() { return theLevelNames[_level]; }
++        unsigned getLogLevelInt() { return (unsigned)_level * 10; }
++        void setLogLevel(const py::object& l) { _level = toLevel(l); }
++        std::string getFlushLevel() { return theLevelNames[_flushLevel]; }
++        void setFlushLevel(const py::object& l) { _flushLevel = toLevel(l); }
++        std::vector<std::string> levels() { return { "trace", "debug", "info", "warn", "error", "critical", "off" }; }
++        std::string logFilePath() { return std::string(); }
++      };
++
++      static int theBinder = addBinder([](py::module& mod)
++      {
++        py::class_<LogWriter>(mod, "_LogWriter", "Writes a log message to xlOil's log (stderr in the Linux build).")
++          .def(py::init<>())
++          .def("__call__", &LogWriter::writeToLog)
++          .def("flush", &LogWriter::flush)
++          .def("trace", &LogWriter::trace)
++          .def("debug", &LogWriter::debug)
++          .def("info", &LogWriter::info)
++          .def("warn", &LogWriter::warn)
++          .def("error", &LogWriter::error)
++          .def_property("level", &LogWriter::getLogLevel, &LogWriter::setLogLevel)
++          .def_property_readonly("level_int", &LogWriter::getLogLevelInt)
++          .def_property_readonly("levels", &LogWriter::levels)
++          .def_property("flush_on", &LogWriter::getFlushLevel, &LogWriter::setFlushLevel)
++          .def_property_readonly("path", &LogWriter::logFilePath);
++      });
++    }
++  }
++}
 diff -ruN a/PyObjectGC.cpp b/PyObjectGC.cpp
 --- a/PyObjectGC.cpp	2026-12-01 18:03:13.104767495 +0200
-+++ b/PyObjectGC.cpp	2026-12-01 17:50:47.983468735 +0200
++++ b/PyObjectGC.cpp	2026-12-01 18:13:42.188655934 +0200
 @@ -1,7 +1,11 @@
  
 +#include <condition_variable>
@@ -352,7 +492,7 @@ diff -ruN a/PyWide.h b/PyWide.h
 +}}
 diff -ruN a/TypeConversion/BasicTypes.cpp b/TypeConversion/BasicTypes.cpp
 --- a/TypeConversion/BasicTypes.cpp	2026-12-01 18:03:12.037479694 +0200
-+++ b/TypeConversion/BasicTypes.cpp	2026-12-01 17:52:04.441531751 +0200
++++ b/TypeConversion/BasicTypes.cpp	2026-12-01 18:13:42.188655934 +0200
 @@ -108,7 +108,7 @@
        {
          auto operator()(const PyObject* obj) const
@@ -403,7 +543,7 @@ diff -ruN a/TypeConversion/BasicTypes.h b/TypeConversion/BasicTypes.h
          {
 diff -ruN a/TypeConversion/NumpyFromExcel.cpp b/TypeConversion/NumpyFromExcel.cpp
 --- a/TypeConversion/NumpyFromExcel.cpp	2026-12-01 18:03:12.395894154 +0200
-+++ b/TypeConversion/NumpyFromExcel.cpp	2026-12-01 17:52:04.441772809 +0200
++++ b/TypeConversion/NumpyFromExcel.cpp	2026-12-01 18:13:42.188655934 +0200
 @@ -195,7 +195,7 @@
      template<int TNpType>
      size_t getItemSize(const ExcelArray&)
@@ -436,7 +576,7 @@ diff -ruN a/TypeConversion/NumpyHelpers.h b/TypeConversion/NumpyHelpers.h
  
 diff -ruN a/TypeConversion/PyCustomType.cpp b/TypeConversion/PyCustomType.cpp
 --- a/TypeConversion/PyCustomType.cpp	2026-12-01 18:03:12.275015015 +0200
-+++ b/TypeConversion/PyCustomType.cpp	2026-12-01 17:54:26.232923032 +0200
++++ b/TypeConversion/PyCustomType.cpp	2026-12-01 18:13:42.188655934 +0200
 @@ -106,7 +106,7 @@
        }
  
@@ -448,7 +588,7 @@ diff -ruN a/TypeConversion/PyCustomType.cpp b/TypeConversion/PyCustomType.cpp
          auto arg = PySteal(typeConverter(xl, defaultVal));
 diff -ruN a/TypeConversion/PyDictType.cpp b/TypeConversion/PyDictType.cpp
 --- a/TypeConversion/PyDictType.cpp	2026-12-01 18:03:12.205610320 +0200
-+++ b/TypeConversion/PyDictType.cpp	2026-12-01 17:54:26.232644523 +0200
++++ b/TypeConversion/PyDictType.cpp	2026-12-01 18:13:42.188655934 +0200
 @@ -19,7 +19,7 @@
          TKeyConv _keyConv;
          TValConv _valConv;
