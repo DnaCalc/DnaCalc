@@ -9018,3 +9018,59 @@ fn beta_inv_stalled_step_answers_within_a_thousandth_of_p_dc_c3olv() {
         );
     }
 }
+
+/// Excel 16.0.20625 (Touchstone, cx3, dc-5xl4u / dc-j9k.718): nonseasonal ETS parameter search
+/// includes `(0.998, 0.249)`, orders candidates by ascending `beta` then descending `alpha` under
+/// strict `<`, and runs the smoothing recurrence and squared-error sum through stored x87 PC64
+/// arithmetic (`RN53(RN64(...))`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_two_point_parameter_selection_dc_5xl4u() {
+    let b = f64::from_bits;
+    // dc-j9k.718 fuzz representative (non-integer timeline, CONFINT at target 6936.0).
+    exact(
+        call(
+            "FORECAST.ETS.CONFINT",
+            vec![
+                n(b(0x40bb180000000000)),
+                col(&[b(0x3f2f061d21dfd13d), b(0x4056b790220fc101)]),
+                col(&[b(0xbfc05eefc4e79f65), b(0x3f2a3b3baee841d5)]),
+            ],
+        ),
+        b(0x3e93310db15216ef),
+    );
+
+    // Pair #47 (x87 PC64 double-rounding in trend update `tr + 0.0833333 * err`), pair #60
+    // (`(0.998, 0.249)` candidate), and the two mined tie-breaker histories.
+    let stat_cases: [([u64; 2], u64, u64); 4] = [
+        ([0xbf38450f757249da, 0xbf4574432f733893], 0x3fc5555821294574, 0x3fb55554c62af21c),
+        ([0xbf6b0497369d5a81, 0xbf7d418675ca5c61], 0x3fefef9db22d0e56, 0x3fcfdf3b645a1cac),
+        ([0xc1254c690d069d13, 0xc1b8e18a7d0c1b36], 0x3fb999999999999a, 0x3fb95810624dd2f2),
+        ([0x3ed3d1c1770d9f0c, 0xc05579134aeb0ae6], 0x3fd55553ef6b5d46, 0x3fc5555821294574),
+    ];
+    for ([y0, y1], exp_alpha, exp_beta) in stat_cases {
+        let ys = col(&[b(y0), b(y1)]);
+        let ts = col(&[0.0, 1.0]);
+        exact(call("FORECAST.ETS.STAT", vec![ys.clone(), ts.clone(), n(1.0)]), b(exp_alpha));
+        exact(call("FORECAST.ETS.STAT", vec![ys, ts, n(2.0)]), b(exp_beta));
+    }
+
+    // Fresh out-of-sample two-point histories: STAT(1), STAT(2) and CONFINT(target=10, 0.95, 0).
+    let fresh_cases: [([u64; 2], u64, u64, u64); 8] = [
+        ([0xc145380f41451ec9, 0xbec43a353c3af899], 0x3feccccccccccccd, 0x3f50624dd2f1a9fc, 0x3e27e1014f330a11),
+        ([0xbed25f347806c54b, 0xc13bc031201985b6], 0x3fd0000000000000, 0x3f50624dd2f1a9fc, 0x3dd3b0edf1b17d27),
+        ([0xbf08b58265ddc473, 0x4172983ff66ba317], 0x3fe55556084a515d, 0x3fe0000000000000, 0x3e8ee75d67f29792),
+        ([0xc10557f4915ec186, 0xc058d2aa3486c17e], 0x3fe0000000000000, 0x3fdfef9db22d0e56, 0x3e1662ad77897793),
+        ([0xbf488544fa5864c5, 0xc121c9efb80ff4ff], 0x3fefef9db22d0e56, 0x3fecc49ba5e353f8, 0x3e400ea9785484b9),
+        ([0x40424ca2dd6bae71, 0x3f959b5554e4b1f9], 0x3fefef9db22d0e56, 0x3fcfdf3b645a1cac, 0x3d4984b9fda9c9a2),
+        ([0x405034d402ff4ffb, 0xbff820a135bf34c7], 0x3feccccccccccccd, 0x3f50624dd2f1a9fc, 0x3d30e48d68c464eb),
+        ([0x3e5d9bbd2a76d105, 0x3f4f9e12f8e40a19], 0x3fefef9db22d0e56, 0x3fecc49ba5e353f8, 0x3c46cbde8c67c3d5),
+    ];
+    for ([y0, y1], exp_alpha, exp_beta, exp_ci) in fresh_cases {
+        let ys = col(&[b(y0), b(y1)]);
+        let ts = col(&[0.0, 1.0]);
+        exact(call("FORECAST.ETS.STAT", vec![ys.clone(), ts.clone(), n(1.0), n(0.0)]), b(exp_alpha));
+        exact(call("FORECAST.ETS.STAT", vec![ys.clone(), ts.clone(), n(2.0), n(0.0)]), b(exp_beta));
+        exact(call("FORECAST.ETS.CONFINT", vec![n(10.0), ys, ts, n(0.95), n(0.0)]), b(exp_ci));
+    }
+}

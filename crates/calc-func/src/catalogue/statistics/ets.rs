@@ -347,33 +347,37 @@ fn strictly_curved_five(y: &[f64]) -> bool {
         || differences.windows(2).all(|pair| pair[0] > pair[1])
 }
 
-// R39's fixed parameter family, measured before the independent random fits.
+// R39's fixed parameter family, completed with `(0.998, 0.249)` and ordered by
+// ascending `beta` then descending `alpha` under strict `<` (Excel 16.0.20625,
+// Touchstone cx3 / dc-5xl4u: 160/160 fc14, 24/24 fc13, 80/80 fresh 2-point and
+// 30/30 fresh 3-4-point histories).
 // The later trend correction can report beta .001 for other alpha values;
 // those corrected pairs must not become additional optimisation candidates.
 const PARAMETERS: &[(f64, f64)] = &[
     (0.9, 0.001),
-    (0.9, 0.899),
-    (0.833333, 0.75),
     (0.75, 0.001),
-    (0.75, 0.749),
-    (0.666667, 0.166667),
-    (0.666667, 0.5),
     (0.5, 0.001),
-    (0.5, 0.25),
-    (0.5, 0.499),
-    (0.333333, 0.166667),
     (0.25, 0.001),
-    (0.25, 0.249),
-    (0.166667, 0.0833333),
     (0.126, 0.001),
-    (0.126, 0.125),
     (0.1, 0.001),
-    (0.1, 0.099),
     (0.002, 0.001),
+    (0.166667, 0.0833333),
     (0.998, 0.099),
+    (0.1, 0.099),
+    (0.126, 0.125),
+    (0.666667, 0.166667),
+    (0.333333, 0.166667),
+    (0.998, 0.249),
+    (0.25, 0.249),
+    (0.5, 0.25),
     (0.998, 0.499),
+    (0.5, 0.499),
+    (0.666667, 0.5),
     (0.998, 0.749),
+    (0.75, 0.749),
+    (0.833333, 0.75),
     (0.998, 0.899),
+    (0.9, 0.899),
 ];
 
 fn regression_slope(y: &[f64]) -> f64 {
@@ -544,8 +548,11 @@ impl Model {
         validation: Option<usize>,
         initial: Initial,
     ) -> Self {
+        use crate::ported::excel_numeric::{
+            excel_x87_add as add, excel_x87_mul as mul, excel_x87_sub as sub,
+        };
         let mut model = Self {
-            level: initial.level - initial.trend,
+            level: sub(initial.level, initial.trend),
             trend: initial.trend,
             seasons: initial.seasons,
             period: initial.period,
@@ -555,16 +562,16 @@ impl Model {
         };
         for (j, &v) in y.iter().enumerate() {
             let q = j % model.period;
-            let prediction = (model.level + model.trend) + model.seasons[q];
-            let error = v - prediction;
+            let prediction = add(add(model.level, model.trend), model.seasons[q]);
+            let error = sub(v, prediction);
             model.errors.push(error);
             model.predictions.push(prediction);
             if validation.is_some_and(|start| j >= start) {
-                model.level += model.trend;
+                model.level = add(model.level, model.trend);
             } else {
-                model.level += model.trend + alpha * error;
-                model.trend += beta * error;
-                model.seasons[q] += initial.gamma * error;
+                model.level = add(model.level, add(model.trend, mul(alpha, error)));
+                model.trend = add(model.trend, mul(beta, error));
+                model.seasons[q] = add(model.seasons[q], mul(initial.gamma, error));
             }
             if j >= 1 {
                 model.trends.push(model.trend);
@@ -574,7 +581,8 @@ impl Model {
     }
 
     fn squared_errors(&self) -> f64 {
-        self.errors.iter().fold(0.0, |sum, &v| sum + v * v)
+        use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_mul as mul};
+        self.errors.iter().fold(0.0, |sum, &v| add(sum, mul(v, v)))
     }
 
     /// Excel's trend-stability test over the final half of the fitted trends;
