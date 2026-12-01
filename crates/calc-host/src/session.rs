@@ -1763,6 +1763,28 @@ impl HostSession {
         &self,
         name: String,
     ) -> Result<(calc_value::SheetId, CellEdit), IntentError> {
+        self.prepare_worksheet_insert_at(name, None)
+    }
+
+    /// The first unused "SheetN" name, counting up from one past the number of worksheets.
+    pub fn next_default_sheet_name(&self) -> String {
+        let model = self.host.model();
+        (model.sheets().len() as u64 + 1..)
+            .map(|n| format!("Sheet{n}"))
+            .find(|name| {
+                !model.sheets().iter().any(|sheet| {
+                    calc_value::workbook_names_equal(&sheet.name().text().to_string_lossy(), name)
+                })
+            })
+            .expect("a free sheet name exists")
+    }
+
+    /// Plan a worksheet insertion before the worksheet `before`, or at the end when `before` is `None`.
+    pub fn prepare_worksheet_insert_at(
+        &self,
+        name: String,
+        before: Option<calc_value::SheetId>,
+    ) -> Result<(calc_value::SheetId, CellEdit), IntentError> {
         if self.host.loaded().structure_protected() {
             return Err(IntentError::Workbook(
                 "Workbook structure is protected".into(),
@@ -1791,10 +1813,20 @@ impl HostSession {
             },
         )
         .map_err(IntentError::Workbook)?;
-        Ok((
-            sheet,
-            edits.pop().expect("adding a worksheet prepares one edit"),
-        ))
+        let mut edit = edits.pop().expect("adding a worksheet prepares one edit");
+        if let Some(before) = before {
+            let index = self
+                .host
+                .model()
+                .sheets()
+                .iter()
+                .position(|candidate| candidate.id() == before)
+                .ok_or_else(|| IntentError::Workbook("The worksheet is unavailable".into()))?;
+            if let CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { position, .. }) = &mut edit {
+                *position = std::num::NonZeroU32::new(index as u32 + 1).unwrap();
+            }
+        }
+        Ok((sheet, edit))
     }
 
     /// Stage worksheet insertion, cell contents, worksheet properties, PivotTable caches and view-part edits as for commit.

@@ -668,6 +668,17 @@ pub(crate) fn prepare(
                     inserted = Some((*sheet, name.clone()));
                     edits.push(edit);
                 }
+                ModelChange::InsertWorksheetBefore { before } => {
+                    if !edits.is_empty() || inserted.is_some() {
+                        return Err(invalid("Insert the worksheet before entering its cells"));
+                    }
+                    require_current_model(request, base.model)?;
+                    let before = crate::query::checked_sheet(state.session.host(), *before)?;
+                    let name = state.session.next_default_sheet_name();
+                    let (id, edit) = state.session.prepare_worksheet_insert_at(name.clone(), Some(before)).map_err(refusal)?;
+                    inserted = Some((Sheet::of(id), name));
+                    edits.push(edit);
+                }
                 ModelChange::SetCellHyperlink { at, target, display, tooltip } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
