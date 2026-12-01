@@ -10,7 +10,7 @@
 //! `dc_piw0__excel_answers_*` pin them and name the question of each.
 
 use super::*;
-use crate::{CommandIngress, SkinIntent, TableChange, WorkbookCommand};
+use crate::{SessionCommand, TableChange, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler, ReportItem};
 
 const TABLES: &str = "dc-piw0";
@@ -480,7 +480,7 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             let command = make(session)?;
             let receipt =
-                session.dispatch_from(CommandIngress::Automation, SkinIntent::Command(command));
+                session.execute(SessionCommand::Command(command));
             if let Some(error) = receipt.error {
                 return Err(AutoError::not_modelled(
                     format!("{}: {error:?}", call.label()),
@@ -736,9 +736,7 @@ impl WorkbookAutomation {
         })?;
         self.table_unlist(target, call)?;
         self.with_write(|session| {
-            let receipt = session.dispatch_from(
-                CommandIngress::Automation,
-                SkinIntent::Edit {
+            let receipt = session.execute(SessionCommand::Edit {
                     edits: vec![crate::CellEdit::Clear { area }],
                 },
             );

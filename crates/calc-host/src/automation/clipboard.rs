@@ -5,7 +5,7 @@
 use super::*;
 use crate::{
     CopySnapshot, PasteArithmetic, PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource,
-    SkinIntent, WorkbookCommand, prepare_paste_column_widths, prepare_paste_oriented,
+    SessionCommand, WorkbookCommand, prepare_paste_column_widths, prepare_paste_oriented,
 };
 
 /// The open bead that owns the clipboard remainders this file refuses.
@@ -295,7 +295,7 @@ impl WorkbookAutomation {
                     prepare_paste_column_widths(session.host(), &clip.snapshot, to)
                         .map_err(|_| failed("PasteSpecial"))?;
                 self.guard_area(session, target)?;
-                return Ok(SkinIntent::Edit { edits });
+                return Ok(SessionCommand::Edit { edits });
             }
             let plan = prepare_paste_oriented(
                 session.host(),
@@ -323,7 +323,7 @@ impl WorkbookAutomation {
             } else {
                 plan
             };
-            Ok(SkinIntent::Command(WorkbookCommand::Paste(plan)))
+            Ok(SessionCommand::Command(WorkbookCommand::Paste(plan)))
         };
         self.mutate(target, call, intent)?;
         if cut {

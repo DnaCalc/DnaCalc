@@ -13,7 +13,7 @@ use super::report::report;
 use super::*;
 use crate::print_members::{self, PrintError, PrintValue};
 use crate::print_plan;
-use crate::{CommandIngress, PageBreak, PageSetupChange, SkinIntent, WorkbookCommand};
+use crate::{PageBreak, PageSetupChange, SessionCommand, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler, ReportItem};
 
 const XL_PAGE_BREAK_MANUAL: i64 = -4135;
@@ -133,9 +133,7 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             let change = make(session)?;
             let revision = session.host().revision().get();
-            let receipt = session.dispatch_from(
-                CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::PageSetup {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::PageSetup {
                     sheet,
                     revision,
                     change,

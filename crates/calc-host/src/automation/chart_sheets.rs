@@ -5,7 +5,7 @@
 
 use super::report::report;
 use super::*;
-use crate::{CommandIngress, SheetChange, SkinIntent, WorkbookCommand};
+use crate::{CommandIngress, SheetChange, SessionCommand, SkinIntent, WorkbookCommand};
 use calc_object_model::ReportItem;
 
 /// xlLocationAsNewSheet and xlLocationAsObject.
@@ -153,9 +153,7 @@ impl WorkbookAutomation {
                 }
                 _ => return Err(bad()),
             };
-            let receipt = session.dispatch_from(
-                CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::ChartMove {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::ChartMove {
                     sheet: from,
                     revision: session.host().revision().get(),
                     part: part.clone(),
@@ -166,9 +164,7 @@ impl WorkbookAutomation {
             if let Some(error) = receipt.error {
                 // A new chart sheet that took no chart goes again.
                 if place == AS_NEW_SHEET {
-                    session.dispatch_from(
-                        CommandIngress::Automation,
-                        SkinIntent::Command(WorkbookCommand::Sheet {
+                    session.execute(SessionCommand::Command(WorkbookCommand::Sheet {
                             sheet: Some(to),
                             change: SheetChange::Remove,
                         }),
@@ -186,16 +182,14 @@ impl WorkbookAutomation {
                     .and_then(|progress| Self::settle(session, progress, call));
                 if let Err(err) = removed {
                     // Roll back the chart move so the vacated chart sheet is not left orphaned.
-                    session.dispatch_from(CommandIngress::Automation, SkinIntent::Undo);
+                    session.execute(SessionCommand::Undo);
                     self.context_changed(session);
                     return Err(err);
                 }
             }
             // The chart's sheet is the active one, as after Excel's move.
             let first = CellKey::new(to, 1, 1).map_err(|_| geometry::type_mismatch())?;
-            session.dispatch_from(
-                CommandIngress::Automation,
-                SkinIntent::Select(crate::Selection::cell(first)),
+            session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(crate::Selection::cell(first)),
             );
             self.context_changed(session);
             result = Self::chart_of_sheet_or_object(&*self.metadata()?, to, &part);

@@ -9,7 +9,7 @@
 //! second comparison by xlAnd or xlOr. Colour, dynamic and icon filters refuse typed.
 use super::*;
 use crate::{
-    FilterChange, FilterCriteria, FilterOperator, FilterPredicate, SkinIntent, WorkbookCommand,
+    FilterChange, FilterCriteria, FilterOperator, FilterPredicate, SessionCommand, WorkbookCommand,
 };
 
 const OWNER: &str = "dc-oxh8w.43";
@@ -220,7 +220,7 @@ impl WorkbookAutomation {
                     }
                 }
             };
-            Ok(SkinIntent::Command(WorkbookCommand::AutoFilter {
+            Ok(SessionCommand::Command(WorkbookCommand::AutoFilter {
                 sheet,
                 revision: session.host().revision().get(),
                 change,
@@ -268,7 +268,7 @@ impl WorkbookAutomation {
         let sheet = Self::worksheet_sheet(target)?;
         self.mutate_with_owner(target, call, OWNER, |session, _| {
             self.guard_filter_mode(session, sheet)?;
-            Ok(SkinIntent::Command(WorkbookCommand::AutoFilter {
+            Ok(SessionCommand::Command(WorkbookCommand::AutoFilter {
                 sheet,
                 revision: session.host().revision().get(),
                 change: FilterChange::Remove,
@@ -296,9 +296,9 @@ impl WorkbookAutomation {
                 };
                 let edits = Self::row_visibility_edits(session.host(), sheet, Vec::new(), &rows);
                 self.in_place.borrow_mut().remove(&sheet);
-                return Ok(SkinIntent::Edit { edits });
+                return Ok(SessionCommand::Edit { edits });
             }
-            Ok(SkinIntent::Command(WorkbookCommand::AutoFilter {
+            Ok(SessionCommand::Command(WorkbookCommand::AutoFilter {
                 sheet,
                 revision: session.host().revision().get(),
                 change: FilterChange::Clear,

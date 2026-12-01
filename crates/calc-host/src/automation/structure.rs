@@ -3,7 +3,7 @@
 //! events are the ones every other Automation write uses.
 use super::*;
 use crate::{
-    CommandError, CommandIngress, HostProgress, IntentError, NameEdit, SheetChange, SkinIntent,
+    CommandError, CommandIngress, HostProgress, IntentError, NameEdit, SheetChange, SessionCommand, SkinIntent,
     WorkbookCommand,
 };
 use calc_doc_model::SheetVisibility;
@@ -58,9 +58,7 @@ impl WorkbookAutomation {
         sheet: Option<SheetId>,
         change: SheetChange,
     ) -> Result<Option<HostProgress>, AutoError> {
-        let receipt = session.dispatch_from(
-            CommandIngress::Automation,
-            SkinIntent::Command(WorkbookCommand::Sheet { sheet, change }),
+        let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Sheet { sheet, change }),
         );
         match receipt.error {
             None => Ok(receipt.recalc),
@@ -270,9 +268,7 @@ impl WorkbookAutomation {
                     .or(progress);
                 }
                 if chart {
-                    let receipt = session.dispatch_from(
-                        CommandIngress::Automation,
-                        SkinIntent::Command(WorkbookCommand::ChartCreateEmpty {
+                    let receipt = session.execute(SessionCommand::Command(WorkbookCommand::ChartCreateEmpty {
                             sheet: added,
                             revision: session.host().revision().get(),
                             kind: "column".into(),
@@ -292,9 +288,7 @@ impl WorkbookAutomation {
             let added = first_added.expect("at least one sheet");
             // The new sheet becomes the active one.
             let first = CellKey::new(added, 1, 1).map_err(|_| geometry::type_mismatch())?;
-            session.dispatch_from(
-                CommandIngress::Automation,
-                SkinIntent::Select(crate::Selection::cell(first)),
+            session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(crate::Selection::cell(first)),
             );
             Self::settle(session, progress, call)?;
             self.context_changed(session);
@@ -682,9 +676,7 @@ impl WorkbookAutomation {
                     OWNER,
                 ));
             }
-            let receipt = session.dispatch_from(
-                CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::Name(NameEdit {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Name(NameEdit {
                     id: existing.as_ref().map(|(id, _, _)| *id),
                     version: existing.as_ref().map(|(_, version, _)| *version),
                     scope,

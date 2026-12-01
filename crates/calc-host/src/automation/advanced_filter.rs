@@ -7,7 +7,7 @@
 //! call a worksheet function takes, so there is one criterion evaluator. `xlFilterInPlace` (hiding rows with no
 //! AutoFilter) is a typed refusal owned by dc-hduqd; the header cells of `CopyToRange` choose the copied columns.
 use super::*;
-use crate::{HostState, SkinIntent};
+use crate::{HostState, SessionCommand};
 
 const XL_FILTER_IN_PLACE: i64 = 1;
 const XL_FILTER_COPY: i64 = 2;
@@ -370,7 +370,7 @@ impl WorkbookAutomation {
                     edits.push(cell_edit(at, value)?);
                 }
             }
-            Ok(crate::SkinIntent::Edit { edits })
+            Ok(crate::SessionCommand::Edit { edits })
         });
         // An in-place filter that changes no row (every record meets the criteria, none was hidden) has no command to run.
         match written {
@@ -394,7 +394,7 @@ impl WorkbookAutomation {
         kept: &[usize],
         remember: &std::cell::RefCell<Option<(SheetId, usize, std::collections::BTreeSet<u32>)>>,
         unchanged: &std::cell::Cell<bool>,
-    ) -> Result<SkinIntent, AutoError> {
+    ) -> Result<SessionCommand, AutoError> {
         let sheet = list.sheet();
         self.guard_area(session, list)?;
         let kept: std::collections::BTreeSet<usize> = kept.iter().copied().collect();
@@ -417,7 +417,7 @@ impl WorkbookAutomation {
             unchanged.set(true);
             return Err(error_1004());
         }
-        Ok(SkinIntent::Edit { edits })
+        Ok(SessionCommand::Edit { edits })
     }
 
     /// Edits that hide the rows in `hide` and show those of `earlier` not in it, leaving rows already so as they are.

@@ -7,7 +7,7 @@
 //! names) refuses the copy before anything changes, typed, naming the owning bead.
 use super::*;
 use crate::{
-    CellEdit, CommandIngress, CopySnapshot, PasteMode, PasteSource, SheetChange, SkinIntent,
+    CellEdit, CommandIngress, CopySnapshot, PasteMode, PasteSource, SheetChange, SessionCommand, SkinIntent,
     WorkbookCommand, prepare_paste_oriented,
 };
 use calc_doc_model::AxisFormatEdit;
@@ -244,9 +244,7 @@ impl WorkbookAutomation {
             }
             if let Some((first, _)) = sheets.iter().find(|(_, name)| kept(name)) {
                 let at = CellKey::new(*first, 1, 1).map_err(|_| geometry::type_mismatch())?;
-                session.dispatch_from(
-                    CommandIngress::Automation,
-                    SkinIntent::Select(crate::Selection::cell(at)),
+                session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(crate::Selection::cell(at)),
                 );
             }
             Self::settle_as(session, progress, "Worksheet.Copy")?;
@@ -533,9 +531,7 @@ impl WorkbookAutomation {
                 charts,
             });
         }
-        let receipt = session.dispatch_from(
-            CommandIngress::Automation,
-            SkinIntent::Command(WorkbookCommand::Paste(plan)),
+        let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Paste(plan)),
         );
         if let Some(error) = receipt.error {
             return Err(rollback(
@@ -549,9 +545,7 @@ impl WorkbookAutomation {
         progress = receipt.recalc.or(progress);
         // The clone becomes the active sheet.
         let first = CellKey::new(added, 1, 1).map_err(|_| geometry::type_mismatch())?;
-        session.dispatch_from(
-            CommandIngress::Automation,
-            SkinIntent::Select(crate::Selection::cell(first)),
+        session.dispatch_from(CommandIngress::Automation, SkinIntent::Select(crate::Selection::cell(first)),
         );
         Self::settle(session, progress, call)?;
         Ok(added)

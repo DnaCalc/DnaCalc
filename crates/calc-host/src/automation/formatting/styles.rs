@@ -168,7 +168,7 @@ impl WorkbookAutomation {
                 .get(index)
                 .ok_or_else(format_error)?
                 .xf_id;
-            Ok(SkinIntent::Command(WorkbookCommand::FormatCells {
+            Ok(SessionCommand::Command(WorkbookCommand::FormatCells {
                 areas: range.areas().to_vec(),
                 patch: FormatPatch {
                     style: Some(xf_id),
@@ -406,9 +406,7 @@ impl WorkbookAutomation {
         let workbook = self.metadata()?.workbook;
         let _ = target;
         let index = self.with_write(|session| {
-            let receipt = session.dispatch_from(
-                crate::CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::StyleTable {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Add {
                         name: name.clone(),
                         based_on,
@@ -513,9 +511,7 @@ impl WorkbookAutomation {
         let member = call.member.name.as_str();
         self.with_write(|session| {
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
-            let receipt = session.dispatch_from(
-                crate::CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::StyleTable {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Font {
                         index: pos,
                         patch: Box::new(patch.clone()),
@@ -580,9 +576,7 @@ impl WorkbookAutomation {
         let member = call.member.name.as_str();
         self.with_write(|session| {
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
-            let receipt = session.dispatch_from(
-                crate::CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::StyleTable {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Interior {
                         index: pos,
                         patch: patch.clone(),
@@ -632,9 +626,7 @@ impl WorkbookAutomation {
         }
         self.with_write(|session| {
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
-            let receipt = session.dispatch_from(
-                crate::CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::StyleTable {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Alignment {
                         index: pos,
                         horizontal: horizontal.clone(),
@@ -670,9 +662,7 @@ impl WorkbookAutomation {
         let code = code.to_string_lossy();
         self.with_write(|session| {
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
-            let receipt = session.dispatch_from(
-                crate::CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::StyleTable {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::NumberFormat {
                         index: pos,
                         code: code.clone(),
@@ -705,9 +695,7 @@ impl WorkbookAutomation {
         let member = call.member.name.clone();
         self.with_write(|session| {
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
-            let receipt = session.dispatch_from(
-                crate::CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::StyleTable {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Flag {
                         index: pos,
                         member: member.clone(),
@@ -748,9 +736,7 @@ impl WorkbookAutomation {
                     STYLE_OWNER,
                 ));
             }
-            let receipt = session.dispatch_from(
-                crate::CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::StyleTable {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Remove { index: pos as u32 },
                 }),
             );

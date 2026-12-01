@@ -15,7 +15,7 @@ use super::borders::{
 use super::interior::color_bgr;
 use super::*;
 use crate::{
-    CommandIngress, ConditionalChange, EdgeChange, EdgesPatch, SkinIntent, WorkbookCommand,
+    ConditionalChange, EdgeChange, EdgesPatch, SessionCommand, WorkbookCommand,
 };
 use calc_doc_model::{DifferentialFormat, Fill, NumberFormat, StyleColor};
 use calc_object_model::ReportItem;
@@ -471,9 +471,7 @@ impl WorkbookAutomation {
             }
             self.guard_sheet_contents(session, sheet)?;
             let revision = session.host().revision().get();
-            let receipt = session.dispatch_from(
-                CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::Conditional {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Conditional {
                     sheet,
                     revision,
                     index: None,
@@ -564,9 +562,7 @@ impl WorkbookAutomation {
             }
             self.guard_sheet_contents(session, sheet)?;
             let revision = session.host().revision().get();
-            let receipt = session.dispatch_from(
-                CommandIngress::Automation,
-                SkinIntent::Command(WorkbookCommand::Conditional {
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Conditional {
                     sheet,
                     revision,
                     index: Some(index),
