@@ -8454,6 +8454,9 @@ fn dc_j9k_671_gamma_inverse_subnormal_residual_flushes() {
     exact(call("GAMMA.INV", vec![n(1e-300), n(50.0), n(1.0)]), b(0x3ef4_6dff_8c0d_4775));
     exact(call("GAMMA.INV", vec![n(1e-307), n(50.0), n(1.0)]), b(0x3eed_9998_3d38_c759));
     exact(call("GAMMA.INV", vec![n(1e-305), n(500.0), n(1.0)]), b(0x4049_29bf_9d99_efa3));
+    // dc-v8jcp (fc7): a residual between 2^-1023 and DBL_MIN is not flushed (GAMMA.INV differed before).
+    exact(call("GAMMA.INV", vec![n(1e-307), n(500.0), n(1.0)]), b(0x4048_e82b_1833_acf8));
+    exact(call("CHISQ.INV", vec![n(1e-307), n(1000.0)]), b(0x4058_e82b_1833_acf8));
 }
 
 /// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.672): CONFIDENCE.T with a standard deviation of

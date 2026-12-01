@@ -591,6 +591,9 @@ pub fn gamma_dist_kernel(
 ///   `105`-step cap returning `best_x` iff `best_err <= 1e-12 * target` else `#NUM!` (dc-iuwct.58),
 ///   `|next - x| <= f64::EPSILON * x` relative-step stop returning `best_x` without evaluating
 ///   `next`, and strict-minimum residual `best_x` publication.
+/// Half of DBL_MIN: the gamma inverse's stored residual below it is zero.
+const GAMMA_RESIDUAL_FLUSH: f64 = f64::MIN_POSITIVE / 2.0;
+
 pub(super) fn gamma_halley_unit(
     prob: f64,
     a: f64,
@@ -714,9 +717,12 @@ pub(super) fn gamma_halley_unit(
     };
 
     let eval_df = |x_val: f64| -> Result<f64, WorksheetErrorCode> {
-        // Excel 16.0.20625 (fc5, dc-j9k.671): the stored residual flushes when subnormal, as the beta
-        // inverse's does (dc-ufazo), so a tiny probability stops once |Q - p| is below DBL_MIN.
-        eval_df_raw(x_val).map(flush_subnormal)
+        // Excel 16.0.20625 (fc5, dc-j9k.671; fc7, dc-v8jcp): the stored residual flushes to zero below
+        // 2^-1023 (half of DBL_MIN), as the beta inverse's does when subnormal (dc-ufazo), so a tiny
+        // probability stops once |Q - p| is that small. 500 fresh GAMMA.INV rows with p in
+        // 1e-308..1e-299: 482 of 482 answers match at 2^-1023 (456 with the DBL_MIN threshold); the
+        // plateau runs from 1.1e-308 to 1.15e-308.
+        eval_df_raw(x_val).map(|d| if d.abs() < GAMMA_RESIDUAL_FLUSH { 0.0 } else { d })
     };
 
     let mut best_x = x;
