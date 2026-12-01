@@ -46,40 +46,48 @@ code through the object model, then read results back in bulk.
 
 ## 3. Where it sits
 
+Revised 2026-12-01 after the owner's objections and the review of `docs/architecture/HOST_LAYERS.md`
+(dc-k4jeh), which holds the detail: the skin is a face beside COM, not a layer of its own; view state
+(windows, selection, active cell, scroll, zoom) is Excel object-model state and lives in the runtime;
+the runtime is built first and every face, the page included, attaches to it.
+
 ```text
  clients:  Rust | C / C++ | Python | .NET | CalcVBA standalone (Declare) | wasm (later)
               |         \______ C ABI library ______/
- face:     calc-hosting (portable) + calc-hosting-native (add-ins, COM handoff)   <- translates only
- seam 2:   HostRuntime + HostConfig: open books, registry, policy, mounts, add-ins, clock/locale/seed
- seam 1:   calc-host without UI: HostSession, SessionCommand, CommandIngress, CalculationDomain,
-           WorkbookAutomation (the object-model owner), bulk range I/O
+ faces:    calc-hosting (+ native)   COM | C API xlc | Office.js | VBA   calc-skin-host (pages,
+           <- all translate only ->  over tier 1                          viewer: tier 3)
+ tier 1:   ExcelObjectModel, one per runtime, a scoped facade per caller   (on demand)
+ seam 2:   HostRuntime + HostConfig: workbooks, application state, policy, user functions,
+           mounts, clock/locale/seed, call stack, ONE command entry execute(Actor, Command),
+           prepare/commit, ONE change feed
+           tier 2: the window table (windows, selection, scroll, zoom, panes)  (on demand)
+ seam 1:   HostSession per workbook: authored model, calculation, history, events, bulk I/O;
+           no UI and no live view state
  engine:   calc-engine, calc-doc-model, calc-fml, calc-func, calc-doc, calc-vba / CalcVBA
 ```
 
-**The skin layer is the wrong seam.** `SkinIntent`, `HostDelta` and the skin receipts
-(`crates/calc-host/src/session.rs:145-246`, `59-141`) carry selection, active cell, undo grouping,
-layout edits, macro checkpoints and render deltas. They stay the UI's interface and are never frozen
-as an API.
+The hosting face reaches seam 2 directly. It does not need tiers 1-3: a hosted session gains the
+object model, the window table and a visible window (a viewer process attached over the skin wire)
+only when asked, on the running runtime, with identical results either way (HOST_LAYERS section 6,
+dc-j5c2s).
 
-**Two lower seams must be formalised first.** Both are clean-ups the code needs anyway:
+**The skin wire is not this API.** `calc-skin` (batches, previews, frames, tiles) is the pages'
+face onto the runtime, like COM is VBA's. It is never frozen as the hosting API, and `SkinIntent` is
+deleted once the runtime's commands replace it in the log (HOST_LAYERS 5.5).
 
-- **Seam 1, a UI-free core.** `calc-host` depends on `calc-skin` (`crates/calc-host/Cargo.toml:29`),
-  `HostSession` mixes selection and view state with transactions, and even `WorkbookAutomation`
-  commits through `SkinIntent` (`crates/calc-host/src/automation/mutation.rs:185, 384, 491, 508`).
-  `advance_observed` is crate-private in `HostSession` (`session.rs:2620`) and the random seed can
-  only be set on the engine (`crates/calc-engine/src/state.rs:1290`), so the xtask harness reaches
-  around the session. Split a UI-free `SessionCommand` from `SkinIntent`; move skin adapters into
-  `calc-skin-host`.
-- **Seam 2, an explicit runtime.** Open workbooks, files and policy live in thread-locals:
-  `BOOKS`/`OPENER_EVENTS` (`crates/calc-host/src/automation/books.rs:104, 131`), `EVENT_SESSION`
-  (`automation.rs:154`), `FILES` (`crates/calc-vba/src/files.rs:16`), `ACTIVE`
-  (`crates/calc-vba/src/policy.rs:27`), the worker's clock (`apps/dna-calc-worker/src/workbook.rs:108`).
-  `Books::drop` leaks every open workbook (`books.rs:100`, `mem::forget`). `CalculationDomain` and the
-  VBA `BookFactory` are two registries of open books. `AddinHost::new` needs a desktop `Shell`
-  (`crates/calc-addin-host/src/host.rs:80-94`), and `FileSession::new` picks the OS persona from the
-  build target (`files.rs:24-33`), which blocks a Windows persona on Linux. Six drivers assemble
-  session, events, automation, files and add-ins by hand. A `HostRuntime` owning all of it, with a
-  `HostConfig` builder, replaces them.
+**What M1 did and what is left.** Landed: `calc-host` no longer depends on `calc-skin`
+(`a65002cdc`); `SessionCommand` and `execute` (`cd83fb822`), with automation committing through it
+(`3b47ea41e`); public `advance` and the seed on the session (`56f81ef90`); `HostRuntime` owning the
+open workbooks in place of the `BOOKS` thread-locals (`4a176abd2`). Left, in the order of HOST_LAYERS
+section 8: the construction inversion (runtime first; one object model per runtime; application
+state and windows in the runtime; the skin host over the runtime; COM published with no page), then
+the log typed as runtime commands and `SkinIntent` deleted (dc-jq042), one book registry
+(dc-9cbv9), and the frame and depth thread-locals replaced by the runtime's call stack (dc-87f1t;
+the list is in HOST_LAYERS 3.4). Still true from the original plan: `AddinHost::new` needs a desktop
+`Shell` (`crates/calc-addin-host/src/host.rs:80-94`), `FileSession::new` picks the OS persona from
+the build target (`crates/calc-vba/src/files.rs:24-33`), the thread's default runtime is leaked at
+thread exit by design (`crates/calc-host/src/automation/books.rs:178-179`), and the drivers assemble
+session, events, automation, files and add-ins by hand (HOST_LAYERS 4.1-4.6).
 
 ## 4. Scope
 
