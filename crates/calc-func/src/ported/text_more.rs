@@ -893,6 +893,8 @@ pub(crate) fn numbervalue(
     }
     let mut chars = raw.chars().peekable();
     let mut sign = 1.0;
+    let mut sign_taken = false;
+    let mut group_removed = false;
     if let Some(ch) = chars.peek().copied()
         && (ch == '+' || ch == '-')
         && decimal_separator != Some(ch)
@@ -900,6 +902,7 @@ pub(crate) fn numbervalue(
     {
         sign = if ch == '-' { -1.0 } else { 1.0 };
         chars.next();
+        sign_taken = true;
     }
     let mut normalized = String::new();
     let mut seen_digit = false;
@@ -917,6 +920,7 @@ pub(crate) fn numbervalue(
             continue;
         }
         if group_separator == Some(ch) && !seen_explicit_decimal {
+            group_removed = true;
             continue;
         }
         // The explicit decimal character is translated to the parser's dot;
@@ -944,6 +948,11 @@ pub(crate) fn numbervalue(
             continue;
         }
         return Err(NumberValueError::Syntax);
+    }
+    // Text made only of group separators empties to 0 like "" (Excel fuzz row
+    // fuzz-NUMBERVALUE-r01-000138, a digit group separator on the text "0", dc-j9k.730).
+    if normalized.is_empty() && group_removed && !sign_taken {
+        return Ok(0.0);
     }
     if !seen_digit {
         return Err(NumberValueError::Syntax);
