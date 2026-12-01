@@ -222,3 +222,53 @@ fn dc_t6eye__leaving_manual_calculation_runs_the_cycles_under_iteration() {
     assert!(session.dispatch(SkinIntent::SetCalcMode(CalcMode::Automatic)).accepted());
     assert_eq!(counter(&session), before + 3.0);
 }
+
+/// dc-c347c: under Manual calculation a row deleted through a stale spill leaves the cells past the
+/// array as last calculated empty; the file's cached values of the spill's old members do not come
+/// back (Excel 16.0.20625.20108, engine case manual-spills, states 23 and 24: B3 and C3 empty).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_c347c__a_row_deleted_through_a_stale_spill_does_not_bring_back_the_file_cache() {
+    let open = |bytes: Vec<u8>, mode| {
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(mode),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let mut session = open(calc_host::blank_package(), CalcMode::Automatic);
+    let sheet = session.host().sheets()[0].id();
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    enter(&mut session, at(1, 1), "3");
+    enter(&mut session, at(1, 2), "=SEQUENCE(A1)");
+    enter(&mut session, at(1, 3), "=B1#*2");
+    let mut bytes = Vec::new();
+    session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    let mut session = open(bytes, CalcMode::Manual);
+    assert!(
+        session
+            .dispatch(SkinIntent::EditAxis(
+                calc_host::AxisEdit::new(sheet, calc_host::Axis::Rows, calc_host::AxisChange::Insert, 2, 1).unwrap()
+            ))
+            .accepted()
+    );
+    assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+    enter(&mut session, at(1, 1), "2");
+    assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+    assert!(
+        session
+            .dispatch(SkinIntent::EditAxis(
+                calc_host::AxisEdit::new(sheet, calc_host::Axis::Rows, calc_host::AxisChange::Delete, 2, 1).unwrap()
+            ))
+            .accepted()
+    );
+    enter(&mut session, at(1, 1), "4");
+    for cell in [at(3, 2), at(3, 3)] {
+        let v = format!("{:?}", project(session.host(), &ProjectionRequest { cells: vec![cell] }).unwrap().cells()[0].value());
+        assert!(is_empty(&session, cell), "{cell:?} stays empty {}", &v[..v.len().min(300)]);
+    }
+}

@@ -509,6 +509,10 @@ fn filled_value(
     let anchor_stale = stale.binary_search(&anchor).is_ok();
     match host.engine.result(anchor) {
         Some(FormulaResult::Calculated { .. }) if !anchor_stale => ProjectedValue::Empty,
+        // The anchor was calculated, so the array it last filled is the engine's spill, and a cell
+        // the declared range covers beyond it is empty, whatever the file cached for it
+        // (Excel 16.0.20625.20108, engine case manual-spills, states 23 and 24; dc-c347c).
+        Some(FormulaResult::Calculated { .. }) => ProjectedValue::Empty,
         // A blocked spill (#SPILL!) fills none of its range, and an edit after it leaves the members
         // empty until the next calculation (Excel 16.0.20625.20108, engine case manual-spills,
         // states 8 and 12; dc-sivbk): the file's cached members do not come back.
