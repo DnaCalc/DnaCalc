@@ -42,6 +42,8 @@ mod cells;
 mod clipboard;
 mod formatting;
 mod protection;
+mod runtime_exec;
+pub use runtime_exec::{Actor, ViewCommand};
 mod window;
 mod window_table;
 pub(crate) use protection::ProtectionSave;
