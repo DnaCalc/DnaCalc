@@ -1394,6 +1394,17 @@ impl EngineState {
         state
     }
 
+    /// Shows `result` in the formula cell `at` as a held display with no stamp: it proves nothing and
+    /// the node stays pending. Under Manual calculation Excel places a copied or filled formula
+    /// together with the value its source cell shows (dc-brv78). Returns whether the cell holds a formula.
+    pub fn hold_result(&mut self, at: CellKey, result: FormulaResult) -> bool {
+        let Some(node) = self.node_at(at) else {
+            return false;
+        };
+        self.results.publish(node, at, result.without_stamp(), None);
+        true
+    }
+
     /// Rebase a package extension while retaining unchanged live holdings as stale displays.
     /// Every node remains pending; old read certificates are discarded. New worksheet caches
     /// enter through the ordinary imported-cache validator and never become calculated values.

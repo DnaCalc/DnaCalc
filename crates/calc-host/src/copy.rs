@@ -991,6 +991,52 @@ pub(crate) fn copy_edits(
     CopySnapshot::capture(host, from)?.edits(host, to, PasteMode::All, cut, None)
 }
 
+/// Under Manual calculation Excel places a copied or filled formula together with the value its source
+/// cell shows, stale or not (Excel 16.0.20625.20108, engine case manual-range-ops, states 3 to 6;
+/// dc-brv78). The source's published result, for each destination cell the source tiles onto.
+pub(crate) fn shown_values_of_sources(
+    host: &HostState,
+    from: GridArea,
+    to: GridArea,
+) -> Vec<(CellKey, calc_engine::FormulaResult)> {
+    let (rows, columns) = (from.row_count(), from.column_count());
+    // A single target cell takes the source's shape.
+    let (to_rows, to_columns) = if to.row_count() == 1 && to.column_count() == 1 {
+        (rows, columns)
+    } else if to.row_count() % rows == 0 && to.column_count() % columns == 0 {
+        (to.row_count(), to.column_count())
+    } else {
+        return Vec::new();
+    };
+    let mut held = Vec::new();
+    for row in 0..to_rows {
+        for column in 0..to_columns {
+            let source = CellKey::new(
+                from.sheet(),
+                from.first().row() + row % rows,
+                from.first().column() + column % columns,
+            );
+            let at = CellKey::new(
+                to.sheet(),
+                to.first().row() + row,
+                to.first().column() + column,
+            );
+            let (Ok(source), Ok(at)) = (source, at) else {
+                continue;
+            };
+            if host.engine.spill_covering(source).is_some() {
+                continue;
+            }
+            if let Some(result @ calc_engine::FormulaResult::Calculated { .. }) =
+                host.engine.result(source)
+            {
+                held.push((at, result.clone()));
+            }
+        }
+    }
+    held
+}
+
 fn copy_edits_from(
     host: &HostState,
     from: GridArea,

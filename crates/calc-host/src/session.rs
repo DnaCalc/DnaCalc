@@ -1467,7 +1467,16 @@ impl HostSession {
                         let edits = self.authored_edits(edits);
                         let coordinates = cut
                             .then(|| crate::copy::move_coordinates(&self.host, from, to.first()));
-                        self.edit_coordinates(edits, coordinates, None, &mut receipt)
+                        let held = (!cut && self.host.calc_mode() == CalcMode::Manual)
+                            .then(|| crate::copy::shown_values_of_sources(&self.host, from, to))
+                            .unwrap_or_default();
+                        let done = self.edit_coordinates(edits, coordinates, None, &mut receipt);
+                        if done.is_ok() {
+                            for (at, result) in held {
+                                self.host.engine.hold_result(at, result);
+                            }
+                        }
+                        done
                     }
                     Err(refusal) => Err(IntentError::Copy(refusal)),
                 }
