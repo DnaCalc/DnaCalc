@@ -57,5 +57,17 @@ fn the_settings_file_is_found_in_the_settings_dir_then_the_user_config_dir_then_
     let _ = std::fs::remove_file(&xdg);
     std::fs::remove_file(root.join("config/xlOil/xloil_plugin_test.ini")).unwrap();
     assert_eq!(open(&build, &root, "three", &logs), [true, false, false], "else the ini beside the XLL");
+    // a log file another process holds is not shared: xlOil writes "<stem>.<id>.log" instead (as on Windows)
+    std::fs::create_dir_all(root.join("four")).unwrap();
+    std::fs::write(root.join("four/xloil_plugin_test.ini"), ini(&beside)).unwrap();
+    let _ = std::fs::remove_file(&beside);
+    let held = std::fs::OpenOptions::new().create(true).append(true).open(&beside).unwrap();
+    held.try_lock().expect("the test takes the lock first");
+    let used = open(&build, &root, "four", &logs);
+    assert_eq!(used, [false, false, false], "the held file stays untouched");
+    let other: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("beside.") && n.ends_with(".log") && n != "beside.log").collect();
+    assert_eq!(other.len(), 1, "{other:?}");
+    drop(held);
     let _ = std::fs::remove_dir_all(&root);
 }

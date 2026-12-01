@@ -38,7 +38,7 @@ therefore replaces every use of them in the core: `utf16ToUtf8`/`utf8ToUtf16` (o
   `[xlOil_Python]` is the plugin's settings table (other keys reach xlOil_Python unchanged).
 - Log rotation (dc-vengg): `[Addin] LogMaxSize` (KB, default 1024) and `LogNumberOfFiles` (default 2) rotate the log file as
   spdlog's rotating sink does (`x.log`, `x.1.log` newest .. `x.N.log`). A log file another process holds (`flock`) is replaced
-  by `<stem>.<pid>.log` (Windows: `<stem>.<thread id>.log`). No `LogFile` still means stderr (Windows writes `<ini name>.log`).
+  by `<stem>.<pid>.log` (Windows: `<stem>.<thread id>.log`; tested). No `LogFile` still means stderr (Windows writes `<ini name>.log`).
 - Plugins (dc-vengg): `[Addin] Plugins = ["xlOil_Python"]` and `PluginSearchPattern` (a glob in the XLL's directory) name
   plugins; `AddinContext::loadPlugins` (upstream code) calls our `loadPluginForAddin`, which dlopens `<name>.so`, `lib<name>.so`
   or `lib<lowercase name>.so` from this library's directory, then the XLL's, calls its entry point (`xloil_init`, else
