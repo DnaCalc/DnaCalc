@@ -13,7 +13,7 @@
 //! TRUE holds for every record, zero, FALSE, text and errors for none (live Excel, dc-j9k.271-.273).
 //!
 //! In the field's column, the counts, sums and extremes read numbers and skip text, logicals and
-//! blank cells (DCOUNTA counts every cell that is not blank); the first error in a matching
+//! blank cells (DCOUNTA counts every cell that is not blank; DCOUNT skips an error cell); the first error in a matching
 //! record is the result. DMAX and DMIN of no number are 0, DAVERAGE #DIV/0!; DGET gives the one
 //! matching record's cell, #VALUE! for none and #NUM! for several. A record whose verdict is not
 //! modelled (see the *IFS criteria) refuses the call. The sums are a sequential left fold in
@@ -338,7 +338,9 @@ fn database(
     for &record in &records {
         match cell(record).core_ref() {
             CoreRef::Number(n) => numbers.push(site.argument(0, crate::coerce::operand(n))?),
-            CoreRef::Error(code) => return fail(code),
+            // DCOUNT counts numbers and skips an error cell; the other kinds return it (Excel fuzz
+            // row fuzz-DCOUNT-r01-000165, dc-j9k.731).
+            CoreRef::Error(code) if kind != Kind::Count => return fail(code),
             _ => {}
         }
     }
