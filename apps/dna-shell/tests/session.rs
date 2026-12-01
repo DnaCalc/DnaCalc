@@ -5230,3 +5230,46 @@ fn submit_insert_range(
     page.settle();
     before
 }
+
+/// Native-only: sends Alt+Shift+Right and Alt+Shift+Left to the real worksheet service.
+#[test]
+fn classic_alt_shift_arrows_group_and_ungroup_whole_rows_and_columns() {
+    use calc_skin::{OutlineBand, Selection, SourceRef, grid::Area};
+
+    let page = Page::open();
+    let session = page.session;
+    let geometry = session.watch(query::Geometry { sheet: page.sheet });
+    let select = |first: Key, last: Key| {
+        session.select(Selection {
+            seq: 0,
+            target: SourceRef::Cells { sheet: page.sheet, areas: vec![Area(first, last)] },
+            active: Some(first),
+            grouped: Vec::new(),
+            item: None,
+        });
+        page.settle();
+    };
+    let groups = || match session.read(geometry) {
+        Live::Ready(answer) => (answer.body.row_groups, answer.body.column_groups),
+        _ => panic!("the geometry is not ready"),
+    };
+    let band = |first, last, summary| OutlineBand { first, last, level: 1, summary, collapsed: false };
+
+    select(page.at(2, 1), page.at(3, 16_384));
+    assert!(page.press("Alt+Shift+ArrowRight", Focus::Stage));
+    assert_eq!(groups(), (vec![band(2, 3, 4)], Vec::new()));
+    select(page.at(1, 2), page.at(1_048_576, 2));
+    assert!(page.press("Alt+Shift+ArrowRight", Focus::Stage));
+    assert_eq!(groups().1, vec![band(2, 2, 3)]);
+    let revision = session.stamp().unwrap().model;
+    // A cell range needs Excel's Rows or Columns question: refused, nothing written.
+    select(page.at(5, 2), page.at(6, 3));
+    assert!(page.press("Alt+Shift+ArrowRight", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model, revision);
+    assert_eq!(groups().0, vec![band(2, 3, 4)]);
+    select(page.at(2, 1), page.at(3, 16_384));
+    assert!(page.press("Alt+Shift+ArrowLeft", Focus::Stage));
+    assert_eq!(groups().0, Vec::new());
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(groups().0, vec![band(2, 3, 4)]);
+}

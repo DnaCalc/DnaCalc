@@ -391,6 +391,23 @@ pub struct WorksheetGeometry {
     /// Each table's full rectangle and its data body, excluding headers and totals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_bounds: Vec<(Area, Option<Area>)>,
+    /// Outline groups of rows, each with its summary row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub row_groups: Vec<OutlineBand>,
+    /// Outline groups of columns, each with its summary column.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub column_groups: Vec<OutlineBand>,
+}
+
+/// A contiguous run of rows or columns at one outline level; its control is on the summary band
+/// (0 when the group sits at the edge of the sheet).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutlineBand {
+    pub first: u32,
+    pub last: u32,
+    pub level: u8,
+    pub summary: u32,
+    pub collapsed: bool,
 }
 
 /// Displayed contents and the sheet's default height for an AutoFit query.
@@ -707,6 +724,14 @@ pub enum ModelChange {
         /// Inclusive first and last row in each band.
         bands: Vec<(u32, u32)>,
         hidden: bool,
+    },
+    /// Adds or removes one outline level on the rows or columns `first` through `last`.
+    GroupBands {
+        sheet: Sheet,
+        rows: bool,
+        first: u32,
+        last: u32,
+        group: bool,
     },
     ToggleAutoFilter {
         selected: Area,
@@ -1068,6 +1093,8 @@ pub enum ModelProperty {
     RowHeights,
     ColumnVisibility,
     ColumnWidths,
+    /// Outline groups of rows or columns, or their collapsed state.
+    Outline,
     AutoFilter,
     /// Rows or columns were inserted or deleted: cells and what refers to them moved.
     RowsAndColumns,

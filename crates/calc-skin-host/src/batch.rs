@@ -178,6 +178,7 @@ fn axis_properties(
     let before = before.definitions();
     let after = after.definitions();
     let mut sheets = BTreeMap::<_, ((bool, bool), (bool, bool))>::new();
+    let mut outlined = BTreeSet::new();
     for edit in edits {
         let CellEdit::AxisFormat(edit) = edit else { continue };
         let layout = |root: &calc_doc_model::Definitions| {
@@ -185,6 +186,9 @@ fn axis_properties(
         };
         let old = layout(before);
         let new = layout(after);
+        if old.outline_level() != new.outline_level() || old.collapsed() != new.collapsed() {
+            outlined.insert(edit.sheet());
+        }
         let visibility = old.hidden() != new.hidden();
         let size = old.size() != new.size() || old.custom() != new.custom();
         if visibility || size {
@@ -198,6 +202,12 @@ fn axis_properties(
         }
     }
     let mut properties = Vec::new();
+    for sheet in outlined {
+        properties.push(ModelPropertyDiff::Scope {
+            source: SourceRef::Sheet(Sheet::of(sheet)),
+            property: ModelProperty::Outline,
+        });
+    }
     for (sheet, ((row_visibility, row_height), (column_visibility, column_width))) in sheets {
         let source = SourceRef::Sheet(Sheet::of(sheet));
         for (property, changed) in [
@@ -1083,6 +1093,25 @@ pub(crate) fn prepare(
                         prepare_column_visibility(host, sheet.id(), bands, *hidden)
                     };
                     edits.extend(visibility.map_err(|reason| Refusal::Excel { reason })?);
+                }
+                ModelChange::GroupBands { sheet, rows, first, last, group } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Group or ungroup as one workbook change"));
+                    }
+                    let (first, last) = (*first, *last);
+                    let change = if *group {
+                        calc_host::OutlineChange::Group { first, last }
+                    } else {
+                        calc_host::OutlineChange::Ungroup { first, last }
+                    };
+                    let command = calc_host::WorkbookCommand::Outline {
+                        sheet: sheet.id(),
+                        rows: *rows,
+                        revision: base.model.0,
+                        change,
+                    };
+                    edits.extend(state.session.prepare_workbook_command(command).map_err(refusal)?);
                 }
                 ModelChange::ToggleAutoFilter { selected } => {
                     require_current_model(request, base.model)?;

@@ -1258,7 +1258,10 @@ public interfaces. Several need a visible Excel driven through its UI on the pri
 10. `calc-host` names no VBA, skin, hosting or add-in crate; services are injected traits;
     `AddinHost` and the XLL host get `dyn ObjectModel` and callbacks (5.11).
 
-### 10.2 For the owner
+### 10.2 Owner decisions (2026-12-01)
+
+The owner accepted the recommendations for D1-D5 as written. D6 is replaced: see the end of this
+section.
 
 - **D1. Default threading for the hosting API, given visible windows.** Options: (a) caller-thread
   affinity by default, with windows served during calls, `pump`, and the bindings' idle hooks;
@@ -1280,10 +1283,15 @@ public interfaces. Several need a visible Excel driven through its UI on the pri
 - **D5. Scroll saved to the file** (revises skin decision 14, which kept it in local storage to
   avoid noisy diffs). Recommendation: save `topLeftCell` as Excel does; keep the Model map camera
   local.
-- **D6. The surrogate holds the runtime, not one session.** ADDIN_SURROGATE section 2 chose "one
-  surrogate per session"; add-ins serve the whole application, so with several workbooks the
-  surrogate must hold all of them, and a surrogate crash affects every open workbook (each restored
-  from the controller's journal). Recommendation: accept; section 2 is amended accordingly.
+- **D6, replaced (owner, 2026-12-01).** The owner understood the add-in surrogate as the Office.js
+  integration only. It is not: ADDIN_SURROGATE.md is the process boundary for native add-ins (XLL,
+  Excel-DNA, xlOil, COM add-ins), and an implementation exists for the Formula Explorer (Stage 3,
+  dc-r0vsc: `apps/dna-onecalc-desktop/src/surrogate.rs`, `crates/calc-surrogate-wire`); DNA Calc's
+  Stage 4 is design only. The owner's ruling: the surrogate architecture is revisited on its own
+  (bead dc-yn0th), and it does not affect the host layering here. So this document assumes no
+  surrogate: the runtime runs in the application process, and nothing in sections 5-8 depends on
+  where add-ins run. Office.js add-ins (API_FACES 5.2) run on the runtime's object model like the
+  other faces.
 
 ---
 

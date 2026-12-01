@@ -4073,3 +4073,38 @@ fn series_autofill_keeps_existing_cells_when_the_seed_has_a_gap() {
     let filled: Vec<_> = window.cells.into_iter().map(|cell| (cell.at, cell.text)).collect();
     assert_eq!(filled, [(at(1), "1".to_owned()), (at(3), "3".to_owned())]);
 }
+
+/// A-068: Group and Ungroup add and remove one outline level on whole rows or columns in one edit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn group_and_ungroup_add_and_remove_one_outline_level_in_one_edit() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let group = |first, last, rows, group| ModelChange::GroupBands { sheet, rows, first, last, group };
+    let band = |first, last, level, summary| OutlineBand { first, last, level, summary, collapsed: false };
+    assert!(geometry().row_groups.is_empty() && geometry().column_groups.is_empty());
+
+    operator.commit(revised(1, stamp(), group(2, 4, true, true))).unwrap();
+    assert_eq!(geometry().row_groups, vec![band(2, 4, 1, 5)]);
+    operator.commit(revised(2, stamp(), group(3, 3, true, true))).unwrap();
+    assert_eq!(geometry().row_groups, vec![band(2, 4, 1, 5), band(3, 3, 2, 4)]);
+    operator.commit(revised(3, stamp(), group(2, 3, false, true))).unwrap();
+    assert_eq!(geometry().column_groups, vec![band(2, 3, 1, 4)]);
+
+    operator.commit(revised(4, stamp(), group(3, 3, true, false))).unwrap();
+    assert_eq!(geometry().row_groups, vec![band(2, 4, 1, 5)]);
+    // One Undo per commit.
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(geometry().row_groups, vec![band(2, 4, 1, 5), band(3, 3, 2, 4)]);
+
+    // Excel's own limit of seven levels is the host's refusal, not ours.
+    let mut next = 5;
+    for _ in 0..5 {
+        operator.commit(revised(next, stamp(), group(3, 3, true, true))).unwrap();
+        next += 1;
+    }
+    let refused = operator.commit(revised(next, stamp(), group(3, 3, true, true)));
+    assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
+}

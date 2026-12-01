@@ -906,6 +906,39 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable")
     };
+    let outline = |id, label: &'static str, chord: &'static str, group| {
+        ViewCommand::new(view, id, label, &[chord], move |_| {
+            let Some(SourceRef::Cells { sheet, areas }) =
+                session.selection().map(|selection| selection.target)
+            else {
+                return Err("Select worksheet rows or columns first.".into());
+            };
+            let stamp = session.stamp().filter(|_| !areas.is_empty())
+                .ok_or("Select worksheet rows or columns first.")?;
+            let [Area(first, last)] = areas[..] else {
+                return Err("Group or ungroup one range of whole rows or whole columns at a time.".into());
+            };
+            let (rows, from, to) = if first.3 == 1 && last.3 == LAST_COLUMN {
+                (true, first.2, last.2)
+            } else if first.2 == 1 && last.2 == LAST_ROW {
+                (false, first.3, last.3)
+            } else {
+                // Excel asks Rows or Columns for a cell range; that question is not built yet.
+                return Err("Select whole rows or whole columns to group them (the Group dialog for cell ranges is open under dc-s2xup).".into());
+            };
+            session.submit(Batch {
+                id: String::new(),
+                workbook: Some(stamp.workbook),
+                base: Some(stamp.model),
+                expects: Vec::new(),
+                selection_seq: None,
+                label: Some(label.into()),
+                changes: vec![Change::Model(ModelChange::GroupBands { sheet, rows, first: from, last: to, group })],
+            });
+            Ok(())
+        })
+        .when("mode:ready && writable")
+    };
     let autofit = |id, label: &'static str, rows| {
         ViewCommand::new(view, id, label, &[], move |invocation| {
             autofit::fit(session, rows, label, &invocation.args)
@@ -1244,6 +1277,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable"),
+        outline("grid.group", "Group", "Alt+Shift+ArrowRight", true),
+        outline("grid.ungroup", "Ungroup", "Alt+Shift+ArrowLeft", false),
         visibility("grid.hide-columns", "Hide Columns", &["Ctrl+0"], false, true),
         visibility("grid.hide-rows", "Hide Rows", &["Ctrl+9"], true, true),
         visibility("grid.unhide-rows", "Unhide Rows", &["Ctrl+Shift+("], true, false),

@@ -187,7 +187,7 @@ pub(crate) fn submit(
             state.allocations.clone(),
         )
     };
-    if main_thread != unsafe { crate::native::GetCurrentThreadId() } {
+    if main_thread != crate::sys::current_thread_id() {
         return Err("dc-snz.2: invocation submitted outside owning main lane".into());
     }
     let arguments = arguments.to_vec();
@@ -222,7 +222,7 @@ pub(crate) fn submit(
                     allocations,
                     diagnostics: Vec::new(),
                     hwnd,
-                    thread: unsafe { crate::native::GetCurrentThreadId() },
+                    thread: crate::sys::current_thread_id(),
                     closed,
                     status_message: None,
                     workers: None,
