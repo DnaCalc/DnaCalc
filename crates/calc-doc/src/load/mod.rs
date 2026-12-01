@@ -778,7 +778,7 @@ impl LoadedWorkbook {
                 detail: e.to_string(),
             }
         })?;
-        crate::save::review::sorted_links(&xml, &xml, &source.review().links, links).map(|_| ())
+        crate::save::review::check_links(&self.package, &xml, &source.review().links, links)
     }
     /// Adopt a validated package extension into the existing authored lineage.
     pub fn adopt_template_lineage(

@@ -344,6 +344,7 @@ pub(super) fn finish(
         .iter()
         .zip(&targets)
         .map(|(s, target)| NewRelationship {
+            mode: crate::opc::TargetMode::Internal,
             id: s.relationship(),
             kind: if is_chart_sheet_part(s.part().name()) { CHART_SHEET } else { WORKSHEET },
             target,

@@ -6,7 +6,7 @@ use super::SaveRefusal;
 use super::reader::Reader;
 use super::text::{RawTag, Splice, attribute_value, xstring};
 use crate::load::MAIN_NAMESPACE;
-use crate::opc::{CONTENT_TYPES_NAMESPACE, RELATIONSHIPS_NAMESPACE};
+use crate::opc::{CONTENT_TYPES_NAMESPACE, RELATIONSHIPS_NAMESPACE, TargetMode};
 use crate::xml::{XmlEvent, XmlPart};
 
 /// The elements CT_Workbook places after `calcPr`, before which a missing `calcPr` is inserted.
@@ -568,6 +568,7 @@ pub(super) struct NewRelationship<'a> {
     pub(super) id: &'a str,
     pub(super) kind: &'a str,
     pub(super) target: &'a str,
+    pub(super) mode: TargetMode,
 }
 
 /// A relationships part without its relationships of type `remove`, and with `add` appended.
@@ -599,6 +600,9 @@ pub(super) fn relationships(
         attribute_value(add.kind, &mut added);
         added.extend_from_slice(b" Target=");
         attribute_value(add.target, &mut added);
+        if add.mode == TargetMode::External {
+            added.extend_from_slice(b" TargetMode=\"External\"");
+        }
         added.extend_from_slice(b"/>");
     }
     if root_tag.is_empty() {
@@ -794,6 +798,28 @@ pub(super) fn ensure_relationship(
     {
         return Ok(id);
     }
+    let target = super::author::relative_target(from, to);
+    ensure_relationship_target(package, out, from, kind, &target, TargetMode::Internal)
+}
+
+pub(super) fn ensure_external_relationship(
+    package: &crate::opc::Package,
+    out: &mut super::author::Changes,
+    from: &str,
+    kind: &str,
+    target: &str,
+) -> Result<String, SaveRefusal> {
+    ensure_relationship_target(package, out, from, kind, target, TargetMode::External)
+}
+
+fn ensure_relationship_target(
+    package: &crate::opc::Package,
+    out: &mut super::author::Changes,
+    from: &str,
+    kind: &str,
+    target: &str,
+    mode: TargetMode,
+) -> Result<String, SaveRefusal> {
     let (parent, file) = from.rsplit_once('/').map_or(("", from), |(p, f)| (p, f));
     let name = if parent.is_empty() {
         format!("_rels/{file}.rels")
@@ -802,7 +828,6 @@ pub(super) fn ensure_relationship(
     };
     let empty = format!("<Relationships xmlns=\"{RELATIONSHIPS_NAMESPACE}\"/>");
     let xml = current_part(package, out, &name, empty.as_bytes())?;
-    let target = super::author::relative_target(from, to);
     let mut ids = std::collections::BTreeSet::new();
     let mut reader = Reader::new(&xml);
     while let Some((event, _)) = reader.next()? {
@@ -810,8 +835,8 @@ pub(super) fn ensure_relationship(
             && e.name.is(RELATIONSHIPS_NAMESPACE, "Relationship")
         {
             if e.attribute("Type") == Some(kind)
-                && e.attribute("Target") == Some(target.as_str())
-                && e.attribute("TargetMode") != Some("External")
+                && e.attribute("Target") == Some(target)
+                && (e.attribute("TargetMode") == Some("External")) == (mode == TargetMode::External)
             {
                 return Ok(e.attribute("Id").unwrap_or_default().into());
             }
@@ -830,7 +855,8 @@ pub(super) fn ensure_relationship(
         &[NewRelationship {
             id: &id,
             kind,
-            target: &target,
+            target,
+            mode,
         }],
     )?;
     put_part(package, out, &name, bytes);

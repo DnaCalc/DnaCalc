@@ -684,7 +684,7 @@ pub fn merge(
     data.insert(target.workbook_part().into(), out.finish());
     let add: Vec<_> = new_rels
         .iter()
-        .map(|(id, kind, target)| super::parts::NewRelationship { id, kind, target })
+        .map(|(id, kind, target)| super::parts::NewRelationship { id, kind, target, mode: crate::opc::TargetMode::Internal })
         .collect();
     data.insert(
         rels.part().into(),
