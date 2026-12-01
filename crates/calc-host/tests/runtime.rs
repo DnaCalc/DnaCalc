@@ -357,3 +357,46 @@ fn runtime_registry_is_the_calculation_domain() {
     let left: Vec<u64> = first.calculation_domain().workbook_ids().map(|id| id.get()).collect();
     assert_eq!(left, vec![2]);
 }
+
+/// dc-1fbu1 (HOST_LAYERS 5.5): Zoom and Scroll are runtime view commands; the window the object model
+/// shows reads what a runtime caller commanded, and a macro's `Window.Zoom` is the same command.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn runtime_zoom_and_scroll_are_what_the_window_reads() {
+    use calc_host::automation::{Actor, ViewCommand};
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(
+        HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    ));
+    let host = Rc::new(SharedHost { session: session.clone() });
+    let model = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
+    model.context_changed(&session.borrow());
+    model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    let workbook = model.workbook_identity().unwrap();
+    runtime.adopt_session(workbook, session.clone());
+    let sheet = session.borrow().host().sheets()[0].id();
+    let window = match get(&model, "ActiveWindow") {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    };
+    let read = |member: &str| {
+        model.invoke(&window, &window_call(&window, member, InvokeKind::Get, vec![])).unwrap()
+    };
+
+    runtime.execute_view(Actor::Hosting, ViewCommand::Zoom { workbook, sheet, percent: 150 }).unwrap();
+    runtime.execute_view(Actor::User, ViewCommand::Scroll { workbook, sheet, row: 5, column: 3 }).unwrap();
+    assert!(matches!(read("Zoom"), AutoValue::I4(150)));
+    assert!(matches!(read("ScrollRow"), AutoValue::I4(5)));
+    assert!(matches!(read("ScrollColumn"), AutoValue::I4(3)));
+    // Out of range is refused and nothing changes.
+    assert!(runtime.execute_view(Actor::Hosting, ViewCommand::Zoom { workbook, sheet, percent: 9 }).is_err());
+    assert!(matches!(read("Zoom"), AutoValue::I4(150)));
+    // The object model's setter is the same command.
+    model.invoke(&window, &window_call(&window, "Zoom", InvokeKind::Put, vec![AutoValue::I4(80)])).unwrap();
+    assert!(matches!(read("Zoom"), AutoValue::I4(80)));
+}

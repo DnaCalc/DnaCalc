@@ -8,6 +8,7 @@
 //! are held in the runtime's window table (window_table.rs, one record per window; remainder: dc-p3rg9). Errors: out-of-range Zoom (10 to 400),
 //! scroll positions, invalid WindowState and non-numeric values are 1004; a wrong type is a type mismatch.
 use super::window_table::WindowId;
+use super::{Actor, ViewCommand};
 use super::*;
 use crate::{SessionCommand, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler};
@@ -384,7 +385,7 @@ impl WorkbookAutomation {
                 }
                 let zoom = n as u16;
                 return self.with_write(|session| {
-                    session.host.set_sheet_zoom(sheet, zoom);
+                    HostRuntime::apply_view(Actor::Face, session, &ViewCommand::Zoom { workbook, sheet, percent: zoom })?;
                     Ok(AutoValue::Empty)
                 });
             }
@@ -406,12 +407,8 @@ impl WorkbookAutomation {
                         .sheet_view(sheet)
                         .and_then(|v| v.top_left)
                         .unwrap_or((1, 1));
-                    session
-                        .host
-                        .sheet_view_overrides
-                        .entry(sheet)
-                        .or_default()
-                        .top_left = Some(if row { (n, c) } else { (r, n) });
+                    let (row, column) = if row { (n, c) } else { (r, n) };
+                    HostRuntime::apply_view(Actor::Face, session, &ViewCommand::Scroll { workbook, sheet, row, column })?;
                     Ok(AutoValue::Empty)
                 });
             }
