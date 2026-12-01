@@ -13,6 +13,7 @@
 #include <xlOilHelpers/Settings.h>
 #include "PyRtd.h"
 #include "PySource.h"
+#include <stdexcept>
 #include <thread>
 #include <chrono>
 
@@ -57,6 +58,9 @@ namespace xloil
   InXllContext::~InXllContext() {}
 
   bool isMainThread() { return true; }
+
+  // No status bar off Windows: messages are dropped.
+  void statusBarMsg(const std::wstring_view&, size_t) {}
 
   namespace detail
   {
@@ -112,16 +116,22 @@ namespace xloil
 
   namespace Python
   {
-    RtdReturn::RtdReturn(IRtdPublish& n, const std::shared_ptr<const IPyToExcel>& c, const CallerInfo& caller)
-      : _notify(n), _returnConverter(c), _running(false), _caller(caller)
-    { NOT_HERE("Python RTD async functions"); }
-    RtdReturn::~RtdReturn() {}
-    void RtdReturn::cancel() {}
-    bool RtdReturn::done() noexcept { return true; }
-    void RtdReturn::wait() noexcept {}
-
     bool unloadModule(const pybind11::handle&) { return false; }
     std::shared_ptr<const void> createWorkbookOpenHandler(const std::weak_ptr<PyAddin>&)
     { return std::shared_ptr<const void>(); }
   }
+}
+
+// Target of the generated stubs (gen_unavailable.py): the COM-backed Excel object model is not available here.
+extern "C" [[noreturn]] void xloilNotAvailable(const char* symbol)
+{
+  throw std::runtime_error(std::string("The Excel object model is not available on Linux (") + symbol + ")");
+}
+
+// The module named in xlfRegister must export xlAutoFree12 (FuncRegistry checks); results the stubs return are
+// heap ExcelObj with xlbitDLLFree set, as in the Windows build.
+extern "C" __attribute__((visibility("default"))) void xlAutoFree12(msxll::XLOPER12* p)
+{
+  if (!p) return;
+  delete static_cast<xloil::ExcelObj*>(p);
 }

@@ -69,15 +69,31 @@ therefore replaces every use of them in the core: `utf16ToUtf8`/`utf8ToUtf16` (o
 - State: `build-py/*.o` + host objects link into one `libxloil_host.so` (`-lxloil_core -lpython3.14`, `--no-undefined` clean) exporting
   `xloil_python_init`. Not yet run: nothing has called `xloil_python_init` or imported `xloil_core`.
 
-### Embedded CPython boots (pxl5, 2026-12-01)
+### A Python UDF runs on Linux (pxl5, 2026-12-01)
 
-- `python/driver/xloil_py_test.{cpp,py}`: an XLL whose `xlAutoOpen` calls `xloil_python_init` (Load, then Attach) and a Python
-  module beside it with two `@xlo.func` functions. Test: `XLOIL_LINUX_BUILD=<dir> XLOIL_PYTHON_PACKAGE=<xlOil>/libs/xlOil_Python/Package
-  cargo test -p calc-xll-host --test xloil_linux -- --ignored an_xloil_python` (written, not passing yet).
-- Reached so far: the interpreter starts, `xloil_core` (pybind11 module) and numpy import, `xloil_core` exposes `_LogWriter`
-  (`PyLogWriter_linux.cpp`, stderr, replaces the spdlog one), `import xloil` begins. It stops at `xloil.Range`, which
-  `PyAppObjects.cpp` defines together with the COM-backed Application/Workbook/Worksheet classes (not built).
-- Needs: libpython loaded `RTLD_GLOBAL` before numpy's C extension modules (the driver `dlopen`s it); `std::filesystem::path` from
-  wide strings goes through `xloil::fsPath`/`fsWide` (shim `win32_linux.h`) because libstdc++ assumes 32-bit `wchar_t`;
-  `xloil/_paths.py` patched (no `ctypes.windll`); pybind11's `py::wstr` patched to UTF-16 codecs (`python/pybind11-xloil-linux.patch`).
-- Logging: `XLO_WARN`/`XLO_ERROR` print to stderr in the no-spdlog build; `XLOIL_LOG=1` adds info and debug.
+`@xlo.func` functions in a Python module load through the real xlOil_Python (embedded CPython 3.14, pybind11, the `xloil`
+Python package), register through `xlfRegister` and calculate from worksheet formulas on Linux.
+
+- Test: `XLOIL_LINUX_BUILD=<dir> XLOIL_PYTHON_PACKAGE=<xlOil>/libs/xlOil_Python/Package
+  cargo test -p calc-xll-host --test xloil_linux -- --ignored` (both tests): `=PyAdd(A1,3)` = 5, `=PyGreet("DNA")` =
+  "Hello from Python, DNA", A1 -> 10 recalculates to 13. Default run: 2 ignored (they need this build).
+- Build order: `python/prepare-python-sources.sh` (patch the UTF-16 sources), `build-core.sh`, `python/build-python.sh` (objects),
+  `python/build-host.sh` (Interface.cpp, trampolines, stubs), `python/link-host.sh` (`libxloil_host.so`), `python/build-driver.sh`
+  (`xloil_py_test.xll` from `python/driver/`). The scripts use this machine's paths (`/tmp/pxl5`, `~/work/xlOil*`).
+- `python/driver/xloil_py_test.xll` is the XLL: `xlAutoOpen` calls `initAppContext`, then `xloil_python_init` Load and Attach (with
+  `UseLoaderThread=false` so registration finishes before `xlAutoOpen` returns), importing `xloil_py_test.py` beside it. The XLL
+  must not end in `.so` (Python would import it as an extension module).
+- The wide-character clash and its fixes: the core is built `-fshort-wchar` (16-bit `wchar_t`) but libpython, glibc and libstdc++'s
+  filesystem and wide-string code assume 32 bits. `PyWide.h` (CPython wide APIs through UTF-16 codecs), `xloil::fsPath`/`fsWide`
+  (`std::filesystem::path` from and to wide strings), `wlibc16.cpp` linked into the host library too (its hidden `wmemchr` etc. must
+  bind inside each library), pybind11's `py::wstr` patched (`python/pybind11-xloil-linux.patch`).
+- Also needed: libpython `dlopen`ed `RTLD_GLOBAL` before numpy's extension modules; `xloil/_paths.py` patched (no `ctypes.windll`);
+  `PyLogWriter_linux.cpp` (stderr) for the `_LogWriter` class; `Environment::initAppContext` on Linux (patch of `State.cpp`);
+  `XLO_WARN`/`XLO_ERROR` print to stderr in the no-spdlog build (`XLOIL_LOG=1` adds info and debug).
+- The COM-backed Excel object model (`Application`, `Workbook`, `Worksheet`, `ExcelRange` ... ~76 symbols) is stubbed by
+  `python/host/gen_unavailable.py`: each undefined symbol becomes a function that throws "not available on Linux (<symbol>)".
+  Not built: PyCOM, PyRibbon, PyImage, PySource (workbook-linked modules, OneDrive), Python RTD async functions run through
+  `rtdAsync` (throws), workbook-local functions, the file watcher (never fires).
+- Open: -O0 only (the core crashes at -O1, see above); build paths are machine-local; no async/RTD, ribbon, COM or
+  `xlOil.ini` settings (an empty settings table is passed); the `Detach`/`Unload` path (`unloadModule`) is a stub; DNA Calc
+  desktop/runner and the hosting API do not load the Python add-in yet (bead dc-vengg).

@@ -4,6 +4,7 @@
 #include <xloil/Interface.h>
 #include <xloil/ExcelObj.h>
 #include <xloil/Log.h>
+#include <xloil/State.h>
 #include <xloil/Version.h>
 #define TOML_ABI_NAMESPACES 0
 #include <toml++/toml.h>
@@ -22,9 +23,12 @@ extern "C" int xlAutoOpen()
   if (!dladdr((void*)&xlAutoOpen, &info)) return 0;
   std::string path = info.dli_fname;
   std::wstring wpath(path.begin(), path.end());
+  xloil::Environment::initAppContext();
   static auto settings = std::make_shared<toml::table>();
   static AddinContext ctx(wpath, settings, L"");
   static toml::table pySettings;
+  // import on the calling thread: registration then happens before xlAutoOpen returns
+  pySettings.insert_or_assign("UseLoaderThread", false);
   PluginContext load{ PluginContext::Load, L"xlOil_Python", pySettings,
     XLOIL_MAJOR_VERSION, XLOIL_MINOR_VERSION, XLOIL_PATCH_VERSION };
   int rc = xloil_python_init(&ctx, load);

@@ -650,7 +650,7 @@ index fe14120..5ff8ff2 100644
        return false;
      }
 diff --git a/src/xlOil-XLL/State.cpp b/src/xlOil-XLL/State.cpp
-index 2f87636..96cc912 100644
+index 2f87636..0569600 100644
 --- a/src/xlOil-XLL/State.cpp
 +++ b/src/xlOil-XLL/State.cpp
 @@ -23,7 +23,7 @@ namespace xloil
@@ -662,6 +662,28 @@ index 2f87636..96cc912 100644
      }
  
      int getExcelVersion()
+@@ -58,11 +58,21 @@ namespace xloil
+   {
+     XLOIL_EXPORT void initAppContext()
+     {
++#ifdef __linux__
++      // dc-vengg: hosted by DNA Calc's C API dispatcher: no window or instance handle; the thread that
++      // initialises is the "main" thread. Dynamic arrays are not assumed.
++      ourExcelState.version = 16;
++      ourExcelState.hInstance = nullptr;
++      ourExcelState.hWnd = 0;
++      ourExcelState.mainThreadId = GetCurrentThreadId();
++      ourExcelState.supportsDynamicArrays = false;
++#else
+       ourExcelState.version = getExcelVersion();
+       ourExcelState.hInstance = getExcelHInstance();
+       ourExcelState.hWnd = (long long)getExcelHWnd();
+       ourExcelState.mainThreadId = GetCurrentThreadId();
+       ourExcelState.supportsDynamicArrays = checkDynamicArraySupport();
++#endif
+     }
+     void setCoreHandle(void* coreHInstance)
+     {
 diff --git a/src/xlOil/Interface.cpp b/src/xlOil/Interface.cpp
 index 60a887a..24bd1d4 100644
 --- a/src/xlOil/Interface.cpp

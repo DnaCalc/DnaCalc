@@ -12,7 +12,7 @@ diff -ruN a/CPython.h b/CPython.h
 \ No newline at end of file
 diff -ruN a/Main.cpp b/Main.cpp
 --- a/Main.cpp	2026-12-01 18:03:13.392049919 +0200
-+++ b/Main.cpp	2026-12-01 18:25:17.182012173 +0200
++++ b/Main.cpp	2026-12-01 18:37:57.171786562 +0200
 @@ -103,7 +103,7 @@
  
        auto addinDir(AddinContext& ctx)
@@ -77,7 +77,7 @@ diff -ruN a/Main.cpp b/Main.cpp
  
            XLO_DEBUG("Python importing xloil_core");
            py::module::import(theInjectedModuleName);
-@@ -350,8 +349,8 @@
+@@ -350,11 +349,11 @@
            {
              auto filename = utf8ToUtf16(addinModule);
              // Replace the star with our addin name (minus the extension)
@@ -87,7 +87,76 @@ diff -ruN a/Main.cpp b/Main.cpp
 +            filename.replace(filename.find(L'*'), 1u, xloil::fsWide(xllPath));
  
              std::error_code err;
-             if (fs::exists(filename, err))
+-            if (fs::exists(filename, err))
++            if (fs::exists(xloil::fsPath(filename), err))
+               modsToLoad.push_back(xllPath.stem().string());
+           }
+ 
+diff -ruN a/PyAppCallRun.cpp b/PyAppCallRun.cpp
+--- a/PyAppCallRun.cpp	2026-12-01 18:03:12.679059053 +0200
++++ b/PyAppCallRun.cpp	2026-12-01 18:33:14.341236683 +0200
+@@ -36,7 +36,7 @@
+         else if (isRangeType(p))
+         {
+           auto* range = obj.cast<Range*>();
+-          return ExcelObj(refFromRange(*range));
++          return ExcelObj(static_cast<const ExcelObj&>(refFromRange(*range)));
+         }
+         else
+           return FromPyObjOrError()(p);
+diff -ruN a/PyAppObjects.cpp b/PyAppObjects.cpp
+--- a/PyAppObjects.cpp	2026-12-01 18:03:13.423869259 +0200
++++ b/PyAppObjects.cpp	2026-12-01 18:29:38.913258889 +0200
+@@ -121,7 +121,7 @@
+         else
+         {
+           // TODO: converting Python->ExcelObj->Variant is not very efficient!
+-          const auto val(FromPyObj()(pyVal.ptr()));
++          const auto val(FromPyObj<>()(pyVal.ptr()));
+           // Must release gil when setting values in as this may trigger calcs 
+           // which call back into other python functions.
+           py::gil_scoped_release noGil;
+@@ -158,14 +158,14 @@
+ 
+       void range_SetFormula(Range& r, const py::object& pyVal)
+       { 
+-        const auto val(FromPyObj()(pyVal.ptr()));
++        const auto val(FromPyObj<>()(pyVal.ptr()));
+         py::gil_scoped_release noGil;
+         ExcelRange(r).setFormula(val);
+       }
+ 
+       void range_SetFormulaExtra(Range& r, const py::object& pyVal, std::string& how)
+       {
+-        const auto val(FromPyObj()(pyVal.ptr()));
++        const auto val(FromPyObj<>()(pyVal.ptr()));
+         py::gil_scoped_release noGil;
+         toLower(how);
+         ExcelRange::SetFormulaMode mode;
+@@ -372,12 +372,12 @@
+           value = range.value();
+         }
+         else
+-          value = FromPyObj()(pyValue.ptr());
++          value = FromPyObj<>()(pyValue.ptr());
+ 
+         auto sliced = Worksheet_sliceHelper(ws, loc);
+ 
+         py::gil_scoped_release noGil;
+-        if (value.asStringView()._Starts_with(L"="))
++        if (value.asStringView().starts_with(L"="))
+           sliced.setFormula(value);
+         else
+           sliced.set(value);
+@@ -663,6 +663,8 @@
+       struct BindCollectionWithActive : public BindCollection<T>
+       {
+         using BindCollection<T>::BindCollection;
++        using typename BindCollection<T>::value_t;
++        using BindCollection<T>::_collection;
+ 
+         py::object active()
+         {
 diff -ruN a/PyCache.cpp b/PyCache.cpp
 --- a/PyCache.cpp	2026-12-01 18:03:13.157296343 +0200
 +++ b/PyCache.cpp	2026-12-01 18:13:42.188655934 +0200
@@ -110,7 +179,7 @@ diff -ruN a/PyCache.cpp b/PyCache.cpp
          {
 diff -ruN a/PyEvents.cpp b/PyEvents.cpp
 --- a/PyEvents.cpp	2026-12-01 18:03:13.508794258 +0200
-+++ b/PyEvents.cpp	2026-12-01 18:16:06.711842545 +0200
++++ b/PyEvents.cpp	2026-12-01 18:35:36.629188296 +0200
 @@ -226,7 +226,7 @@
            bool subDirs)
          : _coreEventHandler(nullptr)
@@ -125,13 +194,12 @@ diff -ruN a/PyEvents.cpp b/PyEvents.cpp
          else
          {
 -          _filename = path.filename();
--          _directory = path.remove_filename();
 +          _filename = xloil::fsWide(path.filename());
-+          _directory = xloil::fsWide(path.remove_filename());
+           _directory = path.remove_filename();
            _watchSubDirs = false;
          }
 -        _name = _directory / _filename;
-+        _name = xloil::fsWide(_directory / _filename);
++        _name = xloil::fsWide(_directory / xloil::fsPath(_filename));
          _action = action;
        }
  
