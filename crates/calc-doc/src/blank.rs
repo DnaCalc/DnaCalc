@@ -32,6 +32,9 @@ const WORKBOOK: &str = concat!(
     r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">"#,
     r#"<DATEPR/><SHEETS/>"#,
     r#"<calcPr calcId="191029"/>"#,
+    // Excel 16.0.20625 writes the compatibility version of a new workbook as 2 (dc-e0vif); a workbook
+    // without this extension reads as version 1.
+    r#"<extLst><ext uri="{D14903EA-33C4-47F7-8F05-3474C54BE107}" xmlns:xlwcv="http://schemas.microsoft.com/office/spreadsheetml/2024/workbookCompatibilityVersion"><xlwcv:version setVersion="2"/></ext></extLst>"#,
     r#"</workbook>"#
 );
 
@@ -261,5 +264,22 @@ mod tests {
             .sheet_cells(sheets[0].id())
             .expect("the sheet is in the model");
         assert_eq!(cells.count(), 0);
+    }
+
+    /// Excel 16.0.20625 (Workbooks.Add reports CompatibilityVersion 2; dc-e0vif): a new workbook is version 2, so
+    /// LEN, MID, FIND, SEARCH and REPLACE count a surrogate pair once. A package with no setVersion extension is 1.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_new_workbook_is_compatibility_version_2_dc_e0vif() {
+        for bytes in [
+            blank_package(),
+            blank_package_named_in("Data", true),
+            blank_package_for_sheets(&["One", "Two"]).unwrap(),
+        ] {
+            let document = open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).unwrap();
+            let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+            let loaded = load(&document, &mut ids).unwrap();
+            assert_eq!(loaded.compatibility_version(), 2);
+        }
     }
 }
