@@ -6,4 +6,3 @@ for s in $R/src/xlOil/Interface.cpp /tmp/pxl5/hostsrc/linux_dynamic.cpp /tmp/pxl
   [ -f $s ] || continue
   g++ $FLAGS -c $s -o $O/$(basename $s .cpp).o 2> $O/$(basename $s).err || { echo FAIL $s; grep error $O/$(basename $s).err | head -5; }
 done
-g++ -shared -o $O/libxloil_host.so $O/*.o -L/home/ubuntu/work/xlOil-build -lxloil_core -Wl,-rpath,/home/ubuntu/work/xlOil-build 2>&1 | grep "undefined reference" | sed 's/.*undefined reference to .//; s/.$//' | sort -u | cut -c1-200
