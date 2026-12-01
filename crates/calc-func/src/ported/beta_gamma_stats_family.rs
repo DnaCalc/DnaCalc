@@ -320,7 +320,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
                     // Excel 16.0.20625 (dc-j9k.676, dc-j9k.678). A stalled step (next == x) answers at the
                     // upper end of the unit interval (x = 1 - 2^-53) or on a converged residual (within 1e-3 of p: T.INV at
                     // 1e5..1e9 degrees of freedom stalls at 1.6e-9 of p and Excel answers, dc-j9k.708; 351 of 351 rows; BETA.INV(1e-12, a, 1)
-                    // for a 1e3..1e7 stalls at 2.2e-5 of p and answers, dc-c3olv: 9 of 9; at 8e-4 of p (p = 1e-14) Excel answers 9 of 13 a and the other 4 are #NUM!, dc-p8lqk); anywhere
+                    // for a 1e3..1e7 stalls at 2.2e-5 of p and answers, dc-c3olv: 9 of 9; at 8e-4 of p (p = 1e-14) Excel answers 9 of 13 a and the other 4 are #NUM!, dc-mtage); anywhere
                     // else it is #NUM!: a cliff of the cdf (x = 0.7 at b = 1e-300, residual p) is the
                     // case this separates (55 of 55 fresh rows).
                     return if x >= 1.0 - f64::EPSILON || best_err <= 1e-3 * p {
