@@ -1,0 +1,56 @@
+# Excel-DNA on Linux (dc-viod1)
+
+Excel-DNA (zlib licence, github.com/Excel-DNA/ExcelDna) built for Linux: an ELF native host that starts CoreCLR through
+hostfxr and runs the unchanged managed loader, so an add-in written with plain `[ExcelFunction]` methods registers through
+`xlfRegister` in the Linux C API dispatcher (`calc-xll-host`) and calculates in DNA Calc and in a calc-hosting session.
+
+The source lives on a **local branch `linux`** of a clone of the Excel-DNA repository (`~/projects/ExcelDna`), as the owner
+asked; nothing is pushed there and no PR or issue is opened until the owner confirms the branch name and scope. This directory
+holds only the build glue and the test add-in.
+
+## Build and test
+
+```
+migration/exceldna-linux/build.sh            # EXCELDNA_SRC (default ~/projects/ExcelDna), EXCELDNA_OUT (default ~/work/exceldna-linux-build)
+EXCELDNA_LINUX_BUILD=~/work/exceldna-linux-build cargo test -p calc-xll-host   --test exceldna_linux -- --ignored --test-threads=1
+EXCELDNA_LINUX_BUILD=~/work/exceldna-linux-build cargo test -p calc-addin-host --test exceldna_linux -- --ignored --test-threads=1
+```
+
+Needs a .NET 6+ runtime (Microsoft.NETCore.App; found through `DOTNET_ROOT`, `/etc/dotnet/install_location`, `~/.dotnet`,
+`/usr/lib/dotnet`, ...) and the .NET SDK to build. The tests are `#[ignore]`d in a default run; they are never reported as
+passed without the build.
+
+Output directory: `ExcelDnaTest.xll` (the ELF host, renamed: the loader finds `ExcelDnaTest.dna`, `ExcelDna.ManagedHost.dll` and
+the add-in beside it), `ExcelDna.ManagedHost.dll`, `ExcelDna.Loader.dll`, `ExcelDna.Integration.dll`,
+`ExcelDnaTestAddIn.dll`, `ExcelDnaTest.dna`.
+
+## Porting plan, per assembly and native module
+
+| Part | Windows today | On Linux |
+|---|---|---|
+| `ExcelDna.Host` / `Host.Shared` (native loader) | `LoadLibrary` of hostfxr via nethost, PE resources, `MessageBox`, x64 `jmp` table `exports64.asm`, `XLCALL32.DLL` `LPenHelper`, `DllMain`, temp dir, `.dna` reader for the add-in name | **`ExcelDna.Host.Linux/host_linux.cpp` + `exports.S`**: `dlopen` of `libhostfxr.so` (own search replacing nethost), generated runtimeconfig (or `<addin>.runtimeconfig.json` beside the .xll), the same `XlAddInExportInfo`, `f0..f9999` exports as a GAS `.rept` jump table, `LPenHelper` reports failure, errors to stderr, `-z nodelete` instead of the `LockModule` self-load. Built against `calc-xll-abi/include/xlcall.h`; `DnaCalcBindMdCallBack12` is the Excel12 entry the dispatcher binds before `xlAutoOpen`, forwarded to the managed `SetExcel12EntryPt`. |
+| `ExcelDna.ManagedHost` | UTF-16 paths, `AssemblyDependencyResolver(<xll>)` | UTF-8 paths on Linux; the resolver is pointed at the ManagedHost assembly (an ELF host is not a managed component) |
+| `ExcelDna.Loader` | thunk table, `XlCallImpl` (`XLCALL32`, `kernel32`) | unchanged; the two `DllImport`s fail as `DllNotFoundException` and are already caught (`xlCallVersion = 12`); open errors go to stderr |
+| `ExcelDna.PackedResources` | PE resources (packed assemblies, .dna) | no resources off Windows: loading is from files beside the .xll (`Pack="false"`) |
+| `ExcelDna.Integration` | WinForms log window, Win32 sync window on the Excel message loop (RTD update, `QueueAsMacro`), ribbon/command bars/COM add-ins (Excel COM, `System.Drawing`), registry diagnostics settings, `GetCurrentThreadId`/window handle lookup | fenced by `OperatingSystem.IsWindows()` with the Windows-only types behind `NoInlining` wrappers (the JIT would otherwise fail on the missing `System.Windows.Forms`): diagnostics settings from `EXCELDNA_DIAGNOSTICS_*` only, no log window (listener writes stderr), `SynchronizationManager` reports not installed, custom UI not loaded, no main window handle |
+| COM server, RTD over COM, ribbon, IntelliSense | Windows | **not available**: needs a COM-free replacement for RTD and the object model; owned by dc-viod1's open list below |
+| Packing (`ExcelDnaPack`, `CreateExcelAddIn` tasks) | embeds the managed host into a copy of the .xll | not done: this build is a directory (host `.xll` + assemblies + `.dna`); `build.sh` is the packing step |
+
+The managed assemblies are the Windows `net6.0-windows` build (dynamic registration, the shipping configuration) compiled on
+Linux with `EnableWindowsTargeting` and run on `Microsoft.NETCore.App`; only the WinForms/Win32 code paths are unreachable.
+
+## Evidence
+
+See the dc-viod1 close note: `cargo test -p calc-xll-host --test exceldna_linux -- --ignored` (registration of seven
+UDFs, numbers, text, ranges in, arrays out, errors, optional arguments, object-typed argument kinds, recalculation) and
+`cargo test -p calc-addin-host --test exceldna_linux -- --ignored` (the add-in set loads the add-in and calls it).
+Results equal to the Windows build under Excel have **not** been compared yet: that needs
+`crates/calc-xll-reference`'s Excel-DNA fixture on Windows (see `RUN-ON-WINDOWS.txt` in the lane folder).
+
+## Open
+
+- Windows regression build of the edited sources (`ExcelDna.sln`, all TFMs) and the Excel-DNA test suite: not run here.
+- Async (`ExcelAsyncUtil.Run`/`Observe`), RTD, `QueueAsMacro`: need the main-thread macro/update path (`SynchronizationManager`);
+  currently reported unavailable.
+- `.dna` `Name`, `RuntimeVersion` and runtime options are not read by the native host (the Windows host reads them through `dnainfo.cpp`).
+- Packed (single-file) add-ins; `ExcelDna.AddIn` MSBuild tasks for a Linux target.

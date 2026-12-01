@@ -53,7 +53,11 @@ typedef const wchar_t *LPCWSTR;
 #define __declspec_dllexport __attribute__((visibility("default")))
 #define __declspec_dllimport
 #define EXPORT __attribute__((visibility("default")))
+#ifdef __cplusplus
+static_assert(sizeof(wchar_t) == 2, "compile with -fshort-wchar: XCHAR is a 16-bit unit");
+#else
 _Static_assert(sizeof(wchar_t) == 2, "compile with -fshort-wchar: XCHAR is a 16-bit unit");
+#endif
 #endif
 #ifndef EXPORT
 #define EXPORT __declspec(dllexport)
