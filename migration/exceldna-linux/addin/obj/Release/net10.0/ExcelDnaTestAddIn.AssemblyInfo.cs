@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("ExcelDnaTestAddIn")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+830aa485cc2a1f4b67291c1e5cf87987f1bd9ec1")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+609bde7b38732a21f0a25175c5a709fb4fee1f4e")]
 [assembly: System.Reflection.AssemblyProductAttribute("ExcelDnaTestAddIn")]
 [assembly: System.Reflection.AssemblyTitleAttribute("ExcelDnaTestAddIn")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

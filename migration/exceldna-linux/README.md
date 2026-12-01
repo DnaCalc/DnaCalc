@@ -47,10 +47,15 @@ UDFs, numbers, text, ranges in, arrays out, errors, optional arguments, object-t
 Results equal to the Windows build under Excel have **not** been compared yet: that needs
 `crates/calc-xll-reference`'s Excel-DNA fixture on Windows (see `RUN-ON-WINDOWS.txt` in the lane folder).
 
+## .dna options (done)
+
+The native host reads the root tag of `<add-in>.dna`: `Name` (the add-in manager's name, `xlAddInManagerInfo12`), `RuntimeVersion` (major, floor 6),
+`RuntimeFrameworkVersion`, `RollForward` (Linux default `LatestMajor` when absent) and `CustomRuntimeConfiguration` (a runtimeconfig.json beside the .xll).
+Tests: `exceldna_linux` (Name) and `exceldna_linux_options` (`RollForward="Disable"` with framework 6.0.0 refuses to start on a newer-only runtime). Do not export `DOTNET_ROLL_FORWARD` for the options test.
+
 ## Open
 
 - Windows regression build of the edited sources (`ExcelDna.sln`, all TFMs) and the Excel-DNA test suite: not run here.
 - Async (`ExcelAsyncUtil.Run`/`Observe`), RTD, `QueueAsMacro`: need the main-thread macro/update path (`SynchronizationManager`);
   currently reported unavailable.
-- `.dna` `Name`, `RuntimeVersion` and runtime options are not read by the native host (the Windows host reads them through `dnainfo.cpp`).
 - Packed (single-file) add-ins; `ExcelDna.AddIn` MSBuild tasks for a Linux target.

@@ -119,3 +119,31 @@ fn an_exceldna_addin_registers_and_calculates_on_linux() {
     host.unload(&library).unwrap();
     host.close().unwrap();
 }
+
+/// Native-only: dlopens the Excel-DNA Linux host. The add-in manager asks the .xll for its name (xlAddInManagerInfo12);
+/// Excel-DNA answers with the `Name` attribute of the .dna file, as the Windows host does.
+#[test]
+#[ignore = "needs the Excel-DNA Linux build: set EXCELDNA_LINUX_BUILD (migration/exceldna-linux/README.md)"]
+fn the_addin_manager_name_is_the_dna_name_attribute() {
+    use std::ffi::CString;
+    let dir = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+    let path = CString::new(dir.join("ExcelDnaTest.xll").to_str().unwrap()).unwrap();
+    unsafe {
+        let lib = libc::dlopen(path.as_ptr(), libc::RTLD_NOW);
+        assert!(!lib.is_null(), "dlopen failed");
+        let sym = libc::dlsym(lib, c"xlAddInManagerInfo12".as_ptr());
+        assert!(!sym.is_null());
+        // XLOPER12 (LP64): 24-byte value union, then xltype (u32).
+        let mut arg = [0u8; 32];
+        arg[..8].copy_from_slice(&1.0f64.to_le_bytes());
+        arg[24..28].copy_from_slice(&1u32.to_le_bytes()); // xltypeNum
+        let f: extern "C" fn(*const u8) -> *const u8 = std::mem::transmute(sym);
+        let r = f(arg.as_ptr());
+        let xltype = u32::from_le_bytes(std::slice::from_raw_parts(r.add(24), 4).try_into().unwrap());
+        assert_eq!(xltype, 2, "xltypeStr");
+        let s = usize::from_le_bytes(std::slice::from_raw_parts(r, 8).try_into().unwrap()) as *const u16;
+        let n = *s as usize;
+        let name = String::from_utf16_lossy(std::slice::from_raw_parts(s.add(1), n));
+        assert_eq!(name, "Excel-DNA Linux Test");
+    }
+}
