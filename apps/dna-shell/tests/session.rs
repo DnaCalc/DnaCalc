@@ -5262,10 +5262,11 @@ fn classic_alt_shift_arrows_group_and_ungroup_whole_rows_and_columns() {
     assert!(page.press("Alt+Shift+ArrowRight", Focus::Stage));
     assert_eq!(groups().1, vec![band(2, 2, 3)]);
     let revision = session.stamp().unwrap().model;
-    // A cell range needs Excel's Rows or Columns question: refused, nothing written.
+    // A cell range opens Excel's Rows or Columns question and writes nothing yet.
     select(page.at(5, 2), page.at(6, 3));
     assert!(page.press("Alt+Shift+ArrowRight", Focus::Stage));
     assert_eq!(session.stamp().unwrap().model, revision);
+    assert!(dna_kit::dialog::close(session));
     assert_eq!(groups().0, vec![band(2, 3, 4)]);
     select(page.at(2, 1), page.at(3, 16_384));
     assert!(page.press("Alt+Shift+ArrowLeft", Focus::Stage));

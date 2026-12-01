@@ -10,6 +10,7 @@ pub mod format_cells;
 pub mod go_to;
 mod hyperlink;
 pub mod insert_delete;
+pub mod outline_group;
 pub mod number_format;
 pub mod page_setup;
 mod paste_name;
@@ -25,6 +26,8 @@ pub const FAMILIES: &[&Family] = &[
     &axis_size::COLUMNS,
     &insert_delete::INSERT_FAMILY,
     &insert_delete::DELETE_FAMILY,
+    &outline_group::GROUP_FAMILY,
+    &outline_group::UNGROUP_FAMILY,
     &go_to::FAMILY,
     &hyperlink::FAMILY,
     &go_to::SPECIAL_FAMILY,

@@ -3513,9 +3513,16 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[data-cell=B2]")),
             Action::Click("[data-dnacalc=outline-level][data-axis=row][data-level='2']"),
             Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B6]"),
+            Action::ShiftClick("[data-cell=C7]"),
+            Action::Wait(Check::Attr("[data-cell=C7]", "aria-selected", "true")),
+            Action::KeyChord("\u{e00a}\u{e008}", "\u{e014}"),
+            Action::Wait(Check::Js("Group asks Rows or Columns, defaulting to Rows", "__dnaProbe().dialog?.fields['outline.axis'] === 'rows'")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[aria-rowindex='8'] [data-dnacalc=outline-toggle]", true)),
         ],
         checks: &[
-            Check::Js("a group and four outline edits are recorded as five workbook edits", "__dnaProbe().stamp.model === 5"),
+            Check::Js("two groups and four outline edits are recorded as six workbook edits", "__dnaProbe().stamp.model === 6"),
         ],
     },
     Case {

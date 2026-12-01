@@ -2796,16 +2796,15 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             }
             Ok(())
         }
-        Action::KeyChord(modifier, key) => session.post("/actions", json!({
+        Action::KeyChord(modifiers, key) => session.post("/actions", json!({
             "actions": [{
                 "type": "key",
                 "id": "keyboard",
-                "actions": [
-                    {"type": "keyDown", "value": modifier},
-                    {"type": "keyDown", "value": key},
-                    {"type": "keyUp", "value": key},
-                    {"type": "keyUp", "value": modifier},
-                ],
+                // One or more modifier keys, pressed in order and released in reverse.
+                "actions": modifiers.chars().map(|modifier| json!({"type": "keyDown", "value": modifier.to_string()}))
+                    .chain([json!({"type": "keyDown", "value": key}), json!({"type": "keyUp", "value": key})])
+                    .chain(modifiers.chars().rev().map(|modifier| json!({"type": "keyUp", "value": modifier.to_string()})))
+                    .collect::<Vec<_>>(),
             }],
         })).map(|_| ()),
         Action::Click(name) => match act_click(app, session, name) {

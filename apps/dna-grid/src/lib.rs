@@ -907,7 +907,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable")
     };
-    let outline = |id, label: &'static str, chords: &'static [&'static str], make: fn(Sheet, bool, u32, u32) -> ModelChange| {
+    let outline = |id, label: &'static str, chords: &'static [&'static str], ask: Option<&'static str>, make: fn(Sheet, bool, u32, u32) -> ModelChange| {
         ViewCommand::new(view, id, label, chords, move |_| {
             let Some(SourceRef::Cells { sheet, areas }) =
                 session.selection().map(|selection| selection.target)
@@ -924,8 +924,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             } else if first.2 == 1 && last.2 == LAST_ROW {
                 (false, first.3, last.3)
             } else {
-                // Excel asks Rows or Columns for a cell range; that question is not built yet.
-                return Err("Select whole rows or whole columns to group them (the Rows or Columns question for cell ranges is open under dc-s2xup).".into());
+                // Excel asks Rows or Columns for a cell range.
+                let Some(ask) = ask else {
+                    return Err("Select whole rows or whole columns first (Excel's Rows or Columns question for Show and Hide Detail is open under dc-s2xup).".into());
+                };
+                return session.command(ask).map_err(|error| format!("{error:?}"));
             };
             session.submit(Batch {
                 id: String::new(),
@@ -1278,13 +1281,13 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable"),
-        outline("grid.group", "Group", &["Alt+Shift+ArrowRight"],
+        outline("grid.group", "Group", &["Alt+Shift+ArrowRight"], Some(dna_kit::dialogs::outline_group::GROUP_CELLS),
             |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: true }),
-        outline("grid.ungroup", "Ungroup", &["Alt+Shift+ArrowLeft"],
+        outline("grid.ungroup", "Ungroup", &["Alt+Shift+ArrowLeft"], Some(dna_kit::dialogs::outline_group::UNGROUP_CELLS),
             |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: false }),
-        outline("grid.show-detail", "Show Detail", &[],
+        outline("grid.show-detail", "Show Detail", &[], None,
             |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: true }),
-        outline("grid.hide-detail", "Hide Detail", &[],
+        outline("grid.hide-detail", "Hide Detail", &[], None,
             |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: false }),
         visibility("grid.hide-columns", "Hide Columns", &["Ctrl+0"], false, true),
         visibility("grid.hide-rows", "Hide Rows", &["Ctrl+9"], true, true),

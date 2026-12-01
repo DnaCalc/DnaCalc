@@ -1085,3 +1085,32 @@ fn create_names_excludes_all_header_bands_and_cancel_preserves_the_sheet() {
     assert_eq!(session.stamp().unwrap().model, base);
     assert_eq!(session.active(), Some(selected.0));
 }
+
+/// Native-only: drives Group and Ungroup on a cell range over the shell's packet carrier.
+#[test]
+fn group_and_ungroup_ask_rows_or_columns_for_a_cell_range() {
+    let page = Page::open();
+    let session = page.session;
+    select(&page, (2, 2), (4, 3));
+    assert!(page.press("Alt+Shift+ArrowRight", Focus::Stage));
+    dialog::poll(session);
+    let group = dialog::state(session).unwrap();
+    assert_eq!((group.spec.title, group.choice("outline.axis")), ("Group", Some("rows")));
+    set(&page, "outline.axis", Value::Choice(Some("columns".into())));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let bands = geometry(&page);
+    assert_eq!((bands.row_groups.len(), bands.column_groups.iter().map(|g| (g.first, g.last)).collect::<Vec<_>>()), (0, vec![(2, 3)]));
+    // Ungroup asks the same question; Cancel leaves the outline alone.
+    assert!(page.press("Alt+Shift+ArrowLeft", Focus::Stage));
+    dialog::poll(session);
+    assert_eq!(dialog::state(session).unwrap().spec.title, "Ungroup");
+    assert!(dialog::close(session));
+    assert_eq!(geometry(&page).column_groups.len(), 1);
+    assert!(page.press("Alt+Shift+ArrowLeft", Focus::Stage));
+    dialog::poll(session);
+    set(&page, "outline.axis", Value::Choice(Some("columns".into())));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert!(geometry(&page).column_groups.is_empty());
+}
