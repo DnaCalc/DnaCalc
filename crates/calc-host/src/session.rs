@@ -44,7 +44,7 @@ use calc_engine::{CalcTick, Unobserved, WorkBudget};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
-use std::{cell::Cell, rc::Rc};
+use std::{cell::{Cell, RefCell}, rc::Rc};
 
 /// The number of undo steps a session keeps (Excel's default).
 pub const UNDO_LIMIT: usize = 100;
@@ -494,7 +494,7 @@ pub struct HostSession {
     /// The sequence number of the next intent.
     next_seq: u64,
     active_command: Rc<Cell<Option<u64>>>,
-    screen_updating: Rc<Cell<bool>>,
+    screen_updating: RefCell<Rc<Cell<bool>>>,
 }
 
 struct CommandLoan {
@@ -718,7 +718,7 @@ impl HostSession {
             log: Vec::new(),
             next_seq: 1,
             active_command: Rc::new(Cell::new(None)),
-            screen_updating: Rc::new(Cell::new(true)),
+            screen_updating: RefCell::new(Rc::new(Cell::new(true))),
         }
     }
 
@@ -920,16 +920,17 @@ impl HostSession {
 
     /// Whether workbook presentation frames may be delivered.
     pub fn screen_updating(&self) -> bool {
-        self.screen_updating.get()
+        self.screen_updating.borrow().get()
     }
 
     /// Set the application presentation switch for this session.
     pub fn set_screen_updating(&self, enabled: bool) {
-        self.screen_updating.set(enabled);
+        self.screen_updating.borrow().set(enabled);
     }
 
-    pub(crate) fn screen_updating_switch(&self) -> Rc<Cell<bool>> {
-        self.screen_updating.clone()
+    /// Adopt the runtime's ScreenUpdating cell, so the session and the object model read and write one value.
+    pub(crate) fn share_screen_updating(&self, shared: Rc<Cell<bool>>) {
+        *self.screen_updating.borrow_mut() = shared;
     }
 
     /// Metadata from the same undo and redo steps used by workbook commands.

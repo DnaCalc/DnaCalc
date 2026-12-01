@@ -1,19 +1,9 @@
 use crate::value::WorksheetErrorCode;
 
-/// ROUND(x, 3), by the catalogue's ROUND rule: the exact decimal reading of `x`, rounded half away
-/// from zero (OxFunc calls its round_fn::round_kernel here).
+/// ROUND(x, 3) as the worksheet function computes it: the catalogue's one ROUND path, with its
+/// 15-digit x87 input staging and PC64 publication.
 fn round_to_3_places(x: f64) -> f64 {
-    use crate::decimal::{Direction, ExactDecimal};
-    if x == 0.0 {
-        return 0.0;
-    }
-    match ExactDecimal::read(x).round_at(-3, Direction::Nearest) {
-        None => x,
-        Some(rounded) => rounded
-            .text()
-            .parse()
-            .expect("an exact decimal reads as a binary64"),
-    }
+    crate::catalogue::rounding::round_in_kernel(x, 3.0).unwrap_or(x)
 }
 
 fn validate_finite(values: &[f64]) -> Result<(), WorksheetErrorCode> {
@@ -569,6 +559,29 @@ mod tests {
         }
         match syd_kernel(30000.0, 7500.0, 10.0, 10.0).unwrap() {
             n => assert!((n - 409.09090909090907).abs() < 1.0e-9),
+        }
+    }
+
+    /// Excel 16.0.20625 (dc-vjsvs, fc14 Touchstone rows of dc-j9k.722): DB's rate is ROUND(1 - power, 3)
+    /// through ROUND's 15-digit x87 staging and PC64 publication, not the exact decimal of the binary
+    /// value. Salvage/cost far above 1 makes the rate huge, so the staging shows in the last bits.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn db_huge_ratio_rate_uses_excel_round_staging() {
+        let rows: [([u64; 5], u64); 8] = [
+        ([0x2909c898014c4892, 0x3fe11d699200251e, 0x4014000000000000, 0x3ff0000000000000, 0x4028000000000000], 0xad9b4976a9d20ad6),
+        ([0x1113b864a777fc14, 0x3f922382e975cd79, 0x4028000000000000, 0x3ff0000000000000, 0x4028000000000000], 0x94f395586460f087),
+        ([0x0c1e238832d56661, 0x40662df5e3372f08, 0x4028000000000000, 0x3ff0000000000000, 0x4028000000000000], 0x9078b445ce35c28c),
+        ([0x2bfbee41a55755e5, 0x40270c8ec638b6d2, 0x4014000000000000, 0x3ff0000000000000, 0x4028000000000000], 0xb0045ea2899dd597),
+        ([0x11b8298230a28a79, 0x3fccdb02e69cacdd, 0x4028000000000000, 0x3ff0000000000000, 0x4028000000000000], 0x95905ddaf69f089c),
+        ([0x0345e108e061e6f8, 0x40123eb582cae191, 0x4028000000000000, 0x3ff0000000000000, 0x4028000000000000], 0x8856d4f17fdd7cf8),
+        ([0x191a540b151aae03, 0x407a31c23e286f5e, 0x401c000000000000, 0x3ff0000000000000, 0x4028000000000000], 0x9eba4f228195e973),
+        ([0x238317cf85406f9e, 0x3feefd5ee25dc93a, 0x401c000000000000, 0x3ff0000000000000, 0x4028000000000000], 0xa79288286f360c8b),
+        ];
+        for (args, excel) in rows {
+            let a = args.map(f64::from_bits);
+            let got = db_kernel(a[0], a[1], a[2], a[3], a[4]).map(f64::to_bits);
+            assert_eq!(got.map(|b| format!("{b:016x}")), Ok(format!("{excel:016x}")), "{args:x?}");
         }
     }
 

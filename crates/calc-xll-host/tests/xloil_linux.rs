@@ -107,7 +107,7 @@ fn an_xloil_python_udf_registers_calculates_and_recalculates_on_linux() {
         std::env::set_var("PYTHONPATH", &package);
         std::env::set_var("PYTHONEXECUTABLE", "/usr/bin/python3");
     }
-    let library = dir.join("xloil_py_test.so");
+    let library = dir.join("xloil_py_test.xll");
     assert!(library.exists(), "{} is missing: build the xlOil patch set first", library.display());
     let host = XllHost::new(0);
     if let Err(e) = host.load(&library) {
