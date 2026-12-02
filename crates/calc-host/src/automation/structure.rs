@@ -109,7 +109,7 @@ impl WorkbookAutomation {
     /// A Before or After argument: a worksheet or a chart sheet's Chart.
     fn sheet_or_chart_argument(
         &self,
-        meta: &Snapshot,
+        meta: &BookView,
         arg: &AutoValue,
         what: &str,
     ) -> Result<Option<SheetId>, AutoError> {
