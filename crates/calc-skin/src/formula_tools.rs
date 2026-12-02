@@ -205,3 +205,116 @@ pub struct ProviderLibrary {
     pub sha256: String,
     pub functions: Vec<String>,
 }
+
+impl BoundaryArgument {
+    /// The argument's crossing in one line; `position` counts from 1.
+    pub fn sentence(&self, position: usize) -> String {
+        let steps = if self.steps.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", self.steps.join(", "))
+        };
+        match &self.passed {
+            Some(passed) => format!(
+                "argument {position} ({}): given {}{steps} -> crossed as {}: {passed}",
+                self.code, self.given, self.wire
+            ),
+            None => format!(
+                "argument {position} ({}): given {}{steps} -> did not cross",
+                self.code, self.given
+            ),
+        }
+    }
+}
+
+impl BoundaryCallback {
+    pub fn sentence(&self) -> String {
+        format!(
+            "callback {} with {} operands -> status {}",
+            self.name, self.count, self.status
+        )
+    }
+}
+
+impl BoundaryCall {
+    /// The call's heading: the function, its procedure and type text.
+    pub fn heading(&self) -> String {
+        format!(
+            "call {} (procedure {}, type text {}){}",
+            self.function,
+            self.procedure,
+            self.type_text,
+            if self.worker { ", on a calculation worker" } else { "" }
+        )
+    }
+
+    /// How the call ended, in one line. A refusal is part of the story, so it reads as one.
+    pub fn ending(&self) -> String {
+        match &self.outcome {
+            BoundaryOutcome::Returned { wire, returned, value, release } => {
+                let coerced = if returned == value {
+                    String::new()
+                } else {
+                    format!(", which the formula receives as {value}")
+                };
+                let released = if release.is_empty() {
+                    String::new()
+                } else {
+                    format!("; released by {release}")
+                };
+                format!("returned {} as {wire}: {returned}{coerced}{released}", self.result_code)
+            }
+            BoundaryOutcome::NotEntered { argument, value } => format!(
+                "not entered: argument {} does not convert to its declared type; the formula receives {value}",
+                argument + 1
+            ),
+            BoundaryOutcome::Unavailable { value } => {
+                format!("not entered: the registration is closed; the formula receives {value}")
+            }
+            BoundaryOutcome::Refused { entered, why } => format!(
+                "refused {}: {why}",
+                if *entered { "after the function ran" } else { "before entry" }
+            ),
+            BoundaryOutcome::Discarded => {
+                "discarded: a callback answered xlretUncalced, so the formula is evaluated again after its producer".into()
+            }
+            BoundaryOutcome::Pending => {
+                "pending: the function took its asynchronous handle; the value arrives through xlAsyncReturn".into()
+            }
+        }
+    }
+}
+
+impl FunctionProvenance {
+    /// Where the function came from, in one line.
+    pub fn sentence(&self) -> String {
+        format!(
+            "from {}, procedure {}, type text {}, registration {}{}",
+            self.library,
+            self.procedure,
+            self.type_text,
+            self.registration,
+            if self.category.is_empty() {
+                String::new()
+            } else {
+                format!(", category {}", self.category)
+            },
+        )
+    }
+}
+
+impl BoundaryParameter {
+    pub fn sentence(&self) -> String {
+        format!(
+            "{} {} as {}{}",
+            self.kind.code,
+            self.name,
+            self.kind.crosses_as,
+            if self.description.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", self.description)
+            },
+        )
+    }
+}

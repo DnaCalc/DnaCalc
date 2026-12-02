@@ -1557,6 +1557,29 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[Check::Text("[data-skin0=raw]", "6")],
     },
     Case {
+        name: "skin 0 cabinet shows the VBA function's origin and the stage says native calls are not available here",
+        actions: &[
+            Action::Click("[data-skin0=stage]"),
+            Action::Wait(Check::Js(
+                "stage answered",
+                "!!document.querySelector('[data-skin0=stage-view] p')",
+            )),
+        ],
+        checks: &[
+            Check::Text("[data-skin0=cabinet-count]", "2 functions"),
+            Check::Js(
+                "the cabinet's words are the VBA function's two names, neither native",
+                "(() => { const words = Array.from(document.querySelectorAll('[data-skin0=cabinet-word]')); return words.map(w => w.dataset.function.toUpperCase()).join() === 'MODULE1.TWICE,TWICE' && words.every(w => w.dataset.native === 'false'); })()",
+            ),
+            Check::Js(
+                "the word says it has no native registration and crosses as values",
+                "document.querySelector('[data-skin0=cabinet-registration]')?.textContent === 'from VBA module Module1: no native registration, its arguments and result cross as values.'",
+            ),
+            Check::Starts("[data-skin0=stage-unavailable]", "Not available here: no native add-in loads in this page"),
+            Check::Absent("[data-skin0=stage-call]"),
+        ],
+    },
+    Case {
         name: "skin 0 removes a VBA provider from the callable table",
         actions: &[
             Action::Click("[data-skin0=unload-vba]"),
@@ -1695,6 +1718,47 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Check::Rendered("detach-refused", false),
         ],
     },
+    Case {
+        name: "ribbon: each part of =IF(TRUE,{1,2;3,4},1/0) sits over its value, an array as a table, the untaken branch greyed",
+        actions: &[Action::Formula("=IF(TRUE,{1,2;3,4},1/0)"), Action::Click("trace-start")],
+        checks: &[
+            Check::Count("[data-onecalc=ribbon-table]", 2),
+            Check::Js(
+                "the 1/0 part is skipped and shows no value, and nothing is an error origin",
+                "(function(){var p=document.querySelectorAll('[data-onecalc=\"ribbon-part\"]');var s=document.querySelectorAll('[data-onecalc=\"ribbon-part\"][data-skipped=\"true\"]');return p.length>=3&&s.length===1&&s[0].querySelector('[data-onecalc=\"ribbon-text\"]').textContent==='1/0'&&document.querySelectorAll('[data-origin=\"true\"]').length===0;})()",
+            ),
+            Check::Text("ribbon-flow", ""),
+        ],
+    },
+    Case {
+        name: "ribbon: =1+IF(TRUE,1/0,2*3) draws the line back to 1/0, and the 2*3 branch is greyed",
+        actions: &[Action::Formula("=1+IF(TRUE,1/0,2*3)"), Action::Click("trace-start")],
+        checks: &[
+            Check::Text(
+                "ribbon-flow",
+                "#DIV/0! came from 1/0 and flows through IF(TRUE,1/0,2*3), then 1+IF(TRUE,1/0,2*3)",
+            ),
+            Check::Js(
+                "the origin is 1/0 and the skipped part is 2*3",
+                "(function(){var o=document.querySelectorAll('[data-origin=\"true\"]');var s=document.querySelectorAll('[data-skipped=\"true\"]');return o.length===1&&o[0].querySelector('[data-onecalc=\"ribbon-text\"]').textContent==='1/0'&&s.length===1&&s[0].querySelector('[data-onecalc=\"ribbon-text\"]').textContent==='2*3';})()",
+            ),
+        ],
+    },
+    Case {
+        name: "ribbon: Next step marks one part current, and editing the formula empties the ribbon",
+        actions: &[Action::Click("trace-next")],
+        checks: &[
+            Check::Count("[data-onecalc=ribbon-part][data-current=true]", 1),
+        ],
+    },
+    Case {
+        name: "ribbon: editing the formula clears the ribbon and its flow line",
+        actions: &[Action::Formula("=1+2")],
+        checks: &[
+            Check::Count("[data-onecalc=ribbon-part]", 0),
+            Check::Text("ribbon-flow", ""),
+        ],
+    },
 ];
 
 /// Groups whose name ends in `-browser` need the browser's own download (Save writes a file the
@@ -1830,27 +1894,34 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "skin-0-default",
         start: 132,
-        end: 139,
+        end: 140,
         core: 7,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-files-browser",
-        start: 139,
-        end: 141,
+        start: 140,
+        end: 142,
         core: 2,
         setup: &[],
     },
     CaseGroup {
         name: "format-lab",
-        start: 141,
-        end: 144,
+        start: 142,
+        end: 145,
         core: 0,
         setup: &[],
     },
     CaseGroup {
         name: "detach",
-        start: 144,
+        start: 145,
+        end: 149,
+        core: 0,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "ribbon",
+        start: 149,
         end: ONECALC_CASES.len(),
         core: 0,
         setup: &[],

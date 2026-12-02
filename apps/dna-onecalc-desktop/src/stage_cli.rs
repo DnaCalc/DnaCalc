@@ -6,9 +6,7 @@
 use crate::addins::Addins;
 use crate::host::{Files, Host};
 use dna_onecalc::port::{Reply, Request};
-use dna_onecalc::skin::{
-    BoundaryCall, BoundaryOutcome, FormulaAnswer, FormulaQuery, ProviderCatalog, Stage, Trial,
-};
+use dna_onecalc::skin::{BoundaryCall, FormulaAnswer, FormulaQuery, ProviderCatalog, Stage, Trial};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -46,103 +44,30 @@ pub(crate) fn cabinet_text(catalogue: &ProviderCatalog) -> String {
             let _ = writeln!(text, "  from {}", function.origin);
             continue;
         };
-        let _ = writeln!(
-            text,
-            "  from {}, procedure {}, type text {}, registration {}{}",
-            registration.library,
-            registration.procedure,
-            registration.type_text,
-            registration.registration,
-            if registration.category.is_empty() { String::new() } else { format!(", category {}", registration.category) },
-        );
+        let _ = writeln!(text, "  {}", registration.sentence());
         if !registration.traits.is_empty() {
             let _ = writeln!(text, "  {}", registration.traits.join(", "));
         }
         let _ = writeln!(text, "  returns {} as {}", registration.result.code, registration.result.crosses_as);
         for parameter in &registration.parameters {
-            let _ = writeln!(
-                text,
-                "  {} {} as {}{}",
-                parameter.kind.code,
-                parameter.name,
-                parameter.kind.crosses_as,
-                if parameter.description.is_empty() { String::new() } else { format!(": {}", parameter.description) },
-            );
+            let _ = writeln!(text, "  {}", parameter.sentence());
         }
     }
     text
 }
 
 fn call_text(text: &mut String, call: &BoundaryCall) {
-    let _ = writeln!(
-        text,
-        "  call {} (procedure {}, type text {}){}",
-        call.function,
-        call.procedure,
-        call.type_text,
-        if call.worker { ", on a calculation worker" } else { "" }
-    );
+    let _ = writeln!(text, "  {}", call.heading());
     for (index, argument) in call.arguments.iter().enumerate() {
-        let steps = if argument.steps.is_empty() { String::new() } else { format!(" [{}]", argument.steps.join(", ")) };
-        match &argument.passed {
-            Some(passed) => {
-                let _ = writeln!(
-                    text,
-                    "    argument {} ({}): given {}{steps} -> crossed as {}: {passed}",
-                    index + 1,
-                    argument.code,
-                    argument.given,
-                    argument.wire
-                );
-            }
-            None => {
-                let _ = writeln!(
-                    text,
-                    "    argument {} ({}): given {}{steps} -> did not cross",
-                    index + 1,
-                    argument.code,
-                    argument.given
-                );
-            }
-        }
+        let _ = writeln!(text, "    {}", argument.sentence(index + 1));
     }
     for callback in &call.callbacks {
-        let _ = writeln!(
-            text,
-            "    callback {} with {} operands -> status {}",
-            callback.name, callback.count, callback.status
-        );
+        let _ = writeln!(text, "    {}", callback.sentence());
     }
     if call.callbacks_dropped > 0 {
         let _ = writeln!(text, "    and {} more callbacks", call.callbacks_dropped);
     }
-    let _ = match &call.outcome {
-        BoundaryOutcome::Returned { wire, returned, value, release } => {
-            let coerced = if returned == value { String::new() } else { format!(", which the formula receives as {value}") };
-            let released = if release.is_empty() { String::new() } else { format!("; released by {release}") };
-            writeln!(text, "    returned {} as {wire}: {returned}{coerced}{released}", call.result_code)
-        }
-        BoundaryOutcome::NotEntered { argument, value } => writeln!(
-            text,
-            "    not entered: argument {} does not convert to its declared type; the formula receives {value}",
-            argument + 1
-        ),
-        BoundaryOutcome::Unavailable { value } => {
-            writeln!(text, "    not entered: the registration is closed; the formula receives {value}")
-        }
-        BoundaryOutcome::Refused { entered, why } => writeln!(
-            text,
-            "    refused {}: {why}",
-            if *entered { "after the function ran" } else { "before entry" }
-        ),
-        BoundaryOutcome::Discarded => writeln!(
-            text,
-            "    discarded: a callback answered xlretUncalced, so the formula is evaluated again after its producer"
-        ),
-        BoundaryOutcome::Pending => {
-            writeln!(text, "    pending: the function took its asynchronous handle; the value arrives through xlAsyncReturn")
-        }
-    };
+    let _ = writeln!(text, "    {}", call.ending());
 }
 
 /// One formula's stage as text.
