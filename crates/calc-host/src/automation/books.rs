@@ -1045,6 +1045,12 @@ mod book_handle_tests {
         }
         fn release_held(&self, _: &ObjectRef) {}
         fn session_changed(&self, _: &crate::HostSession) {}
+        fn with_loaned_session(
+            &self,
+            _: &mut dyn FnMut(&mut crate::HostSession) -> Result<(), AutoError>,
+        ) -> Option<Result<(), AutoError>> {
+            None
+        }
     }
 
     /// dc-qdgns: the runtime's registry holds any `BookHandle`, not only a `WorkbookAutomation`.

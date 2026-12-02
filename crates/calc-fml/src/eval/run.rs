@@ -273,6 +273,14 @@ struct PendingBlock {
     cost: usize,
     cursor: BlockCursor,
     name: Option<Arc<ActiveName>>,
+    /// For a LAMBDA body: the function whose kernel called it back and which call that is.
+    lambda: Option<LambdaMark>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct LambdaMark {
+    caller: Option<&'static str>,
+    iteration: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1096,6 +1104,10 @@ impl Run<'_, '_> {
         if marks.is_empty() {
             return;
         }
+        // A bounded observer that wants no more nodes costs no value copy and no display read.
+        if self.observer.as_deref().is_none_or(|observer| !observer.wants_nodes()) {
+            return;
+        }
         let Some(top) = self.stack.last().cloned() else {
             return;
         };
@@ -1105,11 +1117,17 @@ impl Run<'_, '_> {
             CoreRef::Reference(reference)
                 if matches!(reference.areas(), [area] if area.cell_count() <= 4096) =>
             {
+                // These reads only show the node: the reader keeps no record of them and the
+                // refusal state a later read may consult is left as it was.
+                let refusal = self.reader.take_refusal();
+                self.reader.display_reads(true);
                 let read = if reference.areas()[0].cell_count() == 1 {
                     self.reader.value_of(reference)
                 } else {
                     self.reader.values_of(reference)
                 };
+                self.reader.display_reads(false);
+                self.reader.restore_refusal(refusal);
                 read.unwrap_or(top)
             }
             _ => top,
@@ -1373,6 +1391,7 @@ impl Run<'_, '_> {
                                 cost: 0,
                                 cursor: BlockCursor::default(),
                                 name,
+                                lambda: None,
                             }));
                         }
                         if !self.child_slice(&mut cursor.child, remaining, false)? {
@@ -1892,6 +1911,8 @@ impl Run<'_, '_> {
             fault: None,
             pending: child,
             remaining: quantum,
+            caller: target.0.spelling(),
+            iterations: 0,
         };
         let result = {
             let mut cells = ReaderCells::new(reader);
@@ -2501,6 +2522,12 @@ impl Run<'_, '_> {
         let caller_stack = std::mem::replace(&mut self.block_base, call.stack_base);
         self.depth += 1;
         self.budget += call.cost;
+        if let (Some(mark), Some(observer)) = (call.lambda, self.observer.as_deref_mut()) {
+            observer.lambda_entered(super::LambdaEntry {
+                caller: mark.caller,
+                iteration: mark.iteration,
+            });
+        }
         let result = self
             .block_slice(call.block, &mut call.cursor, remaining)
             .and_then(|value| match value {
@@ -2518,6 +2545,9 @@ impl Run<'_, '_> {
                 },
                 other => Ok(other),
             });
+        if let (Some(_), Some(observer)) = (call.lambda, self.observer.as_deref_mut()) {
+            observer.lambda_left();
+        }
         self.budget -= call.cost;
         self.depth -= 1;
         self.base = caller;
@@ -2632,6 +2662,10 @@ impl Run<'_, '_> {
             cost,
             cursor: BlockCursor::default(),
             name: None,
+            lambda: Some(LambdaMark {
+                caller: None,
+                iteration: 0,
+            }),
         })))
     }
 
@@ -2885,6 +2919,9 @@ struct Callables<'b, 'a, 'r> {
     fault: Option<EvalFault>,
     pending: &'b mut Option<Box<PendingBlock>>,
     remaining: usize,
+    /// The function whose kernel calls back, and how many LAMBDA runs it has started.
+    caller: &'static str,
+    iterations: usize,
 }
 
 impl Callables<'_, '_, '_> {
@@ -2905,7 +2942,14 @@ impl Callables<'_, '_, '_> {
                 }
                 match self.run.prepare_closure(callable, arguments.to_vec())? {
                     ClosureCall::Value(value) => return Ok(Some(value)),
-                    ClosureCall::Block(call) => *self.pending = Some(call),
+                    ClosureCall::Block(mut call) => {
+                        call.lambda = Some(LambdaMark {
+                            caller: Some(self.caller),
+                            iteration: self.iterations,
+                        });
+                        self.iterations += 1;
+                        *self.pending = Some(call);
+                    }
                 }
             }
             if !self

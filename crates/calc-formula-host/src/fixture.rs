@@ -231,6 +231,8 @@ pub(crate) struct TracingReader<'f> {
     fixture: &'f Fixture,
     caller: CellKey,
     reads: Vec<Read>,
+    /// Reads made only to show a traced node are not the formula's own: none is recorded.
+    displaying: bool,
 }
 
 impl<'f> TracingReader<'f> {
@@ -241,6 +243,7 @@ impl<'f> TracingReader<'f> {
             fixture,
             caller,
             reads: Vec::new(),
+            displaying: false,
         }
     }
 
@@ -256,6 +259,10 @@ enum Stored<'a> {
 }
 
 impl ReferenceReader for TracingReader<'_> {
+    fn display_reads(&mut self, on: bool) {
+        self.displaying = on;
+    }
+
     fn read_denial(&self) -> Option<calc_fml::ReadDenial> {
         None
     }
@@ -394,6 +401,8 @@ impl ReferenceReader for TracingReader<'_> {
                 let _ = emit(CellRun::Missing(total - next), next);
             }
         }
-        self.reads.push(Read { area, runs });
+        if !self.displaying {
+            self.reads.push(Read { area, runs });
+        }
     }
 }

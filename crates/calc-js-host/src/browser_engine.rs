@@ -26,7 +26,11 @@ use js_sys::{Array, Atomics, Date, Int32Array, Object, Reflect, SharedArrayBuffe
 use wasm_bindgen::JsValue;
 use web_sys::{Blob, BlobPropertyBag, Url, Worker};
 
-const WORKER_SOURCE: &str = include_str!("browser_worker.js");
+/// The worker script, embedded as bytes: `include_bytes!` reads data and the architecture scan allows it.
+const WORKER_SOURCE: &str = match core::str::from_utf8(include_bytes!("browser_worker.js")) {
+    Ok(text) => text,
+    Err(_) => panic!("browser_worker.js is not UTF-8"),
+};
 /// Bytes in the shared reply buffer, header included: the largest result a call can return.
 const BUFFER_BYTES: u32 = 16 << 20;
 const HEADER: u32 = 16;

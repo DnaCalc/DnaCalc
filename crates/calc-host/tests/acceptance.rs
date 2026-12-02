@@ -1977,3 +1977,17 @@ fn dc_y7tqj_calculation_state_stays_pending_after_recalc_failure() {
         "failed calculation with dirty formulas must report xlPending (2)"
     );
 }
+
+// dc_nddci__a_session_side_screen_updating_reset_is_published_on_the_feed
+// dc_nddci__a_handler_can_run_a_view_command_on_its_own_workbook
+// The bodies are in runtime.rs beside the helpers they share; these are the registered divergence-bank cases (dc-a1r06).
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn dc_nddci__a_session_side_screen_updating_reset_is_published_on_the_feed() {
+    super::runtime::a_session_side_screen_updating_reset_is_published_on_the_feed();
+}
+/// Native-only: the object model is driven through its descriptor.
+#[test]
+fn dc_nddci__a_handler_can_run_a_view_command_on_its_own_workbook() {
+    super::runtime::a_handler_can_run_a_view_command_on_its_own_workbook();
+}

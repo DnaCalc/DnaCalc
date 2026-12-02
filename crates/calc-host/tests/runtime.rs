@@ -757,6 +757,73 @@ fn status_bar_and_marked_copy_reach_every_subscriber_through_the_runtime_feed() 
     ));
 }
 
+/// dc-nddci (HOST_LAYERS 5.8, review F4): the session resets ScreenUpdating itself when a macro's checkpoint is
+/// restored (`HostSession::set_screen_updating`); the feed still tells every subscriber, once, after the marks
+/// it withheld.
+/// Native-only: opens a workbook from a fixture file.
+pub(super) fn a_session_side_screen_updating_reset_is_published_on_the_feed() {
+    use calc_host::automation::{Actor, AppCommand, RuntimeEvent};
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(
+        HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    ));
+    let host = Rc::new(SharedHost { session: session.clone() });
+    let a1 = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
+    a1.context_changed(&session.borrow());
+    a1.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    runtime.adopt_session(a1.workbook_identity().unwrap(), session.clone());
+    let page = runtime.subscribe();
+    put(&a1, "ScreenUpdating", AutoValue::Bool(false));
+    let first: Vec<_> = page.next_batch().into_iter().map(|e| e.event).collect();
+    assert!(matches!(first.as_slice(), [RuntimeEvent::ScreenUpdating(false)]), "{first:?}");
+    session.borrow().set_screen_updating(true);
+    let batch: Vec<_> = page.next_batch().into_iter().map(|e| e.event).collect();
+    assert!(matches!(batch.as_slice(), [RuntimeEvent::ScreenUpdating(true)]), "{batch:?}");
+    assert!(page.next_batch().is_empty(), "published once");
+    // An explicit command and the cell agree: nothing is published twice.
+    runtime.execute_app(Actor::Hosting, AppCommand::SetScreenUpdating(false)).unwrap();
+    let batch: Vec<_> = page.next_batch().into_iter().map(|e| e.event).collect();
+    assert!(matches!(batch.as_slice(), [RuntimeEvent::ScreenUpdating(false)]), "{batch:?}");
+}
+
+/// dc-nddci (HOST_LAYERS 5.8): a handler running under the workbook's session loan (a VBA `SelectionChange`
+/// handler) that issues a runtime view command on the same workbook is served through that loan, not refused as busy.
+/// Native-only: the object model is driven through its descriptor.
+pub(super) fn a_handler_can_run_a_view_command_on_its_own_workbook() {
+    use calc_host::automation::{Actor, ViewCommand};
+    use calc_value::CellKey;
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(
+        HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    ));
+    let host = Rc::new(SharedHost { session: session.clone() });
+    let model = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
+    model.context_changed(&session.borrow());
+    model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    let workbook = model.workbook_identity().unwrap();
+    runtime.adopt_session(workbook, session.clone());
+    let sheet = session.borrow().host().sheets()[0].id();
+    let at = CellKey::new(sheet, 4, 4).unwrap();
+    let result = {
+        let mut held = session.borrow_mut();
+        model.with_event_session(&mut held, false, || {
+            runtime.execute_view(Actor::Macro, ViewCommand::Select { workbook, selection: Selection::cell(at) })
+        })
+    };
+    result.expect("served through the handler's loan");
+    assert_eq!(session.borrow().selection().active, Some(at));
+}
+
 /// A host with no workbook: every session access is refused.
 struct NoWorkbook;
 impl ApplicationHost for NoWorkbook {

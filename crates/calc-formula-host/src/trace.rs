@@ -7,7 +7,7 @@
 use crate::display;
 use crate::session::Session;
 use crate::shown::{Authored, prepare};
-use calc_fml::{FormatProfile, RecordedNode};
+use calc_fml::{FormatProfile, RecordedNodes};
 use calc_func::value::CalcValue;
 use calc_formula_kernel::parts::PartEvaluator;
 
@@ -34,7 +34,7 @@ impl PartEvaluator for SessionEvaluator<'_> {
             .and_then(|environment| environment.profile)
     }
 
-    fn trace_pass(&mut self, formula: &str) -> Option<Result<Vec<RecordedNode>, String>> {
+    fn trace_pass(&mut self, formula: &str) -> Option<Result<RecordedNodes, String>> {
         let (calculation, nodes) = self.0.calculate_text_traced(formula);
         Some(match nodes {
             Some(nodes) if calculation.result.is_some() => Ok(nodes),
@@ -244,5 +244,88 @@ mod tests {
                 .steps
                 .is_empty()
         );
+    }
+
+    fn texts(traced: &calc_formula_kernel::parts::Trace) -> Vec<&str> {
+        traced.steps.iter().map(|s| s.text.as_str()).collect()
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_reduce_trace_lists_no_accumulator_steps_and_says_so() {
+        let mut session = Session::new("Sheet1").unwrap();
+        let traced = trace(&mut session, &authored("=REDUCE(0,{1,2,3},LAMBDA(a,b,a+b))", &[]));
+        assert!(!texts(&traced).contains(&"a+b"), "{:?}", texts(&traced));
+        assert!(traced.note.contains("fresh evaluation"), "{}", traced.note);
+        assert!(traced.note.contains("REDUCE"), "{}", traced.note);
+        let root = traced.steps.last().unwrap();
+        assert_eq!((root.text.as_str(), root.value.as_str()), ("REDUCE(0,{1,2,3},LAMBDA(a,b,a+b))", "6"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_lambda_body_that_ran_many_times_is_listed_once() {
+        let mut session = Session::new("Sheet1").unwrap();
+        let traced = trace(&mut session, &authored("=MAP({1,2,3},LAMBDA(x,x*3))", &[]));
+        assert_eq!(texts(&traced).iter().filter(|t| **t == "x*3").count(), 1, "{:?}", texts(&traced));
+        assert!(traced.note.contains("first run"), "{}", traced.note);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_huge_map_trace_is_bounded_and_says_it_was_cut_short() {
+        let mut session = Session::new("Sheet1").unwrap();
+        let traced = trace(&mut session, &authored("=ROWS(MAP(SEQUENCE(1000000),LAMBDA(x,x+1)))", &[]));
+        assert!(traced.steps.len() <= 200, "{}", traced.steps.len());
+        assert!(!traced.steps.is_empty());
+        assert!(traced.note.contains("more than"), "{}", traced.note);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn skipped_parts_are_told_by_span_so_a_twin_part_is_not_confused() {
+        let mut session = Session::new("Sheet1").unwrap();
+        let traced = trace(&mut session, &authored("=IF(TRUE,ABS(-1),ABS(-1))", &[]));
+        let rands: Vec<bool> = traced.steps.iter().filter(|s| s.text == "ABS(-1)").map(|s| s.skipped).collect();
+        assert_eq!(rands.len(), 2, "{:?} {}", texts(&traced), traced.note);
+        assert_eq!(rands.iter().filter(|s| **s).count(), 1);
+        let traced = trace(&mut session, &authored("=CHOOSE(2,10,20,30)", &[]));
+        let skipped: Vec<&str> = traced.steps.iter().filter(|s| s.skipped).map(|s| s.text.as_str()).collect();
+        assert!(!skipped.contains(&"20"), "{skipped:?}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_if_with_an_array_condition_skips_nothing_it_ran() {
+        let mut session = Session::new("Sheet1").unwrap();
+        let traced = trace(&mut session, &authored("=IF({TRUE,FALSE},1,2)", &[]));
+        assert!(traced.steps.iter().all(|s| !s.skipped), "{:?}", traced.steps.iter().map(|s| (&s.text, s.skipped)).collect::<Vec<_>>());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_subtraction_that_is_not_zero_keeps_its_root_step() {
+        let mut session = Session::new("Sheet1").unwrap();
+        let traced = trace(&mut session, &authored("=1-1", &[]));
+        assert_eq!(traced.steps.last().map(|s| (s.text.as_str(), s.value.as_str())), Some(("1-1", "0")));
+        let traced = trace(&mut session, &authored("=0.5-0.4-0.1", &[]));
+        let root = traced.steps.last().unwrap();
+        assert_eq!(root.text, "0.5-0.4-0.1");
+        assert_eq!(root.depth, 0);
+        assert!(traced.steps.iter().any(|s| s.text == "0.5-0.4"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn tracing_changes_neither_the_reads_nor_the_result_of_the_evaluation() {
+        let mut session = Session::new("Sheet1").unwrap();
+        let state = authored("=ROWS(A1:A9)+SUM(B1:B2)", &[(0, "1.5"), (1, "2")]);
+        prepare(&mut session, &state);
+        let plain = session.calculate_text(&state.formula);
+        let (traced, nodes) = session.calculate_text_traced(&state.formula);
+        assert!(nodes.is_some());
+        assert_eq!(plain.reads, traced.reads);
+        assert_eq!(plain.result, traced.result);
+        assert_eq!(plain.diagnostics, traced.diagnostics);
     }
 }

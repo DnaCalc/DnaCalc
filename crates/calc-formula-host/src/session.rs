@@ -241,7 +241,7 @@ pub struct Session {
     /// and records each node as it runs (dc-wupc4).
     tracing: bool,
     /// The nodes the last traced evaluation ran, and those it skipped.
-    traced: Option<Vec<calc_fml::RecordedNode>>,
+    traced: Option<calc_fml::RecordedNodes>,
 }
 
 /// The next version of a table of registered functions.
@@ -1049,7 +1049,7 @@ impl Session {
     pub fn calculate_text_traced(
         &mut self,
         formula: &str,
-    ) -> (Calculation, Option<Vec<calc_fml::RecordedNode>>) {
+    ) -> (Calculation, Option<calc_fml::RecordedNodes>) {
         self.tracing = true;
         self.traced = None;
         let calculation = self.calculate_text(formula);
