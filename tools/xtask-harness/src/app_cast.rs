@@ -23,7 +23,8 @@ pub(super) fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(out)?;
     for (name, generate) in FIXTURES {
         let (bytes, formulas) = generate()?;
-        std::fs::write(out.join(format!("{name}.xlsx")), &bytes)?;
+        let extension = if name == "InheritedVba" { "xlsm" } else { "xlsx" };
+        std::fs::write(out.join(format!("{name}.{extension}")), &bytes)?;
         println!("Cast {name}: {formulas} formulas, {} bytes", bytes.len());
     }
     Ok(())
@@ -38,7 +39,7 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 16] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 17] = [
     ("Budget", budget),
     ("ClassicTable", classic_table),
     ("ClassicNotes", classic_notes),
@@ -55,6 +56,7 @@ const FIXTURES: [(&str, fn() -> BuildResult); 16] = [
     ("StockLinks", stock_links),
     ("Inherited", inherited),
     ("InheritedLinks", inherited_links),
+    ("InheritedVba", inherited_vba),
 ];
 
 struct Fixture {
@@ -66,7 +68,18 @@ struct Fixture {
 
 impl Fixture {
     fn new(sheets: &[&str]) -> Result<Self, Box<dyn std::error::Error>> {
-        let bytes = calc_doc::blank_package_for_sheets(sheets)?;
+        Self::from_package(calc_doc::blank_package_for_sheets(sheets)?)
+    }
+
+    /// A workbook that carries a VBA project: its source modules are authored, never run.
+    fn with_vba(
+        sheets: &[&str],
+        modules: &[calc_doc::SourceModule<'_>],
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::from_package(calc_doc::source_vba_package_for_sheets(sheets, modules)?)
+    }
+
+    fn from_package(bytes: Vec<u8>) -> Result<Self, Box<dyn std::error::Error>> {
         let package = calc_doc::open(
             Arc::new(calc_doc::MemorySource::new(bytes)),
             &calc_doc::OpenPolicy::default(),
@@ -1039,14 +1052,36 @@ fn inherited_links() -> BuildResult {
     inherited_workbook(true)
 }
 
+/// Inherited with its quarantined `LegacyClose` module: a macro-enabled package whose project is
+/// only carried and read, never run (Design Book P-18, SB1).
+fn inherited_vba() -> BuildResult {
+    inherited_build(true, true)
+}
+
 fn inherited_workbook(linked: bool) -> BuildResult {
+    inherited_build(linked, false)
+}
+
+const LEGACY_CLOSE: &str = "Option Explicit\r\n\r\nSub CloseMonth()\r\n    Worksheets(\"Summary\").Range(\"F18\").Value = 0\r\nEnd Sub\r\n";
+
+fn inherited_build(linked: bool, vba: bool) -> BuildResult {
     let mut names = vec![
         "Summary".to_owned(),
         "Revenue".to_owned(),
         "Archive".to_owned(),
     ];
     names.extend((1..=37).map(|i| format!("Schedule {i:02}")));
-    let mut w = Fixture::new(&names.iter().map(String::as_str).collect::<Vec<_>>())?;
+    let tabs = names.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut w = if vba {
+        let module = calc_doc::SourceModule {
+            name: "LegacyClose",
+            kind: calc_doc::SourceModuleKind::Standard,
+            source: LEGACY_CLOSE,
+        };
+        Fixture::with_vba(&tabs, &[module])?
+    } else {
+        Fixture::new(&tabs)?
+    };
     w.text(0, 18, 5, "Revenue");
     w.formula(0, 18, 6, "SUM(Revenue.Window)");
     w.caches.insert(
@@ -1097,6 +1132,25 @@ mod tests {
     };
     use calc_skin_host::SkinHost;
     use std::sync::Arc;
+
+    /// Native-only: builds the 40-sheet Inherited workbook with its VBA project.
+    #[test]
+    fn inherited_vba_carries_the_legacy_close_module_unrun() {
+        let (bytes, _) = super::inherited_vba().unwrap();
+        let package = calc_doc::open(
+            Arc::new(calc_doc::MemorySource::new(bytes)), &calc_doc::OpenPolicy::default(),
+        ).unwrap();
+        let book = calc_doc::load(&package, &mut Default::default()).unwrap();
+        assert!(book.has_vba_project());
+        let project = book.vba_project(&Default::default()).unwrap().unwrap();
+        assert!(project.bytes.windows(11).any(|w| w == b"LegacyClose"));
+        assert_eq!(book.model().sheets().len(), 40);
+        let (plain, _) = super::inherited().unwrap();
+        let package = calc_doc::open(
+            Arc::new(calc_doc::MemorySource::new(plain)), &calc_doc::OpenPolicy::default(),
+        ).unwrap();
+        assert!(!calc_doc::load(&package, &mut Default::default()).unwrap().has_vba_project());
+    }
 
     /// Native-only: builds the 25,000-row Sales workbook through the host session.
     #[test]
