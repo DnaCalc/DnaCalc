@@ -9166,3 +9166,47 @@ fn geomean_overflowing_product_stays_in_extended_registers() {
         f64::from_bits(0x5190000000000000),
     );
 }
+
+/// F.DIST's density (dc-j9k.73, Excel 16.0.20625 by Touchstone, 2026-12-02): the stored correction
+/// `1 + (registers - stored)` is divided by `x` before it multiplies the exponential, the
+/// normalizer leaves the registers as one term with `0.5 ln(2 pi)` at precision 64, and its
+/// logarithm's argument is `a b / (a + b)`. Rows from runs of adjacent `x` (fab1) and from 64 fresh
+/// pairs of degrees of freedom (fab5); every row differed by one or two ulp before the change.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_density_scales_the_correction_by_x_and_keeps_the_normalizer_in_the_registers() {
+    for (x, d1, d2, expected) in [
+        (0x4008cccccccccccd_u64, 1.0, 1.0, 0x3fa693915023f669_u64),
+        (0x4008cccccccccccf, 1.0, 1.0, 0x3fa693915023f666),
+        (0x4008ccccccccccd0, 1.0, 1.0, 0x3fa693915023f665),
+        (0x4008ccccccccccce, 4.0, 6.0, 0x3faf35d439cc7544),
+        (0x4008ccccccccccd0, 4.0, 6.0, 0x3faf35d439cc7545),
+        (0x4008ccccccccccd6, 4.0, 6.0, 0x3faf35d439cc7534),
+        (0x3fd3d70a3d70a3dd, 5.0, 9.0, 0x3fe3740c89f85a5d),
+        (0x3fd3d70a3d70a3df, 5.0, 9.0, 0x3fe3740c89f85a5a),
+        (0x3fd3d70a3d70a3e1, 5.0, 9.0, 0x3fe3740c89f85a5c),
+        (0x4000000000000000, 3.0, 40.0, 0x3fc2f001749f5c05),
+        (0x40261ff44d0f68e4, 2.0, 10.0, 0x3f4dd02064919e34),
+        (0x3fec9d269ac8f6df, 4.0, 2.0, 0x3fd51e2247e3cb70),
+        (0x3ff0000000000000, 5.0, 200.0, 0x3fe3496200248ad9),
+        (0x400974b1939d9f4b, 1.0, 2.0, 0x3fa854fdd0710c35),
+        (0x3ff6cca4a3a53faf, 65.0, 87.0, 0x3fd7a74c4217ab59),
+        (0x400a205a64c718d7, 10.0, 13.0, 0x3f9cbe62bf37a2a4),
+        (0x40045f9e83eb3f1f, 8.0, 12.0, 0x3fb49d010f541fa9),
+        (0x400c6a961c6859d5, 6.0, 6.0, 0x3fa5c856944a649d),
+        (0x3ffa448edb4020d1, 93.0, 6.0, 0x3fd2cd51672ea4c0),
+        (0x400fbe590bda525c, 77.0, 43.0, 0x3edc71568a89e6aa),
+        (0x40082e30e22560d0, 7.0, 4.0, 0x3fb2653fd98d2fb9),
+        (0x40037c4b35431243, 87.0, 62.0, 0x3f4df1938895ae33),
+        (0x40055c5fbf7cb640, 12.0, 1.0, 0x3fb2c63afa03022e),
+        (0x3ffc94c70e558e99, 1.0, 10.0, 0x3fbe2e9fbb734986),
+        (0x4008101d05213c4c, 84.0, 28.0, 0x3f6370f9d991dcf4),
+        (0x3ff591cc89b8297a, 21.0, 101.0, 0x3fe2509762cacfde),
+        (0x400bb6d9ad374792, 15.0, 1.0, 0x3faabfa7868a355c),
+    ] {
+        exact(
+            call("F.DIST", vec![n(f64::from_bits(x)), n(d1), n(d2), b(false)]),
+            f64::from_bits(expected),
+        );
+    }
+}
