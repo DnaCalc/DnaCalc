@@ -670,14 +670,38 @@ pub(crate) fn excel_root_x87(product: f64, count: usize) -> f64 {
     root::<Native>(product, count)
 }
 
-/// GEOMEAN of positive values whose stored product leaves the normal range: the logarithms, their sum,
-/// the division by the count and the exponential all stay in extended registers, one store at the end
-/// (dc-j9k.728: the stored-double route is 129 ulp off at the overflow boundary).
+/// GEOMEAN of positive values when a stored product step leaves the normal range (overflow, or a
+/// subnormal intermediate): the product stays extended (64-bit significand, 15-bit exponent) and is
+/// reduced by the integer quotient of its binary exponent and the count, exactly as the normal root
+/// reduces the stored product; the reduced product is stored and rooted by the normal route and the
+/// quotient is restored. Excel 16.0.20625 via Touchstone (dc-7zp9k): 28 of 29 such rows read the same
+/// bits (the logs-sum route, dc-j9k.728, read 22). A product outside the extended range keeps the
+/// logs-sum route.
 pub(crate) fn excel_geomean_extended(values: &[f64]) -> f64 {
     geomean_extended::<Native>(values)
 }
 
 fn geomean_extended<F: Fpu>(values: &[f64]) -> f64 {
+    let mut product = load(1.0);
+    for &v in values {
+        product = F::mul(&product, &load(v), CW);
+    }
+    let biased = (((product.0[9] & 0x7f) as i64) << 8) | product.0[8] as i64;
+    if biased == 0 || biased == 0x7fff {
+        return geomean_logs::<F>(values);
+    }
+    let count = values.len() as i64;
+    let scale = (biased - 16383) / count;
+    let reduced = F::store(&F::scale(&product, &load(-((scale * count) as f64)), CW), CW);
+    let log = log_with::<F>(reduced, &ext_ln2());
+    let reciprocal = F::store(&F::div(&ext_one(), &load(count as f64), CW), CW);
+    let mean = F::store(&F::mul(&load(log), &load(reciprocal), CW), CW);
+    libm::scalbn(F::store(&exp_ext::<F>(&load(mean)), CW), scale as i32)
+}
+
+/// The earlier route (dc-j9k.728): logarithms, their sum, the division by the count and the
+/// exponential, all in extended registers.
+fn geomean_logs<F: Fpu>(values: &[f64]) -> f64 {
     let ln2 = ext_ln2();
     let mut sum = load(0.0);
     for &v in values {
