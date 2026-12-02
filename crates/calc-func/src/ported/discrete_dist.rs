@@ -21,7 +21,8 @@
 //!
 //! - The stored exponent: with the normalizer removed, the answers sit on its binary64 grid.
 //! - The Stirling error: a table to 6 cut to 16 decimals, ten terms of its series from 7. A shape
-//!   that is not whole takes the series from 6 and comes down the recurrence (`excel_stirling_step`).
+//!   that is not whole takes the series from 6 and comes down the recurrence
+//!   (`excel_stirling_recurrence`).
 //! - The deviance outside its series range: `x/np`, its logarithm, the product with `x` and `np - x`
 //!   each stored, then summed.
 //! - BINOM.DIST's exponent: `s(n) - s(x) - d(x) - s(n-x) - d(n-x)`, stored after each subtraction.
@@ -35,8 +36,8 @@
 
 use crate::ported::excel_numeric::{
     excel_deviance_in_series, excel_deviance_series, excel_exp, excel_exp_compensated,
-    excel_exp_running, excel_expm1_spilled, excel_log, excel_log1p_times, excel_stirling_series,
-    excel_stirling_step, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub, gammaln_excel,
+    excel_exp_running, excel_expm1_spilled, excel_log, excel_log1p_times, excel_stirling_recurrence,
+    excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub, gammaln_excel,
 };
 use crate::value::WorksheetErrorCode;
 
@@ -60,23 +61,26 @@ const STIRLING_ERROR: [f64; 7] = [
     0.0138761288230707,
 ];
 
+/// `stirling_error(n)`: the table below 7 for a whole count, otherwise the ten-term series at
+/// `n + k` in `[6, 7)` (at `n` itself from 7) and the recurrence down from it.
 ///
-/// A count that is not whole reaches here from GAMMA.DIST: the series at `n + k` in `[6, 7)`, each
-/// step stored into the running value. At `x` next to `a` the exponent is `-s(a)` alone, and that
-/// pins `s(a)` to a double: of 2,430 shapes from 1.1 to 7, 2,392 hold within two of 40 rows.
-/// The ten-term series at 6 is what puts the error of -3.6 units of 2^-53 just above each integer.
+/// Measured on GAMMA.DIST's density with `x` next to the shape (dc-j9k.5, Excel 16.0.20625,
+/// 2026-12-02). There the deviance is a few units of the last place of `s(a)`, the stored exponent
+/// `-s(a) - d` moves one double at a time, and the place where the answer steps names the double
+/// Excel holds for `s(a)`: 599 shapes, each scanned over 97 values of `x`.
+///
+/// - The series is GAMMALN's stored form ([`excel_stirling_series_stored`]): 80 of 80 shapes in
+///   `[6, 7)`, 90 of 90 shapes from 7 to 1000 that are not whole and 64 of 64 whole shapes from 7
+///   to 1000. The same ten terms summed in the registers and stored once held 42, 53 and 48.
+/// - The recurrence adds each stored step to the running value in the registers and stores once
+///   ([`excel_stirling_recurrence`]): 360 of 360 shapes from 1.1 to 6. A store after every step
+///   differs only where the sum crosses two binades, below 1.31: 185 of 200 shapes under 2.
 pub(crate) fn stirling_error(n: f64) -> f64 {
     if n == n.floor() && n < 7.0 {
         return STIRLING_ERROR[n as usize];
     }
     let steps = (6.0 - n.floor()).max(0.0);
-    let mut s = excel_stirling_series(n + steps);
-    let mut k = steps - 1.0;
-    while k >= 0.0 {
-        s = excel_x87_add(s, excel_stirling_step(n + k));
-        k -= 1.0;
-    }
-    s
+    excel_stirling_recurrence(n, steps)
 }
 
 /// Loader's deviance `x ln(x/np) + np - x`. Measured on POISSON.DIST: the series range is
