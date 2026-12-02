@@ -538,6 +538,9 @@ impl ModelRoot {
         for (sheet, shapes) in definitions.all_shapes() {
             next = next.with_shapes(sheet, shapes.to_vec());
         }
+        for (sheet, controls) in definitions.all_controls() {
+            next = next.with_controls(sheet, controls.to_vec());
+        }
         for (sheet, groups) in definitions.all_sparklines() {
             next = next.with_sparklines(sheet, groups.to_vec());
         }

@@ -419,6 +419,7 @@ pub fn prepare_edit<'s, 'r>(
             | WorkbookOp::SetMerges { sheet, .. }
             | WorkbookOp::SetCharts { sheet, .. }
             | WorkbookOp::SetShapes { sheet, .. }
+            | WorkbookOp::SetControls { sheet, .. }
             | WorkbookOp::SetSparklines { sheet, .. }
             | WorkbookOp::SetReviewLinks { sheet, .. }
             | WorkbookOp::SetReviewNotes { sheet, .. }
@@ -795,6 +796,7 @@ fn structural_moves(
                     charts: _
                 }
                 | WorkbookOp::SetShapes { .. }
+                | WorkbookOp::SetControls { .. }
                 | WorkbookOp::SetSparklines { .. }
                 | WorkbookOp::SetReviewLinks { .. }
                 | WorkbookOp::SetReviewNotes { .. }
@@ -837,6 +839,7 @@ fn structural_moves(
                 charts: _,
             }
             | WorkbookOp::SetShapes { .. }
+            | WorkbookOp::SetControls { .. }
             | WorkbookOp::SetSparklines { .. }
             | WorkbookOp::SetReviewLinks { .. }
             | WorkbookOp::SetReviewNotes { .. }

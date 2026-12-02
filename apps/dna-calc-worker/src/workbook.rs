@@ -221,7 +221,7 @@ pub use dna_calc_model::projection::SheetTab;
 
 /// An open workbook.
 pub struct Workbook {
-    session: HostSession,
+    session: Rc<RefCell<HostSession>>,
     name: String,
     changed: bool,
     unsaved: bool,
@@ -261,7 +261,7 @@ impl std::fmt::Debug for Workbook {
         f.debug_struct("Workbook")
             .field("name", &self.name)
             .field("changed", &self.changed)
-            .field("session", &self.session)
+            .field("session", &self.session.borrow())
             .finish()
     }
 }
@@ -391,7 +391,7 @@ impl Workbook {
             Macros::None
         };
         let mut workbook = Workbook {
-            session,
+            session: Rc::new(RefCell::new(session)),
             name,
             changed: false,
             unsaved,
@@ -415,10 +415,10 @@ impl Workbook {
         if palette.iter().any(Option::is_some) {
             workbook.palette = Some(palette);
         }
-        if workbook.session.calc_mode() != CalcMode::Manual {
+        if workbook.session.borrow().calc_mode() != CalcMode::Manual {
             let started = crate::services::now_ms();
-            workbook.session.dispatch(SkinIntent::Recalculate);
-            if !workbook.session.has_pending_calculation() {
+            workbook.session.borrow_mut().dispatch(SkinIntent::Recalculate);
+            if !workbook.session.borrow().has_pending_calculation() {
                 workbook.calculated_on_open = Some(crate::services::now_ms() - started);
             }
         }
@@ -426,7 +426,7 @@ impl Workbook {
     }
 
     pub(crate) fn notify_workbook_open(&mut self) {
-        self.session.notify_workbook_open();
+        self.session.borrow_mut().notify_workbook_open();
     }
 
     /// The saved source report is computed once per open workbook and never runs VBA.
@@ -437,7 +437,7 @@ impl Workbook {
                 return None;
             }
             let host = calc_host::portability::HostKind::local();
-            let analysis = match calc_host_vba::file_portability(self.host(), &[host]) {
+            let analysis = match calc_host_vba::file_portability(&self.host(), &[host]) {
                 Ok(mut reports) => reports.pop().flatten()?,
                 Err(error) => {
                     return Some(PortabilityBadge {
@@ -499,15 +499,15 @@ impl Workbook {
         self.output_format
     }
     pub fn saved_as(&mut self, name: String, format: calc_host::SpreadsheetFormat) {
-        self.session
+        self.session.borrow_mut()
             .set_file_identity(&name, format.macro_enabled());
         self.name = name;
         self.output_format = format;
         self.unsaved = false;
         self.conditional.borrow_mut().clear();
         self.display_metrics.borrow_mut().clear();
-        if self.session.calc_mode() != CalcMode::Manual {
-            self.session.dispatch(SkinIntent::Recalculate);
+        if self.session.borrow().calc_mode() != CalcMode::Manual {
+            self.session.borrow_mut().dispatch(SkinIntent::Recalculate);
         }
     }
     pub fn save_policy(&self) -> SavePolicy {
@@ -522,33 +522,33 @@ impl Workbook {
         self.changed
     }
 
-    pub fn host(&self) -> &HostState {
-        self.session.host()
+    pub fn host(&self) -> std::cell::Ref<'_, HostState> {
+        std::cell::Ref::map(self.session.borrow(), |s| s.host())
     }
 
     pub fn set_workbook_event_observer(
         &mut self,
         observer: Option<Rc<dyn calc_host::WorkbookEventObserver>>,
     ) {
-        self.session.set_workbook_event_observer(observer);
+        self.session.borrow_mut().set_workbook_event_observer(observer);
     }
     pub fn set_file_location(&mut self, full_name: String) {
         let name = full_name.rsplit(['/', '\\']).next().unwrap_or(&full_name);
         let renamed = self.name != name;
         if renamed {
-            self.session.set_file_identity(name, self.output_format.macro_enabled());
+            self.session.borrow_mut().set_file_identity(name, self.output_format.macro_enabled());
             self.name = name.to_owned();
         }
-        self.session.set_file_location(full_name);
-        if renamed && self.session.calc_mode() != CalcMode::Manual {
-            self.session.dispatch(SkinIntent::Recalculate);
+        self.session.borrow_mut().set_file_location(full_name);
+        if renamed && self.session.borrow().calc_mode() != CalcMode::Manual {
+            self.session.borrow_mut().dispatch(SkinIntent::Recalculate);
         }
     }
     pub fn set_default_file_path(&mut self, directory: Option<String>) {
-        self.session.set_default_file_path(directory);
+        self.session.borrow_mut().set_default_file_path(directory);
     }
     pub fn set_current_directory(&mut self, directory: Option<String>) {
-        self.session.set_current_directory(directory);
+        self.session.borrow_mut().set_current_directory(directory);
     }
     /// Run a public VBA Sub or Function in the enabled workbook project through the command route.
     pub fn run_vba_procedure(
@@ -559,35 +559,40 @@ impl Workbook {
         let Some(events) = self.macro_events.clone() else {
             return Err("No VBA project is active for this workbook; enable macros first".into());
         };
-        sample_browser_clock(&mut self.session);
-        let before = self.session.host().revision();
+        sample_browser_clock(&mut *self.session.borrow_mut());
+        let before = self.session.borrow().host().revision();
         let record = match answers {
             Some(answers) => {
-                events.run_procedure_with_dialog_answers(&mut self.session, procedure, &[], answers)
+                events.run_procedure_with_dialog_answers(&mut *self.session.borrow_mut(), procedure, &[], answers)
             }
-            None => events.run_procedure(&mut self.session, procedure, &[]),
+            None => events.run_procedure(&mut *self.session.borrow_mut(), procedure, &[]),
         };
-        if self.session.host().revision() != before {
+        if self.session.borrow().host().revision() != before {
             self.changed = true;
             self.conditional.borrow_mut().clear();
             self.display_metrics.borrow_mut().clear();
-            if self.session.calc_mode() != CalcMode::Manual {
-                self.session.dispatch(SkinIntent::Recalculate);
+            if self.session.borrow().calc_mode() != CalcMode::Manual {
+                self.session.borrow_mut().dispatch(SkinIntent::Recalculate);
             }
         }
         Ok(record)
     }
-    pub fn session(&self) -> &HostSession {
-        &self.session
+    /// The session handle a runtime window holds (HOST_LAYERS 8.2).
+    pub fn shared_session(&self) -> Rc<RefCell<HostSession>> {
+        self.session.clone()
+    }
+
+    pub fn session(&self) -> std::cell::Ref<'_, HostSession> {
+        self.session.borrow()
     }
 
     /// A native Automation command uses the same session and invalidates the view caches
     /// even if its calculation or event delivery fails after an authored edit commits.
     pub fn with_automation_session<R>(&mut self, call: impl FnOnce(&mut HostSession) -> R) -> R {
-        sample_browser_clock(&mut self.session);
-        let before = self.session.host().revision();
-        let result = call(&mut self.session);
-        if self.session.host().revision() != before {
+        sample_browser_clock(&mut *self.session.borrow_mut());
+        let before = self.session.borrow().host().revision();
+        let result = call(&mut *self.session.borrow_mut());
+        if self.session.borrow().host().revision() != before {
             self.changed = true;
         }
         self.conditional.borrow_mut().clear();
@@ -601,14 +606,14 @@ impl Workbook {
         version: u64,
         caller: CellKey,
     ) -> Result<calc_host::NameCalculation, String> {
-        self.session.begin_name_calculation(id, version, caller)
+        self.session.borrow_mut().begin_name_calculation(id, version, caller)
     }
     pub(crate) fn advance_name_calculation(
         &mut self,
         work: &mut calc_host::NameCalculation,
         quantum: usize,
     ) -> calc_host::NameCalculationProgress {
-        work.advance(&mut self.session, quantum)
+        work.advance(&mut *self.session.borrow_mut(), quantum)
     }
 
     /// Whether the workbook's own VBA project runs.
@@ -670,11 +675,11 @@ impl Workbook {
         });
         let Some(project) = calc_host_vba::prepare_file_project_with_events(
             &grant,
-            self.session.host(),
+            self.session.borrow().host(),
             &self.name,
             calc_vba::DEFAULT_STEP_BUDGET,
             None,
-            self.session.workbook_events_enabled(),
+            self.session.borrow().workbook_events_enabled(),
         )
         .map_err(EnableRefused::Project)?
         else {
@@ -699,10 +704,10 @@ impl Workbook {
             saver: None,
             grant: None,
         });
-        project.install_with_registry(&mut self.session, functions);
-        self.session.notify_workbook_open();
-        if self.session.calc_mode() != CalcMode::Manual {
-            self.session.dispatch(SkinIntent::Recalculate);
+        project.install_with_registry(&mut *self.session.borrow_mut(), functions);
+        self.session.borrow_mut().notify_workbook_open();
+        if self.session.borrow().calc_mode() != CalcMode::Manual {
+            self.session.borrow_mut().dispatch(SkinIntent::Recalculate);
         }
         Ok(())
     }
@@ -716,11 +721,11 @@ impl Workbook {
             // A name both the add-ins and the project register: the add-ins' table stands.
             eprintln!("dna-calc: the workbook's VBA functions are not published: {why}");
         }
-        self.session.set_user_functions(functions);
+        self.session.borrow_mut().set_user_functions(functions);
     }
     /// A native host's capability to join or start RTD topics while this workbook evaluates.
     pub fn set_rtd_connector(&mut self, connector: std::rc::Rc<dyn calc_host::RtdConnector>) {
-        self.session.set_rtd_connector(connector);
+        self.session.borrow_mut().set_rtd_connector(connector);
     }
     pub fn update_rtd(
         &mut self,
@@ -729,19 +734,19 @@ impl Workbook {
         sequence: u64,
         value: calc_host::value::CalcValue,
     ) -> calc_host::RtdDisposition {
-        self.session.update_rtd(topic, lease, sequence, value)
+        self.session.borrow_mut().update_rtd(topic, lease, sequence, value)
     }
     pub fn set_fetch_route(&mut self, route: std::rc::Rc<dyn calc_func::FetchRoute>) {
-        self.session.set_fetch_route(route);
+        self.session.borrow_mut().set_fetch_route(route);
     }
     pub fn set_import_route(&mut self, route: std::rc::Rc<dyn calc_func::ImportRoute>) {
-        self.session.set_import_route(route);
+        self.session.borrow_mut().set_import_route(route);
     }
     pub fn set_formula_policy(&mut self, policy: calc_host::FormulaPolicy) {
-        self.session.set_formula_policy(policy);
+        self.session.borrow_mut().set_formula_policy(policy);
     }
     pub fn drain_formula_audit(&mut self) -> Vec<calc_host::FormulaAuditRecord> {
-        self.session.drain_formula_audit()
+        self.session.borrow_mut().drain_formula_audit()
     }
 
     pub fn complete_async(
@@ -749,7 +754,7 @@ impl Workbook {
         token: &calc_host::AsyncToken,
         value: calc_host::value::CalcValue,
     ) -> calc_host::AsyncDisposition {
-        self.session.complete_async(token, value)
+        self.session.borrow_mut().complete_async(token, value)
     }
 
     pub fn load_vba_module(
@@ -762,8 +767,8 @@ impl Workbook {
             return Err("VBA module source exceeds one MiB".into());
         }
         let functions = calc_vba::load_module(name, source, max_steps)?;
-        self.session.set_user_functions(functions);
-        self.session.set_workbook_event_handler(None);
+        self.session.borrow_mut().set_user_functions(functions);
+        self.session.borrow_mut().set_workbook_event_handler(None);
         Ok(())
     }
     pub fn load_vba_project(
@@ -794,7 +799,7 @@ impl Workbook {
             })
             .collect::<Vec<_>>();
         let owner = calc_host_vba::prepare(
-            self.session.host(),
+            self.session.borrow().host(),
             &self.name,
             &modules,
             max_steps,
@@ -808,7 +813,7 @@ impl Workbook {
             saver: None,
             grant: None,
         });
-        owner.install(&mut self.session);
+        owner.install(&mut *self.session.borrow_mut());
         Ok(())
     }
     /// Supplies the page/host file loader for `Workbooks.Open` from macros (dc-oxh8w.75).
@@ -831,25 +836,25 @@ impl Workbook {
         self.macro_events.as_ref().map(|events| events.take_output_files()).unwrap_or_default()
     }
     pub fn set_vba_events_enabled(&mut self, enabled: bool) {
-        self.session.set_workbook_events_enabled(enabled);
+        self.session.borrow_mut().set_workbook_events_enabled(enabled);
     }
     pub fn take_workbook_event_failures(&mut self) -> calc_host::WorkbookEventFailures {
-        self.session.take_workbook_event_failures()
+        self.session.borrow_mut().take_workbook_event_failures()
     }
     pub fn set_calculation_budget(&mut self, budget: calc_host::WorkBudget) {
-        self.session.set_calculation_budget(budget);
+        self.session.borrow_mut().set_calculation_budget(budget);
     }
     pub fn has_pending_calculation(&self) -> bool {
-        self.session.has_pending_calculation()
+        self.session.borrow().has_pending_calculation()
     }
     pub fn take_calculation_events(&mut self) -> Vec<calc_host::CalcEvent> {
-        self.session.take_calculation_events()
+        self.session.borrow_mut().take_calculation_events()
     }
     pub fn cancel_calculation(&mut self) {
-        self.session.cancel_calculation();
+        self.session.borrow_mut().cancel_calculation();
     }
     pub fn advance_calculation(&mut self) -> HostProgress {
-        let progress = self.session.advance_calculation();
+        let progress = self.session.borrow_mut().advance_calculation();
         if matches!(progress, HostProgress::Published(_)) {
             self.conditional.borrow_mut().clear();
             self.display_metrics.borrow_mut().clear();
@@ -857,8 +862,8 @@ impl Workbook {
         progress
     }
 
-    pub fn profile(&self) -> Option<&FormatProfile> {
-        self.session.host().options().locale.as_ref()
+    pub fn profile(&self) -> Option<FormatProfile> {
+        self.session.borrow().host().options().locale
     }
 
     /// The sheets, in workbook order.
@@ -876,10 +881,10 @@ impl Workbook {
     /// Carries out an intent; an intent that committed an edit marks the workbook changed.
     pub fn dispatch(&mut self, intent: SkinIntent) -> IntentReceipt {
         if matches!(&intent, SkinIntent::Recalculate) {
-            sample_browser_clock(&mut self.session);
+            sample_browser_clock(&mut *self.session.borrow_mut());
             self.conditional.borrow_mut().clear();
         }
-        let receipt = self.session.dispatch(intent);
+        let receipt = self.session.borrow_mut().dispatch(intent);
         if receipt.committed.is_some() {
             self.changed = true;
         }
@@ -915,7 +920,7 @@ impl Workbook {
     /// A palette colour as `#rrggbb`: the eight basic colours (0 to 7), the workbook's palette
     /// (8 to 63, its entries 1 to 56), the system's foreground (64) and background (65).
     fn indexed_color(&self, index: u32) -> Option<String> {
-        cells::indexed_color(self.host(), index)
+        cells::indexed_color(&self.host(), index)
     }
 
     fn look_color(&self, color: &Option<calc_host::LookColor>) -> Option<String> {
@@ -929,7 +934,7 @@ impl Workbook {
         let mut cell = crate::wire::cell_of(
             shown,
             cells::input_text(projected.input()),
-            cells::provenance_text(self.host(), projected),
+            cells::provenance_text(&self.host(), projected),
             projected,
         );
         cell.number_as_text = self.host().number_as_text_warning(projected);
@@ -941,16 +946,17 @@ impl Workbook {
     /// fill, font, data bar and icon.
     pub fn shown(&self, cell: &calc_host::ProjectedCell) -> cells::CellShown {
         let at = cell.at();
+        let host = self.host();
         let formats = self.conditional_formats(at.sheet());
         let look = if formats.rule_count() == 0 {
             None
         } else {
-            formats.look(self.host(), at)
+            formats.look(&self.host(), at)
         };
         let Some(look) = look else {
-            let mut shown = cells::shown(cell, self.profile(), self.cell_format(at));
+            let mut shown = cells::shown(cell, self.profile().as_ref(), self.cell_format(&host, at));
             shown.style = crate::autofit::text_style(
-                self.host(),
+                &self.host(),
                 at,
                 self.display_metrics(at.sheet()).width(at.column()),
             );
@@ -962,11 +968,11 @@ impl Workbook {
                 date1904: self.host().declared_date1904(),
                 palette: self.palette.as_deref(),
             }),
-            None => self.cell_format(at),
+            None => self.cell_format(&host, at),
         };
-        let mut shown = cells::shown(cell, self.profile(), format);
+        let mut shown = cells::shown(cell, self.profile().as_ref(), format);
         shown.style = crate::autofit::text_style(
-            self.host(),
+            &self.host(),
             at,
             self.display_metrics(at.sheet()).width(at.column()),
         );
@@ -1000,12 +1006,12 @@ impl Workbook {
 
     /// The data validation rule of a cell (dc-6yw): its drop-down and input message.
     pub fn validation(&self, at: CellKey) -> Option<calc_host::ValidationRule> {
-        self.session.host().validation(at)
+        self.session.borrow().host().validation(at)
     }
 
     /// The items a cell's list drop-down offers, as text to enter (dc-6yw).
     pub fn validation_items(&self, at: CellKey) -> Vec<String> {
-        let Some(items) = self.session.host().validation_list(at) else {
+        let Some(items) = self.session.borrow().host().validation_list(at) else {
             return Vec::new();
         };
         items
@@ -1020,7 +1026,8 @@ impl Workbook {
         at: CellKey,
         text: &str,
     ) -> Option<calc_host::ValidationFailure> {
-        let host = self.session.host();
+        let session = self.session.borrow();
+        let host = session.host();
         let input = calc_host::interpret_entry_in(text, Some(&host.entry_environment())).ok()?;
         host.check_entry(at, input.as_ref()).err()
     }
@@ -1028,7 +1035,8 @@ impl Workbook {
     /// What a warning or information rule of the cell says about `text` as its entry, which the
     /// session takes (a stop rule's refusal comes back as the intent's error).
     pub fn validation_note(&self, at: CellKey, text: &str) -> Option<calc_host::ValidationFailure> {
-        let host = self.session.host();
+        let session = self.session.borrow();
+        let host = session.host();
         let input = calc_host::interpret_entry_in(text, Some(&host.entry_environment())).ok()?;
         host.check_entry(at, input.as_ref())
             .err()
@@ -1046,14 +1054,14 @@ impl Workbook {
     /// Registers a subscription whose deltas wait in the workbook's inbox.
     pub fn subscribe(&mut self, interest: Interest) -> Result<SubscriptionId, IntentError> {
         let inbox = Rc::clone(&self.inbox);
-        self.session.subscribe(
+        self.session.borrow_mut().subscribe(
             interest,
             Box::new(move |delta: &HostDelta| inbox.borrow_mut().push(delta.clone())),
         )
     }
 
     pub fn unsubscribe(&mut self, id: SubscriptionId) -> bool {
-        self.session.unsubscribe(id)
+        self.session.borrow_mut().unsubscribe(id)
     }
 
     /// The deltas received since the last call, in the order they were delivered.
@@ -1063,7 +1071,7 @@ impl Workbook {
 
     /// The cells requested, projected (empty for a sheet the workbook does not hold).
     pub fn project(&self, cells: Vec<CellKey>) -> Vec<ProjectedCell> {
-        calc_host::project(self.host(), &ProjectionRequest { cells })
+        calc_host::project(&self.host(), &ProjectionRequest { cells })
             .map(|page| page.cells().to_vec())
             .unwrap_or_default()
     }
@@ -1074,10 +1082,10 @@ impl Workbook {
     }
 
     /// The number format of the cell at `at`, with the workbook's date system.
-    pub fn cell_format(&self, at: CellKey) -> Option<cells::CellFormat<'_>> {
+    pub fn cell_format<'a>(&'a self, host: &'a HostState, at: CellKey) -> Option<cells::CellFormat<'a>> {
         Some(cells::CellFormat {
-            code: self.host().number_format(at)?,
-            date1904: self.host().declared_date1904(),
+            code: host.number_format(at)?,
+            date1904: host.declared_date1904(),
             palette: self.palette.as_deref(),
         })
     }
@@ -1089,15 +1097,15 @@ impl Workbook {
 
     /// Saves the current revision as a package's bytes; the workbook is unchanged since.
     pub fn begin_calculated_save(&mut self) -> Result<calc_host::CalculatingSave, String> {
-        self.session
+        self.session.borrow_mut()
             .prepare_calculated_save(&self.save_policy())
             .map_err(|error| error.to_string())
     }
     /// Whether an ordinary save with no explicit setting recalculates first: the workbook's
     /// CalculateBeforeSave (`calcOnSave`, true when the file is silent), in Manual mode only.
     pub fn calculates_before_save(&self) -> bool {
-        self.session.calc_mode() == calc_host::CalcMode::Manual
-            && self.session.host().calculate_before_save()
+        self.session.borrow().calc_mode() == calc_host::CalcMode::Manual
+            && self.session.borrow().host().calculate_before_save()
     }
     pub fn begin_ordinary_save(
         &mut self,
@@ -1114,12 +1122,13 @@ impl Workbook {
     ) -> Result<calc_host::OrdinarySave, String> {
         let active_sheet = self
             .session
+            .borrow()
             .selection()
             .active
             .map(|at| at.sheet())
             .or_else(|| self.host().sheets().first().map(|s| s.id()))
             .ok_or("No active worksheet")?;
-        self.session
+        let begun = self.session.borrow_mut()
             .begin_save_with_context(
                 policy,
                 calc_host::ExcelSaveContext {
@@ -1133,20 +1142,20 @@ impl Workbook {
                     disabled_sheets: &[],
                     before_save: None,
                 },
-            )
-            .map_err(|error| {
-                if !matches!(error, calc_host::SaveFailed::Cancelled) {
-                    self.session.notify_after_save(false);
-                }
-                error.to_string()
-            })
+            );
+        begun.map_err(|error| {
+            if !matches!(error, calc_host::SaveFailed::Cancelled) {
+                self.session.borrow_mut().notify_after_save(false);
+            }
+            error.to_string()
+        })
     }
     pub fn advance_ordinary_save(
         &mut self,
         save: &mut calc_host::OrdinarySave,
         budget: calc_host::WorkBudget,
     ) -> calc_host::CalculatedSaveProgress {
-        save.advance(&mut self.session, budget)
+        save.advance(&mut *self.session.borrow_mut(), budget)
     }
     pub fn finish_ordinary_save(
         &mut self,
@@ -1179,9 +1188,11 @@ impl Workbook {
         save: calc_host::CalculatingSave,
         target: Option<(String, calc_host::SpreadsheetFormat)>,
     ) -> Result<(Vec<u8>, SaveReceipt), String> {
-        let result = self
+        let finished = self
             .session
-            .finish_calculated_save(save)
+            .borrow_mut()
+            .finish_calculated_save(save);
+        let result = finished
             .map_err(|error| error.to_string())
             .and_then(|prepared| self.write_prepared_save(prepared));
         self.settle_save(result, target)
@@ -1194,7 +1205,7 @@ impl Workbook {
         if let (Ok(_), Some((name, format))) = (&result, target) {
             self.saved_as(name, format);
         }
-        self.session.notify_after_save(result.is_ok());
+        self.session.borrow_mut().notify_after_save(result.is_ok());
         result
     }
     fn write_prepared_save(
@@ -1218,6 +1229,7 @@ impl Workbook {
         let policy = self.save_policy();
         let receipt = self
             .session
+            .borrow_mut()
             .save(&policy, &mut bytes)
             .map_err(|failure| failure.to_string())?;
         self.changed = false;
@@ -1251,7 +1263,7 @@ impl Workbook {
             let mut sheet = SheetCensus {
                 used: self
                     .used_area(tab.id)
-                    .map(|area| cells::area_label(self.host(), area)),
+                    .map(|area| cells::area_label(&self.host(), area)),
                 identity: Some(crate::wire::Sheet::of(tab.id)),
                 name: tab.name,
                 ..SheetCensus::default()
@@ -1271,7 +1283,7 @@ impl Workbook {
                         sheet.refused += 1;
                         if let calc_host::ProjectedValue::NotModeled { refusal, .. } = cell.value()
                         {
-                            let reason = cells::refusal_text(self.host(), refusal);
+                            let reason = cells::refusal_text(&self.host(), refusal);
                             *census.refusals.entry(reason).or_default() += 1;
                         }
                     }
@@ -1297,13 +1309,13 @@ impl Workbook {
                 let calc_host::ProjectedValue::NotModeled { refusal, .. } = cell.value() else {
                     continue;
                 };
-                if cells::refusal_text(self.host(), refusal) != reason {
+                if cells::refusal_text(&self.host(), refusal) != reason {
                     continue;
                 }
                 if found.total >= start && found.cells.len() < 50 {
                     found.cells.push((
                         crate::wire::Key::of(cell.at()),
-                        cells::cell_label(self.host(), cell.at()),
+                        cells::cell_label(&self.host(), cell.at()),
                     ));
                 }
                 found.total += 1;
@@ -1460,7 +1472,7 @@ fn browser_clock_open_and_explicit_calculate_preserve_manual_file_caches() {
     let archive = parse_zip(&original);
     let value = |book: &Workbook, row| {
         let at = CellKey::new(book.host().sheets()[0].id(), row, 1).unwrap();
-        calc_host::project(book.host(), &ProjectionRequest { cells: vec![at] })
+        calc_host::project(&book.host(), &ProjectionRequest { cells: vec![at] })
             .unwrap()
             .cells()[0]
             .value()
@@ -1523,7 +1535,7 @@ fn browser_clock_open_and_explicit_calculate_preserve_manual_file_caches() {
             } else {
                 assert!(matches!(value(&book, 1), ProjectedValue::NotModeled { .. }));
             }
-            book.session.set_clock(Some(45000.25));
+            book.session.borrow_mut().set_clock(Some(45000.25));
             let first = dna_formula_ui::web::serial_clock();
             assert!(book.dispatch(SkinIntent::Recalculate).accepted());
             let last = dna_formula_ui::web::serial_clock();

@@ -929,6 +929,34 @@ fn stock() -> BuildResult {
         sheet: w.at(0, 1, 1).sheet(),
         rules: vec![stop_rule(4, "whole", "between", "1", Some("30"))],
     });
+    // Design Book P-06: a scroll bar beside the inputs sets the delivery lead time, 1 to 30 days.
+    w.edits.push(WorkbookOp::SetControls {
+        sheet: w.at(0, 1, 1).sheet(),
+        controls: vec![calc_doc::model::FormControl {
+            id: 1025,
+            name: "ScrollBar1".into(),
+            anchor: calc_doc::model::ChartAnchor::TwoCell {
+                from: calc_doc::model::DrawingPoint { column: 3, column_offset: 0, row: 3, row_offset: 0 },
+                to: calc_doc::model::DrawingPoint { column: 4, column_offset: 0, row: 4, row_offset: 0 },
+            },
+            kind: "Scroll".into(),
+            caption: None,
+            checked: None,
+            link: Some("$B$4".into()),
+            range: None,
+            value: Some(3),
+            min: Some(1),
+            max: Some(30),
+            increment: Some(1),
+            page: Some(5),
+            selected: None,
+            drop_lines: None,
+            horizontal: true,
+            flat: false,
+            macro_name: None,
+            prints: true,
+        }],
+    });
     w.row(
         0,
         12,
@@ -1172,6 +1200,28 @@ mod tests {
         assert_eq!(charts[0].plots[0].kind, "lineChart");
         let series = &charts[0].plots[0].series[0];
         assert_eq!(series.values.as_ref().unwrap().formula.as_deref(), Some("Loan!$F$12:$F$371"));
+    }
+
+    /// Native-only: builds the Stock workbook through the host session.
+    #[test]
+    fn stock_carries_a_scroll_bar_linked_to_the_lead_time() {
+        let (bytes, _) = super::stock().unwrap();
+        let package = calc_doc::open(
+            Arc::new(calc_doc::MemorySource::new(bytes.clone())), &calc_doc::OpenPolicy::default(),
+        ).unwrap();
+        let book = calc_doc::load(&package, &mut Default::default()).unwrap();
+        assert_eq!(book.sheets()[0].shapes().controls.len(), 1, "doc load");
+        assert_eq!(book.model().definitions().controls(book.sheets()[0].id()).len(), 1, "doc model");
+        let session = HostSession::open(
+            Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let controls = session.host().model().definitions().controls(sheet).to_vec();
+        assert_eq!(controls.len(), 1);
+        let bar = &controls[0];
+        assert_eq!((bar.kind.as_str(), bar.name.as_str()), ("Scroll", "ScrollBar1"));
+        assert_eq!(bar.link.as_deref(), Some("$B$4"));
+        assert_eq!((bar.min, bar.max), (Some(1), Some(30)));
     }
 
     /// Native-only: builds the 40-sheet Inherited workbook with its VBA project.

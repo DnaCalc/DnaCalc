@@ -409,6 +409,7 @@ pub struct Definitions {
     page_setups: BTreeMap<SheetId, crate::PageSetup>,
     charts: BTreeMap<SheetId, std::sync::Arc<[crate::Chart]>>,
     shapes: BTreeMap<SheetId, std::sync::Arc<[crate::Shape]>>,
+    controls: BTreeMap<SheetId, std::sync::Arc<[crate::FormControl]>>,
     sparklines: BTreeMap<SheetId, std::sync::Arc<[crate::SparklineGroup]>>,
     pivots: std::sync::Arc<crate::pivot::PivotState>,
     data_model: Option<std::sync::Arc<DataModel>>,
@@ -513,6 +514,22 @@ impl Definitions {
             self.shapes.remove(&sheet);
         } else {
             self.shapes.insert(sheet, shapes.into());
+        }
+        self
+    }
+
+    /// The legacy form controls of `sheet` (dc-e7rzb).
+    pub fn controls(&self, sheet: SheetId) -> &[crate::FormControl] {
+        self.controls.get(&sheet).map(|controls| controls.as_ref()).unwrap_or(&[])
+    }
+    pub fn all_controls(&self) -> impl Iterator<Item = (SheetId, &[crate::FormControl])> {
+        self.controls.iter().map(|(sheet, controls)| (*sheet, controls.as_ref()))
+    }
+    pub fn with_controls(mut self, sheet: SheetId, controls: Vec<crate::FormControl>) -> Self {
+        if controls.is_empty() {
+            self.controls.remove(&sheet);
+        } else {
+            self.controls.insert(sheet, controls.into());
         }
         self
     }
@@ -817,6 +834,7 @@ impl Definitions {
             links: BTreeMap::new(),
             charts: BTreeMap::new(),
             shapes: BTreeMap::new(),
+            controls: BTreeMap::new(),
             sparklines: BTreeMap::new(),
             pivots: Default::default(),
             data_model: None,
@@ -1076,6 +1094,7 @@ impl Definitions {
             && self.links.is_empty()
             && self.charts.is_empty()
             && self.shapes.is_empty()
+            && self.controls.is_empty()
             && self.sparklines.is_empty()
             && self.pivots.tables().next().is_none()
             && self.pivots.caches.caches.is_empty()
@@ -1209,6 +1228,7 @@ impl Definitions {
             .chain(self.text_sources.keys().map(|at| at.sheet()))
             .chain(self.charts.keys().copied())
             .chain(self.shapes.keys().copied())
+            .chain(self.controls.keys().copied())
             .chain(self.sparklines.keys().copied())
             .chain(self.scenarios.keys().copied())
             .chain(self.pivots.sheets.keys().copied())

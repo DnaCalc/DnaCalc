@@ -538,7 +538,7 @@ fn dc_rif__a_new_workbook_is_edited_through_the_session_and_its_subscription() {
     }
     assert!(book.changed());
     apply(&mut book, &mut mirror);
-    let profile = book.profile().cloned();
+    let profile = book.profile();
     let seen = |mirror: &DeltaMirror, address: &str| {
         cells::shown(
             mirror.cell(at(sheet1, address)).expect("in the mirror"),
@@ -1136,16 +1136,17 @@ fn dc_971p_7__sheet_lifecycle_worker_history_references_and_saved_package() {
         )
         .accepted
     );
-    let fresh = server
-        .book()
-        .host()
-        .sheets()
-        .iter()
-        .find(|s| s.name().text().to_string_lossy() == "Fresh")
-        .unwrap();
-    let fresh_id = fresh.id();
+    let (fresh_id, fresh_key) = {
+        let host = server.book().host();
+        let fresh = host
+            .sheets()
+            .iter()
+            .find(|s| s.name().text().to_string_lossy() == "Fresh")
+            .unwrap();
+        (fresh.id(), fresh.key())
+    };
     assert_ne!(fresh_id, first);
-    assert_ne!(fresh.key(), first_key);
+    assert_ne!(fresh_key, first_key);
     assert!(send(&mut server, Intent::Undo).accepted);
     assert!(send(&mut server, Intent::Redo).accepted);
     assert_eq!(
@@ -1305,7 +1306,7 @@ fn dc_971p_7__shift_keeps_imported_styles_and_absolute_defined_names() {
         .accepted()
     );
     let edits =
-        calc_host::shift_cell_edits(book.host(), GridArea::cell(at(1, 1)), false, true).unwrap();
+        calc_host::shift_cell_edits(&book.host(), GridArea::cell(at(1, 1)), false, true).unwrap();
     assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
     assert_eq!(book.host().cell_style(at(1, 2)), style);
     assert_eq!(book.host().cell_style(at(1, 1)), 0);
@@ -1384,7 +1385,7 @@ fn dc_971p_7__partial_spills_and_relative_names_refuse_before_mutation() {
         .accepted()
     );
     assert!(
-        calc_host::shift_cell_edits(book.host(), GridArea::cell(at(2, 1)), true, true).is_err()
+        calc_host::shift_cell_edits(&book.host(), GridArea::cell(at(2, 1)), true, true).is_err()
     );
     assert!(
         book.dispatch(SkinIntent::EnterCell {
@@ -1404,7 +1405,7 @@ fn dc_971p_7__partial_spills_and_relative_names_refuse_before_mutation() {
         .accepted()
     );
     assert!(
-        calc_host::shift_cell_edits(book.host(), GridArea::cell(at(1, 1)), true, true).is_err()
+        calc_host::shift_cell_edits(&book.host(), GridArea::cell(at(1, 1)), true, true).is_err()
     );
 }
 
@@ -1529,11 +1530,12 @@ mod rule_review {
         );
     }
     fn change(server: &mut Server, sheet: SheetId, index: Option<u32>, change: C) -> wire::Outcome {
+        let revision = server.book().host().revision().get();
         intent(
             server,
             Intent::EditConditional {
                 sheet: Sheet::of(sheet),
-                revision: server.book().host().revision().get(),
+                revision,
                 index,
                 change,
             },
@@ -1632,7 +1634,7 @@ mod rule_review {
         let index = rule.index;
         let refused = server.book().host().conditional_formats(sheet);
         let count = refused.refused();
-        refused.explain(server.book().host(), a2);
+        refused.explain(&server.book().host(), a2);
         assert_eq!(refused.refused(), count);
         assert!(
             change(
@@ -3225,7 +3227,7 @@ fn dc_8wp_15__layout_edit_crosses_the_worker_wire() {
     );
     assert_eq!(after[0].refreshed_revision, None);
     let projected = calc_host::project(
-        server.book().host(),
+        &server.book().host(),
         &calc_host::ProjectionRequest { cells: vec![key] },
     )
     .unwrap();

@@ -7,7 +7,7 @@ pub use dna_calc_model::canvas::*;
 /// the trace, each chip's text, the wires and the centre cell's inspector.
 pub fn view_model(book: &Workbook, center: CellKey, back: u8, forward: u8) -> wire::Canvas {
     let host = book.host();
-    let profile = book.profile().cloned();
+    let profile = book.profile();
     let trace = trace(
         center,
         back,
@@ -27,11 +27,11 @@ pub fn view_model(book: &Workbook, center: CellKey, back: u8, forward: u8) -> wi
                     let label = if at.sheet() == center_sheet {
                         cells::address(at.row(), at.column())
                     } else {
-                        cells::cell_label(host, at)
+                        cells::cell_label(&host, at)
                     };
                     let (input, value, provenance) = match book.cell(at) {
                         Some(cell) => {
-                            let shown = cells::shown(&cell, profile.as_ref(), book.cell_format(at));
+                            let shown = cells::shown(&cell, profile.as_ref(), book.cell_format(&host, at));
                             let value = cells::value_or_refused(shown.provenance, shown.text);
                             (cells::display_input(cell.input()), value, shown.provenance)
                         }
@@ -41,7 +41,7 @@ pub fn view_model(book: &Workbook, center: CellKey, back: u8, forward: u8) -> wi
                         column: *column,
                         x,
                         y,
-                        reference: cells::cell_label(host, at),
+                        reference: cells::cell_label(&host, at),
                         sheet: wire::Sheet::of(at.sheet()),
                         label,
                         cell: Some(wire::Key::of(at)),
@@ -62,9 +62,9 @@ pub fn view_model(book: &Workbook, center: CellKey, back: u8, forward: u8) -> wi
                             cells::address(area.last().row(), area.last().column())
                         )
                     } else {
-                        cells::area_label(host, area)
+                        cells::area_label(&host, area)
                     },
-                    reference: cells::area_label(host, area),
+                    reference: cells::area_label(&host, area),
                     sheet: wire::Sheet::of(area.sheet()),
                     cell: None,
                     input: String::new(),
@@ -84,13 +84,13 @@ pub fn view_model(book: &Workbook, center: CellKey, back: u8, forward: u8) -> wi
     let cell = book.cell(center);
     let (input, value, why, reason_is_detail) = match &cell {
         Some(cell) => {
-            let shown = cells::shown(cell, profile.as_ref(), book.cell_format(center));
+            let shown = cells::shown(cell, profile.as_ref(), book.cell_format(&host, center));
             (
                 cells::display_input(cell.input()),
                 shown.text,
                 match cells::error_meaning(cell) {
-                    Some(meaning) => format!("{}; {meaning}", cells::provenance_text(host, cell)),
-                    None => cells::provenance_text(host, cell),
+                    Some(meaning) => format!("{}; {meaning}", cells::provenance_text(&host, cell)),
+                    None => cells::provenance_text(&host, cell),
                 },
                 shown.provenance == Provenance::Calculated && shown.kind != "error",
             )
@@ -104,7 +104,7 @@ pub fn view_model(book: &Workbook, center: CellKey, back: u8, forward: u8) -> wi
         width,
         height,
         inspector: wire::Inspector {
-            label: cells::cell_label(host, center),
+            label: cells::cell_label(&host, center),
             input,
             value,
             why,
@@ -114,12 +114,12 @@ pub fn view_model(book: &Workbook, center: CellKey, back: u8, forward: u8) -> wi
                 .precedents(center)
                 .unwrap_or_default()
                 .into_iter()
-                .map(|area| cells::area_label(host, area))
+                .map(|area| cells::area_label(&host, area))
                 .collect(),
             read_by: host
                 .dependents(center)
                 .into_iter()
-                .map(|cell| cells::cell_label(host, cell))
+                .map(|cell| cells::cell_label(&host, cell))
                 .collect(),
         },
     }

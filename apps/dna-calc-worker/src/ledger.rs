@@ -50,7 +50,7 @@ pub fn view_model(
             keys.extend(sheet_keys);
         }
     }
-    let label = |at| cells::cell_label(host, at);
+    let label = |at| cells::cell_label(&host, at);
     let filter = filter_for_choice(filter_choice, text);
     let sort = sort_for_choice(sort_choice);
     let readers: BTreeSet<CellKey> = match (&filter, active) {
@@ -87,7 +87,7 @@ pub fn view_model(
                 Some(meaning) if entry.provenance == Provenance::Calculated => {
                     format!("Calculated worksheet error: {meaning}")
                 }
-                _ => cells::provenance_text(host, cell),
+                _ => cells::provenance_text(&host, cell),
             };
             wire::LedgerRow {
                 reason,

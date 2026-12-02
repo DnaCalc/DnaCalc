@@ -12,9 +12,9 @@ pub fn settings(book: &Workbook, sheet: wire::Sheet) -> Result<PageSetupState, S
     }
     Ok(PageSetupState {
         revision: host.revision().get(),
-        settings: calc_host::print_plan::page_settings(host, sheet.id()),
-        print_area: calc_host::print_name(host, sheet.id(), "_xlnm.Print_Area").unwrap_or_default(),
-        print_titles: calc_host::print_name(host, sheet.id(), "_xlnm.Print_Titles")
+        settings: calc_host::print_plan::page_settings(&host, sheet.id()),
+        print_area: calc_host::print_name(&host, sheet.id(), "_xlnm.Print_Area").unwrap_or_default(),
+        print_titles: calc_host::print_name(&host, sheet.id(), "_xlnm.Print_Titles")
             .unwrap_or_default(),
     })
 }
@@ -163,7 +163,7 @@ pub fn preview(
         rows: bands.rows.to_vec(),
         merges: geometry.merges.clone(),
     };
-    let plan = calc_host::print_plan::print_plan(host, sheet.id(), &print_geometry, (bottom, right))?;
+    let plan = calc_host::print_plan::print_plan(&host, sheet.id(), &print_geometry, (bottom, right))?;
     // Check cardinality before expanding a full-sheet area, title band, or sparse far-away cell.
     let mut keys = BTreeSet::new();
     for region in plan.pages.iter().flat_map(|p| &p.regions) {
