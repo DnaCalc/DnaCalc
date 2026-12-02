@@ -249,3 +249,21 @@ fn dc_svebc__a_page_view_toggle_and_zoom_are_what_a_macro_reads_from_the_window(
     assert_eq!(number(1, 1), RawValue::Number { bits: 0f64.to_bits() }, "gridlines toggled off");
     assert_eq!(number(1, 2), RawValue::Number { bits: 80f64.to_bits() }, "zoom stepped out one notch (x0.8)");
 }
+
+/// dc-svebc (review F5): releasing a workbook's session (a closed `serve` tab) takes its window records with it; the
+/// selection the window held does not outlive the workbook.
+#[test]
+fn dc_svebc__releasing_a_session_forgets_its_window_records() {
+    use calc_host::automation::{Actor, ViewCommand};
+    let runtime = HostRuntime::new();
+    let (tab, id) = calc_skin_host::WireSession::open_blank_in(runtime.clone()).unwrap();
+    let held = runtime.session_of(id).expect("adopted");
+    let sheet = held.borrow().host().sheets()[0].id();
+    let at = calc_host::value::CellKey::new(sheet, 4, 2).unwrap();
+    runtime.execute_view(Actor::Hosting, ViewCommand::Select { workbook: id, selection: calc_host::value::Selection::cell(at) }).unwrap();
+    assert_eq!(runtime.window_selection(id, 1).active, Some(at));
+    runtime.release_session(id);
+    assert!(runtime.session_of(id).is_none());
+    assert_eq!(runtime.window_selection(id, 1).active, None, "the window record is gone");
+    drop(tab);
+}

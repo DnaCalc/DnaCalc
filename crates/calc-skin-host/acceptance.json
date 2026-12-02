@@ -104,7 +104,8 @@
       "cases": [
         "dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_panic",
         "dc_svebc__a_macro_copy_mark_reaches_the_page_as_an_event",
-        "dc_svebc__a_page_view_toggle_and_zoom_are_what_a_macro_reads_from_the_window"
+        "dc_svebc__a_page_view_toggle_and_zoom_are_what_a_macro_reads_from_the_window",
+        "dc_svebc__releasing_a_session_forgets_its_window_records"
       ],
       "platforms": {
         "dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_panic": [
@@ -116,6 +117,10 @@
           "windows"
         ],
         "dc_svebc__a_page_view_toggle_and_zoom_are_what_a_macro_reads_from_the_window": [
+          "linux",
+          "windows"
+        ],
+        "dc_svebc__releasing_a_session_forgets_its_window_records": [
           "linux",
           "windows"
         ]

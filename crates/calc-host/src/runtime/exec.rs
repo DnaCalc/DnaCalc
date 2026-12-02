@@ -107,6 +107,8 @@ impl HostRuntime {
     /// Stop holding workbook `workbook`'s session (it closed).
     pub fn release_session(&self, workbook: u64) {
         let _ = self.domain.borrow_mut().remove(crate::DomainWorkbookId::of_book(workbook));
+        // The workbook's window, selection and view records leave with its session (dc-svebc).
+        self.windows.forget(workbook);
     }
 
     /// A face's `Select` on the session it holds (the same command as [`ViewCommand::Select`]), returning

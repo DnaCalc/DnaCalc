@@ -106,6 +106,41 @@
           "windows"
         ]
       }
+    },
+    {
+      "id": "dc-svebc",
+      "test": "calc-host-integration",
+      "commands": [
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-svebc",
+          "--platform",
+          "linux",
+          "--require-all"
+        ],
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-svebc",
+          "--platform",
+          "windows",
+          "--require-all"
+        ]
+      ],
+      "cases": [
+        "dc_svebc__a_subscriber_that_never_drains_holds_a_bounded_queue"
+      ],
+      "platforms": {
+        "dc_svebc__a_subscriber_that_never_drains_holds_a_bounded_queue": [
+          "linux",
+          "windows"
+        ]
+      }
     }
   ]
 }
