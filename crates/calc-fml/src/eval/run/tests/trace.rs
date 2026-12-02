@@ -56,6 +56,8 @@ fn traced(formula: &str) -> (Vec<Seen>, usize, Vec<String>, CalcValue) {
         ReferenceNotation::A1,
         anchor,
         &NoSheets,
+        FormulaForm::Legacy,
+        None,
     )
     .unwrap();
     let instance = instantiate(&plan, anchor);

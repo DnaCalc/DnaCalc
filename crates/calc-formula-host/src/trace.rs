@@ -7,7 +7,7 @@
 use crate::display;
 use crate::session::Session;
 use crate::shown::{Authored, prepare};
-use calc_fml::FormatProfile;
+use calc_fml::{FormatProfile, RecordedNode};
 use calc_func::value::CalcValue;
 use calc_formula_kernel::parts::PartEvaluator;
 
@@ -32,6 +32,17 @@ impl PartEvaluator for SessionEvaluator<'_> {
         self.0
             .environment()
             .and_then(|environment| environment.profile)
+    }
+
+    fn trace_pass(&mut self, formula: &str) -> Option<Result<Vec<RecordedNode>, String>> {
+        let (calculation, nodes) = self.0.calculate_text_traced(formula);
+        Some(match nodes {
+            Some(nodes) if calculation.result.is_some() => Ok(nodes),
+            _ => Err(calculation
+                .diagnostics
+                .first()
+                .map_or_else(|| "no value".to_owned(), |d| display::diagnostic(self.0, d))),
+        })
     }
 }
 
@@ -166,6 +177,30 @@ mod tests {
         let (start, len) = span_of(&state.formula, "x*3");
         let refusal = evaluate_part(&mut session, &state, start, len).unwrap_err();
         assert!(refusal.contains("LAMBDA parameter"), "{refusal}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_trace_is_one_evaluation_and_marks_the_branch_if_skipped() {
+        let mut session = Session::new("Sheet1").unwrap();
+        let traced = trace(&mut session, &authored("=IF(TRUE,1,RAND())", &[]));
+        let rand = traced
+            .steps
+            .iter()
+            .find(|step| step.text == "RAND()")
+            .expect("the skipped part is listed");
+        assert!(rand.skipped);
+        assert_eq!(rand.value, "not evaluated");
+        // A LET value is evaluated once: one step carries the one value the formula used.
+        let traced = trace(&mut session, &authored("=LET(r,2*3,r-r)", &[]));
+        assert_eq!(traced.steps.iter().filter(|s| s.text == "2*3").count(), 1);
+        assert_eq!(traced.steps.iter().find(|s| s.text == "LET(r,2*3,r-r)").unwrap().value, "0");
+        // A fault leaves no parts to mark as skipped: the trace says why.
+        let traced = trace(&mut session, &authored("=NOSUCH_FN(", &[]));
+        assert!(traced.steps.is_empty());
+        // A LAMBDA's body has a step with the value it gave when called.
+        let traced = trace(&mut session, &authored("=MAP({1,2},LAMBDA(x,x*3))", &[]));
+        assert!(traced.steps.iter().any(|s| s.text == "x*3" && s.value.contains('3')));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

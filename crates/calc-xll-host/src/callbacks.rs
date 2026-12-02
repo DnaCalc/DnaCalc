@@ -41,6 +41,9 @@ pub(crate) struct Frame<'a> {
     /// Set when a callback answered status 64 (`xlretUncalced`) in this attempt: the attempt's
     /// return is discarded (answer 13 B.5), and from then on only xlFree is served.
     pub uncalced: bool,
+    /// The C API calls made in this frame, when its call is recorded (dc-svxa0), and how many
+    /// came after the listed ones.
+    pub stage: Option<(Vec<crate::stage::CallbackCrossing>, u64)>,
 }
 impl Frame<'_> {
     pub fn lifecycle(state: Shared, module: Rc<Module>) -> Self {
@@ -55,6 +58,7 @@ impl Frame<'_> {
             rtd_subscriptions: BTreeSet::new(),
             transient: Vec::new(),
             uncalced: false,
+            stage: None,
         }
     }
     /// The frame xlAutoFree12 runs in: the registration's modules, the calling formula's
@@ -76,6 +80,7 @@ impl Frame<'_> {
             rtd_subscriptions: BTreeSet::new(),
             transient: Vec::new(),
             uncalced: false,
+            stage: None,
         }
     }
 }
@@ -292,30 +297,55 @@ pub unsafe fn dispatch(
                 return FAILED;
             }
             let frame = &mut *ptr;
-            if frame.kind == FrameKind::FreeOnly && function != XL_FREE_FN {
-                // Excel 16.0.20527 terminated when xlAutoFree12 called xlStack, xlGetName,
-                // xlfCaller and SUM (x13 batch, MyFreeFrame(2)); xlFree there returns 0. The host
-                // cannot crash in Excel's place: it fails the callback and refuses the formula.
-                return CallbackReply::refused(
-                    FAILED,
-                    format!("dc-6332.13: callback {function} from xlAutoFree12 terminates Excel 16.0.20527"),
-                )
-                .apply(Some(frame), result);
+            let status = serve(frame, function, args, result);
+            if let Some((calls, dropped)) = &mut frame.stage {
+                if calls.len() < crate::stage::CALLBACK_LIMIT {
+                    calls.push(crate::stage::CallbackCrossing {
+                        function,
+                        name: crate::stage::callback_name(function),
+                        count,
+                        status,
+                    });
+                } else {
+                    *dropped += 1;
+                }
             }
-            if frame.uncalced && function != XL_FREE_FN {
-                // After status 64 an add-in may only free and return (Microsoft's xlretUncalced
-                // contract). Excel 16.0.20527 answers anything else with 64 again and leaves the
-                // result operand untouched (x17 MyUcAgain: a second xlCoerce and xlfCaller).
-                return CallbackReply::status(UNCALCED).apply(Some(frame), result);
-            }
-            if matches!(function, XLF_CALL | XLF_REGISTER_ID) {
-                return crate::call::dispatch(frame, function, args, result);
-            }
-            let reply = answer(frame, function, args, result.is_null());
-            reply.apply(Some(frame), result)
+            status
         })
     }))
     .unwrap_or(FAILED)
+}
+
+/// One callback of the active frame.
+unsafe fn serve(
+    frame: &mut Frame<'_>,
+    function: i32,
+    args: &[*mut XlOper12],
+    result: *mut XlOper12,
+) -> i32 {
+    unsafe {
+        if frame.kind == FrameKind::FreeOnly && function != XL_FREE_FN {
+            // Excel 16.0.20527 terminated when xlAutoFree12 called xlStack, xlGetName,
+            // xlfCaller and SUM (x13 batch, MyFreeFrame(2)); xlFree there returns 0. The host
+            // cannot crash in Excel's place: it fails the callback and refuses the formula.
+            return CallbackReply::refused(
+                FAILED,
+                format!("dc-6332.13: callback {function} from xlAutoFree12 terminates Excel 16.0.20527"),
+            )
+            .apply(Some(frame), result);
+        }
+        if frame.uncalced && function != XL_FREE_FN {
+            // After status 64 an add-in may only free and return (Microsoft's xlretUncalced
+            // contract). Excel 16.0.20527 answers anything else with 64 again and leaves the
+            // result operand untouched (x17 MyUcAgain: a second xlCoerce and xlfCaller).
+            return CallbackReply::status(UNCALCED).apply(Some(frame), result);
+        }
+        if matches!(function, XLF_CALL | XLF_REGISTER_ID) {
+            return crate::call::dispatch(frame, function, args, result);
+        }
+        let reply = answer(frame, function, args, result.is_null());
+        reply.apply(Some(frame), result)
+    }
 }
 
 /// The C-ABI entry an add-in recompiled off Windows calls through its own `Excel12v`
