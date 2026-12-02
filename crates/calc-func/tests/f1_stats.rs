@@ -2031,6 +2031,28 @@ fn ets_scalar_history_shape_precedes_its_value() {
     }
 }
 
+/// Excel 16.0.20625 (fuzz sweep 00009555, dc-j9k.752 to .755): FORECAST.ETS.SEASONALITY answers
+/// #NUM! where the history has more points than the timeline (a scalar timeline, or 3 against 2),
+/// and keeps #N/A for a history shorter than its timeline.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_history_longer_than_timeline_is_num() {
+    let four = col(&[10.0, 12.0, 14.0, 16.0]);
+    let eight = col(&[10.0, 12.0, 15.0, 13.0, 16.0, 19.0, 17.0, 20.0]);
+    // .752: two arguments, scalar timeline.
+    error(call("FORECAST.ETS.SEASONALITY", vec![four.clone(), n(0.75)]), Num);
+    // .753: four arguments.
+    error(call("FORECAST.ETS.SEASONALITY", vec![eight.clone(), n(0.25), n(1.0), n(1.0)]), Num);
+    // .754: three arguments.
+    error(call("FORECAST.ETS.SEASONALITY", vec![eight, n(0.75), n(2.0)]), Num);
+    // .755: three against two, the completion argument left blank.
+    let history = arr(vec![vec![f64::from_bits(0xc011_bfe1_d817_7280)], vec![f64::from_bits(0x4082_26e2_ab88_ba86)], vec![f64::from_bits(0x4072_af37_15e0_c8b4)]]);
+    let timeline = arr(vec![vec![f64::from_bits(0xc084_5d5b_c1a8_3094)], vec![f64::from_bits(0x408a_d26d_5d96_ee7e)]]);
+    error(call("FORECAST.ETS.SEASONALITY", vec![history, timeline, calc_func::value::CalcValue::empty()]), Num);
+    // A history shorter than its timeline stays #N/A.
+    error(call("FORECAST.ETS.SEASONALITY", vec![col(&[10.0, 12.0]), col(&[1.0, 2.0, 3.0, 4.0])]), NA);
+}
+
 /// Excel 16.0.20625, dc-j9k.415 and dc-j9k.416: option coercion precedes unequal numeric vectors.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
