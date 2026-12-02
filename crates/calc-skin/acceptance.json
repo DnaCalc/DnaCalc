@@ -1,4 +1,20 @@
 {
   "package": "calc-skin",
-  "beads": []
+  "beads": [
+    {
+      "id": "dc-a1r06",
+      "test": "compare_bank",
+      "commands": [
+        ["cargo", "xtask", "accept", "--id", "dc-a1r06", "--platform", "linux", "--require-all"],
+        ["cargo", "xtask", "accept", "--id", "dc-a1r06", "--platform", "windows", "--require-all"],
+        ["cargo", "xtask", "accept", "--id", "dc-a1r06", "--platform", "wasm", "--require-all"]
+      ],
+      "cases": [
+        "dc_a1r06__compare_says_zeros_of_opposite_sign_and_nan_honestly"
+      ],
+      "platforms": {
+        "dc_a1r06__compare_says_zeros_of_opposite_sign_and_nan_honestly": ["linux", "windows", "wasm"]
+      }
+    }
+  ]
 }

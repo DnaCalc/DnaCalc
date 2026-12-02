@@ -12,12 +12,14 @@
       "cases": [
         "dc_a1r06__a_reduce_trace_lists_no_accumulator_steps",
         "dc_a1r06__a_trace_over_a_million_lambda_runs_is_bounded_and_says_so",
-        "dc_a1r06__detach_refuses_every_catalogue_function_that_needs_a_reference"
+        "dc_a1r06__detach_refuses_every_catalogue_function_that_needs_a_reference",
+        "dc_a1r06__export_then_open_keeps_the_1904_and_legacy_toggles"
       ],
       "platforms": {
         "dc_a1r06__a_reduce_trace_lists_no_accumulator_steps": ["linux", "windows", "wasm"],
         "dc_a1r06__a_trace_over_a_million_lambda_runs_is_bounded_and_says_so": ["linux", "windows", "wasm"],
-        "dc_a1r06__detach_refuses_every_catalogue_function_that_needs_a_reference": ["linux", "windows", "wasm"]
+        "dc_a1r06__detach_refuses_every_catalogue_function_that_needs_a_reference": ["linux", "windows", "wasm"],
+        "dc_a1r06__export_then_open_keeps_the_1904_and_legacy_toggles": ["linux", "windows", "wasm"]
       }
     }
   ]

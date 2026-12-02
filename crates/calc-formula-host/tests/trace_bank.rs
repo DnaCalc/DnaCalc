@@ -57,3 +57,31 @@ fn dc_a1r06__detach_refuses_every_catalogue_function_that_needs_a_reference() {
     assert!(checked > 10, "the catalogue has Reference-class parameters: {checked}");
     assert!(accepted.is_empty(), "Detach rewrote a range the function needs as a reference: {accepted:?}");
 }
+
+/// M3 of review-2026-12-02-formula-explorer.md, through the route the application runs
+/// (`FormulaHost` export then open): the 1904 date system and the legacy toggle survive.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_a1r06__export_then_open_keeps_the_1904_and_legacy_toggles() {
+    use calc_formula_host::FormulaHost;
+    use calc_skin::{FormulaAnswer, FormulaQuery, Trial};
+    for (date_1904, legacy) in [(true, false), (false, true), (true, true), (false, false)] {
+        let mut host = FormulaHost::default();
+        let trial = Trial {
+            // spills, so the dynamic and the legacy form are different cells in the file
+            formula: "=DATE(1904,1,2)+{0,0}".into(),
+            number_format: "General".into(),
+            date_1904,
+            legacy,
+            ..Trial::default()
+        };
+        let Ok(FormulaAnswer::File(bytes)) = host.handle(FormulaQuery::ExportWorkbook(trial.clone())) else {
+            panic!("export refused for 1904={date_1904} legacy={legacy}");
+        };
+        let mut other = FormulaHost::default();
+        let Ok(FormulaAnswer::Opened(back)) = other.handle(FormulaQuery::OpenWorkbook(bytes)) else {
+            panic!("import refused for 1904={date_1904} legacy={legacy}");
+        };
+        assert_eq!((back.date_1904, back.legacy), (date_1904, legacy), "toggles after export and open");
+    }
+}
