@@ -1323,7 +1323,7 @@ pub fn pduration(
     }
     // Excel 16.0.20326 matched the split worksheet-LN graph on 80/80 inputs.
     use crate::ported::excel_numeric::excel_log;
-    let result = (excel_log(future_value) - excel_log(present_value)) / excel_log(base);
+    let result = excel_x87_div(excel_x87_sub(excel_log(future_value), excel_log(present_value)), excel_log(base));
     if result.is_finite() {
         Ok(result)
     } else {
@@ -2628,6 +2628,19 @@ mod tests {
             .map(f64::to_bits),
             Ok(0)
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn pduration_stages_the_log_quotient_like_excel() {
+        // Excel 16.0.20625 (dc-j9k.735).
+        let got = pduration(
+            f64::from_bits(0x4340000000000000),
+            f64::from_bits(0x406a5ffffe000000),
+            f64::from_bits(0x406a9ffffe000000),
+        )
+        .expect("pduration");
+        assert_eq!(got.to_bits(), 0x3f30d466292741f6);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
