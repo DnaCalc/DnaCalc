@@ -150,6 +150,28 @@ fn workbook_file_exports_formulas_and_named_cells_and_imports_the_authored_value
         }
     );
 }
+/// dc-yf9sc M3: save and open keep the 1904 and legacy toggles.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn divergence_m3_workbook_file_keeps_the_1904_and_legacy_toggles() {
+    let mut host = FormulaHost::default();
+    for (date_1904, legacy) in [(true, false), (false, true), (true, true), (false, false)] {
+        let mut authored = trial("={7,8}");
+        authored.date_1904 = date_1904;
+        authored.legacy = legacy;
+        let FormulaAnswer::File(bytes) =
+            host.handle(FormulaQuery::ExportWorkbook(authored)).unwrap()
+        else {
+            panic!("missing workbook")
+        };
+        let FormulaAnswer::Opened(opened) = host.handle(FormulaQuery::OpenWorkbook(bytes)).unwrap()
+        else {
+            panic!("missing import")
+        };
+        assert_eq!((opened.date_1904, opened.legacy), (date_1904, legacy));
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn provider_commands_publish_to_the_trial_and_keep_link_previews_builtin_only() {

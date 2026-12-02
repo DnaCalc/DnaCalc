@@ -114,6 +114,11 @@ fn escaped(text: &str) -> String {
 
 /// A blank Excel workbook with the named worksheets in the given order.
 pub fn blank_package_for_sheets(names: &[&str]) -> Result<Vec<u8>, String> {
+    blank_package_for_sheets_in(names, false)
+}
+
+/// [`blank_package_for_sheets`] counting serial dates from 1904 when `date_1904`.
+pub fn blank_package_for_sheets_in(names: &[&str], date_1904: bool) -> Result<Vec<u8>, String> {
     use calc_doc_model::SheetName;
     use calc_doc_model::value::{ExcelText, fold_workbook_name};
 
@@ -122,14 +127,16 @@ pub fn blank_package_for_sheets(names: &[&str]) -> Result<Vec<u8>, String> {
     }
     let mut seen = std::collections::BTreeSet::new();
     for &name in names {
-        SheetName::new(ExcelText::from_utf16_code_units(name.encode_utf16().collect()))
-            .map_err(|error| format!("Worksheet {name:?}: {error}"))?;
+        SheetName::new(ExcelText::from_utf16_code_units(
+            name.encode_utf16().collect(),
+        ))
+        .map_err(|error| format!("Worksheet {name:?}: {error}"))?;
         if !seen.insert(fold_workbook_name(name)) {
             return Err(format!("Duplicate worksheet {name:?}"));
         }
     }
     let sheets = names.iter().map(|&name| (name, None)).collect::<Vec<_>>();
-    Ok(blank_package_with_sheets(&sheets, false, None))
+    Ok(blank_package_with_sheets(&sheets, date_1904, None))
 }
 
 /// [`blank_package_named_in`], as an .xlsm carrying `project` when there is one: the macro-enabled
@@ -276,7 +283,8 @@ mod tests {
             blank_package_named_in("Data", true),
             blank_package_for_sheets(&["One", "Two"]).unwrap(),
         ] {
-            let document = open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).unwrap();
+            let document =
+                open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).unwrap();
             let mut ids: IdAllocator<SheetId> = IdAllocator::new();
             let loaded = load(&document, &mut ids).unwrap();
             assert_eq!(loaded.compatibility_version(), 2);
