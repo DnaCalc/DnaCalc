@@ -156,14 +156,20 @@ fn in_context<T>(
     if trial.formula.trim().is_empty() {
         return Err(invalid("Enter a formula"));
     }
-    let date_1904 = trial.caller.as_ref().is_some_and(|caller| caller.date_1904);
+    let date_1904 =
+        trial.date_1904 || trial.caller.as_ref().is_some_and(|caller| caller.date_1904);
     let environment = environment(&trial.culture, trial.now, date_1904);
     let profile = environment
         .profile
         .ok_or_else(|| invalid("This locale is unavailable"))?;
     let (mut fixture, at) = trial_context(trial.caller.as_ref())?;
     fixture.local_names = local_names(&trial.inputs)?;
-    session.with_trial(fixture, at, environment, |session| {
+    let form = if trial.legacy {
+        calc_fml::FormulaForm::Legacy
+    } else {
+        calc_fml::FormulaForm::Dynamic
+    };
+    session.with_trial(fixture, at, environment, form, |session| {
         run(session, profile, environment)
     })
 }
@@ -501,6 +507,8 @@ mod tests {
             now: None,
             inputs: Vec::new(),
             caller: None,
+            date_1904: false,
+            legacy: false,
         }))
     }
 
@@ -551,6 +559,50 @@ mod tests {
         );
     }
 
+    fn number_of(answer: Result<FormulaAnswer, Refusal>) -> f64 {
+        let Ok(FormulaAnswer::Evaluated(Shown {
+            value:
+                TrialValue::Scalar(TrialCell {
+                    raw: RawValue::Number { bits },
+                    ..
+                }),
+            ..
+        })) = answer
+        else {
+            panic!("expected a calculated number, got {answer:?}");
+        };
+        f64::from_bits(bits)
+    }
+
+    /// dc-ujbq8: the date system and the legacy formula form are Trial fields.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_trial_selects_the_1904_date_system_and_the_legacy_form() {
+        let mut host = FormulaHost::default();
+        let ask = |host: &mut FormulaHost, formula: &str, date_1904, legacy| {
+            number_of(host.handle(FormulaQuery::Evaluate(Trial {
+                formula: formula.into(),
+                number_format: "General".into(),
+                date_1904,
+                legacy,
+                ..Trial::default()
+            })))
+        };
+        assert_eq!(ask(&mut host, "=DATE(1904,1,2)", false, false), 1463.0);
+        assert_eq!(ask(&mut host, "=DATE(1904,1,2)", true, false), 1.0);
+        assert_eq!(ask(&mut host, "=DATE(2000,1,1)", true, false), 35064.0);
+        // Legacy implicit intersection on an array constant takes its first value.
+        assert_eq!(ask(&mut host, "={7,8}", false, true), 7.0);
+        let dynamic = host.handle(FormulaQuery::Evaluate(Trial {
+            formula: "={7,8}".into(),
+            ..Trial::default()
+        }));
+        assert!(
+            matches!(dynamic, Ok(FormulaAnswer::Evaluated(Shown { value: TrialValue::Array { columns: 2, .. }, .. }))),
+            "{dynamic:?}"
+        );
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn local_inputs_use_the_name_binder_and_recompile_when_changed() {
@@ -566,6 +618,8 @@ mod tests {
                     constant: constant.into(),
                 }],
                 caller: None,
+                date_1904: false,
+                legacy: false,
             })
         };
         for (literal, expected) in [("{1,2;3,4}", 10_f64), ("{10,20}", 30_f64)] {
@@ -605,6 +659,8 @@ mod tool_tests {
             now: None,
             inputs: vec![],
             caller: None,
+            date_1904: false,
+            legacy: false,
         }
     }
 

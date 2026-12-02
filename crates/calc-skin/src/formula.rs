@@ -18,6 +18,14 @@ pub struct Trial {
     pub inputs: Vec<TestInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caller: Option<CallerSnapshot>,
+    /// Serial dates count from 1904 (the workbook's date system). A caller snapshot's own
+    /// `date_1904` also selects it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub date_1904: bool,
+    /// The formula is entered in the legacy (pre-dynamic-array) form: implicit intersection,
+    /// one value, as an older Excel evaluates it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legacy: bool,
 }
 
 impl Default for Trial {
@@ -29,6 +37,8 @@ impl Default for Trial {
             now: None,
             inputs: Vec::new(),
             caller: None,
+            date_1904: false,
+            legacy: false,
         }
     }
 }

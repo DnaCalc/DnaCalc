@@ -223,6 +223,8 @@ pub(crate) fn import(bytes: Vec<u8>) -> Result<Trial, Refusal> {
         now: None,
         inputs: entries,
         caller: None,
+        date_1904: false,
+        legacy: false,
     })
 }
 

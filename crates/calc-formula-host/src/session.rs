@@ -1041,13 +1041,14 @@ impl Session {
         fixture: Fixture,
         at: CellKey,
         environment: CalcEnvironment,
+        form: FormulaForm,
         run: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let old_fixture = std::mem::replace(&mut self.fixture, fixture);
         let old_cell = std::mem::replace(&mut self.formula_cell, at);
         let old_environment = self.environment.replace(environment);
         let old_plans = std::mem::replace(&mut self.plans, PlanCache::new());
-        let old_form = std::mem::replace(&mut self.form, FormulaForm::Dynamic);
+        let old_form = std::mem::replace(&mut self.form, form);
         let result = run(self);
         self.form = old_form;
         self.plans = old_plans;

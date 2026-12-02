@@ -58,7 +58,7 @@ pub use eval::{
     CompileError, CompiledPlan, ContinuationProgress, EntryRejection, EvalContinuation, EvalFault,
     EvalFrame, EvalScratch, EvalStep, EvaluationObserver, EvaluationReport, ExecutedCall,
     FactInvalidation, FactRead, FactSubject, FormulaEvaluationContext, FormulaForm,
-    FormulaInstance, Gap, GrammarRule, MAX_CALL_DEPTH, MAX_RECORDED_NAME_INVOCATIONS, NameAnalysis,
+    FormulaInstance, Gap, GrammarRule, EXCEL_CALL_DEPTH, MAX_CALL_DEPTH, call_depth_limit, set_call_depth_limit, MAX_RECORDED_NAME_INVOCATIONS, NameAnalysis,
     NameInvocation, NameMemoBlocker, NameMemoCandidate, NameMemoEligibility, NameResultKind,
     ObservableFacets, PassServices, PlanCache, PlanCacheStats, ReadDenial, ReadPolicy, ReadPurpose,
     ReadRequest, Rejection, ResolvedReference, SemanticEnvironment, UdfVolatility, UserCallRecord,
