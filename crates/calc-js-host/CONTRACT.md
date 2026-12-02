@@ -14,9 +14,12 @@ licensed rquickjs and bundled QuickJS sources from Cargo dependencies.
 conformance suite (`tests/suite`, run by `tests/conformance_v8.rs`): a watchdog thread
 terminates at the wall deadline, the heap ceiling is V8's old-space limit (never below 16 MiB,
 the least V8 starts a context in) with a near-limit callback that terminates, and ArrayBuffer
-memory comes from an allocator that refuses past `heap_bytes`. `engine-boa` and `engine-browser`
-are reserved: Boa has loop and recursion limits but no heap limit or wall-clock interrupt, so it
-cannot honour `ExecLimits` (dc-17spk.24 notes). On wasm the adapter and metadata compile without a native runtime.
+memory comes from an allocator that refuses past `heap_bytes`. `engine-boa` (pure Rust, `Boa`) runs the same
+conformance suite except the limits case (`tests/conformance_boa.rs`): Boa 0.22 has loop-iteration
+and recursion limits but no heap ceiling and no wall-clock interrupt, so it cannot honour
+`ExecLimits`. Coordinator decision 2026-12-02 (dc-0oju0): it runs only under the Unguarded policy.
+`calc-addin-host` (`JsBackend::admit`, `load_js_addin_on`) refuses Boa under Guarded with a typed
+reason; Guarded picks QuickJS or V8. `engine-browser` stays reserved. On wasm the adapter and metadata compile without a native runtime.
 Each backend implements `JsEngine` and runs the same conformance cases.
 
 The synchronous boundary passes scalar and rectangular matrix worksheet
