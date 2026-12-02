@@ -1463,5 +1463,73 @@ fn dc_yddnw__a_field_the_kind_lacks_is_refused() {
     let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: vec![label] }]);
     let plan = calc_doc::prepare_save(&loaded.snapshot(&model), &calc_doc::SavePolicy::default());
     let refused = plan.err().expect("refused").to_string();
-    assert!(refused.contains("dc-yddnw"), "{refused}");
+    assert!(refused.contains("dc-wgh7b"), "{refused}");
+}
+
+fn stored_text(saved: &[u8], name: &str) -> String {
+    String::from_utf8(part(saved, name).unwrap_or_else(|| panic!("{name} is in the package"))).unwrap()
+}
+
+/// dc-yddnw: changed fields of stored controls are written in the sheet, the ctrlProp, the legacy drawing and the
+/// hidden drawing shape; every control left alone keeps its bytes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_yddnw__editing_stored_controls_rewrites_only_what_changed() {
+    let loaded = load(FORM_CONTROLS);
+    let sheet = first_sheet(&loaded);
+    let mut controls = loaded.model().definitions().controls(sheet).to_vec();
+    controls[0].macro_name = Some("Other_Click".into());
+    controls[0].name = "Run button".into();
+    controls[1].caption = Some("Include VAT <20%>".into());
+    controls[1].checked = Some("Mixed".into());
+    controls[5].value = Some(55);
+    controls[5].horizontal = false;
+    controls[5].link = Some("$C$5".into());
+    controls[5].anchor = cells(at(10, 8), at(13, 9));
+    controls[4].selected = Some(1);
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]);
+    let (saved, _) = save_model(&loaded, &model);
+    let again = load(&saved);
+    assert_eq!(again.sheets()[0].shapes().controls, controls);
+    // The scroll bar's ctrlProp has the new value and no `horiz`; the spinner's is as stored.
+    let scroll = stored_text(&saved, "xl/ctrlProps/ctrlProp6.xml");
+    assert!(scroll.contains("val=\"55\"") && scroll.contains("fmlaLink=\"$C$5\"") && !scroll.contains("horiz"), "{scroll}");
+    for same in [7, 8, 9, 10, 11, 12] {
+        let name = format!("xl/ctrlProps/ctrlProp{same}.xml");
+        assert_eq!(part(&saved, &name), part(FORM_CONTROLS, &name), "{name}");
+    }
+    let vml = stored_text(&saved, "xl/drawings/vmlDrawing1.vml");
+    assert!(vml.contains("<x:Anchor>10, 0, 8, 0, 13, 0, 9, 0</x:Anchor>") && vml.contains("<x:Checked>2</x:Checked>"), "{vml}");
+    let drawing = stored_text(&saved, "xl/drawings/drawing1.xml");
+    assert!(drawing.contains("Include VAT &lt;20%&gt;") && drawing.contains("name=\"Run button\""), "{drawing}");
+    // A second save of the result keeps it.
+    let model = edited(&again, vec![]);
+    let (twice, _) = save_model(&again, &model);
+    assert_eq!(load(&twice).sheets()[0].shapes().controls, controls);
+}
+
+/// dc-yddnw: a removed stored control leaves the sheet, its ctrlProp part and relationship, the legacy drawing and the
+/// hidden drawing shape; removing them all takes the `controls` element and the legacy drawing with them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_yddnw__removing_stored_controls() {
+    let loaded = load(FORM_CONTROLS);
+    let sheet = first_sheet(&loaded);
+    let stored = loaded.model().definitions().controls(sheet).to_vec();
+    let kept: Vec<_> = stored.iter().filter(|c| c.id != 1030 && c.id != 1026).cloned().collect();
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: kept.clone() }]);
+    let (saved, _) = save_model(&loaded, &model);
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, kept);
+    assert!(part(&saved, "xl/ctrlProps/ctrlProp6.xml").is_none() && part(&saved, "xl/ctrlProps/ctrlProp2.xml").is_none());
+    assert!(part(&saved, "xl/ctrlProps/ctrlProp1.xml").is_some());
+    assert!(!stored_text(&saved, "xl/drawings/vmlDrawing1.vml").contains("_x0000_s1030"));
+    assert!(!stored_text(&saved, "xl/drawings/drawing1.xml").contains("id=\"1026\""));
+    // All of them.
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: Vec::new() }]);
+    let (saved, _) = save_model(&loaded, &model);
+    let none = load(&saved);
+    assert!(none.sheets()[0].shapes().controls.is_empty());
+    let sheet_xml = stored_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(!sheet_xml.contains("<controls") && !sheet_xml.contains("legacyDrawing"), "{sheet_xml}");
+    assert!(part(&saved, "xl/drawings/vmlDrawing1.vml").is_none() && part(&saved, "xl/ctrlProps/ctrlProp1.xml").is_none());
 }

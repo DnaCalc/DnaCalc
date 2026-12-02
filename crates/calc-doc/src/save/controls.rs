@@ -3,7 +3,8 @@
 //! `SetControls`, written in the form Excel's files use: the worksheet's `controls` (a `control` with its
 //! `controlPr` anchor, in the `x14` alternate content), one `ctrlProp` part per control (`formControlPr`), and the
 //! legacy VML drawing (`legacyDrawing`) holding each control's shape. A sheet that already has a `controls` or a
-//! `legacyDrawing` (stored controls, notes) is not edited here (dc-yddnw).
+//! `legacyDrawing` (stored controls, notes) is not written here: stored controls are edited in `controls_edit`, a sheet
+//! with notes is dc-wgh7b.
 
 use super::{SaveRefusal, author::Changes, parts, text::attribute_value};
 use crate::{load::MAIN_NAMESPACE, opc::Package};
@@ -16,7 +17,7 @@ const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 fn refuse(sheet: &str, detail: impl Into<String>) -> SaveRefusal {
-    SaveRefusal::ChartNotModelled { part: sheet.into(), detail: detail.into(), owner: "dc-yddnw" }
+    SaveRefusal::ChartNotModelled { part: sheet.into(), detail: detail.into(), owner: "dc-wgh7b" }
 }
 
 fn quoted(value: &str) -> String {
@@ -25,7 +26,7 @@ fn quoted(value: &str) -> String {
     String::from_utf8(out).expect("attribute text is UTF-8")
 }
 
-fn escape(value: &str) -> String {
+pub(super) fn escape(value: &str) -> String {
     value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
@@ -40,7 +41,21 @@ fn vml_kind(kind: &str) -> &str {
     if kind == "CheckBox" { "Checkbox" } else { kind }
 }
 
-fn check(sheet: &str, control: &FormControl) -> Result<(), SaveRefusal> {
+/// Whether `control` can be written. A stored control keeps the fields it was read with, whatever its kind holds; only
+/// the fields changed from `stored` must belong to the kind.
+pub(super) fn check(sheet: &str, control: &FormControl, stored: Option<&FormControl>) -> Result<(), SaveRefusal> {
+    let mut probe = control.clone();
+    if let Some(old) = stored {
+        macro_rules! unchanged {
+            ($($field:ident => $empty:expr),*) => {$( if old.$field == control.$field { probe.$field = $empty; } )*};
+        }
+        unchanged!(value => None, min => None, max => None, increment => None, page => None, horizontal => false,
+            checked => None, range => None, selected => None, drop_lines => None, caption => None, link => None);
+    }
+    check_fields(sheet, control, &probe)
+}
+
+fn check_fields(sheet: &str, whole: &FormControl, control: &FormControl) -> Result<(), SaveRefusal> {
     let kind = control.kind.as_str();
     if !KINDS.contains(&kind) {
         return Err(refuse(sheet, format!("Authoring a {} form control is not modelled", control.kind)));
@@ -81,6 +96,7 @@ fn check(sheet: &str, control: &FormControl) -> Result<(), SaveRefusal> {
     if control.link.is_some() && matches!(kind, "Button" | "GBox" | "Label") {
         return Err(refuse(sheet, format!("A {kind} form control has no linked cell")));
     }
+    let control = whole;
     if !matches!(control.anchor, ChartAnchor::TwoCell { .. }) {
         return Err(refuse(sheet, "A form control is anchored between two cells"));
     }
@@ -145,6 +161,10 @@ fn anchor(control: &FormControl) -> (String, String) {
         pixels(to.row_offset)
     );
     (sheet, vml)
+}
+
+pub(super) fn vml_anchor(control: &FormControl) -> String {
+    anchor(control).1
 }
 
 fn control_prop(control: &FormControl, first: bool) -> String {
@@ -260,7 +280,7 @@ pub(super) fn write(
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
     for (index, control) in controls.iter().enumerate() {
-        check(sheet, control)?;
+        check(sheet, control, None)?;
         if controls[..index].iter().any(|c| c.id == control.id) {
             return Err(refuse(sheet, "Two form controls share a shape id"));
         }
