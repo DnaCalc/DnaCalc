@@ -181,11 +181,26 @@ pub struct SysvProjection {
 
 #[repr(C)]
 struct Wrapper {
-    vtable: *const [*const c_void; 7],
+    vtable: *const *const c_void,
     references: Cell<u32>,
     target: ObjectRef,
     projection: Rc<SysvProjection>,
 }
+
+/// One interface's complete vtable: the seven IDispatch slots, then the described members.
+pub(crate) struct SysvTable<const N: usize>(pub [*const c_void; N]);
+unsafe impl<const N: usize> Sync for SysvTable<N> {}
+
+/// An early-bound argument as the SysV ABI delivers it: one register or stack word, or a
+/// by-value VARIANT passed in memory.
+pub(crate) enum Raw {
+    Word(usize),
+    Variant(Variant),
+}
+fn guard(f: impl FnOnce() -> i32) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(E_UNEXPECTED)
+}
+include!(concat!(env!("OUT_DIR"), "/sysv_vtables.rs"));
 
 struct Table([*const c_void; 7]);
 // Immutable function addresses.
@@ -216,7 +231,7 @@ impl SysvProjection {
     fn wrap(self: &Rc<Self>, target: ObjectRef) -> *mut c_void {
         self.live.set(self.live.get() + 1);
         Box::into_raw(Box::new(Wrapper {
-            vtable: &TABLE.0,
+            vtable: generated_sysv_vtable(target.interface).unwrap_or(&TABLE.0).as_ptr(),
             references: Cell::new(1),
             target,
             projection: self.clone(),
@@ -225,7 +240,9 @@ impl SysvProjection {
 }
 
 fn is_ours(pointer: *const c_void) -> bool {
-    !pointer.is_null() && unsafe { *(pointer as *const *const [*const c_void; 7]) } == &TABLE.0 as *const _
+    // Every table of ours, the plain IDispatch one and the generated early-bound ones, has this
+    // Release in slot 2; a foreign object cannot.
+    !pointer.is_null() && unsafe { *(*(pointer as *const *const *const c_void)).add(2) } == release as *const c_void
 }
 
 unsafe extern "C" fn query_interface(this: *mut Wrapper, iid: *const Guid, out: *mut *mut c_void) -> i32 {
@@ -233,10 +250,19 @@ unsafe extern "C" fn query_interface(this: *mut Wrapper, iid: *const Guid, out: 
         return E_POINTER;
     }
     unsafe { *out = ptr::null_mut() };
-    // Only fully described interfaces are ever answered beyond these two; the early-bound
-    // vtables are not projected yet, so the descriptor's interface IDs answer E_NOINTERFACE.
+    // Beyond IUnknown and IDispatch, only a fully described interface of the object's own base
+    // chain is answered (it has a generated vtable); the object keeps one identity.
     let iid = unsafe { *iid };
-    if iid == IID_IUNKNOWN || iid == IID_IDISPATCH {
+    let descriptor = Descriptor::get();
+    let mut at = Some(unsafe { &*this }.target.interface);
+    let mut described = false;
+    while let Some(id) = at {
+        let guid = calc_object_model::Guid::parse(&descriptor.ty(id).guid);
+        described |= generated_sysv_vtable(id).is_some()
+            && guid.is_some_and(|g| (g.data1, g.data2, g.data3, g.data4) == (iid.data1, iid.data2, iid.data3, iid.data4));
+        at = descriptor.ty(id).base.as_deref().and_then(|base| descriptor.id(base));
+    }
+    if iid == IID_IUNKNOWN || iid == IID_IDISPATCH || described {
         unsafe {
             *out = this as *mut c_void;
             add_ref(this);
@@ -587,6 +613,211 @@ unsafe fn invoke_inner(
     }
 }
 
+/// Number of an `AutoValue` the way a by-reference scalar out parameter takes it.
+fn number(value: &AutoValue) -> Result<f64, AutoError> {
+    Ok(match value {
+        AutoValue::Bool(b) => f64::from(*b as u8),
+        AutoValue::I2(n) => f64::from(*n),
+        AutoValue::I4(n) => f64::from(*n),
+        AutoValue::R4(n) => f64::from(*n),
+        AutoValue::R8(n) | AutoValue::Date(n) => *n,
+        _ => return Err(AutoError::Status(DISP_E_TYPEMISMATCH)),
+    })
+}
+
+unsafe fn read_abi(
+    projection: &Rc<SysvProjection>,
+    raw: &Raw,
+    ty: &calc_object_model::descriptor::TypeRef,
+) -> Result<AutoValue, AutoError> {
+    use calc_object_model::descriptor::TypeRef;
+    let mismatch = || AutoError::Status(DISP_E_TYPEMISMATCH);
+    let null = || AutoError::Status(E_POINTER);
+    let (Raw::Word(word), ty) = (raw, ty.underlying()) else {
+        let Raw::Variant(v) = raw else { unreachable!() };
+        return from_variant(projection, v);
+    };
+    let word = *word;
+    Ok(match ty {
+        TypeRef::Base(base) => match base.as_str() {
+            "VARIANT" => {
+                if word == 0 {
+                    return Err(null());
+                }
+                from_variant(projection, unsafe { &*(word as *const Variant) })?
+            }
+            "BSTR" => AutoValue::Text(bstr_text(word as *const u16)),
+            "I2" => AutoValue::I2(word as i16),
+            "BOOL" => AutoValue::Bool(word as i16 != 0),
+            "I4" | "INT" => AutoValue::I4(word as i32),
+            "R4" => AutoValue::R4(f32::from_bits(word as u32)),
+            "R8" => AutoValue::R8(f64::from_bits(word as u64)),
+            "DATE" => AutoValue::Date(f64::from_bits(word as u64)),
+            "CY" => AutoValue::Currency(word as i64),
+            _ => return Err(mismatch()),
+        },
+        TypeRef::Pointer(inner) => {
+            if word == 0 && matches!(&*inner, TypeRef::Named(_)) {
+                return Ok(AutoValue::Empty);
+            }
+            if word == 0 {
+                return Err(null());
+            }
+            match &*inner {
+                TypeRef::Named(_) => {
+                    if !is_ours(word as *const c_void) {
+                        return Err(mismatch());
+                    }
+                    let w = unsafe { &*(word as *const Wrapper) };
+                    if !Rc::ptr_eq(&w.projection, projection) {
+                        return Err(mismatch());
+                    }
+                    AutoValue::Object(w.target.clone())
+                }
+                TypeRef::Base(base) => unsafe {
+                    match base.as_str() {
+                        "VARIANT" => from_variant(projection, &*(word as *const Variant))?,
+                        "I4" | "INT" => AutoValue::I4(*(word as *const i32)),
+                        "BOOL" => AutoValue::Bool(*(word as *const i16) != 0),
+                        "I2" => AutoValue::I2(*(word as *const i16)),
+                        "BSTR" => AutoValue::Text(bstr_text(*(word as *const *const u16))),
+                        "R4" => AutoValue::R4(*(word as *const f32)),
+                        "R8" => AutoValue::R8(*(word as *const f64)),
+                        "DATE" => AutoValue::Date(*(word as *const f64)),
+                        "CY" => AutoValue::Currency(*(word as *const i64)),
+                        _ => return Err(mismatch()),
+                    }
+                },
+                _ => return Err(mismatch()),
+            }
+        }
+        _ => return Err(mismatch()),
+    })
+}
+
+fn out_type(ty: &calc_object_model::descriptor::TypeRef) -> calc_object_model::descriptor::TypeRef {
+    use calc_object_model::descriptor::TypeRef;
+    match ty.underlying() {
+        TypeRef::Pointer(inner) => *inner,
+        other => other,
+    }
+}
+unsafe fn zero_out(raw: usize, ty: &calc_object_model::descriptor::TypeRef) {
+    use calc_object_model::descriptor::TypeRef;
+    let size = match out_type(ty) {
+        TypeRef::Base(base) if base == "VARIANT" => size_of::<Variant>(),
+        TypeRef::Base(base) if base == "BOOL" || base == "I2" => 2,
+        TypeRef::Base(base) if ["I4", "INT", "R4", "ERROR"].contains(&base.as_str()) => 4,
+        _ => 8,
+    };
+    unsafe { ptr::write_bytes(raw as *mut u8, 0, size) };
+}
+unsafe fn write_abi(
+    projection: &Rc<SysvProjection>,
+    raw: usize,
+    ty: &calc_object_model::descriptor::TypeRef,
+    value: AutoValue,
+) -> Result<(), AutoError> {
+    use calc_object_model::descriptor::TypeRef;
+    let mismatch = || AutoError::Status(DISP_E_TYPEMISMATCH);
+    unsafe {
+        match out_type(ty) {
+            TypeRef::Base(base) if base == "VARIANT" => (raw as *mut Variant).write(to_variant(projection, value)?),
+            TypeRef::Base(base) if base == "BSTR" => {
+                let AutoValue::Text(text) = &value else { return Err(mismatch()) };
+                let units = text.utf16_code_units();
+                (raw as *mut *mut u16).write(sys_alloc_string_len(units.as_ptr(), units.len() as u32));
+            }
+            TypeRef::Base(base) => match base.as_str() {
+                "BOOL" => (raw as *mut i16).write(if number(&value)? != 0.0 { -1 } else { 0 }),
+                "I2" => (raw as *mut i16).write(number(&value)? as i16),
+                "I4" | "INT" => (raw as *mut i32).write(number(&value)? as i32),
+                "R4" => (raw as *mut f32).write(number(&value)? as f32),
+                "R8" | "DATE" => (raw as *mut f64).write(number(&value)?),
+                "CY" => {
+                    let AutoValue::Currency(c) = value else { return Err(mismatch()) };
+                    (raw as *mut i64).write(c);
+                }
+                _ => return Err(mismatch()),
+            },
+            TypeRef::Pointer(inner) if matches!(&*inner, TypeRef::Named(_)) => {
+                let object = match value {
+                    AutoValue::Object(target) => projection.wrap(target),
+                    AutoValue::Empty | AutoValue::Null => ptr::null_mut(),
+                    _ => return Err(mismatch()),
+                };
+                (raw as *mut *mut c_void).write(object);
+            }
+            _ => return Err(mismatch()),
+        }
+    }
+    Ok(())
+}
+
+/// Decode one early-bound slot into the same `Call` that `Invoke` builds.
+unsafe fn decode_slot(this: *mut Wrapper, interface: InterfaceId, slot: u16, raw: &[Raw]) -> i32 {
+    use calc_object_model::ParamFlag;
+    let wrapper = unsafe { &*this };
+    let projection = &wrapper.projection;
+    let Some(member) = Descriptor::get().member_by_slot(interface, slot) else {
+        return E_UNEXPECTED;
+    };
+    let result = (|| {
+        let mut args = Vec::new();
+        let mut lcid = 0;
+        let mut retval = None;
+        for (param, value) in member.params.iter().zip(raw) {
+            let word = match value {
+                Raw::Word(w) => *w,
+                Raw::Variant(_) => 0,
+            };
+            let ty = param.type_ref();
+            if param.has(ParamFlag::Retval) {
+                if word == 0 {
+                    return Err(AutoError::Status(E_POINTER));
+                }
+                unsafe { zero_out(word, &ty) };
+                retval = Some((word, ty));
+            } else if param.has(ParamFlag::Lcid) {
+                lcid = word as u32;
+            } else if param.has(ParamFlag::Out) && !param.has(ParamFlag::In) {
+                if word == 0 {
+                    return Err(AutoError::Status(E_POINTER));
+                }
+                unsafe { zero_out(word, &ty) };
+                args.push(AutoValue::Missing);
+            } else {
+                args.push(unsafe { read_abi(projection, value, &ty)? });
+            }
+        }
+        let value = projection.model.invoke(&wrapper.target, &Call { interface, member, args, lcid })?;
+        match retval {
+            Some((pointer, ty)) => {
+                let object = if let AutoValue::Object(o) = &value { Some(o.clone()) } else { None };
+                if let Err(e) = unsafe { write_abi(projection, pointer, &ty, value) } {
+                    if let Some(o) = object {
+                        projection.model.released(&o);
+                    }
+                    return Err(e);
+                }
+            }
+            None => {
+                if let AutoValue::Object(o) = &value {
+                    projection.model.released(o);
+                }
+            }
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => S_OK,
+        Err(e) => {
+            projection.model.record_refusal(&e);
+            fail(&e, ptr::null_mut())
+        }
+    }
+}
+
 /// Release a `Variant` a call returned (BSTR freed, wrapper released).
 ///
 /// # Safety
@@ -606,8 +837,11 @@ mod tests {
         fn hwnd(&self) -> isize {
             7
         }
-        fn run(&self, _: &str, _: &[AutoValue]) -> Result<AutoValue, AutoError> {
-            Err(AutoError::Disconnected)
+        fn run(&self, name: &str, args: &[AutoValue]) -> Result<AutoValue, AutoError> {
+            assert_eq!(name, "Macro");
+            // Arg30 is the 30th argument after the macro name; the 29 before it arrive Missing.
+            assert!(matches!(args.last(), Some(AutoValue::I4(7))));
+            Ok(AutoValue::R8(args.len() as f64))
         }
         fn events_enabled(&self) -> bool {
             true
@@ -732,5 +966,48 @@ mod tests {
         unsafe { sys_free_string(b) };
         assert_eq!(std::mem::size_of::<Variant>(), 24);
         assert_eq!(std::mem::size_of::<ExcepInfo>(), 64);
+    }
+
+    fn guid_of(name: &str) -> Guid {
+        let d = Descriptor::get();
+        let g = calc_object_model::Guid::parse(&d.ty(d.id(name).unwrap()).guid).unwrap();
+        Guid { data1: g.data1, data2: g.data2, data3: g.data3, data4: g.data4 }
+    }
+    fn slot_of(interface: &str, member: &str, kind: InvokeKind) -> i32 {
+        let d = Descriptor::get();
+        i32::from(d.member(d.id(interface).unwrap(), member, kind).unwrap().slot.unwrap())
+    }
+
+    /// Native-only: a C client queries `_Application` and calls get_Version and Run (31 by-value
+    /// VARIANTs, on the stack) through the generated SysV vtable thunks, then releases everything.
+    #[test]
+    fn c_client_calls_early_bound_application_slots() {
+        let projection = projection();
+        let handle = client();
+        let query: unsafe extern "C" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32 =
+            unsafe { std::mem::transmute(symbol(handle, "client_query")) };
+        let version: unsafe extern "C" fn(*mut c_void, i32, *const Helpers, *mut u16, *mut u32) -> i32 =
+            unsafe { std::mem::transmute(symbol(handle, "client_early_version")) };
+        let run: unsafe extern "C" fn(*mut c_void, i32, *const Helpers, *mut f64) -> i32 =
+            unsafe { std::mem::transmute(symbol(handle, "client_early_run")) };
+        let app = projection.application();
+        let iid = guid_of("_Application");
+        let mut early = ptr::null_mut();
+        assert_eq!(unsafe { query(app, &iid, &mut early) }, 0);
+        assert_eq!(early, app, "one identity");
+        let mut out = [0u16; 16];
+        let mut len = 0;
+        let slot = slot_of("_Application", "Version", InvokeKind::Get);
+        assert_eq!(unsafe { version(early, slot, &HELPERS, out.as_mut_ptr(), &mut len) }, 0);
+        assert_eq!(String::from_utf16_lossy(&out[..len as usize]), "16.0");
+        let mut result = 0.0;
+        let slot = slot_of("_Application", "Run", InvokeKind::Method);
+        assert_eq!(unsafe { run(early, slot, &HELPERS, &mut result) }, 0);
+        assert_eq!(result, 30.0);
+        unsafe {
+            release(early as *mut Wrapper);
+            release(app as *mut Wrapper);
+        }
+        assert_eq!(projection.live_wrappers(), 0);
     }
 }

@@ -90,3 +90,43 @@ int32_t client_range_hr(IDispatch* app, const Helpers* h, int32_t* scode) {
     if (ex.desc) h->free_bstr(ex.desc);
     return hr;
 }
+
+/* ---- early-bound calls through the interface's own vtable ---- */
+static void* slot_fn(void* iface, int slot) { return (*(void***)iface)[slot]; }
+
+int32_t client_query(IDispatch* obj, const GUID* iid, void** out) {
+    return obj->v->QueryInterface(obj, iid, out);
+}
+
+/* _Application::get_Version(BSTR* retval) */
+int32_t client_early_version(void* iface, int slot, const Helpers* h, uint16_t* out, uint32_t* len) {
+    int32_t (*fn)(void*, int32_t, uint16_t**) = slot_fn(iface, slot); /* [lcid] then retval */
+    uint16_t* bstr = 0;
+    int32_t hr = fn(iface, 0, &bstr);
+    if (hr) return hr;
+    *len = h->bstr_len(bstr);
+    for (uint32_t i = 0; i < *len && i < 16; i++) out[i] = bstr[i];
+    h->free_bstr(bstr);
+    return 0;
+}
+
+/* _Application::Run(Macro, Arg1..Arg30, VARIANT* retval): 31 by-value VARIANTs, passed on the stack. */
+#define M5 m, m, m, m, m
+int32_t client_early_run(void* iface, int slot, const Helpers* h, double* result) {
+    int32_t (*fn)(void*, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT,
+                  VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT,
+                  VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT, VARIANT,
+                  VARIANT, VARIANT*) = slot_fn(iface, slot);
+    VARIANT m; memset(&m, 0, sizeof m); m.vt = 10; m.u.l = (int32_t)0x80020004u; /* VT_ERROR, DISP_E_PARAMNOTFOUND */
+    VARIANT name; memset(&name, 0, sizeof name);
+    uint16_t text[] = { 'M', 'a', 'c', 'r', 'o' };
+    name.vt = 8; name.u.bstr = h->alloc_len(text, 5);
+    VARIANT r; memset(&r, 0, sizeof r);
+    VARIANT last; memset(&last, 0, sizeof last); last.vt = 3; last.u.l = 7; /* Arg30 = 7 */
+    int32_t hr = fn(iface, name, M5, M5, M5, M5, M5, m, m, m, m, last, &r);
+    h->free_bstr(name.u.bstr);
+    if (hr) return hr;
+    if (r.vt != 5) return -1;
+    *result = r.u.dbl;
+    return 0;
+}
