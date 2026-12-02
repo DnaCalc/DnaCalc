@@ -512,6 +512,32 @@ fn atanh_tail<F: Fpu>(v: &Ext80) -> Ext80 {
     }
 }
 
+/// The Stirling error as F.DIST's density was measured with before dc-j9k.5: the ten terms summed
+/// in the registers and stored once at `n + steps`, then every recurrence step stored into the
+/// running value. GAMMA.DIST and POISSON.DIST pin [`excel_stirling_recurrence`] instead; the F
+/// density's constant is not identified yet (dc-j9k.73), and its Excel-pinned rows and bank rows
+/// (3,901 against 3,886 of 4,498) hold with this staging, so that one caller keeps it until the
+/// constant is read from Excel.
+pub(crate) fn excel_stirling_stepwise(n: f64, steps: f64) -> f64 {
+    stirling_stepwise::<Native>(n, steps)
+}
+
+fn stirling_stepwise<F: Fpu>(n: f64, steps: f64) -> f64 {
+    let top = n + steps;
+    let t = F::div(&ext_one(), &F::mul(&load(top), &load(top), CW), CW);
+    let mut w = load(STIRLING_TERMS[9]);
+    for term in STIRLING_TERMS[..9].iter().rev() {
+        w = F::add(&F::mul(&w, &t, CW), &load(*term), CW);
+    }
+    let mut s = F::store(&F::div(&w, &load(top), CW), CW);
+    let mut k = steps - 1.0;
+    while k >= 0.0 {
+        s = super::excel_x87_add(s, stirling_step::<F>(n + k));
+        k -= 1.0;
+    }
+    s
+}
+
 /// One step down the recurrence `s(n) = s(n + 1) + (n + 1/2) ln(1 + 1/n) - 1`, the part after
 /// `s(n + 1)`: [`excel_log1p_times`] of the stored `n + 1/2` and the stored `u = 1/n`, less one.
 ///
