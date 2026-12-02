@@ -292,7 +292,9 @@ fn runtime_executes_a_select_the_object_model_reads() {
     runtime
         .execute_view(Actor::Hosting, ViewCommand::Select { workbook, selection: selection.clone() })
         .unwrap();
-    assert_eq!(session.borrow().selection(), &selection);
+    assert_eq!(session.borrow().selection(), selection);
+    // dc-gfac4: the selection is the window record's; the session holds no copy of its own.
+    assert_eq!(runtime.window_selection(workbook, 1), selection);
     let range = match get(&model, "Selection") {
         AutoValue::Object(o) => o,
         other => panic!("{other:?}"),
@@ -306,7 +308,7 @@ fn runtime_executes_a_select_the_object_model_reads() {
             .execute_view(Actor::Hosting, ViewCommand::Select { workbook: workbook + 99, selection: Selection::default() })
             .is_err()
     );
-    assert_eq!(session.borrow().selection(), &selection);
+    assert_eq!(session.borrow().selection(), selection);
 }
 
 /// dc-mjtfh (HOST_LAYERS 5.5): ingress follows from the actor.

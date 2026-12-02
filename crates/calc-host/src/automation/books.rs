@@ -255,6 +255,15 @@ impl HostRuntime {
     pub fn range_lease_count(&self) -> usize {
         self.leases.borrow().values().map(|lease| lease.count).sum()
     }
+    /// The selection window `window` of workbook `workbook` holds: the window table's own, which the workbook's
+    /// session reads and writes (dc-gfac4).
+    pub fn window_selection(&self, workbook: u64, window: u32) -> crate::Selection {
+        self.windows
+            .selection_cell(crate::runtime::window_table::WindowId { workbook, number: window })
+            .borrow()
+            .current
+            .clone()
+    }
     /// How many windows hold a record (a window nothing was set on holds none).
     pub fn window_record_count(&self) -> usize {
         self.windows.record_count()
