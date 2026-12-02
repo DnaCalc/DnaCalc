@@ -282,6 +282,8 @@ pub(crate) struct SpreadsheetHost {
     types_only: Arc<crate::typelib_table::TypeLibraryTable>,
     /// What the project's own source activates late-bound (refused).
     late: super::late_binding::LateBinding,
+    /// CLSID and ProgID to class: what `New` activates (the same table native callers use).
+    classes: calc_object_model::ClassTable,
 }
 
 impl Drop for SpreadsheetHost {
@@ -387,6 +389,9 @@ impl SpreadsheetHost {
                 None
             },
             native_dynlink,
+            // Empty until a portable class registers (dc-8svfs.8): `New Excel.Application` in
+            // Excel starts a second instance, which this host does not model.
+            classes: calc_object_model::ClassTable::new(),
         }
     }
 
@@ -865,6 +870,20 @@ impl ComHal for SpreadsheetHost {
 
     fn create_object_variant(&self, name: Variant) -> HalResult<Variant> {
         let prog_id = name.as_bstr().map(|s| s.as_str().to_owned());
+        // The portable class table (PORTABLE_EXECUTION 5.1) serves `New Lib.Class` on every host;
+        // an explicit CreateObject or GetObject in the source stays refused as late binding.
+        if let Some(entry) = prog_id
+            .as_deref()
+            .filter(|s| !self.late.refuses(s))
+            .and_then(|s| self.classes.resolve(s))
+        {
+            let model = self.model()?;
+            let made = entry
+                .create(model.as_ref())
+                .map_err(|e| fault(429, format!("ActiveX component can't create object: {e:?}")))?;
+            let host_obj = projection::wrap_object(model, made, None, None);
+            return Ok(Variant::from_object_ref(host_obj.object_ref()));
+        }
         if let Some(com) = self.com.as_ref() {
             // Owner rule: early-bound COM through imported type libraries first, never late
             // binding as a start. `New X` of an imported class compiles to this activation with the
@@ -1041,6 +1060,27 @@ mod tests {
             Rc::new(invocation_model::InvocationModel::new(false)),
             false,
         )
+    }
+
+    /// `New Lib.Class` resolves through the portable class table; an explicit `CreateObject` of the
+    /// same ProgID in the source is still refused as late binding.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn new_of_a_class_table_class_activates_and_late_createobject_stays_refused() {
+        let mut host = test_host();
+        let clsid = calc_object_model::Guid::parse("{11111111-2222-3333-4444-555555555555}").unwrap();
+        host.classes.register(
+            clsid,
+            &["Lib.App"],
+            Rc::new(|model: &dyn ObjectModel| Ok(model.application())),
+        );
+        let name = || Variant::from_string("Lib.App");
+        let made = host.create_object_variant(name()).unwrap().as_object_ref().unwrap();
+        assert_eq!(host.object_type_name(made).unwrap().as_deref(), Some("Application"));
+        host.late = super::super::late_binding::LateBinding::of(["Set x = CreateObject(\"Lib.App\")\n"]);
+        assert!(host.create_object_variant(name()).is_err());
+        let unknown = host.create_object_variant(Variant::from_string("No.Such"));
+        assert!(unknown.is_err());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

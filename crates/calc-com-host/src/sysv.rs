@@ -6,7 +6,7 @@
 //! scope of dc-17spk.14.
 use crate::arguments;
 use calc_object_model::{
-    AutoError, AutoValue, Call, Descriptor, InterfaceId, InvokeKind, Member, ObjectModel,
+    AutoError, AutoValue, Call, ClassEntry, ClassTable, Descriptor, InterfaceId, InvokeKind, Member, ObjectModel,
     ObjectRef,
 };
 use calc_value::ExcelText;
@@ -20,6 +20,8 @@ use std::{
 };
 
 const S_OK: i32 = 0;
+const REGDB_E_CLASSNOTREG: i32 = 0x8004_0154u32 as i32;
+const CLASS_E_NOAGGREGATION: i32 = 0x8004_0110u32 as i32;
 const E_NOINTERFACE: i32 = 0x8000_4002u32 as i32;
 const E_POINTER: i32 = 0x8000_4003u32 as i32;
 const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
@@ -344,6 +346,8 @@ pub struct SysvProjection {
     // A client's own IDispatch passed as an argument, held (AddRef'd) for the call that carries it.
     foreign: RefCell<HashMap<u64, *mut c_void>>,
     next_foreign: Cell<u64>,
+    // CLSID/ProgID -> class factory: the one table CreateObject, New and native callers share.
+    classes: ClassTable,
 }
 /// Releases the foreign objects a call received once the call is over.
 struct ArgScope<'a> {
@@ -414,6 +418,10 @@ static TABLE: Table = Table([
 impl SysvProjection {
     /// Project `model`.
     pub fn new(model: Rc<dyn ObjectModel>) -> Rc<SysvProjection> {
+        SysvProjection::with_classes(model, ClassTable::standard())
+    }
+    /// Project `model`, activating classes through `classes`.
+    pub fn with_classes(model: Rc<dyn ObjectModel>, classes: ClassTable) -> Rc<SysvProjection> {
         Rc::new_cyclic(|me| SysvProjection {
             model,
             live: Cell::new(0),
@@ -421,7 +429,34 @@ impl SysvProjection {
             connections: RefCell::default(),
             foreign: RefCell::default(),
             next_foreign: Cell::new(1),
+            classes,
         })
+    }
+    /// Activate the class `name` (ProgID or braced CLSID) and return the requested interface
+    /// holding one reference (`CoCreateInstance` over the class table). `iid` of `None` asks for
+    /// `IDispatch`.
+    pub fn create_instance(self: &Rc<Self>, name: &str, iid: Option<&Guid>) -> Result<*mut c_void, i32> {
+        let entry = self.classes.resolve(name).ok_or(REGDB_E_CLASSNOTREG)?;
+        self.instantiate(entry, iid.unwrap_or(&IID_IDISPATCH))
+    }
+    fn instantiate(self: &Rc<Self>, entry: &ClassEntry, iid: &Guid) -> Result<*mut c_void, i32> {
+        let target = entry.create(self.model.as_ref()).map_err(|_| E_UNEXPECTED)?;
+        let wrapper = self.wrap(target);
+        let mut out = ptr::null_mut();
+        let status = unsafe { query_interface(wrapper as *mut Wrapper, iid, &mut out) };
+        unsafe { release(wrapper as *mut Wrapper) };
+        if status == S_OK { Ok(out) } else { Err(status) }
+    }
+    /// The class factory (`IClassFactory*`, one reference) of the class with this CLSID.
+    pub fn class_factory(self: &Rc<Self>, clsid: &Guid) -> Result<*mut c_void, i32> {
+        let wanted = calc_object_model::Guid { data1: clsid.data1, data2: clsid.data2, data3: clsid.data3, data4: clsid.data4 };
+        let entry = self.classes.by_clsid(&wanted).ok_or(REGDB_E_CLASSNOTREG)?.clone();
+        Ok(Box::into_raw(Box::new(Factory {
+            vtable: FACTORY.0.as_ptr(),
+            references: Cell::new(1),
+            entry,
+            projection: self.clone(),
+        })) as *mut c_void)
     }
     /// The Application as a raw `IDispatch*` holding one reference; the caller releases it.
     pub fn application(self: &Rc<Self>) -> *mut c_void {
@@ -446,6 +481,81 @@ impl SysvProjection {
         unsafe { (*wrapper).container.owner = wrapper };
         wrapper as *mut c_void
     }
+}
+
+/// An `IClassFactory` over one class-table entry.
+#[repr(C)]
+struct Factory {
+    vtable: *const *const c_void,
+    references: Cell<u32>,
+    entry: ClassEntry,
+    projection: Rc<SysvProjection>,
+}
+const IID_ICLASSFACTORY: Guid = Guid {
+    data1: 1,
+    data2: 0,
+    data3: 0,
+    data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46],
+};
+static FACTORY: Table7 = Table7([
+    factory_query_interface as *const c_void,
+    factory_add_ref as *const c_void,
+    factory_release as *const c_void,
+    factory_create_instance as *const c_void,
+    factory_lock_server as *const c_void,
+]);
+struct Table7([*const c_void; 5]);
+unsafe impl Sync for Table7 {}
+unsafe extern "C" fn factory_query_interface(this: *mut Factory, iid: *const Guid, out: *mut *mut c_void) -> i32 {
+    if iid.is_null() || out.is_null() {
+        return E_POINTER;
+    }
+    let iid = unsafe { *iid };
+    unsafe { *out = ptr::null_mut() };
+    if iid == IID_IUNKNOWN || iid == IID_ICLASSFACTORY {
+        unsafe {
+            *out = this as *mut c_void;
+            factory_add_ref(this);
+        }
+        return S_OK;
+    }
+    E_NOINTERFACE
+}
+unsafe extern "C" fn factory_add_ref(this: *mut Factory) -> u32 {
+    let f = unsafe { &*this };
+    f.references.set(f.references.get() + 1);
+    f.references.get()
+}
+unsafe extern "C" fn factory_release(this: *mut Factory) -> u32 {
+    let f = unsafe { &*this };
+    let left = f.references.get().saturating_sub(1);
+    f.references.set(left);
+    if left == 0 {
+        drop(unsafe { Box::from_raw(this) });
+    }
+    left
+}
+unsafe extern "C" fn factory_create_instance(this: *mut Factory, outer: *mut c_void, iid: *const Guid, out: *mut *mut c_void) -> i32 {
+    if out.is_null() || iid.is_null() {
+        return E_POINTER;
+    }
+    unsafe { *out = ptr::null_mut() };
+    if !outer.is_null() {
+        return CLASS_E_NOAGGREGATION;
+    }
+    guard(|| {
+        let f = unsafe { &*this };
+        match f.projection.instantiate(&f.entry, unsafe { &*iid }) {
+            Ok(p) => {
+                unsafe { *out = p };
+                S_OK
+            }
+            Err(status) => status,
+        }
+    })
+}
+unsafe extern "C" fn factory_lock_server(_this: *mut Factory, _lock: i32) -> i32 {
+    S_OK
 }
 
 fn is_ours(pointer: *const c_void) -> bool {
@@ -1569,6 +1679,35 @@ mod tests {
             assert!(out.is_null());
             release(app);
         }
+        assert_eq!(projection.live_wrappers(), 0);
+    }
+
+    /// Native-only: a class factory found by CLSID creates the Application as IDispatch, refuses
+    /// aggregation, and an unknown class or ProgID is REGDB_E_CLASSNOTREG.
+    #[test]
+    fn class_table_activates_through_factory_and_create_instance() {
+        let projection = projection();
+        let clsid = guid_of("Application");
+        let factory = projection.class_factory(&clsid).unwrap() as *mut Factory;
+        let mut out = ptr::null_mut();
+        unsafe {
+            assert_eq!(factory_create_instance(factory, 1usize as *mut c_void, &IID_IDISPATCH, &mut out), CLASS_E_NOAGGREGATION);
+            assert!(out.is_null());
+            assert_eq!(factory_create_instance(factory, ptr::null_mut(), &IID_IDISPATCH, &mut out), S_OK);
+            assert!(is_ours(out));
+            let made = out;
+            assert_eq!(factory_create_instance(factory, ptr::null_mut(), &Guid { data1: 9, ..IID_NULL }, &mut out), E_NOINTERFACE);
+            assert!(out.is_null());
+            release(made as *mut Wrapper);
+            assert_eq!(factory_release(factory), 0);
+        }
+        assert_eq!(projection.live_wrappers(), 0);
+        let by_name = projection.create_instance("Excel.Application", None).unwrap();
+        unsafe { release(by_name as *mut Wrapper) };
+        let early = projection.create_instance("{00024500-0000-0000-C000-000000000046}", Some(&guid_of("_Application"))).unwrap();
+        unsafe { release(early as *mut Wrapper) };
+        assert_eq!(projection.create_instance("No.Such", None), Err(REGDB_E_CLASSNOTREG));
+        assert_eq!(projection.class_factory(&IID_NULL).err(), Some(REGDB_E_CLASSNOTREG));
         assert_eq!(projection.live_wrappers(), 0);
     }
 

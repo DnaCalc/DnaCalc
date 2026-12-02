@@ -33,6 +33,7 @@
 
 #![warn(missing_docs)]
 
+pub mod classes;
 pub mod descriptor;
 pub mod events;
 pub mod geometry;
@@ -42,6 +43,7 @@ pub mod policy;
 pub mod profile;
 pub mod value;
 
+pub use classes::{ActivationError, ClassEntry, ClassTable};
 pub use descriptor::{Descriptor, Guid, InterfaceId, InvokeKind, Member, Param, ParamFlag, TypeInfo};
 pub use events::EventSource;
 pub use model::{AutoError, Call, Handler, Handlers, ObjectModel};
