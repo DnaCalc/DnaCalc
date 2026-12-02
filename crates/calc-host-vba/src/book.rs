@@ -139,7 +139,7 @@ impl WorkbookEvents {
         let runner = Rc::new(OwnedBook { events: self.clone(), session: session.clone(), saver });
         self.automation.register_owned(runner, activate);
         if let Ok(id) = self.automation.workbook_identity() {
-            self.automation.runtime().adopt_session(id, session);
+            self.automation.runtime().bind_session(id, session);
         }
     }
 }

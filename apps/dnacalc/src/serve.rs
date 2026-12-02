@@ -390,7 +390,6 @@ struct Conn {
 /// (HOST_LAYERS 4.9). Each skin channel is its own workbook in that runtime: tabs stay isolated (5.7).
 struct Owner {
     runtime: Rc<calc_host::automation::HostRuntime>,
-    next_book: u64,
     conns: BTreeMap<u64, Conn>,
 }
 
@@ -399,7 +398,7 @@ impl Owner {
         // The page worker samples its owner's clock on open and Calculate Now. Install the runner's
         // existing UTC clock on this thread, before constructing any channel's Server.
         dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
-        let mut owner = Owner { runtime: calc_host::automation::HostRuntime::new(), next_book: 1, conns: BTreeMap::new() };
+        let mut owner = Owner { runtime: calc_host::automation::HostRuntime::new(), conns: BTreeMap::new() };
         let mut last_tick = std::time::Instant::now();
         loop {
             match rx.recv_timeout(Duration::from_millis(2)) {
@@ -456,9 +455,7 @@ impl Owner {
     }
 
     fn open_skin(&mut self) -> Result<Entry, String> {
-        let book = self.next_book;
-        self.next_book += 1;
-        let skin = calc_skin_host::WireSession::open_blank_in(self.runtime.clone(), book)
+        let (skin, book) = calc_skin_host::WireSession::open_blank_in(self.runtime.clone())
             .map_err(|err| format!("{err:?}"))?;
         Ok(Entry::Skin(skin, book))
     }

@@ -4677,3 +4677,27 @@ fn a_macro_run_from_the_page_shares_the_pages_runtime() {
     // The macro's Copy replaced the page's: nothing of the page's is left to paste.
     assert!(runtime.page_copy().is_none());
 }
+
+/// dc-iwwzy (review 2026-12-02 F2): the runtime issues a workbook's one identity when it adopts the session; a face
+/// that opens a workbook in a runtime is handed that id, and window 1's selection under it is the page's selection
+/// (no caller picks a key, no test aligns ids by hand). Two tabs get two ids.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_iwwzy__a_workbook_opened_in_a_runtime_has_the_id_the_runtime_issued() {
+    use calc_host::automation::{Actor, HostRuntime, ViewCommand};
+    use calc_host::value::{CellKey, Selection as HostSelection};
+    let runtime = HostRuntime::new();
+    let (first, first_id) = calc_skin_host::WireSession::open_blank_in(runtime.clone()).unwrap();
+    let (_second, second_id) = calc_skin_host::WireSession::open_blank_in(runtime.clone()).unwrap();
+    assert_ne!(first_id, second_id, "each workbook is issued its own id");
+    let held = runtime.session_of(first_id).expect("the runtime holds the session under the issued id");
+    let sheet = held.borrow().host().sheets()[0].id();
+    let at = CellKey::new(sheet, 4, 2).unwrap();
+    runtime
+        .execute_view(Actor::Macro, ViewCommand::Select { workbook: first_id, selection: HostSelection::cell(at) })
+        .unwrap();
+    assert_eq!(runtime.window_selection(first_id, 1).active, Some(at));
+    assert_eq!(held.borrow().selection().active, Some(at), "the session reads the window's selection");
+    assert_ne!(runtime.window_selection(second_id, 1).active, Some(at), "the other tab is untouched");
+    drop(first);
+}

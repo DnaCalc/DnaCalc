@@ -57,9 +57,9 @@ impl WireSession {
         Ok(Self::new(session))
     }
 
-    /// Opens a blank workbook as workbook `workbook` of `runtime` and attaches this connection to it, so a
-    /// process with one runtime (`dnacalc serve`) holds every tab's workbook there (HOST_LAYERS 4.9).
-    pub fn open_blank_in(runtime: Rc<calc_host::automation::HostRuntime>, workbook: u64) -> Result<Self, Refusal> {
+    /// Opens a blank workbook in `runtime`, which issues its workbook id (returned), and attaches this connection to
+    /// it, so a process with one runtime (`dnacalc serve`) holds every tab's workbook there (HOST_LAYERS 4.9).
+    pub fn open_blank_in(runtime: Rc<calc_host::automation::HostRuntime>) -> Result<(Self, u64), Refusal> {
         use calc_host::portability::{HostKind, HostProfile};
         let mut session = HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
@@ -68,10 +68,10 @@ impl WireSession {
         )
         .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
         session.set_calculation_budget(WorkBudget::evaluations(64));
-        runtime.adopt_session(workbook, Rc::new(RefCell::new(session)));
+        let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
         let host = SkinHost::attach(runtime, workbook, false, HostProfile::new(HostKind::local()))
             .ok_or_else(|| Refusal::Excel { reason: "the runtime did not hold the new workbook".into() })?;
-        Ok(Self::from_host(host))
+        Ok((Self::from_host(host), workbook))
     }
 
     /// Wraps an already-opened [`HostSession`] with the model clock enabled.
