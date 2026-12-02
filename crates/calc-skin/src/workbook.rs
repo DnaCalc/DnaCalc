@@ -1402,6 +1402,20 @@ pub enum Event {
     TryOn(LookOffer),
     /// `Application.StatusBar` changed (text, or `None` for the default status); the runtime's application channel.
     StatusBar { text: Option<String> },
+    /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy, or nothing marked
+    /// any more (`None`). The runtime's clipboard is the one owner.
+    CopyMark { mark: Option<CopyMarkArea> },
+}
+
+/// The area a copy or cut marked, in 1-based rows and columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyMarkArea {
+    pub sheet: crate::grid::Sheet,
+    pub top: u32,
+    pub left: u32,
+    pub bottom: u32,
+    pub right: u32,
+    pub cut: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

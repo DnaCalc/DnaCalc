@@ -191,3 +191,61 @@ fn dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_pa
     assert!(matches!(replies[0], Message::Failure(_)), "a typed refusal, not a panic: {:?}", replies[0]);
     assert_eq!(session.borrow().selection().active, Some(calc_host::value::CellKey::new(id, 2, 2).unwrap()));
 }
+
+/// dc-svebc (review F4): the page connection follows the runtime's marked copy like it follows the status bar. A
+/// macro's `Range.Copy` reaches the page as one `CopyMark` event with the area, and clearing the mark reaches it too.
+#[test]
+fn dc_svebc__a_macro_copy_mark_reaches_the_page_as_an_event() {
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session(SOURCE)));
+    runtime.adopt_session(1, session.clone());
+    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let _ = page.next_frame();
+    run_fill(&page);
+    let mut events = Vec::new();
+    while let Some(frame) = page.next_frame().unwrap() {
+        events.extend(frame.events);
+    }
+    let marks: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::CopyMark { mark } => Some(mark.map(|m| (m.top, m.left, m.bottom, m.right, m.cut))),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marks, vec![Some((2, 2, 3, 3, false))], "{events:?}");
+    runtime.execute_app(calc_host::automation::Actor::Hosting, calc_host::automation::AppCommand::ClearMark).unwrap();
+    let mut cleared = Vec::new();
+    while let Some(frame) = page.next_frame().unwrap() {
+        cleared.extend(frame.events);
+    }
+    assert!(cleared.contains(&Event::CopyMark { mark: None }), "{cleared:?}");
+}
+
+/// dc-svebc (review F4): the page's view toggles and zoom land in the runtime's window record, which is what a macro
+/// reads as `ActiveWindow.DisplayGridlines` / `Zoom`.
+#[test]
+fn dc_svebc__a_page_view_toggle_and_zoom_are_what_a_macro_reads_from_the_window() {
+    let read = "Public Sub Fill()\n Range(\"A1\").Value2 = IIf(ActiveWindow.DisplayGridlines, 1, 0)\n Range(\"B1\").Value2 = ActiveWindow.Zoom\nEnd Sub\n";
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session(read)));
+    runtime.adopt_session(1, session.clone());
+    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let stamp_workbook = page.next_frame().unwrap().expect("a first frame").stamp.workbook;
+    let id = session.borrow().host().sheets()[0].id();
+    let sheet = calc_skin::grid::Sheet::of(id);
+    let workbook = page.handle(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Run(Operation::ToggleGridlines { workbook: stamp_workbook, sheet }))), bytes: None });
+    assert!(!matches!(workbook.envelope.message, Message::Failure(_)), "{:?}", workbook.envelope.message);
+    page.handle(Packet { envelope: Envelope::new(2, Message::WorkbookRequest(WorkbookRequest::Run(Operation::StepWorksheetZoom { workbook: stamp_workbook, sheet, inward: false }))), bytes: None });
+    run_fill(&page);
+    let number = |row, column| {
+        let at = Key(sheet.0, sheet.1, row, column);
+        let q = query::Cells { interest: Interest::Area(calc_skin::grid::Area(at, at)) };
+        let answer = query::Cells::decode(page.ask(q.request(), Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 }).unwrap()).unwrap();
+        answer.body.cells[0].shown.value.clone()
+    };
+    assert_eq!(number(1, 1), RawValue::Number { bits: 0f64.to_bits() }, "gridlines toggled off");
+    assert_eq!(number(1, 2), RawValue::Number { bits: 80f64.to_bits() }, "zoom stepped out one notch (x0.8)");
+}
