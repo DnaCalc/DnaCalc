@@ -270,7 +270,7 @@ impl HostRuntime {
     }
     /// The identity of the workbook whose session has events switch `session`: the one its other scopes hold, else a
     /// new one. Every call that returns an identity counts one scope on it; give it back with [`Self::leave_scope`].
-    pub(super) fn join_scope(&self, session: &Rc<()>) -> u64 {
+    pub(crate) fn join_scope(&self, session: &Rc<()>) -> u64 {
         let mut scopes = self.scopes.borrow_mut();
         scopes.retain(|set| set.session.strong_count() > 0 && set.count > 0);
         if let Some(set) = scopes.iter_mut().find(|set| std::ptr::eq(set.session.as_ptr(), Rc::as_ptr(session))) {
@@ -280,6 +280,19 @@ impl HostRuntime {
         let id = self.next_identity();
         scopes.push(ScopeSet { session: Rc::downgrade(session), id, count: 1 });
         id
+    }
+    /// Take one more scope on workbook `id` when a session already holds that identity (an adopted one): false when
+    /// no scope set has it.
+    pub(crate) fn join_existing_scope(&self, id: u64) -> bool {
+        let mut scopes = self.scopes.borrow_mut();
+        scopes.retain(|set| set.session.strong_count() > 0 && set.count > 0);
+        match scopes.iter_mut().find(|set| set.id == id) {
+            Some(set) => {
+                set.count += 1;
+                true
+            }
+            None => false,
+        }
     }
     /// A scope of workbook `id` is gone; the last one takes the workbook's leases and record with it.
     pub(super) fn leave_scope(&self, id: u64) {

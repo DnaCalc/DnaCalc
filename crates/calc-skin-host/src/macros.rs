@@ -176,6 +176,7 @@ impl Connection {
                 .unwrap_or("Book1");
             let grant = ProjectGrant::trust_all("operator-approved macro invocation", policy);
             let project = calc_host_vba::prepare_file_project_with_events(
+                &calc_host_vba::Placement::in_runtime(&state.runtime, state.workbook),
                 &grant, host, name, 150_000, None, false,
             )
             .map_err(|error| invalid(error.to_string()))?

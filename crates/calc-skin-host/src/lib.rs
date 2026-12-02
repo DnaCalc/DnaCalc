@@ -450,6 +450,11 @@ pub struct SkinHost {
 }
 
 impl SkinHost {
+    /// The runtime this host is a face of: what a macro or COM client of the same workbook must join (dc-uhw52).
+    pub fn runtime(&self) -> Rc<HostRuntime> {
+        self.state.borrow().runtime.clone()
+    }
+
     pub fn new(session: HostSession) -> Self {
         Self::with_read_only(session, false)
     }
@@ -467,8 +472,8 @@ impl SkinHost {
         host_profile: calc_host::portability::HostProfile,
     ) -> Self {
         let runtime = HostRuntime::new();
-        runtime.adopt_session(1, Rc::new(RefCell::new(session)));
-        Self::attach(runtime, 1, read_only, host_profile).expect("the session was just adopted")
+        let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
+        Self::attach(runtime, workbook, read_only, host_profile).expect("the session was just adopted")
     }
 
     /// Attach to workbook `workbook` of `runtime` (HOST_LAYERS 4.10, 5.7): the host holds the runtime's own

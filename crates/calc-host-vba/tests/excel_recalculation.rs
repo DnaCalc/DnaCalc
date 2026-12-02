@@ -161,7 +161,7 @@ fn modules(source: &str) -> [calc_host_vba::ModuleSource; 2] {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn the_unmodified_probe_loads_as_a_document_and_needs_thisworkbook_as_a_module() {
     let mut s = session();
-    let project = calc_host_vba::prepare(
+    let project = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         s.host(),
         "probe.xlsm",
         &modules(&probe_source()),

@@ -45,7 +45,7 @@ pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall};
 pub use calc_vba::files;
 mod command;
 mod book;
-pub use book::{ApplicationOptions, install_application};
+pub use book::{ApplicationOptions, install_application, install_application_in};
 
 struct VbaAutomationHost {
     events_enabled: Cell<bool>,
@@ -338,22 +338,52 @@ pub fn portability_review(
     }
 }
 
+/// Where a project's object model lives: the runtime it joins and, when a page or other face already holds the
+/// workbook, the identity [`calc_host::automation::HostRuntime::adopt`] issued for it (dc-uhw52). Every production
+/// caller names its runtime; [`Placement::thread_default`] is for tests and tools that own none.
+#[derive(Clone)]
+pub struct Placement {
+    runtime: Rc<calc_host::automation::HostRuntime>,
+    workbook: Option<u64>,
+}
+
+impl Placement {
+    /// The scope joins `workbook` of `runtime`.
+    pub fn in_runtime(runtime: &Rc<calc_host::automation::HostRuntime>, workbook: u64) -> Self {
+        Self { runtime: runtime.clone(), workbook: Some(workbook) }
+    }
+    /// The scope joins `runtime` and takes a new workbook identity (a workbook no face holds yet).
+    pub fn new_book_in(runtime: &Rc<calc_host::automation::HostRuntime>) -> Self {
+        Self { runtime: runtime.clone(), workbook: None }
+    }
+    /// The runtime the scope joins.
+    pub fn runtime(&self) -> &Rc<calc_host::automation::HostRuntime> {
+        &self.runtime
+    }
+    /// The calling thread's default runtime, for tests and tools that own no runtime.
+    pub fn thread_default() -> Self {
+        Self::new_book_in(&calc_host::automation::HostRuntime::thread_default())
+    }
+}
+
 /// Preparation executes no handlers or worksheet functions. Failure never publishes
 /// a partially loaded registry or substitutes the file's cached values. `grant` is the reason the
 /// file's project may run at all ([`ProjectGrant`]).
 pub fn prepare_file_project(
+    placement: &Placement,
     grant: &ProjectGrant,
     host: &HostState,
     name: &str,
     max_steps: u64,
     backend: Option<calc_vba::Backend>,
 ) -> Result<Option<Rc<WorkbookEvents>>, FileProjectError> {
-    prepare_file_project_with_events(grant, host, name, max_steps, backend, true)
+    prepare_file_project_with_events(placement, grant, host, name, max_steps, backend, true)
 }
 
 /// A disabled-events admission still compiles every module. Its owner refuses
 /// event delivery if a caller later enables events without preparing again.
 pub fn prepare_file_project_with_events(
+    placement: &Placement,
     grant: &ProjectGrant,
     host: &HostState,
     name: &str,
@@ -420,6 +450,7 @@ pub fn prepare_file_project_with_events(
         })
         .collect::<Result<Vec<_>, _>>()?;
     prepare_project(
+        placement,
         host,
         name,
         &modules,
@@ -484,18 +515,20 @@ impl WorkbookEvents {
 /// Open-time activation is shared by the worker and native corpus runner. Source
 /// replacements use `prepare`/`install` and do not replay Workbook_Open.
 pub fn activate_file_project(
+    placement: &Placement,
     grant: &ProjectGrant,
     session: &mut calc_host::HostSession,
     name: &str,
     max_steps: u64,
     backend: Option<calc_vba::Backend>,
 ) -> Result<bool, FileProjectError> {
-    open_file_project(grant, session, name, max_steps, backend).map(|project| project.is_some())
+    open_file_project(placement, grant, session, name, max_steps, backend).map(|project| project.is_some())
 }
 
 /// [`activate_file_project`], returning the installed project, whose functions a host composes
 /// with its add-ins' when it later publishes their table to the session.
 pub fn open_file_project(
+    placement: &Placement,
     grant: &ProjectGrant,
     session: &mut calc_host::HostSession,
     name: &str,
@@ -503,6 +536,7 @@ pub fn open_file_project(
     backend: Option<calc_vba::Backend>,
 ) -> Result<Option<Rc<WorkbookEvents>>, FileProjectError> {
     let project = prepare_file_project_with_events(
+        placement,
         grant,
         session.host(),
         name,
@@ -518,6 +552,7 @@ pub fn open_file_project(
 }
 
 pub fn prepare(
+    placement: &Placement,
     host: &HostState,
     name: &str,
     modules: &[ModuleSource],
@@ -525,6 +560,7 @@ pub fn prepare(
     backend: Option<calc_vba::Backend>,
 ) -> Result<Rc<WorkbookEvents>, String> {
     prepare_project(
+        placement,
         host,
         name,
         modules,
@@ -538,6 +574,7 @@ pub fn prepare(
 
 #[allow(clippy::too_many_arguments)]
 fn prepare_project(
+    placement: &Placement,
     host: &HostState,
     name: &str,
     modules: &[ModuleSource],
@@ -584,9 +621,9 @@ fn prepare_project(
         .collect::<Result<Vec<_>, String>>()?;
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
     let application = Rc::new(VbaAutomationHost::new());
-    let automation = Rc::new(WorkbookAutomation::new(application.clone()));
+    let automation = Rc::new(WorkbookAutomation::with_runtime(application.clone(), &placement.runtime));
     automation.set_actor(calc_host::automation::Actor::Macro);
-    automation.context_changed_from_host(host, name);
+    automation.context_changed_from_host_in(host, name, placement.workbook);
     automation.register();
     // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a stricter
     // policy the thread already holds (Guarded) stays, and the thread's earlier policy is put back

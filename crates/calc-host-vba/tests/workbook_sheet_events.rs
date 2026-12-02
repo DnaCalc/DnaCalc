@@ -40,7 +40,7 @@ fn trace(project: &calc_host_vba::WorkbookEvents) -> String {
 fn workbook_sheet_change_and_calculate_follow_the_sheet_event() {
     let mut session = session();
     let sheet = session.host().sheets()[0].id();
-    let project = calc_host_vba::prepare(
+    let project = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         session.host(),
         "book.xlsm",
         &[
@@ -74,7 +74,7 @@ fn dc_oxh8w_27_activation_new_sheet_after_save_and_before_close_events_fire() {
     use calc_host::value::CellKey;
     let mut session = session();
     let sheet = session.host().sheets()[0].id();
-    let project = calc_host_vba::prepare(
+    let project = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         session.host(),
         "book.xlsm",
         &[
@@ -117,7 +117,7 @@ fn dc_oxh8w_27_sheets_add_from_a_macro_raises_new_sheet_then_the_activation_even
     let mut session = session();
     let sheet = session.host().sheets()[0].id();
     let own = "Private Sub Worksheet_Change(ByVal Target As Range)\n ThisWorkbook.Worksheets.Add\nEnd Sub\n";
-    let project = calc_host_vba::prepare(
+    let project = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         session.host(),
         "book.xlsm",
         &[
@@ -154,7 +154,7 @@ fn dc_qrnem_after_save_false_on_failure_and_sheet_switch_no_selection_change() {
     const BOOK_EVENTS: &str = "Private Sub Workbook_SheetActivate(ByVal Sh As Object)\n History = History & \"wbAct:\" & Sh.Name & \";\"\nEnd Sub\nPrivate Sub Workbook_SheetDeactivate(ByVal Sh As Object)\n History = History & \"wbDeact:\" & Sh.Name & \";\"\nEnd Sub\nPrivate Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)\n History = History & \"wbSel:\" & Sh.Name & \":\" & Target.Address(False, False) & \";\"\nEnd Sub\nPrivate Sub Workbook_AfterSave(ByVal Success As Boolean)\n History = History & \"after:\" & CStr(Success) & \";\"\nEnd Sub\n";
     let mut session = session();
     let sheet = session.host().sheets()[0].id();
-    let project = calc_host_vba::prepare(
+    let project = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         session.host(),
         "book.xlsm",
         &[
@@ -215,7 +215,7 @@ fn dc_qrnem_enable_events_false_in_sheet_handler_suppresses_workbook_event() {
 
     let mut session = session();
     let sheet = session.host().sheets()[0].id();
-    let project = calc_host_vba::prepare(
+    let project = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         session.host(),
         "book.xlsm",
         &[
@@ -262,7 +262,7 @@ fn dc_qrnem_chart_sheet_events_pass_chart_object() {
     const TRIGGER: &str = "Private Sub Worksheet_Change(ByVal Target As Range)\n ThisWorkbook.Charts.Add\n ThisWorkbook.Worksheets(1).Activate\nEnd Sub\n";
     let mut session = session();
     let sheet1 = session.host().sheets()[0].id();
-    let project = calc_host_vba::prepare(
+    let project = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         session.host(),
         "book.xlsm",
         &[

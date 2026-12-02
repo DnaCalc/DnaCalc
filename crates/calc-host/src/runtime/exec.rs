@@ -71,6 +71,24 @@ impl HostRuntime {
         let _ = self.domain.borrow_mut().insert_shared(crate::DomainWorkbookId::of_book(workbook), session);
     }
 
+    /// Adopt `session` and issue its workbook identity (dc-iwwzy, review 2026-12-02 F2): the identity every scope of
+    /// the session (a page, a VBA project, a COM client) shares, so none of them picks a key. The session's selection
+    /// and view cells become window 1's, and its application cells the runtime's, at adoption.
+    pub fn adopt(&self, session: Rc<RefCell<crate::HostSession>>) -> u64 {
+        let id = {
+            let held = session.borrow();
+            let id = self.join_scope(&held.events_identity());
+            held.share_events_switch(self.app.enable_events.clone());
+            held.share_screen_updating(self.app.screen_updating.clone());
+            held.share_default_file_path(self.app.default_file_path.clone());
+            held.share_selection(self.windows.selection_cell(super::window_table::WindowId::first(id)));
+            held.host().share_view_overrides(self.windows.view_cell(super::window_table::WindowId::first(id)));
+            id
+        };
+        self.adopt_session(id, session);
+        id
+    }
+
     /// The shared session of workbook `workbook`, for a face that attaches to it (the skin host, HOST_LAYERS 4.10).
     pub fn session_of(&self, workbook: u64) -> Option<Rc<RefCell<crate::HostSession>>> {
         self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))

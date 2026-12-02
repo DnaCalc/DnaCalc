@@ -664,12 +664,21 @@ impl WorkbookAutomation {
     }
     /// Seed the workbook view from a `HostState` before a `HostSession` installs the handler.
     pub fn context_changed_from_host(&self, host: &crate::HostState, full_name: &str) {
+        self.context_changed_from_host_in(host, full_name, None);
+    }
+    /// [`Self::context_changed_from_host`] joining workbook `bound` of this runtime (the identity
+    /// [`HostRuntime::adopt`] issued for the session) instead of making a new one (dc-uhw52).
+    pub fn context_changed_from_host_in(&self, host: &crate::HostState, full_name: &str, bound: Option<u64>) {
         let previous = self.scope.borrow().clone();
         let (workbook, identity) = match previous.as_ref() {
             Some(old) => (old.workbook, old.identity.clone()),
             None => {
                 let identity = Rc::new(());
-                (self.runtime().join_scope(&identity), identity)
+                let runtime = self.runtime();
+                match bound.filter(|id| runtime.join_existing_scope(*id)) {
+                    Some(id) => (id, identity),
+                    None => (runtime.join_scope(&identity), identity),
+                }
             }
         };
         let active = host

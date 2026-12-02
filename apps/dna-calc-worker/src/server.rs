@@ -481,12 +481,13 @@ impl Server {
         book.set_default_file_path(Some(status.default_file_path));
         book.set_current_directory(Some(status.current_directory));
         let runtime = calc_host::automation::HostRuntime::new();
-        runtime.adopt_session(0, book.shared_session());
+        let workbook = runtime.adopt(book.shared_session());
+        book.set_placement(calc_host_vba::Placement::in_runtime(&runtime, workbook));
         Server {
             workbook_observer: None,
             open_file_location: None,
             calculation_budget: calc_host::WorkBudget::UNLIMITED,
-            workbook: 0,
+            workbook,
             runtime,
             commands: calc_host::CommandJournal::new(128, 16 * 1024 * 1024),
             validation_pending: None,
@@ -2192,11 +2193,8 @@ impl Server {
         book.set_calculation_budget(self.calculation_budget);
         self.validation_pending = None;
         self.runtime.release_session(self.workbook);
-        self.workbook = self
-            .workbook
-            .checked_add(1)
-            .expect("workbook incarnations exhausted");
-        self.runtime.adopt_session(self.workbook, book.shared_session());
+        self.workbook = self.runtime.adopt(book.shared_session());
+        book.set_placement(calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook));
         self.book = book;
         self.subscriptions.clear();
         self.subscription_interests.clear();

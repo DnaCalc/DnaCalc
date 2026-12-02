@@ -229,7 +229,7 @@ impl Manifest {
                 Some((by, _)) => calc_host_vba::ProjectGrant::trust_all(by, calc_macro_security::VbaPolicy::Full),
                 None => calc_host_vba::ProjectGrant::evidence_manifest(&self.digest, package),
             };
-            calc_host_vba::prepare_file_project_with_events(&grant, host, name, 100_000, None, events)
+            calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), &grant, host, name, 100_000, None, events)
                 .map_err(|e| WorkbookFailure {
                     class: Class::Doc,
                     key: "VbaProject:dc-snz.15".into(),

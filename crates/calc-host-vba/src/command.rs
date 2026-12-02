@@ -527,6 +527,7 @@ mod tests {
         )
         .unwrap();
         let book = crate::prepare(
+            &crate::Placement::thread_default(),
             session.host(),
             name,
             &[crate::ModuleSource { name: "Module1".into(), target: crate::ModuleTarget::Standard, source: source.into() }],
@@ -977,6 +978,7 @@ End Function
         )
         .unwrap();
         let owner = crate::prepare(
+            &crate::Placement::thread_default(),
             session.host(),
             "MainBook.xlsm",
             &[crate::ModuleSource {
@@ -1028,6 +1030,7 @@ End Function
         )
         .unwrap();
         let other_book = crate::prepare(
+            &crate::Placement::thread_default(),
             other_session.host(),
             "ActiveBook.xlsx",
             &[crate::ModuleSource { name: "Module1".into(), target: crate::ModuleTarget::Standard, source: "Option Explicit\n".into() }],
@@ -1086,6 +1089,7 @@ End Function
              Go = GetLog & \"|\" & Application.Run(\"ActiveBook.xlsx!GetLog\") & \"|\" & (a <> b)\nEnd Function\n"
         );
         let owner = crate::prepare(
+            &crate::Placement::thread_default(),
             session.host(),
             "MainBook.xlsm",
             &[
@@ -1107,6 +1111,7 @@ End Function
         let other_sheet = other_session.host().sheets()[0].id();
         let (ws, wb) = handlers("O");
         let other_book = crate::prepare(
+            &crate::Placement::thread_default(),
             other_session.host(),
             "ActiveBook.xlsx",
             &[
@@ -1140,6 +1145,7 @@ End Function
         )
         .unwrap();
         let owner = crate::prepare(
+            &crate::Placement::thread_default(),
             session.host(),
             "MainBook.xlsm",
             &[crate::ModuleSource {
@@ -1190,6 +1196,7 @@ End Function
         )
         .unwrap();
         let other_book = crate::prepare(
+            &crate::Placement::thread_default(),
             other_session.host(),
             "ActiveBook.xlsx",
             &[crate::ModuleSource { name: "Module1".into(), target: crate::ModuleTarget::Standard, source: "Option Explicit\n".into() }],
@@ -1307,6 +1314,7 @@ End Function
         )
         .unwrap();
         let owner = crate::prepare(
+            &crate::Placement::thread_default(),
             session.host(),
             "Test Book.xlsm",
             &[crate::ModuleSource {

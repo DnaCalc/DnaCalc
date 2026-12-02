@@ -22,6 +22,9 @@ calc-skin = { path = "../calc-skin" }
 serde = "=1.0.229"
 serde_json = "=1.0.154"
 
+[dev-dependencies]
+calc-doc = { path = "../calc-doc" }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "=0.3.94"
 

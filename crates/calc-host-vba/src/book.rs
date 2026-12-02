@@ -158,6 +158,7 @@ pub struct ApplicationOptions {
 }
 
 struct Factory {
+    runtime: Rc<calc_host::automation::HostRuntime>,
     options: ApplicationOptions,
     blank: Cell<u32>,
     stems: RefCell<HashMap<String, u32>>,
@@ -178,14 +179,18 @@ impl Factory {
             HostOptions::default(),
         )
         .map_err(|why| fail(format!("'{name}' could not be opened: {why:?}")))?;
+        let session = Rc::new(RefCell::new(session));
+        let id = self.runtime.adopt(session.clone());
+        let placement = crate::Placement::in_runtime(&self.runtime, id);
         let project = match grant {
             Some(grant) => crate::prepare_file_project_with_events(
+                &placement,
                 grant,
-                session.host(),
+                session.borrow().host(),
                 name,
                 self.options.max_steps,
                 self.options.backend,
-                session.workbook_events_enabled(),
+                session.borrow().workbook_events_enabled(),
             )
             .map_err(|why| fail(why.to_string()))?,
             None => None,
@@ -193,11 +198,12 @@ impl Factory {
         let has_file_project = project.is_some();
         let events = match project {
             Some(project) => {
-                project.clone().install(&mut session);
+                project.clone().install(&mut session.borrow_mut());
                 project
             }
             None => crate::prepare(
-                session.host(),
+                &placement,
+                session.borrow().host(),
                 name,
                 &[ModuleSource {
                     name: "Module1".into(),
@@ -209,16 +215,14 @@ impl Factory {
             )
             .map_err(fail)?,
         };
-        let id = events.automation.workbook_identity()?;
+        debug_assert_eq!(events.automation.workbook_identity()?, id);
         calc_host::automation::set_book_read_only(id, read_only);
-        let session = Rc::new(RefCell::new(session));
         let runner = Rc::new(OwnedBook {
             events: events.clone(),
             session: session.clone(),
             saver: self.options.saver.clone(),
         });
         events.automation.register_owned(runner.clone(), true);
-        events.automation.runtime().adopt_session(id, session);
         // EnableEvents is off in the opener: Excel raises no Workbook_Open (the switch itself is per book here).
         if has_file_project && calc_host::automation::opener_events_enabled() {
             runner.session.borrow_mut().notify_workbook_open();
@@ -311,7 +315,13 @@ impl BookFactory for Factory {
 
 /// Install the workbook factory of this application thread.
 pub fn install_application(options: ApplicationOptions) {
-    set_book_factory(Some(Rc::new(Factory {
+    install_application_in(&calc_host::automation::HostRuntime::thread_default(), options);
+}
+
+/// [`install_application`] on `runtime`: the workbooks it creates are adopted by that runtime and their projects join it.
+pub fn install_application_in(runtime: &Rc<calc_host::automation::HostRuntime>, options: ApplicationOptions) {
+    runtime.set_book_factory(Some(Rc::new(Factory {
+        runtime: runtime.clone(),
         options,
         blank: Cell::new(0),
         stems: RefCell::new(HashMap::new()),

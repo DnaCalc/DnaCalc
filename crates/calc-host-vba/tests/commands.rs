@@ -156,7 +156,7 @@ fn try_project_sources(
     );
     let mut session = opened(&bytes);
     let grant = calc_host_vba::ProjectGrant::trust_all("test", policy);
-    let owner = calc_host_vba::prepare_file_project_with_events(
+    let owner = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
         &grant,
         session.host(),
         "cmd.xlsm",
@@ -201,7 +201,7 @@ fn dc_piw0_4_build_report_macro_saves_a_two_chart_workbook() {
     let grant = calc_host_vba::ProjectGrant::person_enabled(calc_host_vba::FileOrigin::Local).unwrap();
     for backend in backends() {
         let mut session = opened(&input);
-        let owner = calc_host_vba::prepare_file_project_with_events(
+        let owner = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant, session.host(), "cmd.xlsm", 100_000, Some(backend), true,
         )
         .unwrap()
@@ -564,7 +564,7 @@ fn documented_excel_enumeration_members_compile_under_option_explicit() {
         );
         let session = opened(&bytes);
         let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
-        let prepared = calc_host_vba::prepare_file_project_with_events(&grant, session.host(), "cmd.xlsm", 1_000_000, Some(backend), false);
+        let prepared = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), &grant, session.host(), "cmd.xlsm", 1_000_000, Some(backend), false);
         let owner = match prepared {
             Ok(Some(owner)) => owner,
             other => panic!("{backend:?}: {:?}", other.err()),
