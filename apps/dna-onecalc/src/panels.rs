@@ -290,6 +290,18 @@ pub const SPECIMEN_STARTERS: &str = "General\n0.00\n#,##0\n0.0,,\"M\"\n0.00E+00\
 /// that show exactly that text. Nothing here formats: the rows are [`Shown::specimen`].
 pub fn specimen_panel(codes: RwSignal<Vec<String>>, shown: RwSignal<Shown>) -> impl IntoView {
     let target = RwSignal::new(String::new());
+    // The textarea keeps what was typed, line breaks included; `codes` is its non-blank lines.
+    // Binding the box to `codes` instead would strip a trailing newline as it is typed.
+    let typed = RwSignal::new(codes.with_untracked(|c| c.join("\n")));
+    // The rows' colours ride in `data-css`; they are applied after each draw of the table.
+    let table = NodeRef::<leptos::html::Table>::new();
+    Effect::new(move |_| {
+        shown.track();
+        target.track();
+        if let Some(root) = table.get() {
+            apply_data_css_soon(root.into());
+        }
+    });
     view! {
         <details class="oc-format-controls oc-specimen" data-onecalc="specimen-panel">
             <summary data-onecalc="specimen-tools">"Format lab"</summary>
@@ -299,11 +311,13 @@ pub fn specimen_panel(codes: RwSignal<Vec<String>>, shown: RwSignal<Shown>) -> i
             <textarea
                 rows="6"
                 data-onecalc="specimen-codes"
-                prop:value=move || codes.with(|c| c.join("\n"))
+                prop:value=move || typed.get()
                 on:input=move |ev| {
+                    let text = event_target_value(&ev);
+                    typed.set(text.clone());
                     codes
                         .set(
-                            event_target_value(&ev)
+                            text
                                 .lines()
                                 .map(str::to_owned)
                                 .filter(|line| !line.trim().is_empty())
@@ -315,6 +329,7 @@ pub fn specimen_panel(codes: RwSignal<Vec<String>>, shown: RwSignal<Shown>) -> i
                 type="button"
                 data-onecalc="specimen-starters"
                 on:click=move |_| {
+                    typed.set(SPECIMEN_STARTERS.to_owned());
                     codes.set(SPECIMEN_STARTERS.lines().map(str::to_owned).collect())
                 }
             >
@@ -330,7 +345,7 @@ pub fn specimen_panel(codes: RwSignal<Vec<String>>, shown: RwSignal<Shown>) -> i
                     on:input=move |ev| target.set(event_target_value(&ev))
                 />
             </label>
-            <table class="oc-specimen-table" data-onecalc="specimen-rows">
+            <table class="oc-specimen-table" data-onecalc="specimen-rows" node_ref=table>
                 {move || {
                     let goal = target.get();
                     shown

@@ -1258,6 +1258,17 @@ impl Session {
     }
 }
 
+/// Chrome's launch arguments. A host that restricts unprivileged user namespaces (Ubuntu 23.10+
+/// AppArmor) cannot start Chrome's sandbox; `DNACALC_CHROME_NO_SANDBOX` adds `--no-sandbox` for
+/// the throwaway headless smoke browser on such a host.
+fn chrome_args(no_sandbox: bool) -> Vec<&'static str> {
+    let mut args = vec!["--headless=new", "--disable-gpu", "--window-size=1280,1000"];
+    if no_sandbox {
+        args.push("--no-sandbox");
+    }
+    args
+}
+
 /// Starts `browser`'s driver and a headless session in it.
 fn open(browser: &Browser, download_root: &Path) -> Result<(DriverProcess, Session), String> {
     open_locale(browser, download_root, None)
@@ -1361,7 +1372,7 @@ pub(crate) fn open_attached(
         }),
         _ => json!({
             "browserName": "chrome",
-            "goog:chromeOptions": { "args": ["--headless=new", "--disable-gpu", "--window-size=1280,1000"], "prefs": {"download.default_directory":downloads,"download.prompt_for_download":false} }
+            "goog:chromeOptions": { "args": chrome_args(std::env::var_os("DNACALC_CHROME_NO_SANDBOX").is_some()), "prefs": {"download.default_directory":downloads,"download.prompt_for_download":false} }
         }),
     };
     if let Some(address) = attach {
@@ -4796,6 +4807,12 @@ mod tests {
 
     /// A deep clone path put Chromium's singleton socket past 107 bytes (`Socket path too long`, session not
     /// created): the scratch folder moves to the system temp folder when the root is too long.
+    #[test]
+    fn chrome_runs_without_its_sandbox_only_when_asked() {
+        assert!(!chrome_args(false).contains(&"--no-sandbox"));
+        assert!(chrome_args(true).contains(&"--no-sandbox"));
+    }
+
     #[test]
     fn the_driver_scratch_keeps_chromium_singleton_socket_paths_short() {
         let deep = Path::new("/home/koderbot/projects/DnaCalc/DnaCalc-func/target/app-smoke-downloads");
