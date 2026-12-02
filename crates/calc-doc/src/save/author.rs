@@ -1752,7 +1752,7 @@ pub(super) fn plan(
             if before.is_empty() {
                 super::controls::write(package, workbook_part, sheet.part().name(), after, &mut out)?;
             } else {
-                super::controls_edit::edit(package, sheet.part().name(), before, after, &mut out)?;
+                super::controls_edit::edit(package, workbook_part, sheet.part().name(), before, after, &mut out)?;
             }
         }
     }

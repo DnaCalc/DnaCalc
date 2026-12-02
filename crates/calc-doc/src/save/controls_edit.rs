@@ -4,13 +4,13 @@
 //! caption). A changed control has the changed fields written in each place as byte edits, everything else as stored;
 //! a removed control leaves all four (its ctrlProp part and relationship with it).
 //!
-//! Not edited here: a control added beside stored ones, a control whose kind or id changed, and a caption that has no
+//! Not edited here: a control whose kind or id changed, and a caption that has no
 //! single text run to replace (dc-wgh7b).
 
 use super::{
     SaveRefusal,
     author::Changes,
-    controls::{check, escape, vml_anchor},
+    controls::{check, control_unit, escape, first_buttons, vml_anchor, vml_shape},
     parts,
     reader::Reader,
     text::{RawTag, Splice},
@@ -166,19 +166,29 @@ fn point_text(p: &DrawingPoint, part: &str) -> String {
 /// Write `after` as the form controls of `sheet`, whose stored controls are `before`.
 pub(super) fn edit(
     package: &Package,
+    workbook: &str,
     sheet: &str,
     before: &[FormControl],
     after: &[FormControl],
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
-    for control in after {
-        if !before.iter().any(|b| b.id == control.id) {
-            return Err(refuse(sheet, "Adding a form control beside stored ones is not modelled"));
+    let added: Vec<&FormControl> = after.iter().filter(|a| !before.iter().any(|b| b.id == a.id)).collect();
+    for (index, control) in added.iter().enumerate() {
+        check(sheet, control, None)?;
+        if added[..index].iter().any(|c| c.id == control.id) {
+            return Err(refuse(sheet, "Two form controls share a shape id"));
+        }
+    }
+    if !added.is_empty() {
+        // An added option button must not move which stored buttons start a group.
+        let stored_firsts = |list: &[FormControl]| first_buttons(list).into_iter().filter(|id| before.iter().any(|b| b.id == *id)).collect::<BTreeSet<_>>();
+        if stored_firsts(before) != stored_firsts(after) {
+            return Err(refuse(sheet, "An added option button changes which stored option button starts a group"));
         }
     }
     let removed: Vec<&FormControl> = before.iter().filter(|b| !after.iter().any(|a| a.id == b.id)).collect();
     let mut changed: Vec<(&FormControl, &FormControl)> = Vec::new();
-    for new in after {
+    for new in after.iter().filter(|a| before.iter().any(|b| b.id == a.id)) {
         let old = before.iter().find(|b| b.id == new.id).expect("checked");
         if old == new {
             continue;
@@ -189,7 +199,7 @@ pub(super) fn edit(
         check(sheet, new, Some(old))?;
         changed.push((old, new));
     }
-    if changed.is_empty() && removed.is_empty() {
+    if changed.is_empty() && removed.is_empty() && added.is_empty() {
         return Ok(());
     }
     let ids = |list: &[&FormControl]| list.iter().map(|c| c.id).collect::<BTreeSet<_>>();
@@ -264,7 +274,15 @@ pub(super) fn edit(
             property_parts.push((path, old, new));
         }
     }
-    let all_gone = !controls.children.is_empty() && units_removed == controls.children.len();
+    let all_gone = added.is_empty() && !controls.children.is_empty() && units_removed == controls.children.len();
+    let firsts = first_buttons(after);
+    if !added.is_empty() {
+        let mut units = String::new();
+        for control in &added {
+            units.push_str(&control_unit(package, workbook, sheet, control, firsts.contains(&control.id), out)?);
+        }
+        edits.push(((controls.end_tag.0, controls.end_tag.0), units.into_bytes()));
+    }
     if all_gone {
         // Every stored control went: the `controls` element goes, not its entries one by one.
         edits.retain(|(range, _)| !(controls.start_tag.0 <= range.0 && range.1 <= controls.end_tag.1));
@@ -282,6 +300,21 @@ pub(super) fn edit(
         let mut vml_edits: Vec<Edit> = Vec::new();
         let shapes = all(&vml_root, "shape");
         let mut kept = 0;
+        if !added.is_empty() {
+            let blocks = all(&vml_root, "idmap").into_iter().find_map(|n| n.element.attribute("data").map(str::to_owned));
+            for control in &added {
+                let shape_id = format!("_x0000_s{}", control.id);
+                if shapes.iter().any(|shape| shape.element.attribute("id") == Some(shape_id.as_str())) {
+                    return Err(refuse(vml_name, "An added form control's shape id is already in the legacy drawing"));
+                }
+                if let Some(blocks) = &blocks
+                    && !blocks.split(',').filter_map(|b| b.trim().parse::<u32>().ok()).any(|b| b == control.id / 1024)
+                {
+                    return Err(refuse(vml_name, "An added form control's shape id is outside the legacy drawing's id blocks"));
+                }
+                vml_edits.push(((vml_root.end_tag.0, vml_root.end_tag.0), vml_shape(control, firsts.contains(&control.id)).into_bytes()));
+            }
+        }
         for shape in &shapes {
             let id = shape.element.attribute("id").and_then(|i| i.strip_prefix("_x0000_s")).and_then(|i| i.parse::<u32>().ok());
             let Some(id) = id else {
@@ -340,7 +373,7 @@ pub(super) fn edit(
             edits.extend(root.children.iter().filter(|c| c.element.name.local == "legacyDrawing").map(|n| (unit_range(n), Vec::new())));
             remove_part(package, out, vml_name)?;
         }
-    } else if !changed.is_empty() || !removed.is_empty() {
+    } else {
         return Err(refuse(sheet, "The sheet's stored controls have no legacy drawing"));
     }
 

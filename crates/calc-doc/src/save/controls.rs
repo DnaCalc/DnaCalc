@@ -112,7 +112,7 @@ fn check_fields(sheet: &str, whole: &FormControl, control: &FormControl) -> Resu
 }
 
 /// The radio buttons that start a group: the first of those inside each group box (by anchor), and of those in none.
-fn first_buttons(controls: &[FormControl]) -> Vec<u32> {
+pub(super) fn first_buttons(controls: &[FormControl]) -> Vec<u32> {
     let corners = |c: &FormControl| match &c.anchor {
         ChartAnchor::TwoCell { from, to } => ((from.column, from.row), (to.column, to.row)),
         _ => unreachable!("checked"),
@@ -207,7 +207,7 @@ fn control_prop(control: &FormControl, first: bool) -> String {
     out
 }
 
-fn vml_shape(control: &FormControl, first: bool) -> String {
+pub(super) fn vml_shape(control: &FormControl, first: bool) -> String {
     let (_, vml_anchor) = anchor(control);
     let mut data = String::from("<x:MoveWithCells/><x:SizeWithCells/>");
     data.push_str(&format!("<x:Anchor>{vml_anchor}</x:Anchor><x:Locked>False</x:Locked>"));
@@ -322,24 +322,7 @@ pub(super) fn write(
     // One ctrlProp per control, and the sheet's `controls`.
     let mut body = String::from("<controls>");
     for control in controls {
-        let name = super::author::available_part_name(
-            package,
-            workbook,
-            "ctrlProps/ctrlProp",
-            "xml",
-            &out.added.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(),
-        );
-        parts::put_part(package, out, &name, control_prop(control, firsts.contains(&control.id)).into_bytes());
-        parts::ensure_content_type(package, out, &name, "application/vnd.ms-excel.controlproperties+xml")?;
-        let id = parts::ensure_relationship(package, out, sheet, CTRL_REL, &name)?;
-        let (cell_anchor, _) = anchor(control);
-        let print = if control.prints { "" } else { " print=\"0\"" };
-        let macro_attribute = control.macro_name.as_ref().map(|m| format!(" macro={}", quoted(m))).unwrap_or_default();
-        body.push_str(&format!(
-            "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
-            sid = control.id,
-            n = quoted(&control.name),
-        ));
+        body.push_str(&control_unit(package, workbook, sheet, control, firsts.contains(&control.id), out)?);
     }
     body.push_str("</controls>");
     let xml = parts::current_part(package, out, sheet, original.bytes())?;
@@ -358,4 +341,34 @@ pub(super) fn write(
     )?;
     parts::put_part(package, out, sheet, with_controls);
     Ok(())
+}
+
+/// A control's ctrlProp part (with its content type and the sheet's relationship to it) and the `controls` entry that
+/// refers to it.
+pub(super) fn control_unit(
+    package: &Package,
+    workbook: &str,
+    sheet: &str,
+    control: &FormControl,
+    first: bool,
+    out: &mut Changes,
+) -> Result<String, SaveRefusal> {
+    let name = super::author::available_part_name(
+        package,
+        workbook,
+        "ctrlProps/ctrlProp",
+        "xml",
+        &out.added.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(),
+    );
+    parts::put_part(package, out, &name, control_prop(control, first).into_bytes());
+    parts::ensure_content_type(package, out, &name, "application/vnd.ms-excel.controlproperties+xml")?;
+    let id = parts::ensure_relationship(package, out, sheet, CTRL_REL, &name)?;
+    let (cell_anchor, _) = anchor(control);
+    let print = if control.prints { "" } else { " print=\"0\"" };
+    let macro_attribute = control.macro_name.as_ref().map(|m| format!(" macro={}", quoted(m))).unwrap_or_default();
+    Ok(format!(
+        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
+        sid = control.id,
+        n = quoted(&control.name),
+    ))
 }

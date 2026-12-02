@@ -1533,3 +1533,36 @@ fn dc_yddnw__removing_stored_controls() {
     assert!(!sheet_xml.contains("<controls") && !sheet_xml.contains("legacyDrawing"), "{sheet_xml}");
     assert!(part(&saved, "xl/drawings/vmlDrawing1.vml").is_none() && part(&saved, "xl/ctrlProps/ctrlProp1.xml").is_none());
 }
+
+/// dc-wgh7b: controls added beside stored ones get a ctrlProp part, a relationship, a `controls` entry and a legacy
+/// drawing shape; the stored controls keep their bytes, and an added control can sit beside a removed one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_wgh7b__a_control_added_beside_stored_ones() {
+    let loaded = load(FORM_CONTROLS);
+    let sheet = first_sheet(&loaded);
+    let stored = loaded.model().definitions().controls(sheet).to_vec();
+    let mut check = plain_control(1100, "CheckBox", (20, 20), (22, 21));
+    (check.caption, check.checked, check.link) = (Some("Extra <one>".into()), Some("Checked".into()), Some("$B$9".into()));
+    let mut controls = stored.clone();
+    controls.push(check);
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]);
+    let (saved, _) = save_model(&loaded, &model);
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
+    for same in [1, 2, 6, 7] {
+        let name = format!("xl/ctrlProps/ctrlProp{same}.xml");
+        assert_eq!(part(&saved, &name), part(FORM_CONTROLS, &name), "{name}");
+    }
+    assert!(stored_text(&saved, "xl/drawings/vmlDrawing1.vml").contains("_x0000_s1100"));
+    // Beside a removed one.
+    let mut swapped: Vec<_> = stored.iter().filter(|c| c.id != 1030).cloned().collect();
+    swapped.push(controls[controls.len() - 1].clone());
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: swapped.clone() }]);
+    let (saved, _) = save_model(&loaded, &model);
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, swapped);
+    // A second save of the result keeps it.
+    let again = load(&saved);
+    let model = edited(&again, vec![]);
+    let (twice, _) = save_model(&again, &model);
+    assert_eq!(load(&twice).sheets()[0].shapes().controls, swapped);
+}
