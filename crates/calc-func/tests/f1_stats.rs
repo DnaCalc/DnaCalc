@@ -9210,3 +9210,46 @@ fn f_density_scales_the_correction_by_x_and_keeps_the_normalizer_in_the_register
         );
     }
 }
+
+/// F.DIST's density constant (dc-j9k.73, Excel 16.0.20625 by Touchstone, 2026-12-02): the three
+/// Stirling errors leave the exponent one by one, then `ln(2 sqrt(pi))` as a double, then the
+/// stored `0.5 ln(1 + lo/hi) - 0.5 LN(d_lo)`, and the stored exponent in `x` last. Rows from 64
+/// pairs with adjacent `x`, the 80 x 80 grid at `x = 1` and runs at large degrees of freedom; the
+/// product at 0e18a73af missed each of those, and the three rows with `d1 x == d2`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_density_constant_is_the_smaller_degrees_log_and_the_internal_log1p() {
+    for (x, d1, d2, expected) in [
+        (0x3ff43e538653f6e1_u64, 12.0, 12.0, 0x3fdf8329f129f595_u64),
+        (0x3fd5ef78587202d8, 9.0, 15.0, 0x3fdd71872a874d23),
+        (0x400e9e1523a1223b, 15.0, 13.0, 0x3f86c84ce62606d6),
+        (0x400c696043f3cae0, 103.0, 16.0, 0x3f73f5fe658402d6),
+        (0x3ffc94c70e558e74, 1.0, 10.0, 0x3fbe2e9fbb7349b9),
+        (0x40055e3d9762fa34, 8.0, 8.0, 0x3fb4b4df09ed99cf),
+        (0x3ff86b0e5bf8c26b, 60.0, 95.0, 0x3fca89d7961c6148),
+        (0x400a8af141c94e46, 7.0, 9.0, 0x3fa48f569e3e6cfc),
+        (0x3ff0000000000000, 45.0, 15.0, 0x3fedea5fb1be319c),
+        (0x3ff0000000000000, 23.0, 3.0, 0x3fdbd1b6c90876d9),
+        (0x3ff0000000000000, 45.0, 66.0, 0x3ff73ca7a89932ec),
+        (0x3ff0000000000000, 19.0, 29.0, 0x3fee3fa00c6937f5),
+        (0x3ff0000000000000, 72.0, 78.0, 0x3ffb867af057ee2f),
+        (0x3ff0000000000000, 19.0, 68.0, 0x3ff13b7f42856953),
+        (0x3ff0000000000000, 48.0, 26.0, 0x3ff2650cc81bc27e),
+        (0x3ff0000000000000, 58.0, 66.0, 0x3ff8f9f35358acb3),
+        (0x3ff1bc914a8f6c3f, 10.0, 32991.0, 0x3fe8a2d07e2ae2e3),
+        (0x3fefedf11a91a5c2, 33957.0, 1435.0, 0x4024f173dffbe27f),
+        (0x3ff07d9fc0724f69, 810.0, 86036.0, 0x4019c5b8c032691e),
+        (0x3ff025282cb8988f, 26279.0, 617963.0, 0x403a82b7b0a1af6d),
+        (0x3ff1341f6e010551, 428.0, 367223.0, 0x4008626db7544bf5),
+        (0x3fd1d8d899706cc6, 108232.0, 3.0, 0x3fcdce52bc810b01),
+        // d1 x == d2: the second arm.
+        (0x4000000000000000, 4.0, 8.0, 0x3fc4000000000001),
+        (0x4000000000000000, 20.0, 40.0, 0x3fb7e0ac88000004),
+        (0x3fe0000000000000, 80.0, 40.0, 0x3fb8d219c1decf5e),
+    ] {
+        exact(
+            call("F.DIST", vec![n(f64::from_bits(x)), n(d1), n(d2), b(false)]),
+            f64::from_bits(expected),
+        );
+    }
+}
