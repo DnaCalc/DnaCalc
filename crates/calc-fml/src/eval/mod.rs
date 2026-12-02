@@ -47,7 +47,7 @@ mod run;
 pub use compile::{
     CompileError, Gap, NameAnalysis, analyze_loaded_names, compile, compile_loaded,
     compile_loaded_with, compile_loaded_with_bindings, compile_loaded_with_functions, compile_with,
-    compile_with_functions,
+    compile_traced, compile_with_functions,
 };
 /// The spelling a named call resolves by in the catalogue; the editor assistance resolves by it too.
 pub(crate) use compile::{binding_call, file_unprefixed, without_prefix};
@@ -93,11 +93,95 @@ pub struct CompiledPlan {
     callable_bindings: Box<[crate::CallableBindingProof]>,
     /// The blocks `[first, end)` of each defined name's body, a nested name's inside its user's.
     name_ranges: Box<[(usize, usize)]>,
+    /// The source span of each node that pushes a value, by the instruction that completes it,
+    /// sorted by `(block, at)`; empty unless compiled by [`compile_traced`] (dc-wupc4).
+    trace: Box<[TraceMark]>,
+}
+
+/// A node of the formula text and the instruction whose completion is the node's value
+/// (dc-wupc4). Several nodes can share one instruction (`(1+2)` and `1+2`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TraceMark {
+    block: usize,
+    at: usize,
+    span: crate::syntax::TextSpan,
+    kind: crate::syntax::SyntaxKind,
+    binding: Option<String>,
+}
+
+/// A node of the formula a traced plan evaluates, as [`CompiledPlan::traced_nodes`] lists it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TracedNode {
+    span: crate::syntax::TextSpan,
+    kind: crate::syntax::SyntaxKind,
+}
+
+impl TracedNode {
+    /// The node's text range, in UTF-16 code units.
+    pub fn span(self) -> crate::syntax::TextSpan {
+        self.span
+    }
+
+    /// The node's syntax kind.
+    pub fn kind(self) -> crate::syntax::SyntaxKind {
+        self.kind
+    }
+}
+
+/// A node the evaluator evaluated, as [`EvaluationObserver::evaluated`] is shown it.
+#[derive(Clone, Copy, Debug)]
+pub struct EvaluatedNode<'e> {
+    span: crate::syntax::TextSpan,
+    kind: crate::syntax::SyntaxKind,
+    binding: Option<&'e str>,
+    value: &'e CalcValue,
+}
+
+impl<'e> EvaluatedNode<'e> {
+    /// The node's text range, in UTF-16 code units.
+    pub fn span(&self) -> crate::syntax::TextSpan {
+        self.span
+    }
+
+    /// The node's syntax kind.
+    pub fn kind(&self) -> crate::syntax::SyntaxKind {
+        self.kind
+    }
+
+    /// The LET name, as written, the node's value was stored under, when it is a LET value.
+    pub fn binding(&self) -> Option<&'e str> {
+        self.binding
+    }
+
+    /// The value the node produced, as the evaluator held it (a reference stays a reference).
+    pub fn value(&self) -> &'e CalcValue {
+        self.value
+    }
 }
 
 pub use calc_syntax::FormulaForm;
 
 impl CompiledPlan {
+    /// The nodes a plan compiled by [`compile_traced`] shows [`EvaluationObserver::evaluated`] when
+    /// they run: a node never shown after an evaluation was skipped (the untaken branch of IF).
+    /// Empty for a plan compiled any other way.
+    pub fn traced_nodes(&self) -> impl Iterator<Item = TracedNode> + '_ {
+        self.trace.iter().map(|mark| TracedNode {
+            span: mark.span,
+            kind: mark.kind,
+        })
+    }
+
+    /// The marks of instruction `at` of block `block`.
+    pub(crate) fn marks_at(&self, block: usize, at: usize) -> &[TraceMark] {
+        let first = self.trace.partition_point(|mark| (mark.block, mark.at) < (block, at));
+        let len = self.trace[first..]
+            .iter()
+            .take_while(|mark| (mark.block, mark.at) == (block, at))
+            .count();
+        &self.trace[first..first + len]
+    }
+
     /// Static preconditions only: this neither evaluates a name nor authorizes value reuse.
     /// A body is identified by this owning plan and its block, never by NameId alone.
     pub fn name_memo_candidates(self: &Arc<Self>) -> Vec<NameMemoCandidate> {
@@ -1048,6 +1132,13 @@ pub trait EvaluationObserver {
     /// (#REF!) shows nothing. The default records nothing.
     fn resolved(&mut self, reference: ResolvedReference) {
         let _ = reference;
+    }
+
+    /// A node of the formula ran and produced `node.value()`, in the order the evaluator ran it
+    /// (operands before the operation, only the lazy arguments the call asked for). Shown only for
+    /// a plan compiled by [`compile_traced`]. The default records nothing (dc-wupc4).
+    fn evaluated(&mut self, node: EvaluatedNode<'_>) {
+        let _ = node;
     }
 
     /// The evaluation's outcome, exactly as [`evaluate`] returns it, in a report only the
