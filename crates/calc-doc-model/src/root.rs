@@ -845,6 +845,7 @@ impl ModelRoot {
         let mut charts = Vec::new();
         let mut shapes = Vec::new();
         let mut sparklines = Vec::new();
+        let mut controls = Vec::new();
         let mut pivots = None;
         let mut data_model = None;
         let mut page_setups = Vec::new();
@@ -893,6 +894,10 @@ impl ModelRoot {
                 } => {
                     self.position_of(operation, *sheet)?;
                     shapes.push((*sheet, values.clone()));
+                }
+                WorkbookOp::SetControls { sheet, controls: values } => {
+                    self.position_of(operation, *sheet)?;
+                    controls.push((*sheet, values.clone()));
                 }
                 WorkbookOp::SetSparklines { sheet, groups } => {
                     self.position_of(operation, *sheet)?;
@@ -1126,6 +1131,7 @@ impl ModelRoot {
             || !charts.is_empty()
             || !shapes.is_empty()
             || !sparklines.is_empty()
+            || !controls.is_empty()
             || !page_setups.is_empty()
             || !validations.is_empty()
             || !scenarios.is_empty()
@@ -1173,6 +1179,9 @@ impl ModelRoot {
             }
             for (sheet, values) in shapes {
                 next = next.with_shapes(sheet, values);
+            }
+            for (sheet, values) in controls {
+                next = next.with_controls(sheet, values);
             }
             for (sheet, values) in sparklines {
                 next = next.with_sparklines(sheet, values);

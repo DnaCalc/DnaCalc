@@ -397,6 +397,7 @@ pub fn encode_batch(batch: &OpBatch, root: &ModelRoot) -> Result<Vec<u8>, Encode
             operation,
             WorkbookOp::SetCharts { .. }
                 | WorkbookOp::SetShapes { .. }
+                | WorkbookOp::SetControls { .. }
                 | WorkbookOp::SetSparklines { .. }
                 | WorkbookOp::EditSheet(crate::SheetEdit::InsertChartSheet { .. })
         ) {

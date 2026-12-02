@@ -587,6 +587,7 @@ pub(super) fn plan(
         .definitions()
         .all_sparklines()
         .ne(model.definitions().all_sparklines());
+    let controls_changed = base.definitions().all_controls().ne(model.definitions().all_controls());
     let pivots_changed = base.definitions().pivots() != model.definitions().pivots();
     let links_changed = base
         .definitions()
@@ -628,6 +629,7 @@ pub(super) fn plan(
         && !pivots_changed
         && !page_setup_changed
         && !sparklines_changed
+        && !controls_changed
         && !links_changed
         && !validation_changed
         && !scenarios_changed
@@ -1725,6 +1727,36 @@ pub(super) fn plan(
             let current = out.rewritten.remove(sheet.part().name()).map(|b| original.with_bytes(b));
             let current = current.as_ref().unwrap_or(&original);
             out.rewritten.insert(sheet.part().name().into(), super::sparkline::rewrite(current, after)?);
+        }
+    }
+    if controls_changed {
+        for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()) {
+            let before = base.definitions().controls(sheet.id());
+            let after = model.definitions().controls(sheet.id());
+            if before == after {
+                continue;
+            }
+            if sheet.is_macro_sheet() {
+                return Err(SaveRefusal::MacroSheetChanged { part: sheet.part().name().into() });
+            }
+            if let Some(kind) = sheet.preserved_kind() {
+                return Err(SaveRefusal::PreservedSheetChanged { part: sheet.part().name().into(), kind });
+            }
+            if !before.is_empty() {
+                return Err(SaveRefusal::ChartNotModelled {
+                    part: sheet.part().name().into(),
+                    detail: "Editing or removing stored form controls is not modelled".into(),
+                    owner: "dc-yddnw",
+                });
+            }
+            if structural.as_ref().is_some_and(|edits| edits.edits().iter().any(|e| e.sheet() == sheet.id())) {
+                return Err(SaveRefusal::ChartNotModelled {
+                    part: sheet.part().name().into(),
+                    detail: "Adding form controls and inserting or deleting rows or columns of their sheet in one session is not modelled".into(),
+                    owner: "dc-yddnw",
+                });
+            }
+            super::controls::write(package, workbook_part, sheet.part().name(), after, &mut out)?;
         }
     }
     if pivots_changed {
