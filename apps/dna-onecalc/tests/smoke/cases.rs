@@ -1407,6 +1407,36 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[Check::Text("[data-skin0=raw]", "7")],
     },
     Case {
+        name: "skin 0 microscope: 0.1+0.2 shows 0.3, stores 3.0000000000000004e-1 with its bits and neighbours (dc-bl3q2)",
+        actions: &[
+            Action::Formula("=0.1+0.2"),
+            Action::Click("[data-skin0=evaluate]"),
+        ],
+        checks: &[
+            Check::Text("[data-skin0=scope-shown]", "0.3"),
+            Check::Text("[data-skin0=scope-17]", "3.0000000000000004e-1"),
+            Check::Text("[data-skin0=scope-bits]", "3FD3333333333334"),
+            Check::Text("[data-skin0=above]", "3.0000000000000010e-1 (3FD3333333333335)"),
+        ],
+    },
+    Case {
+        name: "skin 0 microscope compare: 0.1+0.2 against 0.3 is different, 1 ulp apart; allowed 1 ulp makes it equal within (dc-bl3q2)",
+        actions: &[
+            Action::Formula("=0.1+0.2"),
+            Action::Into("[data-skin0=compare-formula]", "=0.3"),
+            Action::Click("[data-skin0=compare]"),
+        ],
+        checks: &[Check::Text("[data-skin0=compare-verdict]", "Different: 1 ulp apart")],
+    },
+    Case {
+        name: "skin 0 microscope compare with one allowed ulp (dc-bl3q2)",
+        actions: &[
+            Action::Into("[data-skin0=compare-ulps]", "1"),
+            Action::Click("[data-skin0=compare]"),
+        ],
+        checks: &[Check::Text("[data-skin0=compare-verdict]", "Equal within 1 ulp: 1 ulp apart")],
+    },
+    Case {
         name: "skin 0 refuses a workbook-dependent formula without publishing a cell value",
         actions: &[
             Action::Formula("=ROW()"),
@@ -1712,27 +1742,27 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "skin-0",
         start: 121,
-        end: 127,
+        end: 130,
         core: 4,
         setup: &[Action::FormulaLink("#f=%3D1%2B2")],
     },
     CaseGroup {
         name: "skin-0-default",
-        start: 127,
-        end: 134,
+        start: 130,
+        end: 137,
         core: 7,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-files-browser",
-        start: 134,
-        end: 136,
+        start: 137,
+        end: 139,
         core: 2,
         setup: &[],
     },
     CaseGroup {
         name: "format-lab",
-        start: 136,
+        start: 139,
         end: ONECALC_CASES.len(),
         core: 0,
         setup: &[],

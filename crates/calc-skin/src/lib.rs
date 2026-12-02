@@ -14,6 +14,7 @@ mod formula;
 mod formula_tools;
 mod instruments;
 mod macros;
+pub mod microscope;
 mod objects;
 mod page_setup;
 mod special_cells;

@@ -481,10 +481,8 @@ pub struct HostSession {
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
     history: History,
-    selection: Selection,
-    /// The selection each sheet last held while another sheet was active: Worksheet.Select and Activate
-    /// bring a sheet back with its own selection, as Excel does.
-    sheet_selections: BTreeMap<SheetId, Selection>,
+    /// The selection and each sheet's remembered one: the window record's once a runtime adopts the session (dc-gfac4).
+    view: RefCell<crate::runtime::window_table::SelectionCell>,
     subscriptions: BTreeMap<SubscriptionId, Subscription>,
     /// The areas the conditional-format rules covered when changes were last delivered: a rule
     /// that is removed or moved still repaints the cells it covered.
@@ -513,7 +511,7 @@ impl fmt::Debug for HostSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HostSession")
             .field("revision", &self.host.revision())
-            .field("selection", &self.selection)
+            .field("selection", &self.selection())
             .field("mode", &self.host.calc_mode())
             .field("subscriptions", &self.subscriptions.len())
             .field("log", &self.log.len())
@@ -719,8 +717,7 @@ impl HostSession {
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             host,
             history: History::new(UNDO_LIMIT),
-            selection: Selection::default(),
-            sheet_selections: BTreeMap::new(),
+            view: RefCell::default(),
             subscriptions: BTreeMap::new(),
             rule_areas,
             next_subscription: 1,
@@ -924,8 +921,24 @@ impl HostSession {
     }
 
     /// Borrows the current selection and its active cell.
-    pub fn selection(&self) -> &Selection {
-        &self.selection
+    pub fn selection(&self) -> Selection {
+        self.view.borrow().borrow().current.clone()
+    }
+
+    pub(crate) fn set_selection(&self, selection: Selection) {
+        self.view.borrow().borrow_mut().current = selection;
+    }
+
+    /// Adopt the selection cell of the window record this session is shown in. A selection made before the
+    /// runtime had one seeds it.
+    pub(crate) fn share_selection(&self, shared: crate::runtime::window_table::SelectionCell) {
+        let mut mine = self.view.borrow_mut();
+        if !Rc::ptr_eq(&mine, &shared) {
+            if shared.borrow().is_unset() {
+                *shared.borrow_mut() = mine.borrow().clone();
+            }
+            *mine = shared;
+        }
     }
 
     /// Whether workbook presentation frames may be delivered.
@@ -976,7 +989,7 @@ impl HostSession {
             return invoke(self);
         }
         let stamp = self.host.skin_stamp();
-        let before = self.selection.clone();
+        let before = self.selection();
         let checkpoint = MacroCheckpoint {
             model: self.host.model.clone(),
             axis_edits: self.host.axis_edits.clone(),
@@ -1015,14 +1028,14 @@ impl HostSession {
             imported: None,
             inverse: Ok(Inverse::MacroCheckpoint(checkpoint)),
             before,
-            after: self.selection.clone(),
+            after: self.selection(),
         });
         result
     }
 
     /// The selection `sheet` held when it was last left, if it was ever the active sheet with one.
-    pub fn remembered_selection(&self, sheet: SheetId) -> Option<&Selection> {
-        self.sheet_selections.get(&sheet)
+    pub fn remembered_selection(&self, sheet: SheetId) -> Option<Selection> {
+        self.view.borrow().borrow().remembered.get(&sheet).cloned()
     }
 
     /// Sets the clock NOW and TODAY read ([`HostState::set_clock`]).
@@ -1095,8 +1108,7 @@ impl HostSession {
 
     /// Starts an ordinary Save with the session’s active worksheet and save settings.
     pub fn begin_save(&mut self, policy: &SavePolicy) -> Result<crate::OrdinarySave, SaveFailed> {
-        let active_sheet = self
-            .selection
+        let active_sheet = self.selection()
             .active
             .map(|at| at.sheet())
             .filter(|sheet| self.host.model.sheet_by_id(*sheet).is_some())
@@ -1492,9 +1504,9 @@ impl HostSession {
                 }
                 edits.and_then(|edits| self.enter(edits, &mut receipt))
             }
-            SkinIntent::EnterSelection { text } => match self.selection.active {
+            SkinIntent::EnterSelection { text } => match self.selection().active {
                 Some(at) => self
-                    .prepare_entries(at, &text, &self.selection.areas)
+                    .prepare_entries(at, &text, &self.selection().areas)
                     .and_then(|edits| self.enter(edits, &mut receipt)),
                 None => Err(IntentError::EmptySelection),
             },
@@ -2280,7 +2292,7 @@ impl HostSession {
     /// Prepare subsequent units over the retained intermediate revision without publishing.
     pub fn for_staged_edits(&self, model: Arc<calc_doc_model::ModelRoot>) -> Self {
         let mut staging = Self::new(self.host.isolated_at(model));
-        staging.selection = self.selection.clone();
+        staging.set_selection(self.selection());
         staging.sheet_keys.extend(self.sheet_keys.iter().copied());
         staging
     }
@@ -2329,8 +2341,8 @@ impl HostSession {
                 coordinates: None,
                 imported: None,
                 inverse: Ok(inverse),
-                before: self.selection.clone(),
-                after: self.selection.clone(),
+                before: self.selection(),
+                after: self.selection(),
             });
         }
         if let Some(part) = Self::trail_part(model.view_part(), trail) {
@@ -2385,7 +2397,7 @@ impl HostSession {
         skin: Option<calc_session_types::HistoryEntry>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
-        let before = self.selection.clone();
+        let before = self.selection();
         let mut edits = edits;
         self.map_view_part(&mut edits, coordinates.as_ref());
         let inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
@@ -2413,7 +2425,7 @@ impl HostSession {
             coordinates,
             inverse,
             before,
-            after: self.selection.clone(),
+            after: self.selection(),
         });
         self.after_commit(receipt);
         Ok(())
@@ -2561,8 +2573,8 @@ impl HostSession {
             coordinates: None,
             imported: Some(source),
             inverse,
-            before: self.selection.clone(),
-            after: self.selection.clone(),
+            before: self.selection(),
+            after: self.selection(),
         });
         self.after_commit(receipt);
         Ok(())
@@ -2803,10 +2815,10 @@ impl HostSession {
                 return Err(IntentError::UnknownSheet(sheet));
             }
         }
-        if self.selection != selection {
-            let left = self.selection.active.map(|at| at.sheet());
+        if self.selection() != selection {
+            let left = self.selection().active.map(|at| at.sheet());
             self.select_quietly(selection, receipt);
-            let entered = self.selection.active.map(|at| at.sheet());
+            let entered = self.selection().active.map(|at| at.sheet());
             let switched = matches!((left, entered), (Some(old), Some(new)) if old != new);
             if let (Some(old), Some(new)) = (left, entered)
                 && old != new
@@ -2816,21 +2828,19 @@ impl HostSession {
                 self.notify_document_event(crate::DocumentEvent::SheetActivate { sheet: new });
             }
             if !switched {
-                let sheet = self
-                    .selection
+                let sheet = self.selection()
                     .active
                     .map(|at| at.sheet())
-                    .or_else(|| self.selection.areas.first().map(|area| area.sheet()));
+                    .or_else(|| self.selection().areas.first().map(|area| area.sheet()));
                 if let Some(sheet) = sheet {
-                    let mut target: Vec<_> = self
-                        .selection
+                    let mut target: Vec<_> = self.selection()
                         .areas
                         .iter()
                         .copied()
                         .filter(|area| area.sheet() == sheet)
                         .collect();
                     if target.is_empty()
-                        && let Some(at) = self.selection.active
+                        && let Some(at) = self.selection().active
                     {
                         target.push(GridArea::new(at, at).expect("active cell is a valid area"));
                     }
@@ -2843,23 +2853,23 @@ impl HostSession {
 
     /// Moves the selection and delivers the selection interests' new cells.
     fn select_quietly(&mut self, selection: Selection, receipt: &mut IntentReceipt) {
-        if self.selection == selection {
+        if self.selection() == selection {
             return;
         }
-        if let Some(sheet) = self
-            .selection
+        if let Some(sheet) = self.selection()
             .active
             .map(|at| at.sheet())
-            .filter(|_| !self.selection.areas.is_empty())
+            .filter(|_| !self.selection().areas.is_empty())
         {
-            self.sheet_selections.insert(sheet, self.selection.clone());
+            let held = self.selection();
+            self.view.borrow().borrow_mut().remembered.insert(sheet, held);
         }
-        self.selection = selection;
+        self.set_selection(selection);
         self.notify_workbook_context();
-        self.host.user_view = self.selection.active.map(|at| calc_func::UserView {
+        self.host.user_view = self.selection().active.map(|at| calc_func::UserView {
             active_sheet: at.sheet(),
             selection: at,
-            areas: self.selection.areas.as_slice().into(),
+            areas: self.selection().areas.as_slice().into(),
             settings: None,
         });
         let following: Vec<SubscriptionId> = self
@@ -2897,12 +2907,11 @@ impl HostSession {
             Interest::Area(area) => vec![*area],
             Interest::Areas(areas) => areas.clone(),
             Interest::Sheet(sheet) => vec![GridArea::full_sheet(*sheet)],
-            Interest::Selection => self
-                .selection
+            Interest::Selection => self.selection()
                 .active
                 .iter()
                 .map(|at| GridArea::cell(*at))
-                .chain(self.selection.areas.iter().copied())
+                .chain(self.selection().areas.iter().copied())
                 .collect(),
         };
         // Seeing any part of a merge also observes its source anchor. Resolve this on every

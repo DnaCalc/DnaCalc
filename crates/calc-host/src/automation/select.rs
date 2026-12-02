@@ -265,7 +265,7 @@ impl WorkbookAutomation {
         let workbook = self.workbook_identity().unwrap_or_default();
         HostRuntime::apply_view(self.actor(), session, &ViewCommand::Activate { workbook, sheet })
             .map_err(|_| Self::failed(class, member))?;
-        if session.selection() != &before {
+        if session.selection() != before {
             self.runtime().announce_selection(self.actor(), workbook);
         }
         self.context_changed(session);

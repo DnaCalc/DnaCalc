@@ -415,7 +415,6 @@ impl WorkbookAutomation {
             if was_active && let Some(next_sheet) = replacement {
                 let selection = session
                     .remembered_selection(next_sheet)
-                    .cloned()
                     .unwrap_or_else(|| {
                         let a1 = CellKey::new(next_sheet, 1, 1).expect("A1 is valid");
                         crate::Selection::cell(a1)

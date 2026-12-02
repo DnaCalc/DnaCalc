@@ -975,7 +975,7 @@ impl Server {
                     crate::search::special_cells(&self.book, sheet, areas, kind),
                 )),
                 Request::SelectionStats => Ok(Reply::SelectionStats(
-                    crate::search::selection_stats(&self.book, self.book.session().selection()),
+                    crate::search::selection_stats(&self.book, &self.book.session().selection()),
                 )),
                 Request::CanEdit(key) => Ok(Reply::CanEdit(
                     cell(key).and_then(|at| calc_host::can_edit(&self.book.host(), at)),
@@ -2725,7 +2725,7 @@ impl Server {
                     .ok_or("This validation decision has expired")?;
                 if held != token
                     || revision != self.book.host().revision().get()
-                    || &selection != self.book.session().selection()
+                    || selection != self.book.session().selection()
                 {
                     return Err("The workbook or selection changed; enter the draft again".into());
                 }

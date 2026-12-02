@@ -37,6 +37,8 @@ pub(crate) struct WindowTable {
     numbers: RefCell<HashMap<u64, Vec<u32>>>,
     /// The window of each workbook that `ActiveWindow` answers; absent means its first.
     active: RefCell<HashMap<u64, u32>>,
+    /// Each window's selection state (dc-gfac4); the session shown in the window holds the same cell.
+    selections: RefCell<HashMap<WindowId, SelectionCell>>,
 }
 
 impl WindowTable {
@@ -44,6 +46,10 @@ impl WindowTable {
     /// is not open, which has no state to answer from.
     pub(crate) fn get(&self, id: WindowId) -> Option<WindowRecord> {
         self.exists(id).then(|| self.windows.borrow().get(&id).cloned().unwrap_or_default())
+    }
+    /// The selection cell of window `id`, made on first ask.
+    pub(crate) fn selection_cell(&self, id: WindowId) -> SelectionCell {
+        self.selections.borrow_mut().entry(id).or_default().clone()
     }
     pub(crate) fn record_count(&self) -> usize {
         self.windows.borrow().len()
@@ -76,6 +82,7 @@ impl WindowTable {
         }
         held.retain(|n| *n != id.number);
         self.windows.borrow_mut().remove(&id);
+        self.selections.borrow_mut().remove(&id);
         let mut active = self.active.borrow_mut();
         if active.get(&id.workbook) == Some(&id.number) {
             active.insert(id.workbook, held[0]);
@@ -98,5 +105,24 @@ impl WindowTable {
         self.numbers.borrow_mut().remove(&workbook);
         self.active.borrow_mut().remove(&workbook);
         self.windows.borrow_mut().retain(|id, _| id.workbook != workbook);
+        self.selections.borrow_mut().retain(|id, _| id.workbook != workbook);
     }
 }
+
+/// What a window holds of the selection: the current one and the one each sheet last held while another
+/// sheet was active (`Worksheet.Select` and `Activate` bring a sheet back with its own selection, as Excel does).
+#[derive(Default, Clone)]
+pub(crate) struct SelectionState {
+    pub current: crate::Selection,
+    pub remembered: std::collections::BTreeMap<calc_doc_model::value::SheetId, crate::Selection>,
+}
+
+impl SelectionState {
+    /// Nothing was ever selected in it.
+    pub(crate) fn is_unset(&self) -> bool {
+        self.current == crate::Selection::default() && self.remembered.is_empty()
+    }
+}
+
+/// The shared handle to one window's selection state: the session reads and writes it, the table owns it.
+pub(crate) type SelectionCell = std::rc::Rc<RefCell<SelectionState>>;
