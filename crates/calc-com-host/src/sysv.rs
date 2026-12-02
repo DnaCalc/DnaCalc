@@ -194,8 +194,9 @@ pub unsafe extern "C" fn sys_safe_array_destroy(array: *mut SafeArray) {
 unsafe fn clear_element(v: &mut Variant) {
     match v.vt {
         VT_BSTR => unsafe { sys_free_string(v.value[0] as *mut u16) },
-        VT_DISPATCH if is_ours(v.value[0] as *const c_void) => unsafe {
-            release(v.value[0] as *mut Wrapper);
+        VT_DISPATCH if v.value[0] != 0 => unsafe {
+            // Ours or the client's own object: either way the variant owns one reference.
+            release_foreign(v.value[0] as *mut c_void);
         },
         vt if vt == VT_ARRAY | VT_VARIANT => unsafe { sys_safe_array_destroy(v.value[0] as *mut SafeArray) },
         _ => {}
@@ -340,6 +341,25 @@ pub struct SysvProjection {
     live: Cell<usize>,
     me: std::rc::Weak<SysvProjection>,
     connections: RefCell<HashMap<(ObjectRef, InterfaceId), Subscriptions>>,
+    // A client's own IDispatch passed as an argument, held (AddRef'd) for the call that carries it.
+    foreign: RefCell<HashMap<u64, *mut c_void>>,
+    next_foreign: Cell<u64>,
+}
+/// Releases the foreign objects a call received once the call is over.
+struct ArgScope<'a> {
+    projection: &'a SysvProjection,
+    first: u64,
+}
+impl Drop for ArgScope<'_> {
+    fn drop(&mut self) {
+        let keys: Vec<u64> = self.projection.foreign.borrow().keys().copied().filter(|k| *k >= self.first).collect();
+        for key in keys {
+            let held = self.projection.foreign.borrow_mut().remove(&key);
+            if let Some(object) = held {
+                unsafe { release_foreign(object) };
+            }
+        }
+    }
 }
 #[derive(Default)]
 struct Subscriptions {
@@ -399,6 +419,8 @@ impl SysvProjection {
             live: Cell::new(0),
             me: me.clone(),
             connections: RefCell::default(),
+            foreign: RefCell::default(),
+            next_foreign: Cell::new(1),
         })
     }
     /// The Application as a raw `IDispatch*` holding one reference; the caller releases it.
@@ -408,6 +430,9 @@ impl SysvProjection {
     /// Wrappers created and not yet destroyed.
     pub fn live_wrappers(&self) -> usize {
         self.live.get()
+    }
+    fn arg_scope(&self) -> ArgScope<'_> {
+        ArgScope { projection: self, first: self.next_foreign.get() }
     }
     fn wrap(self: &Rc<Self>, target: ObjectRef) -> *mut c_void {
         self.live.set(self.live.get() + 1);
@@ -566,6 +591,28 @@ fn pick(interface: InterfaceId, dispid: i32, flags: u16) -> Option<&'static Memb
     })
 }
 
+/// An `IDispatch*` argument: one of ours (an object of this model) or the client's own, held
+/// under a handle for the call that carries it.
+fn dispatch_arg(projection: &Rc<SysvProjection>, p: *const c_void) -> Result<AutoValue, AutoError> {
+    if p.is_null() {
+        return Ok(AutoValue::Empty);
+    }
+    if !is_ours(p) {
+        let add: unsafe extern "C" fn(*mut c_void) -> u32 =
+            unsafe { std::mem::transmute(*(*(p as *const *const *const c_void)).add(1)) };
+        unsafe { add(p as *mut c_void) };
+        let key = projection.next_foreign.get();
+        projection.next_foreign.set(key + 1);
+        projection.foreign.borrow_mut().insert(key, p as *mut c_void);
+        return Ok(AutoValue::Foreign(key));
+    }
+    let w = unsafe { &*(p as *const Wrapper) };
+    if !Rc::ptr_eq(&w.projection, projection) {
+        return Err(AutoError::Status(DISP_E_TYPEMISMATCH));
+    }
+    Ok(AutoValue::Object(w.target.clone()))
+}
+
 fn from_variant(projection: &Rc<SysvProjection>, v: &Variant) -> Result<AutoValue, AutoError> {
     let mismatch = || AutoError::Status(DISP_E_TYPEMISMATCH);
     let (vt, by_ref) = (v.vt & !VT_BYREF, v.vt & VT_BYREF != 0);
@@ -613,18 +660,7 @@ fn from_variant(projection: &Rc<SysvProjection>, v: &Variant) -> Result<AutoValu
             }
         }
         VT_BSTR => AutoValue::Text(bstr_text(read(8)? as *const u16)),
-        VT_DISPATCH => {
-            let p = read(8)? as *const c_void;
-            if !is_ours(p) {
-                // Foreign dispatch arguments need a handle table: still open in dc-17spk.14.
-                return Err(mismatch());
-            }
-            let w = unsafe { &*(p as *const Wrapper) };
-            if !Rc::ptr_eq(&w.projection, projection) {
-                return Err(mismatch());
-            }
-            AutoValue::Object(w.target.clone())
-        }
+        VT_DISPATCH => dispatch_arg(projection, read(8)? as *const c_void)?,
         VT_VARIANT if by_ref => {
             let inner = bits as *const Variant;
             if inner.is_null() {
@@ -656,8 +692,13 @@ fn to_variant(projection: &Rc<SysvProjection>, value: AutoValue) -> Result<Varia
         }
         AutoValue::Object(target) => Variant::of(VT_DISPATCH, projection.wrap(target) as u64),
         AutoValue::Array(array) => array_variant(projection, &array)?,
-        // Foreign dispatch handles are the remaining scope of dc-17spk.14.
-        AutoValue::Foreign(_) => return Err(AutoError::Status(DISP_E_TYPEMISMATCH)),
+        AutoValue::Foreign(key) => {
+            let object = projection.foreign.borrow().get(&key).copied().ok_or(AutoError::Status(DISP_E_TYPEMISMATCH))?;
+            let add: unsafe extern "C" fn(*mut c_void) -> u32 =
+                unsafe { std::mem::transmute(*(*(object as *const *const *const c_void)).add(1)) };
+            unsafe { add(object) };
+            Variant::of(VT_DISPATCH, object as u64)
+        }
     })
 }
 
@@ -754,6 +795,7 @@ unsafe fn invoke_inner(
         }
         return DISP_E_MEMBERNOTFOUND;
     };
+    let _scope = projection.arg_scope();
     let result = (|| {
         let params = unsafe { &*params };
         if params.c_named_args > params.c_args || params.c_args as usize > member.arguments().count() {
@@ -868,16 +910,7 @@ unsafe fn read_abi(
                 return Err(null());
             }
             match &*inner {
-                TypeRef::Named(_) => {
-                    if !is_ours(word as *const c_void) {
-                        return Err(mismatch());
-                    }
-                    let w = unsafe { &*(word as *const Wrapper) };
-                    if !Rc::ptr_eq(&w.projection, projection) {
-                        return Err(mismatch());
-                    }
-                    AutoValue::Object(w.target.clone())
-                }
+                TypeRef::Named(_) => dispatch_arg(projection, word as *const c_void)?,
                 TypeRef::Base(base) => unsafe {
                     match base.as_str() {
                         "VARIANT" => from_variant(projection, &*(word as *const Variant))?,
@@ -966,6 +999,7 @@ unsafe fn decode_slot(this: *mut Wrapper, interface: InterfaceId, slot: u16, raw
     let Some(member) = Descriptor::get().member_by_slot(interface, slot) else {
         return E_UNEXPECTED;
     };
+    let _scope = projection.arg_scope();
     let result = (|| {
         let mut args = Vec::new();
         let mut lcid = 0;
@@ -1413,6 +1447,9 @@ mod tests {
             7
         }
         fn run(&self, name: &str, args: &[AutoValue]) -> Result<AutoValue, AutoError> {
+            if name == "Echo" {
+                return Ok(args[0].clone());
+            }
             assert_eq!(name, "Macro");
             // Arg30 is the 30th argument after the macro name; the 29 before it arrive Missing.
             assert!(matches!(args.last(), Some(AutoValue::I4(7))));
@@ -1435,6 +1472,11 @@ mod tests {
 
     /// Compile the C client with gcc and load it, so the calls cross a real C ABI boundary.
     fn client() -> *mut c_void {
+        static HANDLE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        // One build and load per test process: parallel tests must not rewrite the object.
+        *HANDLE.get_or_init(build_client) as *mut c_void
+    }
+    fn build_client() -> usize {
         let dir = std::env::temp_dir().join(format!("calc-com-host-sysv-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let object = dir.join("client.so");
@@ -1449,7 +1491,7 @@ mod tests {
         let path = std::ffi::CString::new(object.to_str().unwrap()).unwrap();
         let handle = unsafe { dlopen(path.as_ptr(), 2) };
         assert!(!handle.is_null());
-        handle
+        handle as usize
     }
     fn symbol(handle: *mut c_void, name: &str) -> *mut c_void {
         let name = std::ffi::CString::new(name).unwrap();
@@ -1919,5 +1961,47 @@ mod tests {
             (c.free)(sink);
         }
         assert_eq!(projection.live_wrappers(), 0, "no wrapper leaked");
+    }
+
+    /// Native-only: a client's own IDispatch passed to Application.Run is held for the call, may
+    /// come back as the result, and is released exactly as often as it was held.
+    #[test]
+    fn a_clients_own_dispatch_argument_is_held_for_the_call_and_released() {
+        let c = sinks();
+        let handle = client();
+        let invoke: unsafe extern "C" fn(
+            *mut c_void,
+            *const std::ffi::c_char,
+            i32,
+            *mut Variant,
+            u32,
+            *mut Variant,
+            *const Helpers,
+            *mut i32,
+        ) -> i32 = unsafe { std::mem::transmute(symbol(handle, "client_invoke")) };
+        let projection = projection();
+        let app = projection.application();
+        let sink = unsafe { (c.new)(0) };
+        let name: Vec<u16> = "Echo".encode_utf16().collect();
+        // IDispatch order: the last argument first.
+        let mut args = [
+            Variant::of(VT_DISPATCH, sink as u64),
+            Variant::of(VT_BSTR, unsafe { sys_alloc_string_len(name.as_ptr(), 4) } as u64),
+        ];
+        let mut out = Variant::EMPTY;
+        let mut scode = 0;
+        let run = std::ffi::CString::new("Run").unwrap();
+        let hr = unsafe { invoke(app, run.as_ptr(), 0, args.as_mut_ptr(), 2, &mut out, &HELPERS, &mut scode) };
+        unsafe { sys_free_string(args[1].value[0] as *mut u16) };
+        assert_eq!((hr, scode), (0, 0));
+        assert_eq!((out.vt, out.value[0]), (VT_DISPATCH, sink as u64), "the same object comes back");
+        assert_eq!(unsafe { (c.refs)(sink) }, 2, "the argument hold was released, the result holds one");
+        unsafe { clear_variant(&projection, &mut out) };
+        assert_eq!(unsafe { (c.refs)(sink) }, 1);
+        unsafe {
+            release(app as *mut Wrapper);
+            (c.free)(sink);
+        }
+        assert_eq!(projection.live_wrappers(), 0);
     }
 }
