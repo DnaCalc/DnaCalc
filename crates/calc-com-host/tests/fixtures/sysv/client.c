@@ -18,7 +18,7 @@ struct IDispatch { const IDispatchVtbl* v; };
 
 typedef struct {
     uint16_t vt, r1, r2, r3;
-    union { int32_t l; double dbl; uint16_t* bstr; IDispatch* disp; int16_t b; uint64_t raw[2]; } u;
+    union { int32_t l; double dbl; uint16_t* bstr; IDispatch* disp; int16_t b; int16_t* pb; uint64_t raw[2]; } u;
 } VARIANT;
 typedef struct { VARIANT* rgvarg; int32_t* named; uint32_t cArgs, cNamed; } DISPPARAMS;
 
@@ -129,4 +129,65 @@ int32_t client_early_run(void* iface, int slot, const Helpers* h, double* result
     if (r.vt != 5) return -1;
     *result = r.u.dbl;
     return 0;
+}
+
+/* ---- an event sink: a C object implementing IDispatch ---- */
+#include <stdlib.h>
+typedef struct {
+    const IDispatchVtbl* v;
+    int32_t refs, calls;
+    int32_t last_dispid;
+    uint32_t cargs, cnamed;
+    uint16_t vt0;
+    int32_t named0;
+    int32_t cancel_on_call; /* set the trailing ByRef Boolean to TRUE */
+} Sink;
+static int32_t sink_qi(IDispatch* s, const GUID* iid, void** out) { *out = s; ((Sink*)s)->refs++; return 0; }
+static uint32_t sink_addref(IDispatch* s) { return (uint32_t)++((Sink*)s)->refs; }
+static uint32_t sink_release(IDispatch* s) { return (uint32_t)--((Sink*)s)->refs; }
+static int32_t sink_count(IDispatch* s, uint32_t* n) { *n = 0; return 0; }
+static int32_t sink_info(IDispatch* s, uint32_t i, uint32_t l, void** o) { return -2147467263; }
+static int32_t sink_ids(IDispatch* s, const GUID* g, uint16_t** n, uint32_t c, uint32_t l, int32_t* ids) { return -2147352570; }
+static int32_t sink_invoke(IDispatch* s, int32_t id, const GUID* g, uint32_t l, uint16_t f, void* params, void* res, void* ex, uint32_t* e) {
+    Sink* k = (Sink*)s;
+    DISPPARAMS* p = (DISPPARAMS*)params;
+    k->calls++; k->last_dispid = id; k->cargs = p->cArgs; k->cnamed = p->cNamed;
+    k->vt0 = p->cArgs ? p->rgvarg[0].vt : 0xFFFF;
+    k->named0 = p->cNamed ? p->named[0] : -1;
+    if (k->cancel_on_call && p->cArgs && (p->rgvarg[p->cArgs - 1].vt == (0x4000 | 11)))
+        *p->rgvarg[p->cArgs - 1].u.pb = -1;
+    return 0;
+}
+static const IDispatchVtbl sink_vtbl = { sink_qi, sink_addref, sink_release, sink_count, sink_info, sink_ids, sink_invoke };
+void* sink_new(int cancel) {
+    Sink* k = calloc(1, sizeof *k);
+    k->v = &sink_vtbl; k->refs = 1; k->cancel_on_call = cancel;
+    return k;
+}
+int32_t sink_refs(void* s) { return ((Sink*)s)->refs; }
+int32_t sink_calls(void* s) { return ((Sink*)s)->calls; }
+int32_t sink_last_dispid(void* s) { return ((Sink*)s)->last_dispid; }
+uint32_t sink_cargs(void* s) { return ((Sink*)s)->cargs; }
+uint32_t sink_cnamed(void* s) { return ((Sink*)s)->cnamed; }
+uint32_t sink_vt0(void* s) { return ((Sink*)s)->vt0; }
+int32_t sink_named0(void* s) { return ((Sink*)s)->named0; }
+void sink_free(void* s) { free(s); }
+
+/* IConnectionPointContainer::FindConnectionPoint is slot 4; IConnectionPoint::Advise slot 5,
+   Unadvise slot 6; all through the raw vtables. */
+int32_t client_find_point(void* container, const GUID* iid, void** point) {
+    int32_t (*fn)(void*, const GUID*, void**) = slot_fn(container, 4);
+    return fn(container, iid, point);
+}
+int32_t client_advise(void* point, void* sink, uint32_t* cookie) {
+    int32_t (*fn)(void*, void*, uint32_t*) = slot_fn(point, 5);
+    return fn(point, sink, cookie);
+}
+int32_t client_unadvise(void* point, uint32_t cookie) {
+    int32_t (*fn)(void*, uint32_t) = slot_fn(point, 6);
+    return fn(point, cookie);
+}
+uint32_t client_release(void* obj) {
+    uint32_t (*fn)(void*) = slot_fn(obj, 2);
+    return fn(obj);
 }
