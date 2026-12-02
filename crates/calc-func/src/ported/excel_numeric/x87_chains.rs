@@ -670,6 +670,23 @@ pub(crate) fn excel_root_x87(product: f64, count: usize) -> f64 {
     root::<Native>(product, count)
 }
 
+/// GEOMEAN of positive values whose stored product leaves the normal range: the logarithms, their sum,
+/// the division by the count and the exponential all stay in extended registers, one store at the end
+/// (dc-j9k.728: the stored-double route is 129 ulp off at the overflow boundary).
+pub(crate) fn excel_geomean_extended(values: &[f64]) -> f64 {
+    geomean_extended::<Native>(values)
+}
+
+fn geomean_extended<F: Fpu>(values: &[f64]) -> f64 {
+    let ln2 = ext_ln2();
+    let mut sum = load(0.0);
+    for &v in values {
+        sum = F::add(&sum, &F::fyl2x(&ln2, &load(v), CW), CW);
+    }
+    let mean = F::div(&sum, &load(values.len() as f64), CW);
+    F::store(&exp_ext::<F>(&mean), CW)
+}
+
 fn root<F: Fpu>(product: f64, count: usize) -> f64 {
     // Original singleton controls return the stored product unchanged.
     if count == 1 {

@@ -9074,3 +9074,17 @@ fn forecast_ets_two_point_parameter_selection_dc_5xl4u() {
         exact(call("FORECAST.ETS.CONFINT", vec![n(10.0), ys, ts, n(0.95), n(0.0)]), b(exp_ci));
     }
 }
+
+/// Excel 16.0.20625 (fuzz seed 18147385735368127832, dc-j9k.728): 0.5, 2^52, 2^53 and f64::MAX overflow the
+/// stored product; Excel answers exactly 2^282, where the stored-double log/exp route was 129 ulp low.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn geomean_overflowing_product_stays_in_extended_registers() {
+    exact(
+        call(
+            "GEOMEAN",
+            vec![arr(vec![vec![0.5], vec![4503599627370496.0]]), arr(vec![vec![9007199254740992.0], vec![f64::MAX]])],
+        ),
+        f64::from_bits(0x5190000000000000),
+    );
+}
