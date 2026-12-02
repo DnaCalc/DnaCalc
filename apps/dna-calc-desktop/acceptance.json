@@ -1,4 +1,18 @@
 {
   "package": "dna-calc-desktop",
-  "beads": []
+  "beads": [
+    {
+      "id": "dc-a1r06",
+      "test": "embedding",
+      "commands": [
+        ["cargo", "xtask", "accept", "--id", "dc-a1r06", "--platform", "windows", "--require-all"]
+      ],
+      "cases": [
+        "divergence_embedding_without_a_page_answers_com_and_creates_no_webview"
+      ],
+      "platforms": {
+        "divergence_embedding_without_a_page_answers_com_and_creates_no_webview": ["windows"]
+      }
+    }
+  ]
 }

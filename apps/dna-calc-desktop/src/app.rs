@@ -70,6 +70,9 @@ struct Options {
     /// A workbook file to open as the page starts (`--open FILE`, or a path as the first argument).
     open: Option<PathBuf>,
     automation: bool,
+    /// `-Embedding` with no page to show: the runtime is built and published to COM, and no WebView
+    /// exists (dc-fxdaz, HOST_LAYERS 4.9).
+    headless: bool,
     /// `--trust-macros`: pins the macro security level to Unguarded (dc-15dk).
     trust_macros: bool,
     /// `--macros off|guarded|unguarded`: pins the macro security level for this run (`safe` is
@@ -91,6 +94,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         no_print_ui: false,
         open: None,
         automation: false,
+        headless: false,
         trust_macros: false,
         macros: None,
     };
@@ -147,7 +151,11 @@ fn options(args: &[String]) -> Result<Options, String> {
             .and_then(|exe| exe.parent().map(|folder| folder.join("page")))
             .filter(|folder| folder.join("index.html").is_file());
     }
-    if o.probe.is_none() && o.url.is_none() && o.assets.is_none() && !crate::embedded::has_page() {
+    let no_page =
+        o.probe.is_none() && o.url.is_none() && o.assets.is_none() && !crate::embedded::has_page();
+    if no_page && o.automation {
+        o.headless = true;
+    } else if no_page {
         return Err("app mode needs --assets DIR (the built page; or a `page` folder beside the executable) or --url URL: this build carries no page".into());
     }
     Ok(o)
@@ -172,7 +180,8 @@ struct App {
     server: Rc<RefCell<Server>>,
     automation: Rc<calc_host::automation::WorkbookAutomation>,
     automation_observer: Rc<dyn calc_host::WorkbookEventObserver>,
-    web: WebView,
+    /// The page's WebView: absent while the app runs headless for a COM client.
+    web: Option<WebView>,
     /// The add-in set: what `--xll` loaded at start and what the person loads and unloads in the
     /// page's add-in panel (dc-0f1k.23). It always exists, as OneCalc's does.
     addins: RefCell<AddinHost>,
@@ -251,9 +260,12 @@ impl App {
             channel_text = format!("@{channel}{CHANNEL_MARK}{text}");
             &channel_text
         };
+        let Some(web) = &self.web else {
+            return;
+        };
         let result = match bytes {
-            Some(bytes) => self.web.post_shared(text, bytes),
-            None => self.web.post(text, None),
+            Some(bytes) => web.post_shared(text, bytes),
+            None => web.post(text, None),
         };
         if let Err(why) = result {
             eprintln!("dna-calc-desktop: {why}");
@@ -562,7 +574,9 @@ impl App {
     fn run_addin_command(&self, command: AddinCommand<'_>) -> Result<wire::AddinList, String> {
         match command {
             AddinCommand::List => Ok(self.addin_list(false)),
-            _ if self.loading.get() => Err("An add-in is loading; try again when it has".to_owned()),
+            _ if self.loading.get() => {
+                Err("An add-in is loading; try again when it has".to_owned())
+            }
             AddinCommand::Choose => {
                 match calc_platform_desktop::dialogs::open_file(
                     self.frame.cast(),
@@ -739,7 +753,7 @@ impl App {
 
     fn bind_sheets(&self) {
         self.automation
-            .context_changed(self.server.borrow().book().session());
+            .context_changed(&self.server.borrow().book().session());
     }
 
     /// The fetches that finished: each resumes its waiting cell.
@@ -854,7 +868,9 @@ impl App {
 
     fn tick(&self) {
         self.update_ribbon(None);
-        self.web.sync_parent();
+        if let Some(web) = &self.web {
+            web.sync_parent();
+        }
         if let Ok(addins) = self.addins.try_borrow() {
             if let Some(skin) = self.skin.borrow().primary() {
                 let async_returns = addins.take_async_returns();
@@ -923,7 +939,8 @@ impl App {
         self.flush_events();
         self.tick_extras();
         let elapsed = self.skin_tick.replace(Instant::now()).elapsed();
-        for (channel, control, bytes) in self.skin.borrow().tick(elapsed, Duration::from_millis(6)) {
+        for (channel, control, bytes) in self.skin.borrow().tick(elapsed, Duration::from_millis(6))
+        {
             self.post_to(channel, &control, bytes.as_deref());
         }
     }
@@ -942,7 +959,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let o = options(args)?;
     let opening = o.open.as_deref().map(read_open_file).transpose()?;
     // WebView2 is the app's window: say clearly what is missing and where to get it.
-    if o.probe.is_none() && calc_platform_desktop::runtime_version().is_none() {
+    if !o.headless && o.probe.is_none() && calc_platform_desktop::runtime_version().is_none() {
         let text = crate::embedded::missing_runtime_message();
         eprintln!("dna-calc-desktop: {text}");
         if crate::embedded::has_page()
@@ -966,7 +983,9 @@ Open the download page now?"
     per_monitor_dpi_aware();
     let shell = Shell::new("DNA Calc")?;
     let frame = shell.workbook_hwnd();
-    shell.show(o.size.0, o.size.1);
+    if !o.headless {
+        shell.show(o.size.0, o.size.1);
+    }
     let user_data = std::env::var_os("DNACALC_WEBVIEW2_DATA")
         .map(PathBuf::from)
         .unwrap_or_else(default_data_dir);
@@ -976,22 +995,28 @@ Open the download page now?"
             " --remote-debugging-port={port} --remote-allow-origins=*"
         ));
     }
-    let web = WebView::create(
-        frame,
-        &WebViewOptions {
-            user_data: &user_data,
-            browser_args,
-        },
-    )?;
-    if o.no_print_ui {
-        web.add_script("window.__dnacalcNoPrintUi = true;")?;
-    }
-    web.add_script(include_str!("../../dna-calc/web/desktop-bridge.js"))?;
-    web.add_script(include_str!("ribbon.js"))?;
-    if let Some(folder) = &o.save_dir {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-        web.save_downloads_to(folder)?;
-    }
+    // Headless (-Embedding, no page): no WebView is created at all.
+    let web = if o.headless {
+        None
+    } else {
+        let web = WebView::create(
+            frame,
+            &WebViewOptions {
+                user_data: &user_data,
+                browser_args,
+            },
+        )?;
+        if o.no_print_ui {
+            web.add_script("window.__dnacalcNoPrintUi = true;")?;
+        }
+        web.add_script(include_str!("../../dna-calc/web/desktop-bridge.js"))?;
+        web.add_script(include_str!("ribbon.js"))?;
+        if let Some(folder) = &o.save_dir {
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+            web.save_downloads_to(folder)?;
+        }
+        Some(web)
+    };
 
     // The native worker: the portable server, with the desktop's fetch route and add-ins. It reads
     // the day from the machine's clock, as the browser worker reads it from the browser's.
@@ -1087,9 +1112,9 @@ Open the download page now?"
         macro_policy: Cell::new(macro_policy),
         settings,
     });
-    {
+    if let Some(web) = &app.web {
         let weak = Rc::downgrade(&app);
-        app.web.on_download_completed(move |proposed| {
+        web.on_download_completed(move |proposed| {
             let app = weak.upgrade()?;
             let server = app.server.try_borrow().ok()?;
             let expected = server.book().save_name();
@@ -1118,46 +1143,63 @@ Open the download page now?"
             }) as Rc<dyn Fn(&std::path::Path)>)
         })?;
     }
-    {
+    if let Some(web) = &app.web {
         // The page's messages must not keep the app alive: a weak handle lets it drop at exit.
         let weak = Rc::downgrade(&app);
-        app.web.on_message(move |message| {
+        web.on_message(move |message| {
             if let Some(app) = weak.upgrade() {
                 app.request(&message);
             }
         })?;
     }
     // Where the page comes from: the harness's server, a mapped folder, or the probe page.
-    let target = if o.probe.is_some() {
-        let folder = std::env::temp_dir().join("dnacalc-probe");
-        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-        std::fs::write(
-            folder.join("webgpu.html"),
-            include_str!("../probe/webgpu.html"),
-        )
-        .map_err(|e| e.to_string())?;
-        app.web.map_folder("dnacalc.app", &folder)?;
-        "https://dnacalc.app/webgpu.html".to_owned()
-    } else if let Some(url) = &o.url {
-        url.clone()
-    } else if let Some(assets) = &o.assets {
-        app.web.map_folder("dnacalc.app", assets)?;
-        "https://dnacalc.app/index.html".to_owned()
+    if let Some(web) = &app.web {
+        let target = if o.probe.is_some() {
+            let folder = std::env::temp_dir().join("dnacalc-probe");
+            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+            std::fs::write(
+                folder.join("webgpu.html"),
+                include_str!("../probe/webgpu.html"),
+            )
+            .map_err(|e| e.to_string())?;
+            web.map_folder("dnacalc.app", &folder)?;
+            "https://dnacalc.app/webgpu.html".to_owned()
+        } else if let Some(url) = &o.url {
+            url.clone()
+        } else if let Some(assets) = &o.assets {
+            web.map_folder("dnacalc.app", assets)?;
+            "https://dnacalc.app/index.html".to_owned()
+        } else {
+            // The page this executable carries, answered from memory at the same origin.
+            let page = crate::embedded::page()?;
+            web.serve_assets("dnacalc.app", Rc::new(page))?;
+            "https://dnacalc.app/index.html".to_owned()
+        };
+        app.bind_sheets();
+        web.navigate(&target)?;
     } else {
-        // The page this executable carries, answered from memory at the same origin.
-        let page = crate::embedded::page()?;
-        app.web.serve_assets("dnacalc.app", Rc::new(page))?;
-        "https://dnacalc.app/index.html".to_owned()
-    };
-    app.bind_sheets();
-    app.web.navigate(&target)?;
+        // Headless: the runtime is the app. The COM server is published now, over the workbook
+        // the runtime already holds, and no page connects (dc-fxdaz).
+        app.server
+            .borrow_mut()
+            .set_workbook_event_observer(Some(app.automation_observer.clone()));
+        app.bind_sheets();
+        let projection = app.addins.borrow().projection_handle();
+        *app.automation_server.borrow_mut() =
+            Some(calc_com_host::LocalAutomation::publish(projection)?);
+        app.publish_automation.set(false);
+        app.publish_workbook();
+        app.start_com_addins_when_workbook_ready();
+    }
     let _ = o.hidden;
     let timer = ThreadTimer::start(TICK_ID, TICK_MS);
     // The loop ends when the page asks (the probe) or when the person closes the window.
     run_message_loop(
-        || app.quit.get()
-            || crate::automation::QUIT_REQUESTED.load(std::sync::atomic::Ordering::SeqCst)
-            || calc_platform_desktop::client_size(frame).is_none(),
+        || {
+            app.quit.get()
+                || crate::automation::QUIT_REQUESTED.load(std::sync::atomic::Ordering::SeqCst)
+                || calc_platform_desktop::client_size(frame).is_none()
+        },
         |message| match message {
             ThreadMessage::Timer(TICK_ID) => app.tick(),
             ThreadMessage::Background => app.fetched(),
