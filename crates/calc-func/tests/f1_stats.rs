@@ -3423,6 +3423,27 @@ fn geomean_stores_each_product_from_pc64() {
     }
 }
 
+/// dc-7zp9k: GEOMEAN whose stored product leaves the normal range at any step (overflow, or a
+/// subnormal intermediate that later returns to range) reads Excel 16.0.20625's answer when the
+/// product stays extended and is reduced by the integer exponent quotient, then rooted as the normal
+/// route does. Inputs are the Touchstone capture (build 20625), argument bits in order.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn geomean_non_normal_product_reduces_the_extended_product_before_the_root() {
+    let rows: &[(&[u64], u64)] = &[
+        (&[0x7fefffffffffffff, 0x7fefffffffffffff, 0x3ff8000000000000], 0x6a9d12ed0af1a27e),
+        (&[0x7fefffffffffffff, 0x4000000000000000, 0x3fd0000000000000], 0x553fffffffffffff),
+        (&[0x4415af1d78b58c40, 0x4415e6a0538429d0, 0x44161e232e52c760, 0x441655a6092164f0, 0x44168d28e3f00280, 0x4416c4abbebea010, 0x4416fc2e998d3da0, 0x441733b1745bdb30, 0x44176b344f2a78c0, 0x4417a2b729f91650, 0x4417da3a04c7b3e1, 0x441811bcdf965171, 0x4418493fba64ef01, 0x441880c295338c8f, 0x4418b84570022a21, 0x4418efc84ad0c7af, 0x4419274b259f6540, 0x44195ece006e02d0, 0x44199650db3ca060, 0x4419cdd3b60b3df0], 0x4417b6071f282b58),
+        (&[0x484bc3b35e42484f, 0x4842194be8df1873, 0x484ccac37a63cdce, 0x48436339e72c8ff5, 0x484786d3f07d1dde, 0x484c63b4afaa5215, 0x4848c33eb42b01bc, 0x484c44b75c76c7bd, 0x48491936e51d0614, 0x483ecf96a25bc5b1, 0x484ba4eae4613982, 0x48475b3e92ad0b41], 0x4847c85084388018),
+        (&[0x0010000000000000, 0x3ee4f8b588e368f1, 0x40f86a0000000000], 0x2aa428a2f98d728b),
+        (&[0x1fc1297872d9cbb5, 0x1fc1297872d9cbb5, 0x3f50624dd2f1a9fc, 0x4202a05f20000000], 0x30349750492824f2),
+    ];
+    for (args, expected) in rows {
+        let args = args.iter().map(|bits| n(f64::from_bits(*bits))).collect();
+        exact(call("GEOMEAN", args), f64::from_bits(*expected));
+    }
+}
+
 /// R28 original Excel controls distinguish the root's integer exponent reduction.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
