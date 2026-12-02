@@ -517,6 +517,30 @@ mod tests {
         }
     }
 
+    /// Excel 16.0.20625 (dc-j9k.733, .734): the below-half ERF rational answers one ulp higher than
+    /// the earlier measured table at 0.27 (ERF(0x3fd15768a257cedb) = 0x3fd319655f6b7f06), which
+    /// moved the two-argument differences by 1 to 2 ulp. Two coefficients (N2, D3) gain one ulp: on 8,900 pooled Excel answers the rational misses 5 before and 5 after, and the target neighbourhood now matches.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn erf_below_half_rational_matches_excel_at_point_two_seven() {
+        assert_eq!(
+            erf_kernel(f64::from_bits(0x3fd15768a257cedb), None).unwrap().to_bits(),
+            0x3fd319655f6b7f06
+        );
+        let rows: [(u64, u64, u64); 6] = [
+            (0xbfab935c7406e2ca, 0xbfd15768a257cedb, 0xbfce6d4e8b8ff028),
+            (0xbfabd9f46af2798a, 0xbfd15768a257cedb, 0xbfce597373e25dea),
+            (0xbf9b935c7406e2ca, 0xbfd15768a257cedb, 0xbfd127a9ff6a03bb),
+            (0xbfab135c7406e2ca, 0xbfd15768a257cedb, 0xbfce914fef32977c),
+            (0xbfab935c7406e2da, 0xbfd15768a257cedb, 0xbfce6d4e8b8ff023),
+            (0xbfab104a056f557a, 0xbfd15768a257cedb, 0xbfce922d29d9872f),
+        ];
+        for (lo, up, want) in rows {
+            let got = erf_kernel(f64::from_bits(lo), Some(f64::from_bits(up))).unwrap();
+            assert_eq!(got.to_bits(), want, "erf({lo:x},{up:x})");
+        }
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn erf_family_matches_seed_rows() {

@@ -29,11 +29,11 @@ pub fn phi_kernel(x: f64) -> f64 {
 /// `N(t)` of Excel's erf rational `x * N(t) / D(t)`, `t = x*x`, lowest power first. Measured from
 /// Excel's answers (see [`erf_approx`]); the published table is not identified. Orders 0 and 1 are
 /// exact. Orders 2 and above were read from runs of 20,000 consecutive doubles at a dozen sites,
-/// so the last bits of order 3 and above can be off, which shows only above 0.25.
+/// so the last bits of order 3 and above can be off, which shows only above 0.25. N2 and D3 gained one ulp each (dc-j9k.733, 8,900 Excel answers).
 const ERF_N: [u64; 5] = [
     0x3ff1_df5e_70c7_956b,
     0x3fc2_01d8_627a_7d2c,
-    0x3fa6_f289_d165_b303,
+    0x3fa6_f289_d165_b304,
     0x3f5d_93a5_813e_372c,
     0x3f29_3276_7df2_64b2,
 ];
@@ -43,7 +43,7 @@ const ERF_D: [u64; 6] = [
     0x3fef_ada1_5778_ece6,
     0x3fdd_191a_ca8d_2499,
     0x3fb7_9f85_ba68_803e,
-    0x3f85_6de5_da86_af12,
+    0x3f85_6de5_da86_af13,
     0x3f46_0975_1b5b_6488,
     0x3ef4_f20a_473a_5ab0,
 ];
