@@ -78,8 +78,7 @@ pub fn from_wire(
                 *rows,
                 *cols,
                 (1, 1),
-                v
-                    .iter()
+                v.iter()
                     .map(|x| from_wire(x, object_of))
                     .collect::<Result<_, _>>()?,
             )))

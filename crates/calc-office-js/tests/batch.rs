@@ -604,5 +604,112 @@ fn office_js_excel_run_reuse_runs_against_real_executor() {
             panic!("office.js against real Executor failed: {message}");
         }
     });
-    assert_eq!(host.live_handles(), 0, "all handles released after Excel.run");
+    assert_eq!(
+        host.live_handles(),
+        0,
+        "all handles released after Excel.run"
+    );
+}
+
+fn add_sheet_ops(args: Vec<WireValue>) -> Vec<Op> {
+    vec![
+        Op::Root {
+            name: "workbook".into(),
+            out: 1,
+        },
+        Op::Get {
+            target: 1,
+            name: "worksheets".into(),
+            out: 2,
+        },
+        Op::Call {
+            target: 2,
+            name: "add".into(),
+            args,
+            out: Some(3),
+        },
+        Op::Load {
+            target: 3,
+            props: vec!["name".into()],
+        },
+        Op::Load {
+            target: 2,
+            props: vec!["count".into()],
+        },
+        Op::Get {
+            target: 1,
+            name: "activeWorksheet".into(),
+            out: 4,
+        },
+        Op::Load {
+            target: 4,
+            props: vec!["name".into()],
+        },
+    ]
+}
+
+/// Office.js `worksheets.add(name)` names the new sheet; it is not COM's `Before`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_27__worksheets_add_name_names_the_new_sheet_and_keeps_the_active_sheet() {
+    let host = host();
+    let reply = batch(&host, 1, add_sheet_ops(vec![WireValue::text("Budget")]));
+    assert_eq!(reply.error, None);
+    assert_eq!(
+        reply.results[3].loaded,
+        [("name".into(), WireValue::text("Budget"))]
+    );
+    assert_eq!(
+        reply.results[4].loaded,
+        [("count".into(), WireValue::I4 { v: 2 })]
+    );
+    assert_eq!(
+        reply.results[6].loaded,
+        [("name".into(), WireValue::text("Sheet1"))]
+    );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_27__worksheets_add_without_a_name_appends_a_default_sheet() {
+    let host = host();
+    let reply = batch(&host, 1, add_sheet_ops(vec![]));
+    assert_eq!(reply.error, None);
+    assert_eq!(
+        reply.results[3].loaded,
+        [("name".into(), WireValue::text("Sheet2"))]
+    );
+    assert_eq!(
+        reply.results[4].loaded,
+        [("count".into(), WireValue::I4 { v: 2 })]
+    );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_27__worksheets_add_duplicate_name_fails_and_leaves_no_sheet() {
+    let host = host();
+    let reply = batch(&host, 1, add_sheet_ops(vec![WireValue::text("Sheet1")]));
+    assert!(reply.error.is_some());
+    let count = vec![
+        Op::Root {
+            name: "workbook".into(),
+            out: 11,
+        },
+        Op::Get {
+            target: 11,
+            name: "worksheets".into(),
+            out: 12,
+        },
+        Op::Load {
+            target: 12,
+            props: vec!["count".into()],
+        },
+    ];
+    let reply = batch(&host, 2, count);
+    assert_eq!(reply.error, None);
+    assert_eq!(
+        reply.results[2].loaded,
+        [("count".into(), WireValue::I4 { v: 1 })]
+    );
 }

@@ -336,12 +336,53 @@ impl<M: ObjectModel> Executor<M> {
                 0,
             ));
         };
+        if base == "add"
+            && matches!(operation, Operation::Call)
+            && matches!(args.as_slice(), [a] if a.as_text().is_some())
+        {
+            return self.add_named_sheet(target, args);
+        }
         let args = if args.is_empty() {
             (mapped.preset)()
         } else {
             args
         };
         self.invoke_member(target, mapped.com, map::kinds(operation, mapped.com), args)
+    }
+
+    /// Office.js `worksheets.add(name)`: append a sheet called `name` and leave the active sheet
+    /// alone. COM's `Add` takes Before first, so the name is applied as a second step and a
+    /// refused name removes the sheet again.
+    fn add_named_sheet(
+        &self,
+        target: &ObjectRef,
+        args: Vec<AutoValue>,
+    ) -> Result<AutoValue, BatchError> {
+        let application = self.model.application();
+        let active = self.invoke_member(&application, "ActiveSheet", &[InvokeKind::Get], vec![]);
+        self.model.released(&application);
+        let active = self.as_object(active?)?;
+        let result = self.add_and_name(target, args);
+        let restored = self.invoke_member(&active, "Activate", &[InvokeKind::Method], vec![]);
+        self.model.released(&active);
+        let sheet = result?;
+        restored?;
+        Ok(sheet)
+    }
+
+    fn add_and_name(
+        &self,
+        target: &ObjectRef,
+        args: Vec<AutoValue>,
+    ) -> Result<AutoValue, BatchError> {
+        let added = self.invoke_member(target, "Add", &[InvokeKind::Method], vec![])?;
+        let sheet = self.as_object(added.clone())?;
+        if let Err(failure) = self.invoke_member(&sheet, "Name", &[InvokeKind::Put], args) {
+            let _ = self.invoke_member(&sheet, "Delete", &[InvokeKind::Method], vec![]);
+            self.model.released(&sheet);
+            return Err(failure);
+        }
+        Ok(added)
     }
 
     fn invoke_member(
@@ -408,7 +449,9 @@ pub fn map_error(failure: &AutoError) -> BatchError {
             error("ItemNotFound", "the item was not found", None, 0)
         }
         AutoError::PolicyDenied { .. } => error("AccessDenied", &failure.description(), None, 0),
-        AutoError::NotAvailableHere { .. } => error("NotSupported", &failure.description(), None, 0),
+        AutoError::NotAvailableHere { .. } => {
+            error("NotSupported", &failure.description(), None, 0)
+        }
         AutoError::Excel { .. } | AutoError::Status(_) => {
             error("GeneralException", &failure.description(), None, 0)
         }
