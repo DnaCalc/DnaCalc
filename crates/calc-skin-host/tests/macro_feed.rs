@@ -105,6 +105,12 @@ fn dc_a1r06__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_conne
             if selection.active == Some(Key::of(at)))),
         "{all:?}"
     );
+    // The macro's Range.Copy reaches the page connection as the marked area (dc-x13zl item 5).
+    let corner = |row, col| Key::of(calc_host::value::CellKey::new(sheet, row, col).unwrap());
+    assert!(
+        all.contains(&Event::CopyMark { area: Some(calc_skin::grid::Area(corner(2, 2), corner(3, 3))), cut: false }),
+        "{all:?}"
+    );
 }
 
 fn run_fill(page: &calc_skin_host::Connection) {

@@ -1402,6 +1402,8 @@ pub enum Event {
     TryOn(LookOffer),
     /// `Application.StatusBar` changed (text, or `None` for the default status); the runtime's application channel.
     StatusBar { text: Option<String> },
+    /// The application's marked copy or cut changed (`Application.CutCopyMode`); `None` once it is cleared.
+    CopyMark { area: Option<Area>, cut: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

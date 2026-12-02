@@ -100,6 +100,9 @@ struct State {
     /// The runtime's `Application.StatusBar` as the feed last reported it, with a change counter.
     status: Option<String>,
     status_seq: u64,
+    /// The runtime's marked copy or cut as the feed last reported it, with a change counter.
+    copy_mark: Option<calc_host::automation::MarkedArea>,
+    copy_seq: u64,
     host_profile: calc_host::portability::HostProfile,
     macros: macros::MacroSession,
     selection_seq: u64,
@@ -170,6 +173,10 @@ impl State {
             if let RuntimeEvent::StatusBar(text) = &entry.event {
                 self.status = text.clone();
                 self.status_seq += 1;
+            }
+            if let RuntimeEvent::CopyMark(mark) = &entry.event {
+                self.copy_mark = *mark;
+                self.copy_seq += 1;
             }
             if let RuntimeEvent::Selection { workbook } = entry.event
                 && workbook == self.workbook
@@ -509,6 +516,8 @@ impl SkinHost {
                 feed,
                 status: None,
                 status_seq: 0,
+                copy_mark: None,
+                copy_seq: 0,
                 host_profile,
                 macros: Default::default(),
                 selection_seq: 1,
@@ -549,6 +558,7 @@ impl SkinHost {
                 last_stamp: None,
                 last_selection: 0,
                 last_status: self.state.borrow().status_seq,
+                last_copy: self.state.borrow().copy_seq,
                 last_rtd: 0,
                 last_baseline: 0,
                 last_look: self.state.borrow().look_revision,
@@ -639,6 +649,7 @@ struct Local {
     last_stamp: Option<Stamp>,
     last_selection: u64,
     last_status: u64,
+    last_copy: u64,
     last_rtd: u64,
     last_baseline: u64,
     last_look: u64,
@@ -1379,6 +1390,17 @@ impl WorkbookPort for Connection {
         if local.last_status != state.status_seq {
             local.last_status = state.status_seq;
             events.push(Event::StatusBar { text: state.status.clone() });
+        }
+        if local.last_copy != state.copy_seq {
+            local.last_copy = state.copy_seq;
+            events.push(Event::CopyMark {
+                area: state.copy_mark.and_then(|mark| {
+                    let first = CellKey::new(mark.sheet, mark.top, mark.left).ok()?;
+                    let last = CellKey::new(mark.sheet, mark.bottom, mark.right).ok()?;
+                    Some(Area(Key::of(first), Key::of(last)))
+                }),
+                cut: state.copy_mark.is_some_and(|mark| mark.cut),
+            });
         }
         if selection_changed {
             let cause = if state
