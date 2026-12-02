@@ -1,0 +1,22 @@
+{
+  "package": "calc-formula-host",
+  "beads": [
+    {
+      "id": "dc-a1r06",
+      "test": "trace_bank",
+      "commands": [
+        ["cargo", "xtask", "accept", "--id", "dc-a1r06", "--platform", "linux", "--require-all"],
+        ["cargo", "xtask", "accept", "--id", "dc-a1r06", "--platform", "windows", "--require-all"],
+        ["cargo", "xtask", "accept", "--id", "dc-a1r06", "--platform", "wasm", "--require-all"]
+      ],
+      "cases": [
+        "dc_a1r06__a_reduce_trace_lists_no_accumulator_steps",
+        "dc_a1r06__a_trace_over_a_million_lambda_runs_is_bounded_and_says_so"
+      ],
+      "platforms": {
+        "dc_a1r06__a_reduce_trace_lists_no_accumulator_steps": ["linux", "windows", "wasm"],
+        "dc_a1r06__a_trace_over_a_million_lambda_runs_is_bounded_and_says_so": ["linux", "windows", "wasm"]
+      }
+    }
+  ]
+}
