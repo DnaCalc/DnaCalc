@@ -66,6 +66,46 @@
       "platforms": {
         "dc_xrxb__unprefixed_file_spelling_gives_name": ["windows", "linux", "wasm"]
       }
+    },
+    {
+      "id": "dc-nddci",
+      "test": "calc-host-integration",
+      "commands": [
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-nddci",
+          "--platform",
+          "linux",
+          "--require-all"
+        ],
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-nddci",
+          "--platform",
+          "windows",
+          "--require-all"
+        ]
+      ],
+      "cases": [
+        "dc_nddci__a_session_side_screen_updating_reset_is_published_on_the_feed",
+        "dc_nddci__a_handler_can_run_a_view_command_on_its_own_workbook"
+      ],
+      "platforms": {
+        "dc_nddci__a_session_side_screen_updating_reset_is_published_on_the_feed": [
+          "linux",
+          "windows"
+        ],
+        "dc_nddci__a_handler_can_run_a_view_command_on_its_own_workbook": [
+          "linux",
+          "windows"
+        ]
+      }
     }
   ]
 }

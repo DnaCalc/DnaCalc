@@ -2036,4 +2036,17 @@ impl crate::runtime::BookHandle for WorkbookAutomation {
     fn session_changed(&self, session: &HostSession) {
         self.context_changed(session)
     }
+    fn with_loaned_session(
+        &self,
+        call: &mut dyn FnMut(&mut HostSession) -> Result<(), AutoError>,
+    ) -> Option<Result<(), AutoError>> {
+        let mut outcome = None;
+        let status = event_loan(self, |loan| {
+            loan.write(&mut |session| {
+                outcome = Some(call(session));
+                Ok(AutoValue::Empty)
+            })
+        })?;
+        Some(status.and_then(|_| outcome.take().expect("the loan ran the call once")))
+    }
 }
