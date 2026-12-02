@@ -1389,3 +1389,79 @@ fn dc_e7rzb__a_new_scroll_bar_round_trips() {
     let (saved, _) = save_model(&again, &model);
     assert_eq!(load(&saved).sheets()[0].shapes().controls, [control]);
 }
+
+fn two_cell(from: (u32, u32), to: (u32, u32)) -> ChartAnchor {
+    let point = |(column, row): (u32, u32)| DrawingPoint { column, column_offset: 0, row, row_offset: 0 };
+    ChartAnchor::TwoCell { from: point(from), to: point(to) }
+}
+
+fn plain_control(id: u32, kind: &str, from: (u32, u32), to: (u32, u32)) -> calc_doc::model::FormControl {
+    calc_doc::model::FormControl {
+        id,
+        name: format!("{kind} {}", id - 1024),
+        anchor: two_cell(from, to),
+        kind: kind.into(),
+        caption: None,
+        checked: None,
+        link: None,
+        range: None,
+        value: None,
+        min: None,
+        max: None,
+        increment: None,
+        page: None,
+        selected: None,
+        drop_lines: None,
+        horizontal: false,
+        flat: false,
+        macro_name: None,
+        prints: true,
+    }
+}
+
+/// dc-yddnw: check boxes, option buttons, list and combo boxes, group boxes and labels authored with `SetControls`
+/// read back with every field, captions included, and a second save keeps them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_yddnw__the_other_control_kinds_round_trip() {
+    let loaded = load(WORKBOOK);
+    let sheet = first_sheet(&loaded);
+    let mut group = plain_control(1025, "GBox", (6, 1), (9, 8));
+    group.caption = Some("Pick <one> & more".into());
+    let mut check = plain_control(1026, "CheckBox", (1, 1), (3, 2));
+    (check.caption, check.checked, check.link) = (Some("Show totals".into()), Some("Checked".into()), Some("$B$1".into()));
+    let mut radio = plain_control(1027, "Radio", (7, 2), (9, 3));
+    (radio.caption, radio.link) = (Some("Red".into()), Some("$B$2".into()));
+    let mut radio2 = plain_control(1028, "Radio", (7, 4), (9, 5));
+    (radio2.caption, radio2.checked, radio2.link) = (Some("Blue".into()), Some("Mixed".into()), Some("$B$2".into()));
+    let mut list = plain_control(1029, "List", (1, 3), (3, 9));
+    (list.range, list.selected, list.link) = (Some("$D$1:$D$5".into()), Some(2), Some("$B$3".into()));
+    let mut combo = plain_control(1030, "Drop", (1, 10), (3, 11));
+    (combo.range, combo.selected, combo.drop_lines, combo.flat) = (Some("$D$1:$D$5".into()), Some(1), Some(8), true);
+    let mut label = plain_control(1031, "Label", (4, 1), (5, 2));
+    label.caption = Some("Choose".into());
+    let controls = vec![group, check, radio, radio2, list, combo, label];
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]);
+    let (saved, _) = save_model(&loaded, &model);
+    let again = load(&saved);
+    assert_eq!(again.sheets()[0].shapes().controls, controls);
+    let vml = String::from_utf8(part(&saved, "xl/drawings/vmlDrawing.vml").expect("the legacy drawing")).unwrap();
+    assert_eq!(vml.matches("<x:FirstButton/>").count(), 1, "the radios of the group box and none: {vml}");
+    let model = edited(&again, vec![]);
+    let (saved, _) = save_model(&again, &model);
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
+}
+
+/// dc-yddnw: a field a kind does not have is refused, naming the bead.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_yddnw__a_field_the_kind_lacks_is_refused() {
+    let loaded = load(WORKBOOK);
+    let sheet = first_sheet(&loaded);
+    let mut label = plain_control(1025, "Label", (1, 1), (2, 2));
+    label.checked = Some("Checked".into());
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: vec![label] }]);
+    let plan = calc_doc::prepare_save(&loaded.snapshot(&model), &calc_doc::SavePolicy::default());
+    let refused = plan.err().expect("refused").to_string();
+    assert!(refused.contains("dc-yddnw"), "{refused}");
+}
