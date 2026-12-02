@@ -175,8 +175,8 @@ impl Connection {
                 .workbook_name()
                 .unwrap_or("Book1");
             let grant = ProjectGrant::trust_all("operator-approved macro invocation", policy);
-            let project = calc_host_vba::prepare_file_project_with_events(
-                &grant, host, name, 150_000, None, false,
+            let project = calc_host_vba::prepare_file_project_in(
+                Some(&state.runtime), &grant, host, name, 150_000, None, false,
             )
             .map_err(|error| invalid(error.to_string()))?
             .ok_or_else(|| invalid("This workbook has no VBA project."))?;
