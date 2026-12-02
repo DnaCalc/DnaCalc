@@ -237,6 +237,11 @@ pub struct Session {
     /// Changes whenever the table of registered functions is replaced (a counter shared by all
     /// sessions, so a replacement session never repeats a version a surface has seen).
     functions_version: u64,
+    /// Set while [`Session::calculate_text_traced`] runs: the evaluation compiles a traced plan
+    /// and records each node as it runs (dc-wupc4).
+    tracing: bool,
+    /// The nodes the last traced evaluation ran, and those it skipped.
+    traced: Option<Vec<calc_fml::RecordedNode>>,
 }
 
 /// The next version of a table of registered functions.
@@ -284,6 +289,8 @@ impl Session {
             returns: None,
             rtd: Default::default(),
             functions_version: next_functions_version(),
+            tracing: false,
+            traced: None,
         })
     }
 
@@ -1036,6 +1043,20 @@ impl Session {
         self.calculate_text_from(formula, self.formula_cell, false)
     }
 
+    /// [`Session::calculate_text`] once, with each node of the formula recorded as the evaluator ran
+    /// it: its span, kind and value, in run order, then the nodes it never ran (the untaken branch
+    /// of IF). None when the formula did not compile (dc-wupc4).
+    pub fn calculate_text_traced(
+        &mut self,
+        formula: &str,
+    ) -> (Calculation, Option<Vec<calc_fml::RecordedNode>>) {
+        self.tracing = true;
+        self.traced = None;
+        let calculation = self.calculate_text(formula);
+        self.tracing = false;
+        (calculation, self.traced.take())
+    }
+
     pub(crate) fn with_trial<T>(
         &mut self,
         fixture: Fixture,
@@ -1131,15 +1152,27 @@ impl Session {
             };
         }
         let anchor = FormulaAnchor::new(origin);
-        let plan = match compile_with_functions(
-            &tree,
-            ReferenceNotation::A1,
-            anchor,
-            &self.fixture,
-            &mut self.plans,
-            self.form,
-            &self.functions,
-        ) {
+        let compiled = if self.tracing {
+            calc_fml::compile_traced(
+                &tree,
+                ReferenceNotation::A1,
+                anchor,
+                &self.fixture,
+                self.form,
+                Some(&self.functions),
+            )
+        } else {
+            compile_with_functions(
+                &tree,
+                ReferenceNotation::A1,
+                anchor,
+                &self.fixture,
+                &mut self.plans,
+                self.form,
+                &self.functions,
+            )
+        };
+        let plan = match compiled {
             Ok(plan) => plan,
             Err(error) => {
                 return Calculation {
@@ -1157,6 +1190,7 @@ impl Session {
         let references = self.references.pin();
         let recording = if trial { None } else { self.rtd.recording() };
         let mut rtd_effects = calc_fml::UserFunctionEffects::default();
+        let mut recorder = calc_fml::NodeRecorder::default();
         let mut services = FormulaEvaluationContext::new(
             &self.numeric,
             &mut reader,
@@ -1169,6 +1203,9 @@ impl Session {
         .with_reference_handles(&*references)
         .with_function_diagnostics(&mut function_diagnostics)
         .with_user_function_effects(&mut rtd_effects);
+        if self.tracing {
+            services = services.observed_by(&mut recorder);
+        }
         services = if workbookless {
             services.without_workbook()
         } else if !trial {
@@ -1241,6 +1278,9 @@ impl Session {
             }
         };
         drop(services);
+        if self.tracing {
+            self.traced = Some(recorder.finish(&plan));
+        }
         // The session's own formula is the one whose RTD reads are kept; a part evaluated for
         // F9 or the trace reads the inputs but changes none of the session's connection state.
         if recording.is_some() && formula == self.formula {

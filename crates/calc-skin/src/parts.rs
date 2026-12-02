@@ -30,6 +30,9 @@ pub struct TraceStep {
     pub kind: String,
     /// The value as a cell shows it, or why there is none.
     pub value: String,
+    /// The evaluation never ran this part (the untaken branch of IF): it has no value.
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 /// The steps of a formula's evaluation, innermost parts first.

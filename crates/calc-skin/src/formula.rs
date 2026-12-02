@@ -99,6 +99,8 @@ pub enum FormulaQuery {
         position: ArrayPosition,
     },
     Trace(Trial),
+    /// Evaluates the trial and answers with the native add-in calls it made ([`crate::Stage`]).
+    Stage(Trial),
     EvaluatePart {
         trial: Trial,
         start: usize,
@@ -112,6 +114,7 @@ pub enum FormulaAnswer {
     Steps(Trace),
     Part(crate::parts::PartValue),
     Providers(ProviderCatalog),
+    Stage(crate::Stage),
     ProviderCandidate(Option<NativeProvider>),
     File(Vec<u8>),
     Opened(Trial),

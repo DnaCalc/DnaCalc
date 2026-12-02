@@ -22,7 +22,7 @@
     {"args":["0x3f9eb851eb851eb8","0x4023000000000000","0x4002666666666666"],"expected_bits":"0x3d312de29a9a7b90","id":"oc215","reading":"r0"},
     {"args":["0x3f9eb851eb851eb8","0x4023000000000000","0x403b000000000000"],"expected_bits":"0x3e8e515614ee1fed","id":"oc239","reading":"r0"},
     {"args":["0x3f9eb851eb851eb8","0x403b000000000000","0x3ffb333333333333"],"expected_bits":"0x379d68c3d29a7487","id":"oc255","reading":"r0"},
-    {"args":["0x3f9eb851eb851eb8","0x403b000000000000","0x4023000000000000"],"calc_func":"0x38f77ab0770fd4cd","expected_bits":"0x38f77ab0770fd4b6","id":"oc279","reading":"r0"},
+    {"args":["0x3f9eb851eb851eb8","0x403b000000000000","0x4023000000000000"],"expected_bits":"0x38f77ab0770fd4b6","id":"oc279","reading":"r0"},
     {"args":["0x3fbc28f5c28f5c29","0x3fd6666666666666","0x3fd6666666666666"],"expected_bits":"0x3fd13d84204c39c9","id":"oc8","reading":"r0"},
     {"args":["0x3fbc28f5c28f5c29","0x3fd6666666666666","0x4012666666666666"],"expected_bits":"0x3fe8fbfb664f8e0e","id":"oc32","reading":"r0"},
     {"args":["0x3fbc28f5c28f5c29","0x3fd6666666666666","0x403b000000000000"],"expected_bits":"0x3fefc53da7b9c4a0","id":"oc48","reading":"r0"},

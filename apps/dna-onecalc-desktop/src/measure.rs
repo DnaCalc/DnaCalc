@@ -10,7 +10,8 @@
 //!
 //! Both modes run the same `Host` code; only the transport differs.
 
-use crate::app::{Addins, session_and_addins};
+use crate::addins::Addins;
+use crate::app::session_and_addins;
 use crate::host::{Files, Host};
 use crate::surrogate::Remote;
 use calc_platform_desktop::surrogate::Supervisor;

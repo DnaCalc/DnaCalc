@@ -333,11 +333,9 @@ ported_shared_family! {
     declarations: DECLARATIONS;
     1 avedev |s, a, sv| {
         let values = all(s, a, sv, Held::Numbers)?;
-        if values.is_empty() {
+        let Some(avedev) = k::avedev_fn::avedev_kernel(&values) else {
             return fail(WorksheetErrorCode::Num);
-        }
-        let mean = values.iter().sum::<f64>() / values.len() as f64;
-        let avedev = values.iter().map(|v| (v - mean).abs()).sum::<f64>() / values.len() as f64;
+        };
         s.number(avedev)
     }
     2 devsq |s, a, sv| {
