@@ -22,8 +22,8 @@ use calc_value::{CalcValue, CellKey};
 use dna_onecalc::bridge::{Answer, Call};
 use dna_onecalc::port::{LoadedAddin, LocalPort, Reply, Request, SessionPort};
 use dna_onecalc::skin::{
-    FormulaAnswer, FormulaOperation, FormulaQuery, NativeProvider, ProviderLibrary,
-    ProviderOperation, Refusal,
+    BoundaryCall, FormulaAnswer, FormulaOperation, FormulaQuery, FunctionProvenance,
+    NativeProvider, ProviderLibrary, ProviderOperation, Refusal, Stage, TrialValue,
 };
 use dna_onecalc::{AddinRef, Session};
 use std::collections::BTreeSet;
@@ -206,7 +206,24 @@ pub trait Libraries {
     fn poll_rtd(&mut self, _evaluating: bool) -> Vec<RtdUpdate> {
         Vec::new()
     }
+
+    /// The registration behind each native worksheet function, by the function's name (dc-svxa0).
+    fn provenance(&self) -> Vec<(String, FunctionProvenance)> {
+        Vec::new()
+    }
+
+    /// Records the next native calls as they cross the boundary, keeping the `capacity` most
+    /// recent; zero stops recording.
+    fn trace_calls(&mut self, _capacity: usize) {}
+
+    /// The native calls recorded since the last take, oldest first.
+    fn take_calls(&mut self) -> Vec<BoundaryCall> {
+        Vec::new()
+    }
 }
+
+/// How many of an evaluation's native calls the stage keeps (the most recent).
+const STAGE_CALLS: usize = 32;
 
 /// A file OneCalc refused, kept so that it can be opened in DNA Calc.
 struct Refused {
@@ -324,6 +341,13 @@ impl<F: Files, L: Libraries> Host<F, L> {
     fn provider_catalog(&self) -> FormulaAnswer {
         let mut catalogue = dna_onecalc::workbench_provider::providers(self.port.session());
         catalogue.native = true;
+        let provenance = self.libs.provenance();
+        for function in &mut catalogue.functions {
+            function.provenance = provenance
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(&function.name))
+                .map(|(_, registration)| registration.clone());
+        }
         catalogue.libraries = self
             .loaded_view()
             .into_iter()
@@ -730,6 +754,26 @@ impl<F: Files, L: Libraries> Host<F, L> {
             Request::SkinOperation(FormulaOperation::Provider(operation)) => {
                 Reply::SkinFormula(self.provider_operation(operation))
             }
+            Request::SkinFormula(FormulaQuery::Stage(trial)) => {
+                // The stage watches the evaluation the page would run anyway: the same request,
+                // with the add-in host recording each native call it makes.
+                self.libs.trace_calls(STAGE_CALLS);
+                let reply = self.handle(Request::SkinFormula(FormulaQuery::Evaluate(trial)));
+                let calls = self.libs.take_calls();
+                self.libs.trace_calls(0);
+                let result = match reply {
+                    Reply::SkinFormula(Ok(FormulaAnswer::Evaluated(shown))) => match &shown.value {
+                        TrialValue::Scalar(cell) => cell.formatted.clone(),
+                        TrialValue::Array { rows, columns, .. } => {
+                            format!("an array of {rows} rows and {columns} columns")
+                        }
+                    },
+                    Reply::SkinFormula(Err(refusal)) => format!("not evaluated: {refusal:?}"),
+                    Reply::Refused { message } => format!("not evaluated: {message}"),
+                    _ => String::new(),
+                };
+                Reply::SkinFormula(Ok(FormulaAnswer::Stage(Stage { native: true, result, calls })))
+            }
             Request::OpenNative => match self.files.choose_open() {
                 Err(message) => Reply::Refused { message },
                 Ok(None) => Reply::Cancelled,
@@ -1033,6 +1077,138 @@ mod tests {
                     * 2.,
             ))
         }
+    }
+
+    /// The demo add-in's shared object, which cargo builds beside the tests, under an add-in's name.
+    #[cfg(unix)]
+    fn demo_addin() -> PathBuf {
+        assert_eq!(calc_xll_demo::FUNCTIONS.len(), 4);
+        let deps = std::env::current_exe().unwrap().parent().unwrap().to_owned();
+        let built = [deps.join("libcalc_xll_demo.so"), deps.parent().unwrap().join("libcalc_xll_demo.so")]
+            .into_iter()
+            .find(|path| path.is_file())
+            .expect("cargo builds libcalc_xll_demo.so beside the tests");
+        let dir = std::env::temp_dir().join(format!("dna-onecalc-demo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let addin = dir.join("dna-demo.xll");
+        std::fs::copy(built, &addin).unwrap();
+        addin
+    }
+
+    /// Native-only: dlopens the demo add-in through the portable loader.
+    /// dc-svxa0: the cabinet and the stage over a real add-in on Linux, through the requests the
+    /// page sends: choose, trust and load; the catalogue carries each function's registration;
+    /// the stage answers with every native call of one evaluation, refusals included.
+    #[cfg(unix)]
+    #[test]
+    fn the_cabinet_and_the_stage_show_a_real_add_in_loaded_through_the_portable_loader() {
+        use dna_onecalc::skin::{BoundaryOutcome, Trial};
+        let addin = demo_addin();
+        let (session, set) = crate::addins::session_and_addins("Sheet1").unwrap();
+        let files = Scripted { addin: Some(addin.clone()), ..Scripted::default() };
+        let mut host = Host::new(session, files, crate::addins::Addins::new(set));
+        let provider = |operation| Request::SkinOperation(FormulaOperation::Provider(operation));
+        let Reply::SkinFormula(Ok(FormulaAnswer::ProviderCandidate(Some(_)))) =
+            host.handle(provider(ProviderOperation::ChooseNative))
+        else {
+            panic!("the chosen add-in is offered for trust")
+        };
+        let Reply::SkinFormula(Ok(FormulaAnswer::Providers(catalogue))) =
+            host.handle(provider(ProviderOperation::LoadNative))
+        else {
+            panic!("the add-in loads")
+        };
+        assert!(catalogue.native);
+        assert_eq!(catalogue.libraries.len(), 1);
+        assert_eq!(catalogue.libraries[0].functions, calc_xll_demo::FUNCTIONS);
+        let mix = catalogue
+            .functions
+            .iter()
+            .find(|f| f.name.eq_ignore_ascii_case("DnaMixColour"))
+            .unwrap_or_else(|| panic!("in the drawer: {:?}", catalogue.functions));
+        assert_eq!(mix.signature, "DnaMixColour(first, second, share)");
+        assert_eq!(mix.origin, "xll dna-demo.xll");
+        let registration = mix.provenance.as_ref().expect("a native function carries its registration");
+        assert_eq!(registration.library, "dna-demo.xll");
+        assert_eq!(registration.procedure, "DnaMixColour");
+        assert_eq!(registration.type_text, "QC%C%B");
+        assert_eq!(registration.category, calc_xll_demo::CATEGORY);
+        assert_eq!((registration.result.code.as_str(), registration.result.crosses_as.as_str()), ("Q", "XLOPER12 *"));
+        let parameters: Vec<_> = registration
+            .parameters
+            .iter()
+            .map(|p| (p.name.as_str(), p.kind.code.as_str(), p.kind.crosses_as.as_str()))
+            .collect();
+        assert_eq!(
+            parameters,
+            [
+                ("first", "C%", "wchar_t * (null-terminated)"),
+                ("second", "C%", "wchar_t * (null-terminated)"),
+                ("share", "B", "double"),
+            ]
+        );
+        assert!(registration.traits.is_empty());
+
+        let stage = |host: &mut Host<Scripted, crate::addins::Addins>, formula: &str| {
+            let trial = Trial { formula: formula.to_owned(), ..Trial::default() };
+            match host.handle(Request::SkinFormula(FormulaQuery::Stage(trial))) {
+                Reply::SkinFormula(Ok(FormulaAnswer::Stage(stage))) => stage,
+                other => panic!("{other:?}"),
+            }
+        };
+        let shown = stage(&mut host, "=DnaSparkline({3,1,4,1,5,9,2,6})");
+        assert!(shown.native);
+        assert_eq!(shown.result, "▃▁▄▁▅█▂▅");
+        assert_eq!(shown.calls.len(), 1, "{:?}", shown.calls);
+        let call = &shown.calls[0];
+        assert_eq!((call.function.as_str(), call.type_text.as_str()), ("DnaSparkline", "QQ"));
+        assert_eq!(call.arguments[0].wire, "xltypeMulti");
+        assert_eq!(call.arguments[0].given, "array of 1 rows and 8 columns: 3, 1, 4, 1, ...");
+        let callbacks: Vec<_> = call.callbacks.iter().map(|c| (c.name.as_str(), c.count, c.status)).collect();
+        assert_eq!(callbacks, [("MIN", 1, 0), ("MAX", 1, 0)]);
+        assert_eq!(
+            call.outcome,
+            BoundaryOutcome::Returned {
+                wire: "xltypeStr".into(),
+                returned: "\"▃▁▄▁▅█▂▅\"".into(),
+                value: "\"▃▁▄▁▅█▂▅\"".into(),
+                release: String::new(),
+            }
+        );
+
+        // Two calls in one formula, in the order they ran; the mixer's result is the add-in's to free.
+        let shown = stage(&mut host, "=DnaDescribe(DnaMixColour(\"#FF0000\",\"#0000FF\",0.25))");
+        assert_eq!(shown.result, "xltypeStr of 7 characters");
+        let names: Vec<_> = shown.calls.iter().map(|c| c.function.as_str()).collect();
+        assert_eq!(names, ["DnaMixColour", "DnaDescribe"]);
+        let BoundaryOutcome::Returned { wire, value, release, .. } = &shown.calls[0].outcome else {
+            panic!("{:?}", shown.calls[0].outcome)
+        };
+        assert_eq!((wire.as_str(), value.as_str(), release.as_str()), ("xltypeStr | xlbitDLLFree", "\"#BF0040\"", "the add-in's xlAutoFree12"));
+
+        // A refusal is part of the story: text that is no number never enters the function.
+        let shown = stage(&mut host, "=DnaMixColour(\"#FF0000\",\"#0000FF\",\"half\")");
+        assert_eq!(shown.result, "#VALUE!");
+        assert_eq!(shown.calls[0].outcome, BoundaryOutcome::NotEntered { argument: 2, value: "#VALUE!".into() });
+        assert_eq!(shown.calls[0].arguments[2].given, "\"half\"");
+        assert_eq!(shown.calls[0].arguments[2].passed, None);
+
+        // A formula with no add-in call has an empty stage; nothing stays recorded afterwards.
+        let shown = stage(&mut host, "=1+2");
+        assert_eq!((shown.result.as_str(), shown.calls.len()), ("3", 0));
+        host.handle(Request::SkinFormula(FormulaQuery::Evaluate(Trial {
+            formula: "=DnaDescribe(1)".into(),
+            ..Trial::default()
+        })));
+        assert!(host.libs.take_calls().is_empty(), "an ordinary evaluation is not recorded");
+
+        let path = addin.display().to_string();
+        let Reply::SkinFormula(Ok(FormulaAnswer::Providers(after))) =
+            host.handle(provider(ProviderOperation::UnloadNative { path }))
+        else {
+            panic!("the add-in unloads")
+        };
+        assert!(after.libraries.is_empty() && after.functions.is_empty());
     }
 
     /// The add-in set the tests script: loading a file named `*.xll` registers `Double` (documented

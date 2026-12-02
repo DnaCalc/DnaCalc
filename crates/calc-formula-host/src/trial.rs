@@ -90,6 +90,9 @@ impl FormulaRequests {
                 let trace = parts::trace(&mut TrialParts(session, &trial.formula), &trial.formula);
                 Ok(FormulaAnswer::Steps(trace))
             }),
+            // No native add-in loads in the formula host itself: an owner that loads them answers
+            // this query before it gets here. The page says so instead of showing an empty stage.
+            FormulaQuery::Stage(_) => Ok(FormulaAnswer::Stage(calc_skin::Stage::default())),
             FormulaQuery::EvaluatePart { trial, start, len } => {
                 in_context(session, &trial, |session, _, _| {
                     parts::evaluate_part(
