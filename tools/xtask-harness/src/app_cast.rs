@@ -451,7 +451,33 @@ fn budget() -> BuildResult {
 }
 
 fn sales() -> BuildResult {
-    sales_workbook(&["Orders", "Report", "Pivot"], r#"RTD("DnaCalc.Clock",,"LARK")"#)?.finish()
+    sales_workbook(&["Orders", "Report", "Pivot"], r#"RTD("DnaCalc.Clock",,"LARK")"#)?.finish_with(sales_pivot)
+}
+
+/// The Sales PivotTable: orders by region and status, summed amount, on the Pivot sheet.
+fn sales_pivot(book: &mut calc_host::HostSession) -> Result<(), Box<dyn std::error::Error>> {
+    use calc_host::{CellEdit, SkinIntent, WorkbookCommand};
+    let sheet = book.host().sheets()[0].id();
+    let source = GridArea::new(CellKey::new(sheet, 1, 1)?, CellKey::new(sheet, 25_001, 7)?)?;
+    let outcome = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotCreateLayout {
+        revision: book.host().revision().get(),
+        source,
+        destination: "Pivot!B2".into(),
+        rows: vec![2],
+        columns: vec![3],
+        values: vec![(6, "sum".into())],
+    }));
+    if !outcome.accepted() {
+        return Err(format!("Could not create the Sales PivotTable: {outcome:?}").into());
+    }
+    let mut pivots = (**book.host().model().definitions().pivots()).clone();
+    let cache = pivots.caches.caches.values_mut().next().ok_or("The new PivotTable cache is missing")?;
+    Arc::make_mut(cache).attributes.insert("refreshedDate".into(), "46327.5".into());
+    let outcome = book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Pivots(Arc::new(pivots))] });
+    if !outcome.accepted() {
+        return Err(format!("Could not set the saved Sales PivotTable timestamp: {outcome:?}").into());
+    }
+    Ok(())
 }
 
 fn sales_workbook(sheets: &[&str], price: &str) -> Result<Fixture, Box<dyn std::error::Error>> {
@@ -1071,6 +1097,20 @@ mod tests {
     };
     use calc_skin_host::SkinHost;
     use std::sync::Arc;
+
+    /// Native-only: builds the 25,000-row Sales workbook through the host session.
+    #[test]
+    fn sales_carries_a_pivot_table_over_the_orders_on_the_pivot_sheet() {
+        let (bytes, _) = sales().unwrap();
+        let session = HostSession::open(
+            Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap();
+        let pivots = session.host().model().definitions().pivots().clone();
+        assert_eq!(pivots.caches.caches.len(), 1, "Sales needs one pivot cache");
+        let cache = pivots.caches.caches.values().next().unwrap();
+        assert!(cache.attributes.contains_key("refreshedDate"), "the cache keeps a saved timestamp");
+        assert_eq!(pivots.tables().count(), 1, "Sales needs one PivotTable");
+    }
 
     #[test]
     fn stock_ticked_holds_during_edits_and_calculations_at_the_same_tick() {

@@ -10,6 +10,15 @@ fn class(ty: &TypeRef) -> &'static str {
     }
 }
 
+/// SysV x86_64 argument classes: a by-value VARIANT is 24 bytes and so passed in memory (the
+/// stack), unlike Win64's hidden pointer. Every other parameter keeps the Win64 class.
+fn class_sysv(ty: &TypeRef) -> &'static str {
+    match ty.underlying() {
+        TypeRef::Base(base) if base == "VARIANT" => "Variant",
+        _ => class(ty),
+    }
+}
+
 /// Exact native types for foreign interfaces and generated verification callers. Unlike the
 /// thunk register classes, these retain integer widths and every pointer level.
 fn native_type(ty: &TypeRef) -> String {
@@ -132,6 +141,9 @@ pub fn write() {
     let mut code = String::from("// Generated from calc-object-model/descriptor. Do not edit.\n");
     let mut shapes = BTreeSet::new();
     let mut layouts = Vec::new();
+    let mut sysv = String::from("// Generated from calc-object-model/descriptor. Do not edit.\n");
+    let mut sysv_shapes = BTreeSet::new();
+    let mut sysv_layouts = Vec::new();
     for (id, ty) in descriptor.types() {
         let Some(slots) = ty.vtable_slots else {
             continue;
@@ -169,6 +181,37 @@ pub fn write() {
             shapes.insert(shape);
             entries.push(format!("thunk_{key}::<{}, {}>", id.0, member.slot.unwrap()));
         }
+        let sysv_shape = |member: &crate::descriptor::Member| -> Vec<&'static str> {
+            member.params.iter().map(|p| class_sysv(&p.type_ref())).collect()
+        };
+        let sysv_entries: Vec<String> = [
+            "query_interface",
+            "add_ref",
+            "release",
+            "get_type_info_count",
+            "get_type_info",
+            "get_ids_of_names",
+            "invoke",
+        ]
+        .iter()
+        .map(|e| format!("{e} as *const () as *const c_void"))
+            .chain((7..slots).map(|slot| {
+                let member = descriptor.member_by_slot(id, slot).unwrap();
+                let shape = sysv_shape(member);
+                let key = shape.join("_").to_lowercase();
+                sysv_shapes.insert(shape);
+                format!("sthunk_{key}::<{}, {}> as *const () as *const c_void", id.0, slot)
+            }))
+            .collect();
+        writeln!(
+            sysv,
+            "static SVTABLE_{}: SysvTable<{}> = SysvTable([{}]);",
+            id.0,
+            slots,
+            sysv_entries.join(",")
+        )
+        .unwrap();
+        sysv_layouts.push(id);
         writeln!(
             code,
             "static VTABLE_{}: RawVtable<{}> = RawVtable([{}]);",
@@ -183,6 +226,32 @@ pub fn write() {
         .unwrap();
         layouts.push((id, slots));
     }
+    for shape in sysv_shapes {
+        let key = shape.join("_").to_lowercase();
+        let params = shape
+            .iter()
+            .enumerate()
+            .map(|(n, ty)| format!("a{n}: {ty}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let args = shape
+            .iter()
+            .enumerate()
+            .map(|(n, ty)| match *ty {
+                "usize" => format!("Raw::Word(a{n})"),
+                "Variant" => format!("Raw::Variant(a{n})"),
+                _ => format!("Raw::Word(a{n}.to_bits() as usize)"),
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        writeln!(sysv, "unsafe extern \"C\" fn sthunk_{key}<const I: u32, const S: u16>(this: *mut Wrapper{comma}{params}) -> i32 {{ guard(|| unsafe {{ decode_slot(this, InterfaceId(I), S, &[{args}]) }}) }}", comma=if params.is_empty(){""}else{","}).unwrap();
+    }
+    sysv.push_str("fn generated_sysv_vtable(id: InterfaceId) -> Option<&'static [*const c_void]> { match id.0 {\n");
+    for InterfaceId(id) in &sysv_layouts {
+        writeln!(sysv, "{id} => Some(&SVTABLE_{id}.0),").unwrap();
+    }
+    sysv.push_str("_ => None } }\n");
+    std::fs::write(PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("sysv_vtables.rs"), sysv).unwrap();
     for shape in shapes {
         let key = shape.join("_");
         let params = shape
