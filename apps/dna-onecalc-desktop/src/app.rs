@@ -7,12 +7,12 @@
 //! The window chain, the WebView2 host and its string bridge are `calc-platform-desktop`'s, the
 //! add-in set `calc-addin-host`'s, and the file dialogs `calc-platform-desktop`'s: nothing here is
 //! OneCalc-only beyond wiring them to the host.
-use crate::host::{CloseChoice, Files, Host, Libraries, RtdLinks, RtdUpdate};
+use crate::addins::Addins;
+use crate::host::{CloseChoice, Files, Host, RtdLinks};
 use crate::settings::Settings;
 use crate::surrogate::{Remote, RemoteFiles, SurrogateEnd, run_surrogate};
 use calc_platform_desktop::surrogate::{StreamWire, Supervisor};
 use calc_addin_host::{AddinHost, Document, RtdClient, RtdProvider};
-use calc_fml::CallableTable;
 use calc_platform_desktop::dialogs::{self, Buttons, FileFilter, Pressed};
 use calc_platform_desktop::{
     Shell, ThreadMessage, ThreadTimer, WebView, WebViewOptions, per_monitor_dpi_aware,
@@ -415,145 +415,6 @@ const ADDIN_FILES: [FileFilter<'static>; 2] = [
 
 /// How long an evaluation waits for an add-in's asynchronous return before it gives up.
 const RETURN_WAIT: Duration = Duration::from_secs(30);
-
-/// How long after a load the host keeps running the add-ins' events and message loop to let a
-/// slow add-in finish registering (a Python runtime does so after its open routine returns), and
-/// how long the registrations must stay unchanged to call that done.
-const SETTLE_QUIET: Duration = Duration::from_millis(800);
-const SETTLE_LIMIT: Duration = Duration::from_secs(60);
-
-/// The .xll add-ins this process loaded, over `calc-addin-host`'s add-in set.
-pub(crate) struct Addins {
-    set: Rc<RefCell<AddinHost>>,
-    /// What the registrations looked like when the table was last published.
-    published: Cell<u64>,
-}
-
-impl Addins {
-    pub(crate) fn new(set: Rc<RefCell<AddinHost>>) -> Self {
-        Addins {
-            set,
-            published: Cell::new(0),
-        }
-    }
-
-    /// A number that changes when a registration is added or removed.
-    fn signature(&self) -> u64 {
-        let set = self.set.borrow();
-        set.registrations().iter().fold(0u64, |sum, r| {
-            sum.wrapping_mul(1_000_003)
-                .wrapping_add(r.id)
-                .wrapping_add(u64::from(r.use_count) << 40)
-        })
-    }
-}
-
-impl Libraries for Addins {
-    fn load_xll(&mut self, path: &Path) -> Result<(), String> {
-        self.set.borrow_mut().load(path)?;
-        self.set.borrow().settle(SETTLE_QUIET, SETTLE_LIMIT);
-        Ok(())
-    }
-
-    fn unload_xll(&mut self, path: &Path) -> Result<(), String> {
-        self.set.borrow_mut().unload(path)
-    }
-
-    fn loaded(&self) -> Vec<(PathBuf, Vec<String>)> {
-        self.set.borrow().xll_functions()
-    }
-
-    fn load_xlam(
-        &mut self,
-        path: &Path,
-        project: &calc_vba::OfficeProject,
-        install: bool,
-    ) -> Result<Vec<String>, String> {
-        let load = self
-            .set
-            .borrow_mut()
-            .load_vba_addin(path, project, install)?;
-        Ok(load.notes)
-    }
-
-    fn unload_xlam(&mut self, path: &Path) -> Result<(), String> {
-        if self.set.borrow_mut().unload_vba_addin(path) {
-            Ok(())
-        } else {
-            Err(format!("{} is not loaded", path.display()))
-        }
-    }
-
-    fn loaded_xlam(&self) -> Vec<(PathBuf, Vec<String>)> {
-        self.set.borrow().vba_addins()
-    }
-
-    fn load_vba(&mut self, name: &str, source: &str) -> Result<(), String> {
-        self.set
-            .borrow_mut()
-            .load_vba_module(name, source, calc_vba::DEFAULT_STEP_BUDGET)
-    }
-
-    fn unload_vba(&mut self) {
-        let mut set = self.set.borrow_mut();
-        let modules: Vec<String> = set.vba_modules().map(str::to_owned).collect();
-        for module in modules {
-            set.unload_vba_module(&module);
-        }
-    }
-
-    fn callables(&self) -> Result<CallableTable, String> {
-        let table = self.set.borrow().callables()?;
-        self.published.set(self.signature());
-        Ok(table)
-    }
-
-    fn changed(&mut self) -> bool {
-        self.signature() != self.published.get() // ubs:ignore - Public registration-count signatures detect changes; no authentication data.
-    }
-
-    fn cell_changed(&mut self, _row: u32, _column: u32) {
-        // OneCalc has scratch inputs, not workbook Worksheet/Range objects (dc-svqh).
-    }
-
-    fn calculated(&mut self) {
-        if let Err(why) = self.set.borrow().after_calculate() {
-            eprintln!("dna-onecalc-desktop: add-in events: {why}");
-        }
-    }
-
-    fn rtd(&self) -> Option<Rc<dyn RtdLinks>> {
-        let client: Rc<RtdClient> = self.set.borrow().rtd().cloned()?;
-        Some(client)
-    }
-
-    fn registration_names(&self) -> Vec<String> {
-        self.set
-            .borrow()
-            .registrations()
-            .iter()
-            .map(|r| r.name.clone())
-            .collect()
-    }
-
-    fn poll_rtd(&mut self, evaluating: bool) -> Vec<RtdUpdate> {
-        match self.set.borrow().poll_rtd(evaluating) {
-            Ok(inputs) => inputs
-                .into_iter()
-                .map(|input| RtdUpdate {
-                    topic: input.topic,
-                    lease: input.lease,
-                    sequence: input.sequence,
-                    value: input.value,
-                })
-                .collect(),
-            Err(why) => {
-                eprintln!("dna-onecalc-desktop: RTD: {why}");
-                Vec::new()
-            }
-        }
-    }
-}
 
 /// The host drives calc-com-host's RTD client through its seam.
 impl RtdLinks for RtdClient {

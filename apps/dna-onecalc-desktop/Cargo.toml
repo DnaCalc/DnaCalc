@@ -27,10 +27,17 @@ serde_json = "=1.0.154"
 calc-surrogate-wire = { path = "../../crates/calc-surrogate-wire" }
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
 
-[target.'cfg(windows)'.dependencies]
+# The add-in set and the XLL host build on Linux too (the portable loader): the cabinet and the
+# stage (src/addins.rs) run there against a real add-in (dc-svxa0).
 calc-addin-host = { path = "../../crates/calc-addin-host" }
 calc-xll-host = { path = "../../crates/calc-xll-host" }
+
+[target.'cfg(windows)'.dependencies]
 calc-xll-abi = { path = "../../crates/calc-xll-abi" }
+
+# Our own demo add-in, loaded as the shared object cargo builds beside the tests.
+[target.'cfg(unix)'.dev-dependencies]
+calc-xll-demo = { path = "../../crates/calc-xll-demo" }
 
 [target.'cfg(windows)'.dev-dependencies]
 calc-xll-fixture = { path = "../../crates/calc-xll-fixture" }

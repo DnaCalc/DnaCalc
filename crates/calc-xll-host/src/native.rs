@@ -127,6 +127,8 @@ pub(crate) struct State {
     pub pending_async: BTreeMap<usize, crate::callbacks::PendingOwner>,
     pub async_continuations: bool,
     pub rtd: Option<Rc<dyn crate::RtdService>>,
+    /// The per-call marshalling record, shared with the calculation workers (dc-svxa0).
+    pub stage: crate::stage::SharedLog,
 }
 impl State {
     pub fn refusal(&mut self, why: impl Into<String>) {
@@ -176,6 +178,7 @@ impl XllHost {
                 pending_async: BTreeMap::new(),
                 async_continuations: false,
                 rtd: None,
+                stage: crate::stage::new_log(),
             })),
         }
     }
@@ -468,6 +471,15 @@ impl XllHost {
             .get(&id)
             .filter(|r| r.uses.get() > 0)
             .map(|_| id)
+    }
+    /// Record the next native calls as they cross the boundary, keeping the `capacity` most recent
+    /// (dc-svxa0). Zero turns the record off and drops what it held. Recording changes no call.
+    pub fn trace_calls(&self, capacity: usize) {
+        crate::stage::set_capacity(&self.state.borrow().stage, capacity);
+    }
+    /// The calls recorded since the last take, oldest first.
+    pub fn take_call_traces(&self) -> Vec<crate::stage::CallTrace> {
+        crate::stage::take(&self.state.borrow().stage)
     }
     pub fn diagnostics(&self) -> Vec<String> {
         self.state.borrow().diagnostics.clone()

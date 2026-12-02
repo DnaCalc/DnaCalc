@@ -22,6 +22,7 @@ members = [
     "crates/calc-addin-host",
     "crates/calc-js-host",
     "crates/calc-xll-fixture",
+    "crates/calc-xll-demo",
     "crates/calc-doc-model",
     "crates/calc-doc",
     "crates/calc-engine",

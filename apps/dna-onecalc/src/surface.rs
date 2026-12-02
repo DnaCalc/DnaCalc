@@ -1545,9 +1545,23 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                                                 })
                                                 .collect_view()}
                                         </ul>
+                                        <ul data-onecalc="detach-notes">
+                                            {rewrite
+                                                .notes
+                                                .iter()
+                                                .map(|note| view! { <li>{note.clone()}</li> })
+                                                .collect_view()}
+                                        </ul>
                                         <button
                                             data-onecalc="detach-apply"
-                                            on:click=move |_| assist.start_edit(text.clone())
+                                            on:click=move |_| {
+                                                batch(|| {
+                                                    array_entry.set(None);
+                                                    plain_entry.set(false);
+                                                    formula.set(text.clone());
+                                                    assist.start_edit(text.clone());
+                                                });
+                                            }
                                         >
                                             "Detach: apply this rewrite"
                                         </button>

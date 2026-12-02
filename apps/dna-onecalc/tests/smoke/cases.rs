@@ -1557,8 +1557,40 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[Check::Text("[data-skin0=raw]", "6")],
     },
     Case {
+        name: "skin 0 cabinet shows the VBA function's origin and the stage says native calls are not available here",
+        actions: &[
+            Action::Click("[data-skin0=stage]"),
+            Action::Wait(Check::Js(
+                "stage answered",
+                "!!document.querySelector('[data-skin0=stage-view] p')",
+            )),
+        ],
+        checks: &[
+            Check::Text("[data-skin0=cabinet-count]", "2 functions"),
+            Check::Js(
+                "the cabinet's words are the VBA function's two names, neither native",
+                "(() => { const words = Array.from(document.querySelectorAll('[data-skin0=cabinet-word]')); return words.map(w => w.dataset.function.toUpperCase()).join() === 'MODULE1.TWICE,TWICE' && words.every(w => w.dataset.native === 'false'); })()",
+            ),
+            Check::Js(
+                "the word says it has no native registration and crosses as values",
+                "document.querySelector('[data-skin0=cabinet-registration]')?.textContent === 'from VBA module Module1: no native registration, its arguments and result cross as values.'",
+            ),
+            Check::Starts("[data-skin0=stage-unavailable]", "Not available here: no native add-in loads in this page"),
+            Check::Absent("[data-skin0=stage-call]"),
+        ],
+    },
+    Case {
+        name: "skin 0 cabinet card inserts its function at the caret of the formula",
+        actions: &[
+            Action::Formula("=1+"),
+            Action::Click("[data-skin0=cabinet-word][data-function=TWICE] [data-skin0=cabinet-insert]"),
+        ],
+        checks: &[Check::Value("formula", "=1+Twice(")],
+    },
+    Case {
         name: "skin 0 removes a VBA provider from the callable table",
         actions: &[
+            Action::Formula("=Twice(3)"),
             Action::Click("[data-skin0=unload-vba]"),
             Action::Wait(Check::Js(
                 "provider unloaded",
@@ -1655,6 +1687,86 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             "neither rule holds at A1; B1 holds rule 1 and rule 2 is stopped",
             "(function(){var rows=document.querySelectorAll('[data-onecalc=\"rule-lab-row\"]');if(rows.length!==2)return false;var v=function(r){return Array.prototype.map.call(r.querySelectorAll('.oc-rule-step'),function(e){return e.getAttribute('data-verdict');}).join(',');};return v(rows[0])==='not-held,not-held'&&v(rows[1])==='held,stopped';})()",
         )],
+    },
+    Case {
+        name: "detach: pasting a formula that reads outside the grid offers a named-input rewrite, and apply enters it",
+        actions: &[Action::Formula("=XLOOKUP(F2,$A$2:$A$99,$D$2:$D$99)")],
+        checks: &[
+            Check::Rendered("detach-offer", true),
+            Check::Rendered("detach-refused", false),
+            Check::Js(
+                "the rewrite is a LET with three named inputs, shown before it is applied",
+                "(function(){var r=document.querySelector('[data-onecalc=\"detach-rewrite\"]');var l=document.querySelectorAll('[data-onecalc=\"detach-inputs\"] li');return !!r&&r.textContent.indexOf('LET(')>=0&&l.length===3;})()",
+            ),
+        ],
+    },
+    Case {
+        name: "detach: apply puts the rewrite in the formula field and the offer goes away",
+        actions: &[Action::Click("detach-apply")],
+        checks: &[
+            Check::Js(
+                "the formula field holds the LET rewrite",
+                "(function(){var f=document.querySelector('[data-onecalc=\"formula\"]');return !!f&&(f.value||f.textContent).indexOf('LET(')>=0;})()",
+            ),
+            Check::Rendered("detach-offer", false),
+        ],
+    },
+    Case {
+        name: "detach: =ROW(A99) cannot be detached and says why",
+        actions: &[Action::Formula("=ROW(A99)")],
+        checks: &[
+            Check::Rendered("detach-refused", true),
+            Check::Rendered("detach-offer", false),
+        ],
+    },
+    Case {
+        name: "detach: =SUM(A1:A3) reads inside the grid and gets no offer",
+        actions: &[Action::Formula("=SUM(A1:A3)")],
+        checks: &[
+            Check::Rendered("detach-offer", false),
+            Check::Rendered("detach-refused", false),
+        ],
+    },
+    Case {
+        name: "ribbon: each part of =IF(TRUE,{1,2;3,4},1/0) sits over its value, an array as a table, the untaken branch greyed",
+        actions: &[Action::Formula("=IF(TRUE,{1,2;3,4},1/0)"), Action::Click("trace-start")],
+        checks: &[
+            Check::Count("[data-onecalc=ribbon-table]", 2),
+            Check::Js(
+                "the 1/0 part is skipped and shows no value, and nothing is an error origin",
+                "(function(){var p=document.querySelectorAll('[data-onecalc=\"ribbon-part\"]');var s=document.querySelectorAll('[data-onecalc=\"ribbon-part\"][data-skipped=\"true\"]');return p.length>=3&&s.length===1&&s[0].querySelector('[data-onecalc=\"ribbon-text\"]').textContent==='1/0'&&document.querySelectorAll('[data-origin=\"true\"]').length===0;})()",
+            ),
+            Check::Text("ribbon-flow", ""),
+        ],
+    },
+    Case {
+        name: "ribbon: =1+IF(TRUE,1/0,2*3) draws the line back to 1/0, and the 2*3 branch is greyed",
+        actions: &[Action::Formula("=1+IF(TRUE,1/0,2*3)"), Action::Click("trace-start")],
+        checks: &[
+            Check::Text(
+                "ribbon-flow",
+                "#DIV/0! came from 1/0 and flows through IF(TRUE,1/0,2*3), then 1+IF(TRUE,1/0,2*3)",
+            ),
+            Check::Js(
+                "the origin is 1/0 and the skipped part is 2*3",
+                "(function(){var o=document.querySelectorAll('[data-origin=\"true\"]');var s=document.querySelectorAll('[data-skipped=\"true\"]');return o.length===1&&o[0].querySelector('[data-onecalc=\"ribbon-text\"]').textContent==='1/0'&&s.length===1&&s[0].querySelector('[data-onecalc=\"ribbon-text\"]').textContent==='2*3';})()",
+            ),
+        ],
+    },
+    Case {
+        name: "ribbon: Next step marks one part current, and editing the formula empties the ribbon",
+        actions: &[Action::Click("trace-next")],
+        checks: &[
+            Check::Count("[data-onecalc=ribbon-part][data-current=true]", 1),
+        ],
+    },
+    Case {
+        name: "ribbon: editing the formula clears the ribbon and its flow line",
+        actions: &[Action::Formula("=1+2")],
+        checks: &[
+            Check::Count("[data-onecalc=ribbon-part]", 0),
+            Check::Text("ribbon-flow", ""),
+        ],
     },
 ];
 
@@ -1791,20 +1903,34 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "skin-0-default",
         start: 132,
-        end: 139,
+        end: 141,
         core: 7,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-files-browser",
-        start: 139,
-        end: 141,
+        start: 141,
+        end: 143,
         core: 2,
         setup: &[],
     },
     CaseGroup {
         name: "format-lab",
-        start: 141,
+        start: 143,
+        end: 146,
+        core: 0,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "detach",
+        start: 146,
+        end: 150,
+        core: 0,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "ribbon",
+        start: 150,
         end: ONECALC_CASES.len(),
         core: 0,
         setup: &[],

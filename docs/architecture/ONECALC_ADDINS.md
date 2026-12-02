@@ -107,6 +107,45 @@ list and signature line show them (checked in `dna-calc-desktop --app` with xlw'
 typing `=Echo` offers `EchoShort(x)`, and `=EchoShort(` shows that signature). DNA Calc has no function
 help panel yet, for the catalogue's functions either.
 
+## The Cabinet and the Stage (dc-svxa0)
+
+The Add-ins section of the Formula Explorer's page (skin 0, `apps/dna-view-explorer/src/providers.rs`)
+shows two more things.
+
+- **Cabinet.** One card per registered function: its signature and description, and where it came
+  from. A native add-in's function shows its registration as `xlfRegister` received it: the add-in
+  file, the procedure, the type text, the registration id, the category, and for the return and each
+  parameter the type code with the C type it crosses as (`B` as `double`, `Q` as `XLOPER12 *`, `C%` as
+  `wchar_t *`). A function with no native registration (VBA) says that its arguments and result
+  cross as values. A VBA function is two cards, `Module1.Name` and `Name`: both names call it.
+- **Stage.** "Show on stage" evaluates the workbench's formula (`FormulaQuery::Stage`, the same
+  evaluation as Evaluate) while the XLL host records every native call it makes
+  (`XllHost::trace_calls`, `calc-xll-host/src/stage.rs`), and lists each call in order: every
+  parameter with the value the formula gave, what the host did to it (reference read, omitted,
+  coerced), the operand type that crossed (`xltypeMulti`, `xltypeSRef`, or the C type) and the value
+  handed over; each C API call the add-in made from inside (`MIN`, `xlCoerce`...) with its status; and
+  how the call ended: the returned operand's type with its ownership bits, the value before and after
+  the worksheet rules for a return, and who released it (`xlAutoFree12` for `xlbitDLLFree`). A call
+  that never entered the add-in is listed too, with why: an argument that does not convert
+  (`#VALUE!`), a closed registration, a typed refusal, an attempt discarded after `xlretUncalced`.
+  Recording is off outside the stage and changes no call.
+
+Where no native add-in loads (the browser page), the stage says so and links the Windows app; the
+portable formula host answers `Stage { native: false }`. With the add-in surrogate the request and its
+answer cross the wire like any other request (`surrogate.rs`, `the_stage_request_and_its_calls_cross_the_surrogate_wire`).
+
+On Linux the executable has no window: `dna-onecalc-desktop --xll FILE [--formula TEXT]...` prints
+the cabinet and each formula's stage, sending the page's requests to the same `Host`
+(`src/stage_cli.rs`). An add-in there is a shared object the portable loader loads.
+
+`crates/calc-xll-demo` is our own demo add-in for this view: `DnaSparkline(values)` (`QQ`; asks the
+host for MIN and MAX from inside the call), `DnaMixColour(first, second, share)` (`QC%C%B`; its
+result is the add-in's to free), `DnaColourParts(colour)` (`K%C%`; an FP12 return) and
+`DnaDescribe(value)` (`QU`; names the operand type it was handed). It is built as
+`calc_xll_demo.dll` / `libcalc_xll_demo.so`; copy it to a file named `.xll` to load it. Checked on
+Linux only so far (`crates/calc-xll-host/tests/demo_addin.rs`); the Windows host and Excel runs are
+owned by the bead named in dc-svxa0's close note.
+
 ## Late replies, the pool and asynchronous add-ins
 
 The session no longer waits inside a call. With an owner of returns (the desktop exe), a registered

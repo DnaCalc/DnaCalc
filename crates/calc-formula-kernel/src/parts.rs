@@ -14,7 +14,7 @@
 
 use crate::display;
 use crate::result;
-use calc_fml::FormatProfile;
+use calc_fml::{FormatProfile, RecordedNode};
 use calc_fml::assist::{LocalBinding, local_bindings_at};
 use calc_fml::parse_formula;
 use calc_fml::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, SyntaxTree, TokenKind, lex};
@@ -27,6 +27,14 @@ pub use calc_skin::parts::{MAX_TRACE_STEPS, PartValue, Trace, TraceStep};
 pub trait PartEvaluator {
     fn calculate(&mut self, text: &str) -> Result<CalcValue, String>;
     fn profile(&self) -> Option<FormatProfile>;
+
+    /// The formula evaluated once with each node recorded as the evaluator ran it, when the owner
+    /// can (dc-wupc4); None when it cannot, and the trace falls back to evaluating each part
+    /// again.
+    fn trace_pass(&mut self, formula: &str) -> Option<Result<Vec<RecordedNode>, String>> {
+        let _ = formula;
+        None
+    }
 }
 
 fn utf16_slice(units: &[u16], start: usize, len: usize) -> Option<String> {
@@ -204,6 +212,15 @@ pub fn trace(evaluator: &mut dyn PartEvaluator, formula: &str) -> Trace {
     let Some(root) = tree.expression() else {
         return result;
     };
+    if let Some(pass) = evaluator.trace_pass(formula) {
+        return match pass {
+            Ok(nodes) => single_pass(evaluator, formula, root.kind(), nodes),
+            Err(reason) => {
+                result.note = reason;
+                result
+            }
+        };
+    }
     let units: Vec<u16> = formula.encode_utf16().collect();
     // Post-order with an explicit stack: a node's step follows its operands' steps.
     let mut order: Vec<(&SyntaxNode, usize)> = Vec::new();
@@ -246,6 +263,7 @@ pub fn trace(evaluator: &mut dyn PartEvaluator, formula: &str) -> Trace {
             text,
             kind: step.0,
             value: step.1,
+            skipped: false,
         });
     }
     if total > result.steps.len() {
@@ -257,6 +275,76 @@ pub fn trace(evaluator: &mut dyn PartEvaluator, formula: &str) -> Trace {
     result
 }
 
+/// The trace of one evaluation: each node as the evaluator ran it, in the order it ran it, then
+/// the nodes it never ran.
+fn single_pass(
+    evaluator: &mut dyn PartEvaluator,
+    formula: &str,
+    root: SyntaxKind,
+    nodes: Vec<RecordedNode>,
+) -> Trace {
+    let mut result = Trace {
+        steps: Vec::new(),
+        note: "One evaluation of the formula, each part in the order Excel's evaluator ran it, with the \
+               value it produced. A part the evaluation did not run (the branch IF or CHOOSE did not \
+               take) is marked skipped."
+            .to_owned(),
+    };
+    let units: Vec<u16> = formula.encode_utf16().collect();
+    let only_a_constant = root != SyntaxKind::GroupingExpr && !steps_for(root);
+    let spans: Vec<(usize, usize)> = nodes.iter().map(|n| (n.span.start, n.span.end())).collect();
+    let wanted: Vec<&RecordedNode> = nodes
+        .iter()
+        .filter(|node| {
+            steps_for(node.kind) || (only_a_constant && node.span.start == nodes_root_start(&nodes))
+        })
+        .collect();
+    for node in &wanted {
+        if result.steps.len() >= MAX_TRACE_STEPS {
+            result.note.push_str(&format!(
+                " The formula has {} parts; the first {} are listed.",
+                wanted.len(),
+                result.steps.len()
+            ));
+            break;
+        }
+        let Some(text) = utf16_slice(&units, node.span.start, node.span.len) else {
+            continue;
+        };
+        let depth = spans
+            .iter()
+            .filter(|&&(start, end)| {
+                start <= node.span.start
+                    && end >= node.span.end()
+                    && (start, end) != (node.span.start, node.span.end())
+            })
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+        let (kind, value) = match &node.value {
+            Some(value) => value_for_step_value(evaluator, value),
+            None => ("none".to_owned(), "not evaluated".to_owned()),
+        };
+        let value = match &node.binding {
+            Some(name) => format!("{value}  (stored as {name})"),
+            None => value,
+        };
+        result.steps.push(TraceStep {
+            start: node.span.start,
+            len: node.span.len,
+            depth,
+            text: text.trim().to_owned(),
+            kind,
+            value,
+            skipped: node.value.is_none(),
+        });
+    }
+    result
+}
+
+fn nodes_root_start(nodes: &[RecordedNode]) -> usize {
+    nodes.iter().map(|node| node.span.start).min().unwrap_or(0)
+}
+
 const MAX_STEP_LITERAL_CELLS: usize = 64;
 const MAX_STEP_LITERAL_BYTES: usize = 1024;
 
@@ -265,6 +353,11 @@ fn value_for_step(
     text: &str,
 ) -> Result<(String, String), String> {
     let value = evaluator.calculate(text)?;
+    Ok(value_for_step_value(evaluator, &value))
+}
+
+fn value_for_step_value(evaluator: &mut dyn PartEvaluator, value: &CalcValue) -> (String, String) {
+    let value = value.clone();
     let profile = evaluator.profile();
     let kind = match value.core() {
         calc_func::value::CoreValue::Error(_) => "error",
@@ -281,7 +374,7 @@ fn value_for_step(
         }
         _ => result::shown(&value, profile.as_ref()),
     };
-    Ok((kind.to_owned(), shown))
+    (kind.to_owned(), shown)
 }
 
 #[cfg(test)]
@@ -304,6 +397,49 @@ mod tests {
         fn profile(&self) -> Option<FormatProfile> {
             None
         }
+    }
+
+    struct Pass(Vec<RecordedNode>);
+
+    impl PartEvaluator for Pass {
+        fn calculate(&mut self, _: &str) -> Result<CalcValue, String> {
+            Err("the single pass never evaluates a part again".to_owned())
+        }
+
+        fn profile(&self) -> Option<FormatProfile> {
+            None
+        }
+
+        fn trace_pass(&mut self, _: &str) -> Option<Result<Vec<RecordedNode>, String>> {
+            Some(Ok(std::mem::take(&mut self.0)))
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_single_pass_trace_lists_nodes_in_run_order_and_marks_skipped_ones() {
+        use calc_fml::syntax::TextSpan;
+        let node = |start, len, kind, value: Option<f64>| RecordedNode {
+            span: TextSpan::new(start, len),
+            kind,
+            binding: None,
+            value: value.map(CalcValue::number),
+        };
+        let formula = "=IF(1,1,RAND())";
+        let nodes = vec![
+            node(1, 14, SyntaxKind::CallExpr, Some(1.0)),
+            node(8, 6, SyntaxKind::CallExpr, None),
+        ];
+        let shown = trace(&mut Pass(nodes), formula);
+        assert_eq!(shown.steps.len(), 2);
+        assert_eq!(shown.steps[0].text, "IF(1,1,RAND())");
+        assert_eq!(shown.steps[0].depth, 0);
+        assert!(!shown.steps[0].skipped);
+        assert_eq!(shown.steps[1].text, "RAND()");
+        assert_eq!(shown.steps[1].depth, 1);
+        assert!(shown.steps[1].skipped);
+        assert_eq!(shown.steps[1].value, "not evaluated");
+        assert!(!shown.note.contains("again"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1,0 +1,39 @@
+# DRAFT (dc-iqu0m; docs/plan/INSTALLATION.md section 4). Not submitted; submitting is the owner's step.
+# PLACEHOLDERS: InstallerUrl and InstallerSha256. Fill both from the signed release (SHA256SUMS written by
+# tools/release/sign.ps1); the SHA-256 is of the SIGNED MSI. ProductCode is the one cargo xtask package
+# installer derives for this product and version 0.2.0 (installer-manifest.json "product_code"); a different
+# version has a different ProductCode.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: DnaCalc.FormulaExplorer
+PackageVersion: 0.2.0
+InstallerLocale: en-US
+Platform:
+- Windows.Desktop
+MinimumOSVersion: 10.0.17763.0
+InstallerType: msi
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+FileExtensions:
+- xll
+- xlam
+Dependencies:
+  PackageDependencies:
+  - PackageIdentifier: Microsoft.EdgeWebView2Runtime
+ProductCode: '{8CA4897F-F591-8CB8-ADCD-A81026E169A1}'
+AppsAndFeaturesEntries:
+- DisplayName: DNA Calc - Formula Explorer
+  Publisher: DNA Calc
+  DisplayVersion: 0.2.0
+  ProductCode: '{8CA4897F-F591-8CB8-ADCD-A81026E169A1}'
+  UpgradeCode: '{C521FADC-8410-4B83-9D8C-BC8E72BBF868}'
+  InstallerType: msi
+Installers:
+- Architecture: x64
+  InstallerUrl: https://example.invalid/REPLACE-WITH-RELEASE-URL/DNA-OneCalc-0.2.0-win-x64.msi
+  InstallerSha256: '0000000000000000000000000000000000000000000000000000000000000000'
+ManifestType: installer
+ManifestVersion: 1.6.0

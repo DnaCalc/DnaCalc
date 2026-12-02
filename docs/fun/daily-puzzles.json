@@ -1,0 +1,2040 @@
+{
+ "title": "What does Excel say? Daily puzzles",
+ "bead": "dc-vyvpr",
+ "generator": "docs/fun/tools/make_daily_puzzles.py",
+ "captured": "2026-12-02T19:21:08.774059+00:00",
+ "excel": {
+  "version": "16.0",
+  "build": "20625",
+  "file_version": "16.0.20625.20142",
+  "touchstone_env": "bbd7869f3f5c",
+  "date1904": false,
+  "decimal_separator": ".",
+  "thousands_separator": " "
+ },
+ "conventions": {
+  "formula": "English function names with comma argument separators; no cell references. Entered by Formula2 in a cell of an otherwise empty sheet.",
+  "answer": "Excel's value as shown: a number with 15 significant digits, text in double quotes, TRUE or FALSE, or an error code. wrong holds three wrong options in the same notation.",
+  "excel": "What Excel returned: type (number, text, boolean, error), value, and for a number the 16 hex digits of its binary64 bits.",
+  "excluded": "Formulas whose value depends on the date, the regional settings or the language of Excel, and the ten formulas of what-does-excel-say.js.",
+  "support": "Other formulas quoted in explanations, with Excel's answers from the same request."
+ },
+ "tiers": [
+  "newcomer",
+  "practitioner",
+  "expert"
+ ],
+ "puzzles": [
+  {
+   "id": "newcomer-01",
+   "tier": "newcomer",
+   "topic": "coercion",
+   "formula": "=1+TRUE",
+   "question": "Can you add TRUE to a number?",
+   "answer": "2",
+   "wrong": [
+    "1",
+    "#VALUE!",
+    "TRUE"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000"
+   },
+   "explanation": "In arithmetic TRUE counts as 1 and FALSE as 0, so 1+TRUE is 2."
+  },
+  {
+   "id": "newcomer-02",
+   "tier": "newcomer",
+   "topic": "coercion",
+   "formula": "=\"5\"*2",
+   "question": "One side is text. Does the multiplication work?",
+   "answer": "10",
+   "wrong": [
+    "\"55\"",
+    "#VALUE!",
+    "52"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 10.0,
+    "bits": "4024000000000000"
+   },
+   "explanation": "An arithmetic operator converts text that looks like a number, so the text \"5\" becomes the number 5."
+  },
+  {
+   "id": "newcomer-03",
+   "tier": "newcomer",
+   "topic": "text",
+   "formula": "=\"abc\"=\"ABC\"",
+   "question": "Does capitalisation matter to the = operator?",
+   "answer": "TRUE",
+   "wrong": [
+    "FALSE",
+    "#VALUE!",
+    "0"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": true
+   },
+   "explanation": "The = operator ignores case when it compares text. Use EXACT for a case-sensitive test."
+  },
+  {
+   "id": "newcomer-04",
+   "tier": "newcomer",
+   "topic": "coercion",
+   "formula": "=1&2",
+   "question": "What does & do with two numbers?",
+   "answer": "\"12\"",
+   "wrong": [
+    "3",
+    "12",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "text",
+    "value": "12"
+   },
+   "explanation": "& joins text, so both numbers are turned into text first. The result is the text \"12\", not the number 12."
+  },
+  {
+   "id": "newcomer-05",
+   "tier": "newcomer",
+   "topic": "text",
+   "formula": "=SUBSTITUTE(\"Banana\",\"A\",\"x\")",
+   "question": "Which letters get replaced?",
+   "answer": "\"Banana\"",
+   "wrong": [
+    "\"Bxnxnx\"",
+    "\"bxnxnx\"",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "text",
+    "value": "Banana"
+   },
+   "explanation": "SUBSTITUTE is case-sensitive and Banana has no capital A, so nothing is replaced. With \"a\" the answer is \"Bxnxnx\"."
+  },
+  {
+   "id": "newcomer-06",
+   "tier": "newcomer",
+   "topic": "let-lambda",
+   "formula": "=LAMBDA(x,x+1)(1)",
+   "question": "A LAMBDA followed by (1). What comes out?",
+   "answer": "2",
+   "wrong": [
+    "#NAME?",
+    "#CALC!",
+    "1"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000"
+   },
+   "explanation": "A LAMBDA can be called on the spot by putting its arguments in brackets after it. Here x is 1, so the answer is 2."
+  },
+  {
+   "id": "newcomer-07",
+   "tier": "newcomer",
+   "topic": "errors",
+   "formula": "=SQRT(-4)",
+   "question": "What is the square root of a negative number?",
+   "answer": "#NUM!",
+   "wrong": [
+    "-2",
+    "2",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#NUM!"
+   },
+   "explanation": "Worksheet numbers are real numbers only. A calculation with no real answer returns #NUM!."
+  },
+  {
+   "id": "newcomer-08",
+   "tier": "newcomer",
+   "topic": "dates",
+   "formula": "=DATE(2000,1,1)",
+   "question": "What value does Excel store for 1 January 2000?",
+   "answer": "36526",
+   "wrong": [
+    "36525",
+    "2000",
+    "946684800"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 36526.0,
+    "bits": "40e1d5c000000000"
+   },
+   "explanation": "A date is a count of days, and only the cell format makes it look like a date. 1 January 2000 is day 36526 of Excel's calendar."
+  },
+  {
+   "id": "newcomer-09",
+   "tier": "newcomer",
+   "topic": "dates",
+   "formula": "=DAY(DATE(2023,2,31))",
+   "question": "February has no 31st. What does DATE do?",
+   "answer": "3",
+   "wrong": [
+    "31",
+    "28",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 3.0,
+    "bits": "4008000000000000"
+   },
+   "explanation": "DATE does not reject a day past the end of the month; it rolls over. 31 February 2023 becomes 3 March 2023."
+  },
+  {
+   "id": "newcomer-10",
+   "tier": "newcomer",
+   "topic": "dates",
+   "formula": "=MONTH(DATE(2023,13,1))",
+   "question": "Which month is month 13?",
+   "answer": "1",
+   "wrong": [
+    "13",
+    "12",
+    "#NUM!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 1.0,
+    "bits": "3ff0000000000000"
+   },
+   "explanation": "Month 13 rolls into the next year: DATE(2023,13,1) is 1 January 2024."
+  },
+  {
+   "id": "newcomer-11",
+   "tier": "newcomer",
+   "topic": "coercion",
+   "formula": "=IF(-1,\"yes\",\"no\")",
+   "question": "Is -1 true or false?",
+   "answer": "\"yes\"",
+   "wrong": [
+    "\"no\"",
+    "#VALUE!",
+    "-1"
+   ],
+   "excel": {
+    "type": "text",
+    "value": "yes"
+   },
+   "explanation": "As a condition, every number except 0 is TRUE, negative numbers included. Only 0 is FALSE."
+  },
+  {
+   "id": "newcomer-12",
+   "tier": "newcomer",
+   "topic": "coercion",
+   "formula": "=TRUE=1",
+   "question": "Is TRUE equal to 1?",
+   "answer": "FALSE",
+   "wrong": [
+    "TRUE",
+    "#VALUE!",
+    "1"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": false
+   },
+   "explanation": "A comparison does not convert types, so a boolean never equals a number. Arithmetic does convert: 1+TRUE is 2."
+  },
+  {
+   "id": "newcomer-13",
+   "tier": "newcomer",
+   "topic": "numbers",
+   "formula": "=INT(-3.5)",
+   "question": "Which way does INT round a negative number?",
+   "answer": "-4",
+   "wrong": [
+    "-3",
+    "3",
+    "-3.5"
+   ],
+   "excel": {
+    "type": "number",
+    "value": -4.0,
+    "bits": "c010000000000000"
+   },
+   "explanation": "INT rounds down, toward negative infinity, not toward zero. TRUNC(-3.5) is -3."
+  },
+  {
+   "id": "newcomer-14",
+   "tier": "newcomer",
+   "topic": "coercion",
+   "formula": "=LEFT(12345,2)",
+   "question": "LEFT of a number: what type is the result?",
+   "answer": "\"12\"",
+   "wrong": [
+    "12",
+    "#VALUE!",
+    "12345"
+   ],
+   "excel": {
+    "type": "text",
+    "value": "12"
+   },
+   "explanation": "Text functions turn a number into text first and return text. The text \"12\" still works in arithmetic: =LEFT(12345,2)+1 is 13."
+  },
+  {
+   "id": "newcomer-15",
+   "tier": "newcomer",
+   "topic": "text",
+   "formula": "=ISBLANK(\"\")",
+   "question": "Is an empty text blank?",
+   "answer": "FALSE",
+   "wrong": [
+    "TRUE",
+    "#VALUE!",
+    "0"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": false
+   },
+   "explanation": "Empty text is still text. Only something with no value at all is blank."
+  },
+  {
+   "id": "newcomer-16",
+   "tier": "newcomer",
+   "topic": "coercion",
+   "formula": "=\"10\"<\"9\"",
+   "question": "Both sides are in quotes. Is \"10\" less than \"9\"?",
+   "answer": "TRUE",
+   "wrong": [
+    "FALSE",
+    "#VALUE!",
+    "1"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": true
+   },
+   "explanation": "Both sides are text, so they are compared character by character, and \"1\" comes before \"9\". As numbers, 10<9 is FALSE."
+  },
+  {
+   "id": "newcomer-17",
+   "tier": "newcomer",
+   "topic": "coercion",
+   "formula": "=SUM(1,\"2\",TRUE)",
+   "question": "What does SUM make of text and TRUE typed as arguments?",
+   "answer": "4",
+   "wrong": [
+    "1",
+    "3",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 4.0,
+    "bits": "4010000000000000"
+   },
+   "explanation": "Text and booleans typed straight into SUM's arguments are converted: \"2\" counts as 2 and TRUE as 1."
+  },
+  {
+   "id": "newcomer-18",
+   "tier": "newcomer",
+   "topic": "numbers",
+   "formula": "=LEN(1.50)",
+   "question": "How long is 1.50?",
+   "answer": "3",
+   "wrong": [
+    "4",
+    "2",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 3.0,
+    "bits": "4008000000000000"
+   },
+   "explanation": "The number is 1.5 however it was typed; the trailing zero is not stored. As text it has three characters."
+  },
+  {
+   "id": "newcomer-19",
+   "tier": "newcomer",
+   "topic": "coercion",
+   "formula": "=NOT(5)",
+   "question": "What is the opposite of 5?",
+   "answer": "FALSE",
+   "wrong": [
+    "TRUE",
+    "-5",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": false
+   },
+   "explanation": "5 is not zero, so as a logical value it is TRUE, and NOT turns that into FALSE."
+  },
+  {
+   "id": "newcomer-20",
+   "tier": "newcomer",
+   "topic": "lookup",
+   "formula": "=MATCH(\"b\",{\"a\",\"B\",\"c\"},0)",
+   "question": "The list has a capital B. Does an exact match find \"b\"?",
+   "answer": "2",
+   "wrong": [
+    "#N/A",
+    "1",
+    "0"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000"
+   },
+   "explanation": "Lookups ignore case, so \"b\" matches \"B\". MATCH returns a position counted from 1."
+  },
+  {
+   "id": "newcomer-21",
+   "tier": "newcomer",
+   "topic": "text",
+   "formula": "=FIND(\"s\",\"Success\")",
+   "question": "Where is the first s?",
+   "answer": "6",
+   "wrong": [
+    "1",
+    "7",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 6.0,
+    "bits": "4018000000000000"
+   },
+   "explanation": "FIND is case-sensitive, so it skips the capital S and finds the first small s at position 6. SEARCH ignores case and gives 1."
+  },
+  {
+   "id": "newcomer-22",
+   "tier": "newcomer",
+   "topic": "dates",
+   "formula": "=HOUR(0.5)",
+   "question": "What hour is 0.5?",
+   "answer": "12",
+   "wrong": [
+    "0",
+    "5",
+    "30"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 12.0,
+    "bits": "4028000000000000"
+   },
+   "explanation": "A time is a fraction of a day. Half a day is 12:00 noon."
+  },
+  {
+   "id": "newcomer-23",
+   "tier": "newcomer",
+   "topic": "text-format",
+   "formula": "=TEXT(5,\"000\")",
+   "question": "What does the format code 000 do to 5?",
+   "answer": "\"005\"",
+   "wrong": [
+    "\"5\"",
+    "\"500\"",
+    "5"
+   ],
+   "excel": {
+    "type": "text",
+    "value": "005"
+   },
+   "explanation": "Each 0 in a format code is a digit that is always shown, so the number is padded to three digits. The result is text."
+  },
+  {
+   "id": "newcomer-24",
+   "tier": "newcomer",
+   "topic": "errors",
+   "formula": "=IF(TRUE,1,1/0)",
+   "question": "One branch divides by zero. Does it matter?",
+   "answer": "1",
+   "wrong": [
+    "#DIV/0!",
+    "0",
+    "TRUE"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 1.0,
+    "bits": "3ff0000000000000"
+   },
+   "explanation": "IF calculates only the branch it takes. The division by zero is never evaluated."
+  },
+  {
+   "id": "newcomer-25",
+   "tier": "newcomer",
+   "topic": "let-lambda",
+   "formula": "=LET(x,2,y,x+1,x*y)",
+   "question": "What does this LET return?",
+   "answer": "6",
+   "wrong": [
+    "4",
+    "5",
+    "#NAME?"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 6.0,
+    "bits": "4018000000000000"
+   },
+   "explanation": "LET names values in order, and a later name can use an earlier one: x is 2, y is 3, and the last argument is the result."
+  },
+  {
+   "id": "newcomer-26",
+   "tier": "newcomer",
+   "topic": "coercion",
+   "formula": "=\"\"+1",
+   "question": "What is empty text plus 1?",
+   "answer": "#VALUE!",
+   "wrong": [
+    "1",
+    "0",
+    "\"1\""
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#VALUE!"
+   },
+   "explanation": "Empty text is text that does not look like a number, so arithmetic on it fails. It is not treated as zero."
+  },
+  {
+   "id": "newcomer-27",
+   "tier": "newcomer",
+   "topic": "errors",
+   "formula": "=IF(FALSE,\"x\")",
+   "question": "The condition fails and there is no third argument. What is returned?",
+   "answer": "FALSE",
+   "wrong": [
+    "0",
+    "\"\"",
+    "#N/A"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": false
+   },
+   "explanation": "With the third argument left out, IF returns FALSE when the condition fails, not an empty cell."
+  },
+  {
+   "id": "newcomer-28",
+   "tier": "newcomer",
+   "topic": "dates",
+   "formula": "=DAY(EDATE(DATE(2024,1,31),1))",
+   "question": "One month after 31 January 2024 is which day of the month?",
+   "answer": "29",
+   "wrong": [
+    "31",
+    "2",
+    "1"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 29.0,
+    "bits": "403d000000000000"
+   },
+   "explanation": "EDATE moves by whole months and stops at the last day of a shorter month: one month after 31 January 2024 is 29 February 2024."
+  },
+  {
+   "id": "newcomer-29",
+   "tier": "newcomer",
+   "topic": "numbers",
+   "formula": "=LOG(100)",
+   "question": "LOG with no base. Which logarithm is it?",
+   "answer": "2",
+   "wrong": [
+    "4.60517018598809",
+    "10",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000"
+   },
+   "explanation": "LOG without a base uses base 10. The natural logarithm is LN."
+  },
+  {
+   "id": "newcomer-30",
+   "tier": "newcomer",
+   "topic": "text",
+   "formula": "=TRIM(\"  a   b  \")",
+   "question": "What is left after TRIM?",
+   "answer": "\"a b\"",
+   "wrong": [
+    "\"a   b\"",
+    "\"ab\"",
+    "\"  a b  \""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "a b"
+   },
+   "explanation": "TRIM removes the spaces at both ends and also reduces each run of spaces inside the text to one."
+  },
+  {
+   "id": "practitioner-01",
+   "tier": "practitioner",
+   "topic": "arrays",
+   "formula": "=TEXTJOIN(\",\",,{1,2}&{\"a\";\"b\"})",
+   "question": "A row joined to a column. What comes out?",
+   "answer": "\"1a,2a,1b,2b\"",
+   "wrong": [
+    "\"1a,2b\"",
+    "\"1a,1b,2a,2b\"",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "text",
+    "value": "1a,2a,1b,2b"
+   },
+   "explanation": "A row combined with a column broadcasts to a 2 by 2 grid of every pair. TEXTJOIN reads that grid row by row."
+  },
+  {
+   "id": "practitioner-02",
+   "tier": "practitioner",
+   "topic": "coercion",
+   "formula": "=IF(\"yes\",\"y\",\"n\")",
+   "question": "Is the text \"yes\" true?",
+   "answer": "#VALUE!",
+   "wrong": [
+    "\"y\"",
+    "\"n\"",
+    "#NAME?"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#VALUE!"
+   },
+   "explanation": "IF needs a logical value or a number as its condition. Text such as \"yes\" is not treated as true; it is an error."
+  },
+  {
+   "id": "practitioner-03",
+   "tier": "practitioner",
+   "topic": "precision",
+   "formula": "=0.1+0.2=0.3",
+   "question": "The classic floating-point test. What does Excel say?",
+   "answer": "TRUE",
+   "wrong": [
+    "FALSE",
+    "#VALUE!",
+    "0.3"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": true
+   },
+   "explanation": "In binary64, 0.1+0.2 is 0.30000000000000004, and most languages say that is not 0.3. Excel's comparison operators compare numbers rounded to 15 significant digits."
+  },
+  {
+   "id": "practitioner-04",
+   "tier": "practitioner",
+   "topic": "let-lambda",
+   "formula": "=LET(x,5,x+LET(x,2,x))",
+   "question": "The inner LET reuses the name x. What is the result?",
+   "answer": "7",
+   "wrong": [
+    "10",
+    "4",
+    "#NAME?"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 7.0,
+    "bits": "401c000000000000"
+   },
+   "explanation": "An inner LET may define a name again. Inside it x is 2; outside it x is still 5."
+  },
+  {
+   "id": "practitioner-05",
+   "tier": "practitioner",
+   "topic": "text",
+   "formula": "=PROPER(\"o'neil mcdonald\")",
+   "question": "How proper is PROPER?",
+   "answer": "\"O'Neil Mcdonald\"",
+   "wrong": [
+    "\"O'neil Mcdonald\"",
+    "\"O'Neil McDonald\"",
+    "\"O'neil McDonald\""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "O'Neil Mcdonald"
+   },
+   "explanation": "PROPER capitalises each letter that follows a character that is not a letter, and lowers the rest. The apostrophe gives Neil a capital; nothing gives Donald one."
+  },
+  {
+   "id": "practitioner-06",
+   "tier": "practitioner",
+   "topic": "lookup",
+   "formula": "=VLOOKUP(1,{1,2;3,4},3)",
+   "question": "The table has two columns and the formula asks for the third.",
+   "answer": "#REF!",
+   "wrong": [
+    "#N/A",
+    "#VALUE!",
+    "2"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#REF!"
+   },
+   "explanation": "The key 1 is found, but the table has only two columns. A column past the table's edge is #REF!, not #N/A."
+  },
+  {
+   "id": "practitioner-07",
+   "tier": "practitioner",
+   "topic": "errors",
+   "formula": "=0^0",
+   "question": "What is zero to the power zero?",
+   "answer": "#NUM!",
+   "wrong": [
+    "1",
+    "0",
+    "#DIV/0!"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#NUM!"
+   },
+   "explanation": "Most programming languages define 0 to the power 0 as 1. Excel returns #NUM!."
+  },
+  {
+   "id": "practitioner-08",
+   "tier": "practitioner",
+   "topic": "dates",
+   "formula": "=YEAR(DATE(24,1,1))",
+   "question": "Which year is year 24?",
+   "answer": "1924",
+   "wrong": [
+    "2024",
+    "24",
+    "#NUM!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 1924.0,
+    "bits": "409e100000000000"
+   },
+   "explanation": "DATE adds 1900 to any year below 1900, so year 24 is 1924. It does not guess a century."
+  },
+  {
+   "id": "practitioner-09",
+   "tier": "practitioner",
+   "topic": "dates",
+   "formula": "=DAY(DATE(2024,3,0))",
+   "question": "What is day 0 of March 2024?",
+   "answer": "29",
+   "wrong": [
+    "1",
+    "0",
+    "#NUM!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 29.0,
+    "bits": "403d000000000000"
+   },
+   "explanation": "Day 0 of a month is the last day of the month before, and 2024 is a leap year. DATE(y,m+1,0) is a way to find a month's end."
+  },
+  {
+   "id": "practitioner-10",
+   "tier": "practitioner",
+   "topic": "dates",
+   "formula": "=TIME(25,0,0)",
+   "question": "What is 25 o'clock?",
+   "answer": "0.0416666666666667",
+   "wrong": [
+    "1.04166666666667",
+    "#NUM!",
+    "25"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 0.04166666666666674,
+    "bits": "3fa5555555555560"
+   },
+   "explanation": "TIME returns only a time of day, so 25 hours wraps round to 1:00, which is 1/24 of a day."
+  },
+  {
+   "id": "practitioner-11",
+   "tier": "practitioner",
+   "topic": "text-format",
+   "formula": "=TEXT(-5,\"0;(0)\")",
+   "question": "A format code with two sections, given a negative number.",
+   "answer": "\"(5)\"",
+   "wrong": [
+    "\"-5\"",
+    "\"-(5)\"",
+    "\"5\""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "(5)"
+   },
+   "explanation": "Semicolons split a format code into sections: positive first, negative second. The negative section shows the number without its sign, so the brackets are all that mark it."
+  },
+  {
+   "id": "practitioner-12",
+   "tier": "practitioner",
+   "topic": "text-format",
+   "formula": "=TEXT(\"abc\",\"0\")",
+   "question": "A number format applied to text.",
+   "answer": "\"abc\"",
+   "wrong": [
+    "#VALUE!",
+    "\"0\"",
+    "\"\""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "abc"
+   },
+   "explanation": "A number format applies only to numbers. TEXT passes text that is not a number through unchanged."
+  },
+  {
+   "id": "practitioner-13",
+   "tier": "practitioner",
+   "topic": "text-format",
+   "formula": "=TEXT(1234,\"0E+0\")",
+   "question": "Scientific format with single zeros.",
+   "answer": "\"1E+3\"",
+   "wrong": [
+    "\"1.234E+3\"",
+    "\"1E+03\"",
+    "\"1234E+0\""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "1E+3"
+   },
+   "explanation": "The code has one digit before E and no decimal places, so the mantissa is rounded to 1. The exponent gets as many digits as the code has zeros after E+: with \"0E+00\" the answer is \"1E+03\"."
+  },
+  {
+   "id": "practitioner-14",
+   "tier": "practitioner",
+   "topic": "coercion",
+   "formula": "=TRUE>1000000",
+   "question": "Is TRUE more than a million?",
+   "answer": "TRUE",
+   "wrong": [
+    "FALSE",
+    "#VALUE!",
+    "1"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": true
+   },
+   "explanation": "Comparing different types never fails: every number sorts below every text, and every text below FALSE and TRUE. So TRUE is greater than any number."
+  },
+  {
+   "id": "practitioner-15",
+   "tier": "practitioner",
+   "topic": "errors",
+   "formula": "=#N/A=#N/A",
+   "question": "Is #N/A equal to #N/A?",
+   "answer": "#N/A",
+   "wrong": [
+    "TRUE",
+    "FALSE",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#N/A"
+   },
+   "explanation": "An error in an operand of an operator becomes the result. You cannot test for an error with =; use ISNA or ISERROR."
+  },
+  {
+   "id": "practitioner-16",
+   "tier": "practitioner",
+   "topic": "errors",
+   "formula": "=IFNA(1/0,\"x\")",
+   "question": "Does IFNA catch a division by zero?",
+   "answer": "#DIV/0!",
+   "wrong": [
+    "\"x\"",
+    "0",
+    "#N/A"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#DIV/0!"
+   },
+   "explanation": "IFNA catches #N/A only. Every other error passes straight through."
+  },
+  {
+   "id": "practitioner-17",
+   "tier": "practitioner",
+   "topic": "errors",
+   "formula": "=OR(TRUE,1/0)",
+   "question": "The first argument is already TRUE. Does the second matter?",
+   "answer": "#DIV/0!",
+   "wrong": [
+    "TRUE",
+    "FALSE",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#DIV/0!"
+   },
+   "explanation": "OR evaluates all its arguments; it does not stop at the first TRUE. An error among them is the result."
+  },
+  {
+   "id": "practitioner-18",
+   "tier": "practitioner",
+   "topic": "operators",
+   "formula": "=1+2&3+4",
+   "question": "Which goes first, + or &?",
+   "answer": "\"37\"",
+   "wrong": [
+    "10",
+    "\"1234\"",
+    "\"327\""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "37"
+   },
+   "explanation": "+ binds tighter than &, so both sums are done first and then joined: 3 & 7."
+  },
+  {
+   "id": "practitioner-19",
+   "tier": "practitioner",
+   "topic": "arrays",
+   "formula": "=SUM({1,2,3}*{1;2;3})",
+   "question": "A row times a column, summed.",
+   "answer": "36",
+   "wrong": [
+    "14",
+    "6",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 36.0,
+    "bits": "4042000000000000"
+   },
+   "explanation": "A row times a column is not an element-by-element product. It broadcasts to the full 3 by 3 multiplication table, which sums to 36; two rows, {1,2,3}*{1,2,3}, sum to 14."
+  },
+  {
+   "id": "practitioner-20",
+   "tier": "practitioner",
+   "topic": "lookup",
+   "formula": "=MATCH(3,{1,2,4,5})",
+   "question": "3 is not in the list and there is no third argument.",
+   "answer": "2",
+   "wrong": [
+    "#N/A",
+    "3",
+    "4"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000"
+   },
+   "explanation": "Without a third argument MATCH does an approximate match on ascending data: the position of the largest value not above 3."
+  },
+  {
+   "id": "practitioner-21",
+   "tier": "practitioner",
+   "topic": "lookup",
+   "formula": "=XLOOKUP(2,{1,2,2,3},{\"a\",\"b\",\"c\",\"d\"},,0,-1)",
+   "question": "Two items match. Which one is returned?",
+   "answer": "\"c\"",
+   "wrong": [
+    "\"b\"",
+    "\"a\"",
+    "\"d\""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "c"
+   },
+   "explanation": "The last argument, -1, searches from the last item to the first, so the later of the two 2s wins. The default search returns \"b\"."
+  },
+  {
+   "id": "practitioner-22",
+   "tier": "practitioner",
+   "topic": "arrays",
+   "formula": "=SUM({1,2,3}>1)",
+   "question": "How many of 1, 2, 3 are greater than 1, according to SUM?",
+   "answer": "0",
+   "wrong": [
+    "2",
+    "5",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   },
+   "explanation": "The comparison makes an array of booleans, and SUM ignores booleans inside an array. Convert them first: =SUM(--({1,2,3}>1)) is 2."
+  },
+  {
+   "id": "practitioner-23",
+   "tier": "practitioner",
+   "topic": "let-lambda",
+   "formula": "=LAMBDA(x,x+1)",
+   "question": "A LAMBDA on its own in a cell.",
+   "answer": "#CALC!",
+   "wrong": [
+    "#NAME?",
+    "#VALUE!",
+    "0"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#CALC!"
+   },
+   "explanation": "A LAMBDA is a function, not a value a cell can show. Until it is called, the result is #CALC!."
+  },
+  {
+   "id": "practitioner-24",
+   "tier": "practitioner",
+   "topic": "let-lambda",
+   "formula": "=LAMBDA(a,[b],IF(ISOMITTED(b),\"none\",b))(1)",
+   "question": "The call gives only one argument.",
+   "answer": "\"none\"",
+   "wrong": [
+    "0",
+    "#VALUE!",
+    "\"\""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "none"
+   },
+   "explanation": "Square brackets mark a LAMBDA parameter as optional. ISOMITTED tells whether the caller left it out."
+  },
+  {
+   "id": "practitioner-25",
+   "tier": "practitioner",
+   "topic": "let-lambda",
+   "formula": "=SUM(SCAN(0,{1,2,3},LAMBDA(a,v,a+v)))",
+   "question": "What is the sum of what SCAN returns?",
+   "answer": "10",
+   "wrong": [
+    "6",
+    "12",
+    "3"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 10.0,
+    "bits": "4024000000000000"
+   },
+   "explanation": "SCAN returns every running total, here 1, 3 and 6. Their sum is 10."
+  },
+  {
+   "id": "practitioner-26",
+   "tier": "practitioner",
+   "topic": "precision",
+   "formula": "=123456789012345678-123456789012345000",
+   "question": "Two 18-digit numbers that differ at the end.",
+   "answer": "0",
+   "wrong": [
+    "678",
+    "672",
+    "680"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   },
+   "explanation": "Excel keeps the first 15 significant digits of a typed number and makes the rest zeros. Both numbers are stored as 123456789012345000."
+  },
+  {
+   "id": "practitioner-27",
+   "tier": "practitioner",
+   "topic": "precision",
+   "formula": "=ROUND(2.675,2)",
+   "question": "Python and JavaScript round this to 2.67.",
+   "answer": "2.68",
+   "wrong": [
+    "2.67",
+    "2.7",
+    "2.675"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 2.68,
+    "bits": "400570a3d70a3d71"
+   },
+   "explanation": "The binary64 number nearest 2.675 lies slightly below it, which is why other languages give 2.67. Excel gives 2.68, the result of rounding the decimal number as typed."
+  },
+  {
+   "id": "practitioner-28",
+   "tier": "practitioner",
+   "topic": "coercion",
+   "formula": "=IF(TRUE,,\"x\")",
+   "question": "The second argument is empty.",
+   "answer": "0",
+   "wrong": [
+    "\"\"",
+    "\"x\"",
+    "FALSE"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   },
+   "explanation": "An argument left empty between commas is a blank value, and a formula whose result is blank shows 0."
+  },
+  {
+   "id": "practitioner-29",
+   "tier": "practitioner",
+   "topic": "operators",
+   "formula": "=2^3^2",
+   "question": "In which order are two ^ applied?",
+   "answer": "64",
+   "wrong": [
+    "512",
+    "36",
+    "81"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 64.0,
+    "bits": "4050000000000000"
+   },
+   "explanation": "Excel works through a chain of ^ from left to right: (2^3)^2. Mathematics and most languages go right to left and give 2^9 = 512."
+  },
+  {
+   "id": "practitioner-30",
+   "tier": "practitioner",
+   "topic": "operators",
+   "formula": "=1<2<3",
+   "question": "A chained comparison.",
+   "answer": "FALSE",
+   "wrong": [
+    "TRUE",
+    "#VALUE!",
+    "1"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": false
+   },
+   "explanation": "There is no chained comparison. 1<2 gives TRUE, and TRUE<3 is FALSE because a boolean is greater than any number. For the same reason =3>2>1 is TRUE."
+  },
+  {
+   "id": "expert-01",
+   "tier": "expert",
+   "topic": "dates",
+   "formula": "=DAY(0)",
+   "question": "What day of the month is serial number 0?",
+   "answer": "0",
+   "wrong": [
+    "1",
+    "31",
+    "#NUM!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   },
+   "explanation": "Serial number 0 is treated as day 0 of January 1900, a date that never existed. YEAR(0) is 1900 and MONTH(0) is 1."
+  },
+  {
+   "id": "expert-02",
+   "tier": "expert",
+   "topic": "text-format",
+   "formula": "=TEXT(5,\"[>3]\"\"big\"\";\"\"small\"\"\")",
+   "question": "A format code with a condition in square brackets.",
+   "answer": "\"big\"",
+   "wrong": [
+    "\"small\"",
+    "\"5\"",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "text",
+    "value": "big"
+   },
+   "explanation": "A section of a format code can start with its own condition in square brackets. 5 meets [>3], so the first section's quoted text is used; 2 gives \"small\"."
+  },
+  {
+   "id": "expert-03",
+   "tier": "expert",
+   "topic": "numbers",
+   "formula": "=POWER(-8,1/3)",
+   "question": "The cube root of a negative number.",
+   "answer": "-2",
+   "wrong": [
+    "#NUM!",
+    "2",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": -1.9999999999999998,
+    "bits": "bfffffffffffffff"
+   },
+   "explanation": "A negative number to a fractional power is usually #NUM!, as POWER(-8,0.5) is. For the exponent 1/3 Excel returns the real cube root; the stored value is -1.9999999999999998, which shows as -2."
+  },
+  {
+   "id": "expert-04",
+   "tier": "expert",
+   "topic": "numbers",
+   "formula": "=ATAN2(1,0)",
+   "question": "Which argument is x?",
+   "answer": "0",
+   "wrong": [
+    "1.5707963267949",
+    "0.785398163397448",
+    "#DIV/0!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   },
+   "explanation": "Excel's ATAN2 takes x first and y second, the reverse of most programming languages. The point x=1, y=0 lies on the x-axis, at angle 0; ATAN2(0,1) is 1.5707963267949."
+  },
+  {
+   "id": "expert-05",
+   "tier": "expert",
+   "topic": "arrays",
+   "formula": "=COUNT({1,2;3,4}*{1,2,3})",
+   "question": "A 2 by 2 array times a row of three.",
+   "answer": "4",
+   "wrong": [
+    "6",
+    "#N/A",
+    "0"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 4.0,
+    "bits": "4010000000000000"
+   },
+   "explanation": "The two shapes do not fit, so the result is 2 rows by 3 columns with #N/A where one operand has no value. COUNT counts the four numbers and skips the two errors."
+  },
+  {
+   "id": "expert-06",
+   "tier": "expert",
+   "topic": "lookup",
+   "formula": "=MATCH(3,{5,4,2,1})",
+   "question": "The list is in descending order and there is no third argument.",
+   "answer": "#N/A",
+   "wrong": [
+    "2",
+    "3",
+    "4"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#N/A"
+   },
+   "explanation": "Without a third argument MATCH assumes the values ascend. These descend, so the search fails; with match type -1 the answer is 2."
+  },
+  {
+   "id": "expert-07",
+   "tier": "expert",
+   "topic": "lookup",
+   "formula": "=VLOOKUP(\"a*\",{\"apple\",1;\"a*\",2},2,FALSE)",
+   "question": "An exact match for the text a*.",
+   "answer": "1",
+   "wrong": [
+    "2",
+    "#N/A",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 1.0,
+    "bits": "3ff0000000000000"
+   },
+   "explanation": "In an exact-match lookup of text, * and ? are wildcards, so \"a*\" matches \"apple\" first. To look for a real asterisk write \"a~*\", which returns 2."
+  },
+  {
+   "id": "expert-08",
+   "tier": "expert",
+   "topic": "lookup",
+   "formula": "=LOOKUP(9.99E+307,{1,\"x\",3,\"y\"})",
+   "question": "A huge number looked up in a mixed list.",
+   "answer": "3",
+   "wrong": [
+    "\"y\"",
+    "#N/A",
+    "1"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 3.0,
+    "bits": "4008000000000000"
+   },
+   "explanation": "LOOKUP compares the number only with numbers, so the texts are skipped. A number larger than all of them lands on the last number."
+  },
+  {
+   "id": "expert-09",
+   "tier": "expert",
+   "topic": "lookup",
+   "formula": "=LOOKUP(2,1/{1,0,1,0},{\"a\",\"b\",\"c\",\"d\"})",
+   "question": "Looking for 2 in a list of 1s and errors.",
+   "answer": "\"c\"",
+   "wrong": [
+    "#DIV/0!",
+    "\"a\"",
+    "\"d\""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "c"
+   },
+   "explanation": "1/{1,0,1,0} is 1, #DIV/0!, 1, #DIV/0!. LOOKUP ignores the errors and, looking for 2 among 1s, settles on the last 1: a way to find the last item that meets a condition."
+  },
+  {
+   "id": "expert-10",
+   "tier": "expert",
+   "topic": "lookup",
+   "formula": "=HLOOKUP(TRUE,{0,1;\"no\",\"yes\"},2,FALSE)",
+   "question": "Does TRUE find the 1?",
+   "answer": "#N/A",
+   "wrong": [
+    "\"yes\"",
+    "\"no\"",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#N/A"
+   },
+   "explanation": "Lookups do not convert types. TRUE is not the number 1, so there is no match; looking up 1 returns \"yes\"."
+  },
+  {
+   "id": "expert-11",
+   "tier": "expert",
+   "topic": "arrays",
+   "formula": "=SUMPRODUCT({TRUE,TRUE},{1,2})",
+   "question": "Booleans in a SUMPRODUCT.",
+   "answer": "0",
+   "wrong": [
+    "3",
+    "2",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   },
+   "explanation": "SUMPRODUCT treats array entries that are not numbers as 0, booleans included: with {1,1} the answer is 3. That is why conditions are written with -- in front."
+  },
+  {
+   "id": "expert-12",
+   "tier": "expert",
+   "topic": "let-lambda",
+   "formula": "=LAMBDA(a,b,a+b)(1)",
+   "question": "Two parameters, one argument.",
+   "answer": "#VALUE!",
+   "wrong": [
+    "1",
+    "#N/A",
+    "#CALC!"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#VALUE!"
+   },
+   "explanation": "A LAMBDA must be given every parameter that is not marked optional; calling it with one missing is #VALUE!. An empty argument, as in (1,), counts as blank and gives 1."
+  },
+  {
+   "id": "expert-13",
+   "tier": "expert",
+   "topic": "let-lambda",
+   "formula": "=LET(f,LAMBDA(self,n,IF(n<2,1,n*self(self,n-1))),f(f,5))",
+   "question": "A LAMBDA that is passed to itself.",
+   "answer": "120",
+   "wrong": [
+    "#NAME?",
+    "#CALC!",
+    "#NUM!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 120.0,
+    "bits": "405e000000000000"
+   },
+   "explanation": "A LAMBDA defined in LET cannot call itself by its own name; that is #NAME?. It can receive itself as an argument, and passing f to f gives recursion: 5 factorial."
+  },
+  {
+   "id": "expert-14",
+   "tier": "expert",
+   "topic": "let-lambda",
+   "formula": "=MAP({1,2},LAMBDA(x,{1,2}))",
+   "question": "Each call of the LAMBDA returns an array.",
+   "answer": "#CALC!",
+   "wrong": [
+    "{1,2;1,2}",
+    "#VALUE!",
+    "#SPILL!"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#CALC!"
+   },
+   "explanation": "Each call of the LAMBDA in MAP must return a single value. Excel has no arrays of arrays; a nested array is #CALC!."
+  },
+  {
+   "id": "expert-15",
+   "tier": "expert",
+   "topic": "let-lambda",
+   "formula": "=TYPE(LAMBDA(x,x))",
+   "question": "What TYPE is a function?",
+   "answer": "128",
+   "wrong": [
+    "16",
+    "64",
+    "#CALC!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 128.0,
+    "bits": "4060000000000000"
+   },
+   "explanation": "TYPE has a code for a function value: 128. An error is 16 and an array is 64."
+  },
+  {
+   "id": "expert-16",
+   "tier": "expert",
+   "topic": "precision",
+   "formula": "=9.999999999999999=10",
+   "question": "The literal has sixteen digits.",
+   "answer": "FALSE",
+   "wrong": [
+    "TRUE",
+    "#NUM!",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": false
+   },
+   "explanation": "Excel keeps the first 15 digits of a typed number and drops the rest without rounding. The literal is stored as 9.99999999999999, which is not 10."
+  },
+  {
+   "id": "expert-17",
+   "tier": "expert",
+   "topic": "precision",
+   "formula": "=2^53+1-2^53",
+   "question": "Add 1, then take the big number away again.",
+   "answer": "0",
+   "wrong": [
+    "1",
+    "2",
+    "#NUM!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   },
+   "explanation": "Above 2^53 binary64 cannot hold every whole number. 2^53+1 rounds back to 2^53, so the 1 is lost before the subtraction."
+  },
+  {
+   "id": "expert-18",
+   "tier": "expert",
+   "topic": "precision",
+   "formula": "=1E-308/1E+10",
+   "question": "A very small number divided by a large one.",
+   "answer": "0",
+   "wrong": [
+    "1E-318",
+    "#NUM!",
+    "#DIV/0!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   },
+   "explanation": "The true quotient, 1E-318, is below the smallest normal binary64 number, about 2.2E-308. Excel does not return such subnormal numbers; the result is 0."
+  },
+  {
+   "id": "expert-19",
+   "tier": "expert",
+   "topic": "precision",
+   "formula": "=INT((0.1+0.7)*10)",
+   "question": "C and JavaScript say 7.",
+   "answer": "8",
+   "wrong": [
+    "7",
+    "7.999999999999999",
+    "#NUM!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 8.0,
+    "bits": "4020000000000000"
+   },
+   "explanation": "On its own, =(0.1+0.7)*10 is stored as 7.999999999999999, which other languages cut down to 7. Excel's INT and TRUNC both return 8 for it."
+  },
+  {
+   "id": "expert-20",
+   "tier": "expert",
+   "topic": "precision",
+   "formula": "=2^53&\"\"",
+   "question": "2^53 is 9007199254740992. What is it as text?",
+   "answer": "\"9007199254740990\"",
+   "wrong": [
+    "\"9007199254740992\"",
+    "\"9.00719925474099E+15\"",
+    "\"9007199254740991\""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "9007199254740990"
+   },
+   "explanation": "The stored number is exactly 9007199254740992. Turning a number into text gives 15 significant digits, and the sixteenth becomes 0."
+  },
+  {
+   "id": "expert-21",
+   "tier": "expert",
+   "topic": "numbers",
+   "formula": "=HEX2DEC(\"FFFFFFFFFF\")",
+   "question": "Ten hex digits, all F.",
+   "answer": "-1",
+   "wrong": [
+    "1099511627775",
+    "#NUM!",
+    "255"
+   ],
+   "excel": {
+    "type": "number",
+    "value": -1.0,
+    "bits": "bff0000000000000"
+   },
+   "explanation": "HEX2DEC reads ten hex digits as a 40-bit two's-complement number, so the top bit is the sign. \"7FFFFFFFFF\" is the largest positive value, 549755813887."
+  },
+  {
+   "id": "expert-22",
+   "tier": "expert",
+   "topic": "coercion",
+   "formula": "=ISTEXT(+\"5\")",
+   "question": "Does a unary plus turn text into a number?",
+   "answer": "TRUE",
+   "wrong": [
+    "FALSE",
+    "#VALUE!",
+    "5"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": true
+   },
+   "explanation": "Unary plus does nothing at all, not even a conversion: +\"5\" is still text. Unary minus converts: -\"5\" is the number -5."
+  },
+  {
+   "id": "expert-23",
+   "tier": "expert",
+   "topic": "arrays",
+   "formula": "=TEXTJOIN(\",\",,SORT({3,1,2}))",
+   "question": "SORT on a row of three numbers.",
+   "answer": "\"3,1,2\"",
+   "wrong": [
+    "\"1,2,3\"",
+    "\"3,2,1\"",
+    "#VALUE!"
+   ],
+   "excel": {
+    "type": "text",
+    "value": "3,1,2"
+   },
+   "explanation": "SORT sorts rows by default, and {3,1,2} is a single row, so nothing moves. As a column, {3;1;2}, it sorts to 1,2,3."
+  },
+  {
+   "id": "expert-24",
+   "tier": "expert",
+   "topic": "arrays",
+   "formula": "=INDEX(TEXTSPLIT(\"a,b;c\",\",\",\";\"),2,2)",
+   "question": "The second row of the split has one item. What is in its second column?",
+   "answer": "#N/A",
+   "wrong": [
+    "\"\"",
+    "\"c\"",
+    "#REF!"
+   ],
+   "excel": {
+    "type": "error",
+    "value": "#N/A"
+   },
+   "explanation": "TEXTSPLIT returns a rectangle. The second row has only one item, so the missing cell is filled with #N/A unless a pad value is given."
+  },
+  {
+   "id": "expert-25",
+   "tier": "expert",
+   "topic": "dates",
+   "formula": "=YEAR(DATE(1899,12,31))",
+   "question": "The day before Excel's calendar starts.",
+   "answer": "3799",
+   "wrong": [
+    "1899",
+    "#NUM!",
+    "1900"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 3799.0,
+    "bits": "40adae0000000000"
+   },
+   "explanation": "DATE adds 1900 to a year below 1900, and 1899 is no exception. The result is 31 December 3799, serial number 693962."
+  },
+  {
+   "id": "expert-26",
+   "tier": "expert",
+   "topic": "text",
+   "formula": "=ROMAN(499,4)",
+   "question": "ROMAN with form 4.",
+   "answer": "\"ID\"",
+   "wrong": [
+    "\"CDXCIX\"",
+    "\"XDIX\"",
+    "\"VDIV\""
+   ],
+   "excel": {
+    "type": "text",
+    "value": "ID"
+   },
+   "explanation": "ROMAN's second argument picks how concise the numeral is, from 0 (classic, CDXCIX) to 4 (simplified). Form 4 writes 499 as one before five hundred."
+  },
+  {
+   "id": "expert-27",
+   "tier": "expert",
+   "topic": "precision",
+   "formula": "=PI()=3.14159265358979",
+   "question": "PI() against its first 15 digits.",
+   "answer": "TRUE",
+   "wrong": [
+    "FALSE",
+    "#VALUE!",
+    "0"
+   ],
+   "excel": {
+    "type": "boolean",
+    "value": true
+   },
+   "explanation": "PI() is 3.141592653589793 and the literal stops two digits short, so the two binary64 numbers differ. Comparison operators compare numbers rounded to 15 significant digits, where they agree."
+  },
+  {
+   "id": "expert-28",
+   "tier": "expert",
+   "topic": "lookup",
+   "formula": "=MATCH(2,{1,2,2,2,3},1)",
+   "question": "Three items equal the lookup value. Which position?",
+   "answer": "4",
+   "wrong": [
+    "2",
+    "3",
+    "5"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 4.0,
+    "bits": "4010000000000000"
+   },
+   "explanation": "An approximate match returns the last of several equal values, not the first. An exact match, with 0, returns 2."
+  },
+  {
+   "id": "expert-29",
+   "tier": "expert",
+   "topic": "coercion",
+   "formula": "=AVERAGE(2,)",
+   "question": "The second argument is empty.",
+   "answer": "1",
+   "wrong": [
+    "2",
+    "#VALUE!",
+    "#DIV/0!"
+   ],
+   "excel": {
+    "type": "number",
+    "value": 1.0,
+    "bits": "3ff0000000000000"
+   },
+   "explanation": "The empty second argument is not ignored: it counts as a zero. The average of 2 and 0 is 1."
+  },
+  {
+   "id": "expert-30",
+   "tier": "expert",
+   "topic": "dates",
+   "formula": "=DATEDIF(DATE(2024,1,31),DATE(2024,3,1),\"md\")",
+   "question": "Days between 31 January and 1 March 2024, ignoring months and years.",
+   "answer": "-1",
+   "wrong": [
+    "1",
+    "2",
+    "30"
+   ],
+   "excel": {
+    "type": "number",
+    "value": -1.0,
+    "bits": "bff0000000000000"
+   },
+   "explanation": "The \"md\" unit of DATEDIF can give a negative count, as it does here; Microsoft's documentation warns against using it. The whole gap, with \"d\", is 30 days."
+  }
+ ],
+ "support": [
+  {
+   "formula": "=SUBSTITUTE(\"Banana\",\"a\",\"x\")",
+   "answer": "\"Bxnxnx\"",
+   "excel": {
+    "type": "text",
+    "value": "Bxnxnx"
+   }
+  },
+  {
+   "formula": "=TRUNC(-3.5)",
+   "answer": "-3",
+   "excel": {
+    "type": "number",
+    "value": -3.0,
+    "bits": "c008000000000000"
+   }
+  },
+  {
+   "formula": "=LEFT(12345,2)+1",
+   "answer": "13",
+   "excel": {
+    "type": "number",
+    "value": 13.0,
+    "bits": "402a000000000000"
+   }
+  },
+  {
+   "formula": "=SEARCH(\"s\",\"Success\")",
+   "answer": "1",
+   "excel": {
+    "type": "number",
+    "value": 1.0,
+    "bits": "3ff0000000000000"
+   }
+  },
+  {
+   "formula": "=TEXT(1234,\"0E+00\")",
+   "answer": "\"1E+03\"",
+   "excel": {
+    "type": "text",
+    "value": "1E+03"
+   }
+  },
+  {
+   "formula": "=\"a\">999",
+   "answer": "TRUE",
+   "excel": {
+    "type": "boolean",
+    "value": true
+   }
+  },
+  {
+   "formula": "=FALSE>\"z\"",
+   "answer": "TRUE",
+   "excel": {
+    "type": "boolean",
+    "value": true
+   }
+  },
+  {
+   "formula": "=SUM({1,2,3}*{1,2,3})",
+   "answer": "14",
+   "excel": {
+    "type": "number",
+    "value": 14.0,
+    "bits": "402c000000000000"
+   }
+  },
+  {
+   "formula": "=XLOOKUP(2,{1,2,2,3},{\"a\",\"b\",\"c\",\"d\"})",
+   "answer": "\"b\"",
+   "excel": {
+    "type": "text",
+    "value": "b"
+   }
+  },
+  {
+   "formula": "=SUM(--({1,2,3}>1))",
+   "answer": "2",
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000"
+   }
+  },
+  {
+   "formula": "=3>2>1",
+   "answer": "TRUE",
+   "excel": {
+    "type": "boolean",
+    "value": true
+   }
+  },
+  {
+   "formula": "=YEAR(0)",
+   "answer": "1900",
+   "excel": {
+    "type": "number",
+    "value": 1900.0,
+    "bits": "409db00000000000"
+   }
+  },
+  {
+   "formula": "=MONTH(0)",
+   "answer": "1",
+   "excel": {
+    "type": "number",
+    "value": 1.0,
+    "bits": "3ff0000000000000"
+   }
+  },
+  {
+   "formula": "=TEXT(2,\"[>3]\"\"big\"\";\"\"small\"\"\")",
+   "answer": "\"small\"",
+   "excel": {
+    "type": "text",
+    "value": "small"
+   }
+  },
+  {
+   "formula": "=POWER(-8,0.5)",
+   "answer": "#NUM!",
+   "excel": {
+    "type": "error",
+    "value": "#NUM!"
+   }
+  },
+  {
+   "formula": "=ATAN2(0,1)",
+   "answer": "1.5707963267949",
+   "excel": {
+    "type": "number",
+    "value": 1.5707963267948966,
+    "bits": "3ff921fb54442d18"
+   }
+  },
+  {
+   "formula": "=ROWS({1,2;3,4}*{1,2,3})",
+   "answer": "2",
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000"
+   }
+  },
+  {
+   "formula": "=COLUMNS({1,2;3,4}*{1,2,3})",
+   "answer": "3",
+   "excel": {
+    "type": "number",
+    "value": 3.0,
+    "bits": "4008000000000000"
+   }
+  },
+  {
+   "formula": "=MATCH(3,{5,4,2,1},-1)",
+   "answer": "2",
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000"
+   }
+  },
+  {
+   "formula": "=VLOOKUP(\"a~*\",{\"apple\",1;\"a*\",2},2,FALSE)",
+   "answer": "2",
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000"
+   }
+  },
+  {
+   "formula": "=HLOOKUP(1,{0,1;\"no\",\"yes\"},2,FALSE)",
+   "answer": "\"yes\"",
+   "excel": {
+    "type": "text",
+    "value": "yes"
+   }
+  },
+  {
+   "formula": "=SUMPRODUCT({1,1},{1,2})",
+   "answer": "3",
+   "excel": {
+    "type": "number",
+    "value": 3.0,
+    "bits": "4008000000000000"
+   }
+  },
+  {
+   "formula": "=LAMBDA(a,b,a+b)(1,)",
+   "answer": "1",
+   "excel": {
+    "type": "number",
+    "value": 1.0,
+    "bits": "3ff0000000000000"
+   }
+  },
+  {
+   "formula": "=LET(f,LAMBDA(n,IF(n<2,1,n*f(n-1))),f(5))",
+   "answer": "#NAME?",
+   "excel": {
+    "type": "error",
+    "value": "#NAME?"
+   }
+  },
+  {
+   "formula": "=TYPE(1/0)",
+   "answer": "16",
+   "excel": {
+    "type": "number",
+    "value": 16.0,
+    "bits": "4030000000000000"
+   }
+  },
+  {
+   "formula": "=TYPE({1,2})",
+   "answer": "64",
+   "excel": {
+    "type": "number",
+    "value": 64.0,
+    "bits": "4050000000000000"
+   }
+  },
+  {
+   "formula": "=9.999999999999999",
+   "answer": "9.99999999999999",
+   "excel": {
+    "type": "number",
+    "value": 9.99999999999999,
+    "bits": "4023fffffffffffa"
+   }
+  },
+  {
+   "formula": "=1E-308/10",
+   "answer": "0",
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   }
+  },
+  {
+   "formula": "=TRUNC((0.1+0.7)*10)",
+   "answer": "8",
+   "excel": {
+    "type": "number",
+    "value": 8.0,
+    "bits": "4020000000000000"
+   }
+  },
+  {
+   "formula": "=HEX2DEC(\"7FFFFFFFFF\")",
+   "answer": "549755813887",
+   "excel": {
+    "type": "number",
+    "value": 549755813887.0,
+    "bits": "425fffffffffc000"
+   }
+  },
+  {
+   "formula": "=-\"5\"",
+   "answer": "-5",
+   "excel": {
+    "type": "number",
+    "value": -5.0,
+    "bits": "c014000000000000"
+   }
+  },
+  {
+   "formula": "=TEXTJOIN(\",\",,SORT({3;1;2}))",
+   "answer": "\"1,2,3\"",
+   "excel": {
+    "type": "text",
+    "value": "1,2,3"
+   }
+  },
+  {
+   "formula": "=DATE(1899,12,31)",
+   "answer": "693962",
+   "excel": {
+    "type": "number",
+    "value": 693962.0,
+    "bits": "41252d9400000000"
+   }
+  },
+  {
+   "formula": "=ROMAN(499)",
+   "answer": "\"CDXCIX\"",
+   "excel": {
+    "type": "text",
+    "value": "CDXCIX"
+   }
+  },
+  {
+   "formula": "=MATCH(2,{1,2,2,2,3},0)",
+   "answer": "2",
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000"
+   }
+  },
+  {
+   "formula": "=DATEDIF(DATE(2024,1,31),DATE(2024,3,1),\"d\")",
+   "answer": "30",
+   "excel": {
+    "type": "number",
+    "value": 30.0,
+    "bits": "403e000000000000"
+   }
+  },
+  {
+   "formula": "=1.1-1=0.1",
+   "answer": "TRUE",
+   "excel": {
+    "type": "boolean",
+    "value": true
+   }
+  },
+  {
+   "formula": "=1+1E-14=1",
+   "answer": "FALSE",
+   "excel": {
+    "type": "boolean",
+    "value": false
+   }
+  },
+  {
+   "formula": "=ISBLANK(IF(TRUE,,))",
+   "answer": "TRUE",
+   "excel": {
+    "type": "boolean",
+    "value": true
+   }
+  },
+  {
+   "formula": "=10<9",
+   "answer": "FALSE",
+   "excel": {
+    "type": "boolean",
+    "value": false
+   }
+  }
+ ]
+}

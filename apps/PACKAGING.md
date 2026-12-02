@@ -42,7 +42,8 @@ and PackageCodes can differ between builds; reproducible MSI bytes are not claim
 These outputs are unsigned. The owner signs payloads first, updates their entries in the package
 manifest to the signed bytes, and rebuilds with `--package`; after signing the resulting MSIs, the owner
 also updates the MSI hashes in `installer-manifest.json` and regenerates `SHA256SUMS` before distribution.
-`Install.ps1` verifies those MSI hashes. Agents do not access signing material.
+`Install.ps1` verifies those MSI hashes. Agents do not access signing material. The owner's script for these steps is
+`tools/release/sign.ps1` (two phases around the Linux `--package` rebuild; [INSTALLATION.md](../docs/plan/INSTALLATION.md) section 7).
 
 `cargo xtask package onecalc-clean-run --package DNA-OneCalc --work EMPTY --out DIR --x1 X1.xll --x5 X5Native64.xll`
 copies the folder to an empty directory outside the repository and drives it (formulas, add-ins, save and
