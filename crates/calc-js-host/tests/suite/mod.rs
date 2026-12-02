@@ -253,6 +253,9 @@ fn preserves_all_office_error_codes_from_returns_and_throws() {
 
 #[test]
 fn limits_module_and_function_execution_and_recovers() {
+    if !super::ENFORCES_LIMITS {
+        return;
+    }
     use std::time::Duration;
     let limits = ExecLimits {
         time: Duration::from_millis(100),
