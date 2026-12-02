@@ -1566,3 +1566,27 @@ fn dc_wgh7b__a_control_added_beside_stored_ones() {
     let (twice, _) = save_model(&again, &model);
     assert_eq!(load(&twice).sheets()[0].shapes().controls, swapped);
 }
+
+/// dc-wgh7b: a stored control whose kind or id changes is the old one removed and the new one added.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_wgh7b__a_stored_control_changes_kind_or_id() {
+    let loaded = load(FORM_CONTROLS);
+    let sheet = first_sheet(&loaded);
+    let stored = loaded.model().definitions().controls(sheet).to_vec();
+    let mut controls = stored.clone();
+    let mut label = plain_control(controls[1].id, "Label", (1, 1), (2, 2));
+    label.caption = Some("Was a check box".into());
+    controls[1] = label;
+    controls[0].id = 1111;
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]);
+    let (saved, _) = save_model(&loaded, &model);
+    let again = load(&saved);
+    let mut read = again.sheets()[0].shapes().controls.clone();
+    let mut want = controls.clone();
+    read.sort_by_key(|c| c.id);
+    want.sort_by_key(|c| c.id);
+    assert_eq!(read, want);
+    let vml = stored_text(&saved, "xl/drawings/vmlDrawing1.vml");
+    assert!(vml.contains("_x0000_s1111") && !vml.contains("_x0000_s1025\""), "{vml}");
+}

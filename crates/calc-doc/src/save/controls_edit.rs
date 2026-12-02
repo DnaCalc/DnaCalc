@@ -4,7 +4,7 @@
 //! caption). A changed control has the changed fields written in each place as byte edits, everything else as stored;
 //! a removed control leaves all four (its ctrlProp part and relationship with it).
 //!
-//! Not edited here: a control whose kind or id changed, and a caption that has no
+//! Not edited here: a caption that has no
 //! single text run to replace (dc-wgh7b).
 
 use super::{
@@ -172,7 +172,9 @@ pub(super) fn edit(
     after: &[FormControl],
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
-    let added: Vec<&FormControl> = after.iter().filter(|a| !before.iter().any(|b| b.id == a.id)).collect();
+    // A control whose kind changed is the old one removed and the new one added under the same id.
+    let kind_changed = |a: &FormControl| before.iter().any(|b| b.id == a.id && b.kind != a.kind);
+    let added: Vec<&FormControl> = after.iter().filter(|a| kind_changed(a) || !before.iter().any(|b| b.id == a.id)).collect();
     for (index, control) in added.iter().enumerate() {
         check(sheet, control, None)?;
         if added[..index].iter().any(|c| c.id == control.id) {
@@ -186,7 +188,7 @@ pub(super) fn edit(
             return Err(refuse(sheet, "An added option button changes which stored option button starts a group"));
         }
     }
-    let removed: Vec<&FormControl> = before.iter().filter(|b| !after.iter().any(|a| a.id == b.id)).collect();
+    let removed: Vec<&FormControl> = before.iter().filter(|b| !after.iter().any(|a| a.id == b.id && a.kind == b.kind)).collect();
     let mut changed: Vec<(&FormControl, &FormControl)> = Vec::new();
     for new in after.iter().filter(|a| before.iter().any(|b| b.id == a.id)) {
         let old = before.iter().find(|b| b.id == new.id).expect("checked");
@@ -194,7 +196,7 @@ pub(super) fn edit(
             continue;
         }
         if old.kind != new.kind {
-            return Err(refuse(sheet, "Changing the kind of a stored form control is not modelled"));
+            continue;
         }
         check(sheet, new, Some(old))?;
         changed.push((old, new));
@@ -304,7 +306,7 @@ pub(super) fn edit(
             let blocks = all(&vml_root, "idmap").into_iter().find_map(|n| n.element.attribute("data").map(str::to_owned));
             for control in &added {
                 let shape_id = format!("_x0000_s{}", control.id);
-                if shapes.iter().any(|shape| shape.element.attribute("id") == Some(shape_id.as_str())) {
+                if !removed.iter().any(|r| r.id == control.id) && shapes.iter().any(|shape| shape.element.attribute("id") == Some(shape_id.as_str())) {
                     return Err(refuse(vml_name, "An added form control's shape id is already in the legacy drawing"));
                 }
                 if let Some(blocks) = &blocks
