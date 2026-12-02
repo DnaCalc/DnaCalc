@@ -372,8 +372,15 @@ ported_shared_family! {
         // binary64 without assuming the private root implementation.
         // The current root reconstruction still has recorded mismatches.
         // The overflow/underflow fallback remains a separate open question.
-        let product = values.iter().fold(1.0, |p, &x| k::excel_numeric::excel_x87_mul(p, x));
-        if product.is_normal() {
+        // A stored product step that is not normal (infinite, or subnormal and later back in
+        // range) takes the extended-product route (dc-7zp9k).
+        let mut product = 1.0;
+        let mut normal = true;
+        for &x in &values {
+            product = k::excel_numeric::excel_x87_mul(product, x);
+            normal &= product.is_normal();
+        }
+        if normal {
             s.number(k::excel_numeric::excel_root_x87(product, values.len()))
         } else {
             s.number(k::excel_numeric::excel_geomean_extended(&values))

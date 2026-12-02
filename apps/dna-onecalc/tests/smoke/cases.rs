@@ -1387,6 +1387,26 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "skin 0 selects the 1904 date system: DATE(1904,1,2) is 1, not 1463 (dc-ydvz8)",
+        actions: &[
+            Action::Formula("=DATE(1904,1,2)"),
+            Action::Click("[data-skin0=date-1904]"),
+            Action::Click("[data-skin0=evaluate]"),
+        ],
+        checks: &[Check::Text("[data-skin0=raw]", "1")],
+    },
+    Case {
+        name: "skin 0 enters the legacy form: ={7,8} is 7 by implicit intersection (dc-ydvz8)",
+        actions: &[
+            Action::Formula("={7,8}"),
+            // The previous case left the 1904 box checked; clear it.
+            Action::Click("[data-skin0=date-1904]"),
+            Action::Click("[data-skin0=legacy-form]"),
+            Action::Click("[data-skin0=evaluate]"),
+        ],
+        checks: &[Check::Text("[data-skin0=raw]", "7")],
+    },
+    Case {
         name: "skin 0 refuses a workbook-dependent formula without publishing a cell value",
         actions: &[
             Action::Formula("=ROW()"),
@@ -1663,20 +1683,20 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "skin-0",
         start: 121,
-        end: 125,
+        end: 127,
         core: 4,
         setup: &[Action::FormulaLink("#f=%3D1%2B2")],
     },
     CaseGroup {
         name: "skin-0-default",
-        start: 125,
-        end: 132,
+        start: 127,
+        end: 134,
         core: 7,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-files-browser",
-        start: 132,
+        start: 134,
         end: ONECALC_CASES.len(),
         core: 2,
         setup: &[],

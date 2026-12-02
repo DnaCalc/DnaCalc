@@ -102,6 +102,11 @@
     font-size: 0.875rem;
 }
 
+.dna-fe-format label:has(input[type="checkbox"]) {
+    display: flex;
+    align-items: center;
+}
+
 .dna-fe-workbench :is(button, input, select) {
     color: var(--dna-ink);
     background: var(--dna-paper);

@@ -167,5 +167,5 @@ pub use format::general as general_format;
 
 /// A cell's value as the cell shows it under a number format code, by TEXT's renderer (dc-09v).
 pub use format::{
-    CellFormatError, DEFAULT_PALETTE, FormatColor, cell_color, cell_text, cell_text_localized,
+    CellFormatError, DEFAULT_PALETTE, FormatColor, cell_color, cell_section, cell_text, cell_text_localized, format_sections,
 };

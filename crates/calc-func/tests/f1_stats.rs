@@ -2031,6 +2031,28 @@ fn ets_scalar_history_shape_precedes_its_value() {
     }
 }
 
+/// Excel 16.0.20625 (fuzz sweep 00009555, dc-j9k.752 to .755): FORECAST.ETS.SEASONALITY answers
+/// #NUM! where the history has more points than the timeline (a scalar timeline, or 3 against 2),
+/// and keeps #N/A for a history shorter than its timeline.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_history_longer_than_timeline_is_num() {
+    let four = col(&[10.0, 12.0, 14.0, 16.0]);
+    let eight = col(&[10.0, 12.0, 15.0, 13.0, 16.0, 19.0, 17.0, 20.0]);
+    // .752: two arguments, scalar timeline.
+    error(call("FORECAST.ETS.SEASONALITY", vec![four.clone(), n(0.75)]), Num);
+    // .753: four arguments.
+    error(call("FORECAST.ETS.SEASONALITY", vec![eight.clone(), n(0.25), n(1.0), n(1.0)]), Num);
+    // .754: three arguments.
+    error(call("FORECAST.ETS.SEASONALITY", vec![eight, n(0.75), n(2.0)]), Num);
+    // .755: three against two, the completion argument left blank.
+    let history = arr(vec![vec![f64::from_bits(0xc011_bfe1_d817_7280)], vec![f64::from_bits(0x4082_26e2_ab88_ba86)], vec![f64::from_bits(0x4072_af37_15e0_c8b4)]]);
+    let timeline = arr(vec![vec![f64::from_bits(0xc084_5d5b_c1a8_3094)], vec![f64::from_bits(0x408a_d26d_5d96_ee7e)]]);
+    error(call("FORECAST.ETS.SEASONALITY", vec![history, timeline, calc_func::value::CalcValue::empty()]), Num);
+    // A history shorter than its timeline stays #N/A.
+    error(call("FORECAST.ETS.SEASONALITY", vec![col(&[10.0, 12.0]), col(&[1.0, 2.0, 3.0, 4.0])]), NA);
+}
+
 /// Excel 16.0.20625, dc-j9k.415 and dc-j9k.416: option coercion precedes unequal numeric vectors.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -3398,6 +3420,27 @@ fn geomean_stores_each_product_from_pc64() {
         sheet.column(1, 1, vec![n(x), n(x), n(third)]);
         let args = (1..=3).map(|row| sheet.area(row, 1, row, 1)).collect();
         exact(call_on(&mut sheet, "GEOMEAN", args), expected);
+    }
+}
+
+/// dc-7zp9k: GEOMEAN whose stored product leaves the normal range at any step (overflow, or a
+/// subnormal intermediate that later returns to range) reads Excel 16.0.20625's answer when the
+/// product stays extended and is reduced by the integer exponent quotient, then rooted as the normal
+/// route does. Inputs are the Touchstone capture (build 20625), argument bits in order.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn geomean_non_normal_product_reduces_the_extended_product_before_the_root() {
+    let rows: &[(&[u64], u64)] = &[
+        (&[0x7fefffffffffffff, 0x7fefffffffffffff, 0x3ff8000000000000], 0x6a9d12ed0af1a27e),
+        (&[0x7fefffffffffffff, 0x4000000000000000, 0x3fd0000000000000], 0x553fffffffffffff),
+        (&[0x4415af1d78b58c40, 0x4415e6a0538429d0, 0x44161e232e52c760, 0x441655a6092164f0, 0x44168d28e3f00280, 0x4416c4abbebea010, 0x4416fc2e998d3da0, 0x441733b1745bdb30, 0x44176b344f2a78c0, 0x4417a2b729f91650, 0x4417da3a04c7b3e1, 0x441811bcdf965171, 0x4418493fba64ef01, 0x441880c295338c8f, 0x4418b84570022a21, 0x4418efc84ad0c7af, 0x4419274b259f6540, 0x44195ece006e02d0, 0x44199650db3ca060, 0x4419cdd3b60b3df0], 0x4417b6071f282b58),
+        (&[0x484bc3b35e42484f, 0x4842194be8df1873, 0x484ccac37a63cdce, 0x48436339e72c8ff5, 0x484786d3f07d1dde, 0x484c63b4afaa5215, 0x4848c33eb42b01bc, 0x484c44b75c76c7bd, 0x48491936e51d0614, 0x483ecf96a25bc5b1, 0x484ba4eae4613982, 0x48475b3e92ad0b41], 0x4847c85084388018),
+        (&[0x0010000000000000, 0x3ee4f8b588e368f1, 0x40f86a0000000000], 0x2aa428a2f98d728b),
+        (&[0x1fc1297872d9cbb5, 0x1fc1297872d9cbb5, 0x3f50624dd2f1a9fc, 0x4202a05f20000000], 0x30349750492824f2),
+    ];
+    for (args, expected) in rows {
+        let args = args.iter().map(|bits| n(f64::from_bits(*bits))).collect();
+        exact(call("GEOMEAN", args), f64::from_bits(*expected));
     }
 }
 

@@ -280,8 +280,12 @@ fn coupon_date_before_maturity(
         .checked_sub(periods.checked_mul(months_per_coupon)?)?;
     let target_year = month_index.div_euclid(12);
     let target_month = month_index.rem_euclid(12) + 1;
+    // Excel's calendar holds a 1900-02-29, so 1900-02-28 is not a month end (dc-j9k.750).
+    let excel_month_end = |y: i64, m: i64| {
+        if y == 1900 && m == 2 { 29 } else { days_in_month(y, m) }
+    };
     let month_end = days_in_month(target_year, target_month);
-    let maturity_is_month_end = preserve_month_end && day == days_in_month(year, month);
+    let maturity_is_month_end = preserve_month_end && day == excel_month_end(year, month);
     let target_day = if maturity_is_month_end {
         month_end
     } else {
@@ -584,6 +588,14 @@ mod tests {
             coupdays_kernel(settlement, maturity, 4.0, Some(1.0)),
             Ok(91.0)
         );
+    }
+
+    /// dc-j9k.750: Excel gives 92 for `=COUPDAYS(1,59,4,1)` (fuzz fuzz-COUPDAYS-r01-000130), the
+    /// true-calendar days 1899-11-28 to 1900-02-28.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn coupdays_feb_28_1900_is_not_a_month_end() {
+        assert_eq!(coupdays_kernel(1.0, 59.0, 4.0, Some(1.0)), Ok(92.0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
