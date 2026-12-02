@@ -242,7 +242,7 @@ pub fn pmt(
     // to the linear branch (that was a ~3813-ULP miss); it flows through the
     // stable discount form (1-ULP on PMT-0025).
     if periodic_rate == 0.0 {
-        return Ok(-(future_value + present_value) / periods);
+        return Ok(excel_x87_div(-(future_value + present_value), periods));
     }
     // Growth-domain guard: (1+r) <= 0 has no real (1+r)^-n — #NUM!, matching the
     // prior `growth` guard and live Excel.
@@ -1532,6 +1532,16 @@ mod tests {
             expected.to_bits(),
             "{actual} vs {expected}"
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn pmt_zero_rate_divides_like_x87() {
+        // Excel 16.0.20625 (dc-j9k.736): rate 0, nper = min-normal + 1ulp, pv -0.5, fv 2.
+        for typ in [PaymentTiming::EndOfPeriod, PaymentTiming::BeginningOfPeriod] {
+            let got = pmt(0.0, f64::from_bits(0x0010000000000001), -0.5, 2.0, typ).expect("pmt");
+            assert_eq!(got.to_bits(), 0xffd7fffffffffffe);
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
