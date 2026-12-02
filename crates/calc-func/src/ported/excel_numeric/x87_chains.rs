@@ -24,7 +24,9 @@
 //!
 //! [`soft87`]: super::soft87
 
-use super::{CW, Ext80, Fpu, Native, ext_abs, ext_chs, ext_l2e, ext_lg2, ext_ln2, ext_one, load};
+use super::{
+    CW, Ext80, Fpu, Native, ext_abs, ext_chs, ext_l2e, ext_lg2, ext_ln2, ext_one, ext_pi, load,
+};
 
 /// The control word with rounding toward zero (RC = 11), precision 64, exceptions masked.
 const CW_RZ: u16 = CW | 0x0C00;
@@ -146,6 +148,35 @@ fn exp_running<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
         &F::mul(&load(exp_with::<F>(stored, CW)), &load(factor), CW),
         CW,
     )
+}
+
+/// F.DIST's density: [`excel_exp_running`] with two changes read from Excel 16.0.20625 (dc-j9k.73,
+/// runs of 1,500 adjacent `x` at four pairs of degrees of freedom and 1,000 mixed rows):
+///
+/// - the last term is `ln sqrt(2 pi)` held in the registers, `0.5 ln(2 pi)` from the 64-bit pi, not
+///   the double (at one and one degrees of freedom 1,097 -> 1,394 and 1,166 -> 1,470 of 1,500);
+/// - the stored correction `1 + (registers - stored)` is divided by `x` and stored before it
+///   multiplies the exponential, where dividing the product by `x` gave 882, 795, 934 and 1,138 of
+///   1,500 and this gives 1,097, 1,166, 1,500 and 1,304.
+pub(crate) fn excel_exp_running_over(start: f64, s3: f64, norm: f64, x: f64) -> f64 {
+    exp_running_over::<Native>(start, s3, norm, x)
+}
+
+fn exp_running_over<F: Fpu>(start: f64, s3: f64, norm: f64, x: f64) -> f64 {
+    let mut stored = F::store(&F::sub(&load(start), &load(s3), CW), CW);
+    let mut registers = F::sub(&load(start), &load(s3), CW);
+    // The stored `norm` and the register `0.5 ln(2 pi)` are summed in the registers and leave as
+    // one term (Y9 in ~/codex-runs/fab1/work/xq.py; as two terms the (1,1) run at 3.1 holds 1,314,
+    // as one 1,394 of 1,500). A single unstored `0.5 ln(2 pi (1/a + 1/b))` scores the same there.
+    let two_pi = F::add(&ext_pi(), &ext_pi(), CW);
+    let ln_sqrt_2pi = F::mul(&F::fyl2x(&ext_ln2(), &two_pi, CW), &load(0.5), CW);
+    let normalizer = F::add(&load(norm), &ln_sqrt_2pi, CW);
+    stored = F::store(&F::sub(&load(stored), &normalizer, CW), CW);
+    registers = F::sub(&registers, &normalizer, CW);
+    let dropped = F::store(&F::sub(&registers, &load(stored), CW), CW);
+    let factor = F::store(&F::add(&ext_one(), &load(dropped), CW), CW);
+    let scaled = F::store(&F::div(&load(factor), &load(x), CW), CW);
+    F::store(&F::mul(&load(exp_with::<F>(stored, CW)), &load(scaled), CW), CW)
 }
 
 /// `exp(-(start + terms[0] + terms[1] ...))` as LOGNORM.DIST's density forms it. The sum is stored
@@ -510,32 +541,6 @@ fn atanh_tail<F: Fpu>(v: &Ext80) -> Ext80 {
         tail = next;
         j += 1.0;
     }
-}
-
-/// The Stirling error as F.DIST's density was measured with before dc-j9k.5: the ten terms summed
-/// in the registers and stored once at `n + steps`, then every recurrence step stored into the
-/// running value. GAMMA.DIST and POISSON.DIST pin [`excel_stirling_recurrence`] instead; the F
-/// density's constant is not identified yet (dc-j9k.73), and its Excel-pinned rows and bank rows
-/// (3,901 against 3,886 of 4,498) hold with this staging, so that one caller keeps it until the
-/// constant is read from Excel.
-pub(crate) fn excel_stirling_stepwise(n: f64, steps: f64) -> f64 {
-    stirling_stepwise::<Native>(n, steps)
-}
-
-fn stirling_stepwise<F: Fpu>(n: f64, steps: f64) -> f64 {
-    let top = n + steps;
-    let t = F::div(&ext_one(), &F::mul(&load(top), &load(top), CW), CW);
-    let mut w = load(STIRLING_TERMS[9]);
-    for term in STIRLING_TERMS[..9].iter().rev() {
-        w = F::add(&F::mul(&w, &t, CW), &load(*term), CW);
-    }
-    let mut s = F::store(&F::div(&w, &load(top), CW), CW);
-    let mut k = steps - 1.0;
-    while k >= 0.0 {
-        s = super::excel_x87_add(s, stirling_step::<F>(n + k));
-        k -= 1.0;
-    }
-    s
 }
 
 /// One step down the recurrence `s(n) = s(n + 1) + (n + 1/2) ln(1 + 1/n) - 1`, the part after
