@@ -576,6 +576,11 @@ fn sections(code: &str) -> Vec<String> {
     out
 }
 
+/// A format code's sections, split at `;` outside quotes and escapes.
+pub fn format_sections(code: &str) -> Vec<String> {
+    sections(code)
+}
+
 /// A bracketed token at the start of `text`: its inside and the rest.
 fn bracket(text: &str) -> Option<(&str, &str)> {
     let rest = text.strip_prefix('[')?;
@@ -696,47 +701,53 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
 /// The section a number is rendered with, and whether that section shows the number's sign
 /// itself (so its magnitude is rendered).
 fn choose(sections: &[String], value: f64) -> Result<(String, bool), Failure> {
+    let (index, magnitude) = choose_index(sections, value)?;
+    Ok((sections[index].clone(), magnitude))
+}
+
+/// [`choose`] as the section's index in `sections`.
+fn choose_index(sections: &[String], value: f64) -> Result<(usize, bool), Failure> {
     // A second section that is the text section (`# ?/?;@`) leaves one section for every number
     // (Excel 16.0.20430 shows -0.5 as `- 1/2` under `# ?/?;@`).
-    let sections = match sections {
-        [first, second] if is_text_section(second) => &sections[..1],
-        _ => sections,
+    let count = match sections {
+        [_, second] if is_text_section(second) => 1,
+        _ => sections.len(),
     };
-    let numeric: Vec<&String> = sections.iter().take(3).collect();
-    if numeric.iter().any(|s| condition_of(s).is_some()) {
+    let numeric = count.min(3);
+    if sections[..numeric].iter().any(|s| condition_of(s).is_some()) {
         let mut fallback = None;
-        for section in &numeric {
+        for (index, section) in sections[..numeric].iter().enumerate() {
             match condition_of(section) {
                 Some(token) => {
                     if condition_holds(&token, value).ok_or(Failure::NotModelled)? {
-                        return Ok(((*section).clone(), false));
+                        return Ok((index, false));
                     }
                 }
                 None => {
                     if fallback.is_none() {
-                        fallback = Some((*section).clone());
+                        fallback = Some(index);
                     }
                 }
             }
         }
-        return fallback.map(|s| (s, false)).ok_or(Failure::NotModelled);
+        return fallback.map(|i| (i, false)).ok_or(Failure::NotModelled);
     }
-    Ok(match numeric.len() {
-        1 => (numeric[0].clone(), false),
+    Ok(match numeric {
+        1 => (0, false),
         2 => {
             if value < 0.0 {
-                (numeric[1].clone(), true)
+                (1, true)
             } else {
-                (numeric[0].clone(), false)
+                (0, false)
             }
         }
         _ => {
             if value > 0.0 {
-                (numeric[0].clone(), false)
+                (0, false)
             } else if value < 0.0 {
-                (numeric[1].clone(), true)
+                (1, true)
             } else {
-                (numeric[2].clone(), false)
+                (2, false)
             }
         }
     })
@@ -1874,6 +1885,25 @@ impl FormatColor {
     }
 }
 
+/// The index (from 0, in the code split at `;`) of the section a cell's value is shown with, or
+/// `None` when no section applies (the text of a code without a text section, an error, an array).
+/// A number meets [`cell_text`]'s rule; a text takes the fourth section, or the only section when
+/// it holds `@` (the rule [`cell_color`] and `cell_text` apply to text).
+pub fn cell_section(code: &str, value: &crate::value::CalcValue) -> Option<usize> {
+    use crate::value::CoreRef;
+    let sections = sections(code);
+    match value.core_ref() {
+        CoreRef::Number(_) if value.is_excel_overflow() => choose_index(&sections, 0.0).ok().map(|c| c.0),
+        CoreRef::Number(number) => choose_index(&sections, number).ok().map(|c| c.0),
+        CoreRef::Text(_) => match sections.get(3) {
+            Some(_) => Some(3),
+            None if sections.len() == 1 && sections[0].contains('@') => Some(0),
+            None => None,
+        },
+        _ => None,
+    }
+}
+
 /// Returns the color named by a leading bracketed token in the format section selected for
 /// `value`, or `None` when no section or color applies.
 pub fn cell_color(code: &str, value: &crate::value::CalcValue) -> Option<FormatColor> {
@@ -2622,6 +2652,29 @@ mod tests {
         assert_eq!(v(0.0, "?.??E+00").unwrap(), "0.  E+00");
         assert_eq!(v(0.0, "##.##E+00").unwrap(), "00.E+00");
         assert_eq!(v(0.9999999, "##0.0E+0").unwrap(), "1.0E+0");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_cell_value_names_the_section_it_is_shown_with() {
+        use crate::value::{CalcValue, ExcelText};
+        let n = |x: f64| CalcValue::number(x);
+        let t = CalcValue::text(ExcelText::from_utf16_code_units("x".encode_utf16().collect()));
+        let code = "#,##0;[Red]-#,##0;[Blue]0;[Green]@";
+        assert_eq!(cell_section(code, &n(5.0)), Some(0));
+        assert_eq!(cell_section(code, &n(-5.0)), Some(1));
+        assert_eq!(cell_section(code, &n(0.0)), Some(2));
+        assert_eq!(cell_section(code, &t), Some(3));
+        assert_eq!(cell_section("0.00", &n(-1.0)), Some(0));
+        assert_eq!(cell_section("0;-0", &n(-1.0)), Some(1));
+        assert_eq!(cell_section("0.00", &t), None);
+        assert_eq!(cell_section("@", &t), Some(0));
+        // Conditions: the first section whose test holds, else the first without one.
+        assert_eq!(cell_section("[>100]0;[<0]-0;0.0", &n(500.0)), Some(0));
+        assert_eq!(cell_section("[>100]0;[<0]-0;0.0", &n(-3.0)), Some(1));
+        assert_eq!(cell_section("[>100]0;[<0]-0;0.0", &n(3.0)), Some(2));
+        // A text section in second place leaves one section for every number.
+        assert_eq!(cell_section("# ?/?;@", &n(-0.5)), Some(0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

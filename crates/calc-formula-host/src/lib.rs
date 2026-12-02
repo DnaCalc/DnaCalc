@@ -11,6 +11,7 @@ pub mod result;
 pub mod rtd;
 mod session;
 pub mod shown;
+pub mod specimen;
 pub mod trace;
 mod trial;
 mod workbench_file;
