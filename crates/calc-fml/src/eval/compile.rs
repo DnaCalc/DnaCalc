@@ -371,7 +371,7 @@ fn compile_as(
     .map(|analysis| analysis.plan)
 }
 
-/// [`compile`] for the evaluation trace (dc-wupc4): the plan also holds, for each node that
+/// [`compile_with_functions`] for the evaluation trace (dc-wupc4): the plan also holds, for each node that
 /// pushes a value, its source span and the instruction that completes it, so an evaluation that
 /// attaches an [`EvaluationObserver`] is shown each node as it runs
 /// ([`EvaluationObserver::evaluated`]). The plan is its own allocation (a plan the cache shares
@@ -382,16 +382,19 @@ pub fn compile_traced(
     notation: ReferenceNotation,
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
+    form: FormulaForm,
+    functions: Option<&crate::CallableTable>,
 ) -> Result<Arc<CompiledPlan>, CompileError> {
+    let bindings = functions.map(|functions| functions.bindings());
     compile_analyzed_as(
         tree,
         false,
-        FormulaForm::Legacy,
+        form,
         notation,
         anchor,
         catalog,
         &mut PlanCache::new(),
-        None,
+        bindings.as_ref().map(|bindings| (bindings, true)),
         false,
         true,
     )
