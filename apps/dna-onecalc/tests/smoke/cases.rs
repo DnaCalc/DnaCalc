@@ -1614,6 +1614,25 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             ),
         ],
     },
+    Case {
+        name: "rule lab: over a spill, a held rule with Stop if true cuts off the later rule",
+        actions: &[
+            Action::Formula("={1,8}"),
+            Action::OpenDetails("cf-panel"),
+            Action::Click("cf-clear"),
+            Action::Choose("cf-new-kind", "cellIs"),
+            Action::Click("cf-add"),
+            Action::Into("cf-operand1", "5"),
+            Action::Click("cf-stop"),
+            Action::Choose("cf-new-kind", "average"),
+            Action::Click("cf-add"),
+            Action::OpenDetails("rule-lab"),
+        ],
+        checks: &[Check::Js(
+            "neither rule holds at A1; B1 holds rule 1 and rule 2 is stopped",
+            "(function(){var rows=document.querySelectorAll('[data-onecalc=\"rule-lab-row\"]');if(rows.length!==2)return false;var v=function(r){return Array.prototype.map.call(r.querySelectorAll('.oc-rule-step'),function(e){return e.getAttribute('data-verdict');}).join(',');};return v(rows[0])==='not-held,not-held'&&v(rows[1])==='held,stopped';})()",
+        )],
+    },
 ];
 
 /// Groups whose name ends in `-browser` need the browser's own download (Save writes a file the

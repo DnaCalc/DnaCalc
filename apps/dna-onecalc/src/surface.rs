@@ -1708,7 +1708,7 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                         <p class="oc-prov">
                             "Formulas use English function names, commas between arguments and a dot for decimals. Numeric inputs also use a dot. Ctrl+Shift+Enter enters the formula as a legacy array formula, {=...}, as in Excel."
                         </p>
-                    </details> {panels::formatting_panel(style)} {panels::cf_panel(cf_rules)}
+                    </details> {panels::formatting_panel(style)} {panels::cf_panel(cf_rules)} {panels::rule_lab_panel(shown)}
                     {panels::specimen_panel(specimen_codes, shown)}
                     {panels::colour_list()}
                     <details

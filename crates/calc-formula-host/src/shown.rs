@@ -203,6 +203,22 @@ pub struct Shown {
     /// The Format Lab: the result through each of the authored specimen codes.
     #[serde(default)]
     pub specimen: Vec<crate::specimen::SpecimenRow>,
+    /// The Rule Lab: what each conditional-format rule did at each cell of the result (the first
+    /// [`RULE_TRACE_CELLS`] cells, row by row), in precedence order.
+    #[serde(default)]
+    pub rule_trace: Vec<RuleTraceRow>,
+}
+
+/// How many cells of the result the Rule Lab lists.
+pub const RULE_TRACE_CELLS: usize = 200;
+
+/// One cell of the Rule Lab: its place in the result, the text it shows and each rule's step.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RuleTraceRow {
+    /// The cell's A1 address within the result, whose top left is A1.
+    pub cell: String,
+    pub text: String,
+    pub steps: Vec<cf::TraceStep>,
 }
 
 impl Shown {
@@ -418,7 +434,7 @@ fn evaluate_authored(session: &mut Session, authored: &Authored) -> Shown {
             crate::Diagnostic::Eval(_) | crate::Diagnostic::UserFunction(_) => None,
         })
         .collect();
-    let (wire, effective) = present(
+    let (wire, effective, rule_trace) = present(
         session,
         authored,
         calculation.result.as_ref(),
@@ -452,6 +468,7 @@ fn evaluate_authored(session: &mut Session, authored: &Authored) -> Shown {
             .collect(),
         functions_version: 0,
         specimen: specimen_of(authored, calculation.result.as_ref(), profile.as_ref(), date_system),
+        rule_trace,
     }
 }
 
@@ -485,7 +502,7 @@ fn present(
     view: &ResultView,
     profile: Option<&calc_func::locale::FormatProfile>,
     date_system: calc_func::locale::DateSystem,
-) -> (ViewWire, Vec<String>) {
+) -> (ViewWire, Vec<String>, Vec<RuleTraceRow>) {
     use calc_func::value::{CalcArray, CoreValue};
     let mut wire = ViewWire::of(view);
     let mut effective = Vec::new();
@@ -498,7 +515,7 @@ fn present(
     ));
     effective.extend(authored.style.describe());
     let Some(value) = result else {
-        return (wire, effective);
+        return (wire, effective, Vec::new());
     };
     // The cells the result is a range of: an array's, or the one cell of a scalar.
     let scalar;
@@ -514,7 +531,7 @@ fn present(
         _ => (1, 1),
     };
     if rows == 0 || cols == 0 {
-        return (wire, effective);
+        return (wire, effective, Vec::new());
     }
     let outcome = if authored.cf_rules.is_empty() {
         cf::Outcome::default()
@@ -566,6 +583,24 @@ fn present(
         _ => {}
     }
     effective.extend(outcome.notes.iter().cloned());
+    let mut rule_trace = Vec::new();
+    'rows: for (r, steps_row) in outcome.trace.iter().enumerate() {
+        for (c, steps) in steps_row.iter().enumerate() {
+            if rule_trace.len() >= RULE_TRACE_CELLS {
+                break 'rows;
+            }
+            let text = match &wire {
+                ViewWire::Array { cells, .. } => cells[r][c].text.clone(),
+                ViewWire::Value { text, .. } => text.clone(),
+                _ => String::new(),
+            };
+            rule_trace.push(RuleTraceRow {
+                cell: crate::file::a1(r as u32 + 1, c as u32 + 1),
+                text,
+                steps: steps.clone(),
+            });
+        }
+    }
     if !authored.cf_rules.is_empty() {
         effective.push(format!(
             "Conditional formats changed {} of {} cell(s) shown.",
@@ -582,7 +617,7 @@ fn present(
             effective.push(format!("Result drawn with {}.", look.describe()));
         }
     }
-    (wire, effective)
+    (wire, effective, rule_trace)
 }
 
 /// The authored state a session holds: what the surface shows after a file opens.
@@ -863,5 +898,29 @@ mod tests {
         let shown = evaluate(&mut session, &state);
         let text = serde_json::to_string(&shown).unwrap();
         assert_eq!(serde_json::from_str::<Shown>(&text).unwrap(), shown);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_rule_lab_lists_each_rule_at_each_cell_of_a_spill() {
+        let mut session = Session::new("Sheet1").expect("a session");
+        let mut state = authored("={1,8;3,9}", &[]);
+        let mut big = cf::CfRuleSpec::new("cellIs");
+        big.operand1 = "5".into();
+        big.stop = true;
+        let mut any = cf::CfRuleSpec::new("cellIs");
+        any.operand1 = "0".into();
+        state.cf_rules = vec![big, any];
+        let shown = evaluate(&mut session, &state);
+        let cells: Vec<&str> = shown.rule_trace.iter().map(|row| row.cell.as_str()).collect();
+        assert_eq!(cells, ["A1", "B1", "A2", "B2"]);
+        let verdicts = |i: usize| -> Vec<cf::Verdict> {
+            shown.rule_trace[i].steps.iter().map(|s| s.verdict).collect()
+        };
+        assert_eq!(verdicts(0), [cf::Verdict::NotHeld, cf::Verdict::Held]);
+        assert_eq!(verdicts(1), [cf::Verdict::Held, cf::Verdict::Stopped]);
+        assert_eq!(shown.rule_trace[1].text, "8");
+        state.cf_rules.clear();
+        assert!(evaluate(&mut session, &state).rule_trace.iter().all(|r| r.steps.is_empty()));
     }
 }
