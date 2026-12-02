@@ -123,9 +123,12 @@ pub fn slope_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode>
 }
 
 pub fn intercept_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode> {
+    use crate::ported::excel_numeric::{
+        excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
+    };
     let slope = slope_from_pairs(pairs)?;
-    let (mean_x, mean_y) = means(pairs)?;
-    Ok(mean_y - slope * mean_x)
+    let (mean_x, mean_y) = means_using(pairs, add, div)?;
+    Ok(sub(mean_y, mul(slope, mean_x)))
 }
 
 pub fn rsq_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode> {
@@ -142,6 +145,21 @@ mod tests {
             expected.to_bits(),
             "{actual} vs {expected}"
         );
+    }
+
+    /// Excel 0x404242078630e8fc (dc-j9k.745): the means and the final `mean_y - slope * mean_x`
+    /// run through the x87 double-rounded operations, as the slope does.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intercept_runs_the_x87_chain() {
+        let y = [0xbf48f44e61fccb02u64, 0xbf79103b202ac69f, 0x4052629475bf9ed6];
+        let x = [0xbfb0c80a7e53ba81u64, 0xc0e2442dab98a7f3, 0x40a96638978bb18a];
+        let pairs: Vec<(f64, f64)> = x
+            .iter()
+            .zip(y.iter())
+            .map(|(x, y)| (f64::from_bits(*x), f64::from_bits(*y)))
+            .collect();
+        assert_eq!(intercept_from_pairs(&pairs).map(f64::to_bits), Ok(0x404242078630e8fc));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

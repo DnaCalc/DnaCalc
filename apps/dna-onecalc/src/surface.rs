@@ -1547,7 +1547,14 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                                         </ul>
                                         <button
                                             data-onecalc="detach-apply"
-                                            on:click=move |_| assist.start_edit(text.clone())
+                                            on:click=move |_| {
+                                                batch(|| {
+                                                    array_entry.set(None);
+                                                    plain_entry.set(false);
+                                                    formula.set(text.clone());
+                                                    assist.start_edit(text.clone());
+                                                });
+                                            }
                                         >
                                             "Detach: apply this rewrite"
                                         </button>

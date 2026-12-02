@@ -96,6 +96,7 @@ pub(crate) mod special_math_common;
 pub(crate) mod sqrt_fn;
 pub(crate) mod sqrtpi;
 pub(crate) mod standardize_fn;
+pub(crate) mod avedev_fn;
 pub(crate) mod statistical_tests_family;
 pub(crate) mod subtotal_aggregate_family;
 pub(crate) mod sumproduct_family;

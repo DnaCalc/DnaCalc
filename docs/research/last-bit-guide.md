@@ -7,7 +7,9 @@ work (docs/articles/last-bit-normsinv.md, dc-j9k.47) and the fresh-ideas review 
 family (docs/articles/last-bit-gamma.md, dc-j9k.60/.63/.64) and number-to-text
 (docs/articles/last-bit-number-text.md, dc-b1l.25); 2026-11-28 from the incomplete beta's
 recurrence sum (docs/research/beta-bup-sum-2026-11-28.md, dc-j9k.55 and dc-j9k.45, lane lb1: the
-stage located in run 1, the program read and landed in run 2). Add to it when a method wins or a
+stage located in run 1, the program read and landed in run 2); 2026-12-02 from one day's fuzz and
+fidelity fixes (GEOMEAN, LAMBDA depth, COUPDAYS, PV, FVSCHEDULE, UNICHAR, EOMONTH; drafts per
+function in docs/articles/handbook-drafts-2026-12-02/, lane fab4). Add to it when a method wins or a
 trap costs a round; keep each entry short and point at the evidence.
 
 ## Premise
@@ -170,6 +172,50 @@ finished hypothesis, never a training signal.
     terminal_power) / reinvest_base)` directly took all `25/25` sweep/bank mismatch cases to `0` ULP and
     the full `MIRR` witness bank from `3,458 / 3,475` to `3,475 / 3,475` exact (`0` regressions; `cb30`).
 
+32. **Key a fallback on every step, not on the final value.** GEOMEAN's second route was keyed on
+    "the stored product is not normal"; rows whose product went subnormal and came back read
+    12,000-19,000 ulp off. Excel tests each stored step. When a dispatch reads a final value, ask
+    inputs where an intermediate leaves the range and returns (dc-7zp9k, sk22: 22 -> 28 of 29).
+33. **The fallback is the main route plus one step.** GEOMEAN's overflow route is not a mean of
+    logarithms: the product is kept extended, reduced by `2^(trunc(e/n) n)`, stored, and rooted by
+    the ordinary root. Logs in registers matched the one fuzz row (2^282) and missed 7 of 29 fresh
+    shapes. Before writing a different formula for a boundary case, try the ordinary program with
+    the overflowing value held wider (as entry 31, MIRR).
+34. **A flush marks a store.** Excel replaces a stored subnormal intermediate by +0 (PV's
+    `(factor - 1) / rate`, FVSCHEDULE's running value, PRODUCT's; earlier HYPGEOM, gamma, beta). A
+    fuzz row that reads 0, or loses one whole term, at inputs near 1e-308 names the stored
+    variable. Probe each candidate with a value just below and just above 2.2250738585072014e-308
+    and a later factor that brings the result back into range (FVSCHEDULE(4.5e-308, {-0.5, 1e10})
+    survives, with {-0.5, -0.5, 1e10} it is 0). The zero is +0 for either sign.
+35. **Fit a limit as a budget, with shapes of different cost.** LAMBDA's depth 5,460 alone read as
+    16,383 units at 3 per call. Three more shapes (tail call 8,190, `1+(1+f)` 4,095, self-passing LET
+    4,094) gave linear equations: budget 16,382, call 2, each waiting operand 1, each LAMBDA argument
+    1. A limit measured on one shape has one equation and two unknowns (dc-gvau3, fc37).
+36. **An odd limit is a round limit seen through a wrap.** EOMONTH's bisected cap, year 141,071, is
+    2 x 65,536 + 9,999: the year wraps at 16 bits and 10,000 is the first invalid one. Subtract
+    multiples of 2^16 and 2^32 from any unexplained integer limit before recording it as a rule; 42
+    fuzz rows fell to this (dc-j9k.737, pxl21).
+37. **Two error codes above a limit are an order of tests.** UNICHAR above U+10FFFF is #N/A when
+    the low 16 bits are FFFE or FFFF (below 2^31) and #VALUE! otherwise: the non-character test
+    reads the low word and runs before the range test. When an error region has two codes, scan
+    residues (mod 2^16, mod plane) and powers of two, not only the boundary (dc-j9k.746).
+38. **Two calendars at 1900-02-28.** Month lengths are the true calendar's (a month-end schedule
+    lands on serial 59, EOMONTH never returns 60) while the month-end *test* uses Excel's own
+    calendar, where serial 59 is followed by the 29th and so is no month end (COUPDAYS(1,59,4,1) is
+    92, and so is COUPDAYS(1,425,4,1), whose schedule only passes through that day). Any date
+    function with a month-end rule needs rows at serials 59, 60, 61 and rows whose schedule crosses
+    them (dc-j9k.750; fab4's rows in the COUPDAYS draft).
+39. **Re-ask before a sweep answer becomes a rule.** One sweep record (00009555) held five
+    FORECAST.ETS.SEASONALITY rows reading #NUM!. Asked again through Touchstone, the one row a lane
+    checked did not recur (8 of 8, dc-j9k.756) and the four rows another lane fixed from the record
+    alone do not either (22 of 22 #N/A, dc-4w7he): that fix moved the engine away from Excel. A fuzz
+    record is one reading in one session; ask the representative again, singly and in serial order,
+    before the failing test is written.
+40. **One-line functions are double-rounded too.** A 1-ulp fuzz row on STANDARDIZE, IMSUB or
+    INTERCEPT is the extended-precision result stored to binary64 (a 64-bit result on a 53-bit tie),
+    not a different formula. Try the function's operations through the x87 helpers before anything
+    else (dc-j9k.666, .739, .745).
+
 ## Traps we fell into
 
 - Guessing a whole formula and checking bits: an almost-right shape scores badly and teaches little.
@@ -203,6 +249,13 @@ finished hypothesis, never a training signal.
   variant ties at the same count.
 - A count quoted in a close reason from before the final rule (lb1: 7 of 10 where the trace said 9
   of 10). Re-run the tool after the last code change, then write the number.
+- A fix written from a fuzz record with no Excel on the host (1822694e8, SEASONALITY #NUM!): the
+  record's answer was not Excel's rule and the engine left a matching state for a wrong one
+  (dc-4w7he). "Inferred from the fuzz answer, not re-probed" in a close note is a debt: the
+  Touchstone re-ask costs seconds from any lane host.
+- A route that fits the one row that prompted it (GEOMEAN logs in registers, exactly 2^282) taken
+  for the rule. A power-of-two answer is the least discriminating witness there is; ask 30 shapes.
+- An unexplained cap kept as measured (the 141,071 year limit stood for weeks and 42 fuzz rows).
 - Hand-typing hex literals or copying prototype tables without checking (`GRATIO_RECIP_FACTORIAL[18]`
   in `cb7_candidate.c` / `nx7`; hex bits in `nx8`). Always verify table bits against the definition.
 
