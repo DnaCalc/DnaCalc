@@ -80,6 +80,8 @@ impl FormulaView for Explorer {
                 now,
                 inputs: inputs.get_untracked(),
                 caller,
+                date_1904: false,
+                legacy: false,
             }
         };
         if let Some(save) = context.persist {
@@ -91,6 +93,8 @@ impl FormulaView for Explorer {
                     inputs: inputs.get(),
                     now: None,
                     caller: None,
+                    date_1904: false,
+                    legacy: false,
                 })
             });
         }
