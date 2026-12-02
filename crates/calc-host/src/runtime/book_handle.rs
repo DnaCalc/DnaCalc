@@ -19,4 +19,10 @@ pub trait BookHandle {
     fn release_held(&self, target: &ObjectRef);
     /// The workbook's session changed; refresh what the handle reads from it.
     fn session_changed(&self, session: &HostSession);
+    /// Run `call` on the session this workbook lent to the running macro or event (the loan the handler holds),
+    /// or `None` when nothing is lent. A handler's own view command is served this way (HOST_LAYERS 5.8).
+    fn with_loaned_session(
+        &self,
+        call: &mut dyn FnMut(&mut HostSession) -> Result<(), AutoError>,
+    ) -> Option<Result<(), AutoError>>;
 }

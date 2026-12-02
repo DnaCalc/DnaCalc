@@ -122,6 +122,9 @@ pub struct FeedEvent {
 pub struct Subscription {
     queue: RefCell<VecDeque<FeedEvent>>,
     screen_updating: Rc<Cell<bool>>,
+    /// The ScreenUpdating value this subscriber was last told. The session resets the shared cell itself
+    /// when a macro's checkpoint is restored; `next_batch` publishes the difference (dc-nddci).
+    told_screen_updating: Cell<bool>,
 }
 
 impl Subscription {
@@ -129,12 +132,18 @@ impl Subscription {
     /// (the status events still pass); the batch that follows the reset releases them.
     pub fn next_batch(&self) -> Vec<FeedEvent> {
         let mut queue = self.queue.borrow_mut();
-        if self.screen_updating.get() {
-            return queue.drain(..).collect();
+        let now = self.screen_updating.get();
+        let mut released: Vec<FeedEvent> = if now {
+            queue.drain(..).collect()
+        } else {
+            let (view, pass): (Vec<_>, Vec<_>) = queue.drain(..).partition(|entry| entry.event.is_view());
+            *queue = view.into();
+            pass
+        };
+        if self.told_screen_updating.replace(now) != now {
+            released.push(FeedEvent { actor: Actor::Macro, event: RuntimeEvent::ScreenUpdating(now) });
         }
-        let (view, pass): (Vec<_>, Vec<_>) = queue.drain(..).partition(|entry| entry.event.is_view());
-        *queue = view.into();
-        pass
+        released
     }
 }
 
@@ -144,6 +153,7 @@ impl HostRuntime {
         let subscription = Rc::new(Subscription {
             queue: RefCell::default(),
             screen_updating: self.app.screen_updating.clone(),
+            told_screen_updating: Cell::new(self.app.screen_updating.get()),
         });
         let mut feed = self.feed.borrow_mut();
         feed.retain(|held| held.strong_count() > 0);
@@ -161,6 +171,9 @@ impl HostRuntime {
 
     pub(crate) fn publish(&self, actor: Actor, event: RuntimeEvent) {
         for subscription in self.feed.borrow().iter().filter_map(std::rc::Weak::upgrade) {
+            if let RuntimeEvent::ScreenUpdating(enabled) = &event {
+                subscription.told_screen_updating.set(*enabled);
+            }
             subscription.queue.borrow_mut().push_back(FeedEvent { actor, event: event.clone() });
         }
     }

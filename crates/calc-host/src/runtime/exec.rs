@@ -189,17 +189,41 @@ impl HostRuntime {
             .borrow()
             .shared(crate::DomainWorkbookId::of_book(workbook))
             .ok_or_else(|| AutoError::excel(1004, "Select method failed: the workbook is not open"))?;
-        let selection_changed = {
-            let mut held = session.try_borrow_mut().map_err(|_| busy())?;
+        let run = |held: &mut crate::HostSession| -> Result<bool, AutoError> {
             let before = held.selection().clone();
-            Self::apply_view(actor, &mut held, &command)?;
-            matches!(command, ViewCommand::Select { .. }) || (matches!(command, ViewCommand::Activate { .. }) && held.selection() != before)
+            Self::apply_view(actor, held, &command)?;
+            Ok(matches!(command, ViewCommand::Select { .. })
+                || (matches!(command, ViewCommand::Activate { .. }) && held.selection() != before))
+        };
+        let automations = self.live_automations();
+        let selection_changed = match session.try_borrow_mut() {
+            Ok(mut held) => run(&mut held)?,
+            Err(_) => {
+                // The session is lent to a handler that is running now. A command the handler issues on its own
+                // workbook runs on the loan it holds; anything else stays refused.
+                let mut changed = false;
+                let mut served = None;
+                for automation in automations.iter().filter(|a| a.book_identity().is_ok_and(|id| id == workbook)) {
+                    served = automation.with_loaned_session(&mut |held| {
+                        changed = run(held)?;
+                        automation.session_changed(held);
+                        Ok(())
+                    });
+                    if served.is_some() {
+                        break;
+                    }
+                }
+                served.ok_or_else(busy)??;
+                changed
+            }
         };
         if selection_changed {
             self.announce_selection(actor, workbook);
         }
+        if session.try_borrow().is_err() {
+            return Ok(());
+        }
         // Bring the object model's snapshot of the workbook up to date.
-        let automations = self.live_automations();
         let held = session.try_borrow().map_err(|_| busy())?;
         for automation in automations {
             if automation.book_identity().is_ok_and(|id| id == workbook) {
