@@ -14,7 +14,7 @@
 
 use crate::display;
 use crate::result;
-use calc_fml::{FormatProfile, RecordedNode};
+use calc_fml::{FormatProfile, RecordedNode, RecordedNodes};
 use calc_fml::assist::{LocalBinding, local_bindings_at};
 use calc_fml::parse_formula;
 use calc_fml::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, SyntaxTree, TokenKind, lex};
@@ -31,7 +31,7 @@ pub trait PartEvaluator {
     /// The formula evaluated once with each node recorded as the evaluator ran it, when the owner
     /// can (dc-wupc4); None when it cannot, and the trace falls back to evaluating each part
     /// again.
-    fn trace_pass(&mut self, formula: &str) -> Option<Result<Vec<RecordedNode>, String>> {
+    fn trace_pass(&mut self, formula: &str) -> Option<Result<RecordedNodes, String>> {
         let _ = formula;
         None
     }
@@ -281,22 +281,45 @@ fn single_pass(
     evaluator: &mut dyn PartEvaluator,
     formula: &str,
     root: SyntaxKind,
-    nodes: Vec<RecordedNode>,
+    recorded: RecordedNodes,
 ) -> Trace {
+    let RecordedNodes { nodes, truncated } = recorded;
     let mut result = Trace {
         steps: Vec::new(),
         note: "One evaluation of the formula, each part in the order Excel's evaluator ran it, with the \
                value it produced. A part the evaluation did not run (the branch IF or CHOOSE did not \
-               take) is marked skipped."
+               take) is marked skipped. It is a fresh evaluation, separate from the one that gave the result \
+               shown: RAND, NOW and other volatile parts can differ from that result."
             .to_owned(),
     };
     let units: Vec<u16> = formula.encode_utf16().collect();
     let only_a_constant = root != SyntaxKind::GroupingExpr && !steps_for(root);
-    let spans: Vec<(usize, usize)> = nodes.iter().map(|n| (n.span.start, n.span.end())).collect();
+    // Depth comes from the distinct parts of the formula, not from every run of them.
+    let distinct: Vec<(usize, usize)> = nodes
+        .iter()
+        .map(|n| (n.span.start, n.span.end()))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let root_start = nodes_root_start(&nodes);
+    let (mut hidden_reduce, mut hidden_repeat) = (false, false);
     let wanted: Vec<&RecordedNode> = nodes
         .iter()
         .filter(|node| {
-            steps_for(node.kind) || (only_a_constant && node.span.start == nodes_root_start(&nodes))
+            steps_for(node.kind) || (only_a_constant && node.span.start == root_start)
+        })
+        .filter(|node| {
+            // REDUCE's body runs once per element with the running accumulator: those values are
+            // never listed. Any other LAMBDA body is listed for its first run only.
+            if node.lambda.iter().any(|run| run.caller.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("REDUCE"))) {
+                hidden_reduce = true;
+                return false;
+            }
+            if node.lambda.iter().any(|run| run.iteration > 0) {
+                hidden_repeat = true;
+                return false;
+            }
+            true
         })
         .collect();
     for node in &wanted {
@@ -311,15 +334,14 @@ fn single_pass(
         let Some(text) = utf16_slice(&units, node.span.start, node.span.len) else {
             continue;
         };
-        let depth = spans
+        let depth = distinct
             .iter()
             .filter(|&&(start, end)| {
                 start <= node.span.start
                     && end >= node.span.end()
                     && (start, end) != (node.span.start, node.span.end())
             })
-            .collect::<std::collections::HashSet<_>>()
-            .len();
+            .count();
         let (kind, value) = match &node.value {
             Some(value) => value_for_step_value(evaluator, value),
             None => ("none".to_owned(), "not evaluated".to_owned()),
@@ -337,6 +359,18 @@ fn single_pass(
             value,
             skipped: node.value.is_none(),
         });
+    }
+    if hidden_reduce {
+        result.note.push_str(" The steps inside a REDUCE body (its running accumulator) are not listed.");
+    }
+    if hidden_repeat {
+        result.note.push_str(" A LAMBDA body that ran more than once is listed for its first run only.");
+    }
+    if truncated {
+        result.note.push_str(&format!(
+            " The evaluation ran more than {} parts: the list is the first of them and no part is marked skipped.",
+            nodes.len()
+        ));
     }
     result
 }
@@ -410,8 +444,8 @@ mod tests {
             None
         }
 
-        fn trace_pass(&mut self, _: &str) -> Option<Result<Vec<RecordedNode>, String>> {
-            Some(Ok(std::mem::take(&mut self.0)))
+        fn trace_pass(&mut self, _: &str) -> Option<Result<RecordedNodes, String>> {
+            Some(Ok(RecordedNodes { nodes: std::mem::take(&mut self.0), truncated: false }))
         }
     }
 
@@ -424,6 +458,7 @@ mod tests {
             kind,
             binding: None,
             value: value.map(CalcValue::number),
+            lambda: Vec::new(),
         };
         let formula = "=IF(1,1,RAND())";
         let nodes = vec![

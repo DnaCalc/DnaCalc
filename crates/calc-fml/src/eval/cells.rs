@@ -116,9 +116,19 @@ impl<'r> SharedReader<'r> {
         self.environment
     }
 
+    /// Brackets the reads made only to show a node: the reader records none of them and the
+    /// refusal state is as it was.
+    pub(super) fn display_reads(&self, on: bool) {
+        self.reader.borrow_mut().display_reads(on);
+    }
+
     /// Forgets any refusal, before a call whose refusal must be told apart.
     pub(super) fn clear_refusal(&self) {
         self.refusal.set(None);
+    }
+
+    pub(super) fn restore_refusal(&self, refusal: Option<ReadRefusal>) {
+        self.refusal.set(refusal);
     }
 
     /// The refusal recorded since the last [`SharedReader::clear_refusal`], taken.
