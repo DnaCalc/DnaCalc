@@ -679,6 +679,19 @@ fn sales_analysis(blocked: bool) -> BuildResult {
 }
 
 fn sales_chart(part: String) -> calc_doc::model::Chart {
+    cast_chart(part, "SalesByRegion", "Sales by region", "barChart", Some("bar"), ("Chart.Region", "Chart.Amount"), ((23, 2), (31, 17)))
+}
+
+/// A one-series chart over two formulas (names or ranges), anchored between two cells.
+fn cast_chart(
+    part: String,
+    name: &str,
+    title: &str,
+    kind: &str,
+    bar_direction: Option<&str>,
+    (categories, values): (&str, &str),
+    ((from_column, from_row), (to_column, to_row)): ((u32, u32), (u32, u32)),
+) -> calc_doc::model::Chart {
     use calc_doc::model::{Chart, ChartAnchor, ChartAxis, ChartData, ChartPlot, ChartSeries, DrawingPoint};
     let axis = |id, cross_axis, kind: &str, position: &str| ChartAxis {
         id,
@@ -690,32 +703,36 @@ fn sales_chart(part: String) -> calc_doc::model::Chart {
     let data = |formula: &str, numeric| ChartData { formula: Some(formula.into()), numeric, ..ChartData::default() };
     Chart {
         part,
-        name: "SalesByRegion".into(),
+        name: name.into(),
         anchor: ChartAnchor::TwoCell {
-            from: DrawingPoint { column: 23, row: 2, ..DrawingPoint::default() },
-            to: DrawingPoint { column: 31, row: 17, ..DrawingPoint::default() },
+            from: DrawingPoint { column: from_column, row: from_row, ..DrawingPoint::default() },
+            to: DrawingPoint { column: to_column, row: to_row, ..DrawingPoint::default() },
         },
         edit_as: None,
         drawing_id: None,
         lang: None,
         unique_next: 3,
-        title: Some("Sales by region".into()),
+        title: Some(title.into()),
         title_formula: None,
         auto_title_deleted: false,
         legend: None,
         plots: vec![ChartPlot {
-            kind: "barChart".into(),
-            bar_direction: Some("bar".into()),
-            grouping: Some("clustered".into()),
+            kind: kind.into(),
+            bar_direction: bar_direction.map(Into::into),
+            grouping: Some(if kind == "lineChart" { "standard" } else { "clustered" }.into()),
             series: vec![ChartSeries {
-                categories: Some(data("Chart.Region", false)),
-                values: Some(data("Chart.Amount", true)),
+                categories: Some(data(categories, false)),
+                values: Some(data(values, true)),
                 ..ChartSeries::default()
             }],
             axis_ids: vec![1, 2],
             ..ChartPlot::default()
         }],
-        axes: vec![axis(1, 2, "catAx", "l"), axis(2, 1, "valAx", "b")],
+        axes: if bar_direction.is_some() {
+            vec![axis(1, 2, "catAx", "l"), axis(2, 1, "valAx", "b")]
+        } else {
+            vec![axis(1, 2, "catAx", "b"), axis(2, 1, "valAx", "l")]
+        },
         text_style: Default::default(),
         area_fill: None,
         plot_fill: None,
@@ -802,6 +819,15 @@ fn loan() -> BuildResult {
             w.formula(0, row, col, format!(r#"IF(A{row}="","",{value})"#));
         }
     }
+    let sheet = w.at(0, 1, 1).sheet();
+    let chart_part = w.workbook.available_part_name("charts/dnaChart", "xml", &[]);
+    w.edits.push(WorkbookOp::SetCharts {
+        sheet,
+        charts: vec![cast_chart(
+            chart_part, "LoanBalance", "Closing balance", "lineChart", None,
+            ("Loan!$A$12:$A$371", "Loan!$F$12:$F$371"), ((8, 10), (16, 26)),
+        )],
+    });
     let mut view = calc_doc::model::ViewPart::default();
     let mut bind = |id: &str, label: &str, component: &str, slot: &str, address: &str, area: GridArea| {
         let next = view.anchors().count() as u128 + 1;
@@ -1132,6 +1158,21 @@ mod tests {
     };
     use calc_skin_host::SkinHost;
     use std::sync::Arc;
+
+    /// Native-only: builds the Loan workbook through the host session.
+    #[test]
+    fn loan_carries_a_closing_balance_line_chart_over_the_schedule() {
+        let (bytes, _) = super::loan().unwrap();
+        let session = HostSession::open(
+            Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let charts = session.host().model().definitions().charts(sheet).to_vec();
+        assert_eq!(charts.len(), 1);
+        assert_eq!(charts[0].plots[0].kind, "lineChart");
+        let series = &charts[0].plots[0].series[0];
+        assert_eq!(series.values.as_ref().unwrap().formula.as_deref(), Some("Loan!$F$12:$F$371"));
+    }
 
     /// Native-only: builds the 40-sheet Inherited workbook with its VBA project.
     #[test]
