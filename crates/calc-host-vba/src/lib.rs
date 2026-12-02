@@ -361,6 +361,21 @@ pub fn prepare_file_project_with_events(
     backend: Option<calc_vba::Backend>,
     automatic_events: bool,
 ) -> Result<Option<Rc<WorkbookEvents>>, FileProjectError> {
+    prepare_file_project_in(None, grant, host, name, max_steps, backend, automatic_events)
+}
+
+/// [`prepare_file_project_with_events`] for a project whose macros speak to `runtime` (HOST_LAYERS 8.2): its
+/// `StatusBar`, selection and copy reach that runtime's feed. `None` joins the thread's default runtime.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_file_project_in(
+    runtime: Option<&Rc<calc_host::automation::HostRuntime>>,
+    grant: &ProjectGrant,
+    host: &HostState,
+    name: &str,
+    max_steps: u64,
+    backend: Option<calc_vba::Backend>,
+    automatic_events: bool,
+) -> Result<Option<Rc<WorkbookEvents>>, FileProjectError> {
     let Some((project, part)) = read_file_project(host)? else {
         return Ok(None);
     };
@@ -420,6 +435,7 @@ pub fn prepare_file_project_with_events(
         })
         .collect::<Result<Vec<_>, _>>()?;
     prepare_project(
+        runtime,
         host,
         name,
         &modules,
@@ -525,6 +541,7 @@ pub fn prepare(
     backend: Option<calc_vba::Backend>,
 ) -> Result<Rc<WorkbookEvents>, String> {
     prepare_project(
+        None,
         host,
         name,
         modules,
@@ -538,6 +555,7 @@ pub fn prepare(
 
 #[allow(clippy::too_many_arguments)]
 fn prepare_project(
+    runtime: Option<&Rc<calc_host::automation::HostRuntime>>,
     host: &HostState,
     name: &str,
     modules: &[ModuleSource],
@@ -584,7 +602,10 @@ fn prepare_project(
         .collect::<Result<Vec<_>, String>>()?;
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
     let application = Rc::new(VbaAutomationHost::new());
-    let automation = Rc::new(WorkbookAutomation::new(application.clone()));
+    let automation = Rc::new(match runtime {
+        Some(runtime) => WorkbookAutomation::with_runtime(application.clone(), runtime),
+        None => WorkbookAutomation::new(application.clone()),
+    });
     automation.set_actor(calc_host::automation::Actor::Macro);
     automation.context_changed_from_host(host, name);
     automation.register();

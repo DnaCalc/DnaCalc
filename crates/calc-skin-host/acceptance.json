@@ -1,0 +1,19 @@
+{
+  "package": "calc-skin-host",
+  "beads": [
+    {
+      "id": "dc-wwu4t",
+      "test": "macro_feed",
+      "commands": [
+        ["cargo", "xtask", "accept", "--id", "dc-wwu4t", "--platform", "linux", "--require-all"],
+        ["cargo", "xtask", "accept", "--id", "dc-wwu4t", "--platform", "windows", "--require-all"]
+      ],
+      "cases": [
+        "dc_wwu4t__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_connection"
+      ],
+      "platforms": {
+        "dc_wwu4t__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_connection": ["linux", "windows"]
+      }
+    }
+  ]
+}
