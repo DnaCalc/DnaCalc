@@ -184,7 +184,15 @@ impl<M: ObjectModel> Executor<M> {
                 let args = self.args(context, args)?;
                 match self.invoke(&target, name, Operation::Call, args) {
                     Ok(value) => {
-                        if let Some(out) = out {
+                        if name == "getUsedRangeOrNullObject" && self.is_blank_cell(&value)? {
+                            if let AutoValue::Object(object) = &value {
+                                self.model.released(object);
+                            }
+                            if let Some(out) = out {
+                                self.bind(context, *out, None)?;
+                                result.null_object = true;
+                            }
+                        } else if let Some(out) = out {
                             let object = self.as_object(value)?;
                             self.bind(context, *out, Some(object))?;
                         } else if let AutoValue::Object(object) = value {
@@ -265,6 +273,18 @@ impl<M: ObjectModel> Executor<M> {
             }
         }
         Ok(result)
+    }
+
+    /// COM's `UsedRange` of a sheet with nothing in it is A1; Office.js calls that no range.
+    fn is_blank_cell(&self, value: &AutoValue) -> Result<bool, BatchError> {
+        let AutoValue::Object(range) = value else {
+            return Ok(false);
+        };
+        let get = |name: &str| self.invoke_member(range, name, &[InvokeKind::Get], vec![]);
+        let single = matches!(get("Count")?, AutoValue::I4(1));
+        Ok(single
+            && matches!(get("Value2")?, AutoValue::Empty)
+            && get("Formula")?.as_text() == Some(String::new()))
     }
 
     fn sheet_address(&self, range: &ObjectRef, value: AutoValue) -> Result<AutoValue, BatchError> {

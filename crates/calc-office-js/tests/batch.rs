@@ -713,3 +713,80 @@ fn dc_17spk_27__worksheets_add_duplicate_name_fails_and_leaves_no_sheet() {
         [("count".into(), WireValue::I4 { v: 1 })]
     );
 }
+
+fn used_range_ops(call: &str, out: u64, set_b2: bool) -> Vec<Op> {
+    let mut ops = range_on("Sheet1", "B2");
+    if set_b2 {
+        ops.push(put(5.0));
+    }
+    ops.extend([
+        Op::Call {
+            target: 3,
+            name: call.into(),
+            args: vec![],
+            out: Some(out),
+        },
+        Op::Load {
+            target: out,
+            props: vec!["isNullObject".into(), "address".into()],
+        },
+    ]);
+    ops
+}
+
+/// `getUsedRangeOrNullObject` is a null object on a sheet with nothing in it (COM `UsedRange` says A1).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_26__used_range_or_null_object_is_null_on_an_empty_sheet() {
+    let host = host();
+    let reply = batch(
+        &host,
+        1,
+        used_range_ops("getUsedRangeOrNullObject", 5, false),
+    );
+    assert_eq!(reply.error, None);
+    assert!(reply.results[4].null_object);
+    assert_eq!(
+        reply.results[5].loaded,
+        [("isNullObject".into(), WireValue::Bool { v: true })]
+    );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_26__used_range_covers_the_occupied_cells() {
+    let host = host();
+    let reply = batch(
+        &host,
+        1,
+        used_range_ops("getUsedRangeOrNullObject", 6, true),
+    );
+    assert_eq!(reply.error, None);
+    assert!(!reply.results[5].null_object);
+    assert_eq!(
+        reply.results[6].loaded,
+        [
+            ("isNullObject".into(), WireValue::Bool { v: false }),
+            ("address".into(), WireValue::text("Sheet1!B2")),
+        ]
+    );
+}
+
+/// `getUsedRange` (not the null-object form) on an empty sheet is A1, as COM `UsedRange`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_26__used_range_on_an_empty_sheet_is_a1() {
+    let host = host();
+    let mut ops = used_range_ops("getUsedRange", 5, false);
+    ops.pop();
+    ops.push(Op::Load {
+        target: 5,
+        props: vec!["address".into()],
+    });
+    let reply = batch(&host, 1, ops);
+    assert_eq!(reply.error, None);
+    assert_eq!(
+        reply.results[5].loaded,
+        [("address".into(), WireValue::text("Sheet1!A1"))]
+    );
+}

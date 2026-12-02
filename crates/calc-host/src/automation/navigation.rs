@@ -11,6 +11,12 @@ impl WorkbookAutomation {
         handlers.on("Worksheet", "Names", InvokeKind::Get, Self::worksheet_names);
         handlers.on("Worksheet", "Range", InvokeKind::Get, Self::worksheet_range);
         handlers.on("Worksheet", "Cells", InvokeKind::Get, Self::worksheet_cells);
+        handlers.on(
+            "Worksheet",
+            "UsedRange",
+            InvokeKind::Get,
+            Self::worksheet_used_range,
+        );
         handlers.on("Worksheet", "Index", InvokeKind::Get, Self::worksheet_index);
         handlers.on("Range", "Cells", InvokeKind::Get, Self::range_cells);
         handlers.on("Range", "Item", InvokeKind::Get, Self::range_item);
@@ -256,6 +262,25 @@ impl WorkbookAutomation {
                 &ReferenceLike::area(GridArea::full_sheet(sheet)),
                 RangeAxis::Cells,
             )
+        })
+    }
+    /// `Worksheet.UsedRange`: the smallest area holding every occupied cell, A1 on a sheet with none.
+    fn worksheet_used_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |access, _| {
+            no_args(call)?;
+            let ObjectKey::Worksheet { sheet, .. } = target.key else {
+                return Err(geometry::type_mismatch());
+            };
+            let Access::Session(session, _) = &access else {
+                return Err(AutoError::not_modelled(
+                    "Worksheet.UsedRange inside a worksheet invocation",
+                    "dc-17spk.12",
+                ));
+            };
+            let area = session.host().used_area(sheet).unwrap_or_else(|| {
+                GridArea::cell(CellKey::new(sheet, 1, 1).expect("A1 is on the grid"))
+            });
+            self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells)
         })
     }
     fn worksheet_index(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
