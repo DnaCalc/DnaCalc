@@ -9,13 +9,19 @@ use std::{
     io::{Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::Path,
-    sync::Arc,
+    rc::Rc,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     time::Duration,
 };
 use tungstenite::{Message, WebSocket, protocol::Role};
 
 const BRIDGE: &str = include_str!("../../dna-calc/web/desktop-bridge.js");
 const MAX_HEADER: usize = 16 * 1024;
+static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 const STACK: usize = 256 * 1024 * 1024;
 
 #[cfg(embedded_page)]
@@ -81,7 +87,7 @@ fn read_page(dir: &Path) -> Result<Assets, String> {
     Assets::parse(&assets::pack(&files))
 }
 
-/// One listener; each WebSocket owns its own Server channels and releases them on disconnect.
+/// One listener; every WebSocket relays to the one owner thread's runtime and its channels are released on disconnect.
 pub struct Runner {
     listener: TcpListener,
     policy: Arc<Policy>,
@@ -92,6 +98,8 @@ struct Policy {
     origin: String,
     prefix: String,
     page: Assets,
+    /// Sender to the owner thread that holds the one runtime.
+    owner: Mutex<mpsc::Sender<ToOwner>>,
 }
 
 impl Runner {
@@ -111,6 +119,12 @@ impl Runner {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
+        let (owner, inbox) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("dnacalc-runtime".into())
+            .stack_size(STACK)
+            .spawn(move || Owner::run(inbox))
+            .map_err(|e| e.to_string())?;
         Ok(Self {
             listener,
             policy: Arc::new(Policy {
@@ -118,6 +132,7 @@ impl Runner {
                 authority,
                 prefix: format!("/{token}/"),
                 page,
+                owner: Mutex::new(owner),
             }),
         })
     }
@@ -271,7 +286,7 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
             .max_message_size(None)
             .max_frame_size(None);
         let socket = WebSocket::from_raw_socket(stream, Role::Server, Some(config));
-        return worker(socket);
+        return worker(socket, policy);
     }
     let name = if name.is_empty() { "index.html" } else { name };
     let injected;
@@ -329,106 +344,223 @@ fn post(
         .map_err(|_| "browser socket disconnected".into())
 }
 
-fn events(
-    socket: &mut WebSocket<TcpStream>,
-    channel: u32,
-    server: &mut Server,
-) -> Result<(), String> {
+type Packets = Vec<(String, Option<Vec<u8>>)>;
+
+fn server_packets(server: &mut Server, out: &mut Packets) -> Result<(), String> {
     for event in server.take_events() {
         match event {
-            Event::Tiles(batch) => post(
-                socket,
-                channel,
-                wire::TILE_TAG,
-                Some(&wire::encode_tiles(&batch)?),
-            )?,
-            event => post(
-                socket,
-                channel,
-                &wire::encode(&FromServer::Event(event)),
-                None,
-            )?,
+            Event::Tiles(batch) => out.push((wire::TILE_TAG.to_owned(), Some(wire::encode_tiles(&batch)?))),
+            event => out.push((wire::encode(&FromServer::Event(event)), None)),
         }
     }
     Ok(())
 }
 
-enum Channel {
+enum Entry {
     Legacy(Server),
-    Skin(calc_skin_host::WireSession),
+    /// A skin channel and the runtime workbook it is attached to.
+    Skin(calc_skin_host::WireSession, u64),
 }
 
-fn post_packets(
-    socket: &mut WebSocket<TcpStream>,
-    channel: u32,
-    packets: Vec<(String, Option<Vec<u8>>)>,
-) -> Result<(), String> {
-    for (control, bytes) in packets {
-        post(socket, channel, &control, bytes.as_deref())?;
+/// What an owner-thread step sends back to a connection thread.
+enum Out {
+    Post(u32, String, Option<Vec<u8>>),
+    Fail(String),
+}
+
+/// What a connection thread sends to the owner thread.
+enum ToOwner {
+    Join(u64, mpsc::Sender<Out>),
+    Text(u64, String),
+    Leave(u64),
+    #[cfg(test)]
+    Books(mpsc::Sender<Vec<(u64, bool)>>),
+}
+
+struct Conn {
+    out: mpsc::Sender<Out>,
+    channels: BTreeMap<u32, Entry>,
+}
+
+/// The one runtime of this `serve` process. `HostRuntime` is not `Send`, so it lives on one owner thread;
+/// connection threads own only their sockets and exchange text frames and packets with it by channel
+/// (HOST_LAYERS 4.9). Each skin channel is its own workbook in that runtime: tabs stay isolated (5.7).
+struct Owner {
+    runtime: Rc<calc_host::automation::HostRuntime>,
+    next_book: u64,
+    conns: BTreeMap<u64, Conn>,
+}
+
+impl Owner {
+    fn run(rx: mpsc::Receiver<ToOwner>) {
+        // The page worker samples its owner's clock on open and Calculate Now. Install the runner's
+        // existing UTC clock on this thread, before constructing any channel's Server.
+        dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
+        let mut owner = Owner { runtime: calc_host::automation::HostRuntime::new(), next_book: 1, conns: BTreeMap::new() };
+        let mut last_tick = std::time::Instant::now();
+        loop {
+            match rx.recv_timeout(Duration::from_millis(2)) {
+                Ok(message) => owner.handle(message),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+            let elapsed = last_tick.elapsed();
+            if elapsed >= Duration::from_millis(2) {
+                last_tick = std::time::Instant::now();
+                owner.tick(elapsed);
+            }
+        }
     }
-    Ok(())
+
+    fn handle(&mut self, message: ToOwner) {
+        match message {
+            ToOwner::Join(id, out) => {
+                self.conns.insert(id, Conn { out, channels: BTreeMap::new() });
+            }
+            ToOwner::Leave(id) => {
+                if let Some(conn) = self.conns.remove(&id) {
+                    for entry in conn.channels.into_values() {
+                        self.release(entry);
+                    }
+                }
+            }
+            ToOwner::Text(id, text) => {
+                if let Err(reason) = self.text(id, &text)
+                    && let Some(conn) = self.conns.get(&id)
+                {
+                    let _ = conn.out.send(Out::Fail(reason));
+                }
+            }
+            #[cfg(test)]
+            ToOwner::Books(reply) => {
+                let mut books = Vec::new();
+                for conn in self.conns.values() {
+                    for entry in conn.channels.values() {
+                        if let Entry::Skin(_, book) = entry {
+                            books.push((*book, self.runtime.session_of(*book).is_some()));
+                        }
+                    }
+                }
+                let _ = reply.send(books);
+            }
+        }
+    }
+
+    fn release(&self, entry: Entry) {
+        if let Entry::Skin(_, book) = entry {
+            self.runtime.release_session(book);
+        }
+    }
+
+    fn open_skin(&mut self) -> Result<Entry, String> {
+        let book = self.next_book;
+        self.next_book += 1;
+        let skin = calc_skin_host::WireSession::open_blank_in(self.runtime.clone(), book)
+            .map_err(|err| format!("{err:?}"))?;
+        Ok(Entry::Skin(skin, book))
+    }
+
+    fn text(&mut self, id: u64, text: &str) -> Result<(), String> {
+        let (channel, text) = match text.strip_prefix('@') {
+            Some(text) => {
+                let (channel, text) = text.split_once('\u{2}').ok_or("invalid channel")?;
+                (channel.parse::<u32>().map_err(|_| "invalid channel")?, text)
+            }
+            None => (0, text),
+        };
+        let mut posts = Packets::new();
+        let mut replaced = None;
+        if text == calc_skin_host::SKIN_HANDSHAKE {
+            let skin = self.open_skin()?;
+            replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
+        } else if text == "hello" {
+            let mut server = Server::new();
+            server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
+            replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, Entry::Legacy(server)));
+            posts.push((wire::encode(&FromServer::Started), None));
+        } else if text == "bye" {
+            replaced = self.conns.get_mut(&id).and_then(|c| c.channels.remove(&channel));
+        } else {
+            let (control, bytes) = match text.split_once('\u{1}') {
+                Some((text, bytes)) => (
+                    text,
+                    Some(STANDARD.decode(bytes).map_err(|_| "invalid binary frame")?),
+                ),
+                None => (text, None),
+            };
+            let is_skin = matches!(self.conns.get(&id).and_then(|c| c.channels.get(&channel)), Some(Entry::Skin(..)));
+            if !is_skin && calc_skin_host::is_skin_control(control) {
+                let skin = self.open_skin()?;
+                replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
+            }
+            match self.conns.get_mut(&id).and_then(|c| c.channels.get_mut(&channel)) {
+                Some(Entry::Skin(skin, _)) => posts.extend(skin.handle_text(control, bytes)),
+                Some(Entry::Legacy(server)) => {
+                    let (reply, bytes) = server::answer_text(server, control, bytes);
+                    server_packets(server, &mut posts)?;
+                    posts.push((reply, bytes));
+                }
+                None => {}
+            }
+        }
+        if let Some(entry) = replaced {
+            self.release(entry);
+        }
+        self.send(id, channel, posts);
+        Ok(())
+    }
+
+    fn send(&self, id: u64, channel: u32, posts: Packets) {
+        if let Some(conn) = self.conns.get(&id) {
+            for (control, bytes) in posts {
+                let _ = conn.out.send(Out::Post(channel, control, bytes));
+            }
+        }
+    }
+
+    fn tick(&mut self, elapsed: Duration) {
+        for conn in self.conns.values_mut() {
+            for (&channel, entry) in &mut conn.channels {
+                let mut posts = Packets::new();
+                match entry {
+                    Entry::Legacy(server) => {
+                        if server.has_pending_calculation() {
+                            server.advance_calculation();
+                            if let Err(reason) = server_packets(server, &mut posts) {
+                                let _ = conn.out.send(Out::Fail(reason));
+                            }
+                        }
+                    }
+                    Entry::Skin(skin, _) => posts = skin.tick(elapsed),
+                }
+                for (control, bytes) in posts {
+                    let _ = conn.out.send(Out::Post(channel, control, bytes));
+                }
+            }
+        }
+    }
 }
 
-fn worker(mut socket: WebSocket<TcpStream>) -> Result<(), String> {
-    // The page worker samples its owner's clock on open and Calculate Now. Install the
-    // runner's existing UTC clock on this thread, before constructing any channel's Server.
-    dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
-    let mut channels = BTreeMap::<u32, Channel>::new();
-    let mut last_tick = std::time::Instant::now();
+fn worker(mut socket: WebSocket<TcpStream>, policy: &Policy) -> Result<(), String> {
+    let id = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
+    let (out, replies) = mpsc::channel();
+    let to_owner = policy.owner.lock().map_err(|_| "owner unavailable")?.clone();
+    to_owner.send(ToOwner::Join(id, out)).map_err(|_| "owner unavailable")?;
+    let result = relay(&mut socket, id, &to_owner, &replies);
+    let _ = to_owner.send(ToOwner::Leave(id));
+    result
+}
+
+fn relay(
+    socket: &mut WebSocket<TcpStream>,
+    id: u64,
+    to_owner: &mpsc::Sender<ToOwner>,
+    replies: &mpsc::Receiver<Out>,
+) -> Result<(), String> {
     loop {
         match socket.read() {
             Ok(Message::Text(text)) => {
-                let (channel, text) = match text.strip_prefix('@') {
-                    Some(text) => {
-                        let (channel, text) = text.split_once('\u{2}').ok_or("invalid channel")?;
-                        (channel.parse::<u32>().map_err(|_| "invalid channel")?, text)
-                    }
-                    None => (0, text.as_str()),
-                };
-                if text == calc_skin_host::SKIN_HANDSHAKE {
-                    let skin = calc_skin_host::WireSession::open_blank()
-                        .map_err(|err| format!("{err:?}"))?;
-                    channels.insert(channel, Channel::Skin(skin));
-                } else if text == "hello" {
-                    let mut server = Server::new();
-                    server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
-                    channels.insert(channel, Channel::Legacy(server));
-                    post(
-                        &mut socket,
-                        channel,
-                        &wire::encode(&FromServer::Started),
-                        None,
-                    )?;
-                } else if text == "bye" {
-                    channels.remove(&channel);
-                } else {
-                    let (control, bytes) = match text.split_once('\u{1}') {
-                        Some((text, bytes)) => (
-                            text,
-                            Some(STANDARD.decode(bytes).map_err(|_| "invalid binary frame")?),
-                        ),
-                        None => (text, None),
-                    };
-                    if !matches!(channels.get(&channel), Some(Channel::Skin(_)))
-                        && calc_skin_host::is_skin_control(control)
-                    {
-                        let skin = calc_skin_host::WireSession::open_blank()
-                            .map_err(|err| format!("{err:?}"))?;
-                        channels.insert(channel, Channel::Skin(skin));
-                    }
-                    match channels.get_mut(&channel) {
-                        Some(Channel::Skin(skin)) => {
-                            let out = skin.handle_text(control, bytes);
-                            post_packets(&mut socket, channel, out)?;
-                        }
-                        Some(Channel::Legacy(server)) => {
-                            let (reply, bytes) = server::answer_text(server, control, bytes);
-                            events(&mut socket, channel, server)?;
-                            post(&mut socket, channel, &reply, bytes.as_deref())?;
-                        }
-                        None => {}
-                    }
-                }
+                to_owner.send(ToOwner::Text(id, text.as_str().to_owned())).map_err(|_| "owner unavailable")?;
             }
             Ok(Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed) => return Ok(()),
             Err(tungstenite::Error::Io(e))
@@ -441,22 +573,10 @@ fn worker(mut socket: WebSocket<TcpStream>) -> Result<(), String> {
             }
             _ => return Err("invalid browser socket message".into()),
         }
-        let elapsed = last_tick.elapsed();
-        last_tick = std::time::Instant::now();
-        for (&channel, entry) in &mut channels {
-            match entry {
-                Channel::Legacy(server) => {
-                    if server.has_pending_calculation() {
-                        server.advance_calculation();
-                        events(&mut socket, channel, server)?;
-                    }
-                }
-                Channel::Skin(skin) => {
-                    let packets = skin.tick(elapsed);
-                    if !packets.is_empty() {
-                        post_packets(&mut socket, channel, packets)?;
-                    }
-                }
+        while let Ok(reply) = replies.try_recv() {
+            match reply {
+                Out::Post(channel, control, bytes) => post(socket, channel, &control, bytes.as_deref())?,
+                Out::Fail(reason) => return Err(reason),
             }
         }
     }
@@ -715,6 +835,53 @@ mod tests {
         }
         socket.close(None).unwrap();
         thread.join().unwrap();
+    }
+
+    fn books(runner: &Runner) -> Vec<(u64, bool)> {
+        let (reply, books) = mpsc::channel();
+        runner.policy.owner.lock().unwrap().send(ToOwner::Books(reply)).unwrap();
+        books.recv_timeout(Duration::from_secs(3)).unwrap()
+    }
+
+    /// Native-only: drives loopback sockets. Tabs of one `serve` process are workbooks of one runtime on
+    /// the owner thread, and a closed tab releases its workbook (dc-ry6sx).
+    #[test]
+    fn websocket_tabs_share_one_runtime_on_the_owner_thread() {
+        let runner = runner();
+        let mut sockets = Vec::new();
+        let mut threads = Vec::new();
+        for _ in 0..2 {
+            threads.push(start(&runner));
+            let mut request = format!("ws://{}{}socket", runner.policy.authority, runner.policy.prefix)
+                .into_client_request()
+                .unwrap();
+            request.headers_mut().insert("Origin", runner.policy.origin.parse().unwrap());
+            let (mut socket, _) = tungstenite::connect(request).unwrap();
+            if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_mut() {
+                stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            }
+            socket.send(Message::Text("hello:skin-v1".into())).unwrap();
+            sockets.push(socket);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while books(&runner).len() < 2 {
+            assert!(std::time::Instant::now() < deadline, "tabs never attached");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let held = books(&runner);
+        assert_eq!(held.len(), 2);
+        assert_ne!(held[0].0, held[1].0, "each tab is its own workbook");
+        assert!(held.iter().all(|(_, in_runtime)| *in_runtime), "both are held by the one runtime");
+        sockets.remove(0).close(None).ok();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while books(&runner).len() > 1 {
+            assert!(std::time::Instant::now() < deadline, "the closed tab's workbook stayed");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(sockets);
+        for thread in threads {
+            thread.join().unwrap();
+        }
     }
 
     /// Native-only: level-1 skin pages talk calc-skin envelopes and binary tile frames over the native carrier.

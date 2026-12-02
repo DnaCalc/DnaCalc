@@ -12,7 +12,8 @@ use calc_object_model::{
 use calc_value::ExcelText;
 use std::{
     alloc::{Layout, alloc, dealloc},
-    cell::Cell,
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, HashMap},
     ffi::c_void,
     ptr,
     rc::Rc,
@@ -31,7 +32,7 @@ const DISP_E_PARAMNOTFOUND: i32 = 0x8002_0004u32 as i32;
 const DISP_E_UNKNOWNNAME: i32 = 0x8002_0006u32 as i32;
 const DISP_E_EXCEPTION: i32 = 0x8002_0009u32 as i32;
 const DISP_E_BADPARAMCOUNT: i32 = 0x8002_000Eu32 as i32;
-const CO_E_OBJNOTCONNECTED: i32 = 0x8004_0202u32 as i32;
+const CO_E_OBJNOTCONNECTED: i32 = 0x8004_01FDu32 as i32;
 
 const DISPATCH_METHOD: u16 = 1;
 const DISPATCH_PROPERTYGET: u16 = 2;
@@ -52,6 +53,7 @@ const VT_ERROR: u16 = 10;
 const VT_BOOL: u16 = 11;
 const VT_VARIANT: u16 = 12;
 const VT_BYREF: u16 = 0x4000;
+const VT_ARRAY: u16 = 0x2000;
 
 /// A GUID as COM lays it out.
 #[repr(C)]
@@ -65,6 +67,15 @@ pub struct Guid {
 const IID_NULL: Guid = Guid { data1: 0, data2: 0, data3: 0, data4: [0; 8] };
 const IID_IUNKNOWN: Guid =
     Guid { data1: 0, data2: 0, data3: 0, data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
+const IID_ICONNECTIONPOINTCONTAINER: Guid = Guid {
+    data1: 0xB196B284,
+    data2: 0xBAB4,
+    data3: 0x101A,
+    data4: [0xB6, 0x9C, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07],
+};
+const CONNECT_E_NOCONNECTION: i32 = 0x8004_0200u32 as i32;
+const CONNECT_E_CANNOTCONNECT: i32 = 0x8004_0202u32 as i32;
+const CONNECT_E_ADVISELIMIT: i32 = 0x8004_0201u32 as i32;
 const IID_IDISPATCH: Guid =
     Guid { data1: 0x20400, data2: 0, data3: 0, data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
 
@@ -104,6 +115,152 @@ pub struct ExcepInfo {
     pv_reserved: *mut c_void,
     deferred_fill_in: *mut c_void,
     pub scode: i32,
+}
+
+/// `SAFEARRAY` on x86_64: a 24-byte header, then one bound per dimension (the last dimension's
+/// bound first, as OLE Automation stores them). Elements are `VARIANT`s, first dimension fastest.
+#[repr(C)]
+pub struct SafeArray {
+    pub dims: u16,
+    pub features: u16,
+    pub element_size: u32,
+    pub locks: u32,
+    pub data: *mut Variant,
+    // `dims` bounds follow.
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SafeArrayBound {
+    pub elements: u32,
+    pub lower: i32,
+}
+const FADF_HAVEVARTYPE_VARIANT: u16 = 0x80 | 0x800;
+
+impl SafeArray {
+    fn bounds(&self) -> &[SafeArrayBound] {
+        unsafe {
+            std::slice::from_raw_parts((self as *const SafeArray).add(1).cast::<SafeArrayBound>(), self.dims as usize)
+        }
+    }
+}
+fn sa_layout(dims: usize) -> Layout {
+    Layout::from_size_align(size_of::<SafeArray>() + dims * size_of::<SafeArrayBound>(), 8).expect("safearray layout")
+}
+fn sa_data_layout(count: usize) -> Layout {
+    Layout::from_size_align((count * size_of::<Variant>()).max(8), 8).expect("safearray data layout")
+}
+/// Build a `SAFEARRAY(VARIANT)` of the given bounds (first dimension first) and elements in
+/// storage order (first dimension fastest). Takes ownership of the element variants.
+fn sa_create(bounds: &[(u32, i32)], elements: Vec<Variant>) -> *mut SafeArray {
+    let count: usize = bounds.iter().map(|b| b.0 as usize).product();
+    assert_eq!(count, elements.len());
+    unsafe {
+        let header = alloc(sa_layout(bounds.len())) as *mut SafeArray;
+        let data = alloc(sa_data_layout(count)) as *mut Variant;
+        ptr::copy_nonoverlapping(elements.as_ptr(), data, count);
+        header.write(SafeArray {
+            dims: bounds.len() as u16,
+            features: FADF_HAVEVARTYPE_VARIANT,
+            element_size: size_of::<Variant>() as u32,
+            locks: 0,
+            data,
+        });
+        let out = header.add(1).cast::<SafeArrayBound>();
+        for (i, (n, lower)) in bounds.iter().rev().enumerate() {
+            out.add(i).write(SafeArrayBound { elements: *n, lower: *lower });
+        }
+        header
+    }
+}
+/// Destroy a `SAFEARRAY(VARIANT)` from this module, clearing its elements. Null is accepted.
+///
+/// # Safety
+/// `array` is null or came from this module and is destroyed once.
+pub unsafe extern "C" fn sys_safe_array_destroy(array: *mut SafeArray) {
+    if array.is_null() {
+        return;
+    }
+    let a = unsafe { &*array };
+    let count: usize = a.bounds().iter().map(|b| b.elements as usize).product();
+    for i in 0..count {
+        unsafe { clear_element(&mut *a.data.add(i)) };
+    }
+    unsafe {
+        dealloc(a.data.cast(), sa_data_layout(count));
+        dealloc(array.cast(), sa_layout(a.dims as usize));
+    }
+}
+/// Element cleanup without a projection: strings, wrappers and nested arrays.
+unsafe fn clear_element(v: &mut Variant) {
+    match v.vt {
+        VT_BSTR => unsafe { sys_free_string(v.value[0] as *mut u16) },
+        VT_DISPATCH if v.value[0] != 0 => unsafe {
+            // Ours or the client's own object: either way the variant owns one reference.
+            release_foreign(v.value[0] as *mut c_void);
+        },
+        vt if vt == VT_ARRAY | VT_VARIANT => unsafe { sys_safe_array_destroy(v.value[0] as *mut SafeArray) },
+        _ => {}
+    }
+    *v = Variant::EMPTY;
+}
+
+fn variant_array(projection: &Rc<SysvProjection>, pointer: *const SafeArray) -> Result<AutoValue, AutoError> {
+    let mismatch = || AutoError::Status(DISP_E_TYPEMISMATCH);
+    if pointer.is_null() {
+        return Err(mismatch());
+    }
+    let a = unsafe { &*pointer };
+    if a.features & 0x800 == 0 || a.element_size as usize != size_of::<Variant>() {
+        return Err(AutoError::not_modelled("Automation SAFEARRAY element type (E11)", "dc-1nbp.6"));
+    }
+    // Public dimension 1 is the last stored bound.
+    let b = a.bounds();
+    let element = |index: usize| from_variant(projection, unsafe { &*a.data.add(index) });
+    match a.dims {
+        1 => {
+            let values = (0..b[0].elements as usize).map(element).collect::<Result<Vec<_>, _>>()?;
+            Ok(AutoValue::Array(Box::new(calc_object_model::AutoArray::vector(b[0].lower, values))))
+        }
+        2 => {
+            let (rows, columns) = (b[1].elements as usize, b[0].elements as usize);
+            let mut values = Vec::with_capacity(rows * columns);
+            for row in 0..rows {
+                for column in 0..columns {
+                    values.push(element(row + column * rows)?);
+                }
+            }
+            Ok(AutoValue::Array(Box::new(calc_object_model::AutoArray::matrix(
+                rows as u32,
+                columns as u32,
+                (b[1].lower, b[0].lower),
+                values,
+            ))))
+        }
+        _ => Err(AutoError::not_modelled("Automation SAFEARRAY rank (E11)", "dc-1nbp.6")),
+    }
+}
+fn array_variant(projection: &Rc<SysvProjection>, array: &calc_object_model::AutoArray) -> Result<Variant, AutoError> {
+    use calc_object_model::AutoArrayShape::*;
+    let mut elements = Vec::with_capacity(array.values.len());
+    let convert = |value: &AutoValue| to_variant(projection, value.clone());
+    let pointer = match array.shape {
+        Vector { lower } => {
+            for v in &array.values {
+                elements.push(convert(v)?);
+            }
+            sa_create(&[(array.values.len() as u32, lower)], elements)
+        }
+        Matrix { rows, columns, lower } => {
+            // Row-major in the model; column-major in the SAFEARRAY.
+            for column in 0..columns as usize {
+                for row in 0..rows as usize {
+                    elements.push(convert(&array.values[row * columns as usize + column])?);
+                }
+            }
+            sa_create(&[(rows, lower.0), (columns, lower.1)], elements)
+        }
+    };
+    Ok(Variant::of(VT_ARRAY | VT_VARIANT, pointer as u64))
 }
 
 // ---- BSTR -----------------------------------------------------------------------------------
@@ -155,15 +312,20 @@ pub unsafe extern "C" fn sys_string_len(bstr: *const u16) -> u32 {
     }
     unsafe { (bstr.cast::<u8>().sub(4) as *const u32).read() / 2 }
 }
-/// The three BSTR functions a C client receives in place of `oleaut32`.
+/// The BSTR and SAFEARRAY functions a C client receives in place of `oleaut32`.
 #[repr(C)]
 pub struct Helpers {
     pub alloc_len: unsafe extern "C" fn(*const u16, u32) -> *mut u16,
     pub free: unsafe extern "C" fn(*mut u16),
     pub len: unsafe extern "C" fn(*const u16) -> u32,
+    pub safe_array_destroy: unsafe extern "C" fn(*mut SafeArray),
 }
-pub const HELPERS: Helpers =
-    Helpers { alloc_len: sys_alloc_string_len, free: sys_free_string, len: sys_string_len };
+pub const HELPERS: Helpers = Helpers {
+    alloc_len: sys_alloc_string_len,
+    free: sys_free_string,
+    len: sys_string_len,
+    safe_array_destroy: sys_safe_array_destroy,
+};
 
 fn bstr_text(bstr: *const u16) -> ExcelText {
     let len = unsafe { sys_string_len(bstr) } as usize;
@@ -177,15 +339,64 @@ fn bstr_text(bstr: *const u16) -> ExcelText {
 pub struct SysvProjection {
     model: Rc<dyn ObjectModel>,
     live: Cell<usize>,
+    me: std::rc::Weak<SysvProjection>,
+    connections: RefCell<HashMap<(ObjectRef, InterfaceId), Subscriptions>>,
+    // A client's own IDispatch passed as an argument, held (AddRef'd) for the call that carries it.
+    foreign: RefCell<HashMap<u64, *mut c_void>>,
+    next_foreign: Cell<u64>,
+}
+/// Releases the foreign objects a call received once the call is over.
+struct ArgScope<'a> {
+    projection: &'a SysvProjection,
+    first: u64,
+}
+impl Drop for ArgScope<'_> {
+    fn drop(&mut self) {
+        let keys: Vec<u64> = self.projection.foreign.borrow().keys().copied().filter(|k| *k >= self.first).collect();
+        for key in keys {
+            let held = self.projection.foreign.borrow_mut().remove(&key);
+            if let Some(object) = held {
+                unsafe { release_foreign(object) };
+            }
+        }
+    }
+}
+#[derive(Default)]
+struct Subscriptions {
+    next: u32,
+    // Each sink holds one reference from Advise until Unadvise or the projection's drop.
+    sinks: BTreeMap<u32, *mut c_void>,
 }
 
 #[repr(C)]
 struct Wrapper {
-    vtable: *const [*const c_void; 7],
+    vtable: *const *const c_void,
     references: Cell<u32>,
     target: ObjectRef,
     projection: Rc<SysvProjection>,
+    container: TearOff,
 }
+/// The `IConnectionPointContainer` identity of a wrapper: same object, own vtable.
+#[repr(C)]
+struct TearOff {
+    vtable: *const *const c_void,
+    owner: *mut Wrapper,
+}
+
+/// One interface's complete vtable: the seven IDispatch slots, then the described members.
+pub(crate) struct SysvTable<const N: usize>(pub [*const c_void; N]);
+unsafe impl<const N: usize> Sync for SysvTable<N> {}
+
+/// An early-bound argument as the SysV ABI delivers it: one register or stack word, or a
+/// by-value VARIANT passed in memory.
+pub(crate) enum Raw {
+    Word(usize),
+    Variant(Variant),
+}
+fn guard(f: impl FnOnce() -> i32) -> i32 {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(E_UNEXPECTED)
+}
+include!(concat!(env!("OUT_DIR"), "/sysv_vtables.rs"));
 
 struct Table([*const c_void; 7]);
 // Immutable function addresses.
@@ -203,7 +414,14 @@ static TABLE: Table = Table([
 impl SysvProjection {
     /// Project `model`.
     pub fn new(model: Rc<dyn ObjectModel>) -> Rc<SysvProjection> {
-        Rc::new(SysvProjection { model, live: Cell::new(0) })
+        Rc::new_cyclic(|me| SysvProjection {
+            model,
+            live: Cell::new(0),
+            me: me.clone(),
+            connections: RefCell::default(),
+            foreign: RefCell::default(),
+            next_foreign: Cell::new(1),
+        })
     }
     /// The Application as a raw `IDispatch*` holding one reference; the caller releases it.
     pub fn application(self: &Rc<Self>) -> *mut c_void {
@@ -213,19 +431,27 @@ impl SysvProjection {
     pub fn live_wrappers(&self) -> usize {
         self.live.get()
     }
+    fn arg_scope(&self) -> ArgScope<'_> {
+        ArgScope { projection: self, first: self.next_foreign.get() }
+    }
     fn wrap(self: &Rc<Self>, target: ObjectRef) -> *mut c_void {
         self.live.set(self.live.get() + 1);
-        Box::into_raw(Box::new(Wrapper {
-            vtable: &TABLE.0,
+        let wrapper = Box::into_raw(Box::new(Wrapper {
+            vtable: generated_sysv_vtable(target.interface).unwrap_or(&TABLE.0).as_ptr(),
             references: Cell::new(1),
             target,
             projection: self.clone(),
-        })) as *mut c_void
+            container: TearOff { vtable: CONTAINER.0.as_ptr(), owner: ptr::null_mut() },
+        }));
+        unsafe { (*wrapper).container.owner = wrapper };
+        wrapper as *mut c_void
     }
 }
 
 fn is_ours(pointer: *const c_void) -> bool {
-    !pointer.is_null() && unsafe { *(pointer as *const *const [*const c_void; 7]) } == &TABLE.0 as *const _
+    // Every table of ours, the plain IDispatch one and the generated early-bound ones, has this
+    // Release in slot 2; a foreign object cannot.
+    !pointer.is_null() && unsafe { *(*(pointer as *const *const *const c_void)).add(2) } == release as *const c_void
 }
 
 unsafe extern "C" fn query_interface(this: *mut Wrapper, iid: *const Guid, out: *mut *mut c_void) -> i32 {
@@ -233,10 +459,30 @@ unsafe extern "C" fn query_interface(this: *mut Wrapper, iid: *const Guid, out: 
         return E_POINTER;
     }
     unsafe { *out = ptr::null_mut() };
-    // Only fully described interfaces are ever answered beyond these two; the early-bound
-    // vtables are not projected yet, so the descriptor's interface IDs answer E_NOINTERFACE.
+    // Beyond IUnknown and IDispatch, only a fully described interface of the object's own base
+    // chain is answered (it has a generated vtable); the object keeps one identity.
     let iid = unsafe { *iid };
-    if iid == IID_IUNKNOWN || iid == IID_IDISPATCH {
+    let descriptor = Descriptor::get();
+    let mut at = Some(unsafe { &*this }.target.interface);
+    let mut described = false;
+    while let Some(id) = at {
+        let guid = calc_object_model::Guid::parse(&descriptor.ty(id).guid);
+        described |= generated_sysv_vtable(id).is_some()
+            && guid.is_some_and(|g| (g.data1, g.data2, g.data3, g.data4) == (iid.data1, iid.data2, iid.data3, iid.data4));
+        at = descriptor.ty(id).base.as_deref().and_then(|base| descriptor.id(base));
+    }
+    if iid == IID_ICONNECTIONPOINTCONTAINER {
+        let wrapper = unsafe { &*this };
+        if wrapper.projection.source_interfaces(&wrapper.target).is_empty() {
+            return E_NOINTERFACE;
+        }
+        unsafe {
+            *out = &wrapper.container as *const TearOff as *mut c_void;
+            add_ref(this);
+        }
+        return S_OK;
+    }
+    if iid == IID_IUNKNOWN || iid == IID_IDISPATCH || described {
         unsafe {
             *out = this as *mut c_void;
             add_ref(this);
@@ -345,10 +591,43 @@ fn pick(interface: InterfaceId, dispid: i32, flags: u16) -> Option<&'static Memb
     })
 }
 
+/// An `IDispatch*` argument: one of ours (an object of this model) or the client's own, held
+/// under a handle for the call that carries it.
+fn dispatch_arg(projection: &Rc<SysvProjection>, p: *const c_void) -> Result<AutoValue, AutoError> {
+    if p.is_null() {
+        return Ok(AutoValue::Empty);
+    }
+    if !is_ours(p) {
+        let add: unsafe extern "C" fn(*mut c_void) -> u32 =
+            unsafe { std::mem::transmute(*(*(p as *const *const *const c_void)).add(1)) };
+        unsafe { add(p as *mut c_void) };
+        let key = projection.next_foreign.get();
+        projection.next_foreign.set(key + 1);
+        projection.foreign.borrow_mut().insert(key, p as *mut c_void);
+        return Ok(AutoValue::Foreign(key));
+    }
+    let w = unsafe { &*(p as *const Wrapper) };
+    if !Rc::ptr_eq(&w.projection, projection) {
+        return Err(AutoError::Status(DISP_E_TYPEMISMATCH));
+    }
+    Ok(AutoValue::Object(w.target.clone()))
+}
+
 fn from_variant(projection: &Rc<SysvProjection>, v: &Variant) -> Result<AutoValue, AutoError> {
     let mismatch = || AutoError::Status(DISP_E_TYPEMISMATCH);
     let (vt, by_ref) = (v.vt & !VT_BYREF, v.vt & VT_BYREF != 0);
     let bits = v.value[0];
+    if vt == VT_ARRAY | VT_VARIANT {
+        let pointer = if by_ref {
+            if bits == 0 {
+                return Err(AutoError::Status(E_POINTER));
+            }
+            unsafe { *(bits as *const *const SafeArray) }
+        } else {
+            bits as *const SafeArray
+        };
+        return variant_array(projection, pointer);
+    }
     // A by-reference scalar reads through its pointer.
     let read = |size: usize| -> Result<u64, AutoError> {
         if !by_ref {
@@ -381,18 +660,7 @@ fn from_variant(projection: &Rc<SysvProjection>, v: &Variant) -> Result<AutoValu
             }
         }
         VT_BSTR => AutoValue::Text(bstr_text(read(8)? as *const u16)),
-        VT_DISPATCH => {
-            let p = read(8)? as *const c_void;
-            if !is_ours(p) {
-                // Foreign dispatch arguments need a handle table: still open in dc-17spk.14.
-                return Err(mismatch());
-            }
-            let w = unsafe { &*(p as *const Wrapper) };
-            if !Rc::ptr_eq(&w.projection, projection) {
-                return Err(mismatch());
-            }
-            AutoValue::Object(w.target.clone())
-        }
+        VT_DISPATCH => dispatch_arg(projection, read(8)? as *const c_void)?,
         VT_VARIANT if by_ref => {
             let inner = bits as *const Variant;
             if inner.is_null() {
@@ -423,19 +691,22 @@ fn to_variant(projection: &Rc<SysvProjection>, value: AutoValue) -> Result<Varia
             Variant::of(VT_BSTR, bstr as u64)
         }
         AutoValue::Object(target) => Variant::of(VT_DISPATCH, projection.wrap(target) as u64),
-        // SAFEARRAY projection and foreign handles are the remaining scope of dc-17spk.14.
-        AutoValue::Array(_) | AutoValue::Foreign(_) => return Err(AutoError::Status(DISP_E_TYPEMISMATCH)),
+        AutoValue::Array(array) => array_variant(projection, &array)?,
+        AutoValue::Foreign(key) => {
+            let object = projection.foreign.borrow().get(&key).copied().ok_or(AutoError::Status(DISP_E_TYPEMISMATCH))?;
+            let add: unsafe extern "C" fn(*mut c_void) -> u32 =
+                unsafe { std::mem::transmute(*(*(object as *const *const *const c_void)).add(1)) };
+            unsafe { add(object) };
+            Variant::of(VT_DISPATCH, object as u64)
+        }
     })
 }
 
 unsafe fn free_variant(v: &mut Variant, projection: &Rc<SysvProjection>) {
     let _ = projection;
     match v.vt {
-        VT_BSTR => unsafe { sys_free_string(v.value[0] as *mut u16) },
-        VT_DISPATCH if is_ours(v.value[0] as *const c_void) => {
-            let p = v.value[0] as *mut Wrapper;
-            unsafe { release(p) };
-        }
+        VT_BSTR | VT_DISPATCH => unsafe { clear_element(v) },
+        vt if vt == VT_ARRAY | VT_VARIANT => unsafe { clear_element(v) },
         _ => {}
     }
     *v = Variant::EMPTY;
@@ -524,6 +795,7 @@ unsafe fn invoke_inner(
         }
         return DISP_E_MEMBERNOTFOUND;
     };
+    let _scope = projection.arg_scope();
     let result = (|| {
         let params = unsafe { &*params };
         if params.c_named_args > params.c_args || params.c_args as usize > member.arguments().count() {
@@ -587,6 +859,572 @@ unsafe fn invoke_inner(
     }
 }
 
+/// Number of an `AutoValue` the way a by-reference scalar out parameter takes it.
+fn number(value: &AutoValue) -> Result<f64, AutoError> {
+    Ok(match value {
+        AutoValue::Bool(b) => f64::from(*b as u8),
+        AutoValue::I2(n) => f64::from(*n),
+        AutoValue::I4(n) => f64::from(*n),
+        AutoValue::R4(n) => f64::from(*n),
+        AutoValue::R8(n) | AutoValue::Date(n) => *n,
+        _ => return Err(AutoError::Status(DISP_E_TYPEMISMATCH)),
+    })
+}
+
+unsafe fn read_abi(
+    projection: &Rc<SysvProjection>,
+    raw: &Raw,
+    ty: &calc_object_model::descriptor::TypeRef,
+) -> Result<AutoValue, AutoError> {
+    use calc_object_model::descriptor::TypeRef;
+    let mismatch = || AutoError::Status(DISP_E_TYPEMISMATCH);
+    let null = || AutoError::Status(E_POINTER);
+    let (Raw::Word(word), ty) = (raw, ty.underlying()) else {
+        let Raw::Variant(v) = raw else { unreachable!() };
+        return from_variant(projection, v);
+    };
+    let word = *word;
+    Ok(match ty {
+        TypeRef::Base(base) => match base.as_str() {
+            "VARIANT" => {
+                if word == 0 {
+                    return Err(null());
+                }
+                from_variant(projection, unsafe { &*(word as *const Variant) })?
+            }
+            "BSTR" => AutoValue::Text(bstr_text(word as *const u16)),
+            "I2" => AutoValue::I2(word as i16),
+            "BOOL" => AutoValue::Bool(word as i16 != 0),
+            "I4" | "INT" => AutoValue::I4(word as i32),
+            "R4" => AutoValue::R4(f32::from_bits(word as u32)),
+            "R8" => AutoValue::R8(f64::from_bits(word as u64)),
+            "DATE" => AutoValue::Date(f64::from_bits(word as u64)),
+            "CY" => AutoValue::Currency(word as i64),
+            _ => return Err(mismatch()),
+        },
+        TypeRef::Pointer(inner) => {
+            if word == 0 && matches!(&*inner, TypeRef::Named(_)) {
+                return Ok(AutoValue::Empty);
+            }
+            if word == 0 {
+                return Err(null());
+            }
+            match &*inner {
+                TypeRef::Named(_) => dispatch_arg(projection, word as *const c_void)?,
+                TypeRef::Base(base) => unsafe {
+                    match base.as_str() {
+                        "VARIANT" => from_variant(projection, &*(word as *const Variant))?,
+                        "I4" | "INT" => AutoValue::I4(*(word as *const i32)),
+                        "BOOL" => AutoValue::Bool(*(word as *const i16) != 0),
+                        "I2" => AutoValue::I2(*(word as *const i16)),
+                        "BSTR" => AutoValue::Text(bstr_text(*(word as *const *const u16))),
+                        "R4" => AutoValue::R4(*(word as *const f32)),
+                        "R8" => AutoValue::R8(*(word as *const f64)),
+                        "DATE" => AutoValue::Date(*(word as *const f64)),
+                        "CY" => AutoValue::Currency(*(word as *const i64)),
+                        _ => return Err(mismatch()),
+                    }
+                },
+                _ => return Err(mismatch()),
+            }
+        }
+        _ => return Err(mismatch()),
+    })
+}
+
+fn out_type(ty: &calc_object_model::descriptor::TypeRef) -> calc_object_model::descriptor::TypeRef {
+    use calc_object_model::descriptor::TypeRef;
+    match ty.underlying() {
+        TypeRef::Pointer(inner) => *inner,
+        other => other,
+    }
+}
+unsafe fn zero_out(raw: usize, ty: &calc_object_model::descriptor::TypeRef) {
+    use calc_object_model::descriptor::TypeRef;
+    let size = match out_type(ty) {
+        TypeRef::Base(base) if base == "VARIANT" => size_of::<Variant>(),
+        TypeRef::Base(base) if base == "BOOL" || base == "I2" => 2,
+        TypeRef::Base(base) if ["I4", "INT", "R4", "ERROR"].contains(&base.as_str()) => 4,
+        _ => 8,
+    };
+    unsafe { ptr::write_bytes(raw as *mut u8, 0, size) };
+}
+unsafe fn write_abi(
+    projection: &Rc<SysvProjection>,
+    raw: usize,
+    ty: &calc_object_model::descriptor::TypeRef,
+    value: AutoValue,
+) -> Result<(), AutoError> {
+    use calc_object_model::descriptor::TypeRef;
+    let mismatch = || AutoError::Status(DISP_E_TYPEMISMATCH);
+    unsafe {
+        match out_type(ty) {
+            TypeRef::Base(base) if base == "VARIANT" => (raw as *mut Variant).write(to_variant(projection, value)?),
+            TypeRef::Base(base) if base == "BSTR" => {
+                let AutoValue::Text(text) = &value else { return Err(mismatch()) };
+                let units = text.utf16_code_units();
+                (raw as *mut *mut u16).write(sys_alloc_string_len(units.as_ptr(), units.len() as u32));
+            }
+            TypeRef::Base(base) => match base.as_str() {
+                "BOOL" => (raw as *mut i16).write(if number(&value)? != 0.0 { -1 } else { 0 }),
+                "I2" => (raw as *mut i16).write(number(&value)? as i16),
+                "I4" | "INT" => (raw as *mut i32).write(number(&value)? as i32),
+                "R4" => (raw as *mut f32).write(number(&value)? as f32),
+                "R8" | "DATE" => (raw as *mut f64).write(number(&value)?),
+                "CY" => {
+                    let AutoValue::Currency(c) = value else { return Err(mismatch()) };
+                    (raw as *mut i64).write(c);
+                }
+                _ => return Err(mismatch()),
+            },
+            TypeRef::Pointer(inner) if matches!(&*inner, TypeRef::Named(_)) => {
+                let object = match value {
+                    AutoValue::Object(target) => projection.wrap(target),
+                    AutoValue::Empty | AutoValue::Null => ptr::null_mut(),
+                    _ => return Err(mismatch()),
+                };
+                (raw as *mut *mut c_void).write(object);
+            }
+            _ => return Err(mismatch()),
+        }
+    }
+    Ok(())
+}
+
+/// Decode one early-bound slot into the same `Call` that `Invoke` builds.
+unsafe fn decode_slot(this: *mut Wrapper, interface: InterfaceId, slot: u16, raw: &[Raw]) -> i32 {
+    use calc_object_model::ParamFlag;
+    let wrapper = unsafe { &*this };
+    let projection = &wrapper.projection;
+    let Some(member) = Descriptor::get().member_by_slot(interface, slot) else {
+        return E_UNEXPECTED;
+    };
+    let _scope = projection.arg_scope();
+    let result = (|| {
+        let mut args = Vec::new();
+        let mut lcid = 0;
+        let mut retval = None;
+        for (param, value) in member.params.iter().zip(raw) {
+            let word = match value {
+                Raw::Word(w) => *w,
+                Raw::Variant(_) => 0,
+            };
+            let ty = param.type_ref();
+            if param.has(ParamFlag::Retval) {
+                if word == 0 {
+                    return Err(AutoError::Status(E_POINTER));
+                }
+                unsafe { zero_out(word, &ty) };
+                retval = Some((word, ty));
+            } else if param.has(ParamFlag::Lcid) {
+                lcid = word as u32;
+            } else if param.has(ParamFlag::Out) && !param.has(ParamFlag::In) {
+                if word == 0 {
+                    return Err(AutoError::Status(E_POINTER));
+                }
+                unsafe { zero_out(word, &ty) };
+                args.push(AutoValue::Missing);
+            } else {
+                args.push(unsafe { read_abi(projection, value, &ty)? });
+            }
+        }
+        let value = projection.model.invoke(&wrapper.target, &Call { interface, member, args, lcid })?;
+        match retval {
+            Some((pointer, ty)) => {
+                let object = if let AutoValue::Object(o) = &value { Some(o.clone()) } else { None };
+                if let Err(e) = unsafe { write_abi(projection, pointer, &ty, value) } {
+                    if let Some(o) = object {
+                        projection.model.released(&o);
+                    }
+                    return Err(e);
+                }
+            }
+            None => {
+                if let AutoValue::Object(o) = &value {
+                    projection.model.released(o);
+                }
+            }
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => S_OK,
+        Err(e) => {
+            projection.model.record_refusal(&e);
+            fail(&e, ptr::null_mut())
+        }
+    }
+}
+
+// ---- connection points and events -----------------------------------------------------------
+
+static CONTAINER: Table5 = Table5([
+    container_query as *const c_void,
+    container_add_ref as *const c_void,
+    container_release as *const c_void,
+    enum_connection_points as *const c_void,
+    find_connection_point as *const c_void,
+]);
+struct Table5([*const c_void; 5]);
+unsafe impl Sync for Table5 {}
+static POINT: Table8 = Table8([
+    point_query as *const c_void,
+    point_add_ref as *const c_void,
+    point_release as *const c_void,
+    get_connection_interface as *const c_void,
+    get_connection_point_container as *const c_void,
+    advise as *const c_void,
+    unadvise as *const c_void,
+    enum_connections as *const c_void,
+]);
+struct Table8([*const c_void; 8]);
+unsafe impl Sync for Table8 {}
+
+/// One `IConnectionPoint`: a heap object with its own count, holding the owner wrapper.
+#[repr(C)]
+struct Point {
+    vtable: *const *const c_void,
+    references: Cell<u32>,
+    owner: *mut Wrapper,
+    interface: InterfaceId,
+    sink_iid: Guid,
+}
+
+unsafe extern "C" fn container_query(this: *mut TearOff, iid: *const Guid, out: *mut *mut c_void) -> i32 {
+    unsafe { query_interface((*this).owner, iid, out) }
+}
+unsafe extern "C" fn container_add_ref(this: *mut TearOff) -> u32 {
+    unsafe { add_ref((*this).owner) }
+}
+unsafe extern "C" fn container_release(this: *mut TearOff) -> u32 {
+    unsafe { release((*this).owner) }
+}
+unsafe extern "C" fn enum_connection_points(_: *mut TearOff, out: *mut *mut c_void) -> i32 {
+    if !out.is_null() {
+        unsafe { *out = ptr::null_mut() };
+    }
+    E_NOTIMPL
+}
+unsafe extern "C" fn find_connection_point(this: *mut TearOff, iid: *const Guid, out: *mut *mut c_void) -> i32 {
+    if iid.is_null() || out.is_null() {
+        return E_POINTER;
+    }
+    unsafe { *out = ptr::null_mut() };
+    let owner = unsafe { (*this).owner };
+    let wrapper = unsafe { &*owner };
+    let iid = unsafe { *iid };
+    let d = Descriptor::get();
+    let app_events = d.id("AppEvents");
+    let found = wrapper.projection.source_interfaces(&wrapper.target).into_iter().find(|id| {
+        let g = calc_object_model::Guid::parse(&d.ty(*id).guid);
+        g.is_some_and(|g| (g.data1, g.data2, g.data3, g.data4) == (iid.data1, iid.data2, iid.data3, iid.data4))
+            || (iid == IID_IDISPATCH && Some(*id) == app_events)
+    });
+    let Some(interface) = found else {
+        return CONNECT_E_NOCONNECTION;
+    };
+    unsafe { add_ref(owner) };
+    unsafe {
+        *out = Box::into_raw(Box::new(Point {
+            vtable: POINT.0.as_ptr(),
+            references: Cell::new(1),
+            owner,
+            interface,
+            sink_iid: iid,
+        })) as *mut c_void;
+    }
+    S_OK
+}
+
+unsafe extern "C" fn point_query(this: *mut Point, iid: *const Guid, out: *mut *mut c_void) -> i32 {
+    if iid.is_null() || out.is_null() {
+        return E_POINTER;
+    }
+    unsafe { *out = ptr::null_mut() };
+    // IConnectionPoint {B196B286-BAB4-101A-B69C-00AA00341D07}
+    let point = Guid { data1: 0xB196B286, data2: 0xBAB4, data3: 0x101A, data4: [0xB6, 0x9C, 0, 0xAA, 0, 0x34, 0x1D, 7] };
+    let iid = unsafe { *iid };
+    if iid == IID_IUNKNOWN || iid == point {
+        unsafe {
+            *out = this as *mut c_void;
+            point_add_ref(this);
+        }
+        return S_OK;
+    }
+    E_NOINTERFACE
+}
+unsafe extern "C" fn point_add_ref(this: *mut Point) -> u32 {
+    let p = unsafe { &*this };
+    p.references.set(p.references.get() + 1);
+    p.references.get()
+}
+unsafe extern "C" fn point_release(this: *mut Point) -> u32 {
+    let p = unsafe { &*this };
+    let left = p.references.get().saturating_sub(1);
+    p.references.set(left);
+    if left == 0 {
+        let point = unsafe { Box::from_raw(this) };
+        unsafe { release(point.owner) };
+    }
+    left
+}
+unsafe extern "C" fn get_connection_interface(this: *mut Point, out: *mut Guid) -> i32 {
+    if out.is_null() {
+        return E_POINTER;
+    }
+    unsafe { *out = (*this).sink_iid };
+    S_OK
+}
+unsafe extern "C" fn get_connection_point_container(this: *mut Point, out: *mut *mut c_void) -> i32 {
+    if out.is_null() {
+        return E_POINTER;
+    }
+    let owner = unsafe { (*this).owner };
+    unsafe {
+        *out = &(*owner).container as *const TearOff as *mut c_void;
+        add_ref(owner);
+    }
+    S_OK
+}
+unsafe extern "C" fn advise(this: *mut Point, sink: *mut c_void, cookie: *mut u32) -> i32 {
+    if sink.is_null() || cookie.is_null() {
+        return E_POINTER;
+    }
+    let point = unsafe { &*this };
+    let wrapper = unsafe { &*point.owner };
+    // QueryInterface the sink for the connection's IID, as COM requires; the answer is held.
+    let query: unsafe extern "C" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32 =
+        unsafe { std::mem::transmute(*(*(sink as *const *const *const c_void))) };
+    let mut held = ptr::null_mut();
+    if unsafe { query(sink, &point.sink_iid, &mut held) } != S_OK || held.is_null() {
+        return CONNECT_E_CANNOTCONNECT;
+    }
+    let mut all = wrapper.projection.connections.borrow_mut();
+    let subs = all.entry((wrapper.target.clone(), point.interface)).or_default();
+    let Some(next) = subs.next.checked_add(1) else {
+        drop(all);
+        unsafe { release_foreign(held) };
+        return CONNECT_E_ADVISELIMIT;
+    };
+    subs.next = next;
+    subs.sinks.insert(next, held);
+    unsafe { *cookie = next };
+    S_OK
+}
+unsafe extern "C" fn unadvise(this: *mut Point, cookie: u32) -> i32 {
+    let point = unsafe { &*this };
+    let wrapper = unsafe { &*point.owner };
+    // A sink's Release may reenter: remove it before releasing.
+    let removed = wrapper
+        .projection
+        .connections
+        .borrow_mut()
+        .get_mut(&(wrapper.target.clone(), point.interface))
+        .and_then(|subs| subs.sinks.remove(&cookie));
+    match removed {
+        Some(sink) => {
+            unsafe { release_foreign(sink) };
+            S_OK
+        }
+        None => CONNECT_E_NOCONNECTION,
+    }
+}
+unsafe extern "C" fn enum_connections(_: *mut Point, out: *mut *mut c_void) -> i32 {
+    if !out.is_null() {
+        unsafe { *out = ptr::null_mut() };
+    }
+    E_NOTIMPL
+}
+unsafe fn release_foreign(object: *mut c_void) {
+    let f: unsafe extern "C" fn(*mut c_void) -> u32 =
+        unsafe { std::mem::transmute(*(*(object as *const *const *const c_void)).add(2)) };
+    unsafe { f(object) };
+}
+
+impl Drop for SysvProjection {
+    fn drop(&mut self) {
+        let all = std::mem::take(&mut *self.connections.borrow_mut());
+        for subs in all.into_values() {
+            for sink in subs.sinks.into_values() {
+                unsafe { release_foreign(sink) };
+            }
+        }
+    }
+}
+
+impl SysvProjection {
+    fn source_interfaces(&self, target: &ObjectRef) -> Vec<InterfaceId> {
+        let d = Descriptor::get();
+        d.types()
+            .filter(|(_, ty)| {
+                ty.coclass_interfaces
+                    .iter()
+                    .any(|i| i.default && !i.source && d.id(&i.name) == Some(target.interface))
+            })
+            .flat_map(|(_, ty)| {
+                ty.coclass_interfaces.iter().filter(|i| i.source).filter_map(|i| d.id(&i.name))
+            })
+            .collect()
+    }
+    fn events_enabled(self: &Rc<Self>) -> Result<bool, AutoError> {
+        let d = Descriptor::get();
+        let interface = d.default_interface(d.id("Application").expect("Application"));
+        let member = d.member(interface, "EnableEvents", InvokeKind::Get).expect("EnableEvents");
+        let value = self.model.invoke(
+            &self.model.application(),
+            &Call { interface, member, args: vec![], lcid: 0 },
+        )?;
+        match value {
+            AutoValue::Bool(enabled) => Ok(enabled),
+            _ => Err(AutoError::Status(DISP_E_TYPEMISMATCH)),
+        }
+    }
+    fn raise_event(
+        self: &Rc<Self>,
+        source: &ObjectRef,
+        interface: &str,
+        event: &str,
+        args: &[AutoValue],
+        cancel: Option<&mut bool>,
+    ) -> Result<(), AutoError> {
+        // One wrapper per object argument, released after delivery (even with no subscribers).
+        let mut arguments = Vec::new();
+        let mut converted = Ok(());
+        for arg in args {
+            match to_variant(self, arg.clone()) {
+                Ok(v) => arguments.push(v),
+                Err(e) => {
+                    converted = Err(e);
+                    break;
+                }
+            }
+        }
+        let outcome = converted.and_then(|()| self.deliver(source, interface, event, &mut arguments, cancel));
+        for v in arguments.iter_mut() {
+            unsafe { free_variant(v, self) };
+        }
+        // Object arguments that never became wrappers still return their acquisition.
+        if let Some(position) = args.len().checked_sub(arguments.len()).filter(|n| *n > 0) {
+            for arg in &args[args.len() - position..] {
+                if let AutoValue::Object(o) = arg {
+                    self.model.released(o);
+                }
+            }
+        }
+        outcome
+    }
+    fn deliver(
+        self: &Rc<Self>,
+        source: &ObjectRef,
+        interface: &str,
+        event: &str,
+        arguments: &mut Vec<Variant>,
+        cancel: Option<&mut bool>,
+    ) -> Result<(), AutoError> {
+        if !self.events_enabled()? {
+            return Ok(());
+        }
+        let d = Descriptor::get();
+        let interface = d.id(interface).ok_or(AutoError::Status(CONNECT_E_NOCONNECTION))?;
+        if !self.source_interfaces(source).contains(&interface) {
+            return Err(AutoError::Status(CONNECT_E_NOCONNECTION));
+        }
+        let member = d
+            .member(interface, event, InvokeKind::Method)
+            .ok_or(AutoError::Status(DISP_E_MEMBERNOTFOUND))?;
+        let count = arguments.len() + usize::from(cancel.is_some());
+        if count != member.arguments().count() {
+            return Err(AutoError::Status(DISP_E_BADPARAMCOUNT));
+        }
+        let mut cancel_value: i16 = cancel.as_ref().map_or(0, |c| if **c { -1 } else { 0 });
+        if cancel.is_some() {
+            use calc_object_model::ParamFlag::{In, Out};
+            if !member.arguments().last().is_some_and(|p| p.ty == "BOOL*" && p.has(In) && p.has(Out)) {
+                return Err(AutoError::Status(DISP_E_TYPEMISMATCH));
+            }
+            // The pointee lives through every synchronous Invoke and is shared by all sinks.
+            arguments.push(Variant::of(VT_BYREF | VT_BOOL, &mut cancel_value as *mut i16 as u64));
+        }
+        let sinks: Vec<*mut c_void> = {
+            let all = self.connections.borrow();
+            all.get(&(source.clone(), interface)).map(|s| s.sinks.values().copied().collect()).unwrap_or_default()
+        };
+        // Hold each sink across its call: an Unadvise inside a handler must not free it under us.
+        for sink in &sinks {
+            let add: unsafe extern "C" fn(*mut c_void) -> u32 =
+                unsafe { std::mem::transmute(*(*(*sink as *const *const *const c_void)).add(1)) };
+            unsafe { add(*sink) };
+        }
+        // X0 measured Excel AppEvents: declaration order with named argument DISPIDs 0,1,...
+        let mut named: Vec<i32> = (0..count as i32).collect();
+        let params = DispParams {
+            rgvarg: arguments.as_mut_ptr(),
+            rgdispid_named_args: named.as_mut_ptr(),
+            c_args: count as u32,
+            c_named_args: named.len() as u32,
+        };
+        let mut first = None;
+        for sink in sinks {
+            let invoke: unsafe extern "C" fn(
+                *mut c_void,
+                i32,
+                *const Guid,
+                u32,
+                u16,
+                *const DispParams,
+                *mut Variant,
+                *mut ExcepInfo,
+                *mut u32,
+            ) -> i32 = unsafe { std::mem::transmute(*(*(sink as *const *const *const c_void)).add(6)) };
+            let mut exception: ExcepInfo = unsafe { std::mem::zeroed() };
+            let hr = unsafe {
+                invoke(
+                    sink,
+                    member.dispid,
+                    &IID_NULL,
+                    0,
+                    DISPATCH_METHOD | DISPATCH_PROPERTYGET,
+                    &params,
+                    ptr::null_mut(),
+                    &mut exception,
+                    ptr::null_mut(),
+                )
+            };
+            unsafe {
+                sys_free_string(exception.source);
+                sys_free_string(exception.description);
+                sys_free_string(exception.help_file);
+                release_foreign(sink);
+            }
+            if hr < 0 {
+                first.get_or_insert(AutoError::Status(hr));
+            }
+        }
+        if let Some(cancel) = cancel {
+            *cancel = cancel_value != 0;
+        }
+        first.map_or(Ok(()), Err)
+    }
+}
+
+impl calc_object_model::EventSource for SysvProjection {
+    fn raise(&self, source: &ObjectRef, interface: &str, event: &str, args: &[AutoValue]) -> Result<(), AutoError> {
+        let me = self.me.upgrade().ok_or(AutoError::Disconnected)?;
+        me.raise_event(source, interface, event, args, None)
+    }
+    fn raise_with_cancel(
+        &self,
+        source: &ObjectRef,
+        interface: &str,
+        event: &str,
+        args: &[AutoValue],
+        cancel: &mut bool,
+    ) -> Result<(), AutoError> {
+        let me = self.me.upgrade().ok_or(AutoError::Disconnected)?;
+        me.raise_event(source, interface, event, args, Some(cancel))
+    }
+}
+
 /// Release a `Variant` a call returned (BSTR freed, wrapper released).
 ///
 /// # Safety
@@ -599,6 +1437,8 @@ pub unsafe fn clear_variant(projection: &Rc<SysvProjection>, variant: &mut Varia
 mod tests {
     use super::*;
     use calc_object_model::profile::{ApplicationHost, values_only::ValuesOnly};
+    use calc_host::automation::WorkbookAutomation;
+    use std::cell::RefCell;
     use std::process::Command;
 
     struct Host;
@@ -606,8 +1446,14 @@ mod tests {
         fn hwnd(&self) -> isize {
             7
         }
-        fn run(&self, _: &str, _: &[AutoValue]) -> Result<AutoValue, AutoError> {
-            Err(AutoError::Disconnected)
+        fn run(&self, name: &str, args: &[AutoValue]) -> Result<AutoValue, AutoError> {
+            if name == "Echo" {
+                return Ok(args[0].clone());
+            }
+            assert_eq!(name, "Macro");
+            // Arg30 is the 30th argument after the macro name; the 29 before it arrive Missing.
+            assert!(matches!(args.last(), Some(AutoValue::I4(7))));
+            Ok(AutoValue::R8(args.len() as f64))
         }
         fn events_enabled(&self) -> bool {
             true
@@ -626,6 +1472,11 @@ mod tests {
 
     /// Compile the C client with gcc and load it, so the calls cross a real C ABI boundary.
     fn client() -> *mut c_void {
+        static HANDLE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        // One build and load per test process: parallel tests must not rewrite the object.
+        *HANDLE.get_or_init(build_client) as *mut c_void
+    }
+    fn build_client() -> usize {
         let dir = std::env::temp_dir().join(format!("calc-com-host-sysv-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let object = dir.join("client.so");
@@ -640,7 +1491,7 @@ mod tests {
         let path = std::ffi::CString::new(object.to_str().unwrap()).unwrap();
         let handle = unsafe { dlopen(path.as_ptr(), 2) };
         assert!(!handle.is_null());
-        handle
+        handle as usize
     }
     fn symbol(handle: *mut c_void, name: &str) -> *mut c_void {
         let name = std::ffi::CString::new(name).unwrap();
@@ -732,5 +1583,425 @@ mod tests {
         unsafe { sys_free_string(b) };
         assert_eq!(std::mem::size_of::<Variant>(), 24);
         assert_eq!(std::mem::size_of::<ExcepInfo>(), 64);
+    }
+
+    fn guid_of(name: &str) -> Guid {
+        let d = Descriptor::get();
+        let g = calc_object_model::Guid::parse(&d.ty(d.id(name).unwrap()).guid).unwrap();
+        Guid { data1: g.data1, data2: g.data2, data3: g.data3, data4: g.data4 }
+    }
+    fn slot_of(interface: &str, member: &str, kind: InvokeKind) -> i32 {
+        let d = Descriptor::get();
+        i32::from(d.member(d.id(interface).unwrap(), member, kind).unwrap().slot.unwrap())
+    }
+
+    /// Native-only: a C client queries `_Application` and calls get_Version and Run (31 by-value
+    /// VARIANTs, on the stack) through the generated SysV vtable thunks, then releases everything.
+    #[test]
+    fn c_client_calls_early_bound_application_slots() {
+        let projection = projection();
+        let handle = client();
+        let query: unsafe extern "C" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32 =
+            unsafe { std::mem::transmute(symbol(handle, "client_query")) };
+        let version: unsafe extern "C" fn(*mut c_void, i32, *const Helpers, *mut u16, *mut u32) -> i32 =
+            unsafe { std::mem::transmute(symbol(handle, "client_early_version")) };
+        let run: unsafe extern "C" fn(*mut c_void, i32, *const Helpers, *mut f64) -> i32 =
+            unsafe { std::mem::transmute(symbol(handle, "client_early_run")) };
+        let app = projection.application();
+        let iid = guid_of("_Application");
+        let mut early = ptr::null_mut();
+        assert_eq!(unsafe { query(app, &iid, &mut early) }, 0);
+        assert_eq!(early, app, "one identity");
+        let mut out = [0u16; 16];
+        let mut len = 0;
+        let slot = slot_of("_Application", "Version", InvokeKind::Get);
+        assert_eq!(unsafe { version(early, slot, &HELPERS, out.as_mut_ptr(), &mut len) }, 0);
+        assert_eq!(String::from_utf16_lossy(&out[..len as usize]), "16.0");
+        let mut result = 0.0;
+        let slot = slot_of("_Application", "Run", InvokeKind::Method);
+        assert_eq!(unsafe { run(early, slot, &HELPERS, &mut result) }, 0);
+        assert_eq!(result, 30.0);
+        unsafe {
+            release(early as *mut Wrapper);
+            release(app as *mut Wrapper);
+        }
+        assert_eq!(projection.live_wrappers(), 0);
+    }
+
+    /// The C sink's functions, resolved from the loaded client library.
+    struct Sinks {
+        new: unsafe extern "C" fn(i32) -> *mut c_void,
+        refs: unsafe extern "C" fn(*mut c_void) -> i32,
+        calls: unsafe extern "C" fn(*mut c_void) -> i32,
+        dispid: unsafe extern "C" fn(*mut c_void) -> i32,
+        cargs: unsafe extern "C" fn(*mut c_void) -> u32,
+        cnamed: unsafe extern "C" fn(*mut c_void) -> u32,
+        vt0: unsafe extern "C" fn(*mut c_void) -> u32,
+        named0: unsafe extern "C" fn(*mut c_void) -> i32,
+        find: unsafe extern "C" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32,
+        advise: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut u32) -> i32,
+        unadvise: unsafe extern "C" fn(*mut c_void, u32) -> i32,
+        release: unsafe extern "C" fn(*mut c_void) -> u32,
+        query: unsafe extern "C" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32,
+        free: unsafe extern "C" fn(*mut c_void),
+    }
+    fn sinks() -> Sinks {
+        let h = client();
+        unsafe {
+            Sinks {
+                new: std::mem::transmute(symbol(h, "sink_new")),
+                refs: std::mem::transmute(symbol(h, "sink_refs")),
+                calls: std::mem::transmute(symbol(h, "sink_calls")),
+                dispid: std::mem::transmute(symbol(h, "sink_last_dispid")),
+                cargs: std::mem::transmute(symbol(h, "sink_cargs")),
+                cnamed: std::mem::transmute(symbol(h, "sink_cnamed")),
+                vt0: std::mem::transmute(symbol(h, "sink_vt0")),
+                named0: std::mem::transmute(symbol(h, "sink_named0")),
+                find: std::mem::transmute(symbol(h, "client_find_point")),
+                advise: std::mem::transmute(symbol(h, "client_advise")),
+                unadvise: std::mem::transmute(symbol(h, "client_unadvise")),
+                release: std::mem::transmute(symbol(h, "client_release")),
+                query: std::mem::transmute(symbol(h, "client_query")),
+                free: std::mem::transmute(symbol(h, "sink_free")),
+            }
+        }
+    }
+
+    /// Native-only: AppEvents.SheetChange reaches a C IDispatch sink; Unadvise and release leave
+    /// no wrapper, and a disabled EnableEvents delivers nothing.
+    #[test]
+    fn app_events_reach_a_c_sink_and_leak_nothing() {
+        use calc_object_model::{EventSource, ObjectKey, profile::values_only::object};
+        let c = sinks();
+        let projection = projection();
+        let app = projection.application();
+        let mut container = ptr::null_mut();
+        assert_eq!(unsafe { (c.query)(app, &IID_ICONNECTIONPOINTCONTAINER, &mut container) }, 0);
+        let mut point = ptr::null_mut();
+        assert_eq!(unsafe { (c.find)(container, &IID_IDISPATCH, &mut point) }, 0);
+        let sink = unsafe { (c.new)(0) };
+        let mut cookie = 0;
+        assert_eq!(unsafe { (c.advise)(point, sink, &mut cookie) }, 0);
+        assert_eq!(unsafe { (c.refs)(sink) }, 2, "Advise holds the sink");
+        let args = [
+            AutoValue::Object(object("Worksheet", ObjectKey::Host(1))),
+            AutoValue::Object(object("Range", ObjectKey::Host(2))),
+        ];
+        let source = projection.model.application();
+        projection.raise(&source, "AppEvents", "SheetChange", &args).unwrap();
+        unsafe {
+            assert_eq!((c.calls)(sink), 1);
+            assert_eq!((c.cargs)(sink), 2);
+            assert_eq!((c.cnamed)(sink), 2);
+            assert_eq!((c.vt0)(sink), u32::from(VT_DISPATCH));
+            assert_eq!((c.named0)(sink), 0);
+            assert_eq!(
+                (c.dispid)(sink),
+                Descriptor::get().dispid_of(Descriptor::get().id("AppEvents").unwrap(), "SheetChange").unwrap()
+            );
+        }
+        assert_eq!(projection.live_wrappers(), 1, "delivery wrappers were released");
+        assert_eq!(unsafe { (c.unadvise)(point, cookie) }, 0);
+        assert_eq!(unsafe { (c.refs)(sink) }, 1);
+        assert_eq!(unsafe { (c.unadvise)(point, cookie) }, CONNECT_E_NOCONNECTION);
+        unsafe {
+            (c.release)(point);
+            (c.release)(container);
+            release(app as *mut Wrapper);
+            (c.free)(sink);
+        }
+        assert_eq!(projection.live_wrappers(), 0);
+    }
+
+    /// Native-only: WorkbookEvents.BeforeSave gives a C sink the synchronous ByRef Cancel.
+    #[test]
+    fn c_sink_can_cancel_a_workbook_event_through_the_byref_boolean() {
+        use calc_object_model::{EventSource, ObjectKey, profile::values_only::object};
+        let c = sinks();
+        let projection = projection();
+        let workbook = object("Workbook", ObjectKey::Workbook(1));
+        let wrapper = projection.wrap(workbook.clone());
+        let mut container = ptr::null_mut();
+        assert_eq!(unsafe { (c.query)(wrapper, &IID_ICONNECTIONPOINTCONTAINER, &mut container) }, 0);
+        let d = Descriptor::get();
+        let iid = calc_object_model::Guid::parse(&d.ty(d.id("WorkbookEvents").unwrap()).guid).unwrap();
+        let iid = Guid { data1: iid.data1, data2: iid.data2, data3: iid.data3, data4: iid.data4 };
+        let mut point = ptr::null_mut();
+        assert_eq!(unsafe { (c.find)(container, &iid, &mut point) }, 0);
+        let sink = unsafe { (c.new)(1) };
+        let mut cookie = 0;
+        assert_eq!(unsafe { (c.advise)(point, sink, &mut cookie) }, 0);
+        let mut cancel = false;
+        projection
+            .raise_with_cancel(&workbook, "WorkbookEvents", "BeforeSave", &[AutoValue::Bool(false)], &mut cancel)
+            .unwrap();
+        assert!(cancel, "the sink set Cancel");
+        assert_eq!(unsafe { (c.calls)(sink) }, 1);
+        unsafe {
+            (c.unadvise)(point, cookie);
+            (c.release)(point);
+            (c.release)(container);
+            release(wrapper as *mut Wrapper);
+            (c.free)(sink);
+        }
+        assert_eq!(projection.live_wrappers(), 0);
+    }
+
+    struct SessionHost {
+        session: RefCell<calc_host::HostSession>,
+    }
+    impl ApplicationHost for SessionHost {
+        fn hwnd(&self) -> isize {
+            1
+        }
+        fn run(&self, _: &str, _: &[AutoValue]) -> Result<AutoValue, AutoError> {
+            Err(AutoError::Disconnected)
+        }
+        fn events_enabled(&self) -> bool {
+            true
+        }
+        fn set_events_enabled(&self, _: bool) {}
+    }
+    impl calc_host::automation::AutomationHost for SessionHost {
+        fn with_invocation(
+            &self,
+            _: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Result<AutoValue, AutoError>,
+        ) -> Option<Result<AutoValue, AutoError>> {
+            None
+        }
+        fn with_session(
+            &self,
+            f: &mut dyn FnMut(&calc_host::HostSession) -> Result<AutoValue, AutoError>,
+        ) -> Result<AutoValue, AutoError> {
+            let session = self.session.try_borrow().map_err(|_| calc_host::automation::busy())?;
+            f(&session)
+        }
+        fn with_session_mut(
+            &self,
+            f: &mut dyn FnMut(&mut calc_host::HostSession) -> Result<AutoValue, AutoError>,
+        ) -> Result<AutoValue, AutoError> {
+            let mut session = self.session.try_borrow_mut().map_err(|_| calc_host::automation::busy())?;
+            f(&mut session)
+        }
+    }
+
+    fn real_session() -> (Rc<SessionHost>, Rc<WorkbookAutomation>, Rc<SysvProjection>) {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+        let session = HostSession::open(
+            std::sync::Arc::new(MemorySource::new(
+                include_bytes!("../../calc-host/tests/fixtures/dc_09v/formats.xlsx").to_vec(),
+            )),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let host = Rc::new(SessionHost { session: RefCell::new(session) });
+        let model = Rc::new(WorkbookAutomation::new(host.clone()));
+        model.context_changed(&host.session.borrow());
+        let projection = SysvProjection::new(model.clone());
+        (host, model, projection)
+    }
+
+    /// Native-only: a two-dimensional SAFEARRAY crosses the C boundary both ways: Range.Value2 put
+    /// with a 2x3 array, then get, keeping the row/column order and the 1-based bounds.
+    #[test]
+    fn c_client_round_trips_a_matrix_through_range_value2() {
+        let handle = client();
+        let invoke: unsafe extern "C" fn(
+            *mut c_void,
+            *const std::ffi::c_char,
+            i32,
+            *mut Variant,
+            u32,
+            *mut Variant,
+            *const Helpers,
+            *mut i32,
+        ) -> i32 = unsafe { std::mem::transmute(symbol(handle, "client_invoke")) };
+        let (_host, _model, projection) = real_session();
+        let app = projection.application();
+        let call = |object: *mut c_void, name: &str, put: bool, args: &mut [Variant]| {
+            let name = std::ffi::CString::new(name).unwrap();
+            let mut out = Variant::EMPTY;
+            let mut scode = 0;
+            let hr = unsafe {
+                invoke(object, name.as_ptr(), put as i32, args.as_mut_ptr(), args.len() as u32, &mut out, &HELPERS, &mut scode)
+            };
+            (hr, out, scode)
+        };
+        let units: Vec<u16> = "B2:D3".encode_utf16().collect();
+        let mut arg = [Variant::of(VT_BSTR, unsafe { sys_alloc_string_len(units.as_ptr(), units.len() as u32) } as u64)];
+        let (hr, range, _) = call(app, "Range", false, &mut arg);
+        unsafe { sys_free_string(arg[0].value[0] as *mut u16) };
+        assert_eq!(hr, 0);
+        let range = range.value[0] as *mut c_void;
+
+        let values: Vec<AutoValue> = (1..=6).map(|n| AutoValue::R8(f64::from(n))).collect();
+        let matrix = calc_object_model::AutoArray::matrix(2, 3, (1, 1), values);
+        let mut put = [array_variant(&projection, &matrix).unwrap()];
+        // SAFEARRAY(VARIANT) rank 2: stored bounds are [columns, rows]; elements column-major.
+        let header = unsafe { &*(put[0].value[0] as *const SafeArray) };
+        assert_eq!((header.dims, header.element_size), (2, 24));
+        assert_eq!(header.bounds().iter().map(|b| b.elements).collect::<Vec<_>>(), [3, 2]);
+        let second_row_first_column = unsafe { &*header.data.add(1) };
+        assert_eq!(f64::from_bits(second_row_first_column.value[0]), 4.0);
+        let (hr, _, scode) = call(range, "Value2", true, &mut put);
+        assert_eq!((hr, scode), (0, 0));
+        unsafe { clear_variant(&projection, &mut put[0]) };
+
+        let (hr, got, _) = call(range, "Value2", false, &mut []);
+        assert_eq!(hr, 0);
+        assert_eq!(got.vt, VT_ARRAY | VT_VARIANT);
+        let AutoValue::Array(array) = variant_array(&projection, got.value[0] as *const SafeArray).unwrap() else {
+            panic!("array")
+        };
+        assert_eq!(array.grid_size(), (2, 3));
+        let numbers: Vec<f64> = array.values.iter().map(|v| number(v).unwrap()).collect();
+        assert_eq!(numbers, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        unsafe {
+            sys_safe_array_destroy(got.value[0] as *mut SafeArray);
+            release(range as *mut Wrapper);
+            release(app as *mut Wrapper);
+        }
+        assert_eq!(projection.live_wrappers(), 0);
+    }
+
+    /// Native-only: a C client drives a real WorkbookAutomation over a HostSession: Range.Value2
+    /// get and put through IDispatch, and the resulting AppEvents.SheetChange on a C sink.
+    #[test]
+    fn c_client_reads_and_writes_range_value2_on_a_real_session() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, automation::WorkbookAutomation};
+        let c = sinks();
+        let handle = client();
+        let invoke: unsafe extern "C" fn(
+            *mut c_void,
+            *const std::ffi::c_char,
+            i32,
+            *mut Variant,
+            u32,
+            *mut Variant,
+            *const Helpers,
+            *mut i32,
+        ) -> i32 = unsafe { std::mem::transmute(symbol(handle, "client_invoke")) };
+        let session = HostSession::open(
+            std::sync::Arc::new(MemorySource::new(
+                include_bytes!("../../calc-host/tests/fixtures/dc_09v/formats.xlsx").to_vec(),
+            )),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let host = Rc::new(SessionHost { session: RefCell::new(session) });
+        let model = Rc::new(WorkbookAutomation::new(host.clone()));
+        model.context_changed(&host.session.borrow());
+        let projection = SysvProjection::new(model.clone());
+        host.session
+            .borrow_mut()
+            .set_workbook_event_observer(Some(model.observer(projection.clone())));
+        let call = |object: *mut c_void, name: &str, put: bool, args: &mut [Variant]| {
+            let name = std::ffi::CString::new(name).unwrap();
+            let mut out = Variant::EMPTY;
+            let mut scode = 0;
+            let hr = unsafe {
+                invoke(object, name.as_ptr(), put as i32, args.as_mut_ptr(), args.len() as u32, &mut out, &HELPERS, &mut scode)
+            };
+            (hr, out, scode)
+        };
+        let text = |s: &str| {
+            let units: Vec<u16> = s.encode_utf16().collect();
+            Variant::of(VT_BSTR, unsafe { sys_alloc_string_len(units.as_ptr(), units.len() as u32) } as u64)
+        };
+
+        let app = projection.application();
+        // Early-bound _Application::get_Range(Cell1, Cell2) through the generated vtable.
+        let early_range: unsafe extern "C" fn(*mut c_void, i32, *const Helpers, *const u16, u32, *mut *mut c_void) -> i32 =
+            unsafe { std::mem::transmute(symbol(handle, "client_early_range")) };
+        let a1: Vec<u16> = "A1".encode_utf16().collect();
+        let mut early = ptr::null_mut();
+        let slot = slot_of("_Application", "Range", InvokeKind::Get);
+        assert_eq!(unsafe { early_range(app, slot, &HELPERS, a1.as_ptr(), 2, &mut early) }, 0);
+        assert!(is_ours(early));
+        unsafe { release(early as *mut Wrapper) };
+        let mut arg = [text("A1")];
+        let (hr, range, scode) = call(app, "Range", false, &mut arg);
+        unsafe { sys_free_string(arg[0].value[0] as *mut u16) };
+        assert_eq!((hr, scode), (0, 0), "Application.Range(\"A1\")");
+        assert_eq!(range.vt, VT_DISPATCH);
+        let range = range.value[0] as *mut c_void;
+
+        // Subscribe a C sink to AppEvents before the write.
+        let mut container = ptr::null_mut();
+        assert_eq!(unsafe { (c.query)(app, &IID_ICONNECTIONPOINTCONTAINER, &mut container) }, 0);
+        let mut point = ptr::null_mut();
+        assert_eq!(unsafe { (c.find)(container, &IID_IDISPATCH, &mut point) }, 0);
+        let sink = unsafe { (c.new)(0) };
+        let mut cookie = 0;
+        assert_eq!(unsafe { (c.advise)(point, sink, &mut cookie) }, 0);
+
+        let (hr, before, _) = call(range, "Value2", false, &mut []);
+        assert_eq!(hr, 0);
+        let mut value = [Variant::of(VT_R8, 42.5f64.to_bits())];
+        let (hr, _, scode) = call(range, "Value2", true, &mut value);
+        assert_eq!((hr, scode), (0, 0), "Range.Value2 = 42.5");
+        let (hr, after, _) = call(range, "Value2", false, &mut []);
+        assert_eq!((hr, after.vt, f64::from_bits(after.value[0])), (0, VT_R8, 42.5), "was {:?}", before.vt);
+        // The write and each dependent recalculated cell raise SheetChange (the fixture has formulas).
+        assert!(unsafe { (c.calls)(sink) } >= 1, "SheetChange for the write");
+        let d = Descriptor::get();
+        assert_eq!(
+            unsafe { (c.dispid)(sink) },
+            d.dispid_of(d.id("AppEvents").unwrap(), "SheetChange").unwrap()
+        );
+
+        unsafe {
+            assert_eq!((c.unadvise)(point, cookie), 0);
+            (c.release)(point);
+            (c.release)(container);
+            release(range as *mut Wrapper);
+            release(app as *mut Wrapper);
+            (c.free)(sink);
+        }
+        assert_eq!(projection.live_wrappers(), 0, "no wrapper leaked");
+    }
+
+    /// Native-only: a client's own IDispatch passed to Application.Run is held for the call, may
+    /// come back as the result, and is released exactly as often as it was held.
+    #[test]
+    fn a_clients_own_dispatch_argument_is_held_for_the_call_and_released() {
+        let c = sinks();
+        let handle = client();
+        let invoke: unsafe extern "C" fn(
+            *mut c_void,
+            *const std::ffi::c_char,
+            i32,
+            *mut Variant,
+            u32,
+            *mut Variant,
+            *const Helpers,
+            *mut i32,
+        ) -> i32 = unsafe { std::mem::transmute(symbol(handle, "client_invoke")) };
+        let projection = projection();
+        let app = projection.application();
+        let sink = unsafe { (c.new)(0) };
+        let name: Vec<u16> = "Echo".encode_utf16().collect();
+        // IDispatch order: the last argument first.
+        let mut args = [
+            Variant::of(VT_DISPATCH, sink as u64),
+            Variant::of(VT_BSTR, unsafe { sys_alloc_string_len(name.as_ptr(), 4) } as u64),
+        ];
+        let mut out = Variant::EMPTY;
+        let mut scode = 0;
+        let run = std::ffi::CString::new("Run").unwrap();
+        let hr = unsafe { invoke(app, run.as_ptr(), 0, args.as_mut_ptr(), 2, &mut out, &HELPERS, &mut scode) };
+        unsafe { sys_free_string(args[1].value[0] as *mut u16) };
+        assert_eq!((hr, scode), (0, 0));
+        assert_eq!((out.vt, out.value[0]), (VT_DISPATCH, sink as u64), "the same object comes back");
+        assert_eq!(unsafe { (c.refs)(sink) }, 2, "the argument hold was released, the result holds one");
+        unsafe { clear_variant(&projection, &mut out) };
+        assert_eq!(unsafe { (c.refs)(sink) }, 1);
+        unsafe {
+            release(app as *mut Wrapper);
+            (c.free)(sink);
+        }
+        assert_eq!(projection.live_wrappers(), 0);
     }
 }
