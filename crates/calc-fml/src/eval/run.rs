@@ -1088,6 +1088,45 @@ impl Run<'_, '_> {
             }
         }
     }
+    /// Shows the observer each traced node completed by instruction `at` of block `block`, with the
+    /// value that instruction pushed (dc-wupc4).
+    fn show_nodes(&mut self, block: usize, at: usize) {
+        let instance = self.instance;
+        let marks = instance.plan.marks_at(block, at);
+        if marks.is_empty() {
+            return;
+        }
+        let Some(top) = self.stack.last().cloned() else {
+            return;
+        };
+        // A reference shows the values it holds, as a cell would show them, when it is small
+        // enough to read for display; otherwise it is shown as the reference it is.
+        let value = match top.core_ref() {
+            CoreRef::Reference(reference)
+                if matches!(reference.areas(), [area] if area.cell_count() <= 4096) =>
+            {
+                let read = if reference.areas()[0].cell_count() == 1 {
+                    self.reader.value_of(reference)
+                } else {
+                    self.reader.values_of(reference)
+                };
+                read.unwrap_or(top)
+            }
+            _ => top,
+        };
+        let Some(observer) = self.observer.as_deref_mut() else {
+            return;
+        };
+        for mark in marks {
+            observer.evaluated(super::EvaluatedNode {
+                span: mark.span,
+                kind: mark.kind,
+                binding: mark.binding.as_deref(),
+                value: &value,
+            });
+        }
+    }
+
     fn block_slice(
         &mut self,
         index: usize,
@@ -1376,6 +1415,9 @@ impl Run<'_, '_> {
                 }
                 self.stack.truncate(base);
                 return Err(fault);
+            }
+            if self.observer.is_some() {
+                self.show_nodes(index, at - 1);
             }
         }
         // Compile lowers every expression to instructions that leave exactly one value.
@@ -5008,6 +5050,7 @@ mod tests {
     }
 
     mod retry;
+    mod trace;
 }
 
 struct UserCallContext<'b, 'a, 'r> {

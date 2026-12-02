@@ -933,3 +933,38 @@ fn p22_recorded_com_change_observes_completed_automatic_values() {
         }
     }
 }
+
+/// dc-jvf75: a workbook with no selection starts on A1 of its first visible worksheet as the window record's
+/// default, which raises no SelectionChange (Excel raises none when a workbook opens).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_default_selection_raises_no_selection_event() {
+    use calc_host::{HostSession, WorkbookEventObserver};
+    use std::cell::Cell;
+    use std::rc::Rc;
+    struct Count(Cell<u32>);
+    impl WorkbookEventObserver for Count {
+        fn selection_changed(
+            &self,
+            _session: &mut HostSession,
+            _sheet: calc_host::value::SheetId,
+            _target: &[calc_host::value::GridArea],
+        ) -> Result<(), String> {
+            self.0.set(self.0.get() + 1);
+            Ok(())
+        }
+    }
+    let mut session = book();
+    let count = Rc::new(Count(Cell::new(0)));
+    session.add_workbook_event_observer(count.clone());
+    assert!(session.selection().active.is_none());
+    session.select_default();
+    assert_eq!(session.selection().active, Some(CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap()));
+    assert_eq!(count.0.get(), 0);
+    session.select_default(); // a selection already held stays
+    assert_eq!(count.0.get(), 0);
+    // A real selection still raises the event.
+    let b2 = CellKey::new(session.host().sheets()[0].id(), 2, 2).unwrap();
+    session.dispatch(SkinIntent::Select(calc_host::value::Selection::cell(b2)));
+    assert_eq!(count.0.get(), 1);
+}

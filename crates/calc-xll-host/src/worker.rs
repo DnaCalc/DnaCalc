@@ -175,6 +175,7 @@ pub(crate) fn submit(
     let (sender, receiver) = mpsc::channel();
     let info = function.registration.info.clone();
     let uses = function.registration.uses.get();
+    let stage = function.state.borrow().stage.clone();
     let (sheets, sheet_names, active_sheet, hwnd, closed, main_thread, allocations) = {
         let state = function.state.borrow();
         (
@@ -229,6 +230,7 @@ pub(crate) fn submit(
                     pending_async: BTreeMap::new(),
                     async_continuations: false,
                     rtd: None,
+                    stage,
                 }));
                 let cif = crate::invoke::call_interface(&info.signature);
                 let registration = Rc::new(Registration {

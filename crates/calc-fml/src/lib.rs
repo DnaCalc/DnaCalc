@@ -56,7 +56,7 @@ pub use calc_catalogue::EXCEL_FUNCTION_IDS;
 pub use calc_func::{ConditionalObserver, EntryRule, OperandForm};
 pub use eval::{
     CompileError, CompiledPlan, ContinuationProgress, EntryRejection, EvalContinuation, EvalFault,
-    EvalFrame, EvalScratch, EvalStep, EvaluationObserver, EvaluationReport, ExecutedCall,
+    EvalFrame, EvalScratch, EvalStep, EvaluatedNode, EvaluationObserver, NodeRecorder, RecordedNode, TracedNode, compile_traced, EvaluationReport, ExecutedCall,
     FactInvalidation, FactRead, FactSubject, FormulaEvaluationContext, FormulaForm,
     FormulaInstance, Gap, GrammarRule, EXCEL_CALL_DEPTH, MAX_CALL_DEPTH, call_depth_limit, set_call_depth_limit, MAX_RECORDED_NAME_INVOCATIONS, NameAnalysis,
     NameInvocation, NameMemoBlocker, NameMemoCandidate, NameMemoEligibility, NameResultKind,

@@ -351,6 +351,7 @@ pub fn analyze_loaded_names(
         cache,
         Some((functions, false)),
         true,
+        false,
     )
 }
 
@@ -365,7 +366,37 @@ fn compile_as(
     functions: Option<(&crate::CallableBindings, bool)>,
 ) -> Result<Arc<CompiledPlan>, CompileError> {
     compile_analyzed_as(
-        tree, loaded, form, notation, anchor, catalog, cache, functions, false,
+        tree, loaded, form, notation, anchor, catalog, cache, functions, false, false,
+    )
+    .map(|analysis| analysis.plan)
+}
+
+/// [`compile_with_functions`] for the evaluation trace (dc-wupc4): the plan also holds, for each node that
+/// pushes a value, its source span and the instruction that completes it, so an evaluation that
+/// attaches an [`EvaluationObserver`] is shown each node as it runs
+/// ([`EvaluationObserver::evaluated`]). The plan is its own allocation (a plan the cache shares
+/// holds no spans, since formulas differing only in spacing share one); the nodes of a defined
+/// name's formula are not traced, their spans being in another text.
+pub fn compile_traced(
+    tree: &SyntaxTree,
+    notation: ReferenceNotation,
+    anchor: FormulaAnchor,
+    catalog: &dyn ReferenceCatalog,
+    form: FormulaForm,
+    functions: Option<&crate::CallableTable>,
+) -> Result<Arc<CompiledPlan>, CompileError> {
+    let bindings = functions.map(|functions| functions.bindings());
+    compile_analyzed_as(
+        tree,
+        false,
+        form,
+        notation,
+        anchor,
+        catalog,
+        &mut PlanCache::new(),
+        bindings.as_ref().map(|bindings| (bindings, true)),
+        false,
+        true,
     )
     .map(|analysis| analysis.plan)
 }
@@ -381,6 +412,7 @@ fn compile_analyzed_as(
     cache: &mut PlanCache,
     functions: Option<(&crate::CallableBindings, bool)>,
     collect_name_uses: bool,
+    trace: bool,
 ) -> Result<NameAnalysis, CompileError> {
     if let Err(rejection) = check_entry(tree, loaded) {
         return Err(CompileError::Rejected {
@@ -416,6 +448,7 @@ fn compile_analyzed_as(
         last_name_sheet: None,
         nesting: 0,
         loaded,
+        trace: trace.then(Vec::new),
     };
     let sites = sites(tree, notation, anchor, catalog);
     lowering.lower_root(expression, sites, 0, true, Place::Value)?;
@@ -431,6 +464,11 @@ fn compile_analyzed_as(
         name_bindings: lowering.name_bindings.into_boxed_slice(),
         callable_bindings: lowering.callable_bindings.into_boxed_slice(),
         name_ranges: lowering.name_ranges.into_boxed_slice(),
+        trace: {
+            let mut marks = lowering.trace.unwrap_or_default();
+            marks.sort_by_key(|mark| (mark.block, mark.at));
+            marks.into_boxed_slice()
+        },
         form,
     };
     Ok(NameAnalysis {
@@ -520,6 +558,8 @@ struct Lowering<'c> {
     nesting: usize,
     /// Whether the formula's text is as a file stores it ([`compile_loaded`]).
     loaded: bool,
+    /// The marks of a traced compile ([`compile_traced`]); `None` otherwise.
+    trace: Option<Vec<super::TraceMark>>,
 }
 
 /// One step of the lowering, on the lowering's own stack: the steps a node pushes run in the
@@ -555,6 +595,14 @@ enum Task<'t> {
     Bind { name: String },
     /// Take the last `.0` names out of scope.
     Unbind(usize),
+    /// Records that the node at `span` completes at the last instruction of `block`, unless it
+    /// added none since `start` (dc-wupc4).
+    Mark {
+        block: usize,
+        start: usize,
+        span: TextSpan,
+        kind: SyntaxKind,
+    },
 }
 
 impl<'c> Lowering<'c> {
@@ -653,7 +701,35 @@ impl<'c> Lowering<'c> {
                     tail,
                     block,
                     place,
-                } => self.expression(node, tail, block, place, &mut tasks),
+                } => {
+                    if self.trace.is_some() && self.nesting == 0 {
+                        tasks.push(Task::Mark {
+                            block,
+                            start: self.blocks[block].len(),
+                            span: node.span(),
+                            kind: node.kind(),
+                        });
+                    }
+                    self.expression(node, tail, block, place, &mut tasks)
+                }
+                Task::Mark {
+                    block,
+                    start,
+                    span,
+                    kind,
+                } => {
+                    let len = self.blocks[block].len();
+                    if len > start && let Some(trace) = self.trace.as_mut() {
+                        trace.push(super::TraceMark {
+                            block,
+                            at: len - 1,
+                            span,
+                            kind,
+                            binding: None,
+                        });
+                    }
+                    Ok(())
+                }
                 Task::Emit { block, instruction } => {
                     self.blocks[block].push(instruction);
                     Ok(())
@@ -662,6 +738,17 @@ impl<'c> Lowering<'c> {
                     final_sum_check(operator, &mut self.blocks[block])
                 }
                 Task::Declare { block, name } => {
+                    let last = self.blocks[block].len().checked_sub(1);
+                    if let (Some(last), Some(trace)) = (last, self.trace.as_mut())
+                        && let Some(mark) = trace
+                            .iter_mut()
+                            .rev()
+                            .find(|mark| mark.block == block)
+                        && mark.at == last
+                        && mark.binding.is_none()
+                    {
+                        mark.binding = Some(name.clone());
+                    }
                     let slot = self.depth();
                     self.blocks[block].push(Instruction::Store(slot));
                     self.scope.push((name, slot));

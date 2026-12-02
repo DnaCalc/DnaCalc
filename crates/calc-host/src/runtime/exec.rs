@@ -118,7 +118,7 @@ impl HostRuntime {
                 if !(1..=1_048_576).contains(row) || !(1..=16_384).contains(column) {
                     return Err(AutoError::excel(1004, "Scroll of Window class failed"));
                 }
-                session.host.sheet_view_overrides.entry(*sheet).or_default().top_left = Some((*row, *column));
+                session.host.overrides().borrow_mut().entry(*sheet).or_default().top_left = Some((*row, *column));
                 Ok(())
             }
             ViewCommand::Activate { sheet, .. } => {
@@ -149,7 +149,7 @@ impl HostRuntime {
                 if let Some(error) = receipt.error {
                     return Err(AutoError::not_modelled(format!("Window.FreezePanes: {error:?}"), "dc-o8nc0"));
                 }
-                if let Some(o) = session.host.sheet_view_overrides.get_mut(sheet) {
+                if let Some(o) = session.host.overrides().borrow_mut().get_mut(sheet) {
                     o.top_left = None;
                 }
                 Ok(())

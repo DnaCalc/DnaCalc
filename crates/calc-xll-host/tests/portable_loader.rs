@@ -149,3 +149,90 @@ fn an_addin_exporting_only_set_excel12_entry_pt_is_bound_before_xl_auto_open() {
     assert_eq!(number(&session, 1, 2), Some(5.0));
     host.close().unwrap();
 }
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// dc-svxa0: the stage's record of one call crossing the boundary. Each argument is listed with the
+/// registered type code, the value the formula gave, the value that crossed and the operand type it
+/// crossed as; the callbacks made from inside the call; the returned operand with its ownership
+/// bits and how it was released; and a call that never entered the add-in says why.
+#[test]
+fn a_traced_call_records_its_arguments_callbacks_return_and_refusals() {
+    use calc_xll_host::{CallOutcome, ResultRelease};
+    let library = build_addin("stage_addin");
+    let host = XllHost::new(0);
+    host.load(&library).unwrap();
+    assert!(host.take_call_traces().is_empty(), "nothing is recorded until tracing is on");
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    enter(&mut session, 1, 1, "2");
+    enter(&mut session, 1, 2, "=DnaPortableAdd(A1,3)");
+    assert!(host.take_call_traces().is_empty(), "an untraced call leaves no record");
+
+    host.trace_calls(16);
+    enter(&mut session, 2, 2, "=DnaPortableAdd(A1,TRUE)");
+    let traces = host.take_call_traces();
+    assert_eq!(traces.len(), 1, "{traces:?}");
+    let add = &traces[0];
+    assert_eq!((add.name.as_str(), add.procedure.as_str(), add.type_text.as_str()), ("DnaPortableAdd", "DnaPortableAdd", "BBB"));
+    assert_eq!(add.result_code, "B");
+    assert_eq!(add.arguments.len(), 2);
+    let first = &add.arguments[0];
+    assert_eq!((first.code.as_str(), first.wire.as_str()), ("B", "double"));
+    assert!(first.given.as_reference().is_some(), "the formula gave a reference: {:?}", first.given);
+    assert_eq!(first.passed.as_ref().and_then(|v| v.as_number()), Some(2.0));
+    assert_eq!(first.steps, ["reference read"]);
+    let second = &add.arguments[1];
+    assert_eq!(second.passed.as_ref().and_then(|v| v.as_number()), Some(1.0), "TRUE crossed as 1");
+    assert_eq!(second.steps, ["coerced to xltypeNum"]);
+    assert!(add.callbacks.is_empty());
+    let CallOutcome::Returned { wire, value, release, .. } = &add.outcome else { panic!("{:?}", add.outcome) };
+    assert_eq!((wire.as_str(), value.as_number(), *release), ("double", Some(3.0), ResultRelease::None));
+
+    enter(&mut session, 3, 2, "=DnaPortableHostSum(A1,5)");
+    let traces = host.take_call_traces();
+    assert_eq!(traces.len(), 1);
+    let calls: Vec<_> = traces[0].callbacks.iter().map(|c| (c.name.as_str(), c.count, c.status)).collect();
+    assert_eq!(calls, [("SUM", 2, 0)], "the add-in called back into the host's SUM");
+
+    enter(&mut session, 4, 2, "=DnaPortableGreet(\"DNA\")");
+    let traces = host.take_call_traces();
+    let greet = &traces[0];
+    assert_eq!((greet.arguments[0].code.as_str(), greet.arguments[0].wire.as_str()), ("Q", "xltypeStr"));
+    let CallOutcome::Returned { wire, value, release, .. } = &greet.outcome else { panic!("{:?}", greet.outcome) };
+    assert_eq!(wire, "xltypeStr | xlbitDLLFree");
+    assert_eq!(*release, ResultRelease::AutoFree12);
+    assert!(matches!(value.core_ref(), CoreRef::Text(_)));
+    assert_eq!(text(&session, 4, 2).as_deref(), Some("Hello, DNA"));
+
+    // A missing argument crosses a Q parameter as xltypeMissing.
+    enter(&mut session, 5, 2, "=DnaPortableGreet()");
+    let traces = host.take_call_traces();
+    assert_eq!(traces[0].arguments[0].wire, "xltypeMissing");
+    assert_eq!(traces[0].arguments[0].steps, ["omitted"]);
+    let CallOutcome::Returned { wire, .. } = &traces[0].outcome else { panic!() };
+    assert_eq!(wire, "xltypeErr | xlbitDLLFree");
+
+    // Text that is no number never reaches a B parameter: Excel answers #VALUE! without entering.
+    enter(&mut session, 6, 2, "=DnaPortableAdd(\"x\",1)");
+    let traces = host.take_call_traces();
+    assert_eq!(traces.len(), 1);
+    let CallOutcome::NotEntered { argument, value } = &traces[0].outcome else { panic!("{:?}", traces[0].outcome) };
+    assert_eq!(*argument, 0);
+    assert!(value.as_error().is_some());
+    assert!(traces[0].arguments[0].passed.is_none());
+    assert_eq!(traces[0].arguments.len(), 2, "every declared parameter is listed, entered or not");
+
+    // The record is bounded: the oldest calls fall out.
+    host.trace_calls(2);
+    for row in 7..11 {
+        enter(&mut session, row, 2, &format!("=DnaPortableAdd({row},1)"));
+    }
+    let traces = host.take_call_traces();
+    assert_eq!(traces.len(), 2);
+    assert_eq!(traces[1].arguments[0].passed.as_ref().and_then(|v| v.as_number()), Some(10.0));
+    assert!(traces[0].sequence < traces[1].sequence);
+    host.trace_calls(0);
+    enter(&mut session, 11, 2, "=DnaPortableAdd(1,1)");
+    assert!(host.take_call_traces().is_empty());
+    host.close().unwrap();
+}

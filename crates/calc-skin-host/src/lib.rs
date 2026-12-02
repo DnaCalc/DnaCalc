@@ -486,7 +486,7 @@ impl SkinHost {
             let mut held = session.borrow_mut();
             held.observe_result_differences();
             held.set_observation_clock(snapshot::captured_unix_ms);
-            Self::initial_selection(&mut held);
+            held.select_default();
         }
         let (opened_at, selection) = {
             let held = session.borrow();
@@ -527,18 +527,6 @@ impl SkinHost {
                 clock: None,
             })),
         })
-    }
-
-    fn initial_selection(session: &mut HostSession) {
-        if session.selection().active.is_none()
-            && let Some(sheet) = session.host().sheets().iter().find(|sheet| {
-                sheet.visibility() == calc_doc_model::SheetVisibility::Visible
-                    && sheet.kind() == calc_doc_model::SheetKind::Worksheet
-            })
-        {
-            let at = CellKey::new(sheet.id(), 1, 1).expect("A1 is in the worksheet");
-            session.dispatch(SkinIntent::Select(HostSelection::cell(at)));
-        }
     }
 
     pub fn connect(&self, origin: Origin, policy: WritePolicy) -> Connection {
@@ -1558,7 +1546,7 @@ impl Connection {
         session.observe_result_differences();
         session.set_observation_clock(snapshot::captured_unix_ms);
         let clock = use_clock.then(|| session.install_model_clock());
-        SkinHost::initial_selection(&mut session);
+        session.select_default();
         let stamp = session.host().skin_stamp();
         let mut state = self.host.borrow_mut();
         *state.session_mut() = session;

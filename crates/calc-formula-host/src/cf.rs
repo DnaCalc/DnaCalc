@@ -1080,10 +1080,34 @@ pub struct Outcome {
     pub refused: usize,
     /// Why the first one was.
     pub first_refusal: Option<String>,
+    /// Row by row over the window: what each rule did at each cell, in the order the rules ran
+    /// (the list order, as each rule's priority is its place in the list).
+    pub trace: Vec<Vec<Vec<TraceStep>>>,
+}
+
+/// What one rule did at one cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Verdict {
+    /// The rule held and gave the cell its look.
+    Held,
+    /// The rule did not hold.
+    NotHeld,
+    /// The test could not be calculated, so the rule did not hold.
+    Refused,
+    /// An earlier rule held with Stop If True, so this rule was not reached.
+    Stopped,
+}
+
+/// One rule's step at one cell: the rule's number in the list (from 1) and what it did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraceStep {
+    pub rule: usize,
+    pub verdict: Verdict,
 }
 
 /// One rule prepared over the result's cells.
 struct Prepared {
+    number: usize,
     title: String,
     rule: ConditionalRule,
     appearance: Appearance,
@@ -1125,6 +1149,7 @@ pub(crate) fn evaluate_window(
     let shape = array.shape();
     let mut outcome = Outcome {
         looks: vec![vec![CellLook::default(); cols]; rows],
+        trace: vec![vec![Vec::new(); cols]; rows],
         ..Outcome::default()
     };
     let mut prepared = Vec::new();
@@ -1134,6 +1159,7 @@ pub(crate) fn evaluate_window(
             Ok((rule, appearance)) => {
                 order.push((rule.priority, prepared.len()));
                 prepared.push(Prepared {
+                    number: index + 1,
                     title: format!("{}. {}", index + 1, spec.title()),
                     rule,
                     appearance,
@@ -1232,8 +1258,15 @@ pub(crate) fn evaluate_window(
                 continue;
             };
             let mut cell_look = CellLook::default();
+            let mut steps = Vec::with_capacity(order.len());
+            let mut stopped = false;
             for &(_, i) in &order {
                 let p = &mut prepared[i];
+                if stopped {
+                    steps.push(TraceStep { rule: p.number, verdict: Verdict::Stopped });
+                    continue;
+                }
+                let refused_before = outcome.refused;
                 let held = if look::is_aggregate(&p.rule.kind) {
                     let applied = look::apply_aggregate(
                         &p.rule,
@@ -1295,10 +1328,18 @@ pub(crate) fn evaluate_window(
                         _ => false,
                     }
                 };
+                let verdict = if held {
+                    Verdict::Held
+                } else if outcome.refused > refused_before {
+                    Verdict::Refused
+                } else {
+                    Verdict::NotHeld
+                };
+                steps.push(TraceStep { rule: p.number, verdict });
                 if held {
                     p.held += 1;
                     if p.rule.stop_if_true {
-                        break;
+                        stopped = true;
                     }
                 }
             }
@@ -1306,6 +1347,7 @@ pub(crate) fn evaluate_window(
                 outcome.changed += 1;
             }
             outcome.looks[r][c] = cell_look;
+            outcome.trace[r][c] = steps;
         }
     }
     let total = rows * cols;
@@ -1528,5 +1570,27 @@ mod tests {
         assert!(css.contains("border-bottom:1px solid #000000;"));
         assert!(css.contains("text-align:right;"));
         assert!(CellStyle::default().is_default());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_trace_shows_precedence_and_stop_if_true_at_each_cell() {
+        let array = CalcArray::from_rows(vec![vec![CalcValue::number(1.0), CalcValue::number(8.0)]])
+            .expect("an array");
+        let mut big = CfRuleSpec::new("cellIs");
+        big.operand1 = "5".into();
+        big.stop = true;
+        let mut any = CfRuleSpec::new("cellIs");
+        any.operand1 = "0".into();
+        let outcome = evaluate(&[big, any], &array, 1, 2, None);
+        let step = |rule, verdict| TraceStep { rule, verdict };
+        assert_eq!(
+            outcome.trace[0][0],
+            vec![step(1, Verdict::NotHeld), step(2, Verdict::Held)]
+        );
+        assert_eq!(
+            outcome.trace[0][1],
+            vec![step(1, Verdict::Held), step(2, Verdict::Stopped)]
+        );
     }
 }

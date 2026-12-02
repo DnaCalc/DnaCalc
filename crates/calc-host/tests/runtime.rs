@@ -503,6 +503,35 @@ fn new_window_adds_a_window_with_its_own_flags_and_caption() {
     assert!(a1.invoke(&second, &window_call(&second, "Caption", InvokeKind::Get, vec![])).is_err());
 }
 
+/// dc-h23a0: zoom and scroll belong to the window x sheet in the window table, so a second window of the
+/// workbook holds its own zoom and scroll for the sheet, and closing it drops them.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn zoom_and_scroll_are_per_window() {
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let a1 = book(&runtime, &drops);
+    let object = |value: AutoValue| match value {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    };
+    let read = |w: &ObjectRef, member: &str| a1.invoke(w, &window_call(w, member, InvokeKind::Get, vec![])).unwrap();
+    let put = |w: &ObjectRef, member: &str, n: i32| {
+        a1.invoke(w, &window_call(w, member, InvokeKind::Put, vec![AutoValue::I4(n)])).unwrap();
+    };
+    let first = object(get(&a1, "ActiveWindow"));
+    let second = object(a1.invoke(&first, &window_call(&first, "NewWindow", InvokeKind::Method, vec![])).unwrap());
+    put(&second, "Zoom", 150);
+    put(&second, "ScrollRow", 7);
+    assert!(matches!(read(&second, "Zoom"), AutoValue::I4(150)));
+    assert!(matches!(read(&second, "ScrollRow"), AutoValue::I4(7)));
+    assert!(matches!(read(&first, "Zoom"), AutoValue::I4(100)), "window 1 keeps its own zoom");
+    assert!(matches!(read(&first, "ScrollRow"), AutoValue::I4(1)), "window 1 keeps its own scroll");
+    put(&first, "Zoom", 80);
+    assert!(matches!(read(&second, "Zoom"), AutoValue::I4(150)));
+    assert!(matches!(read(&first, "Zoom"), AutoValue::I4(80)));
+}
+
 /// dc-r4or6: the window table is the runtime's, not a workbook automation's: a window opened through one
 /// automation is counted by another on the same runtime, and a window that is not open has no record.
 /// Native-only: opens workbooks from a fixture file.

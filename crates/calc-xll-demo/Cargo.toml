@@ -1,0 +1,16 @@
+[package]
+name = "calc-xll-demo"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "DNA Calc's own demo add-in for the Formula Explorer's Add-in Cabinet and Stage: a sparkline, a colour mixer and an argument describer, as one XLL that loads in Excel, in the Windows host and through the portable loader on Linux."
+
+[package.metadata.dnacalc]
+portability = "native-only"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+calc-xll-abi = { path = "../calc-xll-abi" }

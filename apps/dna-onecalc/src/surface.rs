@@ -32,6 +32,7 @@
 //! onecalc`) sees it.
 
 use crate::cf::LookWire;
+use crate::detach;
 use crate::grid;
 use crate::panels;
 use crate::port::{Link, LoadedAddin, LocalLink, LocalPort, MacrosView, Opened, Reply, Request};
@@ -1504,7 +1505,58 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                             "=SUM(A1:A3)",
                         )} <p class="oc-prov" role="status" data-onecalc="part-status">
                         {move || assist.part_status().get()}
-                    </p> <p>
+                    </p> {move || {
+                        match detach::offer(&formula.get()) {
+                            detach::Offer::Nothing => ().into_any(),
+                            detach::Offer::Refused(why) => view! {
+                                <div class="oc-prov" role="status" data-onecalc="detach-refused">
+                                    <p>"This formula refers to cells outside the grid, and cannot be detached:"</p>
+                                    <ul>
+                                        {why.into_iter().map(|line| view! { <li>{line}</li> }).collect_view()}
+                                    </ul>
+                                </div>
+                            }
+                            .into_any(),
+                            detach::Offer::Rewrite(rewrite) => {
+                                let text = rewrite.formula.clone();
+                                view! {
+                                    <div data-onecalc="detach-offer">
+                                        <p>
+                                            "This formula refers to cells outside the grid. Detach turns each distinct reference into a named input to fill in:"
+                                        </p>
+                                        <pre data-onecalc="detach-rewrite">{rewrite.formula.clone()}</pre>
+                                        <ul data-onecalc="detach-inputs">
+                                            {rewrite
+                                                .inputs
+                                                .iter()
+                                                .map(|input| {
+                                                    view! {
+                                                        <li>
+                                                            {format!(
+                                                                "{} = {} {} (was {}, used {}x)",
+                                                                input.name,
+                                                                if input.array { "an array" } else { "a value" },
+                                                                input.placeholder,
+                                                                input.reference,
+                                                                input.uses,
+                                                            )}
+                                                        </li>
+                                                    }
+                                                })
+                                                .collect_view()}
+                                        </ul>
+                                        <button
+                                            data-onecalc="detach-apply"
+                                            on:click=move |_| assist.start_edit(text.clone())
+                                        >
+                                            "Detach: apply this rewrite"
+                                        </button>
+                                    </div>
+                                }
+                                .into_any()
+                            }
+                        }
+                    }} <p>
                         <span class="oc-prov" data-onecalc="array-formula" hidden=move || !braces()>
                             {move || format!("{{{}}}", formula.get())}
                         </span>
@@ -1708,7 +1760,7 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                         <p class="oc-prov">
                             "Formulas use English function names, commas between arguments and a dot for decimals. Numeric inputs also use a dot. Ctrl+Shift+Enter enters the formula as a legacy array formula, {=...}, as in Excel."
                         </p>
-                    </details> {panels::formatting_panel(style)} {panels::cf_panel(cf_rules)}
+                    </details> {panels::formatting_panel(style)} {panels::cf_panel(cf_rules)} {panels::rule_lab_panel(shown)}
                     {panels::specimen_panel(specimen_codes, shown)}
                     {panels::colour_list()}
                     <details

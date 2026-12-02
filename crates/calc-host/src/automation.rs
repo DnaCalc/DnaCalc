@@ -724,6 +724,7 @@ impl WorkbookAutomation {
         };
         // The session's selection is its window's: the table's cell for the workbook's first window.
         session.share_selection(self.runtime().windows.selection_cell(crate::runtime::window_table::WindowId::first(workbook)));
+        session.host().share_view_overrides(self.runtime().windows.view_cell(crate::runtime::window_table::WindowId::first(workbook)));
         let session_name = session.file_full_name();
         let active = session.selection().active.or_else(|| {
             let sheet = session
