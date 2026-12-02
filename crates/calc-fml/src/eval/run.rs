@@ -163,13 +163,37 @@ const ABANDONED: WorksheetErrorCode = WorksheetErrorCode::Calc;
 /// #NUM! for Excel's own argument-dependent limit).
 pub const MAX_CALL_DEPTH: usize = 64;
 
+/// The call depth at which Excel's own budget ([`RECURSION_BUDGET`]) always ends a recursion first
+/// (a defined name and its LAMBDA each count one level, so 16,383 units at 3 per call is under
+/// 11,000 levels): a thread given a stack that holds this many levels sets it with
+/// [`set_call_depth_limit`] and gets Excel's depth and its #NUM! past it.
+pub const EXCEL_CALL_DEPTH: usize = 32_768;
+
+thread_local! {
+    static CALL_DEPTH_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(MAX_CALL_DEPTH) };
+}
+
+/// The call depth this thread's evaluations stop at (default [`MAX_CALL_DEPTH`], sized for a
+/// 1 MB stack).
+pub fn call_depth_limit() -> usize {
+    CALL_DEPTH_LIMIT.with(std::cell::Cell::get)
+}
+
+/// Sets this thread's call depth limit. The evaluator recurses on the native stack, so the caller
+/// must have a stack for that many levels: the thread's own, never another's.
+pub fn set_call_depth_limit(limit: usize) {
+    CALL_DEPTH_LIMIT.with(|cell| cell.set(limit.max(1)));
+}
+
 /// Excel's budget for nested LAMBDA calls, as OxFml measured it (OxFml `eval/mod.rs`,
-/// `LOCAL_CALLABLE_RECURSION_BUDGET_UNITS`): each call in progress costs [`CALL_COST`] units plus
-/// [`CALLABLE_ARGUMENT_COST`] for each argument that is a LAMBDA value, and a call that would take
-/// the calls in progress past the budget is #NUM!. A named LAMBDA calling itself reaches 5,460
-/// levels and a LET-bound one passed itself 4,094.
-const RECURSION_BUDGET: usize = 16_383;
-const CALL_COST: usize = 3;
+/// `LOCAL_CALLABLE_RECURSION_BUDGET_UNITS`; refitted to Touchstone rows, build 20625, 2026-12-02):
+/// each call in progress costs [`CALL_COST`] units, one for each evaluated operand waiting in the
+/// calling block, and [`CALLABLE_ARGUMENT_COST`] for each argument that is a LAMBDA value; a call
+/// that would take the calls in progress past the budget is #NUM!. A named LAMBDA calling itself
+/// as `IF(n<=0,0,1+f(n-1))` reaches 5,460 levels, as a tail call 8,190, as `1+(1+f(n-1))` 4,095,
+/// and a LET-bound one passed itself 4,094.
+const RECURSION_BUDGET: usize = 16_382;
+const CALL_COST: usize = 2;
 const CALLABLE_ARGUMENT_COST: usize = 1;
 
 /// A bounded handoff from the root instruction stream or a cooperative eager kernel.
@@ -243,6 +267,9 @@ fn waits_for_inputs(instruction: &Instruction) -> bool {
 struct PendingBlock {
     block: usize,
     frame: usize,
+    /// The operand stack's length when the block started: what lies above it is evaluated
+    /// operands waiting inside the block, which Excel's recursion budget counts.
+    stack_base: usize,
     cost: usize,
     cursor: BlockCursor,
     name: Option<Arc<ActiveName>>,
@@ -579,6 +606,7 @@ fn evaluate_slice(
         base: 0,
         depth: 0,
         budget: 0,
+        block_base: 0,
         arguments: &mut scratch.arguments,
         numeric: services.numeric,
         read_policy: services.request.policy,
@@ -680,6 +708,8 @@ struct Run<'a, 'r> {
     depth: usize,
     /// The recursion budget the LAMBDA calls in progress use.
     budget: usize,
+    /// The operand stack's length at the start of the block being run.
+    block_base: usize,
     /// Argument storage reused by eager calls.
     arguments: &'a mut Vec<CalcValue>,
     numeric: &'a NumericMode,
@@ -870,7 +900,7 @@ impl Run<'_, '_> {
                 ));
             }
             if self.user_function_effects.as_ref().is_some_and(|effects| {
-                effects.invocations.iter().filter(|r| !r.completed).count() >= MAX_CALL_DEPTH
+                effects.invocations.iter().filter(|r| !r.completed).count() >= call_depth_limit()
             }) {
                 return Err(not_modelled_by("nested user callback depth", "dc-hsa5.4"));
             }
@@ -1300,6 +1330,7 @@ impl Run<'_, '_> {
                             cursor.child = Some(Box::new(PendingBlock {
                                 block: target.block,
                                 frame: self.locals.len(),
+                                stack_base: self.stack.len(),
                                 cost: 0,
                                 cursor: BlockCursor::default(),
                                 name,
@@ -2346,7 +2377,7 @@ impl Run<'_, '_> {
     }
 
     fn check_depth(&self) -> Result<(), EvalFault> {
-        if self.depth >= MAX_CALL_DEPTH {
+        if self.depth >= call_depth_limit() {
             Err(not_modelled(
                 "LAMBDA calls or defined names nested more deeply than this package evaluates",
             ))
@@ -2425,6 +2456,7 @@ impl Run<'_, '_> {
             self.current_name = call.name.clone();
         }
         let caller = std::mem::replace(&mut self.base, call.frame);
+        let caller_stack = std::mem::replace(&mut self.block_base, call.stack_base);
         self.depth += 1;
         self.budget += call.cost;
         let result = self
@@ -2447,6 +2479,7 @@ impl Run<'_, '_> {
         self.budget -= call.cost;
         self.depth -= 1;
         self.base = caller;
+        self.block_base = caller_stack;
         self.current_name = previous_name;
         if matches!(result, Ok(None)) {
             return Ok(false);
@@ -2527,7 +2560,12 @@ impl Run<'_, '_> {
                 WorksheetErrorCode::Value,
             )));
         }
+        // Excel's budget counts the call itself and the evaluated operands waiting in the
+        // calling block (the `1` of `1+f(n-1)`, a LET value), so a tail call costs 2 and
+        // `1+f(n-1)` costs 3 (Touchstone, build 20625: 8,190 and 5,460 levels).
+        let waiting = self.stack.len().saturating_sub(self.block_base);
         let cost = CALL_COST
+            + waiting
             + CALLABLE_ARGUMENT_COST
                 * arguments
                     .iter()
@@ -2548,6 +2586,7 @@ impl Run<'_, '_> {
         Ok(ClosureCall::Block(Box::new(PendingBlock {
             block: closure.block,
             frame,
+            stack_base: self.stack.len(),
             cost,
             cursor: BlockCursor::default(),
             name: None,
@@ -3128,6 +3167,7 @@ mod tests {
                 base: 0,
                 depth: 0,
                 budget: 0,
+                block_base: 0,
                 numeric: &NumericMode::Fast,
                 reader: &reader,
                 random: None,
@@ -5405,6 +5445,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
             base: 0,
             depth: self.run.depth + 1,
             budget: self.run.budget,
+            block_base: 0,
             numeric: self.run.numeric,
             reader: self.run.reader,
             random: self.run.random,

@@ -1238,6 +1238,51 @@ mod names {
             assert_eq!(outcome, n((depth - 1) as f64));
         });
     }
+
+    /// dc-gvau3: Excel (build 20625, measured through Touchstone 2026-12-02) answers a named
+    /// recursive LAMBDA `IF(n<=0,0,1+CD(n-1))` up to n = 5460 and gives #NUM! from 5461 (the
+    /// recursion budget of 16,383 units, 3 per call). A host that runs the evaluation on a deep stack
+    /// raises this thread's call-depth limit and gets Excel's depth; the default stays refused.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    /// Native-only: spawns a thread with a large stack.
+    fn a_named_recursion_reaches_excels_depth_on_a_deep_stack() {
+        let thread = std::thread::Builder::new()
+            .stack_size(128 << 20)
+            .spawn(|| {
+                calc_fml::set_call_depth_limit(calc_fml::EXCEL_CALL_DEPTH);
+                let mut book = Book::new();
+                book.name("CD", "LAMBDA(n,IF(n<=0,0,1+CD(n-1)))");
+                assert_eq!(book.dynamic("=CD(5460)"), n(5460.0));
+                let past = book.dynamic("=CD(5461)");
+                assert_eq!(
+                    past,
+                    CalcValue::error(W::Num),
+                    "{past:?}"
+                );
+                // The LET-bound self-passing form: 4094 answers, 4095 is #NUM!.
+                for (levels, want) in [(4094, n(4094.0)), (4095, CalcValue::error(W::Num))] {
+                    let formula = format!(
+                        "=LET(f,LAMBDA(g,k,IF(k<=0,0,1+g(g,k-1))),f(f,{levels}))"
+                    );
+                    assert_eq!(book.dynamic(&formula), want, "{levels}");
+                }
+                // The Touchstone rows: other shapes of the same budget.
+                book.name("CA", "LAMBDA(k,IF(k<=0,0,CA(k-1)))");
+                assert_eq!(book.dynamic("=CA(8190)"), n(0.0));
+                assert_eq!(book.dynamic("=CA(8191)"), CalcValue::error(W::Num));
+                book.name("CB", "LAMBDA(k,IF(k<=0,0,1+(1+CB(k-1))))");
+                assert_eq!(book.dynamic("=CB(4095)"), n(8190.0));
+                assert_eq!(book.dynamic("=CB(4096)"), CalcValue::error(W::Num));
+                book.name("CM", "LAMBDA(k,IF(k<=0,0,MAX(CM(k-1),0)))");
+                assert_eq!(book.dynamic("=CM(8190)"), n(0.0));
+                assert_eq!(book.dynamic("=CM(8191)"), CalcValue::error(W::Num));
+            })
+            .expect("a thread with a 1 GB stack");
+        if let Err(panic) = thread.join() {
+            std::panic::resume_unwind(panic);
+        }
+    }
 }
 
 /// L1 (dc-mzk): LET and LAMBDA, through `calc_fml::evaluate`.

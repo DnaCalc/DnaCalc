@@ -53,7 +53,8 @@ pub use compile::{
 pub(crate) use compile::{binding_call, file_unprefixed, without_prefix};
 pub use entry::{EntryRejection, GrammarRule, Rejection, check_entry};
 pub use run::{
-    ContinuationProgress, EvalContinuation, EvalFault, EvalStep, MAX_CALL_DEPTH, evaluate,
+    ContinuationProgress, EvalContinuation, EvalFault, EvalStep, EXCEL_CALL_DEPTH, MAX_CALL_DEPTH, call_depth_limit,
+    evaluate, set_call_depth_limit,
 };
 
 use crate::reference::{ExternalOperand, FormulaAnchor, PlacementError, ReferenceOperand};

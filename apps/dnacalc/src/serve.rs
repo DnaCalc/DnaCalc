@@ -123,7 +123,10 @@ impl Runner {
         std::thread::Builder::new()
             .name("dnacalc-runtime".into())
             .stack_size(STACK)
-            .spawn(move || Owner::run(inbox))
+            .spawn(move || {
+                calc_host::use_deep_stack_evaluation();
+                Owner::run(inbox)
+            })
             .map_err(|e| e.to_string())?;
         Ok(Self {
             listener,

@@ -260,6 +260,14 @@ pub use calc_doc_model::{
     SourcePart, SplitPanes, Spot, StyleColor, StyleTable, UnloadedCell, ViewKind,
 };
 pub use calc_engine::FormulaResult;
+
+/// Call this on a thread that has a stack of 256 MB or more, before it recalculates: the evaluator
+/// recurses on the native stack, and this lifts the thread's LAMBDA and name depth limit to the
+/// depth Excel's own recursion budget ends at (a named LAMBDA 5,460 levels, a tail call 8,190), so
+/// the answer past it is Excel's #NUM! and not a not-modelled refusal (dc-gvau3). Native threads only.
+pub fn use_deep_stack_evaluation() {
+    calc_fml::set_call_depth_limit(calc_fml::EXCEL_CALL_DEPTH);
+}
 pub use calc_engine::{
     CacheWithoutFormula, CalcTick, Calculation, LinkedWorkbookSnapshot, NotModeled, PrepareError,
     Prerequisite, ReadObserver, RecalcFailure, ResultStorageStats, SheetSpan, StartError,
