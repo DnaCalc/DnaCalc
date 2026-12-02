@@ -1243,6 +1243,7 @@ pub unsafe fn clear_variant(projection: &Rc<SysvProjection>, variant: &mut Varia
 mod tests {
     use super::*;
     use calc_object_model::profile::{ApplicationHost, values_only::ValuesOnly};
+    use std::cell::RefCell;
     use std::process::Command;
 
     struct Host;
@@ -1541,5 +1542,141 @@ mod tests {
             (c.free)(sink);
         }
         assert_eq!(projection.live_wrappers(), 0);
+    }
+
+    struct SessionHost {
+        session: RefCell<calc_host::HostSession>,
+    }
+    impl ApplicationHost for SessionHost {
+        fn hwnd(&self) -> isize {
+            1
+        }
+        fn run(&self, _: &str, _: &[AutoValue]) -> Result<AutoValue, AutoError> {
+            Err(AutoError::Disconnected)
+        }
+        fn events_enabled(&self) -> bool {
+            true
+        }
+        fn set_events_enabled(&self, _: bool) {}
+    }
+    impl calc_host::automation::AutomationHost for SessionHost {
+        fn with_invocation(
+            &self,
+            _: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Result<AutoValue, AutoError>,
+        ) -> Option<Result<AutoValue, AutoError>> {
+            None
+        }
+        fn with_session(
+            &self,
+            f: &mut dyn FnMut(&calc_host::HostSession) -> Result<AutoValue, AutoError>,
+        ) -> Result<AutoValue, AutoError> {
+            let session = self.session.try_borrow().map_err(|_| calc_host::automation::busy())?;
+            f(&session)
+        }
+        fn with_session_mut(
+            &self,
+            f: &mut dyn FnMut(&mut calc_host::HostSession) -> Result<AutoValue, AutoError>,
+        ) -> Result<AutoValue, AutoError> {
+            let mut session = self.session.try_borrow_mut().map_err(|_| calc_host::automation::busy())?;
+            f(&mut session)
+        }
+    }
+
+    /// Native-only: a C client drives a real WorkbookAutomation over a HostSession: Range.Value2
+    /// get and put through IDispatch, and the resulting AppEvents.SheetChange on a C sink.
+    #[test]
+    fn c_client_reads_and_writes_range_value2_on_a_real_session() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, automation::WorkbookAutomation};
+        let c = sinks();
+        let handle = client();
+        let invoke: unsafe extern "C" fn(
+            *mut c_void,
+            *const std::ffi::c_char,
+            i32,
+            *mut Variant,
+            u32,
+            *mut Variant,
+            *const Helpers,
+            *mut i32,
+        ) -> i32 = unsafe { std::mem::transmute(symbol(handle, "client_invoke")) };
+        let session = HostSession::open(
+            std::sync::Arc::new(MemorySource::new(
+                include_bytes!("../../calc-host/tests/fixtures/dc_09v/formats.xlsx").to_vec(),
+            )),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let host = Rc::new(SessionHost { session: RefCell::new(session) });
+        let model = Rc::new(WorkbookAutomation::new(host.clone()));
+        model.context_changed(&host.session.borrow());
+        let projection = SysvProjection::new(model.clone());
+        host.session
+            .borrow_mut()
+            .set_workbook_event_observer(Some(model.observer(projection.clone())));
+        let call = |object: *mut c_void, name: &str, put: bool, args: &mut [Variant]| {
+            let name = std::ffi::CString::new(name).unwrap();
+            let mut out = Variant::EMPTY;
+            let mut scode = 0;
+            let hr = unsafe {
+                invoke(object, name.as_ptr(), put as i32, args.as_mut_ptr(), args.len() as u32, &mut out, &HELPERS, &mut scode)
+            };
+            (hr, out, scode)
+        };
+        let text = |s: &str| {
+            let units: Vec<u16> = s.encode_utf16().collect();
+            Variant::of(VT_BSTR, unsafe { sys_alloc_string_len(units.as_ptr(), units.len() as u32) } as u64)
+        };
+
+        let app = projection.application();
+        // Early-bound _Application::get_Range(Cell1, Cell2) through the generated vtable.
+        let early_range: unsafe extern "C" fn(*mut c_void, i32, *const Helpers, *const u16, u32, *mut *mut c_void) -> i32 =
+            unsafe { std::mem::transmute(symbol(handle, "client_early_range")) };
+        let a1: Vec<u16> = "A1".encode_utf16().collect();
+        let mut early = ptr::null_mut();
+        let slot = slot_of("_Application", "Range", InvokeKind::Get);
+        assert_eq!(unsafe { early_range(app, slot, &HELPERS, a1.as_ptr(), 2, &mut early) }, 0);
+        assert!(is_ours(early));
+        unsafe { release(early as *mut Wrapper) };
+        let mut arg = [text("A1")];
+        let (hr, range, scode) = call(app, "Range", false, &mut arg);
+        unsafe { sys_free_string(arg[0].value[0] as *mut u16) };
+        assert_eq!((hr, scode), (0, 0), "Application.Range(\"A1\")");
+        assert_eq!(range.vt, VT_DISPATCH);
+        let range = range.value[0] as *mut c_void;
+
+        // Subscribe a C sink to AppEvents before the write.
+        let mut container = ptr::null_mut();
+        assert_eq!(unsafe { (c.query)(app, &IID_ICONNECTIONPOINTCONTAINER, &mut container) }, 0);
+        let mut point = ptr::null_mut();
+        assert_eq!(unsafe { (c.find)(container, &IID_IDISPATCH, &mut point) }, 0);
+        let sink = unsafe { (c.new)(0) };
+        let mut cookie = 0;
+        assert_eq!(unsafe { (c.advise)(point, sink, &mut cookie) }, 0);
+
+        let (hr, before, _) = call(range, "Value2", false, &mut []);
+        assert_eq!(hr, 0);
+        let mut value = [Variant::of(VT_R8, 42.5f64.to_bits())];
+        let (hr, _, scode) = call(range, "Value2", true, &mut value);
+        assert_eq!((hr, scode), (0, 0), "Range.Value2 = 42.5");
+        let (hr, after, _) = call(range, "Value2", false, &mut []);
+        assert_eq!((hr, after.vt, f64::from_bits(after.value[0])), (0, VT_R8, 42.5), "was {:?}", before.vt);
+        // The write and each dependent recalculated cell raise SheetChange (the fixture has formulas).
+        assert!(unsafe { (c.calls)(sink) } >= 1, "SheetChange for the write");
+        let d = Descriptor::get();
+        assert_eq!(
+            unsafe { (c.dispid)(sink) },
+            d.dispid_of(d.id("AppEvents").unwrap(), "SheetChange").unwrap()
+        );
+
+        unsafe {
+            assert_eq!((c.unadvise)(point, cookie), 0);
+            (c.release)(point);
+            (c.release)(container);
+            release(range as *mut Wrapper);
+            release(app as *mut Wrapper);
+            (c.free)(sink);
+        }
+        assert_eq!(projection.live_wrappers(), 0, "no wrapper leaked");
     }
 }

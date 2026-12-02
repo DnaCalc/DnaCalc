@@ -191,3 +191,37 @@ uint32_t client_release(void* obj) {
     uint32_t (*fn)(void*) = slot_fn(obj, 2);
     return fn(obj);
 }
+
+/* Late-bound call by name: args are in IDispatch order (last argument first). For a property put
+   pass put=1: the value is args[0] and DISPID_PROPERTYPUT names it. out may be null. Returns the
+   HRESULT; *scode receives the EXCEPINFO scode when the call raised an exception. */
+int32_t client_invoke(IDispatch* obj, const char* name8, int put, VARIANT* args, uint32_t n, VARIANT* out, const Helpers* h, int32_t* scode) {
+    GUID none; memset(&none, 0, sizeof none);
+    uint16_t name[64]; uint32_t i = 0;
+    for (; name8[i] && i < 63; i++) name[i] = (uint16_t)name8[i];
+    name[i] = 0;
+    uint16_t* names[1] = { name };
+    int32_t id = -1;
+    int32_t hr = obj->v->GetIDsOfNames(obj, &none, names, 1, 0, &id);
+    if (hr) return hr;
+    int32_t putid = -3;
+    DISPPARAMS p = { args, put ? &putid : 0, n, put ? 1u : 0u };
+    uint16_t flags = put ? 4 : (n ? (DISPATCH_PROPERTYGET | DISPATCH_METHOD) : DISPATCH_PROPERTYGET);
+    struct { uint16_t code, res; uint16_t* src; uint16_t* desc; uint16_t* help; uint32_t ctx; void* rsv; void* fill; int32_t scode; } ex;
+    memset(&ex, 0, sizeof ex);
+    hr = obj->v->Invoke(obj, id, &none, 0, flags, &p, out, &ex, 0);
+    *scode = ex.scode;
+    if (ex.src) h->free_bstr(ex.src);
+    if (ex.desc) h->free_bstr(ex.desc);
+    return hr;
+}
+
+/* _Application::get_Range(Cell1, Cell2, Range** retval): two by-value VARIANTs. */
+int32_t client_early_range(void* iface, int slot, const Helpers* h, const uint16_t* address, uint32_t len, void** range) {
+    int32_t (*fn)(void*, VARIANT, VARIANT, void**) = slot_fn(iface, slot);
+    VARIANT a; memset(&a, 0, sizeof a); a.vt = 8; a.u.bstr = h->alloc_len(address, len);
+    VARIANT missing; memset(&missing, 0, sizeof missing); missing.vt = 10; missing.u.l = (int32_t)0x80020004u;
+    int32_t hr = fn(iface, a, missing, range);
+    h->free_bstr(a.u.bstr);
+    return hr;
+}
