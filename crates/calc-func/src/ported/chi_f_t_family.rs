@@ -200,7 +200,9 @@ pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Wo
 }
 
 pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorCode> {
-    use crate::ported::discrete_dist::stirling_error;
+    // The density's constant is not identified yet (dc-j9k.73); its pinned rows hold with the
+    // stepwise staging of the Stirling error, not the one GAMMA.DIST pins (dc-j9k.5).
+    use crate::ported::discrete_dist::stirling_error_stepwise as stirling_error;
     use crate::ported::excel_numeric::{
         excel_exp_running, excel_log, excel_log1p_times, excel_x87_add, excel_x87_div,
         excel_x87_mul, excel_x87_sub,

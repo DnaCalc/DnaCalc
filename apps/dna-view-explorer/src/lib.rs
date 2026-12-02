@@ -55,7 +55,19 @@ impl FormulaView for Explorer {
             }
         };
         let inputs = RwSignal::new(rows(context.draft.inputs));
+        let other = RwSignal::new(String::new());
+        let other_result = RwSignal::new(RequestState::<FormulaAnswer>::default());
+        // A second formula's verdict is not kept under text it was not computed from.
+        Effect::new(move |_| {
+            other.track();
+            date_1904.track();
+            legacy.track();
+            culture.track();
+            format.track();
+            other_result.update(RequestState::edited);
+        });
         let edited = move || {
+            other_result.update(RequestState::edited);
             pinned.set(None);
             conditional.set(None);
             result.update(RequestState::edited);
@@ -69,15 +81,8 @@ impl FormulaView for Explorer {
         let assist = FormulaAssist::new(text_binding);
         let snapshot = move || {
             let caller = caller.get_untracked();
-            let now = clock().map(|time| {
-                if date_1904.get_untracked()
-                    || caller.as_ref().is_some_and(|caller| caller.date_1904)
-                {
-                    time - 1462.0
-                } else {
-                    time
-                }
-            });
+            // The 1900 serial; the host applies the date system.
+            let now = clock();
             Trial {
                 formula: formula.get_untracked(),
                 culture: culture.get_untracked(),
@@ -140,8 +145,6 @@ impl FormulaView for Explorer {
                 )
             });
         };
-        let other = RwSignal::new(String::new());
-        let other_result = RwSignal::new(RequestState::<FormulaAnswer>::default());
         let allowance = RwSignal::new("0".to_owned());
         let compare = move |_| {
             let mut trial = snapshot();

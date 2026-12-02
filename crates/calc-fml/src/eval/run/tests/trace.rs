@@ -11,6 +11,7 @@ use std::rc::Rc;
 #[derive(Debug, PartialEq)]
 struct Seen {
     text: String,
+    span: (usize, usize),
     kind: SyntaxKind,
     value: CalcValue,
     binding: Option<String>,
@@ -29,6 +30,7 @@ impl EvaluationObserver for Nodes {
         let span = node.span();
         self.seen.push(Seen {
             text: String::from_utf16(&self.formula[span.start..span.end()]).unwrap(),
+            span: (span.start, span.end()),
             kind: node.kind(),
             value: node.value().clone(),
             binding: node.binding().map(str::to_owned),
@@ -86,9 +88,10 @@ fn traced(formula: &str) -> (Vec<Seen>, usize, Vec<String>, CalcValue) {
     let skipped = plan
         .traced_nodes()
         .filter(|node| {
-            !nodes.seen.iter().any(|seen| {
-                seen.text == String::from_utf16(&units[node.span().start..node.span().end()]).unwrap()
-            })
+            !nodes
+                .seen
+                .iter()
+                .any(|seen| seen.span == (node.span().start, node.span().end()))
         })
         .map(|node| String::from_utf16(&units[node.span().start..node.span().end()]).unwrap())
         .collect();
@@ -129,9 +132,44 @@ fn if_skips_its_untaken_branch() {
     assert_eq!(value, CalcValue::number(1.0));
     assert_eq!(skipped, ["RAND()"]);
     assert!(!texts(&seen).contains(&"RAND()"));
-    let (_, drawn, skipped, _) = traced("=IFERROR(4,1/0)");
+    let (_, drawn, skipped, _) = traced("=IFERROR(4,RAND()/0)");
     assert_eq!(drawn, 0);
-    assert!(skipped.contains(&"1/0".to_owned()));
+    assert!(skipped.contains(&"RAND()/0".to_owned()));
+}
+
+/// dc-yf9sc M6: a part that occurs twice is skipped by position, not by its text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_skipped_part_that_occurs_twice_is_reported_skipped() {
+    let (seen, drawn, skipped, _) = traced("=IF(TRUE,RAND(),RAND())");
+    assert_eq!(drawn, 1);
+    assert_eq!(seen.iter().filter(|s| s.text == "RAND()").count(), 1);
+    assert_eq!(skipped, ["RAND()"]);
+}
+
+/// dc-yf9sc M6: CHOOSE runs the chosen argument only.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn choose_runs_only_the_chosen_argument() {
+    let (seen, drawn, skipped, value) = traced("=CHOOSE(2,RAND(),7,RAND())");
+    assert_eq!(value, CalcValue::number(7.0));
+    assert_eq!(drawn, 0);
+    assert!(!texts(&seen).contains(&"RAND()"));
+    assert_eq!(skipped, ["RAND()", "RAND()"]);
+}
+
+/// dc-yf9sc L1: when the near-zero rule snaps a final subtraction, the root is still shown, with
+/// the value the formula gives.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_root_of_a_near_zero_subtraction_is_shown() {
+    for formula in ["=1-1", "=0.5-0.4-0.1"] {
+        let (seen, _, _, value) = traced(formula);
+        let root = seen.last().expect("a node");
+        assert_eq!(root.text, &formula[1..], "{formula}");
+        assert_eq!(root.value, value, "{formula}");
+        assert_eq!(value, CalcValue::number(0.0), "{formula}");
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

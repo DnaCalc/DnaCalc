@@ -175,14 +175,7 @@ fn exp_of_sum<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
     )
 }
 
-/// `stirling_error(n)` from its asymptotic series, ten terms in the registers, stored once. Ten terms
-/// because `n = 7` reads 2.2e-17 under the true value, where the tenth term leaves 2.0e-17 and the
-/// ninth and eleventh are 1.0e-16 and 4.5e-18 over. From 8 on the answers in the series range hold it
-/// to the true value within a few units in the last place.
-pub(crate) fn excel_stirling_series(n: f64) -> f64 {
-    stirling_series::<Native>(n)
-}
-
+/// The ten terms of the Stirling error's asymptotic series in `1/n^2`.
 const STIRLING_TERMS: [f64; 10] = [
     1.0 / 12.0,
     -1.0 / 360.0,
@@ -195,15 +188,6 @@ const STIRLING_TERMS: [f64; 10] = [
     43867.0 / 244188.0,
     -174611.0 / 125400.0,
 ];
-
-fn stirling_series<F: Fpu>(n: f64) -> f64 {
-    let t = F::div(&ext_one(), &F::mul(&load(n), &load(n), CW), CW);
-    let mut w = load(STIRLING_TERMS[9]);
-    for term in STIRLING_TERMS[..9].iter().rev() {
-        w = F::add(&F::mul(&w, &t, CW), &load(*term), CW);
-    }
-    F::store(&F::div(&w, &load(n), CW), CW)
-}
 
 /// GAMMALN's correction uses the same ten Bernoulli terms, with the reciprocal,
 /// square, every Horner product and sum, and final product stored from PC64.
@@ -218,6 +202,25 @@ pub(super) fn stirling_series_stored(n: f64) -> f64 {
         w = super::excel_x87_add(super::excel_x87_mul(w, t), *term);
     }
     super::excel_x87_mul(z, w)
+}
+
+/// `stirling_error(n)` away from its table: the stored series at `n + steps` (ten terms; at 7 it
+/// reads 2.2e-17 under the true value), then `steps` steps down the recurrence
+/// `s(n) = s(n + 1) + (n + 1/2) ln(1 + 1/n) - 1`. Each step is stored
+/// (`stirling_step`); the running sum stays in the registers and is stored once, so a sum
+/// that crosses two binades (shapes below 1.31) is rounded once (dc-j9k.5).
+pub(crate) fn excel_stirling_recurrence(n: f64, steps: f64) -> f64 {
+    stirling_recurrence::<Native>(n, steps)
+}
+
+fn stirling_recurrence<F: Fpu>(n: f64, steps: f64) -> f64 {
+    let mut s = load(stirling_series_stored(n + steps));
+    let mut k = steps - 1.0;
+    while k >= 0.0 {
+        s = F::add(&s, &load(stirling_step::<F>(n + k)), CW);
+        k -= 1.0;
+    }
+    F::store(&s, CW)
 }
 
 /// `ln(1 + u)` as Excel's internal logarithm forms it, times `c`, the product stored. For
@@ -275,17 +278,6 @@ fn log1p_times<F: Fpu>(c: &Ext80, u: f64) -> f64 {
         load(log)
     };
     F::store(&F::mul(c, &logarithm, CW), CW)
-}
-
-/// One step down the recurrence `s(n) = s(n + 1) + (n + 1/2) ln(1 + 1/n) - 1`, the part after
-/// `s(n + 1)`: [`excel_log1p_times`] of the stored `n + 1/2` and the stored `u = 1/n`, less one.
-///
-/// Read from GAMMA.DIST on adjacent doubles and on pairs `(x, a)` with `x` next to `a`, where the
-/// deviance vanishes and the exponent is `-s(a)`, pinning each `s(a)` to a double. Lines at the
-/// frequencies of `1/n` and `1 + 1/(2n)` name `u` and the stored `2 + u`, with the weights `n` and
-/// `-1/(2 (1 + u/2))` that this form gives them.
-pub(crate) fn excel_stirling_step(n: f64) -> f64 {
-    stirling_step::<Native>(n)
 }
 
 /// `e - ln(1 + e)` for `|e| < 3/8` as Excel's `bratio_basym` forms it: with `q = st(2 + e)` and
@@ -520,6 +512,39 @@ fn atanh_tail<F: Fpu>(v: &Ext80) -> Ext80 {
     }
 }
 
+/// The Stirling error as F.DIST's density was measured with before dc-j9k.5: the ten terms summed
+/// in the registers and stored once at `n + steps`, then every recurrence step stored into the
+/// running value. GAMMA.DIST and POISSON.DIST pin [`excel_stirling_recurrence`] instead; the F
+/// density's constant is not identified yet (dc-j9k.73), and its Excel-pinned rows and bank rows
+/// (3,901 against 3,886 of 4,498) hold with this staging, so that one caller keeps it until the
+/// constant is read from Excel.
+pub(crate) fn excel_stirling_stepwise(n: f64, steps: f64) -> f64 {
+    stirling_stepwise::<Native>(n, steps)
+}
+
+fn stirling_stepwise<F: Fpu>(n: f64, steps: f64) -> f64 {
+    let top = n + steps;
+    let t = F::div(&ext_one(), &F::mul(&load(top), &load(top), CW), CW);
+    let mut w = load(STIRLING_TERMS[9]);
+    for term in STIRLING_TERMS[..9].iter().rev() {
+        w = F::add(&F::mul(&w, &t, CW), &load(*term), CW);
+    }
+    let mut s = F::store(&F::div(&w, &load(top), CW), CW);
+    let mut k = steps - 1.0;
+    while k >= 0.0 {
+        s = super::excel_x87_add(s, stirling_step::<F>(n + k));
+        k -= 1.0;
+    }
+    s
+}
+
+/// One step down the recurrence `s(n) = s(n + 1) + (n + 1/2) ln(1 + 1/n) - 1`, the part after
+/// `s(n + 1)`: [`excel_log1p_times`] of the stored `n + 1/2` and the stored `u = 1/n`, less one.
+///
+/// Read from GAMMA.DIST on adjacent doubles and on pairs `(x, a)` with `x` next to `a`, where the
+/// deviance vanishes and the exponent is `-s(a)`, pinning each `s(a)` to a double. Lines at the
+/// frequencies of `1/n` and `1 + 1/(2n)` name `u` and the stored `2 + u`, with the weights `n` and
+/// `-1/(2 (1 + u/2))` that this form gives them.
 fn stirling_step<F: Fpu>(n: f64) -> f64 {
     let one = ext_one();
     let u = F::store(&F::div(&one, &load(n), CW), CW);

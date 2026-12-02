@@ -403,7 +403,7 @@ pub fn rule_lab_panel(shown: RwSignal<Shown>) -> impl IntoView {
         <details class="oc-format-controls oc-rule-lab" data-onecalc="rule-lab">
             <summary data-onecalc="rule-lab-tools">"Rule lab"</summary>
             <p class="oc-prov">
-                "Each cell of the result against each rule, in the order Excel applies them (the list order, earlier first). Held: the rule gave the cell its look. Not held: the test was false. Stopped: an earlier rule with Stop if true ended the rules for the cell."
+                "Each cell of the result against each rule, in the order Excel applies them (the list order, earlier first). Held: the rule's test was true (an earlier rule may already have set the same part of the look). Not held: the test was false. Not tested: the test was never run for this cell (formula rules are tested on the first cells of the result only). Stopped: an earlier rule with Stop if true ended the rules for the cell."
             </p>
             <table class="oc-rule-lab-table" data-onecalc="rule-lab-rows">
                 {move || {
@@ -421,6 +421,7 @@ pub fn rule_lab_panel(shown: RwSignal<Shown>) -> impl IntoView {
                                         Verdict::NotHeld => ("not-held", "\u{2717}"),
                                         Verdict::Refused => ("refused", "!"),
                                         Verdict::Stopped => ("stopped", "\u{2298}"),
+                                        Verdict::NotTested => ("not-tested", "?"),
                                     };
                                     view! {
                                         <span
@@ -1060,7 +1061,10 @@ fn cf_rule(rules: RwSignal<Vec<CfRuleSpec>>, i: usize) -> impl IntoView {
             </header>
             {select_input("cf-kind", "Rule type", KINDS, move || kind.get(), change_kind)}
             {condition}
-            {check_input("cf-stop", "Stop if true", stop, set_stop)}
+            {move || {
+                (!matches!(kind.get().as_str(), "colorScale" | "dataBar" | "iconSet"))
+                    .then(|| check_input("cf-stop", "Stop if true", stop, set_stop))
+            }}
         </li>
     }
 }

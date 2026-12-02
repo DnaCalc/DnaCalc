@@ -1377,6 +1377,8 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 preserves raw numbers when applying a format",
         actions: &[
+            Action::SetChecked("[data-skin0=date-1904]", false),
+            Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::Formula("=1/3"),
             Action::Into("[class=dna-fe-format] input", "0.00"),
             Action::Click("[data-skin0=evaluate]"),
@@ -1389,8 +1391,9 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 selects the 1904 date system: DATE(1904,1,2) is 1, not 1463 (dc-ydvz8)",
         actions: &[
+            Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::Formula("=DATE(1904,1,2)"),
-            Action::Click("[data-skin0=date-1904]"),
+            Action::SetChecked("[data-skin0=date-1904]", true),
             Action::Click("[data-skin0=evaluate]"),
         ],
         checks: &[Check::Text("[data-skin0=raw]", "1")],
@@ -1399,9 +1402,8 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         name: "skin 0 enters the legacy form: ={7,8} is 7 by implicit intersection (dc-ydvz8)",
         actions: &[
             Action::Formula("={7,8}"),
-            // The previous case left the 1904 box checked; clear it.
-            Action::Click("[data-skin0=date-1904]"),
-            Action::Click("[data-skin0=legacy-form]"),
+            Action::SetChecked("[data-skin0=date-1904]", false),
+            Action::SetChecked("[data-skin0=legacy-form]", true),
             Action::Click("[data-skin0=evaluate]"),
         ],
         checks: &[Check::Text("[data-skin0=raw]", "7")],
@@ -1409,8 +1411,10 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 microscope: 0.1+0.2 shows 0.3, stores 3.0000000000000004e-1 with its bits and neighbours (dc-bl3q2)",
         actions: &[
-            // The case before this one left the number format at 0.00; the microscope shows the
-            // cell as formatted, so ask for General.
+            // The microscope shows the cell as formatted: ask for General, under both date
+            // systems' default and the dynamic form.
+            Action::SetChecked("[data-skin0=date-1904]", false),
+            Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::Into("[class=dna-fe-format] input", "General"),
             Action::Formula("=0.1+0.2"),
             Action::Click("[data-skin0=evaluate]"),
@@ -1425,6 +1429,9 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 microscope compare: 0.1+0.2 against 0.3 is different, 1 ulp apart; allowed 1 ulp makes it equal within (dc-bl3q2)",
         actions: &[
+            Action::SetChecked("[data-skin0=date-1904]", false),
+            Action::SetChecked("[data-skin0=legacy-form]", false),
+            Action::Into("[class=dna-fe-format] input", "General"),
             Action::Formula("=0.1+0.2"),
             Action::Into("[data-skin0=compare-formula]", "=0.3"),
             Action::Click("[data-skin0=compare]"),
@@ -1442,6 +1449,8 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 microscope: =0.5-0.4-0.1 stores 0 (Excel's near-zero snap) (dc-bl3q2)",
         actions: &[
+            Action::SetChecked("[data-skin0=date-1904]", false),
+            Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::Into("[class=dna-fe-format] input", "General"),
             Action::Formula("=0.5-0.4-0.1"),
             Action::Click("[data-skin0=evaluate]"),
@@ -1451,6 +1460,9 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 microscope: parentheses defeat the snap, =(0.5-0.4-0.1) stores -2.7755575615628914e-17 (dc-bl3q2)",
         actions: &[
+            Action::SetChecked("[data-skin0=date-1904]", false),
+            Action::SetChecked("[data-skin0=legacy-form]", false),
+            Action::Into("[class=dna-fe-format] input", "General"),
             Action::Formula("=(0.5-0.4-0.1)"),
             Action::Click("[data-skin0=evaluate]"),
         ],
@@ -1474,8 +1486,9 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         name: "skin 0 uses literal named inputs and presents a bounded array",
         actions: &[
             Action::Into("[class=dna-fe-format] input", "0.00"),
-            // The legacy-form case left its box checked; implicit intersection would reduce the array.
-            Action::Click("[data-skin0=legacy-form]"),
+            // Implicit intersection would reduce the array.
+            Action::SetChecked("[data-skin0=legacy-form]", false),
+            Action::SetChecked("[data-skin0=date-1904]", false),
             Action::Into("[placeholder=TaxRate]", "Figures"),
             Action::Into("[placeholder='0.065']", "{1,2;3,4}"),
             Action::Formula("=Figures*2"),
