@@ -73,5 +73,5 @@ dc-17spk.2. See [the Windows queue](../../docs/plan/windows-queue.md#dc-17spk2-d
 `sysv` (Linux x86_64 only) gives C/C++ callers in the same process raw `IUnknown`/`IDispatch`
 pointers over the one object model: SysV `#[repr(C)]` `VARIANT`/`EXCEPINFO`/BSTR, late-bound
 `GetIDsOfNames`/`Invoke` through the same descriptor lookup and `arguments::bind` as Windows,
-wrapper counting (`live_wrappers`). Early-bound calls run through descriptor-generated SysV vtable thunks (by-value VARIANTs on the stack, `generate.rs` `class_sysv`). IConnectionPointContainer/IConnectionPoint and `EventSource` deliver events (with synchronous ByRef Cancel) to C sinks. Not yet: SAFEARRAY,
-foreign dispatch arguments, class table activation. `tests/fixtures/sysv/client.c` is the gcc client.
+wrapper counting (`live_wrappers`). Early-bound calls run through descriptor-generated SysV vtable thunks (by-value VARIANTs on the stack, `generate.rs` `class_sysv`). IConnectionPointContainer/IConnectionPoint and `EventSource` deliver events (with synchronous ByRef Cancel) to C sinks. SAFEARRAY(VARIANT) rank 1 and 2 cross both ways (`sys_safe_array_destroy`). A client's own IDispatch argument is held for the call (`Foreign` handle). Not yet:
+class table activation, CalcVBA early binding. `tests/fixtures/sysv/client.c` is the gcc client.

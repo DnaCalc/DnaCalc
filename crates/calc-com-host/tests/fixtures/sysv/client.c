@@ -26,6 +26,7 @@ typedef struct {
     uint16_t* (*alloc_len)(const uint16_t*, uint32_t);
     void (*free_bstr)(uint16_t*);
     uint32_t (*bstr_len)(const uint16_t*);
+    void (*safe_array_destroy)(void*);
 } Helpers;
 
 #define DISPATCH_METHOD 1
