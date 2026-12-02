@@ -8,6 +8,7 @@ use calc_host::automation::{HostRuntime, RuntimeEvent};
 use calc_host::portability::{HostKind, HostProfile};
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_skin::grid::Key;
+use calc_skin::query::Query;
 use calc_skin::*;
 use calc_skin_host::SkinHost;
 use std::cell::RefCell;
@@ -25,11 +26,11 @@ const MACRO_FIXTURE: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_u
 
 const SOURCE: &str = "Public Sub Fill()\n Application.StatusBar = \"Working\"\n Range(\"B2\").Select\n Range(\"B2:C3\").Copy\nEnd Sub\n";
 
-fn session() -> HostSession {
+fn session(source: &str) -> HostSession {
     let bytes = vba_project::replace_sources(
         MACRO_FIXTURE,
         &[
-            ("Module1", SOURCE),
+            ("Module1", source),
             ("PrivateModule", "Option Private Module\n"),
             ("Sheet1", ""),
             ("ThisWorkbook", ""),
@@ -52,9 +53,9 @@ fn request(page: &calc_skin_host::Connection, seq: u64, request: WorkbookRequest
 /// three: its feed announces the status and the marked copy, the window table holds the selection, and the page
 /// connection receives the status and the selection caused by the macro.
 #[test]
-fn dc_wwu4t__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_connection() {
+fn dc_a1r06__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_connection() {
     let runtime = HostRuntime::new();
-    let session = Rc::new(RefCell::new(session()));
+    let session = Rc::new(RefCell::new(session(SOURCE)));
     runtime.adopt_session(1, session.clone());
     let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
@@ -104,4 +105,46 @@ fn dc_wwu4t__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_conne
             if selection.active == Some(Key::of(at)))),
         "{all:?}"
     );
+}
+
+fn run_fill(page: &calc_skin_host::Connection) {
+    let op = |seq, operation| {
+        page.handle(Packet { envelope: Envelope::new(seq, Message::WorkbookRequest(WorkbookRequest::Run(operation))), bytes: None })
+    };
+    op(1, Operation::SetMacroSecurity(MacroSecurity::Guarded));
+    let review = match request(page, 2, WorkbookRequest::ReviewMacro { procedure: Some("Module1.Fill".into()) }) {
+        Message::WorkbookReply(WorkbookReply::MacroReview(review)) => review,
+        other => panic!("{other:?}"),
+    };
+    let ran = op(3, Operation::RunMacro { approval: review.approval.expect("a Guarded review approves") }).envelope.message;
+    assert!(!matches!(ran, Message::Failure(_)), "{ran:?}");
+}
+
+/// dc-e3kz8 / dc-h23a0: the page's settled scroll report is the runtime's record. A macro (the COM scope) reads it as
+/// `ActiveWindow.ScrollRow/ScrollColumn`, so the assertion reads the store the object model owns, and an older report
+/// does not move it back.
+#[test]
+fn dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll() {
+    let read = "Public Sub Fill()\n Range(\"A1\").Value2 = ActiveWindow.ScrollRow\n Range(\"B1\").Value2 = ActiveWindow.ScrollColumn\nEnd Sub\n";
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session(read)));
+    runtime.adopt_session(1, session.clone());
+    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let id = session.borrow().host().sheets()[0].id();
+    let sheet = calc_skin::grid::Sheet::of(id);
+    let report = |row, column, seq| {
+        request(&page, seq, WorkbookRequest::ReportScroll { sheet, row, column, client_seq: seq })
+    };
+    assert_eq!(report(40, 3, 10), Message::WorkbookReply(WorkbookReply::Accepted));
+    assert!(matches!(report(2, 2, 10), Message::Failure(_)), "an older report is refused");
+    run_fill(&page);
+    let number = |row, column| {
+        let at = Key(sheet.0, sheet.1, row, column);
+        let q = query::Cells { interest: Interest::Area(calc_skin::grid::Area(at, at)) };
+        let answer = query::Cells::decode(page.ask(q.request(), Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 }).unwrap()).unwrap();
+        answer.body.cells[0].shown.value.clone()
+    };
+    assert_eq!(number(1, 1), RawValue::Number { bits: 40f64.to_bits() });
+    assert_eq!(number(1, 2), RawValue::Number { bits: 3f64.to_bits() });
 }
