@@ -1,6 +1,7 @@
 //! Level-zero formula sessions using CalcFml's evaluator and CalcFunc's functions.
 
 pub mod cf;
+pub mod detach;
 pub mod display;
 pub mod file;
 mod fixture;
