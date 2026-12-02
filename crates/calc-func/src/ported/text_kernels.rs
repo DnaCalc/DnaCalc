@@ -494,8 +494,17 @@ pub(crate) fn rept(text: &ExcelText, count: f64) -> Result<ExcelText, WorksheetE
 
 pub(crate) fn unichar(n: f64) -> Result<ExcelText, WorksheetErrorCode> {
     let n = n.trunc();
-    if !n.is_finite() || !(1.0..=0x10FFFF as f64).contains(&n) {
+    if !n.is_finite() || n < 1.0 {
         return Err(WorksheetErrorCode::Value);
+    }
+    // Excel 16.0.20625 (dc-j9k.746, Touchstone): above U+10FFFF and below 2^31 only the plane-end pairs
+    // (low 16 bits 0xFFFE or 0xFFFF) answer #N/A; every other such number, and 2^31 and up, is #VALUE!.
+    if n > 0x10FFFF as f64 {
+        return Err(if n < 2_147_483_648.0 && (n as u32 & 0xFFFF) >= 0xFFFE {
+            WorksheetErrorCode::NA
+        } else {
+            WorksheetErrorCode::Value
+        });
     }
     let codepoint = n as u32;
     // Excel 16.0.20625 (ww21, dc-j9k.228; dc-j9k.198): surrogates and all 66 Unicode
@@ -704,6 +713,19 @@ mod tests {
         assert_eq!(lower(&t("ΑΣ")), t("ας"));
         assert_eq!(upper(&t("straße")), t("STRAßE"));
         assert_eq!(proper(&t("hello wORLD")), t("Hello World"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn unichar_plane_end_pairs_above_the_unicode_range_are_na() {
+        // Fuzz fuzz-UNICHAR-r01-000132 and Touchstone neighbours.
+        assert_eq!(unichar(f64::from_bits(0x41bffffffffffffe)), Err(WorksheetErrorCode::NA));
+        for n in [536870911.0, 2147483647.0, 2147483646.0, 17825790.0, 17825791.0, 1114110.0 + 65536.0, 2162686.0] {
+            assert_eq!(unichar(n), Err(WorksheetErrorCode::NA), "{n}");
+        }
+        for n in [1114112.0, 1114109.0 + 65536.0, 1179088.0, 1235968.0, 134217728.0, 536870912.0, 2147483645.0, 2147483648.0, 4294967294.0, 1e15, 2147483648.0 + 65534.0] {
+            assert_eq!(unichar(n), Err(WorksheetErrorCode::Value), "{n}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
