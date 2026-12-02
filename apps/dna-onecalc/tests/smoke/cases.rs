@@ -1656,6 +1656,45 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             "(function(){var rows=document.querySelectorAll('[data-onecalc=\"rule-lab-row\"]');if(rows.length!==2)return false;var v=function(r){return Array.prototype.map.call(r.querySelectorAll('.oc-rule-step'),function(e){return e.getAttribute('data-verdict');}).join(',');};return v(rows[0])==='not-held,not-held'&&v(rows[1])==='held,stopped';})()",
         )],
     },
+    Case {
+        name: "detach: pasting a formula that reads outside the grid offers a named-input rewrite, and apply enters it",
+        actions: &[Action::Formula("=XLOOKUP(F2,$A$2:$A$99,$D$2:$D$99)")],
+        checks: &[
+            Check::Rendered("detach-offer", true),
+            Check::Rendered("detach-refused", false),
+            Check::Js(
+                "the rewrite is a LET with three named inputs, shown before it is applied",
+                "(function(){var r=document.querySelector('[data-onecalc=\"detach-rewrite\"]');var l=document.querySelectorAll('[data-onecalc=\"detach-inputs\"] li');return !!r&&r.textContent.indexOf('LET(')>=0&&l.length===3;})()",
+            ),
+        ],
+    },
+    Case {
+        name: "detach: apply puts the rewrite in the formula field and the offer goes away",
+        actions: &[Action::Click("detach-apply")],
+        checks: &[
+            Check::Js(
+                "the formula field holds the LET rewrite",
+                "(function(){var f=document.querySelector('[data-onecalc=\"formula\"]');return !!f&&(f.value||f.textContent).indexOf('LET(')>=0;})()",
+            ),
+            Check::Rendered("detach-offer", false),
+        ],
+    },
+    Case {
+        name: "detach: =ROW(A99) cannot be detached and says why",
+        actions: &[Action::Formula("=ROW(A99)")],
+        checks: &[
+            Check::Rendered("detach-refused", true),
+            Check::Rendered("detach-offer", false),
+        ],
+    },
+    Case {
+        name: "detach: =SUM(A1:A3) reads inside the grid and gets no offer",
+        actions: &[Action::Formula("=SUM(A1:A3)")],
+        checks: &[
+            Check::Rendered("detach-offer", false),
+            Check::Rendered("detach-refused", false),
+        ],
+    },
 ];
 
 /// Groups whose name ends in `-browser` need the browser's own download (Save writes a file the
@@ -1805,6 +1844,13 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "format-lab",
         start: 141,
+        end: 144,
+        core: 0,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "detach",
+        start: 144,
         end: ONECALC_CASES.len(),
         core: 0,
         setup: &[],
