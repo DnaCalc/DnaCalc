@@ -1962,3 +1962,24 @@ impl calc_func::CellReader for SessionCells<'_> {
         None
     }
 }
+
+impl crate::runtime::BookHandle for WorkbookAutomation {
+    fn book_identity(&self) -> Result<u64, AutoError> {
+        self.workbook_identity()
+    }
+    fn book_full_name(&self) -> Result<String, AutoError> {
+        Ok(self.metadata()?.full_name.clone())
+    }
+    fn is_lent(&self) -> bool {
+        WorkbookAutomation::is_lent(self)
+    }
+    fn invoke_in(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        calc_object_model::ObjectModel::invoke(self, target, call)
+    }
+    fn release_held(&self, target: &ObjectRef) {
+        calc_object_model::ObjectModel::released(self, target)
+    }
+    fn session_changed(&self, session: &HostSession) {
+        self.context_changed(session)
+    }
+}
