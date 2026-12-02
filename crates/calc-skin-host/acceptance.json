@@ -75,6 +75,41 @@
           "windows"
         ]
       }
+    },
+    {
+      "id": "dc-svebc",
+      "test": "macro_feed",
+      "commands": [
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-svebc",
+          "--platform",
+          "linux",
+          "--require-all"
+        ],
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-svebc",
+          "--platform",
+          "windows",
+          "--require-all"
+        ]
+      ],
+      "cases": [
+        "dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_panic"
+      ],
+      "platforms": {
+        "dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_panic": [
+          "linux",
+          "windows"
+        ]
+      }
     }
   ]
 }

@@ -148,3 +148,46 @@ fn dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll() {
     assert_eq!(number(1, 1), RawValue::Number { bits: 40f64.to_bits() });
     assert_eq!(number(1, 2), RawValue::Number { bits: 3f64.to_bits() });
 }
+
+/// dc-svebc (review F5): a `SelectionChange` handler that calls back into the page connection while the page's own
+/// select is running gets a typed refusal, not a panic, and the select itself completes. The page's State borrow is
+/// released before the runtime raises the event.
+#[test]
+fn dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_panic() {
+    use calc_host::WorkbookEventObserver;
+    struct Calls {
+        page: Rc<RefCell<Option<Rc<calc_skin_host::Connection>>>>,
+        replies: Rc<RefCell<Vec<Message>>>,
+        sheet: calc_skin::grid::Sheet,
+    }
+    impl WorkbookEventObserver for Calls {
+        fn selection_changed(&self, _: &mut HostSession, _: calc_host::value::SheetId, _: &[calc_host::value::GridArea]) -> Result<(), String> {
+            let page = self.page.borrow().clone().expect("the page is set");
+            let reply = request(&page, 90, WorkbookRequest::ReportScroll { sheet: self.sheet, row: 5, column: 5, client_seq: 90 });
+            self.replies.borrow_mut().push(reply);
+            Ok(())
+        }
+    }
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session("Public Sub Fill()\nEnd Sub\n")));
+    runtime.adopt_session(1, session.clone());
+    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = Rc::new(host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit));
+    let id = session.borrow().host().sheets()[0].id();
+    let sheet = calc_skin::grid::Sheet::of(id);
+    let slot = Rc::new(RefCell::new(Some(page.clone())));
+    let replies = Rc::new(RefCell::new(Vec::new()));
+    session.borrow_mut().add_workbook_event_observer(Rc::new(Calls { page: slot.clone(), replies: replies.clone(), sheet }));
+    let b2 = calc_host::value::GridArea::cell(calc_host::value::CellKey::new(id, 2, 2).unwrap());
+    let outer = request(
+        &page,
+        1,
+        WorkbookRequest::Navigate(Target::Source(SourceRef::Cells { sheet, areas: vec![calc_skin::grid::Area::of(b2)] })),
+    );
+    slot.borrow_mut().take();
+    assert!(!matches!(outer, Message::Failure(_)), "the page's own select completes: {outer:?}");
+    let replies = replies.borrow();
+    assert_eq!(replies.len(), 1, "the handler ran once");
+    assert!(matches!(replies[0], Message::Failure(_)), "a typed refusal, not a panic: {:?}", replies[0]);
+    assert_eq!(session.borrow().selection().active, Some(calc_host::value::CellKey::new(id, 2, 2).unwrap()));
+}

@@ -543,6 +543,7 @@ impl SkinHost {
             origin,
             policy,
             formula: RefCell::default(),
+            serving: Cell::new(false),
             local: RefCell::new(Local {
                 journal: CommandJournal::new(128, 1024 * 1024),
                 watches: BTreeMap::new(),
@@ -673,6 +674,17 @@ pub struct Connection {
     policy: WritePolicy,
     formula: RefCell<Option<calc_formula_host::FormulaHost>>,
     local: RefCell<Local>,
+    /// Set while a packet is being served on this connection (dc-svebc): a call that arrives under it, from an event
+    /// handler the runtime raised, is refused instead of borrowing what the outer call holds.
+    serving: Cell<bool>,
+}
+
+/// Held while one packet is served; it releases the connection when dropped.
+struct Serving<'a>(&'a Cell<bool>);
+impl Drop for Serving<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
 }
 
 impl Connection {
@@ -1419,6 +1431,19 @@ impl WorkbookPort for Connection {
 }
 
 impl Connection {
+    /// Take the connection for one packet. A packet that arrives while this connection, the shared host state or the
+    /// workbook's session is already in use (a handler the runtime raised during an earlier packet, a nested pump) is
+    /// refused as busy, never a panic (HOST_LAYERS 5.8, review F5).
+    fn enter(&self) -> Result<Serving<'_>, Refusal> {
+        let busy = || Refusal::NotModelled { owner: "dc-svebc".into(), what: "The workbook is busy serving another request".into() };
+        if self.serving.replace(true) {
+            return Err(busy());
+        }
+        let guard = Serving(&self.serving);
+        let free = self.host.try_borrow_mut().is_ok_and(|state| state.session.try_borrow_mut().is_ok());
+        if free { Ok(guard) } else { Err(busy()) }
+    }
+
     /// A settled scroll report goes to the runtime as a view command by the person; stale reports are refused.
     fn report_scroll(&self, sheet: Sheet, row: u32, column: u32, client_seq: u64) -> Result<(), Refusal> {
         let mut local = self.local.borrow_mut();
@@ -1439,7 +1464,9 @@ impl Connection {
     /// Dispatch one control packet on this connection. The origin and write policy stay at the host.
     pub fn handle(&self, packet: Packet) -> Packet {
         let request = packet.envelope.request;
+        let entered = self.enter();
         let result = match (packet.envelope.message, packet.bytes) {
+            _ if entered.is_err() => Err(entered.as_ref().err().cloned().expect("refused")),
             (Message::WorkbookRequest(WorkbookRequest::Open { name }), Some(bytes)) => {
                 self.open(name, bytes).map(WorkbookReply::Stamp)
             }
@@ -1458,6 +1485,7 @@ impl Connection {
 
     /// Produce one atomic update. A connection has one binary publication in flight.
     pub fn next_packets(&self) -> Result<Vec<Packet>, Refusal> {
+        let _serving = self.enter()?;
         if self.local.borrow().awaiting_tiles.is_some() {
             return Ok(Vec::new());
         }
