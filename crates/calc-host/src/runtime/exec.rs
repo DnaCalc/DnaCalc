@@ -170,7 +170,7 @@ impl HostRuntime {
             let mut held = session.try_borrow_mut().map_err(|_| busy())?;
             let before = held.selection().clone();
             Self::apply_view(actor, &mut held, &command)?;
-            matches!(command, ViewCommand::Select { .. }) || (matches!(command, ViewCommand::Activate { .. }) && held.selection() != &before)
+            matches!(command, ViewCommand::Select { .. }) || (matches!(command, ViewCommand::Activate { .. }) && held.selection() != before)
         };
         if selection_changed {
             self.announce_selection(actor, workbook);

@@ -181,7 +181,7 @@ impl State {
                 });
             }
         }
-        if self.selection != *self.session().selection() {
+        if self.selection != self.session().selection() {
             self.update_selection(cause.unwrap_or(SelectionCause::Open));
         }
     }
@@ -622,7 +622,7 @@ impl SkinHost {
         let mut state = self.state.borrow_mut();
         let before = state.stamp();
         let result = apply(&mut state.session_mut());
-        if &state.selection != state.session().selection() {
+        if state.selection != state.session().selection() {
             state.update_selection(cause);
         }
         state.record_touch(before, None, Vec::new());
@@ -1061,7 +1061,7 @@ impl WorkbookPort for Connection {
                     })
                 };
                 state.record_touch(before, touched, pending);
-                if &state.selection != state.session().selection() {
+                if state.selection != state.session().selection() {
                     state.update_selection(SelectionCause::History);
                 }
                 Ok(state.stamp())
@@ -1291,7 +1291,7 @@ impl WorkbookPort for Connection {
         if let Some(audit) = audit {
             state.session_mut().record_trail(vec![audit]).map_err(batch::refusal)?;
         }
-        if &state.selection != state.session().selection() {
+        if state.selection != state.session().selection() {
             state.update_selection(SelectionCause::History);
         }
         let pending = receipt
