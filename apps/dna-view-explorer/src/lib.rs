@@ -1,5 +1,6 @@
 //! Skin zero, the formula workbench. It receives only the formula port.
 
+mod microscope;
 mod providers;
 mod tools;
 mod workbook;
@@ -139,6 +140,17 @@ impl FormulaView for Explorer {
                 )
             });
         };
+        let other = RwSignal::new(String::new());
+        let other_result = RwSignal::new(RequestState::<FormulaAnswer>::default());
+        let allowance = RwSignal::new("0".to_owned());
+        let compare = move |_| {
+            let mut trial = snapshot();
+            pinned.set(None);
+            conditional.set(None);
+            request(FormulaQuery::Evaluate(trial.clone()), result);
+            trial.formula = other.get_untracked();
+            request(FormulaQuery::Evaluate(trial), other_result);
+        };
         let page_query = move |calc, position| {
             let query = match conditional.get_untracked() {
                 Some(rule) => FormulaQuery::ConditionalFormat {
@@ -158,6 +170,11 @@ impl FormulaView for Explorer {
                 conditional.set(None);
                 request(FormulaQuery::Evaluate(snapshot()), result);
             }
+        };
+        let famous = move |text: &'static str| {
+            formula.set(text.to_owned());
+            edited();
+            submit(false);
         };
         let page = Callback::new(move |position| {
             if let Some((calc, _)) = pinned.get_untracked() {
@@ -330,6 +347,7 @@ impl FormulaView for Explorer {
                             </label>
                         </div>
                         <div aria-live="polite">{move || answer_view(result.get().live(), assist, page)}</div>
+                        <microscope::Panel result other_result other allowance compare famous/>
                         <fieldset class="dna-fe-rule">
                             <legend>"Conditional formatting"</legend>
                             <div class="dna-fe-input-row">
