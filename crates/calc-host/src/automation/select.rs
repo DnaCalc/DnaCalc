@@ -81,7 +81,7 @@ impl WorkbookAutomation {
     }
 
     /// The sheet the user is on: the selection's sheet, else the document's active sheet, else the first.
-    pub(super) fn session_active_sheet(session: &HostSession) -> Option<SheetId> {
+    pub(crate) fn session_active_sheet(session: &HostSession) -> Option<SheetId> {
         session
             .selection()
             .active
@@ -116,7 +116,7 @@ impl WorkbookAutomation {
         }
     }
 
-    pub(super) fn visible_sheet(session: &HostSession, sheet: SheetId) -> bool {
+    pub(crate) fn visible_sheet(session: &HostSession, sheet: SheetId) -> bool {
         session
             .host()
             .model()
@@ -261,18 +261,13 @@ impl WorkbookAutomation {
         class: &str,
         member: &str,
     ) -> Result<(), AutoError> {
-        let selection = match session.remembered_selection(sheet) {
-            Some(kept) if Self::session_active_sheet(session) != Some(sheet) => kept.clone(),
-            _ if Self::session_active_sheet(session) == Some(sheet) => return Ok(()),
-            _ => {
-                let a1 = CellKey::new(sheet, 1, 1).map_err(|_| Self::failed(class, member))?;
-                Selection {
-                    active: Some(a1),
-                    areas: vec![GridArea::cell(a1)],
-                }
-            }
-        };
-        self.select_intent(session, selection, class, member)?;
+        let before = session.selection().clone();
+        let workbook = self.workbook_identity().unwrap_or_default();
+        HostRuntime::apply_view(self.actor(), session, &ViewCommand::Activate { workbook, sheet })
+            .map_err(|_| Self::failed(class, member))?;
+        if session.selection() != &before {
+            self.runtime().announce_selection(self.actor(), workbook);
+        }
         self.context_changed(session);
         Ok(())
     }

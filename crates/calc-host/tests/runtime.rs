@@ -928,3 +928,57 @@ fn macro_and_runtime_select_show_one_selection_and_raise_selection_change_once_e
     assert_eq!(shown(), "$C$3");
     assert_eq!((*changes.borrow(), announced()), (2, 1), "runtime select");
 }
+
+/// dc-o8nc0 (2): activating a sheet and freezing panes are view commands: the runtime brings a sheet back with the
+/// selection it last held, announces the selection once, and stores the freeze.
+/// Native-only: the object model is driven through its descriptor.
+#[test]
+fn activate_and_freeze_are_view_commands() {
+    use calc_host::automation::{Actor, RuntimeEvent, ViewCommand};
+    use calc_value::{CellKey, GridArea};
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(
+        HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    ));
+    let host = Rc::new(SharedHost { session: session.clone() });
+    let model = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
+    model.context_changed(&session.borrow());
+    model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    let workbook = model.workbook_identity().unwrap();
+    runtime.adopt_session(workbook, session.clone());
+    let first = session.borrow().host().sheets()[0].id();
+    // Worksheets.Add makes a second sheet the active one.
+    let book = obj_of(get(&model, "ActiveWorkbook"));
+    let sheets = obj_of(member(&model, &book, "Worksheets", InvokeKind::Get, vec![]));
+    member(&model, &sheets, "Add", InvokeKind::Method, vec![]);
+    let at = CellKey::new(first, 3, 2).unwrap();
+    // Leave a selection on the first sheet by selecting there, then go to the second sheet again.
+    runtime.execute_view(Actor::Hosting, ViewCommand::Select { workbook, selection: Selection::cell(at) }).unwrap();
+    let second = session
+        .borrow()
+        .host()
+        .sheets()
+        .iter()
+        .map(|s| s.id())
+        .find(|id| *id != first)
+        .expect("a second sheet");
+    runtime.execute_view(Actor::Hosting, ViewCommand::Activate { workbook, sheet: second }).unwrap();
+    assert_eq!(session.borrow().selection().active.map(|c| c.sheet()), Some(second));
+    let feed = runtime.subscribe();
+    runtime.execute_view(Actor::Hosting, ViewCommand::Activate { workbook, sheet: first }).unwrap();
+    assert_eq!(session.borrow().selection().active, Some(at), "the sheet comes back with the selection it held");
+    let selections = feed.next_batch().into_iter().filter(|e| matches!(e.event, RuntimeEvent::Selection { .. })).count();
+    assert_eq!(selections, 1);
+    let _ = GridArea::cell(at);
+
+    runtime.execute_view(Actor::Hosting, ViewCommand::Freeze { workbook, sheet: first, rows: 2, columns: 1 }).unwrap();
+    let frozen = session.borrow().host().sheet_view(first).and_then(|v| v.frozen);
+    assert!(frozen.is_some(), "the freeze is stored");
+    runtime.execute_view(Actor::Hosting, ViewCommand::Freeze { workbook, sheet: first, rows: 0, columns: 0 }).unwrap();
+    assert!(session.borrow().host().sheet_view(first).and_then(|v| v.frozen).is_none());
+}

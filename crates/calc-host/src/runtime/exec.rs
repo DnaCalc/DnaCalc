@@ -44,6 +44,11 @@ pub enum ViewCommand {
     Zoom { workbook: u64, sheet: calc_value::SheetId, percent: u16 },
     /// Scroll the window showing `sheet` so that `row` and `column` (1-based) are its top left cell.
     Scroll { workbook: u64, sheet: calc_value::SheetId, row: u32, column: u32 },
+    /// Make `sheet` the active sheet, with the selection it last held (A1 when it never held one). A sheet that
+    /// is hidden is refused; the active sheet already is a no-op.
+    Activate { workbook: u64, sheet: calc_value::SheetId },
+    /// Freeze `rows` and `columns` of `sheet` (both 0 removes the freeze); the sheet's scroll position is reset.
+    Freeze { workbook: u64, sheet: calc_value::SheetId, rows: u32, columns: u32 },
 }
 
 impl ViewCommand {
@@ -51,7 +56,9 @@ impl ViewCommand {
         match self {
             ViewCommand::Select { workbook, .. }
             | ViewCommand::Zoom { workbook, .. }
-            | ViewCommand::Scroll { workbook, .. } => *workbook,
+            | ViewCommand::Scroll { workbook, .. }
+            | ViewCommand::Activate { workbook, .. }
+            | ViewCommand::Freeze { workbook, .. } => *workbook,
         }
     }
 }
@@ -114,6 +121,39 @@ impl HostRuntime {
                 session.host.sheet_view_overrides.entry(*sheet).or_default().top_left = Some((*row, *column));
                 Ok(())
             }
+            ViewCommand::Activate { sheet, .. } => {
+                let failed = || AutoError::excel(1004, "Activate method of Worksheet class failed");
+                if !crate::automation::WorkbookAutomation::visible_sheet(session, *sheet) {
+                    return Err(failed());
+                }
+                let active = crate::automation::WorkbookAutomation::session_active_sheet(session);
+                let selection = match session.remembered_selection(*sheet) {
+                    Some(kept) if active != Some(*sheet) => kept.clone(),
+                    _ if active == Some(*sheet) => return Ok(()),
+                    _ => {
+                        let a1 = calc_value::CellKey::new(*sheet, 1, 1).map_err(|_| failed())?;
+                        Selection { active: Some(a1), areas: vec![calc_value::GridArea::cell(a1)] }
+                    }
+                };
+                match session.dispatch_from(actor.ingress(), SkinIntent::Select(selection)).error {
+                    None => Ok(()),
+                    Some(_) => Err(failed()),
+                }
+            }
+            ViewCommand::Freeze { sheet, rows, columns, .. } => {
+                let receipt = session.execute(crate::SessionCommand::Command(crate::WorkbookCommand::FreezePanes {
+                    sheet: *sheet,
+                    rows: *rows,
+                    columns: *columns,
+                }));
+                if let Some(error) = receipt.error {
+                    return Err(AutoError::not_modelled(format!("Window.FreezePanes: {error:?}"), "dc-o8nc0"));
+                }
+                if let Some(o) = session.host.sheet_view_overrides.get_mut(sheet) {
+                    o.top_left = None;
+                }
+                Ok(())
+            }
         }
     }
 
@@ -126,11 +166,13 @@ impl HostRuntime {
             .borrow()
             .shared(crate::DomainWorkbookId::of_book(workbook))
             .ok_or_else(|| AutoError::excel(1004, "Select method failed: the workbook is not open"))?;
-        {
+        let selection_changed = {
             let mut held = session.try_borrow_mut().map_err(|_| busy())?;
+            let before = held.selection().clone();
             Self::apply_view(actor, &mut held, &command)?;
-        }
-        if matches!(command, ViewCommand::Select { .. }) {
+            matches!(command, ViewCommand::Select { .. }) || (matches!(command, ViewCommand::Activate { .. }) && held.selection() != &before)
+        };
+        if selection_changed {
             self.announce_selection(actor, workbook);
         }
         // Bring the object model's snapshot of the workbook up to date.

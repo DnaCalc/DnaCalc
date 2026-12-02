@@ -565,14 +565,8 @@ impl WorkbookAutomation {
             } else {
                 (0, 0)
             };
-            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::FreezePanes { sheet, rows, columns }),
-            );
-            if let Some(error) = receipt.error {
-                return Err(AutoError::not_modelled(format!("Window.FreezePanes: {error:?}"), REMAINDER));
-            }
-            if let Some(o) = session.host.sheet_view_overrides.get_mut(&sheet) {
-                o.top_left = None;
-            }
+            let workbook = self.workbook_identity().unwrap_or_default();
+            HostRuntime::apply_view(self.actor(), session, &ViewCommand::Freeze { workbook, sheet, rows, columns })?;
             self.context_changed(session);
             Ok(AutoValue::Empty)
         })
