@@ -100,9 +100,9 @@ struct State {
     /// The runtime's `Application.StatusBar` as the feed last reported it, with a change counter.
     status: Option<String>,
     status_seq: u64,
-    /// The runtime's marked copy or cut as the feed last reported it, with a change counter.
+    /// The runtime's marked copy as the feed last reported it, with a change counter.
     copy_mark: Option<calc_host::automation::MarkedArea>,
-    copy_seq: u64,
+    copy_mark_seq: u64,
     host_profile: calc_host::portability::HostProfile,
     macros: macros::MacroSession,
     selection_seq: u64,
@@ -176,7 +176,7 @@ impl State {
             }
             if let RuntimeEvent::CopyMark(mark) = &entry.event {
                 self.copy_mark = *mark;
-                self.copy_seq += 1;
+                self.copy_mark_seq += 1;
             }
             if let RuntimeEvent::Selection { workbook } = entry.event
                 && workbook == self.workbook
@@ -517,7 +517,7 @@ impl SkinHost {
                 status: None,
                 status_seq: 0,
                 copy_mark: None,
-                copy_seq: 0,
+                copy_mark_seq: 0,
                 host_profile,
                 macros: Default::default(),
                 selection_seq: 1,
@@ -552,13 +552,14 @@ impl SkinHost {
             origin,
             policy,
             formula: RefCell::default(),
+            serving: Cell::new(false),
             local: RefCell::new(Local {
                 journal: CommandJournal::new(128, 1024 * 1024),
                 watches: BTreeMap::new(),
                 last_stamp: None,
                 last_selection: 0,
                 last_status: self.state.borrow().status_seq,
-                last_copy: self.state.borrow().copy_seq,
+                last_copy_mark: self.state.borrow().copy_mark_seq,
                 last_rtd: 0,
                 last_baseline: 0,
                 last_look: self.state.borrow().look_revision,
@@ -649,7 +650,7 @@ struct Local {
     last_stamp: Option<Stamp>,
     last_selection: u64,
     last_status: u64,
-    last_copy: u64,
+    last_copy_mark: u64,
     last_rtd: u64,
     last_baseline: u64,
     last_look: u64,
@@ -684,6 +685,17 @@ pub struct Connection {
     policy: WritePolicy,
     formula: RefCell<Option<calc_formula_host::FormulaHost>>,
     local: RefCell<Local>,
+    /// Set while a packet is being served on this connection (dc-svebc): a call that arrives under it, from an event
+    /// handler the runtime raised, is refused instead of borrowing what the outer call holds.
+    serving: Cell<bool>,
+}
+
+/// Held while one packet is served; it releases the connection when dropped.
+struct Serving<'a>(&'a Cell<bool>);
+impl Drop for Serving<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
 }
 
 impl Connection {
@@ -1391,15 +1403,17 @@ impl WorkbookPort for Connection {
             local.last_status = state.status_seq;
             events.push(Event::StatusBar { text: state.status.clone() });
         }
-        if local.last_copy != state.copy_seq {
-            local.last_copy = state.copy_seq;
+        if local.last_copy_mark != state.copy_mark_seq {
+            local.last_copy_mark = state.copy_mark_seq;
             events.push(Event::CopyMark {
-                area: state.copy_mark.and_then(|mark| {
-                    let first = CellKey::new(mark.sheet, mark.top, mark.left).ok()?;
-                    let last = CellKey::new(mark.sheet, mark.bottom, mark.right).ok()?;
-                    Some(Area(Key::of(first), Key::of(last)))
+                mark: state.copy_mark.map(|m| CopyMarkArea {
+                    sheet: Sheet::of(m.sheet),
+                    top: m.top,
+                    left: m.left,
+                    bottom: m.bottom,
+                    right: m.right,
+                    cut: m.cut,
                 }),
-                cut: state.copy_mark.is_some_and(|mark| mark.cut),
             });
         }
         if selection_changed {
@@ -1441,6 +1455,19 @@ impl WorkbookPort for Connection {
 }
 
 impl Connection {
+    /// Take the connection for one packet. A packet that arrives while this connection, the shared host state or the
+    /// workbook's session is already in use (a handler the runtime raised during an earlier packet, a nested pump) is
+    /// refused as busy, never a panic (HOST_LAYERS 5.8, review F5).
+    fn enter(&self) -> Result<Serving<'_>, Refusal> {
+        let busy = || Refusal::NotModelled { owner: "dc-svebc".into(), what: "The workbook is busy serving another request".into() };
+        if self.serving.replace(true) {
+            return Err(busy());
+        }
+        let guard = Serving(&self.serving);
+        let free = self.host.try_borrow_mut().is_ok_and(|state| state.session.try_borrow_mut().is_ok());
+        if free { Ok(guard) } else { Err(busy()) }
+    }
+
     /// A settled scroll report goes to the runtime as a view command by the person; stale reports are refused.
     fn report_scroll(&self, sheet: Sheet, row: u32, column: u32, client_seq: u64) -> Result<(), Refusal> {
         let mut local = self.local.borrow_mut();
@@ -1461,7 +1488,9 @@ impl Connection {
     /// Dispatch one control packet on this connection. The origin and write policy stay at the host.
     pub fn handle(&self, packet: Packet) -> Packet {
         let request = packet.envelope.request;
+        let entered = self.enter();
         let result = match (packet.envelope.message, packet.bytes) {
+            _ if entered.is_err() => Err(entered.as_ref().err().cloned().expect("refused")),
             (Message::WorkbookRequest(WorkbookRequest::Open { name }), Some(bytes)) => {
                 self.open(name, bytes).map(WorkbookReply::Stamp)
             }
@@ -1480,6 +1509,7 @@ impl Connection {
 
     /// Produce one atomic update. A connection has one binary publication in flight.
     pub fn next_packets(&self) -> Result<Vec<Packet>, Refusal> {
+        let _serving = self.enter()?;
         if self.local.borrow().awaiting_tiles.is_some() {
             return Ok(Vec::new());
         }

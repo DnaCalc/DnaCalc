@@ -105,12 +105,6 @@ fn dc_a1r06__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_conne
             if selection.active == Some(Key::of(at)))),
         "{all:?}"
     );
-    // The macro's Range.Copy reaches the page connection as the marked area (dc-x13zl item 5).
-    let corner = |row, col| Key::of(calc_host::value::CellKey::new(sheet, row, col).unwrap());
-    assert!(
-        all.contains(&Event::CopyMark { area: Some(calc_skin::grid::Area(corner(2, 2), corner(3, 3))), cut: false }),
-        "{all:?}"
-    );
 }
 
 fn run_fill(page: &calc_skin_host::Connection) {
@@ -153,4 +147,105 @@ fn dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll() {
     };
     assert_eq!(number(1, 1), RawValue::Number { bits: 40f64.to_bits() });
     assert_eq!(number(1, 2), RawValue::Number { bits: 3f64.to_bits() });
+}
+
+/// dc-svebc (review F5): a `SelectionChange` handler that calls back into the page connection while the page's own
+/// select is running gets a typed refusal, not a panic, and the select itself completes. The page's State borrow is
+/// released before the runtime raises the event.
+#[test]
+fn dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_panic() {
+    use calc_host::WorkbookEventObserver;
+    struct Calls {
+        page: Rc<RefCell<Option<Rc<calc_skin_host::Connection>>>>,
+        replies: Rc<RefCell<Vec<Message>>>,
+        sheet: calc_skin::grid::Sheet,
+    }
+    impl WorkbookEventObserver for Calls {
+        fn selection_changed(&self, _: &mut HostSession, _: calc_host::value::SheetId, _: &[calc_host::value::GridArea]) -> Result<(), String> {
+            let page = self.page.borrow().clone().expect("the page is set");
+            let reply = request(&page, 90, WorkbookRequest::ReportScroll { sheet: self.sheet, row: 5, column: 5, client_seq: 90 });
+            self.replies.borrow_mut().push(reply);
+            Ok(())
+        }
+    }
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session("Public Sub Fill()\nEnd Sub\n")));
+    runtime.adopt_session(1, session.clone());
+    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = Rc::new(host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit));
+    let id = session.borrow().host().sheets()[0].id();
+    let sheet = calc_skin::grid::Sheet::of(id);
+    let slot = Rc::new(RefCell::new(Some(page.clone())));
+    let replies = Rc::new(RefCell::new(Vec::new()));
+    session.borrow_mut().add_workbook_event_observer(Rc::new(Calls { page: slot.clone(), replies: replies.clone(), sheet }));
+    let b2 = calc_host::value::GridArea::cell(calc_host::value::CellKey::new(id, 2, 2).unwrap());
+    let outer = request(
+        &page,
+        1,
+        WorkbookRequest::Navigate(Target::Source(SourceRef::Cells { sheet, areas: vec![calc_skin::grid::Area::of(b2)] })),
+    );
+    slot.borrow_mut().take();
+    assert!(!matches!(outer, Message::Failure(_)), "the page's own select completes: {outer:?}");
+    let replies = replies.borrow();
+    assert_eq!(replies.len(), 1, "the handler ran once");
+    assert!(matches!(replies[0], Message::Failure(_)), "a typed refusal, not a panic: {:?}", replies[0]);
+    assert_eq!(session.borrow().selection().active, Some(calc_host::value::CellKey::new(id, 2, 2).unwrap()));
+}
+
+/// dc-svebc (review F4): the page connection follows the runtime's marked copy like it follows the status bar. A
+/// macro's `Range.Copy` reaches the page as one `CopyMark` event with the area, and clearing the mark reaches it too.
+#[test]
+fn dc_svebc__a_macro_copy_mark_reaches_the_page_as_an_event() {
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session(SOURCE)));
+    runtime.adopt_session(1, session.clone());
+    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let _ = page.next_frame();
+    run_fill(&page);
+    let mut events = Vec::new();
+    while let Some(frame) = page.next_frame().unwrap() {
+        events.extend(frame.events);
+    }
+    let marks: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::CopyMark { mark } => Some(mark.map(|m| (m.top, m.left, m.bottom, m.right, m.cut))),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marks, vec![Some((2, 2, 3, 3, false))], "{events:?}");
+    runtime.execute_app(calc_host::automation::Actor::Hosting, calc_host::automation::AppCommand::ClearMark).unwrap();
+    let mut cleared = Vec::new();
+    while let Some(frame) = page.next_frame().unwrap() {
+        cleared.extend(frame.events);
+    }
+    assert!(cleared.contains(&Event::CopyMark { mark: None }), "{cleared:?}");
+}
+
+/// dc-svebc (review F4): the page's view toggles and zoom land in the runtime's window record, which is what a macro
+/// reads as `ActiveWindow.DisplayGridlines` / `Zoom`.
+#[test]
+fn dc_svebc__a_page_view_toggle_and_zoom_are_what_a_macro_reads_from_the_window() {
+    let read = "Public Sub Fill()\n Range(\"A1\").Value2 = IIf(ActiveWindow.DisplayGridlines, 1, 0)\n Range(\"B1\").Value2 = ActiveWindow.Zoom\nEnd Sub\n";
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session(read)));
+    runtime.adopt_session(1, session.clone());
+    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let stamp_workbook = page.next_frame().unwrap().expect("a first frame").stamp.workbook;
+    let id = session.borrow().host().sheets()[0].id();
+    let sheet = calc_skin::grid::Sheet::of(id);
+    let workbook = page.handle(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Run(Operation::ToggleGridlines { workbook: stamp_workbook, sheet }))), bytes: None });
+    assert!(!matches!(workbook.envelope.message, Message::Failure(_)), "{:?}", workbook.envelope.message);
+    page.handle(Packet { envelope: Envelope::new(2, Message::WorkbookRequest(WorkbookRequest::Run(Operation::StepWorksheetZoom { workbook: stamp_workbook, sheet, inward: false }))), bytes: None });
+    run_fill(&page);
+    let number = |row, column| {
+        let at = Key(sheet.0, sheet.1, row, column);
+        let q = query::Cells { interest: Interest::Area(calc_skin::grid::Area(at, at)) };
+        let answer = query::Cells::decode(page.ask(q.request(), Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 }).unwrap()).unwrap();
+        answer.body.cells[0].shown.value.clone()
+    };
+    assert_eq!(number(1, 1), RawValue::Number { bits: 0f64.to_bits() }, "gridlines toggled off");
+    assert_eq!(number(1, 2), RawValue::Number { bits: 80f64.to_bits() }, "zoom stepped out one notch (x0.8)");
 }
