@@ -1580,8 +1580,17 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "skin 0 cabinet card inserts its function at the caret of the formula",
+        actions: &[
+            Action::Formula("=1+"),
+            Action::Click("[data-skin0=cabinet-word][data-function=TWICE] [data-skin0=cabinet-insert]"),
+        ],
+        checks: &[Check::Value("formula", "=1+Twice(")],
+    },
+    Case {
         name: "skin 0 removes a VBA provider from the callable table",
         actions: &[
+            Action::Formula("=Twice(3)"),
             Action::Click("[data-skin0=unload-vba]"),
             Action::Wait(Check::Js(
                 "provider unloaded",
@@ -1894,34 +1903,34 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "skin-0-default",
         start: 132,
-        end: 140,
+        end: 141,
         core: 7,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-files-browser",
-        start: 140,
-        end: 142,
+        start: 141,
+        end: 143,
         core: 2,
         setup: &[],
     },
     CaseGroup {
         name: "format-lab",
-        start: 142,
-        end: 145,
+        start: 143,
+        end: 146,
         core: 0,
         setup: &[],
     },
     CaseGroup {
         name: "detach",
-        start: 145,
-        end: 149,
+        start: 146,
+        end: 150,
         core: 0,
         setup: &[],
     },
     CaseGroup {
         name: "ribbon",
-        start: 149,
+        start: 150,
         end: ONECALC_CASES.len(),
         core: 0,
         setup: &[],

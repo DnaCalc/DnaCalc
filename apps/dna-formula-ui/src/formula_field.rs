@@ -535,7 +535,7 @@ impl FormulaAssist {
     }
 
     /// Inserts a call of `name` at the field's selection (a click in a function list).
-    pub fn insert_function(self, name: &'static str) {
+    pub fn insert_function(self, name: &str) {
         let text = self.text.get_untracked();
         let (start, end) = match self.field.get_untracked() {
             Some(field) => (
