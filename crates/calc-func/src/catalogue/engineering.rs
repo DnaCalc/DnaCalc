@@ -372,7 +372,9 @@ ported_shared_family! {
     53 imsub |s, a, sv| {
         let x = complex_of(s, 0, &a[0])?;
         let y = complex_of(s, 1, &a[1])?;
-        let difference = x.sub(y);
+        // Excel 16.0.20625 (dc-j9k.739): each component is the x87 difference stored to binary64, as IMSUM's.
+        use crate::ported::excel_numeric::excel_x87_add;
+        let difference = ParsedComplex::new(excel_x87_add(x.re, -y.re), excel_x87_add(x.im, -y.im), None);
         // Excel 16.0.20625 (dc-j9k.600): two number arguments whose real difference overflows give "0".
         let numbers = matches!((a[0].core_ref(), a[1].core_ref()), (CoreRef::Number(_), CoreRef::Number(_)));
         if numbers && difference.re.is_infinite() && difference.im == 0.0 {

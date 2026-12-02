@@ -3040,3 +3040,15 @@ fn imlog10_date_like_coefficient_without_profile_is_refused_dc_j9k_726() {
     };
     f1_support::text(f1_support::call_in(&env, None, None, "IMLOG10", vec![t("44/2")]), "4.20690679293086");
 }
+
+/// Excel 16.0.20625 (fuzz seed 16147965082135284238, dc-j9k.739): IMSUB's components are the x87 difference
+/// stored to binary64, as IMSUM's are: 9.000000000000002 - (-9007199254740996) loses the 2e-15 in the 64-bit
+/// mantissa, ties to the even 9007199254741004 and prints "9007199254741000" at 15 digits.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imsub_real_difference_is_the_x87_difference() {
+    text(
+        call("IMSUB", vec![n(f64::from_bits(0x4022000000000001)), n(f64::from_bits(0xc340000000000002))]),
+        "9007199254741000",
+    );
+}

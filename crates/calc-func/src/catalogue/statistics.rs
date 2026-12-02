@@ -372,13 +372,11 @@ ported_shared_family! {
         // binary64 without assuming the private root implementation.
         // The current root reconstruction still has recorded mismatches.
         // The overflow/underflow fallback remains a separate open question.
-        let n = values.len() as f64;
         let product = values.iter().fold(1.0, |p, &x| k::excel_numeric::excel_x87_mul(p, x));
         if product.is_normal() {
             s.number(k::excel_numeric::excel_root_x87(product, values.len()))
         } else {
-            let ln = values.iter().map(|v| crt_log(*v)).sum::<f64>();
-            s.number(crt_exp(ln / n))
+            s.number(k::excel_numeric::excel_geomean_extended(&values))
         }
     }
     4 harmean |s, a, sv| {
