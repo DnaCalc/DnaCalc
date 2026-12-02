@@ -161,6 +161,7 @@ fn in_context<T>(
     }
     let date_1904 =
         trial.date_1904 || trial.caller.as_ref().is_some_and(|caller| caller.date_1904);
+    // `now` is the 1900 serial; the environment applies the date system.
     let environment = environment(&trial.culture, trial.now, date_1904);
     let profile = environment
         .profile
@@ -604,6 +605,24 @@ mod tests {
             matches!(dynamic, Ok(FormulaAnswer::Evaluated(Shown { value: TrialValue::Array { columns: 2, .. }, .. }))),
             "{dynamic:?}"
         );
+    }
+
+    /// dc-yf9sc L7: the clock on the wire is the 1900 serial; the host applies the date system.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn divergence_l7_the_host_applies_the_date_system_to_the_clock() {
+        let mut host = FormulaHost::default();
+        let mut ask = |date_1904| {
+            number_of(host.handle(FormulaQuery::Evaluate(Trial {
+                formula: "=NOW()".into(),
+                number_format: "General".into(),
+                now: Some(45000.5),
+                date_1904,
+                ..Trial::default()
+            })))
+        };
+        assert_eq!(ask(false), 45000.5);
+        assert_eq!(ask(true), 45000.5 - 1462.0);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

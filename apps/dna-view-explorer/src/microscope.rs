@@ -23,6 +23,8 @@ fn number(answer: &RequestState<FormulaAnswer>) -> Option<(String, u64)> {
 pub fn verdict(a: u64, b: u64, allowance: u64) -> String {
     match compare(a, b, allowance) {
         Comparison::Equal => "Equal: the same stored double".into(),
+        Comparison::EqualZeros => "Equal in value (+0 and -0): the bits differ".into(),
+        Comparison::NotComparable => "Not comparable: a result is not a number (NaN)".into(),
         Comparison::WithinUlps(n) => format!("Equal within {allowance} ulp: {n} ulp apart"),
         Comparison::Different { ulps } => format!("Different: {ulps} ulp apart"),
     }
@@ -49,13 +51,17 @@ pub fn Panel(
         };
         let m = Microscope::of(bits);
         let neighbour = |label: &'static str, n: Option<calc_skin::microscope::Neighbour>| {
-            n.map(|n| view! {
-                <div><dt>{label}</dt><dd data-skin0=label>{n.digits17}" ("{format!("{:016X}", n.bits)}")"</dd></div>
+            n.map(|n| {
+                let note = if n.subnormal { " (a subnormal: Excel cannot store it)" } else { "" };
+                view! {
+                    <div><dt>{label}</dt><dd data-skin0=label>{n.digits17}" ("{format!("{:016X}", n.bits)}")"{note}</dd></div>
+                }
             })
         };
         view! {
             <dl class="dna-fe-value" data-skin0="scope">
-                <div><dt>"Excel shows"</dt><dd data-skin0="scope-shown">{shown}</dd></div>
+                <div><dt>"Shown (General format)"</dt><dd data-skin0="scope-shown">{shown}</dd></div>
+                <div><dt>"Excel keeps (15 digits)"</dt><dd data-skin0="scope-15">{m.digits15.clone()}</dd></div>
                 <div><dt>"Stored (17 digits)"</dt><dd data-skin0="scope-17">{m.digits17.clone()}</dd></div>
                 <div><dt>"IEEE bits"</dt><dd data-skin0="scope-bits">{m.hex.clone()}</dd></div>
                 <div><dt>"Sign, exponent, mantissa"</dt>
@@ -67,8 +73,14 @@ pub fn Panel(
         .into_any()
     };
     let compared = move || {
-        let (Some((_, a)), Some((_, b))) = (result.with(number), other_result.with(number)) else {
-            return ().into_any();
+        let (first, second) = (result.with(number), other_result.with(number));
+        let (Some((_, a)), Some((_, b))) = (first, second) else {
+            // A second formula that answered, but not with a number.
+            return if other_result.with(|answer| matches!(answer.live(), Live::Ready(_))) {
+                view! { <p data-skin0="compare-verdict">"Compare needs two numbers: both formulas must give a single number."</p> }.into_any()
+            } else {
+                ().into_any()
+            };
         };
         let n = allowance.with(|text| text.trim().parse::<u64>().unwrap_or(0));
         view! { <p data-skin0="compare-verdict">{verdict(a, b, n)}</p> }.into_any()
