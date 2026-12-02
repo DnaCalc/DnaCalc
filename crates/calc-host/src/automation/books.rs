@@ -77,7 +77,7 @@ pub enum BookTarget {
 
 struct Entry {
     id: u64,
-    automation: std::rc::Weak<WorkbookAutomation>,
+    automation: std::rc::Weak<dyn crate::runtime::BookHandle>,
     runner: Option<Rc<dyn BookRunner>>,
     /// The application owns this workbook's session (`Workbooks.Add`/`Open`, or adopted), so it can close it.
     owned: bool,
@@ -173,6 +173,59 @@ impl HostRuntime {
     pub fn opener_events_enabled(&self) -> bool {
         self.app.enable_events.get()
     }
+    /// Register `handle` as an open workbook of this runtime (once). Drops workbooks whose handle is gone.
+    /// A handle that cannot name its identity (never connected) is not registered.
+    pub fn attach_book(
+        &self,
+        handle: &Rc<dyn crate::runtime::BookHandle>,
+        runner: Option<Rc<dyn BookRunner>>,
+        activate: bool,
+        owned: bool,
+    ) {
+        let Ok(workbook) = handle.book_identity() else { return };
+        let gone: Vec<u64> = self.with_books(|books| {
+            let mut books = books.borrow_mut();
+            let mut gone = Vec::new();
+            books.entries.retain(|e| {
+                let alive = e.automation.strong_count() > 0;
+                if !alive {
+                    gone.push(e.id);
+                }
+                alive
+            });
+            gone
+        });
+        // A workbook whose object model is gone leaves the one registry with it.
+        for id in gone {
+            self.release_session(id);
+        }
+        self.with_books(|books| {
+            let mut books = books.borrow_mut();
+            let existing = books
+                .entries
+                .iter_mut()
+                .find(|e| std::ptr::addr_eq(e.automation.as_ptr(), Rc::as_ptr(handle)));
+            match existing {
+                Some(entry) => {
+                    if runner.is_some() {
+                        // A lent runner never replaces the runner of a session the application owns.
+                        if owned || !entry.owned {
+                            entry.runner = runner;
+                            entry.owned |= owned;
+                        }
+                    }
+                }
+                None => books.entries.push(Entry { id: workbook, automation: Rc::downgrade(handle), runner, owned }),
+            }
+            if activate || books.active == 0 {
+                books.active = workbook;
+                books.history.retain(|id| *id != workbook);
+                books.history.insert(0, workbook);
+            } else if !books.history.contains(&workbook) {
+                books.history.push(workbook);
+            }
+        });
+    }
     /// How many registered workbooks are still alive.
     pub fn open_workbook_count(&self) -> usize {
         self.books
@@ -183,7 +236,7 @@ impl HostRuntime {
             .count()
     }
     /// The object models of the workbooks still alive in this runtime.
-    pub(crate) fn live_automations(&self) -> Vec<Rc<WorkbookAutomation>> {
+    pub(crate) fn live_automations(&self) -> Vec<Rc<dyn crate::runtime::BookHandle>> {
         self.books.borrow().entries.iter().filter_map(|e| e.automation.upgrade()).collect()
     }
     pub(crate) fn with_books<T>(&self, f: impl FnOnce(&RefCell<Books>) -> T) -> T {
@@ -312,7 +365,7 @@ pub fn set_book_read_only(id: u64, read_only: bool) {
 /// One open workbook as the collection lists it.
 pub(super) struct Listed {
     pub id: u64,
-    pub automation: Option<Rc<WorkbookAutomation>>,
+    pub automation: Option<Rc<dyn crate::runtime::BookHandle>>,
     pub owned: bool,
     pub full_name: String,
     pub runner: Option<Rc<dyn BookRunner>>,
@@ -339,55 +392,9 @@ impl WorkbookAutomation {
         activate: bool,
         owned: bool,
     ) {
-        let Ok(meta) = self.metadata() else { return };
         let runtime = self.runtime();
-        let gone: Vec<u64> = runtime.with_books(|books| {
-            let mut books = books.borrow_mut();
-            let mut gone = Vec::new();
-            books.entries.retain(|e| {
-                let alive = e.automation.strong_count() > 0;
-                if !alive {
-                    gone.push(e.id);
-                }
-                alive
-            });
-            gone
-        });
-        // A workbook whose object model is gone leaves the one registry with it.
-        for id in gone {
-            runtime.release_session(id);
-        }
-        self.runtime().with_books(|books| {
-            let mut books = books.borrow_mut();
-            let existing = books
-                .entries
-                .iter_mut()
-                .find(|e| e.automation.upgrade().is_some_and(|a| Rc::ptr_eq(&a, self)));
-            match existing {
-                Some(entry) => {
-                    if runner.is_some() {
-                        // A lent runner never replaces the runner of a session the application owns.
-                        if owned || !entry.owned {
-                            entry.runner = runner;
-                            entry.owned |= owned;
-                        }
-                    }
-                }
-                None => books.entries.push(Entry {
-                    id: meta.workbook,
-                    automation: Rc::downgrade(self),
-                    runner,
-                    owned,
-                }),
-            }
-            if activate || books.active == 0 {
-                books.active = meta.workbook;
-                books.history.retain(|id| *id != meta.workbook);
-                books.history.insert(0, meta.workbook);
-            } else if !books.history.contains(&meta.workbook) {
-                books.history.push(meta.workbook);
-            }
-        });
+        let handle: Rc<dyn crate::runtime::BookHandle> = self.clone();
+        runtime.attach_book(&handle, runner, activate, owned);
     }
     /// The open workbooks in opening order, with this one when it was never registered.
     pub(super) fn open_books(&self) -> Result<Vec<Listed>, AutoError> {
@@ -399,12 +406,13 @@ impl WorkbookAutomation {
                 .iter()
                 .filter_map(|e| {
                     let automation = e.automation.upgrade()?;
-                    let book = automation.metadata().ok()?;
+                    let id = automation.book_identity().ok()?;
+                    let full_name = automation.book_full_name().ok()?;
                     Some(Listed {
-                        id: book.workbook,
-                        automation: Some(automation.clone()),
+                        id,
+                        automation: Some(automation),
                         owned: e.owned,
-                        full_name: book.full_name.clone(),
+                        full_name,
                         runner: e.runner.clone(),
                     })
                 })
@@ -644,7 +652,7 @@ impl WorkbookAutomation {
     ) -> Option<Reply> {
         let book = books.iter().find(|b| b.id == id)?;
         if let Some(automation) = book.automation.as_ref().filter(|a| a.is_lent()) {
-            return Some(automation.invoke(target, call));
+            return Some(automation.invoke_in(target, call));
         }
         if let Some(runner) = &book.runner {
             return Some(runner.invoke(target, call));
@@ -735,7 +743,7 @@ impl WorkbookAutomation {
             .and_then(|b| b.automation.as_ref())
         {
             Some(holder) => {
-                holder.released(target);
+                holder.release_held(target);
                 true
             }
             None => false,
@@ -752,7 +760,7 @@ impl WorkbookAutomation {
             return Some(self.close_book(&book, call));
         }
         if let Some(automation) = book.automation.as_ref().filter(|a| a.is_lent()) {
-            return Some(automation.invoke(target, call));
+            return Some(automation.invoke_in(target, call));
         }
         if let Some(runner) = &book.runner {
             return Some(runner.invoke(target, call));
@@ -865,7 +873,7 @@ impl WorkbookAutomation {
             books.entries.retain(|e| {
                 e.automation
                     .upgrade()
-                    .is_some_and(|a| a.workbook_identity().is_ok_and(|w| w != id))
+                    .is_some_and(|a| a.book_identity().is_ok_and(|w| w != id))
             });
             books.history.retain(|h| *h != id);
             books.read_only.retain(|r| *r != id);
@@ -987,5 +995,43 @@ mod dc_mkdhw_tests {
         assert!(!has_file_extension("Book1"));
         assert!(has_file_extension("Target.xlsm"));
         assert!(has_file_extension("my.report.XLSX"));
+    }
+}
+
+#[cfg(test)]
+mod book_handle_tests {
+    use super::*;
+    use crate::runtime::BookHandle;
+
+    struct Stub(u64);
+    impl BookHandle for Stub {
+        fn book_identity(&self) -> Result<u64, AutoError> {
+            Ok(self.0)
+        }
+        fn book_full_name(&self) -> Result<String, AutoError> {
+            Ok(format!("C:\\Stub{}.xlsx", self.0))
+        }
+        fn is_lent(&self) -> bool {
+            false
+        }
+        fn invoke_in(&self, _: &ObjectRef, _: &Call<'_>) -> Result<AutoValue, AutoError> {
+            Ok(AutoValue::Empty)
+        }
+        fn release_held(&self, _: &ObjectRef) {}
+        fn session_changed(&self, _: &crate::HostSession) {}
+    }
+
+    /// dc-qdgns: the runtime's registry holds any `BookHandle`, not only a `WorkbookAutomation`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn registry_holds_a_handle_that_is_not_an_object_model() {
+        let runtime = HostRuntime::new();
+        let one: Rc<dyn BookHandle> = Rc::new(Stub(7));
+        runtime.attach_book(&one, None, true, false);
+        runtime.attach_book(&one, None, false, false);
+        assert_eq!(runtime.open_workbook_count(), 1);
+        assert_eq!(runtime.live_automations()[0].book_identity().unwrap(), 7);
+        drop(one);
+        assert_eq!(runtime.open_workbook_count(), 0);
     }
 }

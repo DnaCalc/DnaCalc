@@ -2,9 +2,12 @@
 //! change feed and the command entry. They belong to [`HostRuntime`](crate::automation::HostRuntime), which
 //! sits below the object model that `automation` projects; the object model reaches them, never the reverse.
 pub(crate) mod app_state;
+pub(crate) mod book_handle;
 pub(crate) mod exec;
 pub(crate) mod feed;
 pub(crate) mod window_table;
 
 pub use exec::{Actor, ViewCommand};
 pub use feed::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, RuntimeEvent, Subscription};
+
+pub use book_handle::BookHandle;

@@ -137,8 +137,8 @@ impl HostRuntime {
         let automations = self.live_automations();
         let held = session.try_borrow().map_err(|_| busy())?;
         for automation in automations {
-            if automation.workbook_identity().is_ok_and(|id| id == workbook) {
-                automation.context_changed(&held);
+            if automation.book_identity().is_ok_and(|id| id == workbook) {
+                automation.session_changed(&held);
             }
         }
         Ok(())
