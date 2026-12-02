@@ -1566,14 +1566,14 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             )),
         ],
         checks: &[
-            Check::Text("[data-skin0=cabinet-count]", "1 function"),
+            Check::Text("[data-skin0=cabinet-count]", "2 functions"),
             Check::Js(
-                "the cabinet's one word is the VBA function, with no native registration",
-                "(() => { const word = document.querySelector('[data-skin0=cabinet-word]'); return word?.dataset.function.toUpperCase() === 'TWICE' && word?.dataset.native === 'false'; })()",
+                "the cabinet's words are the VBA function's two names, neither native",
+                "(() => { const words = Array.from(document.querySelectorAll('[data-skin0=cabinet-word]')); return words.map(w => w.dataset.function.toUpperCase()).join() === 'MODULE1.TWICE,TWICE' && words.every(w => w.dataset.native === 'false'); })()",
             ),
             Check::Js(
                 "the word says it has no native registration and crosses as values",
-                "document.querySelector('[data-skin0=cabinet-registration]')?.textContent.includes('no native registration, its arguments and result cross as values')",
+                "document.querySelector('[data-skin0=cabinet-registration]')?.textContent === 'from VBA module Module1: no native registration, its arguments and result cross as values.'",
             ),
             Check::Starts("[data-skin0=stage-unavailable]", "Not available here: no native add-in loads in this page"),
             Check::Absent("[data-skin0=stage-call]"),
