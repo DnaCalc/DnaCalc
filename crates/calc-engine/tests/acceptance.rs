@@ -7215,6 +7215,52 @@ fn names_scoped_watches_rebind_shadow_fallback_and_only_their_users() {
     assert_eq!(l1_value(&state, at(b, 2)), CalcValue::number(50.0));
 }
 
+/// dc-hsa5.6, measured Excel P12/X2 (ww4): a sheet-local name added, deleted and recreated over a
+/// workbook name rebinds its users each time (11/22/11/22), and editing the workbook definition
+/// while the local one is deleted recalculates the user once.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn names_local_add_delete_recreate_rebinds_each_time_and_workbook_edit_recalcs_once() {
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let a = ids.issue().unwrap();
+    let at = key(a, 1, 1);
+    let mut root = l3_root(
+        &[(a, "One")],
+        vec![(at, formula("Pick"))],
+        Definitions::new(vec![], vec![l1_name("Pick", NameScope::Workbook, "11")], vec![], []),
+    );
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root, &mut Unobserved);
+    let mut seen = vec![l1_value(&state, at)];
+    let set = |f: Option<&str>| WorkbookOp::SetNameFormula {
+        name: "Pick".into(),
+        scope: NameScope::Sheet(a),
+        formula: f.map(Into::into),
+    };
+    for f in [Some("22"), None, Some("22")] {
+        root = edit(&mut state, &root, vec![set(f)]);
+        recalc(&mut state, &root, &mut Unobserved);
+        seen.push(l1_value(&state, at));
+    }
+    let want = [11.0, 22.0, 11.0, 22.0].map(CalcValue::number);
+    assert_eq!(seen, want);
+    root = edit(&mut state, &root, vec![set(None)]);
+    recalc(&mut state, &root, &mut Unobserved);
+    root = edit(
+        &mut state,
+        &root,
+        vec![WorkbookOp::SetNameFormula {
+            name: "Pick".into(),
+            scope: NameScope::Workbook,
+            formula: Some("31".into()),
+        }],
+    );
+    let mut trace = Instrument::default();
+    recalc(&mut state, &root, &mut trace);
+    assert_eq!(trace.evaluations.iter().map(|v| v.0).collect::<Vec<_>>(), [at]);
+    assert_eq!(l1_value(&state, at), CalcValue::number(31.0));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn names_are_reference_or_value_participants_with_contextual_alias_edges() {

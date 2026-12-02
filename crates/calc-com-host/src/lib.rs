@@ -6,7 +6,7 @@ compile_error!("calc-com-host is native-only");
 compile_error!("calc-com-host supports Windows x64 only");
 
 mod addins;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, test, all(unix, target_arch = "x86_64")))]
 mod arguments;
 pub use addins::{DiscoveryError, Registration, registered_addins};
 
@@ -81,6 +81,8 @@ mod layout_tests {
     }
 }
 
+#[cfg(all(unix, target_arch = "x86_64"))]
+pub mod sysv;
 #[cfg(windows)]
 mod application;
 #[cfg(windows)]
