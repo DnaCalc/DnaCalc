@@ -68,11 +68,23 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
         let descriptor = Descriptor::get();
         let mut creates = HashMap::new();
         let mut interfaces = HashMap::new();
+        let mut used = std::collections::HashSet::from(["dnacalcobjects".to_owned(), "dnacalcapplication".to_owned()]);
         for (id, ty) in descriptor
             .types()
             .filter(|(_, ty)| ty.kind != TypeKind::Coclass)
         {
-            let name = wide(&ty.name);
+            // A type library's names are unique case-insensitively; MSForms repeats Excel's Font, Page and Pages,
+            // so a repeat is named after its library (MSForms_Font): CreateTypeInfo fails with
+            // TYPE_E_NAMECONFLICT (0x8002802d) otherwise, and with it every type lookup and --register-com.
+            let unique = if used.insert(ty.name.to_lowercase()) {
+                ty.name.clone()
+            } else {
+                let library: String = descriptor.library(id).name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+                let name = format!("{library}_{}", ty.name);
+                used.insert(name.to_lowercase());
+                name
+            };
+            let name = wide(&unique);
             let create = library
                 .CreateTypeInfo(PCWSTR(name.as_ptr()), TKIND_DISPATCH)
                 .map_err(status)?;
@@ -117,7 +129,8 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
         if let Some(saved) = saved {
             // The coclass a client creates: DnaCalc.Application, whose default interface is
             // the Application dispinterface.
-            let application = Descriptor::get().id("Application").ok_or(AutoError::Status(
+            // Excel's descriptor names the dispatch interface `_Application`; `Application` is its coclass.
+            let application = Descriptor::get().id("_Application").ok_or(AutoError::Status(
                 windows::Win32::Foundation::DISP_E_BADINDEX.0,
             ))?;
             let default = interfaces.get(&application).ok_or(AutoError::Status(
@@ -380,4 +393,19 @@ fn describe(
         vt,
         ..Default::default()
     })
+}
+#[cfg(test)]
+mod tests {
+    /// Native-only: builds the type information through oleaut32. Libraries repeat type names (MSForms'
+    /// Font, Page and Pages beside Excel's); the one DNA Calc library still builds, in memory and as a file.
+    #[test]
+    fn the_type_library_builds_in_memory_and_as_a_file_although_libraries_repeat_type_names() {
+        let descriptor = calc_object_model::Descriptor::get();
+        let (dispatch, _) = descriptor.types().find(|(_, t)| t.name == "_Application" || t.name == "Application" && t.kind != super::TypeKind::Coclass).expect("a dispatch Application type");
+        super::get(dispatch).expect("in-memory type information");
+        let file = std::env::temp_dir().join(format!("calc-com-host-typeinfo-{}.tlb", std::process::id()));
+        super::write_type_library(&file).expect("the registration type library");
+        assert!(std::fs::metadata(&file).unwrap().len() > 0);
+        let _ = std::fs::remove_file(&file);
+    }
 }
