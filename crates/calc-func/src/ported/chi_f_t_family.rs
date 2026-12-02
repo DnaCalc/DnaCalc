@@ -225,7 +225,8 @@ pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorC
     let a = 0.5 * d1;
     let b = 0.5 * d2;
     let ab = excel_x87_add(a, b);
-    let (r0, rx, tx) = if mx >= d2 {
+    // At `d1 x == d2` Excel takes the second arm (46 of 46 such rows of fc12's 1,000, dc-j9k.73).
+    let (r0, rx, tx) = if mx > d2 {
         (
             excel_x87_div(d2, d1),
             excel_x87_div(d2, mx),
@@ -243,12 +244,33 @@ pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorC
         excel_x87_sub(excel_log1p_times(1.0, r0), excel_log1p_times(1.0, rx)),
     );
     let exponent = excel_x87_add(tx, tlop);
-    let s3 = excel_x87_sub(
-        excel_x87_add(stirling_error(a), stirling_error(b)),
-        stirling_error(ab),
+    // The constant, read from the 80 x 80 grid of degrees of freedom at x = 1, where the exponent
+    // above is zero (dc-j9k.73, Excel 16.0.20625, 6,400 of 6,400 rows): starting from zero, the
+    // three Stirling errors leave one by one, then `ln(2 sqrt(pi))` as a double, then the stored normalizer
+    // `0.5 ln(1 + lo/hi) - 0.5 LN(d_lo)` of the smaller and larger half degrees of freedom. A
+    // regression of Excel's error on the rounding errors of candidate stored terms named the two
+    // logarithms: -0.494 on `LN(d_lo)` and 0.489 on the internal `ln(1 + lo/hi)`.
+    const LN_2_SQRT_PI: f64 = 1.2655121234846454;
+    let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+    let norm = excel_x87_add(
+        -excel_log(2.0 * lo) / 2.0,
+        excel_log1p_times(0.5, excel_x87_div(lo, hi)),
     );
-    let norm = -excel_x87_mul(0.5, excel_log(excel_x87_div(excel_x87_mul(a, b), ab)));
-    let density = excel_exp_running_over(exponent, s3, norm, x);
+    // The stored exponent joins last: with it first, 4,131 of 5,020 rows away from x = 1 matched
+    // the exact model, with it last 4,995 (64 pairs of adjacent x 1,759 of 1,760, large degrees of
+    // freedom 980 of 980).
+    let density = excel_exp_running_over(
+        0.0,
+        &[
+            stirling_error(a),
+            stirling_error(b),
+            -stirling_error(ab),
+            LN_2_SQRT_PI,
+            norm,
+            -exponent,
+        ],
+        x,
+    );
     if density.is_finite() {
         Ok(density)
     } else {
@@ -1116,51 +1138,28 @@ mod tests {
         }
     }
 
-    /// The seven cb13 density holdouts (Excel 16.0.20527.20196) the kernel misses by one or two ulp
-    /// since dc-j9k.73's final stage: the sawtooth rows at 31,247 and 9,413 degrees of freedom, two
-    /// rows above a million, and one degree against 17 and 65. Excel's values stay asserted; the
-    /// density's constant is not identified at these sizes (dc-j9k.73). Not run by default.
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    #[ignore = "dc-j9k.73: F.DIST density constant not identified; one or two ulp off Excel"]
-    fn cb13_f_pdf_holdouts_dc_j9k_73_still_misses() {
-        for (x, d1, d2, expected) in [
-            (0x3fe8b86bcf8e4ee1_u64, 0x40de83c000000000_u64, 0x40c2628000000000_u64, 0x34e27fdbf453d752_u64),
-            (0x3fe8b86bcf8e4ee2, 0x40de83c000000000, 0x40c2628000000000, 0x34e27fdbf4540ed1),
-            (0x3fe8b86bcf8e4ee3, 0x40de83c000000000, 0x40c2628000000000, 0x34e27fdbf45400f0),
-            (0x3ff5eb851eb851ec, 0x414312d000000000, 0x4014000000000000, 0x3fd97d5769dc73a7),
-            (0x3ff1eb851eb851ec, 0x415312d000000000, 0x4028000000000000, 0x3fea88393db6be01),
-            (0x3ff30a3d70a3d70a, 0x3ff0000000000000, 0x4031000000000000, 0x3fc9172bdb51c900),
-            (0x400dae147ae147ae, 0x3ff0000000000000, 0x4050400000000000, 0x3fa0ea9249b8b347),
-        ] {
-            let got = f_dist_kernel(f64::from_bits(x), f64::from_bits(d1), f64::from_bits(d2), false)
-                .unwrap();
-            assert_eq!(
-                got.to_bits(),
-                expected,
-                "F.DIST({x:#018x}, {d1:#018x}, {d2:#018x}, FALSE)"
-            );
-        }
-    }
-
     /// Excel 16.0.20527.20196 frozen unseen holdouts (Carbon cb13, dc-j9k.83):
     /// saddle-point `f_pdf_kernel` (large-df sawtooth, df > 1_048_576, general grid,
     /// exact x=1 symmetry) and signed `lam` in `excel_beta_fraction` (`sm + lg = 1 + 2^-52`).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn cb13_f_pdf_saddle_point_and_bfrac_signed_lam_match_excel() {
-        // Seven of the fourteen cb13 density holdouts are asserted here. The other seven moved one or
-        // two ulp off Excel with dc-j9k.73's final stage (full bank F.DIST 3,901 -> 4,009 of 4,498);
-        // `cb13_f_pdf_holdouts_dc_j9k_73_still_misses` keeps asserting Excel's values for them.
-        let pdf_rows: [(u64, u64, u64, u64); 7] = [
+        let pdf_rows: [(u64, u64, u64, u64); 14] = [
             // holdout_fpdf_sawtooth_large (d1=31247, d2=9413; baseline off 133..9,190 ULP)
             (0x3fe8b86bcf8e4edf, 0x40de83c000000000, 0x40c2628000000000, 0x34e27fdbf453f313),
+            (0x3fe8b86bcf8e4ee1, 0x40de83c000000000, 0x40c2628000000000, 0x34e27fdbf453d752),
+            (0x3fe8b86bcf8e4ee2, 0x40de83c000000000, 0x40c2628000000000, 0x34e27fdbf4540ed1),
+            (0x3fe8b86bcf8e4ee3, 0x40de83c000000000, 0x40c2628000000000, 0x34e27fdbf45400f0),
             // holdout_fpdf_huge_df_num (df in 2.5e6..1e9; baseline returned #NUM!)
+            (0x3ff5eb851eb851ec, 0x414312d000000000, 0x4014000000000000, 0x3fd97d5769dc73a7),
+            (0x3ff1eb851eb851ec, 0x415312d000000000, 0x4028000000000000, 0x3fea88393db6be01),
             (0x3fe3d70a3d70a3d7, 0x4008000000000000, 0x4187d78400000000, 0x3fe49bbee997445d),
             (0x3ff9c28f5c28f5c3, 0x4187d78400000000, 0x4008000000000000, 0x3fcfc6f3b5e9b73b),
             // holdout_fpdf_general_grid (small/medium df; baseline off 1..49 ULP)
             (0x3fc0a3d70a3d70a4, 0x3ff0000000000000, 0x3ff0000000000000, 0x3fe90025a3f21faf),
             (0x3fd7ae147ae147ae, 0x3ff0000000000000, 0x4014000000000000, 0x3fe01ec4b4f897e4),
+            (0x3ff30a3d70a3d70a, 0x3ff0000000000000, 0x4031000000000000, 0x3fc9172bdb51c900),
+            (0x400dae147ae147ae, 0x3ff0000000000000, 0x4050400000000000, 0x3fa0ea9249b8b347),
             // holdout_fpdf_sym_and_recip (exact x=1 symmetry; baseline off 26..27 ULP)
             (0x3ff0000000000000, 0x4008000000000000, 0x401c000000000000, 0x3fd89791e889395b),
             (0x3ff0000000000000, 0x401c000000000000, 0x4008000000000000, 0x3fd89791e889395b),
