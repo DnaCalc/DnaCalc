@@ -925,6 +925,33 @@ impl HostSession {
         self.view.borrow().borrow().current.clone()
     }
 
+    /// A workbook with no selection starts on A1 of its first visible worksheet: the window record's default.
+    /// It moves the selection and what follows it (the user view, the selection interests) but is not a
+    /// selection the user made, so no SelectionChange is raised.
+    pub fn select_default(&mut self) {
+        if self.selection().active.is_some() {
+            return;
+        }
+        let Some(sheet) = self.host.sheets().iter().find(|sheet| {
+            sheet.visibility() == calc_doc_model::SheetVisibility::Visible
+                && sheet.kind() == calc_doc_model::SheetKind::Worksheet
+        }) else {
+            return;
+        };
+        let at = calc_value::CellKey::new(sheet.id(), 1, 1).expect("A1 is in the worksheet");
+        let mut receipt = IntentReceipt {
+            ingress: CommandIngress::UserInterface,
+            seq: self.next_seq,
+            parent: None,
+            error: None,
+            committed: None,
+            recalc: None,
+            revision: self.host.revision(),
+            deltas: 0,
+        };
+        self.select_quietly(Selection::cell(at), &mut receipt);
+    }
+
     pub(crate) fn set_selection(&self, selection: Selection) {
         self.view.borrow().borrow_mut().current = selection;
     }
