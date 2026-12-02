@@ -1,0 +1,106 @@
+// The puzzle of the day. Every answer comes from docs/fun/daily-puzzles.json (Excel's own answers);
+// nothing here computes one. No requests, no tracking, no storage.
+(function () {
+  var data = JSON.parse(document.getElementById('daily-data').textContent);
+  var puzzles = data.puzzles;
+  var $ = function (id) { return document.getElementById(id); };
+  var EXPLORER = 'https://onecalc.dnacalc.com/';
+
+  function dayNumber(date) { return Math.floor(date.getTime() / 86400000); }
+  function puzzleForDay(day) { return ((day % puzzles.length) + puzzles.length) % puzzles.length; }
+  // FNV-1a of the id seeds mulberry32; Fisher-Yates over [answer, ...wrong]. tools/site/daily-mail.py
+  // repeats this exactly so a mail's guess number g names the same button.
+  function seed(id) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h >>> 0;
+  }
+  function order(p) {
+    var items = [p.answer].concat(p.wrong);
+    var a = seed(p.id);
+    function next() {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    for (var i = items.length - 1; i > 0; i--) {
+      var j = Math.floor(next() * (i + 1));
+      var x = items[i]; items[i] = items[j]; items[j] = x;
+    }
+    return items;
+  }
+  function link(formula) {
+    var enc = encodeURIComponent(formula).replace(/[!'()*]/g, function (c) {
+      return '%' + c.charCodeAt(0).toString(16).toUpperCase();
+    });
+    return EXPLORER + '#f=' + enc;
+  }
+  function parse() {
+    var out = {};
+    location.hash.replace(/^#/, '').split('&').forEach(function (kv) {
+      var at = kv.indexOf('=');
+      if (at > 0) out[kv.slice(0, at)] = decodeURIComponent(kv.slice(at + 1));
+    });
+    return out;
+  }
+  function find(id) {
+    for (var i = 0; i < puzzles.length; i++) if (puzzles[i].id === id) return i;
+    return -1;
+  }
+  function show() {
+    var q = {};
+    try { q = parse(); } catch (e) { q = {}; }
+    var todayIndex = puzzleForDay(dayNumber(new Date()));
+    var index = find(q.p);
+    if (index < 0) index = todayIndex;
+    var p = puzzles[index];
+    var choices = order(p);
+    var chosen = -1;
+    $('daily-meta').textContent = (index === todayIndex ? 'Puzzle of the day' : 'Puzzle') +
+      ' · ' + p.tier + ' · ' + p.topic;
+    $('daily-formula').textContent = p.formula;
+    $('daily-question').textContent = p.question;
+    var box = $('daily-choices');
+    box.textContent = '';
+    choices.forEach(function (text, n) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'daily-choice';
+      b.setAttribute('data-choice', String(n));
+      b.textContent = text;
+      b.addEventListener('click', function () { reveal(n); });
+      box.appendChild(b);
+    });
+    function reveal(n) {
+      if (n >= 0) chosen = n;
+      var buttons = box.querySelectorAll('button');
+      for (var i = 0; i < buttons.length; i++) {
+        buttons[i].disabled = true;
+        if (choices[i] === p.answer) buttons[i].classList.add('right');
+        else if (i === chosen) buttons[i].classList.add('wrong');
+      }
+      $('daily-verdict').textContent = chosen < 0 ? 'Here is what Excel says.' :
+        (choices[chosen] === p.answer ? 'Right.' : 'Not this time.');
+      $('daily-answer').textContent = p.answer;
+      $('daily-explanation').textContent = p.explanation;
+      $('daily-open').href = link(p.formula);
+      $('daily-result').hidden = false;
+      $('daily-reveal').hidden = true;
+    }
+    $('daily-reveal').hidden = false;
+    $('daily-reveal').onclick = function () { reveal(-1); };
+    $('daily-result').hidden = true;
+    var g = q.g === undefined ? NaN : parseInt(q.g, 10);
+    if (g >= 0 && g < choices.length) reveal(g);
+    $('daily-open').href = link(p.formula);
+    $('daily-prev').href = '#p=' + puzzles[(index + puzzles.length - 1) % puzzles.length].id;
+    $('daily-next').href = '#p=' + puzzles[(index + 1) % puzzles.length].id;
+    $('daily-today').href = '#p=' + puzzles[todayIndex].id;
+    $('daily-foot').textContent = 'Answers are Excel ' + data.excel.file_version + ' as recorded on ' +
+      data.captured.slice(0, 10) + '. Nothing on this page calculates them.';
+  }
+  window.addEventListener('hashchange', show);
+  show();
+})();

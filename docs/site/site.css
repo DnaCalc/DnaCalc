@@ -95,3 +95,16 @@ body.site { margin:0; background:var(--dna-bg); color:var(--dna-ink); font:1rem/
   .site-bar { padding-block:.7rem }
   .site .oc { padding:.75rem }
 }
+.daily { max-width:40rem }
+.daily-meta { color:var(--dna-ink-2); font-size:.9rem; margin-bottom:.5rem }
+.daily-formula { font:1.35rem/1.4 var(--site-mono); background:var(--dna-paper); border:1px solid var(--dna-line); border-radius:var(--dna-radius-card); padding:.9rem 1rem; margin:0 0 1rem; white-space:pre-wrap; overflow-wrap:anywhere }
+.daily-question { font-size:1.15rem; font-weight:650 }
+.daily-choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.6rem; margin-block:1rem }
+.site .daily-choice, .site .daily-reveal { font:1rem var(--site-mono); color:var(--dna-ink); background:var(--dna-paper); border:1px solid var(--dna-line); border-radius:var(--dna-radius-chip); padding:.8rem 1rem; text-align:left; cursor:pointer; min-height:2.75rem; overflow-wrap:anywhere }
+.site .daily-reveal { font-family:inherit; font-weight:650 }
+.site .daily-choice:hover:not(:disabled), .site .daily-reveal:hover { border-color:var(--dna-accent) }
+.site .daily-choice:disabled { cursor:default; opacity:.8 }
+.site .daily-choice.right { border-color:var(--dna-accent); border-width:2px; opacity:1 }
+.site .daily-choice.wrong { border-style:dashed; opacity:1 }
+.daily-verdict { font-size:1.3rem; font-weight:750 }
+.daily-nav { font-size:.9rem; margin-top:2rem }

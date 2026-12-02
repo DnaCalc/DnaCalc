@@ -1,0 +1,19 @@
+<article class="daily" id="daily">
+  <h1>What does Excel say?</h1>
+  <p class="site-lede">One formula a day. Pick the answer, then see what Excel itself said and why.</p>
+  <noscript><p>This page needs JavaScript to show the puzzle of the day.</p></noscript>
+  <p class="daily-meta" id="daily-meta"></p>
+  <pre class="daily-formula" id="daily-formula"></pre>
+  <p class="daily-question" id="daily-question"></p>
+  <div class="daily-choices" id="daily-choices" role="group" aria-label="Answers"></div>
+  <p><button type="button" class="daily-reveal" id="daily-reveal">Reveal</button></p>
+  <div class="daily-result" id="daily-result" hidden>
+    <p class="daily-verdict" id="daily-verdict" role="status"></p>
+    <p>Excel says: <code id="daily-answer"></code></p>
+    <p id="daily-explanation"></p>
+    <p><a class="site-button" id="daily-open" href="https://onecalc.dnacalc.com/">Open in the Formula Explorer</a></p>
+  </div>
+  <p class="daily-nav"><a id="daily-prev" href="#">Previous puzzle</a> · <a id="daily-today" href="#">Today</a> · <a id="daily-next" href="#">Next puzzle</a></p>
+  <p class="site-note" id="daily-foot"></p>
+  <script type="application/json" id="daily-data">{{daily_data}}</script>
+</article>

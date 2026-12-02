@@ -245,6 +245,7 @@ const PAGES_BY_ROUTE: &[Page] = &[
         )),
     ),
     ("play/", "play", "Playground", None),
+    ("daily/", "daily", "What does Excel say?", None),
     (
         "download/",
         "download",
@@ -345,6 +346,10 @@ pub(super) fn stage_assets(ws: &Workspace, staging: &Path) -> Result<(), String>
         &staging.join("handbook.js"),
         &read(&root.join("docs/site/handbook.js"))?,
     )?;
+    write_nested(
+        &staging.join("daily.js"),
+        &read(&root.join("docs/site/daily.js"))?,
+    )?;
     for name in fun_files(root)? {
         if name.ends_with(".css") || name.ends_with(".js") {
             write_nested(
@@ -421,6 +426,7 @@ pub(super) fn build(
     let builds = builds_table(root, version, commit, built)?;
     let runner = runner_commands(root)?;
     let live = live_box(layout.explorer)?;
+    let daily_data = daily_data(root)?;
     let packages = downloads::preview(root, output, &layout, &settings.planned_release, commit)?;
 
     for &(route, filename, title, discovery) in PAGES_BY_ROUTE {
@@ -437,6 +443,7 @@ pub(super) fn build(
             ("builds", &builds),
             ("runner", &runner),
             ("packages", &packages),
+            ("daily_data", &daily_data),
             ("app_address", &app_address),
             ("release_version", settings.planned_release.as_str()),
         ] {
@@ -448,6 +455,8 @@ pub(super) fn build(
         }
         let extra = if filename == "handbook" {
             format!(r#"<script src="{prefix}/handbook.js" defer></script>"#)
+        } else if filename == "daily" {
+            format!(r#"<script src="{prefix}/daily.js" defer></script>"#)
         } else {
             String::new()
         };
@@ -780,6 +789,19 @@ fn build_fun(root: &Path, output: &Path, prefix: &str) -> Result<String, String>
     let cards = cards.replace(r#" href=""#, r#" href="/fun/"#);
     println!("SITE CONTENT {count} Playground exhibits");
     Ok(cards)
+}
+
+/// The daily puzzles as data for the page: docs/fun/daily-puzzles.json, safe inside a script element.
+fn daily_data(root: &Path) -> Result<String, String> {
+    let text = source(root, "docs/fun/daily-puzzles.json")?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("daily-puzzles.json: {e}"))?;
+    let puzzles = value["puzzles"].as_array().map_or(0, Vec::len);
+    if puzzles == 0 {
+        return Err("daily-puzzles.json has no puzzles".into());
+    }
+    let compact = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+    Ok(compact.replace('<', "\\u003c"))
 }
 
 fn number(n: u64) -> String {
@@ -1144,6 +1166,11 @@ mod tests {
                 ] {
                     source(&dir, route)?;
                 }
+                let daily = source(&dir, "daily/index.html")?;
+                assert!(daily.contains(r#"<script src="/assets/test/daily.js" defer></script>"#));
+                assert!(daily.contains(r#"id="daily-data""#));
+                assert!(daily.contains("newcomer-01") && daily.contains("expert-30"));
+                assert!(!daily.contains("{{daily_data}}"));
                 let status = source(&dir, "articles/last-bit-status/index.html")?;
                 assert!(status.contains(r#"href="/articles/last-bit-gamma/""#));
                 let explorer = source(&dir, "onecalc/index.html")?;
