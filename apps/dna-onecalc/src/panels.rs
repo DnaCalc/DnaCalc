@@ -3,7 +3,7 @@
 //! They hold only what the person typed ([`CellStyle`], [`CfRuleSpec`]) and draw what the session
 //! said to show ([`Shown`]); nothing here calculates.
 
-use crate::cf::{CellStyle, CfRuleSpec, LookWire};
+use crate::cf::{CellStyle, CfRuleSpec, LookWire, Verdict};
 use crate::shown::{Shown, ViewWire};
 use leptos::prelude::*;
 
@@ -370,6 +370,59 @@ pub fn specimen_panel(codes: RwSignal<Vec<String>>, shown: RwSignal<Shown>) -> i
                                         {text}
                                     </td>
                                     <td>{if hit { "\u{2713}" } else { "" }}</td>
+                                </tr>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </table>
+        </details>
+    }
+}
+
+/// The Rule Lab: what each conditional-format rule did at each cell of the result, in precedence
+/// order. A rule that held is marked, a rule that did not is struck, and a rule an earlier Stop If
+/// True cut off is greyed. Nothing here decides: the rows are [`Shown::rule_trace`].
+pub fn rule_lab_panel(shown: RwSignal<Shown>) -> impl IntoView {
+    view! {
+        <details class="oc-format-controls oc-rule-lab" data-onecalc="rule-lab">
+            <summary data-onecalc="rule-lab-tools">"Rule lab"</summary>
+            <p class="oc-prov">
+                "Each cell of the result against each rule, in the order Excel applies them (the list order, earlier first). Held: the rule gave the cell its look. Not held: the test was false. Stopped: an earlier rule with Stop if true ended the rules for the cell."
+            </p>
+            <table class="oc-rule-lab-table" data-onecalc="rule-lab-rows">
+                {move || {
+                    shown
+                        .with(|s| s.rule_trace.clone())
+                        .into_iter()
+                        .filter(|row| !row.steps.is_empty())
+                        .map(|row| {
+                            let steps = row
+                                .steps
+                                .iter()
+                                .map(|step| {
+                                    let (word, mark) = match step.verdict {
+                                        Verdict::Held => ("held", "\u{2713}"),
+                                        Verdict::NotHeld => ("not-held", "\u{2717}"),
+                                        Verdict::Refused => ("refused", "!"),
+                                        Verdict::Stopped => ("stopped", "\u{2298}"),
+                                    };
+                                    view! {
+                                        <span
+                                            class=format!("oc-rule-step {word}")
+                                            data-verdict=word
+                                            data-rule=step.rule.to_string()
+                                        >
+                                            {format!("{}{}", step.rule, mark)}
+                                        </span>
+                                    }
+                                })
+                                .collect_view();
+                            view! {
+                                <tr data-onecalc="rule-lab-row">
+                                    <td class="oc-rule-cell">{row.cell.clone()}</td>
+                                    <td class="oc-rule-text">{row.text.clone()}</td>
+                                    <td class="oc-rule-steps">{steps}</td>
                                 </tr>
                             }
                         })
