@@ -1479,6 +1479,9 @@ pub enum Action {
     Into(&'static str, &'static str),
     /// Opens a disclosure with a real summary click when it is closed.
     OpenDetails(&'static str),
+    /// Puts a checkbox in this state by clicking it only when it is not in it, so a case does not
+    /// depend on what an earlier case left.
+    SetChecked(&'static str, bool),
     /// Clicks the element.
     Click(&'static str),
     /// Two real pointer clicks at the element's centre.
@@ -2359,6 +2362,16 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             {
                 let element = session.element(&format!("{css} > summary"))?;
                 session.post(&format!("/element/{element}/click"), json!({}))?;
+            }
+            Ok(())
+        }
+        Action::SetChecked(name, want) => {
+            let quoted = serde_json::to_string(&select(app, name)).unwrap();
+            if session.script(&format!(
+                "return document.querySelector({quoted})?.checked===true;"
+            ))? != json!(*want)
+            {
+                act_click(app, session, name)?;
             }
             Ok(())
         }

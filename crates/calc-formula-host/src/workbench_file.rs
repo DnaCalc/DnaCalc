@@ -33,7 +33,10 @@ pub(crate) fn export(session: &mut Session, trial: Trial) -> Result<Vec<u8>, Ref
         ));
     }
     let names = local_names(&trial.inputs)?;
-    let loaded = load(calc_doc::blank_package_for_sheets(&[SHEET, INPUTS]).map_err(invalid)?)?;
+    let loaded = load(
+        calc_doc::blank_package_for_sheets_in(&[SHEET, INPUTS], trial.date_1904)
+            .map_err(invalid)?,
+    )?;
     let model = loaded.model();
     let output = model.sheets()[0].id();
     let inputs = model.sheets()[1].id();
@@ -98,7 +101,7 @@ pub(crate) fn export(session: &mut Session, trial: Trial) -> Result<Vec<u8>, Ref
     let entered = FormulaText::with_form(excel_text(body), FormulaForm::Dynamic).map_err(codec)?;
     let form = calc_doc::file_form(&entered, model.definitions().names()).map_err(codec)?;
     let spelling = ExcelText::from_utf16_code_units(form.text);
-    let operation = if form.dynamic {
+    let operation = if form.dynamic && !trial.legacy {
         let input = CellInput::Formula(
             FormulaText::with_form(spelling, FormulaForm::Dynamic).map_err(codec)?,
         );
@@ -168,7 +171,6 @@ pub(crate) fn import(bytes: Vec<u8>) -> Result<Trial, Refusal> {
         || model.definitions().external_books().next().is_some()
         || !model.definitions().tables().is_empty()
         || loaded.has_vba_project()
-        || loaded.date_system() != calc_doc::DateSystem::Date1900
     {
         return Err(off_scope());
     }
@@ -176,6 +178,7 @@ pub(crate) fn import(bytes: Vec<u8>) -> Result<Trial, Refusal> {
     let (Some((_, CellInput::Formula(formula))), None) = (formulas.next(), formulas.next()) else {
         return Err(off_scope());
     };
+    let legacy = formula.form() == FormulaForm::Legacy;
     let formula = format!("={}", formula.rendered().to_string_lossy());
     let mut seen = BTreeSet::new();
     let mut entries = Vec::new();
@@ -223,8 +226,8 @@ pub(crate) fn import(bytes: Vec<u8>) -> Result<Trial, Refusal> {
         now: None,
         inputs: entries,
         caller: None,
-        date_1904: false,
-        legacy: false,
+        date_1904: loaded.date_system() == calc_doc::DateSystem::Date1904,
+        legacy,
     })
 }
 

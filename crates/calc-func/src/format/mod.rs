@@ -1895,12 +1895,18 @@ pub fn cell_section(code: &str, value: &crate::value::CalcValue) -> Option<usize
     match value.core_ref() {
         CoreRef::Number(_) if value.is_excel_overflow() => choose_index(&sections, 0.0).ok().map(|c| c.0),
         CoreRef::Number(number) => choose_index(&sections, number).ok().map(|c| c.0),
-        CoreRef::Text(_) => match sections.get(3) {
-            Some(_) => Some(3),
-            None if sections.len() == 1 && sections[0].contains('@') => Some(0),
-            None => None,
-        },
+        CoreRef::Text(_) => text_section_index(&sections),
         _ => None,
+    }
+}
+
+/// The section a text is shown with: the fourth, or the only section when it holds `@`. The one
+/// rule [`cell_section`] and the text renderer share.
+fn text_section_index(sections: &[String]) -> Option<usize> {
+    match sections.get(3) {
+        Some(_) => Some(3),
+        None if sections.len() == 1 && sections[0].contains('@') => Some(0),
+        None => None,
     }
 }
 
@@ -2312,12 +2318,10 @@ pub(crate) fn text_of_text(text: &str, code: &str, profile: &FormatProfile) -> R
 }
 fn render_text_of_text(text: &str, code: &str, profile: &FormatProfile) -> Rendered {
     let sections = sections(code);
-    let section = match sections.get(3) {
-        Some(section) => section.clone(),
-        None if sections.len() == 1 && sections[0].contains('@') => sections[0].clone(),
-        None => return Ok(text.to_owned()),
+    let Some(index) = text_section_index(&sections) else {
+        return Ok(text.to_owned());
     };
-    let (stripped, _, _, _) = strip_tokens(&section)?;
+    let (stripped, _, _, _) = strip_tokens(&sections[index])?;
     let mut out = String::new();
     for part in stripped.split('@').enumerate() {
         if part.0 > 0 {
@@ -2760,6 +2764,26 @@ mod tests {
         ];
         for &(value, expected) in rows {
             assert_eq!(general(&p, value), expected, "General({value:?})");
+        }
+    }
+
+    /// dc-yf9sc L2: the section index a text is lit with is the one the text renderer used.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn divergence_l2_text_section_index_agrees_with_the_renderer() {
+        let value = crate::value::CalcValue::text(crate::value::ExcelText::from_interop_assignment("x"));
+        for (code, index, shown) in [
+            ("@", Some(0), "x"),
+            ("0;0;0;\"t:\"@", Some(3), "t:x"),
+            ("0;0;0", None, "x"),
+            ("0;\"t: \"@", None, "x"),
+        ] {
+            assert_eq!(cell_section(code, &value), index, "{code}");
+            assert_eq!(
+                cell_text(&host(), DateSystem::System1900, &value, code),
+                Ok(shown.to_owned()),
+                "{code}"
+            );
         }
     }
 }

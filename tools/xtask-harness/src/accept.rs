@@ -66,8 +66,30 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str =
-    "usage: cargo xtask accept --id <bead> --platform windows|linux|wasm|excel [--require-all]";
+pub const USAGE: &str = "usage: cargo xtask accept --id <bead> --platform windows|linux|wasm|excel [--require-all]\n       cargo xtask accept --bank [--platform windows|linux|wasm|excel] [--require-all]";
+
+/// The bead whose registered cases are the divergence bank: end-to-end cases for review findings,
+/// run regularly (weekly, in the Windows night rounds, before a release), not per commit.
+pub const BANK_ID: &str = "dc-a1r06";
+
+/// `--bank` runs the divergence bank (`BANK_ID`) on the platform named, or on the host's own
+/// platform when none is named. Returns the arguments of the one run, or `None` without `--bank`.
+fn bank_arguments(raw: &[String], host_platform: &str) -> Result<Option<Vec<String>>, String> {
+    if !raw.iter().any(|arg| arg == "--bank") {
+        return Ok(None);
+    }
+    if raw.iter().any(|arg| arg == "--id") {
+        return Err("--bank runs the divergence bank; it takes no --id".to_owned());
+    }
+    let mut out: Vec<String> = raw.iter().filter(|arg| *arg != "--bank").cloned().collect();
+    out.push("--id".to_owned());
+    out.push(BANK_ID.to_owned());
+    if !raw.iter().any(|arg| arg == "--platform") {
+        out.push("--platform".to_owned());
+        out.push(host_platform.to_owned());
+    }
+    Ok(Some(out))
+}
 
 /// The prefix of the line a case prints when it cannot run on this host.
 const NOT_RUN_MARKER: &str = "ACCEPT-NOT-RUN: ";
@@ -1203,6 +1225,18 @@ fn print_case_line(run: &CaseRun) {
 }
 
 pub fn run(raw: &[String]) -> ExitCode {
+    let host = if cfg!(windows) { "windows" } else { "linux" };
+    match bank_arguments(raw, host) {
+        Ok(Some(bank)) => run_one(&bank),
+        Ok(None) => run_one(raw),
+        Err(e) => {
+            eprintln!("xtask accept: {e}\n{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run_one(raw: &[String]) -> ExitCode {
     let args = match parse_args(raw) {
         Ok(args) => args,
         Err(e) => {
@@ -1515,6 +1549,20 @@ mod tests {
             listed_names(mixed, manifest::ACCEPTANCE_CASE_SCOPE),
             ["a__one"]
         );
+    }
+
+    #[test]
+    fn the_bank_is_one_bead_on_the_host_platform() {
+        let argv = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(bank_arguments(&argv(&["--id", "x", "--platform", "linux"]), "linux"), Ok(None));
+        let bank = bank_arguments(&argv(&["--bank", "--require-all"]), "linux").unwrap().unwrap();
+        let parsed = parse_args(&bank).unwrap();
+        assert_eq!(parsed.id, BANK_ID);
+        assert_eq!(parsed.platform, Platform::Linux);
+        assert!(parsed.require_all);
+        let named = bank_arguments(&argv(&["--bank", "--platform", "excel"]), "windows").unwrap().unwrap();
+        assert_eq!(parse_args(&named).unwrap().platform, Platform::Excel);
+        assert!(bank_arguments(&argv(&["--bank", "--id", "x"]), "linux").is_err());
     }
 
     #[test]

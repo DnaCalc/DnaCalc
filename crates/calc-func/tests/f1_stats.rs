@@ -4876,6 +4876,41 @@ fn gamma_density_records_known_gaps() {
     }
 }
 
+/// GAMMA.DIST density with `x` next to the shape (dc-j9k.5, Excel 16.0.20625 by Touchstone,
+/// 2026-12-02): the deviance is a few units of the Stirling error's last place, so each answer
+/// pins `s(a)` to one double. The series at 7 and above, whole or not, and at `a + k` in `[6, 7)`
+/// is GAMMALN's stored form, and the recurrence down from it runs in the registers with one store.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_density_next_to_the_shape_pins_the_stirling_error() {
+    for (x, alpha, expected) in [
+        // Series alone, shape in [6, 7).
+        (0x4019cf3c996b67bc_u64, 0x4019cf3c95eed0a5_u64, 0x3fc3d85f4af42d2e_u64),
+        (0x4019cf3c996bde24, 0x4019cf3c95eed0a5, 0x3fc3d85f4af3d223),
+        // Two steps down from the series.
+        (0x40110ead3d46783f, 0x40110ead3b1924fd, 0x3fc84028ac13cc61),
+        // A whole shape of 7 and a shape of 851.08...: the same stored series.
+        (0x401c0000029dd6bf, 0x401c000000000000, 0x3fc31285e7132cef),
+        (0x401c0000029e81e1, 0x401c000000000000, 0x3fc31285e712b85d),
+        (0x408a98af6b8e6315, 0x408a98af6b441f50, 0x3f8c00df39b91dee),
+        (0x408a98af6b8e632c, 0x408a98af6b441f50, 0x3f8c00df39b91dd5),
+        // Shapes below 1.31: the running sum crosses two binades and only the last store rounds.
+        (0x3ff2d095d3f6abb4, 0x3ff2d095cd3101fb, 0x3fd5f763f81432bf),
+        (0x3ff4aa537e8ae161, 0x3ff4aa5378d78fbe, 0x3fd5160f13434128),
+        (0x3ff378e9f46a984a, 0x3ff378e9eee67bf4, 0x3fd5a42494fd7f43),
+        (0x3ff242d17ff0c567, 0x3ff242d17a632ba3, 0x3fd6407a5f1b2794),
+        (0x3ff244a7f8d90a68, 0x3ff244a7f42c2bb9, 0x3fd63f83284bd1fe),
+    ] {
+        exact(
+            call(
+                "GAMMA.DIST",
+                vec![n(f64::from_bits(x)), n(f64::from_bits(alpha)), n(1.0), b(false)],
+            ),
+            f64::from_bits(expected),
+        );
+    }
+}
+
 /// Recorded GAMMA.DIST density row; the shape-one log normalizer is exactly zero.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

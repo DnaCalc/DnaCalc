@@ -254,7 +254,7 @@ fn declining_interval_depreciation(
                 dep,
                 (start_period - year).max(0.0),
             ))?;
-            total += final_part - initial_part;
+            total = crate::ported::excel_numeric::excel_x87_add(total, crate::ported::excel_numeric::excel_x87_sub(final_part, initial_part));
             if dep == 0.0 {
                 break;
             }
@@ -537,6 +537,23 @@ mod tests {
         );
     }
 
+    /// Excel 16.0.20625 (dc-j9k.738): the no-switch interval total adds each year's part on the
+    /// x87 (staged sub, staged add), not in binary64.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn vdb_no_switch_total_is_staged_on_the_x87() {
+        let rows: [([u64; 6], u64); 3] = [
+            ([0x41c2e78bea4f98ac, 0x4072c00000000000, 0x40bf5ed864fd2cdd, 0x4028000000000000, 0x40ac59f709f7c5e7, 0x4054288c56da9b1f], 0x41c0bf98142d6adc),
+            ([0x41c2e78bea4f98ac, 0x4072c00000000000, 0x40bf5ed864fd2cdd, 0x4027f9db22d0e560, 0x40ac59f709f7c5e7, 0x4054288c56da9b1f], 0x41c0c01dab15de10),
+            ([0x41c2e78bea4f98ac, 0x4072bffffffffce0, 0x40bf5ed864fd2cdd, 0x4028000000000000, 0x40ac59f709f7c5e7, 0x4054288c56da9b1f], 0x41c0bf98142d6adc),
+        ];
+        for (a, want) in rows {
+            let [c, s, l, p, q, f] = a.map(f64::from_bits);
+            let got = vdb_kernel(c, s, l, p, q, f, true).unwrap();
+            assert_eq!(got.to_bits(), want, "{a:x?}");
+        }
+    }
+
     /// SLN forms `cost - salvage` on the x87 (RN64, then stored RN53) before the division
     /// (dc-j9k.713, Excel 16.0.20625: 801 of 801 random rows, cost up to 2^54). Here the exact
     /// difference 2^53 - 1 + 0.49997 rounds to 2^53 - 0.5 at 64 bits, and the tie then goes to the even
@@ -685,3 +702,4 @@ mod tests {
         );
     }
 }
+
