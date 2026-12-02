@@ -472,10 +472,15 @@ dependencies = [
  "calc-fml",
  "calc-func",
  "calc-value",
+ "js-sys",
  "rquickjs",
  "serde",
  "serde_json",
  "v8",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "web-sys",
 ]
 
 [[package]]

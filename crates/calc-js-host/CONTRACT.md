@@ -14,9 +14,17 @@ licensed rquickjs and bundled QuickJS sources from Cargo dependencies.
 conformance suite (`tests/suite`, run by `tests/conformance_v8.rs`): a watchdog thread
 terminates at the wall deadline, the heap ceiling is V8's old-space limit (never below 16 MiB,
 the least V8 starts a context in) with a near-limit callback that terminates, and ArrayBuffer
-memory comes from an allocator that refuses past `heap_bytes`. `engine-boa` and `engine-browser`
-are reserved: Boa has loop and recursion limits but no heap limit or wall-clock interrupt, so it
-cannot honour `ExecLimits` (dc-17spk.24 notes). On wasm the adapter and metadata compile without a native runtime.
+memory comes from an allocator that refuses past `heap_bytes`. `engine-boa` is reserved: Boa has loop and recursion limits but no heap limit or wall-clock interrupt, so it
+cannot honour `ExecLimits` (dc-17spk.24 notes).
+`engine-browser` (wasm32 only; `BrowserWorker`) runs each add-in in a dedicated sub-Worker and blocks the
+calling thread in `Atomics.wait` on a shared buffer, so it must itself run in a dedicated worker on a
+cross-origin-isolated page. `terminate()` enforces `ExecLimits::time`; the add-in then restarts from its
+source on a standby Worker. A browser starts a Worker only while its parent thread is free: await
+`BrowserWorker::warm(n)` first (each engine takes two). Not enforced: the heap ceiling (a Worker has none;
+`heap_bytes` bounds script size and the decoded result, and results are capped by the 16 MiB reply buffer)
+and a guest's dynamic `import()` of a URL (`fetch` and other I/O globals are removed). Tests:
+`tests/conformance_browser.rs` runs the shared suite in Chrome and Firefox under wasm-bindgen-test-runner
+(`CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner`, `--features engine-browser`). On wasm the adapter and metadata compile without a native runtime.
 Each backend implements `JsEngine` and runs the same conformance cases.
 
 The synchronous boundary passes scalar and rectangular matrix worksheet

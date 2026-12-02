@@ -1,9 +1,9 @@
 //! The synchronous conformance cases use the public adapter and run against each backend.
-//! Native-only: each backend's test crate defines `engine` and includes this module.
+//! Each backend's test crate defines `engine` and includes this module; native and browser alike.
 
 use super::engine;
 use calc_func::UserFunctionContext;
-use calc_js_host::{ExecLimits, FunctionsMetadata, JsAddin, JsEngine, JsHostError};
+use calc_js_host::{ExecLimits, FunctionsMetadata, JsAddin, JsHostError};
 use calc_value::{
     ArrayShape, CalcArray, CalcValue as V, CellKey, ExcelText, GridArea, ReferenceLike, SheetId,
     WorksheetErrorCode as W,
@@ -38,8 +38,8 @@ fn matrix(rows: usize, cols: usize, cells: Vec<V>) -> V {
     V::array(CalcArray::new(ArrayShape { rows, cols }, cells).unwrap())
 }
 
-#[test]
-fn classic_script_uses_global_this_and_sloppy_mode() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn classic_script_uses_global_this_and_sloppy_mode() {
     let addin = load(
         "var eight = 010; this.CustomFunctions.associate('RUN', () => this.eight);",
         serde_json::json!([{"id":"RUN","name":"RUN","parameters":[],"result":{}}]),
@@ -50,8 +50,8 @@ fn classic_script_uses_global_this_and_sloppy_mode() {
     assert_eq!(call(&addin, "Probe.RUN", &[]).unwrap(), V::number(8.));
 }
 
-#[test]
-fn explicit_module_source_uses_module_syntax() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn explicit_module_source_uses_module_syntax() {
     let metadata = FunctionsMetadata::parse(
         "Probe",
         r#"{"functions":[{"id":"RUN","name":"RUN","parameters":[],"result":{}}]}"#,
@@ -67,8 +67,8 @@ fn explicit_module_source_uses_module_syntax() {
     assert_eq!(call(&addin, "Probe.RUN", &[]).unwrap(), V::number(42.));
 }
 
-#[test]
-fn registers_office_ids_and_publishes_descriptors() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn registers_office_ids_and_publishes_descriptors() {
     let addin = load(
         "let n = 0; CustomFunctions.associate('COUNTER', () => ++n);",
         serde_json::json!([{
@@ -97,8 +97,8 @@ fn registers_office_ids_and_publishes_descriptors() {
     );
 }
 
-#[test]
-fn value_round_trip_preserves_matrix_order_utf16_and_signed_zero() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn value_round_trip_preserves_matrix_order_utf16_and_signed_zero() {
     let addin = load(
         "CustomFunctions.associate('ECHO', a => a);",
         serde_json::json!([{
@@ -145,8 +145,8 @@ fn value_round_trip_preserves_matrix_order_utf16_and_signed_zero() {
     );
 }
 
-#[test]
-fn packs_optional_repeating_and_matrix_parameters() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn packs_optional_repeating_and_matrix_parameters() {
     let addin = load(
         "CustomFunctions.associate('ARGS', (a, b, c, invocation) => [[a[0][0], b, c.length, c[1], typeof invocation]]);",
         serde_json::json!([{
@@ -182,8 +182,8 @@ fn packs_optional_repeating_and_matrix_parameters() {
     );
 }
 
-#[test]
-fn handles_nonfinite_numbers_error_values_and_script_exceptions() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn handles_nonfinite_numbers_error_values_and_script_exceptions() {
     let addin = load(
         "CustomFunctions.associate('RUN', n => {
             if (n === 0) return NaN;
@@ -209,8 +209,8 @@ fn handles_nonfinite_numbers_error_values_and_script_exceptions() {
     );
 }
 
-#[test]
-fn preserves_all_office_error_codes_from_returns_and_throws() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn preserves_all_office_error_codes_from_returns_and_throws() {
     let addin = load(
         "CustomFunctions.associate('RUN', (code, throws) => {
             const error = new CustomFunctions.Error(CustomFunctions.ErrorCode[code]);
@@ -251,8 +251,8 @@ fn preserves_all_office_error_codes_from_returns_and_throws() {
     }
 }
 
-#[test]
-fn limits_module_and_function_execution_and_recovers() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn limits_module_and_function_execution_and_recovers() {
     use std::time::Duration;
     let limits = ExecLimits {
         time: Duration::from_millis(100),
@@ -281,6 +281,8 @@ fn limits_module_and_function_execution_and_recovers() {
             .unwrap_err()
             .contains("time")
     );
+    // A browser Worker has no heap ceiling to enforce (see browser_engine.rs).
+    #[cfg(not(target_arch = "wasm32"))]
     assert!(call(&addin, "Probe.RUN", &[V::number(2.)]).is_err());
     assert_eq!(
         call(&addin, "Probe.RUN", &[V::number(0.)]).unwrap(),
@@ -288,8 +290,8 @@ fn limits_module_and_function_execution_and_recovers() {
     );
 }
 
-#[test]
-fn refuses_deferred_shapes_and_unassociated_functions() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn refuses_deferred_shapes_and_unassociated_functions() {
     let metadata = |options| serde_json::json!([{"id":"RUN","name":"RUN","parameters":[],"result":{},"options":options}]);
     assert!(
         load(
@@ -326,8 +328,8 @@ fn refuses_deferred_shapes_and_unassociated_functions() {
     );
 }
 
-#[test]
-fn matrix_results_must_be_rectangular_and_nonrecursive() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn matrix_results_must_be_rectangular_and_nonrecursive() {
     let addin = load(
         "CustomFunctions.associate('RUN', n => {
             if (n === 0) return [];
@@ -347,8 +349,8 @@ fn matrix_results_must_be_rectangular_and_nonrecursive() {
     }
 }
 
-#[test]
-fn worksheet_matrices_are_ordinary_javascript_arrays() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn worksheet_matrices_are_ordinary_javascript_arrays() {
     let addin = load(
         "CustomFunctions.associate('RUN', a => {
             a[0].push(a[0][0]);
@@ -370,8 +372,8 @@ fn worksheet_matrices_are_ordinary_javascript_arrays() {
     );
 }
 
-#[test]
-fn metadata_admits_underscores_in_associations_names_and_namespaces() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn metadata_admits_underscores_in_associations_names_and_namespaces() {
     for (namespace, id, name) in [
         ("North_Desk", "SUM_ARGS", "ADD_NUMBERS"),
         ("Vendor.Tools_2", "ID_2", "READ_VALUE"),
@@ -402,8 +404,8 @@ fn metadata_admits_underscores_in_associations_names_and_namespaces() {
     }
 }
 
-#[test]
-fn invocation_addresses_quote_sheet_names_as_excel_references() {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+pub fn invocation_addresses_quote_sheet_names_as_excel_references() {
     struct Context<'a> {
         name: &'a str,
         caller: CellKey,
