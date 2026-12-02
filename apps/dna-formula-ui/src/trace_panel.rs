@@ -1,10 +1,11 @@
-//! The evaluation trace panel both apps show (dc-wr9 for DNA OneCalc, dc-0f1k.7 for DNA Calc): a
+//! The Evaluation Ribbon and trace panel both apps show (dc-wr9 for DNA OneCalc, dc-0f1k.7 for DNA Calc): a
 //! button that asks the owner for the formula's trace ([`crate::parts::trace`] over the owner's
 //! evaluator), the steps it listed innermost first, Previous and Next to walk them, and the step
 //! shown highlighted in the formula field. A trace belongs to what it was asked about: once the
 //! owner's identity for the formula and its inputs differs, the panel says so and lists nothing.
 
 use crate::formula_field::FormulaAssist;
+use crate::ribbon;
 use calc_fml::syntax::TextSpan;
 use calc_skin::parts::Trace;
 use leptos::prelude::*;
@@ -74,7 +75,7 @@ impl TracePanel {
         view! {
             <section class="oc-trace" data-onecalc="trace-panel" aria-labelledby="oc-trace-title">
                 <header>
-                    <h2 id="oc-trace-title">"Evaluation trace"</h2>
+                    <h2 id="oc-trace-title">"Evaluation Ribbon"</h2>
                     <button type="button" data-onecalc="trace-start" on:click=begin>
                         "Trace the formula"
                     </button>
@@ -114,6 +115,86 @@ impl TracePanel {
                                         .unwrap_or_default()
                                 })
                         }
+                    }}
+                </p>
+                <div class="oc-ribbon" data-onecalc="ribbon" role="group" aria-label="Parts of the formula in the order they were evaluated, each with its value">
+                    {move || {
+                        if !fresh() {
+                            return Vec::new();
+                        }
+                        let current = panel.at.get();
+                        let shown = panel
+                            .run
+                            .with(|run| run.as_ref().map(|(_, t)| ribbon::ribbon(t)))
+                            .unwrap_or(ribbon::Ribbon { parts: Vec::new(), flow: None });
+                        shown
+                            .parts
+                            .into_iter()
+                            .map(|part| {
+                                let index = part.step;
+                                let value = match part.table {
+                                    Some(rows) => {
+                                        view! {
+                                            <table class="oc-ribbon-table" data-onecalc="ribbon-table">
+                                                {rows
+                                                    .into_iter()
+                                                    .map(|row| {
+                                                        view! {
+                                                            <tr>
+                                                                {row
+                                                                    .into_iter()
+                                                                    .map(|cell| view! { <td>{cell}</td> })
+                                                                    .collect_view()}
+                                                            </tr>
+                                                        }
+                                                    })
+                                                    .collect_view()}
+                                            </table>
+                                        }
+                                            .into_any()
+                                    }
+                                    None => {
+                                        view! {
+                                            <span class="oc-ribbon-value" data-onecalc="ribbon-value">
+                                                {part.value.clone()}
+                                            </span>
+                                        }
+                                            .into_any()
+                                    }
+                                };
+                                view! {
+                                    <div
+                                        class=format!("oc-ribbon-part oc-depth-{}", part.depth.min(8))
+                                        data-onecalc="ribbon-part"
+                                        data-kind=part.kind.clone()
+                                        data-skipped=part.skipped.to_string()
+                                        data-origin=part.origin.to_string()
+                                        data-flow=part.on_flow.to_string()
+                                        data-current=(index == current).to_string()
+                                        on:click=move |_| panel.show_step(assist, index)
+                                    >
+                                        <code class="oc-ribbon-text" data-onecalc="ribbon-text">
+                                            {part.text.clone()}
+                                        </code>
+                                        {value}
+                                        <small class="oc-ribbon-kind">
+                                            {if part.skipped { "skipped".to_owned() } else { part.kind.clone() }}
+                                        </small>
+                                    </div>
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    }}
+                </div>
+                <p class="oc-prov oc-ribbon-flow" data-onecalc="ribbon-flow">
+                    {move || {
+                        if !fresh() {
+                            return String::new();
+                        }
+                        panel
+                            .run
+                            .with(|run| run.as_ref().and_then(|(_, t)| ribbon::ribbon(t).flow))
+                            .unwrap_or_default()
                     }}
                 </p>
                 <ol class="oc-trace-steps" data-onecalc="trace-steps">

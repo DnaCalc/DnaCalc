@@ -37,6 +37,8 @@ pub struct Detached {
     pub formula: String,
     /// The inputs, in order of first use.
     pub inputs: Vec<DetachedInput>,
+    /// What the rewrite cannot reproduce, to be shown with it.
+    pub notes: Vec<String>,
 }
 
 /// Functions that read the workbook's own layout or state, so a value in place of the reference
@@ -60,17 +62,17 @@ pub enum Offer {
 /// The offer for `formula`: made only when it refers to a cell the scratch grid
 /// ([`crate::grid`]) does not have, or to another sheet.
 pub fn offer(formula: &str) -> Offer {
-    if !references_outside_grid(formula) {
+    let tree = parse_formula(formula);
+    if !references_outside_grid(&tree) {
         return Offer::Nothing;
     }
-    match detach(formula) {
+    match detach_tree(formula, &tree) {
         Ok(rewrite) => Offer::Rewrite(rewrite),
         Err(why) => Offer::Refused(why),
     }
 }
 
-fn references_outside_grid(formula: &str) -> bool {
-    let tree = parse_formula(formula);
+fn references_outside_grid(tree: &calc_fml::syntax::SyntaxTree) -> bool {
     let Some(expression) = tree.expression() else {
         return false;
     };
@@ -107,7 +109,10 @@ fn in_grid(key: &str) -> bool {
 
 /// Rewrites `formula`'s references into named inputs, or says why it cannot.
 pub fn detach(formula: &str) -> Result<Detached, Vec<String>> {
-    let tree = parse_formula(formula);
+    detach_tree(formula, &parse_formula(formula))
+}
+
+fn detach_tree(formula: &str, tree: &calc_fml::syntax::SyntaxTree) -> Result<Detached, Vec<String>> {
     if let Some(first) = tree.diagnostics().first() {
         return Err(vec![format!("the formula does not parse: {first:?}")]);
     }
@@ -115,6 +120,9 @@ pub fn detach(formula: &str) -> Result<Detached, Vec<String>> {
         return Err(vec!["there is no formula to detach".to_owned()]);
     };
     let mut refusals: Vec<String> = Vec::new();
+    // Identifiers that are not cell references, and the names LET and LAMBDA bind.
+    let mut names: Vec<String> = Vec::new();
+    let mut bound: Vec<String> = Vec::new();
     // (utf-16 start, len, key) of each reference to replace.
     let mut found: Vec<(usize, usize, String, String)> = Vec::new();
     let mut stack: Vec<&SyntaxNode> = vec![expression];
@@ -129,9 +137,12 @@ pub fn detach(formula: &str) -> Result<Detached, Vec<String>> {
                     found.push((span.start, span.len, key, text));
                     continue;
                 }
-                if node.kind() != SyntaxKind::IdentifierExpr {
+                if node.kind() == SyntaxKind::IdentifierExpr {
+                    names.push(text);
+                } else {
+                    // A sheet-qualified name or call: the sheet is not in this session.
                     refusals.push(format!(
-                        "{text} is built with a reference operator; Formula Explorer has no workbook to resolve it"
+                        "{text} is qualified by a sheet; it still needs a workbook to resolve it"
                     ));
                 }
             }
@@ -142,6 +153,45 @@ pub fn detach(formula: &str) -> Result<Detached, Vec<String>> {
                         "{name} reads the workbook itself (the cell's place or state), so it still needs one: not detached"
                     ));
                 }
+                let arguments: Vec<&SyntaxNode> = node
+                    .child_nodes()
+                    .find(|n| n.kind() == SyntaxKind::ArgumentList)
+                    .map(|list| list.child_nodes().collect())
+                    .unwrap_or_default();
+                if name == "LET" {
+                    let last = arguments.len().saturating_sub(1);
+                    bound.extend(arguments.iter().enumerate().filter(|(i, _)| i % 2 == 0 && *i < last).map(|(_, a)| a.text()));
+                } else if name == "LAMBDA" {
+                    let last = arguments.len().saturating_sub(1);
+                    bound.extend(arguments.iter().take(last).map(|a| a.text()));
+                }
+                if let Some(target) = calc_func::catalogue().resolve_surface(calc_func::Notation::Call, &name).ok() {
+                    for (index, argument) in arguments.iter().enumerate() {
+                        if target.parameter_class(index) == Some(calc_func::ParameterClass::Reference)
+                            && is_reference_like(argument)
+                        {
+                            refusals.push(format!(
+                                "{name} needs a reference for argument {}, and {} would become an array value: not detached",
+                                index + 1,
+                                argument.text()
+                            ));
+                        }
+                    }
+                }
+            }
+            SyntaxKind::PrefixExpr => {
+                let operand = node.child_nodes().next();
+                if node.tokens().first().is_some_and(|t| t.text() == "@")
+                    && operand.is_some_and(is_reference_like)
+                {
+                    refusals.push(format!(
+                        "{} intersects the range with the formula's own row or column, which a named input cannot do",
+                        node.text()
+                    ));
+                }
+            }
+            SyntaxKind::TrimRangeExpr => {
+                refusals.push(format!("{} is a trim reference, which needs the workbook's used range", node.text()));
             }
             SyntaxKind::PostfixExpr => {
                 let text = node.text();
@@ -160,7 +210,27 @@ pub fn detach(formula: &str) -> Result<Detached, Vec<String>> {
             }
         }
     }
-    refusals.dedup();
+    let mut unresolved: Vec<String> = Vec::new();
+    for name in names {
+        let lower = name.to_lowercase();
+        if matches!(lower.as_str(), "true" | "false")
+            || bound.iter().any(|b| b.to_lowercase() == lower)
+            || unresolved.iter().any(|u| u.to_lowercase() == lower)
+        {
+            continue;
+        }
+        unresolved.push(name);
+    }
+    for name in &unresolved {
+        refusals.push(format!("{name} is a name or table reference; it still needs a workbook to define it"));
+    }
+    let mut unique: Vec<String> = Vec::new();
+    for line in refusals {
+        if !unique.contains(&line) {
+            unique.push(line);
+        }
+    }
+    let refusals = unique;
     if !refusals.is_empty() {
         return Err(refusals);
     }
@@ -185,7 +255,7 @@ pub fn detach(formula: &str) -> Result<Detached, Vec<String>> {
                 };
                 keys.push(key.clone());
                 inputs.push(DetachedInput {
-                    name: input_name(key),
+                    name: unique_name(input_name(key), &inputs),
                     reference: text.clone(),
                     placeholder,
                     array,
@@ -214,7 +284,38 @@ pub fn detach(formula: &str) -> Result<Detached, Vec<String>> {
     }
     out.push_str(body);
     out.push(')');
-    Ok(Detached { formula: out, inputs })
+    let mut notes = Vec::new();
+    if inputs.iter().any(|input| input.array) {
+        notes.push(format!(
+            "Each array input starts with at most {PLACEHOLDER_EXTENT} rows and {PLACEHOLDER_EXTENT} columns, whatever the size of the original range; fill in the size you need."
+        ));
+        notes.push(
+            "A blank cell cannot be written in an array literal, so a range with blanks (for ISBLANK, COUNTA, AVERAGE, MIN) cannot be reproduced."
+                .to_owned(),
+        );
+    }
+    Ok(Detached { formula: out, inputs, notes })
+}
+
+/// Whether `node` (through any parentheses) is a reference or trim reference.
+fn is_reference_like(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        SyntaxKind::GroupingExpr => node.child_nodes().next().is_some_and(is_reference_like),
+        SyntaxKind::TrimRangeExpr => true,
+        SyntaxKind::IdentifierExpr | SyntaxKind::RangeExpr | SyntaxKind::QualifiedReferenceExpr => {
+            reference_key(&node.text()).is_some()
+        }
+        _ => false,
+    }
+}
+
+/// `name`, or `name_2`, `name_3` and so on when an earlier input (case-insensitively) has it.
+fn unique_name(name: String, inputs: &[DetachedInput]) -> String {
+    let taken = |candidate: &str| inputs.iter().any(|i| i.name.eq_ignore_ascii_case(candidate));
+    if !taken(&name) {
+        return name;
+    }
+    (2..).map(|n| format!("{name}_{n}")).find(|c| !taken(c)).unwrap_or(name)
 }
 
 fn call_name(node: &SyntaxNode) -> String {
@@ -383,6 +484,55 @@ mod tests {
         assert!(matches!(offer("=I1"), Offer::Rewrite(_)));
         assert!(matches!(offer("=ROW(A99)"), Offer::Refused(_)));
         assert_eq!(offer("=ROW(A1)"), Offer::Nothing);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn reference_parameters_come_from_the_catalogue() {
+        for text in [
+            "=COUNTIF(A1:A99,\">0\")",
+            "=SUMIFS(B1:B99,A1:A99,1)",
+            "=SUBTOTAL(9,A1:A99)",
+            "=RANK(A1,A1:A99)",
+            "=SUMIF((A1:A99),1)",
+        ] {
+            let why = detach(text).unwrap_err();
+            assert!(why.iter().any(|l| l.contains("needs a reference")), "{text}: {why:?}");
+        }
+        // a value parameter is still detached
+        assert!(detach("=SUM(A1:A99)").is_ok());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn at_trim_references_and_unresolved_names_are_refused() {
+        let why = detach("=@A1:A99").unwrap_err();
+        assert!(why.iter().any(|l| l.contains("intersects")), "{why:?}");
+        let why = detach("=SUM(A1.:.A99)").unwrap_err();
+        assert!(why.iter().any(|l| l.contains("trim reference")), "{why:?}");
+        let why = detach("=A1*TaxRate").unwrap_err();
+        assert!(why.iter().any(|l| l.contains("TaxRate") && l.contains("needs a workbook")), "{why:?}");
+        // names bound by LET are not unresolved
+        assert!(detach("=LET(x,A1,x*2)").is_ok());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn colliding_names_are_made_unique_and_repeats_listed_once() {
+        let d = detach("=SUM('A-B'!A1:B2)+SUM('A B'!A1:B2)").unwrap();
+        assert_eq!(d.inputs.len(), 2);
+        assert_ne!(d.inputs[0].name.to_lowercase(), d.inputs[1].name.to_lowercase());
+        let why = detach("=ROW(A1)+COLUMN(A1)+ROW(A1)").unwrap_err();
+        assert_eq!(why.len(), 2, "{why:?}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn array_placeholders_are_described_honestly() {
+        let d = detach("=SUM(A1:A99)").unwrap();
+        assert!(d.notes.iter().any(|n| n.contains("3 rows") && n.contains("whatever the size")), "{:?}", d.notes);
+        assert!(d.notes.iter().any(|n| n.contains("blank")));
+        assert!(detach("=A1+1").unwrap().notes.is_empty());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

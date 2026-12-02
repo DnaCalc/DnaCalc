@@ -38,3 +38,12 @@
 .oc-sig-up .oc-sig{margin:0 0 2px;box-shadow:0 2px 8px #0002}
 .oc-pop li{touch-action:manipulation}
 @media (max-width:700px){.oc-anchor{position:static}.oc-pop-down,.oc-sig-up{left:0;right:0;max-width:none}}
+
+.oc-ribbon{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:flex-start;margin:8px 0}
+.oc-ribbon-part{display:flex;flex-direction:column;align-items:flex-start;border-bottom:2px solid var(--dna-rule,#8884);padding:2px 6px;cursor:pointer;font:16px ui-monospace,Consolas,monospace}
+.oc-ribbon-text{font-size:1.15em}.oc-ribbon-value{font-size:.85em;opacity:.85}.oc-ribbon-kind{font-size:.7em;opacity:.6;font-family:system-ui,sans-serif}
+.oc-ribbon-table{border-collapse:collapse;font-size:.8em}.oc-ribbon-table td{border:1px solid #8886;padding:0 4px}
+.oc-ribbon-part[data-current=true]{background:var(--dna-amber-soft)}
+.oc-ribbon-part[data-skipped=true]{opacity:.45}
+.oc-ribbon-part[data-flow=true]{border-bottom-color:#c0392b}.oc-ribbon-part[data-origin=true]{outline:2px solid #c0392b}
+.oc-ribbon-flow{color:#c0392b}

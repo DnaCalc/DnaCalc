@@ -907,6 +907,63 @@ mod tests {
         }
         fn cell_changed(&mut self, _row: u32, _column: u32) {}
         fn calculated(&mut self) {}
+        fn trace_calls(&mut self, capacity: usize) {
+            TRACING.with(|tracing| tracing.set(capacity));
+        }
+        fn take_calls(&mut self) -> Vec<dna_onecalc::skin::BoundaryCall> {
+            if TRACING.with(Cell::get) > 0 { vec![scripted_call()] } else { Vec::new() }
+        }
+    }
+
+    thread_local! {
+        /// How many calls the fake add-ins were last asked to record (on the surrogate's thread).
+        static TRACING: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The one native call the fake add-ins report while they are recording.
+    fn scripted_call() -> dna_onecalc::skin::BoundaryCall {
+        use dna_onecalc::skin::{BoundaryArgument, BoundaryCall, BoundaryCallback, BoundaryOutcome};
+        BoundaryCall {
+            function: "Double".into(),
+            procedure: "DoubleIt".into(),
+            type_text: "BB".into(),
+            result_code: "B".into(),
+            worker: false,
+            arguments: vec![BoundaryArgument {
+                code: "B".into(),
+                given: "\"x\"".into(),
+                passed: None,
+                wire: String::new(),
+                steps: vec!["reference read".into()],
+            }],
+            callbacks: vec![BoundaryCallback { name: "xlCoerce".into(), count: 2, status: 0 }],
+            callbacks_dropped: 3,
+            outcome: BoundaryOutcome::NotEntered { argument: 0, value: "#VALUE!".into() },
+        }
+    }
+
+    /// Native-only: threads. dc-svxa0: the stage's request and its answer cross the surrogate
+    /// wire: the page asks the window's process, the add-in process's host records and answers.
+    #[test]
+    fn the_stage_request_and_its_calls_cross_the_surrogate_wire() {
+        use dna_onecalc::skin::{FormulaAnswer, FormulaQuery, Trial};
+        let mut s = start(1);
+        let mut window = Window::default();
+        let trial = Trial { formula: "=1+2".into(), ..Trial::default() };
+        let reply = s.remote.call(
+            &Request::SkinFormula(FormulaQuery::Stage(trial)),
+            &mut window,
+            LIMIT_OK,
+            &mut || true,
+        );
+        let Reply::SkinFormula(Ok(FormulaAnswer::Stage(stage))) = reply else {
+            panic!("{reply:?}")
+        };
+        assert!(stage.native);
+        assert_eq!(stage.result, "3");
+        assert_eq!(stage.calls, vec![scripted_call()]);
+        drop(s.remote);
+        assert!(s.thread.join().unwrap().is_ok());
     }
 
     /// The surrogate on a thread of its own over one end of a wire pair, with the release switch

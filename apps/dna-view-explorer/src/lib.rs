@@ -385,7 +385,7 @@ impl FormulaView for Explorer {
                         <ul class="dna-fe-catalogue">{registered}{catalogue}</ul>
                         {assist.help()}
                     </section>
-                    <providers::Providers port catalogue=provider_catalogue changed=Callback::new(move |()| edited())/>
+                    <providers::Providers port catalogue=provider_catalogue changed=Callback::new(move |()| edited()) draft/>
                     <nav class="dna-fe-section" aria-label="DNA Calc website" data-skin0="site-links">
                         <a href=SitePage::Explorer.url()>"About Formula Explorer"</a>" · "
                         <a href=SitePage::Status.url()>"How results are checked against Excel"</a>" · "
