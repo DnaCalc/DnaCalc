@@ -19,12 +19,14 @@ pub fn providers(session: &Session) -> ProviderCatalog {
                     origin: item.origin.clone(),
                     signature: item.signature(),
                     description: item.description.clone(),
+                    provenance: None,
                 },
                 None => ProviderFunction {
                     signature: name.clone(),
                     name,
                     origin: String::new(),
                     description: String::new(),
+                    provenance: None,
                 },
             }
         })

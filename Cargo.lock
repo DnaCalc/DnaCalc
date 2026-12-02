@@ -1977,6 +1977,7 @@ dependencies = [
  "calc-vba",
  "calc-verdict",
  "calc-xll-abi",
+ "calc-xll-demo",
  "calc-xll-fixture",
  "calc-xll-host",
  "calc-xll-shim",

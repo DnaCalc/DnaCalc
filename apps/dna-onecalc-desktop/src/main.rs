@@ -21,12 +21,14 @@ pub unsafe extern "system" fn MdCallBack12(
     unsafe { calc_xll_host::dispatch(function, count, args, result) }
 }
 
+// The add-ins behind the host's seam: the same on Windows and, through the portable loader, Linux.
+mod addins;
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
 mod embedded;
-// The host is the window's on Windows; elsewhere it builds for its tests (no window, no COM).
-#[cfg(any(windows, test))]
+// The host is the window's on Windows; elsewhere it has no window and no COM: the command line's
+// stage (src/stage_cli.rs) and the tests drive it.
 mod host;
 #[cfg(windows)]
 mod measure;
@@ -34,6 +36,8 @@ mod measure;
 mod rtd;
 #[cfg(windows)]
 mod settings;
+#[cfg(unix)]
+mod stage_cli;
 // The session in an add-in surrogate: builds where the host does.
 #[cfg(any(windows, test))]
 mod surrogate;
@@ -390,9 +394,19 @@ fn main() -> std::process::ExitCode {
             }
         }
     }
-    #[cfg(not(windows))]
+    // No window here: the cabinet and the stage as text, over the portable loader (src/stage_cli.rs).
+    #[cfg(unix)]
     {
-        eprintln!("dna-onecalc-desktop XLL hosting requires Windows x64");
-        std::process::ExitCode::FAILURE
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        match stage_cli::run(&arguments) {
+            Ok(report) => {
+                println!("{report}");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(why) => {
+                eprintln!("dna-onecalc-desktop: {why}");
+                std::process::ExitCode::FAILURE
+            }
+        }
     }
 }
