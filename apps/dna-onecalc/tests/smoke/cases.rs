@@ -1555,6 +1555,35 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-skin0=suite-status]", "1 of 1 matched")],
     },
+    Case {
+        name: "format lab: one value through many codes, the applied section lit and its colour drawn",
+        actions: &[
+            Action::Formula("=-1234.5"),
+            Action::OpenDetails("specimen-panel"),
+            Action::Into("specimen-codes", "#,##0.0\n#,##0;[Red]-#,##0;[Blue]0"),
+        ],
+        checks: &[
+            Check::TextContains("specimen-rows", "-1,234.5"),
+            Check::Js(
+                "the second section of the second code is lit and its text is red",
+                "(function(){var rows=document.querySelectorAll('[data-onecalc=\"specimen-row\"]');return rows.length===2&&rows[1].querySelector('.oc-section.lit').getAttribute('data-section-index')==='1'&&rows[1].querySelector('.oc-specimen-text').style.color==='rgb(255, 0, 0)';})()",
+            ),
+        ],
+    },
+    Case {
+        name: "format lab: challenge mode marks the code that shows the target look",
+        actions: &[
+            Action::Formula("=1234567"),
+            Action::Into("specimen-codes", "0.0,,\"M\"\n0.00E+00"),
+            Action::Into("specimen-target", "1.2M"),
+        ],
+        checks: &[
+            Check::Js(
+                "only the 1.2M row is marked as a hit",
+                "(function(){var rows=document.querySelectorAll('[data-onecalc=\\"specimen-row\\"]');return rows.length===2&&rows[0].getAttribute('data-hit')==='true'&&rows[1].getAttribute('data-hit')==='false';})()",
+            ),
+        ],
+    },
 ];
 
 /// Groups whose name ends in `-browser` need the browser's own download (Save writes a file the
@@ -1697,8 +1726,15 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "skin-0-files-browser",
         start: 134,
-        end: ONECALC_CASES.len(),
+        end: 136,
         core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "format-lab",
+        start: 136,
+        end: ONECALC_CASES.len(),
+        core: 0,
         setup: &[],
     },
 ];

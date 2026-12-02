@@ -281,6 +281,105 @@ pub fn effective_panel(shown: RwSignal<Shown>) -> impl IntoView {
     }
 }
 
+/// The codes the Format Lab offers to start from: one value through the common families.
+pub const SPECIMEN_STARTERS: &str = "General\n0.00\n#,##0\n0.0,,\"M\"\n0.00E+00\n0%\n# ?/?\n#,##0;[Red]-#,##0;[Blue]0\nyyyy-mm-dd\n@";
+
+/// The Format Lab: the result through many number-format codes side by side, a code to a line.
+/// Each row draws the text a cell shows, the code split at its sections with the section that
+/// applied lit, and the colour that section names. A target look in challenge mode marks the rows
+/// that show exactly that text. Nothing here formats: the rows are [`Shown::specimen`].
+pub fn specimen_panel(codes: RwSignal<Vec<String>>, shown: RwSignal<Shown>) -> impl IntoView {
+    let target = RwSignal::new(String::new());
+    view! {
+        <details class="oc-format-controls oc-specimen" data-onecalc="specimen-panel">
+            <summary data-onecalc="specimen-tools">"Format lab"</summary>
+            <p class="oc-prov">
+                "The result (an array's first cell) through each number format, one code a line. The section that applied is lit; a colour token is drawn in its colour."
+            </p>
+            <textarea
+                rows="6"
+                data-onecalc="specimen-codes"
+                prop:value=move || codes.with(|c| c.join("\n"))
+                on:input=move |ev| {
+                    codes
+                        .set(
+                            event_target_value(&ev)
+                                .lines()
+                                .map(str::to_owned)
+                                .filter(|line| !line.trim().is_empty())
+                                .collect(),
+                        )
+                }
+            ></textarea>
+            <button
+                type="button"
+                data-onecalc="specimen-starters"
+                on:click=move |_| {
+                    codes.set(SPECIMEN_STARTERS.lines().map(str::to_owned).collect())
+                }
+            >
+                "Start from common codes"
+            </button>
+            <label>
+                "Challenge: the look to reach"
+                <input
+                    type="text"
+                    data-onecalc="specimen-target"
+                    placeholder="1.2M"
+                    prop:value=move || target.get()
+                    on:input=move |ev| target.set(event_target_value(&ev))
+                />
+            </label>
+            <table class="oc-specimen-table" data-onecalc="specimen-rows">
+                {move || {
+                    let goal = target.get();
+                    shown
+                        .with(|s| s.specimen.clone())
+                        .into_iter()
+                        .map(|row| {
+                            let hit = !goal.is_empty() && row.refusal.is_none() && row.text == goal;
+                            let colour = row
+                                .color
+                                .as_deref()
+                                .map(|c| format!("color:{c};background-color:#808080;"))
+                                .unwrap_or_default();
+                            let lit = row.section;
+                            let parts = row
+                                .sections
+                                .iter()
+                                .enumerate()
+                                .map(|(i, part)| {
+                                    view! {
+                                        <span
+                                            class=if Some(i) == lit { "oc-section lit" } else { "oc-section" }
+                                            data-section-index=i.to_string()
+                                        >
+                                            {part.clone()}
+                                        </span>
+                                    }
+                                })
+                                .collect_view();
+                            let text = match &row.refusal {
+                                Some(why) => why.clone(),
+                                None => row.text.clone(),
+                            };
+                            view! {
+                                <tr data-onecalc="specimen-row" data-hit=hit.to_string()>
+                                    <td class="oc-specimen-code">{parts}</td>
+                                    <td class="oc-specimen-text" data-css=colour>
+                                        {text}
+                                    </td>
+                                    <td>{if hit { "\u{2713}" } else { "" }}</td>
+                                </tr>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </table>
+        </details>
+    }
+}
+
 fn text_input(
     role: &'static str,
     label: &'static str,

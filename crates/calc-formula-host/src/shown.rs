@@ -47,6 +47,9 @@ pub struct Authored {
     /// conditional formats over the same cells.
     #[serde(default)]
     pub cf_rules: Vec<CfRuleSpec>,
+    /// The Format Lab's codes: the result (its top-left cell, for an array) is shown through each.
+    #[serde(default)]
+    pub specimen_codes: Vec<String>,
 }
 
 impl Default for Authored {
@@ -64,6 +67,7 @@ impl Default for Authored {
             now: None,
             style: CellStyle::default(),
             cf_rules: Vec::new(),
+            specimen_codes: Vec::new(),
         }
     }
 }
@@ -196,6 +200,9 @@ pub struct Shown {
     /// table of thousands of functions is not sent with every answer.
     #[serde(default)]
     pub functions_version: u64,
+    /// The Format Lab: the result through each of the authored specimen codes.
+    #[serde(default)]
+    pub specimen: Vec<crate::specimen::SpecimenRow>,
 }
 
 impl Shown {
@@ -444,7 +451,29 @@ fn evaluate_authored(session: &mut Session, authored: &Authored) -> Shown {
             .map(|read| display::read(session, read))
             .collect(),
         functions_version: 0,
+        specimen: specimen_of(authored, calculation.result.as_ref(), profile.as_ref(), date_system),
     }
+}
+
+/// The result's value (an array's top-left cell) through the authored specimen codes.
+fn specimen_of(
+    authored: &Authored,
+    result: Option<&calc_func::value::CalcValue>,
+    profile: Option<&calc_func::locale::FormatProfile>,
+    date_system: calc_func::locale::DateSystem,
+) -> Vec<crate::specimen::SpecimenRow> {
+    use calc_func::value::CoreValue;
+    let (Some(value), Some(profile)) = (result, profile) else {
+        return Vec::new();
+    };
+    let cell = match value.core() {
+        CoreValue::Array(array) => match array.get(0, 0) {
+            Some(cell) => cell,
+            None => return Vec::new(),
+        },
+        _ => value,
+    };
+    crate::specimen::specimen(cell, &authored.specimen_codes, profile, date_system)
 }
 
 /// The wire form of the result's view with each cell's look: what the number format's colour and
@@ -776,6 +805,25 @@ mod tests {
             wrong.len(),
             wrong.join("\n")
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_specimen_codes_show_the_result_through_each_code() {
+        let mut session = Session::new("Sheet1").expect("a session");
+        let mut state = authored("=-1234.5", &[]);
+        state.specimen_codes = vec!["#,##0.0".into(), "0;[Red]-0".into()];
+        let shown = evaluate(&mut session, &state);
+        assert_eq!(shown.specimen.len(), 2);
+        assert_eq!(shown.specimen[0].text, "-1,234.5");
+        assert_eq!(shown.specimen[1].section, Some(1));
+        assert_eq!(shown.specimen[1].color.as_deref(), Some("#ff0000"));
+        // An array shows its top-left cell; no codes, no rows.
+        state.formula = "={5,6}".into();
+        let shown = evaluate(&mut session, &state);
+        assert_eq!(shown.specimen[0].text, "5.0");
+        state.specimen_codes.clear();
+        assert!(evaluate(&mut session, &state).specimen.is_empty());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

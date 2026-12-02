@@ -139,6 +139,7 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
     // The Formatting and Conditional Formatting panels' state.
     let style = RwSignal::new(initial.style.clone());
     let cf_rules = RwSignal::new(initial.cf_rules.clone());
+    let specimen_codes = RwSignal::new(initial.specimen_codes.clone());
     // The Inputs area (the scratch grid) is closed until the formula reads cells.
     let inputs_open = RwSignal::new(false);
     let function_help_open = RwSignal::new(false);
@@ -160,6 +161,7 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
         now: None,
         style: style.get(),
         cf_rules: cf_rules.get(),
+        specimen_codes: specimen_codes.get(),
     });
 
     // F9 on a selected part asks the session for that part's value over the authored state;
@@ -414,6 +416,7 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
             date_1904.set(state.date_1904);
             style.set(state.style);
             cf_rules.set(state.cf_rules);
+            specimen_codes.set(state.specimen_codes);
         });
     };
     let apply_opened = move |opened: Opened| {
@@ -1706,6 +1709,7 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                             "Formulas use English function names, commas between arguments and a dot for decimals. Numeric inputs also use a dot. Ctrl+Shift+Enter enters the formula as a legacy array formula, {=...}, as in Excel."
                         </p>
                     </details> {panels::formatting_panel(style)} {panels::cf_panel(cf_rules)}
+                    {panels::specimen_panel(specimen_codes, shown)}
                     {panels::colour_list()}
                     <details
                         class="oc-help-details"
