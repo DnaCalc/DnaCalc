@@ -216,7 +216,7 @@ impl WorkbookAutomation {
                 (Some(sheet), _) => position_of(sheet)? + 1,
                 (_, Some(sheet)) => position_of(sheet)? + 2,
                 _ => {
-                    position_of(meta.active.map(|at| at.sheet()).ok_or_else(|| {
+                    position_of(self.book_active(&meta).map(|at| at.sheet()).ok_or_else(|| {
                         AutoError::not_modelled("Sheets.Add without an active sheet", OWNER)
                     })?)?
                         + 1
@@ -226,7 +226,7 @@ impl WorkbookAutomation {
             let mut progress = None;
             let mut first_added = None;
             // Excel numbers a new chart's series from its automatic source: the selection of the sheet it is added from.
-            let from_sheet = meta.active.map(|at| at.sheet());
+            let from_sheet = self.book_active(&meta).map(|at| at.sheet());
             let unique_start = from_sheet
                 .and_then(|sheet| Self::selection_data(session, sheet))
                 .map_or(0, |area| Self::automatic_series(session, area));

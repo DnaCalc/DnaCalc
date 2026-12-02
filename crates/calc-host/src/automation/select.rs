@@ -60,8 +60,8 @@ impl WorkbookAutomation {
                     Access::Invocation(context) => context
                         .user_view()
                         .map(|v| v.active_sheet)
-                        .or_else(|| meta.active.map(|at| at.sheet())),
-                    _ => meta.active.map(|at| at.sheet()),
+                        .or_else(|| self.book_active(&meta).map(|at| at.sheet())),
+                    _ => self.book_active(&meta).map(|at| at.sheet()),
                 }
                 .ok_or_else(|| {
                     AutoError::not_modelled("_Application.Rows without an active worksheet", OWNER)
@@ -381,7 +381,7 @@ impl WorkbookAutomation {
                         .and_then(|sheet| {
                             session.selection().active.filter(|at| at.sheet() == sheet)
                         })
-                        .or(meta.active);
+                        .or(self.book_active(&meta));
                     let spelled = crate::c_api_commands::r1c1_text_to_a1(&text, || {
                         active
                             .map(|at| (at.row(), at.column()))

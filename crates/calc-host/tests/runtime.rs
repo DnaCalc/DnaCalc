@@ -643,6 +643,29 @@ fn two_callers_of_one_workbook_share_its_state() {
     );
 }
 
+/// dc-w9w0r: a workbook's file name is the runtime's record of it, not a scope's cache: a Save As the VBA scope
+/// reports is what the COM scope matches a workbook qualifier against at once.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn file_name_is_the_runtimes_record_of_the_workbook() {
+    let runtime = HostRuntime::new();
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let host = Rc::new(Host { session: RefCell::new(session) });
+    let vba = Rc::new(WorkbookAutomation::with_runtime(host.clone(), &runtime));
+    vba.context_changed(&host.session.borrow());
+    let com = Rc::new(WorkbookAutomation::with_runtime(host.clone(), &runtime));
+    com.context_changed(&host.session.borrow());
+    vba.set_full_name("C:\\data\\Renamed.xlsx");
+    // Read outside any access, so no session refresh hides a stale scope.
+    assert!(com.matches_workbook_name("Renamed.xlsx").unwrap());
+    assert!(!com.matches_workbook_name("Book1").unwrap());
+}
+
 /// dc-rnn68 (HOST_LAYERS 5.5, 5.6, G10, G12): a macro's `StatusBar` and `Range.Copy` are application commands the
 /// runtime executes and publishes on its one change feed; every subscriber (a page connection is one) receives
 /// them, `ScreenUpdating = False` withholds the view events (the marked copy) but not the status, and the reset
