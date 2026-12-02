@@ -1557,6 +1557,29 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[Check::Text("[data-skin0=raw]", "6")],
     },
     Case {
+        name: "skin 0 cabinet shows the VBA function's origin and the stage says native calls are not available here",
+        actions: &[
+            Action::Click("[data-skin0=stage]"),
+            Action::Wait(Check::Js(
+                "stage answered",
+                "!!document.querySelector('[data-skin0=stage-view] p')",
+            )),
+        ],
+        checks: &[
+            Check::Text("[data-skin0=cabinet-count]", "1 function"),
+            Check::Js(
+                "the cabinet's one word is the VBA function, with no native registration",
+                "(() => { const word = document.querySelector('[data-skin0=cabinet-word]'); return word?.dataset.function.toUpperCase() === 'TWICE' && word?.dataset.native === 'false'; })()",
+            ),
+            Check::Js(
+                "the word says it has no native registration and crosses as values",
+                "document.querySelector('[data-skin0=cabinet-registration]')?.textContent.includes('no native registration, its arguments and result cross as values')",
+            ),
+            Check::Starts("[data-skin0=stage-unavailable]", "Not available here: no native add-in loads in this page"),
+            Check::Absent("[data-skin0=stage-call]"),
+        ],
+    },
+    Case {
         name: "skin 0 removes a VBA provider from the callable table",
         actions: &[
             Action::Click("[data-skin0=unload-vba]"),
@@ -1830,27 +1853,27 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "skin-0-default",
         start: 132,
-        end: 139,
+        end: 140,
         core: 7,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-files-browser",
-        start: 139,
-        end: 141,
+        start: 140,
+        end: 142,
         core: 2,
         setup: &[],
     },
     CaseGroup {
         name: "format-lab",
-        start: 141,
-        end: 144,
+        start: 142,
+        end: 145,
         core: 0,
         setup: &[],
     },
     CaseGroup {
         name: "detach",
-        start: 144,
+        start: 145,
         end: ONECALC_CASES.len(),
         core: 0,
         setup: &[],

@@ -1,18 +1,141 @@
 //! Level-zero provider controls. The native file picker is a host operation.
 
 use crate::tools::Port;
+use calc_skin::site::SitePage;
 use calc_skin::{
-    FormulaAnswer, FormulaOperation, FormulaQuery, NativeProvider, ProviderCatalog,
-    ProviderOperation,
+    BoundaryCall, FormulaAnswer, FormulaOperation, FormulaQuery, NativeProvider, ProviderCatalog,
+    ProviderFunction, ProviderOperation, Stage, Trial,
 };
 use leptos::prelude::*;
+
+/// One word of the cabinet: a registered function with where it came from. A native add-in's
+/// function shows its registration (type text, procedure, each parameter's C type); any other
+/// provider's function crosses as values and says so.
+fn cabinet_word(function: ProviderFunction) -> impl IntoView {
+    let native = function.provenance.is_some();
+    let detail = match function.provenance {
+        Some(registration) => {
+            let parameters = registration
+                .parameters
+                .iter()
+                .map(|parameter| view! { <li data-skin0="cabinet-parameter">{parameter.sentence()}</li> })
+                .collect_view();
+            let traits = (!registration.traits.is_empty())
+                .then(|| view! { <p data-skin0="cabinet-traits">{registration.traits.join(", ")}</p> });
+            view! {
+                <p data-skin0="cabinet-registration">{registration.sentence()}</p>
+                {traits}
+                <ul>
+                    <li data-skin0="cabinet-result">
+                        {format!("returns {} as {}", registration.result.code, registration.result.crosses_as)}
+                    </li>
+                    {parameters}
+                </ul>
+            }
+            .into_any()
+        }
+        None => view! {
+            <p data-skin0="cabinet-registration">
+                {if function.origin.is_empty() {
+                    "No native registration: its arguments and result cross as values.".to_owned()
+                } else {
+                    format!("from {}: no native registration, its arguments and result cross as values.", function.origin)
+                }}
+            </p>
+        }
+        .into_any(),
+    };
+    view! {
+        <li class="dna-fe-word" data-skin0="cabinet-word" data-function=function.name.clone()
+            data-native=if native { "true" } else { "false" }>
+            <code>{function.signature}</code>
+            <p>{function.description}</p>
+            {detail}
+        </li>
+    }
+}
+
+/// One native call on the stage, in the order things happened.
+fn stage_call(call: BoundaryCall) -> impl IntoView {
+    let refused = !matches!(call.outcome, calc_skin::BoundaryOutcome::Returned { .. });
+    let arguments = call
+        .arguments
+        .iter()
+        .enumerate()
+        .map(|(index, argument)| view! { <li data-skin0="stage-argument">{argument.sentence(index + 1)}</li> })
+        .collect_view();
+    let callbacks = call
+        .callbacks
+        .iter()
+        .map(|callback| view! { <li data-skin0="stage-callback">{callback.sentence()}</li> })
+        .collect_view();
+    let dropped = (call.callbacks_dropped > 0)
+        .then(|| view! { <li>{format!("and {} more callbacks", call.callbacks_dropped)}</li> });
+    view! {
+        <li class="dna-fe-call" data-skin0="stage-call" data-function=call.function.clone()>
+            <strong>{call.heading()}</strong>
+            <ol>
+                {arguments}
+                {callbacks}
+                {dropped}
+                <li data-skin0="stage-outcome" class:dna-fe-refused=refused>{call.ending()}</li>
+            </ol>
+        </li>
+    }
+}
 
 #[component]
 pub(crate) fn Providers(
     port: Port,
     catalogue: RwSignal<ProviderCatalog>,
     changed: Callback<()>,
+    /// The trial as the workbench has it now, for the stage.
+    draft: Callback<(), Trial>,
 ) -> impl IntoView {
+    let stage = RwSignal::new(None::<Result<(String, Stage), String>>);
+    let watch = move |_| {
+        let trial = draft.run(());
+        let formula = trial.formula.clone();
+        port.with_value(|port| {
+            port.ask(
+                FormulaQuery::Stage(trial),
+                Box::new(move |answer| {
+                    let _ = stage.try_set(Some(match answer {
+                        Ok(FormulaAnswer::Stage(shown)) => Ok((formula, shown)),
+                        Ok(_) => Err("Unexpected stage reply".into()),
+                        Err(refusal) => Err(crate::refusal_reason(&refusal)),
+                    }));
+                }),
+            )
+        });
+    };
+    let stage_view = move || {
+        stage.get().map(|shown| match shown {
+            Err(why) => view! { <p data-skin0="stage-refused">{why}</p> }.into_any(),
+            Ok((_, shown)) if !shown.native => view! {
+                <p data-skin0="stage-unavailable">
+                    "Not available here: no native add-in loads in this page, so there is no call to show crossing the add-in boundary. VBA functions are called with values and return a value. The "
+                    <a href=SitePage::Download.url()>"Windows desktop app"</a>
+                    " loads .xll add-ins and shows each call."
+                </p>
+            }
+            .into_any(),
+            Ok((formula, shown)) => {
+                let empty = shown.calls.is_empty().then(|| {
+                    view! { <p data-skin0="stage-empty">"This formula made no native add-in call."</p> }
+                });
+                view! {
+                    <p data-skin0="stage-result"><code>{formula}</code>" = "{shown.result}</p>
+                    {empty}
+                    <ol class="dna-fe-stage" data-skin0="stage-calls">
+                        {shown.calls.into_iter().map(stage_call).collect_view()}
+                    </ol>
+                }
+                .into_any()
+            }
+        })
+    };
+    let cabinet = move || catalogue.get().functions.into_iter().map(cabinet_word).collect_view();
     let notice = RwSignal::new(String::new());
     let source = RwSignal::new(String::new());
     let module = RwSignal::new("Module1".to_owned());
@@ -105,6 +228,24 @@ pub(crate) fn Providers(
                 </div>
             </details>
             <p aria-live="polite">{move || notice.get()}</p>
+            <details data-skin0="cabinet" open=true>
+                <summary>
+                    "Cabinet · "
+                    <span data-skin0="cabinet-count">
+                        {move || catalogue.with(|info| match info.functions.len() {
+                            1 => "1 function".to_owned(),
+                            count => format!("{count} functions"),
+                        })}
+                    </span>
+                </summary>
+                <p>"The functions the loaded add-ins and VBA modules added, with where each came from."</p>
+                <ul class="dna-fe-cabinet">{cabinet}</ul>
+            </details>
+            <div class="dna-fe-actions">
+                <button type="button" data-skin0="stage" on:click=watch>"Show on stage"</button>
+                <span>"Evaluates the formula and shows each add-in call crossing the boundary."</span>
+            </div>
+            <div aria-live="polite" data-skin0="stage-view">{stage_view}</div>
         </section>
     }
 }
