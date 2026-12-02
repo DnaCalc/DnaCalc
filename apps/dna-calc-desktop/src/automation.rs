@@ -28,7 +28,7 @@ impl SessionAccess {
                 let server = server
                     .try_borrow()
                     .map_err(|_| calc_host::automation::busy())?;
-                Ok(call(server.book().session()))
+                Ok(call(&server.book().session()))
             }
             SessionAccess::Session(session) => {
                 let session = session
@@ -238,7 +238,7 @@ mod tests {
         );
         drop(callback);
         let replacement = Server::new();
-        host.context_changed(replacement.book().session());
+        host.context_changed(&replacement.book().session());
         assert!(host.events_enabled());
         host.set_events_enabled(false);
         assert!(!replacement.book().session().workbook_events_enabled());

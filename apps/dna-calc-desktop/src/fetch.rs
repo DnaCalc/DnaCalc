@@ -93,7 +93,7 @@ mod tests {
 
     fn text_of(server: &Server, at: calc_value::CellKey) -> String {
         let page = calc_host::project(
-            server.book().host(),
+            &server.book().host(),
             &calc_host::ProjectionRequest { cells: vec![at] },
         )
         .unwrap();
