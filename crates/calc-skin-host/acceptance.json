@@ -40,6 +40,41 @@
           "windows"
         ]
       }
+    },
+    {
+      "id": "dc-iwwzy",
+      "test": "workbook",
+      "commands": [
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-iwwzy",
+          "--platform",
+          "linux",
+          "--require-all"
+        ],
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-iwwzy",
+          "--platform",
+          "windows",
+          "--require-all"
+        ]
+      ],
+      "cases": [
+        "dc_iwwzy__a_workbook_opened_in_a_runtime_has_the_id_the_runtime_issued"
+      ],
+      "platforms": {
+        "dc_iwwzy__a_workbook_opened_in_a_runtime_has_the_id_the_runtime_issued": [
+          "linux",
+          "windows"
+        ]
+      }
     }
   ]
 }

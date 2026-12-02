@@ -25,8 +25,7 @@ pub fn build(locale: Option<FormatProfile>) -> Result<Hosted, String> {
     )
     .map_err(|error| format!("{error:?}"))?;
     session.set_calculation_budget(WorkBudget::evaluations(64));
-    let workbook = 1;
-    runtime.adopt_session(workbook, Rc::new(RefCell::new(session)));
+    let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
     let host = SkinHost::attach(runtime.clone(), workbook, false, HostProfile::new(HostKind::local()))
         .ok_or("the runtime did not hold the new workbook")?;
     Ok(Hosted { runtime, host: Rc::new(host), workbook })
