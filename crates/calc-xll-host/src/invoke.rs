@@ -2,6 +2,7 @@ use crate::{
     callbacks::{self, Frame},
     native::{XllFunction, current_sheet},
 };
+use crate::stage::{ArgumentCrossing, CallOutcome, CallTrace, ResultRelease};
 use calc_func::UserFunctionContext;
 use calc_value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 use calc_xll_abi::*;
@@ -12,6 +13,19 @@ use libffi::middle::{Arg, Cif, CodePtr, Ret, Type};
 struct Returned {
     word: usize,
     number: f64,
+}
+/// A call's record while it is being made (dc-svxa0).
+pub(crate) struct Record {
+    trace: CallTrace,
+    /// Native code was entered.
+    entered: bool,
+    /// The outcome is already written.
+    decided: bool,
+}
+fn step(stage: &mut Option<Record>, argument: usize, what: &'static str) {
+    if let Some(record) = stage {
+        record.trace.arguments[argument].steps.push(what);
+    }
 }
 pub(crate) enum NativeReturn {
     Value(CalcValue, u32),
@@ -135,11 +149,78 @@ impl XllFunction {
     pub(crate) fn start_inline(
         &self,
         arguments: &[CalcValue],
+        context: Option<&mut dyn UserFunctionContext>,
+        as_run: bool,
+    ) -> Result<NativeReturn, String> {
+        let log = self.state.borrow().stage.clone();
+        if !crate::stage::enabled(&log) {
+            return self.start_inline_staged(arguments, context, as_run, &mut None);
+        }
+        let info = &self.registration.info;
+        let mut record = Some(Record {
+            trace: CallTrace {
+                sequence: 0,
+                registration: info.id,
+                name: info.name.clone(),
+                procedure: info.procedure.clone(),
+                type_text: info.type_text.clone(),
+                result_code: crate::stage::type_code(info.signature.result),
+                worker: self.state.borrow().workers.is_none(),
+                arguments: Vec::new(),
+                callbacks: Vec::new(),
+                callbacks_dropped: 0,
+                outcome: CallOutcome::Pending,
+            },
+            entered: false,
+            decided: false,
+        });
+        let result = self.start_inline_staged(arguments, context, as_run, &mut record);
+        let Record { mut trace, entered, decided } = record.expect("the record stays");
+        match (&result, &mut trace.outcome) {
+            // The value the formula gets is the final one (an RTD input not yet admitted makes it #N/A).
+            (Ok(NativeReturn::Value(last, _)), CallOutcome::Returned { value, .. }) if decided => {
+                *value = last.clone();
+            }
+            (Ok(NativeReturn::Value(last, _)), outcome) if !decided => {
+                *outcome = CallOutcome::Unavailable { value: last.clone() };
+            }
+            (Ok(NativeReturn::Pending(_)), outcome) => *outcome = CallOutcome::Pending,
+            (Err(why), outcome) if why == UNCALCED_RETURN && entered => {
+                *outcome = CallOutcome::Discarded;
+            }
+            (Err(why), outcome) => {
+                *outcome = CallOutcome::Refused { entered, why: why.clone() };
+            }
+            _ => {}
+        }
+        crate::stage::push(&log, trace);
+        result
+    }
+    fn start_inline_staged(
+        &self,
+        arguments: &[CalcValue],
         mut context: Option<&mut dyn UserFunctionContext>,
         as_run: bool,
+        stage: &mut Option<Record>,
     ) -> Result<NativeReturn, String> {
         let r = &self.registration;
         let signature = &r.info.signature;
+        if let Some(record) = stage {
+            // Every declared parameter is listed with what the caller gave, entered or not.
+            record.trace.arguments = signature
+                .arguments
+                .iter()
+                .filter(|kind| **kind != XllType::AsyncHandle)
+                .enumerate()
+                .map(|(index, kind)| ArgumentCrossing {
+                    code: crate::stage::type_code(*kind),
+                    given: arguments.get(index).cloned().unwrap_or_else(CalcValue::missing),
+                    passed: None,
+                    wire: String::new(),
+                    steps: Vec::new(),
+                })
+                .collect();
+        }
         if r.uses.get() == 0 || self.state.borrow().closed {
             return Ok(NativeReturn::Value(
                 CalcValue::error(WorksheetErrorCode::Name),
@@ -214,7 +295,11 @@ impl XllFunction {
                             return Err(UNCALCED_RETURN.into());
                         }
                     }
+                    step(stage, argument - 1, "reference read");
                 }
+            }
+            if value.is_missing() {
+                step(stage, argument - 1, "omitted");
             }
             let scalar_kind = match kind {
                 XllType::Double
@@ -232,22 +317,37 @@ impl XllFunction {
                 _ => None,
             };
             if let Some(kind) = scalar_kind {
+                let not_entered = |stage: &mut Option<Record>| {
+                    let value = CalcValue::error(WorksheetErrorCode::Value);
+                    if let Some(record) = stage {
+                        record.decided = true;
+                        record.trace.outcome = CallOutcome::NotEntered {
+                            argument: argument - 1,
+                            value: value.clone(),
+                        };
+                    }
+                    Ok(NativeReturn::Value(value, XL_ERR))
+                };
                 if value.as_error().is_some() {
-                    return Ok(NativeReturn::Value(
-                        CalcValue::error(WorksheetErrorCode::Value),
-                        XL_ERR,
-                    ));
+                    return not_entered(stage);
                 }
+                let before = stage.is_some().then(|| value.clone());
                 value = match callbacks::coerce(value, kind) {
                     Ok(value) => value,
                     Err((_, why)) if why.contains("dc-snz.") => return Err(why),
-                    Err(_) => {
-                        return Ok(NativeReturn::Value(
-                            CalcValue::error(WorksheetErrorCode::Value),
-                            XL_ERR,
-                        ));
-                    }
+                    Err(_) => return not_entered(stage),
                 };
+                if before.is_some_and(|before| before != value) {
+                    step(
+                        stage,
+                        argument - 1,
+                        match kind {
+                            XL_NUM => "coerced to xltypeNum",
+                            XL_BOOL => "coerced to xltypeBool",
+                            _ => "coerced to xltypeStr",
+                        },
+                    );
+                }
             }
             // Match cached calls by the values actually passed to native code,
             // after reference reads, missing-argument padding and ABI coercion.
@@ -262,7 +362,20 @@ impl XllFunction {
                 current_named,
             );
             match slot {
-                Ok(slot) => slots.push(slot),
+                Ok(slot) => {
+                    if let Some(record) = stage {
+                        let crossing = &mut record.trace.arguments[argument - 1];
+                        crossing.wire = match kind {
+                            // The operand the arena just stored is what native code will read.
+                            XllType::Oper12 | XllType::Oper12Reference => crate::stage::xltype_name(
+                                unsafe { (slot as *const XlOper12).read_unaligned() }.xltype,
+                            ),
+                            kind => crate::stage::c_type(*kind).to_owned(),
+                        };
+                        crossing.passed = Some(value);
+                    }
+                    slots.push(slot)
+                }
                 Err(why) => {
                     return Err(why);
                 }
@@ -285,7 +398,11 @@ impl XllFunction {
             rtd_subscriptions: Default::default(),
             transient: Vec::new(),
             uncalced: false,
+            stage: stage.is_some().then(Default::default),
         };
+        if let Some(record) = stage {
+            record.entered = true;
+        }
         let guard = unsafe { callbacks::enter(&mut frame) };
         let mut returned = Returned::default();
         let ffi_arguments = slots.iter().map(Arg::new).collect::<Vec<_>>();
@@ -333,13 +450,46 @@ impl XllFunction {
                 XllType::Short | XllType::UShort | XllType::Int => XL_INT,
                 _ => XL_NUM,
             };
-            unsafe {
+            // The returned operand's type and ownership bits, read before conversion releases it.
+            let wire = stage.is_some().then(|| match signature.result {
+                XllType::Oper12 | XllType::Oper12Reference if returned.word == 0 => {
+                    (0, "null XLOPER12 *".to_owned())
+                }
+                XllType::Oper12 | XllType::Oper12Reference => {
+                    let flags = unsafe { (returned.word as *const XlOper12).read_unaligned() }.xltype;
+                    (flags, crate::stage::xltype_name(flags))
+                }
+                XllType::InPlace(n) => (0, format!("argument {n}, modified in place")),
+                XllType::Void => (0, "argument 1, modified in place".to_owned()),
+                kind => (0, crate::stage::c_type(kind).to_owned()),
+            });
+            let converted = unsafe {
                 self.convert_return(signature.result, &slots, returned, sheet, &mut auto_free)
+            };
+            if let (Some(record), Some((flags, wire)), Ok(value)) = (stage.as_mut(), wire, &converted) {
+                record.decided = true;
+                record.trace.outcome = CallOutcome::Returned {
+                    wire,
+                    returned: value.clone(),
+                    value: normalize_return(value.clone()),
+                    release: if flags & DLL_FREE != 0 {
+                        ResultRelease::AutoFree12
+                    } else if flags & XL_FREE != 0 {
+                        ResultRelease::XlFree
+                    } else {
+                        ResultRelease::None
+                    },
+                };
             }
-            .map(normalize_return)
-            .map(|value| NativeReturn::Value(value, kind))
+            converted
+                .map(normalize_return)
+                .map(|value| NativeReturn::Value(value, kind))
         };
         drop(guard);
+        if let (Some(record), Some((calls, dropped))) = (stage.as_mut(), frame.stage.take()) {
+            record.trace.callbacks = calls;
+            record.trace.callbacks_dropped = dropped;
+        }
         if let Some((address, pointer)) = auto_free {
             // The result is copied; xlAutoFree12 now runs on this thread, before any other
             // entry, in its own free-only frame: only xlFree is served there (Excel 16.0.20527

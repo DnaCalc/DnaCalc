@@ -1237,6 +1237,60 @@ impl ResolvedReference {
     }
 }
 
+/// A node of a traced evaluation with the value it produced, or none when the evaluation never ran
+/// it (dc-wupc4).
+#[derive(Clone, Debug)]
+pub struct RecordedNode {
+    pub span: crate::syntax::TextSpan,
+    pub kind: crate::syntax::SyntaxKind,
+    /// The LET name the value was stored under, as written.
+    pub binding: Option<String>,
+    /// The value, or None for a node skipped (the untaken branch of IF).
+    pub value: Option<CalcValue>,
+}
+
+/// An [`EvaluationObserver`] that keeps each node it is shown, for a plan compiled by
+/// [`compile_traced`]. [`NodeRecorder::finish`] adds the nodes the evaluation never ran.
+#[derive(Debug, Default)]
+pub struct NodeRecorder {
+    nodes: Vec<RecordedNode>,
+}
+
+impl NodeRecorder {
+    /// The nodes in the order they ran, then the nodes of `plan` that never ran, by position.
+    pub fn finish(self, plan: &CompiledPlan) -> Vec<RecordedNode> {
+        let mut nodes = self.nodes;
+        let mut skipped: Vec<RecordedNode> = plan
+            .traced_nodes()
+            .filter(|node| !nodes.iter().any(|seen| seen.span == node.span() && seen.kind == node.kind()))
+            .map(|node| RecordedNode {
+                span: node.span(),
+                kind: node.kind(),
+                binding: None,
+                value: None,
+            })
+            .collect();
+        skipped.sort_by_key(|node| (node.span.start, std::cmp::Reverse(node.span.len)));
+        nodes.extend(skipped);
+        nodes
+    }
+}
+
+impl EvaluationObserver for NodeRecorder {
+    fn called(&mut self, _: ExecutedCall) {}
+
+    fn evaluated(&mut self, node: EvaluatedNode<'_>) {
+        self.nodes.push(RecordedNode {
+            span: node.span,
+            kind: node.kind,
+            binding: node.binding.map(str::to_owned),
+            value: Some(node.value.clone()),
+        });
+    }
+
+    fn returned(&mut self, _: EvaluationReport<'_>) {}
+}
+
 /// Storage the caller owns and reuses across evaluations: the operand stack and the call scratch
 /// of each level of lazy calls. It holds nothing from one evaluation to the next.
 #[derive(Debug, Default)]

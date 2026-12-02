@@ -13,6 +13,7 @@ mod callbacks;
 mod international;
 mod invoke;
 mod native;
+pub mod stage;
 mod sys;
 mod worker;
 pub use calc_fml::reference::format_workbook_sheet_qualifier;
@@ -21,6 +22,7 @@ pub use calc_func::{RtdConnection, RtdConnector, RtdLease, TopicKey};
 pub use calc_xll_abi::error_number;
 pub use callbacks::{dispatch, md_callback12, post_macro12};
 pub use native::{AsyncReturn, RegistrationDocs, RegistrationInfo, XllHost};
+pub use stage::{ArgumentCrossing, CallOutcome, CallTrace, CallbackCrossing, ResultRelease};
 /// Where XLC_MESSAGE status text goes: the composition root implements it over the runtime's
 /// `AppCommand::SetStatusBar`, so the one status bar is the runtime's. `None` restores Excel's own text.
 pub trait StatusSink {

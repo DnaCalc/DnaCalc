@@ -820,6 +820,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-xll-demo"
+version = "0.1.0"
+dependencies = [
+ "calc-xll-abi",
+]
+
+[[package]]
 name = "calc-xll-fixture"
 version = "0.1.0"
 dependencies = [
@@ -836,6 +843,7 @@ dependencies = [
  "calc-host",
  "calc-value",
  "calc-xll-abi",
+ "calc-xll-demo",
  "libc",
  "libffi",
  "sha2",
