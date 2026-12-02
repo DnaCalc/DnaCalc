@@ -240,6 +240,9 @@ pub struct Workbook {
     macro_events: Option<std::rc::Rc<calc_host_vba::WorkbookEvents>>,
     /// Optional page/host file-store loader for `Workbooks.Open` from macros (dc-oxh8w.75).
     macro_file_loader: Option<Rc<dyn Fn(&str) -> Result<Vec<u8>, String>>>,
+    /// The runtime and identity the server's page holds this workbook under; its macros join them (dc-uhw52).
+    /// `None` until a server adopts the workbook: its project then lives in a runtime of its own.
+    placement: Option<calc_host_vba::Placement>,
     /// Whether that project runs ([`Macros`]).
     macros: Macros,
     /// An information notice about macros that ran for a marked or network file (dc-15dk).
@@ -401,6 +404,7 @@ impl Workbook {
             project_functions: None,
             macro_events: None,
             macro_file_loader: None,
+            placement: None,
             macros,
             macro_note: None,
             portability: OnceCell::new(),
@@ -578,6 +582,20 @@ impl Workbook {
         Ok(record)
     }
     /// The session handle a runtime window holds (HOST_LAYERS 8.2).
+    /// Name the runtime and workbook identity the server holds this workbook under (see [`Self::placement`]).
+    pub fn set_placement(&mut self, placement: calc_host_vba::Placement) {
+        self.placement = Some(placement);
+        if self.macro_file_loader.is_some() {
+            self.install_application_factory();
+        }
+    }
+
+    fn placement(&self) -> calc_host_vba::Placement {
+        self.placement.clone().unwrap_or_else(|| {
+            calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new())
+        })
+    }
+
     pub fn shared_session(&self) -> Rc<RefCell<HostSession>> {
         self.session.clone()
     }
@@ -673,7 +691,9 @@ impl Workbook {
                 _ => format!("{source}; its macros run because you unblocked it"),
             }
         });
+        let placement = self.placement();
         let Some(project) = calc_host_vba::prepare_file_project_with_events(
+            &placement,
             &grant,
             self.session.borrow().host(),
             &self.name,
@@ -697,7 +717,7 @@ impl Workbook {
         self.macros = Macros::Enabled;
         self.macro_note = note;
         self.macro_events = Some(project.clone());
-        calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        calc_host_vba::install_application_in(placement.runtime(), calc_host_vba::ApplicationOptions {
             max_steps: calc_vba::DEFAULT_STEP_BUDGET,
             backend: None,
             loader: self.macro_file_loader.clone(),
@@ -798,7 +818,9 @@ impl Workbook {
                 },
             })
             .collect::<Vec<_>>();
+        let placement = self.placement();
         let owner = calc_host_vba::prepare(
+            &placement,
             self.session.borrow().host(),
             &self.name,
             &modules,
@@ -806,7 +828,7 @@ impl Workbook {
             backend,
         )?;
         self.macro_events = Some(owner.clone());
-        calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        calc_host_vba::install_application_in(placement.runtime(), calc_host_vba::ApplicationOptions {
             max_steps,
             backend,
             loader: self.macro_file_loader.clone(),
@@ -821,14 +843,22 @@ impl Workbook {
         &mut self,
         loader: Option<Rc<dyn Fn(&str) -> Result<Vec<u8>, String>>>,
     ) {
-        self.macro_file_loader = loader.clone();
-        calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        self.macro_file_loader = loader;
+        self.install_application_factory();
+    }
+    /// `Workbooks.Add`/`Open` factory in the runtime the server holds this workbook in, once it has one.
+    fn install_application_factory(&self) {
+        let options = calc_host_vba::ApplicationOptions {
             max_steps: calc_vba::DEFAULT_STEP_BUDGET,
             backend: None,
-            loader,
+            loader: self.macro_file_loader.clone(),
             saver: None,
             grant: None,
-        });
+        };
+        match &self.placement {
+            Some(placement) => calc_host_vba::install_application_in(placement.runtime(), options),
+            None => calc_host_vba::install_application(options),
+        }
     }
     /// The files macros wrote since the last call (Chart.Export), oldest first: the path the macro
     /// named and the bytes. The server offers them to the page as downloads (dc-oxh8w.54).

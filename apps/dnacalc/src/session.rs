@@ -115,8 +115,10 @@ pub(crate) fn open_with_answers(
         (Some(policy), true) => {
             let by = format!("dnacalc --macro-level {}", cli.level.key());
             let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
+            // One run, one workbook: the project joins a runtime of its own, not the thread's default.
+            let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new());
             let mut prepare = || {
-                calc_host_vba::open_file_project(&grant, &mut session, &name, cli.steps, None)
+                calc_host_vba::open_file_project(&placement, &grant, &mut session, &name, cli.steps, None)
             };
             #[cfg(not(windows))]
             let opened = files.with(&mut prepare);

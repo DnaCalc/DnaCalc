@@ -283,6 +283,8 @@ pub fn open(
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             calc_host_vba::prepare_file_project_with_events(
+                // The engine's one runtime is the thread's (it subscribes to its feed below, dc-uhw52).
+                &calc_host_vba::Placement::thread_default(),
                 &grant,
                 book.host(),
                 &name,

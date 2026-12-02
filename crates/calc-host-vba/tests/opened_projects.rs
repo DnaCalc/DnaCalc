@@ -122,7 +122,7 @@ fn local_workbook_qualified_formulas_use_the_installed_vba_project() {
         let mut session = opened(bytes, "local.xlsm");
         session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
         session.set_workbook_events_enabled(false);
-        calc_host_vba::activate_file_project(
+        calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             &mut session,
             "local.xlsm",
@@ -145,7 +145,7 @@ fn linked_workbook_qualified_formulas_use_exact_provider_registrations() {
         include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/provider.xlsm"),
         "provider.xlsm",
     );
-    let project = calc_host_vba::prepare_file_project_with_events(
+    let project = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
         &grant(),
         provider.host(),
         "provider.xlsm",
@@ -195,7 +195,7 @@ fn mutable_owner(
 ) -> std::rc::Rc<calc_host_vba::WorkbookEvents> {
     use calc_host_vba::{ModuleSource, ModuleTarget};
     let sheet = session.host().sheets()[0].id();
-    let project = calc_host_vba::prepare(
+    let project = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         session.host(),
         "owner.xlsm",
         &[
@@ -338,7 +338,7 @@ fn mutable_owner_before_save_commits_nested_writes_before_cancel_without_replayi
         let api = format!(
             "{OWNER_STATE}Public SaveValue As Variant\nPublic Function SetSaveValue(ByVal x As Variant) As Long\n SaveValue = x\n SetSaveValue = 1\nEnd Function\n"
         );
-        let project = calc_host_vba::prepare(session.host(), "owner.xlsm", &[
+        let project = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), session.host(), "owner.xlsm", &[
             ModuleSource { name: "Api".into(), source: api, target: ModuleTarget::Standard },
             ModuleSource { name: "Sheet1".into(), source: "Private Sub Worksheet_Change(ByVal Target As Excel.Range)\n History = History & CStr(Target.Value2) & \";\"\nEnd Sub\n".into(), target: ModuleTarget::Worksheet(sheet) },
             ModuleSource { name: "ThisWorkbook".into(), source: "Private Sub Workbook_BeforeSave(ByVal SaveAsUI As Boolean, Cancel As Boolean)\n Dim app As Excel.Application\n Set app = Application\n Entries = Entries + 1\n app.Range(\"A1\").Value2 = SaveValue\n Cancel = True\nEnd Sub\n".into(), target: ModuleTarget::Workbook },
@@ -1155,7 +1155,7 @@ fn original_recalculation_probe_project_is_admitted_without_source_removal() {
                 .kind,
             calc_vba::OfficeModuleKind::Class
         );
-        let project = calc_host_vba::prepare_file_project_with_events(
+        let project = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "probe.xlsm",
@@ -1211,7 +1211,7 @@ fn original_recalculation_probe_project_is_admitted_without_source_removal() {
         );
         // The probe project's Workbook_Sheet* handlers are admitted (dc-d7cgp); a second
         // preparation of the same project succeeds.
-        calc_host_vba::prepare_file_project(
+        calc_host_vba::prepare_file_project(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "probe.xlsm",
@@ -1260,7 +1260,7 @@ fn file_classes_share_one_session_and_declared_unsupported_members_stay_refused(
         let mut session = opened(&bytes, "class.xlsm");
         session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
         session.set_workbook_events_enabled(false);
-        calc_host_vba::activate_file_project(
+        calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             &mut session,
             "class.xlsm",
@@ -1340,7 +1340,7 @@ fn project_class_declarations_cannot_admit_conflicting_identities() {
         let bytes =
             vba_project::replace_project_declaration(original, "Class=ProbeEvents", replacement);
         let session = opened(&bytes, "invalid.xlsm");
-        let error = calc_host_vba::prepare_file_project_with_events(
+        let error = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "invalid.xlsm",
@@ -1382,7 +1382,7 @@ fn dynamic_native_sinks_cannot_hide_an_unsupported_subscription_or_retry_a_prefi
         let mut session = opened(&bytes, "sink.xlsm");
         session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
         session.set_workbook_events_enabled(false);
-        calc_host_vba::activate_file_project(&grant(), &mut session, "sink.xlsm", 100_000, backend)
+        calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), &grant(), &mut session, "sink.xlsm", 100_000, backend)
             .unwrap();
         enter(&mut session, 1, 4, "=IFERROR(BindSink(),777)");
         full(&mut session);
@@ -1411,7 +1411,7 @@ fn dynamic_native_sinks_cannot_hide_an_unsupported_subscription_or_retry_a_prefi
     #[cfg(not(target_arch = "wasm32"))]
     {
         let session = opened(&bytes, "sink.xlsm");
-        let error = calc_host_vba::prepare_file_project_with_events(
+        let error = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "sink.xlsm",
@@ -1466,7 +1466,7 @@ fn events_off_admission_checks_each_source_identity_including_class_and_name_swa
     );
     for bytes in [renamed_class, swapped] {
         let session = opened(&bytes, "identity.xlsm");
-        let error = calc_host_vba::prepare_file_project_with_events(
+        let error = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "identity.xlsm",
@@ -1547,7 +1547,7 @@ fn original_probe_families_compile_as_complete_events_off_projects() {
     let mut failures = Vec::new();
     for (name, source) in sources {
         let session = opened(source, "probe.xlsm");
-        if let Err(error) = calc_host_vba::prepare_file_project_with_events(
+        if let Err(error) = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "probe.xlsm",
@@ -1581,7 +1581,7 @@ fn original_p01_p10_projects_keep_all_source_after_admission_and_save() {
             .vba_project(&Default::default())
             .unwrap()
             .unwrap();
-        let owner = calc_host_vba::prepare_file_project_with_events(
+        let owner = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "probe.xlsm",
@@ -1618,7 +1618,7 @@ fn original_p01_fresh_observer_keeps_its_uninitialized_object_error() {
     let mut session = opened(bytes, "probe.xlsm");
     session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
     session.set_workbook_events_enabled(false);
-    let owner = calc_host_vba::prepare_file_project_with_events(
+    let owner = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
         &grant(),
         session.host(),
         "probe.xlsm",
@@ -1663,7 +1663,7 @@ fn original_p02_fresh_logger_raises_error_nine_and_keeps_its_source() {
             .vba_project(&Default::default())
             .unwrap()
             .unwrap();
-        let owner = calc_host_vba::prepare_file_project_with_events(
+        let owner = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "probe.xlsm",
@@ -1736,7 +1736,7 @@ fn original_p08_fresh_observers_raise_error_ninety_one_without_invented_setup() 
             .source;
         assert!(source.contains("Private observedSheet As Worksheet"));
         assert!(source.contains("Set observedSheet = ThisWorkbook.Worksheets(1)"));
-        let owner = calc_host_vba::prepare_file_project_with_events(
+        let owner = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "probe.xlsm",
@@ -1806,7 +1806,7 @@ fn events_off_file_range_arguments_keep_the_shared_projection_tokens() {
         let mut session = opened(&bytes, "range.xlsm");
         session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
         session.set_workbook_events_enabled(false);
-        calc_host_vba::activate_file_project(
+        calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             &mut session,
             "range.xlsm",
@@ -1844,7 +1844,7 @@ fn file_project_discovers_described_procedures_in_xml_and_binary() {
         let mut session = opened(bytes, name);
         session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
         session.set_workbook_events_enabled(false);
-        let project = calc_host_vba::open_file_project(
+        let project = calc_host_vba::open_file_project(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             &mut session,
             name,
@@ -1906,7 +1906,7 @@ fn a_vba_property_is_not_a_worksheet_function() {
             let mut session = opened(&bytes, "riff-probe.xlsm");
             enter(&mut session, 1, 1, "=RiffMasterVolume()");
             drain(&mut session);
-            calc_host_vba::activate_file_project(
+            calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
                 &grant(),
                 &mut session,
                 "riff-probe.xlsm",
@@ -1945,7 +1945,7 @@ fn file_project_sources_compile_with_their_exported_attributes() {
     ] {
         for backend in backends() {
             let mut session = opened(bytes, name);
-            calc_host_vba::activate_file_project(
+            calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
                 &grant(),
                 &mut session,
                 name,
@@ -2014,7 +2014,7 @@ fn file_project_sources_compile_with_their_exported_attributes() {
                     "internal worksheet entries must not alter saved VBA"
                 );
             }
-            calc_host_vba::activate_file_project(
+            calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
                 &grant(),
                 &mut reopened,
                 name,
@@ -2066,7 +2066,7 @@ fn unsupported_private_entries_refuse_only_their_calls_without_running_a_prefix(
                     .dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual))
                     .accepted()
             );
-            calc_host_vba::activate_file_project(
+            calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
                 &grant(),
                 &mut session,
                 "unsupported-private.xlsm",
@@ -2131,7 +2131,7 @@ fn file_project_events_share_state_and_reopen_starts_a_new_session() {
     );
     for backend in backends() {
         let mut session = opened(&bytes, "file.xlsm");
-        calc_host_vba::activate_file_project(
+        calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             &mut session,
             "file.xlsm",
@@ -2165,7 +2165,7 @@ fn file_project_events_share_state_and_reopen_starts_a_new_session() {
         );
         assert!(session.take_workbook_event_failures().failures.is_empty());
         let mut reopened = opened(&bytes, "file.xlsm");
-        calc_host_vba::activate_file_project(
+        calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             &mut reopened,
             "file.xlsm",
@@ -2200,7 +2200,7 @@ fn dc_bctq_save_as_keeps_project_state_and_refreshes_document_identity() {
     for backend in backends() {
         let mut session = opened(&bytes, "Old.xlsm");
         session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
-        calc_host_vba::activate_file_project(
+        calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             &mut session,
             "Old.xlsm",
@@ -2275,7 +2275,7 @@ fn file_event_state_admits_stale_target_values_and_records_their_provenance() {
             // Enter before installing the owner, so setup raises no Change callback.
             enter(&mut session, 1, 4, "=Probe()");
             if file_project {
-                calc_host_vba::activate_file_project(
+                calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
                     &grant(),
                     &mut session,
                     "file.xlsm",
@@ -2298,7 +2298,7 @@ fn file_event_state_admits_stale_target_values_and_records_their_provenance() {
                         target: calc_host_vba::ModuleTarget::Worksheet(sheet),
                     },
                 ];
-                calc_host_vba::prepare(
+                calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
                     session.host(),
                     "file.xlsm",
                     &modules,
@@ -2401,7 +2401,7 @@ End Function
         let mut session = HostSession::new(host);
         session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
         session.set_workbook_events_enabled(false);
-        calc_host_vba::activate_file_project(
+        calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             &mut session,
             "Old.xlsm",
@@ -2506,7 +2506,7 @@ fn a_guarded_grant_denies_native_com_under_an_ambient_full_policy() {
         let session = opened(&bytes, "guarded.xlsm");
         let grant =
             calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
-        let owner = calc_host_vba::prepare_file_project_with_events(
+        let owner = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant,
             session.host(),
             "guarded.xlsm",
@@ -2865,7 +2865,7 @@ End Sub
                         target: ModuleTarget::Workbook,
                     });
                 }
-                let project = calc_host_vba::prepare(
+                let project = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
                     session.host(),
                     "p22.xlsm",
                     &modules,
@@ -3035,7 +3035,7 @@ fn project_designer_modules_are_admitted_as_classes() {
         let bytes =
             vba_project::replace_project_declaration(original, "Class=ProbeEvents", replacement);
         let session = opened(&bytes, "designer.xlsm");
-        calc_host_vba::prepare_file_project_with_events(
+        calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "designer.xlsm",
@@ -3063,7 +3063,7 @@ fn dc_zd4cx_workbooks_open_activates_and_sets_read_only_before_workbook_open() {
         ],
     );
     let mut caller_session = opened(LOCAL, "CallerBook.xlsm");
-    let caller = calc_host_vba::prepare(
+    let caller = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         caller_session.host(),
         "CallerBook.xlsm",
         &[calc_host_vba::ModuleSource {
@@ -3137,7 +3137,7 @@ fn dc_cmruz_default_member_assignment_to_a_global_range_call_compiles() {
             source,
             target: ModuleTarget::Standard,
         }];
-        let prepared = calc_host_vba::prepare(session.host(), "cmruz.xlsm", &modules, 50_000, Some(calc_vba::Backend::Interpreter));
+        let prepared = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), session.host(), "cmruz.xlsm", &modules, 50_000, Some(calc_vba::Backend::Interpreter));
         assert!(prepared.is_ok(), "{body}: {:?}", prepared.err());
     }
 }
@@ -3161,7 +3161,7 @@ fn dc_z34rd_late_bound_range_assignment_runs() {
         );
         let modules = vec![ModuleSource { name: "Module1".into(), source, target: ModuleTarget::Standard }];
         let prepared =
-            calc_host_vba::prepare(session.host(), "z34rd.xlsm", &modules, 50_000, Some(calc_vba::Backend::Interpreter))
+            calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), session.host(), "z34rd.xlsm", &modules, 50_000, Some(calc_vba::Backend::Interpreter))
                 .unwrap_or_else(|e| panic!("{body}: {e:?}"));
         let record = prepared.run_procedure(&mut session, "Module1.Go", &[]);
         match record.outcome {
@@ -3212,7 +3212,7 @@ fn dc_y7tqj__unbound_document_module_refuses_as_unsupported_module() {
     assert!(patched_sheet, "LOCAL fixture must contain xl/worksheets/sheet1.xml");
     let bytes = support::build_zip(&entries);
     let session = opened(&bytes, "unbound-doc.xlsm");
-    let err = calc_host_vba::prepare_file_project_with_events(
+    let err = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
         &grant(),
         session.host(),
         "unbound-doc.xlsm",
@@ -3243,7 +3243,7 @@ fn dc_9spk9__template_workbook_open_may_add_another_template_book() {
         &[("Module1", "Option Explicit\n"), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", OPEN_BOOK)],
     );
     let mut caller_session = opened(LOCAL, "CallerBook.xlsm");
-    let caller = calc_host_vba::prepare(
+    let caller = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         caller_session.host(),
         "CallerBook.xlsm",
         &[calc_host_vba::ModuleSource {
@@ -3286,7 +3286,7 @@ fn dc_9spk9__close_saving_raises_after_save_after_the_file_is_written() {
         &[("Module1", "Option Explicit\n"), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", AFTER)],
     );
     let mut caller_session = opened(LOCAL, "CallerBook.xlsm");
-    let caller = calc_host_vba::prepare(
+    let caller = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         caller_session.host(),
         "CallerBook.xlsm",
         &[calc_host_vba::ModuleSource {
@@ -3328,7 +3328,7 @@ fn dc_mkdhw__enable_events_false_suppresses_workbook_open_of_an_opened_book() {
         &[("Module1", "Option Explicit\n"), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", OPEN_BOOK)],
     );
     let mut caller_session = opened(LOCAL, "CallerBook.xlsm");
-    let caller = calc_host_vba::prepare(
+    let caller = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         caller_session.host(),
         "CallerBook.xlsm",
         &[calc_host_vba::ModuleSource {
@@ -3376,7 +3376,7 @@ fn designer_controls_are_members_of_the_form_and_of_the_code_that_shows_it() {
     // members must survive too.
     let prepare = |bytes: &[u8], backend| {
         let session = opened(bytes, "designer.xlsm");
-        calc_host_vba::prepare_file_project_with_events(
+        calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
             "designer.xlsm",
@@ -3435,7 +3435,7 @@ fn a_vba_function_reads_the_users_whole_selection_as_hidden_excel_does() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_9cbv9__workbooks_add_joins_the_runtime_calculation_domain() {
     let mut caller_session = opened(LOCAL, "CallerBook.xlsm");
-    let caller = calc_host_vba::prepare(
+    let caller = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(), 
         caller_session.host(),
         "CallerBook.xlsm",
         &[calc_host_vba::ModuleSource {

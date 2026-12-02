@@ -4600,3 +4600,80 @@ fn a_page_select_is_the_sessions_one_selection_and_raises_selection_change_once(
     }
     assert_eq!(heard, vec![Some(Key::of(at))]);
 }
+
+/// dc-uhw52 (review 2026-12-02 F1): a real VBA project run from the page is a scope of the page's runtime. Its
+/// `StatusBar` reaches the page connection as a status event, its `Select` as a selection caused by the macro, and its
+/// `Range.Copy` replaces the page's copy on the one clipboard, with `CopyMark` on the feed the page listens to.
+///
+/// Native-only: loads a real vbaProject through calc-doc.
+#[test]
+fn a_macro_run_from_the_page_shares_the_pages_runtime() {
+    use calc_host::automation::{Actor, RuntimeEvent};
+    let package = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: "Option Explicit\nPublic Sub Go()\n Application.StatusBar = \"Working\"\n Range(\"B2:C3\").Select\n Range(\"B2:C3\").Copy\nEnd Sub\n",
+    }])
+    .unwrap();
+    let session = HostSession::open_named(
+        Arc::new(MemorySource::new(package)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+        "Macro.xlsm",
+    )
+    .unwrap();
+    let sheet = Sheet::of(session.host().sheets()[0].id());
+    let host = SkinHost::new(session);
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let runtime = host.runtime();
+    let feed = runtime.subscribe();
+    page.next_frame().unwrap();
+    let a1 = Key(sheet.0, sheet.1, 1, 1);
+    let workbook = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    page.run(Operation::CopyCells { workbook, copy: 1, from: Area(a1, a1) }).unwrap();
+    assert!(runtime.page_copy().is_some());
+    feed.next_batch();
+
+    page.run(Operation::SetMacroSecurity(MacroSecurity::Guarded)).unwrap();
+    let reply = page.handle(Packet {
+        envelope: Envelope::new(9, Message::WorkbookRequest(WorkbookRequest::ReviewMacro { procedure: Some("Module1.Go".into()) })),
+        bytes: None,
+    });
+    let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = reply.envelope.message else { panic!("{:?}", reply.envelope.message) };
+    let approval = review.approval.expect("a Guarded review approves");
+    let reply = page.handle(Packet {
+        envelope: Envelope::new(10, Message::WorkbookRequest(WorkbookRequest::Run(Operation::RunMacro { approval }))),
+        bytes: None,
+    });
+    let Message::WorkbookReply(WorkbookReply::MacroRun(run)) = reply.envelope.message else { panic!("{:?}", reply.envelope.message) };
+    assert_eq!(run.error, None);
+
+    let mut events = Vec::new();
+    while let Some(frame) = page.next_frame().unwrap() {
+        events.extend(frame.events);
+    }
+    assert!(events.contains(&Event::StatusBar { text: Some("Working".into()) }), "{events:?}");
+    let selected: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Selection { selection, cause } => Some((selection.active, cause.clone())),
+            _ => None,
+        })
+        .collect();
+    let b2 = Key(sheet.0, sheet.1, 2, 2);
+    assert!(
+        selected.iter().any(|(active, cause)| *active == Some(b2) && matches!(cause, SelectionCause::Macro { .. })),
+        "{selected:?}"
+    );
+    let marks: Vec<_> = feed
+        .next_batch()
+        .into_iter()
+        .filter_map(|fed| match fed.event {
+            RuntimeEvent::CopyMark(mark) => Some((fed.actor, mark.map(|m| (m.top, m.left, m.bottom, m.right)))),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marks, vec![(Actor::Macro, Some((2, 2, 3, 3)))]);
+    // The macro's Copy replaced the page's: nothing of the page's is left to paste.
+    assert!(runtime.page_copy().is_none());
+}
