@@ -10,62 +10,8 @@ use rquickjs::{
     Array, Context, Ctx, Error, Function, IntoJs, Module, Object, Persistent, Runtime, TypedArray,
     Value, context::EvalOptions, function::Args, object::Property,
 };
+use crate::office_api::OFFICE_API;
 use std::{cell::Cell, rc::Rc, time::Instant};
-
-// The host retains only the returned helpers. The add-in sees the Office association and error APIs.
-const OFFICE_API: &str = r##"
-(() => {
-    const associations = new Map();
-    const lookup = associations.get.bind(associations);
-    const put = associations.set.bind(associations);
-    const has = associations.has.bind(associations);
-    const upper = Function.call.bind(String.prototype.toUpperCase);
-    let sealed = false;
-    const errors = new WeakMap();
-    const errorCode = errors.get.bind(errors);
-    const rememberError = errors.set.bind(errors);
-    const ErrorCode = Object.freeze({
-        divisionByZero: "#DIV/0!", invalidName: "#NAME?", invalidNumber: "#NUM!",
-        invalidReference: "#REF!", invalidValue: "#VALUE!", notAvailable: "#N/A",
-        nullReference: "#NULL!"
-    });
-    class FunctionError extends Error {
-        constructor(code, message) {
-            super(message);
-            this.code = code;
-            rememberError(this, code);
-        }
-    }
-    globalThis.CustomFunctions = Object.freeze({
-        Error: FunctionError, ErrorCode,
-        associate(id, implementation) {
-            if (sealed || typeof id !== "string" || typeof implementation !== "function")
-                throw new TypeError("invalid custom function association");
-            id = upper(id);
-            if (has(id)) throw new TypeError("duplicate custom function association");
-            put(id, implementation);
-        }
-    });
-    const fromCharCode = String.fromCharCode;
-    const charCodeAt = Function.call.bind(String.prototype.charCodeAt);
-    const Units = Uint16Array;
-    return {
-        lookup, has, errorCode, makeError: code => new FunctionError(code),
-        seal: () => { sealed = true; },
-        fromUnits(units) {
-            let text = "";
-            for (let i = 0; i < units.length; ++i) text += fromCharCode(units[i]);
-            return text;
-        },
-        toUnits(text, max) {
-            if (text.length > max) throw new RangeError("custom function text exceeds Excel's cell limit");
-            const units = new Units(text.length);
-            for (let i = 0; i < units.length; ++i) units[i] = charCodeAt(text, i);
-            return units;
-        }
-    };
-})()
-"##;
 
 /// QuickJS runs one add-in in a native, bounded runtime with no host I/O or module loader.
 pub struct QuickJs {
