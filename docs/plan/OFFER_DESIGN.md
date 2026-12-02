@@ -8,8 +8,10 @@ It builds on the first draft of 2026-11-28 (`codex-runs/of1/offer-design.md`, su
 bead) and takes these owner decisions as fixed:
 
 - **2026-11-29:** the CalcFunc bindings for Python, .NET and JavaScript stay MIT like the Rust
-  crates. The paid offer is support, LTS releases, the provenance dossier (dc-96l) and an OEM
-  support tier, never access to code.
+  crates. Everything we write is open source, so payment never buys code that others cannot have:
+  the paid offer is support, LTS releases and an OEM support tier.
+- **2026-12-02:** the provenance dossier (dc-96l) is not part of any standard offer. dc-96l keeps
+  the repositories' origins clean for their own sake; it is not something we sell.
 - **2026-11-28, decision 3:** XLLs reach Linux and macOS by recompiling the customer's C source
   against our C API (dc-ljnou, closed), not by emulating Windows binaries.
 - **2026-11-03 (dc-ysl.7):** Supabase owns login and account data; only Supabase talks to Stripe;
@@ -26,13 +28,13 @@ price list was checked for this paper, and section 7 says which ones to check be
 | Open | anyone, no contact with us | the MIT source and crates, the CC BY handbook content, recorded Excel answers | nothing beyond the repositories |
 | Anonymous | a visitor | both web apps, the handbook, the playground, desktop and runner downloads; workbooks never leave the machine | static hosting on the host we already run |
 | Registered, free | someone with a login | sync of their own small things, published links, contribution credit, fix notices, a small API and report quota | one Supabase project, storage that grows with users, abuse handling |
-| Paid | a company, mostly | work we do or run for them: reports on their workbooks, a calculation API, support and LTS with the provenance dossier, builds of their VBA and XLL sources, consulting | compute per job, and our time |
+| Paid | a company, mostly | work we do or run for them: reports on their workbooks, a calculation API, support and LTS, builds of their VBA and XLL sources, consulting | compute per job, and our time |
 
 The rule that separates the tiers: **calculating is never gated.** Anything that runs on the user's
 own machine (browser, desktop, runner, crate) is free and needs no account. An account exists only
 where something must be stored or attributed on our side. Money is asked only where we spend
 compute or time on the customer's behalf, or carry an obligation (a response time, a release kept
-patched, a signed statement of provenance).
+patched).
 
 Recommended build order: (1) wording, privacy and terms pages; (2) accounts with the two cheapest
 registered features; (3) workbook reports, the first paid service; (4) support and LTS plans, sold
@@ -92,8 +94,8 @@ because a company adopting the engine needs to know the ground will not move.
 - *A larger vendor takes the engine and sells it.* MIT allows it. The defences are the name, the
   evidence (the witness bank and Touchstone stay ours to run) and being the people who fix it.
   This was accepted with the 2026-11-29 decision.
-- *Clean room.* The provenance dossier is only worth selling while every file's origin is clean,
-  so dc-96l must close before any paid plan cites it.
+- *Clean room.* Every file's origin stays clean (dc-96l, `CLEAN_ROOM.md`) because an open engine
+  others build on needs it, not because it is sold.
 - *Trademark.* See section 8; it applies to every tier.
 
 ## 4. Anonymous use: no account, nothing leaves the machine
@@ -208,18 +210,17 @@ CI use. Cost to run: seconds of Linux CPU per workbook in a sandbox, storage unt
 fetched. Built from: `dnacalc diff` (closed), `dnacalc portability` (dc-4hzu2, in progress),
 dc-x8vql, dc-xy16l, dc-8svfs.1. New: the upload service, the report renderer, the purge.
 
-**P2. Support and LTS plans, with the provenance dossier.** The decision of 2026-11-29. Three
+**P2. Support and LTS plans.** The decision of 2026-11-29. Three
 levels to test:
 - *Supported:* a named contact, a stated response time for defects, and fixes to Excel mismatches
   the customer reports taken ahead of the queue.
 - *LTS:* a release line kept patched for a stated period, for the engine crates, the bindings, the
   runner and the desktop MSIs, with silent-install packaging for IT departments.
-- *OEM:* for a company shipping the engine or CalcFunc inside its own product: the above, plus the
-  provenance dossier (per-file origin, the licence ledger, the clean-room rules and how they were
-  kept, the third-party notices) as a signed document they can hand to their own lawyers.
+- *OEM:* for a company shipping the engine or CalcFunc inside its own product: the above, with a
+  release line kept in step with their product's cycle and a named engineer for their integration.
 
 Pricing shape: annual, by invoice. Cost to run: our time, and the standing duty of an LTS line,
-which conflicts with "master only" (see risks). Built from: dc-96l, dc-ysl.11, dc-fk66, dc-dfl.2.x.
+which conflicts with "master only" (see risks). Built from: dc-ysl.11, dc-fk66, dc-dfl.2.x.
 
 **P3. Headless calculation API.** HTTPS endpoints to evaluate a formula, recalculate a workbook
 with changed inputs, and read results, without Excel. Pricing shape: free quota, then by use
@@ -273,7 +274,7 @@ tenancy and access control, and it means running customers' code on our servers.
 | | Value to the customer | Ready | Cost to run | Support load | Verdict |
 |---|---|---|---|---|---|
 | P1 Reports | high for migration and audit; shows our honest counts | near: runner pieces in progress | low, per job | low if the report explains itself | **first** |
-| P2 Support, LTS, dossier | high for companies embedding the engine | needs dc-96l, signed builds, a release line | time | this is the support load, priced | **second**, by invoice |
+| P2 Support, LTS | high for companies embedding the engine | needs signed builds, a release line | time | this is the support load, priced | **second**, by invoice |
 | P3 API | high for developers who cannot run Excel on a server | runner exists; service does not | medium, standing | medium; outages are ours | **third** |
 | P4 VBA builds | high for a few | compiler exists; edge cases open | low compute, high time | high | later, inside P2 or P7 first |
 | P5 XLL rebuilds | high for a few | dispatcher closed; ABI work open | medium, macOS fixed cost | high | later, as consulting first |
@@ -328,7 +329,7 @@ Each step is useful if the next never happens.
 | 3 | **Workbook reports as a local product.** Finish dc-4hzu2, dc-x8vql, dc-xy16l, dc-8svfs.1 and give the runner one HTML report (`dnacalc report`). Free, local, and the exact thing the paid service will run. | those beads | `dnacalc report` renderer |
 | 4 | **Workbook reports hosted (P1), free quota only.** Upload, sandboxed job, report, purge. Registered users, no payment. This proves the sandbox and the retention promise under real files before money is involved. | steps 2 and 3; question 4; a security review of the sandbox | upload and job service; sandbox review; purge and its test |
 | 5 | **Stripe, for report packs.** dc-ysl.7's ledger, Checkout and webhook. The first money. | step 4; questions 1 and 2; owner sets up Stripe | entitlement ledger and Checkout |
-| 6 | **Support and LTS plans (P2), by invoice.** Needs signed installers (dc-fk66.2, .3), release streams (dc-ysl.11), the dossier (dc-96l) and at least one published binding (dc-dfl.2.x). Can be sold to a first customer by conversation before the page exists. | those beads; question 7 | plan terms; dossier document |
+| 6 | **Support and LTS plans (P2), by invoice.** Needs signed installers (dc-fk66.2, .3), release streams (dc-ysl.11) and at least one published binding (dc-dfl.2.x). Can be sold to a first customer by conversation before the page exists. | those beads; question 7 | plan terms |
 | 7 | **Calculation API (P3).** Reuses the job service of step 4 and the billing of step 5. | steps 4 and 5 | HTTP API, metering |
 | 8 | **Saved sessions and settings (R3, R4), published links (R5).** | step 2; M5 and M6 for R5 | session sync; page publishing with takedown |
 | 9 | **VBA and XLL build services (P4, P5).** Sold as consulting until three engagements show what repeats. | dc-8svfs.x, dc-17spk.x | none yet |
