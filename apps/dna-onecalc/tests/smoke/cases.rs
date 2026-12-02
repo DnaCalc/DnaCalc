@@ -1409,6 +1409,9 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 microscope: 0.1+0.2 shows 0.3, stores 3.0000000000000004e-1 with its bits and neighbours (dc-bl3q2)",
         actions: &[
+            // The case before this one left the number format at 0.00; the microscope shows the
+            // cell as formatted, so ask for General.
+            Action::Into("[class=dna-fe-format] input", "General"),
             Action::Formula("=0.1+0.2"),
             Action::Click("[data-skin0=evaluate]"),
         ],
@@ -1437,6 +1440,23 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[Check::Text("[data-skin0=compare-verdict]", "Equal within 1 ulp: 1 ulp apart")],
     },
     Case {
+        name: "skin 0 microscope: =0.5-0.4-0.1 stores 0 (Excel's near-zero snap) (dc-bl3q2)",
+        actions: &[
+            Action::Into("[class=dna-fe-format] input", "General"),
+            Action::Formula("=0.5-0.4-0.1"),
+            Action::Click("[data-skin0=evaluate]"),
+        ],
+        checks: &[Check::Text("[data-skin0=scope-bits]", "0000000000000000")],
+    },
+    Case {
+        name: "skin 0 microscope: parentheses defeat the snap, =(0.5-0.4-0.1) stores -2.7755575615628914e-17 (dc-bl3q2)",
+        actions: &[
+            Action::Formula("=(0.5-0.4-0.1)"),
+            Action::Click("[data-skin0=evaluate]"),
+        ],
+        checks: &[Check::Text("[data-skin0=scope-17]", "-2.7755575615628914e-17")],
+    },
+    Case {
         name: "skin 0 refuses a workbook-dependent formula without publishing a cell value",
         actions: &[
             Action::Formula("=ROW()"),
@@ -1453,6 +1473,9 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 uses literal named inputs and presents a bounded array",
         actions: &[
+            Action::Into("[class=dna-fe-format] input", "0.00"),
+            // The legacy-form case left its box checked; implicit intersection would reduce the array.
+            Action::Click("[data-skin0=legacy-form]"),
             Action::Into("[placeholder=TaxRate]", "Figures"),
             Action::Into("[placeholder='0.065']", "{1,2;3,4}"),
             Action::Formula("=Figures*2"),
@@ -1614,6 +1637,25 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             ),
         ],
     },
+    Case {
+        name: "rule lab: over a spill, a held rule with Stop if true cuts off the later rule",
+        actions: &[
+            Action::Formula("={1,8}"),
+            Action::OpenDetails("cf-panel"),
+            Action::Click("cf-clear"),
+            Action::Choose("cf-new-kind", "cellIs"),
+            Action::Click("cf-add"),
+            Action::Into("cf-operand1", "5"),
+            Action::Click("cf-stop"),
+            Action::Choose("cf-new-kind", "average"),
+            Action::Click("cf-add"),
+            Action::OpenDetails("rule-lab"),
+        ],
+        checks: &[Check::Js(
+            "neither rule holds at A1; B1 holds rule 1 and rule 2 is stopped",
+            "(function(){var rows=document.querySelectorAll('[data-onecalc=\"rule-lab-row\"]');if(rows.length!==2)return false;var v=function(r){return Array.prototype.map.call(r.querySelectorAll('.oc-rule-step'),function(e){return e.getAttribute('data-verdict');}).join(',');};return v(rows[0])==='not-held,not-held'&&v(rows[1])==='held,stopped';})()",
+        )],
+    },
 ];
 
 /// Groups whose name ends in `-browser` need the browser's own download (Save writes a file the
@@ -1742,27 +1784,27 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "skin-0",
         start: 121,
-        end: 130,
+        end: 132,
         core: 4,
         setup: &[Action::FormulaLink("#f=%3D1%2B2")],
     },
     CaseGroup {
         name: "skin-0-default",
-        start: 130,
-        end: 137,
+        start: 132,
+        end: 139,
         core: 7,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-files-browser",
-        start: 137,
-        end: 139,
+        start: 139,
+        end: 141,
         core: 2,
         setup: &[],
     },
     CaseGroup {
         name: "format-lab",
-        start: 139,
+        start: 141,
         end: ONECALC_CASES.len(),
         core: 0,
         setup: &[],
