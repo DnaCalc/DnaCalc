@@ -565,7 +565,8 @@ impl CfRuleSpec {
             unread: false,
             kind: String::new(),
             priority,
-            stop_if_true: self.stop,
+            // Excel's dialog offers Stop If True for none of the three graphic kinds.
+            stop_if_true: self.stop && !matches!(self.kind.as_str(), "colorScale" | "dataBar" | "iconSet"),
             dxf: None,
             operator: None,
             formulas: Vec::new(),
@@ -1096,6 +1097,9 @@ pub enum Verdict {
     Refused,
     /// An earlier rule held with Stop If True, so this rule was not reached.
     Stopped,
+    /// The test was never run (no scratch session for the result, or past the tested cells), so
+    /// nothing is known about whether the rule holds.
+    NotTested,
 }
 
 /// One rule's step at one cell: the rule's number in the list (from 1) and what it did.
@@ -1267,6 +1271,7 @@ pub(crate) fn evaluate_window(
                     continue;
                 }
                 let refused_before = outcome.refused;
+                let mut not_tested = false;
                 let held = if look::is_aggregate(&p.rule.kind) {
                     let applied = look::apply_aggregate(
                         &p.rule,
@@ -1323,6 +1328,11 @@ pub(crate) fn evaluate_window(
                         }
                         (Some(_), Some(_)) => {
                             skipped = true;
+                            not_tested = true;
+                            false
+                        }
+                        (Some(_), None) => {
+                            not_tested = true;
                             false
                         }
                         _ => false,
@@ -1330,6 +1340,8 @@ pub(crate) fn evaluate_window(
                 };
                 let verdict = if held {
                     Verdict::Held
+                } else if not_tested {
+                    Verdict::NotTested
                 } else if outcome.refused > refused_before {
                     Verdict::Refused
                 } else {
@@ -1592,5 +1604,28 @@ mod tests {
             outcome.trace[0][1],
             vec![step(1, Verdict::Held), step(2, Verdict::Stopped)]
         );
+    }
+
+    /// dc-yf9sc M4: a rule whose test never ran is "not tested", not "not held".
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn divergence_m4_an_untested_rule_is_not_tested_and_graphics_take_no_stop_if_true() {
+        let width = MAX_TESTED_CELLS + 1;
+        let array = CalcArray::from_rows(vec![vec![CalcValue::number(1.0); width]]).expect("an array");
+        let mut formula = CfRuleSpec::new("expression");
+        formula.operand1 = "TRUE".into();
+        let outcome = evaluate(&[formula], &array, 1, width, None);
+        assert_eq!(outcome.trace[0][0], vec![TraceStep { rule: 1, verdict: Verdict::Held }]);
+        assert_eq!(
+            outcome.trace[0][width - 1],
+            vec![TraceStep { rule: 1, verdict: Verdict::NotTested }]
+        );
+        for kind in ["colorScale", "dataBar", "iconSet"] {
+            let mut graphic = CfRuleSpec::new(kind);
+            graphic.stop = true;
+            if let Ok((rule, _)) = graphic.rule(1) {
+                assert!(!rule.stop_if_true, "{kind}");
+            }
+        }
     }
 }

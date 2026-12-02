@@ -592,6 +592,7 @@ fn present(
             let text = match &wire {
                 ViewWire::Array { cells, .. } => cells[r][c].text.clone(),
                 ViewWire::Value { text, .. } => text.clone(),
+                ViewWire::Error { code, .. } => code.clone(),
                 _ => String::new(),
             };
             rule_trace.push(RuleTraceRow {
@@ -922,5 +923,23 @@ mod tests {
         assert_eq!(shown.rule_trace[1].text, "8");
         state.cf_rules.clear();
         assert!(evaluate(&mut session, &state).rule_trace.iter().all(|r| r.steps.is_empty()));
+    }
+
+    /// dc-yf9sc L8, L9: an error result has its code in the Rule Lab row; the specimen is capped.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn divergence_l8_l9_error_rows_have_text_and_the_specimen_is_capped() {
+        let mut session = Session::new("Sheet1").expect("a session");
+        let mut state = authored("=1/0", &[]);
+        let mut rule = cf::CfRuleSpec::new("errors");
+        rule.stop = false;
+        state.cf_rules = vec![rule];
+        let shown = evaluate(&mut session, &state);
+        assert_eq!(shown.rule_trace[0].text, "#DIV/0!");
+        state.formula = "=1".into();
+        state.cf_rules.clear();
+        state.specimen_codes = (0..200).map(|i| format!("0.{}", "0".repeat(i % 5))).collect();
+        let shown = evaluate(&mut session, &state);
+        assert_eq!(shown.specimen.len(), crate::specimen::MAX_SPECIMEN_CODES);
     }
 }

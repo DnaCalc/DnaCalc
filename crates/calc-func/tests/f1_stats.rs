@@ -4876,6 +4876,41 @@ fn gamma_density_records_known_gaps() {
     }
 }
 
+/// GAMMA.DIST density with `x` next to the shape (dc-j9k.5, Excel 16.0.20625 by Touchstone,
+/// 2026-12-02): the deviance is a few units of the Stirling error's last place, so each answer
+/// pins `s(a)` to one double. The series at 7 and above, whole or not, and at `a + k` in `[6, 7)`
+/// is GAMMALN's stored form, and the recurrence down from it runs in the registers with one store.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_density_next_to_the_shape_pins_the_stirling_error() {
+    for (x, alpha, expected) in [
+        // Series alone, shape in [6, 7).
+        (0x4019cf3c996b67bc_u64, 0x4019cf3c95eed0a5_u64, 0x3fc3d85f4af42d2e_u64),
+        (0x4019cf3c996bde24, 0x4019cf3c95eed0a5, 0x3fc3d85f4af3d223),
+        // Two steps down from the series.
+        (0x40110ead3d46783f, 0x40110ead3b1924fd, 0x3fc84028ac13cc61),
+        // A whole shape of 7 and a shape of 851.08...: the same stored series.
+        (0x401c0000029dd6bf, 0x401c000000000000, 0x3fc31285e7132cef),
+        (0x401c0000029e81e1, 0x401c000000000000, 0x3fc31285e712b85d),
+        (0x408a98af6b8e6315, 0x408a98af6b441f50, 0x3f8c00df39b91dee),
+        (0x408a98af6b8e632c, 0x408a98af6b441f50, 0x3f8c00df39b91dd5),
+        // Shapes below 1.31: the running sum crosses two binades and only the last store rounds.
+        (0x3ff2d095d3f6abb4, 0x3ff2d095cd3101fb, 0x3fd5f763f81432bf),
+        (0x3ff4aa537e8ae161, 0x3ff4aa5378d78fbe, 0x3fd5160f13434128),
+        (0x3ff378e9f46a984a, 0x3ff378e9eee67bf4, 0x3fd5a42494fd7f43),
+        (0x3ff242d17ff0c567, 0x3ff242d17a632ba3, 0x3fd6407a5f1b2794),
+        (0x3ff244a7f8d90a68, 0x3ff244a7f42c2bb9, 0x3fd63f83284bd1fe),
+    ] {
+        exact(
+            call(
+                "GAMMA.DIST",
+                vec![n(f64::from_bits(x)), n(f64::from_bits(alpha)), n(1.0), b(false)],
+            ),
+            f64::from_bits(expected),
+        );
+    }
+}
+
 /// Recorded GAMMA.DIST density row; the shape-one log normalizer is exactly zero.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -9130,4 +9165,48 @@ fn geomean_overflowing_product_stays_in_extended_registers() {
         ),
         f64::from_bits(0x5190000000000000),
     );
+}
+
+/// F.DIST's density (dc-j9k.73, Excel 16.0.20625 by Touchstone, 2026-12-02): the stored correction
+/// `1 + (registers - stored)` is divided by `x` before it multiplies the exponential, the
+/// normalizer leaves the registers as one term with `0.5 ln(2 pi)` at precision 64, and its
+/// logarithm's argument is `a b / (a + b)`. Rows from runs of adjacent `x` (fab1) and from 64 fresh
+/// pairs of degrees of freedom (fab5); every row differed by one or two ulp before the change.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_density_scales_the_correction_by_x_and_keeps_the_normalizer_in_the_registers() {
+    for (x, d1, d2, expected) in [
+        (0x4008cccccccccccd_u64, 1.0, 1.0, 0x3fa693915023f669_u64),
+        (0x4008cccccccccccf, 1.0, 1.0, 0x3fa693915023f666),
+        (0x4008ccccccccccd0, 1.0, 1.0, 0x3fa693915023f665),
+        (0x4008ccccccccccce, 4.0, 6.0, 0x3faf35d439cc7544),
+        (0x4008ccccccccccd0, 4.0, 6.0, 0x3faf35d439cc7545),
+        (0x4008ccccccccccd6, 4.0, 6.0, 0x3faf35d439cc7534),
+        (0x3fd3d70a3d70a3dd, 5.0, 9.0, 0x3fe3740c89f85a5d),
+        (0x3fd3d70a3d70a3df, 5.0, 9.0, 0x3fe3740c89f85a5a),
+        (0x3fd3d70a3d70a3e1, 5.0, 9.0, 0x3fe3740c89f85a5c),
+        (0x4000000000000000, 3.0, 40.0, 0x3fc2f001749f5c05),
+        (0x40261ff44d0f68e4, 2.0, 10.0, 0x3f4dd02064919e34),
+        (0x3fec9d269ac8f6df, 4.0, 2.0, 0x3fd51e2247e3cb70),
+        (0x3ff0000000000000, 5.0, 200.0, 0x3fe3496200248ad9),
+        (0x400974b1939d9f4b, 1.0, 2.0, 0x3fa854fdd0710c35),
+        (0x3ff6cca4a3a53faf, 65.0, 87.0, 0x3fd7a74c4217ab59),
+        (0x400a205a64c718d7, 10.0, 13.0, 0x3f9cbe62bf37a2a4),
+        (0x40045f9e83eb3f1f, 8.0, 12.0, 0x3fb49d010f541fa9),
+        (0x400c6a961c6859d5, 6.0, 6.0, 0x3fa5c856944a649d),
+        (0x3ffa448edb4020d1, 93.0, 6.0, 0x3fd2cd51672ea4c0),
+        (0x400fbe590bda525c, 77.0, 43.0, 0x3edc71568a89e6aa),
+        (0x40082e30e22560d0, 7.0, 4.0, 0x3fb2653fd98d2fb9),
+        (0x40037c4b35431243, 87.0, 62.0, 0x3f4df1938895ae33),
+        (0x40055c5fbf7cb640, 12.0, 1.0, 0x3fb2c63afa03022e),
+        (0x3ffc94c70e558e99, 1.0, 10.0, 0x3fbe2e9fbb734986),
+        (0x4008101d05213c4c, 84.0, 28.0, 0x3f6370f9d991dcf4),
+        (0x3ff591cc89b8297a, 21.0, 101.0, 0x3fe2509762cacfde),
+        (0x400bb6d9ad374792, 15.0, 1.0, 0x3faabfa7868a355c),
+    ] {
+        exact(
+            call("F.DIST", vec![n(f64::from_bits(x)), n(d1), n(d2), b(false)]),
+            f64::from_bits(expected),
+        );
+    }
 }

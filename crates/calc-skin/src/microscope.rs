@@ -20,6 +20,9 @@ pub struct Neighbour {
     pub bits: u64,
     /// The neighbour to 17 significant digits.
     pub digits17: String,
+    /// A subnormal double: Excel cannot store one, so it never appears in a cell.
+    #[serde(default)]
+    pub subnormal: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +34,9 @@ pub struct Microscope {
     pub mantissa: u64,
     /// The stored double to 17 significant digits.
     pub digits17: String,
+    /// The stored double rounded to the 15 significant digits Excel keeps.
+    #[serde(default)]
+    pub digits15: String,
     /// The next representable double toward minus infinity, if the value is finite.
     pub below: Option<Neighbour>,
     /// The next representable double toward plus infinity, if the value is finite.
@@ -66,6 +72,7 @@ fn neighbour(bits: u64, step: i128) -> Option<Neighbour> {
     value.is_finite().then(|| Neighbour {
         bits: moved,
         digits17: digits17(value),
+        subnormal: value.is_subnormal(),
     })
 }
 
@@ -80,6 +87,7 @@ impl Microscope {
             exponent: ((bits >> 52) & 0x7FF) as u16,
             mantissa: bits & ((1 << 52) - 1),
             digits17: digits17(value),
+            digits15: if value.is_finite() { format!("{value:.14e}") } else { value.to_string() },
             below: finite.then(|| neighbour(bits, -1)).flatten(),
             above: finite.then(|| neighbour(bits, 1)).flatten(),
         }
@@ -97,19 +105,26 @@ pub fn ulp_distance(a: u64, b: u64) -> Option<u64> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Comparison {
-    /// The same bits, or zeros of either sign.
+    /// The same bits.
     Equal,
+    /// Zeros of opposite sign: equal in value, different in bits.
+    EqualZeros,
+    /// One or both are NaN: there is no distance.
+    NotComparable,
     /// Different bits, this many representable steps apart (at most the allowance).
     WithinUlps(u64),
     Different { ulps: u64 },
 }
 
 pub fn compare(a: u64, b: u64, allowance: u64) -> Comparison {
+    if a == b && !f64::from_bits(a).is_nan() {
+        return Comparison::Equal;
+    }
     match ulp_distance(a, b) {
-        Some(0) => Comparison::Equal,
+        Some(0) => Comparison::EqualZeros,
         Some(n) if n <= allowance => Comparison::WithinUlps(n),
         Some(n) => Comparison::Different { ulps: n },
-        None => Comparison::Different { ulps: u64::MAX },
+        None => Comparison::NotComparable,
     }
 }
 
@@ -158,11 +173,21 @@ mod tests {
     fn compare_reports_equal_within_and_different() {
         let a = bits(0.1 + 0.2);
         assert_eq!(compare(a, a, 0), Comparison::Equal);
-        assert_eq!(compare(bits(0.0), bits(-0.0), 0), Comparison::Equal);
+        assert_eq!(compare(bits(0.0), bits(-0.0), 0), Comparison::EqualZeros);
         assert_eq!(compare(a, bits(0.3), 4), Comparison::WithinUlps(1));
         assert_eq!(compare(a, bits(0.3), 0), Comparison::Different { ulps: 1 });
         assert_eq!(compare(bits(1.0), bits(2.0), 4), Comparison::Different { ulps: 1 << 52 });
         assert_eq!(ulp_distance(bits(f64::NAN), bits(1.0)), None);
         assert_eq!(ulp_distance(bits(-f64::MIN_POSITIVE * f64::EPSILON), bits(f64::MIN_POSITIVE * f64::EPSILON)), Some(2));
+    }
+
+    /// dc-yf9sc M5: +0 against -0, and NaN, are not "the same stored double" or an ulp count.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn divergence_m5_zeros_and_nan_compare_honestly() {
+        assert_eq!(compare(bits(0.0), bits(-0.0), 0), Comparison::EqualZeros);
+        assert_eq!(compare(bits(1.5), bits(1.5), 0), Comparison::Equal);
+        assert_eq!(compare(f64::NAN.to_bits(), bits(1.0), 5), Comparison::NotComparable);
+        assert_eq!(compare(f64::NAN.to_bits(), f64::NAN.to_bits(), 0), Comparison::NotComparable);
     }
 }

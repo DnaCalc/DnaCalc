@@ -9,6 +9,9 @@ use calc_func::locale::{DateSystem, FormatProfile};
 use calc_func::value::CalcValue;
 use serde::{Deserialize, Serialize};
 
+/// The most codes one specimen shows.
+pub const MAX_SPECIMEN_CODES: usize = 64;
+
 /// One code applied to the specimen value.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SpecimenRow {
@@ -34,6 +37,7 @@ pub fn specimen(
 ) -> Vec<SpecimenRow> {
     codes
         .iter()
+        .take(MAX_SPECIMEN_CODES)
         .map(|code| {
             let shown = if code.trim().is_empty() { "General" } else { code.as_str() };
             let general = shown.eq_ignore_ascii_case("General");
