@@ -35,6 +35,8 @@ impl FormulaView for Explorer {
         let clock = context.clock;
         let port = StoredValue::new_local(context.port);
         let caller = RwSignal::new(context.draft.caller);
+        let date_1904 = RwSignal::new(context.draft.date_1904);
+        let legacy = RwSignal::new(context.draft.legacy);
         let pinned = RwSignal::new(None::<(CalcGeneration, ArrayPosition)>);
         let provider_catalogue = RwSignal::new(ProviderCatalog::default());
         let conditional = RwSignal::new(None::<ConditionalRule>);
@@ -67,7 +69,9 @@ impl FormulaView for Explorer {
         let snapshot = move || {
             let caller = caller.get_untracked();
             let now = clock().map(|time| {
-                if caller.as_ref().is_some_and(|caller| caller.date_1904) {
+                if date_1904.get_untracked()
+                    || caller.as_ref().is_some_and(|caller| caller.date_1904)
+                {
                     time - 1462.0
                 } else {
                     time
@@ -80,8 +84,8 @@ impl FormulaView for Explorer {
                 now,
                 inputs: inputs.get_untracked(),
                 caller,
-                date_1904: false,
-                legacy: false,
+                date_1904: date_1904.get_untracked(),
+                legacy: legacy.get_untracked(),
             }
         };
         if let Some(save) = context.persist {
@@ -93,8 +97,8 @@ impl FormulaView for Explorer {
                     inputs: inputs.get(),
                     now: None,
                     caller: None,
-                    date_1904: false,
-                    legacy: false,
+                    date_1904: date_1904.get(),
+                    legacy: legacy.get(),
                 })
             });
         }
@@ -105,6 +109,8 @@ impl FormulaView for Explorer {
             format.set(trial.number_format);
             inputs.set(rows(trial.inputs));
             caller.set(trial.caller);
+            date_1904.set(trial.date_1904);
+            legacy.set(trial.legacy);
             edited();
         });
         let request = move |query: FormulaQuery, state: RwSignal<RequestState<FormulaAnswer>>| {
@@ -311,6 +317,16 @@ impl FormulaView for Explorer {
                             <label>"Number format"
                                 <input prop:value=move || format.get()
                                        on:input=move |event| { format.set(event_target_value(&event)); edited(); } />
+                            </label>
+                            <label>
+                                <input type="checkbox" data-skin0="date-1904" prop:checked=move || date_1904.get()
+                                       on:change=move |event| { date_1904.set(event_target_checked(&event)); edited(); } />
+                                "1904 date system"
+                            </label>
+                            <label>
+                                <input type="checkbox" data-skin0="legacy-form" prop:checked=move || legacy.get()
+                                       on:change=move |event| { legacy.set(event_target_checked(&event)); edited(); } />
+                                "Legacy formula (implicit intersection)"
                             </label>
                         </div>
                         <div aria-live="polite">{move || answer_view(result.get().live(), assist, page)}</div>
