@@ -24,3 +24,5 @@ libc = "0.2"
 # The Linux loader test drives a workbook session through the one registration path.
 [target.'cfg(unix)'.dev-dependencies]
 calc-host = { path = "../calc-host" }
+# Our own demo add-in, loaded as the shared object cargo builds beside the tests (dc-svxa0).
+calc-xll-demo = { path = "../calc-xll-demo" }
