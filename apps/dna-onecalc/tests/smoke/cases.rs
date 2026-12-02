@@ -1580,7 +1580,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[
             Check::Js(
                 "only the 1.2M row is marked as a hit",
-                "(function(){var rows=document.querySelectorAll('[data-onecalc=\\"specimen-row\\"]');return rows.length===2&&rows[0].getAttribute('data-hit')==='true'&&rows[1].getAttribute('data-hit')==='false';})()",
+                "(function(){var rows=document.querySelectorAll('[data-onecalc=\"specimen-row\"]');return rows.length===2&&rows[0].getAttribute('data-hit')==='true'&&rows[1].getAttribute('data-hit')==='false';})()",
             ),
         ],
     },
