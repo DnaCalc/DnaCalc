@@ -1,0 +1,92 @@
+/* A C client of the Linux binary COM projection: it only sees raw IUnknown/IDispatch pointers
+   and the two BSTR helpers the host hands it. Stands in for a third-party C/C++ caller. */
+#include <stdint.h>
+#include <string.h>
+
+typedef struct { uint32_t d1; uint16_t d2, d3; uint8_t d4[8]; } GUID;
+typedef struct IDispatch IDispatch;
+typedef struct {
+    int32_t (*QueryInterface)(IDispatch*, const GUID*, void**);
+    uint32_t (*AddRef)(IDispatch*);
+    uint32_t (*Release)(IDispatch*);
+    int32_t (*GetTypeInfoCount)(IDispatch*, uint32_t*);
+    int32_t (*GetTypeInfo)(IDispatch*, uint32_t, uint32_t, void**);
+    int32_t (*GetIDsOfNames)(IDispatch*, const GUID*, uint16_t**, uint32_t, uint32_t, int32_t*);
+    int32_t (*Invoke)(IDispatch*, int32_t, const GUID*, uint32_t, uint16_t, void*, void*, void*, uint32_t*);
+} IDispatchVtbl;
+struct IDispatch { const IDispatchVtbl* v; };
+
+typedef struct {
+    uint16_t vt, r1, r2, r3;
+    union { int32_t l; double dbl; uint16_t* bstr; IDispatch* disp; int16_t b; uint64_t raw[2]; } u;
+} VARIANT;
+typedef struct { VARIANT* rgvarg; int32_t* named; uint32_t cArgs, cNamed; } DISPPARAMS;
+
+typedef struct {
+    uint16_t* (*alloc_len)(const uint16_t*, uint32_t);
+    void (*free_bstr)(uint16_t*);
+    uint32_t (*bstr_len)(const uint16_t*);
+} Helpers;
+
+#define DISPATCH_METHOD 1
+#define DISPATCH_PROPERTYGET 2
+
+/* Calls Application.Version through IDispatch::Invoke. Returns the HRESULT; writes the
+   version's UTF-16 units into out (capacity 16). */
+int32_t client_get_version(IDispatch* app, const Helpers* h, uint16_t* out, uint32_t* len) {
+    GUID none; memset(&none, 0, sizeof none);
+    uint16_t name[] = { 'V','e','r','s','i','o','n', 0 };
+    uint16_t* names[1] = { name };
+    int32_t id = -1;
+    int32_t hr = app->v->GetIDsOfNames(app, &none, names, 1, 0, &id);
+    if (hr) return hr;
+    DISPPARAMS p = { 0, 0, 0, 0 };
+    VARIANT r; memset(&r, 0, sizeof r);
+    hr = app->v->Invoke(app, id, &none, 0, DISPATCH_PROPERTYGET, &p, &r, 0, 0);
+    if (hr) return hr;
+    if (r.vt != 8) return -1;
+    *len = h->bstr_len(r.u.bstr);
+    for (uint32_t i = 0; i < *len && i < 16; i++) out[i] = r.u.bstr[i];
+    h->free_bstr(r.u.bstr);
+    return 0;
+}
+
+/* Application.Application returns a new Application wrapper; release it and the caller's own. */
+int32_t client_get_parent_app(IDispatch* app, IDispatch** out) {
+    GUID none; memset(&none, 0, sizeof none);
+    uint16_t name[] = { 'A','p','p','l','i','c','a','t','i','o','n', 0 };
+    uint16_t* names[1] = { name };
+    int32_t id = -1;
+    int32_t hr = app->v->GetIDsOfNames(app, &none, names, 1, 0, &id);
+    if (hr) return hr;
+    DISPPARAMS p = { 0, 0, 0, 0 };
+    VARIANT r; memset(&r, 0, sizeof r);
+    hr = app->v->Invoke(app, id, &none, 0, DISPATCH_PROPERTYGET, &p, &r, 0, 0);
+    if (hr) return hr;
+    if (r.vt != 9) return -1;
+    *out = r.u.disp;
+    return 0;
+}
+
+/* Application.Range("A1") on the values-only profile: a typed Excel error, via EXCEPINFO. */
+int32_t client_range_hr(IDispatch* app, const Helpers* h, int32_t* scode) {
+    GUID none; memset(&none, 0, sizeof none);
+    uint16_t name[] = { 'R','a','n','g','e', 0 };
+    uint16_t* names[1] = { name };
+    int32_t id = -1;
+    int32_t hr = app->v->GetIDsOfNames(app, &none, names, 1, 0, &id);
+    if (hr) return hr;
+    uint16_t a1[] = { 'A', '1' };
+    VARIANT arg; memset(&arg, 0, sizeof arg);
+    arg.vt = 8; arg.u.bstr = h->alloc_len(a1, 2);
+    DISPPARAMS p = { &arg, 0, 1, 0 };
+    VARIANT r; memset(&r, 0, sizeof r);
+    struct { uint16_t code, res; uint16_t* src; uint16_t* desc; uint16_t* help; uint32_t ctx; void* rsv; void* fill; int32_t scode; } ex;
+    memset(&ex, 0, sizeof ex);
+    hr = app->v->Invoke(app, id, &none, 0, DISPATCH_PROPERTYGET | DISPATCH_METHOD, &p, &r, &ex, 0);
+    h->free_bstr(arg.u.bstr);
+    *scode = ex.scode;
+    if (ex.src) h->free_bstr(ex.src);
+    if (ex.desc) h->free_bstr(ex.desc);
+    return hr;
+}

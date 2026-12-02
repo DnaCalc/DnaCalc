@@ -67,3 +67,11 @@ information. To advise an Application event sink, call
 connection point. Clients unadvise and release their references when finished.
 Native Windows acceptance and dedicated dual-interface marshaling remain tracked in
 dc-17spk.2. See [the Windows queue](../../docs/plan/windows-queue.md#dc-17spk2-desktop-automation).
+
+## Linux in-process projection (dc-17spk.14, first slice)
+
+`sysv` (Linux x86_64 only) gives C/C++ callers in the same process raw `IUnknown`/`IDispatch`
+pointers over the one object model: SysV `#[repr(C)]` `VARIANT`/`EXCEPINFO`/BSTR, late-bound
+`GetIDsOfNames`/`Invoke` through the same descriptor lookup and `arguments::bind` as Windows,
+wrapper counting (`live_wrappers`). Not yet: early-bound vtable thunks, events, SAFEARRAY,
+foreign dispatch arguments, class table activation. `tests/fixtures/sysv/client.c` is the gcc client.
