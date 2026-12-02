@@ -1,8 +1,10 @@
-//! New legacy form controls (dc-e7rzb): a sheet's scroll bars, spinners and buttons authored with
+//! New legacy form controls (dc-e7rzb, dc-yddnw): a sheet's scroll bars, spinners, buttons, check and option boxes, list
+//! and combo boxes, group boxes and labels authored with
 //! `SetControls`, written in the form Excel's files use: the worksheet's `controls` (a `control` with its
 //! `controlPr` anchor, in the `x14` alternate content), one `ctrlProp` part per control (`formControlPr`), and the
 //! legacy VML drawing (`legacyDrawing`) holding each control's shape. A sheet that already has a `controls` or a
-//! `legacyDrawing` (stored controls, notes) is not edited here (dc-yddnw).
+//! `legacyDrawing` (stored controls, notes) is not written here: stored controls are edited in `controls_edit`, a sheet
+//! with notes is dc-wgh7b.
 
 use super::{SaveRefusal, author::Changes, parts, text::attribute_value};
 use crate::{load::MAIN_NAMESPACE, opc::Package};
@@ -15,7 +17,7 @@ const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 fn refuse(sheet: &str, detail: impl Into<String>) -> SaveRefusal {
-    SaveRefusal::ChartNotModelled { part: sheet.into(), detail: detail.into(), owner: "dc-yddnw" }
+    SaveRefusal::ChartNotModelled { part: sheet.into(), detail: detail.into(), owner: "dc-wgh7b" }
 }
 
 fn quoted(value: &str) -> String {
@@ -24,29 +26,119 @@ fn quoted(value: &str) -> String {
     String::from_utf8(out).expect("attribute text is UTF-8")
 }
 
-fn escape(value: &str) -> String {
+pub(super) fn escape(value: &str) -> String {
     value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-fn check(sheet: &str, control: &FormControl) -> Result<(), SaveRefusal> {
-    if !matches!(control.kind.as_str(), "Scroll" | "Spin" | "Button") {
+const KINDS: [&str; 9] = ["Scroll", "Spin", "Button", "CheckBox", "Radio", "List", "Drop", "GBox", "Label"];
+
+fn has_caption(kind: &str) -> bool {
+    matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label")
+}
+
+/// The `x:ClientData ObjectType` of a kind.
+fn vml_kind(kind: &str) -> &str {
+    if kind == "CheckBox" { "Checkbox" } else { kind }
+}
+
+/// Whether `control` can be written. A stored control keeps the fields it was read with, whatever its kind holds; only
+/// the fields changed from `stored` must belong to the kind.
+pub(super) fn check(sheet: &str, control: &FormControl, stored: Option<&FormControl>) -> Result<(), SaveRefusal> {
+    let mut probe = control.clone();
+    if let Some(old) = stored {
+        macro_rules! unchanged {
+            ($($field:ident => $empty:expr),*) => {$( if old.$field == control.$field { probe.$field = $empty; } )*};
+        }
+        unchanged!(value => None, min => None, max => None, increment => None, page => None, horizontal => false,
+            checked => None, range => None, selected => None, drop_lines => None, caption => None, link => None);
+    }
+    check_fields(sheet, control, &probe)
+}
+
+fn check_fields(sheet: &str, whole: &FormControl, control: &FormControl) -> Result<(), SaveRefusal> {
+    let kind = control.kind.as_str();
+    if !KINDS.contains(&kind) {
         return Err(refuse(sheet, format!("Authoring a {} form control is not modelled", control.kind)));
     }
     if !(1025..=u32::MAX - 1).contains(&control.id) {
         return Err(refuse(sheet, "A form control's shape id starts at 1025"));
     }
-    if control.checked.is_some() || control.range.is_some() || control.selected.is_some() || control.drop_lines.is_some() {
-        return Err(refuse(sheet, "A scroll bar, spinner or button has no checked state, input range or selection"));
+    let ranged = matches!(kind, "Scroll" | "Spin");
+    let listed = matches!(kind, "List" | "Drop");
+    if !ranged
+        && (control.value.is_some()
+            || control.min.is_some()
+            || control.max.is_some()
+            || control.increment.is_some()
+            || control.page.is_some()
+            || control.horizontal)
+    {
+        return Err(refuse(sheet, format!("A {kind} form control has no value, limits, steps or direction")));
     }
+    if control.horizontal && kind != "Scroll" {
+        return Err(refuse(sheet, "Only a scroll bar can be horizontal"));
+    }
+    if control.checked.is_some() && !matches!(kind, "CheckBox" | "Radio") {
+        return Err(refuse(sheet, format!("A {kind} form control has no checked state")));
+    }
+    if control.checked.as_deref().is_some_and(|c| !matches!(c, "Checked" | "Mixed")) {
+        return Err(refuse(sheet, "A checked state is Checked or Mixed (absent when unchecked)"));
+    }
+    if (control.range.is_some() || control.selected.is_some()) && !listed {
+        return Err(refuse(sheet, format!("A {kind} form control has no input range or selection")));
+    }
+    if control.drop_lines.is_some() && kind != "Drop" {
+        return Err(refuse(sheet, "Only a combo box has drop-down lines"));
+    }
+    if control.caption.is_some() && !has_caption(kind) {
+        return Err(refuse(sheet, format!("A {kind} form control has no caption")));
+    }
+    if control.link.is_some() && matches!(kind, "Button" | "GBox" | "Label") {
+        return Err(refuse(sheet, format!("A {kind} form control has no linked cell")));
+    }
+    let control = whole;
     if !matches!(control.anchor, ChartAnchor::TwoCell { .. }) {
         return Err(refuse(sheet, "A form control is anchored between two cells"));
     }
-    for text in [Some(&control.name), control.caption.as_ref(), control.link.as_ref(), control.macro_name.as_ref()].into_iter().flatten() {
+    for text in [Some(&control.name), control.caption.as_ref(), control.link.as_ref(), control.range.as_ref(), control.macro_name.as_ref()]
+        .into_iter()
+        .flatten()
+    {
         if !super::shapes::valid_text(text) {
             return Err(refuse(sheet, "A form control's text holds a character a file cannot"));
         }
     }
     Ok(())
+}
+
+/// The radio buttons that start a group: the first of those inside each group box (by anchor), and of those in none.
+fn first_buttons(controls: &[FormControl]) -> Vec<u32> {
+    let corners = |c: &FormControl| match &c.anchor {
+        ChartAnchor::TwoCell { from, to } => ((from.column, from.row), (to.column, to.row)),
+        _ => unreachable!("checked"),
+    };
+    let container = |radio: &FormControl| {
+        let ((c0, r0), (c1, r1)) = corners(radio);
+        controls
+            .iter()
+            .filter(|g| g.kind == "GBox")
+            .filter(|g| {
+                let ((gc0, gr0), (gc1, gr1)) = corners(g);
+                gc0 <= c0 && gr0 <= r0 && gc1 >= c1 && gr1 >= r1
+            })
+            .map(|g| g.id)
+            .last()
+    };
+    let mut seen = Vec::new();
+    let mut out = Vec::new();
+    for radio in controls.iter().filter(|c| c.kind == "Radio") {
+        let group = container(radio);
+        if !seen.contains(&group) {
+            seen.push(group);
+            out.push(radio.id);
+        }
+    }
+    out
 }
 
 fn anchor(control: &FormControl) -> (String, String) {
@@ -71,7 +163,11 @@ fn anchor(control: &FormControl) -> (String, String) {
     (sheet, vml)
 }
 
-fn control_prop(control: &FormControl) -> String {
+pub(super) fn vml_anchor(control: &FormControl) -> String {
+    anchor(control).1
+}
+
+fn control_prop(control: &FormControl, first: bool) -> String {
     let mut out = format!("<formControlPr xmlns=\"{X14}\" objectType=\"{}\"", control.kind);
     for (name, value) in [
         ("val", control.value),
@@ -84,6 +180,17 @@ fn control_prop(control: &FormControl) -> String {
             out.push_str(&format!(" {name}=\"{value}\""));
         }
     }
+    for (name, value) in [("sel", control.selected), ("dropLines", control.drop_lines)] {
+        if let Some(value) = value {
+            out.push_str(&format!(" {name}=\"{value}\""));
+        }
+    }
+    if let Some(checked) = &control.checked {
+        out.push_str(&format!(" checked={}", quoted(checked)));
+    }
+    if first {
+        out.push_str(" firstButton=\"1\"");
+    }
     if control.flat {
         out.push_str(" noThreeD=\"1\"");
     }
@@ -93,11 +200,14 @@ fn control_prop(control: &FormControl) -> String {
     if let Some(link) = &control.link {
         out.push_str(&format!(" fmlaLink={}", quoted(link)));
     }
+    if let Some(range) = &control.range {
+        out.push_str(&format!(" fmlaRange={}", quoted(range)));
+    }
     out.push_str("/>");
     out
 }
 
-fn vml_shape(control: &FormControl) -> String {
+fn vml_shape(control: &FormControl, first: bool) -> String {
     let (_, vml_anchor) = anchor(control);
     let mut data = String::from("<x:MoveWithCells/><x:SizeWithCells/>");
     data.push_str(&format!("<x:Anchor>{vml_anchor}</x:Anchor><x:Locked>False</x:Locked>"));
@@ -118,24 +228,46 @@ fn vml_shape(control: &FormControl) -> String {
             data.push_str(&format!("<x:{tag}>{value}</x:{tag}>"));
         }
     }
+    if let Some(range) = &control.range {
+        data.push_str(&format!("<x:FmlaRange>{}</x:FmlaRange>", escape(range)));
+    }
+    if let Some(selected) = control.selected {
+        data.push_str(&format!("<x:Sel>{selected}</x:Sel>"));
+        data.push_str("<x:SelType>Single</x:SelType>");
+    }
+    if control.kind == "Drop" {
+        data.push_str("<x:DropStyle>Combo</x:DropStyle>");
+    }
+    if let Some(lines) = control.drop_lines {
+        data.push_str(&format!("<x:DropLines>{lines}</x:DropLines>"));
+    }
+    match control.checked.as_deref() {
+        Some("Checked") => data.push_str("<x:Checked>1</x:Checked>"),
+        Some("Mixed") => data.push_str("<x:Checked>2</x:Checked>"),
+        _ => {}
+    }
+    if first {
+        data.push_str("<x:FirstButton/>");
+    }
     if control.horizontal {
         data.push_str("<x:Horiz/>");
     }
     if control.flat {
         data.push_str("<x:NoThreeD/>");
     }
-    let text = match (&control.kind[..], &control.caption) {
-        ("Button", Some(caption)) => format!(
-            "<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\"><div style=\"text-align:center\"><font face=\"Calibri\" size=\"220\" color=\"auto\">{}</font></div></v:textbox>",
+    let align = if matches!(control.kind.as_str(), "Button") { "center" } else { "left" };
+    let text = match &control.caption {
+        Some(caption) if has_caption(&control.kind) => format!(
+            "<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\"><div style=\"text-align:{align}\"><font face=\"Calibri\" size=\"220\" color=\"auto\">{}</font></div></v:textbox>",
             escape(caption)
         ),
         _ => String::new(),
     };
-    let (fill, stroke) = if control.kind == "Button" { ("", "") } else { (" filled=\"f\" fillcolor=\"window [65]\"", " stroked=\"f\" strokecolor=\"windowText [64]\"") };
+    let (fill, stroke) = if matches!(control.kind.as_str(), "Button" | "GBox") { ("", "") } else { (" filled=\"f\" fillcolor=\"window [65]\"", " stroked=\"f\" strokecolor=\"windowText [64]\"") };
     format!(
         "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
         id = control.id,
-        kind = control.kind,
+        kind = vml_kind(&control.kind),
     )
 }
 
@@ -148,7 +280,7 @@ pub(super) fn write(
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
     for (index, control) in controls.iter().enumerate() {
-        check(sheet, control)?;
+        check(sheet, control, None)?;
         if controls[..index].iter().any(|c| c.id == control.id) {
             return Err(refuse(sheet, "Two form controls share a shape id"));
         }
@@ -179,8 +311,9 @@ pub(super) fn write(
 <o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout>\
 <v:shapetype id=\"_x0000_t201\" coordsize=\"21600,21600\" o:spt=\"201\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path shadowok=\"f\" o:extrusionok=\"f\" strokeok=\"f\" fillok=\"f\" o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" shapetype=\"t\"/></v:shapetype>",
     );
+    let firsts = first_buttons(controls);
     for control in controls {
-        vml.push_str(&vml_shape(control));
+        vml.push_str(&vml_shape(control, firsts.contains(&control.id)));
     }
     vml.push_str("</xml>");
     parts::put_part(package, out, &vml_name, vml.into_bytes());
@@ -196,7 +329,7 @@ pub(super) fn write(
             "xml",
             &out.added.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(),
         );
-        parts::put_part(package, out, &name, control_prop(control).into_bytes());
+        parts::put_part(package, out, &name, control_prop(control, firsts.contains(&control.id)).into_bytes());
         parts::ensure_content_type(package, out, &name, "application/vnd.ms-excel.controlproperties+xml")?;
         let id = parts::ensure_relationship(package, out, sheet, CTRL_REL, &name)?;
         let (cell_anchor, _) = anchor(control);

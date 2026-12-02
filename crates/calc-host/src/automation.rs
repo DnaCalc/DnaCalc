@@ -188,8 +188,6 @@ struct Snapshot {
     model: Arc<ModelRoot>,
     formats: value::Formats,
     references: Rc<dyn ReferenceHandles>,
-    full_name: String,
-    active: Option<CellKey>,
     /// Names the session's workbook to the runtime's scope table.
     identity: Rc<()>,
     workbook: u64,
@@ -265,6 +263,10 @@ pub(super) struct BookState {
     /// Stable handles for `ObjectKey::Style { index }`: each entry is `(xf_id, folded_name)` so
     /// deleting an earlier style neither shifts live handles nor aliases a deleted handle.
     style_handles: Vec<(u32, String)>,
+    /// The workbook's file name (`Workbook.FullName`): one value for every scope, set by Save As and by the session.
+    full_name: String,
+    /// The active cell the workbook's session last reported.
+    active: Option<CellKey>,
 }
 
 pub(super) struct RangeLeases {
@@ -564,8 +566,8 @@ impl WorkbookAutomation {
     pub fn matches_workbook_name(&self, name: &str) -> Result<bool, AutoError> {
         let meta = self.metadata()?;
         Ok(!name.is_empty()
-            && (calc_value::workbook_names_equal(&meta.full_name, name)
-                || calc_value::workbook_names_equal(book_name(&meta.full_name), name)))
+            && (calc_value::workbook_names_equal(&self.book_full_name(&meta), name)
+                || calc_value::workbook_names_equal(book_name(&self.book_full_name(&meta)), name)))
     }
     /// The worksheet object identity for `sheet` in the current snapshot.
     pub fn worksheet_object(&self, sheet: SheetId) -> Result<ObjectRef, AutoError> {
@@ -628,12 +630,14 @@ impl WorkbookAutomation {
             .active_sheet()
             .or_else(|| host.sheets().first().map(|s| s.id()))
             .and_then(|sheet| CellKey::new(sheet, 1, 1).ok());
+        self.runtime().with_book(workbook, |book| {
+            book.full_name = full_name.to_owned();
+            book.active = active;
+        });
         *self.snapshot.borrow_mut() = Some(Rc::new(Snapshot {
             model: host.model().clone(),
             formats: value::Formats::new(host),
             references: host.reference_view(),
-            full_name: full_name.to_owned(),
-            active,
             identity,
             workbook,
             from_session: false,
@@ -646,19 +650,8 @@ impl WorkbookAutomation {
     pub fn set_full_name(&self, full_name: &str) {
         let previous = self.snapshot.borrow().clone();
         if let Some(old) = previous {
-            *self.snapshot.borrow_mut() = Some(Rc::new(Snapshot {
-                model: old.model.clone(),
-                formats: old.formats.clone(),
-                references: old.references.clone(),
-                full_name: full_name.to_owned(),
-                active: old.active,
-                identity: old.identity.clone(),
-                workbook: old.workbook,
-                from_session: old.from_session,
-                chart_sheets: old.chart_sheets.clone(),
-                dialog_sheets: old.dialog_sheets.clone(),
-                chart_parts: old.chart_parts.clone(),
-            }));
+            self.runtime()
+                .with_book(old.workbook, |book| book.full_name = full_name.to_owned());
         }
     }
     /// Refresh the workbook identity and selection used by the Automation profile.
@@ -683,16 +676,6 @@ impl WorkbookAutomation {
             self.runtime().join_scope(&identity)
         };
         let session_name = session.file_full_name();
-        let full_name = if !session_name.is_empty() {
-            session_name.to_owned()
-        } else if same_workbook {
-            previous
-                .as_ref()
-                .map(|old| old.full_name.clone())
-                .unwrap_or_default()
-        } else {
-            String::new()
-        };
         let active = session.selection().active.or_else(|| {
             let sheet = session
                 .host()
@@ -701,12 +684,16 @@ impl WorkbookAutomation {
                 .or_else(|| session.host().sheets().first().map(|s| s.id()))?;
             CellKey::new(sheet, 1, 1).ok()
         });
+        self.runtime().with_book(workbook, |book| {
+            if !session_name.is_empty() {
+                book.full_name = session_name.to_owned();
+            }
+            book.active = active;
+        });
         *self.snapshot.borrow_mut() = Some(Rc::new(Snapshot {
             model: session.host().model().clone(),
             formats: value::Formats::new(session.host()),
             references: session.host().reference_view(),
-            full_name,
-            active,
             identity,
             workbook,
             from_session: true,
@@ -715,6 +702,14 @@ impl WorkbookAutomation {
             chart_parts: Rc::new(chart_parts(session.host())),
         }));
         self.host.context_changed(session);
+    }
+    /// The workbook's file name, from the runtime's record of it.
+    fn book_full_name(&self, meta: &Snapshot) -> String {
+        self.runtime().with_book(meta.workbook, |book| book.full_name.clone())
+    }
+    /// The workbook's active cell, from the runtime's record of it.
+    fn book_active(&self, meta: &Snapshot) -> Option<CellKey> {
+        self.runtime().with_book(meta.workbook, |book| book.active)
     }
     fn metadata(&self) -> Result<Rc<Snapshot>, AutoError> {
         self.snapshot
@@ -900,8 +895,8 @@ impl WorkbookAutomation {
                         Access::Invocation(context) => context
                             .user_view()
                             .map(|view| view.selection)
-                            .or(meta.active),
-                        _ => meta.active,
+                            .or(self.book_active(&meta)),
+                        _ => self.book_active(&meta),
                     })
                     .ok_or_else(|| {
                         AutoError::not_modelled(
@@ -1139,8 +1134,8 @@ impl WorkbookAutomation {
                 Access::Invocation(context) => context
                     .user_view()
                     .map(|v| v.active_sheet)
-                    .or_else(|| meta.active.map(|at| at.sheet())),
-                _ => meta.active.map(|at| at.sheet()),
+                    .or_else(|| self.book_active(&meta).map(|at| at.sheet())),
+                _ => self.book_active(&meta).map(|at| at.sheet()),
             }
             .ok_or_else(|| {
                 AutoError::not_modelled("_Application.Cells without an active worksheet", OWNER)
@@ -1214,7 +1209,7 @@ impl WorkbookAutomation {
     fn active_cell_range(&self, access: &mut Access<'_>, meta: &Snapshot, refusal: &str) -> Reply {
         let at = match access {
             Access::Invocation(context) => context.user_view().map(|v| v.selection),
-            Access::Session(..) => meta.active,
+            Access::Session(..) => self.book_active(&meta),
         }
         .ok_or_else(|| AutoError::not_modelled(refusal, OWNER))?;
         sheet_name(meta, at.sheet())?;
@@ -1245,19 +1240,19 @@ impl WorkbookAutomation {
     fn workbook_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            Ok(AutoValue::text(book_name(&meta.full_name)))
+            Ok(AutoValue::text(book_name(&self.book_full_name(&meta))))
         })
     }
     fn full_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            Ok(AutoValue::text(&meta.full_name))
+            Ok(AutoValue::text(&self.book_full_name(&meta)))
         })
     }
     fn path(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            Ok(AutoValue::text(book_path(&meta.full_name)))
+            Ok(AutoValue::text(book_path(&self.book_full_name(&meta))))
         })
     }
     fn worksheet_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1272,7 +1267,7 @@ impl WorkbookAutomation {
     fn active_sheet(&self, access: &Access<'_>, meta: &Snapshot) -> Reply {
         let sheet = match access {
             Access::Invocation(context) => context.user_view().map(|v| v.active_sheet),
-            _ => meta.active.map(|at| at.sheet()),
+            _ => self.book_active(&meta).map(|at| at.sheet()),
         }
         .ok_or_else(|| {
             AutoError::not_modelled("_Application.ActiveSheet without a user view", OWNER)
@@ -1331,7 +1326,7 @@ impl WorkbookAutomation {
                         .reference_qualifier(range.sheet())
                         .map_err(|_| AutoError::not_modelled("Range.Address qualifier", OWNER))?,
                     _ => calc_fml::reference::format_workbook_sheet_qualifier(
-                        book_name(&meta.full_name),
+                        book_name(&self.book_full_name(&meta)),
                         &sheet_name(meta, range.sheet())?,
                     ),
                 })
@@ -1968,7 +1963,7 @@ impl crate::runtime::BookHandle for WorkbookAutomation {
         self.workbook_identity()
     }
     fn book_full_name(&self) -> Result<String, AutoError> {
-        Ok(self.metadata()?.full_name.clone())
+        { let meta = self.metadata()?; Ok(self.book_full_name(&meta)) }
     }
     fn is_lent(&self) -> bool {
         WorkbookAutomation::is_lent(self)

@@ -1,0 +1,419 @@
+//! Editing and removing stored legacy form controls (dc-yddnw). A stored control lives in four places: the worksheet's
+//! `controls` (a `control` with its `controlPr` anchor, in alternate content), its ctrlProp part (`formControlPr`), its
+//! shape in the legacy VML drawing, and the hidden shape Excel writes for it in the sheet's DrawingML drawing (its
+//! caption). A changed control has the changed fields written in each place as byte edits, everything else as stored;
+//! a removed control leaves all four (its ctrlProp part and relationship with it).
+//!
+//! Not edited here: a control added beside stored ones, a control whose kind or id changed, and a caption that has no
+//! single text run to replace (dc-wgh7b).
+
+use super::{
+    SaveRefusal,
+    author::Changes,
+    controls::{check, escape, vml_anchor},
+    parts,
+    reader::Reader,
+    text::{RawTag, Splice},
+};
+use crate::{
+    load::manifest::{Node, tree},
+    opc::Package,
+    xml::{XmlEvent, XmlPart},
+};
+use calc_doc_model::{ChartAnchor, DrawingPoint, FormControl};
+use std::collections::BTreeSet;
+
+const OWNER: &str = "dc-wgh7b";
+
+fn refuse(sheet: &str, detail: impl Into<String>) -> SaveRefusal {
+    SaveRefusal::ChartNotModelled { part: sheet.into(), detail: detail.into(), owner: OWNER }
+}
+
+type Edit = ((usize, usize), Vec<u8>);
+
+fn apply(source: &[u8], mut edits: Vec<Edit>) -> Vec<u8> {
+    edits.sort_by_key(|(range, _)| *range);
+    let mut splice = Splice::new(source);
+    for (range, bytes) in edits {
+        splice.replace(range, &bytes);
+    }
+    splice.finish()
+}
+
+fn descendants<'a>(node: &'a Node, local: &str, out: &mut Vec<&'a Node>) {
+    for child in &node.children {
+        if child.element.name.local == local {
+            out.push(child);
+        }
+        descendants(child, local, out);
+    }
+}
+
+fn all<'a>(node: &'a Node, local: &str) -> Vec<&'a Node> {
+    let mut out = Vec::new();
+    descendants(node, local, &mut out);
+    out
+}
+
+fn parse(sheet: &str, xml: &XmlPart) -> Result<Node, SaveRefusal> {
+    tree(xml).map_err(|_| refuse(sheet, "A part holding stored form controls is not well-formed XML"))
+}
+
+/// The tag of `node` rebuilt with `changes`.
+fn retag(source: &[u8], node: &Node, changes: &[(&str, Option<&str>)]) -> Edit {
+    let tag = RawTag::parse(&source[node.start_tag.0..node.start_tag.1]);
+    (node.start_tag, tag.rebuilt(changes, tag.is_empty()))
+}
+
+/// The part's text between the tags of `node`.
+fn inner(node: &Node) -> (usize, usize) {
+    (node.start_tag.1, node.end_tag.0)
+}
+
+fn relationship_target(package: &Package, from: &str, kind_suffix: &str) -> Option<(String, String)> {
+    package
+        .relationships_of(Some(from))?
+        .items()
+        .iter()
+        .find(|r| r.kind.ends_with(kind_suffix) && r.mode == crate::opc::TargetMode::Internal)
+        .and_then(|r| Some((r.id.clone(), r.resolved.clone()?)))
+}
+
+fn remove_part(package: &Package, out: &mut Changes, name: &str) -> Result<(), SaveRefusal> {
+    if !out.removed.iter().any(|n| n == name) {
+        out.removed.push(name.to_owned());
+    }
+    out.rewritten.remove(name);
+    let xml = match &out.content_types {
+        Some(bytes) => XmlPart::new("[Content_Types].xml".into(), bytes.clone(), crate::xml::XmlLimits::default()),
+        None => package
+            .content_types_xml()
+            .map_err(|error| SaveRefusal::Part { part: crate::opc::CONTENT_TYPES_ENTRY.into(), error })?,
+    };
+    out.content_types = Some(parts::content_types(&xml, Some(name), &[])?);
+    Ok(())
+}
+
+fn number(value: Option<i64>) -> Option<String> {
+    value.map(|v| v.to_string())
+}
+
+/// The ctrlProp attributes `after` changes from `before`.
+fn property_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static str, Option<String>)> {
+    let flag = |on: bool| on.then(|| "1".to_owned());
+    let mut out = Vec::new();
+    let mut put = |changed: bool, name, value| {
+        if changed {
+            out.push((name, value));
+        }
+    };
+    put(before.value != after.value, "val", number(after.value));
+    put(before.min != after.min, "min", number(after.min));
+    put(before.max != after.max, "max", number(after.max));
+    put(before.increment != after.increment, "inc", number(after.increment));
+    put(before.page != after.page, "page", number(after.page));
+    put(before.selected != after.selected, "sel", number(after.selected));
+    put(before.drop_lines != after.drop_lines, "dropLines", number(after.drop_lines));
+    put(before.checked != after.checked, "checked", after.checked.clone());
+    put(before.link != after.link, "fmlaLink", after.link.clone());
+    put(before.range != after.range, "fmlaRange", after.range.clone());
+    put(before.horizontal != after.horizontal, "horiz", flag(after.horizontal));
+    put(before.flat != after.flat, "noThreeD", flag(after.flat));
+    out
+}
+
+/// The VML child elements (`x:Tag`) `after` changes from `before`: the tag and its text (`None` removes it, `Some("")`
+/// is an empty element).
+fn vml_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static str, Option<String>)> {
+    let flag = |on: bool| on.then(String::new);
+    let checked = |c: &Option<String>| match c.as_deref() {
+        Some("Checked") => Some("1".to_owned()),
+        Some("Mixed") => Some("2".to_owned()),
+        _ => None,
+    };
+    let mut out = Vec::new();
+    let mut put = |changed: bool, name, value| {
+        if changed {
+            out.push((name, value));
+        }
+    };
+    put(before.anchor != after.anchor, "Anchor", Some(vml_anchor(after)));
+    put(before.link != after.link, "FmlaLink", after.link.as_deref().map(escape));
+    put(before.range != after.range, "FmlaRange", after.range.as_deref().map(escape));
+    put(before.macro_name != after.macro_name, "FmlaMacro", after.macro_name.as_deref().map(escape));
+    put(before.value != after.value, "Val", number(after.value));
+    put(before.min != after.min, "Min", number(after.min));
+    put(before.max != after.max, "Max", number(after.max));
+    put(before.increment != after.increment, "Inc", number(after.increment));
+    put(before.page != after.page, "Page", number(after.page));
+    put(before.selected != after.selected, "Sel", number(after.selected));
+    put(before.drop_lines != after.drop_lines, "DropLines", number(after.drop_lines));
+    put(before.checked != after.checked, "Checked", checked(&after.checked));
+    put(before.horizontal != after.horizontal, "Horiz", flag(after.horizontal));
+    put(before.flat != after.flat, "NoThreeD", flag(after.flat));
+    out
+}
+
+fn point_text(p: &DrawingPoint, part: &str) -> String {
+    match part {
+        "col" => p.column.to_string(),
+        "colOff" => p.column_offset.to_string(),
+        "row" => p.row.to_string(),
+        _ => p.row_offset.to_string(),
+    }
+}
+
+/// Write `after` as the form controls of `sheet`, whose stored controls are `before`.
+pub(super) fn edit(
+    package: &Package,
+    sheet: &str,
+    before: &[FormControl],
+    after: &[FormControl],
+    out: &mut Changes,
+) -> Result<(), SaveRefusal> {
+    for control in after {
+        if !before.iter().any(|b| b.id == control.id) {
+            return Err(refuse(sheet, "Adding a form control beside stored ones is not modelled"));
+        }
+    }
+    let removed: Vec<&FormControl> = before.iter().filter(|b| !after.iter().any(|a| a.id == b.id)).collect();
+    let mut changed: Vec<(&FormControl, &FormControl)> = Vec::new();
+    for new in after {
+        let old = before.iter().find(|b| b.id == new.id).expect("checked");
+        if old == new {
+            continue;
+        }
+        if old.kind != new.kind {
+            return Err(refuse(sheet, "Changing the kind of a stored form control is not modelled"));
+        }
+        check(sheet, new, Some(old))?;
+        changed.push((old, new));
+    }
+    if changed.is_empty() && removed.is_empty() {
+        return Ok(());
+    }
+    let ids = |list: &[&FormControl]| list.iter().map(|c| c.id).collect::<BTreeSet<_>>();
+    let removed_ids = ids(&removed);
+
+    // The worksheet.
+    let original = super::sheets::read_sheet(package, sheet)?;
+    let xml = parts::current_part(package, out, sheet, original.bytes())?;
+    let root = parse(sheet, &xml)?;
+    let source = xml.bytes();
+    let mut edits: Vec<Edit> = Vec::new();
+    let mut relationships: BTreeSet<String> = BTreeSet::new();
+    let mut property_parts: Vec<(String, &FormControl, &FormControl)> = Vec::new();
+    let Some(controls) = root.children.iter().find(|c| c.element.name.local == "controls") else {
+        return Err(refuse(sheet, "The sheet's stored controls are not where the model read them"));
+    };
+    let resolve = |rid: &str| {
+        package
+            .relationships_of(Some(sheet))
+            .and_then(|r| r.items().iter().find(|i| i.id == rid))
+            .and_then(|i| i.resolved.clone())
+    };
+    let mut units_removed = 0;
+    for unit in &controls.children {
+        let cells = if unit.element.name.local == "control" { vec![unit] } else { all(unit, "control") };
+        let Some(id) = cells.iter().find_map(|c| c.element.attribute("shapeId").and_then(|v| v.parse::<u32>().ok())) else {
+            continue;
+        };
+        let rid = cells
+            .iter()
+            .find_map(|c| c.element.attributes.iter().find(|a| a.name.local == "id" && a.name.namespace.is_some()))
+            .map(|a| a.value.clone());
+        if removed_ids.contains(&id) {
+            edits.push((unit_range(unit), Vec::new()));
+            units_removed += 1;
+            if let Some(rid) = rid {
+                relationships.insert(rid);
+            }
+            continue;
+        }
+        let Some((old, new)) = changed.iter().find(|(o, _)| o.id == id) else { continue };
+        for cell in &cells {
+            if old.name != new.name {
+                edits.push(retag(source, cell, &[("name", Some(&new.name))]));
+            }
+            for properties in all(cell, "controlPr") {
+                let mut changes: Vec<(&str, Option<&str>)> = Vec::new();
+                if old.macro_name != new.macro_name {
+                    changes.push(("macro", new.macro_name.as_deref()));
+                }
+                if old.prints != new.prints {
+                    changes.push(("print", (!new.prints).then_some("0")));
+                }
+                if !changes.is_empty() {
+                    edits.push(retag(source, properties, &changes));
+                }
+                if old.anchor != new.anchor {
+                    let ChartAnchor::TwoCell { from, to } = &new.anchor else { unreachable!("checked") };
+                    for (side, point) in [("from", from), ("to", to)] {
+                        for side_node in all(properties, side) {
+                            for part in ["col", "colOff", "row", "rowOff"] {
+                                for item in all(side_node, part) {
+                                    edits.push((inner(item), point_text(point, part).into_bytes()));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(path) = rid.as_deref().and_then(resolve) {
+            property_parts.push((path, old, new));
+        }
+    }
+    let all_gone = !controls.children.is_empty() && units_removed == controls.children.len();
+    if all_gone {
+        // Every stored control went: the `controls` element goes, not its entries one by one.
+        edits.retain(|(range, _)| !(controls.start_tag.0 <= range.0 && range.1 <= controls.end_tag.1));
+        edits.push(((controls.start_tag.0, controls.end_tag.1), Vec::new()));
+    }
+
+    // The legacy drawing.
+    let vml = relationship_target(package, sheet, "/vmlDrawing");
+    let mut drop_vml = false;
+    let mut caption_carried: BTreeSet<u32> = BTreeSet::new();
+    if let Some((vml_id, vml_name)) = &vml {
+        let part = parts::current_part(package, out, vml_name, b"")?;
+        let vml_root = parse(vml_name, &part)?;
+        let vml_source = part.bytes();
+        let mut vml_edits: Vec<Edit> = Vec::new();
+        let shapes = all(&vml_root, "shape");
+        let mut kept = 0;
+        for shape in &shapes {
+            let id = shape.element.attribute("id").and_then(|i| i.strip_prefix("_x0000_s")).and_then(|i| i.parse::<u32>().ok());
+            let Some(id) = id else {
+                kept += 1;
+                continue;
+            };
+            if removed_ids.contains(&id) {
+                vml_edits.push((unit_range(shape), Vec::new()));
+                continue;
+            }
+            kept += 1;
+            let Some((old, new)) = changed.iter().find(|(o, _)| o.id == id) else { continue };
+            let Some(data) = all(shape, "ClientData").into_iter().next() else { continue };
+            let tag = RawTag::parse(&vml_source[data.start_tag.0..data.start_tag.1]);
+            let prefix = String::from_utf8_lossy(&tag.qualified_name()[..tag.qualified_name().iter().position(|&b| b == b':').map_or(0, |c| c + 1)])
+                .into_owned();
+            let changes = vml_changes(old, new);
+            if !changes.is_empty() && tag.is_empty() {
+                return Err(refuse(vml_name, "A stored control's client data is empty"));
+            }
+            for (name, value) in changes {
+                for existing in data.children.iter().filter(|c| c.element.name.local == name) {
+                    vml_edits.push((unit_range(existing), Vec::new()));
+                }
+                if let Some(value) = value {
+                    let element = if value.is_empty() {
+                        format!("<{prefix}{name}/>")
+                    } else {
+                        format!("<{prefix}{name}>{value}</{prefix}{name}>")
+                    };
+                    vml_edits.push(((data.end_tag.0, data.end_tag.0), element.into_bytes()));
+                }
+            }
+            if old.caption != new.caption
+                && let Some(textbox) = all(shape, "textbox").into_iter().next()
+            {
+                let fonts: Vec<&Node> = all(textbox, "font").into_iter().filter(|f| f.children.is_empty()).collect();
+                if let [font] = fonts[..] {
+                    vml_edits.push((inner(font), escape(new.caption.as_deref().unwrap_or_default()).into_bytes()));
+                    caption_carried.insert(id);
+                } else {
+                    return Err(refuse(vml_name, "A stored control's caption has no single text run in the legacy drawing"));
+                }
+            }
+        }
+        if !vml_edits.is_empty() {
+            let bytes = apply(vml_source, vml_edits);
+            if kept == 0 && all_gone {
+                drop_vml = true;
+            } else {
+                parts::put_part(package, out, vml_name, bytes);
+            }
+        }
+        if drop_vml {
+            relationships.insert(vml_id.clone());
+            edits.extend(root.children.iter().filter(|c| c.element.name.local == "legacyDrawing").map(|n| (unit_range(n), Vec::new())));
+            remove_part(package, out, vml_name)?;
+        }
+    } else if !changed.is_empty() || !removed.is_empty() {
+        return Err(refuse(sheet, "The sheet's stored controls have no legacy drawing"));
+    }
+
+    // The hidden shapes of the DrawingML drawing.
+    if let Some((_, drawing)) = relationship_target(package, sheet, "/drawing") {
+        let part = parts::current_part(package, out, &drawing, b"")?;
+        if let Ok(drawing_root) = tree(&part) {
+            let drawing_source = part.bytes();
+            let mut drawing_edits: Vec<Edit> = Vec::new();
+            for unit in &drawing_root.children {
+                let props = all(unit, "cNvPr");
+                let [prop] = props[..] else { continue };
+                let Some(id) = prop.element.attribute("id").and_then(|i| i.parse::<u32>().ok()) else { continue };
+                if prop.element.attribute("hidden") != Some("1") {
+                    continue;
+                }
+                if removed_ids.contains(&id) {
+                    drawing_edits.push((unit_range(unit), Vec::new()));
+                } else if let Some((old, new)) = changed.iter().find(|(o, _)| o.id == id) {
+                    if old.name != new.name {
+                        drawing_edits.push(retag(drawing_source, prop, &[("name", Some(&new.name))]));
+                    }
+                    if old.caption != new.caption {
+                        let texts = all(unit, "t");
+                        if let [text] = texts[..] {
+                            drawing_edits.push((inner(text), escape(new.caption.as_deref().unwrap_or_default()).into_bytes()));
+                            caption_carried.insert(id);
+                        } else {
+                            return Err(refuse(&drawing, "A stored control's caption has no single text run in the drawing"));
+                        }
+                    }
+                }
+            }
+            if !drawing_edits.is_empty() {
+                parts::put_part(package, out, &drawing, apply(drawing_source, drawing_edits));
+            }
+        }
+    }
+    for (old, new) in &changed {
+        if old.caption != new.caption && !caption_carried.contains(&new.id) {
+            return Err(refuse(sheet, "A stored control's caption is held nowhere this save can edit"));
+        }
+    }
+
+    // The ctrlProp parts.
+    for (path, old, new) in property_parts {
+        let changes = property_changes(old, new);
+        if changes.is_empty() {
+            continue;
+        }
+        let part = parts::current_part(package, out, &path, b"")?;
+        let mut reader = Reader::new(&part);
+        let Some((XmlEvent::Start(_), span)) = reader.next()? else {
+            return Err(refuse(&path, "A stored control's properties part has no document element"));
+        };
+        let tag = RawTag::parse(&part.bytes()[span.0..span.1]);
+        let refs: Vec<(&str, Option<&str>)> = changes.iter().map(|(n, v)| (*n, v.as_deref())).collect();
+        let bytes = apply(part.bytes(), vec![(span, tag.rebuilt(&refs, tag.is_empty()))]);
+        parts::put_part(package, out, &path, bytes);
+    }
+
+    // The sheet, its relationships and the parts of removed controls.
+    let target_of = |rid: &str| resolve(rid);
+    let gone: Vec<String> = relationships.iter().filter_map(|rid| target_of(rid)).collect();
+    parts::put_part(package, out, sheet, apply(source, edits));
+    parts::remove_relationship_ids(package, out, sheet, &relationships)?;
+    for name in gone {
+        remove_part(package, out, &name)?;
+    }
+    Ok(())
+}
+
+/// The range of `node` and the whitespace-free run of its element.
+fn unit_range(node: &Node) -> (usize, usize) {
+    node.whole()
+}

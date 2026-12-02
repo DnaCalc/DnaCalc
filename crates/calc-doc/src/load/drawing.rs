@@ -92,6 +92,10 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
     }) else {
         // A sheet may hold form controls with no drawing part (the legacy drawing carries their shapes).
         read.controls = sheet_objects(package, sheet_part).1;
+        let captions = vml_captions(package, sheet_part);
+        for control in &mut read.controls {
+            control.caption = captions.get(&control.id).cloned();
+        }
         return read;
     };
     let mut read = match read_drawing(package, &drawing) {
@@ -122,7 +126,9 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
     let (ole, controls, active_x) = sheet_objects(package, sheet_part);
     read.shapes.extend(ole);
     read.shapes.extend(active_x);
-    // A form control's caption is the text of the hidden shape Excel writes for it in the drawing.
+    // A form control's caption is the text of the hidden shape Excel writes for it in the drawing, else the text of its
+    // shape in the legacy drawing.
+    let vml_captions = if controls.is_empty() { Default::default() } else { vml_captions(package, sheet_part) };
     read.controls = controls
         .into_iter()
         .map(|mut control| {
@@ -133,10 +139,49 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
                 .and_then(|s| s.text.as_ref())
                 .map(|p| p.join("\n"))
                 .filter(|t| !t.is_empty());
+            if control.caption.is_none() {
+                control.caption = vml_captions.get(&control.id).cloned();
+            }
             control
         })
         .collect();
     read
+}
+
+/// The caption of each form-control shape of the sheet's legacy drawing, by shape id (`_x0000_s1025` is 1025): the text
+/// of the shape's `textbox`.
+fn vml_captions(package: &Package, sheet_part: &str) -> std::collections::BTreeMap<u32, String> {
+    fn text(node: &Node, out: &mut String) {
+        out.push_str(&node.text);
+        for child in &node.children {
+            text(child, out);
+        }
+    }
+    fn walk(node: &Node, out: &mut std::collections::BTreeMap<u32, String>) {
+        if node.local == "shape"
+            && let Some(id) = node.attribute("id").and_then(|i| i.strip_prefix("_x0000_s")).and_then(|i| i.parse().ok())
+            && let Some(textbox) = node.child("textbox")
+        {
+            let mut caption = String::new();
+            text(textbox, &mut caption);
+            if !caption.is_empty() {
+                out.insert(id, caption);
+            }
+        }
+        for child in &node.children {
+            walk(child, out);
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    let Some(part) = package.relationships_of(Some(sheet_part)).and_then(|r| {
+        r.items().iter().find(|i| i.kind.ends_with("/vmlDrawing") && i.mode == crate::opc::TargetMode::Internal).and_then(|i| i.resolved.clone())
+    }) else {
+        return out;
+    };
+    if let Some(root) = part_tree(package, &part) {
+        walk(&root, &mut out);
+    }
+    out
 }
 
 /// The first element of the part `part` as a tree.

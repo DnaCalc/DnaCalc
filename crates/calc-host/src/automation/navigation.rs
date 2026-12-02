@@ -600,7 +600,7 @@ impl WorkbookAutomation {
     }
     fn name_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_name(target, call, |access, meta, definition| {
-            let at = meta.active.ok_or_else(|| {
+            let at = self.book_active(&meta).ok_or_else(|| {
                 AutoError::not_modelled("Name.RefersToRange without active worksheet", OWNER)
             })?;
             if meta
