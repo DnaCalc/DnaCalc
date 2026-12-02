@@ -220,7 +220,7 @@ pub struct HostState {
     /// The application's facts INFO reads ([`HostState::set_application`]).
     pub(crate) application: Option<calc_fml::ApplicationFacts>,
     /// Worksheet window view overrides changed by automation (dc-p3rg9).
-    pub(crate) sheet_view_overrides: std::collections::BTreeMap<SheetId, SheetViewOverride>,
+    sheet_view_overrides: std::cell::RefCell<crate::runtime::window_table::ViewCell>,
     /// Sheet protection a macro set (`Some`) or removed (`None`), saved as `sheetProtection` (dc-9b7zd).
     pub(crate) sheet_protection_saves:
         std::collections::BTreeMap<SheetId, Option<crate::automation::ProtectionSave>>,
@@ -562,7 +562,7 @@ impl HostState {
             axis_edits: Vec::new(),
             file: None,
             application: Some(crate::facts::excel_application()),
-            sheet_view_overrides: std::collections::BTreeMap::new(),
+            sheet_view_overrides: Default::default(),
             sheet_protection_saves: std::collections::BTreeMap::new(),
         };
         // The package's date system, the options' locale profile, and no clock until one is set:
@@ -587,7 +587,7 @@ impl HostState {
         host.formula_policy = std::rc::Rc::new(std::cell::RefCell::new(
             crate::formula_policy::FormulaPolicyState::new(self.formula_policy()),
         ));
-        host.sheet_view_overrides = self.sheet_view_overrides.clone();
+        host.sheet_view_overrides = std::cell::RefCell::new(std::rc::Rc::new(std::cell::RefCell::new(self.overrides().borrow().clone())));
         host.sheet_protection_saves = self.sheet_protection_saves.clone();
         host
     }
@@ -1327,6 +1327,15 @@ impl HostState {
     /// Review content follows physical axis edits, without inheriting notes on inserted cells.
     /// The current first window's imported origins. Authored freeze commands use leading bands.
     pub fn sheet_view(&self, sheet: SheetId) -> Option<calc_doc::SheetView> {
+        self.sheet_view_with(sheet, &self.overrides())
+    }
+
+    /// The view of `sheet` as the window holding `overrides` shows it.
+    pub(crate) fn sheet_view_with(
+        &self,
+        sheet: SheetId,
+        overrides: &crate::runtime::window_table::ViewCell,
+    ) -> Option<calc_doc::SheetView> {
         self.model.sheet_by_id(sheet)?;
         let mut view = self
             .loaded
@@ -1362,7 +1371,7 @@ impl HostState {
         {
             view = view.with_pane_layout(self.model.definitions().pane_layout(sheet));
         }
-        if let Some(o) = self.sheet_view_overrides.get(&sheet) {
+        if let Some(o) = overrides.borrow().get(&sheet) {
             if let Some(zoom) = o.zoom {
                 view.zoom = Some(zoom);
             }
@@ -1391,6 +1400,23 @@ impl HostState {
         Some(view)
     }
 
+    /// Adopt the view cell of the window record this workbook's first window holds. Views set before the
+    /// runtime had one seed it.
+    pub(crate) fn share_view_overrides(&self, shared: crate::runtime::window_table::ViewCell) {
+        let mine = self.overrides();
+        if !std::rc::Rc::ptr_eq(&mine, &shared) {
+            if shared.borrow().is_empty() {
+                *shared.borrow_mut() = mine.borrow().clone();
+            }
+            *self.sheet_view_overrides.borrow_mut() = shared;
+        }
+    }
+
+    /// The view cell this workbook's first window holds (scroll, zoom and display settings per sheet).
+    pub(crate) fn overrides(&self) -> crate::runtime::window_table::ViewCell {
+        self.sheet_view_overrides.borrow().clone()
+    }
+
     pub(crate) fn set_sheet_zoom(&mut self, sheet: SheetId, zoom: u16) {
         if self
             .sheet_view(sheet)
@@ -1400,14 +1426,15 @@ impl HostState {
         {
             self.skin_view += 1;
         }
-        self.sheet_view_overrides.entry(sheet).or_default().zoom = Some(zoom);
+        self.overrides().borrow_mut().entry(sheet).or_default().zoom = Some(zoom);
     }
 
     pub(crate) fn set_sheet_grid_lines(&mut self, sheet: SheetId, show: bool) {
         if self.sheet_view(sheet).and_then(|view| view.show_grid_lines) != Some(show) {
             self.skin_view += 1;
         }
-        self.sheet_view_overrides
+        self.overrides()
+            .borrow_mut()
             .entry(sheet)
             .or_default()
             .show_grid_lines = Some(show);
@@ -1421,14 +1448,15 @@ impl HostState {
         if current != mode {
             self.skin_view += 1;
         }
-        self.sheet_view_overrides.entry(sheet).or_default().mode = Some(mode);
+        self.overrides().borrow_mut().entry(sheet).or_default().mode = Some(mode);
     }
 
     pub(crate) fn set_sheet_outline_symbols(&mut self, sheet: SheetId, show: bool) {
         if self.sheet_view(sheet).and_then(|view| view.show_outline_symbols) != Some(show) {
             self.skin_view += 1;
         }
-        self.sheet_view_overrides
+        self.overrides()
+            .borrow_mut()
             .entry(sheet)
             .or_default()
             .show_outline_symbols = Some(show);
@@ -1438,7 +1466,8 @@ impl HostState {
         if self.sheet_view(sheet).and_then(|view| view.show_formulas) != Some(show) {
             self.skin_view += 1;
         }
-        self.sheet_view_overrides
+        self.overrides()
+            .borrow_mut()
             .entry(sheet)
             .or_default()
             .show_formulas = Some(show);

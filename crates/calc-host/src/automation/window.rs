@@ -372,6 +372,16 @@ impl WorkbookAutomation {
         Ok((window, found.ok_or_else(refused)?))
     }
 
+    /// The per-sheet view cell of `window`: the session's own for the workbook's first window (the one a save
+    /// writes), the window table's for any other.
+    fn window_view_cell(&self, window: WindowId, session: &crate::HostSession) -> crate::runtime::window_table::ViewCell {
+        if window.number == 1 {
+            session.host().overrides()
+        } else {
+            self.runtime().windows.view_cell(window)
+        }
+    }
+
     fn window_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (window, sheet) = self.window_sheet(target)?;
@@ -384,7 +394,8 @@ impl WorkbookAutomation {
                     REMAINDER,
                 ));
             };
-            let stored = session.host().sheet_view(sheet).unwrap_or_default();
+            let cell = self.window_view_cell(window, session);
+            let stored = session.host().sheet_view_with(sheet, &cell).unwrap_or_default();
             Ok(match member {
                 "Zoom" => AutoValue::I4(i32::from(stored.zoom.unwrap_or(100))),
                 "ScrollRow" => AutoValue::I4(stored.top_left.unwrap_or((1, 1)).0 as i32),
@@ -440,7 +451,11 @@ impl WorkbookAutomation {
                 }
                 let zoom = n as u16;
                 return self.with_write(|session| {
-                    HostRuntime::apply_view(self.actor(), session, &ViewCommand::Zoom { workbook, sheet, percent: zoom })?;
+                    if window.number == 1 {
+                        HostRuntime::apply_view(self.actor(), session, &ViewCommand::Zoom { workbook, sheet, percent: zoom })?;
+                    } else {
+                        self.window_view_cell(window, session).borrow_mut().entry(sheet).or_default().zoom = Some(zoom);
+                    }
                     Ok(AutoValue::Empty)
                 });
             }
@@ -457,13 +472,18 @@ impl WorkbookAutomation {
                 let n = n as u32;
                 let row = member == "ScrollRow";
                 return self.with_write(|session| {
+                    let cell = self.window_view_cell(window, session);
                     let (r, c) = session
                         .host()
-                        .sheet_view(sheet)
+                        .sheet_view_with(sheet, &cell)
                         .and_then(|v| v.top_left)
                         .unwrap_or((1, 1));
                     let (row, column) = if row { (n, c) } else { (r, n) };
-                    HostRuntime::apply_view(self.actor(), session, &ViewCommand::Scroll { workbook, sheet, row, column })?;
+                    if window.number == 1 {
+                        HostRuntime::apply_view(self.actor(), session, &ViewCommand::Scroll { workbook, sheet, row, column })?;
+                    } else {
+                        cell.borrow_mut().entry(sheet).or_default().top_left = Some((row, column));
+                    }
                     Ok(AutoValue::Empty)
                 });
             }
@@ -484,7 +504,8 @@ impl WorkbookAutomation {
                             REMAINDER,
                         ));
                     };
-                    let stored = session.host().sheet_view(sheet).unwrap_or_default();
+                    let cell = self.window_view_cell(window, session);
+            let stored = session.host().sheet_view_with(sheet, &cell).unwrap_or_default();
                     state = (stored.frozen.is_some(), stored.split.is_some());
                     Ok(AutoValue::Empty)
                 })?;
@@ -502,7 +523,16 @@ impl WorkbookAutomation {
             "DisplayGridlines" | "DisplayFormulas" => {
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 return self.with_write(|session| {
-                    if member == "DisplayGridlines" {
+                    if window.number != 1 {
+                        let cell = self.window_view_cell(window, session);
+                        let mut cells = cell.borrow_mut();
+                        let entry = cells.entry(sheet).or_default();
+                        if member == "DisplayGridlines" {
+                            entry.show_grid_lines = Some(on);
+                        } else {
+                            entry.show_formulas = Some(on);
+                        }
+                    } else if member == "DisplayGridlines" {
                         session.host.set_sheet_grid_lines(sheet, on);
                     } else {
                         session.host.set_sheet_formulas(sheet, on);
@@ -513,7 +543,9 @@ impl WorkbookAutomation {
             "DisplayHeadings" | "DisplayZeros" | "DisplayOutline" => {
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 return self.with_write(|session| {
-                    let entry = session.host.sheet_view_overrides.entry(sheet).or_default();
+                    let cell = self.window_view_cell(window, session);
+                    let mut cells = cell.borrow_mut();
+                    let entry = cells.entry(sheet).or_default();
                     match member {
                         "DisplayHeadings" => entry.show_row_col_headers = Some(on),
                         "DisplayZeros" => entry.show_zeros = Some(on),

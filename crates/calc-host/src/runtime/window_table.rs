@@ -39,6 +39,9 @@ pub(crate) struct WindowTable {
     active: RefCell<HashMap<u64, u32>>,
     /// Each window's selection state (dc-gfac4); the session shown in the window holds the same cell.
     selections: RefCell<HashMap<WindowId, SelectionCell>>,
+    /// Each window's view of each sheet (scroll, zoom, display flags; dc-h23a0); window 1's cell is the one
+    /// the workbook's session holds and a save writes.
+    views: RefCell<HashMap<WindowId, ViewCell>>,
 }
 
 impl WindowTable {
@@ -50,6 +53,10 @@ impl WindowTable {
     /// The selection cell of window `id`, made on first ask.
     pub(crate) fn selection_cell(&self, id: WindowId) -> SelectionCell {
         self.selections.borrow_mut().entry(id).or_default().clone()
+    }
+    /// The per-sheet view cell of window `id`, made on first ask.
+    pub(crate) fn view_cell(&self, id: WindowId) -> ViewCell {
+        self.views.borrow_mut().entry(id).or_default().clone()
     }
     pub(crate) fn record_count(&self) -> usize {
         self.windows.borrow().len()
@@ -66,9 +73,15 @@ impl WindowTable {
     }
     /// `NewWindow`: a new window of `workbook`, which becomes its active one. Returns its number.
     pub(crate) fn open(&self, workbook: u64) -> u32 {
+        // The new window starts from what the workbook's active window shows.
+        let source = WindowId { workbook, number: self.active(workbook) };
+        let copy = self.views.borrow().get(&source).map(|cell| cell.borrow().clone());
         let mut numbers = self.numbers.borrow_mut();
         let held = numbers.entry(workbook).or_insert_with(|| vec![1]);
         let number = held.iter().copied().max().unwrap_or(0) + 1;
+        if let Some(copy) = copy {
+            self.views.borrow_mut().insert(WindowId { workbook, number }, std::rc::Rc::new(RefCell::new(copy)));
+        }
         held.push(number);
         self.active.borrow_mut().insert(workbook, number);
         number
@@ -83,6 +96,7 @@ impl WindowTable {
         held.retain(|n| *n != id.number);
         self.windows.borrow_mut().remove(&id);
         self.selections.borrow_mut().remove(&id);
+        self.views.borrow_mut().remove(&id);
         let mut active = self.active.borrow_mut();
         if active.get(&id.workbook) == Some(&id.number) {
             active.insert(id.workbook, held[0]);
@@ -106,6 +120,7 @@ impl WindowTable {
         self.active.borrow_mut().remove(&workbook);
         self.windows.borrow_mut().retain(|id, _| id.workbook != workbook);
         self.selections.borrow_mut().retain(|id, _| id.workbook != workbook);
+        self.views.borrow_mut().retain(|id, _| id.workbook != workbook);
     }
 }
 
@@ -126,3 +141,6 @@ impl SelectionState {
 
 /// The shared handle to one window's selection state: the session reads and writes it, the table owns it.
 pub(crate) type SelectionCell = std::rc::Rc<RefCell<SelectionState>>;
+
+/// What one window holds of each sheet's view: the scroll, zoom and display settings set on it.
+pub(crate) type ViewCell = std::rc::Rc<RefCell<std::collections::BTreeMap<calc_doc_model::value::SheetId, crate::state::SheetViewOverride>>>;
