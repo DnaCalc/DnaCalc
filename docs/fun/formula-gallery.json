@@ -1,0 +1,1954 @@
+{
+ "schema": "dnacalc.formula-gallery/1",
+ "about": "Formula Gallery and Hall of Shame content (docs/design/FORMULA_EXPLORER_FUN.md item 6, bead dc-vyvpr). Every plate is one self-contained formula with no cell reference. `excel` is the value Excel returned for it (numbers with their binary64 bits; a spilled result with its matrix); `expected` is what a General-format cell shows. Re-ask Excel with docs/fun/tools/verify_formula_gallery.py.",
+ "categories": [
+  {
+   "id": "recursion",
+   "title": "LAMBDA and recursion",
+   "blurb": "A formula that names itself and calls itself: Excel became a programming language in 2020."
+  },
+  {
+   "id": "text",
+   "title": "Text tricks",
+   "blurb": "Strings pulled apart into arrays of characters and put back together."
+  },
+  {
+   "id": "dates",
+   "title": "Dates and time",
+   "blurb": "A date is a day count and a time is a fraction of a day; everything else follows."
+  },
+  {
+   "id": "arrays",
+   "title": "Arrays and lookups",
+   "blurb": "One formula, many answers: the result spills."
+  },
+  {
+   "id": "numbers",
+   "title": "Numbers and mathematics",
+   "blurb": "Series, number theory and finance in one line each."
+  },
+  {
+   "id": "art",
+   "title": "Formula art",
+   "blurb": "Pictures made of text, computed by a formula."
+  },
+  {
+   "id": "hall-of-shame",
+   "title": "Hall of Shame",
+   "blurb": "What Excel gets wrong, or right in a way nobody expects. DNA Calc reproduces every one of these, because a workbook depends on them."
+  }
+ ],
+ "plates": [
+  {
+   "id": "lambda-factorial",
+   "title": "The LAMBDA factorial",
+   "category": "recursion",
+   "formula": "=LET(factorial,LAMBDA(me,n,IF(n<2,1,n*me(me,n-1))),factorial(factorial,10))",
+   "placard": "A LAMBDA inside LET cannot see its own name, so it receives itself as its first argument and calls that. This one trick gives recursion to a formula that lives in a single cell, with no VBA and no defined name.",
+   "try_changing": "Change 10 to 170, the last factorial a double can hold; 171 gives #NUM!.",
+   "expected": "3628800",
+   "excel": {
+    "type": "number",
+    "value": 3628800.0,
+    "bits": "414baf8000000000"
+   }
+  },
+  {
+   "id": "collatz-steps",
+   "title": "Collatz: 27 takes 111 steps",
+   "category": "recursion",
+   "formula": "=LET(collatz,LAMBDA(me,n,steps,IF(n=1,steps,me(me,IF(ISEVEN(n),n/2,3*n+1),steps+1))),collatz(collatz,27,0))",
+   "placard": "Halve an even number, triple an odd one and add one, and count the steps until 1. Nobody has proved it always ends. The step counter rides along as an argument, so the recursion needs no memory.",
+   "try_changing": "Try 97 (118 steps) or 871 (178 steps).",
+   "expected": "111",
+   "excel": {
+    "type": "number",
+    "value": 111.0,
+    "bits": "405bc00000000000"
+   }
+  },
+  {
+   "id": "euclid-gcd",
+   "title": "Euclid's algorithm",
+   "category": "recursion",
+   "formula": "=LET(euclid,LAMBDA(me,a,b,IF(b=0,a,me(me,b,MOD(a,b)))),euclid(euclid,1071,462))",
+   "placard": "The oldest algorithm still in daily use, about 2,300 years old, in one line: the greatest common divisor of a and b is that of b and the remainder. Excel has GCD built in; this shows what it does.",
+   "try_changing": "Use two neighbouring Fibonacci numbers such as 987 and 610: the slowest case for Euclid.",
+   "expected": "21",
+   "excel": {
+    "type": "number",
+    "value": 21.0,
+    "bits": "4035000000000000"
+   }
+  },
+  {
+   "id": "recursive-sum",
+   "title": "A thousand calls deep",
+   "category": "recursion",
+   "formula": "=LET(total,LAMBDA(me,n,IF(n=0,0,n+me(me,n-1))),total(total,1000))",
+   "placard": "Adds 1 to 1000 the slow way, one call per number, to show how deep Excel lets a LAMBDA recurse. Gauss did it in his head as 1000*1001/2.",
+   "try_changing": "Raise 1000 until Excel answers #NUM!: 2000 still works, 5000 does not.",
+   "expected": "500500",
+   "excel": {
+    "type": "number",
+    "value": 500500.0,
+    "bits": "411e8c5000000000"
+   }
+  },
+  {
+   "id": "reverse-recursive",
+   "title": "Stressed, reversed",
+   "category": "recursion",
+   "formula": "=LET(flip,LAMBDA(me,t,IF(LEN(t)<2,t,me(me,MID(t,2,LEN(t)))&LEFT(t,1))),flip(flip,\"stressed\"))",
+   "placard": "Reverse the rest of the text, then append the first letter. Recursion on text reads like its definition.",
+   "try_changing": "Try \"drawer\" or \"lived\".",
+   "expected": "desserts",
+   "excel": {
+    "type": "text",
+    "value": "desserts"
+   }
+  },
+  {
+   "id": "fibonacci-reduce",
+   "title": "Fibonacci without recursion",
+   "category": "recursion",
+   "formula": "=INDEX(REDUCE({0,1},SEQUENCE(30),LAMBDA(pair,i,HSTACK(INDEX(pair,2),SUM(pair)))),1)",
+   "placard": "REDUCE carries a pair of numbers through 30 steps; each step moves the second to the front and adds them. A loop with state, written as a fold.",
+   "try_changing": "Change 30 to 73: the largest Fibonacci number that fits in 15 digits.",
+   "expected": "832040",
+   "excel": {
+    "type": "number",
+    "value": 832040.0,
+    "bits": "4129645000000000"
+   }
+  },
+  {
+   "id": "reverse-text",
+   "title": "Reverse any text",
+   "category": "text",
+   "formula": "=LET(t,\"Formula Explorer\",CONCAT(MID(t,SEQUENCE(LEN(t),1,LEN(t),-1),1)))",
+   "placard": "SEQUENCE counts backwards from the last character, MID takes one letter for each count, CONCAT joins them. The idiom MID(t,SEQUENCE(LEN(t)),1) turns any text into an array of characters and opens every text trick below.",
+   "try_changing": "Put your own name in the quotes.",
+   "expected": "rerolpxE alumroF",
+   "excel": {
+    "type": "text",
+    "value": "rerolpxE alumroF"
+   }
+  },
+  {
+   "id": "palindrome",
+   "title": "A man, a plan, a canal",
+   "category": "text",
+   "formula": "=LET(t,LOWER(SUBSTITUTE(\"A man a plan a canal Panama\",\" \",\"\")),t=CONCAT(MID(t,SEQUENCE(LEN(t),1,LEN(t),-1),1)))",
+   "placard": "Strip the spaces, lower the case, and compare the text with its own reverse. The answer is a plain TRUE or FALSE.",
+   "try_changing": "Try \"Was it a car or a cat I saw\".",
+   "expected": "TRUE",
+   "excel": {
+    "type": "boolean",
+    "value": true
+   }
+  },
+  {
+   "id": "extract-digits",
+   "title": "Keep only the digits",
+   "category": "text",
+   "formula": "=LET(t,\"Order #A-1047 (x3)\",ch,MID(t,SEQUENCE(LEN(t)),1),CONCAT(IF(ISNUMBER(--ch),ch,\"\")))",
+   "placard": "Each character is forced to a number with a double minus. Letters become errors, digits survive, and ISNUMBER sorts one from the other.",
+   "try_changing": "Change the text to a phone number with spaces and brackets.",
+   "expected": "10473",
+   "excel": {
+    "type": "text",
+    "value": "10473"
+   }
+  },
+  {
+   "id": "rot13",
+   "title": "ROT13",
+   "category": "text",
+   "formula": "=LET(t,\"URYYB, JBEYQ\",ch,MID(t,SEQUENCE(LEN(t)),1),k,CODE(ch),CONCAT(IF((k>=65)*(k<=90),CHAR(MOD(k-52,26)+65),ch)))",
+   "placard": "Rotate each capital letter 13 places round the alphabet. Applying it twice gives the original, so the same formula encodes and decodes.",
+   "try_changing": "Paste the result back in as the input.",
+   "expected": "HELLO, WORLD",
+   "excel": {
+    "type": "text",
+    "value": "HELLO, WORLD"
+   }
+  },
+  {
+   "id": "anagram-signature",
+   "title": "Anagram signature",
+   "category": "text",
+   "formula": "=LET(sig,LAMBDA(t,CONCAT(SORT(MID(LOWER(t),SEQUENCE(LEN(t)),1)))),sig(\"Listen\")=sig(\"Silent\"))",
+   "placard": "Two words are anagrams when their sorted letters are the same. A small LAMBDA named inside LET is used twice, like a local function.",
+   "try_changing": "Try \"Dormitory\" and \"Dirtyroom\".",
+   "expected": "TRUE",
+   "excel": {
+    "type": "boolean",
+    "value": true
+   }
+  },
+  {
+   "id": "letter-frequency",
+   "title": "Letter frequency",
+   "category": "text",
+   "formula": "=LET(t,\"mississippi\",u,UNIQUE(MID(t,SEQUENCE(LEN(t)),1)),HSTACK(u,LEN(t)-LEN(SUBSTITUTE(t,u,\"\"))))",
+   "placard": "UNIQUE lists each letter once, and the SUBSTITUTE length trick counts all of them in one pass. HSTACK sets letters and counts side by side.",
+   "try_changing": "Wrap it in SORT(...,2,-1) to rank the letters.",
+   "expected": [
+    [
+     "m",
+     "1"
+    ],
+    [
+     "i",
+     "4"
+    ],
+    [
+     "s",
+     "4"
+    ],
+    [
+     "p",
+     "2"
+    ]
+   ],
+   "excel": {
+    "type": "text",
+    "value": "m",
+    "spill": {
+     "rows": 4,
+     "cols": 2,
+     "values": [
+      [
+       "m",
+       1.0
+      ],
+      [
+       "i",
+       4.0
+      ],
+      [
+       "s",
+       4.0
+      ],
+      [
+       "p",
+       2.0
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "regex-date",
+   "title": "Regex: reorder a date",
+   "category": "text",
+   "formula": "=REGEXREPLACE(\"2026-12-02\",\"(\\d+)-(\\d+)-(\\d+)\",\"$3/$2/$1\")",
+   "placard": "Regular expressions arrived in Excel in 2024. Three capture groups take the year, month and day, and the replacement writes them in a new order.",
+   "try_changing": "Swap $3 and $2 for the American order.",
+   "expected": "02/12/2026",
+   "excel": {
+    "type": "text",
+    "value": "02/12/2026"
+   }
+  },
+  {
+   "id": "roman-forms",
+   "title": "Five ways to write 499",
+   "category": "text",
+   "formula": "=ROMAN(499,{0,1,2,3,4})",
+   "placard": "ROMAN has a second argument almost nobody uses: how far to shorten the numeral. Form 0 is the classical CDXCIX and form 4 is the two-letter ID.",
+   "try_changing": "Try 1999, then feed any result to ARABIC.",
+   "expected": [
+    [
+     "CDXCIX",
+     "LDVLIV",
+     "XDIX",
+     "VDIV",
+     "ID"
+    ]
+   ],
+   "excel": {
+    "type": "text",
+    "value": "CDXCIX",
+    "spill": {
+     "rows": 1,
+     "cols": 5,
+     "values": [
+      [
+       "CDXCIX",
+       "LDVLIV",
+       "XDIX",
+       "VDIV",
+       "ID"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "base36",
+   "title": "Counting past EXCEL",
+   "category": "text",
+   "formula": "=BASE(DECIMAL(\"EXCEL\",36)+1,36)",
+   "placard": "In base 36 every word made of letters and digits is a number. DECIMAL reads EXCEL as 25,070,349, the formula adds one, and BASE writes the next word.",
+   "try_changing": "Add 14 instead of 1 for EXCEZ, or use your own name.",
+   "expected": "EXCEM",
+   "excel": {
+    "type": "text",
+    "value": "EXCEM"
+   }
+  },
+  {
+   "id": "luhn",
+   "title": "The credit-card check digit",
+   "category": "text",
+   "formula": "=LET(t,\"79927398713\",n,LEN(t),d,--MID(t,SEQUENCE(n),1),x,IF(ISODD(n-SEQUENCE(n)),d*2,d),MOD(SUM(IF(x>9,x-9,x)),10)=0)",
+   "placard": "The Luhn test that every card number passes: double every second digit from the right, subtract 9 from results over 9, and the total must end in 0. It catches every single mistyped digit, which is why a formula this short guards every payment form.",
+   "try_changing": "Change any single digit: the answer turns FALSE.",
+   "expected": "TRUE",
+   "excel": {
+    "type": "boolean",
+    "value": true
+   }
+  },
+  {
+   "id": "easter",
+   "title": "Easter in one line",
+   "category": "dates",
+   "formula": "=TEXT(FLOOR(DATE(2027,5,DAY(MINUTE(2027/38)/2+56)),7)-34,\"yyyy-mm-dd\")",
+   "placard": "A famous formula-golf entry: the date of Easter Sunday for 1900 to 2203. It is usually quoted as valid for 1900 to 2203. MINUTE serves as a modulo, and FLOOR to a multiple of 7 lands on a Saturday, because serial dates that divide by 7 are Saturdays.",
+   "try_changing": "Change both 2027s to another year: 2038 has the latest possible Easter, 25 April.",
+   "expected": "2027-03-28",
+   "excel": {
+    "type": "text",
+    "value": "2027-03-28"
+   }
+  },
+  {
+   "id": "calendar",
+   "title": "A month calendar from one formula",
+   "category": "dates",
+   "formula": "=LET(first,DATE(2026,12,1),grid,first-WEEKDAY(first,2)+SEQUENCE(6,7),IF(MONTH(grid)=MONTH(first),DAY(grid),\"\"))",
+   "placard": "SEQUENCE(6,7) lays out 42 consecutive days from the Monday on or before the first of the month. Days of other months are blanked. Weeks start on Monday.",
+   "try_changing": "Change the month number in DATE.",
+   "expected": [
+    [
+     "",
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6"
+    ],
+    [
+     "7",
+     "8",
+     "9",
+     "10",
+     "11",
+     "12",
+     "13"
+    ],
+    [
+     "14",
+     "15",
+     "16",
+     "17",
+     "18",
+     "19",
+     "20"
+    ],
+    [
+     "21",
+     "22",
+     "23",
+     "24",
+     "25",
+     "26",
+     "27"
+    ],
+    [
+     "28",
+     "29",
+     "30",
+     "31",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "excel": {
+    "type": "text",
+    "value": "",
+    "spill": {
+     "rows": 6,
+     "cols": 7,
+     "values": [
+      [
+       "",
+       1.0,
+       2.0,
+       3.0,
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0,
+       10.0,
+       11.0,
+       12.0,
+       13.0
+      ],
+      [
+       14.0,
+       15.0,
+       16.0,
+       17.0,
+       18.0,
+       19.0,
+       20.0
+      ],
+      [
+       21.0,
+       22.0,
+       23.0,
+       24.0,
+       25.0,
+       26.0,
+       27.0
+      ],
+      [
+       28.0,
+       29.0,
+       30.0,
+       31.0,
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       ""
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "friday-13",
+   "title": "Friday the 13ths",
+   "category": "dates",
+   "formula": "=LET(d,DATE(2026,SEQUENCE(12),13),TEXTJOIN(\", \",TRUE,TEXT(FILTER(d,WEEKDAY(d)=6),\"mmm\")))",
+   "placard": "DATE accepts an array of months, so one call makes the 13th of every month. FILTER keeps the Fridays and TEXT names them.",
+   "try_changing": "Every year has at least one. Try 2027.",
+   "expected": "Feb, Mar, Nov",
+   "excel": {
+    "type": "text",
+    "value": "Feb, Mar, Nov"
+   }
+  },
+  {
+   "id": "age",
+   "title": "How old is Excel?",
+   "category": "dates",
+   "formula": "=DATEDIF(DATE(1985,9,30),DATE(2026,12,2),\"y\")",
+   "placard": "DATEDIF is the function Excel does not list: it came from Lotus 1-2-3, works, and has never appeared in the function wizard. Excel 1.0 shipped for the Macintosh on 30 September 1985.",
+   "try_changing": "Replace \"y\" with \"ym\" for the months past the birthday.",
+   "expected": "41",
+   "excel": {
+    "type": "number",
+    "value": 41.0,
+    "bits": "4044800000000000"
+   }
+  },
+  {
+   "id": "iso-week",
+   "title": "New Year's Day in week 53",
+   "category": "dates",
+   "formula": "=ISOWEEKNUM(DATE(2027,1,1))",
+   "placard": "ISO weeks start on Monday and week 1 holds the year's first Thursday. So 1 January 2027, a Friday, still belongs to week 53 of 2026.",
+   "try_changing": "Compare with =WEEKNUM(DATE(2027,1,1)).",
+   "expected": "53",
+   "excel": {
+    "type": "number",
+    "value": 53.0,
+    "bits": "404a800000000000"
+   }
+  },
+  {
+   "id": "times-table",
+   "title": "The multiplication table",
+   "category": "arrays",
+   "formula": "=SEQUENCE(9)*SEQUENCE(1,9)",
+   "placard": "A column times a row gives a table: Excel pairs every element of one with every element of the other. Eighty-one results from 26 characters.",
+   "try_changing": "Change * to ^ for a table of powers.",
+   "expected": [
+    [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9"
+    ],
+    [
+     "2",
+     "4",
+     "6",
+     "8",
+     "10",
+     "12",
+     "14",
+     "16",
+     "18"
+    ],
+    [
+     "3",
+     "6",
+     "9",
+     "12",
+     "15",
+     "18",
+     "21",
+     "24",
+     "27"
+    ],
+    [
+     "4",
+     "8",
+     "12",
+     "16",
+     "20",
+     "24",
+     "28",
+     "32",
+     "36"
+    ],
+    [
+     "5",
+     "10",
+     "15",
+     "20",
+     "25",
+     "30",
+     "35",
+     "40",
+     "45"
+    ],
+    [
+     "6",
+     "12",
+     "18",
+     "24",
+     "30",
+     "36",
+     "42",
+     "48",
+     "54"
+    ],
+    [
+     "7",
+     "14",
+     "21",
+     "28",
+     "35",
+     "42",
+     "49",
+     "56",
+     "63"
+    ],
+    [
+     "8",
+     "16",
+     "24",
+     "32",
+     "40",
+     "48",
+     "56",
+     "64",
+     "72"
+    ],
+    [
+     "9",
+     "18",
+     "27",
+     "36",
+     "45",
+     "54",
+     "63",
+     "72",
+     "81"
+    ]
+   ],
+   "excel": {
+    "type": "number",
+    "value": 1.0,
+    "bits": "3ff0000000000000",
+    "spill": {
+     "rows": 9,
+     "cols": 9,
+     "values": [
+      [
+       1.0,
+       2.0,
+       3.0,
+       4.0,
+       5.0,
+       6.0,
+       7.0,
+       8.0,
+       9.0
+      ],
+      [
+       2.0,
+       4.0,
+       6.0,
+       8.0,
+       10.0,
+       12.0,
+       14.0,
+       16.0,
+       18.0
+      ],
+      [
+       3.0,
+       6.0,
+       9.0,
+       12.0,
+       15.0,
+       18.0,
+       21.0,
+       24.0,
+       27.0
+      ],
+      [
+       4.0,
+       8.0,
+       12.0,
+       16.0,
+       20.0,
+       24.0,
+       28.0,
+       32.0,
+       36.0
+      ],
+      [
+       5.0,
+       10.0,
+       15.0,
+       20.0,
+       25.0,
+       30.0,
+       35.0,
+       40.0,
+       45.0
+      ],
+      [
+       6.0,
+       12.0,
+       18.0,
+       24.0,
+       30.0,
+       36.0,
+       42.0,
+       48.0,
+       54.0
+      ],
+      [
+       7.0,
+       14.0,
+       21.0,
+       28.0,
+       35.0,
+       42.0,
+       49.0,
+       56.0,
+       63.0
+      ],
+      [
+       8.0,
+       16.0,
+       24.0,
+       32.0,
+       40.0,
+       48.0,
+       56.0,
+       64.0,
+       72.0
+      ],
+      [
+       9.0,
+       18.0,
+       27.0,
+       36.0,
+       45.0,
+       54.0,
+       63.0,
+       72.0,
+       81.0
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "primes",
+   "title": "The primes below 50",
+   "category": "arrays",
+   "formula": "=LET(n,SEQUENCE(49,1,2),TOROW(FILTER(n,MAP(n,LAMBDA(x,SUM(--(MOD(x,SEQUENCE(INT(SQRT(x))))=0))=1)))))",
+   "placard": "A number is prime when exactly one whole number up to its square root divides it, namely 1. MAP asks that of every candidate and FILTER keeps the ones that pass.",
+   "try_changing": "Change 49 to 999 for the 168 primes below 1000.",
+   "expected": [
+    [
+     "2",
+     "3",
+     "5",
+     "7",
+     "11",
+     "13",
+     "17",
+     "19",
+     "23",
+     "29",
+     "31",
+     "37",
+     "41",
+     "43",
+     "47"
+    ]
+   ],
+   "excel": {
+    "type": "number",
+    "value": 2.0,
+    "bits": "4000000000000000",
+    "spill": {
+     "rows": 1,
+     "cols": 15,
+     "values": [
+      [
+       2.0,
+       3.0,
+       5.0,
+       7.0,
+       11.0,
+       13.0,
+       17.0,
+       19.0,
+       23.0,
+       29.0,
+       31.0,
+       37.0,
+       41.0,
+       43.0,
+       47.0
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "perfect-numbers",
+   "title": "Perfect numbers",
+   "category": "arrays",
+   "formula": "=LET(n,SEQUENCE(500),TOROW(FILTER(n,MAP(n,LAMBDA(x,LET(d,SEQUENCE(x),SUM(IF(MOD(x,d)=0,d))=2*x))))))",
+   "placard": "A perfect number equals the sum of its smaller divisors: 6 = 1+2+3. The formula adds up all divisors of every number to 500 and keeps the three that qualify.",
+   "try_changing": "The next one is 8128; raising 500 that far takes 33 million divisions.",
+   "expected": [
+    [
+     "6",
+     "28",
+     "496"
+    ]
+   ],
+   "excel": {
+    "type": "number",
+    "value": 6.0,
+    "bits": "4018000000000000",
+    "spill": {
+     "rows": 1,
+     "cols": 3,
+     "values": [
+      [
+       6.0,
+       28.0,
+       496.0
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "pascal",
+   "title": "Pascal's triangle",
+   "category": "arrays",
+   "formula": "=LET(n,SEQUENCE(8,1,0),k,SEQUENCE(1,8,0),IF(k<=n,COMBIN(n,k),\"\"))",
+   "placard": "Row n, column k holds the number of ways to choose k things from n. The IF blanks the upper half, where COMBIN would answer #NUM!.",
+   "try_changing": "Wrap COMBIN in ISODD to see the Sierpinski pattern hiding in it.",
+   "expected": [
+    [
+     "1",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "1",
+     "1",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "1",
+     "2",
+     "1",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "1",
+     "3",
+     "3",
+     "1",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "1",
+     "4",
+     "6",
+     "4",
+     "1",
+     "",
+     "",
+     ""
+    ],
+    [
+     "1",
+     "5",
+     "10",
+     "10",
+     "5",
+     "1",
+     "",
+     ""
+    ],
+    [
+     "1",
+     "6",
+     "15",
+     "20",
+     "15",
+     "6",
+     "1",
+     ""
+    ],
+    [
+     "1",
+     "7",
+     "21",
+     "35",
+     "35",
+     "21",
+     "7",
+     "1"
+    ]
+   ],
+   "excel": {
+    "type": "number",
+    "value": 1.0,
+    "bits": "3ff0000000000000",
+    "spill": {
+     "rows": 8,
+     "cols": 8,
+     "values": [
+      [
+       1.0,
+       "",
+       "",
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       1.0,
+       1.0,
+       "",
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       1.0,
+       2.0,
+       1.0,
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       1.0,
+       3.0,
+       3.0,
+       1.0,
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       1.0,
+       4.0,
+       6.0,
+       4.0,
+       1.0,
+       "",
+       "",
+       ""
+      ],
+      [
+       1.0,
+       5.0,
+       10.0,
+       10.0,
+       5.0,
+       1.0,
+       "",
+       ""
+      ],
+      [
+       1.0,
+       6.0,
+       15.0,
+       20.0,
+       15.0,
+       6.0,
+       1.0,
+       ""
+      ],
+      [
+       1.0,
+       7.0,
+       21.0,
+       35.0,
+       35.0,
+       21.0,
+       7.0,
+       1.0
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "fizzbuzz",
+   "title": "FizzBuzz",
+   "category": "arrays",
+   "formula": "=LET(n,SEQUENCE(15),IF(MOD(n,15)=0,\"FizzBuzz\",IF(MOD(n,5)=0,\"Buzz\",IF(MOD(n,3)=0,\"Fizz\",n))))",
+   "placard": "The interview question, answered without a loop: the IFs run over the whole column at once. Testing 15 first matters, because a multiple of 15 is also a multiple of 3 and of 5.",
+   "try_changing": "Change SEQUENCE(15) to SEQUENCE(100).",
+   "expected": [
+    [
+     "1"
+    ],
+    [
+     "2"
+    ],
+    [
+     "Fizz"
+    ],
+    [
+     "4"
+    ],
+    [
+     "Buzz"
+    ],
+    [
+     "Fizz"
+    ],
+    [
+     "7"
+    ],
+    [
+     "8"
+    ],
+    [
+     "Fizz"
+    ],
+    [
+     "Buzz"
+    ],
+    [
+     "11"
+    ],
+    [
+     "Fizz"
+    ],
+    [
+     "13"
+    ],
+    [
+     "14"
+    ],
+    [
+     "FizzBuzz"
+    ]
+   ],
+   "excel": {
+    "type": "number",
+    "value": 1.0,
+    "bits": "3ff0000000000000",
+    "spill": {
+     "rows": 15,
+     "cols": 1,
+     "values": [
+      [
+       1.0
+      ],
+      [
+       2.0
+      ],
+      [
+       "Fizz"
+      ],
+      [
+       4.0
+      ],
+      [
+       "Buzz"
+      ],
+      [
+       "Fizz"
+      ],
+      [
+       7.0
+      ],
+      [
+       8.0
+      ],
+      [
+       "Fizz"
+      ],
+      [
+       "Buzz"
+      ],
+      [
+       11.0
+      ],
+      [
+       "Fizz"
+      ],
+      [
+       13.0
+      ],
+      [
+       14.0
+      ],
+      [
+       "FizzBuzz"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "running-total",
+   "title": "A running total",
+   "category": "arrays",
+   "formula": "=SCAN(0,{3,1,4,1,5,9,2,6},LAMBDA(total,x,total+x))",
+   "placard": "SCAN is REDUCE that shows its work: it returns every intermediate total, not only the last. Before 2021 a running total needed a column of cells, each adding the one above.",
+   "try_changing": "Change total+x to MAX(total,x) for a running maximum.",
+   "expected": [
+    [
+     "3",
+     "4",
+     "8",
+     "9",
+     "14",
+     "23",
+     "25",
+     "31"
+    ]
+   ],
+   "excel": {
+    "type": "number",
+    "value": 3.0,
+    "bits": "4008000000000000",
+    "spill": {
+     "rows": 1,
+     "cols": 8,
+     "values": [
+      [
+       3.0,
+       4.0,
+       8.0,
+       9.0,
+       14.0,
+       23.0,
+       25.0,
+       31.0
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "grade-lookup",
+   "title": "The grade boundary lookup",
+   "category": "arrays",
+   "formula": "=LOOKUP(87,{0,60,70,80,90},{\"F\",\"D\",\"C\",\"B\",\"A\"})",
+   "placard": "LOOKUP finds the last boundary not above the score. It dates from the first spreadsheets and still beats a chain of nested IFs.",
+   "try_changing": "Try 90, 59.9 and -1 (which has no grade: #N/A).",
+   "expected": "B",
+   "excel": {
+    "type": "text",
+    "value": "B"
+   }
+  },
+  {
+   "id": "two-way-lookup",
+   "title": "A two-way lookup",
+   "category": "arrays",
+   "formula": "=XLOOKUP(\"Q3\",{\"Q1\",\"Q2\",\"Q3\",\"Q4\"},XLOOKUP(\"North\",{\"North\";\"South\"},{10,20,30,40;50,60,70,80}))",
+   "placard": "The inner XLOOKUP returns a whole row of the table; the outer one picks the column from that row. Two lookups, no INDEX, no MATCH.",
+   "try_changing": "Change \"North\" to \"South\".",
+   "expected": "30",
+   "excel": {
+    "type": "number",
+    "value": 30.0,
+    "bits": "403e000000000000"
+   }
+  },
+  {
+   "id": "leibniz-pi",
+   "title": "Pi, slowly",
+   "category": "numbers",
+   "formula": "=LET(k,SEQUENCE(1000,1,0),4*SUM((-1)^k/(2*k+1)))",
+   "placard": "Leibniz's series 1 - 1/3 + 1/5 - ... converges on pi/4. A thousand terms give only three digits.",
+   "try_changing": "Change 1000 to 1000000 and compare with =PI().",
+   "expected": "3.14059265383979",
+   "excel": {
+    "type": "number",
+    "value": 3.140592653839794,
+    "bits": "40091fef0a9265eb"
+   }
+  },
+  {
+   "id": "golden-ratio",
+   "title": "The golden ratio as a continued fraction",
+   "category": "numbers",
+   "formula": "=REDUCE(1,SEQUENCE(40),LAMBDA(x,i,1+1/x))",
+   "placard": "Start at 1 and replace x by 1+1/x forty times. The value settles on (1+SQRT(5))/2.",
+   "try_changing": "Change the start value to 100: the limit is the same.",
+   "expected": "1.61803398874989",
+   "excel": {
+    "type": "number",
+    "value": 1.618033988749895,
+    "bits": "3ff9e3779b97f4a8"
+   }
+  },
+  {
+   "id": "newton-sqrt",
+   "title": "Newton's square root",
+   "category": "numbers",
+   "formula": "=REDUCE(1,SEQUENCE(6),LAMBDA(x,i,(x+2/x)/2))",
+   "placard": "Average a guess with 2 divided by the guess. The number of correct digits doubles each round, so six rounds are enough.",
+   "try_changing": "Change the 2 to 10 and compare with =SQRT(10).",
+   "expected": "1.41421356237309",
+   "excel": {
+    "type": "number",
+    "value": 1.414213562373095,
+    "bits": "3ff6a09e667f3bcc"
+   }
+  },
+  {
+   "id": "birthday-paradox",
+   "title": "The birthday paradox",
+   "category": "numbers",
+   "formula": "=1-PERMUT(365,23)/365^23",
+   "placard": "The chance that two of 23 people share a birthday. PERMUT counts the ways they could all differ.",
+   "try_changing": "Find the group size where the chance passes 99%.",
+   "expected": "0.507297234323985",
+   "excel": {
+    "type": "number",
+    "value": 0.5072972343239853,
+    "bits": "3fe03bc768d8ba7f"
+   }
+  },
+  {
+   "id": "mortgage",
+   "title": "The mortgage payment",
+   "category": "numbers",
+   "formula": "=PMT(6%/12,30*12,-300000)",
+   "placard": "The monthly payment on 300,000 over 30 years at 6%. Loan arithmetic is what the first spreadsheets were bought for.",
+   "try_changing": "Multiply by 360 and subtract 300000: the interest paid.",
+   "expected": "1798.65157545826",
+   "excel": {
+    "type": "number",
+    "value": 1798.651575458257,
+    "bits": "409c1a9b3698d05c"
+   }
+  },
+  {
+   "id": "pi-fraction",
+   "title": "Pi as a fraction",
+   "category": "numbers",
+   "formula": "=TEXT(PI(),\"???/???\")",
+   "placard": "A number format can do mathematics: Excel finds the best fraction with up to three digits below the line, and for pi that is the ancient 355/113. It is right to six decimal places.",
+   "try_changing": "Use \"?/?\" for the schoolbook 22/7, or EXP(1) for 1457/536.",
+   "expected": "355/113",
+   "excel": {
+    "type": "text",
+    "value": "355/113"
+   }
+  },
+  {
+   "id": "mandelbrot",
+   "title": "The Mandelbrot set",
+   "category": "art",
+   "formula": "=LET(w,48,h,19,n,14,MAKEARRAY(h,1,LAMBDA(i,j,CONCAT(MAP(SEQUENCE(1,w),LAMBDA(x,LET(p,COMPLEX(-2.1+x*2.8/w,-1.2+(i-0.5)*2.4/h),z,REDUCE(p,SEQUENCE(n),LAMBDA(q,k,IF(IMABS(q)>2,q,IMSUM(IMPRODUCT(q,q),p)))),IF(IMABS(z)>2,\"·\",\"█\"))))))))",
+   "placard": "Excel keeps complex numbers as text such as \"1.5-2.5i\". Here each character is one point of the plane, squared and shifted 14 times; the points that never escape are drawn solid. Show it in a fixed-width font.",
+   "try_changing": "Raise n to 30 for a sharper edge, or zoom by changing 2.8 and 2.4.",
+   "expected": [
+    [
+     "················································"
+    ],
+    [
+     "················································"
+    ],
+    [
+     "·································██·············"
+    ],
+    [
+     "·······························█████············"
+    ],
+    [
+     "·························██··█████████··········"
+    ],
+    [
+     "··························████████████████······"
+    ],
+    [
+     "·······················███████████████████······"
+    ],
+    [
+     "···············██████··███████████████████······"
+    ],
+    [
+     "···········█··████████████████████████████······"
+    ],
+    [
+     "·███████████████████████████████████████········"
+    ],
+    [
+     "···········█··████████████████████████████······"
+    ],
+    [
+     "···············██████··███████████████████······"
+    ],
+    [
+     "·······················███████████████████······"
+    ],
+    [
+     "··························████████████████······"
+    ],
+    [
+     "·························██··█████████··········"
+    ],
+    [
+     "·······························█████············"
+    ],
+    [
+     "·································██·············"
+    ],
+    [
+     "················································"
+    ],
+    [
+     "················································"
+    ]
+   ],
+   "excel": {
+    "type": "text",
+    "value": "················································",
+    "spill": {
+     "rows": 19,
+     "cols": 1,
+     "values": [
+      [
+       "················································"
+      ],
+      [
+       "················································"
+      ],
+      [
+       "·································██·············"
+      ],
+      [
+       "·······························█████············"
+      ],
+      [
+       "·························██··█████████··········"
+      ],
+      [
+       "··························████████████████······"
+      ],
+      [
+       "·······················███████████████████······"
+      ],
+      [
+       "···············██████··███████████████████······"
+      ],
+      [
+       "···········█··████████████████████████████······"
+      ],
+      [
+       "·███████████████████████████████████████········"
+      ],
+      [
+       "···········█··████████████████████████████······"
+      ],
+      [
+       "···············██████··███████████████████······"
+      ],
+      [
+       "·······················███████████████████······"
+      ],
+      [
+       "··························████████████████······"
+      ],
+      [
+       "·························██··█████████··········"
+      ],
+      [
+       "·······························█████············"
+      ],
+      [
+       "·································██·············"
+      ],
+      [
+       "················································"
+      ],
+      [
+       "················································"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "sierpinski",
+   "title": "Sierpinski's triangle",
+   "category": "art",
+   "formula": "=LET(n,SEQUENCE(16,1,0),k,SEQUENCE(1,16,0),REPT(\" \",15-n)&BYROW(IF(BITAND(n,k)=k,\"* \",\"  \"),LAMBDA(line,CONCAT(line))))",
+   "placard": "An entry of Pascal's triangle is odd exactly when the bits of k are all contained in the bits of n. One BITAND per cell draws the fractal.",
+   "try_changing": "Change both 16s to 32 and 15 to 31.",
+   "expected": [
+    [
+     "               *                               "
+    ],
+    [
+     "              * *                             "
+    ],
+    [
+     "             *   *                           "
+    ],
+    [
+     "            * * * *                         "
+    ],
+    [
+     "           *       *                       "
+    ],
+    [
+     "          * *     * *                     "
+    ],
+    [
+     "         *   *   *   *                   "
+    ],
+    [
+     "        * * * * * * * *                 "
+    ],
+    [
+     "       *               *               "
+    ],
+    [
+     "      * *             * *             "
+    ],
+    [
+     "     *   *           *   *           "
+    ],
+    [
+     "    * * * *         * * * *         "
+    ],
+    [
+     "   *       *       *       *       "
+    ],
+    [
+     "  * *     * *     * *     * *     "
+    ],
+    [
+     " *   *   *   *   *   *   *   *   "
+    ],
+    [
+     "* * * * * * * * * * * * * * * * "
+    ]
+   ],
+   "excel": {
+    "type": "text",
+    "value": "               *                               ",
+    "spill": {
+     "rows": 16,
+     "cols": 1,
+     "values": [
+      [
+       "               *                               "
+      ],
+      [
+       "              * *                             "
+      ],
+      [
+       "             *   *                           "
+      ],
+      [
+       "            * * * *                         "
+      ],
+      [
+       "           *       *                       "
+      ],
+      [
+       "          * *     * *                     "
+      ],
+      [
+       "         *   *   *   *                   "
+      ],
+      [
+       "        * * * * * * * *                 "
+      ],
+      [
+       "       *               *               "
+      ],
+      [
+       "      * *             * *             "
+      ],
+      [
+       "     *   *           *   *           "
+      ],
+      [
+       "    * * * *         * * * *         "
+      ],
+      [
+       "   *       *       *       *       "
+      ],
+      [
+       "  * *     * *     * *     * *     "
+      ],
+      [
+       " *   *   *   *   *   *   *   *   "
+      ],
+      [
+       "* * * * * * * * * * * * * * * * "
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "game-of-life",
+   "title": "Game of Life: a glider, four generations on",
+   "category": "art",
+   "formula": "=LET(n,6,start,{0,1,0,0,0,0;0,0,1,0,0,0;1,1,1,0,0,0;0,0,0,0,0,0;0,0,0,0,0,0;0,0,0,0,0,0},life,LAMBDA(g,MAKEARRAY(n,n,LAMBDA(i,j,LET(s,SUM(INDEX(g,MOD(i+{-2;-1;0},n)+1,MOD(j+{-2,-1,0},n)+1)),--OR(s=3,AND(INDEX(g,i,j)=1,s=4)))))),REDUCE(start,SEQUENCE(4),LAMBDA(g,k,life(g))))",
+   "placard": "Conway's rules as a LAMBDA: count each cell's 3x3 neighbourhood on a wrapped board, then live with 3, or with 4 if already alive. REDUCE applies it four times, after which the glider has moved one cell down and right.",
+   "try_changing": "Change SEQUENCE(4) to SEQUENCE(24): on a 6x6 torus the glider is back where it started.",
+   "expected": [
+    [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    [
+     "0",
+     "0",
+     "1",
+     "0",
+     "0",
+     "0"
+    ],
+    [
+     "0",
+     "0",
+     "0",
+     "1",
+     "0",
+     "0"
+    ],
+    [
+     "0",
+     "1",
+     "1",
+     "1",
+     "0",
+     "0"
+    ],
+    [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ],
+    [
+     "0",
+     "0",
+     "0",
+     "0",
+     "0",
+     "0"
+    ]
+   ],
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000",
+    "spill": {
+     "rows": 6,
+     "cols": 6,
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       1.0,
+       1.0,
+       1.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "sparkline",
+   "title": "A sine wave in one cell",
+   "category": "art",
+   "formula": "=CONCAT(MID(\"▁▂▃▄▅▆▇█\",ROUND((SIN(SEQUENCE(1,24,0)*PI()/6)+1)*3.5,0)+1,1))",
+   "placard": "Eight block characters make an eight-level chart. Each sample of the sine picks one of them by position.",
+   "try_changing": "Change SIN to COS, or PI()/6 to PI()/3.",
+   "expected": "▅▆███▆▅▃▁▁▁▃▅▆███▆▅▃▁▁▁▃",
+   "excel": {
+    "type": "text",
+    "value": "▅▆███▆▅▃▁▁▁▃▅▆███▆▅▃▁▁▁▃"
+   }
+  },
+  {
+   "id": "braille-plot",
+   "title": "A braille plot",
+   "category": "art",
+   "formula": "=CONCAT(UNICHAR(10240+CHOOSE(ROUND((SIN(SEQUENCE(1,32,0)*PI()/8)+1)*1.5,0)+1,64,4,2,1)))",
+   "placard": "Unicode braille has one character for every pattern of eight dots, numbered so that each dot is a power of two. Adding a dot value to 10240 lights that dot.",
+   "try_changing": "Add two CHOOSE results together to light two dots per character.",
+   "expected": "⠂⠂⠁⠁⠁⠁⠁⠂⠂⠄⡀⡀⡀⡀⡀⠄⠂⠂⠁⠁⠁⠁⠁⠂⠂⠄⡀⡀⡀⡀⡀⠄",
+   "excel": {
+    "type": "text",
+    "value": "⠂⠂⠁⠁⠁⠁⠁⠂⠂⠄⡀⡀⡀⡀⡀⠄⠂⠂⠁⠁⠁⠁⠁⠂⠂⠄⡀⡀⡀⡀⡀⠄"
+   }
+  },
+  {
+   "id": "bar-chart",
+   "title": "The REPT bar chart",
+   "category": "art",
+   "formula": "=LET(v,{\"Q1\",7;\"Q2\",4;\"Q3\",9;\"Q4\",6},INDEX(v,,1)&\" \"&REPT(\"█\",INDEX(v,,2))&\" \"&INDEX(v,,2))",
+   "placard": "Charts made of repeated characters are as old as the spreadsheet. REPT repeats a block once per unit.",
+   "try_changing": "Change a value, or the block to \"|\".",
+   "expected": [
+    [
+     "Q1 ███████ 7"
+    ],
+    [
+     "Q2 ████ 4"
+    ],
+    [
+     "Q3 █████████ 9"
+    ],
+    [
+     "Q4 ██████ 6"
+    ]
+   ],
+   "excel": {
+    "type": "text",
+    "value": "Q1 ███████ 7",
+    "spill": {
+     "rows": 4,
+     "cols": 1,
+     "values": [
+      [
+       "Q1 ███████ 7"
+      ],
+      [
+       "Q2 ████ 4"
+      ],
+      [
+       "Q3 █████████ 9"
+      ],
+      [
+       "Q4 ██████ 6"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "leap-1900",
+   "title": "29 February 1900",
+   "category": "hall-of-shame",
+   "formula": "=TEXT(DATE(1900,2,29),\"dddd d mmmm yyyy\")",
+   "placard": "1900 was not a leap year, but Excel has a day 60 for it. Lotus 1-2-3 had the bug, Excel copied it in 1985 so that Lotus files would open with the same numbers, and every workbook since depends on it.",
+   "try_changing": "=DATE(1900,3,1)-DATE(1900,2,28) gives 2.",
+   "expected": "Wednesday 29 February 1900",
+   "excel": {
+    "type": "text",
+    "value": "Wednesday 29 February 1900"
+   }
+  },
+  {
+   "id": "january-zero",
+   "title": "The zeroth of January",
+   "category": "hall-of-shame",
+   "formula": "=TEXT(0,\"d mmmm yyyy\")",
+   "placard": "Serial number 1 is 1 January 1900, so serial 0 has to be the day before. Excel does not call it 31 December 1899.",
+   "try_changing": "Try -1.",
+   "expected": "0 January 1900",
+   "excel": {
+    "type": "text",
+    "value": "0 January 1900"
+   }
+  },
+  {
+   "id": "weekday-1900",
+   "title": "A Sunday that was a Monday",
+   "category": "hall-of-shame",
+   "formula": "=TEXT(DATE(1900,1,1),\"dddd\")",
+   "placard": "1 January 1900 was a Monday. Excel says Sunday: the phantom leap day shifts every weekday before March 1900 by one.",
+   "try_changing": "Compare DATE(1900,3,1), a Thursday in both Excel and history.",
+   "expected": "Sunday",
+   "excel": {
+    "type": "text",
+    "value": "Sunday"
+   }
+  },
+  {
+   "id": "point-one-plus-point-two",
+   "title": "0.1 + 0.2",
+   "category": "hall-of-shame",
+   "formula": "=0.1+0.2",
+   "placard": "The cell shows 0.3. The stored double is 0.30000000000000004 (bits 3FD3333333333334), one step above the double for 0.3. Excel shows 15 significant digits, so the difference is never displayed.",
+   "try_changing": "Look at the bits in the Number Microscope.",
+   "expected": "0.3",
+   "excel": {
+    "type": "number",
+    "value": 0.30000000000000004,
+    "bits": "3fd3333333333334"
+   }
+  },
+  {
+   "id": "equal-anyway",
+   "title": "Equal anyway",
+   "category": "hall-of-shame",
+   "formula": "=0.1+0.2=0.3",
+   "placard": "Every other language says FALSE. Excel compares the two sides and treats a difference in the last bits as none.",
+   "try_changing": "Compare =0.1+0.2-0.3=0, which is FALSE although =0.1+0.2-0.3 gives 0.",
+   "expected": "TRUE",
+   "excel": {
+    "type": "boolean",
+    "value": true
+   }
+  },
+  {
+   "id": "snap-to-zero",
+   "title": "The snap to zero",
+   "category": "hall-of-shame",
+   "formula": "=0.1+0.2-0.3",
+   "placard": "The arithmetic gives 5.55E-17. When an addition or subtraction ends very close to zero compared with its operands, Excel returns exactly 0.",
+   "try_changing": "Put the whole thing in brackets: see the next plate.",
+   "expected": "0",
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   }
+  },
+  {
+   "id": "brackets-defeat-snap",
+   "title": "Brackets change the answer",
+   "category": "hall-of-shame",
+   "formula": "=(0.1+0.2-0.3)",
+   "placard": "The same sum inside brackets is 5.55E-17. Wrapped in brackets, the subtraction is no longer the formula's last step, and the snap does not happen.",
+   "try_changing": "Remove the brackets.",
+   "expected": "5.55111512312578E-17",
+   "excel": {
+    "type": "number",
+    "value": 5.551115123125783e-17,
+    "bits": "3c90000000000000"
+   }
+  },
+  {
+   "id": "fifteen-digits",
+   "title": "Fifteen digits and no more",
+   "category": "hall-of-shame",
+   "formula": "=12345678901234567-12345678901234500",
+   "placard": "A typed number keeps its first 15 significant digits; the rest become zeros before any arithmetic. So the 67 is gone and the difference is 0. This is why card numbers must be stored as text.",
+   "try_changing": "Change the 67 to 99: still 0.",
+   "expected": "0",
+   "excel": {
+    "type": "number",
+    "value": 0.0,
+    "bits": "0000000000000000"
+   }
+  },
+  {
+   "id": "sin-pi",
+   "title": "The sine of pi is not zero",
+   "category": "hall-of-shame",
+   "formula": "=SIN(PI())",
+   "placard": "PI() is the double nearest to pi, not pi, and the sine of that is about 1.2E-16. No snap rescues this one: it is a function result, not a subtraction.",
+   "try_changing": "Try =TAN(PI()/2): not an error, but 1.6E+16.",
+   "expected": "1.22514845490862E-16",
+   "excel": {
+    "type": "number",
+    "value": 1.22514845490862e-16,
+    "bits": "3ca1a80000000000"
+   }
+  },
+  {
+   "id": "euler-identity",
+   "title": "Euler's identity, nearly",
+   "category": "hall-of-shame",
+   "formula": "=IMEXP(COMPLEX(0,PI()))",
+   "placard": "e to the power i times pi is exactly -1. Excel's complex arithmetic leaves an imaginary part of about 3.2E-15, larger than the sine of the previous plate.",
+   "try_changing": "Wrap it in IMREAL.",
+   "expected": "-1+3.2311393144413E-15i",
+   "excel": {
+    "type": "text",
+    "value": "-1+3.2311393144413E-15i"
+   }
+  },
+  {
+   "id": "singular-determinant",
+   "title": "A singular matrix with a determinant",
+   "category": "hall-of-shame",
+   "formula": "=MDETERM({1,2,3;4,5,6;7,8,9})",
+   "placard": "The rows are evenly spaced, so the determinant is exactly 0. Elimination in floating point leaves a remainder, so Excel reports a tiny determinant instead.",
+   "try_changing": "Change the 9 to 10: the determinant should be -3, and Excel is off in the 16th digit.",
+   "expected": "6.66133814775094E-16",
+   "excel": {
+    "type": "number",
+    "value": 6.661338147750939e-16,
+    "bits": "3cc8000000000000"
+   }
+  },
+  {
+   "id": "minus-two-squared",
+   "title": "Minus two squared",
+   "category": "hall-of-shame",
+   "formula": "=-2^2",
+   "placard": "Mathematics, Python and every calculator say -4. In Excel the minus sign binds tighter than the power, so this is (-2)^2.",
+   "try_changing": "Write =0-2^2.",
+   "expected": "4",
+   "excel": {
+    "type": "number",
+    "value": 4.0,
+    "bits": "4010000000000000"
+   }
+  },
+  {
+   "id": "power-tower",
+   "title": "The power tower",
+   "category": "hall-of-shame",
+   "formula": "=2^3^2",
+   "placard": "Mathematics reads powers from the right: 2^(3^2) = 512. Excel reads from the left: (2^3)^2 = 64.",
+   "try_changing": "Add the brackets yourself, both ways.",
+   "expected": "64",
+   "excel": {
+    "type": "number",
+    "value": 64.0,
+    "bits": "4050000000000000"
+   }
+  },
+  {
+   "id": "zero-to-the-zero",
+   "title": "Zero to the power zero",
+   "category": "hall-of-shame",
+   "formula": "=0^0",
+   "placard": "Most programming languages, and the standard for floating-point arithmetic, answer 1. Excel refuses.",
+   "try_changing": "Try =POWER(0,0) and =0^0.5.",
+   "expected": "#NUM!",
+   "excel": {
+    "type": "error",
+    "code": "#NUM!"
+   }
+  },
+  {
+   "id": "mod-limit",
+   "title": "MOD gives up",
+   "category": "hall-of-shame",
+   "formula": "=MOD(1E+16,7)",
+   "placard": "Ten thousand million million divided by 7 leaves 4 (16 digits is past what a typed number keeps, but 1E+16 is exact). MOD answers #NUM! when the quotient is too large for it, a limit that has moved between versions.",
+   "try_changing": "Try =MOD(1E+12,7), which works.",
+   "expected": "#NUM!",
+   "excel": {
+    "type": "error",
+    "code": "#NUM!"
+   }
+  },
+  {
+   "id": "datedif-md",
+   "title": "Minus two days",
+   "category": "hall-of-shame",
+   "formula": "=DATEDIF(DATE(2026,1,31),DATE(2026,3,1),\"md\")",
+   "placard": "The \"md\" unit should give the days left over after whole months. From 31 January to 1 March it answers a negative number. Microsoft's own documentation warns against this unit.",
+   "try_changing": "Change the start to 28 January: the answer is 1, as it should be.",
+   "expected": "-2",
+   "excel": {
+    "type": "number",
+    "value": -2.0,
+    "bits": "c000000000000000"
+   }
+  },
+  {
+   "id": "proper-apostrophe",
+   "title": "PROPER and the apostrophe",
+   "category": "hall-of-shame",
+   "formula": "=PROPER(\"o'brien's 2nd-hand macdonald\")",
+   "placard": "PROPER capitalises every letter that follows something that is not a letter. Apostrophes and digits count, so possessives and ordinals come out wrong.",
+   "try_changing": "Try \"mcdonald's\": Mcdonald'S.",
+   "expected": "O'Brien'S 2Nd-Hand Macdonald",
+   "excel": {
+    "type": "text",
+    "value": "O'Brien'S 2Nd-Hand Macdonald"
+   }
+  },
+  {
+   "id": "text-beats-number",
+   "title": "Any text is larger than any number",
+   "category": "hall-of-shame",
+   "formula": "=\"2\">10",
+   "placard": "A comparison between text and a number never converts either: numbers sort before text, text before TRUE and FALSE. So \"2\" is greater than 10, and than 1E+307.",
+   "try_changing": "Compare =\"2\"+0>10, where the plus converts the text first.",
+   "expected": "TRUE",
+   "excel": {
+    "type": "boolean",
+    "value": true
+   }
+  },
+  {
+   "id": "round-half",
+   "title": "The honourable exception",
+   "category": "hall-of-shame",
+   "formula": "=ROUND(2.675,2)",
+   "placard": "The double nearest to 2.675 is slightly below it, so languages that round the stored value give 2.67. Excel rounds the 15-digit decimal it shows and gives the answer people expect. Not every surprise is a fault.",
+   "try_changing": "Try =ROUND(1.005,2).",
+   "expected": "2.68",
+   "excel": {
+    "type": "number",
+    "value": 2.68,
+    "bits": "400570a3d70a3d71"
+   }
+  }
+ ],
+ "verified": {
+  "by": "Touchstone sheet case (Formula2 in Sheet1!B2 of an empty workbook), docs/fun/tools/verify_formula_gallery.py",
+  "date": "2026-12-02",
+  "plates": 60,
+  "environments": {
+   "bbd7869f3f5c": {
+    "engine": "excel",
+    "file_version": "16.0.20625.20142",
+    "os": "Microsoft Windows NT 10.0.26200.0",
+    "date1904": false,
+    "decimal_separator": "."
+   }
+  }
+ }
+}

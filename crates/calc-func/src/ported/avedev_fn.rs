@@ -1,0 +1,39 @@
+/// AVEDEV: the mean's running sum goes through the x87 double-rounded add (RN53(RN64(a + b))), as
+/// Excel's does (dc-j9k.740: 6,002 of 6,002 rows of 8-43 values read the same bits as Excel 16.0.20625,
+/// plain binary64 adds 5,994 of 6,002).
+pub fn avedev_kernel(values: &[f64]) -> Option<f64> {
+    use crate::ported::excel_numeric::excel_x87_add;
+    if values.is_empty() {
+        return None;
+    }
+    let n = values.len() as f64;
+    let sum = values.iter().fold(0.0, |a, v| excel_x87_add(a, *v));
+    let mean = sum / n;
+    Some(values.iter().map(|v| (v - mean).abs()).sum::<f64>() / n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Excel 0x41870f3346f27ef0 on the 43 values of the fuzz representative (dc-j9k.740).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn avedev_mean_sum_is_x87_double_rounded() {
+        let bits: [u64; 43] = [
+        0xbf1123c9e70b9637, 0x4190bc2dd351d011, 0x41a349fd921c3a79, 0x3f29c6d5ca053227,
+        0x410baf9aca5efa85, 0x40b3db8c308f1f54, 0xc15c900d98656488, 0x3e513a9520e21d01,
+        0xc0a96717a353b640, 0x3e1901f6e4f1cb6a, 0x3eb7b7a1f354eee8, 0xc0aae2b387e7e187,
+        0x412671e3141bc089, 0x3fef464532bda18d, 0x3f97559043ac57a8, 0x4178118ac80c13d9,
+        0xc060a27566ed2b6b, 0x412600cc293c478a, 0x41697b0ad83155cd, 0xbe5790b5227199c8,
+        0x41bf25eeb3ec20ea, 0xc06be0ff9ee003e8, 0xc01366eff54e72e7, 0x4081b89fc8d9f1f3,
+        0x3e57a9c31b5b75a1, 0xc0228abab8609196, 0x3ffd9a23a34db623, 0xbf7af8a0464f22f8,
+        0x4133fdefd24b8e09, 0x40f35d0ecd2bcd70, 0x3e600a94eb0a6a57, 0x3e2e643b232f392e,
+        0x3e8f15e5098ec8d9, 0xbe4f6294a21c2404, 0x402cefe9dce3ce34, 0xbeb595d470a5f636,
+        0x40c1539368831ee1, 0xbec944ddbff40ae6, 0x3f6472389c01d913, 0x3ea0faea49849bc4,
+        0x3eb73ae0802ae2db, 0x3e43e726c1ddd8c7, 0x41b78f8ca49444ad,
+        ];
+        let values: Vec<f64> = bits.iter().map(|b| f64::from_bits(*b)).collect();
+        assert_eq!(avedev_kernel(&values).map(f64::to_bits), Some(0x41870f3346f27ef0));
+    }
+}

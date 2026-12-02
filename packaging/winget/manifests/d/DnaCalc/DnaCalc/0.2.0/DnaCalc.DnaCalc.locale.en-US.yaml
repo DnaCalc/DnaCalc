@@ -1,0 +1,22 @@
+# DRAFT (dc-iqu0m; docs/plan/INSTALLATION.md section 4). Not submitted; submitting is the owner's step.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: DnaCalc.DnaCalc
+PackageVersion: 0.2.0
+PackageLocale: en-US
+Publisher: DNA Kode
+PublisherUrl: https://dnacalc.com
+PackageName: DNA Calc
+PackageUrl: https://dnacalc.com
+License: MIT
+LicenseUrl: https://github.com/DnaCalc/DnaCalc/blob/master/LICENSE
+ShortDescription: "An Excel-compatible workbook calculator for Windows: opens Excel workbooks and runs their formulas, VBA and XLL add-ins."
+Description: "DNA Calc opens Excel workbooks (.xlsx, .xlsm, .xlsb), recalculates them with its own engine and runs VBA and native XLL add-ins. It installs per user, without administrator rights, and does not change the default application for workbooks."
+Moniker: dnacalc
+Tags:
+- excel
+- spreadsheet
+- xlsx
+- vba
+- xll
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

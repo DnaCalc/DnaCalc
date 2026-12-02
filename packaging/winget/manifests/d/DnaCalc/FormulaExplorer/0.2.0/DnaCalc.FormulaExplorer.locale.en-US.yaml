@@ -1,0 +1,22 @@
+# DRAFT (dc-iqu0m; docs/plan/INSTALLATION.md section 4). Not submitted; submitting is the owner's step.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: DnaCalc.FormulaExplorer
+PackageVersion: 0.2.0
+PackageLocale: en-US
+Publisher: DNA Kode
+PublisherUrl: https://dnacalc.com
+PackageName: DNA Calc - Formula Explorer
+PackageUrl: https://dnacalc.com
+License: MIT
+LicenseUrl: https://github.com/DnaCalc/DnaCalc/blob/master/LICENSE
+ShortDescription: "A formula calculator with Excel's functions and add-ins, without the grid."
+Description: "DNA Calc - Formula Explorer evaluates Excel formulas one at a time, with Excel's functions, dynamic arrays, LAMBDA and native XLL add-ins, and shows how each result is reached. It installs per user, without administrator rights."
+Moniker: formula-explorer
+Tags:
+- excel
+- formula
+- calculator
+- xll
+- lambda
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

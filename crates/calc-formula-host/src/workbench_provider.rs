@@ -19,12 +19,14 @@ pub fn providers(session: &Session) -> ProviderCatalog {
                     origin: item.origin.clone(),
                     signature: item.signature(),
                     description: item.description.clone(),
+                    provenance: None,
                 },
                 None => ProviderFunction {
                     signature: name.clone(),
                     name,
                     origin: String::new(),
                     description: String::new(),
+                    provenance: None,
                 },
             }
         })
@@ -77,5 +79,44 @@ mod site_route_tests {
                 route: Some("https://dnacalc.com/download/".into()),
             }
         );
+    }
+
+    /// dc-svxa0: what the cabinet and the stage get where no native add-in loads. A VBA function
+    /// is listed with its origin and no native registration; the stage answers that this host is
+    /// not a native one, with no calls.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_vba_function_has_no_native_registration_and_the_stage_is_not_native_here() {
+        let mut host = crate::FormulaHost::default();
+        let answer = host
+            .operate(FormulaOperation::Provider(ProviderOperation::LoadVba {
+                name: "Module1".into(),
+                source: "Public Function Twice(ByVal x As Double) As Double\nTwice = x * 2\nEnd Function".into(),
+            }))
+            .expect("the module loads");
+        let FormulaAnswer::Providers(catalogue) = answer else {
+            panic!("a catalogue")
+        };
+        assert!(!catalogue.native);
+        let listed: Vec<_> = catalogue
+            .functions
+            .iter()
+            .map(|f| (f.name.as_str(), f.signature.as_str(), f.origin.as_str(), f.provenance.is_none()))
+            .collect();
+        // A VBA function answers to its module-qualified name and its bare name: two words.
+        assert_eq!(
+            listed,
+            [
+                ("MODULE1.TWICE", "Module1.Twice(x)", "VBA module Module1", true),
+                ("TWICE", "Twice(x)", "VBA module Module1", true),
+            ]
+        );
+        let stage = host
+            .handle(calc_skin::FormulaQuery::Stage(calc_skin::Trial {
+                formula: "=Twice(3)".into(),
+                ..Default::default()
+            }))
+            .expect("the stage answers");
+        assert_eq!(stage, FormulaAnswer::Stage(calc_skin::Stage::default()));
     }
 }

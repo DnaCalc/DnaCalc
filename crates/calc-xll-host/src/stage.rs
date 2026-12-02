@@ -147,6 +147,12 @@ pub(crate) fn push(log: &SharedLog, mut trace: CallTrace) {
     log.calls.push_back(trace);
 }
 
+/// Whether a type code of the type text is a parameter the caller supplies (the asynchronous
+/// handle `X` is the host's).
+pub fn is_parameter(kind: XllType) -> bool {
+    kind != XllType::AsyncHandle
+}
+
 /// The type code as registration type text spells it.
 pub fn type_code(kind: XllType) -> String {
     use XllType::*;
