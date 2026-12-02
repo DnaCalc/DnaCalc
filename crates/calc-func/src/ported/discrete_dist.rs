@@ -83,17 +83,6 @@ pub(crate) fn stirling_error(n: f64) -> f64 {
     excel_stirling_recurrence(n, steps)
 }
 
-/// The Stirling error with the staging F.DIST's density was measured with (dc-j9k.73): the same
-/// table, the series summed in the registers and every recurrence step stored
-/// ([`crate::ported::excel_numeric::excel_stirling_stepwise`]). Only `f_pdf_kernel` calls it.
-pub(crate) fn stirling_error_stepwise(n: f64) -> f64 {
-    if n == n.floor() && n < 7.0 {
-        return STIRLING_ERROR[n as usize];
-    }
-    let steps = (6.0 - n.floor()).max(0.0);
-    crate::ported::excel_numeric::excel_stirling_stepwise(n, steps)
-}
-
 /// Loader's deviance `x ln(x/np) + np - x`. Measured on POISSON.DIST: the series range is
 /// `|x - np| < 0.2 (x + np)`, that is `x/np` inside `(2/3, 3/2)`, where Loader has 0.1. Outside it
 /// the quotient, its logarithm, the product and `np - x` are each stored and then summed.
