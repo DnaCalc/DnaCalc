@@ -2,9 +2,9 @@
 //! and combo boxes, group boxes and labels authored with
 //! `SetControls`, written in the form Excel's files use: the worksheet's `controls` (a `control` with its
 //! `controlPr` anchor, in the `x14` alternate content), one `ctrlProp` part per control (`formControlPr`), and the
-//! legacy VML drawing (`legacyDrawing`) holding each control's shape. A sheet that already has a `controls` or a
-//! `legacyDrawing` (stored controls, notes) is not written here: stored controls are edited in `controls_edit`, a sheet
-//! with notes is dc-wgh7b.
+//! legacy VML drawing (`legacyDrawing`) holding each control's shape. A sheet that already has a `controls` is not
+//! written here (stored controls are edited in `controls_edit`); a sheet with a legacy drawing (notes) gets the
+//! controls' shapes appended to it (dc-wgh7b).
 
 use super::{SaveRefusal, author::Changes, parts, text::attribute_value};
 use crate::{load::MAIN_NAMESPACE, opc::Package};
@@ -291,34 +291,68 @@ pub(super) fn write(
     let original = super::sheets::read_sheet(package, sheet)?;
     let xml = parts::current_part(package, out, sheet, original.bytes())?;
     let mut reader = super::reader::Reader::new(&xml);
+    let mut has_legacy = false;
     while let Some((event, _)) = reader.next()? {
-        if let crate::xml::XmlEvent::Start(e) = event
-            && (e.name.is(MAIN_NAMESPACE, "controls") || e.name.is(MAIN_NAMESPACE, "legacyDrawing"))
-        {
-            return Err(refuse(sheet, "A sheet with stored controls, notes or a legacy drawing is not edited here"));
+        if let crate::xml::XmlEvent::Start(e) = event {
+            if e.name.is(MAIN_NAMESPACE, "controls") {
+                return Err(refuse(sheet, "A sheet with stored controls is not written here"));
+            }
+            has_legacy |= e.name.is(MAIN_NAMESPACE, "legacyDrawing");
         }
     }
-    // The legacy drawing.
-    let vml_name = super::author::available_part_name(
-        package,
-        workbook,
-        "drawings/vmlDrawing",
-        "vml",
-        &out.added.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(),
-    );
-    let mut vml = String::from(
-        "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">\
-<o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout>\
-<v:shapetype id=\"_x0000_t201\" coordsize=\"21600,21600\" o:spt=\"201\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path shadowok=\"f\" o:extrusionok=\"f\" strokeok=\"f\" fillok=\"f\" o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" shapetype=\"t\"/></v:shapetype>",
-    );
     let firsts = first_buttons(controls);
-    for control in controls {
-        vml.push_str(&vml_shape(control, firsts.contains(&control.id)));
+    // The legacy drawing: the sheet's own (notes) gets the shapes appended, otherwise a new one is written.
+    let existing = if has_legacy { super::controls_edit::relationship_target(package, sheet, "/vmlDrawing") } else { None };
+    if has_legacy && existing.is_none() {
+        return Err(refuse(sheet, "The sheet's legacy drawing is not a stored VML part"));
     }
-    vml.push_str("</xml>");
-    parts::put_part(package, out, &vml_name, vml.into_bytes());
-    parts::ensure_content_type(package, out, &vml_name, "application/vnd.openxmlformats-officedocument.vmlDrawing")?;
-    let legacy = parts::ensure_relationship(package, out, sheet, VML_REL, &vml_name)?;
+    let legacy = if let Some((_, vml_name)) = &existing {
+        let part = parts::current_part(package, out, vml_name, b"")?;
+        let root = super::controls_edit::parse(vml_name, &part)?;
+        let source = part.bytes();
+        let mut additions = String::new();
+        let shapetypes = super::controls_edit::all(&root, "shapetype");
+        if !shapetypes.iter().any(|t| t.element.attribute("id") == Some("_x0000_t201")) {
+            additions.push_str(SHAPETYPE);
+        }
+        let shapes = super::controls_edit::all(&root, "shape");
+        let blocks = super::controls_edit::all(&root, "idmap").into_iter().find_map(|n| n.element.attribute("data").map(str::to_owned));
+        for control in controls {
+            let shape_id = format!("_x0000_s{}", control.id);
+            if shapes.iter().any(|shape| shape.element.attribute("id") == Some(shape_id.as_str())) {
+                return Err(refuse(vml_name, "A form control's shape id is already in the sheet's legacy drawing"));
+            }
+            if let Some(blocks) = &blocks
+                && !blocks.split(',').filter_map(|b| b.trim().parse::<u32>().ok()).any(|b| b == control.id / 1024)
+            {
+                return Err(refuse(vml_name, "A form control's shape id is outside the legacy drawing's id blocks"));
+            }
+            additions.push_str(&vml_shape(control, firsts.contains(&control.id)));
+        }
+        let mut splice = super::text::Splice::new(source);
+        splice.replace((root.end_tag.0, root.end_tag.0), additions.as_bytes());
+        parts::put_part(package, out, vml_name, splice.finish());
+        None
+    } else {
+        let vml_name = super::author::available_part_name(
+            package,
+            workbook,
+            "drawings/vmlDrawing",
+            "vml",
+            &out.added.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(),
+        );
+        let mut vml = String::from(
+            "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout>",
+        );
+        vml.push_str(SHAPETYPE);
+        for control in controls {
+            vml.push_str(&vml_shape(control, firsts.contains(&control.id)));
+        }
+        vml.push_str("</xml>");
+        parts::put_part(package, out, &vml_name, vml.into_bytes());
+        parts::ensure_content_type(package, out, &vml_name, "application/vnd.openxmlformats-officedocument.vmlDrawing")?;
+        Some(parts::ensure_relationship(package, out, sheet, VML_REL, &vml_name)?)
+    };
     // One ctrlProp per control, and the sheet's `controls`.
     let mut body = String::from("<controls>");
     for control in controls {
@@ -326,13 +360,18 @@ pub(super) fn write(
     }
     body.push_str("</controls>");
     let xml = parts::current_part(package, out, sheet, original.bytes())?;
-    let with_legacy = parts::worksheet_child(
-        &xml,
-        "legacyDrawing",
-        format!("<legacyDrawing xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{REL_ATTR}\" r:id=\"{legacy}\"/>").as_bytes(),
-        &["legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst"],
-    )?;
-    let xml = xml.with_bytes(with_legacy);
+    let xml = match legacy {
+        Some(legacy) => {
+            let with_legacy = parts::worksheet_child(
+                &xml,
+                "legacyDrawing",
+                format!("<legacyDrawing xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{REL_ATTR}\" r:id=\"{legacy}\"/>").as_bytes(),
+                &["legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst"],
+            )?;
+            xml.with_bytes(with_legacy)
+        }
+        None => xml,
+    };
     let with_controls = parts::worksheet_child(
         &xml,
         "controls",
@@ -372,3 +411,5 @@ pub(super) fn control_unit(
         n = quoted(&control.name),
     ))
 }
+
+const SHAPETYPE: &str = "<v:shapetype id=\"_x0000_t201\" coordsize=\"21600,21600\" o:spt=\"201\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path shadowok=\"f\" o:extrusionok=\"f\" strokeok=\"f\" fillok=\"f\" o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" shapetype=\"t\"/></v:shapetype>";

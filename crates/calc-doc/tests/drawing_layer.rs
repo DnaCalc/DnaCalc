@@ -1590,3 +1590,26 @@ fn dc_wgh7b__a_stored_control_changes_kind_or_id() {
     let vml = stored_text(&saved, "xl/drawings/vmlDrawing1.vml");
     assert!(vml.contains("_x0000_s1111") && !vml.contains("_x0000_s1025\""), "{vml}");
 }
+
+const NOTES: &[u8] = include_bytes!("fixtures/dc_5sr/features.xlsx");
+
+/// dc-wgh7b: controls authored on a sheet that has notes share the sheet's legacy drawing; the notes' shapes stay.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_wgh7b__controls_on_a_sheet_with_notes() {
+    let loaded = load(NOTES);
+    let sheet = first_sheet(&loaded);
+    let mut check = plain_control(1100, "CheckBox", (20, 20), (22, 21));
+    (check.caption, check.link) = (Some("With notes".into()), Some("$B$9".into()));
+    let controls = vec![check];
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]);
+    let (saved, _) = save_model(&loaded, &model);
+    let again = load(&saved);
+    assert_eq!(again.sheets()[0].shapes().controls, controls);
+    let vml = stored_text(&saved, "xl/drawings/vmlDrawing1.vml");
+    assert!(vml.contains("_x0000_s1025") && vml.contains("_x0000_s1100") && vml.contains("_x0000_t201"), "{vml}");
+    assert_eq!(part(&saved, "xl/comments1.xml"), part(NOTES, "xl/comments1.xml"));
+    let model = edited(&again, vec![]);
+    let (twice, _) = save_model(&again, &model);
+    assert_eq!(load(&twice).sheets()[0].shapes().controls, controls);
+}

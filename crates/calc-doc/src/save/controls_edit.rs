@@ -49,13 +49,13 @@ fn descendants<'a>(node: &'a Node, local: &str, out: &mut Vec<&'a Node>) {
     }
 }
 
-fn all<'a>(node: &'a Node, local: &str) -> Vec<&'a Node> {
+pub(super) fn all<'a>(node: &'a Node, local: &str) -> Vec<&'a Node> {
     let mut out = Vec::new();
     descendants(node, local, &mut out);
     out
 }
 
-fn parse(sheet: &str, xml: &XmlPart) -> Result<Node, SaveRefusal> {
+pub(super) fn parse(sheet: &str, xml: &XmlPart) -> Result<Node, SaveRefusal> {
     tree(xml).map_err(|_| refuse(sheet, "A part holding stored form controls is not well-formed XML"))
 }
 
@@ -70,7 +70,7 @@ fn inner(node: &Node) -> (usize, usize) {
     (node.start_tag.1, node.end_tag.0)
 }
 
-fn relationship_target(package: &Package, from: &str, kind_suffix: &str) -> Option<(String, String)> {
+pub(super) fn relationship_target(package: &Package, from: &str, kind_suffix: &str) -> Option<(String, String)> {
     package
         .relationships_of(Some(from))?
         .items()
