@@ -8,6 +8,9 @@ use calc_js_host::{BrowserWorker, ExecLimits, JsEngine};
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_dedicated_worker);
 
+/// The browser Worker enforces the wall deadline; the heap ceiling is dc-25yvy and its assertion is native-only.
+const ENFORCES_LIMITS: bool = true;
+
 fn engine(limits: ExecLimits) -> Box<dyn JsEngine> {
     Box::new(BrowserWorker::new(limits))
 }

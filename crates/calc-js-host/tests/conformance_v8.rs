@@ -3,6 +3,8 @@
 
 use calc_js_host::{ExecLimits, JsEngine, V8};
 
+const ENFORCES_LIMITS: bool = true;
+
 fn engine(limits: ExecLimits) -> Box<dyn JsEngine> {
     Box::new(V8::new(limits))
 }

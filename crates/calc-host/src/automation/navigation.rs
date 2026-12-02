@@ -87,7 +87,7 @@ impl WorkbookAutomation {
         })
     }
     /// The Chart a chart sheet is (dc-oxh8w.23).
-    pub(super) fn chart_of_sheet(meta: &Snapshot, sheet: SheetId) -> Reply {
+    pub(super) fn chart_of_sheet(meta: &BookView, sheet: SheetId) -> Reply {
         let part = meta
             .chart_parts
             .iter()
@@ -126,7 +126,7 @@ impl WorkbookAutomation {
     pub(super) fn listed<'a>(
         &self,
         target: &ObjectRef,
-        meta: &'a Snapshot,
+        meta: &'a BookView,
     ) -> Vec<&'a calc_doc_model::SheetEntry> {
         let chart = |s: &&calc_doc_model::SheetEntry| meta.chart_sheets.contains(&s.id());
         let all = meta.model.sheets().iter();
@@ -420,7 +420,7 @@ impl WorkbookAutomation {
     fn with_names(
         &self,
         target: &ObjectRef,
-        mut f: impl FnMut(&Snapshot, &[(String, &calc_doc_model::NameNode)]) -> Reply,
+        mut f: impl FnMut(&BookView, &[(String, &calc_doc_model::NameNode)]) -> Reply,
     ) -> Reply {
         self.with_target(target, |_, meta| {
             // Workbook.Names lists every name, worksheet-scoped ones as "Sheet1!Local", ordered by that text.
@@ -501,7 +501,7 @@ impl WorkbookAutomation {
         })
     }
     /// The Name property: the name, prefixed `Sheet1!` (quoted when needed) for a worksheet-scoped name.
-    fn name_display(meta: &Snapshot, definition: &calc_doc_model::DefinedName) -> String {
+    fn name_display(meta: &BookView, definition: &calc_doc_model::DefinedName) -> String {
         let calc_doc_model::NameScope::Sheet(sheet) = definition.scope else {
             return definition.name.clone();
         };
@@ -550,7 +550,7 @@ impl WorkbookAutomation {
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
-        mut f: impl FnMut(&mut Access<'_>, &Snapshot, &calc_doc_model::DefinedName) -> Reply,
+        mut f: impl FnMut(&mut Access<'_>, &BookView, &calc_doc_model::DefinedName) -> Reply,
     ) -> Reply {
         self.with_target(target, |access, meta| {
             no_args(call)?;
@@ -600,7 +600,7 @@ impl WorkbookAutomation {
     }
     fn name_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_name(target, call, |access, meta, definition| {
-            let at = meta.active.ok_or_else(|| {
+            let at = self.book_active(&meta).ok_or_else(|| {
                 AutoError::not_modelled("Name.RefersToRange without active worksheet", OWNER)
             })?;
             if meta

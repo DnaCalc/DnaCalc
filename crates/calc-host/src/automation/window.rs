@@ -245,9 +245,9 @@ impl WorkbookAutomation {
                 AutoValue::Text(name) => {
                     let wanted = name.to_string_lossy();
                     numbers.iter().copied().find(|number| {
-                        let cap = self.window_caption_for(WindowId { workbook: meta.workbook, number: *number }, &meta.full_name);
+                        let cap = self.window_caption_for(WindowId { workbook: meta.workbook, number: *number }, &self.book_full_name(&meta));
                         calc_value::workbook_names_equal(&cap, &wanted)
-                            || (numbers.len() == 1 && calc_value::workbook_names_equal(book_name(&meta.full_name), &wanted))
+                            || (numbers.len() == 1 && calc_value::workbook_names_equal(book_name(&self.book_full_name(&meta)), &wanted))
                     })
                 }
                 other => {
@@ -278,7 +278,7 @@ impl WorkbookAutomation {
         let workbook = window.workbook;
         match call.member.name.as_str() {
             "Caption" => self.with_target(target, |_, meta| {
-                Ok(AutoValue::text(&self.window_caption_for(window, &meta.full_name)))
+                Ok(AutoValue::text(&self.window_caption_for(window, &self.book_full_name(&meta))))
             }),
             "Type" => self.with_target(target, |_, _| Ok(AutoValue::I4(1))),
             "WindowNumber" => self.with_target(target, |_, _| Ok(AutoValue::I4(window.number as i32))),
@@ -362,7 +362,7 @@ impl WorkbookAutomation {
                 Access::Session(session, _) => session.selection().active.map(|at| at.sheet()),
                 Access::Invocation(_) => None,
             }
-            .or_else(|| meta.active.map(|at| at.sheet()))
+            .or_else(|| self.book_active(&meta).map(|at| at.sheet()))
             .ok_or_else(|| {
                 AutoError::not_modelled("Window of a workbook without an active sheet", REMAINDER)
             })?;

@@ -14,9 +14,12 @@ licensed rquickjs and bundled QuickJS sources from Cargo dependencies.
 conformance suite (`tests/suite`, run by `tests/conformance_v8.rs`): a watchdog thread
 terminates at the wall deadline, the heap ceiling is V8's old-space limit (never below 16 MiB,
 the least V8 starts a context in) with a near-limit callback that terminates, and ArrayBuffer
-memory comes from an allocator that refuses past `heap_bytes`. `engine-boa` is reserved: Boa has loop and recursion limits but no heap limit or wall-clock interrupt, so it
-cannot honour `ExecLimits` (dc-17spk.24 notes).
-`engine-browser` (wasm32 only; `BrowserWorker`) runs each add-in in a dedicated sub-Worker and blocks the
+memory comes from an allocator that refuses past `heap_bytes`. `engine-boa` (pure Rust, `Boa`) runs the same
+conformance suite except the limits case (`tests/conformance_boa.rs`): Boa 0.22 has loop-iteration
+and recursion limits but no heap ceiling and no wall-clock interrupt, so it cannot honour
+`ExecLimits`. Coordinator decision 2026-12-02 (dc-0oju0): it runs only under the Unguarded policy.
+`calc-addin-host` (`JsBackend::admit`, `load_js_addin_on`) refuses Boa under Guarded with a typed
+reason; Guarded picks QuickJS or V8. `engine-browser` (wasm32 only; `BrowserWorker`) runs each add-in in a dedicated sub-Worker and blocks the
 calling thread in `Atomics.wait` on a shared buffer, so it must itself run in a dedicated worker on a
 cross-origin-isolated page. `terminate()` enforces `ExecLimits::time`; the add-in then restarts from its
 source on a standby Worker. A browser starts a Worker only while its parent thread is free: await

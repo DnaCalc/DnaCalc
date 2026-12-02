@@ -200,7 +200,7 @@ impl WorkbookAutomation {
     }
 
     /// The Chart object of `part` on `sheet`: the chart sheet's chart or the embedded chart.
-    fn chart_of_sheet_or_object(meta: &Snapshot, sheet: SheetId, part: &str) -> Reply {
+    fn chart_of_sheet_or_object(meta: &BookView, sheet: SheetId, part: &str) -> Reply {
         Ok(report(
             meta.workbook,
             sheet,

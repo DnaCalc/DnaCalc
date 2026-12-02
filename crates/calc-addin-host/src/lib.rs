@@ -23,7 +23,7 @@ compile_error!("calc-addin-host is native-only");
 mod js;
 mod settle;
 #[cfg(not(target_arch = "wasm32"))]
-pub use js::load_js_addin;
+pub use js::{JsBackend, load_js_addin, load_js_addin_on};
 #[cfg(not(target_arch = "wasm32"))]
 mod host;
 #[cfg(not(target_arch = "wasm32"))]

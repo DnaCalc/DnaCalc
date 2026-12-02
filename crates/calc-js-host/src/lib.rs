@@ -3,7 +3,7 @@
 mod callable;
 mod engine;
 mod metadata;
-#[cfg(any(all(feature = "engine-quickjs", not(target_arch = "wasm32")), all(feature = "engine-v8", not(target_arch = "wasm32")), all(feature = "engine-browser", target_arch = "wasm32")))]
+#[cfg(any(all(feature = "engine-quickjs", not(target_arch = "wasm32")), all(feature = "engine-v8", not(target_arch = "wasm32")), all(feature = "engine-browser", target_arch = "wasm32"), all(feature = "engine-boa", not(target_arch = "wasm32"))))]
 mod office_api;
 
 #[cfg(all(feature = "engine-quickjs", not(target_arch = "wasm32")))]
@@ -14,6 +14,9 @@ mod v8_engine;
 
 #[cfg(all(feature = "engine-browser", target_arch = "wasm32"))]
 mod browser_engine;
+
+#[cfg(all(feature = "engine-boa", not(target_arch = "wasm32")))]
+mod boa_backend;
 
 pub use callable::JsAddin;
 pub use engine::{ExecLimits, JsArgument, JsEngine, JsHostError, JsInvocation};
@@ -27,3 +30,5 @@ pub use quickjs::QuickJs;
 pub use v8_engine::V8;
 #[cfg(all(feature = "engine-browser", target_arch = "wasm32"))]
 pub use browser_engine::BrowserWorker;
+#[cfg(all(feature = "engine-boa", not(target_arch = "wasm32")))]
+pub use boa_backend::Boa;

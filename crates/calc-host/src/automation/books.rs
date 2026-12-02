@@ -129,6 +129,10 @@ pub struct HostRuntime {
 }
 
 impl HostRuntime {
+    /// Read or update workbook `workbook`'s state record, made on first use.
+    pub(crate) fn with_book<T>(&self, workbook: u64, use_state: impl FnOnce(&mut super::BookState) -> T) -> T {
+        use_state(self.book_state.borrow_mut().entry(workbook).or_default())
+    }
     fn build(leak_on_drop: bool) -> Self {
         Self {
             books: RefCell::new(Books {
@@ -423,7 +427,7 @@ impl WorkbookAutomation {
                 id: meta.workbook,
                 automation: None,
                 owned: false,
-                full_name: meta.full_name.clone(),
+                full_name: self.book_full_name(&meta),
                 runner: None,
             });
         }
