@@ -1,12 +1,9 @@
 #[cfg(target_arch = "wasm32")]
 mod worker {
-    use calc_host::{
-        FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, WorkBudget,
-        blank_package,
-    };
+    use calc_host::FormatProfile;
     use calc_skin::{Envelope, Message, Origin, Packet, Refusal, ViewId, WritePolicy, decode};
     use calc_skin_host::{Connection, SkinHost};
-    use std::{rc::Rc, sync::Arc, time::Duration};
+    use std::{rc::Rc, time::Duration};
     use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
     use web_sys::{DedicatedWorkerGlobalScope, MessageEvent};
 
@@ -90,17 +87,7 @@ mod worker {
             .language()
             .as_deref()
             .and_then(FormatProfile::for_culture);
-        let mut session = HostSession::open(
-            Arc::new(MemorySource::new(blank_package())),
-            &OpenPolicy::default(),
-            HostOptions {
-                locale,
-                ..HostOptions::default()
-            },
-        )
-        .map_err(|error| format!("{error:?}"))?;
-        session.set_calculation_budget(WorkBudget::evaluations(64));
-        let host = Rc::new(SkinHost::new(session));
+        let host = dna_calc_preview_worker::build(locale)?.host;
         let port = Rc::new(host.connect(
             Origin::User {
                 view: ViewId("classic".into()),
