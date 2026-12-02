@@ -11,8 +11,16 @@ use leptos::prelude::*;
 /// One word of the cabinet: a registered function with where it came from. A native add-in's
 /// function shows its registration (type text, procedure, each parameter's C type); any other
 /// provider's function crosses as values and says so.
-fn cabinet_word(function: ProviderFunction) -> impl IntoView {
+fn cabinet_word(function: ProviderFunction, insert: Callback<String>) -> impl IntoView {
     let native = function.provenance.is_some();
+    // The spelling the provider documented (`DnaMixColour`), which the signature starts with.
+    let spelling = function
+        .signature
+        .split('(')
+        .next()
+        .filter(|spelling| !spelling.is_empty())
+        .unwrap_or(&function.name)
+        .to_owned();
     let detail = match function.provenance {
         Some(registration) => {
             let parameters = registration
@@ -48,7 +56,10 @@ fn cabinet_word(function: ProviderFunction) -> impl IntoView {
     view! {
         <li class="dna-fe-word" data-skin0="cabinet-word" data-function=function.name.clone()
             data-native=if native { "true" } else { "false" }>
-            <code>{function.signature}</code>
+            <code>{function.signature}</code>" "
+            <button type="button" data-skin0="cabinet-insert" on:click=move |_| insert.run(spelling.clone())>
+                "Insert"
+            </button>
             <p>{function.description}</p>
             {detail}
         </li>
@@ -91,6 +102,8 @@ pub(crate) fn Providers(
     changed: Callback<()>,
     /// The trial as the workbench has it now, for the stage.
     draft: Callback<(), Trial>,
+    /// Puts a call of the named function into the formula at its selection.
+    insert: Callback<String>,
 ) -> impl IntoView {
     let stage = RwSignal::new(None::<Result<(String, Stage), String>>);
     let watch = move |_| {
@@ -135,7 +148,9 @@ pub(crate) fn Providers(
             }
         })
     };
-    let cabinet = move || catalogue.get().functions.into_iter().map(cabinet_word).collect_view();
+    let cabinet = move || {
+        catalogue.get().functions.into_iter().map(|function| cabinet_word(function, insert)).collect_view()
+    };
     let notice = RwSignal::new(String::new());
     let source = RwSignal::new(String::new());
     let module = RwSignal::new("Module1".to_owned());
@@ -238,7 +253,7 @@ pub(crate) fn Providers(
                         })}
                     </span>
                 </summary>
-                <p>"The functions the loaded add-ins and VBA modules added, with where each came from."</p>
+                <p>"The functions the loaded add-ins and VBA modules added, with where each came from. Insert puts a call into the formula."</p>
                 <ul class="dna-fe-cabinet">{cabinet}</ul>
             </details>
             <div class="dna-fe-actions">

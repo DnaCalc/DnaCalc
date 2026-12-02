@@ -1580,8 +1580,17 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "skin 0 cabinet card inserts its function at the caret of the formula",
+        actions: &[
+            Action::Formula("=1+"),
+            Action::Click("[data-skin0=cabinet-word][data-function=TWICE] [data-skin0=cabinet-insert]"),
+        ],
+        checks: &[Check::Value("formula", "=1+Twice(")],
+    },
+    Case {
         name: "skin 0 removes a VBA provider from the callable table",
         actions: &[
+            Action::Formula("=Twice(3)"),
             Action::Click("[data-skin0=unload-vba]"),
             Action::Wait(Check::Js(
                 "provider unloaded",
@@ -1716,6 +1725,47 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[
             Check::Rendered("detach-offer", false),
             Check::Rendered("detach-refused", false),
+        ],
+    },
+    Case {
+        name: "ribbon: each part of =IF(TRUE,{1,2;3,4},1/0) sits over its value, an array as a table, the untaken branch greyed",
+        actions: &[Action::Formula("=IF(TRUE,{1,2;3,4},1/0)"), Action::Click("trace-start")],
+        checks: &[
+            Check::Count("[data-onecalc=ribbon-table]", 2),
+            Check::Js(
+                "the 1/0 part is skipped and shows no value, and nothing is an error origin",
+                "(function(){var p=document.querySelectorAll('[data-onecalc=\"ribbon-part\"]');var s=document.querySelectorAll('[data-onecalc=\"ribbon-part\"][data-skipped=\"true\"]');return p.length>=3&&s.length===1&&s[0].querySelector('[data-onecalc=\"ribbon-text\"]').textContent==='1/0'&&document.querySelectorAll('[data-origin=\"true\"]').length===0;})()",
+            ),
+            Check::Text("ribbon-flow", ""),
+        ],
+    },
+    Case {
+        name: "ribbon: =1+IF(TRUE,1/0,2*3) draws the line back to 1/0, and the 2*3 branch is greyed",
+        actions: &[Action::Formula("=1+IF(TRUE,1/0,2*3)"), Action::Click("trace-start")],
+        checks: &[
+            Check::Text(
+                "ribbon-flow",
+                "#DIV/0! came from 1/0 and flows through IF(TRUE,1/0,2*3), then 1+IF(TRUE,1/0,2*3)",
+            ),
+            Check::Js(
+                "the origin is 1/0 and the skipped part is 2*3",
+                "(function(){var o=document.querySelectorAll('[data-origin=\"true\"]');var s=document.querySelectorAll('[data-skipped=\"true\"]');return o.length===1&&o[0].querySelector('[data-onecalc=\"ribbon-text\"]').textContent==='1/0'&&s.length===1&&s[0].querySelector('[data-onecalc=\"ribbon-text\"]').textContent==='2*3';})()",
+            ),
+        ],
+    },
+    Case {
+        name: "ribbon: Next step marks one part current, and editing the formula empties the ribbon",
+        actions: &[Action::Click("trace-next")],
+        checks: &[
+            Check::Count("[data-onecalc=ribbon-part][data-current=true]", 1),
+        ],
+    },
+    Case {
+        name: "ribbon: editing the formula clears the ribbon and its flow line",
+        actions: &[Action::Formula("=1+2")],
+        checks: &[
+            Check::Count("[data-onecalc=ribbon-part]", 0),
+            Check::Text("ribbon-flow", ""),
         ],
     },
 ];
@@ -1853,27 +1903,34 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "skin-0-default",
         start: 132,
-        end: 140,
+        end: 141,
         core: 7,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-files-browser",
-        start: 140,
-        end: 142,
+        start: 141,
+        end: 143,
         core: 2,
         setup: &[],
     },
     CaseGroup {
         name: "format-lab",
-        start: 142,
-        end: 145,
+        start: 143,
+        end: 146,
         core: 0,
         setup: &[],
     },
     CaseGroup {
         name: "detach",
-        start: 145,
+        start: 146,
+        end: 150,
+        core: 0,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "ribbon",
+        start: 150,
         end: ONECALC_CASES.len(),
         core: 0,
         setup: &[],
