@@ -1141,9 +1141,46 @@ pub trait EvaluationObserver {
         let _ = node;
     }
 
+    /// Whether the observer still wants [`EvaluationObserver::evaluated`]: when it answers false the
+    /// evaluator stops preparing nodes to show (no value copies, no display reads), so a bounded
+    /// observer bounds the work as well as its memory (dc-ivzbx). The default is true.
+    fn wants_nodes(&self) -> bool {
+        true
+    }
+
+    /// A LAMBDA body is entered: the body's nodes shown to [`EvaluationObserver::evaluated`] until
+    /// the matching [`EvaluationObserver::lambda_left`] belong to this run of it (dc-ivzbx).
+    fn lambda_entered(&mut self, entry: LambdaEntry<'_>) {
+        let _ = entry;
+    }
+
+    /// The LAMBDA body entered last has completed, or its evaluation stopped.
+    fn lambda_left(&mut self) {}
+
     /// The evaluation's outcome, exactly as [`evaluate`] returns it, in a report only the
     /// evaluator makes.
     fn returned(&mut self, report: EvaluationReport<'_>);
+}
+
+/// A run of a LAMBDA body, as [`EvaluationObserver::lambda_entered`] is shown it: the function
+/// whose kernel called the LAMBDA back (REDUCE, MAP, BYROW, ...) and which call of that function's
+/// this is, counting from 0. A LAMBDA called directly by the formula has no calling function.
+#[derive(Clone, Copy, Debug)]
+pub struct LambdaEntry<'e> {
+    caller: Option<&'e str>,
+    iteration: usize,
+}
+
+impl<'e> LambdaEntry<'e> {
+    /// The spelling of the function that called the LAMBDA back, none for a direct call.
+    pub fn caller(&self) -> Option<&'e str> {
+        self.caller
+    }
+
+    /// Which call this is among the calls the same function made, from 0.
+    pub fn iteration(&self) -> usize {
+        self.iteration
+    }
 }
 
 /// What one evaluation returned, as [`EvaluationObserver::returned`] is shown it: the anchor of
@@ -1247,32 +1284,89 @@ pub struct RecordedNode {
     pub binding: Option<String>,
     /// The value, or None for a node skipped (the untaken branch of IF).
     pub value: Option<CalcValue>,
+    /// The LAMBDA body runs the node ran in, outermost first; empty for a node of the formula's own text.
+    pub lambda: Vec<RecordedLambda>,
 }
 
+/// The run of a LAMBDA body a [`RecordedNode`] ran in (dc-ivzbx).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordedLambda {
+    /// The function that called the LAMBDA back (REDUCE, MAP, ...), none for a direct call.
+    pub caller: Option<String>,
+    /// Which call of that function's this is, from 0.
+    pub iteration: usize,
+}
+
+/// What a [`NodeRecorder`] kept (dc-ivzbx).
+#[derive(Clone, Debug, Default)]
+pub struct RecordedNodes {
+    pub nodes: Vec<RecordedNode>,
+    /// The evaluation showed more nodes than the recorder keeps; the rest were not kept and no
+    /// node is reported skipped.
+    pub truncated: bool,
+}
+
+/// The nodes a [`NodeRecorder`] keeps before it stops: the evaluation of a LAMBDA over a million
+/// elements runs its body a million times, and a trace lists 120 steps.
+pub const MAX_RECORDED_NODES: usize = 4096;
+
 /// An [`EvaluationObserver`] that keeps each node it is shown, for a plan compiled by
-/// [`compile_traced`]. [`NodeRecorder::finish`] adds the nodes the evaluation never ran.
-#[derive(Debug, Default)]
+/// [`compile_traced`], up to a limit ([`MAX_RECORDED_NODES`] by default): past it the evaluator is
+/// told it wants no more nodes and [`NodeRecorder::truncated`] is true. [`NodeRecorder::finish`] adds
+/// the nodes the evaluation never ran.
+#[derive(Debug)]
 pub struct NodeRecorder {
     nodes: Vec<RecordedNode>,
+    limit: usize,
+    truncated: bool,
+    lambdas: Vec<RecordedLambda>,
+}
+
+impl Default for NodeRecorder {
+    fn default() -> Self {
+        Self::with_limit(MAX_RECORDED_NODES)
+    }
 }
 
 impl NodeRecorder {
-    /// The nodes in the order they ran, then the nodes of `plan` that never ran, by position.
-    pub fn finish(self, plan: &CompiledPlan) -> Vec<RecordedNode> {
+    /// A recorder that keeps at most `limit` nodes.
+    pub fn with_limit(limit: usize) -> Self {
+        NodeRecorder {
+            nodes: Vec::new(),
+            limit,
+            truncated: false,
+            lambdas: Vec::new(),
+        }
+    }
+
+    /// Whether the evaluation showed more nodes than the limit, so some were not kept.
+    pub fn truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// The nodes in the order they ran, then the nodes of `plan` that never ran, by position. After
+    /// a truncation no node is reported skipped: the evaluation may have run it past the limit.
+    pub fn finish(self, plan: &CompiledPlan) -> RecordedNodes {
         let mut nodes = self.nodes;
+        if self.truncated {
+            return RecordedNodes { nodes, truncated: true };
+        }
+        let seen: std::collections::HashSet<_> =
+            nodes.iter().map(|node| (node.span, node.kind)).collect();
         let mut skipped: Vec<RecordedNode> = plan
             .traced_nodes()
-            .filter(|node| !nodes.iter().any(|seen| seen.span == node.span() && seen.kind == node.kind()))
+            .filter(|node| !seen.contains(&(node.span(), node.kind())))
             .map(|node| RecordedNode {
                 span: node.span(),
                 kind: node.kind(),
                 binding: None,
                 value: None,
+                lambda: Vec::new(),
             })
             .collect();
         skipped.sort_by_key(|node| (node.span.start, std::cmp::Reverse(node.span.len)));
         nodes.extend(skipped);
-        nodes
+        RecordedNodes { nodes, truncated: false }
     }
 }
 
@@ -1280,12 +1374,32 @@ impl EvaluationObserver for NodeRecorder {
     fn called(&mut self, _: ExecutedCall) {}
 
     fn evaluated(&mut self, node: EvaluatedNode<'_>) {
+        if self.nodes.len() >= self.limit {
+            self.truncated = true;
+            return;
+        }
         self.nodes.push(RecordedNode {
             span: node.span,
             kind: node.kind,
             binding: node.binding.map(str::to_owned),
             value: Some(node.value.clone()),
+            lambda: self.lambdas.clone(),
         });
+    }
+
+    fn wants_nodes(&self) -> bool {
+        self.nodes.len() < self.limit
+    }
+
+    fn lambda_entered(&mut self, entry: LambdaEntry<'_>) {
+        self.lambdas.push(RecordedLambda {
+            caller: entry.caller().map(str::to_owned),
+            iteration: entry.iteration(),
+        });
+    }
+
+    fn lambda_left(&mut self) {
+        self.lambdas.pop();
     }
 
     fn returned(&mut self, _: EvaluationReport<'_>) {}

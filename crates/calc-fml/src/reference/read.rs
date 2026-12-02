@@ -38,6 +38,11 @@ pub trait ReferenceReader {
         false
     }
 
+    /// Tells the reader that the reads which follow are made only to show a value (the trace of a
+    /// formula), not by the formula: a reader that records its reads or their dependencies keeps
+    /// none of them until this is called again with `false` (dc-ivzbx). The default does nothing.
+    fn display_reads(&mut self, _on: bool) {}
+
     /// Returns the typed reason for a refused read, when the reader recorded one.
     fn read_denial(&self) -> Option<crate::ReadDenial>;
     /// Records a host question without demanding the cell's value. Metadata reads retain their
