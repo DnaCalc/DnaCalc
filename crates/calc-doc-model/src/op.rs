@@ -54,6 +54,11 @@ pub enum WorkbookOp {
         sheet: SheetId,
         shapes: Vec<crate::Shape>,
     },
+    /// The sheet's legacy form controls (dc-e7rzb): scroll bars, spinners, buttons.
+    SetControls {
+        sheet: SheetId,
+        controls: Vec<crate::FormControl>,
+    },
     /// The sheet's sparkline groups (dc-zjsg.7).
     SetSparklines {
         sheet: SheetId,

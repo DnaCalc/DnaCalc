@@ -1341,3 +1341,51 @@ fn dc_zjsg_8__form_controls_read_with_their_properties_and_captions() {
     }
     assert_eq!(load(&saved).sheets()[0].shapes().controls, read.controls);
 }
+
+fn scroll_bar() -> calc_doc::model::FormControl {
+    calc_doc::model::FormControl {
+        id: 1025,
+        name: "Scroll Bar 1".into(),
+        anchor: ChartAnchor::TwoCell {
+            from: DrawingPoint { column: 4, column_offset: 0, row: 3, row_offset: 0 },
+            to: DrawingPoint { column: 5, column_offset: 0, row: 12, row_offset: 0 },
+        },
+        kind: "Scroll".into(),
+        caption: None,
+        checked: None,
+        link: Some("$B$4".into()),
+        range: None,
+        value: Some(3),
+        min: Some(1),
+        max: Some(30),
+        increment: Some(1),
+        page: Some(5),
+        selected: None,
+        drop_lines: None,
+        horizontal: false,
+        flat: false,
+        macro_name: None,
+        prints: true,
+    }
+}
+
+/// dc-e7rzb: a scroll bar authored with `SetControls` is written as a control, its ctrlProp and the legacy drawing, and
+/// reads back with every field; a second save of the result keeps it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e7rzb__a_new_scroll_bar_round_trips() {
+    let loaded = load(WORKBOOK);
+    let sheet = first_sheet(&loaded);
+    assert!(loaded.sheets()[0].shapes().controls.is_empty());
+    let control = scroll_bar();
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: vec![control.clone()] }]);
+    let (saved, _) = save_model(&loaded, &model);
+    let again = load(&saved);
+    assert_eq!(again.sheets()[0].shapes().controls, [control.clone()]);
+    assert_eq!(again.model().definitions().controls(sheet), [control.clone()]);
+    // The drawing's own shapes are untouched.
+    assert_eq!(again.sheets()[0].shapes().shapes.len(), loaded.sheets()[0].shapes().shapes.len());
+    let model = edited(&again, vec![]);
+    let (saved, _) = save_model(&again, &model);
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, [control]);
+}

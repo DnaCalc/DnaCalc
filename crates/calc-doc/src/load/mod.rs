@@ -2620,6 +2620,7 @@ pub fn load_preserving_sheet_ids(
             .with_validations(sheet.id, sheet.validations.to_vec())
             .with_charts(sheet.id, sheet.charts.charts.clone())
             .with_shapes(sheet.id, sheet.shapes.shapes.clone())
+            .with_controls(sheet.id, sheet.shapes.controls.clone())
             .with_sparklines(sheet.id, sheet.sparklines.to_vec());
     }
     for (sheet, rules) in conditional_sources {

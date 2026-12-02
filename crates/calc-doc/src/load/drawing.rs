@@ -90,6 +90,8 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
             .find(|item| item.kind == DRAWING && item.mode == crate::opc::TargetMode::Internal)
             .and_then(|item| item.resolved.clone())
     }) else {
+        // A sheet may hold form controls with no drawing part (the legacy drawing carries their shapes).
+        read.controls = sheet_objects(package, sheet_part).1;
         return read;
     };
     let mut read = match read_drawing(package, &drawing) {
