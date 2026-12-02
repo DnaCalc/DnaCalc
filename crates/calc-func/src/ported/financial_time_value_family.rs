@@ -1295,7 +1295,8 @@ pub fn fvschedule(principal: f64, schedule: &[f64]) -> Result<f64, FinancialErro
     // Live Excel 16.0.20625.20108 (dc-j9k.640): the factor is the x87 sum stored to binary64
     // (1 + (2^-53 + 2^-64) stays 1), and each running product is RN53(RN64(product * factor)).
     for rate in schedule {
-        result = excel_x87_mul(result, excel_x87_add(1.0, *rate));
+        // Excel 16.0.20625 (dc-j9k.744): a subnormal running product is flushed to +0.
+        result = excel_underflow_to_zero(excel_x87_mul(result, excel_x87_add(1.0, *rate)));
     }
     // Live Excel (dc-j9k.330): an overflowing running product (or an infinity times zero) is 0.
     if result.is_finite() {
@@ -2585,6 +2586,19 @@ mod tests {
     }
 
     /// Live Excel (dc-j9k.330): a schedule that overflows the running product publishes 0, not #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn fvschedule_flushes_a_subnormal_running_product() {
+        let min = f64::MIN_POSITIVE;
+        // Fuzz fuzz-FVSCHEDULE-r01-000133 and Touchstone neighbours (Excel 16.0.20625).
+        assert_eq!(fvschedule(-min, &[-1e-15, 1e-4, -1e-12, 0.0, 1e10]).map(f64::to_bits), Ok(0));
+        assert_eq!(fvschedule(-min, &[-1e-15, 1e10]).map(f64::to_bits), Ok(0));
+        assert_eq!(fvschedule(min, &[-1e-15, 1e10]).map(f64::to_bits), Ok(0));
+        assert_eq!(fvschedule(4.5e-308, &[-0.5, -0.5, 1e10]).map(f64::to_bits), Ok(0));
+        assert_eq!(fvschedule(-min, &[1e10]).map(f64::to_bits), Ok(0x8222a05f20080000));
+        assert_eq!(fvschedule(4.5e-308, &[-0.5, 1e10]).map(f64::to_bits), Ok(0x0222d5c9ea64e4d2));
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn fvschedule_overflow_publishes_zero() {
