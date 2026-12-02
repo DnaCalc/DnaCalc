@@ -4541,3 +4541,62 @@ fn a_page_find_leaves_its_settings_with_the_runtime() {
     assert_eq!(settings.what.as_deref(), Some("app"));
     assert!(settings.whole && settings.by_columns && settings.match_case && !settings.formulas);
 }
+
+/// dc-o8nc0: a page's own select is a runtime command: the session holds the one selection, `SelectionChange`
+/// is raised once, and the page hears it once.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_page_select_is_the_sessions_one_selection_and_raises_selection_change_once() {
+    use calc_host::WorkbookEventObserver;
+    use calc_host::automation::HostRuntime;
+    use calc_host::portability::{HostKind, HostProfile};
+    use calc_host::value::{CellKey, GridArea};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    struct Counter(Rc<RefCell<usize>>);
+    impl WorkbookEventObserver for Counter {
+        fn selection_changed(&self, _: &mut HostSession, _: calc_host::value::SheetId, _: &[GridArea]) -> Result<(), String> {
+            *self.0.borrow_mut() += 1;
+            Ok(())
+        }
+    }
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let runtime = HostRuntime::new();
+    runtime.adopt_session(9, Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), 9, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = port(&host);
+    page.next_frame().unwrap();
+    let held = runtime.session_of(9).unwrap();
+    let changes = Rc::new(RefCell::new(0usize));
+    held.borrow_mut().add_workbook_event_observer(Rc::new(Counter(changes.clone())));
+
+    let at = CellKey::new(sheet, 4, 4).unwrap();
+    page.select(
+        Selection {
+            seq: 1,
+            target: SourceRef::Cells { sheet: Sheet::of(sheet), areas: vec![Area::of(GridArea::cell(at))] },
+            active: Some(Key::of(at)),
+            grouped: vec![],
+            item: None,
+        },
+        1,
+    )
+    .unwrap();
+    assert_eq!(held.borrow().selection().active, Some(at));
+    assert_eq!(*changes.borrow(), 1);
+    let mut heard = Vec::new();
+    while let Some(frame) = page.next_frame().unwrap() {
+        for event in frame.events {
+            if let Event::Selection { selection, .. } = event {
+                heard.push(selection.active);
+            }
+        }
+    }
+    assert_eq!(heard, vec![Some(Key::of(at))]);
+}

@@ -133,7 +133,7 @@ pub fn pv(
     // stored. 1,306 of 1,308 bank rows, where discounting the two terms apart holds 836.
     let factor = growth_from_base(excel_x87_add(1.0, periodic_rate), periods)?;
     let term = excel_x87_mul(
-        excel_x87_div(excel_x87_sub(factor, 1.0), periodic_rate),
+        excel_underflow_to_zero(excel_x87_div(excel_x87_sub(factor, 1.0), periodic_rate)),
         timing.factor(periodic_rate),
     );
     // Excel 16.0.20625 (dc-j9k.615): a subnormal growth factor is flushed to zero (DAZ) at
@@ -1295,7 +1295,8 @@ pub fn fvschedule(principal: f64, schedule: &[f64]) -> Result<f64, FinancialErro
     // Live Excel 16.0.20625.20108 (dc-j9k.640): the factor is the x87 sum stored to binary64
     // (1 + (2^-53 + 2^-64) stays 1), and each running product is RN53(RN64(product * factor)).
     for rate in schedule {
-        result = excel_x87_mul(result, excel_x87_add(1.0, *rate));
+        // Excel 16.0.20625 (dc-j9k.744): a subnormal running product is flushed to +0.
+        result = excel_underflow_to_zero(excel_x87_mul(result, excel_x87_add(1.0, *rate)));
     }
     // Live Excel (dc-j9k.330): an overflowing running product (or an infinity times zero) is 0.
     if result.is_finite() {
@@ -1502,6 +1503,18 @@ pub fn map_financial_time_value_error_to_ws(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 16.0.20625 (dc-j9k.741, Touchstone): PV flushes the stored annuity quotient (factor - 1) / rate to
+    /// zero when it is subnormal, before the timing factor multiplies it back up. Fuzz fuzz-PV-r02-000257.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn pv_flushes_a_subnormal_annuity_quotient() {
+        let f = f64::from_bits;
+        let got = pv(f(0x7e37e43c8800759c), f(0xbd709799812dea10), f(0xc000000000000000), f(0x0840000000000000), PaymentTiming::BeginningOfPeriod);
+        assert_eq!(got.map(f64::to_bits), Ok(0x88400000002cc57a));
+        let got = pv(1e300, -1e-12, -1e300, 5.0, PaymentTiming::BeginningOfPeriod);
+        assert_eq!(got.map(f64::to_bits), Ok(0xc0140000003b5650));
+    }
     #[allow(unused_imports)]
     use crate::value::{CalcArray, CalcValue, CoreValue, ExcelText};
 
@@ -2573,6 +2586,19 @@ mod tests {
     }
 
     /// Live Excel (dc-j9k.330): a schedule that overflows the running product publishes 0, not #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn fvschedule_flushes_a_subnormal_running_product() {
+        let min = f64::MIN_POSITIVE;
+        // Fuzz fuzz-FVSCHEDULE-r01-000133 and Touchstone neighbours (Excel 16.0.20625).
+        assert_eq!(fvschedule(-min, &[-1e-15, 1e-4, -1e-12, 0.0, 1e10]).map(f64::to_bits), Ok(0));
+        assert_eq!(fvschedule(-min, &[-1e-15, 1e10]).map(f64::to_bits), Ok(0));
+        assert_eq!(fvschedule(min, &[-1e-15, 1e10]).map(f64::to_bits), Ok(0));
+        assert_eq!(fvschedule(4.5e-308, &[-0.5, -0.5, 1e10]).map(f64::to_bits), Ok(0));
+        assert_eq!(fvschedule(-min, &[1e10]).map(f64::to_bits), Ok(0x8222a05f20080000));
+        assert_eq!(fvschedule(4.5e-308, &[-0.5, 1e10]).map(f64::to_bits), Ok(0x0222d5c9ea64e4d2));
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn fvschedule_overflow_publishes_zero() {

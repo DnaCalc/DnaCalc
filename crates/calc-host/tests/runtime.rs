@@ -876,3 +876,55 @@ fn adding_a_worksheet_announces_the_selection_it_makes() {
         .count();
     assert_eq!(selections, 1);
 }
+
+/// dc-o8nc0: a macro's `Range.Select` and a runtime `Select` are one selection of the one session: the object
+/// model reads what either made, each raises `SelectionChange` once, and the feed carries each once.
+/// Native-only: the object model is driven through its descriptor.
+#[test]
+fn macro_and_runtime_select_show_one_selection_and_raise_selection_change_once_each() {
+    use calc_host::automation::{Actor, RuntimeEvent, ViewCommand};
+    use calc_value::{CellKey, GridArea};
+    struct Counter(Rc<RefCell<usize>>);
+    impl WorkbookEventObserver for Counter {
+        fn selection_changed(&self, _: &mut HostSession, _: calc_value::SheetId, _: &[GridArea]) -> Result<(), String> {
+            *self.0.borrow_mut() += 1;
+            Ok(())
+        }
+    }
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(
+        HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    ));
+    let host = Rc::new(SharedHost { session: session.clone() });
+    let model = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
+    model.context_changed(&session.borrow());
+    model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    let workbook = model.workbook_identity().unwrap();
+    runtime.adopt_session(workbook, session.clone());
+    let changes = Rc::new(RefCell::new(0usize));
+    session.borrow_mut().add_workbook_event_observer(Rc::new(Counter(changes.clone())));
+    let feed = runtime.subscribe();
+    let sheet = session.borrow().host().sheets()[0].id();
+    let cell = |r, c| CellKey::new(sheet, r, c).unwrap();
+    let shown = || {
+        let selection = obj_of(get(&model, "Selection"));
+        member(&model, &selection, "Address", InvokeKind::Get, vec![]).as_text().unwrap().to_string()
+    };
+    let announced = || feed.next_batch().into_iter().filter(|e| matches!(e.event, RuntimeEvent::Selection { .. })).count();
+
+    let active = obj_of(get(&model, "ActiveSheet"));
+    let range = obj_of(member(&model, &active, "Range", InvokeKind::Get, vec![AutoValue::text("B2")]));
+    member(&model, &range, "Select", InvokeKind::Method, vec![]);
+    assert_eq!(shown(), "$B$2");
+    assert_eq!(session.borrow().selection().active, Some(cell(2, 2)));
+    assert_eq!((*changes.borrow(), announced()), (1, 1), "macro select");
+
+    runtime.execute_view(Actor::Hosting, ViewCommand::Select { workbook, selection: Selection::cell(cell(3, 3)) }).unwrap();
+    assert_eq!(shown(), "$C$3");
+    assert_eq!((*changes.borrow(), announced()), (2, 1), "runtime select");
+}
