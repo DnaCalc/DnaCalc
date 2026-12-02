@@ -117,7 +117,9 @@ mod xlsb;
 mod xml;
 mod zip;
 
-pub use blank::{blank_package, blank_package_for_sheets, blank_package_named};
+pub use blank::{
+    blank_package, blank_package_for_sheets, blank_package_for_sheets_in, blank_package_named,
+};
 pub use calc_doc_model as model;
 pub use edit::{
     EditError, PreparedEdit, prepare_edit, prepare_sheet_edit, prepare_structural_edit,
@@ -126,9 +128,10 @@ pub use error::{OpenError, PartReadError, UnsafeName};
 pub use load::{
     CalcMode, CellError, Chart, ChartAnchor, ChartData, ChartPlot, ChartSeries, ColorScale,
     ColumnSpan, ConditionalFormat, ConditionalRule, DataBar, DateSystem, DrawingPoint,
-    FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, LayoutWarning, LoadError, LoadRepair,
-    LoadedSheet, LoadedWorkbook, ReviewLink, ReviewNote, RowFormat, SharedFormula, SheetCharts, SheetGeometry,
-    SheetReview, SheetView, SheetViewMode, Threshold, Validation, load, load_preserving_sheet_ids,
+    FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, LayoutWarning, LoadError,
+    LoadRepair, LoadedSheet, LoadedWorkbook, ReviewLink, ReviewNote, RowFormat, SharedFormula,
+    SheetCharts, SheetGeometry, SheetReview, SheetView, SheetViewMode, Threshold, Validation, load,
+    load_preserving_sheet_ids,
 };
 pub use opc::{
     CONTENT_TYPES_ENTRY, CONTENT_TYPES_NAMESPACE, ContentTypes, Package, Part,
@@ -139,9 +142,10 @@ pub use save::file_form::{
     FileForm, FileFormError, file_form, file_form_with_links, file_form_with_lookup,
 };
 pub use save::{
-    DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveViews, SheetProtectionSave,
-    SpreadsheetFormat, StructuralEdits, WriteError, conditional_rule, merge_template_sheets,
-    new_condition_rule, new_conditional_rule, prepare_save, rename_template_sheet, write,
+    DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveViews,
+    SheetProtectionSave, SpreadsheetFormat, StructuralEdits, WriteError, conditional_rule,
+    merge_template_sheets, new_condition_rule, new_conditional_rule, prepare_save,
+    rename_template_sheet, write,
 };
 pub use session::{
     SessionArray, SessionConstant, SessionDxf, SessionFile, SessionFormat, SessionFormula,
@@ -244,13 +248,18 @@ pub fn open_with_password(
 
 /// The bytes of `source` when it is a legacy workbook container, within the
 /// policy's package size limit.
-fn legacy_bytes(source: &dyn PackageRead, policy: &OpenPolicy) -> Result<Option<Vec<u8>>, OpenError> {
+fn legacy_bytes(
+    source: &dyn PackageRead,
+    policy: &OpenPolicy,
+) -> Result<Option<Vec<u8>>, OpenError> {
     let length = source.size();
     if length < 8 {
         return Ok(None);
     }
     let mut signature = [0u8; 8];
-    source.read_at(0, &mut signature).map_err(OpenError::Source)?;
+    source
+        .read_at(0, &mut signature)
+        .map_err(OpenError::Source)?;
     if !xls::is_legacy(&signature) {
         return Ok(None);
     }
