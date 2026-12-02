@@ -229,9 +229,9 @@ fn shifted_month(year: i64, month: i64, offset: i64) -> Result<(i64, i64), W> {
 }
 
 /// Excel 16.0.20625 (dc-j9k.608): EDATE and EOMONTH answer #NUM! for a negative target year or one above
-/// 141071, and otherwise keep the year modulo 65536 (measured through the broker, bisected on five bases).
+/// the 32-bit limit (dc-j9k.737: the old 141071 cap was the wrapped year 10000), otherwise keep the year modulo 65536.
 fn wrapped_target_year(year: i64) -> Result<i64, W> {
-    if !(0..=141_071).contains(&year) {
+    if !(0..=i64::from(i32::MAX)).contains(&year) {
         return Err(W::Num);
     }
     Ok(year & 0xFFFF)
@@ -663,6 +663,31 @@ pub(crate) fn yearfrac(start_date: f64, end_date: f64, basis: i64) -> Result<f64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 16.0.20625 (dc-j9k.737, Touchstone): the year wraps modulo 65536 for any target year up to the 32-bit
+    /// limit; there is no 141071 cap (that was the wrapped year 10000). Fuzz fuzz-EOMONTH-r02-000275.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn edate_eomonth_wrap_year_beyond_old_cap() {
+        let f = f64::from_bits;
+        assert_eq!(eomonth(1.0, f(0x41a7ea16e32998c1)), Ok(f(0x413fcc3300000000)));
+        assert_eq!(eomonth(1.0, 200608625.0), Ok(2083891.0));
+        assert_eq!(eomonth(1.0, 200608624.0), Ok(f(0x413fcc1500000000)));
+        assert_eq!(eomonth(50000.0, 200608625.0), Ok(f(0x414047b600000000)));
+        assert_eq!(edate(1.0, 200608625.0), Ok(f(0x413fcc1600000000)));
+        assert_eq!(edate(40000.0, 200608625.0), Ok(f(0x4140342a80000000)));
+        assert_eq!(eomonth(1.0, 2359296.0), Ok(31.0));
+        assert_eq!(eomonth(1.0, 12884901888.0), Ok(31.0));
+        assert_eq!(eomonth(1.0, 25769017344.0), Ok(31.0));
+        assert_eq!(edate(1.0, 25769017344.0), Ok(1.0));
+        assert_eq!(eomonth(1.0, 25769017356.0), Ok(f(0x4078d00000000000)));
+        // Year 2^31 and beyond, and negative years, stay #NUM!.
+        assert_eq!(eomonth(1.0, 25769803776.0), Err(W::Num));
+        assert_eq!(edate(1.0, 25769803776.0), Err(W::Num));
+        assert_eq!(eomonth(1.0, 1e15), Err(W::Num));
+        assert_eq!(eomonth(1.0, 200000000.0), Err(W::Num));
+        assert_eq!(eomonth(2958465.0, -786432.0), Err(W::Num));
+    }
 
     /// Excel 16.0.20625 (dc-j9k.608, ww29 lx1 and ex7 bisection through the broker): EDATE and EOMONTH keep
     /// the target year modulo 65536 and answer #NUM! when the target year exceeds 141071 (month index above
