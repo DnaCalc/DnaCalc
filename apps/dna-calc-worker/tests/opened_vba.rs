@@ -1414,14 +1414,14 @@ fn dc_oxh8w_75__worker_installs_application_factory_and_page_loader() {
     })));
     book.enable_macros_as(EnableMode::Person).unwrap();
     let sheet = book.host().model().sheets()[0].id();
-    let a1 = book.host().model().cell(calc_value::CellKey::new(sheet, 1, 1).unwrap());
-    let a2 = book.host().model().cell(calc_value::CellKey::new(sheet, 2, 1).unwrap());
+    let a1 = book.host().model().cell(calc_value::CellKey::new(sheet, 1, 1).unwrap()).cloned();
+    let a2 = book.host().model().cell(calc_value::CellKey::new(sheet, 2, 1).unwrap()).cloned();
     assert!(
-        matches!(a1, Some(calc_host::CellInput::Text(t)) if t.text().to_string_lossy() == "Book1"),
+        matches!(&a1, Some(calc_host::CellInput::Text(t)) if t.text().to_string_lossy() == "Book1"),
         "A1: {a1:?}"
     );
     assert!(
-        matches!(a2, Some(calc_host::CellInput::Text(t)) if t.text().to_string_lossy() == "store.xlsm"),
+        matches!(&a2, Some(calc_host::CellInput::Text(t)) if t.text().to_string_lossy() == "store.xlsm"),
         "A2: {a2:?}"
     );
 }
@@ -1452,15 +1452,15 @@ fn dc_qrnem_cooperative_save_raises_after_save() {
     book.enable_macros_as(EnableMode::Person).unwrap();
     let policy = calc_host::SavePolicy::default();
     let mut save = book.begin_ordinary_save(false, &policy).unwrap();
-    while save.needs_advance(book.host()) {
+    while save.needs_advance(&book.host()) {
         book.advance_ordinary_save(&mut save, calc_host::WorkBudget::UNLIMITED);
     }
     let (saved, _) = book.finish_ordinary_save(save).unwrap();
     assert!(!saved.is_empty());
     let sheet = book.host().model().sheets()[0].id();
-    let d1 = book.host().model().cell(calc_value::CellKey::new(sheet, 1, 4).unwrap());
+    let d1 = book.host().model().cell(calc_value::CellKey::new(sheet, 1, 4).unwrap()).cloned();
     assert!(
-        matches!(d1, Some(calc_host::CellInput::Text(t)) if t.text().to_string_lossy() == "after:True"),
+        matches!(&d1, Some(calc_host::CellInput::Text(t)) if t.text().to_string_lossy() == "after:True"),
         "D1: {d1:?}"
     );
 }
@@ -1495,7 +1495,7 @@ fn dc_mkdhw_save_as_raises_after_save_under_the_new_name() {
     let mut book = after_save_book("old.xlsm");
     let policy = calc_host::SavePolicy::default();
     let mut save = book.begin_ordinary_save_operation(false, &policy, true).unwrap();
-    while save.needs_advance(book.host()) {
+    while save.needs_advance(&book.host()) {
         book.advance_ordinary_save(&mut save, calc_host::WorkBudget::UNLIMITED);
     }
     let target = Some(("new.xlsm".to_owned(), calc_host::SpreadsheetFormat::Xlsm));
@@ -1520,7 +1520,7 @@ fn dc_mkdhw_calculated_save_raises_after_save() {
         if matches!(progress, calc_host::CalculatedSaveProgress::Ready | calc_host::CalculatedSaveProgress::Failed) {
             break;
         }
-        progress = save.advance(book.host(), calc_host::WorkBudget::UNLIMITED);
+        progress = save.advance(&book.host(), calc_host::WorkBudget::UNLIMITED);
     }
     assert_eq!(progress, calc_host::CalculatedSaveProgress::Ready);
     book.finish_calculated_save_as(save, None).unwrap();
@@ -1551,7 +1551,7 @@ fn unsaved_workbook_cell_filename_returns_empty_for_both_reference_forms() {
         book.advance_calculation();
     }
     let page = calc_host::project(
-        book.host(),
+        &book.host(),
         &calc_host::ProjectionRequest { cells: vec![a1, a2] },
     )
     .unwrap();

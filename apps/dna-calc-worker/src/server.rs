@@ -90,6 +90,9 @@ pub struct Server {
     open_file_location: Option<String>,
     calculation_budget: calc_host::WorkBudget,
     workbook: u64,
+    /// The runtime whose window table holds the open workbook's session (HOST_LAYERS 8.2): the legacy
+    /// page attaches to it instead of owning the session alone.
+    runtime: std::rc::Rc<calc_host::automation::HostRuntime>,
     commands: calc_host::CommandJournal<(Result<Reply, String>, Option<Vec<u8>>)>,
     validation_pending: Option<(u64, u64, Selection, SkinIntent)>,
     book: Workbook,
@@ -277,7 +280,7 @@ mod mixed_range_tests {
                 server.advance_calculation();
             }
             let old = calc_host::project(
-                server.book.host(),
+                &server.book.host(),
                 &calc_host::ProjectionRequest {
                     cells: (1..=3).map(at).collect(),
                 },
@@ -352,7 +355,7 @@ mod mixed_range_tests {
             } if *id == command))
             );
             let now = calc_host::project(
-                server.book.host(),
+                &server.book.host(),
                 &calc_host::ProjectionRequest {
                     cells: (1..=4).map(at).collect(),
                 },
@@ -477,11 +480,14 @@ impl Server {
         let mut book = Workbook::new_blank();
         book.set_default_file_path(Some(status.default_file_path));
         book.set_current_directory(Some(status.current_directory));
+        let runtime = calc_host::automation::HostRuntime::new();
+        runtime.adopt_session(0, book.shared_session());
         Server {
             workbook_observer: None,
             open_file_location: None,
             calculation_budget: calc_host::WorkBudget::UNLIMITED,
             workbook: 0,
+            runtime,
             commands: calc_host::CommandJournal::new(128, 16 * 1024 * 1024),
             validation_pending: None,
             book,
@@ -539,7 +545,7 @@ impl Server {
             || self
                 .pending_save
                 .as_ref()
-                .is_some_and(|(_, save)| save.needs_advance(self.book.host()))
+                .is_some_and(|(_, save)| save.needs_advance(&self.book.host()))
             || self.deferred_calculation.len() < wire::MAX_PENDING_REQUESTS - 2
                 && self.book.has_pending_calculation()
     }
@@ -568,13 +574,13 @@ impl Server {
             };
         }
         if let Some((token, save)) = self.pending_save.as_mut()
-            && save.needs_advance(self.book.host())
+            && save.needs_advance(&self.book.host())
         {
             let token = *token;
             let ordinary = matches!(save, PendingSave::Ordinary(_));
             let progress = match save {
                 PendingSave::Calculated(save) => {
-                    save.advance(self.book.host(), self.calculation_budget)
+                    save.advance(&self.book.host(), self.calculation_budget)
                 }
                 PendingSave::Ordinary(save) => self
                     .book
@@ -662,7 +668,7 @@ impl Server {
             && let Some((_, PendingSave::Calculated(save))) = self.pending_save.as_mut().filter(
                 |(_, save)| matches!(save, PendingSave::Calculated(save) if save.id() == id),
             ) {
-            save.complete_async(self.book.host(), token, value)
+            save.complete_async(&self.book.host(), token, value)
         } else {
             self.book.complete_async(token, value)
         };
@@ -678,6 +684,11 @@ impl Server {
     }
 
     /// Changes whenever this server installs a replacement workbook.
+    /// The runtime holding the open workbook's session.
+    pub fn runtime(&self) -> &std::rc::Rc<calc_host::automation::HostRuntime> {
+        &self.runtime
+    }
+
     pub fn workbook_id(&self) -> u64 {
         self.workbook
     }
@@ -740,7 +751,8 @@ impl Server {
         self.handle(request, bytes)
     }
     fn current_selection(&self) -> Option<(Key, Vec<Area>)> {
-        let selection = self.book.session().selection();
+        let session = self.book.session();
+        let selection = session.selection();
         selection.active.map(|at| {
             (
                 Key::of(at),
@@ -846,8 +858,8 @@ impl Server {
                     len,
                 } => Ok(Reply::Part(cell(anchor).and_then(|anchor| {
                     crate::parts::evaluate_part(
-                        self.book.host(),
-                        self.book.profile(),
+                        &self.book.host(),
+                        self.book.profile().as_ref(),
                         anchor,
                         &formula,
                         start,
@@ -857,8 +869,8 @@ impl Server {
                 Request::TraceFormula { formula, anchor } => {
                     let anchor = cell(anchor)?;
                     Ok(Reply::Trace(crate::parts::trace(
-                        self.book.host(),
-                        self.book.profile(),
+                        &self.book.host(),
+                        self.book.profile().as_ref(),
                         anchor,
                         &formula,
                     )))
@@ -966,12 +978,12 @@ impl Server {
                     crate::search::selection_stats(&self.book, self.book.session().selection()),
                 )),
                 Request::CanEdit(key) => Ok(Reply::CanEdit(
-                    cell(key).and_then(|at| calc_host::can_edit(self.book.host(), at)),
+                    cell(key).and_then(|at| calc_host::can_edit(&self.book.host(), at)),
                 )),
                 Request::FitContents { area: target } => self.fit_contents(area(target)?),
                 Request::Capture { area: source, keep } => {
                     let from = area(source)?;
-                    let snapshot = calc_host::CopySnapshot::capture(self.book.host(), from)
+                    let snapshot = calc_host::CopySnapshot::capture(&self.book.host(), from)
                         .map_err(|e| e.to_string())?;
                     let token = self.next_clip;
                     self.next_clip += 1;
@@ -982,7 +994,7 @@ impl Server {
                         })
                         .collect();
                     let page = calc_host::project(
-                        self.book.host(),
+                        &self.book.host(),
                         &calc_host::ProjectionRequest { cells },
                     )
                     .map_err(|e| e.to_string())?;
@@ -1590,10 +1602,12 @@ impl Server {
                     sheet,
                     table,
                     column,
-                } => Ok(Reply::FilterValues {
+                } => {
+                    let host = self.book.host();
+                    Ok(Reply::FilterValues {
                     revision: self.book.host().revision().get(),
                     values: calc_host::filter_values_for(
-                        self.book.host(),
+                        &self.book.host(),
                         sheet.id(),
                         table.as_deref(),
                         column,
@@ -1602,15 +1616,13 @@ impl Server {
                         .as_ref()
                         .map_or_else(
                             || {
-                                self.book
-                                    .host()
+                                host
                                     .model()
                                     .definitions()
                                     .auto_filter(sheet.id())
                             },
                             |part| {
-                                self.book
-                                    .host()
+                                host
                                     .model()
                                     .definitions()
                                     .tables()
@@ -1678,7 +1690,8 @@ impl Server {
                                 }
                             }
                         }),
-                }),
+                })
+                }
                 Request::Geometry(sheet) => Ok(Reply::Geometry(self.geometry(sheet))),
                 Request::UsedArea(sheet) => Ok(Reply::UsedArea(
                     self.book.used_area(sheet.id()).map(Area::of),
@@ -1788,7 +1801,7 @@ impl Server {
                     } else {
                         area.area()
                             .ok_or_else(|| "Select one source range".into())
-                            .and_then(|area| calc_host::pivot_source_fields(self.book.host(), area))
+                            .and_then(|area| calc_host::pivot_source_fields(&self.book.host(), area))
                     },
                 )),
                 Request::PivotTables(sheet) => {
@@ -1952,7 +1965,7 @@ impl Server {
         };
         let cells = vec![cell];
         let projected =
-            calc_host::project(self.book.host(), &calc_host::ProjectionRequest { cells });
+            calc_host::project(&self.book.host(), &calc_host::ProjectionRequest { cells });
         let value = match projected.as_ref().map(|page| page.cells()[0].value()) {
             Ok(calc_host::ProjectedValue::Calculated { value, .. }) => Some(value.clone()),
             Ok(calc_host::ProjectedValue::FileCached(cache)) => Some(cache.value().to_value()),
@@ -2178,10 +2191,12 @@ impl Server {
         self.release_calculation_events(true);
         book.set_calculation_budget(self.calculation_budget);
         self.validation_pending = None;
+        self.runtime.release_session(self.workbook);
         self.workbook = self
             .workbook
             .checked_add(1)
             .expect("workbook incarnations exhausted");
+        self.runtime.adopt_session(self.workbook, book.shared_session());
         self.book = book;
         self.subscriptions.clear();
         self.subscription_interests.clear();
@@ -2221,7 +2236,7 @@ impl Server {
             PasteSource::FlashFill => calc_host::PasteSource::FlashFill,
         };
         let plan = calc_host::prepare_paste_oriented(
-            self.book.host(),
+            &self.book.host(),
             source,
             to,
             wire::host_paste_mode(mode),
@@ -2249,8 +2264,9 @@ impl Server {
     }
 
     fn summary(&self) -> Summary {
-        let iteration = self.book.host().model().definitions().iteration();
-        let circular = self.book.host().circular_cells();
+        let host = self.book.host();
+        let iteration = host.model().definitions().iteration();
+        let circular = host.circular_cells();
         Summary {
             workbook: self.workbook,
             session: self.clipboard_session.clone(),
@@ -2261,7 +2277,7 @@ impl Server {
                 .iter()
                 .filter_map(|s| {
                     use calc_host::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
-                    let mode = match self.book.host().sheet_view(s.id())?.mode? {
+                    let mode = match host.sheet_view(s.id())?.mode? {
                         Normal => return None,
                         PageBreakPreview => wire::SheetViewMode::PageBreakPreview,
                         PageLayout => wire::SheetViewMode::PageLayout,
@@ -2276,7 +2292,7 @@ impl Server {
                 .iter()
                 .filter(|s| s.visibility() == calc_host::SheetVisibility::Visible)
                 .filter_map(|s| {
-                    let view = self.book.host().sheet_view(s.id())?;
+                    let view = host.sheet_view(s.id())?;
                     let active = view.active_cell.filter(|at| *at != (1, 1));
                     (active.is_some() || view.selection.is_some()).then(|| {
                         (
@@ -2293,19 +2309,18 @@ impl Server {
                 .loaded()
                 .active_sheet()
                 .filter(|id| {
-                    self.book.host().sheets().iter().any(|s| {
+                    host.sheets().iter().any(|s| {
                         s.id() == *id && s.visibility() == calc_host::SheetVisibility::Visible
                     })
                 })
                 .or_else(|| {
-                    self.book
-                        .host()
+                    host
                         .sheets()
                         .iter()
                         .find(|s| s.visibility() == calc_host::SheetVisibility::Visible)
                         .map(|s| s.id())
                 })
-                .and_then(|id| self.book.host().sheet_view(id))
+                .and_then(|id| host.sheet_view(id))
                 .and_then(|v| v.selection),
             initial_cell: self
                 .book
@@ -2313,13 +2328,12 @@ impl Server {
                 .loaded()
                 .active_sheet()
                 .and_then(|id| {
-                    self.book.host().sheets().iter().find(|s| {
+                    host.sheets().iter().find(|s| {
                         s.id() == id && s.visibility() == calc_host::SheetVisibility::Visible
                     })
                 })
                 .or_else(|| {
-                    self.book
-                        .host()
+                    host
                         .sheets()
                         .iter()
                         .find(|s| s.visibility() == calc_host::SheetVisibility::Visible)
@@ -2381,11 +2395,11 @@ impl Server {
                 })
                 .collect(),
             manual: self.book.session().calc_mode() == CalcMode::Manual,
-            revision: self.book.host().revision().get(),
+            revision: host.revision().get(),
             iteration: iteration.enabled(),
             max_iterations: iteration.max_iterations(),
             max_change: iteration.max_change(),
-            circular: self.book.host().circular_reported().map(Key::of),
+            circular: host.circular_reported().map(Key::of),
             circular_count: circular.len(),
             open_repairs: self
                 .book
@@ -2422,7 +2436,8 @@ impl Server {
     }
 
     fn outcome(&self, accepted: bool, error: Option<String>, elapsed_ms: f64) -> Outcome {
-        let selection = self.book.session().selection();
+        let session = self.book.session();
+        let selection = session.selection();
         Outcome {
             notebook_placement: None,
             validation: None,
@@ -2459,10 +2474,10 @@ impl Server {
                 .map(wire::geometry_of)
                 .as_ref(),
         );
-        let keys = calc_host::autofit_cells(host, target, |at| {
+        let keys = calc_host::autofit_cells(&host, target, |at| {
             metrics.width(at.column()) != 0. && metrics.height(at.row()) != 0.
         })?;
-        let projected = calc_host::project(host, &calc_host::ProjectionRequest { cells: keys })
+        let projected = calc_host::project(&host, &calc_host::ProjectionRequest { cells: keys })
             .map_err(|e| e.to_string())?;
         let mut cells = Vec::new();
         for p in projected.cells() {
@@ -2484,7 +2499,7 @@ impl Server {
         let explanations: BTreeMap<_, _> = self
             .book
             .conditional_formats(at.sheet())
-            .explain(host, at)
+            .explain(&host, at)
             .into_iter()
             .collect();
         let mut rules = source
@@ -3451,7 +3466,8 @@ impl Server {
                 extend,
                 page_height,
             } => {
-                let selection = self.book.session().selection();
+                let session = self.book.session();
+        let selection = session.selection();
                 let at = selection.active.ok_or("no active cell")?;
                 if matches!(
                     nav,
@@ -3815,7 +3831,8 @@ impl Server {
                 SkinIntent::EnterCell { at, text }
                 | SkinIntent::EnterCellAndLayout { at, text, .. } => vec![(*at, text.as_str())],
                 SkinIntent::EnterSelection { text } => {
-                    let selection = self.book.session().selection();
+                    let session = self.book.session();
+        let selection = session.selection();
                     if !selection.areas.iter().any(|a| {
                         self.book
                             .host()
@@ -4269,7 +4286,8 @@ impl Server {
         geometry.default_digit_px = Some(self.book.host().default_digit_px());
         geometry.default_font = self.book.host().default_font_name().map(str::to_owned);
         geometry.default_row_height.get_or_insert(self.book.host().default_font_row_points());
-        let layouts = self.book.host().model().definitions().axis_layouts();
+        let host = self.book.host();
+        let layouts = host.model().definitions().axis_layouts();
         geometry.outline = [calc_host::Axis::Rows, calc_host::Axis::Columns]
             .into_iter()
             .flat_map(|axis| {
@@ -4338,7 +4356,7 @@ impl Server {
             .map(wire::Area::of)
             .collect();
         geometry.edit_refusal = calc_host::can_edit(
-            self.book.host(),
+            &self.book.host(),
             CellKey::new(sheet.id(), 1, 1).expect("sheet origin"),
         )
         .err();
@@ -4377,7 +4395,8 @@ impl Server {
         if areas.iter().map(|a| a.cell_count()).sum::<u64>() > OVERHANG_CELLS {
             return Vec::new();
         }
-        let model = self.book.host().model();
+        let host = self.book.host();
+        let model = host.model();
         let mut found = std::collections::BTreeSet::new();
         for area in &areas {
             let (sheet, top, bottom) = (area.sheet(), area.first().row(), area.last().row());
@@ -4712,7 +4731,7 @@ impl Server {
                 .any(|a| a.contains(*at))
         });
         let (keys, omitted) =
-            crate::tree::outline_keys(host, sheet.id(), wire::NOTEBOOK_PAGE, reveal);
+            crate::tree::outline_keys(&host, sheet.id(), wire::NOTEBOOK_PAGE, reveal);
         // Containment against the placed anchors: a one-cell anchor is a set lookup, the few
         // larger ones a scan.
         let single: std::collections::HashSet<CellKey> = placed
@@ -4775,12 +4794,13 @@ impl Server {
         text: Option<String>,
     ) -> Result<Reply, String> {
         let intent =
-            calc_host::prepare_notebook_link(self.book.host(), area(target)?, prose, text)?;
+            calc_host::prepare_notebook_link(&self.book.host(), area(target)?, prose, text)?;
         self.dispatch_entry(intent, false)
     }
     fn notebook_order(&mut self, id: String, direction: i8) -> Result<Reply, String> {
         let id = calc_host::PlacementId::parse(&id).ok_or("Invalid notebook placement")?;
-        match calc_host::prepare_notebook_order(self.book.host(), id, direction)? {
+        let prepared = calc_host::prepare_notebook_order(&self.book.host(), id, direction)?;
+        match prepared {
             Some(intent) => self.dispatch_entry(intent, false),
             None => Ok(self.done(true, None, 0.)),
         }
@@ -4807,18 +4827,18 @@ impl Server {
             .iter()
             .map(|p| self.book.wire_cell(p, &self.book.shown(p)))
             .collect::<Vec<_>>();
-        let label = cells::area_label(host, area);
+        let label = cells::area_label(&host, area);
         let summary = if blocked.is_some() {
             format!(
                 "{} cannot spill into {label}. {} blocking areas shown{}; preview is current worksheet contents.",
-                cells::cell_label(host, at),
+                cells::cell_label(&host, at),
                 blockers.len(),
                 if more { " (more not shown)" } else { "" }
             )
         } else if let Some(owner) = owner {
             format!(
                 "Array anchor {}; actual range {label}. Showing {} of {} cells.",
-                cells::cell_label(host, owner),
+                cells::cell_label(&host, owner),
                 preview.len(),
                 area.cell_count()
             )
@@ -4874,7 +4894,7 @@ impl Server {
                 .iter()
                 .find(|(s, _)| *s == sheet)
                 .map_or(crate::tree::ROW_PAGE, |(_, n)| *n as usize);
-            let (keys, hidden) = crate::tree::outline_keys(host, tab.id, limit, reveal);
+            let (keys, hidden) = crate::tree::outline_keys(&host, tab.id, limit, reveal);
             omitted += hidden;
             let keys: Vec<_> = keys
                 .into_iter()
@@ -4968,7 +4988,8 @@ impl Server {
     /// The sheet's charts, laid out with its sizes at 100% and drawn.
     /// Describe saved definitions; cache contents never stand in for a refresh.
     fn pivots(&self, sheet: Sheet) -> (Vec<wire::SavedPivot>, Vec<String>) {
-        let state = self.book.host().model().definitions().pivots();
+        let host = self.book.host();
+        let state = host.model().definitions().pivots();
         let caches = &state.caches;
         let mut issues = caches
             .issues
@@ -6966,6 +6987,22 @@ mod tile_tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_server_holds_its_session_in_a_runtime_window_across_workbooks() {
+        let mut server = Server::new();
+        let first = server.workbook_id();
+        let held = server.runtime().session_of(first).expect("the runtime holds the opening workbook");
+        assert!(std::rc::Rc::ptr_eq(&held, &server.book().shared_session()));
+        drop(held);
+        let reply = server.execute_current(Request::New, None);
+        assert!(reply.reply.is_ok(), "{:?}", reply.reply);
+        let second = server.workbook_id();
+        assert_ne!(first, second);
+        assert!(server.runtime().session_of(first).is_none(), "the replaced workbook's window is released");
+        let held = server.runtime().session_of(second).expect("the runtime holds the new workbook");
+        assert!(std::rc::Rc::ptr_eq(&held, &server.book().shared_session()));
+    }
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_blank_formatted_cell_survives_the_wire_and_renders_until_undo() {
         let mut server = Server::new();
         let sheet = server.book().sheets()[0].id;
@@ -6977,10 +7014,11 @@ mod tile_tests {
             .handle(Request::TileAck(barrier), None)
             .reply
             .unwrap();
+        let revision = server.book().host().revision().get();
         let answer = server.execute_current(
             Request::Intent(Intent::FormatCells {
                 areas: vec![Area::of(GridArea::cell(at))],
-                revision: server.book().host().revision().get(),
+                revision,
                 patch: dna_calc_model::format::FormatPatch {
                     fill: Some("#ffeedd".into()),
                     ..Default::default()
@@ -8177,7 +8215,7 @@ mod async_contract_tests {
         assert!(!server.complete_fetch(1, reply), "one reply per request");
         drain(&mut server);
         let projection = calc_host::project(
-            server.book().host(),
+            &server.book().host(),
             &calc_host::ProjectionRequest { cells: vec![b] },
         )
         .unwrap();
@@ -8215,7 +8253,7 @@ mod async_contract_tests {
         assert!(server.complete_fetch(1, reply));
         drain(&mut server);
         let projected = calc_host::project(
-            server.book().host(),
+            &server.book().host(),
             &calc_host::ProjectionRequest { cells: vec![b] },
         )
         .unwrap();
@@ -8300,7 +8338,7 @@ mod async_contract_tests {
             .map(|(row, column)| CellKey::new(s, row, column).unwrap())
             .to_vec();
         let projection = calc_host::project(
-            server.book().host(),
+            &server.book().host(),
             &calc_host::ProjectionRequest { cells },
         )
         .unwrap();
@@ -8815,7 +8853,7 @@ mod async_contract_tests {
             assert!(after.iter().any(|e|matches!(e,Event::Calculation{receipt:wire::CalculationEvent::Completed{domain,command,outcome:wire::CalculationOutcome::Complete,calculated:1,required:1,..},..}if *domain==token.invocation.pass.command.domain_incarnation && *command==token.invocation.pass.command.sequence)));
             assert_eq!((counts.borrow().prefix, counts.borrow().suffix), (1, 1));
             let value = calc_host::project(
-                server.book().host(),
+                &server.book().host(),
                 &calc_host::ProjectionRequest { cells: vec![b] },
             )
             .unwrap();
@@ -9031,7 +9069,7 @@ mod friendly_formula_tests {
         let shown = wire::cell_of(
             &server.book().shown(&projected),
             cells::input_text(projected.input()),
-            cells::provenance_text(server.book().host(), &projected),
+            cells::provenance_text(&server.book().host(), &projected),
             &projected,
         );
         assert_eq!(shown.input, "=SEQUENCE(2,2)");
@@ -9177,7 +9215,7 @@ mod window_tests {
             assert_eq!(reopened.book().host().calculate_before_save(), calculates, "{setting:?}");
             let r = reopened.book().host().sheets()[0].id();
             let shown = calc_host::project(
-                reopened.book().host(),
+                &reopened.book().host(),
                 &calc_host::ProjectionRequest {
                     cells: vec![CellKey::new(r, 2, 1).unwrap()],
                 },
@@ -9229,7 +9267,7 @@ mod window_tests {
         assert!(reopened.execute_current(Request::Open { name: "b.xlsx".into() }, Some(bytes)).reply.is_ok());
         let r = reopened.book().host().sheets()[0].id();
         let shown = calc_host::project(
-            reopened.book().host(),
+            &reopened.book().host(),
             &calc_host::ProjectionRequest { cells: vec![CellKey::new(r, 2, 1).unwrap()] },
         )
         .unwrap();
@@ -9318,11 +9356,12 @@ mod window_tests {
             wire::SheetViewMode::PageLayout,
             wire::SheetViewMode::Normal,
         ] {
+            let revision = server.book.host().revision().get();
             let saved = server.execute_current(
                 Request::SaveWithContext {
                     calculate_before_save: Some(false),
                     views: Some(wire::SaveWindow {
-                        revision: server.book.host().revision().get(),
+                        revision,
                         active_sheet: sheet,
                         sheets: Vec::new(),
                         sheet_view_modes: vec![(sheet, mode)],

@@ -466,8 +466,8 @@ mod tests {
             .to_vec(),
         )
         .unwrap();
-        let table = workbook
-            .host()
+        let host = workbook.host();
+        let table = host
             .model()
             .definitions()
             .pivots()

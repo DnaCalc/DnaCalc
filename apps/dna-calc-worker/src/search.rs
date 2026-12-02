@@ -33,7 +33,7 @@ pub fn host_options(
 }
 pub fn find(book: &Workbook, options: &wire::FindOptions) -> Result<wire::Found, String> {
     let host = book.host();
-    let found = calc_host::search::find(host, &host_options(options)?, |cell| {
+    let found = calc_host::search::find(&host, &host_options(options)?, |cell| {
         if options.formulas {
             cells::input_text(cell.input())
         } else {
@@ -48,7 +48,7 @@ pub fn find(book: &Workbook, options: &wire::FindOptions) -> Result<wire::Found,
             let shown = book.shown(&cell);
             wire::FoundRow {
                 at: wire::Key::of(at),
-                label: dna_formula_ui::display::cell(&cells::WorkbookNames(host), at),
+                label: dna_formula_ui::display::cell(&cells::WorkbookNames(&host), at),
                 source: cells::display_input(cell.input()),
                 display: shown.text,
                 provenance: shown.provenance,
@@ -121,7 +121,7 @@ pub fn special_cells(
             visible_areas(scope, sheet, &geometry)?
         }
         SpecialCellKind::Formulas | SpecialCellKind::Constants => {
-            input_areas(host, scope, kind == SpecialCellKind::Formulas)?
+            input_areas(&host, scope, kind == SpecialCellKind::Formulas)?
         }
     };
     if matches.is_empty() {
@@ -291,7 +291,7 @@ pub fn selection_stats(
         }
     }
     let page = calc_host::project(
-        book.host(),
+        &book.host(),
         &ProjectionRequest {
             cells: cells.into_iter().collect(),
         },

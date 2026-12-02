@@ -164,7 +164,7 @@ fn project_evaluation(
                 let label = areas
                     .iter()
                     .take(8)
-                    .map(|a| cells::area_label(host, *a))
+                    .map(|a| cells::area_label(&host, *a))
                     .collect::<Vec<_>>()
                     .join(", ");
                 let total = areas
@@ -205,7 +205,7 @@ fn project_evaluation(
                 let text = array
                     .iter_row_major()
                     .take(16)
-                    .map(|v| dna_formula_ui::result::shown(v, book.profile()))
+                    .map(|v| dna_formula_ui::result::shown(v, book.profile().as_ref()))
                     .collect::<Vec<_>>()
                     .join("; ");
                 format!(
@@ -219,7 +219,7 @@ fn project_evaluation(
                     }
                 )
             }
-            _ => dna_formula_ui::result::shown(&value, book.profile()),
+            _ => dna_formula_ui::result::shown(&value, book.profile().as_ref()),
         });
     NameEvaluation {
         id,
@@ -921,12 +921,13 @@ mod tests {
         let renamed = page(server.book(), "RenamedArray".into(), 0).rows.remove(0);
         assert_eq!(renamed.id, row.id);
         assert_eq!(renamed.formula, "RANDARRAY(1,2)");
-        let stored = server
-            .book()
-            .host()
-            .name_node(NameId::from_parts(renamed.id.0, renamed.id.1))
-            .unwrap();
-        assert_eq!(stored.definition().formula, "_xlfn.RANDARRAY(1,2)");
+        {
+            let host = server.book().host();
+            let stored = host
+                .name_node(NameId::from_parts(renamed.id.0, renamed.id.1))
+                .unwrap();
+            assert_eq!(stored.definition().formula, "_xlfn.RANDARRAY(1,2)");
+        }
         let anchor = CellKey::new(server.book().sheets()[0].id, 1, 1).unwrap();
         let result = server
             .execute_current(

@@ -150,7 +150,7 @@ fn properties(host: &calc_host::HostState, at: CellKey) -> FormatPatch {
     }
 }
 pub fn selection(book: &Workbook, areas: Vec<GridArea>) -> Result<FormatSelection, String> {
-    let keys = calc_host::format_samples(book.host(), &areas)?;
+    let keys = calc_host::format_samples(&book.host(), &areas)?;
     let first = areas.first().ok_or("Select cells to format")?.first();
     if keys
         .iter()
@@ -158,14 +158,14 @@ pub fn selection(book: &Workbook, areas: Vec<GridArea>) -> Result<FormatSelectio
     {
         return Err("A selected sheet is unavailable".into());
     }
-    let mut common = properties(book.host(), first);
+    let mut common = properties(&book.host(), first);
     let mut styles = std::collections::BTreeSet::new();
     styles.insert(book.host().cell_style(first));
     for at in keys
         .iter()
         .filter(|at| styles.insert(book.host().cell_style(**at)))
     {
-        let next = properties(book.host(), *at);
+        let next = properties(&book.host(), *at);
         macro_rules! intersect {($($field:ident),*)=>{$(if common.$field!=next.$field {common.$field=None;})*};}
         intersect!(
             number_format,
@@ -206,16 +206,16 @@ pub fn preview(book: &Workbook, at: CellKey, patch: FormatPatch) -> Result<wire:
     let original = book.shown(&cell);
     let mut shown = cells::shown(
         &cell,
-        book.profile(),
+        book.profile().as_ref(),
         host.style_number_format(&table, index)
             .map(|code| cells::CellFormat {
                 code,
                 date1904: host.declared_date1904(),
-                palette: book.cell_format(at).and_then(|f| f.palette),
+                palette: book.cell_format(&host, at).and_then(|f| f.palette),
             }),
     );
     shown.conditional = None;
-    shown.style = crate::autofit::text_style_for(host, at, original.style.width, &table, index);
+    shown.style = crate::autofit::text_style_for(&host, at, original.style.width, &table, index);
     Ok(wire::cell_of(
         &shown,
         cells::input_text(cell.input()),
