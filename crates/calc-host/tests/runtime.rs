@@ -5,6 +5,8 @@ use calc_host::{
     *,
 };
 use calc_object_model::profile::ApplicationHost;
+use calc_value::CellKey;
+use calc_host::automation::{Actor, CallerContext, FileOrigin, Grant};
 use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef};
 use std::{
     cell::{Cell, RefCell},
@@ -981,4 +983,61 @@ fn activate_and_freeze_are_view_commands() {
     assert!(frozen.is_some(), "the freeze is stored");
     runtime.execute_view(Actor::Hosting, ViewCommand::Freeze { workbook, sheet: first, rows: 0, columns: 0 }).unwrap();
     assert!(session.borrow().host().sheet_view(first).and_then(|v| v.frozen).is_none());
+}
+
+fn book_as(runtime: &Rc<HostRuntime>, context: CallerContext) -> Rc<WorkbookAutomation> {
+    book_with_sheet(runtime, context).0
+}
+
+fn book_with_sheet(runtime: &Rc<HostRuntime>, context: CallerContext) -> (Rc<WorkbookAutomation>, calc_value::SheetId) {
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let host = Rc::new(Host { session: RefCell::new(session) });
+    let model = Rc::new(WorkbookAutomation::with_caller(host.clone(), runtime, context));
+    model.context_changed(&host.session.borrow());
+    let sheet = host.session.borrow().host().sheets()[0].id();
+    (model, sheet)
+}
+
+/// dc-s5etu acceptance: a Guarded downloaded `.xlsm` and an Unguarded `.xlam` share one runtime without sharing
+/// reach (`Application.Run` reaches the file system: refused in Guarded), and a downloaded file stays Guarded
+/// whatever level it was given until a person approves it. `ThisWorkbook` differs per scope.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn a_guarded_download_and_an_unguarded_add_in_share_a_runtime_without_sharing_reach() {
+    use calc_object_model::policy::MacroSecurity;
+    let runtime = HostRuntime::new();
+    let xlsm = book_as(&runtime, CallerContext::new(Actor::Macro, Grant::new(MacroSecurity::Unguarded, FileOrigin::Internet)));
+    let xlam = book_as(&runtime, CallerContext::new(Actor::Macro, Grant::new(MacroSecurity::Unguarded, FileOrigin::Local)));
+    let run = |model: &WorkbookAutomation| {
+        let app = model.application();
+        let member = Descriptor::get().member(app.interface, "Run", InvokeKind::Method).unwrap();
+        model.invoke(&app, &Call { interface: app.interface, member, args: vec![AutoValue::text("M")], lcid: 0 })
+    };
+    assert!(matches!(run(&xlsm), Err(AutoError::PolicyDenied { capability: "fs.read", number: 70, .. })));
+    assert!(!matches!(run(&xlam), Err(AutoError::PolicyDenied { .. })));
+    assert_ne!(obj_of(get(&xlsm, "ThisWorkbook")).key, obj_of(get(&xlam, "ThisWorkbook")).key);
+
+    let mut approved = xlsm.context();
+    approved.grant.approved = true;
+    xlsm.set_context(approved);
+    assert!(!matches!(run(&xlsm), Err(AutoError::PolicyDenied { .. })));
+    assert_eq!(xlsm.actor(), Actor::Macro);
+}
+
+/// dc-s5etu: the invocation's cell is what `Application.Caller` answers for a scope invoked from a cell's formula.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn caller_answers_the_invoking_cell() {
+    let runtime = HostRuntime::new();
+    let (model, session_sheet) = book_with_sheet(&runtime, CallerContext::default());
+    assert!(matches!(get(&model, "Caller"), AutoValue::Error(2023)));
+    let cell = CellKey::new(session_sheet, 1, 1).unwrap();
+    model.set_context(model.context().invoked_from(cell));
+    let range = obj_of(get(&model, "Caller"));
+    assert_eq!(member(&model, &range, "Address", InvokeKind::Get, vec![]).as_text().as_deref(), Some("$A$1"));
 }

@@ -44,7 +44,7 @@ pub use crate::automation::find::FindSettings;
 pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, RuntimeEvent, Subscription};
 mod formatting;
 mod protection;
-pub use crate::runtime::{Actor, ViewCommand};
+pub use crate::runtime::{Actor, CallerContext, FileOrigin, Grant, ViewCommand};
 mod window;
 pub(crate) use protection::ProtectionSave;
 pub(crate) use protection::{style_formula_hidden, style_locked};
@@ -258,6 +258,10 @@ pub struct WorkbookAutomation {
     lease_owner: std::cell::Cell<Option<u64>>,
     /// Who this scope speaks for (HOST_LAYERS 5.4 `CallerContext`): a COM client by default, a VBA project when set.
     actor: std::cell::Cell<Actor>,
+    /// The rest of the scope's `CallerContext`: the grant and the invocation. The checker's level reads `level`.
+    grant: std::cell::Cell<crate::runtime::Grant>,
+    invocation: std::cell::Cell<Option<CellKey>>,
+    level: Rc<std::cell::Cell<calc_object_model::policy::MacroSecurity>>,
 }
 
 /// What the runtime keeps for one open workbook, whichever scope (COM client, VBA project) asks (HOST_LAYERS 5.4).
@@ -310,6 +314,36 @@ impl WorkbookAutomation {
         let mut automation = Self::with_policy(host, Default::default());
         automation.runtime = Rc::downgrade(runtime);
         automation
+    }
+
+    /// A scope of `runtime`'s workbook that speaks as `context` (HOST_LAYERS 5.4, dc-s5etu): its actor, its grant
+    /// (the checker enforces the grant's effective level, so a downloaded file stays Guarded) and the cell it is
+    /// calculating for. Two scopes of one runtime with different grants do not share reach.
+    pub fn with_caller(host: Rc<dyn AutomationHost>, runtime: &Rc<HostRuntime>, context: crate::runtime::CallerContext) -> Self {
+        let level = Rc::new(std::cell::Cell::new(context.grant.effective()));
+        let checker = calc_object_model::policy::PolicyChecker::new(
+            {
+                let level = level.clone();
+                move || level.get()
+            },
+            |_| {},
+        );
+        let mut automation = Self::with_policy(host, checker);
+        automation.runtime = Rc::downgrade(runtime);
+        automation.level = level;
+        automation.set_context(context);
+        automation
+    }
+    /// This scope's caller context.
+    pub fn context(&self) -> crate::runtime::CallerContext {
+        crate::runtime::CallerContext { actor: self.actor.get(), grant: self.grant.get(), invocation: self.invocation.get() }
+    }
+    /// Replace the scope's caller context. The enforced level follows the grant for a scope made by `with_caller`.
+    pub fn set_context(&self, context: crate::runtime::CallerContext) {
+        self.actor.set(context.actor);
+        self.grant.set(context.grant);
+        self.invocation.set(context.invocation);
+        self.level.set(context.grant.effective());
     }
 
     /// The runtime this workbook joined; the thread's default one when that runtime has been dropped.
@@ -453,6 +487,9 @@ impl WorkbookAutomation {
             scope: RefCell::new(None),
             lease_owner: std::cell::Cell::new(None),
             actor: std::cell::Cell::new(Actor::Face),
+            grant: std::cell::Cell::new(crate::runtime::Grant::default()),
+            invocation: std::cell::Cell::new(None),
+            level: Rc::new(std::cell::Cell::new(calc_object_model::policy::MacroSecurity::Unguarded)),
         }
     }
     /// Read the workbook profile's registered member handlers.
@@ -1081,7 +1118,7 @@ impl WorkbookAutomation {
                     ));
                 }
                 Access::Invocation(context) => context.caller(),
-                _ => None,
+                _ => self.invocation.get(),
             };
             match caller {
                 Some(at) => self.acquire(access, &ReferenceLike::cell(at), RangeAxis::Cells),

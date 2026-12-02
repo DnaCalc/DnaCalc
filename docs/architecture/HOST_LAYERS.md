@@ -683,6 +683,12 @@ Every caller gets a scoped facade that implements `calc_object_model::ObjectMode
   runtime without sharing reach;
 - the invocation, for `Caller` and `ThisCell`.
 
+Built (dc-s5etu, `crates/calc-host/src/runtime/caller.rs`): `CallerContext { actor, grant, invocation }`, made
+into a scope by `WorkbookAutomation::with_caller`. The grant checks the level the scope was given (Off, Guarded,
+Unguarded) against the file's origin: a file marked as downloaded from the internet runs at most Guarded until a
+person approves it (`Grant::approved`); Off stays Off. Protected View is not modelled. The invocation is the
+calling cell, which `Application.Caller` answers outside an add-in call.
+
 Where each `WorkbookAutomation` field goes:
 
 | Field (`automation.rs:236-278`) | Destination |
