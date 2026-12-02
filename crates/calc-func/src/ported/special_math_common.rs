@@ -1304,9 +1304,9 @@ fn bratio_betaln_60(a: f64, b0: f64, w: f64) -> f64 {
 ///   `(((GAMMALN(a) + (s(b) - s(a + b))) + 0.5 ln(1 + a/b)) + a) - a LN(a + b) - b ln(1 + a/b)`
 ///   (30/30 fresh Touchstone PDFs, 1,033/1,033 half-shape series rows, 23/30 integer 2..7 CDFs vs
 ///   16/30 Pochhammer).
-/// - `small >= 8, large >= 8`: `(((-a ln(1 + b/a) - b ln(1 + a/b)) + ln sqrt(2 pi))
-///   + 0.5 LN((a + b)/(a * b))) + (s(a) + s(b) - s(a + b))` (30/40 fresh Touchstone `ge8_bpser` vs
-///   19/40 TOMS `betaln`).
+/// - `small > 8, large > 8`: `((((-a ln(1 + b/a) - b ln(1 + a/b)) + ln sqrt(2 pi))
+///   + 0.5 LN((a + b)/(a * b))) + s(small)) + (s(large) - s(a + b))` (200/200 frozen Touchstone
+///   `ge8_bpser`, 288/288 full-bank `BETA.DIST` `bpser`, 675/675 inferred `ln B` targets; `cx5`, `dc-7me49`).
 ///
 /// Falls back to [`bratio_betaln`] only if the direct form overflows to non-finite.
 pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
@@ -1327,11 +1327,11 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
         );
     }
     let ab = excel_x87_add(small, large);
+    let ds = excel_x87_sub(stirling_error(large), stirling_error(ab));
     // Excel 16.0.20625 (fc8, dc-7me49): a smaller shape of exactly 8 still takes this form (BINOM.DIST(7 and 12,
     // 20, 0.95, TRUE) differed by 12 ULP with the Stirling-pair form below).
     if small <= 8.0 {
         let h = excel_x87_div(small, large);
-        let ds = excel_x87_sub(stirling_error(large), stirling_error(ab));
         let s = excel_x87_add(gammaln_excel(small), ds);
         let s = excel_x87_add(s, excel_log1p_times(0.5, h));
         let s = excel_x87_add(s, small);
@@ -1343,10 +1343,6 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
             bratio_betaln(a, b)
         };
     }
-    let s3 = excel_x87_sub(
-        excel_x87_add(stirling_error(small), stirling_error(large)),
-        stirling_error(ab),
-    );
     let alp = excel_log1p_times(small, excel_x87_div(large, small));
     let blp = excel_log1p_times(large, excel_x87_div(small, large));
     let norm = excel_x87_mul(
@@ -1355,10 +1351,13 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
     );
     let s = excel_x87_add(
         excel_x87_add(
-            excel_x87_add(excel_x87_sub(-alp, blp), LN_SQRT_2PI),
-            norm,
+            excel_x87_add(
+                excel_x87_add(excel_x87_sub(-alp, blp), LN_SQRT_2PI),
+                norm,
+            ),
+            stirling_error(small),
         ),
-        s3,
+        ds,
     );
     if s.is_finite() {
         s
@@ -1928,7 +1927,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             }
         } else if a0 >= 0.2_f64.min(b0) {
             branch = "bpser";
-        } else if crt_pow(x0, a0) <= 0.9 {
+        } else if mul(a0, excel_log(x0)) < excel_log(0.9) {
             branch = "bpser";
         } else if x0 >= 0.3 {
             branch = "bpser_sym";
@@ -3279,6 +3278,94 @@ mod tests {
                 got, expected,
                 "{name} row {index}: got {got:#018x}, expected {expected:#018x}"
             );
+        }
+    }
+
+    /// Excel 16.0.20625 (cx5, dc-7me49):
+    /// 1. `excel_ln_beta` for `min(a, b) > 8` sums `((((-alp - blp) + ln sqrt(2 pi)) + norm) + s(small)) + (s(large) - s(a + b))`
+    ///    using the shared `ds = s(large) - s(a + b)` difference (200/200 on frozen out-of-sample Touchstone `bpser` probes,
+    ///    288/288 on full-bank `BETA.DIST` `bpser` rows, and resolves >16-ULP `NEGBINOM.DIST` prefactor misses).
+    /// 2. In `bratio_checked` for `max(a, b) <= 1, a0 < min(0.2, b0)`, Excel tests `a0 * LN(x0) < LN(0.9)`
+    ///    (`<= -0.1053605156578263`, `0xbfba_f8e8_210a_415d`) rather than `crt_pow(x0, a0) <= 0.9`
+    ///    (1-ULP bisected across `a = 0.0625, 0.1, 0.125, 0.15`).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cx5_ln_beta_above_8_and_small_shape_09_boundary_match_excel() {
+        use crate::ported::beta_gamma_stats_family::beta_dist_kernel;
+        use crate::ported::discrete_dist::negbinom_dist_kernel;
+
+        // Frozen out-of-sample Touchstone BETA.DIST(..., TRUE) witnesses (SHA-256 473b621df6c37b7a).
+        let lnb_cases: &[(u64, u64, u64, u64)] = &[
+            (0x3c30_0000_0000_0000, 0x402d_0273_4eca_0177, 0x4042_070a_55af_c9ce, 0x0c0e_5002_f04f_ae4a),
+            (0x3c30_0000_0000_0000, 0x4025_85b6_5ad5_3cf1, 0x4033_c215_8461_db5f, 0x1927_491e_2fb8_51e3),
+            (0x3f83_ef05_33ea_cd83, 0x4038_c987_08e5_2aa8, 0x4038_c987_08e5_2aa8, 0x3865_e8f2_26eb_460e),
+            (0x3f79_1d29_ebf9_bbf5, 0x4041_896c_70fa_a8ec, 0x4041_896c_70fa_a8ec, 0x33e9_a132_2913_3dd7),
+            (0x3f8c_0773_7c87_aa7e, 0x4053_49b5_0ec1_e1a0, 0x403f_64bb_14c6_204e, 0x2797_cb07_25e9_0f53),
+        ];
+        for &(xb, ab, bb, expected) in lnb_cases {
+            let got = beta_dist_kernel(
+                f64::from_bits(xb),
+                f64::from_bits(ab),
+                f64::from_bits(bb),
+                true,
+                0.0,
+                1.0,
+            )
+            .unwrap()
+            .to_bits();
+            assert_eq!(got, expected, "ln_beta({ab:#018x}, {bb:#018x}) at x={xb:#018x}");
+        }
+
+        // NEGBINOM.DIST(..., TRUE) >16-ULP prefactor rows (81 ULP and 44 ULP on prior master).
+        assert_eq!(
+            negbinom_dist_kernel(
+                f64::from_bits(0x403f_0000_0000_0000),
+                f64::from_bits(0x405e_0000_0000_0000),
+                f64::from_bits(0x3f87_6981_80c7_a08e),
+                true,
+            )
+            .unwrap()
+            .to_bits(),
+            0x1634_4c00_8b8e_19a3
+        );
+        assert_eq!(
+            negbinom_dist_kernel(
+                f64::from_bits(0x4024_0000_0000_0000),
+                f64::from_bits(0x4061_2000_0000_0000),
+                f64::from_bits(0x3fa3_8441_1892_1c60),
+                true,
+            )
+            .unwrap()
+            .to_bits(),
+            0x1aa6_1a2c_bc39_b12d
+        );
+
+        // 1-ULP bisected `a0 * LN(x0) < LN(0.9)` transitions across a = 0.1, 0.125, 0.15.
+        let small_09_cases: &[(u64, u64, u64, u64)] = &[
+            // a = 0.1: fd8 stays bpser; fd9..fdd switch to bpser_sym.
+            (0x3fd6_50bf_6043_2fd8, 0x3fb9_9999_9999_999a, 0x3fe0_0000_0000_0000, 0x3fe9_e847_622c_0e9b),
+            (0x3fd6_50bf_6043_2fd9, 0x3fb9_9999_9999_999a, 0x3fe0_0000_0000_0000, 0x3fe9_e847_622c_0e9d),
+            (0x3fd6_50bf_6043_2fdb, 0x3fb9_9999_9999_999a, 0x3fe0_0000_0000_0000, 0x3fe9_e847_622c_0e9e),
+            (0x3fd6_50bf_6043_2fdd, 0x3fb9_9999_9999_999a, 0x3fe0_0000_0000_0000, 0x3fe9_e847_622c_0e9e),
+            // a = 0.125 (exact dyadic): c4 stays bpser; c5 (`0.125 * LN(x) == LN(0.9)`) switches to bpser_sym.
+            (0x3fdb_8cc6_573c_d2c4, 0x3fc0_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3fe9_7aa2_c80e_745b),
+            (0x3fdb_8cc6_573c_d2c5, 0x3fc0_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3fe9_7aa2_c80e_745a),
+            // a = 0.15: d0 stays bpser; d1 switches to bpser_sym.
+            (0x3fdf_b485_c912_73d0, 0x3fc3_3333_3333_3333, 0x3fe0_0000_0000_0000, 0x3fe9_1dc2_5de2_d2ab),
+            (0x3fdf_b485_c912_73d1, 0x3fc3_3333_3333_3333, 0x3fe0_0000_0000_0000, 0x3fe9_1dc2_5de2_d2ae),
+        ];
+        for &(xb, ab, bb, expected) in small_09_cases {
+            let got = beta_dist_kernel(
+                f64::from_bits(xb),
+                f64::from_bits(ab),
+                f64::from_bits(bb),
+                true,
+                0.0,
+                1.0,
+            )
+            .unwrap()
+            .to_bits();
+            assert_eq!(got, expected, "small_09({xb:#018x}, {ab:#018x}, {bb:#018x})");
         }
     }
 }
