@@ -849,6 +849,24 @@ mod tests {
             )
             .to_bits()
         );
+        assert_eq!(
+            beta_fraction::<Soft>(
+                f64::from_bits(0x4052c6332067e1c5),
+                f64::from_bits(0x4075a08eb4a012f8),
+                f64::from_bits(0x3fc0f909c78ccfab),
+                1.0 - f64::from_bits(0x3fc0f909c78ccfab),
+                1.0,
+            )
+            .to_bits(),
+            excel_beta_fraction(
+                f64::from_bits(0x4052c6332067e1c5),
+                f64::from_bits(0x4075a08eb4a012f8),
+                f64::from_bits(0x3fc0f909c78ccfab),
+                1.0 - f64::from_bits(0x3fc0f909c78ccfab),
+                1.0,
+            )
+            .to_bits()
+        );
         assert!(beta_fraction::<Soft>(2.0, 1.0e200, 0.5, 0.5, 1.0).is_nan());
         assert_eq!(
             beta_up_sum::<Soft>(3.5, 0.5, 0.875, 0.125, 20).to_bits(),
@@ -1006,10 +1024,11 @@ fn beta_power_series<F: Fpu>(
 }
 
 /// Excel's continued fraction for the incomplete beta ratio `I_x(a, b)` when `a, b > 1`
-/// (DiDonato & Morris 1992 Eq. (2.8) in Thompson-Barnett Modified Lentz, Carbon cb18 / dc-j9k.89).
-/// Each named step evaluates in x87 PC64 and stores to binary64: `TINY = 1e-30`,
-/// `lam = st(a - st((a + b) * x))`, `b0 = st(st(a / (a + 1)) * c)`, `nox` overflow -> `NaN`
-/// (`dc-iuwct.50`), `alpha = st(st(nox * x) * x)`, `w = st((n * (b - n)) * x)` (x87 `FST` idiom),
+/// (DiDonato & Morris 1992 Eq. (2.8) in Thompson-Barnett Modified Lentz, Carbon cb18 / dc-j9k.89,
+/// refined by cx6 / dc-7me49). Each C operation evaluates in x87 PC64 and stores to binary64 in
+/// left-to-right C operator order: `TINY = 1e-30`, `lam = st(a - st((a + b) * x))`,
+/// `b0 = st(st(a / (a + 1)) * c)`, `nox = st(st(st(f1 * f2) * n) * st(b - n))` (overflow -> `NaN`,
+/// `dc-iuwct.50`), `alpha = st(st(nox * x) * x)`, `w = st(st(n * x) * st(b - n))`,
 /// `e2 = st((a + n) / (s + 2))`, `ct = st(c + n * (y + 1))`, stopping at `|del - 1| <= 10 * EPS`.
 pub(crate) fn excel_beta_fraction(a: f64, b: f64, x: f64, y: f64, bf: f64) -> f64 {
     beta_fraction::<Native>(a, b, x, y, bf)
@@ -1043,13 +1062,14 @@ fn beta_fraction<F: Fpu>(a: f64, b: f64, x: f64, y: f64, bf: f64) -> f64 {
         let sp2 = st(&F::add(&ls, &two, CW));
         let f1 = st(&F::div(&load(st(&F::add(&la, &lnm1, CW))), &ls, CW));
         let f2 = st(&F::div(&load(st(&F::add(&load(ab), &lnm1, CW))), &ls, CW));
-        let f3 = st(&F::mul(&ln, &load(st(&F::sub(&lb, &ln, CW))), CW));
-        let nox = st(&F::mul(&load(st(&F::mul(&load(f1), &load(f2), CW))), &load(f3), CW));
+        let bmn = st(&F::sub(&lb, &ln, CW));
+        let f12 = st(&F::mul(&load(f1), &load(f2), CW));
+        let nox = st(&F::mul(&load(st(&F::mul(&load(f12), &ln, CW))), &load(bmn), CW));
         if !nox.is_finite() {
             return f64::NAN;
         }
         let alpha = st(&F::mul(&load(st(&F::mul(&load(nox), &lx, CW))), &lx, CW));
-        let w = st(&F::mul(&F::mul(&ln, &F::sub(&lb, &ln, CW), CW), &lx, CW));
+        let w = st(&F::mul(&load(st(&F::mul(&ln, &lx, CW))), &load(bmn), CW));
         let e2 = st(&F::div(&load(st(&F::add(&la, &ln, CW))), &load(sp2), CW));
         let ct = st(&F::add(&load(c), &load(st(&F::mul(&ln, &load(yp1), CW))), CW));
         let beta = st(&F::add(

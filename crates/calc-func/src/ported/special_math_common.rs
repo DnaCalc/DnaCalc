@@ -3368,4 +3368,79 @@ mod tests {
             assert_eq!(got, expected, "small_09({xb:#018x}, {ab:#018x}, {bb:#018x})");
         }
     }
+
+    /// Excel 16.0.20625 (cx6, dc-7me49): in `excel_beta_fraction` (`bfrac`), C left-to-right
+    /// multiplication evaluates `nox = (((f1 * f2) * n) * (b - n))` and `w = ((n * x) * (b - n))`
+    /// with each product stored to binary64 (32/32 on `d127_65`, 20/20 on frozen `BETA_NOX_ONLY`,
+    /// 19/20 on frozen `BETA_W_ONLY`, 40/40 on frozen `NEGBINOM_BFRAC`, 40/40 on frozen `BINOM_BFRAC`;
+    /// pre-oracle SHA-256 `3942606acd797e5fc5af8aeb2f4d61387ae58b30847217c86d853952080c07a8`).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cx6_bfrac_left_to_right_nox_and_w_match_excel() {
+        use crate::value::{CalcValue, NumericMode};
+        use crate::{
+            EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke,
+        };
+
+        struct SliceArgs<'a>(&'a [CalcValue]);
+        impl PreparedArguments for SliceArgs<'_> {
+            fn count(&self) -> usize {
+                self.0.len()
+            }
+            fn argument(&mut self, index: usize) -> CalcValue {
+                self.0[index].clone()
+            }
+        }
+
+        #[derive(Clone, Copy)]
+        enum Arg {
+            N(u64),
+            T,
+        }
+        use Arg::{N, T};
+
+        let eval = |name: &str, args: &[Arg]| -> u64 {
+            let target = catalogue()
+                .resolve_surface(Notation::Call, name)
+                .unwrap_or_else(|e| panic!("unknown function {name}: {e:?}"));
+            let vals: Vec<CalcValue> = args
+                .iter()
+                .map(|arg| match *arg {
+                    N(bits) => CalcValue::number(f64::from_bits(bits)),
+                    T => CalcValue::logical(true),
+                })
+                .collect();
+            let mut prepared = SliceArgs(&vals);
+            let mut services = EvalServices::new(&NumericMode::Fast);
+            let mut scratch = FunctionCallScratch::default();
+            invoke(target, &mut prepared, &mut services, &mut scratch)
+                .unwrap_or_else(|fault| panic!("{name} faulted: {fault:?}"))
+                .as_number()
+                .expect("expected numeric result")
+                .to_bits()
+        };
+
+        let cases: &[(&str, &[Arg], u64)] = &[
+            // d127_65 consecutive x window at (127, 65): d=0, 4, 10, 13 (d=13 separates w = (n*x)*(b-n)).
+            ("BETA.DIST", &[N(0x3fe0_0000_0000_0000), N(0x405f_c000_0000_0000), N(0x4050_4000_0000_0000), T], 0x3ec9_51bb_7124_202e),
+            ("BETA.DIST", &[N(0x3fdf_ffff_ffff_fffc), N(0x405f_c000_0000_0000), N(0x4050_4000_0000_0000), T], 0x3ec9_51bb_7124_1f9a),
+            ("BETA.DIST", &[N(0x3fdf_ffff_ffff_fff6), N(0x405f_c000_0000_0000), N(0x4050_4000_0000_0000), T], 0x3ec9_51bb_7124_1e29),
+            ("BETA.DIST", &[N(0x3fdf_ffff_ffff_fff3), N(0x405f_c000_0000_0000), N(0x4050_4000_0000_0000), T], 0x3ec9_51bb_7124_1d7e),
+            // Frozen unseen Touchstone BETA_NOX_ONLY & BETA_W_ONLY discriminators (cx6-bf-001, 004, 021, 022).
+            ("BETA.DIST", &[N(0x3fe2_4f8d_a57a_fa18), N(0x409e_d200_0000_0000), N(0x4095_cc00_0000_0000), T], 0x3fac_894c_4cb5_134a),
+            ("BETA.DIST", &[N(0x3ffb_2cb6_e576_4864), N(0x4078_dc00_0000_0000), N(0x40a2_7000_0000_0000), T, N(0x3ff8_0000_0000_0000), N(0x400c_0000_0000_0000)], 0x3d2a_ec55_39eb_1c27),
+            ("BETA.DIST", &[N(0x3fc0_f909_c78c_cfab), N(0x4052_c633_2067_e1c5), N(0x4075_a08e_b4a0_12f8), T], 0x3f72_02ce_875a_5c36),
+            ("BETA.DIST", &[N(0x3fd6_2414_6922_5c04), N(0x4072_edc8_a3b7_210f), N(0x407d_658d_19cb_eda4), T], 0x3f70_d8e3_616d_d82d),
+            // Frozen unseen Touchstone NEGBINOM_BFRAC & BINOM_BFRAC discriminators (cx6-bf-041, 081).
+            ("NEGBINOM.DIST", &[N(0x4079_3000_0000_0000), N(0x406d_a000_0000_0000), N(0x3fd5_3fad_1482_ec9b), T], 0x3f97_2b82_9414_b88e),
+            ("BINOM.DIST", &[N(0x4098_a400_0000_0000), N(0x40a0_ca00_0000_0000), N(0x3fe8_b8cf_2f08_9ce0), T], 0x3eee_10b2_668b_19b8),
+        ];
+        for (idx, &(name, args, expected)) in cases.iter().enumerate() {
+            let got = eval(name, args);
+            assert_eq!(
+                got, expected,
+                "cx6 bfrac case {idx} ({name}): got {got:#018x}, expected {expected:#018x}"
+            );
+        }
+    }
 }
