@@ -27,9 +27,6 @@
 use super::{CW, Ext80, Fpu, Native, ext_abs, ext_chs, ext_l2e, ext_lg2, ext_ln2, ext_one, load};
 
 /// The control word with rounding toward zero (RC = 11), precision 64, exceptions masked.
-/// Precision 53, round-to-nearest-even, exceptions masked.
-const CW_PC53: u16 = 0x123F;
-
 const CW_RZ: u16 = CW | 0x0C00;
 
 /// `2^t` for an extended `t >= 0`: `FRNDINT`, `F2XM1` of the fraction, `+1`, `FSCALE`.
@@ -694,47 +691,46 @@ pub(crate) fn excel_root_x87(product: f64, count: usize) -> f64 {
 }
 
 /// GEOMEAN of positive values when a stored product step leaves the normal range (overflow, or a
-/// subnormal intermediate): the product stays extended (64-bit significand, 15-bit exponent) and is
-/// reduced by the integer quotient of its binary exponent and the count, exactly as the normal root
-/// reduces the stored product; the reduced product is stored and rooted by the normal route and the
-/// quotient is restored. Excel 16.0.20625 via Touchstone (dc-7zp9k): 28 of 29 such rows read the same
-/// bits (the logs-sum route, dc-j9k.728, read 22). A product outside the extended range keeps the
-/// logs-sum route.
+/// subnormal intermediate): the product keeps a 53-bit significand with an unbounded binary exponent
+/// and is reduced by the integer quotient of that exponent and the count, exactly as the normal root
+/// reduces the stored product; the reduced product is rooted by the normal route and the quotient is
+/// restored. Excel 16.0.20625 via Touchstone (dc-7zp9k, dc-84ix7): 1,185 of 1,185 comparable random
+/// rows read the same bits, including products beyond the extended exponent range (the logs-sum
+/// route, dc-j9k.728, read 22 of 29 and 141 of 301).
 pub(crate) fn excel_geomean_extended(values: &[f64]) -> f64 {
     geomean_extended::<Native>(values)
 }
 
 fn geomean_extended<F: Fpu>(values: &[f64]) -> f64 {
-    let mut product = load(1.0);
-    // Each multiply rounds its significand to 53 bits (precision control 53) but keeps the extended
-    // exponent range: 401 of 401 Touchstone overflow/underflow rows read Excel's bits, 359 with
-    // 64-bit rounding (dc-84ix7).
+    // The product's significand rounds to 53 bits at each multiply and its binary exponent is
+    // unbounded: the exponent is carried apart from a significand kept in [1, 2).
+    let mut significand = 1.0_f64;
+    let mut exponent: i64 = 0;
     for &v in values {
-        product = F::mul(&product, &load(v), CW_PC53);
+        let (vm, ve) = frexp(v);
+        let (m, e) = frexp(significand * vm);
+        significand = m;
+        exponent += ve + e;
     }
-    let biased = (((product.0[9] & 0x7f) as i64) << 8) | product.0[8] as i64;
-    if biased == 0 || biased == 0x7fff {
-        return geomean_logs::<F>(values);
-    }
+    // frexp gives [0.5, 1); the root works on [1, 2).
+    let significand = significand * 2.0;
+    let exponent = exponent - 1;
     let count = values.len() as i64;
-    let scale = (biased - 16383) / count;
-    let reduced = F::store(&F::scale(&product, &load(-((scale * count) as f64)), CW), CW);
+    let scale = exponent / count;
+    let reduced = F::store(&F::scale(&load(significand), &load((exponent - scale * count) as f64), CW), CW);
     let log = log_with::<F>(reduced, &ext_ln2());
     let reciprocal = F::store(&F::div(&ext_one(), &load(count as f64), CW), CW);
     let mean = F::store(&F::mul(&load(log), &load(reciprocal), CW), CW);
-    libm::scalbn(F::store(&exp_ext::<F>(&load(mean)), CW), scale as i32)
+    scalbn_wide(F::store(&exp_ext::<F>(&load(mean)), CW), scale)
 }
 
-/// The earlier route (dc-j9k.728): logarithms, their sum, the division by the count and the
-/// exponential, all in extended registers.
-fn geomean_logs<F: Fpu>(values: &[f64]) -> f64 {
-    let ln2 = ext_ln2();
-    let mut sum = load(0.0);
-    for &v in values {
-        sum = F::add(&sum, &F::fyl2x(&ln2, &load(v), CW), CW);
-    }
-    let mean = F::div(&sum, &load(values.len() as f64), CW);
-    F::store(&exp_ext::<F>(&mean), CW)
+fn frexp(x: f64) -> (f64, i64) {
+    let (m, e) = libm::frexp(x);
+    (m, e as i64)
+}
+
+fn scalbn_wide(x: f64, e: i64) -> f64 {
+    libm::scalbn(x, e.clamp(-100_000, 100_000) as i32)
 }
 
 fn root<F: Fpu>(product: f64, count: usize) -> f64 {
