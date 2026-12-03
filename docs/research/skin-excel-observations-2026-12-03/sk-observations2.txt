@@ -1,0 +1,17 @@
+
+excel pid 42764
+## nested outline, level k covers rows k..(101-k)
+group 1 ok: row 1 level=2 max level in row 50=2
+group 2 ok: row 2 level=3 max level in row 50=3
+group 3 ok: row 3 level=4 max level in row 50=4
+group 4 ok: row 4 level=5 max level in row 50=5
+group 5 ok: row 5 level=6 max level in row 50=6
+group 6 ok: row 6 level=7 max level in row 50=7
+group 7 ok: row 7 level=8 max level in row 50=8
+group 8 ERR 0x800A03EC Unable to get the Group property of the Range class
+ShowLevels(1): hidden rows = 2,3,4,5,6,7,8,9
+ShowLevels(2): hidden rows = 3,4,5,6,7,8
+ShowLevels(3): hidden rows = 4,5,6,7
+ShowLevels(4): hidden rows = 
+## AutoSum via CommandBars.ExecuteMso('AutoSum')
+a ERR Call was rejected by callee. (0x80010001 (RPC_E_CALL_REJECTED))

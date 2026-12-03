@@ -1,0 +1,32 @@
+excel pid 19556 build 20625
+set DisplayDrawingObjects=-4104 -> -4104
+set DisplayDrawingObjects=3 -> 3
+set DisplayDrawingObjects=2 -> 2
+set DisplayDrawingObjects=-4104 -> -4104
+hidden saved: workbookPr: <workbookPr showObjects="none" defaultThemeVersion="202300"/> | xl/worksheets/sheet1.xml: <sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews>
+placeholders saved: workbookPr: <workbookPr showObjects="placeholders" defaultThemeVersion="202300"/> | xl/worksheets/sheet1.xml: <sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews>
+View=1 Zoom=100
+  sheetViews: workbookPr: <workbookPr defaultThemeVersion="202300"/> | xl/worksheets/sheet1.xml: <sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews>
+View=3 Zoom=100
+  sheetViews: workbookPr: <workbookPr defaultThemeVersion="202300"/> | xl/worksheets/sheet1.xml: <sheetViews><sheetView tabSelected="1" view="pageLayout" zoomScaleNormal="100" workbookViewId="0"/></sheetViews>
+View=2 Zoom=60
+  sheetViews: workbookPr: <workbookPr defaultThemeVersion="202300"/> | xl/worksheets/sheet1.xml: <sheetViews><sheetView tabSelected="1" view="pageBreakPreview" zoomScale="60" zoomScaleNormal="100" workbookViewId="0"/></sheetViews>
+View=1 Zoom=100
+  sheetViews: workbookPr: <workbookPr defaultThemeVersion="202300"/> | xl/worksheets/sheet1.xml: <sheetViews><sheetView tabSelected="1" zoomScaleNormal="100" workbookViewId="0"/></sheetViews>
+pageLayout zoom 80: workbookPr: <workbookPr defaultThemeVersion="202300"/> | xl/worksheets/sheet1.xml: <sheetViews><sheetView tabSelected="1" view="pageLayout" zoomScale="80" zoomScaleNormal="100" zoomScalePageLayoutView="80" workbookViewId="0"/></sheetViews>
+pbp zoom 70: workbookPr: <workbookPr defaultThemeVersion="202300"/> | xl/worksheets/sheet1.xml: <sheetViews><sheetView tabSelected="1" view="pageBreakPreview" zoomScale="70" zoomScaleNormal="100" zoomScaleSheetLayoutView="70" workbookViewId="0"/></sheetViews>
+chart sheet name=Chart1 index=1
+Worksheets.Add with chart sheet active -> name=Sheet2 index=1 sheets=Sheet2,Chart1,Sheet1
+Add with sheet2 active after hiding sheet1 -> name=Sheet3 index=3 order=Sheet2,Chart1,Sheet3,Sheet1
+DataSeries chronological day: 2025-12-09     
+DataSeries chronological weekday: 2025-12-09     
+DataSeries chronological month: 2025-12-09     
+DataSeries chronological year: 2025-12-09     
+AutoFill xlFillCopy date: 2025-12-09 2025-12-09 2025-12-09 2025-12-09 2025-12-09
+AutoFill xlFillDefault date: 2025-12-09 2025-12-10 2025-12-11 2025-12-12 2025-12-13
+AutoFill xlFillDays (5): 2025-12-09 2025-12-10 2025-12-11 2025-12-12 2025-12-13 2025-12-14
+AutoFill xlFillWeekdays (6): 2025-12-09 2025-12-10 2025-12-11 2025-12-12 2025-12-15 2025-12-16
+AutoFill xlFillMonths (7): 2025-12-09 2026-01-09 2026-02-09 2026-03-09 2026-04-09 2026-05-09
+AutoFill xlFillYears (8): 2025-12-09 2026-12-09 2027-12-09 2028-12-09 2029-12-09 2030-12-09
+AutoFill text Mon: Mon Tue Wed Thu
+AutoFill LinearTrend text: abc abc abc abc
