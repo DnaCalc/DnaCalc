@@ -167,7 +167,13 @@ fn detach_tree(formula: &str, tree: &calc_fml::syntax::SyntaxTree) -> Result<Det
                 }
                 if let Some(target) = calc_func::catalogue().resolve_surface(calc_func::Notation::Call, &name).ok() {
                     for (index, argument) in arguments.iter().enumerate() {
-                        if target.parameter_class(index) == Some(calc_func::ParameterClass::Reference)
+                        // A place Excel's entry fills only with something that may give a reference
+                        // (COUNTBLANK's range, dc-mx3x) takes the reference whole too.
+                        let reference_place = target.parameter_class(index)
+                            == Some(calc_func::ParameterClass::Reference)
+                            || target.entry_class(index) == Some(calc_func::EntryClass::Reference);
+                        if reference_place
+                            && !WORKBOOK_ONLY.contains(&name.as_str())
                             && is_reference_like(argument)
                         {
                             refusals.push(format!(
@@ -436,6 +442,18 @@ mod tests {
         assert_eq!(d.inputs.len(), 3);
         assert!(!d.inputs[0].array && d.inputs[1].array);
         assert_eq!(d.inputs[1].reference, "$A$2:$A$99");
+    }
+
+    /// dc-qkzed: COUNTBLANK's parameter takes only what may give a reference (Excel entry, dc-mx3x),
+    /// so a range there is refused, not rewritten over an array.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_range_in_a_reference_only_place_is_refused() {
+        for formula in ["=COUNTBLANK(A1:A99)", "=SUMIF(A1:A9,\">1\",B1:B9)", "=COUNTBLANK(Sheet2!A1:A3)"] {
+            let refused = detach(formula).expect_err(formula);
+            assert!(refused.iter().any(|r| r.contains("needs a reference")), "{formula}: {refused:?}");
+        }
+        assert!(detach("=SUM(A1:A99)").is_ok());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

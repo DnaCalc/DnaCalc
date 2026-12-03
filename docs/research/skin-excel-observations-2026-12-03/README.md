@@ -1,0 +1,3 @@
+Excel 16.0.20625 observations through COM (private desktop), ww33 lane, 2026-12-03. Beads: dc-s2xup, dc-971p.57, dc-eywes, dc-mx3x, dc-x13zl.
+sk-views-objects-datefill.txt: DisplayDrawingObjects (saved as workbookPr showObjects none|placeholders), sheetView attributes saved per Window.View (pageLayout, pageBreakPreview, zoomScale / zoomScalePageLayoutView / zoomScaleSheetLayoutView), Worksheets.Add with a chart sheet active, date-seed AutoFill by unit.
+Not measured (keyboard/mouse/dialog only): dialogs, Ctrl+6 cycling by keys, AutoSum edit state, Create Hyperlink Here. The 'DataSeries chronological' lines in sk-views-objects-datefill.txt are empty (wrong call), ignore them.

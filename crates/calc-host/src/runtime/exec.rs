@@ -40,10 +40,10 @@ impl Actor {
 pub enum ViewCommand {
     /// Select areas in the workbook, with the active cell.
     Select { workbook: u64, selection: Selection },
-    /// Set the zoom of the window showing `sheet`, in percent (10 to 400).
-    Zoom { workbook: u64, sheet: calc_value::SheetId, percent: u16 },
-    /// Scroll the window showing `sheet` so that `row` and `column` (1-based) are its top left cell.
-    Scroll { workbook: u64, sheet: calc_value::SheetId, row: u32, column: u32 },
+    /// Set the zoom of window `window` (the workbook's first is 1) showing `sheet`, in percent (10 to 400).
+    Zoom { workbook: u64, window: u32, sheet: calc_value::SheetId, percent: u16 },
+    /// Scroll window `window` showing `sheet` so that `row` and `column` (1-based) are its top left cell.
+    Scroll { workbook: u64, window: u32, sheet: calc_value::SheetId, row: u32, column: u32 },
     /// Make `sheet` the active sheet, with the selection it last held (A1 when it never held one). A sheet that
     /// is hidden is refused; the active sheet already is a no-op.
     Activate { workbook: u64, sheet: calc_value::SheetId },
@@ -132,14 +132,20 @@ impl HostRuntime {
                     Some(other) => Err(AutoError::excel(1004, other.to_string())),
                 }
             }
-            ViewCommand::Zoom { sheet, percent, .. } => {
+            ViewCommand::Zoom { window, sheet, percent, .. } => {
+                if *window != 1 {
+                    return Err(AutoError::excel(1004, "Zoom property of Window class failed"));
+                }
                 if !(10..=400).contains(percent) {
                     return Err(AutoError::excel(1004, "Zoom property of Window class failed"));
                 }
                 session.host.set_sheet_zoom(*sheet, *percent);
                 Ok(())
             }
-            ViewCommand::Scroll { sheet, row, column, .. } => {
+            ViewCommand::Scroll { window, sheet, row, column, .. } => {
+                if *window != 1 {
+                    return Err(AutoError::excel(1004, "Scroll of Window class failed"));
+                }
                 if !(1..=1_048_576).contains(row) || !(1..=16_384).contains(column) {
                     return Err(AutoError::excel(1004, "Scroll of Window class failed"));
                 }
@@ -182,10 +188,76 @@ impl HostRuntime {
         }
     }
 
+    /// Zoom or scroll of a window other than the first: the window table's own per-sheet view cell, which a save
+    /// does not write (window 1's is the session's). A window that is not open is refused.
+    fn apply_window_view(&self, workbook: u64, number: u32, command: &ViewCommand) -> Result<(), AutoError> {
+        let id = crate::runtime::window_table::WindowId { workbook, number };
+        if !self.windows.exists(id) {
+            return Err(AutoError::excel(1004, "The window is not open"));
+        }
+        let cell = self.windows.view_cell(id);
+        match command {
+            ViewCommand::Zoom { sheet, percent, .. } => {
+                if !(10..=400).contains(percent) {
+                    return Err(AutoError::excel(1004, "Zoom property of Window class failed"));
+                }
+                cell.borrow_mut().entry(*sheet).or_default().zoom = Some(*percent);
+            }
+            ViewCommand::Scroll { sheet, row, column, .. } => {
+                if !(1..=1_048_576).contains(row) || !(1..=16_384).contains(column) {
+                    return Err(AutoError::excel(1004, "Scroll of Window class failed"));
+                }
+                cell.borrow_mut().entry(*sheet).or_default().top_left = Some((*row, *column));
+            }
+            _ => return Err(AutoError::excel(1004, "The command acts on the workbook's first window")),
+        }
+        Ok(())
+    }
+
+    /// The window numbers workbook `workbook` has, in opening order (1 alone before `NewWindow`).
+    pub fn window_numbers(&self, workbook: u64) -> Vec<u32> {
+        self.windows.numbers(workbook)
+    }
+
+    /// `NewWindow` for a runtime caller (a page, a hosting application): a new window of `workbook`, which becomes its
+    /// active one. `None` when the runtime holds no such workbook. Returns the window's number.
+    pub fn open_window(&self, workbook: u64) -> Option<u32> {
+        self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))?;
+        Some(self.windows.open(workbook))
+    }
+
+    /// The zoom (percent) and top left cell (row, column; 1-based) window `window` of `workbook` holds for `sheet`;
+    /// `None` when the window is not open or the workbook's session is in use. A view nothing set reads 100 and (1, 1).
+    pub fn window_view(&self, workbook: u64, window: u32, sheet: calc_value::SheetId) -> Option<(u16, (u32, u32))> {
+        let id = crate::runtime::window_table::WindowId { workbook, number: window };
+        if !self.windows.exists(id) {
+            return None;
+        }
+        let stored = if window == 1 {
+            let session = self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))?;
+            let held = session.try_borrow().ok()?;
+            held.host().overrides().borrow().get(&sheet).cloned()
+        } else {
+            self.windows.view_cell(id).borrow().get(&sheet).cloned()
+        }
+        .unwrap_or_default();
+        Some((stored.zoom.unwrap_or(100), stored.top_left.unwrap_or((1, 1))))
+    }
+
+    /// The number of the window of `workbook` that `ActiveWindow` answers.
+    pub fn active_window(&self, workbook: u64) -> u32 {
+        self.windows.active(workbook)
+    }
+
     /// Run a view command as `actor`. A workbook the runtime does not hold, or whose session is lent to
     /// running code, is refused (`busy`) and nothing changes.
     pub fn execute_view(&self, actor: Actor, command: ViewCommand) -> Result<(), AutoError> {
         let workbook = command.workbook();
+        if let ViewCommand::Zoom { window, .. } | ViewCommand::Scroll { window, .. } = &command
+            && *window != 1
+        {
+            return self.apply_window_view(workbook, *window, &command);
+        }
         let session = self
             .domain
             .borrow()

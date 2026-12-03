@@ -35,6 +35,12 @@ pub trait PartEvaluator {
         let _ = formula;
         None
     }
+
+    /// True when the pass [`PartEvaluator::trace_pass`] gives is the very evaluation that gave the
+    /// result the owner shows, so the trace and the result cannot differ.
+    fn pass_is_shown(&self) -> bool {
+        false
+    }
 }
 
 fn utf16_slice(units: &[u16], start: usize, len: usize) -> Option<String> {
@@ -288,9 +294,14 @@ fn single_pass(
         steps: Vec::new(),
         note: "One evaluation of the formula, each part in the order Excel's evaluator ran it, with the \
                value it produced. A part the evaluation did not run (the branch IF or CHOOSE did not \
-               take) is marked skipped. It is a fresh evaluation, separate from the one that gave the result \
-               shown: RAND, NOW and other volatile parts can differ from that result."
-            .to_owned(),
+               take) is marked skipped. \
+               ".to_owned()
+            + if evaluator.pass_is_shown() {
+                "It is the evaluation that gave the result shown."
+            } else {
+                "It is a fresh evaluation, separate from the one that gave the result shown: RAND, NOW and \
+                 other volatile parts can differ from that result."
+            },
     };
     let units: Vec<u16> = formula.encode_utf16().collect();
     let only_a_constant = root != SyntaxKind::GroupingExpr && !steps_for(root);

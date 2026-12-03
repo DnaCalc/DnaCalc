@@ -452,7 +452,7 @@ impl WorkbookAutomation {
                 let zoom = n as u16;
                 return self.with_write(|session| {
                     if window.number == 1 {
-                        HostRuntime::apply_view(self.actor(), session, &ViewCommand::Zoom { workbook, sheet, percent: zoom })?;
+                        HostRuntime::apply_view(self.actor(), session, &ViewCommand::Zoom { workbook, window: 1, sheet, percent: zoom })?;
                     } else {
                         self.window_view_cell(window, session).borrow_mut().entry(sheet).or_default().zoom = Some(zoom);
                     }
@@ -480,7 +480,7 @@ impl WorkbookAutomation {
                         .unwrap_or((1, 1));
                     let (row, column) = if row { (n, c) } else { (r, n) };
                     if window.number == 1 {
-                        HostRuntime::apply_view(self.actor(), session, &ViewCommand::Scroll { workbook, sheet, row, column })?;
+                        HostRuntime::apply_view(self.actor(), session, &ViewCommand::Scroll { workbook, window: 1, sheet, row, column })?;
                     } else {
                         cell.borrow_mut().entry(sheet).or_default().top_left = Some((row, column));
                     }

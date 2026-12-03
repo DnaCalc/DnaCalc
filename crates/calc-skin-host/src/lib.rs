@@ -96,6 +96,8 @@ struct State {
     session: Rc<RefCell<HostSession>>,
     runtime: Rc<HostRuntime>,
     workbook: u64,
+    /// The window of the workbook this connection set shows (HOST_LAYERS 5.7).
+    window: WindowAttachment,
     feed: Rc<calc_host::automation::Subscription>,
     /// The runtime's `Application.StatusBar` as the feed last reported it, with a change counter.
     status: Option<String>,
@@ -130,6 +132,14 @@ struct State {
 }
 
 impl State {
+    /// The number of the window this connection's view commands act on now.
+    fn window_number(&self) -> u32 {
+        match self.window {
+            WindowAttachment::Window(number) => number,
+            WindowAttachment::FollowActive => self.runtime.active_window(self.workbook),
+        }
+    }
+
     fn session(&self) -> std::cell::Ref<'_, HostSession> {
         self.session.borrow()
     }
@@ -451,6 +461,14 @@ impl State {
     }
 }
 
+/// Which window of its workbook a page connection shows: one window by number, or whichever the workbook's
+/// `ActiveWindow` is when the page acts (HOST_LAYERS 5.7 `attach(window)` and `follow_active`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowAttachment {
+    Window(u32),
+    FollowActive,
+}
+
 pub struct SkinHost {
     state: Rc<RefCell<State>>,
     next_connection: Cell<u64>,
@@ -493,6 +511,23 @@ impl SkinHost {
         read_only: bool,
         host_profile: calc_host::portability::HostProfile,
     ) -> Option<Self> {
+        Self::attach_window(runtime, workbook, WindowAttachment::Window(1), read_only, host_profile)
+    }
+
+    /// [`SkinHost::attach`] to a named window of the workbook, or to whichever window is its active one when the
+    /// page acts. `None` when the runtime holds no such workbook or the window is not open.
+    pub fn attach_window(
+        runtime: Rc<HostRuntime>,
+        workbook: u64,
+        window: WindowAttachment,
+        read_only: bool,
+        host_profile: calc_host::portability::HostProfile,
+    ) -> Option<Self> {
+        if let WindowAttachment::Window(number) = window
+            && !runtime.window_numbers(workbook).contains(&number)
+        {
+            return None;
+        }
         let session = runtime.session_of(workbook)?;
         {
             let mut held = session.borrow_mut();
@@ -513,6 +548,7 @@ impl SkinHost {
                 session,
                 runtime,
                 workbook,
+                window,
                 feed,
                 status: None,
                 status_seq: 0,
@@ -1480,7 +1516,7 @@ impl Connection {
             .runtime
             .execute_view(
                 calc_host::automation::Actor::User,
-                calc_host::automation::ViewCommand::Scroll { workbook: state.workbook, sheet: sheet.id(), row, column },
+                calc_host::automation::ViewCommand::Scroll { workbook: state.workbook, window: state.window_number(), sheet: sheet.id(), row, column },
             )
             .map_err(|error| Refusal::Excel { reason: error.description() })
     }

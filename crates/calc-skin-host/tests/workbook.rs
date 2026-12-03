@@ -2,7 +2,7 @@ use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_packag
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::Query;
 use calc_skin::*;
-use calc_skin_host::SkinHost;
+use calc_skin_host::{SkinHost, WindowAttachment};
 use std::num::NonZeroU128;
 use std::sync::Arc;
 
@@ -4700,4 +4700,57 @@ fn dc_iwwzy__a_workbook_opened_in_a_runtime_has_the_id_the_runtime_issued() {
     assert_eq!(held.borrow().selection().active, Some(at), "the session reads the window's selection");
     assert_ne!(runtime.window_selection(second_id, 1).active, Some(at), "the other tab is untouched");
     drop(first);
+}
+
+/// dc-5namd (HOST_LAYERS 5.7): a page connection attaches to one window of the workbook; its settled scroll report
+/// is that window's record, not window 1's. A connection that follows the active window reports to whichever window
+/// is active when it acts, and attaching to a window that is not open is refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_page_attached_to_a_window_reports_scroll_to_that_window() {
+    use calc_host::automation::HostRuntime;
+    use calc_host::portability::{HostKind, HostProfile};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let sheet_id = session.host().sheets()[0].id();
+    let runtime = HostRuntime::new();
+    let issued = runtime.adopt(Rc::new(RefCell::new(session)));
+    let profile = || HostProfile::new(HostKind::local());
+    assert!(
+        SkinHost::attach_window(runtime.clone(), issued, WindowAttachment::Window(2), false, profile()).is_none(),
+        "window 2 is not open yet"
+    );
+    assert_eq!(runtime.open_window(issued), Some(2));
+    let on_two = SkinHost::attach_window(runtime.clone(), issued, WindowAttachment::Window(2), false, profile()).unwrap();
+    let on_one = SkinHost::attach(runtime.clone(), issued, false, profile()).unwrap();
+    let following =
+        SkinHost::attach_window(runtime.clone(), issued, WindowAttachment::FollowActive, false, profile()).unwrap();
+    let origin = || Origin::User { view: ViewId("classic".into()) };
+    let report = |host: &SkinHost, row, column, client_seq| {
+        let page = host.connect(origin(), WritePolicy::Commit);
+        let reply = page.handle(Packet {
+            envelope: Envelope::new(
+                client_seq,
+                Message::WorkbookRequest(WorkbookRequest::ReportScroll { sheet: Sheet::of(sheet_id), row, column, client_seq }),
+            ),
+            bytes: None,
+        });
+        assert_eq!(reply.envelope.message, Message::WorkbookReply(WorkbookReply::Accepted));
+    };
+    report(&on_two, 40, 3, 1);
+    assert_eq!(runtime.window_view(issued, 2, sheet_id), Some((100, (40, 3))));
+    assert_eq!(runtime.window_view(issued, 1, sheet_id), Some((100, (1, 1))), "window 1 did not move");
+    report(&on_one, 7, 2, 1);
+    assert_eq!(runtime.window_view(issued, 1, sheet_id), Some((100, (7, 2))));
+    assert_eq!(runtime.window_view(issued, 2, sheet_id), Some((100, (40, 3))));
+    // Window 2 is the active one (NewWindow made it so); a following page reports to it.
+    report(&following, 90, 5, 1);
+    assert_eq!(runtime.window_view(issued, 2, sheet_id), Some((100, (90, 5))));
+    assert_eq!(runtime.window_view(issued, 1, sheet_id), Some((100, (7, 2))));
 }

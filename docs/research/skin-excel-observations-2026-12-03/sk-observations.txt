@@ -1,0 +1,62 @@
+
+excel pid 44616 build 20625 lang ui=1033
+## outline
+Group rows 2:4 => OutlineLevel row2=2 row5=1 SummaryRow=1 SummaryColumn=-4152
+ShowLevels rows 1 => row2 hidden=True row5 hidden=False
+ShowLevels rows 2 => row2 hidden=False
+Group cell range B2:C3 (Range.Group) => OK without dialog; col B level=2 row2 level=2
+nest level 1 ok (row 10 level=2)
+nest level 2 ok (row 11 level=3)
+nest level 3 ok (row 12 level=4)
+nest level 4 ok (row 13 level=5)
+nest level 5 ok (row 14 level=6)
+nest level 6 ok (row 15 level=7)
+nest level 7 ok (row 16 level=6)
+nest level 8 ok (row 17 level=5)
+DisplayOutline default => True
+DisplayOutline toggle => now False rowlevel=1
+AutoOutline => r1=L2 r2=L2 r3=L2 r4=L1 r5=L1 c1=L3 c2=L3 c3=L2 c4=L1 c5=L1
+## tables
+ListObjects.Add region from one cell => name=Table1 addr=$A$1:$A$2 headers=True
+ListObjects.Add no headers (xlNo) => name=Table2 addr=$E$1:$F$3 hdr1=Column1 hdr2=Column2
+Table naming with defined name Table3 present => name=Table4
+Table over single cell range => name=Table5 addr=$K$1:$K$2
+## sk10
+DisplayObjects => Application.DisplayObjects? ActiveWorkbook.DisplayDrawingObjects=-4104 (xlDisplayShapes=-4104 xlHide=3 xlPlaceholders=2)
+Chart from 2-column range (ChartObjects.Add) => True name=Chart 1 L=300 T=20 W=360 H=216 type=51
+Chart sheet add (F11) => chart sheet name=Chart1 type=51 index=1
+AddComment default (Shift+F2) => author=[Govert van Drimmelen] text=[Govert van Drimmelen:
+] W=108 H=59.25 L=203.25 T=52.5 visible=False threaded? 
+AddCommentThreaded => threaded ok author=Govert van Drimmelen
+## sk11
+start sheets: 1 names=Sheet1
+Add before active (Shift+F11) => new=Sheet2 index=1
+Add again => new=Sheet3 index=1 order=Sheet3,Sheet2,Sheet1
+delete Sheet2 then add on Sheet1 => new=Sheet4 order=Sheet3,Sheet4,Sheet1
+Add while a hidden sheet exists/active chart sheet => chart=Chart1 new=Sheet5 idx=2 order=Sheet3,Sheet5,Chart1,Sheet4,Sheet1
+Add with structure protected => refused 0x800A03EC Unable to get the Add property of the Sheets class
+## autosum (Range.AutoSum)
+a) numbers above => ERR 0x80131501 Method invocation failed because [System.__ComObject] does not contain a method named 'AutoSum'.
+b) blank above, numbers left => ERR 0x80131501 Method invocation failed because [System.__ComObject] does not contain a method named 'AutoSum'.
+c) text above number run => ERR 0x80131501 Method invocation failed because [System.__ComObject] does not contain a method named 'AutoSum'.
+d) SUM/SUBTOTAL in run => ERR 0x80131501 Method invocation failed because [System.__ComObject] does not contain a method named 'AutoSum'.
+e) run above with gap => ERR 0x80131501 Method invocation failed because [System.__ComObject] does not contain a method named 'AutoSum'.
+f) blank sheet => ERR 0x80131501 Method invocation failed because [System.__ComObject] does not contain a method named 'AutoSum'.
+g) several cells selected => ERR 0x80131501 Method invocation failed because [System.__ComObject] does not contain a method named 'AutoSum'.
+## fill trend (Range.AutoFill; NOTE type=10 is xlGrowthTrend and type=9 is xlLinearTrend: the two labels below were swapped in this first run; values then bits)
+seed [10,20] type=10(Growth) -> 40/4044000000000000 80/4054000000000000 160/4064000000000000
+seed [10,20] type=9(Linear) -> 30/403e000000000000 40/4044000000000000 50/4049000000000000
+seed [1,2,4] type=10(Growth) -> 8/4020000000000000 16/4030000000000000 32/4040000000000000
+seed [1,2,4] type=9(Linear) -> 5.33333333333333/4015555555555552 6.83333333333333/401b555555555552 8.33333333333333/4020aaaaaaaaaaa9
+seed [5,3] type=10(Growth) -> 1.8/3ffccccccccccccd 1.08/3ff147ae147ae148 0.648/3fe4bc6a7ef9db23
+seed [5,3] type=9(Linear) -> 1/3ff0000000000000 -1/bff0000000000000 -3/c008000000000000
+two-col seed linear -> A3..A5=4,8,16 B3..B5=40,80,160
+## sheet views / page breaks
+ActiveWindow.View=1 => View=1 Zoom=100
+ActiveWindow.View=2 => View=2 Zoom=60
+ActiveWindow.View=3 => View=3 Zoom=100
+page breaks => row 49 type=-4105 extent=2; row 50 type=-4135 extent=1; row 98 type=-4105 extent=2
+zoom attrs after view 2 => zoom=60
+zoom attrs after view 3 => zoom=100
+saved pagelayout view workbook
+

@@ -220,23 +220,6 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
         }
     };
 
-    // The evaluation trace (dna-formula-ui's panel, which DNA Calc shows too): the steps the session
-    // listed for the authored state it was asked about. It is stale once the state differs.
-    let trace_panel = dna_formula_ui::trace_panel::TracePanel::new();
-    let trace_identity = move || serde_json::to_string(&authored.get()).unwrap_or_default();
-    let trace_start = move |done: Box<dyn FnOnce(crate::trace::Trace)>| {
-        call(
-            Request::Trace {
-                authored: authored.get_untracked(),
-            },
-            Box::new(move |reply| {
-                if let Reply::Trace(found) = reply {
-                    done(found);
-                }
-            }),
-        );
-    };
-
     // The VBA module: its source, and what the session said of loading it.
     let vba_source = RwSignal::new(calc_vba::EXAMPLE_MODULE.to_owned());
     let vba_status = RwSignal::new("No VBA module loaded.".to_owned());
@@ -320,6 +303,26 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
             }),
         );
     });
+
+    // The evaluation trace (dna-formula-ui's panel, which DNA Calc shows too): the steps the session
+    // listed for the authored state it was asked about. It is stale once the state differs.
+    let trace_panel = dna_formula_ui::trace_panel::TracePanel::new();
+    let trace_identity = move || serde_json::to_string(&authored.get()).unwrap_or_default();
+    let trace_start = move |done: Box<dyn FnOnce(crate::trace::Trace)>| {
+        call(
+            Request::Trace {
+                authored: authored.get_untracked(),
+            },
+            Box::new(move |reply| {
+                if let Reply::Traced { trace, shown: traced } = reply {
+                    // The result shown is the one this trace was taken from.
+                    sync_functions.run(traced.functions_version);
+                    shown.set(*traced);
+                    done(trace);
+                }
+            }),
+        );
+    };
 
     // The file: its name, what the last action said, what it lists, and what it was when saved.
     let file_name = RwSignal::new(String::new());
