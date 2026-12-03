@@ -1,6 +1,6 @@
 //! Skin zero, the formula workbench. It receives only the formula port.
 
-mod microscope;
+pub mod microscope;
 mod providers;
 mod tools;
 mod workbook;

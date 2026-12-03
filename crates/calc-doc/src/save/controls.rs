@@ -15,6 +15,7 @@ const VML_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/rel
 const CTRL_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/ctrlProp";
 const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const XDR: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 
 fn refuse(sheet: &str, detail: impl Into<String>) -> SaveRefusal {
     SaveRefusal::ChartNotModelled { part: sheet.into(), detail: detail.into(), owner: "dc-wgh7b" }
@@ -144,9 +145,18 @@ pub(super) fn first_buttons(controls: &[FormControl]) -> Vec<u32> {
 fn anchor(control: &FormControl) -> (String, String) {
     let ChartAnchor::TwoCell { from, to } = &control.anchor else { unreachable!("checked") };
     let point = |p: &calc_doc_model::DrawingPoint| {
-        format!("<col>{}</col><colOff>{}</colOff><row>{}</row><rowOff>{}</rowOff>", p.column, p.column_offset, p.row, p.row_offset)
+        format!(
+            "<xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff>",
+            p.column, p.column_offset, p.row, p.row_offset
+        )
     };
-    let sheet = format!("<anchor moveWithCells=\"1\"><from>{}</from><to>{}</to></anchor>", point(from), point(to));
+    // The marker children are in the spreadsheetDrawing namespace (Excel 16.0.20625 refuses the file when they are in the
+    // worksheet namespace), so the prefix is declared where it is used.
+    let sheet = format!(
+        "<anchor moveWithCells=\"1\"><from xmlns:xdr=\"{XDR}\">{}</from><to xmlns:xdr=\"{XDR}\">{}</to></anchor>",
+        point(from),
+        point(to)
+    );
     // VML's x:Anchor: left column, offset, top row, offset, right column, offset, bottom row, offset (in pixels).
     let pixels = |emu: i64| emu / 9525;
     let vml = format!(

@@ -30,6 +30,26 @@ pub fn verdict(a: u64, b: u64, allowance: u64) -> String {
     }
 }
 
+/// The Compare line: the verdict of two numbers, or why there is none. None until a second formula
+/// has answered; a second answer that was edited since (`Outdated`) says nothing.
+pub fn compare_line(
+    first: Option<u64>,
+    second: &RequestState<FormulaAnswer>,
+    allowance: &str,
+) -> Option<String> {
+    match (first, number(second)) {
+        (Some(a), Some((_, b))) => {
+            let n = allowance.trim().parse::<u64>().unwrap_or(0);
+            Some(verdict(a, b, n))
+        }
+        // A second formula that answered, but not with a number (or the first is not one).
+        _ if matches!(second.live(), Live::Ready(_)) => {
+            Some("Compare needs two numbers: both formulas must give a single number.".into())
+        }
+        _ => None,
+    }
+}
+
 #[component]
 pub fn Panel(
     result: RwSignal<RequestState<FormulaAnswer>>,
@@ -73,17 +93,12 @@ pub fn Panel(
         .into_any()
     };
     let compared = move || {
-        let (first, second) = (result.with(number), other_result.with(number));
-        let (Some((_, a)), Some((_, b))) = (first, second) else {
-            // A second formula that answered, but not with a number.
-            return if other_result.with(|answer| matches!(answer.live(), Live::Ready(_))) {
-                view! { <p data-skin0="compare-verdict">"Compare needs two numbers: both formulas must give a single number."</p> }.into_any()
-            } else {
-                ().into_any()
-            };
-        };
-        let n = allowance.with(|text| text.trim().parse::<u64>().unwrap_or(0));
-        view! { <p data-skin0="compare-verdict">{verdict(a, b, n)}</p> }.into_any()
+        let first = result.with(number).map(|(_, bits)| bits);
+        let line = allowance.with(|text| other_result.with(|second| compare_line(first, second, text)));
+        match line {
+            Some(line) => view! { <p data-skin0="compare-verdict">{line}</p> }.into_any(),
+            None => ().into_any(),
+        }
     };
     view! {
         <section class="dna-fe-section" aria-labelledby="dna-fe-scope-heading" data-skin0="microscope">

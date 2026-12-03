@@ -1452,6 +1452,27 @@ fn dc_yddnw__the_other_control_kinds_round_trip() {
     assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
 }
 
+/// dc-e7rzb / dc-yddnw, measured in Excel 16.0.20625: a `controlPr` anchor whose `col`, `colOff`, `row`, `rowOff` are in the
+/// worksheet namespace makes Excel refuse the whole file (Workbooks.Open fails with 0x800A03EC); they belong to the
+/// spreadsheetDrawing namespace, as in a file Excel writes (`<from><xdr:col>`), and the prefix must be declared.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e7rzb__a_control_anchor_is_in_the_drawing_namespace() {
+    let loaded = load(WORKBOOK);
+    let sheet = first_sheet(&loaded);
+    let mut scroll = plain_control(1025, "Scroll", (3, 3), (4, 4));
+    (scroll.link, scroll.value, scroll.min, scroll.max) = (Some("$B$4".into()), Some(3), Some(1), Some(30));
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: vec![scroll] }]);
+    let (saved, _) = save_model(&loaded, &model);
+    let xml = String::from_utf8(part(&saved, "xl/worksheets/sheet1.xml").expect("the sheet")).unwrap();
+    let anchor = &xml[xml.find("<anchor").expect("a control anchor")..xml.find("</anchor>").expect("its end")];
+    assert!(anchor.contains("<xdr:col>3</xdr:col>") && anchor.contains("<xdr:rowOff>0</xdr:rowOff>"), "{anchor}");
+    assert!(!anchor.contains("<col>") && !anchor.contains("<row>"), "{anchor}");
+    let declared = "xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\"";
+    assert!(anchor.contains(declared) || xml[..xml.find("<anchor").unwrap()].contains(declared), "the xdr prefix is declared: {anchor}");
+    assert_eq!(load(&saved).sheets()[0].shapes().controls.len(), 1);
+}
+
 /// dc-yddnw: a field a kind does not have is refused, naming the bead.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
