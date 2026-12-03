@@ -276,10 +276,64 @@ fn dc_svebc__releasing_a_session_forgets_its_window_records() {
     let held = runtime.session_of(id).expect("adopted");
     let sheet = held.borrow().host().sheets()[0].id();
     let at = calc_host::value::CellKey::new(sheet, 4, 2).unwrap();
-    runtime.execute_view(Actor::Hosting, ViewCommand::Select { workbook: id, selection: calc_host::value::Selection::cell(at) }).unwrap();
+    runtime.execute_view(Actor::Hosting, ViewCommand::Select { window: 1, workbook: id, selection: calc_host::value::Selection::cell(at) }).unwrap();
     assert_eq!(runtime.window_selection(id, 1).active, Some(at));
     runtime.release_session(id);
     assert!(runtime.session_of(id).is_none());
     assert_eq!(runtime.window_selection(id, 1).active, None, "the window record is gone");
     drop(tab);
+}
+
+/// dc-6rq9o (HOST_LAYERS 5.7): a page attached to window N selects and follows window N's selection. A runtime
+/// `Select` on window 2 reaches the page on window 2 as one Selection event and the page on window 1 sees none; a
+/// page gesture on window 2 lands in window 2's record and leaves window 1's alone.
+#[test]
+fn dc_6rq9o__a_page_follows_the_selection_of_its_own_window() {
+    use calc_host::automation::{Actor, ViewCommand};
+    use calc_host::value::{CellKey, Selection as HostSelection};
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session(SOURCE)));
+    let issued = runtime.adopt(session.clone());
+    let sheet = session.borrow().host().sheets()[0].id();
+    assert_eq!(runtime.open_window(issued), Some(2));
+    let profile = || HostProfile::new(HostKind::local());
+    let one = SkinHost::attach(runtime.clone(), issued, false, profile()).unwrap();
+    let two = calc_skin_host::SkinHost::attach_window(
+        runtime.clone(),
+        issued,
+        calc_skin_host::WindowAttachment::Window(2),
+        false,
+        profile(),
+    )
+    .unwrap();
+    let origin = || Origin::User { view: ViewId("classic".into()) };
+    let page_one = one.connect(origin(), WritePolicy::Commit);
+    let page_two = two.connect(origin(), WritePolicy::Commit);
+    let drain = |page: &calc_skin_host::Connection| {
+        let mut events = Vec::new();
+        while let Some(frame) = page.next_frame().unwrap() {
+            events.extend(frame.events);
+        }
+        events
+    };
+    drain(&page_one);
+    drain(&page_two);
+    let at = CellKey::new(sheet, 5, 3).unwrap();
+    runtime
+        .execute_view(Actor::Macro, ViewCommand::Select { workbook: issued, window: 2, selection: HostSelection::cell(at) })
+        .unwrap();
+    assert_eq!(runtime.window_selection(issued, 2).active, Some(at));
+    assert_ne!(runtime.window_selection(issued, 1).active, Some(at), "window 1 did not move");
+    let selections = |events: &[Event]| events.iter().filter(|e| matches!(e, Event::Selection { .. })).count();
+    let seen_one = drain(&page_one);
+    assert_eq!(selections(&seen_one), 0, "{seen_one:?}");
+    let seen_two = drain(&page_two);
+    assert!(
+        seen_two.iter().any(|e| matches!(e, Event::Selection { selection, .. } if selection.active == Some(Key::of(at)))),
+        "{seen_two:?}"
+    );
+    // A window that is not open is refused.
+    assert!(runtime
+        .execute_view(Actor::Macro, ViewCommand::Select { workbook: issued, window: 9, selection: HostSelection::cell(at) })
+        .is_err());
 }

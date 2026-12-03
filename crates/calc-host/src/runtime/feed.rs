@@ -98,6 +98,8 @@ pub enum RuntimeEvent {
     Selection {
         /// The runtime's workbook identity.
         workbook: u64,
+        /// The window whose selection changed (the workbook's first is 1).
+        window: u32,
     },
 }
 

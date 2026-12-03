@@ -290,7 +290,7 @@ fn runtime_executes_a_select_the_object_model_reads() {
     let selection = Selection { active: Some(cell(2, 2)), areas: vec![area] };
 
     runtime
-        .execute_view(Actor::Hosting, ViewCommand::Select { workbook, selection: selection.clone() })
+        .execute_view(Actor::Hosting, ViewCommand::Select { window: 1, workbook, selection: selection.clone() })
         .unwrap();
     assert_eq!(session.borrow().selection(), selection);
     // dc-gfac4: the selection is the window record's; the session holds no copy of its own.
@@ -305,7 +305,7 @@ fn runtime_executes_a_select_the_object_model_reads() {
     // A workbook the runtime does not hold is refused and changes nothing.
     assert!(
         runtime
-            .execute_view(Actor::Hosting, ViewCommand::Select { workbook: workbook + 99, selection: Selection::default() })
+            .execute_view(Actor::Hosting, ViewCommand::Select { window: 1, workbook: workbook + 99, selection: Selection::default() })
             .is_err()
     );
     assert_eq!(session.borrow().selection(), selection);
@@ -479,7 +479,7 @@ fn range_leases_are_one_table_in_the_runtime() {
         runtime
             .execute_view(
                 calc_host::automation::Actor::Hosting,
-                calc_host::automation::ViewCommand::Select { workbook, selection: calc_host::Selection::cell(cell) },
+                calc_host::automation::ViewCommand::Select { window: 1, workbook, selection: calc_host::Selection::cell(cell) },
             )
             .unwrap();
         model
@@ -863,7 +863,7 @@ pub(super) fn a_handler_can_run_a_view_command_on_its_own_workbook() {
     let result = {
         let mut held = session.borrow_mut();
         model.with_event_session(&mut held, false, || {
-            runtime.execute_view(Actor::Macro, ViewCommand::Select { workbook, selection: Selection::cell(at) })
+            runtime.execute_view(Actor::Macro, ViewCommand::Select { window: 1, workbook, selection: Selection::cell(at) })
         })
     };
     result.expect("served through the handler's loan");
@@ -1070,7 +1070,7 @@ fn macro_and_runtime_select_show_one_selection_and_raise_selection_change_once_e
     assert_eq!(session.borrow().selection().active, Some(cell(2, 2)));
     assert_eq!((*changes.borrow(), announced()), (1, 1), "macro select");
 
-    runtime.execute_view(Actor::Hosting, ViewCommand::Select { workbook, selection: Selection::cell(cell(3, 3)) }).unwrap();
+    runtime.execute_view(Actor::Hosting, ViewCommand::Select { window: 1, workbook, selection: Selection::cell(cell(3, 3)) }).unwrap();
     assert_eq!(shown(), "$C$3");
     assert_eq!((*changes.borrow(), announced()), (2, 1), "runtime select");
 }
@@ -1104,7 +1104,7 @@ fn activate_and_freeze_are_view_commands() {
     member(&model, &sheets, "Add", InvokeKind::Method, vec![]);
     let at = CellKey::new(first, 3, 2).unwrap();
     // Leave a selection on the first sheet by selecting there, then go to the second sheet again.
-    runtime.execute_view(Actor::Hosting, ViewCommand::Select { workbook, selection: Selection::cell(at) }).unwrap();
+    runtime.execute_view(Actor::Hosting, ViewCommand::Select { window: 1, workbook, selection: Selection::cell(at) }).unwrap();
     let second = session
         .borrow()
         .host()

@@ -223,9 +223,13 @@ fn run() -> Result<(), String> {
         engine::automatic_cases(cases_file.as_deref())?,
     )?;
     let session = std::rc::Rc::new(std::cell::RefCell::new(book));
+    let runtime = calc_host::automation::HostRuntime::thread_default();
+    let workbook = runtime.adopt(session.clone());
     let (_automation, observer) = automation::bind_automation(
         &addins,
         automation::SessionAccess::Session(std::rc::Rc::downgrade(&session)),
+        &runtime,
+        workbook,
     )?;
     session
         .borrow_mut()

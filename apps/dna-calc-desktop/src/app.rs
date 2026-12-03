@@ -28,9 +28,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Adopts the server's session into `runtime` and binds the COM scope to the id it issues (dc-7gz86): the page and
+/// the COM client then share one window table, ScreenUpdating and feed.
 fn bind_automation(
     addins: &AddinHost,
     server: &Rc<RefCell<Server>>,
+    runtime: &Rc<calc_host::automation::HostRuntime>,
 ) -> Result<
     (
         Rc<calc_host::automation::WorkbookAutomation>,
@@ -38,9 +41,12 @@ fn bind_automation(
     ),
     String,
 > {
+    let workbook = runtime.adopt(server.borrow().book().shared_session());
     let (model, observer) = crate::automation::bind_automation(
         addins,
         crate::automation::SessionAccess::Server(Rc::downgrade(server)),
+        runtime,
+        workbook,
     )?;
     server
         .borrow_mut()
@@ -745,7 +751,13 @@ impl App {
             })
             .collect();
         let renamed = *self.sheets_bound.borrow() != names;
-        if self.book.replace(id) != id || renamed {
+        let replaced = self.book.replace(id) != id;
+        if replaced {
+            // A new workbook session joins the runtime before the COM scope re-binds, so both hold the one id
+            // the runtime issues for it (dc-7gz86).
+            calc_host::automation::HostRuntime::thread_default().adopt(self.server.borrow().book().shared_session());
+        }
+        if replaced || renamed {
             *self.sheets_bound.borrow_mut() = names;
             self.bind_sheets();
         }
@@ -1061,7 +1073,11 @@ Open the download page now?"
                 sheets: &sheet_refs,
             },
         )?;
-        (automation, automation_observer) = bind_automation(&set, &server)?;
+        (automation, automation_observer) = bind_automation(
+            &set,
+            &server,
+            &calc_host::automation::HostRuntime::thread_default(),
+        )?;
         set.projection_handle().set_registered_com_addins(
             macro_policy.level() == calc_macro_security::MacroSecurity::Unguarded,
         )?;
@@ -1233,7 +1249,16 @@ mod tests {
         )
         .unwrap();
         let server = Rc::new(RefCell::new(dna_calc_worker::server::Server::new()));
-        let (model, _observer) = super::bind_automation(&addins, &server).unwrap();
+        let runtime = calc_host::automation::HostRuntime::thread_default();
+        let (model, _observer) = super::bind_automation(&addins, &server, &runtime).unwrap();
+        let issued = model.workbook_identity().unwrap();
+        assert!(
+            std::rc::Rc::ptr_eq(
+                &runtime.session_of(issued).expect("the runtime holds the page's session"),
+                &server.borrow().book().shared_session()
+            ),
+            "the COM scope's workbook id is the one the runtime issued for the page's session"
+        );
         let get = |object: &calc_object_model::ObjectRef, name: &str, args| {
             model
                 .invoke(

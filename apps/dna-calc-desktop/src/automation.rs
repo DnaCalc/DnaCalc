@@ -10,6 +10,7 @@ use std::{
 
 /// Where the binding finds the session for a command-context call (outside a worksheet
 /// invocation and outside an event, which carry their own access).
+#[derive(Clone)]
 pub(crate) enum SessionAccess {
     Server(Weak<RefCell<Server>>),
     Session(Weak<RefCell<calc_host::HostSession>>),
@@ -176,6 +177,8 @@ impl calc_host::automation::AutomationHost for DesktopAutomationHost {
 pub(crate) fn bind_automation(
     addins: &AddinHost,
     session: SessionAccess,
+    runtime: &Rc<calc_host::automation::HostRuntime>,
+    workbook: u64,
 ) -> Result<
     (
         Rc<calc_host::automation::WorkbookAutomation>,
@@ -188,13 +191,19 @@ pub(crate) fn bind_automation(
         .with(calc_host::HostSession::workbook_events_switch)
         .map_err(|error| error.description())?;
     calc_chart_render::install();
+    let session_host = session.clone();
     let host = Rc::new(DesktopAutomationHost {
         application: projection.application_host(),
         native: Rc::downgrade(&addins.native_handle()),
         session,
         events: RefCell::new(events),
     });
-    let model = Rc::new(calc_host::automation::WorkbookAutomation::new(host));
+    // The model joins the app's runtime and the workbook id it issued for this session (dc-7gz86).
+    let model = Rc::new(calc_host::automation::WorkbookAutomation::with_runtime(host, runtime));
+    session_host.with(|held| {
+        model.context_changed_from_host_in(held.host(), held.file_full_name(), Some(workbook));
+    })
+    .map_err(|error| error.description())?;
     projection.bind_model(model.clone())?;
     let observer = model.observer(projection);
     Ok((model, observer))
