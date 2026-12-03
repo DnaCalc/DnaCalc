@@ -1319,3 +1319,37 @@ fn dc_j9k_217_negbinom_dist_sweep_00000187_matches_excel() {
         );
     }
 }
+
+/// dc-j9k.673, sweep 00003954 seed 350520457059747081 (`fuzz-BETA.DIST-r00-000082`) and all 15
+/// `bfrac`/`bpser` scaled-interval `BETA.DIST` rows from `fc12`'s grid (the single `b = 3`
+/// `bup_160` row remains on `dc-j9k.86` / `dc-7me49`): resolved bit-for-bit against Excel
+/// 16.0.20625 after dc-7me49 (`595249365`, `10f359011`, `b60ebeab7`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_673_beta_dist_sweep_00003954_and_fc12_grid_match_excel() {
+    use serde_json::json;
+    for (args, expected) in [
+        (vec![json!("0x3fe0000000000000"), json!("0x4044000000000000"), json!("0x4044000000000000"), json!("0x3ff0000000000000"), json!("0x3e7ad7f29abcaf48")], "0x3fdffffe820ec0e2"),
+        (vec![json!("0x3fe0000000000000"), json!("0x4044000000000000"), json!("0x4044000000000000"), json!(true), json!("0x3e7ad7f29abcaf48")], "0x3fdffffe820ec0e2"),
+        (vec![json!("0x3ff334e930c15fb1"), json!("0x404e000000000000"), json!("0x4044000000000000"), json!(true), json!("0x3e7ad7f29abcaf48"), json!("0x4000000000000000")], "0x3fdfc2b61f9ab3a4"),
+        (vec![json!("0x3fecd87533fa4d34"), json!("0x4044000000000000"), json!("0x4044000000000000"), json!(true), json!("0x3f69d1e624ec624d"), json!("0x4000000000000000")], "0x3fc7ac5431026e75"),
+        (vec![json!("0x3fe05e0385acbccd"), json!("0x404e000000000000"), json!("0x4044000000000000"), json!(true), json!("0x3e7ad7f29abcaf48"), json!("0x3ff0000000000000")], "0x3fa2ebc59e98d5e4"),
+        (vec![json!("0x3fdd5ceede20ed12"), json!("0x4044800000000000"), json!("0x4044000000000000"), json!(true), json!("0x0000000000000000"), json!("0x3ff0000000000000")], "0x3fc937792dbb405c"),
+        (vec![json!("0x3fec0ab19aebbd99"), json!("0x404e000000000000"), json!("0x4044000000000000"), json!(true), json!("0xbfd9f1de6b0f9fde"), json!("0x3ffbde9abfa8d304")], "0x3fde0bbea70d0710"),
+        (vec![json!("0x3ff7dc2963249427"), json!("0x404e000000000000"), json!("0x4044000000000000"), json!(true), json!("0x3e7ad7f29abcaf48"), json!("0x4007c3d386bdcebe")], "0x3f98aee23381ca77"),
+        (vec![json!("0x3fe0d42b518e3ce5"), json!("0x4044000000000000"), json!("0x4044800000000000"), json!(true), json!("0x3e7ad7f29abcaf48"), json!("0x3ff0000000000000")], "0x3fe6f9796648e6a8"),
+        (vec![json!("0x3fe3ef7913e99db1"), json!("0x404e000000000000"), json!("0x4044800000000000"), json!(true), json!("0x3fc8d5b701eb7711"), json!("0x3ff0000000000000")], "0x3fba94992b7848eb"),
+        (vec![json!("0x3fddd01e99ed4492"), json!("0x4044000000000000"), json!("0x4044000000000000"), json!(true), json!("0x0000000000000000"), json!("0x3ff0000000000000")], "0x3fd15661f30a9355"),
+        (vec![json!("0x3ff80655fc472097"), json!("0x4059000000000000"), json!("0x4044800000000000"), json!(true), json!("0x0000000000000000"), json!("0x4002449db4e98e89")], "0x3fb758690e68876b"),
+        (vec![json!("0x3fd2629cbeb889ea"), json!("0x4029000000000000"), json!("0x4044000000000000"), json!(true), json!("0x3fb3399ff3b57eb3"), json!("0x3ff0000000000000")], "0x3fdda9e889ae448c"),
+        (vec![json!("0x3ff15c126b55ec32"), json!("0x404e000000000000"), json!("0x404e000000000000"), json!(true), json!("0x3fb8e0fdcad72f34"), json!("0x4000000000000000")], "0x3fe530089a35520e"),
+        (vec![json!("0x3fd88d452327fd16"), json!("0x4044000000000000"), json!("0x4044800000000000"), json!(true), json!("0xbfe2cfdbde4d9ff7"), json!("0x3ff4fdc641aada5a")], "0x3fe3f6684b343786"),
+        (vec![json!("0x3fe79d66e793157f"), json!("0x4044000000000000"), json!("0x404e000000000000"), json!(true), json!("0x3fa8bdb7cd8e1b79"), json!("0x3ffda87412999e56")], "0x3fd7218d04ce9d8e"),
+    ] {
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", &args, None, None, true),
+            expected,
+            "BETA.DIST({args:?})"
+        );
+    }
+}
