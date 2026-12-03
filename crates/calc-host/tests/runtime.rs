@@ -391,17 +391,64 @@ fn runtime_zoom_and_scroll_are_what_the_window_reads() {
         model.invoke(&window, &window_call(&window, member, InvokeKind::Get, vec![])).unwrap()
     };
 
-    runtime.execute_view(Actor::Hosting, ViewCommand::Zoom { workbook, sheet, percent: 150 }).unwrap();
-    runtime.execute_view(Actor::User, ViewCommand::Scroll { workbook, sheet, row: 5, column: 3 }).unwrap();
+    runtime.execute_view(Actor::Hosting, ViewCommand::Zoom { workbook, window: 1, sheet, percent: 150 }).unwrap();
+    runtime.execute_view(Actor::User, ViewCommand::Scroll { workbook, window: 1, sheet, row: 5, column: 3 }).unwrap();
     assert!(matches!(read("Zoom"), AutoValue::I4(150)));
     assert!(matches!(read("ScrollRow"), AutoValue::I4(5)));
     assert!(matches!(read("ScrollColumn"), AutoValue::I4(3)));
     // Out of range is refused and nothing changes.
-    assert!(runtime.execute_view(Actor::Hosting, ViewCommand::Zoom { workbook, sheet, percent: 9 }).is_err());
+    assert!(runtime.execute_view(Actor::Hosting, ViewCommand::Zoom { workbook, window: 1, sheet, percent: 9 }).is_err());
     assert!(matches!(read("Zoom"), AutoValue::I4(150)));
     // The object model's setter is the same command.
     model.invoke(&window, &window_call(&window, "Zoom", InvokeKind::Put, vec![AutoValue::I4(80)])).unwrap();
     assert!(matches!(read("Zoom"), AutoValue::I4(80)));
+}
+
+/// dc-29zzx (HOST_LAYERS 5.5): Zoom and Scroll view commands name the window they act on; a command for window 2
+/// changes window 2's record only, window 1 keeps its own, and a window that is not open is refused.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn view_commands_act_on_the_window_they_name() {
+    use calc_host::automation::{Actor, ViewCommand};
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(
+        HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    ));
+    let host = Rc::new(SharedHost { session: session.clone() });
+    let model = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
+    model.context_changed(&session.borrow());
+    model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    let workbook = model.workbook_identity().unwrap();
+    runtime.bind_session(workbook, session.clone());
+    let sheet = session.borrow().host().sheets()[0].id();
+    let first = match get(&model, "ActiveWindow") {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    };
+    let second = match model.invoke(&first, &window_call(&first, "NewWindow", InvokeKind::Method, vec![])).unwrap() {
+        AutoValue::Object(o) => o,
+        other => panic!("{other:?}"),
+    };
+    let read = |w: &ObjectRef, member: &str| model.invoke(w, &window_call(w, member, InvokeKind::Get, vec![])).unwrap();
+    runtime.execute_view(Actor::User, ViewCommand::Zoom { workbook, window: 2, sheet, percent: 150 }).unwrap();
+    runtime.execute_view(Actor::User, ViewCommand::Scroll { workbook, window: 2, sheet, row: 9, column: 4 }).unwrap();
+    assert!(matches!(read(&second, "Zoom"), AutoValue::I4(150)));
+    assert!(matches!(read(&second, "ScrollRow"), AutoValue::I4(9)));
+    assert!(matches!(read(&second, "ScrollColumn"), AutoValue::I4(4)));
+    assert!(matches!(read(&first, "Zoom"), AutoValue::I4(100)), "window 1 is untouched");
+    assert!(matches!(read(&first, "ScrollRow"), AutoValue::I4(1)));
+    runtime.execute_view(Actor::User, ViewCommand::Zoom { workbook, window: 1, sheet, percent: 70 }).unwrap();
+    assert!(matches!(read(&first, "Zoom"), AutoValue::I4(70)));
+    assert!(matches!(read(&second, "Zoom"), AutoValue::I4(150)));
+    assert!(runtime.execute_view(Actor::User, ViewCommand::Zoom { workbook, window: 5, sheet, percent: 90 }).is_err());
+    assert!(runtime.execute_view(Actor::User, ViewCommand::Zoom { workbook, window: 2, sheet, percent: 9 }).is_err());
+    assert_eq!(runtime.window_numbers(workbook), vec![1, 2]);
+    assert_eq!(runtime.active_window(workbook), 2, "NewWindow made window 2 the active one");
 }
 
 /// dc-hsr68 (HOST_LAYERS 5.4): tracked `Range` leases are one table in the runtime. A range one
