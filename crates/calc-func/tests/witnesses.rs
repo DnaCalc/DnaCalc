@@ -1353,3 +1353,44 @@ fn dc_j9k_673_beta_dist_sweep_00003954_and_fc12_grid_match_excel() {
         );
     }
 }
+
+/// dc-j9k.688, sweep 00004438 seed 826677429857431828 (`fuzz-BINOM.DIST-r01-000154`) and all 23
+/// `fc12` random `BINOM.DIST` cumulative grid rows: resolved bit-for-bit against Excel 16.0.20625
+/// after dc-7me49 (`595249365`, `10f359011`, `b60ebeab7`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_688_binom_dist_sweep_00004438_and_fc12_grid_match_excel() {
+    use serde_json::json;
+    for (args, expected) in [
+        (vec![json!("0x4066400000000000"), json!("0x4076800000000000"), json!("0x3fe32f8193c460ab"), json!("0x405e000000000000")], "0x3f0248ea74df39e4"),
+        (vec![json!("0x406e200000000000"), json!("0x4076800000000000"), json!("0x3fe4d9d98184b9da"), json!(true)], "0x3fe8e159054b7113"),
+        (vec![json!("0x4070300000000000"), json!("0x4076800000000000"), json!("0x3fea8fa703a4078d"), json!(true)], "0x3e8037f0b5d5ee15"),
+        (vec![json!("0x406a800000000000"), json!("0x4076800000000000"), json!("0x3fe5459434b128da"), json!(true)], "0x3f59eb6040e44283"),
+        (vec![json!("0x4065c00000000000"), json!("0x408f400000000000"), json!("0x3fc5947f78092b4c"), json!(true)], "0x3fe63121c3afdedb"),
+        (vec![json!("0x4049800000000000"), json!("0x4059000000000000"), json!("0x3fe070d1456013e4"), json!(true)], "0x3fe04d3ac179936a"),
+        (vec![json!("0x4059800000000000"), json!("0x4076800000000000"), json!("0x3fd6341d98cacdce"), json!(true)], "0x3f787f79a026e419"),
+        (vec![json!("0x4036000000000000"), json!("0x4069000000000000"), json!("0x3fef77d273035d95"), json!(true)], "0x042d793ae7f96afe"),
+        (vec![json!("0x407c900000000000"), json!("0x407f400000000000"), json!("0x3fed7bb6113613a6"), json!(true)], "0x3fd2c22330f99b7d"),
+        (vec![json!("0x4045800000000000"), json!("0x4069000000000000"), json!("0x3fd08290cbe2e240"), json!(true)], "0x3fb7f9d7920f6ff2"),
+        (vec![json!("0x4050000000000000"), json!("0x407f400000000000"), json!("0x3fc1ba3af42553a0"), json!(true)], "0x3fd172aa33b9f527"),
+        (vec![json!("0x4059400000000000"), json!("0x4069000000000000"), json!("0x3fe20ce0999ab547"), json!(true)], "0x3fab8391e848ad01"),
+        (vec![json!("0x4086700000000000"), json!("0x408f400000000000"), json!("0x3fe790bcb9dbeedb"), json!(true)], "0x3fb98db2c06b2fdb"),
+        (vec![json!("0x4076400000000000"), json!("0x408f400000000000"), json!("0x3fd89312dc1ed592"), json!(true)], "0x3fa2b3eb0f8a77ee"),
+        (vec![json!("0x4040800000000000"), json!("0x4049000000000000"), json!("0x3fef6629b45c9249"), json!(true)], "0x3c7c44b6532579c5"),
+        (vec![json!("0x4085f80000000000"), json!("0x408f400000000000"), json!("0x3fe669bd8c53f9fa"), json!(true)], "0x3fe2a63c3eb40855"),
+        (vec![json!("0x405b000000000000"), json!("0x4076800000000000"), json!("0x3fdce89a25b82fde"), json!(true)], "0x3e2764cffa5ed22f"),
+        (vec![json!("0x4055000000000000"), json!("0x4069000000000000"), json!("0x3fdfc3eb4cbfbb1a"), json!(true)], "0x3f92a93cb4858217"),
+        (vec![json!("0x408a200000000000"), json!("0x408f400000000000"), json!("0x3feb0f577cc48863"), json!(true)], "0x3fcb09d7576e5896"),
+        (vec![json!("0x406e000000000000"), json!("0x407f400000000000"), json!("0x3fe0093d2d7b23a7"), json!(true)], "0x3fc78e369a2d912f"),
+        (vec![json!("0x4077b00000000000"), json!("0x408f400000000000"), json!("0x3fd9c3c84a7587fa"), json!(true)], "0x3fb16a8aaa307b85"),
+        (vec![json!("0x408c680000000000"), json!("0x408f400000000000"), json!("0x3fedecbe1ff7dfce"), json!(true)], "0x3f4bf6b0408c0fca"),
+        (vec![json!("0x4051c00000000000"), json!("0x4069000000000000"), json!("0x3fdebaba4d9039d8"), json!(true)], "0x3f2e9f306b285792"),
+        (vec![json!("0x407cd00000000000"), json!("0x408f400000000000"), json!("0x3fe11cc7c099040f"), json!(true)], "0x3ebd8e55c7f20b35"),
+    ] {
+        assert_eq!(
+            witness_call::calculate("BINOM.DIST", &args, None, None, true),
+            expected,
+            "BINOM.DIST({args:?})"
+        );
+    }
+}
