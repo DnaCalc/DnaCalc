@@ -45,9 +45,9 @@ pub enum ViewCommand {
     Zoom { workbook: u64, window: u32, sheet: calc_value::SheetId, percent: u16 },
     /// Scroll window `window` showing `sheet` so that `row` and `column` (1-based) are its top left cell.
     Scroll { workbook: u64, window: u32, sheet: calc_value::SheetId, row: u32, column: u32 },
-    /// Make `sheet` the active sheet, with the selection it last held (A1 when it never held one). A sheet that
-    /// is hidden is refused; the active sheet already is a no-op.
-    Activate { workbook: u64, sheet: calc_value::SheetId },
+    /// Make `sheet` the active sheet of window `window` (the workbook's first is 1), with the selection it last held
+    /// there (A1 when it never held one). A sheet that is hidden is refused; the active sheet already is a no-op.
+    Activate { workbook: u64, window: u32, sheet: calc_value::SheetId },
     /// Freeze `rows` and `columns` of `sheet` (both 0 removes the freeze); the sheet's scroll position is reset.
     Freeze { workbook: u64, sheet: calc_value::SheetId, rows: u32, columns: u32 },
 }
@@ -245,6 +245,51 @@ impl HostRuntime {
         Ok(())
     }
 
+    /// Activate a sheet in a window other than the first: the window table's selection state moves to the sheet,
+    /// keeping the selection the window held on the sheet it leaves. A hidden or unknown sheet, or a window that is
+    /// not open, is refused.
+    fn activate_in_window(&self, actor: Actor, workbook: u64, number: u32, sheet: calc_value::SheetId) -> Result<(), AutoError> {
+        let failed = || AutoError::excel(1004, "Activate method of Worksheet class failed");
+        let id = crate::runtime::window_table::WindowId { workbook, number };
+        if !self.windows.exists(id) {
+            return Err(AutoError::excel(1004, "The window is not open"));
+        }
+        let session = self
+            .domain
+            .borrow()
+            .shared(crate::DomainWorkbookId::of_book(workbook))
+            .ok_or_else(|| AutoError::excel(1004, "Activate method failed: the workbook is not open"))?;
+        let held = session.try_borrow().map_err(|_| busy())?;
+        if !crate::automation::WorkbookAutomation::visible_sheet(&held, sheet) {
+            return Err(failed());
+        }
+        let cell = self.windows.selection_cell(id);
+        let mut state = cell.borrow_mut();
+        let on = |s: &crate::Selection| {
+            s.active.map(|at| at.sheet()).or_else(|| s.areas.first().map(|area| area.sheet()))
+        };
+        let active = on(&state.current).or_else(|| held.host().loaded().active_sheet()).or_else(|| held.host().sheets().first().map(|s| s.id()));
+        if active == Some(sheet) {
+            return Ok(());
+        }
+        let next = match state.remembered.get(&sheet) {
+            Some(kept) => kept.clone(),
+            None => {
+                let a1 = calc_value::CellKey::new(sheet, 1, 1).map_err(|_| failed())?;
+                Selection { active: Some(a1), areas: vec![calc_value::GridArea::cell(a1)] }
+            }
+        };
+        if let Some(left) = active {
+            let current = state.current.clone();
+            state.remembered.insert(left, current);
+        }
+        state.current = next;
+        drop(state);
+        drop(held);
+        self.publish(actor, super::feed::RuntimeEvent::Selection { workbook, window: number });
+        Ok(())
+    }
+
     /// The window numbers workbook `workbook` has, in opening order (1 alone before `NewWindow`).
     pub fn window_numbers(&self, workbook: u64) -> Vec<u32> {
         self.windows.numbers(workbook)
@@ -288,6 +333,11 @@ impl HostRuntime {
             && *window != 1
         {
             return self.select_in_window(actor, workbook, *window, selection);
+        }
+        if let ViewCommand::Activate { window, sheet, .. } = &command
+            && *window != 1
+        {
+            return self.activate_in_window(actor, workbook, *window, *sheet);
         }
         if let ViewCommand::Zoom { window, .. } | ViewCommand::Scroll { window, .. } = &command
             && *window != 1

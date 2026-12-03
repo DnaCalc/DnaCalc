@@ -159,8 +159,8 @@ return (async function () {
       "the changed B1 candidate was not rejected");
     require(!trace.some((event) => event.Completed?.command === predecessor), "the superseded command completed");
     const publications = trace.filter((event) => event.Cells && event.Cells.publication);
-    // D1 is an excluded unresolved array producer. Keep conservative workbook-wide Stale
-    // provenance while checking the one unit that installs every hand-derived numeric member.
+    // D1 is an excluded unresolved array producer and stays Stale. The spill members are
+    // calculated by this scope (and E1 was calculated as entered, as Excel does); check the one unit that installs every hand-derived numeric member.
     const spillPublications = publications.filter((event) => event.Cells.changed.some((cell) =>
       cell.at[3] === 5 && cell.at[2] >= 1 && cell.at[2] <= 10));
     require(spillPublications.length === 1, "the spill must install with one atomic publication: "
@@ -176,9 +176,12 @@ return (async function () {
       require(output(row, col)?.text === text, "a pure seven-cell result differs from the hand-derived value");
     }
     for (let row = 1; row <= 10; row++) {
-      require(output(row, 5)?.text === String(row) && output(row, 5)?.provenance === "Stale", "the complete SEQUENCE spill was not installed");
+      require(output(row, 5)?.text === String(row) && output(row, 5)?.provenance === "Calculated", "the complete SEQUENCE spill was not installed: " + [1,2,3,4,5,6,7,8,9,10].map((r) => r + ":" + output(r, 5)?.text + "/" + output(r, 5)?.provenance).join(" "));
     }
-    require(output(1, 4)?.provenance === "Stale", "the P01/P03 callback was evaluated outside the pure scope");
+    // D1 was calculated once as it was entered (Excel does that in Manual); the scoped calculation
+    // must leave it alone, so no publication since the trace restarted may change it.
+    require(!trace.some((event) => event.Cells && event.Cells.changed.some((cell) =>
+      cell.at[2] === 1 && cell.at[3] === 4)), "the P01/P03 callback was evaluated outside the pure scope");
     const spillScope = [area(1, 5), area(10, 7)];
     await intent({ EnterCell: { at: key(1, 6), text: "1" } });
     await intent({ CalculateRange: { areas: spillScope } });
@@ -264,9 +267,9 @@ return (async function () {
     const shortPublished = new Promise((resolve, reject) => {
       watchPublication = (error) => {
         if (error) { watchPublication = null; reject(error); return; }
-        if (output(1, 15)?.text !== "6") return;
-        require(output(1, 15)?.provenance === "Calculated",
-          "the promoted cell's installed unit was not projected as calculated: " + JSON.stringify(output(1, 15)));
+        // Entering O1 in Manual already calculated it (as Excel does) and left that value Stale
+        // once N1's unit was dirty again; only the installed unit's Calculated projection counts.
+        if (output(1, 15)?.text !== "6" || output(1, 15)?.provenance !== "Calculated") return;
         const current = trace.slice(priorityStart);
         require(!current.some((event) => event.Completed), "the short cone appeared only at whole-command completion");
         const unit = current.filter((event) => event.Cells?.publication).at(-1)?.Cells.publication;
@@ -324,9 +327,11 @@ return (async function () {
     require(vbaReceipt.outcome === "Complete" && vbaReceipt.calculated === 1 && vbaReceipt.refused === 0,
       "the VBA command did not complete exactly its one admitted target");
     require(output(1, 4)?.text === "2" && output(1, 4)?.provenance === "Stale" && output(1, 2)?.text === "2",
-      "the VBA callback did not retain its qualified old cache without demanding B1");
+      "the VBA callback did not retain its qualified old cache without demanding B1: " + JSON.stringify([output(1, 4)?.text, output(1, 4)?.provenance, output(1, 2)?.text]));
     await intent({ CalculateRange: { areas: [area(1, 5)] } });
-    require(output(1, 5)?.text === "1", "resuming the VBA activation repeated its counter effect");
+    // D1 ran once as it was entered (Manual calculates the entered cell) and once, resumed
+    // across slices, for the command above: two entries, not more.
+    require(output(1, 5)?.text === "2", "resuming the VBA activation repeated its counter effect");
     const replacement = "Private entries As Long\nPublic Function CountAndPeek(ByVal value As Double, ByVal count As Long) As Double\n entries=entries+1\n CountAndPeek=value+50#\nEnd Function\nPublic Function EntryCount() As Long\n EntryCount=entries\nEnd Function\n";
     await command({ LoadVbaModule: { name: "Counted", source: replacement, max_steps: 100000 } });
     await intent({ CalculateRange: { areas: [area(1, 4)] } });
@@ -337,7 +342,19 @@ return (async function () {
       completed: vbaComplete, old_cache: "2", entries: "1", reload: output(1, 4)?.text };
     const provisionalRanges = [];
     const rangeSource = $P03_VBA_SOURCE;
-    for (const [formula, producer, seed, expected, stats, reevaluations, heldTarget] of $P03_RANGE_CASES) {
+    // The shared cases hold B1 uncalculated until the command (the Host test enters without
+    // calculating). Through EnterCell, Manual mode calculates B1 as it is entered, as Excel does:
+    // that is one more procedure entry, an extra empty read of a D1 not yet written when D1 is
+    // still empty, and no provisional re-evaluation in the command (B1 already had its first read).
+    // Per case [re-evaluations in the command, entry stats after it]. The last case needs D1
+    // uncalculated while B1 reads it; entering D1 calculates it, so only the Host test (which
+    // holds entries) reaches that premise.
+    const entered = [[0, 21], [0, 20], [0, 20], [0, 21], [1, 32], [0, 22], null];
+    let caseIndex = -1;
+    for (const [formula, producer, seed, expected, sharedStats, sharedReevaluations, heldTarget] of $P03_RANGE_CASES) {
+      caseIndex++;
+      if (!entered[caseIndex]) continue;
+      const [reevaluations, stats] = entered[caseIndex];
       const name = "P03 Range " + provisionalRanges.length;
       await intent({ EditSheet: { sheet: null, change: { Add: { name } } } });
       sheet = summary.sheets.find(([, title]) => title === name)[0];
