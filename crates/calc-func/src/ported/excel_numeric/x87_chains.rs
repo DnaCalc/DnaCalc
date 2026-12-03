@@ -158,15 +158,43 @@ pub(crate) fn excel_exp_running_over(start: f64, terms: &[f64], x: f64) -> f64 {
 
 fn exp_running_over<F: Fpu>(start: f64, terms: &[f64], x: f64) -> f64 {
     let mut stored = start;
-    let mut registers = load(start);
     for term in terms {
         stored = F::store(&F::sub(&load(stored), &load(*term), CW), CW);
-        registers = F::sub(&registers, &load(*term), CW);
     }
-    let dropped = F::store(&F::sub(&registers, &load(stored), CW), CW);
+    // What the stores dropped is the exact sum of the terms less the stored one. Read from Excel
+    // 16.0.20625 (dc-og4eb): where the exponent passes 256 in magnitude, rounding the running sum
+    // to 64 bits at each step (as `excel_exp_running` does) fits 1,262 of 2,000 rows at four large
+    // pairs of degrees of freedom, and the exact sum 1,985; the other row sets (2,940 at large
+    // degrees, 1,759 of 1,760 adjacent pairs, 3,200 at x = 1) keep their counts.
+    let mut components = vec![start];
+    components.extend(terms.iter().map(|t| -t));
+    components.push(-stored);
+    let dropped = F::store(&load(exact_sum(&components)), CW);
     let factor = F::store(&F::add(&ext_one(), &load(dropped), CW), CW);
     let scaled = F::store(&F::div(&load(factor), &load(x), CW), CW);
     F::store(&F::mul(&load(exp_with::<F>(stored, CW)), &load(scaled), CW), CW)
+}
+
+/// The sum of finite doubles rounded once, from a non-overlapping expansion (Shewchuk's
+/// grow-expansion, with Knuth's two-sum).
+fn exact_sum(values: &[f64]) -> f64 {
+    let mut parts: Vec<f64> = Vec::with_capacity(values.len());
+    for &value in values {
+        let mut q = value;
+        let mut next = Vec::with_capacity(parts.len() + 1);
+        for &part in &parts {
+            let s = q + part;
+            let b = s - q;
+            let error = (q - (s - b)) + (part - b);
+            if error != 0.0 {
+                next.push(error);
+            }
+            q = s;
+        }
+        next.push(q);
+        parts = next;
+    }
+    parts.iter().sum()
 }
 
 /// `exp(-(start + terms[0] + terms[1] ...))` as LOGNORM.DIST's density forms it. The sum is stored
