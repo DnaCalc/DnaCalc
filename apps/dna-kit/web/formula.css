@@ -229,3 +229,10 @@
 .dna-fe-refused {
     font-weight: 600;
 }
+
+/* Formula Gallery (dc-z5s6h): art plates are fixed-width with no cell borders. */
+.dna-fe-gallery-list { list-style: none; padding: 0; }
+.dna-fe-gallery-plate { margin: 0 0 1.25rem; }
+.dna-fe-gallery-art { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; line-height: 1.1; white-space: pre; border: 0; overflow-x: auto; }
+.dna-fe-gallery-result { white-space: pre-wrap; }
+.dna-fe-hall-of-shame h3 { color: var(--strand-accent, inherit); }
