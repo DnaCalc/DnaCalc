@@ -202,8 +202,8 @@ pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Wo
 pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorCode> {
     use crate::ported::discrete_dist::stirling_error;
     use crate::ported::excel_numeric::{
-        excel_exp_running_over, excel_log, excel_log1p_times, excel_x87_add, excel_x87_div,
-        excel_x87_mul, excel_x87_sub,
+        excel_exp_running_over, excel_log, excel_log1p_times, excel_log1p_times_reciprocal,
+        excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
     };
     let x = validate_nonnegative_x(x)?;
     let d1 = truncate_positive_integer(deg1)?;
@@ -241,7 +241,10 @@ pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorC
     };
     let tlop = excel_x87_mul(
         ab,
-        excel_x87_sub(excel_log1p_times(1.0, r0), excel_log1p_times(1.0, rx)),
+        excel_x87_sub(
+            excel_log1p_times_reciprocal(1.0, r0),
+            excel_log1p_times_reciprocal(1.0, rx),
+        ),
     );
     let exponent = excel_x87_add(tx, tlop);
     // The constant, read from the 80 x 80 grid of degrees of freedom at x = 1, where the exponent

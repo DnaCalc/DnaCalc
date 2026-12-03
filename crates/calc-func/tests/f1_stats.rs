@@ -9212,6 +9212,29 @@ fn f_density_scales_the_correction_by_x_and_keeps_the_normalizer_in_the_register
 }
 
 /// F.DIST's density constant (dc-j9k.73, Excel 16.0.20625 by Touchstone, 2026-12-02): the three
+/// The internal log1p's atanh tail multiplies each stored power by the double nearest `1/(2 j + 1)`
+/// rather than dividing (dc-fadzt): these eight rows sit one ulp of `lx` off the division form,
+/// from the F.DIST density near `u = 0.31` and at (2.198, 89, 45).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_density_atanh_tail_multiplies_by_the_reciprocal() {
+    for (x, d1, d2, expected) in [
+        (0x400195dc28f4a2bc_u64, 89.0, 45.0, 0x3f85fa301ba62c7e_u64),
+        (0x3fd3d70a3d70a77a, 1.0, 1.0, 0x3fdbee321483d0f1),
+        (0x3fd3d70a3d70a412, 2.0, 2.0, 0x3fe2a59d55d9b89f),
+        (0x3fd3d70a3d70a92e, 5.0, 9.0, 0x3fe3740c89f85ccd),
+        (0x3fd5baff015ac563, 1.0, 1.0, 0x3fda19725d2f6e76),
+        (0x3fd54beb2eb52a4e, 1.0, 1.0, 0x3fda7f7ff906f15b),
+        (0x3fd26dbeb22690d3, 1.0, 1.0, 0x3fdd79f53b077101),
+        (0x3fd3b5e99ee590e6, 2.0, 2.0, 0x3fe2b46273afe13c),
+    ] {
+        exact(
+            call("F.DIST", vec![n(f64::from_bits(x)), n(d1), n(d2), b(false)]),
+            f64::from_bits(expected),
+        );
+    }
+}
+
 /// Stirling errors leave the exponent one by one, then `ln(2 sqrt(pi))` as a double, then the
 /// stored `0.5 ln(1 + lo/hi) - 0.5 LN(d_lo)`, and the stored exponent in `x` last. Rows from 64
 /// pairs with adjacent `x`, the 80 x 80 grid at `x = 1` and runs at large degrees of freedom; the

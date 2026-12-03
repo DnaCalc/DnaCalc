@@ -257,7 +257,18 @@ pub(crate) fn excel_log1p_times(c: f64, u: f64) -> f64 {
     log1p_times::<Native>(&load(c), u)
 }
 
+/// [`excel_log1p_times`] as the F density's two internal logs form them: the atanh tail's terms
+/// scale by the double nearest `1/(2j + 1)` (dc-fadzt). The other callers keep the division,
+/// which their bank rows fix (the reciprocal costs BETA.DIST, BINOM.DIST and GAMMA.DIST one row each).
+pub(crate) fn excel_log1p_times_reciprocal(c: f64, u: f64) -> f64 {
+    log1p_times_with::<Native>(&load(c), u, true)
+}
+
 fn log1p_times<F: Fpu>(c: &Ext80, u: f64) -> f64 {
+    log1p_times_with::<F>(c, u, false)
+}
+
+fn log1p_times_with<F: Fpu>(c: &Ext80, u: f64, reciprocal: bool) -> f64 {
     let logarithm = if (f64::MIN_POSITIVE..2.0 * f64::MIN_POSITIVE).contains(&u.abs()) {
         // Here 2 + u rounds to 2 and the atanh tail rounds to zero.
         // Doubling the exact half recovers u before the product is stored.
@@ -290,7 +301,7 @@ fn log1p_times<F: Fpu>(c: &Ext80, u: f64) -> f64 {
             (v, F::store(&v, CW))
         };
         let sum = F::store(
-            &F::add(&load(stored_v), &atanh_tail::<F>(&v), CW),
+            &F::add(&load(stored_v), &atanh_tail::<F>(&v, reciprocal), CW),
             CW,
         );
         F::mul(&load(2.0), &load(sum), CW)
@@ -311,7 +322,7 @@ fn rlog1_ext<F: Fpu>(e: f64) -> Ext80 {
     if e.abs() < 0.375 {
         let q = F::store(&F::add(&load(2.0), &load(e), CW), CW);
         let r = F::div(&load(e), &load(q), CW);
-        let tail = atanh_tail::<F>(&r);
+        let tail = atanh_tail::<F>(&r, false);
         let r_stored = load(F::store(&r, CW));
         let er = F::mul(&load(e), &r_stored, CW);
         let two_tail = F::mul(&load(2.0), &tail, CW);
@@ -510,21 +521,27 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     F::store(&F::mul(&F::mul(&F::mul(&e0, &t, CW), &u, CW), &summ, CW), CW)
 }
 
-fn atanh_tail<F: Fpu>(v: &Ext80) -> Ext80 {
+/// The tail `sum_{j >= 1} v^(2j+1) / (2j+1)` of atanh, in the registers. `reciprocal` selects how a
+/// term is formed: by the double nearest `1/(2j + 1)` (the internal log1p, dc-fadzt: the division
+/// is one ulp of `lx` off Excel on 8 F.DIST density rows near `u = 0.31`, the reciprocal fits all
+/// 581 informative rows) or by dividing the 80-bit product (the deviance series and `rlog1`, which
+/// the bank holds in that form).
+fn atanh_tail<F: Fpu>(v: &Ext80, reciprocal: bool) -> Ext80 {
     let stored = load(F::store(v, CW));
     let w = load(F::store(&F::mul(&stored, &stored, CW), CW));
     let (mut tail, mut power, mut j) = (load(0.0), stored, 1.0);
     loop {
-        // x87 FST idiom: `power *= w` spills to binary64 while keeping the
-        // 80-bit product in ST(0) for the immediately following division
-        // `power / (2*j + 1)` (dc-iuwct.52: fixes $[368], +11 BINOM.DIST,
-        // +0 POISSON.DIST/GAMMA.DIST/HYPGEOM.DIST).
         let p_ext = F::mul(&power, &w, CW);
         power = load(F::store(&p_ext, CW));
-        let next = load(F::store(
-            &F::add(&tail, &F::div(&p_ext, &load(2.0 * j + 1.0), CW), CW),
-            CW,
-        ));
+        let term = if reciprocal {
+            F::mul(&power, &load(1.0 / (2.0 * j + 1.0)), CW)
+        } else {
+            // x87 FST idiom: `power *= w` spills to binary64 while keeping the 80-bit product
+            // in ST(0) for the immediately following division `power / (2*j + 1)`
+            // (dc-iuwct.52: fixes $[368], +11 BINOM.DIST).
+            F::div(&p_ext, &load(2.0 * j + 1.0), CW)
+        };
+        let next = load(F::store(&F::add(&tail, &term, CW), CW));
         if next.0 == tail.0 {
             return tail;
         }
@@ -629,7 +646,7 @@ fn deviance_series<F: Fpu>(x: f64, np: f64) -> f64 {
     let (fx, fnp) = (load(x), load(np));
     let d = F::store(&F::sub(&fx, &fnp, CW), CW);
     let v = F::div(&load(d), &load(F::store(&F::add(&fx, &fnp, CW), CW)), CW);
-    let tail = atanh_tail::<F>(&v);
+    let tail = atanh_tail::<F>(&v, false);
     let quotient = load(F::store(&v, CW));
     let sum = load(F::store(&F::add(&quotient, &tail, CW), CW));
     let twice_x = load(2.0 * x);
