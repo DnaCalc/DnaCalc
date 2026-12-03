@@ -1113,10 +1113,10 @@ fn activate_and_freeze_are_view_commands() {
         .map(|s| s.id())
         .find(|id| *id != first)
         .expect("a second sheet");
-    runtime.execute_view(Actor::Hosting, ViewCommand::Activate { workbook, sheet: second }).unwrap();
+    runtime.execute_view(Actor::Hosting, ViewCommand::Activate { workbook, window: 1, sheet: second }).unwrap();
     assert_eq!(session.borrow().selection().active.map(|c| c.sheet()), Some(second));
     let feed = runtime.subscribe();
-    runtime.execute_view(Actor::Hosting, ViewCommand::Activate { workbook, sheet: first }).unwrap();
+    runtime.execute_view(Actor::Hosting, ViewCommand::Activate { workbook, window: 1, sheet: first }).unwrap();
     assert_eq!(session.borrow().selection().active, Some(at), "the sheet comes back with the selection it held");
     let selections = feed.next_batch().into_iter().filter(|e| matches!(e.event, RuntimeEvent::Selection { .. })).count();
     assert_eq!(selections, 1);
@@ -1127,6 +1127,55 @@ fn activate_and_freeze_are_view_commands() {
     assert!(frozen.is_some(), "the freeze is stored");
     runtime.execute_view(Actor::Hosting, ViewCommand::Freeze { workbook, sheet: first, rows: 0, columns: 0 }).unwrap();
     assert!(session.borrow().host().sheet_view(first).and_then(|v| v.frozen).is_none());
+}
+
+/// dc-6974d: Activate names a window; window 2's active sheet follows its own selection (with the one each sheet
+/// last held there) and window 1 keeps its sheet; a window that is not open is refused.
+/// Native-only: opens a workbook from a fixture file.
+#[test]
+fn activate_names_a_window_and_each_window_keeps_its_own_active_sheet() {
+    use calc_host::automation::{Actor, ViewCommand};
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(
+        HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    ));
+    let host = Rc::new(SharedHost { session: session.clone() });
+    let model = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
+    model.context_changed(&session.borrow());
+    model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    let workbook = model.workbook_identity().unwrap();
+    runtime.bind_session(workbook, session.clone());
+    let first = session.borrow().host().sheets()[0].id();
+    let book = obj_of(get(&model, "ActiveWorkbook"));
+    let sheets = obj_of(member(&model, &book, "Worksheets", InvokeKind::Get, vec![]));
+    member(&model, &sheets, "Add", InvokeKind::Method, vec![]);
+    let second = session.borrow().host().sheets().iter().map(|s| s.id()).find(|id| *id != first).expect("a second sheet");
+    let window = obj_of(get(&model, "ActiveWindow"));
+    model.invoke(&window, &window_call(&window, "NewWindow", InvokeKind::Method, vec![])).unwrap();
+    let on = |n: u32| runtime.window_selection(workbook, n).active.map(|c| c.sheet());
+    assert_eq!(on(1), Some(second));
+    assert_eq!(on(2), Some(second), "the new window starts on window 1's sheet");
+
+    runtime.execute_view(Actor::User, ViewCommand::Activate { workbook, window: 2, sheet: first }).unwrap();
+    assert_eq!(on(2), Some(first));
+    assert_eq!(on(1), Some(second), "window 1 keeps its sheet");
+    assert_eq!(session.borrow().selection().active.map(|c| c.sheet()), Some(second));
+
+    let at = CellKey::new(first, 3, 2).unwrap();
+    runtime.execute_view(Actor::User, ViewCommand::Select { workbook, window: 2, selection: Selection::cell(at) }).unwrap();
+    runtime.execute_view(Actor::User, ViewCommand::Activate { workbook, window: 2, sheet: second }).unwrap();
+    assert_eq!(on(2), Some(second));
+    runtime.execute_view(Actor::User, ViewCommand::Activate { workbook, window: 2, sheet: first }).unwrap();
+    assert_eq!(runtime.window_selection(workbook, 2).active, Some(at), "the sheet comes back with the selection window 2 held");
+    let feed = runtime.subscribe();
+    runtime.execute_view(Actor::User, ViewCommand::Activate { workbook, window: 2, sheet: first }).unwrap();
+    assert!(feed.next_batch().is_empty(), "the active sheet already is a no-op");
+    assert!(runtime.execute_view(Actor::User, ViewCommand::Activate { workbook, window: 7, sheet: first }).is_err());
 }
 
 fn book_as(runtime: &Rc<HostRuntime>, context: CallerContext) -> Rc<WorkbookAutomation> {

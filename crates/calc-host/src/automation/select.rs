@@ -263,7 +263,7 @@ impl WorkbookAutomation {
     ) -> Result<(), AutoError> {
         let before = session.selection().clone();
         let workbook = self.workbook_identity().unwrap_or_default();
-        HostRuntime::apply_view(self.actor(), session, &ViewCommand::Activate { workbook, sheet })
+        HostRuntime::apply_view(self.actor(), session, &ViewCommand::Activate { workbook, window: 1, sheet })
             .map_err(|_| Self::failed(class, member))?;
         if session.selection() != before {
             self.runtime().announce_selection(self.actor(), workbook);
