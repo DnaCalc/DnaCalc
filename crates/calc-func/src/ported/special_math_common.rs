@@ -1694,16 +1694,25 @@ fn bratio_brcmp1(mu: i32, a: f64, b: f64, x: f64, y: f64) -> f64 {
 
 /// bfrac: continued fraction expansion for Ix(a, b) when a, b > 1.
 fn bratio_bfrac_checked(a: f64, b: f64, x: f64, y: f64) -> Result<f64, WorksheetErrorCode> {
-    // Below 0.99, the continued fraction uses the density at x and its stored complement.
-    // Above 0.99, 1 - x cancels up to 53 bits for F/T callers, so Excel reflects the
-    // prefactor to the complementary density using the caller's y (dc-j9k.58).
+    // Below 0.99, the continued fraction evaluates the single-coordinate beta density at
+    // `(x, 1 - x)` while scaling by the caller's exact stored `x * y` (dc-7me49: frozen
+    // Touchstone verification 0/60 -> 60/60 across BINOM.DIST, NEGBINOM.DIST, BETA.DIST,
+    // F.DIST and F.DIST.RT). Above 0.99, 1 - x cancels up to 53 bits for F/T callers, so
+    // Excel reflects the density to `(y, x)` as well (dc-j9k.58).
     // Intermediate #DIV/0! (series sum overflow) and #NUM! (deviance/shape overflow) propagate
     // directly (dc-j9k.571, dc-j9k.572); when the density itself overflows to +Inf or is NaN for
     // absorbed shapes above 0.99, retain the scaled beta prefactor.
     let raw_bf = if x > 0.99 {
         excel_brcomp_checked(b, a, y, x)?
     } else {
-        excel_brcomp_checked(a, b, x, crate::ported::excel_numeric::excel_x87_sub(1.0, x))?
+        use crate::ported::excel_numeric::{excel_x87_mul, excel_x87_sub};
+        let density = crate::ported::discrete_dist::beta_density_at_checked(
+            x,
+            excel_x87_sub(1.0, x),
+            a,
+            b,
+        )?;
+        excel_x87_mul(excel_x87_mul(x, y), density)
     };
     let bf = if raw_bf.is_finite() {
         raw_bf
@@ -3440,6 +3449,75 @@ mod tests {
             assert_eq!(
                 got, expected,
                 "cx6 bfrac case {idx} ({name}): got {got:#018x}, expected {expected:#018x}"
+            );
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cx6_bfrac_prefactor_xy_preserves_caller_complement_coordinate() {
+        use crate::value::{CalcValue, NumericMode};
+        use crate::{
+            EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke,
+        };
+
+        struct SliceArgs<'a>(&'a [CalcValue]);
+        impl PreparedArguments for SliceArgs<'_> {
+            fn count(&self) -> usize {
+                self.0.len()
+            }
+            fn argument(&mut self, index: usize) -> CalcValue {
+                self.0[index].clone()
+            }
+        }
+
+        #[derive(Clone, Copy)]
+        enum Arg {
+            N(u64),
+            T,
+        }
+        use Arg::{N, T};
+
+        let eval = |name: &str, args: &[Arg]| -> u64 {
+            let target = catalogue()
+                .resolve_surface(Notation::Call, name)
+                .unwrap_or_else(|e| panic!("unknown function {name}: {e:?}"));
+            let vals: Vec<CalcValue> = args
+                .iter()
+                .map(|arg| match *arg {
+                    N(bits) => CalcValue::number(f64::from_bits(bits)),
+                    T => CalcValue::logical(true),
+                })
+                .collect();
+            let mut prepared = SliceArgs(&vals);
+            let mut services = EvalServices::new(&NumericMode::Fast);
+            let mut scratch = FunctionCallScratch::default();
+            invoke(target, &mut prepared, &mut services, &mut scratch)
+                .unwrap_or_else(|fault| panic!("{name} faulted: {fault:?}"))
+                .as_number()
+                .expect("expected numeric result")
+                .to_bits()
+        };
+
+        // Frozen out-of-sample Touchstone verification (SHA-256 4536dd5f76da..., 0/60 -> 60/60)
+        // plus the final remaining NEGBINOM.DIST witness-bank row (ax2 $[428]):
+        // below x <= 0.99, bratio_bfrac evaluates beta_density at (x, 1 - x) while scaling by
+        // the caller's exact stored `x * y` rather than `x * (1 - x)`.
+        let cases: &[(&str, &[Arg], u64)] = &[
+            ("BINOM.DIST", &[N(0x407e_0000_0000_0000), N(0x40a2_de00_0000_0000), N(0x3fcc_0ff3_e654_7b66), T], 0x3f7e_d358_6cdd_ba2d),
+            ("BINOM.DIST", &[N(0x4074_a000_0000_0000), N(0x4091_3400_0000_0000), N(0x3fd9_0613_ce7c_27dd), T], 0x3de7_231b_87a8_ac48),
+            ("NEGBINOM.DIST", &[N(0x4097_bc00_0000_0000), N(0x4071_6000_0000_0000), N(0x3fc5_7628_ab00_8bff), T], 0x3fed_e97f_ad67_5e69),
+            ("NEGBINOM.DIST", &[N(0x4098_c000_0000_0000), N(0x4080_b000_0000_0000), N(0x3fd0_943a_a372_7a4b), T], 0x3fe8_c010_5040_6835),
+            ("BETA.DIST", &[N(0x3fad_b953_dd8f_4ef9), N(0x4051_5d04_9daf_e5ad), N(0x4094_3717_e544_1a25), T], 0x3fec_32db_b57d_820a),
+            ("BETA.DIST", &[N(0x3fba_c4fe_0237_550c), N(0x4050_72d1_b8d8_d4d7), N(0x4082_f5e4_6805_4e71), T], 0x3fe7_5752_dc78_d9ca),
+            ("F.DIST.RT", &[N(0x3ff2_5d43_c200_3a82), N(0x405b_4000_0000_0000), N(0x4079_a000_0000_0000)], 0x3fc6_1198_030d_c7af),
+            ("F.DIST", &[N(0x3fea_eba7_c41a_ac87), N(0x4075_2000_0000_0000), N(0x4076_4000_0000_0000), T], 0x3fab_c554_47d5_359c),
+        ];
+        for (idx, &(name, args, expected)) in cases.iter().enumerate() {
+            let got = eval(name, args);
+            assert_eq!(
+                got, expected,
+                "cx6 bfrac xy case {idx} ({name}): got {got:#018x}, expected {expected:#018x}"
             );
         }
     }
