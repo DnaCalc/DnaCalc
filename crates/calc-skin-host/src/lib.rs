@@ -1709,6 +1709,14 @@ impl Connection {
                 self.report_scroll(sheet, row, column, client_seq)?;
                 WorkbookReply::Accepted
             }
+            WorkbookRequest::AskScroll { sheet } => {
+                let state = self.host.borrow();
+                let (zoom, (row, column)) = state
+                    .runtime
+                    .window_view(state.workbook, state.window_number(), sheet.id())
+                    .ok_or_else(|| invalid("The window is not open"))?;
+                WorkbookReply::Scroll { sheet, row, column, zoom }
+            }
             WorkbookRequest::Navigate(target) => {
                 self.navigate(target)?;
                 WorkbookReply::Accepted

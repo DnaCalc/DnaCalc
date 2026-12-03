@@ -48,6 +48,8 @@ pub enum WorkbookRequest {
         column: u32,
         client_seq: u64,
     },
+    /// Ask where the runtime holds this connection's window scrolled on `sheet` (a reloaded page restores it).
+    AskScroll { sheet: crate::grid::Sheet },
     ReviewMacro { procedure: Option<String> },
     Preview {
         batch: Batch,
@@ -73,6 +75,8 @@ pub enum WorkbookReply {
     MacroRun(crate::MacroRun),
     Stamp(Stamp),
     Accepted,
+    /// The window's settled scroll of a sheet: 1-based top left cell and zoom in percent (1, 1 and 100 when unset).
+    Scroll { sheet: crate::grid::Sheet, row: u32, column: u32, zoom: u16 },
     Formula(FormulaAnswer),
 }
 

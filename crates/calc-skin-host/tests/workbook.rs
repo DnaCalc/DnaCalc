@@ -4754,3 +4754,55 @@ fn a_page_attached_to_a_window_reports_scroll_to_that_window() {
     assert_eq!(runtime.window_view(issued, 2, sheet_id), Some((100, (90, 5))));
     assert_eq!(runtime.window_view(issued, 1, sheet_id), Some((100, (7, 2))));
 }
+
+/// dc-e3kz8 (HOST_LAYERS 5.7, 8.2 acceptance 4): a page that reconnects (a reload) to the same runtime window asks where
+/// it was scrolled and gets the settled report of the page before it; a connection on another window gets that window's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_reconnected_page_is_told_where_its_window_was_scrolled() {
+    use calc_host::automation::HostRuntime;
+    use calc_host::portability::{HostKind, HostProfile};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let sheet_id = session.host().sheets()[0].id();
+    let sheet = Sheet::of(sheet_id);
+    let runtime = HostRuntime::new();
+    let issued = runtime.adopt(Rc::new(RefCell::new(session)));
+    let profile = || HostProfile::new(HostKind::local());
+    let origin = || Origin::User { view: ViewId("classic".into()) };
+    let send = |page: &calc_skin_host::Connection, request, message| {
+        page.handle(Packet { envelope: Envelope::new(request, Message::WorkbookRequest(message)), bytes: None })
+            .envelope
+            .message
+    };
+    let first = SkinHost::attach(runtime.clone(), issued, false, profile()).unwrap();
+    let page = first.connect(origin(), WritePolicy::Commit);
+    assert_eq!(
+        send(&page, 1, WorkbookRequest::AskScroll { sheet }),
+        Message::WorkbookReply(WorkbookReply::Scroll { sheet, row: 1, column: 1, zoom: 100 })
+    );
+    send(&page, 2, WorkbookRequest::ReportScroll { sheet, row: 40, column: 3, client_seq: 1 });
+    // The page reloads: a new connection, a new host, the same runtime.
+    drop(page);
+    drop(first);
+    let again = SkinHost::attach(runtime.clone(), issued, false, profile()).unwrap();
+    let page = again.connect(origin(), WritePolicy::Commit);
+    assert_eq!(
+        send(&page, 1, WorkbookRequest::AskScroll { sheet }),
+        Message::WorkbookReply(WorkbookReply::Scroll { sheet, row: 40, column: 3, zoom: 100 })
+    );
+    runtime.open_window(issued).unwrap();
+    let other = SkinHost::attach_window(runtime.clone(), issued, WindowAttachment::Window(2), false, profile()).unwrap();
+    let page = other.connect(origin(), WritePolicy::Commit);
+    assert_eq!(
+        send(&page, 1, WorkbookRequest::AskScroll { sheet }),
+        Message::WorkbookReply(WorkbookReply::Scroll { sheet, row: 40, column: 3, zoom: 100 }),
+        "a new window starts from what the active window shows"
+    );
+}

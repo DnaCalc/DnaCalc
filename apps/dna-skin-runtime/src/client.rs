@@ -712,6 +712,17 @@ impl Client {
         self.send(WorkbookRequest::ReportScroll { sheet, row, column, client_seq }, None, Pending::Quiet);
     }
 
+    /// Asks the runtime where this connection's window is scrolled on `sheet`; `restore` gets the 1-based top left cell
+    /// and the zoom in percent (a reloaded page puts the sheet back where the person left it), or `None` on a refusal.
+    pub fn ask_scroll(&mut self, sheet: Sheet, restore: impl FnOnce(Option<(u32, u32, u16)>) + 'static) {
+        self.complete(WorkbookRequest::AskScroll { sheet }, move |reply| {
+            restore(match reply {
+                Ok(WorkbookReply::Scroll { row, column, zoom, .. }) => Some((row, column, zoom)),
+                _ => None,
+            });
+        });
+    }
+
     pub fn select_cell(&mut self, at: Key) -> Changes {
         self.select(Selection {
             seq: 0,
@@ -1712,6 +1723,23 @@ mod tests {
                 WorkbookRequest::ReportScroll { sheet, row: 80, column: 3, client_seq: 2 },
             ]
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_reloaded_page_asks_where_its_window_was_scrolled_and_restores_it() {
+        let mut client = opened();
+        let sheet = Sheet(0, 0);
+        let got = std::rc::Rc::new(std::cell::Cell::new(None));
+        let slot = got.clone();
+        client.ask_scroll(sheet, move |at| slot.set(at));
+        let (request, message) = sent(&mut client).pop().unwrap();
+        assert_eq!(message, WorkbookRequest::AskScroll { sheet });
+        client.deliver(reply(request, WorkbookReply::Scroll { sheet, row: 40, column: 3, zoom: 125 }));
+        for done in client.take_completions() {
+            done();
+        }
+        assert_eq!(got.get(), Some((40, 3, 125)));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
