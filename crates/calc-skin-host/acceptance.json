@@ -28,7 +28,8 @@
       ],
       "cases": [
         "dc_a1r06__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_connection",
-        "dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll"
+        "dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll",
+        "dc_a1r06__a_page_run_macro_ends_with_screen_updating_back_on"
       ],
       "platforms": {
         "dc_a1r06__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_connection": [
@@ -36,6 +37,10 @@
           "windows"
         ],
         "dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll": [
+          "linux",
+          "windows"
+        ],
+        "dc_a1r06__a_page_run_macro_ends_with_screen_updating_back_on": [
           "linux",
           "windows"
         ]

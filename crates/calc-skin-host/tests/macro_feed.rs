@@ -149,6 +149,22 @@ fn dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll() {
     assert_eq!(number(1, 2), RawValue::Number { bits: 3f64.to_bits() });
 }
 
+/// dc-x13zl / dc-rnn68: a macro the person starts (OnTime, a button, Alt+F8) that leaves ScreenUpdating False sees it True
+/// again when it ends. Excel 16.0.20625 measured 2026-12-03 (codex-runs/ww33/probes/pxl30-screenupdating.txt):
+/// the macro started by OnTime ends with ScreenUpdating True, while a COM `Application.Run` leaves it False.
+#[test]
+fn dc_a1r06__a_page_run_macro_ends_with_screen_updating_back_on() {
+    let off = "Public Sub Fill()\n Application.ScreenUpdating = False\n Range(\"A1\").Value2 = 1\nEnd Sub\n";
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session(off)));
+    runtime.adopt_session(1, session.clone());
+    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    assert!(session.borrow().screen_updating());
+    run_fill(&page);
+    assert!(session.borrow().screen_updating(), "the macro's end restores ScreenUpdating, as Excel does for a macro it started");
+}
+
 /// dc-svebc (review F5): a `SelectionChange` handler that calls back into the page connection while the page's own
 /// select is running gets a typed refusal, not a panic, and the select itself completes. The page's State borrow is
 /// released before the runtime raises the event.

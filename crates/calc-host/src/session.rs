@@ -1025,6 +1025,9 @@ impl HostSession {
             screen_updating: self.screen_updating(),
         };
         let result = invoke(self);
+        // A macro the person started returns ScreenUpdating to True when it ends (Excel 16.0.20625: an OnTime
+        // macro does; a COM Application.Run does not, and does not come through here). dc-x13zl.
+        self.set_screen_updating(true);
         let writes = self.history.end_macro();
         let after = self.host.skin_stamp();
         let kind = match (after.model != stamp.model, after.view != stamp.view) {
