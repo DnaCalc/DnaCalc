@@ -93,7 +93,10 @@ CRASH_BUDGET = 6
 CRASH_WINDOW = 3600.0
 # A call whose batch ran past its deadline (our watchdog killed Excel) is a timeout, not a crash (dc-ztvv.26.130):
 # its own answer ("excel-deadline"), its own list (deadline-list.jsonl) and its own, larger budget.
-DEADLINE_BUDGET = 20
+# Every deadline kill costs an Excel start (and ~40 MB of diagnostic logs, dc-rgw6g): on 2026-12-03 peers resubmitted
+# BETA.INV, GAMMA.DIST and MUNIT calls under fresh request ids all day (327 deadline kills, 570 worker restarts), so the
+# budget per function and hour is 6, not 20; calls past it are refused typed ("excel-deadline-budget") without a start.
+DEADLINE_BUDGET = 6
 POISON_SECONDS = 3600.0
 ISOLATION_STALL_SECONDS = 10.0
 ISOLATION_FAIL_SECONDS = 300.0     # past any batch deadline: queued isolated calls fail and the worker restarts

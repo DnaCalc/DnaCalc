@@ -3687,6 +3687,59 @@ class OrphanAndBuildTests(unittest.TestCase):
         self.assertEqual(killed, [(10, 111)])
         self.assertEqual(found, [(10, "gone")])
 
+    def diag_file(self, folder, epoch, guid, part, age=0):
+        path = Path(folder) / f"Primary{int(epoch * 1e9) + part}_{guid}.log"
+        path.write_bytes(b"x" * 64)
+        stamp = time.time() - age
+        os.utime(path, (stamp, stamp))
+        return path
+
+    def test_an_exited_excels_own_diagnostic_logs_are_removed_and_nobody_elses(self):
+        # dc-rgw6g: every Excel start leaves ~100 MB in %TEMP%\Diagnostics\EXCEL; the broker removes the files a
+        # worker's Excel created at its start (the file creation time is the process start time) once it has exited.
+        import engine
+        with tempfile.TemporaryDirectory() as folder:
+            start = time.time() - 600
+            ticks = int(start * 1e7) + 621355968000000000
+            mine = [self.diag_file(folder, start + 0.0007, "AAAA", 1), self.diag_file(folder, start + 0.0009, "AAAA", 2)]
+            other_start = self.diag_file(folder, start + 3600, "BBBB", 1)          # another Excel, started later
+            older = self.diag_file(folder, start - 3600, "CCCC", 1)                  # an earlier Excel
+            for path in mine:
+                os.utime(path, (start, start))
+            for path in (other_start, older):
+                os.utime(path, (start + 3600 if path is other_start else start - 3600,) * 2)
+            (Path(folder) / "notes.txt").write_text("keep")
+            with patch.object(engine, "process_identity", return_value=None):       # the owned Excel has exited
+                removed = engine.remove_session_diagnostics(4242, ticks, directory=folder)
+            self.assertEqual(sorted(removed), sorted(p.name for p in mine))
+            left = sorted(p.name for p in Path(folder).iterdir())
+            self.assertEqual(left, sorted([other_start.name, older.name, "notes.txt"]))
+
+    def test_diagnostic_logs_of_a_still_running_excel_are_left_alone(self):
+        import engine
+        with tempfile.TemporaryDirectory() as folder:
+            start = time.time() - 600
+            ticks = int(start * 1e7) + 621355968000000000
+            path = self.diag_file(folder, start, "AAAA", 1)
+            os.utime(path, (start, start))
+            with patch.object(engine, "process_identity", return_value=("excel.exe", ticks)):   # same Excel still alive
+                self.assertEqual(engine.remove_session_diagnostics(4242, ticks, directory=folder), [])
+            self.assertTrue(path.exists())
+
+    def test_a_worker_kill_and_a_worker_restart_both_clean_up_the_old_excels_logs(self):
+        import engine
+        worker = engine.WorkerProcess(tempfile.gettempdir(), "w9")
+        removed = []
+        with patch.object(engine, "remove_session_diagnostics", side_effect=lambda pid, ticks, directory=None: removed.append((pid, ticks)) or []):
+            worker.hello = {"pid": 7, "start_ticks": 70}
+            with patch.object(engine, "kill_owned_excel", return_value="owned Excel terminated"):
+                worker.kill(sweep=False)
+            self.assertEqual(removed, [(7, 70)])
+            worker.forget_excel({"pid": 7, "start_ticks": 70}, {"pid": 8, "start_ticks": 80})
+            self.assertEqual(removed, [(7, 70), (7, 70)])
+            worker.forget_excel({"pid": 8, "start_ticks": 80}, {"pid": 8, "start_ticks": 80})   # same Excel: nothing to do
+            self.assertEqual(len(removed), 2)
+
     @unittest.skipUnless(os.name == "nt", "uses Windows process identities")
     def test_a_real_process_named_excel_with_this_state_in_its_command_line_is_stopped(self):
         import engine

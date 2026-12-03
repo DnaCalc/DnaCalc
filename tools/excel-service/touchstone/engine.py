@@ -64,6 +64,45 @@ def kill_owned_excel(pid, start_ticks):
         k.CloseHandle(handle)
 
 
+UNIX_TO_TICKS = 621355968000000000   # 1970-01-01 -> 0001-01-01 in 100 ns ticks
+DIAGNOSTIC_SLACK_SECONDS = 5.0
+
+
+def diagnostics_dir():
+    return Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "Diagnostics" / "EXCEL"
+
+
+def remove_session_diagnostics(pid, start_ticks, directory=None):
+    """Delete the diagnostic logs one exited Excel left (dc-rgw6g): every Excel start writes two 16-20 MB
+    `Primary<unix ns>_<guid>.log` files into %TEMP%\\Diagnostics\\EXCEL and never removes them.
+
+    Only files whose name stamps the start time of this Excel (within a few seconds) are considered, and only when
+    that process is gone (PID and start ticks no longer match a running Excel); a file a live Excel still holds is
+    locked and stays. Returns the names removed."""
+    if not pid or not start_ticks or process_identity(pid) == ("excel.exe", start_ticks):
+        return []
+    folder = Path(directory) if directory is not None else diagnostics_dir()
+    start_ns = (start_ticks - UNIX_TO_TICKS) * 100
+    slack = int(DIAGNOSTIC_SLACK_SECONDS * 1e9)
+    removed = []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return removed
+    for name in names:
+        if not (name.startswith("Primary") and name.endswith(".log")):
+            continue
+        stamp = name[len("Primary"):].split("_", 1)[0]
+        if not stamp.isdigit() or abs(int(stamp) - start_ns) > slack:
+            continue
+        try:
+            os.remove(folder / name)
+            removed.append(name)
+        except OSError:
+            pass            # held by a running Excel, or already gone
+    return removed
+
+
 class WorkerError(RuntimeError):
     pass
 
@@ -164,6 +203,7 @@ class WorkerProcess:
         hello = self.hello
         if hello:
             outcome = kill_owned_excel(hello["pid"], hello["start_ticks"])
+            self.forget_excel(hello, None)
         if self.process is not None and self.process.poll() is None:
             self.process.kill()   # our own worker process
             try:
@@ -180,6 +220,16 @@ class WorkerProcess:
                 pass
         return outcome
 
+    @staticmethod
+    def forget_excel(old, new):
+        """The Excel in hello `old` is gone (killed, or replaced by the one in `new`): remove its diagnostic logs."""
+        if not old or (new and (old.get("pid"), old.get("start_ticks")) == (new.get("pid"), new.get("start_ticks"))):
+            return
+        try:
+            remove_session_diagnostics(old.get("pid"), old.get("start_ticks"))
+        except Exception:
+            pass
+
     def sweep(self):
         marker = ("\\launches\\" + self.name + "-").lower()
         stopped = []
@@ -188,6 +238,7 @@ class WorkerProcess:
                 identity = process_identity(pid)
                 if identity and abs(identity[1] - ticks) <= 10_000:
                     stopped.append((pid, kill_owned_excel(pid, identity[1])))
+                    self.forget_excel({"pid": pid, "start_ticks": identity[1]}, None)
         return stopped
 
     def stop(self):
@@ -214,6 +265,7 @@ class WorkerProcess:
                             outcome["result"] = body
                             return
                         if kind == "H":
+                            self.forget_excel(self.hello, body)
                             self.hello = body
                             self.events.append(("restart", body))
                         elif kind == "X":
@@ -240,12 +292,16 @@ class WorkerProcess:
         """Ask the idle worker to quit its Excel and start a new one; returns the new hello."""
         with self.lock:
             self._send("R", {})
+            old = self.hello
             self.hello = self._expect_hello(self.startup_seconds + 30)
+            self.forget_excel(old, self.hello)
             return self.hello
 
     def await_restart(self):
         """After an excel-crashed result the worker restarts its Excel once and sends a new hello (or a fatal X)."""
+        old = self.hello
         self.hello = self._expect_hello(self.startup_seconds + 30)
+        self.forget_excel(old, self.hello)
         return self.hello
 
 
