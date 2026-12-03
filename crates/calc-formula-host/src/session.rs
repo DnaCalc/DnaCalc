@@ -242,6 +242,18 @@ pub struct Session {
     tracing: bool,
     /// The nodes the last traced evaluation ran, and those it skipped.
     traced: Option<calc_fml::RecordedNodes>,
+    /// The random stream RAND and related functions draw from; none in a default session, where
+    /// they are typed not-modelled.
+    random: Option<RandomStream>,
+}
+
+/// The session's random stream, held so the session can still be printed.
+struct RandomStream(Box<dyn calc_fml::RandomSource>);
+
+impl std::fmt::Debug for RandomStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RandomStream")
+    }
 }
 
 /// The next version of a table of registered functions.
@@ -291,6 +303,7 @@ impl Session {
             functions_version: next_functions_version(),
             tracing: false,
             traced: None,
+            random: None,
         })
     }
 
@@ -1043,6 +1056,12 @@ impl Session {
         self.calculate_text_from(formula, self.formula_cell, false)
     }
 
+    /// Gives the session the random stream RAND and related functions draw from (a fixed one makes
+    /// a volatile result reproducible); None takes it away.
+    pub fn set_random_source(&mut self, source: Option<Box<dyn calc_fml::RandomSource>>) {
+        self.random = source.map(RandomStream);
+    }
+
     /// [`Session::calculate_text`] once, with each node of the formula recorded as the evaluator ran
     /// it: its span, kind and value, in run order, then the nodes it never ran (the untaken branch
     /// of IF). None when the formula did not compile (dc-wupc4).
@@ -1205,6 +1224,9 @@ impl Session {
         .with_user_function_effects(&mut rtd_effects);
         if self.tracing {
             services = services.observed_by(&mut recorder);
+        }
+        if let Some(random) = self.random.as_mut() {
+            services = services.with_random(random.0.as_mut());
         }
         services = if workbookless {
             services.without_workbook()

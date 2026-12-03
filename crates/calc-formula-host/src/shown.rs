@@ -321,6 +321,25 @@ pub(crate) fn prepare(session: &mut Session, authored: &Authored) -> (String, Ve
 }
 
 fn evaluate_authored(session: &mut Session, authored: &Authored) -> Shown {
+    evaluate_authored_recorded(session, authored, false).0
+}
+
+/// [`evaluate`] with each node of the formula recorded as it ran, in the one evaluation that gives
+/// the shown result (the trace takes its steps from it).
+pub(crate) fn evaluate_recorded(
+    session: &mut Session,
+    authored: &Authored,
+) -> (Shown, Option<calc_fml::RecordedNodes>) {
+    let (mut shown, nodes) = evaluate_authored_recorded(session, authored, true);
+    shown.functions_version = session.functions_version();
+    (shown, nodes)
+}
+
+fn evaluate_authored_recorded(
+    session: &mut Session,
+    authored: &Authored,
+    record: bool,
+) -> (Shown, Option<calc_fml::RecordedNodes>) {
     let (formula_cell, mut shown_grid) = prepare(session, authored);
     let Authored {
         formula,
@@ -340,15 +359,20 @@ fn evaluate_authored(session: &mut Session, authored: &Authored) -> Shown {
                 note: "the formula's cell: no formula yet".to_owned(),
             };
         }
-        return Shown {
+        let shown = Shown {
             formula_cell,
             grid: shown_grid,
             result: "no formula".to_owned(),
             state: "Ready".to_owned(),
             ..Shown::default()
         };
+        return (shown, None);
     }
-    let calculation = session.calculate();
+    let (calculation, nodes) = if record {
+        session.calculate_text_traced(formula)
+    } else {
+        (session.calculate(), None)
+    };
     let profile = session
         .environment()
         .and_then(|environment| environment.profile);
@@ -442,7 +466,7 @@ fn evaluate_authored(session: &mut Session, authored: &Authored) -> Shown {
         profile.as_ref(),
         date_system,
     );
-    Shown {
+    let shown = Shown {
         formula_cell,
         grid: shown_grid,
         result: match &calculation.result {
@@ -469,7 +493,8 @@ fn evaluate_authored(session: &mut Session, authored: &Authored) -> Shown {
         functions_version: 0,
         specimen: specimen_of(authored, calculation.result.as_ref(), profile.as_ref(), date_system),
         rule_trace,
-    }
+    };
+    (shown, nodes)
 }
 
 /// The result's value (an array's top-left cell) through the authored specimen codes.

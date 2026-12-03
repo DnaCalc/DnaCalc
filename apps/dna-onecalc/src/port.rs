@@ -332,6 +332,11 @@ pub enum Reply {
     Part(crate::trace::PartValue),
     /// The parts of the formula and their values ([`Request::Trace`]).
     Trace(crate::trace::Trace),
+    /// The trace and the result shown, both from the one evaluation ([`Request::Trace`]).
+    Traced {
+        trace: crate::trace::Trace,
+        shown: Box<Shown>,
+    },
     /// A file or a new session replaced the session.
     Opened(Box<Opened>),
     /// A file outside what a session holds: why, and the offer to open it in DNA Calc.
@@ -637,7 +642,10 @@ impl SessionPort for LocalPort {
                 Ok(part) => Reply::Part(part),
                 Err(message) => refused(message),
             },
-            Request::Trace { authored } => Reply::Trace(crate::trace::trace(session, &authored)),
+            Request::Trace { authored } => {
+                let (trace, shown) = crate::trace::trace_shown(session, &authored);
+                Reply::Traced { trace, shown: Box::new(shown) }
+            }
             Request::New => {
                 let mut fresh = Session::new("Sheet1").expect("Sheet1 is a sheet name");
                 carry_functions(session, &mut fresh);

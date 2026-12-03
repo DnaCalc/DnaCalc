@@ -14,34 +14,52 @@ use calc_formula_kernel::parts::PartEvaluator;
 pub use calc_formula_kernel::parts::{MAX_TRACE_STEPS, PartValue, Trace, TraceStep};
 
 /// The session as the evaluator of a part.
-struct SessionEvaluator<'a>(&'a mut Session);
+struct SessionEvaluator<'a> {
+    session: &'a mut Session,
+    /// The pass the shown result came from, handed to the trace instead of evaluating again.
+    shown_pass: Option<Result<RecordedNodes, String>>,
+    from_shown: bool,
+}
+
+impl<'a> SessionEvaluator<'a> {
+    fn new(session: &'a mut Session) -> Self {
+        Self { session, shown_pass: None, from_shown: false }
+    }
+}
 
 impl PartEvaluator for SessionEvaluator<'_> {
     fn calculate(&mut self, text: &str) -> Result<CalcValue, String> {
-        let calculation = self.0.calculate_text(text);
+        let calculation = self.session.calculate_text(text);
         match calculation.result {
             Some(value) => Ok(value),
             None => Err(calculation
                 .diagnostics
                 .first()
-                .map_or_else(|| "no value".to_owned(), |d| display::diagnostic(self.0, d))),
+                .map_or_else(|| "no value".to_owned(), |d| display::diagnostic(self.session, d))),
         }
     }
 
     fn profile(&self) -> Option<FormatProfile> {
-        self.0
+        self.session
             .environment()
             .and_then(|environment| environment.profile)
     }
 
+    fn pass_is_shown(&self) -> bool {
+        self.from_shown
+    }
+
     fn trace_pass(&mut self, formula: &str) -> Option<Result<RecordedNodes, String>> {
-        let (calculation, nodes) = self.0.calculate_text_traced(formula);
+        if let Some(pass) = self.shown_pass.take() {
+            return Some(pass);
+        }
+        let (calculation, nodes) = self.session.calculate_text_traced(formula);
         Some(match nodes {
             Some(nodes) if calculation.result.is_some() => Ok(nodes),
             _ => Err(calculation
                 .diagnostics
                 .first()
-                .map_or_else(|| "no value".to_owned(), |d| display::diagnostic(self.0, d))),
+                .map_or_else(|| "no value".to_owned(), |d| display::diagnostic(self.session, d))),
         })
     }
 }
@@ -55,17 +73,34 @@ pub fn evaluate_part(
 ) -> Result<PartValue, String> {
     prepare(session, authored);
     calc_formula_kernel::parts::evaluate_part(
-        &mut SessionEvaluator(session),
+        &mut SessionEvaluator::new(session),
         &authored.formula,
         start,
         len,
     )
 }
 
+/// The evaluation of `authored`'s formula with its trace taken from that same pass: the result
+/// shown and every step of the trace come from one evaluation, so RAND and NOW agree between them.
+pub fn trace_shown(session: &mut Session, authored: &Authored) -> (Trace, crate::shown::Shown) {
+    let (shown, nodes) = crate::shown::evaluate_recorded(session, authored);
+    let mut evaluator = SessionEvaluator::new(session);
+    if let Some(nodes) = nodes {
+        evaluator.shown_pass = Some(if shown.result == "not calculated" {
+            Err(shown.diagnostics.first().cloned().unwrap_or_else(|| "no value".to_owned()))
+        } else {
+            Ok(nodes)
+        });
+        evaluator.from_shown = true;
+    }
+    let traced = calc_formula_kernel::parts::trace(&mut evaluator, &authored.formula);
+    (traced, shown)
+}
+
 /// The evaluation trace of `authored`'s formula: every part with its value, innermost first.
 pub fn trace(session: &mut Session, authored: &Authored) -> Trace {
     prepare(session, authored);
-    calc_formula_kernel::parts::trace(&mut SessionEvaluator(session), &authored.formula)
+    calc_formula_kernel::parts::trace(&mut SessionEvaluator::new(session), &authored.formula)
 }
 
 #[cfg(test)]
@@ -313,6 +348,34 @@ mod tests {
         assert_eq!(root.text, "0.5-0.4-0.1");
         assert_eq!(root.depth, 0);
         assert!(traced.steps.iter().any(|s| s.text == "0.5-0.4"));
+    }
+
+    /// A random source that gives each draw a new value and counts the draws.
+    struct Draws(std::rc::Rc<std::cell::Cell<usize>>);
+
+    impl calc_fml::RandomSource for Draws {
+        fn next_unit(&mut self) -> f64 {
+            self.0.set(self.0.get() + 1);
+            f64::from(self.0.get() as u32) / 16.0
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_shown_result_is_the_traced_pass_so_rand_draws_once_and_agrees() {
+        let draws = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut session = Session::new("Sheet1").unwrap();
+        session.set_random_source(Some(Box::new(Draws(draws.clone()))));
+        let state = authored("=RAND()+0", &[]);
+        let (traced, shown) = trace_shown(&mut session, &state);
+        assert_eq!(draws.get(), 1, "one evaluation, one draw");
+        assert_eq!(shown.result, "number 0.0625", "{:?}", shown.diagnostics);
+        let root = traced.steps.last().expect("a root step");
+        assert_eq!(root.value, "0.0625");
+        assert!(!traced.note.contains("fresh evaluation"), "{}", traced.note);
+        // The plain path still draws once per evaluation.
+        let _ = crate::shown::evaluate(&mut session, &state);
+        assert_eq!(draws.get(), 2);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
