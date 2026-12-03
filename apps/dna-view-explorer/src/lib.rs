@@ -1,5 +1,6 @@
 //! Skin zero, the formula workbench. It receives only the formula port.
 
+pub mod gallery;
 pub mod microscope;
 mod providers;
 mod tools;
@@ -372,6 +373,7 @@ impl FormulaView for Explorer {
                             </div>
                         </fieldset>
                     </section>
+                    <gallery::Gallery port open/>
                     <tools::Files port draft open/>
                     <tools::Suite port draft open provider_requirements/>
                 </section>
@@ -475,7 +477,7 @@ fn current_result(answer: &FormulaAnswer) -> Option<(CalcGeneration, ArrayPositi
     Some((calc, position))
 }
 
-fn refusal_reason(refusal: &Refusal) -> String {
+pub(crate) fn refusal_reason(refusal: &Refusal) -> String {
     match refusal {
         Refusal::Invalid { reason }
         | Refusal::Transport(reason)
