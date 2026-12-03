@@ -132,6 +132,15 @@ struct State {
 }
 
 impl State {
+    /// The selection of the window this connection shows: window 1's is the session's, any other is the window
+    /// table's own (dc-6rq9o).
+    fn window_selection(&self) -> HostSelection {
+        match self.window_number() {
+            1 => self.session().selection().clone(),
+            number => self.runtime.window_selection(self.workbook, number),
+        }
+    }
+
     /// The number of the window this connection's view commands act on now.
     fn window_number(&self) -> u32 {
         match self.window {
@@ -166,7 +175,7 @@ impl State {
     }
 
     fn update_selection(&mut self, cause: SelectionCause) {
-        let selection = self.session().selection().clone();
+        let selection = self.window_selection().clone();
         self.selection = selection;
         self.object_selection = None;
         self.selection_seq += 1;
@@ -188,8 +197,9 @@ impl State {
                 self.copy_mark = *mark;
                 self.copy_mark_seq += 1;
             }
-            if let RuntimeEvent::Selection { workbook } = entry.event
+            if let RuntimeEvent::Selection { workbook, window } = entry.event
                 && workbook == self.workbook
+                && window == self.window_number()
             {
                 cause = Some(match entry.actor {
                     Actor::Agent => SelectionCause::Agent { agent: "agent".into() },
@@ -198,7 +208,7 @@ impl State {
                 });
             }
         }
-        if self.selection != self.session().selection() {
+        if self.selection != self.window_selection() {
             self.update_selection(cause.unwrap_or(SelectionCause::Open));
         }
     }
@@ -537,7 +547,12 @@ impl SkinHost {
         }
         let (opened_at, selection) = {
             let held = session.borrow();
-            (held.host().skin_stamp(), held.selection().clone())
+            let number = match window {
+                WindowAttachment::Window(number) => number,
+                WindowAttachment::FollowActive => runtime.active_window(workbook),
+            };
+            let selection = if number == 1 { held.selection().clone() } else { runtime.window_selection(workbook, number) };
+            (held.host().skin_stamp(), selection)
         };
         let feed = runtime.subscribe();
         Some(Self {
@@ -662,7 +677,7 @@ impl SkinHost {
         let mut state = self.state.borrow_mut();
         let before = state.stamp();
         let result = apply(&mut state.session_mut());
-        if state.selection != state.session().selection() {
+        if state.selection != state.window_selection() {
             state.update_selection(cause);
         }
         state.record_touch(before, None, Vec::new());
@@ -804,6 +819,7 @@ impl Connection {
                 calc_host::automation::Actor::User,
                 calc_host::automation::ViewCommand::Select {
                     workbook: state.workbook,
+                    window: state.window_number(),
                     selection: HostSelection { active: Some(active), areas },
                 },
             )
@@ -1113,7 +1129,7 @@ impl WorkbookPort for Connection {
                     })
                 };
                 state.record_touch(before, touched, pending);
-                if state.selection != state.session().selection() {
+                if state.selection != state.window_selection() {
                     state.update_selection(SelectionCause::History);
                 }
                 Ok(state.stamp())
@@ -1343,7 +1359,7 @@ impl WorkbookPort for Connection {
         if let Some(audit) = audit {
             state.session_mut().record_trail(vec![audit]).map_err(batch::refusal)?;
         }
-        if state.selection != state.session().selection() {
+        if state.selection != state.window_selection() {
             state.update_selection(SelectionCause::History);
         }
         let pending = receipt

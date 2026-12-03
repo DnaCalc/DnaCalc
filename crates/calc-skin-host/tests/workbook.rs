@@ -4365,7 +4365,7 @@ fn a_selection_made_through_the_runtime_reaches_the_page_connection() {
 
     let at = CellKey::new(sheet, 4, 2).unwrap();
     runtime
-        .execute_view(Actor::Macro, ViewCommand::Select { workbook: issued, selection: HostSelection::cell(at) })
+        .execute_view(Actor::Macro, ViewCommand::Select { window: 1, workbook: issued, selection: HostSelection::cell(at) })
         .unwrap();
 
     let frame = page.next_frame().unwrap().expect("the selection is a frame");
@@ -4694,7 +4694,7 @@ fn dc_iwwzy__a_workbook_opened_in_a_runtime_has_the_id_the_runtime_issued() {
     let sheet = held.borrow().host().sheets()[0].id();
     let at = CellKey::new(sheet, 4, 2).unwrap();
     runtime
-        .execute_view(Actor::Macro, ViewCommand::Select { workbook: first_id, selection: HostSelection::cell(at) })
+        .execute_view(Actor::Macro, ViewCommand::Select { window: 1, workbook: first_id, selection: HostSelection::cell(at) })
         .unwrap();
     assert_eq!(runtime.window_selection(first_id, 1).active, Some(at));
     assert_eq!(held.borrow().selection().active, Some(at), "the session reads the window's selection");
