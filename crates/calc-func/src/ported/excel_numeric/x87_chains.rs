@@ -27,6 +27,9 @@
 use super::{CW, Ext80, Fpu, Native, ext_abs, ext_chs, ext_l2e, ext_lg2, ext_ln2, ext_one, load};
 
 /// The control word with rounding toward zero (RC = 11), precision 64, exceptions masked.
+/// Precision 53, round-to-nearest-even, exceptions masked.
+const CW_PC53: u16 = 0x123F;
+
 const CW_RZ: u16 = CW | 0x0C00;
 
 /// `2^t` for an extended `t >= 0`: `FRNDINT`, `F2XM1` of the fraction, `+1`, `FSCALE`.
@@ -703,8 +706,11 @@ pub(crate) fn excel_geomean_extended(values: &[f64]) -> f64 {
 
 fn geomean_extended<F: Fpu>(values: &[f64]) -> f64 {
     let mut product = load(1.0);
+    // Each multiply rounds its significand to 53 bits (precision control 53) but keeps the extended
+    // exponent range: 401 of 401 Touchstone overflow/underflow rows read Excel's bits, 359 with
+    // 64-bit rounding (dc-84ix7).
     for &v in values {
-        product = F::mul(&product, &load(v), CW);
+        product = F::mul(&product, &load(v), CW_PC53);
     }
     let biased = (((product.0[9] & 0x7f) as i64) << 8) | product.0[8] as i64;
     if biased == 0 || biased == 0x7fff {
