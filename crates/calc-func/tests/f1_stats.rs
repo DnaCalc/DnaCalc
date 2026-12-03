@@ -3442,6 +3442,36 @@ fn geomean_non_normal_product_reduces_the_extended_product_before_the_root() {
         let args = args.iter().map(|bits| n(f64::from_bits(*bits))).collect();
         exact(call("GEOMEAN", args), f64::from_bits(*expected));
     }
+    // dc-84ix7: the product's multiplies round to 53 bits in the extended exponent range (Touchstone,
+    // Excel 16.0.20625; 401 of 401 overflow/underflow rows match, 42 differed with 64-bit rounding).
+    let extended_range_rows: &[(&[u64], u64)] = &[
+        (&[0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x16687e92154ef7ac, 0x16687e92154ef7ac, 0x16687e92154ef7ac], 0x4b2bff2ee48e0530),
+        (&[0x7ed7a9081c9b3152, 0x7fefffffffffffff, 0x7fe6821909c64af8, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x04649c6615d2e35e, 0x166f67694d9b74c4], 0x5f0e23a2d80d6bc5),
+        (&[0x7da2d46634bec8f4, 0x7fefffffffffffff, 0x04da11167519fd1f], 0x5623e08074787587),
+        (&[0x7d67f0417c7e7149, 0x7fe42addce0f42df, 0x0e78ce9927feac7d, 0x09e2f212e37ff339, 0x0b946f82b376da5f], 0x39d8be2afcb8a8f8),
+        (&[0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fe40c9e1279f59e, 0x7d32e02c8601462a, 0x0e43bce75d25f5f7, 0x05fbb82696f6a77e], 0x583361aa85cf3393),
+        (&[0x7d051a097020e7ee, 0x7d6d66dab853a75b, 0x7c5bd5bdab5e2a9b, 0x09a579ffc4b90df5, 0x0751e5c700731b26, 0x1349b0f78150c334, 0x1059e036155b2fbf, 0x0d6b21b9a3f3b420, 0x0d01188844b4d60c], 0x326d6492f39c0a60),
+        (&[0x7fefffffffffffff, 0x7fefffffffffffff, 0x7ea750708daee05d, 0x1be3f26ed3bb6106, 0x0d42379c3b900e71, 0x2025ae1df49b782e, 0x072d8a1161370bf7], 0x42243c17fb76d495),
+    ];
+    for (args, expected) in extended_range_rows {
+        let args = args.iter().map(|bits| n(f64::from_bits(*bits))).collect();
+        exact(call("GEOMEAN", args), f64::from_bits(*expected));
+    }
+    // dc-84ix7: products beyond the extended range (more than 2^16384, from 17 or more large
+    // arguments) carry the exponent apart from a 53-bit significand; 301 of 301 Touchstone rows (Excel
+    // 16.0.20625) match, 141 with the earlier logarithm-sum route.
+    let beyond_range_rows: &[(&[u64], u64)] = &[
+        (&[0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7e07429fac19a37f, 0x7fefffffffffffff, 0x7d660f96214d6b16, 0x7fefffffffffffff, 0x7c30547f7b9bce5e, 0x7fefffffffffffff, 0x7c2833f5441ea456, 0x0e3b4fe8379794ab, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7d9a80d38a17dffe, 0x7d63c06a8dd5ffc3, 0x7fefffffffffffff, 0x7cd0571d29411f64, 0x7e720e29bfd94322, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7d374a6053f84bac, 0x7da03fbd7afa9b74, 0x7cfbf65f16bc1c19, 0x7fefffffffffffff, 0x7fefffffffffffff], 0x7a6e582b2fbfeac3),
+        (&[0x7cd0063941602eef, 0x03103dc5ac13f28d, 0x7fae5f124a339922, 0x7fefffffffffffff, 0x7fb658395020fd51, 0x7fefffffffffffff, 0x7d3322c5630dd7bf, 0x7ee259928a082e50, 0x7c5d2026a63f3edd, 0x7fefffffffffffff, 0x7fb141eeb272e192, 0x18a28b49deb3a737, 0x7feb863b6a9df8eb, 0x7da1493036d3a676, 0x7fb7da880f60f3f3, 0x7ea2ac84f523ceb3, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7e0fd69ac1b0c71b], 0x73aea6f7444c01fb),
+        (&[0x7ccc0dc574b530e8, 0x7f440c628a6e16f8, 0x0c9a4868a27bcf52, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7d31aa0ba7e3f407, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7f7fdab44f2364bf, 0x7fefffffffffffff, 0x7e3f1c602ad5328f, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7cc4a7203383451c, 0x7f110482a1f0df42, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7d99a2fc074742ee, 0x7e7760d0832edec7, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7f82470fb0916d78, 0x7fefffffffffffff], 0x7baaa740d1f81ce4),
+        (&[0x058b8eb86558df87, 0x7ea78f6463496c5a, 0x7f134c19b1b80b51, 0x7fefffffffffffff, 0x7d32b2c3addb4b05, 0x7ee2ee8810b3bb33, 0x7d371dc724183ca2, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7f423bc10dce290f, 0x1f3632657a1d7759, 0x7d320341d329ec45, 0x7e784d2bc7eea1d5, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7c94171334e2d177, 0x7fefffffffffffff, 0x7e39dd10fbb328d0, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7c62dcad59151322, 0x7f487af5dd47b317, 0x7c62dc37722d15f5, 0x7eab3e144032bfe1], 0x76cc17009f471b5d),
+        (&[0x7c99f8d1de5f87cf, 0x7fefffffffffffff, 0x1a4e7f0489cc4d1d, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7dd7a363e8ca269c, 0x7f43fae5789bc574, 0x7fefffffffffffff, 0x0f7b13dd731e1970, 0x7ee26a322b077c64, 0x7fefffffffffffff, 0x7e0cd25e5746934b, 0x7da484ebdf033659, 0x7fefffffffffffff, 0x7e0c86e45c70f099, 0x7e738b43e6f516b5, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7c95538df9b24781], 0x77eeaad510c39881),
+        (&[0x7fefffffffffffff, 0x7ee00c759163f558, 0x7e0e1b6956fce46e, 0x7fefffffffffffff, 0x0df309fd5cf91cb1, 0x7fefffffffffffff, 0x7c301a5b5ea0cc19, 0x7da404086731edb0, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7d69ee78d300a5d1, 0x7e764d46c2e91b00, 0x7d9aea31441383de, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7da2c77cfde918d8, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x7eaabdec1b3de041, 0x7e429b1ccf87f15d, 0x7fefffffffffffff, 0x7e0c2ef5c834065b, 0x7fb33c88a0cc21c1], 0x7a776441a09bcbda),
+    ];
+    for (args, expected) in beyond_range_rows {
+        let args = args.iter().map(|bits| n(f64::from_bits(*bits))).collect();
+        exact(call("GEOMEAN", args), f64::from_bits(*expected));
+    }
 }
 
 /// R28 original Excel controls distinguish the root's integer exponent reduction.

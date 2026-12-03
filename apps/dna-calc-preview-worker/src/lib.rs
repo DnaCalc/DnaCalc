@@ -64,7 +64,7 @@ mod tests {
         hosted.runtime.execute_app(Actor::Macro, AppCommand::SetStatusBar(Some("From a macro".into()))).unwrap();
         hosted
             .runtime
-            .execute_view(Actor::Macro, ViewCommand::Select { workbook: hosted.workbook, selection: Selection::cell(at) })
+            .execute_view(Actor::Macro, ViewCommand::Select { window: 1, workbook: hosted.workbook, selection: Selection::cell(at) })
             .unwrap();
         let mut events = Vec::new();
         while let Some(frame) = page.next_frame().unwrap() {

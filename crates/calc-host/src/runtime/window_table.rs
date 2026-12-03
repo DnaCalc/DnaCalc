@@ -82,6 +82,11 @@ impl WindowTable {
         if let Some(copy) = copy {
             self.views.borrow_mut().insert(WindowId { workbook, number }, std::rc::Rc::new(RefCell::new(copy)));
         }
+        // ... and with the selection that window holds.
+        let selected = self.selections.borrow().get(&source).map(|cell| cell.borrow().clone());
+        if let Some(selected) = selected {
+            self.selections.borrow_mut().insert(WindowId { workbook, number }, std::rc::Rc::new(RefCell::new(selected)));
+        }
         held.push(number);
         self.active.borrow_mut().insert(workbook, number);
         number

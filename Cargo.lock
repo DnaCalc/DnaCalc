@@ -2066,6 +2066,7 @@ dependencies = [
  "dna-skin-runtime",
  "leptos",
  "serde_json",
+ "wasm-bindgen",
  "wasm-bindgen-test",
  "web-sys",
 ]

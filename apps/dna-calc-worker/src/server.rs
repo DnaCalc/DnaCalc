@@ -7013,7 +7013,7 @@ mod tile_tests {
         let at = CellKey::new(sheet, 4, 3).unwrap();
         server
             .runtime()
-            .execute_view(Actor::Macro, ViewCommand::Select { workbook: id, selection: calc_host::value::Selection::cell(at) })
+            .execute_view(Actor::Macro, ViewCommand::Select { window: 1, workbook: id, selection: calc_host::value::Selection::cell(at) })
             .unwrap();
         server.runtime().execute_app(Actor::Macro, AppCommand::SetStatusBar(Some("Macro".into()))).unwrap();
         assert_eq!(server.book().shared_session().borrow().selection().active, Some(at));
