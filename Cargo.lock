@@ -1925,6 +1925,7 @@ dependencies = [
  "dna-kit",
  "leptos",
  "serde_json",
+ "wasm-bindgen-test",
  "web-sys",
 ]
 
@@ -2065,6 +2066,7 @@ dependencies = [
  "dna-skin-runtime",
  "leptos",
  "serde_json",
+ "wasm-bindgen-test",
  "web-sys",
 ]
 
