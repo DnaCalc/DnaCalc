@@ -38,8 +38,9 @@ impl Actor {
 /// A command on view state (HOST_LAYERS 5.5); more variants follow with the window table's selection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ViewCommand {
-    /// Select areas in the workbook, with the active cell.
-    Select { workbook: u64, selection: Selection },
+    /// Select areas in window `window` (the workbook's first is 1), with the active cell. A window other than the
+    /// first holds its own selection in the window table; a window that is not open is refused.
+    Select { workbook: u64, window: u32, selection: Selection },
     /// Set the zoom of window `window` (the workbook's first is 1) showing `sheet`, in percent (10 to 400).
     Zoom { workbook: u64, window: u32, sheet: calc_value::SheetId, percent: u16 },
     /// Scroll window `window` showing `sheet` so that `row` and `column` (1-based) are its top left cell.
@@ -101,7 +102,7 @@ impl HostRuntime {
 
     /// Tell every subscriber that `actor` changed workbook `workbook`'s selection.
     pub fn announce_selection(&self, actor: Actor, workbook: u64) {
-        self.publish(actor, super::feed::RuntimeEvent::Selection { workbook });
+        self.publish(actor, super::feed::RuntimeEvent::Selection { workbook, window: 1 });
     }
 
     /// Stop holding workbook `workbook`'s session (it closed).
@@ -123,6 +124,8 @@ impl HostRuntime {
     pub fn apply_view(actor: Actor, session: &mut crate::HostSession, command: &ViewCommand) -> Result<(), AutoError> {
         match command {
             ViewCommand::Select { selection, .. } => {
+                // `apply_view` acts on the session the caller holds, which shows window 1; other windows go
+                // through `execute_view`.
                 let receipt = session.dispatch_from(actor.ingress(), SkinIntent::Select(selection.clone()));
                 match receipt.error {
                     None => Ok(()),
@@ -214,6 +217,34 @@ impl HostRuntime {
         Ok(())
     }
 
+    /// Select in a window other than the first: the window table's own selection cell. The areas must be on a
+    /// sheet the workbook has; the selection feed names the window, so a page on another window sees nothing.
+    fn select_in_window(&self, actor: Actor, workbook: u64, number: u32, selection: &Selection) -> Result<(), AutoError> {
+        let id = crate::runtime::window_table::WindowId { workbook, number };
+        if !self.windows.exists(id) {
+            return Err(AutoError::excel(1004, "The window is not open"));
+        }
+        let session = self
+            .domain
+            .borrow()
+            .shared(crate::DomainWorkbookId::of_book(workbook))
+            .ok_or_else(|| AutoError::excel(1004, "Select method failed: the workbook is not open"))?;
+        {
+            let held = session.try_borrow().map_err(|_| busy())?;
+            let known = |sheet| held.host().sheets().iter().any(|s| s.id() == sheet);
+            if selection.areas.iter().any(|area| !known(area.sheet())) || selection.active.is_some_and(|at| !known(at.sheet())) {
+                return Err(AutoError::excel(1004, "Select method of Range class failed"));
+            }
+        }
+        let cell = self.windows.selection_cell(id);
+        if cell.borrow().current == *selection {
+            return Ok(());
+        }
+        cell.borrow_mut().current = selection.clone();
+        self.publish(actor, super::feed::RuntimeEvent::Selection { workbook, window: number });
+        Ok(())
+    }
+
     /// The window numbers workbook `workbook` has, in opening order (1 alone before `NewWindow`).
     pub fn window_numbers(&self, workbook: u64) -> Vec<u32> {
         self.windows.numbers(workbook)
@@ -253,6 +284,11 @@ impl HostRuntime {
     /// running code, is refused (`busy`) and nothing changes.
     pub fn execute_view(&self, actor: Actor, command: ViewCommand) -> Result<(), AutoError> {
         let workbook = command.workbook();
+        if let ViewCommand::Select { window, selection, .. } = &command
+            && *window != 1
+        {
+            return self.select_in_window(actor, workbook, *window, selection);
+        }
         if let ViewCommand::Zoom { window, .. } | ViewCommand::Scroll { window, .. } = &command
             && *window != 1
         {
