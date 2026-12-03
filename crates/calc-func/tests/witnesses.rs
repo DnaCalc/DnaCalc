@@ -1291,3 +1291,31 @@ fn dc_j9k_731_dcount_skips_an_error_in_the_counted_column() {
     ];
     assert_eq!(witness_call::calculate("DCOUNT", &args, None, None, true), "0x3ff0000000000000");
 }
+
+/// dc-j9k.217 (and sibling C02 dc-j9k.218), sweep 00000187 seed 15318314845153885687:
+/// all 10 NEGBINOM.DIST cumulative `bfrac` rows match Excel 16.0.20625.20108 bit-for-bit
+/// after dc-7me49 (`10f359011`, `b60ebeab7`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_217_negbinom_dist_sweep_00000187_matches_excel() {
+    use serde_json::json;
+    for (args, expected) in [
+        (["0x4048000000000000", "0x4069000000000000", "0x3fe8b5b430f9d7c5", "0xc014000000000000"], "0x3fbc8ec1bcac3d22"),
+        (["0x4048000000000000", "0x4069000000000002", "0x3fe8b5b430f9d7c5", "0xc014000000000000"], "0x3fbc8ec1bcac3d22"),
+        (["0x4048000000000000", "0x4069000000000000", "0x3fe8b5b430f9d894", "0xc014000000000000"], "0x3fbc8ec1bcac6a87"),
+        (["0x4048000000000000", "0x4069000000000000", "0x3fe8b5b430f9d7c5", "0xc014000004000000"], "0x3fbc8ec1bcac3d22"),
+        (["0x4048000000d6bf95", "0x4069000000000000", "0x3fe8b5b430f9d7c5", "0xc014000000000000"], "0x3fbc8ec1bcac3d22"),
+        (["0x4048000000000000", "0x4069000000000000", "0x3fe8b5b430f9d7c5", "0xc013fffffffffffc"], "0x3fbc8ec1bcac3d22"),
+        (["0x4048000000000000", "0x406900000035afe5", "0x3fe8b5b430f9d7c5", "0xc014000000000000"], "0x3fbc8ec1bcac3d22"),
+        (["0x4048000000000000", "0x4069000000000000", "0x3fe8b5b430f9d7d5", "0xc014000000000000"], "0x3fbc8ec1bcac40b1"),
+        (["0x4048000000000000", "0x4069000000000000", "0x3fe8b5b430f9d7c5", "0xc014010624dd2f1b"], "0x3fbc8ec1bcac3d22"),
+        (["0x4048000000100000", "0x4069000000000000", "0x3fe8b5b430f9d7c5", "0xc014000000000000"], "0x3fbc8ec1bcac3d22"),
+    ] {
+        let jargs = args.map(|s| json!(s));
+        assert_eq!(
+            witness_call::calculate("NEGBINOM.DIST", &jargs, None, None, true),
+            expected,
+            "NEGBINOM.DIST({args:?})"
+        );
+    }
+}
