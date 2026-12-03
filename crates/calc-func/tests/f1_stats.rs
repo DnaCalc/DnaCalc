@@ -9306,3 +9306,33 @@ fn f_density_constant_is_the_smaller_degrees_log_and_the_internal_log1p() {
         );
     }
 }
+
+/// Far-tail F density rows at large degrees of freedom, where the exponent passes 256 in magnitude and the
+/// stored sum drops more than 2^-45 (dc-og4eb, Excel 16.0.20625 through Touchstone). The first five are the bank's
+/// residual rows, the last of them with a second degree of freedom of 76 minus one ulp that Excel truncates to 75;
+/// the others come from 2,000 random `x` at the same degrees of freedom. The correction `1 + (sum - stored)`
+/// takes the exact sum of the terms, not one rounded to 64 bits at each step.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_density_correction_uses_the_exact_sum_of_the_terms() {
+    for (x, d1, d2, expected) in [
+        (0x3fdd810624dd2f1b_u64, 5906.0, 7408.0, 0x1615c663a3addee5_u64),
+        (0x3ff67ae147ae147b_u64, 8796.0, 4811.0, 0x3856d73c29927d39_u64),
+        (0x3ffc3d70a3d70a3d_u64, 7734.0, 7061.0, 0x25db14437f96b063_u64),
+        (0x4022b5c28f5c28f6_u64, 45000.0, 396.0, 0x27f999062202b156_u64),
+        (0x40a24e0000000000_u64, 365.0, 75.99999999999999, 0x28c60955f2e200e2_u64),
+        (0x3fe127c71c516079_u64, 5906.0, 7408.0, 0x24898ef90de5464e_u64),
+        (0x3fdf20aa3e696948_u64, 5906.0, 7408.0, 0x1b880a0b0bfb5861_u64),
+        (0x3ffcd1af5f915696_u64, 8796.0, 4811.0, 0x29765e9d09412f8a_u64),
+        (0x3ff8f356b07e32eb_u64, 8796.0, 4811.0, 0x32f9c70d6b9566ff_u64),
+        (0x3ffea860788dd27a_u64, 7734.0, 7061.0, 0x1de126e409ef1d15_u64),
+        (0x3ff71f8c0effe05e_u64, 7734.0, 7061.0, 0x3500663f1c80f52f_u64),
+        (0x4023112f7c0ba4a7_u64, 45000.0, 396.0, 0x27ac5d3ea8ba0de8_u64),
+        (0x402475d16a2f3ad8_u64, 45000.0, 396.0, 0x2688e2182641fc0a_u64),
+    ] {
+        exact(
+            call("F.DIST", vec![n(f64::from_bits(x)), n(d1), n(d2), b(false)]),
+            f64::from_bits(expected),
+        );
+    }
+}
