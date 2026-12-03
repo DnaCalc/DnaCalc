@@ -1,0 +1,5 @@
+pid 26024
+before: SU=True
+after Application.Run(Off) returned: SU=False
+after OnTime macro ended: SU=True
+after Run(OffEvents): EnableEvents=False DisplayAlerts=False
