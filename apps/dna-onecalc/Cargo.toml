@@ -88,3 +88,7 @@ web-sys = { version = "=0.3.94", features = [
 [[test]]
 name = "dna-onecalc-integration"
 path = "tests/integration.rs"
+
+[[test]]
+name = "dna-onecalc-gallery"
+path = "tests/gallery.rs"
