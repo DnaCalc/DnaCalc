@@ -2505,8 +2505,15 @@ fn worksheet(
                         });
                         let number = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Number { .. }));
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
-                        // Tachys supports at most 26 attributes per element.
+                        let break_top = page_breaks.rows.iter().find(|b| b.0 == row).map(|b| b.1);
+                        let break_left = page_breaks.columns.iter().find(|b| b.0 == column).map(|b| b.1);
+                        // Tachys supports at most 26 attributes per element (more panics the page at render, dc-56ph3),
+                        // so the static classes of the cell are one class attribute.
                         let cell_classes = [
+                            break_top.is_some().then_some("dna-page-break-top "),
+                            (break_top == Some(true)).then_some("dna-page-break-top-manual "),
+                            break_left.is_some().then_some("dna-page-break-left "),
+                            (break_left == Some(true)).then_some("dna-page-break-left-manual "),
                             number.then_some("dna-number "),
                             error.then_some("dna-error "),
                             font.bold.then_some("dna-font-bold "),
@@ -2552,10 +2559,6 @@ fn worksheet(
                                 class:dna-frozen-column=column <= frozen_columns
                                 class:dna-frozen-row-edge=Some(row) == pane_row_edge
                                 class:dna-frozen-column-edge=Some(column) == pane_column_edge
-                                class:dna-page-break-top=break_top.is_some()
-                                class:dna-page-break-top-manual=break_top == Some(true)
-                                class:dna-page-break-left=break_left.is_some()
-                                class:dna-page-break-left-manual=break_left == Some(true)
                                 style:inset-block-start=pinned_top.clone()
                                 style:inset-inline-start=pinned_left(column)
                                 style=("--dna-sheet-cell-fill", fill)

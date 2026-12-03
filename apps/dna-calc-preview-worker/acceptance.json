@@ -1,4 +1,45 @@
 {
   "package": "dna-calc-preview-worker",
-  "beads": []
+  "beads": [
+    {
+      "id": "dc-56ph3",
+      "test": "dc_56ph3",
+      "commands": [
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-56ph3",
+          "--platform",
+          "linux",
+          "--require-all"
+        ],
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-56ph3",
+          "--platform",
+          "windows",
+          "--require-all"
+        ]
+      ],
+      "cases": [
+        "dc_56ph3__the_page_receives_the_initial_selection",
+        "dc_56ph3__an_opened_workbook_delivers_its_initial_selection"
+      ],
+      "platforms": {
+        "dc_56ph3__the_page_receives_the_initial_selection": [
+          "linux",
+          "windows"
+        ],
+        "dc_56ph3__an_opened_workbook_delivers_its_initial_selection": [
+          "linux",
+          "windows"
+        ]
+      }
+    }
+  ]
 }
