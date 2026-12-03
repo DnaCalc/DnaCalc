@@ -4502,6 +4502,51 @@ fn a_page_copy_is_the_runtimes_marked_copy() {
     assert!(paste(3, c1).is_err());
 }
 
+/// dc-6974d: a page on window 2 edits and undoes against window 2's selection: the history entry records the
+/// selection window 2 held, and Undo brings window 2 (not window 1) back to it.
+/// Native-only: drives the runtime's window table.
+#[test]
+fn a_page_on_window_two_undoes_to_its_own_windows_selection() {
+    use calc_host::automation::{Actor, HostRuntime, ViewCommand};
+    use calc_host::portability::{HostKind, HostProfile};
+    use calc_host::value::{CellKey, Selection as HostSelection};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let sheet = Sheet::of(session.host().sheets()[0].id());
+    let runtime = HostRuntime::new();
+    let issued = runtime.adopt(Rc::new(RefCell::new(session)));
+    assert_eq!(runtime.open_window(issued), Some(2));
+    let two = SkinHost::attach_window(
+        runtime.clone(),
+        issued,
+        calc_skin_host::WindowAttachment::Window(2),
+        false,
+        HostProfile::new(HostKind::local()),
+    )
+    .unwrap();
+    let page = port(&two);
+    let key = |row, column| CellKey::new(sheet.id(), row, column).unwrap();
+    let select = |window, at| {
+        runtime
+            .execute_view(Actor::User, ViewCommand::Select { workbook: issued, window, selection: HostSelection::cell(at) })
+            .unwrap()
+    };
+    select(1, key(7, 7));
+    select(2, key(2, 2));
+    page.commit(batch(1, vec![enter(Key(sheet.0, sheet.1, 1, 1), "5")])).unwrap();
+    while two.advance() {}
+    select(2, key(9, 9));
+    page.run(Operation::Undo).unwrap();
+    assert_eq!(runtime.window_selection(issued, 2).active, Some(key(2, 2)), "window 2 went back to its own selection");
+    assert_eq!(runtime.window_selection(issued, 1).active, Some(key(7, 7)), "window 1 was not touched");
+}
+
 /// dc-tz46c: the page's Find dialog and `Range.Find` share one set of settings, the runtime's: what a page searched with
 /// is what a macro's `FindNext` repeats.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

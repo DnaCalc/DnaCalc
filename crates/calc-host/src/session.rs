@@ -956,6 +956,13 @@ impl HostSession {
         self.view.borrow().borrow_mut().current = selection;
     }
 
+    /// Show another window's selection state in this session and return the one it showed (dc-6974d): paste, edit
+    /// and fill targets read the session's selection, so a connection on window N exchanges while it acts and
+    /// exchanges back when done.
+    pub fn exchange_window_view(&self, view: crate::runtime::window_table::WindowView) -> crate::runtime::window_table::WindowView {
+        crate::runtime::window_table::WindowView(std::mem::replace(&mut *self.view.borrow_mut(), view.0))
+    }
+
     /// Adopt the selection cell of the window record this session is shown in. A selection made before the
     /// runtime had one seeds it.
     pub(crate) fn share_selection(&self, shared: crate::runtime::window_table::SelectionCell) {

@@ -144,6 +144,9 @@ impl SelectionState {
     }
 }
 
+/// One window's selection state as a session shows it ([`crate::HostSession::exchange_window_view`]).
+pub struct WindowView(pub(crate) SelectionCell);
+
 /// The shared handle to one window's selection state: the session reads and writes it, the table owns it.
 pub(crate) type SelectionCell = std::rc::Rc<RefCell<SelectionState>>;
 

@@ -264,6 +264,12 @@ impl HostRuntime {
             .current
             .clone()
     }
+    /// Window `window`'s selection state, to show in a session while a connection on that window acts.
+    pub fn window_selection_view(&self, workbook: u64, window: u32) -> crate::runtime::window_table::WindowView {
+        crate::runtime::window_table::WindowView(
+            self.windows.selection_cell(crate::runtime::window_table::WindowId { workbook, number: window }),
+        )
+    }
     /// How many windows hold a record (a window nothing was set on holds none).
     pub fn window_record_count(&self) -> usize {
         self.windows.record_count()

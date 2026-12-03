@@ -131,6 +131,42 @@ struct State {
     clock: Option<Rc<calc_host::ModelClock>>,
 }
 
+/// A borrow of the session that shows the connection's window's selection while held and restores the one it
+/// showed on drop.
+struct WindowSession<G: std::ops::Deref<Target = HostSession>> {
+    guard: G,
+    saved: Option<calc_host::WindowView>,
+}
+
+impl<G: std::ops::Deref<Target = HostSession>> WindowSession<G> {
+    fn enter(guard: G, state: &State) -> Self {
+        let number = state.window_number();
+        let saved = (number != 1).then(|| guard.exchange_window_view(state.runtime.window_selection_view(state.workbook, number)));
+        Self { guard, saved }
+    }
+}
+
+impl<G: std::ops::Deref<Target = HostSession>> std::ops::Deref for WindowSession<G> {
+    type Target = HostSession;
+    fn deref(&self) -> &HostSession {
+        &self.guard
+    }
+}
+
+impl<G: std::ops::DerefMut<Target = HostSession>> std::ops::DerefMut for WindowSession<G> {
+    fn deref_mut(&mut self) -> &mut HostSession {
+        &mut self.guard
+    }
+}
+
+impl<G: std::ops::Deref<Target = HostSession>> Drop for WindowSession<G> {
+    fn drop(&mut self) {
+        if let Some(saved) = self.saved.take() {
+            self.guard.exchange_window_view(saved);
+        }
+    }
+}
+
 impl State {
     /// The selection of the window this connection shows: window 1's is the session's, any other is the window
     /// table's own (dc-6rq9o).
@@ -149,12 +185,14 @@ impl State {
         }
     }
 
-    fn session(&self) -> std::cell::Ref<'_, HostSession> {
-        self.session.borrow()
+    /// The session, showing this connection's window's selection (dc-6974d): a connection on window 2 pastes,
+    /// edits and fills at window 2's selection, not window 1's.
+    fn session(&self) -> WindowSession<std::cell::Ref<'_, HostSession>> {
+        WindowSession::enter(self.session.borrow(), self)
     }
 
-    fn session_mut(&self) -> std::cell::RefMut<'_, HostSession> {
-        self.session.borrow_mut()
+    fn session_mut(&self) -> WindowSession<std::cell::RefMut<'_, HostSession>> {
+        WindowSession::enter(self.session.borrow_mut(), self)
     }
 
     fn stamp(&self) -> Stamp {
