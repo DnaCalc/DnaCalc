@@ -399,7 +399,7 @@ pub(crate) fn decide(
     if !accept.is_empty() || !reject.is_empty() {
         state.proposal_revision += 1;
     }
-    if state.selection != state.session().selection() {
+    if state.selection != state.window_selection() {
         state.update_selection(SelectionCause::History);
     }
     Ok(state.stamp())

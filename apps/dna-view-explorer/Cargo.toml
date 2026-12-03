@@ -22,3 +22,5 @@ web-sys = { version = "=0.3.94", features = ["HtmlInputElement"] }
 # Tests run in Chrome and Firefox under wasm-bindgen-test-runner 0.2.117 with wasm-bindgen-test 0.3.67 (the pair the workspace pins). Test-only, wasm32-only.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.67"
+wasm-bindgen = "=0.2.117"
+web-sys = { version = "=0.3.94", features = ["Document", "Element", "Event", "EventInit", "EventTarget", "HtmlElement", "HtmlInputElement", "HtmlTextAreaElement", "MouseEvent", "Node", "NodeList", "Window"] }

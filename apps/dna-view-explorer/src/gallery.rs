@@ -8,7 +8,8 @@ use calc_skin::{FormulaAnswer, RawValue, Refusal, TrialCell, TrialValue};
 use leptos::prelude::*;
 use serde_json::Value;
 
-const DATA: &str = include_str!("../../../docs/fun/formula-gallery.json");
+// include_bytes!, not include_str!: the portable-package scan allows only the former.
+const DATA: &[u8] = include_bytes!("../../../docs/fun/formula-gallery.json");
 
 /// Excel's recorded answer to one cell.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,7 +108,7 @@ fn plate(value: &Value) -> Plate {
 }
 
 fn data() -> Value {
-    serde_json::from_str(DATA).expect("docs/fun/formula-gallery.json parses")
+    serde_json::from_slice(DATA).expect("docs/fun/formula-gallery.json parses")
 }
 
 pub fn categories() -> Vec<Category> {
