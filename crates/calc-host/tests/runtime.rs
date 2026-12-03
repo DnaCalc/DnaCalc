@@ -282,7 +282,7 @@ fn runtime_executes_a_select_the_object_model_reads() {
     model.context_changed(&session.borrow());
     model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
     let workbook = model.workbook_identity().unwrap();
-    runtime.adopt_session(workbook, session.clone());
+    runtime.bind_session(workbook, session.clone());
 
     let sheet = session.borrow().host().sheets()[0].id();
     let cell = |r, c| CellKey::new(sheet, r, c).unwrap();
@@ -340,10 +340,9 @@ fn runtime_registry_is_the_calculation_domain() {
     };
     let (first, second) = (HostRuntime::new(), HostRuntime::new());
     let (a, b) = (open(), open());
-    first.adopt_session(1, a.clone());
-    first.adopt_session(2, b.clone());
+    let (id_a, id_b) = (first.adopt(a.clone()), first.adopt(b.clone()));
     let ids: Vec<u64> = first.calculation_domain().workbook_ids().map(|id| id.get()).collect();
-    assert_eq!(ids, vec![1, 2]);
+    assert_eq!(ids, vec![id_a, id_b]);
     assert_eq!(second.calculation_domain().workbook_ids().count(), 0, "two runtimes do not cross-talk");
     // The domain lends the very session the holder has: one set, not a copy.
     let id = first.calculation_domain().workbook_ids().next().unwrap();
@@ -382,7 +381,7 @@ fn runtime_zoom_and_scroll_are_what_the_window_reads() {
     model.context_changed(&session.borrow());
     model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
     let workbook = model.workbook_identity().unwrap();
-    runtime.adopt_session(workbook, session.clone());
+    runtime.bind_session(workbook, session.clone());
     let sheet = session.borrow().host().sheets()[0].id();
     let window = match get(&model, "ActiveWindow") {
         AutoValue::Object(o) => o,
@@ -427,7 +426,7 @@ fn range_leases_are_one_table_in_the_runtime() {
         model.context_changed(&session.borrow());
         model.register_owned(Rc::new(Runner(drops.clone())), true);
         let workbook = model.workbook_identity().unwrap();
-        runtime.adopt_session(workbook, session.clone());
+        runtime.bind_session(workbook, session.clone());
         let sheet = session.borrow().host().sheets()[0].id();
         let cell = calc_value::CellKey::new(sheet, 1, 1).unwrap();
         runtime
@@ -776,7 +775,7 @@ pub(super) fn a_session_side_screen_updating_reset_is_published_on_the_feed() {
     let a1 = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
     a1.context_changed(&session.borrow());
     a1.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
-    runtime.adopt_session(a1.workbook_identity().unwrap(), session.clone());
+    runtime.bind_session(a1.workbook_identity().unwrap(), session.clone());
     let page = runtime.subscribe();
     put(&a1, "ScreenUpdating", AutoValue::Bool(false));
     let first: Vec<_> = page.next_batch().into_iter().map(|e| e.event).collect();
@@ -811,7 +810,7 @@ pub(super) fn a_handler_can_run_a_view_command_on_its_own_workbook() {
     model.context_changed(&session.borrow());
     model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
     let workbook = model.workbook_identity().unwrap();
-    runtime.adopt_session(workbook, session.clone());
+    runtime.bind_session(workbook, session.clone());
     let sheet = session.borrow().host().sheets()[0].id();
     let at = CellKey::new(sheet, 4, 4).unwrap();
     let result = {
@@ -1005,7 +1004,7 @@ fn macro_and_runtime_select_show_one_selection_and_raise_selection_change_once_e
     model.context_changed(&session.borrow());
     model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
     let workbook = model.workbook_identity().unwrap();
-    runtime.adopt_session(workbook, session.clone());
+    runtime.bind_session(workbook, session.clone());
     let changes = Rc::new(RefCell::new(0usize));
     session.borrow_mut().add_workbook_event_observer(Rc::new(Counter(changes.clone())));
     let feed = runtime.subscribe();
@@ -1050,7 +1049,7 @@ fn activate_and_freeze_are_view_commands() {
     model.context_changed(&session.borrow());
     model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
     let workbook = model.workbook_identity().unwrap();
-    runtime.adopt_session(workbook, session.clone());
+    runtime.bind_session(workbook, session.clone());
     let first = session.borrow().host().sheets()[0].id();
     // Worksheets.Add makes a second sheet the active one.
     let book = obj_of(get(&model, "ActiveWorkbook"));

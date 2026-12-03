@@ -56,8 +56,8 @@ fn request(page: &calc_skin_host::Connection, seq: u64, request: WorkbookRequest
 fn dc_a1r06__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_connection() {
     let runtime = HostRuntime::new();
     let session = Rc::new(RefCell::new(session(SOURCE)));
-    runtime.adopt_session(1, session.clone());
-    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(session.clone());
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     let feed = runtime.subscribe();
     let _ = page.next_frame();
@@ -91,7 +91,7 @@ fn dc_a1r06__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_conne
     assert!(events.iter().any(|e| matches!(e, RuntimeEvent::Selection { .. })), "{events:?}");
     // The window table's selection is the macro's.
     let at = calc_host::value::CellKey::new(sheet, 2, 2).unwrap();
-    assert_eq!(runtime.window_selection(1, 1).active, Some(at));
+    assert_eq!(runtime.window_selection(issued, 1).active, Some(at));
 
     // The page connection saw the status and the macro's selection.
     let mut frames = Vec::new();
@@ -128,8 +128,8 @@ fn dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll() {
     let read = "Public Sub Fill()\n Range(\"A1\").Value2 = ActiveWindow.ScrollRow\n Range(\"B1\").Value2 = ActiveWindow.ScrollColumn\nEnd Sub\n";
     let runtime = HostRuntime::new();
     let session = Rc::new(RefCell::new(session(read)));
-    runtime.adopt_session(1, session.clone());
-    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(session.clone());
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     let id = session.borrow().host().sheets()[0].id();
     let sheet = calc_skin::grid::Sheet::of(id);
@@ -170,8 +170,8 @@ fn dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_pa
     }
     let runtime = HostRuntime::new();
     let session = Rc::new(RefCell::new(session("Public Sub Fill()\nEnd Sub\n")));
-    runtime.adopt_session(1, session.clone());
-    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(session.clone());
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = Rc::new(host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit));
     let id = session.borrow().host().sheets()[0].id();
     let sheet = calc_skin::grid::Sheet::of(id);
@@ -198,8 +198,8 @@ fn dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_pa
 fn dc_svebc__a_macro_copy_mark_reaches_the_page_as_an_event() {
     let runtime = HostRuntime::new();
     let session = Rc::new(RefCell::new(session(SOURCE)));
-    runtime.adopt_session(1, session.clone());
-    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(session.clone());
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     let _ = page.next_frame();
     run_fill(&page);
@@ -230,8 +230,8 @@ fn dc_svebc__a_page_view_toggle_and_zoom_are_what_a_macro_reads_from_the_window(
     let read = "Public Sub Fill()\n Range(\"A1\").Value2 = IIf(ActiveWindow.DisplayGridlines, 1, 0)\n Range(\"B1\").Value2 = ActiveWindow.Zoom\nEnd Sub\n";
     let runtime = HostRuntime::new();
     let session = Rc::new(RefCell::new(session(read)));
-    runtime.adopt_session(1, session.clone());
-    let host = SkinHost::attach(runtime.clone(), 1, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(session.clone());
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     let stamp_workbook = page.next_frame().unwrap().expect("a first frame").stamp.workbook;
     let id = session.borrow().host().sheets()[0].id();

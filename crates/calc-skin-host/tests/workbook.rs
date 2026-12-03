@@ -4358,14 +4358,14 @@ fn a_selection_made_through_the_runtime_reaches_the_page_connection() {
     .unwrap();
     let sheet = session.host().sheets()[0].id();
     let runtime = HostRuntime::new();
-    runtime.adopt_session(7, Rc::new(RefCell::new(session)));
-    let host = SkinHost::attach(runtime.clone(), 7, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = port(&host);
     page.next_frame().unwrap(); // the opening frame
 
     let at = CellKey::new(sheet, 4, 2).unwrap();
     runtime
-        .execute_view(Actor::Macro, ViewCommand::Select { workbook: 7, selection: HostSelection::cell(at) })
+        .execute_view(Actor::Macro, ViewCommand::Select { workbook: issued, selection: HostSelection::cell(at) })
         .unwrap();
 
     let frame = page.next_frame().unwrap().expect("the selection is a frame");
@@ -4397,8 +4397,8 @@ fn a_status_bar_set_through_the_runtime_reaches_the_page_connection() {
     )
     .unwrap();
     let runtime = HostRuntime::new();
-    runtime.adopt_session(3, Rc::new(RefCell::new(session)));
-    let host = SkinHost::attach(runtime.clone(), 3, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = port(&host);
     page.next_frame().unwrap();
     runtime.execute_app(Actor::Macro, AppCommand::SetStatusBar(Some("Working".into()))).unwrap();
@@ -4424,8 +4424,8 @@ fn a_settled_scroll_report_is_kept_by_the_runtime() {
     let sheet_id = session.host().sheets()[0].id();
     let shared = Rc::new(RefCell::new(session));
     let runtime = HostRuntime::new();
-    runtime.adopt_session(5, shared.clone());
-    let host = SkinHost::attach(runtime, 5, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(shared.clone());
+    let host = SkinHost::attach(runtime, issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     let report = |row, column, client_seq| {
         let reply = page.handle(Packet {
@@ -4466,8 +4466,8 @@ fn a_page_copy_is_the_runtimes_marked_copy() {
     .unwrap();
     let sheet = Sheet::of(session.host().sheets()[0].id());
     let runtime = HostRuntime::new();
-    runtime.adopt_session(7, Rc::new(RefCell::new(session)));
-    let host = SkinHost::attach(runtime.clone(), 7, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let feed = runtime.subscribe();
     let page = port(&host);
     let a1 = Key(sheet.0, sheet.1, 1, 1);
@@ -4519,8 +4519,8 @@ fn a_page_find_leaves_its_settings_with_the_runtime() {
     .unwrap();
     let sheet = Sheet::of(session.host().sheets()[0].id());
     let runtime = HostRuntime::new();
-    runtime.adopt_session(8, Rc::new(RefCell::new(session)));
-    let host = SkinHost::attach(runtime.clone(), 8, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = port(&host);
     let a1 = Key(sheet.0, sheet.1, 1, 1);
     page.commit(batch(1, vec![enter(a1, "apple")])).unwrap();
@@ -4568,11 +4568,11 @@ fn a_page_select_is_the_sessions_one_selection_and_raises_selection_change_once(
     .unwrap();
     let sheet = session.host().sheets()[0].id();
     let runtime = HostRuntime::new();
-    runtime.adopt_session(9, Rc::new(RefCell::new(session)));
-    let host = SkinHost::attach(runtime.clone(), 9, false, HostProfile::new(HostKind::local())).unwrap();
+    let issued = runtime.adopt(Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = port(&host);
     page.next_frame().unwrap();
-    let held = runtime.session_of(9).unwrap();
+    let held = runtime.session_of(issued).unwrap();
     let changes = Rc::new(RefCell::new(0usize));
     held.borrow_mut().add_workbook_event_observer(Rc::new(Counter(changes.clone())));
 

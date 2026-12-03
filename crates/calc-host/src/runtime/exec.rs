@@ -3,7 +3,7 @@
 //! actor, not from a field the caller picks (the bug of HOST_LAYERS 3.1): a person's gesture is
 //! user-interface order, every other actor is automation order. Names are provisional.
 //!
-//! The runtime holds a shared handle to each workbook's session ([`HostRuntime::adopt_session`]);
+//! The runtime holds a shared handle to each workbook's session (`HostRuntime::adopt`);
 //! the runtime's registry is the calculation domain: one set of sessions (dc-9cbv9).
 use crate::automation::{HostRuntime, busy};
 use calc_object_model::AutoError;
@@ -65,7 +65,7 @@ impl ViewCommand {
 
 impl HostRuntime {
     /// Hold a shared handle to workbook `workbook`'s session, so runtime commands can reach it.
-    pub fn adopt_session(&self, workbook: u64, session: Rc<RefCell<crate::HostSession>>) {
+    pub(crate) fn adopt_session(&self, workbook: u64, session: Rc<RefCell<crate::HostSession>>) {
         // A workbook is a domain member from the moment the runtime holds its session. Busy (a domain
         // calculation in progress) cannot happen on the thread that is adopting.
         let _ = self.domain.borrow_mut().insert_shared(crate::DomainWorkbookId::of_book(workbook), session);
