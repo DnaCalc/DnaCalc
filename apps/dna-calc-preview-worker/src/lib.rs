@@ -45,4 +45,36 @@ mod tests {
         });
         assert!(seen, "the skin host reads the runtime's own session, not a copy");
     }
+
+    /// dc-6n34w remainder (dc-x13zl item 3): not only the same session, but the runtime's other scopes reach
+    /// the page. An `Application.StatusBar` command and a macro's Select through the runtime (what the object
+    /// model and a VBA project do) arrive on the page's connection.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_runtime_scope_reaches_the_page_connection() {
+        use calc_host::automation::{Actor, AppCommand, ViewCommand};
+        use calc_host::value::{CellKey, Selection};
+        use calc_skin::{Event, SelectionCause, ViewId, WorkbookPort, WritePolicy};
+        let hosted = build(None).unwrap();
+        let page = hosted.host.connect(calc_skin::Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        while page.next_frame().unwrap().is_some() {}
+        let held = hosted.runtime.session_of(hosted.workbook).unwrap();
+        let sheet = held.borrow().host().sheets()[0].id();
+        let at = CellKey::new(sheet, 3, 2).unwrap();
+        hosted.runtime.execute_app(Actor::Macro, AppCommand::SetStatusBar(Some("From a macro".into()))).unwrap();
+        hosted
+            .runtime
+            .execute_view(Actor::Macro, ViewCommand::Select { workbook: hosted.workbook, selection: Selection::cell(at) })
+            .unwrap();
+        let mut events = Vec::new();
+        while let Some(frame) = page.next_frame().unwrap() {
+            events.extend(frame.events);
+        }
+        assert!(events.contains(&Event::StatusBar { text: Some("From a macro".into()) }), "{events:?}");
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Selection { cause: SelectionCause::Macro { .. }, selection }
+                if selection.active == Some(calc_skin::grid::Key::of(at)))),
+            "{events:?}"
+        );
+    }
 }
