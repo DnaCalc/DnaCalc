@@ -3442,6 +3442,21 @@ fn geomean_non_normal_product_reduces_the_extended_product_before_the_root() {
         let args = args.iter().map(|bits| n(f64::from_bits(*bits))).collect();
         exact(call("GEOMEAN", args), f64::from_bits(*expected));
     }
+    // dc-84ix7: the product's multiplies round to 53 bits in the extended exponent range (Touchstone,
+    // Excel 16.0.20625; 401 of 401 overflow/underflow rows match, 42 differed with 64-bit rounding).
+    let extended_range_rows: &[(&[u64], u64)] = &[
+        (&[0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x16687e92154ef7ac, 0x16687e92154ef7ac, 0x16687e92154ef7ac], 0x4b2bff2ee48e0530),
+        (&[0x7ed7a9081c9b3152, 0x7fefffffffffffff, 0x7fe6821909c64af8, 0x7fefffffffffffff, 0x7fefffffffffffff, 0x04649c6615d2e35e, 0x166f67694d9b74c4], 0x5f0e23a2d80d6bc5),
+        (&[0x7da2d46634bec8f4, 0x7fefffffffffffff, 0x04da11167519fd1f], 0x5623e08074787587),
+        (&[0x7d67f0417c7e7149, 0x7fe42addce0f42df, 0x0e78ce9927feac7d, 0x09e2f212e37ff339, 0x0b946f82b376da5f], 0x39d8be2afcb8a8f8),
+        (&[0x7fefffffffffffff, 0x7fefffffffffffff, 0x7fe40c9e1279f59e, 0x7d32e02c8601462a, 0x0e43bce75d25f5f7, 0x05fbb82696f6a77e], 0x583361aa85cf3393),
+        (&[0x7d051a097020e7ee, 0x7d6d66dab853a75b, 0x7c5bd5bdab5e2a9b, 0x09a579ffc4b90df5, 0x0751e5c700731b26, 0x1349b0f78150c334, 0x1059e036155b2fbf, 0x0d6b21b9a3f3b420, 0x0d01188844b4d60c], 0x326d6492f39c0a60),
+        (&[0x7fefffffffffffff, 0x7fefffffffffffff, 0x7ea750708daee05d, 0x1be3f26ed3bb6106, 0x0d42379c3b900e71, 0x2025ae1df49b782e, 0x072d8a1161370bf7], 0x42243c17fb76d495),
+    ];
+    for (args, expected) in extended_range_rows {
+        let args = args.iter().map(|bits| n(f64::from_bits(*bits))).collect();
+        exact(call("GEOMEAN", args), f64::from_bits(*expected));
+    }
 }
 
 /// R28 original Excel controls distinguish the root's integer exponent reduction.
