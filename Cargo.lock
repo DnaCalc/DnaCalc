@@ -1050,7 +1050,7 @@ dependencies = [
 [[package]]
 name = "calcvba-ovba"
 version = "0.1.2"
-source = "git+https://github.com/DnaCalc/CalcVBA.git?rev=b126eb0d80176472d349c974748d93fce0066300#b126eb0d80176472d349c974748d93fce0066300"
+source = "git+https://github.com/DnaCalc/CalcVBA.git?rev=db231613b79dc19ef2d3d1597b28b99f31ffc4ed#db231613b79dc19ef2d3d1597b28b99f31ffc4ed"
 dependencies = [
  "codepage",
  "encoding_rs",
