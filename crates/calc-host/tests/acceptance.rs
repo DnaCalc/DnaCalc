@@ -1991,3 +1991,10 @@ fn dc_nddci__a_session_side_screen_updating_reset_is_published_on_the_feed() {
 fn dc_nddci__a_handler_can_run_a_view_command_on_its_own_workbook() {
     super::runtime::a_handler_can_run_a_view_command_on_its_own_workbook();
 }
+
+// dc_svebc__a_subscriber_that_never_drains_holds_a_bounded_queue (body in runtime.rs)
+/// Native-only: shares runtime.rs's fixture helpers.
+#[test]
+fn dc_svebc__a_subscriber_that_never_drains_holds_a_bounded_queue() {
+    super::runtime::a_subscriber_that_never_drains_holds_a_bounded_queue();
+}

@@ -109,6 +109,9 @@ impl RuntimeEvent {
     }
 }
 
+/// The most events one subscriber's queue holds (dc-svebc); beyond it the oldest are dropped.
+const MAX_QUEUED_EVENTS: usize = 4096;
+
 /// An event with the actor that caused it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedEvent {
@@ -174,7 +177,12 @@ impl HostRuntime {
             if let RuntimeEvent::ScreenUpdating(enabled) = &event {
                 subscription.told_screen_updating.set(*enabled);
             }
-            subscription.queue.borrow_mut().push_back(FeedEvent { actor, event: event.clone() });
+            let mut queue = subscription.queue.borrow_mut();
+            if queue.len() >= MAX_QUEUED_EVENTS {
+                // A subscriber that stopped draining keeps the newest events: each kind supersedes its predecessor.
+                queue.pop_front();
+            }
+            queue.push_back(FeedEvent { actor, event: event.clone() });
         }
     }
 

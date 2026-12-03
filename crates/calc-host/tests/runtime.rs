@@ -1139,3 +1139,18 @@ fn caller_answers_the_invoking_cell() {
     let range = obj_of(get(&model, "Caller"));
     assert_eq!(member(&model, &range, "Address", InvokeKind::Get, vec![]).as_text().as_deref(), Some("$A$1"));
 }
+
+/// dc-svebc (review F5): a subscriber that never drains does not grow the feed without limit. The queue keeps the
+/// newest events (each kind of event supersedes the one before it), so the last status is still the latest.
+/// Native-only: opens a workbook from a fixture file.
+pub(super) fn a_subscriber_that_never_drains_holds_a_bounded_queue() {
+    use calc_host::automation::{Actor, AppCommand, RuntimeEvent};
+    let runtime = HostRuntime::new();
+    let idle = runtime.subscribe();
+    for n in 0..20_000u32 {
+        runtime.execute_app(Actor::Hosting, AppCommand::SetStatusBar(Some(format!("step {n}")))).unwrap();
+    }
+    let batch = idle.next_batch();
+    assert!(batch.len() <= 4096, "{} events queued", batch.len());
+    assert!(matches!(&batch.last().unwrap().event, RuntimeEvent::StatusBar(Some(t)) if t == "step 19999"));
+}

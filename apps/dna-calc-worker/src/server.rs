@@ -6999,6 +6999,27 @@ mod tile_tests {
         let held = server.runtime().session_of(second).expect("the runtime holds the new workbook");
         assert!(std::rc::Rc::ptr_eq(&held, &server.book().shared_session()));
     }
+
+    /// dc-d7od5 remainder (dc-x13zl item 3): a runtime scope (a macro's Select, an `Application.StatusBar`) acts on
+    /// the workbook the Server serves: the Server's session reads the selection the runtime's window holds.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_runtime_scope_acts_on_the_workbook_the_server_serves() {
+        use calc_host::automation::{Actor, AppCommand, RuntimeEvent, ViewCommand};
+        let mut server = Server::new();
+        let id = server.workbook_id();
+        let feed = server.runtime().subscribe();
+        let sheet = server.book().sheets()[0].id;
+        let at = CellKey::new(sheet, 4, 3).unwrap();
+        server
+            .runtime()
+            .execute_view(Actor::Macro, ViewCommand::Select { workbook: id, selection: calc_host::value::Selection::cell(at) })
+            .unwrap();
+        server.runtime().execute_app(Actor::Macro, AppCommand::SetStatusBar(Some("Macro".into()))).unwrap();
+        assert_eq!(server.book().shared_session().borrow().selection().active, Some(at));
+        let events: Vec<_> = feed.next_batch().into_iter().map(|e| e.event).collect();
+        assert!(events.iter().any(|e| matches!(e, RuntimeEvent::StatusBar(Some(t)) if t == "Macro")), "{events:?}");
+    }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_blank_formatted_cell_survives_the_wire_and_renders_until_undo() {
