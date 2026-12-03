@@ -1,4 +1,45 @@
 {
   "package": "dna-view-explorer",
-  "beads": []
+  "beads": [
+    {
+      "id": "dc-a1r06",
+      "test": "compare_bank",
+      "commands": [
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-a1r06",
+          "--platform",
+          "linux",
+          "--require-all"
+        ],
+        [
+          "cargo",
+          "xtask",
+          "accept",
+          "--id",
+          "dc-a1r06",
+          "--platform",
+          "windows",
+          "--require-all"
+        ]
+      ],
+      "cases": [
+        "dc_a1r06__an_edit_clears_the_second_verdict",
+        "dc_a1r06__a_non_number_second_result_says_compare_needs_two_numbers"
+      ],
+      "platforms": {
+        "dc_a1r06__an_edit_clears_the_second_verdict": [
+          "linux",
+          "windows"
+        ],
+        "dc_a1r06__a_non_number_second_result_says_compare_needs_two_numbers": [
+          "linux",
+          "windows"
+        ]
+      }
+    }
+  ]
 }
