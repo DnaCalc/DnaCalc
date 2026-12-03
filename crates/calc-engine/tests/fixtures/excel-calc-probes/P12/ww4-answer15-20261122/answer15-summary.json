@@ -1,0 +1,146 @@
+{
+  "X1": {
+    "trials": 27,
+    "excel_build": "20527",
+    "guard": {
+      "desktop": "DnaCalcWw4ExFixedX1",
+      "session_root": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X1FIXED",
+      "exit": 0,
+      "guard_samples": 7453,
+      "owned_pids": [
+        39080
+      ],
+      "windows_on_user_desktop": 0,
+      "visible_on_user_desktop": 0,
+      "foreground_hits": 0,
+      "findings": [],
+      "finished_utc": "2026-11-22T13:50:15.5437055Z"
+    }
+  },
+  "X1b": {
+    "trials": 6,
+    "excel_build": "20527",
+    "guard": {
+      "desktop": "DnaCalcWw4ExFixedX1b",
+      "session_root": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X1bFIXED",
+      "exit": 0,
+      "guard_samples": 3624,
+      "owned_pids": [
+        33652
+      ],
+      "windows_on_user_desktop": 0,
+      "visible_on_user_desktop": 0,
+      "foreground_hits": 0,
+      "findings": [],
+      "finished_utc": "2026-11-22T13:52:37.9877430Z"
+    }
+  },
+  "X2": {
+    "trials": 18,
+    "excel_build": "20527",
+    "guard": {
+      "desktop": "DnaCalcWw4ExFixedX2",
+      "session_root": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED",
+      "exit": 0,
+      "guard_samples": 7567,
+      "owned_pids": [
+        44300
+      ],
+      "windows_on_user_desktop": 0,
+      "visible_on_user_desktop": 0,
+      "foreground_hits": 0,
+      "findings": [],
+      "finished_utc": "2026-11-22T13:50:17.1607512Z"
+    }
+  },
+  "X3": {
+    "trials": 18,
+    "excel_build": "20527",
+    "guard": {
+      "desktop": "DnaCalcWw4ExFixedX3",
+      "session_root": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X3FIXED",
+      "exit": 0,
+      "guard_samples": 4980,
+      "owned_pids": [
+        48600
+      ],
+      "windows_on_user_desktop": 0,
+      "visible_on_user_desktop": 0,
+      "foreground_hits": 0,
+      "findings": [],
+      "finished_utc": "2026-11-22T13:52:51.0724292Z"
+    }
+  },
+  "X4": {
+    "trials": 15,
+    "excel_build": "20527",
+    "guard": {
+      "desktop": "DnaCalcWw4X4Retry",
+      "session_root": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X4RETRY",
+      "exit": 1,
+      "guard_samples": 3962,
+      "owned_pids": [
+        40412
+      ],
+      "windows_on_user_desktop": 0,
+      "visible_on_user_desktop": 0,
+      "foreground_hits": 0,
+      "findings": [],
+      "finished_utc": "2026-11-22T14:01:24.9382353Z"
+    }
+  },
+  "X5-retarget": {
+    "trials": 6,
+    "excel_build": "20527",
+    "guard": {
+      "desktop": "DnaCalcWw4ExpX5Retarget",
+      "session_root": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X5FIXED",
+      "exit": 0,
+      "guard_samples": 4524,
+      "owned_pids": [
+        3952
+      ],
+      "windows_on_user_desktop": 0,
+      "visible_on_user_desktop": 0,
+      "foreground_hits": 0,
+      "findings": [],
+      "finished_utc": "2026-11-22T13:55:24.5026915Z"
+    }
+  },
+  "X6": {
+    "trials": 24,
+    "excel_build": "20527",
+    "guard": {
+      "desktop": "DnaCalcWw4ExpFixedX6",
+      "session_root": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X6FIXED",
+      "exit": 0,
+      "guard_samples": 6293,
+      "owned_pids": [
+        31484
+      ],
+      "windows_on_user_desktop": 0,
+      "visible_on_user_desktop": 0,
+      "foreground_hits": 0,
+      "findings": [],
+      "finished_utc": "2026-11-22T13:59:37.3226298Z"
+    }
+  },
+  "X5-seeded": {
+    "trials": 6,
+    "excel_build": "20527",
+    "guard": {
+      "desktop": "DnaCalcWw4X5SeededFixed",
+      "session_root": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X5-seededFIXED",
+      "exit": 0,
+      "guard_samples": 5527,
+      "owned_pids": [
+        36600
+      ],
+      "windows_on_user_desktop": 0,
+      "visible_on_user_desktop": 0,
+      "foreground_hits": 0,
+      "findings": [],
+      "finished_utc": "2026-11-22T13:57:30.4706244Z"
+    }
+  }
+}

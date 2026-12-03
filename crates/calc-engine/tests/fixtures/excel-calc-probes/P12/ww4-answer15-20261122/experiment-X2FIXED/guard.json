@@ -1,0 +1,14 @@
+{
+  "desktop": "DnaCalcWw4ExFixedX2",
+  "session_root": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED",
+  "exit": 0,
+  "guard_samples": 7567,
+  "owned_pids": [
+    44300
+  ],
+  "windows_on_user_desktop": 0,
+  "visible_on_user_desktop": 0,
+  "foreground_hits": 0,
+  "findings": [],
+  "finished_utc": "2026-11-22T13:50:17.1607512Z"
+}

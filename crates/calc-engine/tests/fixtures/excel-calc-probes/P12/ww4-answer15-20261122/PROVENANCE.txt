@@ -1,0 +1,5 @@
+Provenance: R2 dnacalc-evidence/excel/ww4-answer15-20261122T140704Z/evidence.zip (research/), Excel build 20527 (ww4 lane, 2026-11-22).
+Fetched by ww33 (Windows, 2026-12-03) for dc-hsa5.6. Contents: the X2 arms (shadow, missing, nested-missing, relative, stateful, constant-shadow; 3 trials each),
+their trials.jsonl / result.json / verified.json, and the job script (calculation-experiments-job.ps1) holding the recipes.
+Relative two-caller recipe: job 'relative' branch (A2=31, A3=32, then A3=45). NextName recipe: the VBA at the top of the job (NextName = Cnt(1)) with name NmCount =NextName().
+Only X2 is copied; the other arms stay in R2.

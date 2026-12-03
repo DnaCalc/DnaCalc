@@ -1,0 +1,1133 @@
+{
+  "trials": [
+    {
+      "trace": [
+        {
+          "phase": "Calculate: global",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;2:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: add shadow",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: delete shadow",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: recreate shadow",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: edit hidden global",
+          "cells": {
+            "D1": {
+              "text": "31",
+              "value": {
+                "number_bits": "403f000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\shadow-1.xlsm",
+      "trial": 1,
+      "case": "shadow"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: global",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;2:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: add shadow",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: delete shadow",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: recreate shadow",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: edit hidden global",
+          "cells": {
+            "D1": {
+              "text": "31",
+              "value": {
+                "number_bits": "403f000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\shadow-2.xlsm",
+      "trial": 2,
+      "case": "shadow"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: global",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;2:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: add shadow",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: delete shadow",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: recreate shadow",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: edit hidden global",
+          "cells": {
+            "D1": {
+              "text": "31",
+              "value": {
+                "number_bits": "403f000000000000"
+              },
+              "formula": "=Tk(\"D\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:D=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\shadow-3.xlsm",
+      "trial": 3,
+      "case": "shadow"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: missing",
+          "cells": {
+            "D1": {
+              "text": "#NAME?",
+              "value": -2146826259,
+              "formula": "=Tk(\"m\",0)+Nm"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:m=0.000000000000000E+00@D1;2:m=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: define missing",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"m\",0)+Nm"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:m=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\missing-1.xlsm",
+      "trial": 1,
+      "case": "missing"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: missing",
+          "cells": {
+            "D1": {
+              "text": "#NAME?",
+              "value": -2146826259,
+              "formula": "=Tk(\"m\",0)+Nm"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:m=0.000000000000000E+00@D1;2:m=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: define missing",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"m\",0)+Nm"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:m=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\missing-2.xlsm",
+      "trial": 2,
+      "case": "missing"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: missing",
+          "cells": {
+            "D1": {
+              "text": "#NAME?",
+              "value": -2146826259,
+              "formula": "=Tk(\"m\",0)+Nm"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:m=0.000000000000000E+00@D1;2:m=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: define missing",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"m\",0)+Nm"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:m=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\missing-3.xlsm",
+      "trial": 3,
+      "case": "missing"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: missing nested",
+          "cells": {
+            "D1": {
+              "text": "#NAME?",
+              "value": -2146826259,
+              "formula": "=Tk(\"n\",0)+OuterPick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:n=0.000000000000000E+00@D1;2:n=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: define nested",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"n\",0)+OuterPick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:n=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\nested-missing-1.xlsm",
+      "trial": 1,
+      "case": "nested-missing"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: missing nested",
+          "cells": {
+            "D1": {
+              "text": "#NAME?",
+              "value": -2146826259,
+              "formula": "=Tk(\"n\",0)+OuterPick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:n=0.000000000000000E+00@D1;2:n=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: define nested",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"n\",0)+OuterPick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:n=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\nested-missing-2.xlsm",
+      "trial": 2,
+      "case": "nested-missing"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: missing nested",
+          "cells": {
+            "D1": {
+              "text": "#NAME?",
+              "value": -2146826259,
+              "formula": "=Tk(\"n\",0)+OuterPick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:n=0.000000000000000E+00@D1;2:n=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: define nested",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"n\",0)+OuterPick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:n=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\nested-missing-3.xlsm",
+      "trial": 3,
+      "case": "nested-missing"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: two callers",
+          "cells": {
+            "D1": {
+              "text": "31",
+              "value": {
+                "number_bits": "403f000000000000"
+              },
+              "formula": "=Tk(\"rel1\",0)+RelPick"
+            },
+            "D2": {
+              "text": "32",
+              "value": {
+                "number_bits": "4040000000000000"
+              },
+              "formula": "=Tk(\"rel2\",0)+RelPick"
+            }
+          },
+          "ordered_tk": "1:rel1=0.000000000000000E+00@D1;2:rel2=0.000000000000000E+00@D2;3:rel2=0.000000000000000E+00@D2;4:rel1=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: second anchor input",
+          "cells": {
+            "D1": {
+              "text": "31",
+              "value": {
+                "number_bits": "403f000000000000"
+              },
+              "formula": "=Tk(\"rel1\",0)+RelPick"
+            },
+            "D2": {
+              "text": "45",
+              "value": {
+                "number_bits": "4046800000000000"
+              },
+              "formula": "=Tk(\"rel2\",0)+RelPick"
+            }
+          },
+          "ordered_tk": "1:rel2=0.000000000000000E+00@D2;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\relative-1.xlsm",
+      "trial": 1,
+      "case": "relative"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: two callers",
+          "cells": {
+            "D1": {
+              "text": "31",
+              "value": {
+                "number_bits": "403f000000000000"
+              },
+              "formula": "=Tk(\"rel1\",0)+RelPick"
+            },
+            "D2": {
+              "text": "32",
+              "value": {
+                "number_bits": "4040000000000000"
+              },
+              "formula": "=Tk(\"rel2\",0)+RelPick"
+            }
+          },
+          "ordered_tk": "1:rel1=0.000000000000000E+00@D1;2:rel2=0.000000000000000E+00@D2;3:rel1=0.000000000000000E+00@D1;4:rel2=0.000000000000000E+00@D2;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: second anchor input",
+          "cells": {
+            "D1": {
+              "text": "31",
+              "value": {
+                "number_bits": "403f000000000000"
+              },
+              "formula": "=Tk(\"rel1\",0)+RelPick"
+            },
+            "D2": {
+              "text": "45",
+              "value": {
+                "number_bits": "4046800000000000"
+              },
+              "formula": "=Tk(\"rel2\",0)+RelPick"
+            }
+          },
+          "ordered_tk": "1:rel2=0.000000000000000E+00@D2;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\relative-2.xlsm",
+      "trial": 2,
+      "case": "relative"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: two callers",
+          "cells": {
+            "D1": {
+              "text": "31",
+              "value": {
+                "number_bits": "403f000000000000"
+              },
+              "formula": "=Tk(\"rel1\",0)+RelPick"
+            },
+            "D2": {
+              "text": "32",
+              "value": {
+                "number_bits": "4040000000000000"
+              },
+              "formula": "=Tk(\"rel2\",0)+RelPick"
+            }
+          },
+          "ordered_tk": "1:rel1=0.000000000000000E+00@D1;2:rel2=0.000000000000000E+00@D2;3:rel2=0.000000000000000E+00@D2;4:rel1=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: second anchor input",
+          "cells": {
+            "D1": {
+              "text": "31",
+              "value": {
+                "number_bits": "403f000000000000"
+              },
+              "formula": "=Tk(\"rel1\",0)+RelPick"
+            },
+            "D2": {
+              "text": "45",
+              "value": {
+                "number_bits": "4046800000000000"
+              },
+              "formula": "=Tk(\"rel2\",0)+RelPick"
+            }
+          },
+          "ordered_tk": "1:rel2=0.000000000000000E+00@D2;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\relative-3.xlsm",
+      "trial": 3,
+      "case": "relative"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: three name occurrences",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=NmCount+NmCount"
+            },
+            "D2": {
+              "text": "4",
+              "value": {
+                "number_bits": "4010000000000000"
+              },
+              "formula": "=NmCount"
+            }
+          },
+          "ordered_tk": "1:NextName=1@D1;2:NextName=2@D1;3:NextName=3@D2;4:NextName=4@D2;5:NextName=5@D1;6:NextName=6@D1;",
+          "counts": "Cnt@D1=4;Cnt@D2=2;"
+        },
+        {
+          "phase": "CalculateFull: three name occurrences",
+          "cells": {
+            "D1": {
+              "text": "17",
+              "value": {
+                "number_bits": "4031000000000000"
+              },
+              "formula": "=NmCount+NmCount"
+            },
+            "D2": {
+              "text": "7",
+              "value": {
+                "number_bits": "401c000000000000"
+              },
+              "formula": "=NmCount"
+            }
+          },
+          "ordered_tk": "1:NextName=7@D2;2:NextName=8@D1;3:NextName=9@D1;",
+          "counts": "Cnt@D2=1;Cnt@D1=2;"
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\stateful-1.xlsm",
+      "trial": 1,
+      "case": "stateful"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: three name occurrences",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=NmCount+NmCount"
+            },
+            "D2": {
+              "text": "4",
+              "value": {
+                "number_bits": "4010000000000000"
+              },
+              "formula": "=NmCount"
+            }
+          },
+          "ordered_tk": "1:NextName=1@D1;2:NextName=2@D1;3:NextName=3@D2;4:NextName=4@D2;5:NextName=5@D1;6:NextName=6@D1;",
+          "counts": "Cnt@D1=4;Cnt@D2=2;"
+        },
+        {
+          "phase": "CalculateFull: three name occurrences",
+          "cells": {
+            "D1": {
+              "text": "15",
+              "value": {
+                "number_bits": "402e000000000000"
+              },
+              "formula": "=NmCount+NmCount"
+            },
+            "D2": {
+              "text": "9",
+              "value": {
+                "number_bits": "4022000000000000"
+              },
+              "formula": "=NmCount"
+            }
+          },
+          "ordered_tk": "1:NextName=7@D1;2:NextName=8@D1;3:NextName=9@D2;",
+          "counts": "Cnt@D1=2;Cnt@D2=1;"
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\stateful-2.xlsm",
+      "trial": 2,
+      "case": "stateful"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: three name occurrences",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=NmCount+NmCount"
+            },
+            "D2": {
+              "text": "4",
+              "value": {
+                "number_bits": "4010000000000000"
+              },
+              "formula": "=NmCount"
+            }
+          },
+          "ordered_tk": "1:NextName=1@D1;2:NextName=2@D1;3:NextName=3@D2;4:NextName=4@D2;5:NextName=5@D1;6:NextName=6@D1;",
+          "counts": "Cnt@D1=4;Cnt@D2=2;"
+        },
+        {
+          "phase": "CalculateFull: three name occurrences",
+          "cells": {
+            "D1": {
+              "text": "17",
+              "value": {
+                "number_bits": "4031000000000000"
+              },
+              "formula": "=NmCount+NmCount"
+            },
+            "D2": {
+              "text": "7",
+              "value": {
+                "number_bits": "401c000000000000"
+              },
+              "formula": "=NmCount"
+            }
+          },
+          "ordered_tk": "1:NextName=7@D2;2:NextName=8@D1;3:NextName=9@D1;",
+          "counts": "Cnt@D2=1;Cnt@D1=2;"
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\stateful-3.xlsm",
+      "trial": 3,
+      "case": "stateful"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: global constant",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;2:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: local constant",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: shadowed constant global",
+          "cells": {
+            "D1": {
+              "text": "33",
+              "value": {
+                "number_bits": "4040800000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: removed local constant",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\constant-shadow-1.xlsm",
+      "trial": 1,
+      "case": "constant-shadow"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: global constant",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;2:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: local constant",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: shadowed constant global",
+          "cells": {
+            "D1": {
+              "text": "33",
+              "value": {
+                "number_bits": "4040800000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: removed local constant",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\constant-shadow-2.xlsm",
+      "trial": 2,
+      "case": "constant-shadow"
+    },
+    {
+      "trace": [
+        {
+          "phase": "Calculate: global constant",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;2:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: local constant",
+          "cells": {
+            "D1": {
+              "text": "22",
+              "value": {
+                "number_bits": "4036000000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: shadowed constant global",
+          "cells": {
+            "D1": {
+              "text": "33",
+              "value": {
+                "number_bits": "4040800000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        },
+        {
+          "phase": "Calculate: removed local constant",
+          "cells": {
+            "D1": {
+              "text": "11",
+              "value": {
+                "number_bits": "4026000000000000"
+              },
+              "formula": "=Tk(\"constant\",0)+Pick"
+            },
+            "D2": {
+              "text": "",
+              "value": null,
+              "formula": ""
+            }
+          },
+          "ordered_tk": "1:constant=0.000000000000000E+00@D1;",
+          "counts": null
+        }
+      ],
+      "error": null,
+      "package": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\experiment-X2FIXED\\constant-shadow-3.xlsm",
+      "trial": 3,
+      "case": "constant-shadow"
+    }
+  ],
+  "version": "16.0",
+  "family": "X2",
+  "timestamp_utc": "2026-11-22T13:49:58.5045954Z",
+  "build": "20527"
+}
