@@ -2390,6 +2390,8 @@ impl HostSession {
         let mut steps = Vec::new();
         let mut moves = Vec::new();
         let mut selection = None;
+        // Each unit's Undo restores the selection the unit before it left, not the group's first.
+        let mut running = self.selection();
         for unit in units {
             let edits = Self::authored_edits_in(&model, unit.edits);
             let inverse = inverse(&model, &self.host.axis_edits, &edits)
@@ -2408,12 +2410,13 @@ impl HostSession {
                 coordinates: unit.coordinates.clone(),
                 imported: None,
                 inverse: Ok(inverse),
-                before: self.selection(),
-                after: unit.selection.clone().unwrap_or_else(|| self.selection()),
+                before: running.clone(),
+                after: unit.selection.clone().unwrap_or_else(|| running.clone()),
             });
             moves.extend(unit.coordinates);
-            if unit.selection.is_some() {
-                selection = unit.selection;
+            if let Some(chosen) = unit.selection {
+                running = chosen.clone();
+                selection = Some(chosen);
             }
         }
         if let Some(part) = Self::trail_part(model.view_part(), trail) {
