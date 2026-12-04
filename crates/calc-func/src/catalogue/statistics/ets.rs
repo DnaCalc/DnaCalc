@@ -1732,13 +1732,8 @@ pub(super) fn evaluate(
     // Excel coerces scalar options before comparing vector lengths. Numeric
     // option domains are checked after the length comparison (dc-j9k.415).
     if y.len() != t.len() {
-        // Excel 16.0.20625 (fuzz 00009555, dc-j9k.752 to .755): SEASONALITY answers #NUM! when the
-        // history has more points than the timeline, except against a one-cell array timeline, which
-        // keeps the measured #N/A (dc-j9k). A shorter history is #N/A.
-        let one_cell_array = args[1].as_array().is_some_and(|a| a.shape().rows == 1 && a.shape().cols == 1);
-        if output == Output::Seasonality && y.len() > t.len() && !one_cell_array {
-            return fail(WorksheetErrorCode::Num);
-        }
+        // Excel 16.0.20625 (Touchstone, dc-4w7he): unequal lengths are #N/A for every output, a
+        // longer history included.
         return fail(WorksheetErrorCode::NA);
     }
     if statistic.fract() != 0.0 || !(1.0..=8.0).contains(&statistic)
