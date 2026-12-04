@@ -141,20 +141,23 @@ fn exp_compensated<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
 }
 
 /// `exp(start - terms...)` with one correction: the difference is stored after every subtraction,
-/// the same subtractions run on in the registers, and the exponential is the public EXP of the last
-/// stored difference times the stored `1 + (registers - stored)`. BINOM.DIST's normalizer.
+/// what those binary64 stores dropped is accumulated as the exact sum of the terms less the stored
+/// difference (`exact_sum`, matching [`excel_exp_running_over`], dc-og4eb and dc-7me49), and the
+/// exponential is the public EXP of the last stored difference times the stored `1 + dropped`.
+/// BINOM.DIST's normalizer, beta density above 1, and F quantiles (`F.INV.RT` $[1499], `BETAINV` cb3 $[662]).
 pub(crate) fn excel_exp_running(start: f64, terms: &[f64]) -> f64 {
     exp_running::<Native>(start, terms)
 }
 
 fn exp_running<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
     let mut stored = start;
-    let mut registers = load(start);
     for term in terms {
         stored = F::store(&F::sub(&load(stored), &load(*term), CW), CW);
-        registers = F::sub(&registers, &load(*term), CW);
     }
-    let dropped = F::store(&F::sub(&registers, &load(stored), CW), CW);
+    let mut components = vec![start];
+    components.extend(terms.iter().map(|t| -t));
+    components.push(-stored);
+    let dropped = F::store(&load(exact_sum(&components)), CW);
     let factor = F::store(&F::add(&ext_one(), &load(dropped), CW), CW);
     F::store(
         &F::mul(&load(exp_with::<F>(stored, CW)), &load(factor), CW),
@@ -267,23 +270,29 @@ pub(super) fn stirling_series_stored(n: f64) -> f64 {
     super::excel_x87_mul(z, w)
 }
 
-/// `stirling_error(n)` away from its table: the stored series at `n + steps` (ten terms; at 7 it
-/// reads 2.2e-17 under the true value), then `steps` steps down the recurrence
-/// `s(n) = s(n + 1) + (n + 1/2) ln(1 + 1/n) - 1`. Each step is stored
-/// (`stirling_step`); the running sum stays in the registers and is stored once, so a sum
-/// that crosses two binades (shapes below 1.31) is rounded once (dc-j9k.5).
+/// `stirling_error(n)` away from its table: a bottom-up `while m < 6.0` recurrence accumulating
+/// `s(n) = stirling_step(n) + stirling_step(n + 1) + ... + stirling_series_stored(m)` with each
+/// step, running sum and incremented argument stored to binary64 (`dc-j9k.5`, `dc-7me49`). Starting
+/// from the largest step `stirling_step(n)` keeps all 12 `GAMMA.DIST` Touchstone controls in
+/// `[1.1, 6)` (including `< 1.31`) exact while reproducing all 11 `BETA.INV` `beta-prior-controls`
+/// (`n = a - 1` in `[4.4e-16, 1.1e-5]`) and `beta-lower-probability` (`$[321]`, `$[182]`) bit-for-bit.
 pub(crate) fn excel_stirling_recurrence(n: f64, steps: f64) -> f64 {
     stirling_recurrence::<Native>(n, steps)
 }
 
 fn stirling_recurrence<F: Fpu>(n: f64, steps: f64) -> f64 {
-    let mut s = load(stirling_series_stored(n + steps));
-    let mut k = steps - 1.0;
-    while k >= 0.0 {
-        s = F::add(&s, &load(stirling_step::<F>(n + k)), CW);
-        k -= 1.0;
+    if steps <= 0.0 {
+        return stirling_series_stored(n);
     }
-    F::store(&s, CW)
+    let mut m = n;
+    let mut s = stirling_step::<F>(m);
+    m = F::store(&F::add(&load(m), &ext_one(), CW), CW);
+    while m < 6.0 {
+        let step = stirling_step::<F>(m);
+        s = F::store(&F::add(&load(s), &load(step), CW), CW);
+        m = F::store(&F::add(&load(m), &ext_one(), CW), CW);
+    }
+    F::store(&F::add(&load(s), &load(stirling_series_stored(m)), CW), CW)
 }
 
 /// `ln(1 + u)` as Excel's internal logarithm forms it, times `c`, the product stored. For
@@ -1103,6 +1112,19 @@ mod tests {
                 crate::ported::special_math_common::excel_ln_beta(933.0, 1.0),
             )
             .to_bits()
+        );
+        assert_eq!(
+            stirling_recurrence::<Soft>(f64::from_bits(0x3e57_cc21_e400_0000), 6.0).to_bits(),
+            excel_stirling_recurrence(f64::from_bits(0x3e57_cc21_e400_0000), 6.0).to_bits()
+        );
+        let terms_1499 = [
+            f64::from_bits(0x3cd8_9bc7_ca89_01ab),
+            f64::from_bits(0x4035_de42_adbe_711d),
+            f64::from_bits(0xc034_deb2_9cc1_007c),
+        ];
+        assert_eq!(
+            exp_running::<Soft>(std::f64::consts::LN_2, &terms_1499).to_bits(),
+            excel_exp_running(std::f64::consts::LN_2, &terms_1499).to_bits()
         );
     }
 

@@ -82,17 +82,15 @@ pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, Works
     if !ratio.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
-    // Two-tailed: 2 * min(P(F > f), P(F <= f)), not min(2 * P(F > f), 1). With unequal degrees
-    // of freedom the right tail of the larger-first ratio can pass 1/2 (even at f = 1), where
-    // the old clamp returned 1 (13 gross F.TEST bank rows). Both tails come from the one
-    // bratio call of F.DIST.RT's staging; taking its own complement output, not 1 - p, holds
-    // two more bank rows (dc-ymjf.6). The argument pair is this one, `d2 / (d2 + n)` and
-    // `n / (d2 + n)`, not FDIST's (`f_tails`; dc-6332.8: 62 of the 78 bank rows against 48, and
-    // FDIST's form on the two variances or on the sums of squares holds 39 to 45).
+    // Two-tailed: 2 * min(P(F > f), P(F <= f)), not min(2 * P(F > f), 1) (dc-ymjf.6). Excel's
+    // internal incomplete-beta call returns only the right tail `p = I_{d2/(d2+n)}(d2/2, d1/2)`
+    // (`d2 / (d2 + n)` and `n / (d2 + n)` as in F.DIST.RT, dc-6332.8), and reflects `p > 0.5` as
+    // `2 * (1 - p)` (Touchstone Probe 2 SHA-256 `91a3bbdee9b6e3b3`: 15/15 exact vs 0/15 for
+    // `bratio`'s unrounded `[0.25, 0.5)` companion `q`, dc-7me49).
     let num = df1 * ratio;
     let den = df2 + num;
-    let (p, q) = bratio(df2 / 2.0, df1 / 2.0, df2 / den, num / den);
-    Ok(2.0 * p.min(q))
+    let p = bratio(df2 / 2.0, df1 / 2.0, df2 / den, num / den).0;
+    Ok(2.0 * p.min(1.0 - p))
 }
 
 pub(crate) fn t_test_paired_kernel(
@@ -314,6 +312,35 @@ mod tests {
         for (x, y, bits) in rows {
             let pairs: Vec<(f64, f64)> = x.iter().copied().zip(y.iter().copied()).collect();
             assert_eq!(t_test_paired_kernel(&pairs, 2).unwrap().to_bits(), bits, "{x:?} {y:?}");
+        }
+    }
+
+    /// Excel 16.0.20625.20142 via Touchstone (cx13 frozen Probe 2, SHA-256 `91a3bbdee9b6e3b3`,
+    /// 15/15 exact vs 0/15 for dual-output `bratio.1`) and witness-bank rows `ft-wrapper-ho-002`
+    /// and `ft-wrapper-ho-006` (`dc-7me49`): `F.TEST` evaluates the single-output right tail
+    /// `p = I_x(df2/2, df1/2)` and reflects `p > 0.5` as `2 * (1 - p)` rather than reading an
+    /// unrounded `[0.25, 0.5)` companion output.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_f_test_two_tail_single_output_one_minus_p() {
+        let a3 = [-1.0, 0.0, 1.0];
+        let a7 = [-1.0, -1.0, -1.0, 0.0, 1.0, 1.0, 1.0];
+        let a11 = [-1.0, -1.0, -1.0, -1.0, -1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+        assert_eq!(f_test_kernel(&a3, &a7).unwrap().to_bits(), 0x3feb_0000_0000_0000);
+        assert_eq!(f_test_kernel(&a3, &a11).unwrap().to_bits(), 0x3fe9_b85c_b533_9f14);
+
+        for &(label, b, c_bits, expected) in &[
+            ("FT_b2_k1", 2usize, 0x3ff0_0000_0000_1000_u64, 0x3fec_71c7_1c71_ed08_u64),
+            ("FT_b3_k1", 3,      0x3ff0_0000_0000_1000,     0x3feb_0000_0000_2880),
+            ("FT_b5_k5", 5,      0x3ff0_0000_0000_5000,     0x3fe9_b85c_b534_7568),
+            ("FT_b6_k2", 6,      0x3ff0_0000_0000_2000,     0x3fe9_6164_dbad_8ebc),
+        ] {
+            let c = f64::from_bits(c_bits);
+            let mut a2 = vec![-c; b];
+            a2.push(0.0);
+            a2.extend(std::iter::repeat_n(c, b));
+            let got = f_test_kernel(&a3, &a2).unwrap().to_bits();
+            assert_eq!(got, expected, "{label}: got {got:#018x}, expected {expected:#018x}");
         }
     }
 }

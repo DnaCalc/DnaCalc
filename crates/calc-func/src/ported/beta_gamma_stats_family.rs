@@ -177,7 +177,7 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
             ),
             b,
         );
-        let x = excel_x87_sub(1.0, excel_exp(t));
+        let x = -crate::ported::excel_numeric::excel_expm1_spilled(t);
         return if !x.is_finite() {
             Some(BetaStart::Interior(0.5))
         } else if x == 1.0 {
@@ -2028,6 +2028,115 @@ mod tests {
                 got, expected,
                 "{label} BETA.DIST({x:#018x}, {a:#018x}, {b:#018x}, TRUE): got {got:#018x}, expected {expected:#018x}"
             );
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_step2_inverse_callers_stirling_exp_running_and_expm1() {
+        use crate::value::{CalcValue, NumericMode};
+        use crate::{
+            EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke,
+        };
+
+        struct SliceArgs<'a>(&'a [CalcValue]);
+        impl PreparedArguments for SliceArgs<'_> {
+            fn count(&self) -> usize {
+                self.0.len()
+            }
+            fn argument(&mut self, index: usize) -> CalcValue {
+                self.0[index].clone()
+            }
+        }
+
+        let beta_inv = catalogue()
+            .resolve_surface(Notation::Call, "BETA.INV")
+            .expect("BETA.INV surface");
+        let betainv = catalogue()
+            .resolve_surface(Notation::Call, "BETAINV")
+            .expect("BETAINV surface");
+        let finv_rt = catalogue()
+            .resolve_surface(Notation::Call, "F.INV.RT")
+            .expect("F.INV.RT surface");
+
+        for &(label, p, a, b, expected) in &[
+            ("prior-692", 0x3fde_da53_121b_17c0_u64, 0x3ff0_0000_05f3_0879_u64, 0x4379_39d7_f60e_51d9_u64, 0x3c5a_aa5c_e3df_aa33_u64),
+            ("prior-545", 0x3fde_dca8_ab20_1a68, 0x3ff0_0000_0021_b146, 0x4382_06fe_085d_e935, 0x3c52_aa1c_91a7_692c),
+            ("prior-537", 0x3fdf_1a77_1735_831a, 0x3ff0_0000_0013_8620, 0x4351_b3d8_9e65_b3ed, 0x3c83_3778_2945_c676),
+            ("prior-458", 0x3fdf_46ca_1b85_7407, 0x3ff0_0000_0000_661a, 0x4321_a45a_94ea_7760, 0x3cb3_77a8_8b19_3893),
+            ("prior-503", 0x3fdf_8974_7c41_1f81, 0x3ff0_0000_0000_00ee, 0x4352_62ae_dd48_eadf, 0x3c82_de7b_33bf_6af3),
+            ("prior-656", 0x3fdf_c5fa_20bf_92a8, 0x3ff0_000b_3a54_9ddf, 0x433f_9101_e899_53e2, 0x3c96_41b8_0755_08e6),
+            ("lower-321", 0x0af2_0913_b8f7_eeac, 0x4000_e5ef_317d_08cf, 0x3ff2_1ec6_1503_cc16, 0x26d6_67f7_93bf_967a),
+            ("lower-182", 0x0b6b_2bb5_531f_d8c4, 0x4000_06bc_4f7c_f2b3, 0x4065_1ab7_7eaf_523d, 0x2549_7207_b3a8_fa65),
+            ("unit-272",  0x3f71_82a2_677c_8b80, 0x3ff0_0000_0000_0000, 0x3f82_88dc_0fa9_a09c, 0x3fd8_2284_0c1c_0867),
+            ("unit-309",  0x3f84_f27e_fd69_b3c0, 0x3ff0_0000_0000_0000, 0x3f8f_641f_f93f_fe0c, 0x3fdf_4653_2e25_9c68),
+        ] {
+            let args = [
+                CalcValue::number(f64::from_bits(p)),
+                CalcValue::number(f64::from_bits(a)),
+                CalcValue::number(f64::from_bits(b)),
+            ];
+            let mut prepared = SliceArgs(&args);
+            let mut services = EvalServices::new(&NumericMode::Fast);
+            let mut scratch = FunctionCallScratch::default();
+            let got = invoke(beta_inv, &mut prepared, &mut services, &mut scratch)
+                .unwrap_or_else(|fault| panic!("{label} faulted: {fault:?}"))
+                .as_number()
+                .expect("numeric BETA.INV")
+                .to_bits();
+            assert_eq!(got, expected, "{label}: got {got:#018x}, expected {expected:#018x}");
+        }
+
+        {
+            let args = [
+                CalcValue::number(f64::from_bits(0x3fef_ac36_040a_5931)),
+                CalcValue::number(f64::from_bits(0x3f8f_641f_f93f_fe0c)),
+                CalcValue::number(1.0),
+                CalcValue::number(-100.0),
+                CalcValue::number(13.0),
+            ];
+            let mut prepared = SliceArgs(&args);
+            let mut services = EvalServices::new(&NumericMode::Fast);
+            let mut scratch = FunctionCallScratch::default();
+            let got = invoke(beta_inv, &mut prepared, &mut services, &mut scratch)
+                .expect("publish-309")
+                .as_number()
+                .expect("numeric BETA.INV")
+                .to_bits();
+            assert_eq!(got, 0xc045_1c15_6ebd_3414);
+        }
+
+        {
+            let args = [
+                CalcValue::number(f64::from_bits(0x3fe2_401a_754e_8f47)),
+                CalcValue::number(f64::from_bits(0x3fb2_324e_9ba4_e0d6)),
+                CalcValue::number(f64::from_bits(0x3fb9_39c9_8ef9_a29e)),
+            ];
+            let mut prepared = SliceArgs(&args);
+            let mut services = EvalServices::new(&NumericMode::Fast);
+            let mut scratch = FunctionCallScratch::default();
+            let got = invoke(betainv, &mut prepared, &mut services, &mut scratch)
+                .expect("cb3-662")
+                .as_number()
+                .expect("numeric BETAINV")
+                .to_bits();
+            assert_eq!(got, 0x3fdb_231e_70e3_dd3e);
+        }
+        {
+            let args = [
+                CalcValue::number(f64::from_bits(0x3fe7_ab5a_e15a_f23a)),
+                CalcValue::number(f64::from_bits(0x41e7_3cd9_6bc0_0000)),
+                CalcValue::number(2.0),
+            ];
+            let mut prepared = SliceArgs(&args);
+            let mut services = EvalServices::new(&NumericMode::Fast);
+            let mut scratch = FunctionCallScratch::default();
+            let got = invoke(finv_rt, &mut prepared, &mut services, &mut scratch)
+                .expect("finv-rt-1499")
+                .as_number()
+                .expect("numeric F.INV.RT")
+                .to_bits();
+            assert_eq!(got, 0x3fe7_c71b_a3c2_e974);
         }
     }
 }

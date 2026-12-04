@@ -72,9 +72,11 @@ const STIRLING_ERROR: [f64; 7] = [
 /// - The series is GAMMALN's stored form ([`excel_stirling_series_stored`]): 80 of 80 shapes in
 ///   `[6, 7)`, 90 of 90 shapes from 7 to 1000 that are not whole and 64 of 64 whole shapes from 7
 ///   to 1000. The same ten terms summed in the registers and stored once held 42, 53 and 48.
-/// - The recurrence adds each stored step to the running value in the registers and stores once
-///   ([`excel_stirling_recurrence`]): 360 of 360 shapes from 1.1 to 6. A store after every step
-///   differs only where the sum crosses two binades, below 1.31: 185 of 200 shapes under 2.
+/// - The recurrence accumulates `stirling_step(m)` bottom-up across `m < 6` into a stored binary64
+///   running sum before adding `stirling_series_stored(m)` ([`excel_stirling_recurrence`]): 360 of
+///   360 `GAMMA.DIST` shapes from 1.1 to 6 (`dc-j9k.5`, where a top-down binary64 sum crossed two
+///   binades below 1.31 and held 185 of 200 shapes under 2) and 11 of 11 `BETA.INV` prior-control
+///   shapes at `a = 1 + eps` (`dc-7me49`).
 pub(crate) fn stirling_error(n: f64) -> f64 {
     if n == n.floor() && n < 7.0 {
         return STIRLING_ERROR[n as usize];
