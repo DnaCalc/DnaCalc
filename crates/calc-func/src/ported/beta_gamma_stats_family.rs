@@ -1024,6 +1024,13 @@ mod tests {
             (0x27a3005c82c2570c, 0x3fd0000000000000, 0x0013333333333333, None),
             (0x27ba9a1b1d7679dc, 0x3fd0000000000000, 0x0016666666666666, None),
             (0x09eeb182e3897e5e, 0x3fd0000000000000, 0x0020000000000000, None),
+            // The flush falls on the 700th trial: the budget is tested first (35 of 35 rows, frozen 4bd6ef428365510b).
+            (0x05f2f9ab90c90be1, 0x3e7ad7f29abcaf48, 0x0014cccccccccccd, None),
+            (0x05ec2f93f85bab53, 0x3fe0000000000000, 0x0014cccccccccccd, None),
+            (0x06101e52f65014bd, 0x3e7ad7f29abcaf48, 0x0020000000000000, None),
+            (0x0601ac195952d570, 0x3feccccccccccccd, 0x0020000000000000, None),
+            (0x0612f1a9b1a40122, 0x3fe0000000000000, 0x0028000000000000, None),
+            (0x05fe4f5a7b203c14, 0x3feccccccccccccd, 0x0028000000000000, None),
         ];
         let mut bad = Vec::new();
         for &(p, a, b, excel) in rows {

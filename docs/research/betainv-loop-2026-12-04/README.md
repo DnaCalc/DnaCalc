@@ -22,9 +22,10 @@ where the root needs far less; the engine has the same values) and the way back 
 | 393 | fzd4 grid1, bit for bit | not exact (114 of 131 within 1e-9) | 369 |
 | 90 | fzn3 grid | 74 | 90 |
 
-The budget: with the count taken before the flush test 700 and 701 both fit the 288 rows, with the
-count after it 699 and 700; 700 is the common value. The scans step the total by 2, so the order of
-the two tests inside one trial is not separated.
+The budget: the three grids leave 700 with the count before the flush test and 700 with it after
+(their totals step by 2). 35 rows on which the two orders disagree (the flush falls on the 700th
+trial; frozen 4bd6ef428365510b) all answer #NUM!: the trial is counted and the budget tested before
+the scaled residual is looked at.
 
 Files: `ask.py` (freeze predictions, ask, compare, write bank rows), `score.py` (re-score stored
 answers), `tr.py` (iterate trace through temporary `FBL_TRACE` prints in `beta_newton_lower`; the
