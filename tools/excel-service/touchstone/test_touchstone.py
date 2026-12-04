@@ -1788,6 +1788,21 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.admission.check(bad)
 
+    def test_malformed_hex_argument_is_refused_at_admission(self):
+        """dc-n6rvi: an 18-char "0x..." number reached a worker (ulong.Parse threw, rid quarantined) under open admission."""
+        for bad in ("0x3ff0000000000000", "0x3ff00000000000", "3FF0000000000000", "3ff000000000000g", " 3ff000000000000", ""):
+            with self.subTest(bits=bad):
+                with self.assertRaises(ValueError):
+                    self.admission.check(self.group(n=1, v=[bad]))
+                with self.assertRaises(ValueError):
+                    self.admission.check(self.group(k="a1x1", n=1, v=[bad]))
+        self.admission.check(self.group(n=1, v=["3ff0000000000000"]))
+        for bad in ("0x3ff0000000000000", "3FF0000000000000"):
+            request = {"version": 1, "id": "r", "function": "ERF.PRECISE", "created": time.time(), "expires": time.time() + 60,
+                       "rows": [[{"type": "number", "bits": bad}]]}
+            with self.subTest(v1=bad), self.assertRaises(ValueError):
+                self.admission.v1(json.dumps(request).encode(), "r")
+
     def test_new_value_only_families_and_nullary_calls(self):
         for name in ("TRUE", "FALSE", "NA", "PI", "ROW", "COLUMN", "RAND"):
             with self.subTest(name=name):

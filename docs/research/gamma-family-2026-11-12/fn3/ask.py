@@ -5,7 +5,7 @@ sys.path.insert(0, __import__("os").path.join(__import__("os").path.dirname(__fi
 import client as tc
 
 def hx(x):
-    if isinstance(x, str): return x
+    if isinstance(x, str): return x.removeprefix("0x").lower()  # Touchstone takes 16 bare lowercase hex digits
     return "%016x" % struct.unpack("<Q", struct.pack("<d", float(x)))[0]
 
 def fl(h):
