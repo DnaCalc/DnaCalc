@@ -4576,9 +4576,7 @@ fn dc_8wp_24__pivot_refresh_matches_excel_product_order() {
             ));
             if !receipt.accepted() {
                 refused += cells.len();
-                if case != "ww10-precision" || !name.starts_with("Prod") {
-                    failures.push(format!("{case}/{name}: {receipt:?}"));
-                }
+                failures.push(format!("{case}/{name}: {receipt:?}"));
                 continue;
             }
             let width = cells
@@ -4617,7 +4615,7 @@ fn dc_8wp_24__pivot_refresh_matches_excel_product_order() {
     );
     assert_eq!(total, 2124);
     assert!(failures.is_empty(), "{failures:?}");
-    assert_eq!(refused, 216);
+    assert_eq!(refused, 0);
     assert_eq!(matched, total - refused);
 }
 
