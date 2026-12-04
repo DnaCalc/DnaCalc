@@ -15,6 +15,10 @@ use std::collections::{HashMap, HashSet};
 pub enum SeriesStep {
     Linear(f64),
     Growth(f64),
+    /// Date series by weekdays: Saturday and Sunday are skipped (Excel 16.0.20625 AutoFill).
+    Weekdays(f64),
+    /// Date series by calendar months; a year step is twelve months.
+    Months(f64),
 }
 
 /// Why an explicit series could not be prepared for the selected cells.
@@ -25,6 +29,8 @@ pub enum SeriesRefusal {
     CalculatedSeed,
     NonFinite,
     OscillatingStop,
+    /// A date seed or step the host has no Excel observation for.
+    DateSeed(&'static str),
 }
 
 /// Prepares a numeric series using each row's or column's leading value. Existing formats and
@@ -39,17 +45,32 @@ pub fn prepare_numeric_series(
     crate::check_destination(host, selected, PasteMode::Values)
         .map_err(SeriesRefusal::Destination)?;
     let amount = match step {
-        SeriesStep::Linear(amount) | SeriesStep::Growth(amount) => amount,
+        SeriesStep::Linear(amount)
+        | SeriesStep::Growth(amount)
+        | SeriesStep::Weekdays(amount)
+        | SeriesStep::Months(amount) => amount,
     };
+    let date_system = if host.declared_date1904() {
+        calc_func::locale::DateSystem::System1904
+    } else {
+        calc_func::locale::DateSystem::System1900
+    };
+    if matches!(step, SeriesStep::Weekdays(_) | SeriesStep::Months(_)) && amount.fract() != 0.0 {
+        return Err(SeriesRefusal::DateSeed("a fractional date step"));
+    }
     if !amount.is_finite() || stop.is_some_and(|limit| !limit.is_finite()) {
         return Err(SeriesRefusal::NonFinite);
     }
     if matches!(step, SeriesStep::Growth(factor) if factor < 0.0) && stop.is_some() {
         return Err(SeriesRefusal::OscillatingStop);
     }
-    let next = |value| match step {
-        SeriesStep::Linear(amount) => value + amount,
-        SeriesStep::Growth(factor) => value * factor,
+    let next = |value: f64| -> Result<f64, SeriesRefusal> {
+        Ok(match step {
+            SeriesStep::Linear(amount) => value + amount,
+            SeriesStep::Growth(factor) => value * factor,
+            SeriesStep::Weekdays(count) => weekday_step(date_system, value, count)?,
+            SeriesStep::Months(count) => month_step(date_system, value, count)?,
+        })
     };
     let first = selected.first();
     let (lines, span) = if down {
@@ -72,9 +93,9 @@ pub fn prepare_numeric_series(
         };
         has_seed = true;
         let mut value = seed;
-        let increasing = next(seed) >= seed;
+        let increasing = next(seed)? >= seed;
         for offset in 1..span {
-            value = next(value);
+            value = next(value)?;
             let number = FiniteNumber::new(value).ok_or(SeriesRefusal::NonFinite)?;
             if stop.is_some_and(|limit| {
                 if increasing {
@@ -95,6 +116,67 @@ pub fn prepare_numeric_series(
         return Err(SeriesRefusal::StartingValue);
     }
     Ok(edits)
+}
+
+/// Index 0 is Saturday, 1 Sunday, 6 Friday: 1900 serial 1 is a Sunday and 1904 serial 0 a Friday.
+fn weekday_index(system: calc_func::locale::DateSystem, serial: i64) -> i64 {
+    match system {
+        calc_func::locale::DateSystem::System1900 => serial.rem_euclid(7),
+        calc_func::locale::DateSystem::System1904 => (serial + 6).rem_euclid(7),
+    }
+}
+
+fn whole_date(
+    system: calc_func::locale::DateSystem,
+    value: f64,
+) -> Result<i64, SeriesRefusal> {
+    if value.fract() != 0.0 || !value.is_finite() {
+        return Err(SeriesRefusal::DateSeed("a date seed with a time of day"));
+    }
+    let serial = value as i64;
+    let lowest = if system == calc_func::locale::DateSystem::System1900 { 61 } else { 0 };
+    if serial < lowest {
+        return Err(SeriesRefusal::DateSeed("a date before 1 March 1900"));
+    }
+    Ok(serial)
+}
+
+fn weekday_step(
+    system: calc_func::locale::DateSystem,
+    value: f64,
+    count: f64,
+) -> Result<f64, SeriesRefusal> {
+    let mut serial = whole_date(system, value)?;
+    // Index 0 is Saturday and 1 is Sunday in the 1900 system (serial 1 = Sunday).
+    let weekend = |serial| matches!(weekday_index(system, serial), 0 | 1);
+    if weekend(serial) {
+        return Err(SeriesRefusal::DateSeed("a weekend seed in a weekday series"));
+    }
+    let direction = if count < 0.0 { -1 } else { 1 };
+    for _ in 0..count.abs() as i64 {
+        serial += direction;
+        while weekend(serial) {
+            serial += direction;
+        }
+    }
+    Ok(serial as f64)
+}
+
+fn month_step(
+    system: calc_func::locale::DateSystem,
+    value: f64,
+    count: f64,
+) -> Result<f64, SeriesRefusal> {
+    let serial = whole_date(system, value)?;
+    let (year, month, day) = calc_func::locale::ymd_from_excel_serial(system, serial as f64)
+        .ok_or(SeriesRefusal::DateSeed("a date outside the calendar"))?;
+    if day > 28 {
+        // Excel's clamping of a 29th to 31st day was not observed.
+        return Err(SeriesRefusal::DateSeed("a month series from the 29th to the 31st"));
+    }
+    let index = year * 12 + (month - 1) + count as i64;
+    calc_func::locale::excel_serial_from_ymd(system, index.div_euclid(12), index.rem_euclid(12) + 1, day)
+        .ok_or(SeriesRefusal::DateSeed("a date outside the calendar"))
 }
 
 /// Input to the host paste planner.

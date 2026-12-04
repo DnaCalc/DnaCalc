@@ -4039,14 +4039,46 @@ fn fill_series_grows_across_a_row_and_stops_before_an_existing_cell() {
     };
     assert_eq!(facts(), ["2", "6", "18", "keep"]);
     let before = stamp();
-    let date = FillSeriesOptions { kind: FillSeriesKind::Date(SeriesDateUnit::Month), ..options };
+    let trend = FillSeriesOptions { trend: true, ..options };
     assert!(matches!(
-        operator.commit(revised(3, before, ModelChange::FillSeries { selected, options: date })),
+        operator.commit(revised(3, before, ModelChange::FillSeries { selected, options: trend })),
         Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
     ));
     assert_eq!(facts(), ["2", "6", "18", "keep"]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!(facts(), ["2", "keep"]);
+}
+
+/// Excel 16.0.20625 AutoFill of the date 2025-12-09 (docs/research/skin-excel-observations-2026-12-03,
+/// sk-views-objects-datefill.txt): days +1, weekdays skip Saturday and Sunday, months and years step.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fill_series_date_units_follow_excel_autofill() {
+    let cases: [(SeriesDateUnit, f64, [&str; 6]); 4] = [
+        (SeriesDateUnit::Day, 1.0, ["46000", "46001", "46002", "46003", "46004", "46005"]),
+        (SeriesDateUnit::Weekday, 1.0, ["46000", "46001", "46002", "46003", "46006", "46007"]),
+        (SeriesDateUnit::Month, 1.0, ["46000", "46031", "46062", "46090", "46121", "46151"]),
+        (SeriesDateUnit::Year, 1.0, ["46000", "46365", "46730", "47096", "47461", "47826"]),
+    ];
+    for (unit, step, expected) in cases {
+        let (host, sheet) = workbook();
+        let operator = port(&host);
+        let at = |column| Key(sheet.0, sheet.1, 2, column);
+        let selected = Area(at(1), at(6));
+        operator.commit(batch(1, vec![enter(at(1), "46000")])).unwrap();
+        let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        let options = FillSeriesOptions {
+            in_columns: false,
+            kind: FillSeriesKind::Date(unit),
+            step,
+            stop: None,
+            trend: false,
+        };
+        operator.commit(revised(2, stamp, ModelChange::FillSeries { selected, options })).unwrap();
+        let facts = ask(&operator, query::Cells { interest: Interest::Area(selected) })
+            .cells.into_iter().map(|cell| cell.text).collect::<Vec<_>>();
+        assert_eq!(facts, expected, "{unit:?}");
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

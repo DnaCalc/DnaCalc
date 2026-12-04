@@ -1065,7 +1065,12 @@ pub(crate) fn prepare(
                     let step = match options.kind {
                         FillSeriesKind::Linear => SeriesStep::Linear(options.step),
                         FillSeriesKind::Growth => SeriesStep::Growth(options.step),
-                        FillSeriesKind::Date(_) => return Err(unsupported("Fill Series date steps")),
+                        FillSeriesKind::Date(unit) => match unit {
+                            SeriesDateUnit::Day => SeriesStep::Linear(options.step),
+                            SeriesDateUnit::Weekday => SeriesStep::Weekdays(options.step),
+                            SeriesDateUnit::Month => SeriesStep::Months(options.step),
+                            SeriesDateUnit::Year => SeriesStep::Months(options.step * 12.0),
+                        },
                         FillSeriesKind::AutoFill => {
                             let held = state.session(); let host = held.host();
                             if let Some(plan) = selected_autofill(host, area, options.in_columns)? {
@@ -1090,6 +1095,7 @@ pub(crate) fn prepare(
                             SeriesRefusal::CalculatedSeed => unsupported("Fill Series from a formula result"),
                             SeriesRefusal::NonFinite => unsupported("Fill Series results outside Excel's numeric range"),
                             SeriesRefusal::OscillatingStop => unsupported("Fill Series with a negative growth factor and a stop value"),
+                            SeriesRefusal::DateSeed(what) => unsupported(&format!("Fill Series date steps from {what}")),
                         })?;
                     if !planned.is_empty() {
                         areas.push(area);
