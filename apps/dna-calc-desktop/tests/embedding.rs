@@ -46,7 +46,8 @@ $app.Quit()
 /// an out-of-process COM client (needs `--register-com`'s per-user registration to be present, or
 /// the server's own class registration, which the client finds while the server runs).
 #[test]
-fn divergence_embedding_without_a_page_answers_com_and_creates_no_webview() {
+#[allow(non_snake_case)]
+fn dc_a1r06__divergence_embedding_without_a_page_answers_com_and_creates_no_webview() {
     let exe = env!("CARGO_BIN_EXE_dna-calc-desktop");
     let registered = Command::new(exe)
         .arg("--com-status")
