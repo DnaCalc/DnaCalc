@@ -1,0 +1,62 @@
+// lx5 scratch probe, NOT committed. SCRATCH_IN lines "NAME arg ..." (hex | T | F | [h,h;h,h]).
+use calc_func::value::{CalcArray, CalcValue, NumericMode};
+use calc_func::{EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke};
+
+struct SliceArgs<'a>(&'a [CalcValue]);
+impl PreparedArguments for SliceArgs<'_> {
+    fn count(&self) -> usize {
+        self.0.len()
+    }
+    fn argument(&mut self, index: usize) -> CalcValue {
+        self.0[index].clone()
+    }
+}
+fn h(s: &str) -> f64 {
+    f64::from_bits(u64::from_str_radix(s, 16).unwrap())
+}
+fn parse(s: &str) -> CalcValue {
+    match s {
+        "T" => CalcValue::logical(true),
+        "F" => CalcValue::logical(false),
+        _ if s.starts_with('[') => {
+            let rows: Vec<Vec<CalcValue>> = s[1..s.len() - 1]
+                .split(';')
+                .map(|r| r.split(',').map(|x| CalcValue::number(h(x))).collect())
+                .collect();
+            CalcValue::array(CalcArray::from_rows(rows).unwrap())
+        }
+        _ => CalcValue::number(h(s)),
+    }
+}
+fn main() {
+    let text = std::fs::read_to_string(std::env::var("SCRATCH_IN").unwrap()).unwrap();
+    let mut out = String::new();
+    for line in text.lines() {
+        let p: Vec<&str> = line.split_whitespace().collect();
+        if p.is_empty() {
+            continue;
+        }
+        let vals: Vec<CalcValue> = p[1..].iter().map(|s| parse(s)).collect();
+        let target = match catalogue().resolve_surface(Notation::Call, p[0]) {
+            Ok(t) => t,
+            Err(_) => {
+                out.push_str("E:unknown\n");
+                continue;
+            }
+        };
+        let mut prepared = SliceArgs(&vals);
+        let env = calc_func::locale::CalcEnvironment::dates(calc_func::locale::DateSystem::System1900);
+        let mut services = EvalServices::new(&NumericMode::Fast).with_environment(&env);
+        let mut scratch = FunctionCallScratch::default();
+        let r = match invoke(target, &mut prepared, &mut services, &mut scratch) {
+            Ok(v) => match v.as_number() {
+                Some(x) => format!("{:016x}", x.to_bits()),
+                None => format!("E:{:?}", v).replace(' ', "_"),
+            },
+            Err(f) => format!("E:{:?}", f).replace(' ', "_"),
+        };
+        out.push_str(&r);
+        out.push('\n');
+    }
+    std::fs::write(std::env::var("SCRATCH_OUT").unwrap(), out).unwrap();
+}

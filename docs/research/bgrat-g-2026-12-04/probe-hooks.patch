@@ -1,0 +1,306 @@
+diff --git a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
+index 5b3b35ba4..161cde647 100644
+--- a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
++++ b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
+@@ -309,6 +309,10 @@ pub(crate) fn excel_log1p_times(c: f64, u: f64) -> f64 {
+ }
+ 
+ fn log1p_times<F: Fpu>(c: &Ext80, u: f64) -> f64 {
++    F::store(&log1p_times_ext::<F>(c, u), CW)
++}
++
++fn log1p_times_ext<F: Fpu>(c: &Ext80, u: f64) -> Ext80 {
+     let logarithm = if (f64::MIN_POSITIVE..2.0 * f64::MIN_POSITIVE).contains(&u.abs()) {
+         // Here 2 + u rounds to 2 and the atanh tail rounds to zero.
+         // Doubling the exact half recovers u before the product is stored.
+@@ -349,7 +353,7 @@ fn log1p_times<F: Fpu>(c: &Ext80, u: f64) -> f64 {
+         let log = log_with::<F>(F::store(&F::add(&ext_one(), &load(u), CW), CW), &ext_ln2());
+         load(log)
+     };
+-    F::store(&F::mul(c, &logarithm, CW), CW)
++    F::mul(c, &logarithm, CW)
+ }
+ 
+ /// `e - ln(1 + e)` for `|e| < 3/8` as Excel's `bratio_basym` forms it: with `q = st(2 + e)` and
+@@ -359,6 +363,22 @@ pub(crate) fn excel_rlog1(e: f64) -> f64 {
+ }
+ 
+ fn rlog1_ext<F: Fpu>(e: f64) -> Ext80 {
++    let fg = fbl_env("FBL_RLG"); // FBL-TEMP
++    if fg != 0 && e.abs() < 0.375 {
++        let st = |x: Ext80| -> Ext80 { load(F::store(&x, CW)) };
++        let le = load(e);
++        let two = load(2.0);
++        let d2 = st(F::add(&le, &two, CW));
++        let r = st(F::div(&le, &d2, CW));
++        let w = st(F::mul(&r, &r, CW));
++        let sum = fbl_unit_sum::<F>(&w, fg == 3);
++        return match fg {
++            1 | 3 => st(F::mul(&r, &st(F::sub(&le, &st(F::mul(&two, &sum, CW)), CW)), CW)),
++            2 => F::mul(&r, &F::sub(&le, &F::mul(&two, &sum, CW), CW), CW),
++            4 => F::mul(&r, &st(F::sub(&le, &st(F::mul(&two, &sum, CW)), CW)), CW),
++            _ => F::sub(&F::mul(&le, &r, CW), &F::mul(&two, &st(F::mul(&r, &sum, CW)), CW), CW),
++        };
++    }
+     if e.abs() < 0.375 {
+         let q = F::store(&F::add(&load(2.0), &load(e), CW), CW);
+         let r = F::div(&load(e), &load(q), CW);
+@@ -389,6 +409,11 @@ fn basym_rlog1<F: Fpu>(e: f64) -> f64 {
+         let d2 = st(F::add(&le, &two, CW));
+         let r = st(F::div(&le, &d2, CW));
+         let r2 = st(F::mul(&r, &r, CW));
++        if fbl_env("FBL_RLB") == 1 {
++            let sum = fbl_unit_sum::<F>(&r2, false);
++            let inner = st(F::sub(&le, &st(F::mul(&two, &sum, CW)), CW));
++            return F::store(&F::mul(&r, &inner, CW), CW);
++        }
+         let mut p = r2;
+         let mut sum = load(0.0);
+         let mut k = 3.0;
+@@ -1497,6 +1522,9 @@ fn beta_bgrat<F: Fpu>(
+ ) -> (f64, i32) {
+     // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * total` flushes to zero.
+     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
++    let (nx, nk) = (fbl_env("FBL_NX"), fbl_env("FBL_NK"));
++    let ng = |i: i64, x: f64| -> f64 { if nx == i { f64::from_bits((x.to_bits() as i64 + nk) as u64) } else { x } };
++    let (nu, lnx, z, r, q, s_n, s_a) = (ng(1, nu), ng(2, lnx), ng(3, z), ng(4, r), ng(5, q), ng(6, s_n), ng(7, s_a));
+     let one = ext_one();
+     let two = load(2.0);
+     let quarter = load(0.25);
+@@ -1511,20 +1539,38 @@ fn beta_bgrat<F: Fpu>(
+     let lq = load(q);
+     let lw = load(w);
+ 
+-    let h = F::store(&F::div(&lb, &la, CW), CW);
+-    let rl = rlog1::<F>(h);
+-    let lp1 = log1p_times::<F>(&one, h);
+-    let h2 = F::store(&F::div(&lbm1, &F::mul(&two, &la, CW), CW), CW);
+-    let lp2 = log1p_times::<F>(&one, h2);
+-
+-    let t1 = ext_chs(&F::mul(&la, &load(rl), CW), CW);
+-    let t2_g = F::mul(&F::sub(&lb, &load(0.5), CW), &load(lp1), CW);
+-    let t3 = F::mul(&lb, &load(lp2), CW);
+-    let t4 = F::sub(&load(s_n), &load(s_a), CW);
+-    let g = F::add(&F::sub(&F::add(&t1, &t2_g, CW), &t3, CW), &t4, CW);
++    let mk = fbl_env("FBL_BGM");
++    let m = |bit: u32, x: Ext80| -> Ext80 { if mk >> bit & 1 == 1 { load(F::store(&x, CW)) } else { x } };
++    let h = ng(12, F::store(&F::div(&lb, &la, CW), CW));
++    let bu = fbl_env("FBL_BGU");
++    let xr = fbl_env("FBL_XR");
++    let hx = if xr & 64 != 0 { F::div(&lb, &la, CW) } else { load(h) };
++    let rl_e = if xr & 1 != 0 { fbl_ext_log::<F>(&hx, 1 + (xr & 8) / 8) } else if bu & 1 != 0 { rlog1_ext::<F>(h) } else { load(ng(8, rlog1::<F>(h))) };
++    let lp1_e = if xr & 2 != 0 { fbl_ext_log::<F>(&hx, 0) } else if bu & 2 != 0 { log1p_times_ext::<F>(&one, h) } else { load(ng(9, log1p_times::<F>(&one, h))) };
++    let h2 = ng(11, F::store(&F::div(&lbm1, &F::mul(&two, &la, CW), CW), CW));
++    let h2x = if xr & 64 != 0 { F::div(&lbm1, &F::mul(&two, &la, CW), CW) } else { load(h2) };
++    let lp2_e = if xr & 4 != 0 { fbl_ext_log::<F>(&h2x, 0) } else if bu & 4 != 0 { log1p_times_ext::<F>(&one, h2) } else { load(ng(10, log1p_times::<F>(&one, h2))) };
++
++    let t1 = m(0, ext_chs(&F::mul(&la, &rl_e, CW), CW));
++    let t2_g = m(1, F::mul(&F::sub(&lb, &load(0.5), CW), &lp1_e, CW));
++    let t3 = m(2, F::mul(&lb, &lp2_e, CW));
++    let bs = fbl_env("FBL_BGS");
++    let t4 = if bs >= 32 {
++        m(3, ext_chs(&fbl_algdiv_w::<F>(b, a, bs - 32), CW))
++    } else if bs != 0 {
++        let n = F::store(&F::add(&la, &lb, CW), CW);
++        m(3, F::sub(&fbl_stirling_ext::<F>(n, bs), &fbl_stirling_ext::<F>(a, bs), CW))
++    } else {
++        m(3, F::sub(&load(s_n), &load(s_a), CW))
++    };
++    let g = m(4, F::add(&m(21, F::sub(&m(20, F::add(&t1, &t2_g, CW)), &t3, CW)), &t4, CW));
+ 
+-    let eg = exp_ext::<F>(&g);
+-    let u = F::mul(&lr, &eg, CW);
++    #[cfg(not(target_arch = "wasm32"))]
++    if fbl_env("FBL_DUMP") == 1 {
++        eprintln!("FBLG {:?} {:?} {:?} {:?} {:?}", g, t1, t2_g, t3, t4);
++    }
++    let eg = m(5, exp_ext::<F>(&g));
++    let u = m(6, F::mul(&lr, &eg, CW));
+     if F::store(&u, CW) == 0.0 {
+         let qe = F::store(&F::mul(&lq, &eg, CW), CW);
+         // Excel 16.0.20625 (fc8, dc-j9k.676): a subnormal `q * exp(g)` adds nothing (BETA.DIST(0.95, 0.1, DBL_MIN)
+@@ -1535,9 +1581,9 @@ fn beta_bgrat<F: Fpu>(
+         return (if total < TWO_TO_MINUS_970 && (b == 1.0 || total.is_subnormal()) { 0.0 } else { total }, 1);
+     }
+ 
+-    let v = F::div(&quarter, &F::mul(&lnu, &lnu, CW), CW);
+-    let t2 = F::mul(&F::mul(&quarter, &llnx, CW), &llnx, CW);
+-    let mut j = F::div(&lq, &lr, CW);
++    let v = m(7, F::div(&quarter, &m(22, F::mul(&lnu, &lnu, CW)), CW));
++    let t2 = m(8, F::mul(&m(23, F::mul(&quarter, &llnx, CW)), &llnx, CW));
++    let mut j = m(9, F::div(&lq, &lr, CW));
+     let mut summ = j;
+     // Track the n >= 1 correction starting from j = 0 alongside the main recurrence
+     // (dc-iuwct.63 / dc-iuwct.66): when both |u * s_no| < DBL_MIN and w + u * summ < 2^-970,
+@@ -1552,28 +1598,28 @@ fn beta_bgrat<F: Fpu>(
+     let leps = load(eps);
+ 
+     for k in 1..=30usize {
+-        let bp2n = F::add(&lb, &n2, CW);
++        let bp2n = m(10, F::add(&lb, &n2, CW));
+         let bp2n_p1 = F::add(&bp2n, &one, CW);
+-        let fac = F::mul(&bp2n, &bp2n_p1, CW);
+-        let rhs = F::mul(&F::add(&lz, &bp2n_p1, CW), &t, CW);
+-        j = F::mul(&F::add(&F::mul(&fac, &j, CW), &rhs, CW), &v, CW);
++        let fac = m(11, F::mul(&bp2n, &bp2n_p1, CW));
++        let rhs = m(12, F::mul(&m(24, F::add(&lz, &bp2n_p1, CW)), &t, CW));
++        j = m(9, F::mul(&m(25, F::add(&m(26, F::mul(&fac, &j, CW)), &rhs, CW)), &v, CW));
+         j_no = F::mul(&F::add(&F::mul(&fac, &j_no, CW), &rhs, CW), &v, CW);
+         n2 = F::add(&n2, &two, CW);
+-        t = F::mul(&t, &t2, CW);
+-        cn = F::div(&cn, &F::mul(&n2, &F::add(&n2, &one, CW), CW), CW);
+-        c[k] = cn;
++        t = m(13, F::mul(&t, &t2, CW));
++        cn = m(14, F::div(&cn, &F::mul(&n2, &F::add(&n2, &one, CW), CW), CW));
++        c[k] = m(15, cn);
+         let mut s = zero;
+         let lk = load(k as f64);
+         if k != 1 {
+             let mut coef = F::sub(&lb, &lk, CW);
+             for i in 1..k {
+-                s = F::add(&s, &F::mul(&F::mul(&coef, &c[i], CW), &d[k - i], CW), CW);
++                s = m(16, F::add(&s, &m(27, F::mul(&m(28, F::mul(&coef, &c[i], CW)), &d[k - i], CW)), CW));
+                 coef = F::add(&coef, &lb, CW);
+             }
+         }
+-        d[k] = F::add(&F::mul(&lbm1, &cn, CW), &F::div(&s, &lk, CW), CW);
+-        let dj = F::mul(&d[k], &j, CW);
+-        summ = F::add(&summ, &dj, CW);
++        d[k] = m(17, F::add(&m(29, F::mul(&lbm1, &cn, CW)), &m(30, F::div(&s, &lk, CW)), CW));
++        let dj = m(18, F::mul(&d[k], &j, CW));
++        summ = m(19, F::add(&summ, &dj, CW));
+         s_no = F::add(&s_no, &F::mul(&d[k], &j_no, CW), CW);
+         if (summ.0[9] & 0x80 != 0) || summ.0[..8].iter().all(|&byte| byte == 0) {
+             return (w, 1);
+@@ -1589,7 +1635,7 @@ fn beta_bgrat<F: Fpu>(
+         }
+     }
+ 
+-    let prod = F::store(&F::mul(&u, &summ, CW), CW);
++    let prod = F::store(&fbl_ext_nudge(F::mul(&u, &summ, CW)), CW);
+     let total = F::store(&F::add(&lw, &load(prod), CW), CW);
+     let u_sno = F::store(&F::mul(&u, &s_no, CW), CW);
+     if u_sno.abs() < f64::MIN_POSITIVE && total < TWO_TO_MINUS_970 {
+@@ -1597,3 +1643,122 @@ fn beta_bgrat<F: Fpu>(
+     }
+     (total, 0)
+ }
++
++// FBL-TEMP
++fn fbl_env(name: &str) -> i64 {
++    #[cfg(not(target_arch = "wasm32"))]
++    {
++        if let Ok(v) = std::env::var(name) {
++            return v.parse().unwrap_or(0);
++        }
++    }
++    let _ = name;
++    0
++}
++// FBL-TEMP: sum_{j>=1} w^j/(2j+1) by the term recurrence from 1 (or the old division series).
++fn fbl_unit_sum<F: Fpu>(w: &Ext80, division: bool) -> Ext80 {
++    let st = |x: Ext80| -> Ext80 { load(F::store(&x, CW)) };
++    let (mut sum, mut term, mut j) = (load(0.0), ext_one(), 1.0);
++    let mut p = *w;
++    loop {
++        let t = if division {
++            let t = st(F::div(&p, &load(2.0 * j + 1.0), CW));
++            p = st(F::mul(&p, w, CW));
++            t
++        } else {
++            let step = st(F::mul(w, &load((2.0 * j - 1.0) / (2.0 * j + 1.0)), CW));
++            term = st(F::mul(&term, &step, CW));
++            term
++        };
++        let next = st(F::add(&sum, &t, CW));
++        if next.0 == sum.0 {
++            return sum;
++        }
++        sum = next;
++        j += 1.0;
++    }
++}
++
++// FBL-TEMP: add FBL_BGN units of the 64-bit significand.
++fn fbl_ext_nudge(x: Ext80) -> Ext80 {
++    let k = fbl_env("FBL_BGN");
++    if k == 0 {
++        return x;
++    }
++    let mut m = [0u8; 8];
++    m.copy_from_slice(&x.0[..8]);
++    let v = (u64::from_le_bytes(m) as i64).wrapping_add(k) as u64;
++    let mut y = x;
++    y.0[..8].copy_from_slice(&v.to_le_bytes());
++    y
++}
++
++// FBL-TEMP: Stirling series variants. bit0: final product unstored; bit1: Horner unstored; bit2: t unstored; bit3: z unstored
++fn fbl_stirling_ext<F: Fpu>(n: f64, mode: i64) -> Ext80 {
++    let mode = mode - 16 * (mode / 16);
++    let keep = |bit: i64, x: Ext80| -> Ext80 { if mode & bit != 0 { x } else { load(F::store(&x, CW)) } };
++    let z = keep(8, F::div(&ext_one(), &load(n), CW));
++    let t = keep(4, F::mul(&z, &z, CW));
++    let mut w = load(STIRLING_TERMS[9]);
++    for term in STIRLING_TERMS[..9].iter().rev() {
++        w = keep(2, F::add(&keep(2, F::mul(&w, &t, CW)), &load(*term), CW));
++    }
++    keep(1, F::mul(&z, &w, CW))
++}
++
++// FBL-TEMP: TOMS 708 algdiv's w = del(b0) - del(a0 + b0), a0 = small shape, b0 = large shape.
++// mode bit0: statements stored; bit1: constants as 15-digit TOMS literals (else exact Stirling coefficients)
++fn fbl_algdiv_w<F: Fpu>(a0: f64, b0: f64, mode: i64) -> Ext80 {
++    let st = |x: Ext80| -> Ext80 { if mode & 1 != 0 { load(F::store(&x, CW)) } else { x } };
++    let c: [f64; 6] = if mode & 2 != 0 {
++        [0.833333333333333e-01, -0.277777777760991e-02, 0.793650666825390e-03, -0.595202931351870e-03, 0.837308034031215e-03, -0.165322962780713e-02]
++    } else {
++        [1.0 / 12.0, -1.0 / 360.0, 1.0 / 1260.0, -1.0 / 1680.0, 1.0 / 1188.0, -691.0 / 360360.0]
++    };
++    let one = ext_one();
++    let (la, lb) = (load(a0), load(b0));
++    let h = st(F::div(&la, &lb, CW));
++    let onep = F::add(&one, &h, CW);
++    let cc = st(F::div(&h, &onep, CW));
++    let x = st(F::div(&one, &onep, CW));
++    let x2 = st(F::mul(&x, &x, CW));
++    let sn = |prev: &Ext80| -> Ext80 { st(F::add(&one, &F::add(&x, &F::mul(&x2, prev, CW), CW), CW)) };
++    let s3 = st(F::add(&one, &F::add(&x, &x2, CW), CW));
++    let s5 = sn(&s3);
++    let s7 = sn(&s5);
++    let s9 = sn(&s7);
++    let s11 = sn(&s9);
++    let rb = F::div(&one, &lb, CW);
++    let t = st(F::mul(&rb, &rb, CW));
++    let mut w = F::mul(&F::mul(&load(c[5]), &s11, CW), &t, CW);
++    w = F::mul(&F::add(&w, &F::mul(&load(c[4]), &s9, CW), CW), &t, CW);
++    w = F::mul(&F::add(&w, &F::mul(&load(c[3]), &s7, CW), CW), &t, CW);
++    w = F::mul(&F::add(&w, &F::mul(&load(c[2]), &s5, CW), CW), &t, CW);
++    w = F::mul(&F::add(&w, &F::mul(&load(c[1]), &s3, CW), CW), &t, CW);
++    w = st(F::add(&w, &load(c[0]), CW));
++    st(F::mul(&w, &F::div(&cc, &lb, CW), CW))
++}
++
++// FBL-TEMP: all-extended ln(1+u) (what = 0), u - ln(1+u) as u*v - 2*tail (1) or v*(u - 2*sum) (2).
++fn fbl_ext_log<F: Fpu>(u: &Ext80, what: i64) -> Ext80 {
++    let two = load(2.0);
++    let q = F::add(&two, u, CW);
++    let v = F::div(u, &q, CW);
++    let w = F::mul(&v, &v, CW);
++    let (mut sum, mut term, mut j) = (load(0.0), if what == 2 { ext_one() } else { v }, 1.0);
++    loop {
++        let step = F::mul(&w, &load((2.0 * j - 1.0) / (2.0 * j + 1.0)), CW);
++        term = F::mul(&term, &step, CW);
++        let next = F::add(&sum, &term, CW);
++        if next.0 == sum.0 || j > 60.0 {
++            break;
++        }
++        sum = next;
++        j += 1.0;
++    }
++    match what {
++        0 => F::mul(&two, &F::add(&v, &sum, CW), CW),
++        1 => F::sub(&F::mul(u, &v, CW), &F::mul(&two, &sum, CW), CW),
++        _ => F::mul(&v, &F::sub(u, &F::mul(&two, &sum, CW), CW), CW),
++    }
++}

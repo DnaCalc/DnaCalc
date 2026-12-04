@@ -10,7 +10,8 @@ recurrence sum (docs/research/beta-bup-sum-2026-11-28.md, dc-j9k.55 and dc-j9k.4
 stage located in run 1, the program read and landed in run 2); 2026-12-02 from one day's fuzz and
 fidelity fixes (GEOMEAN, LAMBDA depth, COUPDAYS, PV, FVSCHEDULE, UNICHAR, EOMONTH; drafts per
 function in docs/articles/handbook-drafts-2026-12-02/, lane fab4); 2026-12-04 from the atanh tail of
-the shared `ln(1 + u)` helper (dc-7me49, dc-j9k.91, dc-hywrk, lane fbl1: entries 41-45). Add to it
+the shared `ln(1 + u)` helper and the `bgrat` arm (dc-7me49, dc-j9k.91, dc-hywrk, lane fbl1: entries
+41-46). Add to it
 when a method wins or a trap costs a round; keep each entry short and point at the evidence.
 
 ## Premise
@@ -253,6 +254,18 @@ finished hypothesis, never a training signal.
     414,202 -> 414,233 of 414,395, 0 lost, PMT at 481 separating positive rates 353 -> 481.
     When a second caller needs a different variant of a kernel, stop fitting and measure the
     kernel alone (entry 41).
+46. **The same probe one level down: boundaries of an 80-bit product.** Where an answer is
+    `st(P)` for an extended `P`, a test-only nudge of `P` by `k` units of its 64-bit significand
+    finds the rows within `K` units of a binary64 boundary and their signed distance; Excel's side
+    on those rows is the distribution of `P_excel - P_model` in units. For the direct `bgrat` arm
+    (BETA.DIST, `b <= 1`, `a >= 15`, `x > 0.7`) that showed a model matching 3,990 of 4,000 random
+    rows to be several units off Excel in nearly every row. Then: (a) score single stores (which
+    intermediates must stay extended); (b) split the flip rate by each argument (independent of
+    `b`, one-sided per shape: a shape-only factor, `exp(g)`); (c) fix shapes and vary the free
+    argument to read one offset per shape to about a unit, 5e-20 in `g`; (d) compare each term of
+    the model with a float128 value. Result so far: Excel's `g` is nearer the exact value than
+    ours (40 of 57 shapes within 1.5 units against 18), no candidate is loss-free on the bank yet
+    (docs/research/bgrat-g-2026-12-04, owner dc-7me49).
 
 ## Traps we fell into
 
@@ -305,6 +318,11 @@ finished hypothesis, never a training signal.
   Excel keeps terms down to 0.501 ulp. The leftovers were the second term's form.
 - A shell loop over `"lo hi"` pairs in zsh (no word splitting) handed the generator one argument
   and it ran until stopped; a piped generator killed by `timeout` loses its buffered output.
+- A per-function call budget on the answer service ("excel-deadline-budget: 6 calls ran past their
+  deadline within 60 min") stops a function for every lane for the hour. The legacy name of the
+  same kernel (BETADIST for BETA.DIST, GAMMADIST for GAMMA.DIST) is budgeted separately.
+- A candidate that gains on tie-concentrated rows and is neutral on random rows (3,990 -> 3,990,
+  four gained and four lost) is a partly right change; the bank's zero-loss rule caught it (+7, -2).
 
 ## Toolbox
 
@@ -329,6 +347,7 @@ finished hypothesis, never a training signal.
 | Inner-value offset read-back | beta-bup-sum-2026-11-28/e17.py | a test-only env offset on one stored intermediate; the engine finds the values that reproduce Excel's total |
 | Bank trace triage | `cargo xtask witness judge --func F --bank full --report r.json --trace t.jsonl` | per-row actual and expected; split what is left by regime before naming an owner |
 | Hidden-term boundary probe (`gen.c`, `exp1.py`, `an2.py`), per-term offset-set search (`fbl1_t1.c`, `fbl1_t2.c`), candidate-separating generator (`gen2`, `exp3.py`) | docs/research/atanh-tail-2026-12-04/ | read the error profile of a hidden stored term, then one term's expression, then freeze rows on which the surviving forms disagree |
+| 80-bit boundary probe (`bg_ties.py`, `bg_ask.py`), store-mask and input-nudge scorers (`bg_score.py`, `bg_cover.py`), per-shape offsets (`bg_shape.py`) and float128 term check (`gtrue.c`, `bg_true.py`) | docs/research/bgrat-g-2026-12-04/ | read how far an extended intermediate is from Excel's, which factor carries it, and each term's share |
 | To build next | fable-r2 review section 3 | additive-lattice (gcd) reader, equality-at-boundary scorer for `bisect_edge` switch points, preimage-chain tester for iterative solvers |
 
 The fable-r2 scripts live in ~/codex-runs/fable-r2/w on dna-firehorse; copy the ones a lane uses
