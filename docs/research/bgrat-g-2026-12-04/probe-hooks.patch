@@ -1,5 +1,5 @@
 diff --git a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
-index 5b3b35ba4..161cde647 100644
+index 5b3b35ba4..8292fb9b6 100644
 --- a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
 +++ b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
 @@ -309,6 +309,10 @@ pub(crate) fn excel_log1p_times(c: f64, u: f64) -> f64 {
@@ -91,7 +91,7 @@ index 5b3b35ba4..161cde647 100644
 +    let rl_e = if xr & 1 != 0 { fbl_ext_log::<F>(&hx, 1 + (xr & 8) / 8) } else if bu & 1 != 0 { rlog1_ext::<F>(h) } else { load(ng(8, rlog1::<F>(h))) };
 +    let lp1_e = if xr & 2 != 0 { fbl_ext_log::<F>(&hx, 0) } else if bu & 2 != 0 { log1p_times_ext::<F>(&one, h) } else { load(ng(9, log1p_times::<F>(&one, h))) };
 +    let h2 = ng(11, F::store(&F::div(&lbm1, &F::mul(&two, &la, CW), CW), CW));
-+    let h2x = if xr & 64 != 0 { F::div(&lbm1, &F::mul(&two, &la, CW), CW) } else { load(h2) };
++    let h2x = if xr & 128 != 0 { F::div(&lbm1, &F::mul(&two, &la, CW), CW) } else { load(h2) };
 +    let lp2_e = if xr & 4 != 0 { fbl_ext_log::<F>(&h2x, 0) } else if bu & 4 != 0 { log1p_times_ext::<F>(&one, h2) } else { load(ng(10, log1p_times::<F>(&one, h2))) };
 +
 +    let t1 = m(0, ext_chs(&F::mul(&la, &rl_e, CW), CW));

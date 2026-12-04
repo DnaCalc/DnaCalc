@@ -41,6 +41,12 @@ Fresh random rows: 3,990 of 4,000 match (`exp5.py`, frozen SHA-256 `c9e8bef2c695
    shapes still need a non-zero offset (2 to 16 units, mostly negative at `b = 0.2`) and 144 of
    3,558 rows are unexplained by any per-shape offset: there is an `x`-dependent part too.
 
+7. **Coordinate search over the hook switches** (`bg_search.py`: which of `b/a`, `(b-1)/(2a)`,
+   `rlog1`, the two logs, the Stirling series' four stages and the five partial sums of `g` are
+   stored), scored on the 57 per-shape intervals from five starts: every local optimum has 22-23
+   shapes inside its interval (all-extended 20, the model 9). Excel's `g` is not in this family
+   of store choices over the model's formula.
+
 ## Ruled out
 
 - The three `rlog1` forms (`e r - 2 tail`, `r (e - 2 sum)` stored or not): within 20 rows of each
@@ -53,7 +59,7 @@ Fresh random rows: 3,990 of 4,000 match (`exp5.py`, frozen SHA-256 `c9e8bef2c695
 
 ## To continue
 
-Apply `probe-hooks.patch` to `x87_chains.rs` (it is the diff against `a34b46e91`), build
+Apply `probe-hooks.patch` to `x87_chains.rs` (it is the diff against `feab905da`; `FBL_XR` bit 64 keeps `b/a` unrounded, bit 128 `(b-1)/(2a)`), build
 `fbl1_probe.rs.txt` as `crates/calc-func/examples/fbl1_probe.rs`, and score candidates with
 `bg_score.py bgt1 ENV=...` (rows and Excel answers: `~/codex-runs/fbl1/w/res_bgt1.json`,
 `res_bgs1.json` on dna-firehorse; 954 differing rows in `~/codex-runs/fbl1/bank-rows/BETADIST.json`).
