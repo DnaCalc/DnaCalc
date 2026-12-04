@@ -381,7 +381,10 @@ fn switched_interval_depreciation(
     if start_period == end_period {
         // Excel 20625 (dc-j9k.613) still forms available / remaining life for the empty
         // interval: an exhausted book with no life left is 0 / 0.
-        if straight_line.is_none() && salvage == 0.0 && book == 0.0 && remaining_life == 0.0 {
+        // Fuzz dc-j9k.764: a salvage above the cost leaves the same 0 / 0 (cost 0, salvage 0.5: the
+        // clipped negative amount lifts the book back to the salvage).
+        let exhausted = (salvage == 0.0 && book == 0.0) || (cost < salvage && book == salvage);
+        if straight_line.is_none() && exhausted && remaining_life == 0.0 {
             return Err(WorksheetErrorCode::Div0);
         }
         return Ok(0.0);
@@ -504,6 +507,14 @@ mod tests {
         assert_eq!(vdb(0.5, 0.1, 1.0, 1.0, 1.0, 2.0, false), Ok(0.0));
         assert_eq!(vdb(1000.0, 0.0, 10.0, 10.0, 10.0, 2.0, false), Ok(0.0));
         assert_eq!(vdb(0.5, 0.0, 1.0, 0.5, 0.5, 2.0, false), Ok(0.0));
+    }
+
+    /// Excel 16.0.20625 (fuzz dc-j9k.764, sweep record 00010688): cost 0 with salvage 0.5, life 1,
+    /// start = end = 1, factor 0 is #DIV/0!, as the exhausted-book case with salvage 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn vdb_zero_cost_with_salvage_equal_periods_divides() {
+        assert_eq!(vdb_kernel(0.0, 0.5, 1.0, 1.0, 1.0, 0.0, false), Err(WorksheetErrorCode::Div0));
     }
 
     /// Excel 16.0.20625 (dc-j9k.527): VDB with life 0 is #DIV/0! only when start and end are both 0.
