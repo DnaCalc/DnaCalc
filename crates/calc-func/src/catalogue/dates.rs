@@ -384,6 +384,12 @@ ported_shared_family! {
         // evaluation does not know it.
         let result = (|| {
             let serial = strict_date_arg(s, a, 0)?;
+            // Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.789; 14 date arguments against 9 return
+            // types): a date outside 0 to 2958465 is #NUM! before the return type is read, so an
+            // error or text there does not show.
+            if !(0.0..(k::MAX_SERIAL_1900 + 1) as f64).contains(&serial) {
+                return fail(W::Num);
+            }
             let kind = return_type(s, a, true)?;
             if (0.0..(k::MAX_SERIAL_1900 + 1) as f64).contains(&serial)
                 && kind.is_some_and(|v| !(0.0..22.0).contains(&k::date_integer_floor(v)))

@@ -2124,3 +2124,24 @@ fn dc_j9k_226_textsplit_ignore_empty_and_match_mode_flags() {
         );
     }
 }
+
+/// Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.789, sweep record 00012848): a date serial outside 0 to
+/// 2958465 is #NUM! before the return type is read, so an error or text return type does not show;
+/// an error or text date still comes first, and a valid date reads the return type's error.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn weeknum_out_of_range_date_precedes_the_return_type() {
+    let env = host();
+    for serial in [-1.0, -0.5, 2_958_466.0, 1e10, 1e300] {
+        for kind in [e(Ref), e(NA), e(Div0), t("abc"), n(1.0), n(2.0)] {
+            error(c(&env, "WEEKNUM", vec![n(serial), kind]), Num);
+        }
+    }
+    for serial in [0.0, 1.0, 45000.0, 2_958_465.0] {
+        error(c(&env, "WEEKNUM", vec![n(serial), e(Ref)]), Ref);
+        error(c(&env, "WEEKNUM", vec![n(serial), e(NA)]), NA);
+        error(c(&env, "WEEKNUM", vec![n(serial), t("abc")]), Value);
+    }
+    error(c(&env, "WEEKNUM", vec![t("abc"), e(Ref)]), Value);
+    error(c(&env, "WEEKNUM", vec![e(NA), e(Ref)]), NA);
+}
