@@ -3097,7 +3097,9 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
         }
         if matches!(
             *stage,
-            "option-medium9-row-stripes" | "option-medium9-column-stripes"
+            "option-medium9-row-stripes"
+                | "option-medium9-column-stripes"
+                | "option-medium9-all-stripes"
         ) {
             for i in [3, 5, 6, 7, 8, 9, 10, 11] {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);

@@ -358,8 +358,9 @@ impl HostState {
             .iter()
             .filter(|table| table.area.contains(at) || in_page_block(table, at));
         let table = tables.next()?;
-        let column_layout = table.row_fields.len() == 1
-            && table.row_fields[0] >= 0
+        let column_layout = (table.row_fields.len() == 1
+            || table.row_fields.len() == 2 && table.row_fields[0] != table.row_fields[1])
+            && table.row_fields.iter().all(|field| *field >= 0)
             && table.column_fields.len() == 1
             && table.column_fields[0] >= 0
             && table.data_fields.len() == 1;
@@ -432,7 +433,7 @@ impl HostState {
         let rows = flag(style, "showRowStripes")?;
         let columns = flag(style, "showColStripes")?;
         let _last_column = flag(style, "showLastColumn")?;
-        if rows && columns
+        if rows && columns && preset != Preset::Medium9
             || (row_layout || crossed_layout || rows_layout)
                 && (rows || columns || !header || !row_headers)
         {
@@ -561,13 +562,15 @@ impl HostState {
         let is_header = row < data_row && header;
         let is_total = row == last.row();
         let subtotal_at = |row| {
-            (row_layout || rows_layout) && (data_row..last.row()).contains(&row) && {
-                let item = &table.row_items[(row - data_row) as usize];
-                item.kind != "blank"
-                    && (item.repeat as usize)
-                        .checked_add(item.indexes.len())
-                        .is_some_and(|depth| depth < table.row_fields.len())
-            }
+            (row_layout || rows_layout || column_layout)
+                && (data_row..last.row()).contains(&row)
+                && {
+                    let item = &table.row_items[(row - data_row) as usize];
+                    item.kind != "blank"
+                        && (item.repeat as usize)
+                            .checked_add(item.indexes.len())
+                            .is_some_and(|depth| depth < table.row_fields.len())
+                }
         };
         let is_subtotal = subtotal_at(row);
         // Tabular form, two row fields: a "Total" row of a group, and the label cell that starts a group.
