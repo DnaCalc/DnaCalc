@@ -9374,3 +9374,23 @@ fn f_density_correction_uses_the_exact_sum_of_the_terms() {
         );
     }
 }
+
+/// Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.785; 120 rows of 4 to 12 points, seasonality 0 to 6, and
+/// the sweep representative): FORECAST.ETS.CONFINT at a target inside the last historical interval
+/// is 0 whatever the seasonality; elsewhere inside the history it is #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_confint_last_interval_is_zero_at_any_seasonality() {
+    let b = f64::from_bits;
+    let vals = col(&[b(0xc067_c261_84fb_b4e4), b(0xc079_80b7_22a8_f0c8), b(0x4079_fb90_2195_542a), b(0x4050_88c8_4800_c4c0)]);
+    let timeline = col(&[1.0, 2.0, 3.0, 4.0]);
+    for seasonality in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] {
+        for confidence in [0.0, 0.5, 0.95] {
+            let args = |target: f64| vec![n(target), vals.clone(), timeline.clone(), n(confidence), n(seasonality)];
+            exact(call("FORECAST.ETS.CONFINT", args(b(0x400a_ee01_ea3b_8df2))), 0.0);
+            exact(call("FORECAST.ETS.CONFINT", args(3.5)), 0.0);
+            error(call("FORECAST.ETS.CONFINT", args(2.5)), Num);
+            error(call("FORECAST.ETS.CONFINT", args(3.9995)), Num);
+        }
+    }
+}
