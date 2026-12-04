@@ -49,6 +49,12 @@ pub fn percentrank(
         let upper = pos;
         let lower_x = values[lower];
         let upper_x = values[upper];
+        // Excel 16.0.20625 (fuzz dc-j9k.771, PERCENTRANK.INC of {-MAX, 1e301} at 2^33): a neighbour
+        // span beyond binary64 is #DIV/0!. Measured for the inclusive name only; the exclusive
+        // and legacy names share the code.
+        if (upper_x - lower_x).is_infinite() {
+            return Err(WorksheetErrorCode::Div0);
+        }
         // Excel 16.0.20625 (dc-j9k.716): the interpolated rank is `rank(lower) + fraction * step`
         // with the step `1 / (n + 1)` (exclusive) or `1 / (n - 1)` (inclusive), formed on the x87.
         let (first, den) = match mode {
@@ -107,6 +113,15 @@ fn publish_truncated(value: f64, places: i64) -> Result<f64, WorksheetErrorCode>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 16.0.20625 (fuzz dc-j9k.771, sweep record 00010928).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn percentrank_inc_span_overflow_is_div0() {
+        let b = f64::from_bits;
+        let mut values = vec![b(0xffef_ffff_ffff_ffff), b(0x7e37_e43c_8800_759c)];
+        assert_eq!(percentrank(&mut values, b(0x41c0_0000_0000_0000), 3, PercentRankMode::Inclusive), Err(WorksheetErrorCode::Div0));
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
