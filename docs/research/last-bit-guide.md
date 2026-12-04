@@ -9,8 +9,9 @@ family (docs/articles/last-bit-gamma.md, dc-j9k.60/.63/.64) and number-to-text
 recurrence sum (docs/research/beta-bup-sum-2026-11-28.md, dc-j9k.55 and dc-j9k.45, lane lb1: the
 stage located in run 1, the program read and landed in run 2); 2026-12-02 from one day's fuzz and
 fidelity fixes (GEOMEAN, LAMBDA depth, COUPDAYS, PV, FVSCHEDULE, UNICHAR, EOMONTH; drafts per
-function in docs/articles/handbook-drafts-2026-12-02/, lane fab4). Add to it when a method wins or a
-trap costs a round; keep each entry short and point at the evidence.
+function in docs/articles/handbook-drafts-2026-12-02/, lane fab4); 2026-12-04 from the atanh tail of
+the shared `ln(1 + u)` helper (dc-7me49, dc-j9k.91, dc-hywrk, lane fbl1: entries 41-45). Add to it
+when a method wins or a trap costs a round; keep each entry short and point at the evidence.
 
 ## Premise
 
@@ -216,6 +217,43 @@ finished hypothesis, never a training signal.
     not a different formula. Try the function's operations through the x87 helpers before anything
     else (dc-j9k.666, .739, .745).
 
+41. **Measure a hidden stored value's error profile before guessing its program.** When only a
+    stored sum `S = st(V + T)` is visible and `T` is a small hidden term, choose inputs where the
+    exact `V + T` lies within a few ulps *of `T`* of a rounding boundary of `S` (a float128 scan
+    finds them at a rate of `6 ulp(T) / ulp(S)`), ask, and tabulate Excel's side of the boundary
+    against the model's integer offset from it. That reads the distribution of `T_excel - T_model`
+    in ulps of `T`: for the atanh tail 0 in 66%, -1 in 30%, -2 in 4%, +1 never (1,418 rows, one
+    Touchstone batch). The profile names the kind of fault before any formula does: a symmetric
+    spread is a different summation order, a constant shift is a constant, one-sided and under one
+    ulp is a factor rounded down somewhere early. Twelve thousand store-pattern variants had been
+    scored on 30-75 tie rows without this table (dc-j9k.91, cx8-cx11).
+42. **Order the flips by the model's own first rounding and read the deficit.** Sorted by the
+    rounding residual `r1` of the first stored term, every row below `r1 = -0.15` agreed and most
+    above `+0.2` were one lower: Excel's first term is the model's exact value less `d`, with
+    `d / mantissa` centred on 1/4 (a relative 2^-54, the error of the double nearest 1/3) and
+    spread by half an ulp of a number near `w/3`. That sentence is the expression: the constant
+    `RN(1/3)`, multiplied into `w` and stored, then times `v`. A deficit equal to a constant's
+    representation error means a typed constant; its spread says which product is stored.
+43. **Search one term's expression against per-row sets of acceptable offsets.** Hold the rest of
+    the model, nudge one stored term by -3..3 ulps, and keep for each row the offsets that
+    reproduce Excel. A candidate expression scores by landing in the set: 23 forms of the first
+    term gave one winner (`st(v * st(w * RN(1/3)))`, 1,414 of 1,418; the old form 1,336). The
+    same search on the second term preferred `term1 * st(w * RN(3/5))` over every `v * w^2 * c`
+    form, and two terms were enough to see the rule: a term-ratio recurrence
+    `t_j = st(t_(j-1) * st(w * RN((2j-1)/(2j+1))))`, whose first step is the `RN(1/3)` form.
+44. **Then generate the rows on which the survivors disagree.** On ordinary near-boundary rows
+    24 step forms scored 4,110-4,126 of 4,130, no signal. A generator that keeps only inputs where
+    at least two candidates give different stored sums produced 3,000 rows in seconds; frozen and
+    asked, one form scored 3,000 and the next 2,575 (SHA-256 9804865f43a126da). Build the
+    discriminating set from the candidates themselves as soon as two of them tie.
+45. **Three callers holding three forms of one helper is a wrong shape, not three helpers.** The
+    deviance divided an 80-bit power, the F density multiplied by `RN(1/(2j+1))` and the payment
+    functions divided the stored power, each fitted to its own bank; cx11 had shown (36 of 36) that
+    the callers share one logarithm. The recurrence replaces all three: 48-function bank
+    414,202 -> 414,233 of 414,395, 0 lost, PMT at 481 separating positive rates 353 -> 481.
+    When a second caller needs a different variant of a kernel, stop fitting and measure the
+    kernel alone (entry 41).
+
 ## Traps we fell into
 
 - Guessing a whole formula and checking bits: an almost-right shape scores badly and teaches little.
@@ -258,6 +296,15 @@ finished hypothesis, never a training signal.
 - An unexplained cap kept as measured (the 141,071 year limit stood for weeks and 42 fuzz rows).
 - Hand-typing hex literals or copying prototype tables without checking (`GRATIO_RECIP_FACTORIAL[18]`
   in `cb7_candidate.c` / `nx7`; hex bits in `nx8`). Always verify table bits against the definition.
+- Labels read through a second model. Excel's stored sum was inferred from the answer by engine
+  nudges and then compared with a C re-implementation: six "misses" of 4,130 were artefacts of that
+  chain (a double-rounded add, an ambiguous nudge). Score the final candidate end to end through
+  the engine against Excel's own bits (7,223 of 7,223) before chasing a residue.
+- A coincidence read as a stop rule. Two leftover rows both had a last term of 3.000 ulps and
+  suggested an early exit; 2,723 rows chosen so that dropping the last term changes the sum showed
+  Excel keeps terms down to 0.501 ulp. The leftovers were the second term's form.
+- A shell loop over `"lo hi"` pairs in zsh (no word splitting) handed the generator one argument
+  and it ran until stopped; a piped generator killed by `timeout` loses its buffered output.
 
 ## Toolbox
 
@@ -281,6 +328,7 @@ finished hypothesis, never a training signal.
 | Generic `call NAME args` and `callx` in the scratch probe | beta-bup-sum-2026-11-28/scratch.rs, e13.py, e16.py, e18.py | any worksheet function through `invoke`; before/after/frozen/ask in one script; `callx` also returns recorded inner calls |
 | Inner-value offset read-back | beta-bup-sum-2026-11-28/e17.py | a test-only env offset on one stored intermediate; the engine finds the values that reproduce Excel's total |
 | Bank trace triage | `cargo xtask witness judge --func F --bank full --report r.json --trace t.jsonl` | per-row actual and expected; split what is left by regime before naming an owner |
+| Hidden-term boundary probe (`gen.c`, `exp1.py`, `an2.py`), per-term offset-set search (`fbl1_t1.c`, `fbl1_t2.c`), candidate-separating generator (`gen2`, `exp3.py`) | docs/research/atanh-tail-2026-12-04/ | read the error profile of a hidden stored term, then one term's expression, then freeze rows on which the surviving forms disagree |
 | To build next | fable-r2 review section 3 | additive-lattice (gcd) reader, equality-at-boundary scorer for `bisect_edge` switch points, preimage-chain tester for iterative solvers |
 
 The fable-r2 scripts live in ~/codex-runs/fable-r2/w on dna-firehorse; copy the ones a lane uses
