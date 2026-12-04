@@ -1774,6 +1774,31 @@ mod tests {
         }
     }
 
+    /// Excel 16.0.20625.20142 (dc-j9k.791, sweep cluster F.INV-3019229585627106712): F.INV at degrees of
+    /// freedom of 1e6 and more. The beta root moves through the cdf's large-shape expansion, whose
+    /// leading term is the stored `EXP(z0^2) * ERFC(z0)` (dc-7me49, d8e23dcc9: seven rows were 6 ulp
+    /// off before it); the eighth row is dc-6wdee's. Fresh rows at d1, d2 in 1e5..5e6: 300 of 300.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_791_f_inv_large_degrees_match_excel() {
+        let rows: &[(u64, u64, u64, u64)] = &[
+            (0x3fb402bcbc837c88, 0x4144831000000000, 0x413378a200000000, 0x3fefee5ea9387ee4),
+            (0x3fb402bcbc837c88, 0x414483100020c49c, 0x413378a200000000, 0x3fefee5ea9387ee4),
+            (0x3fb402bcbc837c88, 0x4144831000000000, 0x413378a2028f5c29, 0x3fefee5ea9387ee4),
+            (0x3fb402bcbc837c88, 0x4144831000000000, 0x413378a200000004, 0x3fefee5ea9387ee4),
+            (0x3fb402bcbc837c88, 0x4144831000000001, 0x413378a200000000, 0x3fefee5ea9387ee4),
+            (0x3fb402bcbc837c88, 0x4144831000000000, 0x413378a240000000, 0x3fefee5ea9387ee4),
+            (0x3fb402bcbc837c88, 0x4144831000000000, 0x413378a200000026, 0x3fefee5ea9387ee4),
+            (0x0010000000000003, 0x4000000000000000, 0x4059000000000000, 0x0000000000000000),
+            (0x3fc89e0d35937d58, 0x4145beb180000000, 0x411e54bc00000000, 0x3feff08b4ad28ac4),
+        ];
+        for &(p, d1, d2, excel) in rows {
+            let got = f_inv_kernel(f64::from_bits(p), f64::from_bits(d1), f64::from_bits(d2)).map(f64::to_bits);
+            assert_eq!(got, Ok(excel), "p={p:#x} d1={d1:#x} d2={d2:#x}");
+        }
+    }
+
+
     /// Excel 16.0.20625.20142 through Touchstone (dc-6wdee, lanes fzn3 and fbl2, 2026-12-04). F.INV(p, 2,
     /// d2) with p next to DBL_MIN reads the beta root p / (d2 / 2) as the stored subnormal: the
     /// quantile is p less 36 to 655 ulp of the logarithm chain, and 0 once it stores below the normal

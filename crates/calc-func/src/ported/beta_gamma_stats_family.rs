@@ -141,12 +141,16 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
     };
     let z = -crate::ported::normal_log_family::norm_s_inv_kernel(p).ok()?;
     if a > 1.0 && b > 1.0 {
-        // A&S 26.5.20, with both reciprocals and the final denominator stored.
-        let al = (z * z - 3.0) / 6.0;
-        let ra = 1.0 / (2.0 * a - 1.0);
-        let rb = 1.0 / (2.0 * b - 1.0);
-        let h = 2.0 / (ra + rb);
-        let w = z * excel_sqrt_staged(al + h) / h - (rb - ra) * (al + 5.0 / 6.0 - 2.0 / (3.0 * h));
+        // A&S 26.5.20. Every operation is an x87 operation stored to binary64 (dc-j9k.791: read from
+        // BETAINV at p next to DBL_MIN, where the start is the answer; 403 of 403 separating rows,
+        // plain binary64 operations 399).
+        let al = excel_x87_div(excel_x87_sub(excel_x87_mul(z, z), 3.0), 6.0);
+        let ra = excel_x87_div(1.0, excel_x87_sub(excel_x87_mul(2.0, a), 1.0));
+        let rb = excel_x87_div(1.0, excel_x87_sub(excel_x87_mul(2.0, b), 1.0));
+        let h = excel_x87_div(2.0, excel_x87_add(ra, rb));
+        let first = excel_x87_div(excel_x87_mul(z, excel_sqrt_staged(excel_x87_add(al, h))), h);
+        let inner = excel_x87_sub(excel_x87_add(al, 5.0 / 6.0), excel_x87_div(2.0, excel_x87_mul(3.0, h)));
+        let w = excel_x87_sub(first, excel_x87_mul(excel_x87_sub(rb, ra), inner));
         let x = excel_x87_div(a, excel_x87_add(a, excel_x87_mul(b, excel_exp(2.0 * w))));
         return if x == 1.0 && a + b == a {
             Some(BetaStart::Failed)
@@ -969,6 +973,38 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// Excel 16.0.20625.20142 through Touchstone (dc-j9k.791, lane fbl2, 2026-12-05). BETAINV(p, a, b)
+    /// with both shapes above 1 and p within 1e7 of DBL_MIN answers its start (the first correction is
+    /// below the tolerance), so the A&S 26.5.20 start can be read bit for bit: every operation of
+    /// `w` is an x87 operation stored to binary64. Plain binary64 operations differ on double-rounding
+    /// ties, 4 of 403 rows chosen so that store patterns disagree (frozen b43e27a6772b3df0; the best
+    /// of 64 patterns that keep a subexpression extended scores 179); the first four rows are those,
+    /// with F.INV(0x002e5682fccaf2ff, 4, 10) 448 ulp off through the first.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_791_start_operations_are_x87_stored() {
+        let rows: &[(u64, u64, u64, u64)] = &[
+            (0x0053dcffc75c21b4, 0x40291f194c249e98, 0x4014000000000000, 0x3ad123466f1a7eae),
+            (0x002e5682fccaf2ff, 0x4000000000000000, 0x4014000000000000, 0x1f4667710271efd9),
+            (0x002e5682fccaf2ff, 0x4000000000000000, 0x4049000000000000, 0x2004275ff3163ed6),
+            (0x01be0f26dd96efeb, 0x40e86a0000000000, 0x3ff8000000000000, 0x3c114cae3907b191),
+            (0x007715a0d5f1ec23, 0x4004000000000000, 0x4000000000000000, 0x2681037e0bc9465a),
+            (0x013a2ee7060e3949, 0x402ce55e83813327, 0x405e5d31eaa4727c, 0x3b524a669c8624fd),
+            (0x0161b2b26e0cafc9, 0x4028000000000000, 0x4014000000000000, 0x3aa9ddaf9c494a84),
+            (0x0134b4d8cf65b1b4, 0x401043291d269c68, 0x40686bda53d3644a, 0x3019ace749ad2eb0),
+            (0x0117f9028d500223, 0x4028000000000000, 0x4014000000000000, 0x3aa3dfb529935864),
+            (0x01310f4b537076f4, 0x4028000000000000, 0x4024000000000000, 0x3a9c63b4c8dc6ef9),
+        ];
+        let mut bad = Vec::new();
+        for &(p, a, b, excel) in rows {
+            let got = beta_inv_kernel(f64::from_bits(p), f64::from_bits(a), f64::from_bits(b), 0.0, 1.0);
+            if !got.is_ok_and(|v| v.to_bits() == excel) {
+                bad.push(format!("p={p:#x} a={a:#x} b={b:#x} excel={excel:#x} ours={:x?}", got.map(f64::to_bits)));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
     }
 
     /// Excel 16.0.20625.20142 through Touchstone (dc-6wdee, lane fbl2, 2026-12-04). BETA.INV(p, 1, b, 0,

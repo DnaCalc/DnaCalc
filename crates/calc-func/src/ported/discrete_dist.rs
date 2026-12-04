@@ -748,6 +748,31 @@ pub fn negbinom_dist_kernel(number_f: f64, number_s: f64, p: f64, cumulative: bo
 mod tests {
     use super::*;
 
+    /// Excel 16.0.20625.20142 (dc-j9k.765, sweep cluster NEGBINOM.DIST-5667050659130399627): the
+    /// cumulative NEGBINOM.DIST at shapes near 2.5e6, far in the tail (answers near 1e-287). The
+    /// representative was 743 ulp off, then 1 ulp; exact since basym's leading term became the stored
+    /// `EXP(z0^2) * ERFC(z0)` (dc-7me49, d8e23dcc9). Fresh rows at s in 1e5..3e6: 300 of 300.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_765_negbinom_dist_large_shapes_match_excel() {
+        for &(f, s, p, expected) in &[
+            (0x413d4dad00000000, 0x41435f9a80000000, 0x3fe1f2a279ee45d1, 0x04373988914adbb9_u64),
+            (0x413d4dad00000000, 0x41435f9a80000010, 0x3fe1f2a279ee45d1, 0x04373988914adbb9),
+            (0x413d4dad00000073, 0x41435f9a80000000, 0x3fe1f2a279ee45d1, 0x04373988914adbb9),
+            (0x413d4dad00000000, 0x41435f9a80000000, 0x3fe1f2a279ee4785, 0x043739889433f43b),
+            (0x413d4dacfffffdba, 0x41435f9a80000000, 0x3fe1f2a279ee45d1, 0x0436c6204e7d716d),
+            (0x413d4dad00000000, 0x41435f9a8147ae14, 0x3fe1f2a279ee45d1, 0x04373988914adbb9),
+            (0x413d4dacfffffc5b, 0x41435f9a80000000, 0x3fe1f2a279ee45d1, 0x0436c6204e7d716d),
+            (0x413d552d6dd2f1a9, 0x41435f9a80000000, 0x3fe1f2a279ee45d1, 0x079083d11c850f1e),
+            (0x413d4dad00418937, 0x41435f9a80000000, 0x3fe1f2a279ee45d1, 0x04373988914adbb9),
+            (0x413d4dad00000000, 0x41435f9a82000000, 0x3fe1f2a279ee45d1, 0x04373988914adbb9),
+            (0x413d4dad00000000, 0x41435f9a80040000, 0x3fe1f2a279ee45d1, 0x04373988914adbb9),
+        ] {
+            let got = negbinom_dist_kernel(f64::from_bits(f), f64::from_bits(s), f64::from_bits(p), true).unwrap().to_bits();
+            assert_eq!(got, expected, "f = {f:#018x}, s = {s:#018x}, p = {p:#018x}");
+        }
+    }
+
     /// Excel 16.0.20625.20142 (dc-7me49, lane fbl1, Touchstone 2026-12-04): BINOMDIST(k, n, p, TRUE)
     /// in the large-shape asymptotic arm (`min(k + 1, n - k) > 10,000`, near the mean). The
     /// expansion's leading term takes the scaled complementary error function as the stored

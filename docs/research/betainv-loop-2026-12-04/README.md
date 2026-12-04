@@ -46,5 +46,7 @@ Bank rows: dna-firehorse:~/codex-runs/fbl2/bank-rows/BETAINV-j9k676-{a,b,c}.json
 - Once the stored `9 * b` overflows (b from 0x7fbc71c71c71c71c = DBL_MAX / 9, bisected at p = 1e-100,
   1e-5, 0.3) the start 0.5 is the answer.
 - F.INV, F.INV.RT and FINV read the unflushed root and pass a #NUM! of the beta quantile through.
-- Left: F.INV(0x002e5682fccaf2ff, 4, 10) 448 ulp and FINV(0x01be0f26dd96efeb, 3, 1e5) 241 ulp (the
-  logarithm chain at general shapes; owner dc-j9k.791).
+- F.INV(0x002e5682fccaf2ff, 4, 10) 448 ulp and FINV(0x01be0f26dd96efeb, 3, 1e5) 241 ulp were one ulp
+  in the A&S 26.5.20 start's `w` (dc-j9k.791): every operation is an x87 operation stored to
+  binary64. 403 of 403 rows on which 64 store patterns disagree (frozen b43e27a6772b3df0; plain
+  binary64 399, best extended pattern 179); F.INV, F.INV.RT and FINV then 315 of 315 each.

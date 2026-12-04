@@ -11,7 +11,7 @@ stage located in run 1, the program read and landed in run 2); 2026-12-02 from o
 fidelity fixes (GEOMEAN, LAMBDA depth, COUPDAYS, PV, FVSCHEDULE, UNICHAR, EOMONTH; drafts per
 function in docs/articles/handbook-drafts-2026-12-02/, lane fab4); 2026-12-04 from the atanh tail of
 the shared `ln(1 + u)` helper and the `bgrat` arm (dc-7me49, dc-j9k.91, dc-hywrk, lane fbl1: entries
-41-46); 2026-12-04 from the beta inverse's search loop (dc-j9k.676 and dc-6wdee, lane fbl2: entries 47-53). Add to it
+41-46); 2026-12-04 from the beta inverse's search loop (dc-j9k.676, dc-6wdee and dc-j9k.791, lane fbl2: entries 47-54). Add to it
 when a method wins or a trap costs a round; keep each entry short and point at the evidence.
 
 ## Premise
@@ -310,6 +310,15 @@ finished hypothesis, never a training signal.
     flush. And where BETAINV is #NUM! F.INV is #NUM! (10 of 10); our bisection fallback had
     answered 0x01edcd65... Check a wrapper on rows where the inner function's published value is
     0 or an error.
+54. **Freeze the iteration to read its start.** A solver's start is invisible while Newton steps
+    follow it. BETAINV with both shapes above 1 and `p` within 1e7 of `DBL_MIN` answers the start
+    itself (the first correction is below the tolerance), so the A&S 26.5.20 start reads bit for
+    bit. Two leftover F-quantile rows (448 and 241 ulp) were one ulp in its `w`: 64 store patterns
+    on 403 rows chosen so that patterns disagree scored at most 179, the plain binary64 form 399
+    and every operation as an x87 operation stored to binary64 403 (entry 40 again: where "plain
+    double" scores 99%, the program is stored at every operation and the 1% are double-rounding
+    ties). Look for the inputs where a later stage does nothing: a tolerance exit, a flushed
+    residual, a zero step.
 
 ## Traps we fell into
 
