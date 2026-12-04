@@ -282,6 +282,7 @@ fn arguments_have_their_defaults_and_refusals() {
             resume: false,
             lean: false,
             minimize: false,
+            call_sites: false,
             capture_only: false,
             dna_only: false,
             merges: Vec::new(),
@@ -292,6 +293,7 @@ fn arguments_have_their_defaults_and_refusals() {
     ))
     .unwrap();
     assert_eq!(parsed.dir, None);
+    assert!(parse_args(&args("d --call-sites")).unwrap().call_sites);
     assert!(parsed.oracle && parsed.no_capture);
     assert_eq!(parsed.out, PathBuf::from("o"));
     assert_eq!(parsed.cache, PathBuf::from("c"));

@@ -490,12 +490,18 @@ pub(crate) fn key(
     capture: Option<&Path>,
     executable: &str,
     minimize: bool,
+    call_sites: bool,
 ) -> Result<Value, String> {
     let digest =
         |path: &Path| file_digest(path).map_err(|e| format!("cannot hash {}: {e}", path.display()));
-    Ok(json!({"format":"dnacalc-corpus-completion", "version":1,
+    let mut key = json!({"format":"dnacalc-corpus-completion", "version":1,
         "fixture":digest(fixture)?, "capture":capture.map(digest).transpose()?,
-        "executable":executable, "minimize":minimize}))
+        "executable":executable, "minimize":minimize});
+    // Only a call-sites run carries the field, so records cached without it stay valid.
+    if call_sites {
+        key["call_sites"] = json!(true);
+    }
+    Ok(key)
 }
 
 const OUTPUTS: &[&str] = &[
@@ -536,6 +542,9 @@ pub(crate) fn completed(out: &Path, key: &Value) -> Option<Value> {
         return None;
     }
     if key["capture"].is_null() && !payloads.contains_key("inventory.record.json") {
+        return None;
+    }
+    if key["call_sites"] == true && !payloads.contains_key("call-sites.jsonl") {
         return None;
     }
     for (name, hash) in payloads {
@@ -587,6 +596,11 @@ pub(crate) fn finish(out: &Path, key: &Value) -> Result<(), String> {
     for name in comparison_outputs(key["lean"] == true, !key["saved_excel"].is_null()) {
         let digest = file_digest(&out.join(name)).map_err(|e| format!("missing {name}: {e}"))?;
         hashes.insert(name.into(), json!(digest));
+    }
+    if key["call_sites"] == true {
+        let digest = file_digest(&out.join("call-sites.jsonl"))
+            .map_err(|e| format!("missing call-sites.jsonl: {e}"))?;
+        hashes.insert("call-sites.jsonl".into(), json!(digest));
     }
     if key["capture"].is_null() {
         let digest = file_digest(&out.join("inventory.record.json")).map_err(|e| e.to_string())?;
@@ -904,7 +918,7 @@ mod tests {
         let capture = out.join("capture.json");
         fs::write(&fixture, b"one").unwrap();
         fs::write(&capture, b"two").unwrap();
-        let key = key(&fixture, Some(&capture), "binary-a", false).unwrap();
+        let key = key(&fixture, Some(&capture), "binary-a", false, false).unwrap();
         for name in OUTPUTS {
             fs::write(out.join(name), b"{}").unwrap();
         }
@@ -917,11 +931,20 @@ mod tests {
         changed = key.clone();
         changed["minimize"] = json!(true);
         assert!(completed(&out, &changed).is_none());
+        // A record cached without call sites is not a call-sites run's record (dc-5d0v1).
+        let with_sites = super::key(&fixture, Some(&capture), "binary-a", false, true).unwrap();
+        assert_ne!(with_sites, key);
+        assert!(completed(&out, &with_sites).is_none());
+        assert!(finish(&out, &with_sites).is_err(), "call-sites.jsonl is a hashed output");
+        fs::write(out.join("call-sites.jsonl"), b"").unwrap();
+        finish(&out, &with_sites).unwrap();
+        assert!(completed(&out, &with_sites).is_some());
+        finish(&out, &key).unwrap();
         fs::write(&capture, b"other").unwrap();
         assert!(
             completed(
                 &out,
-                &super::key(&fixture, Some(&capture), "binary-a", false).unwrap()
+                &super::key(&fixture, Some(&capture), "binary-a", false, false).unwrap()
             )
             .is_none()
         );

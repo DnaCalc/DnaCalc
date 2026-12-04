@@ -2,7 +2,7 @@
 // Build and serve: cargo xtask app bundle classic-preview --out <dir>; python3 -m http.server 8731 --directory <dir>
 // Run: CHROME=<chromium> OUT=<dir> bun views.mjs [url] [dark]
 import { browser } from "./cdp.mjs";
-const out = process.env.OUT ?? `${process.env.HOME}/codex-runs/skg1/shots`;
+const out = process.env.OUT ?? "./out";
 const url = process.argv[2] ?? "http://127.0.0.1:8731/";
 const dark = process.argv[3] === "dark";
 const b = await browser(1280, 760, 1, dark);
