@@ -2304,6 +2304,15 @@ fn dc_j9k_85_cb15_bessel_high_asymptotic_and_backward_recurrence() {
     println!("Matched {} cb15 Excel rows", rows.len());
 }
 
+/// dc-j9k.784 (fuzz, Excel 16.0.20625.20142): IMLN of a negative real number takes the log of |x| correctly
+/// rounded; the 15-digit text is ...2733, ours ended ...2732.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imln_of_a_negative_real_number_matches_excel_digits() {
+    let x = f64::from_bits(0xbff0bae22218a885);
+    f1_support::text(f1_support::call("IMLN", vec![f1_support::n(x)]), "0.0446155709192733+3.14159265358979i");
+}
+
 /// Live Excel 16.0.20625.20108 (dc-j9k.176): a pure imaginary argument takes IMLOG2's real-argument
 /// route, `LN(|b|)` times the stored log2(e), so `IMLOG2("0+355i")` ends 205, not 204.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
