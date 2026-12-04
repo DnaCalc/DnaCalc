@@ -115,6 +115,26 @@ fn textafter_several_delimiters_blank_if_not_found_is_empty_text() {
     }
 }
 
+/// dc-j9k.807 (Touchstone, Excel 16.0.20625, fz8; 36 probes: TEXTAFTER and TEXTBEFORE, one and two delimiters,
+/// if_not_found a number, a negative decimal, a literal or cell boolean, blank, text, empty text): the
+/// if_not_found value always comes back as text, so 7 reads "7", TRUE reads "TRUE" and -1.5 reads "-1.5",
+/// with several delimiters as with one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn textafter_if_not_found_is_text_with_several_delimiters() {
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("-"), t(",")]);
+    let delimiters = sheet.area(1, 1, 2, 1);
+    for name in ["TEXTAFTER", "TEXTBEFORE"] {
+        for (value, expected) in [(n(7.0), "7"), (n(0.0), "0"), (n(-1.5), "-1.5"), (b(true), "TRUE"), (b(false), "FALSE")] {
+            text(
+                call_on(&mut sheet, name, vec![t("123"), delimiters.clone(), n(1.0), n(0.0), n(0.0), value]),
+                expected,
+            );
+        }
+    }
+}
+
 /// Excel 20527 (standing fuzz sweep, dc-j9k.548, .549; Touchstone probes 2026-11-26): TEXTSPLIT scans
 /// the text left to right once; at a position the column delimiters are tried before the row
 /// delimiters, so a delimiter in both sets splits columns, and a row delimiter inside a longer
