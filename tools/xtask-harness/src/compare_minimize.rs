@@ -535,7 +535,8 @@ mod tests {
                         runs: vec![RunEntry::Value(CalcValue::number(value))],
                         omitted: 0,
                     }],
-                },
+                ..Default::default()
+            },
             );
         }
         for both_differ in [true, false] {

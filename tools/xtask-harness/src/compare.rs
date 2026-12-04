@@ -82,7 +82,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "usage: cargo xtask compare --fixture <xlsx> (--capture <capture.json> | --dna-only) --out <dir> [--saved-excel <provenance.json>] [--trusted-code <manifest.json>] [--minimize] [--lean] [--exact-target <excel build>,<channel>,<compatibility>,<numeric environment>]";
+pub const USAGE: &str = "usage: cargo xtask compare --fixture <xlsx> (--capture <capture.json> | --dna-only) --out <dir> [--saved-excel <provenance.json>] [--trusted-code <manifest.json>] [--minimize] [--call-sites] [--lean] [--exact-target <excel build>,<channel>,<compatibility>,<numeric environment>]";
 
 const EXIT_REFUSED: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -97,6 +97,8 @@ struct Request {
     trusted_code: Option<PathBuf>,
     trusted_code_sha256: Option<String>,
     minimize: bool,
+    /// Trace each formula's nodes and join a mismatched direct call's operands (dc-dnbcq.1).
+    call_sites: bool,
     inventory_only: bool,
     lean: bool,
     out: PathBuf,
@@ -123,8 +125,13 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
     let (mut trusted_code, mut trusted_code_sha256) = (None, None);
     let (mut minimize, mut dna_only, mut inventory_only) = (false, false, false);
     let mut lean = false;
+    let mut call_sites = false;
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
+        if flag == "--call-sites" {
+            call_sites = true;
+            continue;
+        }
         if flag == "--minimize" {
             minimize = true;
             continue;
@@ -173,6 +180,7 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
         trusted_code: trusted_code.map(PathBuf::from),
         trusted_code_sha256,
         minimize,
+        call_sites,
         inventory_only,
         lean,
         out: PathBuf::from(out.ok_or("--out is required")?),
@@ -213,8 +221,37 @@ struct ReadBuffer {
     omitted: u64,
 }
 
-/// The calls and reads of one evaluation.
-type Kept = (Vec<ExecutedCall>, Vec<ReadBuffer>);
+/// The calls and reads of one evaluation, and the nodes shown for it when call sites are traced.
+type Kept = (Vec<ExecutedCall>, Vec<ReadBuffer>, Nodes);
+
+/// The nodes the evaluator showed for one evaluation (`--call-sites`), kept up to
+/// [`MAX_SITE_NODES`]; past it `truncated` is true and no site is joined.
+#[derive(Debug, Default)]
+struct Nodes {
+    seen: Vec<crate::compare_site::NodeSeen>,
+    truncated: bool,
+}
+
+/// The formula text of `at` as the engine compiled it, the text the nodes' spans index.
+fn stored_formula(host: &HostState, at: CellKey) -> Option<String> {
+    let calc_host::CellInput::Formula(text) = host.model().cell(at)? else {
+        return None;
+    };
+    let source = match text.block() {
+        Some(block) if text.member_at() == Some(at) => block.source().source(),
+        _ => text.text(),
+    };
+    Some(String::from_utf16_lossy(source.utf16_code_units()))
+}
+
+/// The nodes one evaluation keeps for the call-site join: a direct call with its operands is far
+/// fewer.
+const MAX_SITE_NODES: usize = 512;
+
+thread_local! {
+    /// Whether this run traces nodes (`--call-sites`): set by [`run_compare`] for its thread.
+    static CALL_SITES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// The read observer `step` is given: it records every evaluation the evaluator reports, and keeps
 /// the calls and reads of an evaluation whose value differs from the capture's observation of its
@@ -231,6 +268,9 @@ struct Instrument<'c> {
     current: Option<CellKey>,
     calls: Vec<ExecutedCall>,
     reads: Vec<ReadBuffer>,
+    nodes: Nodes,
+    /// Whether nodes are wanted (`--call-sites`).
+    trace_nodes: bool,
     /// Runs kept for the current evaluation, at most `compare_triage::READ_ENTRIES`.
     kept: usize,
     retained: HashMap<CellKey, Kept>,
@@ -247,6 +287,8 @@ impl<'c> Instrument<'c> {
             current: None,
             calls: Vec::new(),
             reads: Vec::new(),
+            nodes: Nodes::default(),
+            trace_nodes: false,
             kept: 0,
             retained: HashMap::new(),
             retain_matching: false,
@@ -265,6 +307,7 @@ impl<'c> Instrument<'c> {
         self.current = None;
         self.calls.clear();
         self.reads.clear();
+        self.nodes = Nodes::default();
         self.kept = 0;
     }
 
@@ -331,6 +374,25 @@ impl ReadObserver for Instrument<'_> {
         self.calls.push(call);
     }
 
+    fn wants_nodes(&self) -> bool {
+        self.trace_nodes
+    }
+
+    fn node(&mut self, formula: CellKey, node: calc_fml::EvaluatedNode<'_>) {
+        self.begin(formula);
+        if self.nodes.seen.len() >= MAX_SITE_NODES {
+            self.nodes.truncated = true;
+            return;
+        }
+        let span = node.span();
+        self.nodes.seen.push(crate::compare_site::NodeSeen {
+            start: span.start,
+            len: span.len,
+            kind: node.kind(),
+            value: node.value().clone(),
+        });
+    }
+
     /// The evaluation was discarded to wait for a cell: what it called and read is forgotten, so
     /// a retained difference shows only the evaluation that was published.
     fn deferred(&mut self, formula: CellKey, _cell: CellKey) {
@@ -355,9 +417,10 @@ impl ReadObserver for Instrument<'_> {
                 (
                     std::mem::take(&mut self.calls),
                     std::mem::take(&mut self.reads),
+                    std::mem::take(&mut self.nodes),
                 )
             } else {
-                (Vec::new(), Vec::new())
+                (Vec::new(), Vec::new(), Nodes::default())
             };
             self.retained.insert(at, kept);
         } else {
@@ -904,6 +967,8 @@ fn run_workbook_with_code(
 
     let mut instrument = Instrument::new(expected);
     instrument.retain_matching = retain_matching;
+    instrument.trace_nodes = CALL_SITES.with(|on| on.get());
+    host.set_node_tracing(instrument.trace_nodes);
     let started = Instant::now();
     let options = host.options().clone();
     let mut domain = calc_host::CalculationDomain::new();
@@ -1228,11 +1293,15 @@ fn run_workbook_with_code(
             pending.extend(host.dependents(at));
         }
     }
+    let instrument_trace = instrument.trace_nodes;
     let retained = instrument
         .retained
         .into_iter()
-        .filter_map(|(at, (calls, reads))| {
+        .filter_map(|(at, (calls, reads, nodes))| {
             let kept = Retained {
+                formula: instrument_trace.then(|| stored_formula(&host, at)).flatten(),
+                nodes_truncated: nodes.truncated,
+                nodes: nodes.seen,
                 entry_failure: entry_failures.get(&at).cloned(),
                 precedents: host.precedents(at).unwrap_or_default(),
                 calls: calls
@@ -1345,6 +1414,7 @@ fn trusted_manifest(
 /// Reads the request's files, runs the workbook, judges and triages it, writes the three files and
 /// prints the summary.
 fn compare(request: &Request) -> Result<(), Failure> {
+    CALL_SITES.with(|on| on.set(request.call_sites));
     let fixture = read(&request.fixture, "fixture")?;
     let trusted = trusted_manifest(
         request,
@@ -1814,6 +1884,80 @@ mod test_package;
 
 #[cfg(test)]
 mod tests {
+    /// dc-dnbcq.1: through the route the comparison runs (host, engine, evaluator), a traced run
+    /// retains the nodes of a direct call, and the join proves its operands and result; a wrapper
+    /// is left out with its reason.
+    #[test]
+    fn call_sites_join_a_direct_calls_operands_and_leave_a_wrapper_out() {
+        let mut book = calc_host::HostSession::open(
+            std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+            &calc_host::OpenPolicy::default(),
+            calc_host::HostOptions::default(),
+        )
+        .unwrap();
+        let sheet = book.host().sheets()[0].id();
+        for (row, text) in [(1, "2"), (2, "10"), (3, "=POWER(A1,A2)"), (4, "=POWER(A1,A2)+1")] {
+            assert!(
+                book.dispatch(calc_host::SkinIntent::EnterCell {
+                    at: calc_host::value::CellKey::new(sheet, row, 1).unwrap(),
+                    text: text.into(),
+                })
+                .accepted()
+            );
+        }
+        while book.has_pending_calculation() {
+            book.advance_calculation();
+        }
+        let mut fixture = Vec::new();
+        calc_host::save(book.host(), &calc_host::SavePolicy::default(), &mut fixture).unwrap();
+        let capture =
+            crate::compare_inventory::source_record(&fixture, "call-site-control").unwrap();
+        super::CALL_SITES.with(|on| on.set(true));
+        let run = super::run_workbook(
+            &fixture,
+            None,
+            None,
+            &capture,
+            calc_host::value::NumericMode::Fast,
+            true,
+        )
+        .unwrap();
+        let sites: std::collections::BTreeMap<u32, _> = run
+            .retained
+            .iter()
+            .map(|(cell, kept)| {
+                let published = run
+                    .results
+                    .results
+                    .iter()
+                    .find(|result| &result.cell == cell)
+                    .and_then(|result| result.value.clone())
+                    .expect("the cell calculated");
+                (
+                    cell.row(),
+                    crate::compare_site::join(
+                        kept.formula.as_deref().expect("a traced run keeps the stored text"),
+                        &kept.nodes,
+                        kept.nodes_truncated,
+                        &kept.calls,
+                        &published,
+                    ),
+                )
+            })
+            .collect();
+        let direct = sites[&3].as_ref().expect("POWER(A1,A2) is a direct call");
+        assert_eq!(direct.function, "POWER");
+        assert_eq!(
+            direct.operands.iter().map(|o| o.value.clone()).collect::<Vec<_>>(),
+            vec![
+                Some(calc_host::value::CalcValue::number(2.0)),
+                Some(calc_host::value::CalcValue::number(10.0)),
+            ]
+        );
+        assert_eq!(direct.result, calc_host::value::CalcValue::number(1024.0));
+        assert!(sites[&4].as_ref().unwrap_err().contains("BinaryExpr"));
+    }
+
     #[test]
     fn minimisation_retains_matching_producer_reads_without_changing_results() {
         let mut book = calc_host::HostSession::open(
@@ -2268,6 +2412,7 @@ mod tests {
             trusted_code: Some(manifest.clone()),
             trusted_code_sha256: Some(trusted.digest.clone()),
             minimize: false,
+            call_sites: false,
             inventory_only: false,
             lean: false,
             out: dir.join("out"),
@@ -2318,6 +2463,7 @@ mod tests {
             trusted_code: None,
             trusted_code_sha256: None,
             minimize: false,
+            call_sites: false,
             inventory_only: false,
             lean: false,
             out: PathBuf::new(),
@@ -2856,6 +3002,7 @@ mod tests {
             trusted_code: None,
             trusted_code_sha256: None,
             minimize: false,
+            call_sites: false,
             inventory_only: false,
             lean: false,
             out: out.clone(),
@@ -2963,7 +3110,7 @@ mod tests {
             let out = dir.join(context);
             compare(&Request {
                 fixture: fixture.clone(), capture: None, saved_excel: Some(provenance.clone()),
-                trusted_code: None, trusted_code_sha256: None, minimize: false,
+                trusted_code: None, trusted_code_sha256: None, minimize: false, call_sites: false,
                 inventory_only: false, lean: true, out: out.clone(), target: None,
             }).unwrap();
             let saved: Value = serde_json::from_slice(&fs::read(out.join("saved-excel.json")).unwrap()).unwrap();
@@ -3037,6 +3184,7 @@ mod tests {
             trusted_code: None,
             trusted_code_sha256: None,
             minimize: false,
+            call_sites: false,
             inventory_only: false,
             lean: false,
             out: out.clone(),
@@ -3051,6 +3199,7 @@ mod tests {
             trusted_code: None,
             trusted_code_sha256: None,
             minimize: false,
+            call_sites: false,
             inventory_only: false,
             lean: false,
             out: out.clone(),

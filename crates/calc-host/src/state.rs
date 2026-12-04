@@ -729,6 +729,13 @@ impl HostState {
         self.engine.set_environment(Some(environment));
     }
 
+    /// Whether formulas bound from now on show an observer each node they evaluate
+    /// ([`calc_engine::EngineState::set_node_tracing`], dc-dnbcq.1). Off by default; set it before
+    /// the first calculation.
+    pub fn set_node_tracing(&mut self, on: bool) {
+        self.engine.set_node_tracing(on);
+    }
+
     /// Whether a worker should schedule another finite task. A fault waits for an explicit
     /// request or edit; it is never retried in a busy loop.
     pub fn has_pending_calculation(&self) -> bool {

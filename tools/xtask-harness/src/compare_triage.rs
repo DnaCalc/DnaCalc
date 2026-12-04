@@ -516,6 +516,11 @@ pub(crate) struct Retained {
     /// The application's existing graph also records shape-only dependencies,
     /// which need no value read and therefore do not appear in `reads`.
     pub(crate) precedents: Vec<GridArea>,
+    /// The nodes the evaluator showed for the evaluation (`--call-sites`), the formula's stored
+    /// text they are spans of, and whether the record was cut at its limit.
+    pub(crate) nodes: Vec<crate::compare_site::NodeSeen>,
+    pub(crate) formula: Option<String>,
+    pub(crate) nodes_truncated: bool,
 }
 
 /// A value as `triage.json` writes it: a number as its bits in hex and its shortest decimal.
@@ -558,6 +563,8 @@ pub(crate) struct Difference {
     pub(crate) ulp: Option<u64>,
     /// Both values rounded to 15 significant digits, when both are finite numbers.
     pub(crate) digits15: Option<(String, String)>,
+    /// The proved direct call site, or why there is none; `None` when nodes were not traced.
+    pub(crate) site: Option<Result<crate::compare_site::CallSite, String>>,
 }
 
 impl Difference {
@@ -599,6 +606,14 @@ impl Difference {
             "agrees_to_15_significant_digits": self.agrees_to_15_digits(),
             "expected_15": self.digits15.as_ref().map(|(expected, _)| expected),
             "actual_15": self.digits15.as_ref().map(|(_, actual)| actual),
+            "call_site": self.site.as_ref().map(|site| match site {
+                Ok(site) => {
+                    let mut json = site.json();
+                    json["excel"] = value_json(&self.expected);
+                    json
+                }
+                Err(reason) => json!({ "proved": false, "omitted": reason }),
+            }),
         })
     }
 }
@@ -733,7 +748,17 @@ fn difference_of(cell: &CellVerdict, retained: Option<&Retained>) -> Option<Diff
         .rev()
         .find(|call| !call.synthetic)
         .cloned();
+    let site = retained.formula.as_deref().map(|formula| {
+        crate::compare_site::join(
+            formula,
+            &retained.nodes,
+            retained.nodes_truncated,
+            &retained.calls,
+            actual,
+        )
+    });
     Some(Difference {
+        site,
         function,
         calls: retained.calls.clone(),
         reads: retained.reads.clone(),
@@ -1575,6 +1600,7 @@ mod tests {
                 precedents: Vec::new(),
                 calls: vec![call("SUM", "Call", false)],
                 reads: vec![read(1, 3, 2, 3)],
+                ..Default::default()
             },
         );
         retained.insert(
@@ -1584,6 +1610,7 @@ mod tests {
                 precedents: Vec::new(),
                 calls: vec![call("+", "Infix", false), call("-", "Prefix", true)],
                 reads: vec![read(1, 1, 1, 1)],
+                ..Default::default()
             },
         );
         retained.insert(
@@ -1593,6 +1620,7 @@ mod tests {
                 precedents: Vec::new(),
                 calls: vec![call("*", "Infix", false)],
                 reads: vec![read(1, 1, 2, 1)],
+                ..Default::default()
             },
         );
         retained.insert(
@@ -1602,6 +1630,7 @@ mod tests {
                 precedents: Vec::new(),
                 calls: vec![call("ROUND", "Call", false)],
                 reads: vec![read(3, 2, 3, 2)],
+                ..Default::default()
             },
         );
         retained.insert(
@@ -1611,6 +1640,7 @@ mod tests {
                 precedents: Vec::new(),
                 calls: Vec::new(),
                 reads: Vec::new(),
+                ..Default::default()
             },
         );
         let dna = vec![Dna::Calculated; 6];
@@ -1691,6 +1721,7 @@ mod tests {
                     call("-", "Prefix", true),
                 ],
                 reads: Vec::new(),
+                ..Default::default()
             },
         );
         let triage = triage(&capture, &report, &[Dna::Calculated], &retained, None, None);

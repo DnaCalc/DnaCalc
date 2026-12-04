@@ -137,6 +137,7 @@ mod compare_inventory;
 mod compare_minimize;
 #[cfg(not(target_arch = "wasm32"))]
 mod compare_saved;
+mod compare_site;
 #[cfg(not(target_arch = "wasm32"))]
 mod compare_triage;
 #[cfg(not(target_arch = "wasm32"))]
