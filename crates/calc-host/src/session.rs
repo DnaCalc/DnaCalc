@@ -453,6 +453,23 @@ pub struct SkinEditUnit {
     pub edits: Vec<CellEdit>,
     /// The origin, group and reviewed targets shown in history.
     pub history: calc_session_types::HistoryEntry,
+    /// The cut's coordinate change, when this unit moves cells: references, scope and view
+    /// anchors follow it exactly as for a single move.
+    pub coordinates: Option<calc_fml::reference::StructuralEdit>,
+    /// The selection this unit leaves, when it moves the selection.
+    pub selection: Option<Selection>,
+}
+
+/// The edits, coordinate change and selection of one prepared paste or move, bound to the
+/// session that prepared it, for committing inside a proposal group.
+#[derive(Clone, Debug)]
+pub struct SkinMove {
+    /// The cell and view-anchor edits.
+    pub edits: Vec<CellEdit>,
+    /// The cut's coordinate change.
+    pub coordinates: Option<calc_fml::reference::StructuralEdit>,
+    /// The selection the paste leaves.
+    pub selection: Option<Selection>,
 }
 
 enum SkinHistory {
@@ -1938,12 +1955,18 @@ impl HostSession {
         &mut self,
         paste: &crate::PastePlan,
     ) -> Result<Arc<calc_doc_model::ModelRoot>, IntentError> {
+        self.preview_edits(&self.prepare_skin_move(paste)?.edits)
+    }
+
+    /// The edits a revision-bound paste or move commits on this session, with its coordinate
+    /// change and selection, so a proposal group can commit it beside other units.
+    pub fn prepare_skin_move(&self, paste: &crate::PastePlan) -> Result<SkinMove, IntentError> {
         let mut edits = paste
             .clone()
             .into_edits(&self.host)
             .map_err(IntentError::Workbook)?;
         self.map_view_part(&mut edits, paste.coordinates().as_ref());
-        self.preview_edits(&edits)
+        Ok(SkinMove { edits, coordinates: paste.coordinates(), selection: paste.selection() })
     }
 
     /// Prepare the same entry at every target, rebasing formulas from the specified origin.
@@ -2365,6 +2388,8 @@ impl HostSession {
         let mut model = self.host.model.clone();
         let mut all = Vec::new();
         let mut steps = Vec::new();
+        let mut moves = Vec::new();
+        let mut selection = None;
         for unit in units {
             let edits = Self::authored_edits_in(&model, unit.edits);
             let inverse = inverse(&model, &self.host.axis_edits, &edits)
@@ -2380,12 +2405,16 @@ impl HostSession {
             steps.push(Step {
                 skin: Some(unit.history),
                 forward: edits,
-                coordinates: None,
+                coordinates: unit.coordinates.clone(),
                 imported: None,
                 inverse: Ok(inverse),
                 before: self.selection(),
-                after: self.selection(),
+                after: unit.selection.clone().unwrap_or_else(|| self.selection()),
             });
+            moves.extend(unit.coordinates);
+            if unit.selection.is_some() {
+                selection = unit.selection;
+            }
         }
         if let Some(part) = Self::trail_part(model.view_part(), trail) {
             all.push(CellEdit::View(part));
@@ -2393,7 +2422,10 @@ impl HostSession {
         if all.is_empty() {
             return Ok(());
         }
-        self.commit_coordinates(&all, None, receipt)?;
+        self.commit_moves(&all, &moves, receipt)?;
+        if let Some(selection) = selection {
+            self.select_quietly(selection, receipt);
+        }
         self.sheet_keys
             .extend(self.host.model.sheets().iter().map(|sheet| sheet.key()));
         for mut step in steps {
@@ -2497,9 +2529,20 @@ impl HostSession {
         coordinates: Option<&calc_fml::reference::StructuralEdit>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
-        let scope = coordinates.and_then(|edit| {
-            crate::command::active_scope(&self.host).map(|scope| scope.transformed(edit))
-        });
+        self.commit_moves(edits, coordinates.map_or(&[], std::slice::from_ref), receipt)
+    }
+
+    /// Commit `edits`, then move references and the calculation scope through each of
+    /// `coordinates` in order.
+    fn commit_moves(
+        &mut self,
+        edits: &[CellEdit],
+        coordinates: &[calc_fml::reference::StructuralEdit],
+        receipt: &mut IntentReceipt,
+    ) -> Result<(), IntentError> {
+        let scope = crate::command::active_scope(&self.host)
+            .map(|scope| coordinates.iter().fold(scope, |scope, edit| scope.transformed(edit)))
+            .filter(|_| !coordinates.is_empty());
         let refresh_all = edits.iter().any(|edit| {
             matches!(
                 edit,
@@ -2509,7 +2552,7 @@ impl HostSession {
         let base = self.host.revision();
         let committed =
             dispatch_slice(&mut self.host, base, edits).map_err(IntentError::Command)?;
-        if let Some(edit) = coordinates {
+        for edit in coordinates {
             self.host.references.apply(edit);
         }
         if let Some(scope) = scope {

@@ -4970,3 +4970,132 @@ fn dc_usr2c__a_name_anchor_resolves_while_the_name_exists() {
     connection.commit(remove).unwrap();
     assert!(connection.ask(resolved.request(), BUDGET).is_err());
 }
+
+/// A proposal group of an ordinary edit and a spill move: one preview, one atomic apply, one
+/// Undo per unit in reverse commit order, and a refusal that applies neither when the workbook
+/// changed after the move was reviewed.
+fn spill_cell(operator: &calc_skin_host::Connection, key: Key) -> (String, RawValue) {
+    let cells = ask(operator, query::Cells { interest: Interest::Area(Area(key, key)) }).cells;
+    cells.first().map_or((String::new(), RawValue::Blank), |cell| (cell.input.clone(), cell.shown.value.clone()))
+}
+
+fn spill_group() -> (SkinHost, Sheet) {
+    workbook()
+}
+
+fn spill_session(host: &SkinHost, sheet: Sheet) -> (calc_skin_host::Connection, calc_skin_host::Connection, Stamp) {
+    let operator = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let agent = host.connect(
+        Origin::Agent { agent: "Jo".into(), proposal: "move-spill".into() },
+        WritePolicy::Propose,
+    );
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    operator.commit(batch(1, vec![
+        enter(at(1, 5), "7"),
+        enter(at(1, 1), "=SEQUENCE(3,2)"),
+        enter(at(6, 1), "=SUM(A1#)"),
+    ])).unwrap();
+    while host.advance() {}
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    (operator, agent, stamp)
+}
+
+fn spill_units(sheet: Sheet, stamp: Stamp, edit_first: bool) -> Proposal {
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut edit = batch(1, vec![enter(at(1, 5), "9")]);
+    edit.expects = vec![target(at(1, 5))];
+    let mut cut = batch(1, vec![Change::Model(ModelChange::MoveSpillCell {
+        anchor: at(1, 1), from: at(1, 1), to: at(1, 8), expected: stamp,
+    })]);
+    cut.expects = vec![SourceRef::Workbook];
+    let unit = |id: &str, batch| ProposalUnit { id: UnitId(id.into()), needs: Vec::new(), batch };
+    let mut units = vec![unit("edit", edit), unit("move", cut)];
+    if !edit_first {
+        units.reverse();
+    }
+    Proposal { at: stamp, intent: "Move the spill".into(), units }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_proposal_group_moves_a_spill_with_an_edit_and_undoes_each_unit() {
+    for edit_first in [true, false] {
+        let (host, sheet) = spill_group();
+        let (operator, agent, stamp) = spill_session(&host, sheet);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        agent.run(Operation::Propose(spill_units(sheet, stamp, edit_first))).unwrap();
+        let proposal = ProposalId("move-spill".into());
+        let both = vec![UnitId("edit".into()), UnitId("move".into())];
+        let packet = operator.handle(Packet {
+            envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::PreviewProposal {
+                proposal: proposal.clone(),
+                units: if edit_first { both.clone() } else { both.iter().rev().cloned().collect() },
+                depth: PreviewDepth::WritesOnly,
+            })),
+            bytes: None,
+        });
+        let Message::WorkbookReply(WorkbookReply::Preview(preview)) = packet.envelope.message else {
+            panic!("expected a preview");
+        };
+        assert!(preview.refusal.is_none(), "{preview:?}");
+        assert!(preview.writes.iter().any(|write| write.at == at(1, 5)), "{preview:?}");
+        assert!(preview.properties.iter().any(|property| matches!(property,
+            ModelPropertyDiff::CellMoved { from, to } if *from == at(1, 1) && *to == at(1, 8)
+        )), "{preview:?}");
+        operator.run(Operation::Decide { proposal, accept: both, reject: Vec::new() }).unwrap();
+        while host.advance() {}
+        let cell = |key: Key| spill_cell(&operator, key);
+        assert_eq!(cell(at(1, 5)).0, "9");
+        assert_eq!(cell(at(1, 1)).0, "");
+        assert_eq!(cell(at(1, 8)).0, "=SEQUENCE(3,2)");
+        assert_eq!(cell(at(3, 9)).1, RawValue::Number { bits: 6.0f64.to_bits() });
+        // The caller of the spill follows the move, as Excel moves a referenced cut range.
+        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(H1))");
+        let history = ask(&operator, query::History);
+        assert_eq!(history.undo.len(), 3);
+        assert_eq!(history.undo[0].group, history.undo[1].group);
+        let last = if edit_first { "move" } else { "edit" };
+        assert_eq!(history.undo[0].proposal_unit.as_ref().map(|unit| unit.0.as_str()), Some(last));
+        operator.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        if edit_first {
+            assert_eq!(cell(at(1, 1)).0, "=SEQUENCE(3,2)");
+            assert_eq!(cell(at(1, 8)).0, "");
+            assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(A1))");
+            assert_eq!(cell(at(1, 5)).0, "9");
+        } else {
+            assert_eq!(cell(at(1, 5)).0, "7");
+            assert_eq!(cell(at(1, 8)).0, "=SEQUENCE(3,2)");
+        }
+        operator.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(cell(at(1, 1)).0, "=SEQUENCE(3,2)");
+        assert_eq!(cell(at(1, 5)).0, "7");
+        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(A1))");
+        assert_eq!(cell(at(3, 2)).1, RawValue::Number { bits: 6.0f64.to_bits() });
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_proposal_group_with_a_spill_move_refuses_both_units_after_a_conflicting_edit() {
+    let (host, sheet) = spill_group();
+        let (operator, agent, stamp) = spill_session(&host, sheet);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    agent.run(Operation::Propose(spill_units(sheet, stamp, true))).unwrap();
+    operator.commit(batch(2, vec![enter(at(2, 4), "5")])).unwrap();
+    while host.advance() {}
+    let now = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let result = operator.run(Operation::Decide {
+        proposal: ProposalId("move-spill".into()),
+        accept: vec![UnitId("edit".into()), UnitId("move".into())],
+        reject: Vec::new(),
+    });
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp, now);
+    let cell = |key: Key| spill_cell(&operator, key);
+    assert_eq!(cell(at(1, 5)).0, "7");
+    assert_eq!(cell(at(1, 1)).0, "=SEQUENCE(3,2)");
+    assert_eq!(cell(at(1, 8)).0, "");
+    assert_eq!(ask(&operator, query::History).undo.len(), 2);
+}

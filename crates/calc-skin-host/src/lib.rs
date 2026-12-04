@@ -1147,7 +1147,7 @@ impl WorkbookPort for Connection {
                     unreviewed: self.policy == WritePolicy::ApplyThenReview,
                 };
                 let receipt = match prepared.change {
-                    batch::PreparedChange::Paste(paste) => state.session_mut().dispatch_skin_paste(paste, entry),
+                    batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
                     batch::PreparedChange::Edits(edits) => state.session_mut().dispatch_skin_edit(edits, entry),
                 };
                 if let Some(error) = receipt.error {
