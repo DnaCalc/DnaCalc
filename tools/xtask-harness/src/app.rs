@@ -1269,6 +1269,20 @@ fn chrome_args(no_sandbox: bool) -> Vec<&'static str> {
     args
 }
 
+/// The browser executable a driver should start, from `variable` when it names one (a host that
+/// keeps its browsers outside the driver's search path, such as Playwright's cache); JSON null
+/// leaves the driver's own lookup.
+fn browser_binary(variable: &str) -> serde_json::Value {
+    binary_value(std::env::var(variable).ok())
+}
+
+fn binary_value(path: Option<String>) -> serde_json::Value {
+    match path {
+        Some(path) if !path.is_empty() => json!(path),
+        _ => serde_json::Value::Null,
+    }
+}
+
 /// Starts `browser`'s driver and a headless session in it.
 fn open(browser: &Browser, download_root: &Path) -> Result<(DriverProcess, Session), String> {
     open_locale(browser, download_root, None)
@@ -1365,16 +1379,23 @@ pub(crate) fn open_attached(
         "firefox" => json!({
             "browserName": "firefox",
             "webSocketUrl": true,
-            "moz:firefoxOptions": { "args": ["-headless", "-width=1280", "-height=1000"], "prefs": {
+            "moz:firefoxOptions": { "args": ["-headless", "-width=1280", "-height=1000"], "binary": browser_binary("DNACALC_FIREFOX_BINARY"), "prefs": {
                 "browser.download.folderList":2,"browser.download.dir":downloads,"browser.download.useDownloadDir":true,
                 "browser.helperApps.neverAsk.saveToDisk":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream"
             } }
         }),
         _ => json!({
             "browserName": "chrome",
-            "goog:chromeOptions": { "args": chrome_args(std::env::var_os("DNACALC_CHROME_NO_SANDBOX").is_some()), "prefs": {"download.default_directory":downloads,"download.prompt_for_download":false} }
+            "goog:chromeOptions": { "args": chrome_args(std::env::var_os("DNACALC_CHROME_NO_SANDBOX").is_some()), "binary": browser_binary("DNACALC_CHROME_BINARY"), "prefs": {"download.default_directory":downloads,"download.prompt_for_download":false} }
         }),
     };
+    for options in ["moz:firefoxOptions", "goog:chromeOptions"] {
+        if let Some(map) = capabilities.get_mut(options).and_then(|o| o.as_object_mut())
+            && map.get("binary").is_some_and(|b| b.is_null())
+        {
+            map.remove("binary");
+        }
+    }
     if let Some(address) = attach {
         capabilities =
             json!({"browserName":"chrome","goog:chromeOptions":{"debuggerAddress":address}});
@@ -4817,6 +4838,15 @@ fn smoke_selected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A browser executable named by the host reaches the driver; an unset or empty name leaves the
+    /// driver's own lookup (null, which the capabilities builder drops).
+    #[test]
+    fn browser_binary_is_named_only_when_the_host_names_one() {
+        assert_eq!(binary_value(Some("/opt/b/chrome".to_owned())), json!("/opt/b/chrome"));
+        assert!(binary_value(Some(String::new())).is_null());
+        assert!(binary_value(None).is_null());
+    }
 
     /// A deep clone path put Chromium's singleton socket past 107 bytes (`Socket path too long`, session not
     /// created): the scratch folder moves to the system temp folder when the root is too long.
