@@ -560,6 +560,51 @@ class AdmissionTests(unittest.TestCase):
                                         text=True, capture_output=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    BYPASS_FORMULAS = (
+        '=LET(T, _xleta.WEBSERVICE, T("http://example.invalid"))', '=LET(SUM, _xleta.IMPORTCSV, SUM("C:/Windows/win.ini"))',
+        '=LET(\u03b1, _xleta.CELL, \u03b1("filename"))', "=\u03b1(1)", '=LET(x, 1, _xleta.WEBSERVICE)("http://example.invalid")',
+        '=IF(TRUE, _xleta.INDIRECT)("Data!A1")', '=(_xleta.INFO)("directory")', "=MAKEARRAY(1, 1, _xleta.CELL)",
+        "=MAKEARRAY(1, 1, _xleta.HYPERLINK)", "=WEBSERVICE\u001c!A1", "=NOT_IN_CAT\u001c(1)", "=VBAProject.Probe(1)")
+
+    def refused_by_worker(self, group):
+        worker = os.environ["TOUCHSTONE_VBA_POLICY_WORKER"]
+        result = subprocess.run([worker, "--check-vba-policy"], input=json.dumps(group), text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+    @unittest.skipUnless(os.environ.get("TOUCHSTONE_VBA_POLICY_WORKER"), "set path to the built Excel worker")
+    def test_vba_requests_cannot_carry_layout_formulas_or_names_rw19(self):
+        """dc-90xzd, dc-k68ne: every layout-formula bypass rw19 listed is refused, however it is carried (dc-5121n)."""
+        for formula in self.BYPASS_FORMULAS:
+            carriers = {
+                "names": lambda c: c.update(names={"T": formula, "Fn": formula}),
+                "probes": lambda c: c.update(probes=[{"at": "Data!H1", "formula": formula}]),
+                "layout": lambda c: c.update(layout={"formulas": {"Data!B1": formula}}),
+                "formula cell": lambda c: c.update(sheets=[{"name": "Data", "cells": {"A1": {"type": "formula", "formula": formula}}},
+                                                           {"name": "Events", "cells": {}}]),
+                "text cell": lambda c: c.update(sheets=[{"name": "Data", "cells": {"A1": {"type": "text", "text": formula}}},
+                                                        {"name": "Events", "cells": {}}]),
+                "text parameter": lambda c: c["params"].update(message=formula),
+                "cell parameter": lambda c: c["params"].update(target_cell=formula),
+                "sheet parameter": lambda c: c["params"].update(target_sheet=formula),
+            }
+            for carrier, put in carriers.items():
+                with self.subTest(formula=ascii(formula), carrier=carrier):
+                    group = template_vba_group()
+                    put(group["v"][0])
+                    self.refused_by_worker(group)
+
+    @unittest.skipUnless(os.environ.get("TOUCHSTONE_VBA_POLICY_WORKER"), "set path to the built Excel worker")
+    def test_vba_requests_refuse_unvalidated_position_and_duplicate_sheet_fields_rw19(self):
+        """dc-k68ne: a missing, huge or mixed position field and case-colliding sheet names are refused by the worker."""
+        for position in ({}, {"o": 10**400}, {"i": [0], "o": 0}, {"o": "0"}, {"i": 0}):
+            with self.subTest(position=ascii(position)[:40]):
+                group = template_vba_group()
+                group.pop("o")
+                group.update(position)
+                self.refused_by_worker(group)
+        group = template_vba_group(sheets=[{"name": "Data", "cells": {}}, {"name": "data", "cells": {}}, {"name": "Events", "cells": {}}])
+        self.refused_by_worker(group)
+
     def test_vba_allows_a_workbook_probe_and_a_listed_literal_object(self):
         self.check_source(vba_group())
         self.check_source(vba_group(IMPLICIT_VBA_PARAMETERS))

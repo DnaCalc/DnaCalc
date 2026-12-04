@@ -168,6 +168,23 @@ fn atan_with<F: Fpu>(x: f64) -> f64 {
     F::store(&F::fpatan(&load(x), &ext_one(), CW), CW)
 }
 
+/// `ATAN2`'s angle: the ratio `y / x` formed by one x87 `FDIV` and kept in the register, `FPATAN` of
+/// it, and for `x < 0` the binary64 `PI` added (or subtracted for `y < 0`) in the register before the
+/// one binary64 store. Used for tiny ratios only (see `atan2_kernel`): there it matches the 12 live Excel
+/// 16.0.20625 rows of dc-j9k.769 the double-rounded `atan(y / x) +- PI` missed; over the whole bank it
+/// loses 266 of 2,746 rows.
+fn atan2_with<F: Fpu>(y: f64, x: f64) -> f64 {
+    let ratio = F::div(&load(y), &load(x), CW);
+    let angle = F::fpatan(&ratio, &ext_one(), CW);
+    if x > 0.0 {
+        F::store(&angle, CW)
+    } else if y >= 0.0 {
+        F::store(&F::add(&angle, &load(std::f64::consts::PI), CW), CW)
+    } else {
+        F::store(&F::sub(&angle, &load(std::f64::consts::PI), CW), CW)
+    }
+}
+
 /// For `|x| > 1`: `pi/2 - FPATAN(1, |x|)` in the registers, the sign of `x` after the store.
 fn atan_reduced_with<F: Fpu>(x: f64) -> f64 {
     let magnitude = x.abs();
@@ -631,6 +648,11 @@ pub(crate) fn excel_atan(x: f64) -> f64 {
     {
         atan_with::<Soft>(x)
     }
+}
+
+/// `ATAN2(x, y)` for `x != 0` (see [`atan2_with`]).
+pub(crate) fn excel_atan2(y: f64, x: f64) -> f64 {
+    atan2_with::<Native>(y, x)
 }
 
 /// Magnitude-reduced ATAN graph characterized by W111 live observations.
