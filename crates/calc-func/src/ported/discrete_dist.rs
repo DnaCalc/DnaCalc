@@ -174,9 +174,10 @@ pub(crate) fn beta_density_checked(x: f64, a: f64, b: f64) -> R {
 }
 
 /// [`beta_density`] at the pair `(x, y)` the incomplete beta holds. Both shapes above 1 take `y`;
-/// the `a == 1` and `b == 1` forms use `x` alone; for `a < 1 || b < 1` the complement term uses
-/// `excel_log1p_times(b - 1, -x)` up to `0.99` and `y` directly above `0.99` (matching Excel's
-/// `0.99` complement switch so tiny `y` does not cancel in `1 - x`).
+/// the `a == 1` and `b == 1` forms use `x` alone; for `a < 1 || b < 1` both log terms use `x` up
+/// to `0.99` (`(a - 1) LN(x)` and `excel_log1p_times(b - 1, -x)`) and reflect to `y` above `0.99`
+/// (`excel_log1p_times(a - 1, -y)` and `(b - 1) LN(y)`, dc-7me49: 32/32 on frozen Probe 8
+/// SHA-256 `35ab6ab539e88472`, keeping `bup_140` and tiny-shape `BETA.INV` exact).
 pub(crate) fn beta_density_at(x: f64, y: f64, a: f64, b: f64) -> Option<f64> {
     beta_density_at_checked(x, y, a, b).ok()
 }
@@ -199,11 +200,16 @@ pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
     }
     if a < 1.0 || b < 1.0 {
         let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
-        let t1 = excel_x87_mul(excel_x87_sub(a, 1.0), excel_log(x));
-        let log_y_term = if x > 0.99 {
-            excel_x87_mul(excel_x87_sub(b, 1.0), excel_log(y))
+        let (t1, log_y_term) = if x > 0.99 {
+            (
+                excel_log1p_times(excel_x87_sub(a, 1.0), -y),
+                excel_x87_mul(excel_x87_sub(b, 1.0), excel_log(y)),
+            )
         } else {
-            excel_log1p_times(excel_x87_sub(b, 1.0), -x)
+            (
+                excel_x87_mul(excel_x87_sub(a, 1.0), excel_log(x)),
+                excel_log1p_times(excel_x87_sub(b, 1.0), -x),
+            )
         };
         let two_sum = |u: f64, v: f64| -> (f64, f64) {
             let s = excel_x87_add(u, v);
