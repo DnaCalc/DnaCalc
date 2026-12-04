@@ -379,13 +379,44 @@ fn rlog1<F: Fpu>(e: f64) -> f64 {
     F::store(&rlog1_ext::<F>(e), CW)
 }
 
+/// `e - ln(1 + e)` as Excel's asymptotic gamma/beta expansion (`gratio_temme` and `beta_basym`)
+/// evaluates it for `|e| < 3/8`: `d2 = st(e + 2)`, `r = st(e / d2)`, `r2 = st(r * r)`,
+/// `sum = r^2/3 + r^4/5 + ...` (each term and partial sum stored to binary64), and
+/// `st(r * st(e - st(2 * sum)))`.
+fn basym_rlog1<F: Fpu>(e: f64) -> f64 {
+    if e.abs() < 0.375 {
+        let st = |x: Ext80| -> Ext80 { load(F::store(&x, CW)) };
+        let le = load(e);
+        let two = load(2.0);
+        let d2 = st(F::add(&le, &two, CW));
+        let r = st(F::div(&le, &d2, CW));
+        let r2 = st(F::mul(&r, &r, CW));
+        let mut p = r2;
+        let mut sum = load(0.0);
+        let mut k = 3.0;
+        loop {
+            let term = st(F::div(&p, &load(k), CW));
+            let next = st(F::add(&sum, &term, CW));
+            if next.0 == sum.0 {
+                break;
+            }
+            sum = next;
+            p = st(F::mul(&p, &r2, CW));
+            k += 2.0;
+        }
+        let inner = st(F::sub(&le, &st(F::mul(&two, &sum, CW)), CW));
+        return F::store(&F::mul(&r, &inner, CW), CW);
+    }
+    let u1 = F::store(&F::add(&ext_one(), &load(e), CW), CW);
+    let lg = log_with::<F>(u1, &ext_ln2());
+    F::store(&F::sub(&load(e), &load(lg), CW), CW)
+}
+
 /// Excel's large-shape near-median incomplete-beta asymptotic expansion (TOMS 708 `basym`,
-/// `min(a0, b0) > 10_000` and `lambda <= 0.03 * min(a0, b0)`, dc-iuwct.52 / dc-j9k.621).
-/// Each C statement evaluates in 80-bit extended precision (`PC=64, RN`) and stores its assigned
-/// variable to `binary64`: `f = st(a * rlog1_ext(-lambda/a) + b * rlog1_ext(lambda/b))` keeps
-/// `rlog1` in `ST(0)` across the multiplication and addition; `E0 = 2/sqrt(pi)` and
-/// `E1 = 1/(2*sqrt(2))` are full `binary64` constants; and `return E0 * t * u * summ` evaluates
-/// in registers before the single return store.
+/// `min(a0, b0) > 10_000` and `lambda <= 0.03 * min(a0, b0)`, dc-iuwct.52 / dc-j9k.621 / dc-7me49).
+/// Evaluates `f = st(st(a * basym_rlog1(-lambda/a)) + st(b * basym_rlog1(lambda/b)))`, seeds
+/// `j0 = st(st(0.5 / E0) * scaled_erfc)`, flushes `raw = st(t * st(u * summ))` below `DBL_MIN`,
+/// and returns `st(E0 * raw)`.
 pub(crate) fn excel_beta_basym(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 {
     beta_basym::<Native>(a, b, lambda_, eps)
 }
@@ -410,9 +441,13 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
 
     let e1 = F::store(&F::div(&ext_chs(&llam, CW), &la, CW), CW);
     let e2 = F::store(&F::div(&llam, &lb, CW), CW);
-    let rl1 = rlog1_ext::<F>(e1);
-    let rl2 = rlog1_ext::<F>(e2);
-    let f_ext = st(F::add(&F::mul(&la, &rl1, CW), &F::mul(&lb, &rl2, CW), CW));
+    let rl1 = load(basym_rlog1::<F>(e1));
+    let rl2 = load(basym_rlog1::<F>(e2));
+    let f_ext = st(F::add(
+        &st(F::mul(&la, &rl1, CW)),
+        &st(F::mul(&lb, &rl2, CW)),
+        CW,
+    ));
     let f_f64 = F::store(&f_ext, CW);
     let t_f64 = exp_with::<F>(-f_f64, CW);
     if t_f64 == 0.0 {
@@ -463,7 +498,7 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
         st(F::mul(&load(exp_with::<F>(f_f64, CW)), &comp_erf, CW))
     };
 
-    let mut j0 = st(F::mul(&F::div(&half, &e0, CW), &scaled_erfc, CW));
+    let mut j0 = st(F::mul(&st(F::div(&half, &e0, CW)), &scaled_erfc, CW));
     let mut j1 = e1_c;
     let mut summ = st(F::add(&j0, &F::mul(&F::mul(&d[1], &w0, CW), &j1, CW), CW));
     let mut s = one;
@@ -552,15 +587,15 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let sab = load(stirling_error(F::store(&F::add(&la, &lb, CW), CW)));
     let bc = st(F::sub(&st(F::add(&sa, &sb, CW)), &sab, CW));
     let u = load(exp_with::<F>(-F::store(&bc, CW), CW));
-    // Excel 16.0.20625 (dc-j9k.567 / dc-iqqk2): when the pre-E0 product `t * u * summ`
-    // underflows into the binary64 subnormal range (`< DBL_MIN`, i.e. CDF < `E0 * DBL_MIN`),
-    // Excel flushes it to 0.0 before scaling by E0 = 2/sqrt(pi).
-    let raw = F::store(&F::mul(&F::mul(&t, &u, CW), &summ, CW), CW);
+    // Excel 16.0.20625 (dc-j9k.567 / dc-iqqk2 / dc-7me49): the right-associated pre-E0 product
+    // `raw = st(t * st(u * summ))` flushes to 0.0 when `< DBL_MIN`, then multiplies by `E0`.
+    let u_summ = st(F::mul(&u, &summ, CW));
+    let raw = F::store(&F::mul(&t, &u_summ, CW), CW);
     // A stored product that rounds to 0.0 is below DBL_MIN too: keep the result monotone (nr3).
     if raw.abs() < f64::MIN_POSITIVE {
         return 0.0;
     }
-    F::store(&F::mul(&F::mul(&F::mul(&e0, &t, CW), &u, CW), &summ, CW), CW)
+    F::store(&F::mul(&e0, &load(raw), CW), CW)
 }
 
 /// The tail `sum_{j >= 1} v^(2j+1) / (2j+1)` of atanh, in the registers. `reciprocal` selects how a
