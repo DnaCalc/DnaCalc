@@ -581,6 +581,16 @@ impl ModelRoot {
         Arc::new(root)
     }
 
+    /// Install pivot caches that carry the opened workbook's own retained model snapshot, without
+    /// changing the imported revision.
+    pub fn with_initial_pivots(&self, state: crate::pivot::PivotState) -> Arc<Self> {
+        let mut root = self.clone();
+        root.definitions = Arc::new(
+            Definitions::clone(&self.definitions).with_pivots(Arc::new(state)),
+        );
+        Arc::new(root)
+    }
+
     pub fn revision(&self) -> AuthoredRevision {
         self.revision
     }

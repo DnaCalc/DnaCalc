@@ -93,8 +93,11 @@ pub fn valid_model_snapshot(
     let Some(rows) = model.snapshot.as_ref() else {
         return false;
     };
-    matches!(rows.tables.as_slice(), [table] if matches!(&table.provenance,
-        calc_doc_model::ModelSnapshotProvenance::WorksheetTables { revision } if *revision == snapshot.source_revision))
+    !rows.tables.is_empty()
+        && rows.tables.iter().all(|table| {
+            matches!(&table.provenance,
+        calc_doc_model::ModelSnapshotProvenance::WorksheetTables { revision } if *revision == snapshot.source_revision)
+        })
 }
 
 fn bad(table: &PivotTable, detail: &str) -> PivotIssue {
@@ -127,7 +130,17 @@ struct Prepared {
     model: Arc<CubeModel>,
     measure: CubeMember,
     rows: Axis,
+    /// With no column field the one column holds the grand total, and the output has no column
+    /// header row: the row labels' header sits in the first row and the measure's caption beside it.
     columns: Axis,
+    row_only: bool,
+}
+
+impl Prepared {
+    /// Offset from the pivot's first row of the first data row.
+    fn first_data_row(&self) -> u32 {
+        if self.row_only { 1 } else { 2 }
+    }
 }
 
 fn axis(
@@ -147,11 +160,11 @@ fn axis(
     {
         return Err(issue());
     }
-    let source = model.tables.first().ok_or_else(issue)?;
-    let column = source
-        .columns
+    let (source, column) = model
+        .tables
         .iter()
-        .find(|column| {
+        .flat_map(|source| source.columns.iter().map(move |column| (source, column)))
+        .find(|(source, column)| {
             equal(
                 &field.name,
                 &format!(
@@ -228,16 +241,25 @@ fn prepare(table: &PivotTable, cache: &PivotCache) -> Result<Prepared, PivotIssu
         return Err(issue());
     };
     let rows = data.snapshot.as_ref().ok_or_else(issue)?;
-    if rows.tables.len() != 1
-        || !matches!(&rows.tables[0].provenance,
+    if rows.tables.is_empty()
+        || !rows.tables.iter().all(|table| {
+            matches!(&table.provenance,
         calc_doc_model::ModelSnapshotProvenance::WorksheetTables { revision } if *revision == snapshot.source_revision)
+        })
     {
         return Err(issue());
     }
-    if data.tables.len() != 1
-        || data.model_tables.len() != 1
-        || !calc_value::workbook_names_equal(&data.tables[0], &rows.tables[0].name)
-        || !calc_value::workbook_names_equal(&data.model_tables[0], &rows.tables[0].name)
+    // Every model table is fed by a worksheet table of the snapshot, and no other feeds the model.
+    let held = |names: &[String]| {
+        names.len() == rows.tables.len()
+            && rows.tables.iter().all(|table| {
+                names
+                    .iter()
+                    .any(|name| calc_value::workbook_names_equal(name, &table.name))
+            })
+    };
+    if !held(&data.tables)
+        || !held(&data.model_tables)
         || !snapshot.records.is_empty()
         || data.model_connection_id.is_none()
         || cache.source_connection_id != data.model_connection_id
@@ -260,10 +282,12 @@ fn prepare(table: &PivotTable, cache: &PivotCache) -> Result<Prepared, PivotIssu
             )
         })
         || table.row_fields.len() != 1
-        || table.column_fields.len() != 1
+        || table.column_fields.len() > 1
         || table.row_fields[0] < 0
-        || table.column_fields[0] < 0
-        || table.row_fields[0] == table.column_fields[0]
+        || table
+            .column_fields
+            .first()
+            .is_some_and(|column| *column < 0 || *column == table.row_fields[0])
         || table.data_fields.len() != 1
         || !table.page_fields.is_empty()
         || !table.filters.is_empty()
@@ -295,9 +319,6 @@ fn prepare(table: &PivotTable, cache: &PivotCache) -> Result<Prepared, PivotIssu
     let CubeLookup::Model(model) = cube_model(data) else {
         return Err(issue());
     };
-    if model.tables.len() != 1 {
-        return Err(issue());
-    }
     let source_field = cache
         .fields
         .get(table.data_fields[0].field as usize)
@@ -319,17 +340,24 @@ fn prepare(table: &PivotTable, cache: &PivotCache) -> Result<Prepared, PivotIssu
         table.row_fields[0] as usize,
         &table.row_items,
     )?;
-    let columns = axis(
-        table,
-        cache,
-        &model,
-        table.column_fields[0] as usize,
-        &table.col_items,
-    )?;
+    let row_only = table.column_fields.is_empty();
+    let columns = if let Some(column) = table.column_fields.first() {
+        axis(table, cache, &model, *column as usize, &table.col_items)?
+    } else if matches!(table.col_items.as_slice(), [item] if item.indexes.is_empty()) {
+        // One column, the grand total (M6: `<colItems count="1"><i/></colItems>`).
+        Axis {
+            hierarchy: String::new(),
+            members: vec![None],
+        }
+    } else {
+        return Err(issue());
+    };
+    let header_rows = if row_only { 1 } else { 2 };
     if table.location.get("firstHeaderRow").map(String::as_str) != Some("1")
-        || table.location.get("firstDataRow").map(String::as_str) != Some("2")
+        || table.location.get("firstDataRow").map(String::as_str)
+            != Some(if row_only { "1" } else { "2" })
         || table.location.get("firstDataCol").map(String::as_str) != Some("1")
-        || table.area.row_count() != rows.members.len() as u32 + 2
+        || table.area.row_count() != rows.members.len() as u32 + header_rows
         || table.area.column_count() != columns.members.len() as u32 + 1
     {
         return Err(issue());
@@ -339,6 +367,7 @@ fn prepare(table: &PivotTable, cache: &PivotCache) -> Result<Prepared, PivotIssu
         measure,
         rows,
         columns,
+        row_only,
     })
 }
 
@@ -360,40 +389,42 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
         .get("grandTotalCaption")
         .map(String::as_str)
         .unwrap_or("Grand Total");
-    cells.insert(key(0, 0), text(&p.model.caption(&p.measure)));
-    cells.insert(
-        key(0, 1),
-        text(
-            table
-                .attributes
-                .get("colHeaderCaption")
-                .map(String::as_str)
-                .unwrap_or("Column Labels"),
-        ),
-    );
-    cells.insert(
-        key(1, 0),
-        text(
-            table
-                .attributes
-                .get("rowHeaderCaption")
-                .map(String::as_str)
-                .unwrap_or("Row Labels"),
-        ),
-    );
-    for (column, member) in p.columns.members.iter().enumerate() {
+    let row_header = table
+        .attributes
+        .get("rowHeaderCaption")
+        .map(String::as_str)
+        .unwrap_or("Row Labels");
+    if p.row_only {
+        cells.insert(key(0, 0), text(row_header));
+        cells.insert(key(0, 1), text(&p.model.caption(&p.measure)));
+    } else {
+        cells.insert(key(0, 0), text(&p.model.caption(&p.measure)));
         cells.insert(
-            key(1, column as u32 + 1),
+            key(0, 1),
             text(
-                &member
-                    .as_ref()
-                    .map_or_else(|| grand.into(), |member| p.model.caption(member)),
+                table
+                    .attributes
+                    .get("colHeaderCaption")
+                    .map(String::as_str)
+                    .unwrap_or("Column Labels"),
             ),
         );
+        cells.insert(key(1, 0), text(row_header));
+        for (column, member) in p.columns.members.iter().enumerate() {
+            cells.insert(
+                key(1, column as u32 + 1),
+                text(
+                    &member
+                        .as_ref()
+                        .map_or_else(|| grand.into(), |member| p.model.caption(member)),
+                ),
+            );
+        }
     }
+    let first_row = p.first_data_row();
     for (row, member) in p.rows.members.iter().enumerate() {
         cells.insert(
-            key(row as u32 + 2, 0),
+            key(row as u32 + first_row, 0),
             text(
                 &member
                     .as_ref()
@@ -438,7 +469,7 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
             } else {
                 value
             };
-            cells.insert(key(row as u32 + 2, column as u32 + 1), value);
+            cells.insert(key(row as u32 + first_row, column as u32 + 1), value);
         }
     }
     Ok(PivotLayout {
@@ -502,7 +533,7 @@ pub(crate) fn data_cell(
         };
         let target = if equal(hierarchy, &p.rows.hierarchy) {
             &mut row
-        } else if equal(hierarchy, &p.columns.hierarchy) {
+        } else if !p.row_only && equal(hierarchy, &p.columns.hierarchy) {
             &mut column
         } else {
             return Some(missing);
@@ -524,7 +555,7 @@ pub(crate) fn data_cell(
     let first = table.area.first();
     let Ok(at) = CellKey::new(
         first.sheet(),
-        first.row() + 2 + row as u32,
+        first.row() + p.first_data_row() + row as u32,
         first.column() + 1 + column as u32,
     ) else {
         return Some(PivotLookup::NotModelled);
