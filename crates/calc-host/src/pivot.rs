@@ -1178,24 +1178,33 @@ pub(crate) fn prepare_model_pivot_refresh(
         .snapshot
         .as_ref()
         .ok_or_else(|| model_fail("The retained data-model snapshot is unavailable"))?;
-    if snapshot.tables.len() != 1 || data.tables.len() != 1 {
+    if snapshot.tables.is_empty() || snapshot.tables.len() != data.tables.len() {
         return Err(model_fail("This model-pivot table set is not modelled"));
     }
-    let source_revision = match &snapshot.tables[0].provenance {
-        calc_doc_model::ModelSnapshotProvenance::WorksheetTables { revision } => *revision,
-        _ => return Err(model_fail("A model-only pivot source is not modelled")),
-    };
-    let source = host
-        .model()
-        .definitions()
-        .tables()
-        .iter()
-        .find(|table| {
-            calc_value::workbook_names_equal(&table.name, &snapshot.tables[0].name)
-                || calc_value::workbook_names_equal(&table.display_name, &snapshot.tables[0].name)
-        })
-        .map(|table| table.area)
-        .ok_or_else(|| model_fail("The worksheet model source is unavailable"))?;
+    let mut source_revision = None;
+    let mut sources = Vec::new();
+    for held in &snapshot.tables {
+        let revision = match &held.provenance {
+            calc_doc_model::ModelSnapshotProvenance::WorksheetTables { revision } => *revision,
+            _ => return Err(model_fail("A model-only pivot source is not modelled")),
+        };
+        if *source_revision.get_or_insert(revision) != revision {
+            return Err(model_fail("The model tables were read at different revisions"));
+        }
+        sources.push(
+            host.model()
+                .definitions()
+                .tables()
+                .iter()
+                .find(|table| {
+                    calc_value::workbook_names_equal(&table.name, &held.name)
+                        || calc_value::workbook_names_equal(&table.display_name, &held.name)
+                })
+                .map(|table| table.area)
+                .ok_or_else(|| model_fail("The worksheet model source is unavailable"))?,
+        );
+    }
+    let source_revision = source_revision.expect("a snapshot with tables");
     let mut refreshed = cache.clone();
     refreshed.snapshot = Some(Arc::new(PivotSnapshot {
         records: Vec::new(),
@@ -1210,7 +1219,9 @@ pub(crate) fn prepare_model_pivot_refresh(
     }
     let mut after = before.clone();
     after.caches.caches.insert(cache.id, Arc::new(refreshed));
-    preflight_output(host, before, &after, source, cache.id)?;
+    for source in sources {
+        preflight_output(host, before, &after, source, cache.id)?;
+    }
     host.loaded()
         .check_pivot_state(&after)
         .map_err(|error| error.to_string())?;

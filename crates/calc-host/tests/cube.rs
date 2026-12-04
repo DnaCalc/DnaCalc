@@ -1040,3 +1040,74 @@ fn dc_8wp_19__m6_workbook_answers_as_excel_did() {
     println!("M6: {matched}/{total} match Excel");
     assert_eq!(matched, total);
 }
+
+/// M6 (model.tsv, Excel 16.0.20527): with the Sales[Region] -> Regions[Region] relationship, an edit to a Sales amount
+/// changes no CUBEVALUE or GETPIVOTDATA answer until Refresh All, which then moves them (East 100 -> 10, total 125 -> 35).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_8wp_19__two_table_model_pivot_follows_an_edit_only_after_refresh_all() {
+    use calc_host::{HostSession, SkinIntent, WorkbookCommand};
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(
+        include_bytes!("fixtures/pivot/m6-followup/model-mdx.xlsx").to_vec(),
+    ));
+    let mut book = HostSession::open(
+        source,
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Automatic),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let settle = |book: &mut HostSession| {
+        while book.has_unfinished_calculation() {
+            book.advance_calculation();
+        }
+    };
+    settle(&mut book);
+    let sheet = |book: &HostSession, name: &str| {
+        book.host()
+            .sheets()
+            .iter()
+            .find(|s| s.name().text().to_string_lossy() == name)
+            .unwrap()
+            .id()
+    };
+    let (cube, gpd, pivot) = (sheet(&book, "Sheet1"), sheet(&book, "Gpd"), sheet(&book, "ModelPivot"));
+    // C1 East, C8 [Regions] East, C7 All, GETPIVOTDATA East and grand total, the pivot's East and grand cells.
+    let cells = [
+        CellKey::new(cube, 1, 3).unwrap(),
+        CellKey::new(cube, 8, 3).unwrap(),
+        CellKey::new(cube, 7, 3).unwrap(),
+        CellKey::new(gpd, 2, 2).unwrap(),
+        CellKey::new(gpd, 1, 2).unwrap(),
+        CellKey::new(pivot, 4, 2).unwrap(),
+        CellKey::new(pivot, 7, 2).unwrap(),
+    ];
+    let read = |book: &HostSession| -> Vec<Option<f64>> {
+        project(book.host(), &ProjectionRequest { cells: cells.to_vec() })
+            .unwrap()
+            .cells()
+            .iter()
+            .map(|cell| match cell.value() {
+                ProjectedValue::Calculated { value, .. } => value.as_number(),
+                other => panic!("{:?}: {other:?}", cell.at()),
+            })
+            .collect()
+    };
+    assert_eq!(read(&book), [100.0, 100.0, 125.0, 100.0, 125.0, 100.0, 125.0].map(Some));
+    // Sales!K2 is East's amount.
+    let edit = book.dispatch(SkinIntent::EnterCell {
+        at: CellKey::new(sheet(&book, "Sheet1"), 2, 11).unwrap(),
+        text: "10".into(),
+    });
+    assert!(edit.accepted(), "{edit:?}");
+    settle(&mut book);
+    assert_eq!(read(&book), [100.0, 100.0, 125.0, 100.0, 125.0, 100.0, 125.0].map(Some));
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::RefreshAll {
+        revision: book.host().revision().get(),
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    settle(&mut book);
+    assert_eq!(read(&book), [10.0, 10.0, 35.0, 10.0, 35.0, 10.0, 35.0].map(Some));
+}
