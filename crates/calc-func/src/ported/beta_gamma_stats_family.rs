@@ -249,7 +249,10 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
 /// steps of 10^-0.1, p = b = DBL_MIN, within 1e-9 of Excel; the 17 with a < 5e-14 are limited by the
 /// cdf's series sum, dc-71ndz: `k` follows the phase of `log3(1/a)`; p from DBL_MIN to 1e-300
 /// moves `k` not at all); when no step changes the count, it answers the start. A negative
-/// residual (p above the cdf at the start) answers the start at once.
+/// residual (p above the cdf at the start) with a first shape below 1/2 answers the start when the
+/// first admitted step is at most 1/4 long and #NUM! when it is longer (p = 1e-80 .. 1e-296 against
+/// a = 1e-12, 1e-6, 1e-2: 142 of 165 rows; the rest need the cdf at x > 0.9, dc-j9k.782); with a
+/// first shape of 1/2 or more it answers the start.
 fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul, excel_x87_sub};
     const MAX_TRIALS: usize = 700;
@@ -279,6 +282,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
     let mut trials = 0;
     let start_x = x;
     let mut backtrack_stop = false;
+    let mut short_step_stop = false;
     let mut previous_backtracks: Option<usize> = None;
     loop {
         let (Ok(cdf), Ok(density)) = (
@@ -316,7 +320,10 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
             best_x = start_x;
             best_err = 0.0;
         }
-        if (dens_zero && !backtrack_stop) || err_df == 0.0 {
+        if dens_zero && iters == 0 && df < 0.0 && a < 0.5 {
+            short_step_stop = true;
+        }
+        if (dens_zero && !backtrack_stop && !short_step_stop) || err_df == 0.0 {
             return Ok(Some(best_x));
         }
         let correction = excel_x87_div(df, density);
@@ -358,6 +365,13 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
                     // case this separates (55 of 55 fresh rows).
                     return if x >= 1.0 - f64::EPSILON || best_err <= 1e-3 * p {
                         Ok(Some(best_x))
+                    } else {
+                        Err(WorksheetErrorCode::Num)
+                    };
+                }
+                if short_step_stop {
+                    return if last_adjustment.abs() <= 0.25 {
+                        Ok(Some(start_x))
                     } else {
                         Err(WorksheetErrorCode::Num)
                     };
@@ -966,6 +980,40 @@ pub fn gamma_inv_kernel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 16.0.20625.20142 BETA.INV(p, 1e-12, DBL_MIN) for p far above the cdf at the start
+    /// (dc-j9k.782, fzd4 probes grid2): the first admitted step decides, at most 1/4 long answers 0.5,
+    /// longer is #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_inv_tiny_second_shape_above_cdf_short_step_or_num() {
+        let rows: &[(u64, Option<u64>)] = &[
+            (0x2f52f8ac174d6123, None),   // p = 1e-80
+            (0x2e7f152bf9f10e90, Some(0x3fe0000000000000)),   // p = 1e-84
+            (0x2da97683df2f268d, None),   // p = 1e-88
+            (0x2cd4dbf7b3f71cb7, Some(0x3fe0000000000000)),   // p = 1e-92
+            (0x2c0116805effaeaa, None),   // p = 1e-96
+            (0x2b2bff2ee48e0530, None),   // p = 1e-100
+            (0x2a56ef5b40c2fc77, Some(0x3fe0000000000000)),   // p = 1e-104
+            (0x2982c9d0b1923745, None),   // p = 1e-108
+            (0x28aec866b79e0cba, None),   // p = 1e-112
+            (0x27d9379fec069826, Some(0x3fe0000000000000)),   // p = 1e-116
+            (0x2630ec4be0ad8f89, Some(0x3fe0000000000000)),   // p = 1e-124
+            (0x23b29b69070816e3, Some(0x3fe0000000000000)),   // p = 1e-136
+        ];
+        let mut bad = Vec::new();
+        for &(p, excel) in rows {
+            let got = beta_inv_kernel(f64::from_bits(p), 1e-12, f64::MIN_POSITIVE, 0.0, 1.0);
+            let ok = match excel {
+                Some(bits) => got == Ok(f64::from_bits(bits)),
+                None => got == Err(WorksheetErrorCode::Num),
+            };
+            if !ok {
+                bad.push(format!("p={p:#x} excel={excel:x?} ours={got:?}"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
 
     /// Excel 16.0.20625.20142 BETA.INV(DBL_MIN, a, DBL_MIN) over a = 10^-2 .. 10^-15 (dc-j9k.782,
     /// fzd4 probes grid1): Excel answers the iterate at the first step whose backtrack count changes,

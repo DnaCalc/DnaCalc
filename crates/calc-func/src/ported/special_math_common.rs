@@ -1790,7 +1790,14 @@ fn bratio_bgrat_checked(
         {
             r0 = z * dens;
         }
-        r0
+        // Excel stores a subnormal prefactor as zero (BETA.DIST at b = DBL_MIN, x > 0.95, 20625:
+        // dc-j9k.782); with a subnormal shape `b` itself the unflushed prefactor decides instead
+        // (dc-ymjf.2.156).
+        if b >= f64::MIN_POSITIVE {
+            crate::ported::beta_gamma_stats_family::flush_subnormal(r0)
+        } else {
+            r0
+        }
     };
     if r == 0.0 && (q == 0.0 || !q.is_finite()) {
         // Excel 16.0.20625 (fc8, dc-j9k.676): only a unit shape flushes a normal seed below 2^-970.
@@ -2169,6 +2176,29 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 20625 BETA.DIST(x, a, DBL_MIN, TRUE) at x = 0.976 and 0.9845 (dc-j9k.782, fzd4 probes bd2):
+    /// the series arm `bgrat` sees `b z` below DBL_MIN, which Excel flushes to zero, so it keeps `r = 0`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_cdf_near_one_at_dbl_min_second_shape_flushes_subnormal_b_z() {
+        let rows: &[(u64, u64, u64)] = &[
+            (0x3fef3b645a1cac08, 0x3d719799812dea11, 0x028d1a94a200647c),
+            (0x3fef810624dd2f1b, 0x3d719799812dea11, 0x028d1a94a2006917),
+            (0x3fef3b645a1cac08, 0x3eb0c6f7a0b5ed8d, 0x014e8486399dcd42),
+            (0x3fef810624dd2f1b, 0x3eb0c6f7a0b5ed8d, 0x014e84868396b547),
+            (0x3fef3b645a1cac08, 0x3f847ae147ae147b, 0x0079c6316dca3726),
+            (0x3fef810624dd2f1b, 0x3f847ae147ae147b, 0x0079cf7012381b92),
+        ];
+        let mut bad = Vec::new();
+        for &(x, a, expected) in rows {
+            let ours = regularized_beta(f64::from_bits(x), f64::from_bits(a), f64::MIN_POSITIVE).to_bits();
+            if ours != expected {
+                bad.push(format!("x={x:#x} a={a:#x} ours={ours:#x} excel={expected:#x}"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
 
     /// Excel 20625 (Touchstone, fzd3, dc-gqlnv): BETA.DIST(x, a, DBL_MIN, TRUE) at the iterates of the
     /// BETA.INV(DBL_MIN, a, DBL_MIN) loop for a = 1e-2..1e-15 (iterates 0..4: 70 readings; 16 were 1-2 ulp off).
