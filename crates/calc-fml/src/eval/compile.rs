@@ -2929,7 +2929,9 @@ mod tests {
         }
         assert_eq!(
             compiled("=MAXIFS(A1:A3,B1:B3,\"x\")").unwrap().blocks[0].len(),
-            4
+            // Two references, the criterion with the intersection a legacy formula takes of a
+            // range there (dc-b1l, ww13 criteria rows), and the call.
+            5
         );
         assert_eq!(
             loaded("=_xlfn.MAXIFS(A1)"),

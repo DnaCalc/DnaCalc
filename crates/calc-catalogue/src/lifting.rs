@@ -484,13 +484,15 @@ mod tests {
             (
                 LiftingMode::Legacy(LegacyContext::Value),
                 Lifting::Unmeasured,
-                Lifting::Unmeasured,
+                // dc-b1l, Excel 16.0.20625 (ww13 criteria rows): a range at a criterion is
+                // intersected at the root and below SUM, and lifts below SUMPRODUCT.
+                Lifting::Intersect,
                 legacy_ref_array,
             ),
             (
                 LiftingMode::Legacy(LegacyContext::Aggregate),
                 Lifting::Elementwise,
-                Lifting::Unmeasured,
+                Lifting::Intersect,
                 legacy_ref_array,
             ),
             (
@@ -502,13 +504,13 @@ mod tests {
             (
                 LiftingMode::Legacy(LegacyContext::ArrayAggregate),
                 Lifting::Unmeasured,
-                Lifting::Unmeasured,
+                Lifting::Intersect,
                 legacy_ref_array,
             ),
             (
                 LiftingMode::Legacy(LegacyContext::Unknown),
                 Lifting::Unmeasured,
-                Lifting::Unmeasured,
+                Lifting::Intersect,
                 legacy_ref_array,
             ),
         ];

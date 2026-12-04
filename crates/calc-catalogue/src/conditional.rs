@@ -35,55 +35,81 @@ const RANGE_CRITERIA: &[Parameter] = &[
     Parameter::reference("range")
         .entry(EntryClass::Reference)
         .legacy(super::LegacyPlace::ArrayAlwaysLiftReferences),
-    Parameter::value_or_reference("criteria").kernel_lifts(),
+    Parameter::value_or_reference("criteria")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
 ];
 const SUM_RANGE: &[Parameter] = &[
     Parameter::reference("range")
         .entry(EntryClass::Reference)
         .legacy(super::LegacyPlace::ArrayAlwaysLiftReferences),
-    Parameter::value_or_reference("criteria").kernel_lifts(),
+    Parameter::value_or_reference("criteria")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("sum_range").entry(EntryClass::Reference),
 ];
 const AVERAGE_RANGE: &[Parameter] = &[
     Parameter::reference("range").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria").kernel_lifts(),
+    Parameter::value_or_reference("criteria")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("average_range").entry(EntryClass::Reference),
 ];
 // Repeated pairs beyond these named positions map back to the first pair through `ArgumentGroups`,
 // keeping each criteria range `Reference` and each criterion `ValueOrReference` with `kernel_lifts`.
 const COUNT_PAIRS: &[Parameter] = &[
     Parameter::reference("criteria_range1").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria1").kernel_lifts(),
+    Parameter::value_or_reference("criteria1")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("criteria_range2").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria2").kernel_lifts(),
+    Parameter::value_or_reference("criteria2")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
 ];
 const SUM_PAIRS: &[Parameter] = &[
     Parameter::reference("sum_range").entry(EntryClass::Reference),
     Parameter::reference("criteria_range1").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria1").kernel_lifts(),
+    Parameter::value_or_reference("criteria1")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("criteria_range2").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria2").kernel_lifts(),
+    Parameter::value_or_reference("criteria2")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
 ];
 const AVERAGE_PAIRS: &[Parameter] = &[
     Parameter::reference("average_range").entry(EntryClass::Reference),
     Parameter::reference("criteria_range1").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria1").kernel_lifts(),
+    Parameter::value_or_reference("criteria1")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("criteria_range2").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria2").kernel_lifts(),
+    Parameter::value_or_reference("criteria2")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
 ];
 const MAX_PAIRS: &[Parameter] = &[
     Parameter::reference("max_range").entry(EntryClass::Reference),
     Parameter::reference("criteria_range1").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria1").kernel_lifts(),
+    Parameter::value_or_reference("criteria1")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("criteria_range2").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria2").kernel_lifts(),
+    Parameter::value_or_reference("criteria2")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
 ];
 const MIN_PAIRS: &[Parameter] = &[
     Parameter::reference("min_range").entry(EntryClass::Reference),
     Parameter::reference("criteria_range1").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria1").kernel_lifts(),
+    Parameter::value_or_reference("criteria1")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("criteria_range2").entry(EntryClass::Reference),
-    Parameter::value_or_reference("criteria2").kernel_lifts(),
+    Parameter::value_or_reference("criteria2")
+        .kernel_lifts()
+        .legacy(super::LegacyPlace::IntersectReference),
 ];
 
 /// An eager named call taking `min` to `max` arguments.
