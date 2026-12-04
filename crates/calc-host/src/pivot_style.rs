@@ -709,22 +709,29 @@ impl HostState {
                         look.borders[2] = Some(edge("medium", color()));
                     }
                 }
-                Preset::Medium2 => {
-                    // Captured Medium2 rules (M2 style-rows/style-cols): every horizontal boundary
-                    // inside the table is a thin accent tint-80 line; the boundary under a
-                    // non-final header row is the dark accent; the boundary between the last header
-                    // row and the data body is tint-60 over the measured data columns; the one above
-                    // the grand total row is a dark double rule.
+                Preset::Medium1 | Preset::Medium2 => {
+                    // Captured Medium1/Medium2 rules (M2 style-rows/style-cols): every horizontal
+                    // boundary inside the table is a thin light rule; the boundary under a
+                    // non-final header row is the dark colour; Medium2 draws the boundary between the
+                    // last header row and the data body in tint-60 over the measured data columns;
+                    // the one above the grand total row is a dark double rule.
                     let col = at.column();
+                    let medium1 = preset == Preset::Medium1;
                     let rule_below = |upper_row: u32| {
                         if !(first.row()..last.row()).contains(&upper_row) {
                             return None;
                         }
-                        let dark = theme(4, "-0.249977111117893");
+                        let dark = if medium1 {
+                            rgb("FF808080")
+                        } else {
+                            theme(4, "-0.249977111117893")
+                        };
                         if upper_row + 1 == last.row() {
                             Some(edge("double", dark))
                         } else if upper_row + 1 < data_row {
                             Some(edge("thin", dark))
+                        } else if medium1 {
+                            Some(edge("thin", rgb("FFD9D9D9")))
                         } else {
                             let measured = upper_row + 1 == data_row
                                 && col >= data_col

@@ -3003,7 +3003,10 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
         }
         if matches!(
             *stage,
-            "style-rows-PivotStyleMedium2" | "style-cols-PivotStyleMedium2"
+            "style-rows-PivotStyleMedium1"
+                | "style-cols-PivotStyleMedium1"
+                | "style-rows-PivotStyleMedium2"
+                | "style-cols-PivotStyleMedium2"
         ) {
             for i in [8, 9, 10, 11] {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
