@@ -355,6 +355,35 @@ better program to protect a count.
     tolerance then separated `10 * 2^-52` (152 of 152) from a typed 2.22e-15 (96). A proxy score
     on the answers (predicted against observed ulp difference) had topped out near 50% for the
     same candidates: the final products blur a one-ulp signal.
+59. **Measure the distribution of the oracle's error before trying arrangements.** CHIDIST's Temme
+    arm missed 1.8% of rows and five lanes had scored factor orders and store patterns of the
+    correction term. Each answer bounds the term from one side; binning rows by where that bound
+    sits (in term ulps from the exactly computed term) gives the cumulative distribution of
+    Excel's error. It was uniform, about one ulp of `t` wide each way, where any double sum
+    ending in `+ (-1/3)` errs by half an ulp. An error twice the size of the last rounding
+    means an operation on a value of twice the magnitude: here a division by `1 + b_1/a`.
+60. **An error that does not shrink in the limit names an operation the limit does not remove.**
+    The miss rate was flat in `a` from 20 to 5000. For large `a` every series in `1/a` collapses
+    onto its first coefficient and rounds correctly however it is arranged, so the error was no
+    truncation or Horner order; it had to sit in something still present at `a -> infinity`.
+61. **Collapse an argument to delete a loop.** At `x = a` the Temme variable `eta` is 0, EXP is 1
+    and ERFC is 1: the answer is `0.5 - K / sqrt(a) * t(a)` and only the `1/a` part of the program
+    is left. Rows chosen (with the engine's own trace) within two term ulps of a rounding
+    boundary were each a one-sided reading: 512 of 6,000 differed, against 12 of 2,000 random.
+62. **Ask which of your own roundings the oracle shares.** Write the candidate as the exact value
+    times `(1 + sum of the model's relative rounding errors)` and count rows for every subset of
+    those errors. Each shared rounding raises the count; a rounding the oracle does not make
+    lowers it. Here `K`, `sqrt(a)`, the division and the last product raised it and the rounding
+    of `t` lowered it in every subset: the fault was inside `t`, and outside it the program was
+    already right.
+63. **A fitted series can be the right function with the wrong program: look for the published
+    algorithm with the measured error structure.** The engine's sum was eleven exact-rational
+    coefficient tables fitted until 291 of 300 rows matched. Temme's 1994 algorithm computes the
+    same sum by a backward recurrence `b_{m-1} = f_m + (m+1) b_{m+1} / a` and a division by
+    `1 + b_1/a`; it matched 6,000 of 6,000 at `x = a` on the first try, then 19,996 of 20,000
+    CHIDIST rows with the plain Horner in `eta` (the loop with a relative stop matched fewer).
+    The four rows left were 2 to 13 ulps off: a different stage (`u - ln(1+u)`), visible only
+    once the 350 one-ulp rows were gone.
 
 ## Traps we fell into
 
