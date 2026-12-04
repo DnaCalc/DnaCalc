@@ -237,22 +237,20 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
 }
 
 /// AS 109 damped Newton corrections on the lower beta coordinate. On sign
-/// changes `step_limit` clamps subsequent steps; inadmissible corrections are
-/// divided by three, counting only step-limit-admitted trials against Excel
-/// 20527's 700-trial cap, and returning the iterate with strictly smallest
-/// `|I_x(a,b) - p|`.
+/// changes `step_limit` clamps subsequent steps; a correction that is too long or leaves the unit
+/// interval is divided by three and tried again. The search returns the iterate with strictly
+/// smallest `|I_x(a,b) - p|`.
 ///
-/// A start whose first iterate has `x (1 - x) density` flushing to zero while the residual is
-/// positive (BETA.INV with the second shape at `DBL_MIN`, Excel 16.0.20625.20142, dc-j9k.782):
-/// Excel keeps iterating and answers the iterate `x_k` at the first step `k >= 1` whose count of
-/// `/ 3` backtracks differs from the previous step's (114 of the 131 rows of a = 10^-2 .. 10^-15 in
-/// steps of 10^-0.1, p = b = DBL_MIN, within 1e-9 of Excel; the 17 with a < 5e-14 are limited by the
-/// cdf's series sum, dc-71ndz: `k` follows the phase of `log3(1/a)`; p from DBL_MIN to 1e-300
-/// moves `k` not at all); when no step changes the count, it answers the start. A negative
-/// residual (p above the cdf at the start) with a first shape below 1/2 answers the start when the
-/// first admitted step is at most 1/4 long and #NUM! when it is longer (p = 1e-80 .. 1e-296 against
-/// a = 1e-12, 1e-6, 1e-2: 142 of 165 rows; the rest need the cdf at x > 0.9, dc-j9k.782); with a
-/// first shape of 1/2 or more it answers the start.
+/// Two rules end the thirding (Excel 16.0.20625.20142 through Touchstone, dc-j9k.676, lane fbl2,
+/// 1,998 of 1,998 fresh BETAINV rows at second shapes of 1 to 4 times `DBL_MIN`):
+/// - the scaled residual `factor * (cdf - p)` is stored and flushes to zero below `DBL_MIN`; a zero
+///   scaled residual ends the search with the best iterate. With `b = DBL_MIN` the density at 0.5
+///   is `b * 2^(2 - a)`, so the first step is admitted only for `factor * p / b` in
+///   `[1, 2^(1 - a))` and the start 0.5 is the answer otherwise;
+/// - every trial of a correction, admitted or not, counts against one budget of 700 for the whole
+///   search; the 700th is #NUM! unless the best residual is within 1e-12 of `p`. A step into the
+///   cdf's cliff above x = 0.7 (cdf 1e-33 where the root needs 1e-260) costs 579 thirdings on the
+///   way back, which is what turns such rows into #NUM!.
 fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul, excel_x87_sub};
     const MAX_TRIALS: usize = 700;
@@ -280,10 +278,6 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
     let mut best_x = x;
     let mut best_err = f64::INFINITY;
     let mut trials = 0;
-    let start_x = x;
-    let mut backtrack_stop = false;
-    let mut short_step_stop = false;
-    let mut previous_backtracks: Option<usize> = None;
     loop {
         let (Ok(cdf), Ok(density)) = (
             beta_dist_kernel(x, a, b, true, 0.0, 1.0),
@@ -308,22 +302,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
                 Err(WorksheetErrorCode::Num)
             };
         }
-        let dens_zero = density == 0.0
-            || ((a < 1.0 || b < 1.0)
-                && flush_subnormal(excel_x87_mul(
-                    excel_x87_mul(x, excel_x87_sub(1.0, x)),
-                    density,
-                )) == 0.0);
-        if dens_zero && iters == 0 && df > 0.0 {
-            // keep iterating (stop rule in the function's documentation); every other exit answers the start.
-            backtrack_stop = true;
-            best_x = start_x;
-            best_err = 0.0;
-        }
-        if dens_zero && iters == 0 && df < 0.0 && a < 0.5 {
-            short_step_stop = true;
-        }
-        if (dens_zero && !backtrack_stop && !short_step_stop) || err_df == 0.0 {
+        if err_df == 0.0 {
             return Ok(Some(best_x));
         }
         let correction = excel_x87_div(df, density);
@@ -335,17 +314,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         }
         last_correction = correction;
         let mut factor = 1.0;
-        let mut backtracks = 0usize;
         loop {
-            last_adjustment = excel_x87_div(excel_x87_mul(factor, df), density);
-            if last_adjustment.abs() >= step_limit {
-                backtracks += 1;
-                factor = excel_x87_div(factor, 3.0);
-                if factor == 0.0 {
-                    return Ok(Some(best_x));
-                }
-                continue;
-            }
             trials += 1;
             if trials >= MAX_TRIALS {
                 return if best_err <= 1e-12 * p {
@@ -354,8 +323,13 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
                     Err(WorksheetErrorCode::Num)
                 };
             }
+            let scaled = flush_subnormal(excel_x87_mul(factor, df));
+            if scaled == 0.0 {
+                return Ok(Some(best_x));
+            }
+            last_adjustment = excel_x87_div(scaled, density);
             let next = excel_x87_sub(x, last_adjustment);
-            if next > 0.0 && next < 1.0 {
+            if last_adjustment.abs() < step_limit && next > 0.0 && next < 1.0 {
                 if next == x {
                     // Excel 16.0.20625 (dc-j9k.676, dc-j9k.678). A stalled step (next == x) answers at the
                     // upper end of the unit interval (x = 1 - 2^-53) or on a converged residual (within 1e-3 of p: T.INV at
@@ -369,24 +343,10 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
                         Err(WorksheetErrorCode::Num)
                     };
                 }
-                if short_step_stop {
-                    return if last_adjustment.abs() <= 0.25 {
-                        Ok(Some(start_x))
-                    } else {
-                        Err(WorksheetErrorCode::Num)
-                    };
-                }
-                if backtrack_stop {
-                    if previous_backtracks.is_some_and(|previous| previous != backtracks) {
-                        return Ok(Some(x));
-                    }
-                    previous_backtracks = Some(backtracks);
-                }
                 x = next;
                 iters += 1;
                 break;
             }
-            backtracks += 1;
             factor = excel_x87_div(factor, 3.0);
         }
     }
@@ -961,8 +921,9 @@ mod tests {
     use super::*;
 
     /// Excel 16.0.20625.20142 BETA.INV(p, 1e-12, DBL_MIN) for p far above the cdf at the start
-    /// (dc-j9k.782, fzd4 probes grid2): the first admitted step decides, at most 1/4 long answers 0.5,
-    /// longer is #NUM!.
+    /// (dc-j9k.782, fzd4 probes grid2). The rule is the one of `beta_newton_lower` (dc-j9k.676): 0.5
+    /// when the scaled residual flushes before a step is admitted, #NUM! when the step lands in the
+    /// cdf's cliff above 0.7 and the way back spends the 700 trials.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn beta_inv_tiny_second_shape_above_cdf_short_step_or_num() {
@@ -994,9 +955,93 @@ mod tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
+    /// Excel 16.0.20625.20142 through Touchstone (dc-j9k.676, lane fbl2, 2026-12-04). BETAINV(p, a, b)
+    /// with `b` from `DBL_MIN` to `4 * DBL_MIN` and `p = b * r * 3^n`: the scaled residual
+    /// `factor * (cdf - p)` flushes to zero below `DBL_MIN` and ends the search at the best iterate,
+    /// and every trial of a correction counts against one budget of 700. The first 17 rows are the
+    /// bead's own (fzn3's 16 and fc7's ninth); the others are picked from 1,998 fresh rows
+    /// (SHA-256 of the frozen predictions 01747bf594038c8f, 26e8e1abb8a86418, 0f40a07610c1480d), which
+    /// all match: numeric iterates bit for bit, the 0.5 / #NUM! pattern in `r`, and the trial budget
+    /// at `n = 349 / 350` (two rounds of `n` thirdings) and next to the cliff. `None` is #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_676_scaled_residual_flush_and_trial_budget_match_excel() {
+        let rows: &[(u64, u64, u64, Option<u64>)] = &[
+            (0x3bc79ca10c924223, 0x3fdccccccccccccd, 0x0010000000000000, Some(0x3fe0000000000000)),
+            (0x0c06e93f5da2824c, 0x3fdccccccccccccd, 0x0010000000000000, Some(0x3fe0000000000000)),
+            (0x03b8f2b061aea072, 0x3fdccccccccccccd, 0x0010000000000000, Some(0x3fe0000000000000)),
+            (0x358dee7a4ad4b81f, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x2f52f8ac174d6123, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x28aec866b79e0cba, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x358dee7a4ad4b81f, 0x3fe199999999999a, 0x0010000000000000, None),
+            (0x2f52f8ac174d6123, 0x3fe199999999999a, 0x0010000000000000, None),
+            (0x28aec866b79e0cba, 0x3fe199999999999a, 0x0010000000000000, None),
+            (0x358dee7a4ad4b81f, 0x3fe3333333333333, 0x0010000000000000, None),
+            (0x2f52f8ac174d6123, 0x3fe3333333333333, 0x0010000000000000, None),
+            (0x28aec866b79e0cba, 0x3fe3333333333333, 0x0010000000000000, None),
+            (0x358dee7a4ad4b81f, 0x3fe8000000000000, 0x0010000000000000, None),
+            (0x2f52f8ac174d6123, 0x3fe8000000000000, 0x0010000000000000, None),
+            (0x28aec866b79e0cba, 0x3fe8000000000000, 0x0010000000000000, None),
+            (0x358dee7a4ad4b81f, 0x3feccccccccccccd, 0x0010000000000000, None),
+            (0x28cd3c9ec6bde7f8, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x0092399999999999, 0x3fe0000000000000, 0x0010000000000000, Some(0x3fe1add8348c77f2)),
+            (0x02122f5c03166666, 0x3fe0000000000000, 0x0010000000000000, Some(0x3fefd6d547a6e55c)),
+            (0x0095433333333333, 0x3fb999999999999a, 0x0010000000000000, Some(0x3fe62f3f8f816f13)),
+            (0x01f9fa8372200000, 0x3fb999999999999a, 0x0010000000000000, Some(0x3fe35ffeb3922230)),
+            (0x02122f5c03166666, 0x3fb999999999999a, 0x0010000000000000, Some(0x3fe57ece53ef8d0c)),
+            (0x008eadc28f5c28f6, 0x3fe8000000000000, 0x0010000000000000, Some(0x3fe196cc52614026)),
+            (0x0214c8692819999a, 0x3e7ad7f29abcaf48, 0x0010000000000000, Some(0x3fe39a476a4a7de1)),
+            (0x020a3d04c2a051ec, 0x3feccccccccccccd, 0x0010000000000000, Some(0x3fef13eb8fe96406)),
+            (0x008eadc28f5c28f6, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x09fb1519231ef705, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x1dcaf12664ada5ad, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x23bcd4a9adbf17a8, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x27b62b16988d658c, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x3b7fd1e28d15efe0, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x13e0138282437f6c, 0x3fe8000000000000, 0x0010000000000000, None),
+            (0x27affc5775b61285, 0x3fe8000000000000, 0x0010000000000000, None),
+            (0x229097700e6f0ed4, 0x3fe0000000000000, 0x0010000000000000, Some(0x3fe0000000000000)),
+            (0x22a8e32815a6963e, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x2287f07223745ae1, 0x3feccccccccccccd, 0x0010000000000000, Some(0x3fe0000000000000)),
+            (0x22a1f4559a974429, 0x3feccccccccccccd, 0x0010000000000000, None),
+            (0x2292f636ebeca33b, 0x3fd0000000000000, 0x0010000000000000, Some(0x3fe0000000000000)),
+            (0x22ac715261e2f4da, 0x3fd0000000000000, 0x0010000000000000, None),
+            (0x22968461382901d6, 0x3e7ad7f29abcaf48, 0x0010000000000000, Some(0x3fe0000000000000)),
+            (0x22b0e348ea1ec161, 0x3e7ad7f29abcaf48, 0x0010000000000000, None),
+            (0x05d2435a41f97505, 0x3fe0000000000000, 0x0010000000000000, Some(0x3fe0000000000000)),
+            (0x05eb650762f62f88, 0x3fe0000000000000, 0x0010000000000000, None),
+            (0x05e70ea1f34af08a, 0x3fb999999999999a, 0x0010000000000000, Some(0x3fe0000000000000)),
+            (0x06014af976783467, 0x3fb999999999999a, 0x0010000000000000, None),
+            (0x01fc939097233334, 0x3e7ad7f29abcaf48, 0x001199999999999a, Some(0x3fe63823edf57b0b)),
+            (0x0094330a3d70a3d6, 0x3fd0000000000000, 0x0016666666666666, Some(0x3fe24198352c4bc3)),
+            (0x009cdb3333333333, 0x3fd0000000000000, 0x0020000000000000, Some(0x3fe43eddb439eb79)),
+            (0x009e600000000000, 0x3fe0000000000000, 0x0030000000000000, Some(0x3fe59c90a78edf34)),
+            (0x0076b872b020c49e, 0x3e7ad7f29abcaf48, 0x001199999999999a, Some(0x3fe0000000000000)),
+            (0x01f36e95857e5606, 0x3fd0000000000000, 0x001199999999999a, Some(0x3fe0000000000000)),
+            (0x09f29e81482549d5, 0x3fe0000000000000, 0x001199999999999a, Some(0x3fe0000000000000)),
+            (0x1dc2520fde0fae1a, 0x3e7ad7f29abcaf48, 0x0013333333333333, Some(0x3fe0000000000000)),
+            (0x09e8d3570adc6270, 0x3e7ad7f29abcaf48, 0x001199999999999a, None),
+            (0x27a3005c82c2570c, 0x3fd0000000000000, 0x0013333333333333, None),
+            (0x27ba9a1b1d7679dc, 0x3fd0000000000000, 0x0016666666666666, None),
+            (0x09eeb182e3897e5e, 0x3fd0000000000000, 0x0020000000000000, None),
+        ];
+        let mut bad = Vec::new();
+        for &(p, a, b, excel) in rows {
+            let got = beta_inv_kernel(f64::from_bits(p), f64::from_bits(a), f64::from_bits(b), 0.0, 1.0);
+            let ok = match excel {
+                Some(bits) => got.is_ok_and(|v| v.to_bits() == bits),
+                None => got == Err(WorksheetErrorCode::Num),
+            };
+            if !ok {
+                bad.push(format!("p={p:#x} a={a:#x} b={b:#x} excel={excel:x?} ours={:x?}", got.map(f64::to_bits)));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
+    }
+
     /// Excel 16.0.20625.20142 BETA.INV(DBL_MIN, a, DBL_MIN) over a = 10^-2 .. 10^-15 (dc-j9k.782,
-    /// fzd4 probes grid1): Excel answers the iterate at the first step whose backtrack count changes,
-    /// or the start 0.5 when it never does. Our iterates carry the cdf's last-bit differences
+    /// fzd4 probes grid1): Excel answers the iterate at which the scaled residual flushes to zero
+    /// (dc-j9k.676), the start 0.5 when that is the first. Our iterates carry the cdf's last-bit differences
     /// (dc-71ndz), so the answers agree to 1e-9 relative, not bit for bit.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

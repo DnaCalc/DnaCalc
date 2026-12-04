@@ -11,7 +11,7 @@ stage located in run 1, the program read and landed in run 2); 2026-12-02 from o
 fidelity fixes (GEOMEAN, LAMBDA depth, COUPDAYS, PV, FVSCHEDULE, UNICHAR, EOMONTH; drafts per
 function in docs/articles/handbook-drafts-2026-12-02/, lane fab4); 2026-12-04 from the atanh tail of
 the shared `ln(1 + u)` helper and the `bgrat` arm (dc-7me49, dc-j9k.91, dc-hywrk, lane fbl1: entries
-41-46). Add to it
+41-46); 2026-12-04 from the beta inverse's search loop (dc-j9k.676, lane fbl2: entries 47-50). Add to it
 when a method wins or a trap costs a round; keep each entry short and point at the evidence.
 
 ## Premise
@@ -266,6 +266,31 @@ finished hypothesis, never a training signal.
     the model with a float128 value. Result so far: Excel's `g` is nearer the exact value than
     ours (40 of 57 shapes within 1.5 units against 18), no candidate is loss-free on the bank yet
     (docs/research/bgrat-g-2026-12-04, owner dc-7me49).
+47. **Write a measured threshold in the program's own variables before fitting it.** BETAINV at
+    `b = DBL_MIN` answered 0.5 when the first Newton step was below `t(a) - 0.5` = 0.25, 0.267,
+    0.352, 0.465 (a -> 0, 0.1, 0.5, 0.9) and #NUM! above; five lanes tried functions of `x` and
+    `a`. The step is `factor * df / density` and the density at 0.5 is `b * 2^(2 - a)`: multiplied
+    back, every threshold is `factor * df = b`, here `DBL_MIN`. One line: the scaled residual is
+    stored and flushes to zero (entry 34), and a zero residual ends the search. Divide a
+    threshold by each factor the program has in hand at that point; a constant that appears is
+    the rule. Then move the suspected constant (`b` = 1.1, 1.2, 1.4, 2, 4 times `DBL_MIN`
+    separated "below `b`" from "below `DBL_MIN`" in one batch).
+48. **Sample in the program's own period.** The loop divides by 3; a half-decade grid in `p`
+    (`10^0.5 = 3 * 1.054`) aliased a pattern of period 3 into "about 10.5 decades, 22 powers of 3".
+    With `p = b * r * 3^n` the two mechanisms separate into the two coordinates: `r` (the phase)
+    decides flush or step, `n` (the count of thirdings) decides everything else.
+49. **A dependence on the count at a fixed phase is a budget: count every pass.** At fixed `r` the
+    answer changed from 0.5 to #NUM! between `n = 349` and `350` (two rounds of `n` thirdings) and
+    near `n = 60` where a step had landed in the cdf's cliff (`n + 579 + n + 1`): one budget of
+    700 over every trial of a correction. The model had counted only some trials against the same
+    700 and needed three fitted exits (zero density at the start, "the backtrack count changed",
+    "first step at most 1/4") to make up the difference; all three are gone and 1,998 of 1,998
+    fresh rows match, numeric iterates bit for bit (before 1,286). When an iteration model
+    carries several special exits keyed on the first step, suspect one wrong counter.
+50. **Let the engine's own trace explain the oracle.** A temporary trace of the iterates (x, cdf,
+    density, residual, thirdings, trials) on four rows showed where each #NUM! row went: into the
+    cliff, back, and out of budget. No hypothesis about the exit survived until the trace was
+    read; the residual-at-exit rule that scored 566 of 660 was a shadow of the count.
 
 ## Traps we fell into
 
@@ -321,6 +346,12 @@ finished hypothesis, never a training signal.
 - A per-function call budget on the answer service ("excel-deadline-budget: 6 calls ran past their
   deadline within 60 min") stops a function for every lane for the hour. The legacy name of the
   same kernel (BETADIST for BETA.DIST, GAMMADIST for GAMMA.DIST) is budgeted separately.
+- A rule read in the limit of one argument. "First step at most 1/4 answers the start" was
+  `2^(a - 2)` at `a = 1e-12`; it was kept for `a < 1/2` only and a second rule invented above.
+  Measure a threshold at three or more values of every argument before it becomes code.
+- Bank rows written against a scratch variant of the kernel, and error answers under a key the
+  harness does not read (`expected_error`; it reads `expected_bits: "error:Num"`). Rows go to the
+  bank only against the committed kernel, in the format `witness.rs` documents.
 - A candidate that gains on tie-concentrated rows and is neutral on random rows (3,990 -> 3,990,
   four gained and four lost) is a partly right change; the bank's zero-loss rule caught it (+7, -2).
 
@@ -348,6 +379,7 @@ finished hypothesis, never a training signal.
 | Bank trace triage | `cargo xtask witness judge --func F --bank full --report r.json --trace t.jsonl` | per-row actual and expected; split what is left by regime before naming an owner |
 | Hidden-term boundary probe (`gen.c`, `exp1.py`, `an2.py`), per-term offset-set search (`fbl1_t1.c`, `fbl1_t2.c`), candidate-separating generator (`gen2`, `exp3.py`) | docs/research/atanh-tail-2026-12-04/ | read the error profile of a hidden stored term, then one term's expression, then freeze rows on which the surviving forms disagree |
 | 80-bit boundary probe (`bg_ties.py`, `bg_ask.py`), store-mask and input-nudge scorers (`bg_score.py`, `bg_cover.py`), per-shape offsets (`bg_shape.py`) and float128 term check (`gtrue.c`, `bg_true.py`) | docs/research/bgrat-g-2026-12-04/ | read how far an extended intermediate is from Excel's, which factor carries it, and each term's share |
+| Phase-and-count grid for a thirding loop (`p = b * r * 3^n`), iterate trace, old-readings re-score | ~/codex-runs/fbl2/w (ask.py, score.py, tr.py, oldscore.py), test `dc_j9k_676_scaled_residual_flush_and_trial_budget_match_excel` | separate a flush window from a trial budget; read where an iteration spends its trials |
 | To build next | fable-r2 review section 3 | additive-lattice (gcd) reader, equality-at-boundary scorer for `bisect_edge` switch points, preimage-chain tester for iterative solvers |
 
 The fable-r2 scripts live in ~/codex-runs/fable-r2/w on dna-firehorse; copy the ones a lane uses
