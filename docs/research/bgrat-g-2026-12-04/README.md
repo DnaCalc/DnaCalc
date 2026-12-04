@@ -66,3 +66,86 @@ Apply `probe-hooks.patch` to `x87_chains.rs` (it is the diff against `feab905da`
 The per-shape file is the sharper test: a candidate for `g` must land inside the 57 intervals.
 Next questions: the 21 shapes with a residual offset (is Excel's Stirling difference a shorter
 series?), then the `x`-dependent part with `g` fixed (is `r` unrounded in `u` and `j`?).
+
+## Lane fbl2, 2026-12-05: parameter-free tests on the 57 per-shape intervals
+
+Nothing landed. `fbl2_gc.c` (float128) gives the exact `g` and, for each candidate term, the
+residual of a binary64 or 64-bit store in units of 2^-63; `fbl2_srch.c` searches store patterns
+exhaustively. Intervals below are what Excel's `g` needs relative to the exact `g`.
+
+- Exact `g`: 20 of 57 shapes inside their interval, 40 within 1.5 units (the engine: 9 and 18).
+- Exact plus the rounding of one stored term (21 candidates, binary64 or 64-bit, from the engine's
+  form and from TOMS 708's `algdiv` form: `w`, `d ln(1 + b/a)`, `b (ln a - 1)`, `b ln nu`, `ln a`,
+  `ln nu`, both log-gammas, both Stirling values): at most 23 inside. Two binary64 stores: 22.
+- Every one of the 8,192 patterns "store to binary64 or keep" over the engine's form (h, rlog1,
+  the three products, both logs, both Stirling values, their difference, two partial sums), with
+  correctly rounded function values: at most 27 inside, 43 within 1.5.
+- TOMS 708's literal `algdiv(b, a) + b ln(nu)` with the stored `nu`: ruled out by size. `nu` is
+  inexact for most shapes, which alone moves `g` by up to 170 units; Excel is within 11.
+- What the needed offsets look like: |offset| up to 8-11 units at a = 16..21 and 1-5 at a = 40..60,
+  erratic from shape to shape (b = 0.3: +5.9 at a = 28, at most +1.1 at a = 31, +3.4 at a = 32), so
+  rounding, not a missing smooth term. Half an ulp of a binary64 value near 0.004..0.016 is 4-8
+  units: the size of `b/a`, `ln(1 + b/a)`, `s(a)` at a = 20. A function value that is one ulp off
+  the correctly rounded one (Excel's own `ln(1 + u)` or Stirling routine) fits that size and is
+  the next thing to test: take the engine's own helper values in place of the exact ones in
+  `fbl2_srch.c`.
+
+| b | a | needed lo | needed hi | exact g |
+|---|---|---|---|---|
+| 0.1309 | 31.0000 | 0.44 | 4.31 | 5.737e-06 |
+| 0.2000 | 20.0000 | -8.10 | -7.25 | 2.082e-05 |
+| 0.2000 | 21.9549 | -6.09 | -4.74 | 1.721e-05 |
+| 0.2000 | 22.7547 | -8.78 | -2.31 | 1.600e-05 |
+| 0.2000 | 28.0000 | -5.23 | -0.60 | 1.050e-05 |
+| 0.2000 | 31.0000 | -2.03 | -1.65 | 8.542e-06 |
+| 0.2000 | 31.5000 | -3.22 | -2.71 | 8.270e-06 |
+| 0.2000 | 35.5000 | 1.08 | 3.95 | 6.493e-06 |
+| 0.2000 | 42.8946 | -4.97 | -1.45 | 4.430e-06 |
+| 0.2000 | 43.0000 | -0.82 | -0.25 | 4.408e-06 |
+| 0.2000 | 46.0000 | -1.58 | -1.16 | 3.847e-06 |
+| 0.2000 | 49.3175 | -1.29 | 4.13 | 3.343e-06 |
+| 0.2000 | 58.0000 | -3.25 | -2.66 | 2.411e-06 |
+| 0.2000 | 58.5589 | -4.50 | 3.56 | 2.365e-06 |
+| 0.2400 | 27.1213 | -2.92 | -1.22 | 1.318e-05 |
+| 0.2400 | 28.2766 | -0.73 | -0.18 | 1.211e-05 |
+| 0.2400 | 33.0000 | -7.54 | 0.05 | 8.855e-06 |
+| 0.2400 | 41.7530 | -3.00 | 0.70 | 5.505e-06 |
+| 0.2400 | 45.0000 | -1.65 | 1.26 | 4.733e-06 |
+| 0.2400 | 54.0000 | 0.07 | 1.67 | 3.278e-06 |
+| 0.2400 | 54.3921 | 1.01 | 1.95 | 3.230e-06 |
+| 0.2914 | 42.0000 | -0.21 | 0.40 | 6.406e-06 |
+| 0.3000 | 27.3364 | -1.80 | 4.41 | 1.562e-05 |
+| 0.3000 | 27.6363 | -6.06 | 5.33 | 1.527e-05 |
+| 0.3000 | 28.0000 | 4.95 | 6.77 | 1.488e-05 |
+| 0.3000 | 31.0000 | -3.26 | 1.13 | 1.211e-05 |
+| 0.3000 | 32.0000 | 2.25 | 4.59 | 1.135e-05 |
+| 0.3000 | 42.0000 | 2.35 | 6.11 | 6.557e-06 |
+| 0.3000 | 59.0000 | 3.35 | 4.34 | 3.307e-06 |
+| 0.3687 | 36.0000 | -3.05 | 2.03 | 1.042e-05 |
+| 0.4007 | 50.0872 | 4.34 | 5.46 | 5.654e-06 |
+| 0.4675 | 35.0852 | -3.21 | 0.71 | 1.255e-05 |
+| 0.5000 | 21.0000 | 10.65 | 10.89 | 3.628e-05 |
+| 0.5000 | 32.3644 | -1.10 | 3.64 | 1.515e-05 |
+| 0.5000 | 34.0000 | -5.65 | 0.83 | 1.372e-05 |
+| 0.5000 | 38.0000 | -2.09 | -0.32 | 1.096e-05 |
+| 0.5000 | 41.0000 | 0.45 | 2.06 | 9.409e-06 |
+| 0.5000 | 42.8049 | -1.41 | 4.51 | 8.627e-06 |
+| 0.5000 | 43.4939 | 0.03 | 3.12 | 8.355e-06 |
+| 0.5000 | 47.0000 | 1.67 | 3.43 | 7.149e-06 |
+| 0.5000 | 47.3457 | -1.11 | 1.15 | 7.044e-06 |
+| 0.5000 | 58.0000 | 1.28 | 2.12 | 4.685e-06 |
+| 0.6229 | 29.0000 | 0.55 | 4.04 | 1.913e-05 |
+| 0.7500 | 16.5000 | -0.68 | 14.87 | 5.096e-05 |
+| 0.7500 | 20.6717 | 0.76 | 1.00 | 3.237e-05 |
+| 0.7500 | 24.5348 | -4.49 | -4.37 | 2.294e-05 |
+| 0.7500 | 28.0000 | -4.53 | 0.16 | 1.759e-05 |
+| 0.7500 | 30.1036 | -0.69 | 1.11 | 1.521e-05 |
+| 0.7500 | 38.0000 | -1.83 | 1.94 | 9.530e-06 |
+| 0.7500 | 42.5000 | 0.03 | 2.08 | 7.613e-06 |
+| 0.7500 | 44.0000 | -3.92 | 4.85 | 7.102e-06 |
+| 0.7500 | 46.0172 | -0.37 | -0.33 | 6.491e-06 |
+| 0.7500 | 50.5000 | 2.38 | 3.06 | 5.387e-06 |
+| 0.7972 | 30.0000 | 0.08 | 2.41 | 1.354e-05 |
+| 0.8234 | 41.0000 | 0.07 | 0.67 | 6.601e-06 |
+| 0.9114 | 16.0000 | -9.19 | -7.97 | 2.524e-05 |
+| 0.9391 | 48.0000 | 1.76 | 2.21 | 2.009e-06 |
