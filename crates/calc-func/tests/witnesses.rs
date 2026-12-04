@@ -1244,6 +1244,108 @@ fn gamma_inv_huge_alpha_runs_halley_like_chisq_inv_rt() {
     }
 }
 
+/// dc-j9k.157: GAMMA.INV iterates plain Halley steps, with no sign-change step limit and no damping
+/// stop; it ends at a zero stored residual or a step of one relative epsilon of x. Excel 16.0.20625
+/// answers (Touchstone, 2026-12-04, shape 0.3..1): our earlier damping stopped 82 of 1,500 rows 1..25
+/// ulp from Excel's answer; 8,000 fresh rows (beta 1) then matched 8,000.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_157_gamma_inv_small_shape_halley_runs_without_damping() {
+    const ROWS: [(&str, &str, &str, &str); 82] = [
+    ("3fe82315d27c5253", "3feaafc2161cd9e0", "3fe0000000000000", "3fe2b884ce15e896"),
+    ("3fcdeed21541207d", "3fef319280c037e0", "3fe0000000000000", "3fc029780dea7e6e"),
+    ("3fc41406889ee525", "3fe9dd985685a924", "404e000000000000", "40178397edb3c359"),
+    ("3fe06a56ff735366", "3fed37024dec9ae8", "3ff0000000000000", "3fe44785df592bdf"),
+    ("3fd7e3d8acaf980b", "3fe724910217e682", "4000000000000000", "3fe0c093565384a4"),
+    ("3fe8ed35f6653683", "3fe7a3f73af8a55f", "3fe0000000000000", "3fe1fe0d733ce298"),
+    ("3fc9efd995b6b817", "3fed37009eb20754", "401d000000000000", "3ff55fd88bfaf361"),
+    ("3fe5b9457a441bf3", "3fe8bec0842579a6", "4000000000000000", "3ffb296763a6fc49"),
+    ("3fe9cbc84d4c9541", "3fede712c461fee2", "401d000000000000", "40265c5610eccbe2"),
+    ("3fe00420d557fd45", "3fe2d7512c944188", "4000000000000000", "3fe399661cfa8230"),
+    ("3fe7a9d605fb785b", "3fed5fdae0ac924c", "404e000000000000", "40527e5bb59dcb6d"),
+    ("3fdb298c48985699", "3fe7f498aa19cb34", "4059000000000000", "40412cc379614774"),
+    ("3fed4cad3b1e50d9", "3fe029e931597cd3", "3ff0000000000000", "3ff8022ca81d40e6"),
+    ("3fd17e8921f07c7b", "3fdf29986dfc86c4", "3fe0000000000000", "3f9ce2eeb96c3784"),
+    ("3fd4ffb99b6ecc3e", "3fdb1cb260753edd", "3fe0000000000000", "3f9cd7700a9b2d39"),
+    ("3fd1dd5afbd8b28e", "3feb26288140a76e", "3ff0000000000000", "3fce2527ad7fa926"),
+    ("3fe94f79526bccea", "3fecbfe3fc079f52", "401d000000000000", "40248629b6486274"),
+    ("3fd2aad3eff4e922", "3fec5878caad35ce", "401d000000000000", "3fffa00962581f42"),
+    ("3fdfe82b2a98c188", "3fe0bfbec05c2b2c", "3ff0000000000000", "3fcf7fd0c778b76e"),
+    ("3fd0e733c81b07e7", "3fe6762c0bd389d2", "3fe0000000000000", "3fb23428d319ad83"),
+    ("3fd3a68ce967edbb", "3fe9b6d4141dfede", "4000000000000000", "3fdebc453fa5eb1a"),
+    ("3fc280db1cb446c5", "3fdedf9f470bce30", "3ff0000000000000", "3f8d2e46a0ec3079"),
+    ("3fe63a7cfbb3090f", "3fe472871705c317", "401d000000000000", "4014b4b2afee4c9b"),
+    ("3fe062b2726765ad", "3fef70b12616ce0e", "4000000000000000", "3ff668cd48b5682d"),
+    ("3fca90e0184e75ce", "3fe92b686e49d09a", "4059000000000000", "402a808ee2ceb3a6"),
+    ("3fdd61952fccc53a", "3fd6b0605e6cf2a7", "401d000000000000", "3fe3d098e0811c66"),
+    ("3feb4d49f66a8bfc", "3fe1d534606ccbba", "4000000000000000", "400292e24625215c"),
+    ("3fdbd1c7a5a5d46c", "3fdff963a139187f", "404e000000000000", "4023cce0b0831fe8"),
+    ("3fd234d714361ba8", "3fec860dfd42aa5e", "4000000000000000", "3fe11a60173e228c"),
+    ("3fd1bf64a71da053", "3fe88ad672b19279", "401d000000000000", "3ff5c7bb53113fb6"),
+    ("3fde5951cc45440c", "3fe623ea5567a6cc", "401d000000000000", "40050f1e7aff2c4a"),
+    ("3fd5fb7c9e8dad5f", "3febd308f8616b02", "3fe0000000000000", "3fc4f6c40455f9d5"),
+    ("3fdceddf154809a3", "3fd537c7f7f7fac2", "3fe0000000000000", "3fa176927eea3ab0"),
+    ("3fe66111d73b953b", "3fef91e7dab2f4c6", "4000000000000000", "4002f3bac3f112be"),
+    ("3fdb3cf34d9c7d92", "3feabf1daa84a44c", "4000000000000000", "3feaa2de7f7b141a"),
+    ("3feb894f63c5158e", "3fe95c3692c22219", "4059000000000000", "40644d8e82df37db"),
+    ("3fd9646caacd655d", "3fed4cc30fd7b80a", "4000000000000000", "3fec012086ac76e9"),
+    ("3fd760855174ba3c", "3fec5b8a5df79332", "401d000000000000", "4005671dd0b19f5d"),
+    ("3fd2133e470d0095", "3fe8ffdd80917f7e", "4059000000000000", "4034138f05749d54"),
+    ("3fdb980450d74615", "3feff058e7b7f4f6", "4059000000000000", "404c1feb336692dd"),
+    ("3fdab1f86879745a", "3fe3e651077fe94a", "3ff0000000000000", "3fce50abc9e2a22f"),
+    ("3fe15ff0e9225a7c", "3fe604c861447c9a", "3ff0000000000000", "3fdda4088402cefd"),
+    ("3febaa13d6db03df", "3fe5b12eaeb129f2", "401d000000000000", "402501b3b1fcfcc3"),
+    ("3fbd32900666bc6f", "3fef1085c1fbcdee", "401d000000000000", "3fe9e42c0a3b3acc"),
+    ("3fe8d34a7043419f", "3febe6ce10699c42", "4000000000000000", "4004f5d6e4eaae3b"),
+    ("3fe9fc0c9fd581dc", "3fe925ab93d0bc2c", "404e000000000000", "40541ee14ef259c6"),
+    ("3fde0b9f32e6271d", "3fef251bac3feaae", "3ff0000000000000", "3fe37f151459756d"),
+    ("3fe0f99600854195", "3fd94d987f627ce8", "3fe0000000000000", "3fb56721e5b3b819"),
+    ("3fda1f5862b72a3a", "3fdcf74223dcc455", "3fe0000000000000", "3fad338e9832f6ad"),
+    ("3fbed686628cffaf", "3fe85f613919aa34", "3fe0000000000000", "3f9d859469d3db94"),
+    ("3fd89a4671eeab57", "3fe9bdbbb4105ef8", "3fe0000000000000", "3fc562b7fab93372"),
+    ("3fe871bcca11ce35", "3fefc6aa214d2606", "404e000000000000", "405580fd74502f00"),
+    ("3fdefd68a3962af6", "3fd7baed0c40ad12", "3ff0000000000000", "3fbc94d8e76a195f"),
+    ("3fddcb6b9b31bb29", "3fde99a142748606", "401d000000000000", "3ff46e4006dad5a8"),
+    ("3fdecf51c0a3da25", "3fe155a68c05887d", "4000000000000000", "3fdf13f38f5950e4"),
+    ("3fe4ab62057e32d2", "3fe8bde4749943be", "401d000000000000", "40162cce550d9c4d"),
+    ("3fd59dfb0bed788f", "3fea168487ae059e", "3fe0000000000000", "3fc220f8a08f5fb9"),
+    ("3fe92091b1971440", "3fed08aef35f5e3e", "401d000000000000", "402457251ac454c6"),
+    ("3fd4b5273f449ec4", "3fe787e0c1a20b02", "404e000000000000", "4029ebb22f5a0889"),
+    ("3feb8ee7f65f2021", "3fe8a295f2a84c1c", "3fe0000000000000", "3fe96f429e232a4a"),
+    ("3fd7d486ec560875", "3feb79018b0ffc2e", "4000000000000000", "3fe6eec41c503e9b"),
+    ("3fdb80279e9713da", "3fe2fa69a56828a7", "4000000000000000", "3fdd413661c22688"),
+    ("3fe97f4f492cc500", "3fee37db628b107c", "4059000000000000", "4062e393172354c6"),
+    ("3fdee5c7a5fee4fd", "3fea98344edf5dc2", "4000000000000000", "3ff00daff9972c37"),
+    ("3fe0bcefefe013f2", "3fe91e645a10849a", "3ff0000000000000", "3fe0d68579d44e1b"),
+    ("3fdead820b1a9f8c", "3fefd1089e289c7e", "401d000000000000", "4012c578f42ede61"),
+    ("3fc66e60dff60666", "3feb79c35a271fa6", "3fe0000000000000", "3fb0fbfd1114fed1"),
+    ("3fceb1c59c02bb83", "3fe2c189f5f788bb", "3fe0000000000000", "3fa351e00be507c6"),
+    ("3fdd99fbe77d2061", "3fee17b435a81fe0", "4059000000000000", "404c565e96945138"),
+    ("3f784dceb665a3c0", "3fd6d133bfb597bc", "3fe0000000000000", "3e8b89180a2179f9"),
+    ("3fe82c21bc1d2b26", "3fecc2c85293edfe", "4059000000000000", "405fa8706712b32b"),
+    ("3fd90582e23a06e0", "3fdbff94cce7eaf0", "3fe0000000000000", "3fa8329cd06b1e49"),
+    ("3fe91a97a2bcbec5", "3feaab7894f54fd2", "3ff0000000000000", "3ff4a374bcb9f9ac"),
+    ("3febb09b24cb79bb", "3fea24444c9cbdc2", "3fe0000000000000", "3feb2cffc5d4c37d"),
+    ("3fb53899b6899aa6", "3feb3176b06294b8", "3ff0000000000000", "3faa4dcc7acfb5a1"),
+    ("3fe283a242a8a55f", "3fde9601f66e2653", "3ff0000000000000", "3fd33289e7097d0e"),
+    ("3fde530384f6cd72", "3fd74208f7fb7cd6", "3ff0000000000000", "3fb98e285526a22b"),
+    ("3fe07726003128a5", "3feb9d2696ddd632", "401d000000000000", "40110a49090a0a7b"),
+    ("3fd399197d216c58", "3fe5da8142051e5c", "4059000000000000", "4030dd8cba67c7bd"),
+    ("3fe08a0242f23a86", "3fea5e14f864712c", "4000000000000000", "3ff1b70fa6752e20"),
+    ("3fecd105420bae67", "3fed15f0f04925ae", "404e000000000000", "40601b5be18c87c5"),
+    ("3fe613107b76deae", "3fee628589297f20", "4059000000000000", "405ba8a89933eb2b"),
+    ];
+    let mut bad = Vec::new();
+    for (p, alpha, beta, expected) in ROWS {
+        let args = [p, alpha, beta].map(|h| serde_json::json!(format!("0x{h}")));
+        let got = witness_call::calculate("GAMMA.INV", &args, None, None, true);
+        if got != format!("0x{expected}") {
+            bad.push(format!("GAMMA.INV({p},{alpha},{beta}) = {got}, Excel 0x{expected}"));
+        }
+    }
+    assert!(bad.is_empty(), "{} of 82 differ: {:?}", bad.len(), &bad[..bad.len().min(5)]);
+}
+
 /// dc-j9k.727, Excel 16.0 fuzz row fuzz-MIRR-r01-000132: the reinvestment growth (1.86e86^5)
 /// overflows, and the finance divisor (2.89e161^4) overflows at the last negative flow.
 /// Excel answers #DIV/0!, not #NUM!.
