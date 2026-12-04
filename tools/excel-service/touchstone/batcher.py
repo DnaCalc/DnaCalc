@@ -332,6 +332,7 @@ class Batcher:
         self.sweep = _Class()
         self.sweep_serial = deque()    # low-priority serial pieces, kept whole for one calculation pass
         self.isolate = set()
+        self.known_bad = lambda group: False     # the broker's content check: a known slow call runs alone, answered unrun
         self.recent_interactive = 0.0
         self.costs = {}          # function -> estimated microseconds per call
         self.serial = deque()    # serial pieces, oldest first; only the serial worker takes them
@@ -439,7 +440,7 @@ class Batcher:
         items = 0
         for group in piece.groups:
             for part in protocol.split_group(group, CHUNK):
-                cls.add(Item(piece, part))
+                cls.add(Item(piece, part, part["n"] == 1 and self.known_bad(part)))
                 items += 1
         piece.remaining = items
 
