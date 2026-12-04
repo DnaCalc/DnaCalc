@@ -292,6 +292,14 @@ struct ActiveName {
     body: usize,
 }
 
+/// What a lazy call does next once its evaluated arguments are in hand.
+enum LazyNext {
+    /// Evaluate this argument's block first.
+    Wanted(usize),
+    /// The call's value is on the stack.
+    Pushed,
+}
+
 #[derive(Debug)]
 struct PendingLazy {
     values: Vec<Option<CalcValue>>,
@@ -1179,7 +1187,34 @@ impl Run<'_, '_> {
                     .as_ref()
                     .map_or(0, |effects| effects.calls),
             };
-            let step = (|| {
+            // A lazy call nests this function once per level (IF in IF): it runs here, not in
+            // the step closure, whose frame holds every instruction's locals (dc-2vtgb).
+            let step = if let Instruction::LazyCall {
+                target,
+                first_block,
+                argc,
+                admission,
+                lifted_admission,
+            } = instruction
+            {
+                match self.lazy_call_slice(
+                    *target,
+                    *first_block,
+                    *argc,
+                    *admission,
+                    *lifted_admission,
+                    &mut cursor.lazy,
+                    remaining,
+                ) {
+                    Ok(true) => Ok(true),
+                    Ok(false) => {
+                        cursor.at = at - 1;
+                        return Ok(None);
+                    }
+                    Err(fault) => Err(fault),
+                }
+            } else {
+                (|| {
                 match instruction {
                     Instruction::Literal(literal) => {
                         self.stack.push(literal.value());
@@ -1257,27 +1292,8 @@ impl Run<'_, '_> {
                         }
                         Ok(())
                     }
-                    Instruction::LazyCall {
-                        target,
-                        first_block,
-                        argc,
-                        admission,
-                        lifted_admission,
-                    } => {
-                        if !self.lazy_call_slice(
-                            *target,
-                            *first_block,
-                            *argc,
-                            *admission,
-                            *lifted_admission,
-                            &mut cursor.lazy,
-                            remaining,
-                        )? {
-                            cursor.at = at - 1;
-                            return Ok(false);
-                        }
-                        Ok(())
-                    }
+                    // Run before the closure, so that the frame this recursion nests in is small.
+                    Instruction::LazyCall { .. } => unreachable!("a lazy call runs outside the step closure"),
                     Instruction::Copy(depth) => {
                         let value = self.stack[self.stack.len() - 1 - depth].clone();
                         self.stack.push(value);
@@ -1403,7 +1419,8 @@ impl Run<'_, '_> {
                     Instruction::External(index) => self.external(*index),
                 }?;
                 Ok(true)
-            })();
+            })()
+            };
             if matches!(step, Ok(false)) {
                 return Ok(None);
             }
@@ -2219,81 +2236,101 @@ impl Run<'_, '_> {
                 call.wanted = None;
                 call.cursor = BlockCursor::default();
             }
-            let lifted = is_lifted(
-                target,
-                self.instance.plan.form,
-                0,
-                call.values[0].as_ref().expect("first argument"),
-            ) || (target.0.argument_demand() == ArgumentDemand::FallbackOnError
-                && call
-                    .values
-                    .get(1)
-                    .and_then(Option::as_ref)
-                    .is_some_and(|value| is_lifted(target, self.instance.plan.form, 1, value)));
-            if lifted {
-                if let Some(index) = call.values.iter().position(Option::is_none) {
+            match self.lazy_finish(target, lifted_admission, call)? {
+                LazyNext::Wanted(index) => {
                     call.wanted = Some(index);
                     continue;
                 }
-                let values = call
-                    .values
-                    .iter()
-                    .enumerate()
-                    .map(|(i, value)| {
-                        let value = value.as_ref().expect("evaluated argument").clone();
-                        if i == 0 {
-                            Ok(value)
-                        } else {
-                            self.lift_operand(value, lifted_admission)
-                        }
-                    })
-                    .collect::<Result<Vec<_>, EvalFault>>()?;
-                let value = self.lifted_lazy(target, &values)?;
-                self.stack.push(value);
-                *pending = None;
-                return Ok(true);
+                LazyNext::Pushed => {
+                    *pending = None;
+                    return Ok(true);
+                }
             }
-            // The catalogue's lazy kernels only select arguments. Re-enter that pure
-            // selection with retained values; never re-enter an argument or its effects.
-            let mut arguments = PendingArguments {
-                values: &call.values,
-                wanted: None,
-            };
-            let mut scratch = self.calls.pop().unwrap_or_default();
-            self.reader.clear_refusal();
-            let result = {
-                let mut cells = ReaderCells::new(self.reader);
-                let mut host = ReaderHost {
-                    shared: self.reader,
-                };
-                let environment = self.reader.environment();
-                let mut draws = self.random.map(RandomDraws);
-                let mut week = self.week.map(WeekView);
-                let mut services = call_services(
-                    self.numeric,
-                    &mut cells,
-                    draws.as_mut(),
-                    week.as_mut(),
-                    &mut host,
-                    environment.as_ref(),
-                );
-                invoke(target.0, &mut arguments, &mut services, &mut scratch)
-            };
-            self.calls.push(scratch);
-            if let Some(index) = arguments.wanted {
-                call.wanted = Some(index);
-                continue;
-            }
-            self.show_call(target, false);
-            let value = result.map_err(|fault| self.function_fault(fault))?;
-            // w111typed-00016: a scalar IF selector can return a whole computed array.
-            // Its blank cells become zero, just as the lifted IF positions do below.
-            // Scalar blanks and reference results retain their existing policies.
-            let value = zero_if_array_blanks(target, value);
-            self.stack.push(value);
-            *pending = None;
-            return Ok(true);
         }
+    }
+
+    /// What is left of a lazy call once the arguments asked for so far are evaluated: lifts it
+    /// over arrays, or re-enters the pure selection with the retained values. Out of line so that
+    /// the frame of [`Run::lazy_call_slice`], which nests once per level of lazy calls (IF in IF),
+    /// stays small on the 1 MB stack of a Windows main thread (dc-2vtgb).
+    #[inline(never)]
+    fn lazy_finish(
+        &mut self,
+        target: Target,
+        lifted_admission: Admission,
+        call: &mut PendingLazy,
+    ) -> Result<LazyNext, EvalFault> {
+        let lifted = is_lifted(
+            target,
+            self.instance.plan.form,
+            0,
+            call.values[0].as_ref().expect("first argument"),
+        ) || (target.0.argument_demand() == ArgumentDemand::FallbackOnError
+            && call
+                .values
+                .get(1)
+                .and_then(Option::as_ref)
+                .is_some_and(|value| is_lifted(target, self.instance.plan.form, 1, value)));
+        if lifted {
+            if let Some(index) = call.values.iter().position(Option::is_none) {
+                return Ok(LazyNext::Wanted(index));
+            }
+            let values = call
+                .values
+                .iter()
+                .enumerate()
+                .map(|(i, value)| {
+                    let value = value.as_ref().expect("evaluated argument").clone();
+                    if i == 0 {
+                        Ok(value)
+                    } else {
+                        self.lift_operand(value, lifted_admission)
+                    }
+                })
+                .collect::<Result<Vec<_>, EvalFault>>()?;
+            let value = self.lifted_lazy(target, &values)?;
+            self.stack.push(value);
+            return Ok(LazyNext::Pushed);
+        }
+        // The catalogue's lazy kernels only select arguments. Re-enter that pure
+        // selection with retained values; never re-enter an argument or its effects.
+        let mut arguments = PendingArguments {
+            values: &call.values,
+            wanted: None,
+        };
+        let mut scratch = self.calls.pop().unwrap_or_default();
+        self.reader.clear_refusal();
+        let result = {
+            let mut cells = ReaderCells::new(self.reader);
+            let mut host = ReaderHost {
+                shared: self.reader,
+            };
+            let environment = self.reader.environment();
+            let mut draws = self.random.map(RandomDraws);
+            let mut week = self.week.map(WeekView);
+            let mut services = call_services(
+                self.numeric,
+                &mut cells,
+                draws.as_mut(),
+                week.as_mut(),
+                &mut host,
+                environment.as_ref(),
+            );
+            invoke(target.0, &mut arguments, &mut services, &mut scratch)
+        };
+        self.calls.push(scratch);
+        if let Some(index) = arguments.wanted {
+            return Ok(LazyNext::Wanted(index));
+        }
+        self.show_call(target, false);
+        let value = result.map_err(|fault| self.function_fault(fault))?;
+        // w111typed-00016: a scalar IF selector can return a whole computed array.
+        // Its blank cells become zero, just as the lifted IF positions do below.
+        // Scalar blanks and reference results retain their existing policies.
+        let value = zero_if_array_blanks(target, value);
+        self.stack.push(value);
+        Ok(LazyNext::Pushed)
+
     }
 
     /// An argument of a lazy call lifted over an array, as each element's call receives it: a
