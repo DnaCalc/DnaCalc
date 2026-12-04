@@ -312,7 +312,12 @@ pub(super) fn in_(order: u32, magnitude: f64, normalizer: f64) -> f64 {
         next = current;
         current = previous;
         if current.abs() > 1e10 {
+            // Excel 16.0.20625 (fuzz dc-j9k.775): the stored answer is zero once its rescaled value is
+            // subnormal (10 of 3000 BESSELI readings, x = 10 to 30, orders 100 to 700).
             answer = excel_x87_mul(answer, 1e-10);
+            if answer.is_subnormal() {
+                answer = 0.0;
+            }
             current = excel_x87_mul(current, 1e-10);
             next = excel_x87_mul(next, 1e-10);
         }

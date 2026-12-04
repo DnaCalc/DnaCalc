@@ -584,4 +584,18 @@ mod tests {
         // Original Excel NUM reading; the published backward program agrees.
         assert_eq!(besselj_kernel(1e-300, 2.0), Err(Num));
     }
+
+    /// Excel 16.0.20625 (fuzz dc-j9k.775, Touchstone readings of 3000 BESSELI(x, n), x in {10, 17, 18.5,
+    /// 20, 30}, n 100 to 699): the order's recurrence answer is zero once its rescaled stored value is
+    /// subnormal, though the true result is a normal number; neighbouring orders are unaffected.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn besseli_high_order_answer_underflow_is_zero() {
+        for (x, n) in [(18.5, 286.0), (18.5, 288.0), (17.0, 280.0), (20.0, 294.0), (30.0, 327.0), (30.0, 334.0), (18.5, 286.998_999_999_999_97)] {
+            assert_eq!(besseli_kernel(x, n), Ok(0.0), "{x} {n}");
+        }
+        for (x, n, bits) in [(18.5, 287.0, 0x009d_007f_2e7f_3bcd_u64), (18.5, 285.0, 0x013b_39fe_7eb8_c241), (17.0, 281.0, 0x0052_157e_f74b_c5ec), (10.0, 244.0, 0x0014_0652_9e0f_ddec)] {
+            assert_eq!(besseli_kernel(x, n).map(f64::to_bits), Ok(bits), "{x} {n}");
+        }
+    }
 }
