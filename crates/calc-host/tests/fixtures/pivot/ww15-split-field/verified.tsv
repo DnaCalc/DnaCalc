@@ -1,0 +1,8 @@
+tabular-units_error-initial [0, -2, 1, 2] [('Sum Amount', '4', 'sum'), ('Count Units', '5', 'count')] A3:G36 238 Counter({'error:-2146826246': 7})
+tabular-units_error [0, -2, 1, 2] [('Sum Amount', '4', 'sum'), ('Count Units', '5', 'count')] A3:G36 238 Counter({'error:-2146826246': 7})
+tabular-split-initial [0, -2, 1, 2] [('Sum Amount', '4', 'sum'), ('Count Units', '5', 'count')] A3:G36 238 Counter({'error:-2146826246': 15})
+tabular-split [0, -2, 1, 2] [('Sum Amount', '4', 'sum'), ('Count Units', '5', 'count')] A3:G36 238 Counter({'error:-2146826246': 15})
+outline-units_error-initial [0, -2, 1, 2] [('Sum Amount', '4', 'sum'), ('Count Units', '5', 'count')] A3:G42 280 Counter({'error:-2146826246': 7})
+outline-units_error [0, -2, 1, 2] [('Sum Amount', '4', 'sum'), ('Count Units', '5', 'count')] A3:G42 280 Counter({'error:-2146826246': 7})
+outline-split-initial [0, -2, 1, 2] [('Sum Amount', '4', 'sum'), ('Count Units', '5', 'count')] A3:G42 280 Counter({'error:-2146826246': 15})
+outline-split [0, -2, 1, 2] [('Sum Amount', '4', 'sum'), ('Count Units', '5', 'count')] A3:G42 280 Counter({'error:-2146826246': 15})

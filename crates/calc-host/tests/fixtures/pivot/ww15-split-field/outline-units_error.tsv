@@ -1,0 +1,280 @@
+Crossed	A3	-	
+Crossed	B3	-	
+Crossed	C3	-	
+Crossed	D3	-	
+Crossed	E3	s	Month
+Crossed	F3	-	
+Crossed	G3	-	
+Crossed	A4	s	Region
+Crossed	B4	s	Values
+Crossed	C4	s	Product
+Crossed	D4	s	Channel
+Crossed	E4	s	Jan
+Crossed	F4	s	Feb
+Crossed	G4	s	Grand Total
+Crossed	A5	s	East
+Crossed	B5	-	
+Crossed	C5	-	
+Crossed	D5	-	
+Crossed	E5	-	
+Crossed	F5	-	
+Crossed	G5	-	
+Crossed	A6	-	
+Crossed	B6	s	Sum Amount
+Crossed	C6	-	
+Crossed	D6	-	
+Crossed	E6	-	
+Crossed	F6	-	
+Crossed	G6	-	
+Crossed	A7	-	
+Crossed	B7	-	
+Crossed	C7	s	A
+Crossed	D7	-	
+Crossed	E7	n	4026000000000000
+Crossed	F7	-	
+Crossed	G7	n	4026000000000000
+Crossed	A8	-	
+Crossed	B8	-	
+Crossed	C8	-	
+Crossed	D8	s	Direct
+Crossed	E8	n	4000000000000000
+Crossed	F8	-	
+Crossed	G8	n	4000000000000000
+Crossed	A9	-	
+Crossed	B9	-	
+Crossed	C9	-	
+Crossed	D9	s	Partner
+Crossed	E9	n	4022000000000000
+Crossed	F9	-	
+Crossed	G9	n	4022000000000000
+Crossed	A10	-	
+Crossed	B10	-	
+Crossed	C10	s	B
+Crossed	D10	-	
+Crossed	E10	n	4018000000000000
+Crossed	F10	n	4014000000000000
+Crossed	G10	n	4026000000000000
+Crossed	A11	-	
+Crossed	B11	-	
+Crossed	C11	-	
+Crossed	D11	s	Direct
+Crossed	E11	-	
+Crossed	F11	n	4014000000000000
+Crossed	G11	n	4014000000000000
+Crossed	A12	-	
+Crossed	B12	-	
+Crossed	C12	-	
+Crossed	D12	s	Partner
+Crossed	E12	n	4018000000000000
+Crossed	F12	-	
+Crossed	G12	n	4018000000000000
+Crossed	A13	-	
+Crossed	B13	s	Count Units
+Crossed	C13	-	
+Crossed	D13	-	
+Crossed	E13	-	
+Crossed	F13	-	
+Crossed	G13	-	
+Crossed	A14	-	
+Crossed	B14	-	
+Crossed	C14	s	A
+Crossed	D14	-	
+Crossed	E14	n	4000000000000000
+Crossed	F14	-	
+Crossed	G14	n	4000000000000000
+Crossed	A15	-	
+Crossed	B15	-	
+Crossed	C15	-	
+Crossed	D15	s	Direct
+Crossed	E15	n	3ff0000000000000
+Crossed	F15	-	
+Crossed	G15	n	3ff0000000000000
+Crossed	A16	-	
+Crossed	B16	-	
+Crossed	C16	-	
+Crossed	D16	s	Partner
+Crossed	E16	n	3ff0000000000000
+Crossed	F16	-	
+Crossed	G16	n	3ff0000000000000
+Crossed	A17	-	
+Crossed	B17	-	
+Crossed	C17	s	B
+Crossed	D17	-	
+Crossed	E17	n	3ff0000000000000
+Crossed	F17	n	3ff0000000000000
+Crossed	G17	n	4000000000000000
+Crossed	A18	-	
+Crossed	B18	-	
+Crossed	C18	-	
+Crossed	D18	s	Direct
+Crossed	E18	-	
+Crossed	F18	n	3ff0000000000000
+Crossed	G18	n	3ff0000000000000
+Crossed	A19	-	
+Crossed	B19	-	
+Crossed	C19	-	
+Crossed	D19	s	Partner
+Crossed	E19	n	3ff0000000000000
+Crossed	F19	-	
+Crossed	G19	n	3ff0000000000000
+Crossed	A20	s	East Count of Amount
+Crossed	B20	-	
+Crossed	C20	-	
+Crossed	D20	-	
+Crossed	E20	n	4008000000000000
+Crossed	F20	n	3ff0000000000000
+Crossed	G20	n	4010000000000000
+Crossed	A21	s	East Count of Units
+Crossed	B21	-	
+Crossed	C21	-	
+Crossed	D21	-	
+Crossed	E21	n	4008000000000000
+Crossed	F21	n	3ff0000000000000
+Crossed	G21	n	4010000000000000
+Crossed	A22	s	East Count of Amount
+Crossed	B22	-	
+Crossed	C22	-	
+Crossed	D22	-	
+Crossed	E22	n	4008000000000000
+Crossed	F22	n	3ff0000000000000
+Crossed	G22	n	4010000000000000
+Crossed	A23	s	East Count of Units
+Crossed	B23	-	
+Crossed	C23	-	
+Crossed	D23	-	
+Crossed	E23	n	4008000000000000
+Crossed	F23	n	3ff0000000000000
+Crossed	G23	n	4010000000000000
+Crossed	A24	s	West
+Crossed	B24	-	
+Crossed	C24	-	
+Crossed	D24	-	
+Crossed	E24	-	
+Crossed	F24	-	
+Crossed	G24	-	
+Crossed	A25	-	
+Crossed	B25	s	Sum Amount
+Crossed	C25	-	
+Crossed	D25	-	
+Crossed	E25	-	
+Crossed	F25	-	
+Crossed	G25	-	
+Crossed	A26	-	
+Crossed	B26	-	
+Crossed	C26	s	A
+Crossed	D26	-	
+Crossed	E26	-	
+Crossed	F26	n	4010000000000000
+Crossed	G26	n	4010000000000000
+Crossed	A27	-	
+Crossed	B27	-	
+Crossed	C27	-	
+Crossed	D27	s	Direct
+Crossed	E27	-	
+Crossed	F27	n	4010000000000000
+Crossed	G27	n	4010000000000000
+Crossed	A28	-	
+Crossed	B28	-	
+Crossed	C28	-	
+Crossed	D28	s	Partner
+Crossed	E28	-	
+Crossed	F28	-	
+Crossed	G28	-	
+Crossed	A29	-	
+Crossed	B29	-	
+Crossed	C29	s	B
+Crossed	D29	-	
+Crossed	E29	n	0000000000000000
+Crossed	F29	-	
+Crossed	G29	n	0000000000000000
+Crossed	A30	-	
+Crossed	B30	-	
+Crossed	C30	-	
+Crossed	D30	s	Direct
+Crossed	E30	n	0000000000000000
+Crossed	F30	-	
+Crossed	G30	n	0000000000000000
+Crossed	A31	-	
+Crossed	B31	s	Count Units
+Crossed	C31	-	
+Crossed	D31	-	
+Crossed	E31	-	
+Crossed	F31	-	
+Crossed	G31	-	
+Crossed	A32	-	
+Crossed	B32	-	
+Crossed	C32	s	A
+Crossed	D32	-	
+Crossed	E32	-	
+Crossed	F32	e	#N/A
+Crossed	G32	e	#N/A
+Crossed	A33	-	
+Crossed	B33	-	
+Crossed	C33	-	
+Crossed	D33	s	Direct
+Crossed	E33	-	
+Crossed	F33	n	3ff0000000000000
+Crossed	G33	e	#N/A
+Crossed	A34	-	
+Crossed	B34	-	
+Crossed	C34	-	
+Crossed	D34	s	Partner
+Crossed	E34	-	
+Crossed	F34	n	3ff0000000000000
+Crossed	G34	n	3ff0000000000000
+Crossed	A35	-	
+Crossed	B35	-	
+Crossed	C35	s	B
+Crossed	D35	-	
+Crossed	E35	-	
+Crossed	F35	-	
+Crossed	G35	-	
+Crossed	A36	-	
+Crossed	B36	-	
+Crossed	C36	-	
+Crossed	D36	s	Direct
+Crossed	E36	-	
+Crossed	F36	-	
+Crossed	G36	-	
+Crossed	A37	s	West Count of Amount
+Crossed	B37	-	
+Crossed	C37	-	
+Crossed	D37	-	
+Crossed	E37	n	3ff0000000000000
+Crossed	F37	n	3ff0000000000000
+Crossed	G37	n	4000000000000000
+Crossed	A38	s	West Count of Units
+Crossed	B38	-	
+Crossed	C38	-	
+Crossed	D38	-	
+Crossed	E38	-	
+Crossed	F38	n	4000000000000000
+Crossed	G38	e	#N/A
+Crossed	A39	s	West Count of Amount
+Crossed	B39	-	
+Crossed	C39	-	
+Crossed	D39	-	
+Crossed	E39	n	0000000000000000
+Crossed	F39	n	3ff0000000000000
+Crossed	G39	n	3ff0000000000000
+Crossed	A40	s	West Count of Units
+Crossed	B40	-	
+Crossed	C40	-	
+Crossed	D40	-	
+Crossed	E40	-	
+Crossed	F40	n	3ff0000000000000
+Crossed	G40	e	#N/A
+Crossed	A41	s	Total Sum Amount
+Crossed	B41	-	
+Crossed	C41	-	
+Crossed	D41	-	
+Crossed	E41	n	4031000000000000
+Crossed	F41	n	4022000000000000
+Crossed	G41	n	403a000000000000
+Crossed	A42	s	Total Count Units
+Crossed	B42	-	
+Crossed	C42	-	
+Crossed	D42	-	
+Crossed	E42	n	4008000000000000
+Crossed	F42	e	#N/A
+Crossed	G42	e	#N/A
