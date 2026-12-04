@@ -8103,3 +8103,65 @@ fn dc_nvvb9__countblank_counts_empty_sixteen_row_blocks() {
         assert_eq!(value, CalcValue::number(*expected), "{text}");
     }
 }
+
+/// dc-dnbcq.1: with node tracing on, the engine shows the observer each node the evaluator ran
+/// with its value (the operands of a call, then the call's result), and shows nothing when it is
+/// off (the default), so the compare route can join exact call-site operands to a call's answer.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn node_tracing_shows_a_calls_operands_and_result() {
+    use calc_fml::syntax::SyntaxKind;
+    #[derive(Default)]
+    struct Nodes {
+        seen: Vec<(CellKey, SyntaxKind, usize, CalcValue)>,
+    }
+    impl ReadObserver for Nodes {
+        fn observe(&mut self, _: CellKey, _: GridArea, _: u64, _: CellRun<'_>) -> ControlFlow<()> {
+            ControlFlow::Continue(())
+        }
+        fn wants_nodes(&self) -> bool {
+            true
+        }
+        fn node(&mut self, formula: CellKey, node: calc_fml::EvaluatedNode<'_>) {
+            self.seen
+                .push((formula, node.kind(), node.span().start, node.value().clone()));
+        }
+    }
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let sheet = ids.issue().unwrap();
+    let at = key(sheet, 3, 1);
+    let root = l3_root(
+        &[(sheet, "Trace")],
+        vec![
+            (key(sheet, 1, 1), number(2.0)),
+            (key(sheet, 2, 1), number(10.0)),
+            (at, formula("POWER(A1,A2)")),
+        ],
+        Definitions::new(vec![], vec![], vec![], []),
+    );
+    let mut off = EngineState::new(&root);
+    let mut nothing = Nodes::default();
+    recalc(&mut off, &root, &mut nothing);
+    assert!(nothing.seen.is_empty(), "tracing is opt-in");
+
+    let mut state = EngineState::new(&root);
+    state.set_node_tracing(true);
+    let mut nodes = Nodes::default();
+    recalc(&mut state, &root, &mut nodes);
+    let values: Vec<_> = nodes
+        .seen
+        .iter()
+        .filter(|(cell, ..)| *cell == at)
+        .map(|(_, kind, _, value)| (*kind, value.clone()))
+        .collect();
+    let last = values.last().expect("the call node is shown last");
+    assert_eq!(last.0, SyntaxKind::CallExpr);
+    assert_eq!(last.1, CalcValue::number(1024.0));
+    let operands: Vec<_> = values[..values.len() - 1]
+        .iter()
+        .map(|(_, value)| value.clone())
+        .collect();
+    assert!(operands.contains(&CalcValue::number(2.0)), "{operands:?}");
+    assert!(operands.contains(&CalcValue::number(10.0)), "{operands:?}");
+    assert_eq!(calculated(&state, at).0, CalcValue::number(1024.0));
+}

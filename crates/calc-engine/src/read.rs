@@ -217,6 +217,20 @@ pub trait ReadObserver {
         let _ = (formula, call);
     }
 
+    /// Whether the observer wants [`ReadObserver::node`] (dc-dnbcq.1). Nodes are shown only for
+    /// formulas bound while [`crate::EngineState::set_node_tracing`] was on. The default is false.
+    fn wants_nodes(&self) -> bool {
+        false
+    }
+
+    /// A node of the formula at `formula` ran and produced `node.value()`, in the order the
+    /// evaluator ran it (operands before the operation), as CalcFml's evaluator reports it
+    /// ([`calc_fml::EvaluationObserver::evaluated`]). Shown before the evaluation's outcome, and
+    /// forgotten with the calls and reads when the evaluation is deferred ([`ReadObserver::deferred`]).
+    fn node(&mut self, formula: CellKey, node: calc_fml::EvaluatedNode<'_>) {
+        let _ = (formula, node);
+    }
+
     /// One evaluation's outcome, as the evaluator reported it.
     fn evaluated(&mut self, evaluation: ObservedEvaluation<'_>) {
         let _ = evaluation;

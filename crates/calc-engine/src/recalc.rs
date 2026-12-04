@@ -3384,8 +3384,16 @@ fn bind<'a>(
                                     .all(|proof| state.callables.validates(proof))
                         });
                     let plan = match prior {
-                        Some(plan) => Ok(Arc::clone(plan)),
-                        None => compile_loaded_with_bindings(
+                        Some(plan) if !state.trace_nodes => Ok(Arc::clone(plan)),
+                        _ if state.trace_nodes => calc_fml::compile_loaded_traced_with_bindings(
+                            &parse_formula(&chars.iter().collect::<String>()),
+                            ReferenceNotation::A1,
+                            source_anchor,
+                            &SnapshotCatalog::traced(inputs, &name_trace),
+                            form,
+                            &state.callables,
+                        ),
+                        _ => compile_loaded_with_bindings(
                             &parse_formula(&chars.iter().collect::<String>()),
                             ReferenceNotation::A1,
                             source_anchor,
@@ -5656,6 +5664,16 @@ impl EvaluationObserver for Instrument<'_, '_> {
         if !self.silent {
             self.observer.borrow_mut().called(self.formula, call);
         }
+    }
+
+    fn evaluated(&mut self, node: calc_fml::EvaluatedNode<'_>) {
+        if !self.silent {
+            self.observer.borrow_mut().node(self.formula, node);
+        }
+    }
+
+    fn wants_nodes(&self) -> bool {
+        !self.silent && self.observer.borrow().wants_nodes()
     }
 
     fn resolved(&mut self, reference: ResolvedReference) {

@@ -375,6 +375,10 @@ pub struct EngineState {
     pub(crate) index: ReverseIndex,
     /// The plans of every formula the state has compiled, one per normal form.
     pub(crate) plans: PlanCache,
+    /// Whether formulas bound from now on compile with node spans, so an observer is shown each
+    /// node's value ([`crate::ReadObserver::node`], dc-dnbcq.1). Off by default: a traced plan is
+    /// its own allocation and no template or cache shares it.
+    pub(crate) trace_nodes: bool,
     /// Each bound node's plan; a node without an entry is unbound, and pending.
     pub(crate) bindings: Bindings,
     /// The published generation: each formula cell's result ([`Results`]).
@@ -649,6 +653,7 @@ impl EngineState {
             nodes: self.nodes.clone(),
             index: self.index.clone(),
             plans: self.plans.clone(),
+            trace_nodes: self.trace_nodes,
             bindings: self.bindings.clone(),
             results: self.results.clone(),
             pending: self.pending.clone(),
@@ -815,6 +820,7 @@ impl EngineState {
             nodes: Vec::new(),
             index: ReverseIndex::default(),
             plans: PlanCache::new(),
+            trace_nodes: false,
             bindings: Bindings::default(),
             results: Results::default(),
             pending: BTreeSet::new(),
@@ -1087,6 +1093,13 @@ impl EngineState {
     /// holds in the saved chain's order; otherwise the first in cell order. `None` without one.
     pub fn circular_reported(&self) -> Option<CellKey> {
         self.circular_reported
+    }
+
+    /// Whether formulas bound from now on are traced (dc-dnbcq.1): their evaluation shows the
+    /// observer each node with its value ([`crate::ReadObserver::node`]). Formulas already bound
+    /// keep their plans. Set it before the first `begin_recalc` that binds them.
+    pub fn set_node_tracing(&mut self, on: bool) {
+        self.trace_nodes = on;
     }
 
     /// The published result of the formula cell `at`.

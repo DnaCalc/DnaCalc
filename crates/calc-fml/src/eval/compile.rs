@@ -320,6 +320,32 @@ pub fn compile_loaded_with_bindings(
     )
 }
 
+/// [`compile_loaded_with_bindings`] for the evaluation trace (dc-dnbcq.1): the plan also holds each
+/// value-pushing node's source span, so an evaluation with an observer is shown each node
+/// ([`EvaluationObserver::evaluated`]). The plan is its own allocation, never a cache's.
+pub fn compile_loaded_traced_with_bindings(
+    tree: &SyntaxTree,
+    notation: ReferenceNotation,
+    anchor: FormulaAnchor,
+    catalog: &dyn ReferenceCatalog,
+    form: FormulaForm,
+    functions: &crate::CallableBindings,
+) -> Result<Arc<CompiledPlan>, CompileError> {
+    compile_analyzed_as(
+        tree,
+        true,
+        form,
+        notation,
+        anchor,
+        catalog,
+        &mut PlanCache::new(),
+        Some((functions, false)),
+        false,
+        true,
+    )
+    .map(|analysis| analysis.plan)
+}
+
 /// Name-source evidence from the same lowering that creates the executable plan.
 /// Spans and caller context never participate in semantic interning.
 #[derive(Debug)]
