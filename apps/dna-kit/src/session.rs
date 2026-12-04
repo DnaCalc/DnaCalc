@@ -334,6 +334,22 @@ impl Session {
         }
     }
 
+    /// Reports the settled top left cell of `sheet` to the runtime; see [`Client::report_scroll`].
+    pub fn report_scroll(self, sheet: calc_skin::grid::Sheet, row: u32, column: u32) {
+        self.update(|client| {
+            client.report_scroll(sheet, row, column);
+            Changes::default()
+        });
+    }
+
+    /// Asks the runtime where this window was scrolled on `sheet`; see [`Client::ask_scroll`].
+    pub fn ask_scroll(self, sheet: calc_skin::grid::Sheet, restore: impl FnOnce(Option<(u32, u32, u16)>) + 'static) {
+        self.update(|client| {
+            client.ask_scroll(sheet, restore);
+            Changes::default()
+        });
+    }
+
     /// Asks the workbook once; see [`Client::ask_once`].
     pub fn ask_once<Q: Query>(self, query: Q, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static) {
         self.update(|client| {

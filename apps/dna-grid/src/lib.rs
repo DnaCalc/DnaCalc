@@ -2360,6 +2360,7 @@ fn worksheet(
                     let position = (viewport.scroll_left(), viewport.scroll_top());
                     scroll.scrolled.set(position != (0, 0));
                     chart_scroll.set(position);
+                    paging::scrolled(session);
                 }
             }
         >
@@ -2378,6 +2379,7 @@ fn worksheet(
                 let (frozen_rows, frozen_columns) = (*frozen_rows, *frozen_columns);
                 let reference_sheet = point_sheet();
                 if editable && reference_sheet.is_none() {
+                    paging::restore_from_runtime(session);
                     paging::restore(session, Area(first, last));
                 }
                 if reference_sheet.is_none() && point_viewport.get_value().is_some() {

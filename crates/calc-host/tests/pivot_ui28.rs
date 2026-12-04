@@ -4261,8 +4261,8 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
         ]
     );
 
-    // 2. Count and CountNums measures on a field with source #N/A (and no error-propagating
-    //    measure or custom subtotal on that field) must return counts rather than forcing #N/A.
+    // 2. Count and CountNums over a source #N/A: Excel (ww15 G17/G19/G36, M1 err-values C13) gives
+    //    #N/A in a grand total that combines a group holding the error.
     let err_records = vec![
         vec![
             PivotItem::Index(0),
@@ -4311,32 +4311,17 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
     }
     let count_layout = calc_engine::pivot::layout(&count_table, &err_cache).unwrap();
     let count_last = count_layout.table.area.last();
-    let count_header = count_layout.table.location["firstDataRow"]
-        .parse::<u32>()
-        .unwrap();
-    let count_first = count_layout.table.area.first();
-    for (i, item) in count_layout.table.row_items.iter().enumerate() {
-        let row = count_first.row() + count_header + i as u32;
-        for col in [count_last.column() - 1, count_last.column()] {
-            let cell = &count_layout.cells[&CellKey::new(sheet, row, col).unwrap()];
-            assert!(
-                !matches!(cell.core_ref(), CoreRef::Error(_)),
-                "count/countNums row {row} ({}) col {col} must not force source error: {cell:?}",
-                item.kind,
-            );
-        }
-    }
     let grand_count = count_layout.cells
         [&CellKey::new(sheet, count_last.row() - 1, count_last.column()).unwrap()]
         .core_ref();
     let grand_count_nums = count_layout.cells
         [&CellKey::new(sheet, count_last.row(), count_last.column()).unwrap()]
         .core_ref();
-    assert!(matches!(grand_count, CoreRef::Number(n) if n.to_bits() == 2.0f64.to_bits()));
-    assert!(matches!(grand_count_nums, CoreRef::Number(n) if n.to_bits() == 1.0f64.to_bits()));
+    assert!(matches!(grand_count, CoreRef::Error(_)), "{grand_count:?}");
+    assert!(matches!(grand_count_nums, CoreRef::Error(_)), "{grand_count_nums:?}");
 
     // 3. Different source fields: Sum Amount (field 4) + Count Units (field 5, has #N/A).
-    //    Count Units grand totals stay numeric because Units has no error-propagating measure.
+    //    Count Units grand totals are #N/A too (ww15 Excel G36), whatever Sum measures exist.
     let mut split_table = table.clone();
     split_table.row_fields = vec![0, -2, 1];
     split_table.data_fields[0].field = 4;
@@ -4354,7 +4339,7 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
         [&CellKey::new(sheet, split_last.row(), split_last.column()).unwrap()]
         .core_ref();
     assert!(matches!(sum_grand, CoreRef::Error(_)));
-    assert!(matches!(count_grand, CoreRef::Number(n) if n.to_bits() == 2.0f64.to_bits()));
+    assert!(matches!(count_grand, CoreRef::Error(_)), "{count_grand:?}");
 
     // 4. Split fields with a non-count custom subtotal enabled on the outer row field:
     //    Sum Amount (field 4) + Count Units (field 5, has #N/A) with Sum + Count custom subtotals.
@@ -4391,8 +4376,8 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
         "Sum Amount grand total should propagate #N/A: {split_custom_sum_grand:?}"
     );
     assert!(
-        matches!(split_custom_count_grand, CoreRef::Number(n) if n.to_bits() == 2.0f64.to_bits()),
-        "Count Units grand total must stay numeric when Sum is only a custom subtotal: {split_custom_count_grand:?}"
+        matches!(split_custom_count_grand, CoreRef::Error(_)),
+        "Count Units grand total is #N/A in Excel (ww15): {split_custom_count_grand:?}"
     );
 }
 
@@ -4599,6 +4584,78 @@ fn dc_8wp_24__pivot_refresh_matches_excel_product_order() {
     assert!(failures.is_empty(), "{failures:?}");
     assert_eq!(refused, 216);
     assert_eq!(matched, total - refused);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_8wp_6__crossed_split_field_refresh_matches_excel() {
+    macro_rules! capture {
+        ($name:literal) => {
+            (
+                $name,
+                include_bytes!(concat!("fixtures/pivot/ww15-split-field/", $name, ".xlsx")).as_slice(),
+                include_str!(concat!("fixtures/pivot/ww15-split-field/", $name, ".tsv")),
+            )
+        };
+    }
+    let mut total = 0;
+    let mut failures = Vec::new();
+    for (case, bytes, captured) in [
+        capture!("tabular-split"),
+        capture!("outline-split"),
+        capture!("tabular-units_error"),
+        capture!("outline-units_error"),
+    ] {
+        let mut expected = Vec::new();
+        for line in captured.lines() {
+            let fields: Vec<_> = line.splitn(4, '\t').collect();
+            let cell = match fields[2] {
+                "-" => None,
+                "n" => Some(Cell::Number(f64::from_bits(u64::from_str_radix(fields[3], 16).unwrap()))),
+                "s" => Some(Cell::Text(fields[3].into())),
+                "e" => Some(Cell::Error(fields[3].into())),
+                kind => panic!("unexpected captured cell kind {kind}"),
+            };
+            expected.push((fields[1], cell));
+        }
+        let source = Arc::new(MemorySource::new(bytes.to_vec()));
+        let mut book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        let table = book.host().model().definitions().pivots().tables().find(|t| t.name == "Crossed").unwrap();
+        let sheet = table.area.first().sheet();
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotRefresh {
+            sheet,
+            revision: book.host().revision().get(),
+            part: table.part.clone(),
+        }));
+        assert!(receipt.accepted(), "{case}: {receipt:?}");
+        let width = expected.iter().map(|(a, _)| at(sheet, a).column()).max().unwrap();
+        let height = expected.iter().map(|(a, _)| at(sheet, a).row()).max().unwrap();
+        let actual = held(&book, sheet, width, height);
+        let mut bad = 0;
+        if std::env::var("PVT_DUMP").is_ok_and(|v| v == case) {
+            let mut keys: Vec<_> = actual.iter().collect();
+            keys.sort_by_key(|(k, _)| (at(sheet, k).row(), at(sheet, k).column()));
+            for (k, v) in keys {
+                eprintln!("DUMP {k} {v:?}");
+            }
+        }
+        for (address, want) in &expected {
+            total += 1;
+            let value = actual.get(*address);
+            let equal = match want {
+                Some(want) => same_cell_bits(want, value),
+                None => value.is_none(),
+            };
+            if !equal {
+                bad += 1;
+                failures.push(format!("{case}/{address}: Excel {want:?}, DNA Calc {value:?}"));
+            }
+        }
+        println!("{case}: {}/{} matched", expected.len() - bad, expected.len());
+    }
+    assert_eq!(total, 1036);
+    assert!(failures.is_empty(), "{} mismatches: {failures:#?}", failures.len());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
