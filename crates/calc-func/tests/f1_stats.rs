@@ -2049,6 +2049,19 @@ fn ets_seasonality_history_longer_than_timeline_is_na() {
     let history = arr(vec![vec![f64::from_bits(0xc011_bfe1_d817_7280)], vec![f64::from_bits(0x4082_26e2_ab88_ba86)], vec![f64::from_bits(0x4072_af37_15e0_c8b4)]]);
     let timeline = arr(vec![vec![f64::from_bits(0xc084_5d5b_c1a8_3094)], vec![f64::from_bits(0x408a_d26d_5d96_ee7e)]]);
     error(call("FORECAST.ETS.SEASONALITY", vec![history, timeline, calc_func::value::CalcValue::empty()]), NA);
+    // dc-j9k.758 to .761 and .780 (fuzz sweep records 00010087, 00011683): the same #N/A.
+    let ten = col(&[10.0, 12.0, 14.0, 16.0]);
+    error(call("FORECAST.ETS.SEASONALITY", vec![ten.clone(), n(0.5), n(0.5)]), NA);
+    error(call("FORECAST.ETS.SEASONALITY", vec![ten.clone(), n(f64::from_bits(0x3fef_ffe7_ba37_5f31))]), NA);
+    error(call("FORECAST.ETS.SEASONALITY", vec![ten, n(0.0), n(0.0), n(1.0)]), NA);
+    let h6 = col(&[f64::from_bits(0xc08a_bc03_a445_3220), f64::from_bits(0x4055_bbe5_4228_c568), f64::from_bits(0xc08e_638f_3f50_d35a),
+        f64::from_bits(0x408a_0d7e_1ee0_332c), f64::from_bits(0x4082_5a64_e26b_b16a), f64::from_bits(0xc08f_37e4_9bee_98ce)]);
+    let t2 = col(&[f64::from_bits(0xc00a_a217_2fbe_5200), f64::from_bits(0x4088_09d0_e0da_05f3)]);
+    error(call("FORECAST.ETS.SEASONALITY", vec![h6, t2, calc_func::value::CalcValue::empty()]), NA);
+    let h5 = col(&[f64::from_bits(0xc086_2f49_29ef_b038), f64::from_bits(0xc07a_fddc_79d7_546c), f64::from_bits(0x408e_1dee_98f4_eb1c),
+        f64::from_bits(0x406c_1127_75fa_7030), f64::from_bits(0x4082_91c8_124d_b6dc)]);
+    let t4 = col(&[f64::from_bits(0xc084_6ab4_eafe_2b19), f64::from_bits(0x4077_29bb_ac97_6ed0), f64::from_bits(0x4087_bf1e_cbfd_50ee), f64::from_bits(0xc089_e1b8_2e62_56da)]);
+    error(call("FORECAST.ETS.SEASONALITY", vec![h5, t4, calc_func::value::CalcValue::empty(), n(f64::from_bits(0x3fb9_9999_9999_999a))]), NA);
     // A history shorter than its timeline is #N/A too.
     error(call("FORECAST.ETS.SEASONALITY", vec![col(&[10.0, 12.0]), col(&[1.0, 2.0, 3.0, 4.0])]), NA);
 }
