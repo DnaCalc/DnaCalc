@@ -689,7 +689,7 @@ impl HostState {
                 }
             }
         }
-        if border == 0 {
+        {
             match preset {
                 Preset::Light12 => {
                     let col = at.column();
@@ -961,6 +961,22 @@ impl HostState {
                     };
                     look.borders[1] = rule_below(row.wrapping_sub(1));
                     look.borders[2] = rule_below(row);
+                }
+            }
+        }
+        if border != 0 {
+            // A pivot-area format that sets some edges keeps those; the preset still draws the others.
+            if let Some(own) = styles.borders.get(border as usize) {
+                for (index, own_edge) in [&own.left, &own.top, &own.bottom, &own.right]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if own_edge
+                        .as_ref()
+                        .is_some_and(|e| e.style.as_deref().is_some_and(|s| s != "none"))
+                    {
+                        look.borders[index] = None;
+                    }
                 }
             }
         }
