@@ -4588,7 +4588,7 @@ fn dc_8wp_24__pivot_refresh_matches_excel_product_order() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_8wp_6__crossed_tabular_split_field_refresh_matches_excel() {
+fn dc_8wp_6__crossed_split_field_refresh_matches_excel() {
     macro_rules! capture {
         ($name:literal) => {
             (
@@ -4602,7 +4602,9 @@ fn dc_8wp_6__crossed_tabular_split_field_refresh_matches_excel() {
     let mut failures = Vec::new();
     for (case, bytes, captured) in [
         capture!("tabular-split"),
+        capture!("outline-split"),
         capture!("tabular-units_error"),
+        capture!("outline-units_error"),
     ] {
         let mut expected = Vec::new();
         for line in captured.lines() {
@@ -4631,6 +4633,13 @@ fn dc_8wp_6__crossed_tabular_split_field_refresh_matches_excel() {
         let height = expected.iter().map(|(a, _)| at(sheet, a).row()).max().unwrap();
         let actual = held(&book, sheet, width, height);
         let mut bad = 0;
+        if std::env::var("PVT_DUMP").is_ok_and(|v| v == case) {
+            let mut keys: Vec<_> = actual.iter().collect();
+            keys.sort_by_key(|(k, _)| (at(sheet, k).row(), at(sheet, k).column()));
+            for (k, v) in keys {
+                eprintln!("DUMP {k} {v:?}");
+            }
+        }
         for (address, want) in &expected {
             total += 1;
             let value = actual.get(*address);
@@ -4645,7 +4654,7 @@ fn dc_8wp_6__crossed_tabular_split_field_refresh_matches_excel() {
         }
         println!("{case}: {}/{} matched", expected.len() - bad, expected.len());
     }
-    assert_eq!(total, 476);
+    assert_eq!(total, 1036);
     assert!(failures.is_empty(), "{} mismatches: {failures:#?}", failures.len());
 }
 

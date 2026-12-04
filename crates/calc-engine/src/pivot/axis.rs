@@ -190,8 +190,8 @@ impl AxisVisitor for Walk<'_> {
                     .insert((self.r, label_column), group_label(group)?);
                 if self.subtotal_top
                     && self.subtotal_on[level]
-                    && self.custom_subtotals.is_empty()
-                    && !self.values_level.is_some_and(|v| level + 1 < v)
+                    && (self.custom_subtotals.is_empty() || level != self.custom_level)
+                    && !self.values_level.is_some_and(|v| level + 1 < v || level == v)
                 {
                     self.cells.insert((self.r, self.value_column), total);
                     if self.collect_paths {
@@ -910,7 +910,8 @@ pub(super) fn render_axes(
         Form::Tabular
     };
     let raw_subtotal_top = truthy(table.fields[row].attributes.get("subtotalTop"), true);
-    let subtotal_top = raw_subtotal_top && form != Form::Tabular && !custom;
+    let subtotal_top =
+        raw_subtotal_top && form != Form::Tabular && (!custom || crossed_row_values);
     if multiple_rows
         && row_fields
             .iter()
