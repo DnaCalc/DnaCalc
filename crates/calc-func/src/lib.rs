@@ -92,7 +92,7 @@ pub use catalogue::{
     ConditionalObserver, CriterionVerdict, catalogue,
 };
 pub use cube::{
-    CubeColumn, CubeFailure, CubeLookup, CubeMeasure, CubeMember, CubeModel, CubeTable,
+    CubeColumn, CubeFailure, CubeLookup, CubeMeasure, CubeMember, CubeModel, CubeRelationship, CubeTable,
 };
 pub use fetch::{
     FETCH_FUNCTIONS, FETCH_PROVIDER, FetchFunction, FetchKind, FetchReply, FetchRequest,

@@ -84,6 +84,23 @@ pub struct CubeModel {
     pub tables: Vec<CubeTable>,
     /// Measures supplied by the workbook.
     pub measures: Vec<CubeMeasure>,
+    /// The model's relationships, when its part was read. `None` means they are not known: a
+    /// member of another table is then refused rather than ignored.
+    pub relationships: Option<Vec<CubeRelationship>>,
+}
+
+/// A relationship between two model tables: each row of the "many" side belongs to the rows of
+/// the "one" side holding an equal key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CubeRelationship {
+    /// Table on the many side (the fact table).
+    pub from_table: String,
+    /// Column on the many side.
+    pub from_column: String,
+    /// Table on the one side (the lookup table).
+    pub to_table: String,
+    /// Column on the one side.
+    pub to_column: String,
 }
 
 /// What the host knows of a connection name.
@@ -576,14 +593,7 @@ impl CubeModel {
             return Ok(empty_text());
         }
         let table = self.fact_table(arguments, measure)?;
-        // Relationships between model tables are not decoded yet. Silently ignoring a member
-        // from another table would publish an unfiltered measure as if it had been filtered.
-        // This check also covers every alternative in a set and All members.
-        if arguments.iter().flatten().flatten().any(|member| {
-            Self::hierarchy(member).is_some_and(|(member_table, _)| member_table != table)
-        }) {
-            return Err(CubeFailure::CrossTableNotModelled);
-        }
+        let joins = self.joins(arguments, table, measure.is_some())?;
         let rows = self.tables[table]
             .columns
             .first()
@@ -592,7 +602,7 @@ impl CubeModel {
             .filter(|row| {
                 arguments
                     .iter()
-                    .all(|argument| self.row_in(table, *row, argument))
+                    .all(|argument| self.row_in(table, *row, argument, &joins))
             })
             .collect();
         let Some(measure) = measure else {
@@ -633,7 +643,60 @@ impl CubeModel {
         }
     }
 
-    fn row_in(&self, table: usize, row: usize, argument: &[Vec<CubeMember>]) -> bool {
+    /// How each other table a member names reaches the fact table: its index, the fact column
+    /// and the column of the other table holding the matching key. A table with no relationship
+    /// is absent, and its members filter nothing (M6, Excel 16.0.20527). Without a read
+    /// relationship list, or where the relationship is not the many-to-one kind from the fact
+    /// table, the member is refused rather than ignored.
+    fn joins(
+        &self,
+        arguments: &[Vec<Vec<CubeMember>>],
+        fact: usize,
+        measured: bool,
+    ) -> Result<Vec<(usize, usize, usize)>, CubeFailure> {
+        let mut joins: Vec<(usize, usize, usize)> = Vec::new();
+        for member in arguments.iter().flatten().flatten() {
+            let Some((other, _)) = Self::hierarchy(member) else {
+                continue;
+            };
+            if other == fact || joins.iter().any(|(held, ..)| *held == other) {
+                continue;
+            }
+            let (Some(relationships), true) = (&self.relationships, measured) else {
+                return Err(CubeFailure::CrossTableNotModelled);
+            };
+            let mut found = None;
+            for relationship in relationships {
+                let from = self.column(&relationship.from_table, &relationship.from_column);
+                let to = self.column(&relationship.to_table, &relationship.to_column);
+                let (Some((from_table, from_column)), Some((to_table, to_column))) = (from, to)
+                else {
+                    return Err(CubeFailure::CrossTableNotModelled);
+                };
+                let forward = from_table == fact && to_table == other;
+                let reverse = from_table == other && to_table == fact;
+                if forward && found.is_none() {
+                    found = Some((other, from_column, to_column));
+                } else if forward || reverse {
+                    return Err(CubeFailure::CrossTableNotModelled);
+                }
+            }
+            joins.extend(found);
+            if found.is_none() {
+                // No relationship: the member filters nothing. Record it as a join to nothing.
+                joins.push((other, usize::MAX, usize::MAX));
+            }
+        }
+        Ok(joins)
+    }
+
+    fn row_in(
+        &self,
+        table: usize,
+        row: usize,
+        argument: &[Vec<CubeMember>],
+        joins: &[(usize, usize, usize)],
+    ) -> bool {
         argument.iter().any(|tuple| {
             tuple.iter().all(|member| match member {
                 CubeMember::Key {
@@ -644,6 +707,30 @@ impl CubeModel {
                     .cells
                     .get(row)
                     .is_some_and(|cell| key_order(cell, key) == Ordering::Equal),
+                CubeMember::Key {
+                    table: held,
+                    column,
+                    key,
+                } => joins.iter().find(|(other, ..)| other == held).is_none_or(
+                    |(_, from_column, to_column)| {
+                        if *from_column == usize::MAX {
+                            return true;
+                        }
+                        let Some(mine) = self.tables[table].columns[*from_column].cells.get(row)
+                        else {
+                            return false;
+                        };
+                        let theirs = &self.tables[*held].columns;
+                        theirs[*column]
+                            .cells
+                            .iter()
+                            .zip(&theirs[*to_column].cells)
+                            .any(|(cell, joined)| {
+                                key_order(cell, key) == Ordering::Equal
+                                    && key_order(joined, mine) == Ordering::Equal
+                            })
+                    },
+                ),
                 _ => true,
             })
         })
@@ -869,6 +956,7 @@ mod tests {
                 expression: expression.to_owned(),
             })
             .to_vec(),
+            relationships: None,
         }
     }
 
@@ -964,6 +1052,51 @@ mod tests {
         assert_eq!(model.value(&[vec![]]), Err(CubeFailure::NotModelled));
     }
 
+    /// M6 (Excel 16.0.20527): a member of a lookup table filters the fact rows through the
+    /// relationship; with the relationship list read and no relationship it filters nothing.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_8wp_19__lookup_table_members_filter_through_a_relationship() {
+        let mut model = model();
+        model.tables.push(CubeTable {
+            name: "Other".into(),
+            columns: vec![CubeColumn {
+                name: "Region".into(),
+                cells: vec![text("East"), text("West")],
+            }],
+        });
+        let total = model.member("[Measures].[TotalAmount]").unwrap();
+        let other_east = model.member("[Other].[Region].&[East]").unwrap();
+        let other_all = model.member("[Other].[Region].[All]").unwrap();
+        let whole = model.value(&[vec![total.clone()]]).unwrap();
+        // The list was read and holds no relationship: the member filters nothing.
+        model.relationships = Some(vec![]);
+        assert_eq!(
+            model.value(&[vec![total.clone()], vec![other_east.clone()]]),
+            Ok(whole.clone())
+        );
+        model.relationships = Some(vec![CubeRelationship {
+            from_table: "Table1".into(),
+            from_column: "Region".into(),
+            to_table: "Other".into(),
+            to_column: "Region".into(),
+        }]);
+        assert_eq!(
+            model.value(&[vec![total.clone()], vec![other_east.clone()]]),
+            Ok(CalcValue::number(15.2))
+        );
+        assert_eq!(
+            model.value(&[vec![total.clone()], vec![other_all]]),
+            Ok(whole)
+        );
+        // The fact table's own member and the lookup member together intersect.
+        let product_b = model.member("[Table1].[Product].&[B]").unwrap();
+        assert_eq!(
+            model.value(&[vec![total], vec![other_east], vec![product_b]]),
+            Ok(CalcValue::number(5.0))
+        );
+    }
+
     /// A column with a blank, keys differing in case, numbers and logicals (the p44 measurement).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1020,6 +1153,7 @@ mod tests {
                 expression: expression.to_owned(),
             })
             .to_vec(),
+            relationships: None,
         };
         let caption = |text: &str| model.caption(&model.member(text).unwrap());
         assert_eq!(caption("[Table1].[Year].&[2024]"), "2024");

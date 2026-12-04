@@ -141,8 +141,21 @@ pub struct DataModel {
     /// table feeds holds rows the workbook's cells do not.
     pub model_tables: Vec<String>,
     pub measures: Vec<ModelMeasure>,
+    /// The relationships the model part holds, by table and column name. `None` when the part's
+    /// dimension files did not read as one per table, so the list is unknown (not empty).
+    pub relationships: Option<Vec<ModelRelationship>>,
     /// Rows read from the feeding worksheet tables at open or explicit refresh.
     pub snapshot: Option<ModelSnapshot>,
+}
+
+/// A model relationship: each row of the many side belongs to the row of the one side holding an
+/// equal key.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ModelRelationship {
+    pub from_table: String,
+    pub from_column: String,
+    pub to_table: String,
+    pub to_column: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

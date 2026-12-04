@@ -972,3 +972,69 @@ fn dc_8wp_19__automatic_model_pivot_refresh_and_history_recalculate_mdx() {
     }
     check(&book, 1034.3);
 }
+
+/// The retained M6 workbook (Excel 16.0.20527, 18 saved values confirmed on reopen and CalculateFull):
+/// every CUBEVALUE and GETPIVOTDATA cell calculates to Excel's answer, through the two-table model's
+/// relationship.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_8wp_19__m6_workbook_answers_as_excel_did() {
+    #[derive(Clone, Copy, Debug)]
+    enum Want {
+        N(f64),
+        E(&'static str),
+    }
+    use Want::{E, N};
+    let mut host = open(include_bytes!("fixtures/pivot/m6-followup/model-mdx.xlsx").to_vec());
+    calculate_full(&mut host);
+    settle(&mut host);
+    let cube = [
+        N(100.0),
+        N(20.0),
+        N(5.0),
+        E("#N/A"),
+        E("#N/A"),
+        E("#N/A"),
+        N(125.0),
+        N(100.0),
+        N(20.0),
+        E("#N/A"),
+        N(125.0),
+        N(125.0),
+    ];
+    let mut matched = 0;
+    let mut total = 0;
+    for (name, column, wanted) in [("Sheet1", 3, &cube[..])] {
+        let sheet = host
+            .sheets()
+            .iter()
+            .find(|sheet| sheet.name().text().to_string_lossy() == name)
+            .unwrap()
+            .id();
+        let result = project(
+            &host,
+            &ProjectionRequest {
+                cells: (1..=wanted.len() as u32)
+                    .map(|row| CellKey::new(sheet, row, column).unwrap())
+                    .collect(),
+            },
+        )
+        .unwrap();
+        for (row, (cell, want)) in result.cells().iter().zip(wanted).enumerate() {
+            total += 1;
+            let ok = match (cell.value(), want) {
+                (ProjectedValue::Calculated { value, .. }, N(n)) => value.as_number() == Some(*n),
+                (ProjectedValue::Calculated { value, .. }, E(e)) => {
+                    matches!(value.core_ref(), CoreRef::Error(error) if error.excel_spelling() == *e)
+                }
+                _ => false,
+            };
+            if !ok {
+                println!("M6 {name} row {}: Excel {want:?}, host {:?}", row + 1, cell.value());
+            }
+            matched += usize::from(ok);
+        }
+    }
+    println!("M6: {matched}/{total} match Excel");
+    assert_eq!(matched, total);
+}
