@@ -1782,14 +1782,16 @@ pub(super) fn evaluate(
         return finite(site, first + (second - first) * along);
     }
     if output == Output::Confidence && target <= series.last {
-        // On directly observed, ascending timelines Excel returns zero inside the last historical
+        // On directly observed timelines Excel returns zero inside the last historical
         // interval and #NUM! within a thousandth of a step of either end: zero exactly when
         // -0.999 <= (target - last) / step <= -0.001 in binary64 (Excel 16.0.20625, fc7, dc-fvnal:
         // bisected to the adjacent target on timelines of step 1, 3, 7 and 0.1). Two to twenty
         // observations (fc6, dc-j9k.684: 2- and 3-point histories answer zero as 4-point ones do),
-        // whatever the seasonality (fzd1, dc-j9k.785: 120 rows, 4 to 12 points, seasonality 0 to 6).
+        // whatever the seasonality (fzd1, dc-j9k.785: 120 rows, 4 to 12 points, seasonality 0 to 6)
+        // and whatever the order the timeline is given in (dc-j9k.786: 80 rows over descending and
+        // shuffled timelines answer as the sorted one does).
         let along = (target - series.last) / series.step;
-        if series.ordered && series.directly_observed
+        if series.directly_observed
             && (2..=20).contains(&series.values.len())
             && (-0.999..=-0.001).contains(&along)
         {

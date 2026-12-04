@@ -9394,3 +9394,25 @@ fn ets_confint_last_interval_is_zero_at_any_seasonality() {
         }
     }
 }
+
+/// Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.786; 120 rows over descending and shuffled timelines
+/// and the sweep representative): a timeline given out of order answers as its sorted form does, so
+/// FORECAST.ETS.CONFINT inside the last interval is 0 and elsewhere inside the history #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_confint_unordered_timeline_last_interval_is_zero() {
+    let b = f64::from_bits;
+    // The sweep representative: two points, the timeline descending.
+    let vals = col(&[b(0x3fb6_8841_118d_88f1), b(0xbf5c_3d97_96ab_395e)]);
+    let timeline = col(&[b(0x40ba_3710_19f3_5c13), b(0xc04b_b08b_3773_00aa)]);
+    exact(call("FORECAST.ETS.CONFINT", vec![n(b(0x4056_9c39_b2e0_2c8e)), vals, timeline, n(b(0x3fb9_a411_c36d_3d78))]), 0.0);
+    let confint = |values: &[f64], timeline: &[f64], target: f64| {
+        call("FORECAST.ETS.CONFINT", vec![n(target), col(values), col(timeline), n(0.1)])
+    };
+    exact(confint(&[3.0, 5.0], &[10.0, 0.0], 5.0), 0.0);
+    exact(confint(&[3.0, 5.0, 4.0], &[3.0, 2.0, 1.0], 2.5), 0.0);
+    exact(confint(&[3.0, 5.0, 4.0, 7.0], &[4.0, 3.0, 2.0, 1.0], 3.5), 0.0);
+    exact(confint(&[3.0, 5.0, 4.0], &[2.0, 3.0, 1.0], 2.5), 0.0);
+    error(confint(&[3.0, 5.0, 4.0], &[3.0, 2.0, 1.0], 1.5), Num);
+    error(confint(&[3.0, 5.0, 4.0], &[2.0, 3.0, 1.0], 2.9996), Num);
+}
