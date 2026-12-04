@@ -1,10 +1,31 @@
 use super::*;
 
+/// A running Product whose magnitude falls below a threshold becomes zero and stays zero (ww10 precision pivots,
+/// Excel 16.0.20625: `1e-155 * 1e155` is 0 when the tiny factor comes first, 1 when it comes last). Excel's
+/// threshold is not measured: its live results go down to 9.374999999999999e-11 (grand total of ProdF12), and a
+/// product that ends at 1.2e-48 (M1 G7) is shown as 0. Both bounds are carried; a Product where they disagree
+/// is refused rather than guessed.
+const PRODUCT_LIVE_FLOOR: f64 = 9.374_999_999_999_999e-11;
+const PRODUCT_DEAD_CEILING: f64 = 1.200_000_000_000_000_2e-48;
+/// The lowest threshold flushes everything up to and including the dead ceiling.
+const PRODUCT_LOW_THRESHOLD: f64 = f64::from_bits(PRODUCT_DEAD_CEILING.to_bits() + 1);
+
+fn product_step(accumulated: Option<f64>, factor: f64, threshold: f64) -> f64 {
+    let next = accumulated.map_or(factor, |a| a * factor);
+    if next != 0.0 && next.abs() < threshold {
+        0.0
+    } else {
+        next
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Total {
     sum: f64,
     squares: f64,
+    /// The product under the highest and the lowest flush threshold consistent with Excel's readings.
     product: f64,
+    product_low: f64,
     product_overflowed: bool,
     unsafe_moment: bool,
     unsafe_integer_product: bool,
@@ -26,11 +47,14 @@ impl Total {
                 self.sum = calc_fml::adjust_final_sum(self.sum, self.sum + n);
                 let square = n * n;
                 self.squares += square;
-                self.product = if self.numbers == 0 {
-                    n
-                } else {
-                    self.product * n
-                };
+                let first = self.numbers == 0;
+                self.product =
+                    product_step((!first).then_some(self.product), n, PRODUCT_LIVE_FLOOR);
+                self.product_low = product_step(
+                    (!first).then_some(self.product_low),
+                    n,
+                    PRODUCT_LOW_THRESHOLD,
+                );
                 self.product_overflowed |= !self.product.is_finite();
                 self.has_zero |= n == 0.0;
                 self.extreme_factor |= n != 0.0 && !square.is_normal();
@@ -62,14 +86,11 @@ impl Total {
         {
             return true;
         }
-        if kind == "product" && self.product_overflowed {
-            return true;
+        if kind == "product" {
+            return self.product_determined();
         }
         if self.numbers == 0 || self.unsafe_moment {
             return false;
-        }
-        if kind == "product" {
-            return self.product.is_finite() && (self.product != 0.0 || self.has_zero);
         }
         let n = self.numbers as f64;
         if self.squares * 16.0 * n > 9_007_199_254_740_992.0 {
@@ -77,6 +98,12 @@ impl Total {
         }
         let numerator = self.variance_numerator(matches!(kind, "stdDev" | "var"));
         numerator.is_finite() && numerator >= 0.0
+    }
+    /// Both flush thresholds give the same Product, so Excel's unmeasured threshold does not matter here.
+    fn product_determined(&self) -> bool {
+        self.numbers == 0
+            || self.product_overflowed
+            || self.product.to_bits() == self.product_low.to_bits()
     }
     fn variance_numerator(&self, sample: bool) -> f64 {
         let count = self.numbers as f64;
@@ -120,15 +147,14 @@ impl Total {
         self.error
     }
     pub(super) fn supports_grouped_product(&self, kind: &str) -> bool {
-        kind != "product" || self.error.is_some() || !self.unsafe_integer_product
+        kind != "product"
+            || self.error.is_some()
+            || !self.unsafe_integer_product
+            || self.product_determined()
     }
     pub(super) fn supports_ordered(&self, kind: &str) -> bool {
         if kind == "product" {
-            // The overflow and underflow paths need their own Excel measurements (dc-8wp.10).
-            return self.error.is_some()
-                || (!self.extreme_factor
-                    && !self.product_overflowed
-                    && (self.product.is_normal() || (self.product == 0.0 && self.has_zero)));
+            return self.error.is_some() || self.product_determined();
         }
         self.supports(kind)
             || (self.numbers >= 2
@@ -142,11 +168,17 @@ impl Total {
         self.squares += row.squares;
         self.extreme_factor |= row.extreme_factor;
         if row.numbers != 0 {
-            self.product = if self.numbers == 0 {
-                row.product
-            } else {
-                self.product * row.product
-            };
+            let first = self.numbers == 0;
+            self.product = product_step(
+                (!first).then_some(self.product),
+                row.product,
+                PRODUCT_LIVE_FLOOR,
+            );
+            self.product_low = product_step(
+                (!first).then_some(self.product_low),
+                row.product_low,
+                PRODUCT_LOW_THRESHOLD,
+            );
             self.product_overflowed |= row.product_overflowed || !self.product.is_finite();
             self.has_zero |= row.has_zero;
         }
@@ -157,7 +189,9 @@ impl Total {
     }
     pub(super) fn result(&self, kind: &str) -> CalcValue {
         // UI28 P6 and M1 err-keys: an empty set has no displayed sum or count cell.
-        if matches!(kind, "sum" | "count" | "countNums" | "average") && self.nonempty == 0 {
+        if matches!(kind, "sum" | "count" | "countNums" | "average" | "product")
+            && self.nonempty == 0
+        {
             return CalcValue::empty();
         }
         if !matches!(kind, "count" | "countNums")

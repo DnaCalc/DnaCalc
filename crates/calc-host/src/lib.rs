@@ -227,7 +227,7 @@ pub use save_calculation::{
 pub use session::{
     CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, HostDelta, HostSession,
     INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, ReplayOutcome,
-    SkinEditUnit, SkinIntent, SubscriptionId, UNDO_LIMIT, replay,
+    SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay,
 };
 pub use session_command::SessionCommand;
 pub use state::{HostOptions, HostState, OpenFailure, OpenReport, RecalcContext};

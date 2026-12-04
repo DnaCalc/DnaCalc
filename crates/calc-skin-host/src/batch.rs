@@ -90,7 +90,8 @@ pub(crate) struct Prepared {
 
 pub(crate) enum PreparedChange {
     Edits(Vec<CellEdit>),
-    Paste(calc_host::PastePlan),
+    /// The plan for a single commit, and its edits for a commit inside a proposal group.
+    Paste(calc_host::PastePlan, calc_host::SkinMove),
 }
 
 fn range_properties(
@@ -1777,7 +1778,10 @@ pub(crate) fn prepare(
         refusal: None,
     };
     let change = match paste_plan {
-        Some((paste, ..)) => PreparedChange::Paste(paste),
+        Some((paste, ..)) => {
+            let moved = state.session().prepare_skin_move(&paste).map_err(refusal)?;
+            PreparedChange::Paste(paste, moved)
+        }
         None => PreparedChange::Edits(edits),
     };
     Ok(Prepared { change, preview, after })

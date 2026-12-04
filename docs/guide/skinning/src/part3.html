@@ -219,15 +219,19 @@
 
   <h3>Validate it</h3>
 <pre><span class="c">$</span> dnacalc skin validate calm-review.dnaskin.json --json
-{ <span class="k">"schema"</span>: <span class="s">"dna.skin/1"</span>, <span class="k">"valid"</span>: <span class="n">true</span>, <span class="k">"theme"</span>: <span class="s">"cockpit-dark"</span>, <span class="k">"density"</span>: <span class="s">"working"</span>,
-  <span class="k">"formula_font_px"</span>: <span class="n">15.5</span>, <span class="k">"colour_overrides"</span>: { … }, <span class="k">"contrast_pairs"</span>: <span class="n">17</span>,
-  <span class="k">"bindings"</span>: <span class="n">2</span>, <span class="k">"bindings_checked"</span>: <span class="n">null</span> }
+{ <span class="k">"bindings"</span>: <span class="n">2</span>, <span class="k">"bindings_checked"</span>: <span class="n">null</span>,
+  <span class="k">"colour_overrides"</span>: { <span class="k">"ink-2"</span>: <span class="s">"#A4B8C2"</span>, <span class="k">"ink-3"</span>: <span class="s">"#A4B8C2"</span>, <span class="k">"paper-2"</span>: <span class="s">"#22343C"</span> },
+  <span class="k">"contrast_pairs"</span>: <span class="n">17</span>, <span class="k">"density"</span>: <span class="s">"working"</span>, <span class="k">"formula_font_px"</span>: <span class="n">15.5</span>,
+  <span class="k">"schema"</span>: <span class="s">"dna.skin/1"</span>, <span class="k">"theme"</span>: <span class="s">"cockpit-dark"</span>, <span class="k">"valid"</span>: <span class="n">true</span> }          <span class="c"># exit 0</span>
 
-<span class="c">$</span> dnacalc skin validate page.json --workbook Book.xlsx   <span class="c"># a binding whose anchor is not in the workbook</span>
-dnacalc: Sheet1!B3: Source missing                        <span class="c"># exit 2</span></pre>
-  <p class="src">apps/dnacalc/src/skin.rs · report fields as that file builds them; messages as apps/dnacalc/tests/cli.rs asserts them <span class="st built">Built</span></p>
+<span class="c">$</span> dnacalc skin validate loan-planner.dnapage.json --json
+{ <span class="k">"bindings"</span>: <span class="n">5</span>, <span class="k">"bindings_checked"</span>: <span class="n">null</span>, <span class="k">"colour_overrides"</span>: {}, <span class="k">"contrast_pairs"</span>: <span class="n">0</span>,
+  <span class="k">"density"</span>: <span class="n">null</span>, <span class="k">"formula_font_px"</span>: <span class="n">null</span>, <span class="k">"schema"</span>: <span class="s">"dna.page/1"</span>, <span class="k">"theme"</span>: <span class="n">null</span>, <span class="k">"valid"</span>: <span class="n">true</span> }   <span class="c"># exit 0</span>
+
+<span class="c">$</span> dnacalc skin validate loan-planner.dnapage.json --workbook Book.xlsx   <span class="c"># Book.xlsx has no Loan sheet</span>
+dnacalc: Loan!B1: Source missing                          <span class="c"># exit 2</span></pre>
+  <p class="src">Output of <code>dnacalc skin validate</code> built at HEAD on 2026-12-04, run on the two files in <code>docs/guide/skinning/examples/</code>; the report prints its keys in sorted order <span class="st built">Built</span></p>
   <p>Without <code>--workbook</code> the check is the document alone: schema, tokens, contrast, keys, sequences, page parts. With it, the CLI opens the workbook read-only in manual calculation, connects as <code>Origin::Automation</code> with <code>WritePolicy::Look</code>, and asks <code>ResolveBound</code> for every binding. A binding whose anchor and address do not resolve to the same source fails, with no guessing at a nearby cell.</p>
-  <div class="note">The report above was written from the code and its tests. It could not be run on the day of writing: the lane's build host was below its free-disk limit for new builds. The two example files were checked against the validator's rules by reading; running them is the first step of bead <code>dc-72xvs</code>.</div>
 
   <h3>Try it on, and keep it <span class="st designed">Designed</span></h3>
   <p>The design is one banner: <em>Trying "Calm Review" · Keep for this file · Keep for me · Discard</em>. A skin under trial is mounted and can be discarded with <kbd>Esc</kbd>. Keeping it for the file writes one presentation change; the model revision does not move. When a workbook you receive carries a skin, its pages and per-view settings apply on open, and its theme, key bindings and shell layout are only offered under the same banner. A file never rebinds your keyboard unasked.</p>

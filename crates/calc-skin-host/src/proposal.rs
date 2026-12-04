@@ -172,6 +172,7 @@ fn prepare_units<'a>(
     units: impl IntoIterator<Item = &'a ProposalUnit>,
 ) -> Result<Vec<batch::Prepared>, Refusal> {
     let mut prepared: Vec<batch::Prepared> = Vec::new();
+    let live = state.stamp();
     for unit in units {
         let next = if let Some(previous) = prepared.last() {
             let owner =
@@ -183,6 +184,29 @@ fn prepare_units<'a>(
             let mut request = unit.batch.clone();
             request.workbook = Some(staging.stamp().workbook);
             request.base = Some(staging.stamp().model);
+            let moves_spill = request.changes.iter().any(|change| {
+                matches!(change, calc_skin::Change::Model(calc_skin::ModelChange::MoveSpillCell { .. }))
+            });
+            if moves_spill {
+                // The staged root has not calculated; the move reads the spill it would leave.
+                let receipt = staging.session_mut().dispatch(calc_host::SkinIntent::Recalculate);
+                if let Some(error) = receipt.error {
+                    return Err(batch::refusal(error));
+                }
+            }
+            let staged = staging.stamp();
+            request.workbook = Some(staged.workbook);
+            request.base = Some(staged.model);
+            for change in &mut request.changes {
+                if let calc_skin::Change::Model(calc_skin::ModelChange::MoveSpillCell { expected, .. }) = change {
+                    // A spill move is bound to the workbook the reviewer saw; it replays on
+                    // the staged predecessor root only while the live workbook is unchanged.
+                    if *expected != live {
+                        return Err(invalid("The spill changed. Review the move again."));
+                    }
+                    *expected = staged;
+                }
+            }
             batch::prepare(&mut staging, &request, None)?
         } else {
             batch::prepare(state, &unit.batch, None)?
@@ -194,16 +218,6 @@ fn prepare_units<'a>(
             )));
         }
         prepared.push(next);
-    }
-    if prepared.len() > 1
-        && prepared
-            .iter()
-            .any(|unit| matches!(unit.change, batch::PreparedChange::Paste(_)))
-    {
-        return Err(crate::unavailable(
-            "dc-zh096",
-            "A coordinate move in a multi-unit proposal",
-        ));
     }
     Ok(prepared)
 }
@@ -415,6 +429,7 @@ fn apply(
     let before = state.stamp();
     let mut ordinary = Vec::new();
     let mut paste = None;
+    let single = units.len() == 1;
     let mut scope_changed = false;
     for (unit, prepared) in units.iter().zip(prepared) {
         scope_changed |= !prepared.preview.properties.is_empty();
@@ -452,8 +467,19 @@ fn apply(
             unreviewed: false,
         };
         match prepared.change {
-            batch::PreparedChange::Edits(edits) => ordinary.push(SkinEditUnit { edits, history }),
-            batch::PreparedChange::Paste(plan) => paste = Some((plan, history)),
+            batch::PreparedChange::Edits(edits) => ordinary.push(SkinEditUnit {
+                edits,
+                history,
+                coordinates: None,
+                selection: None,
+            }),
+            batch::PreparedChange::Paste(plan, _) if single => paste = Some((plan, history)),
+            batch::PreparedChange::Paste(_, moved) => ordinary.push(SkinEditUnit {
+                edits: moved.edits,
+                history,
+                coordinates: moved.coordinates,
+                selection: moved.selection,
+            }),
         }
     }
     let (receipt, events) = if let Some((plan, entry)) = paste {
