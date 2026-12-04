@@ -1099,6 +1099,37 @@ fn issue_period_grid(
     Ok((b0, b1))
 }
 
+/// Excel 16.0.20625 (dc-r9d5l, 29,040 Touchstone rows over issue 1..424, first 59..600, settlement 1..715620,
+/// frequency 1/2/4, bases 0..4; 29,040 of 29,040 agree after this rule on error versus value): ACCRINT
+/// steps the coupon grid back from the first interest date until it is on or before the issue date, and
+/// #NUM! when a step lands before serial 1 (1900-01-01). The act/act basis always takes one step back,
+/// whatever the issue. Serial 59 (1900-02-28) and serial 60 (1900-02-29) are read as one day: an issue of 59
+/// with a first interest date of 60 takes no step, but only once settlement is past the first coupon date
+/// after the first interest date (up to and including it the answer is #NUM!).
+fn accrint_grid_walk_in_range(
+    issue: i64,
+    first: i64,
+    settlement: i64,
+    num_months: i64,
+    end_flag: bool,
+    basis_: DayCountBasis,
+) -> Result<(), BondCoreEvalError> {
+    let act_act = matches!(basis_, DayCountBasis::ActualActual);
+    let bridged = issue == 59
+        && first == 60
+        && change_month_flag(first, num_months, end_flag).is_some_and(|ncd| settlement > ncd);
+    let mut cur = first;
+    let mut steps = 0;
+    while (cur > issue && !(bridged && cur == 60)) || (act_act && steps == 0) {
+        cur = change_month_flag(cur, -num_months, end_flag).ok_or(derr(WorksheetErrorCode::Num))?;
+        steps += 1;
+        if cur < 1 {
+            return Err(derr(WorksheetErrorCode::Num));
+        }
+    }
+    Ok(())
+}
+
 pub fn accrint_kernel(
     issue: f64,
     first_interest: f64,
@@ -1146,9 +1177,10 @@ pub fn accrint_kernel(
     // Excel 16.0.20625 (fc5, dc-j9k.665): a first interest date of serial 0, or a coupon date before
     // 1900 that the act/act basis or calc_method FALSE must read as a serial, is #NUM!; the other
     // bases count the calendar and answer.
-    if first == 0 || (pcd < 0 && (matches!(basis_, DayCountBasis::ActualActual) || !from_issue)) {
+    if first == 0 || (pcd < 0 && matches!(basis_, DayCountBasis::ActualActual)) || (pcd <= 0 && !from_issue) {
         return Err(derr(WorksheetErrorCode::Num));
     }
+    accrint_grid_walk_in_range(issue, first, settlement, num_months, end_flag, basis_)?;
     let canonical = coup_days_accr(pcd, first, num_months, end_flag, fc, basis_)?;
     // W109 G6-02 publication identification (build 20228/CV2 NoCache): the
     // coupon and accrual fraction are both stored binary64 values, but their
@@ -1221,7 +1253,7 @@ pub fn accrint_kernel(
     // Excel 16.0.20625 (dc-j9k.808, 4 sweep rows): on 30/360 the issue 1900-02-28 (serial 59) and a first interest
     // date of 1900-02-29 (serial 60) are the same day (both February month-ends), so the issue stub is empty: the
     // walk takes no step back (which would leave the date range, #NUM! before) and the first period is a plain 1.0.
-    let empty_issue_stub = matches!(basis_, DayCountBasis::Us30_360) && issue == 59 && first == 60;
+    let empty_issue_stub = issue == 59 && first == 60;
     let mut p_start = first;
     let mut back_steps = 0usize;
     while p_start > issue && !empty_issue_stub {

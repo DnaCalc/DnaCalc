@@ -5475,3 +5475,42 @@ fn ipmt_deep_cancellation_rows_match_excel_bit_for_bit() {
         assert_eq!(number(got).to_bits(), excel, "IPMT rate {rate:#x} per {per:#x} pv {pv:#x}");
     }
 }
+/// Excel 16.0.20625 (Touchstone, fz8, dc-r9d5l): ACCRINT steps the coupon grid back from the first interest date to
+/// the issue date and is #NUM! when a step lands before serial 1; act/act always takes one step back; serial 59 and
+/// 60 read as one day for an issue of 59 and a first interest date of 60, but only once settlement is past the
+/// next coupon date (150 is #NUM!, 151 a value for quarterly); calc_method FALSE is #NUM! with a coupon date of
+/// serial 0. Rows are (issue, first, settlement, frequency, basis, calc_method, Excel bits or None for #NUM!).
+/// Over 29,040 calc_method TRUE and 9,600 FALSE grid rows, error versus value agrees on every row after the change; value differences near serial 60 stay open (dc-blvln).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_grid_walk_out_of_range_and_serial_59_60_dc_r9d5l() {
+    let rows: &[(f64, f64, f64, f64, f64, Option<bool>, Option<u64>)] = &[
+        (28.0, 59.0, 30.0, 2.0, 0.0, None, None),
+        (28.0, 59.0, 59.0, 4.0, 3.0, None, None),
+        (150.0, 59.0, 200.0, 4.0, 1.0, None, None),
+        (59.0, 60.0, 150.0, 4.0, 0.0, None, None),
+        (59.0, 60.0, 151.0, 4.0, 0.0, None, Some(0x403438e38e38e38e_u64)),
+        (59.0, 60.0, 242.0, 2.0, 2.0, None, None),
+        (59.0, 60.0, 243.0, 2.0, 2.0, None, Some(0x40441c71c71c71c7_u64)),
+        (59.0, 60.0, 300.0, 2.0, 3.0, None, Some(0x404a5b2d96cb65b3_u64)),
+        (59.0, 60.0, 450.0, 1.0, 4.0, None, Some(0x4055800000000000_u64)),
+        (59.0, 60.0, 450.0, 1.0, 1.0, None, None),
+        (59.0, 59.0, 60.0, 2.0, 0.0, None, Some(0xbfcc71c71c71c71d_u64)),
+        (90.0, 59.0, 100.0, 2.0, 1.0, None, None),
+        (58.0, 600.0, 100.0, 2.0, 0.0, None, Some(0x4022aaaaaaaaaaaa_u64)),
+        (58.0, 600.0, 100.0, 1.0, 0.0, None, None),
+        (91.0, 91.0, 200.0, 4.0, 0.0, Some(false), None),
+        (91.0, 91.0, 200.0, 4.0, 0.0, Some(true), Some(0x4038000000000000_u64)),
+    ];
+    for &(issue, first, settlement, freq, basis, calc, excel) in rows {
+        let mut v = vec![n(issue), n(first), n(settlement), n(0.08), n(1000.0), n(freq), n(basis)];
+        if let Some(calc) = calc {
+            v.push(b(calc));
+        }
+        match excel {
+            None => error(dated("ACCRINT", v), Num),
+            Some(bits) => exact(dated("ACCRINT", v), f64::from_bits(bits)),
+        }
+    }
+}
+
