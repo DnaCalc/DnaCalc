@@ -932,6 +932,9 @@ mod tests {
             (0x40d30ec000000000, 0x40e5f90000000000, 0x3fdc0328c09f30b4, 0x3fa600316ed71f88), // $[425]
             (0x40d3b60000000000, 0x40e5f90000000000, 0x3fdd1f35f6381ce7, 0x3f6767d665a55dfb), // $[208]
             (0x40d6454000000000, 0x40e5f90000000000, 0x3fe087f8fc739266, 0x3ef071e2b3d968ea), // $[461]
+            (0x40d8228000000000, 0x40e5f90000000000, 0x3fe1bb04d445fdb4, 0x3f93598f6ca960f9), // $[323]
+            (0x40da228000000000, 0x40e5f90000000000, 0x3fe32f92f563f536, 0x3f92a550890db5ba), // $[369]
+            (0x40e04de000000000, 0x40e5f90000000000, 0x3fe7e9e691b76a4b, 0x3f75006b17d600f1), // $[366]
             (0x40e06f8000000000, 0x40e5f90000000000, 0x3fe8024e1f8038e0, 0x3fc10584ac3542c8), // $[295]
         ];
         for &(kb, nb, pb, exp) in exact_basym_rows {
@@ -943,8 +946,8 @@ mod tests {
             )
             .unwrap()
             .to_bits();
-            assert!(
-                got.abs_diff(exp) <= 2,
+            assert_eq!(
+                got, exp,
                 "BINOMDIST({kb:#018x}, {nb:#018x}, {pb:#018x}, TRUE) got {got:#018x}, expected {exp:#018x} ({} ULP)",
                 got.abs_diff(exp)
             );
@@ -1200,19 +1203,97 @@ mod tests {
         // Excel 16.0.20625 through Touchstone (dc-j9k.447). Rows 0-1 straddle the switch:
         // the cumulative at s - 1 is 0.8839 and 0.9201. Past 0.9 Excel's answer is
         // BETA.DIST(p, s, n - s + 1) - BETA.DIST(p, s2 + 1, n - s2); the difference of the lower
-        // cumulatives rounds to 0 for the far-tail rows (3 and 4). The bead's representative
-        // (n = 2670262) is Excel's BETA.DIST exactly; our beta body misses it by 2e-13 (dc-7me49).
-        let rows: [(f64, f64, f64, f64, u64); 6] = [
+        // cumulatives rounds to 0 for the far-tail rows (3 and 4). Row 6 is the dc-j9k.447
+        // representative (n = 2670262), now matched bit-for-bit via dc-7me49's beta_basym staging.
+        let rows: [(f64, f64, f64, f64, u64); 7] = [
             (100.0, 0.3, 36.0, 38.0, 0x3fb5047ada4d1cb0),
             (100.0, 0.3, 37.0, 39.0, 0x3fae2705b374d722),
             (1000.0, 0.5, 510.0, 525.0, 0x3fcc3d003fbc2d50),
             (60.0, 0.05, 45.0, 50.0, 0x36904623b2cf4aab),
             (5000.0, 0.95, 4935.0, 5000.0, 0x3694c2cbf5a9757c),
             (60.0, 0.77, 48.0, 60.0, 0x3fd6a7bc6eec3d30),
+            (
+                f64::from_bits(0x41445f5b00000000),
+                f64::from_bits(0x3fd3dfd324a5909e),
+                f64::from_bits(0x4129bc1600000000),
+                f64::from_bits(0x413add8100000000),
+                0x300abdbb1970971d,
+            ),
         ];
         for (n, p, s, s2, want) in rows {
             let got = binom_dist_range_kernel(n, p, s, Some(s2)).unwrap().to_bits();
             assert_eq!(got, want, "BINOM.DIST.RANGE({n}, {p}, {s}, {s2})");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_basym_temme_rlog1_and_staging_match_excel() {
+        use crate::ported::beta_gamma_stats_family::beta_dist_kernel;
+
+        // Excel 16.0.20625.20142 via Touchstone (cx10 Probe 1 `1C_rlog1_sep_0..9`):
+        // large-shape near-median BETA.DIST rows where Temme-style `rlog1(e) = r * (e - 2*sum)`
+        // and binary64-stored `a * rlog1(-lam/a) + b * rlog1(lam/b)` separate from Ext80-fused
+        // `atanh_tail` staging by up to 12 ULP.
+        let sep_exact_rows: &[(u64, u64, u64, u64)] = &[
+            (0x3fdf7004e2ed50db, 0x40d86a0000000000, 0x40d86a0000000000, 0x3f063c4d14676b27),
+            (0x3fdf896f0d56aaaa, 0x40d3880000000000, 0x40d3880000000000, 0x3f5f143011a7649a),
+            (0x3fdf9897c3683f60, 0x40d86a0000000000, 0x40d86a0000000000, 0x3f6381d3863544c9),
+            (0x3fdf89fd1eb5e70c, 0x40d86a0000000000, 0x40d86a0000000000, 0x3f44e74fa2d5b108),
+            (0x3fdf4cc6522017b3, 0x40d86a0000000000, 0x40d86a0000000000, 0x3ea0b0ee4186d839),
+            (0x3fdf9f9899020990, 0x40d3880000000000, 0x40d3880000000000, 0x3f8308eaef95e979),
+            (0x3fdf1f6c15126c22, 0x40d3880000000000, 0x40d3880000000000, 0x3e5657ac70e3db2d),
+            (0x3fdf323e7e64760c, 0x40d86a0000000000, 0x40d86a0000000000, 0x3e44d939eac63075),
+            (0x3fdf2821f507f450, 0x40d3880000000000, 0x40d3880000000000, 0x3e7233f2933f09e8),
+        ];
+        for &(xb, ab, bb, exp) in sep_exact_rows {
+            let got = beta_dist_kernel(
+                f64::from_bits(xb),
+                f64::from_bits(ab),
+                f64::from_bits(bb),
+                true,
+                0.0,
+                1.0,
+            )
+            .unwrap()
+            .to_bits();
+            assert_eq!(
+                got, exp,
+                "BETA.DIST({xb:#018x}, {ab:#018x}, {bb:#018x}, TRUE) got {got:#018x}, expected {exp:#018x} ({} ULP)",
+                got.abs_diff(exp)
+            );
+        }
+        let sep_5 = beta_dist_kernel(
+            f64::from_bits(0x3fdf8461dcb364cf),
+            f64::from_bits(0x40d86a0000000000),
+            f64::from_bits(0x40d86a0000000000),
+            true,
+            0.0,
+            1.0,
+        )
+        .unwrap()
+        .to_bits();
+        assert!(sep_5.abs_diff(0x3f383d4ea9547de6) <= 2);
+
+        // Remaining ax2 BINOMDIST basym rows ($[335] was -4 ULP, $[166] was +15 ULP; now <= 2 ULP).
+        let bounded_binom_rows: &[(u64, u64, u64, u64)] = &[
+            (0x40c6a58000000000, 0x40e5f90000000000, 0x3fd0dd22c5403d7d, 0x3f646a26aecb7f68), // $[335]
+            (0x40d3fa4000000000, 0x40e5f90000000000, 0x3fddf0e8aecfe47e, 0x3e442976df952601), // $[166]
+        ];
+        for &(kb, nb, pb, exp) in bounded_binom_rows {
+            let got = binom_dist_kernel(
+                f64::from_bits(kb),
+                f64::from_bits(nb),
+                f64::from_bits(pb),
+                true,
+            )
+            .unwrap()
+            .to_bits();
+            assert!(
+                got.abs_diff(exp) <= 2,
+                "BINOMDIST({kb:#018x}, {nb:#018x}, {pb:#018x}, TRUE) got {got:#018x}, expected {exp:#018x} ({} ULP)",
+                got.abs_diff(exp)
+            );
         }
     }
 }

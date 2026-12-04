@@ -169,9 +169,9 @@
       <tr><td>Validation: schema, tokens, contrast, keys, sequences, page parts</td><td><code>dna_skin_runtime::skin::validate</code></td><td><span class="st built">Built</span></td></tr>
       <tr><td>Skin key layer and departure count</td><td><code>Keymap::set_skin</code>, <code>Keymap::departures</code></td><td><span class="st built">Built</span></td></tr>
       <tr><td>Named sequences</td><td><code>CommandTable::register_sequence</code></td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Excel key tips in Classic</td><td class="wrapc">a table of 50 sequences: 6 run a command (<kbd>Alt</kbd> <kbd>H</kbd> <kbd>V</kbd> <kbd>V</kbd> is Paste Values), 20 answer not-modelled naming <code>dc-s2xup</code>, the rest are groups</td><td><span class="st build">In build</span></td></tr>
-      <tr><td>Loading a manifest into a running page (theme, keys, panels, Strip pins)</td><td>the pieces above exist; no application calls them with a user's file yet</td><td><span class="st build">In build</span></td></tr>
-      <tr><td>Try-On banner, Keep for this file, Keep for me</td><td>SKIN_ARCHITECTURE.md sections 8.1 and 10</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td>Excel key tips in Classic</td><td class="wrapc">a table of 130 sequences: 85 run a command, 2 a command group, 9 are Quick Access slots, 30 are groups, 4 answer not-modelled naming <code>dc-s2xup</code>; <kbd>Alt</kbd> <kbd>H</kbd> <kbd>V</kbd> <kbd>V</kbd> is Paste Values</td><td><span class="st build">In build</span></td></tr>
+      <tr><td>Loading a manifest into a running page (theme, keys, panels)</td><td>the Studio mounts a pasted manifest: in the capture of section 7 its theme, a key departure count and two panels showed. Strip pins were not checked</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Try-On banner, Keep for file, Keep for me, Discard</td><td><code>apps/dna-shell/src/workbook/studio.rs</code>; seen in the preview bundle at <span class="mono">57bbc9976</span></td><td><span class="st built">Built</span></td></tr>
     </tbody>
   </table></div>
 </section>
@@ -233,8 +233,16 @@ dnacalc: Loan!B1: Source missing                          <span class="c"># exit
   <p class="src">Output of <code>dnacalc skin validate</code> built at HEAD on 2026-12-04, run on the two files in <code>docs/guide/skinning/examples/</code>; the report prints its keys in sorted order <span class="st built">Built</span></p>
   <p>Without <code>--workbook</code> the check is the document alone: schema, tokens, contrast, keys, sequences, page parts. With it, the CLI opens the workbook read-only in manual calculation, connects as <code>Origin::Automation</code> with <code>WritePolicy::Look</code>, and asks <code>ResolveBound</code> for every binding. A binding whose anchor and address do not resolve to the same source fails, with no guessing at a nearby cell.</p>
 
-  <h3>Try it on, and keep it <span class="st designed">Designed</span></h3>
-  <p>The design is one banner: <em>Trying "Calm Review" · Keep for this file · Keep for me · Discard</em>. A skin under trial is mounted and can be discarded with <kbd>Esc</kbd>. Keeping it for the file writes one presentation change; the model revision does not move. When a workbook you receive carries a skin, its pages and per-view settings apply on open, and its theme, key bindings and shell layout are only offered under the same banner. A file never rebinds your keyboard unasked.</p>
+  <h3>Try it on, and keep it <span class="st built">Built</span></h3>
+  <p>The Customisation Studio (Deck button <em>Customise</em>) opens a panel with a <em>Skin JSON</em> field, a <em>Try on</em> button, an <em>Agent trail</em> button and <em>Close</em>. Pasting a manifest and pressing <em>Try on</em> mounts it and shows one banner: <em>Trying "Calm Review" · Departs from Excel in 1 key · Presentation only · 0 cells, formulas or names changed</em>, with <em>Keep for file</em>, <em>Keep for me</em>, <em>Edit</em>, <em>Discard</em> and <em>Restore Classic</em>. The model revision does not move while a skin is on trial. When a workbook you receive carries a skin, its pages and per-view settings apply on open, and its theme, key bindings and shell layout are only offered under the same banner. A file never rebinds your keyboard unasked.</p>
+  <figure class="fig">
+    <div class="scroll"><div class="w640"><div class="shot"><img alt="The Classic preview with the Calm Review skin on trial, its banner, and the Contributions and Audit panels" src="{{IMG:try-on.webp}}" width="1280" height="760"></div></div></div>
+    <figcaption>A real capture of <code>examples/calm-review.dnaskin.json</code> on trial over the loan model. The two <em>Source missing</em> lines in the Audit panel are the example's bindings, whose anchors are not in this workbook: a page does not guess a nearby cell. Bind them to cells of your own workbook before keeping the skin.</figcaption>
+  </figure>
+  <figure class="fig">
+    <div class="scroll"><div class="w640"><div class="shot"><img alt="The Customisation Studio beside the grid, with an empty Skin JSON field" src="{{IMG:studio.webp}}" width="1280" height="760"></div></div></div>
+    <figcaption>The Customisation Studio before a manifest is pasted.</figcaption>
+  </figure>
 
   <h3>Where it is stored, and how it travels</h3>
   <figure class="fig">
@@ -311,7 +319,7 @@ dnacalc: Loan!B1: Source missing                          <span class="c"># exit
     </ul></div>
   </div>
 
-  <h3>When data is not enough: the extension boundary <span class="st designed">Designed</span></h3>
+  <h3>When data is not enough: the extension boundary <span class="st build">In build</span></h3>
   <p>A new kind of visual component needs code, and code never comes from a file. The design is an installed, signed package (<code>.dnaext</code>: a manifest and a Rust-compiled Wasm module) approved once through a trust card. A workbook or skin names the extension by id and version in <code>requires</code>; it never carries it.</p>
 
   <figure class="fig">
@@ -457,9 +465,9 @@ dnacalc: Loan!B1: Source missing                          <span class="c"># exit
     <thead><tr><th>Check</th><th>What it covers</th><th>State</th></tr></thead>
     <tbody>
       <tr><td><code>dnacalc skin validate</code></td><td>schema, open tokens, the theme's contrast pairs, reserved and overlapping keys, sequences, page parts; with <code>--workbook</code>, every binding</td><td><span class="st built">Built</span></td></tr>
-      <tr><td><code>apps/dna-shell/tests/session.rs</code></td><td>30 tests joining commands, keymap and session to the real host by packets</td><td><span class="st built">Built</span></td></tr>
-      <tr><td><code>crates/calc-skin-host/tests/workbook.rs</code></td><td>24 tests of queries, watches, preview, commit, history and policy on the port</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Browser smoke cases for the preview page</td><td>32 cases in <code>apps/dna-calc-preview/tests/smoke/cases.rs</code>, driven through <code>__dnaProbe()</code></td><td><span class="st built">Built</span></td></tr>
+      <tr><td><code>apps/dna-shell/tests/session.rs</code></td><td>122 tests joining commands, keymap and session to the real host by packets</td><td><span class="st built">Built</span></td></tr>
+      <tr><td><code>crates/calc-skin-host/tests/workbook.rs</code></td><td>204 tests of queries, watches, preview, commit, history and policy on the port</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Browser smoke cases for the preview page</td><td>571 cases in <code>apps/dna-calc-preview/tests/smoke/cases.rs</code>, driven through <code>__dnaProbe()</code></td><td><span class="st built">Built</span></td></tr>
       <tr><td><code>cargo xtask app smoke --skin &lt;manifest&gt;</code></td><td>mount a skin headless, take light, dark and high-contrast screenshots, assert the model did not change</td><td><span class="st designed">Designed</span></td></tr>
     </tbody>
   </table></div>
@@ -472,31 +480,31 @@ dnacalc: Loan!B1: Source missing                          <span class="c"># exit
 <section class="s" id="state">
   <div class="sh"><span class="num"><i></i><b>12</b></span></div>
   <h2>Built today, and what is next</h2>
-  <p class="lead">One table, so nothing in this guide reads as more finished than it is. Sizes are lines of Rust, tests included, counted in the repository at <span class="mono">d002a3c9b</span>.</p>
+  <p class="lead">One table, so nothing in this guide reads as more finished than it is. Sizes are lines of Rust, tests included, counted in the repository at <span class="mono">57bbc9976</span>.</p>
   <div class="tw"><table>
     <thead><tr><th>Piece</th><th>Where</th><th>Size</th><th>State</th></tr></thead>
     <tbody>
-      <tr><td>The contract</td><td><code>crates/calc-skin</code></td><td>3,903</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Level-1 serving</td><td><code>crates/calc-skin-host</code></td><td>5,809</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Level 0</td><td><code>crates/calc-formula-host</code>, <code>calc-formula-kernel</code></td><td>7,411 + 1,699</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Client runtime</td><td><code>apps/dna-skin-runtime</code></td><td>2,676</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Kit and page renderer</td><td><code>apps/dna-kit</code></td><td>1,648</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Shell</td><td><code>apps/dna-shell</code></td><td>1,975</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Strand tokens and contrast</td><td><code>apps/dna-strand</code></td><td>1,390</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Formula Explorer, skin 0</td><td><code>apps/dna-view-explorer</code> · dnacalc.com/onecalc/</td><td>999</td><td><span class="st preview">Preview</span></td></tr>
-      <tr><td>Classic (thin: draw, select, edit, undo)</td><td><code>apps/dna-view-classic</code>, <code>dna-grid</code> · dnacalc.com/app/preview/</td><td>221 + 354</td><td><span class="st preview">Preview</span></td></tr>
+      <tr><td>The contract</td><td><code>crates/calc-skin</code></td><td>5,388</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Level-1 serving</td><td><code>crates/calc-skin-host</code></td><td>17,577</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Level 0</td><td><code>crates/calc-formula-host</code>, <code>calc-formula-kernel</code></td><td>8,845 + 1,969</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Client runtime</td><td><code>apps/dna-skin-runtime</code></td><td>4,569</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Kit and page renderer</td><td><code>apps/dna-kit</code></td><td>13,077</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Shell</td><td><code>apps/dna-shell</code></td><td>9,864</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Strand tokens and contrast</td><td><code>apps/dna-strand</code></td><td>1,443</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Formula Explorer, skin 0</td><td><code>apps/dna-view-explorer</code> · dnacalc.com/onecalc/</td><td>1,950</td><td><span class="st preview">Preview</span></td></tr>
+      <tr><td>Classic (thin: draw, select, edit, undo)</td><td><code>apps/dna-view-classic</code>, <code>dna-grid</code> · dnacalc.com/app/preview/</td><td>258 + 7,857</td><td><span class="st preview">Preview</span></td></tr>
       <tr><td>Classic in full: Excel's gestures, dialogs, key-tip tree</td><td>milestone 3</td><td></td><td><span class="st build">In build</span></td></tr>
-      <tr><td>Inspector</td><td><code>apps/dna-view-inspector</code></td><td>2,490</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Notebook</td><td><code>apps/dna-view-notebook</code></td><td>1,709</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>App and Forms maker</td><td><code>apps/dna-view-app</code></td><td>1,163</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Model map</td><td>milestone 7</td><td></td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td>Inspector</td><td><code>apps/dna-view-inspector</code></td><td>3,485</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Notebook</td><td><code>apps/dna-view-notebook</code></td><td>2,795</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>App and Forms maker</td><td><code>apps/dna-view-app</code></td><td>2,193</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Model map</td><td><code>apps/dna-view-map</code> · in the switcher of the preview bundle</td><td>1,769</td><td><span class="st built">Built</span></td></tr>
       <tr><td>Skin and page schemas, validator, CLI</td><td><code>calc-skin</code>, <code>dna-skin-runtime::skin</code>, <code>dnacalc skin validate</code></td><td></td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Applying a skin in the running application; Try-On and Keep</td><td>milestone 6</td><td></td><td><span class="st build">In build</span></td></tr>
+      <tr><td>Applying a skin in the running application; Try-On and Keep</td><td>Customisation Studio in the preview bundle (Studio, Try on, Discard, Keep for file, Keep for me)</td><td></td><td><span class="st built">Built</span></td></tr>
       <tr><td>Model changes: cell entry, bound entry, clear, paste, formula rewrite</td><td>6 <code>ModelChange</code> variants</td><td></td><td><span class="st built">Built</span></td></tr>
       <tr><td>Model changes: the rest of Excel's vocabulary (formats, structure, tables, objects)</td><td>through the contract; the established page has them on its own wire</td><td></td><td><span class="st build">In build</span></td></tr>
       <tr><td>Preview with recalculated effects</td><td><code>PreviewDepth::WithEffects</code> · <code>dc-zh096</code></td><td></td><td><span class="st designed">Designed</span></td></tr>
-      <tr><td>Agent proposals, Decide, the trail</td><td>milestone 6</td><td></td><td><span class="st designed">Designed</span></td></tr>
-      <tr><td>Signed extensions</td><td>milestone 8</td><td></td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td>Agent proposals, Decide, the trail</td><td><code>Operation::Decide</code> in <code>calc-skin-host</code> (6 test references); an "Agent trail" button in the Studio. Not exercised in a browser here</td><td></td><td><span class="st build">In build</span></td></tr>
+      <tr><td>Signed extensions</td><td><code>apps/dna-ext-sdk</code> (<code>SignedExtension</code>, a signature error, an extension worker in the preview bundle). Not exercised here</td><td>2,678</td><td><span class="st build">In build</span></td></tr>
       <tr><td>The switch: the new page replaces the established one</td><td>milestone 3, one commit</td><td></td><td><span class="st designed">Designed</span></td></tr>
     </tbody>
   </table></div>
