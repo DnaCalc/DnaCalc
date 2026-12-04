@@ -31626,3 +31626,43 @@ fn dc_s2xup__text_list_series_continues_the_built_in_lists() {
     assert_eq!(text_at(&book, "E1"), "Jan");
     assert_eq!([text_at(&book, "F2"), text_at(&book, "F3")], ["Sunday", "Monday"]);
 }
+
+/// dc-s2xup: Excel (16.0.20625, 2026-12-03) saves a worksheet in Page Layout or Page Break Preview
+/// with zoomScaleNormal="100"; Page Break Preview defaults to zoomScale="60"; the per-view zoom
+/// attribute appears only when a zoom was set.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s2xup__view_modes_save_the_zoom_attributes_excel_writes() {
+    let part = "xl/worksheets/sheet1.xml";
+    let save = |mode: calc_host::SheetViewMode, zoom: Option<u16>| {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let view = calc_host::SheetView { mode: Some(mode), zoom, ..Default::default() };
+        let policy = SavePolicy {
+            views: Some(std::sync::Arc::new(calc_host::SaveViews {
+                revision: book.host().revision().get(),
+                active_sheet: Some(sheet),
+                sheets: [(sheet, view)].into(),
+                protections: Default::default(),
+            })),
+            ..SavePolicy::default()
+        };
+        let mut saved = Vec::new();
+        book.save(&policy, &mut saved).unwrap();
+        let xml = part_text(&saved, part);
+        let start = xml.find("<sheetView ").unwrap();
+        xml[start..xml[start..].find('>').unwrap() + start].to_string()
+    };
+    use calc_host::SheetViewMode as V;
+    let tag = save(V::PageLayout, None);
+    assert!(tag.contains(r#"view="pageLayout""#) && tag.contains(r#"zoomScaleNormal="100""#), "{tag}");
+    assert!(!tag.contains("zoomScale=") && !tag.contains("zoomScalePageLayoutView"), "{tag}");
+    let tag = save(V::PageBreakPreview, None);
+    assert!(tag.contains(r#"zoomScale="60""#) && tag.contains(r#"zoomScaleNormal="100""#), "{tag}");
+    let tag = save(V::PageLayout, Some(80));
+    assert!(tag.contains(r#"zoomScale="80""#) && tag.contains(r#"zoomScalePageLayoutView="80""#), "{tag}");
+    let tag = save(V::PageBreakPreview, Some(70));
+    assert!(tag.contains(r#"zoomScale="70""#) && tag.contains(r#"zoomScaleSheetLayoutView="70""#), "{tag}");
+    let tag = save(V::Normal, None);
+    assert!(tag.contains(r#"zoomScaleNormal="100""#) && !tag.contains("zoomScale="), "{tag}");
+}
