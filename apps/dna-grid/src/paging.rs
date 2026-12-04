@@ -1,7 +1,7 @@
 //! Worksheet paging uses the visible body of the worksheet, beyond its pinned headings and panes.
 use calc_skin::{
     WorkbookId, WorksheetGeometry,
-    grid::{Area, Direction, Key},
+    grid::{Area, Direction, Key, Sheet},
     metrics::{GridMetrics, Sizes},
 };
 use dna_kit::{Live, Session, ViewCommand};
@@ -35,6 +35,10 @@ impl Page {
 struct Paging {
     current: RwSignal<Option<Page>>,
     pending: RwSignal<Option<Page>>,
+    /// The timer of the scroll report waiting for the scroll to settle.
+    settling: RwSignal<Option<leptos::leptos_dom::helpers::TimeoutHandle>>,
+    /// The sheet whose window the runtime was last asked about: a reload asks once per workbook sheet.
+    asked: RwSignal<Option<(WorkbookId, Sheet)>>,
 }
 
 pub(super) fn projected(session: Session, at: Key) -> Area {
@@ -398,4 +402,131 @@ pub(super) fn commands(view: &calc_skin::ViewId, session: Session) -> [ViewComma
         })
         .when("mode:ready")
     })
+}
+
+/// How long a scroll must rest before its top left cell is reported to the runtime (not once per scroll event).
+const SETTLE_MS: u64 = 150;
+
+/// A scroll of the grid: the report of its settled top left cell waits for the scrolling to rest.
+pub(super) fn scrolled(session: Session) {
+    let model = session.local::<Paging>();
+    if let Some(handle) = model.settling.get_untracked() {
+        handle.clear();
+    }
+    let handle = leptos::leptos_dom::helpers::set_timeout_with_handle(
+        move || {
+            model.settling.try_set(None);
+            report_settled(session);
+        },
+        std::time::Duration::from_millis(SETTLE_MS),
+    )
+    .ok();
+    model.settling.set(handle);
+}
+
+/// Tells the runtime where the settled scroll left the top left cell of the active sheet.
+fn report_settled(session: Session) {
+    let Some(at) = session.active() else { return; };
+    let Live::Ready(answer) = session.worksheet_geometry() else { return; };
+    let geometry = answer.body;
+    let Some(grid) = session.local::<super::autofit::GridElement>().0.get_untracked() else { return; };
+    let Area(first, _) = projected(session, at);
+    let mut measures = super::worksheet_metrics(&geometry).scaled(super::worksheet_display_zoom(geometry.zoom));
+    measure_rows(&grid, &geometry, &mut measures);
+    let (row, column) = settled_top_left(
+        &measures,
+        super::column_display_scale(geometry.show_formulas),
+        (first.2, first.3),
+        (f64::from(grid.scroll_left()), f64::from(grid.scroll_top())),
+        (geometry.frozen_rows.min(super::PAGE_ROWS), geometry.frozen_columns.min(super::PAGE_COLUMNS)),
+    );
+    session.report_scroll(Sheet(at.0, at.1), row, column);
+}
+
+/// After a reload the runtime still has the window: asks where it was scrolled on the active sheet, once per workbook
+/// sheet, and shows the window there (HOST_LAYERS 8.2 acceptance 4).
+pub(super) fn restore_from_runtime(session: Session) {
+    let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else { return; };
+    let sheet = Sheet(at.0, at.1);
+    let model = session.local::<Paging>();
+    if model.asked.get_untracked() == Some((stamp.workbook, sheet)) {
+        return;
+    }
+    model.asked.set(Some((stamp.workbook, sheet)));
+    session.ask_scroll(sheet, move |answer| {
+        let Some((row, column, _zoom)) = answer else { return; };
+        if (row, column) == (1, 1) || session.stamp().is_none_or(|now| now.workbook != stamp.workbook) {
+            return;
+        }
+        let page = restored_window(row, column, session.active(), (sheet.0, sheet.1), stamp.workbook);
+        model.pending.set(Some(page));
+        model.current.set(Some(page));
+    });
+}
+
+/// The first scrolling cell (row, column; 1-based) a settled scroll leaves at the top left of the grid body: the
+/// window starts at `first` and is scrolled `scroll` pixels, so the cell is the band at that offset, never inside the
+/// frozen panes (HOST_LAYERS 5.7: the runtime keeps this cell as the window's scroll).
+pub(super) fn settled_top_left(
+    measures: &GridMetrics,
+    column_scale: f64,
+    first: (u32, u32),
+    scroll: (f64, f64),
+    frozen: (u32, u32),
+) -> (u32, u32) {
+    let row = measures.row_at(measures.row_start(first.0) + scroll.1, super::LAST_ROW);
+    let column = measures.col_at(
+        (measures.col_start(first.1) * column_scale + scroll.0) / column_scale,
+        super::LAST_COLUMN,
+    );
+    (
+        row.max(frozen.0.saturating_add(1)).min(super::LAST_ROW),
+        column.max(frozen.1.saturating_add(1)).min(super::LAST_COLUMN),
+    )
+}
+
+/// The window the grid shows to put the runtime's remembered top left cell back at the corner of the body: it starts
+/// at that cell with no residual scroll, and a page worth of rows and columns.
+fn restored_window(row: u32, column: u32, active: Option<Key>, sheet: (u32, u32), workbook: WorkbookId) -> Page {
+    let row = row.clamp(1, super::LAST_ROW);
+    let column = column.clamp(1, super::LAST_COLUMN);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    Page {
+        workbook,
+        area: Area(
+            key(row, column),
+            key(
+                row.saturating_add(super::PAGE_ROWS - 1).min(super::LAST_ROW),
+                column.saturating_add(super::PAGE_COLUMNS - 1).min(super::LAST_COLUMN),
+            ),
+        ),
+        scroll: (0.0, 0.0),
+        stationary: active,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_settled_scroll_names_the_first_scrolling_cell_and_never_a_frozen_one() {
+        let measures = GridMetrics::default();
+        // The window starts at row 37, column 19; 44 px down is two 22 px rows, 160 px right is two 80 px columns.
+        assert_eq!(settled_top_left(&measures, 1.0, (37, 19), (160.0, 44.0), (0, 0)), (39, 21));
+        // Column widths scale with the display factor of formulas shown; offsets are in painted pixels.
+        assert_eq!(settled_top_left(&measures, 2.0, (37, 19), (320.0, 44.0), (0, 0)), (39, 21));
+        // Frozen rows and columns are not scrolling cells.
+        assert_eq!(settled_top_left(&measures, 1.0, (1, 1), (0.0, 0.0), (3, 2)), (4, 3));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_restored_window_starts_at_the_remembered_cell() {
+        let page = restored_window(500, 40, Some(Key(1, 1, 3, 3)), (1, 1), WorkbookId::default());
+        assert_eq!(page.area, Area(Key(1, 1, 500, 40), Key(1, 1, 535, 57)));
+        assert_eq!(page.scroll, (0.0, 0.0));
+        assert_eq!(page.stationary, Some(Key(1, 1, 3, 3)));
+    }
 }
