@@ -131,7 +131,6 @@ impl HostState {
             || table.row_fields.iter().any(|field| *field < 0)
             || !table.page_fields.is_empty()
             || !table.filters.is_empty()
-            || !table.formats.is_empty()
             || !table.unsupported.is_empty()
         {
             return None;
@@ -361,7 +360,6 @@ impl HostState {
             || (!column_layout && !row_layout)
             || !table.page_fields.is_empty()
             || !table.filters.is_empty()
-            || !table.formats.is_empty()
             || !table.unsupported.is_empty()
         {
             return None;
