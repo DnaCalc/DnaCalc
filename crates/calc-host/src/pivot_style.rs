@@ -369,8 +369,13 @@ impl HostState {
             && table.column_fields[1] == -2
             && table.data_fields.len() == 2;
         let row_layout = row_layout || values_layout;
+        // Row fields only (one or two), one measure, one header row (compact, outline and tabular forms).
+        let rows_layout = table.column_fields.is_empty()
+            && table.data_fields.len() == 1
+            && (1..=2).contains(&table.row_fields.len())
+            && table.row_fields.iter().all(|field| *field >= 0);
         if tables.next().is_some()
-            || (!column_layout && !row_layout && !crossed_layout)
+            || (!column_layout && !row_layout && !crossed_layout && !rows_layout)
             || !table.page_fields.is_empty()
             || !table.filters.is_empty()
             || !table.unsupported.is_empty()
@@ -404,7 +409,8 @@ impl HostState {
         let columns = flag(style, "showColStripes")?;
         let _last_column = flag(style, "showLastColumn")?;
         if rows && columns
-            || (row_layout || crossed_layout) && (rows || columns || !header || !row_headers)
+            || (row_layout || crossed_layout || rows_layout)
+                && (rows || columns || !header || !row_headers)
         {
             return None;
         }
@@ -449,6 +455,7 @@ impl HostState {
         let header_offset = table.location.get("firstHeaderRow")?.parse::<u32>().ok()?;
         if column_layout
             && (header_offset != 1 || data_row - first.row() != 2 || data_col - first.column() != 1)
+            || rows_layout && (header_offset != 1 || data_row - first.row() != 1)
             || crossed_layout
                 && (header_offset != 1
                     || data_row - first.row() != 3
@@ -472,7 +479,7 @@ impl HostState {
                 .is_none_or(|item| item.kind != "grand")
             || table.row_items[..table.row_items.len() - 1]
                 .iter()
-                .any(|item| item.kind != "data")
+                .any(|item| item.kind != "data" && !(rows_layout && item.kind == "default"))
             || column_layout
                 && (table
                     .col_items
@@ -527,7 +534,7 @@ impl HostState {
         let is_header = row < data_row && header;
         let is_total = row == last.row();
         let subtotal_at = |row| {
-            row_layout && (data_row..last.row()).contains(&row) && {
+            (row_layout || rows_layout) && (data_row..last.row()).contains(&row) && {
                 let item = &table.row_items[(row - data_row) as usize];
                 (item.repeat as usize)
                     .checked_add(item.indexes.len())
@@ -535,15 +542,35 @@ impl HostState {
             }
         };
         let is_subtotal = subtotal_at(row);
+        // Tabular form, two row fields: a "Total" row of a group, and the label cell that starts a group.
+        let item_at = |row: u32| {
+            (rows_layout && (data_row..last.row()).contains(&row))
+                .then(|| &table.row_items[(row - data_row) as usize])
+        };
+        let is_group_total = item_at(row).is_some_and(|item| item.kind == "default");
+        let group_start_at = |row: u32| {
+            table.row_fields.len() == 2
+                && at.column() == first.column()
+                && item_at(row).is_some_and(|item| {
+                    item.kind == "data" && item.repeat == 0 && item.indexes.len() == 2
+                })
+        };
         let muted = matches!(preset, Preset::Medium1 | Preset::Medium2);
         if font == 0
             && (is_total
                 || is_header && (!muted || column_layout && at == first)
-                || is_subtotal && !muted)
+                || is_subtotal && !muted
+                || is_group_total && preset == Preset::Medium2)
         {
             look.bold = Some(true);
         }
-        if !light && font == 0 && (is_header || muted && is_subtotal || dark && is_total) {
+        if !light
+            && font == 0
+            && (is_header
+                || muted && is_subtotal
+                || preset == Preset::Medium2 && group_start_at(row)
+                || dark && is_total)
+        {
             look.font_color = Some(theme(0, "0"));
         }
         if preset == Preset::Light12 && font == 0 && !is_header && !is_total && !is_subtotal {
@@ -593,7 +620,7 @@ impl HostState {
                 look.fill = Some(rgb("FFA6A6A6"));
             } else if preset == Preset::Medium2 && is_header {
                 look.fill = Some(theme(4, "-0.249977111117893"));
-            } else if preset == Preset::Medium2 && is_subtotal {
+            } else if preset == Preset::Medium2 && (is_subtotal || group_start_at(row)) {
                 look.fill = pivot_tint(self, 4, 40);
             } else if matches!(preset, Preset::Medium9 | Preset::Medium14) && is_header {
                 look.fill = Some(theme(if preset == Preset::Medium14 { 9 } else { 4 }, "0"));
@@ -755,6 +782,11 @@ impl HostState {
                             Some(edge("double", dark))
                         } else if upper_row + 1 < data_row {
                             Some(edge("thin", dark))
+                        } else if !medium1
+                            && group_start_at(upper_row)
+                            && item_at(upper_row + 1).is_none_or(|item| item.kind != "default")
+                        {
+                            pivot_tint(self, 4, 40).map(|color| edge("thin", color))
                         } else if medium1 {
                             Some(edge("thin", rgb("FFD9D9D9")))
                         } else {
@@ -779,7 +811,8 @@ impl HostState {
                         match preset {
                             Preset::Light1 => {
                                 let dark = rgb("FF808080");
-                                if upper_row.wrapping_add(1) == first.row() || upper_row == last.row()
+                                if upper_row.wrapping_add(1) == first.row()
+                                    || upper_row == last.row()
                                 {
                                     Some(edge("thin", dark))
                                 } else if !inside {
@@ -798,7 +831,8 @@ impl HostState {
                             .flatten()
                             .map(|color| edge("thin", color)),
                             _ => inside.then(|| {
-                                let color = if subtotal_at(upper_row) || subtotal_at(upper_row + 1) {
+                                let color = if subtotal_at(upper_row) || subtotal_at(upper_row + 1)
+                                {
                                     "FFA6A6A6"
                                 } else if upper_row + 1 < data_row {
                                     "FF808080"
