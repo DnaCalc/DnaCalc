@@ -617,7 +617,21 @@ impl HostState {
                 })
         };
         let muted = matches!(preset, Preset::Medium1 | Preset::Medium2);
-        if font == 0
+        // A pivot-area format whose font leaves bold unset: Excel saves the cell with a full font, but the
+        // preset's bold still shows (M2 area-column-range, area-data-body, area-label-range).
+        let area_font_leaves_bold = table.formats.iter().any(|format| {
+            format
+                .attributes
+                .get("dxfId")
+                .and_then(|id| id.parse::<usize>().ok())
+                .and_then(|id| styles.differential_formats.get(id))
+                .and_then(|dxf| dxf.font.as_ref())
+                .is_some_and(|font| !font.bold && !font.bold_off)
+        }) && styles
+            .fonts
+            .get(font as usize)
+            .is_some_and(|f| !f.bold && !f.bold_off);
+        if (font == 0 || area_font_leaves_bold)
             && (is_total
                 || is_header && (!muted || column_layout && at == first)
                 || is_subtotal && !muted

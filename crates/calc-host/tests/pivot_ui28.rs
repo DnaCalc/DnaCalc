@@ -3086,6 +3086,10 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
             }
         }
+        if matches!(*stage, "area-column-range" | "area-data-body" | "area-label-range") {
+            // The saved cell font is a full font; the area format did not set bold, so the preset's bold stays.
+            assert_eq!(stage_properties[3], cells.len(), "{stage}: {}", names[3]);
+        }
         if stage.starts_with("numfmt-") {
             // Light16 over one row field: two measures under a column field (three header rows), Values alone
             // on the columns, and one measure under a column field.
