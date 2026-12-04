@@ -118,7 +118,7 @@ pub(crate) fn skew_p_kernel(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
 }
 
 pub(crate) fn steyx_kernel(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode> {
-    if pairs.len() < 3 {
+    if pairs.is_empty() {
         return Err(WorksheetErrorCode::Div0);
     }
     let n = pairs.len() as f64;
@@ -137,7 +137,8 @@ pub(crate) fn steyx_kernel(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCo
     if !(sum_x2.is_finite() && sum_y2.is_finite() && sum_xy.is_finite()) {
         return Err(WorksheetErrorCode::Num);
     }
-    if sum_x2 == 0.0 {
+    // Excel (dc-j9k.762): the overflow check comes before the short-sample #DIV/0!.
+    if pairs.len() < 3 || sum_x2 == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
     let sse = sum_y2 - (sum_xy * sum_xy) / sum_x2;
