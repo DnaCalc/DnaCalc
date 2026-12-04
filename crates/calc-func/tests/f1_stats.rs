@@ -55,6 +55,17 @@ fn f_and_t_inverse_publish_the_stored_beta_coordinate() {
     }
 }
 
+/// Excel 16.0.20625.20142 BETAINV(0.5, 100, 40.000000000000007) = 0x3fe6e3ceedbe179a, one ulp above the
+/// nearest double to the true root (fuzz row fuzz-BETAINV-r00-000078, dc-j9k.770; the sweep recorded
+/// 0x3fe6e3ceedbe1799 from calc-func at the time).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_median_of_shapes_100_and_40_matches_excel_last_bit() {
+    let b = f64::from_bits(0x4044_0000_0000_0001);
+    exact(call("BETAINV", vec![n(0.5), n(100.0), n(b)]), f64::from_bits(0x3fe6_e3ce_edbe_179a));
+    exact(call("BETA.INV", vec![n(0.5), n(100.0), n(b)]), f64::from_bits(0x3fe6_e3ce_edbe_179a));
+}
+
 /// Excel 20527 stores the half-shape beta inverse through LN and EXP.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
