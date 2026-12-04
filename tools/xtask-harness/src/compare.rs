@@ -252,6 +252,22 @@ fn stored_formula(host: &HostState, at: CellKey) -> Option<String> {
 /// fewer.
 const MAX_SITE_NODES: usize = 512;
 
+/// Sets [`CALL_SITES`] for a scope and restores the previous value when dropped, so one run's setting never
+/// reaches the next run on the same thread.
+struct CallSitesScope(bool);
+
+impl CallSitesScope {
+    fn set(on: bool) -> Self {
+        Self(CALL_SITES.with(|cell| cell.replace(on)))
+    }
+}
+
+impl Drop for CallSitesScope {
+    fn drop(&mut self) {
+        CALL_SITES.with(|cell| cell.set(self.0));
+    }
+}
+
 thread_local! {
     /// Whether this run traces nodes (`--call-sites`): set by [`run_compare`] for its thread.
     static CALL_SITES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1422,7 +1438,7 @@ fn trusted_manifest(
 /// Reads the request's files, runs the workbook, judges and triages it, writes the three files and
 /// prints the summary.
 fn compare(request: &Request) -> Result<(), Failure> {
-    CALL_SITES.with(|on| on.set(request.call_sites));
+    let _call_sites = CallSitesScope::set(request.call_sites);
     let fixture = read(&request.fixture, "fixture")?;
     let trusted = trusted_manifest(
         request,
@@ -1902,6 +1918,21 @@ mod test_package;
 
 #[cfg(test)]
 mod tests {
+    /// A run's call-site setting does not outlive its scope on the thread.
+    #[test]
+    fn call_sites_setting_is_restored_when_a_run_ends() {
+        assert!(!super::CALL_SITES.with(|on| on.get()));
+        {
+            let _outer = super::CallSitesScope::set(true);
+            {
+                let _inner = super::CallSitesScope::set(false);
+                assert!(!super::CALL_SITES.with(|on| on.get()));
+            }
+            assert!(super::CALL_SITES.with(|on| on.get()));
+        }
+        assert!(!super::CALL_SITES.with(|on| on.get()));
+    }
+
     /// dc-dnbcq.1: through the route the comparison runs (host, engine, evaluator), a traced run
     /// retains the nodes of a direct call, and the join proves its operands and result; a wrapper
     /// is left out with its reason.
@@ -1930,7 +1961,7 @@ mod tests {
         calc_host::save(book.host(), &calc_host::SavePolicy::default(), &mut fixture).unwrap();
         let capture =
             crate::compare_inventory::source_record(&fixture, "call-site-control").unwrap();
-        super::CALL_SITES.with(|on| on.set(true));
+        let _call_sites = super::CallSitesScope::set(true);
         let run = super::run_workbook(
             &fixture,
             None,

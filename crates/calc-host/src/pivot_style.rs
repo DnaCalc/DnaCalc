@@ -17,6 +17,44 @@ pub struct PivotStyleLook {
     pub borders: [Option<BorderEdge>; 4],
 }
 
+/// Which part of the table a cell is in, for the pivot-area coverage check.
+#[derive(Clone, Copy)]
+struct AreaRegion {
+    /// A row or column label cell (left of the data body or above it).
+    label: bool,
+    /// A data body cell.
+    data: bool,
+    /// The cell is in the grand-total row.
+    grand_row: bool,
+    /// The cell is in the grand-total column.
+    grand_col: bool,
+}
+
+/// Whether a saved pivot-area selection can cover a cell in this region. Region level: the selection's field
+/// and item references are not resolved, so a referenced area counts for every cell of its kind (labels or data).
+fn area_may_cover(area: &calc_doc::pivot::PivotFormatArea, region: AreaRegion) -> bool {
+    let attr = |name: &str| area.attributes.get(name).map(String::as_str);
+    let flag = |name: &str, default: bool| attr(name).map_or(default, |v| v == "1" || v == "true");
+    if attr("type") == Some("all") {
+        return true;
+    }
+    if flag("grandRow", false) && !region.grand_row || flag("grandCol", false) && !region.grand_col {
+        return false;
+    }
+    let label_only = flag("labelOnly", false);
+    let data_only = flag("dataOnly", true);
+    let kind = attr("type").unwrap_or("normal");
+    if matches!(kind, "button" | "topLeft" | "topRight" | "origin" | "topEnd") {
+        return region.label && !region.data;
+    }
+    match (label_only, data_only) {
+        (true, true) => region.label || region.data,
+        (true, false) => region.label,
+        (false, true) => region.data,
+        (false, false) => region.label || region.data,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Preset {
     Light1,
@@ -619,8 +657,15 @@ impl HostState {
         let muted = matches!(preset, Preset::Medium1 | Preset::Medium2);
         // A pivot-area format whose font leaves bold unset: Excel saves the cell with a full font, but the
         // preset's bold still shows (M2 area-column-range, area-data-body, area-label-range).
+        let region = AreaRegion {
+            label: row < data_row || at.column() < data_col,
+            data: row >= data_row && at.column() >= data_col,
+            grand_row: is_total,
+            grand_col: at.column() == table.area.last().column(),
+        };
         let area_font_leaves_bold = table.formats.iter().any(|format| {
-            format
+            format.area.as_ref().is_none_or(|area| area_may_cover(area, region))
+                && format
                 .attributes
                 .get("dxfId")
                 .and_then(|id| id.parse::<usize>().ok())
@@ -1031,7 +1076,39 @@ impl HostState {
 
 #[cfg(test)]
 mod tests {
-    use super::display_number_code;
+    use super::{AreaRegion, area_may_cover, display_number_code};
+    use calc_doc::pivot::PivotFormatArea;
+
+    fn area(pairs: &[(&str, &str)]) -> PivotFormatArea {
+        PivotFormatArea {
+            attributes: pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            references: Vec::new(),
+        }
+    }
+
+    /// A format whose pivotArea covers only part of the table does not apply to cells outside it (dc-8wp.12).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_8wp_12__area_coverage_is_partial() {
+        let header = AreaRegion { label: true, data: false, grand_row: false, grand_col: false };
+        let body = AreaRegion { label: false, data: true, grand_row: false, grand_col: false };
+        let grand_row = AreaRegion { label: false, data: true, grand_row: true, grand_col: false };
+        // Default area: the data body only.
+        let data = area(&[("outline", "0")]);
+        assert!(area_may_cover(&data, body));
+        assert!(!area_may_cover(&data, header));
+        // Label-only area.
+        let labels = area(&[("dataOnly", "0"), ("labelOnly", "1")]);
+        assert!(area_may_cover(&labels, header));
+        assert!(!area_may_cover(&labels, body));
+        // The grand-total row alone.
+        let grand = area(&[("dataOnly", "0"), ("labelOnly", "1"), ("grandRow", "1")]);
+        assert!(!area_may_cover(&grand, header));
+        assert!(area_may_cover(&grand, AreaRegion { label: true, ..grand_row }));
+        // The whole table.
+        assert!(area_may_cover(&area(&[("type", "all")]), header));
+        assert!(area_may_cover(&area(&[("type", "all")]), body));
+    }
 
     /// Format constructs without captured spelling evidence must not acquire an inferred override.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
