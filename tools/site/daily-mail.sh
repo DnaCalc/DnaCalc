@@ -3,7 +3,7 @@
 # ~/codex-runs/daily-mail/last.txt. Run from cron at 09:00 local time. A second run on the same
 # (local) day does nothing. usage: daily-mail.sh [--dry-run]
 set -uo pipefail
-export PATH=$HOME/.local/bin:$HOME/.cargo/bin:/snap/bin:/usr/local/bin:/usr/bin:/bin:$PATH
+export PATH=$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.cargo/bin:/snap/bin:/usr/local/bin:/usr/bin:/bin:$PATH
 here="$(cd "$(dirname "$0")" && pwd)"
 D=~/codex-runs/daily-mail; mkdir -p "$D"
 today=$(date +%F)
