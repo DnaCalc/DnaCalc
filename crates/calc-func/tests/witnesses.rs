@@ -1346,6 +1346,45 @@ fn dc_j9k_157_gamma_inv_small_shape_halley_runs_without_damping() {
     assert!(bad.is_empty(), "{} of 82 differ: {:?}", bad.len(), &bad[..bad.len().min(5)]);
 }
 
+/// dc-j9k.725: POISSON.DIST(x, mean, FALSE) rows where the deviance series' stored S = V + tail sat on a
+/// tie of S's grid (fzg3 found them 1 ulp off, 10..117 ulp in the answer), and the CHIDIST representative
+/// fuzz-CHIDIST-r00-000041 (41 ulp). Excel 16.0.20625 answers (Touchstone, 2026-12-04); all now calculate
+/// them through the term-recurrence tail (dc-7me49).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_725_deviance_series_tie_rows_match_excel() {
+    const POISSON: [(&str, &str, &str); 21] = [
+    ("406ce00000000000", "4064aab3844a0205", "3e9045f4add254d0"),
+    ("4070c00000000000", "4077093a5175a2c3", "3e3adc1ed48e85de"),
+    ("4070e00000000000", "40683b5036ae6201", "3e659c064edc89f1"),
+    ("404d800000000000", "405290cd18e86a7e", "3f83a1385d23af4b"),
+    ("4041000000000000", "403a3c0c66df049b", "3f9873cabd81c1f7"),
+    ("4072e00000000000", "407723fb1e41e493", "3efd208979039e4d"),
+    ("4078500000000000", "4073ef95c89854bc", "3ef02c0ad9db45d3"),
+    ("406ac00000000000", "406fad268858448e", "3f518abfc36733d7"),
+    ("406e800000000000", "406647a83fc91348", "3ea05ec1c729f46f"),
+    ("406fc00000000000", "406935a9d2c66cbf", "3f08ea46175e9331"),
+    ("4071200000000000", "406b71c4a51aa9f7", "3f0850bf85d9390c"),
+    ("406ec00000000000", "4068291680cc0214", "3f01eb00d041338e"),
+    ("4063200000000000", "405b7a66b1b5e7cc", "3ef25da4314aa841"),
+    ("4069200000000000", "406605a2d4e15442", "3f75a490eccf60f3"),
+    ("406cc00000000000", "4066fab6876f5160", "3f20218de965b492"),
+    ("4056000000000000", "40516fa6c84a0634", "3f73330dcc935272"),
+    ("4070200000000000", "406885002a079aac", "3ecd8c3137c32736"),
+    ("4066a00000000000", "406cf279b1a2642b", "3f13babc3fb1a94a"),
+    ("4071500000000000", "406b95b798a8b2ab", "3f005d0a02e2db33"),
+    ("406dc00000000000", "4065d0ff888b30ce", "3eabb9260881fad0"),
+    ("4056c00000000000", "405e7d53bce46e31", "3f425c6c79b143fb"),
+    ];
+    let hex = |h: &str| serde_json::json!(format!("0x{h}"));
+    for (x, mean, expected) in POISSON {
+        let args = [hex(x), hex(mean), serde_json::json!(false)];
+        assert_eq!(witness_call::calculate("POISSON.DIST", &args, None, None, true), format!("0x{expected}"), "POISSON.DIST({x},{mean})");
+    }
+    let args = [hex("4078cfffffffffff"), hex("40728fff00000000")];
+    assert_eq!(witness_call::calculate("CHIDIST", &args, None, None, true), "0x3f146712ee7385bc");
+}
+
 /// dc-j9k.727, Excel 16.0 fuzz row fuzz-MIRR-r01-000132: the reinvestment growth (1.86e86^5)
 /// overflows, and the finance divisor (2.89e161^4) overflows at the last negative flow.
 /// Excel answers #DIV/0!, not #NUM!.
