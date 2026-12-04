@@ -30,6 +30,10 @@
 //!    summary: the inventory and what was calculated, matched and mismatched, the classes, the
 //!    mismatched cells by class, the not-modelled cells by the key of their root with the cells
 //!    each root blocks, and the wall time of open, step, project and judge.
+//!    With `--call-sites` (dc-dnbcq.1) each formula is also traced node by node, a mismatched cell
+//!    whose expression is one direct catalogue call gets a proved `call_site` in `triage.json`
+//!    (operands, result and the Excel value; `compare_site.rs`), and `call-sites.jsonl` holds the
+//!    numeric and text pairs as witness trace rows for `cargo xtask witness reference`.
 //!
 //! The run's context fingerprint is the one `calc_verdict::CalculationContext::without_iteration`
 //! gives for the date system and precision `HostState::recalc_context` reports the host applies,
@@ -559,6 +563,8 @@ struct Run {
     workbook: Option<WorkbookFailure>,
     /// [`declared_key`]'s key, when the package declares a context the run does not apply.
     declared: Option<String>,
+    /// The date system the run applied (a witness trace row's `date_system`).
+    date1904: bool,
     context: String,
     revision: u64,
     times: Times,
@@ -924,6 +930,7 @@ fn run_workbook_with_code(
                 retained: HashMap::new(),
                 workbook: Some(failure),
                 declared: None,
+                date1904: false,
                 context,
                 revision: 0,
                 times: Times {
@@ -1364,6 +1371,7 @@ fn run_workbook_with_code(
         retained,
         workbook,
         declared,
+        date1904: applied.date1904,
         context,
         revision,
         times: Times {
@@ -1637,6 +1645,16 @@ fn compare(request: &Request) -> Result<(), Failure> {
                 cell["source_cache"] = (*class).clone();
             }
         }
+    }
+    if request.call_sites {
+        let cells = triage_json["cells"].as_array().map_or(&[][..], Vec::as_slice);
+        let (rows, counts) = crate::compare_site::trace_rows(
+            cells,
+            &request.fixture.display().to_string(),
+            run.date1904,
+        );
+        write(&request.out.join("call-sites.jsonl"), &rows)?;
+        triage_json["call_sites"] = counts;
     }
     triage_json["source_cache_counts"] = run.source_caches["counts"].clone();
     triage_json["trusted_code_sha256"] = json!(trusted.as_ref().map(|manifest| &manifest.digest));

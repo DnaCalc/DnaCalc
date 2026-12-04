@@ -87,3 +87,17 @@ Excel specifies the AAA family for FORECAST.ETS. The seed, automatic period sele
 parameters and forecast error model also affect its results. Numeric pairs from that family
 require an independently specified fit before they can be classified against a true value.
 [Microsoft forecasting functions](https://support.microsoft.com/en-us/excel/forecasting-functions-reference)
+
+## Corpus call sites
+
+`cargo xtask compare --fixture <xlsx> --capture <capture.json> --out <dir> --call-sites` traces
+the evaluation of every formula and, for each mismatched cell whose whole expression is one call of
+a catalogue function, joins that call's exact operands (as typed values, the nodes CalcFml's
+evaluator showed) and result to the Excel value captured for the cell. The join is proved only when
+every argument node of the formula text was shown and the call node's value is the value the cell
+published; a wrapper, an operator, a nested call or a cut node record is left out and counted with
+its reason in `triage.json` under `call_sites`. `<dir>/call-sites.jsonl` holds the proved numeric
+and text pairs in the trace shape `cargo xtask witness reference --trace` reads, with the workbook
+path as `source`. Arrays, errors and logicals are counted as `proved_without_witness_encoding`.
+Not done: the call sites of a call inside a wrapper (the capture holds no Excel answer for them),
+and `cargo xtask corpus` does not pass the flag through yet.

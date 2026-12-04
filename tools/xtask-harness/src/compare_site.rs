@@ -177,6 +177,72 @@ pub(crate) fn join(
     })
 }
 
+/// A result as `reference.py` reads an Excel or DNA answer: a number as `0x` and its bits, text as
+/// `text:` and the text; `None` for the rest (arrays, errors, logicals), which the tool has no
+/// comparison for.
+fn witness_answer(value: &Value) -> Option<String> {
+    if let Some(bits) = value["number"].as_str() {
+        return Some(format!("0x{bits}"));
+    }
+    value["text"].as_str().map(|text| format!("text:{text}"))
+}
+
+/// The proved call sites of a triage's cells as witness trace rows, one JSON object per line (the
+/// shape `cargo xtask witness judge --trace` writes and `cargo xtask witness reference` reads), and
+/// the counts: sites proved, left out by reason, proved but with no witness encoding. `source` names
+/// the workbook the sites are of; `date_1904` is its date system.
+pub(crate) fn trace_rows(cells: &[Value], source: &str, date_1904: bool) -> (String, Value) {
+    let mut rows = String::new();
+    let (mut proved, mut written, mut unencodable) = (0u64, 0u64, 0u64);
+    let mut omitted = std::collections::BTreeMap::<String, u64>::new();
+    for cell in cells {
+        let Some(site) = cell.get("difference").and_then(|d| d.get("call_site")) else {
+            continue;
+        };
+        if site["proved"] != true {
+            let reason = site["omitted"].as_str().unwrap_or("unknown").to_owned();
+            *omitted.entry(reason).or_default() += 1;
+            continue;
+        }
+        proved += 1;
+        let (Some(args), Some(excel), Some(ours)) = (
+            site["witness_args"].as_array(),
+            witness_answer(&site["excel"]),
+            witness_answer(&site["result"]),
+        ) else {
+            unencodable += 1;
+            continue;
+        };
+        let function = site["function"].as_str().unwrap_or_default();
+        let (sheet, row, column) = (&cell["sheet"], &cell["row"], &cell["column"]);
+        let row = json!({
+            "function": function,
+            "id": format!("{source}!{}!R{row}C{column}", sheet.as_str().unwrap_or("")),
+            "args": args,
+            "result_index": null,
+            "expected": excel,
+            "actual": ours,
+            "source": source,
+            "reading": {
+                "platform": "Windows",
+                "invocation": { "date_system": if date_1904 { "1904" } else { "1900" } },
+            },
+        });
+        rows.push_str(&row.to_string());
+        rows.push('\n');
+        written += 1;
+    }
+    (
+        rows,
+        json!({
+            "proved": proved,
+            "trace_rows": written,
+            "proved_without_witness_encoding": unencodable,
+            "omitted": omitted,
+        }),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,5 +323,31 @@ mod tests {
         .expect("IF with an omitted argument");
         assert_eq!(site.operands[1].value, None);
         assert_eq!(site.json()["witness_args"], Value::Null);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn proved_numeric_sites_become_trace_rows_and_the_rest_is_counted() {
+        let site = join("POWER(A1,A2)", &power(), false, &[call("POWER")], &number(1024.0))
+            .unwrap();
+        let mut proved = site.json();
+        proved["excel"] = value_json(&number(1023.9999999999998));
+        let cell = |site: Value| {
+            json!({"sheet": "Sheet1", "row": 3, "column": 1, "difference": {"call_site": site}})
+        };
+        let cells = [
+            cell(proved),
+            cell(json!({"proved": false, "omitted": "wrapper"})),
+            cell(json!({"proved": false, "omitted": "wrapper"})),
+        ];
+        let (rows, counts) = trace_rows(&cells, "book.xlsx", false);
+        let lines: Vec<Value> = rows.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["function"], "POWER");
+        assert_eq!(lines[0]["args"], json!(["0x4000000000000000", "0x4024000000000000"]));
+        assert_eq!(lines[0]["actual"], "0x4090000000000000");
+        assert_eq!(lines[0]["expected"], format!("0x{:016x}", 1023.9999999999998f64.to_bits()));
+        assert_eq!(counts["proved"], 1);
+        assert_eq!(counts["omitted"]["wrapper"], 2);
     }
 }
