@@ -78,8 +78,9 @@ impl Total {
         }
         Ok(())
     }
-    /// The captured formulas below are admitted only where quarter-unit inputs and the raw
-    /// moments fit exactly in binary64. Other numeric inputs need more Excel measurements.
+    /// Variance and deviation come from the raw moments, as measured (M1 prec-all-functions, 13 groups, bit-exact:
+    /// 0.1 and 1.1 inputs, tiny inputs, and overflow of the squares giving #NUM!). Product is admitted where
+    /// Excel's unmeasured flush threshold does not change it.
     pub(super) fn supports(&self, kind: &str) -> bool {
         if !matches!(kind, "product" | "stdDev" | "stdDevp" | "var" | "varp")
             || self.error.is_some()
@@ -89,15 +90,12 @@ impl Total {
         if kind == "product" {
             return self.product_determined();
         }
-        if self.numbers == 0 || self.unsafe_moment {
+        if self.numbers == 0 {
             return false;
         }
         let n = self.numbers as f64;
-        if self.squares * 16.0 * n > 9_007_199_254_740_992.0 {
-            return false;
-        }
         let numerator = self.variance_numerator(matches!(kind, "stdDev" | "var"));
-        numerator.is_finite() && numerator >= 0.0
+        !numerator.is_finite() || numerator >= 0.0
     }
     /// Both flush thresholds give the same Product, so Excel's unmeasured threshold does not matter here.
     fn product_determined(&self) -> bool {

@@ -1113,12 +1113,6 @@ fn dc_8wp__m1_calculation_stages_against_excel() {
                     part,
                 },
             ));
-            if stage == "prec-all-functions" {
-                assert!(
-                    !receipt.accepted(),
-                    "unmodelled calculations must refuse: {stage}"
-                );
-            }
             if !receipt.accepted() {
                 format!("refused: {:?}", receipt.error)
             } else {
@@ -1174,6 +1168,7 @@ fn dc_8wp__m1_calculation_stages_against_excel() {
                     stage.as_str(),
                     "agg-two-level-columns"
                         | "nodata-nullstring"
+                        | "prec-all-functions"
                         | "prec-column-grand"
                         | "prec-sum-average"
                         | "subtotals-all-eleven"
@@ -1257,6 +1252,7 @@ fn dc_8wp__m1_calculation_stages_against_excel() {
             "nodata-rows",
             "nodata-rows-hidden",
             "nodata-two-row-fields",
+            "prec-all-functions",
             "prec-column-grand",
             "prec-grand-only",
             "prec-sum-average",
