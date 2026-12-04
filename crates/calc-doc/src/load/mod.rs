@@ -160,6 +160,7 @@ pub struct LoadedSheet {
     /// A chart sheet or a dialog sheet, carried as its part (see [`LoadedSheet::preserved_kind`]).
     preserved: Option<&'static str>,
     protected: bool,
+    lotus_evaluation: bool,
     protection: Option<FileProtection>,
     merged_areas: Vec<GridArea>,
     ignored_number_text: Vec<GridArea>,
@@ -190,6 +191,7 @@ impl LoadedSheet {
             macro_sheet: false,
             preserved: None,
             protected: false,
+            lotus_evaluation: false,
             protection: None,
             merged_areas: Vec::new(),
             ignored_number_text: Vec::new(),
@@ -201,6 +203,11 @@ impl LoadedSheet {
             page_setup: Default::default(),
             review: Arc::new(SheetReview::default()),
         }
+    }
+
+    /// Whether the sheet has the Lotus evaluation option (`sheetPr transitionEvaluation`, dc-4oy5).
+    pub fn lotus_evaluation(&self) -> bool {
+        self.lotus_evaluation
     }
 
     /// Whether worksheet protection is enabled. Editing locked/unlocked subsets is not yet modelled.
@@ -2434,6 +2441,7 @@ pub fn load_preserving_sheet_ids(
                     macro_sheet: declared.macro_sheet,
                     preserved: declared.preserved,
                     protected: loaded.protected,
+                    lotus_evaluation: loaded.lotus_evaluation,
                     protection: loaded.protection,
                     merged_areas: loaded.merged_areas,
                     ignored_number_text: loaded.ignored_number_text,
@@ -2686,7 +2694,10 @@ pub fn load_preserving_sheet_ids(
             } else {
                 calc_doc_model::SheetKind::Worksheet
             };
-            SheetEntry::new(id, declared.key, declared.name, declared.visibility).with_kind(kind)
+            let lotus = sheets.iter().any(|sheet| sheet.id == id && sheet.lotus_evaluation);
+            SheetEntry::new(id, declared.key, declared.name, declared.visibility)
+                .with_kind(kind)
+                .with_lotus_evaluation(lotus)
         })
         .collect();
     let model = ModelRoot::with_definitions(

@@ -92,8 +92,10 @@ fn call_services<'s>(
     week: Option<&'s mut WeekView<'_, '_>>,
     host: &'s mut ReaderHost<'_, '_>,
     environment: Option<&'s crate::CalcEnvironment>,
+    lotus_evaluation: bool,
 ) -> EvalServices<'s> {
     let services = EvalServices::with_cells(numeric, cells).with_host(host);
+    let services = if lotus_evaluation { services.with_lotus_evaluation() } else { services };
     let services = match environment {
         Some(e) => services.with_environment(e),
         None => services,
@@ -580,7 +582,8 @@ fn evaluate_slice(
         instance.anchor.cell(),
         environment,
         services.request,
-    );
+    )
+    .with_lotus_evaluation(services.lotus_evaluation);
     let reader = if services.workbookless {
         reader.without_workbook()
     } else {
@@ -1875,6 +1878,7 @@ impl Run<'_, '_> {
                 week.as_mut(),
                 &mut host,
                 environment.as_ref(),
+                self.reader.lotus_evaluation(),
             );
             if let Some(text) = text.as_mut() {
                 services = services.with_reference_text(text);
@@ -1944,6 +1948,7 @@ impl Run<'_, '_> {
                 week.as_mut(),
                 &mut host,
                 environment.as_ref(),
+                reader.lotus_evaluation(),
             )
             .with_callables(&mut callables);
             invoke_slice(
@@ -2175,6 +2180,7 @@ impl Run<'_, '_> {
                 week.as_mut(),
                 &mut host,
                 environment.as_ref(),
+                self.reader.lotus_evaluation(),
             );
             invoke(
                 target.0,
@@ -2315,6 +2321,7 @@ impl Run<'_, '_> {
                 week.as_mut(),
                 &mut host,
                 environment.as_ref(),
+                self.reader.lotus_evaluation(),
             );
             invoke(target.0, &mut arguments, &mut services, &mut scratch)
         };
@@ -2783,7 +2790,14 @@ impl Run<'_, '_> {
     /// exponent unknown, and a non-zero number result is then refused.
     fn near_zero_check(&mut self) -> Result<(), EvalFault> {
         let base = self.stack.len() - 5;
-        let left = self.stack[base + 3].as_number();
+        let mut left = self.stack[base + 3].as_number();
+        if left.is_none()
+            && self.reader.lotus_evaluation()
+            && matches!(self.stack[base].core_ref(), calc_func::value::CoreRef::Text(_))
+        {
+            // The sheet's Lotus evaluation option reads a text left operand of `+` as 0 (dc-4oy5).
+            left = Some(0.0);
+        }
         let mut value = self.stack[base + 2].clone();
         self.stack.truncate(base);
         if let Some(result) = value.as_number().filter(|result| *result != 0.0) {
@@ -3886,6 +3900,43 @@ mod tests {
 
     fn text(s: &str) -> CalcValue {
         CalcValue::text(ExcelText::from_interop_assignment(s))
+    }
+
+    /// dc-4oy5: a formula of a sheet with the Lotus evaluation option reads text as 0 in infix `+`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn lotus_evaluation_option_reaches_the_infix_plus_kernel() {
+        let run = |formula: &str, lotus: bool| {
+            let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+            let anchor = FormulaAnchor::new(CellKey::new(ids.issue().unwrap(), 5, 5).unwrap());
+            let plan = crate::compile_with(
+                &parse_formula(formula),
+                ReferenceNotation::A1,
+                anchor,
+                &NoSheets,
+                &mut PlanCache::new(),
+                FormulaForm::Legacy,
+            )
+            .unwrap();
+            let instance = instantiate(&plan, anchor);
+            let mut reader = Everywhere(text("abc"), 0);
+            let mut scratch = EvalScratch::new();
+            let mut context = FormulaEvaluationContext::new(
+                &NumericMode::Fast,
+                &mut reader,
+                None,
+                None,
+                crate::ReadRequest::DEPENDENCY,
+            );
+            if lotus {
+                context = context.with_lotus_evaluation();
+            }
+            evaluate(EvalFrame::new(&instance, &mut scratch), &mut context)
+        };
+        assert_eq!(run("=A1+5", true).unwrap(), CalcValue::number(5.0));
+        assert_eq!(run("=5+A1", true).unwrap(), CalcValue::number(5.0));
+        assert_eq!(run("=\"x\"+5", true).unwrap(), CalcValue::number(5.0));
+        assert_eq!(run("=A1+5", false).unwrap(), CalcValue::error(WorksheetErrorCode::Value));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -39,7 +39,19 @@ fn plus(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    if services.lotus_evaluation() && arguments.iter().any(is_text) {
+        // The sheet's Lotus evaluation option reads a text operand as 0 (dc-4oy5).
+        let zeroed: Vec<CalcValue> = arguments
+            .iter()
+            .map(|a| if is_text(a) { CalcValue::number(0.0) } else { a.clone() })
+            .collect();
+        return binary(PLUS, &zeroed, services, Site::add);
+    }
     binary(PLUS, arguments, services, Site::add)
+}
+
+fn is_text(value: &CalcValue) -> bool {
+    matches!(value.core_ref(), CoreRef::Text(_))
 }
 
 fn minus(

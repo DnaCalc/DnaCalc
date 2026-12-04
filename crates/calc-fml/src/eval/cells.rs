@@ -56,6 +56,7 @@ pub(super) struct SharedReader<'r> {
     environment: Option<CalcEnvironment>,
     request: crate::ReadRequest,
     refusal: Cell<Option<ReadRefusal>>,
+    lotus_evaluation: bool,
 }
 
 impl<'r> SharedReader<'r> {
@@ -73,7 +74,18 @@ impl<'r> SharedReader<'r> {
             environment,
             request,
             refusal: Cell::new(None),
+            lotus_evaluation: false,
         }
+    }
+
+    /// The formula's sheet has the Lotus evaluation option (dc-4oy5).
+    pub(super) fn with_lotus_evaluation(mut self, on: bool) -> Self {
+        self.lotus_evaluation = on;
+        self
+    }
+
+    pub(super) fn lotus_evaluation(&self) -> bool {
+        self.lotus_evaluation
     }
 
     pub(super) fn without_workbook(mut self) -> Self {

@@ -6429,6 +6429,14 @@ fn evaluate_unstamped(
             .with_user_function_effects(&mut user_effects)
             .observed_by(instrument)
             .placed_in_cell();
+            // The formula's sheet has the Lotus evaluation option (sheetPr transitionEvaluation).
+            if inputs
+                .sheets()
+                .iter()
+                .any(|entry| entry.id() == instance.anchor().cell().sheet() && entry.lotus_evaluation())
+            {
+                services = services.with_lotus_evaluation();
+            }
             if let Some(week) = week.as_mut() {
                 services = services.with_week_state(week);
             }
