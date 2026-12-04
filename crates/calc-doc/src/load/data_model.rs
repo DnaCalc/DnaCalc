@@ -11,7 +11,7 @@
 use super::{Events, LoadError, read_xml};
 use crate::opc::Package;
 use crate::xml::{XmlEvent, XmlName};
-use calc_doc_model::{DataModel, ModelMeasure};
+use calc_doc_model::{DataModel, ModelMeasure, ModelRelationship};
 
 /// The workbook's connections and model, when its relationships name a connections part.
 pub(crate) fn read(package: &Package, workbook: &str) -> Result<Option<DataModel>, LoadError> {
@@ -149,9 +149,10 @@ pub(crate) fn read(package: &Package, workbook: &str) -> Result<Option<DataModel
         && let Some(part) = super::metadata::related(package, workbook, "/powerPivotData")
         && let Ok(bytes) = package.read_part(&part)
     {
-        if let Some((measures, tables)) = contents(&bytes) {
+        if let Some((measures, tables, relationships)) = contents(&bytes) {
             model.measures = measures;
             model.model_tables = tables;
+            model.relationships = relationships;
         }
     }
     Ok(Some(model))
@@ -183,9 +184,15 @@ fn between<'t>(text: &'t str, open: &str, close: &str) -> Option<&'t str> {
     Some(&text[start..end])
 }
 
-/// The measures and table names of the model part; `None` when it does not read as a model
-/// backup.
-fn contents(bytes: &[u8]) -> Option<(Vec<ModelMeasure>, Vec<String>)> {
+type Contents = (
+    Vec<ModelMeasure>,
+    Vec<String>,
+    Option<Vec<ModelRelationship>>,
+);
+
+/// The measures, table names and relationships of the model part; `None` when it does not read
+/// as a model backup. The relationships are `None` unless every table's dimension file read.
+fn contents(bytes: &[u8]) -> Option<Contents> {
     let open = utf16_needle("<VirtualDirectory>");
     let close = utf16_needle("</VirtualDirectory>");
     let start = find(bytes, &open, 0)?;
@@ -205,6 +212,7 @@ fn contents(bytes: &[u8]) -> Option<(Vec<ModelMeasure>, Vec<String>)> {
     let log = utf16_text(bytes.get(*offset..offset + size)?);
     let mut measures = Vec::new();
     let mut tables = Vec::new();
+    let mut relationships = Some(Vec::new());
     for entry in log.split("<BackupFile>").skip(1) {
         let Some(path) = between(entry, "<Path>", "</Path>") else {
             continue;
@@ -215,6 +223,22 @@ fn contents(bytes: &[u8]) -> Option<(Vec<ModelMeasure>, Vec<String>)> {
             && let Some((table, _)) = stem.rsplit_once('.')
         {
             tables.push(table.to_owned());
+            let dimension = between(entry, "<StoragePath>", "</StoragePath>")
+                .and_then(|storage| stored.iter().find(|(path, ..)| path == storage))
+                .and_then(|(_, size, offset)| decompressed(bytes.get(*offset..offset + size)?))
+                .map(|text| String::from_utf8_lossy(&text).into_owned())
+                .filter(|text| text.contains("<Dimension>"))
+                .and_then(|text| dimension_relationships(&text));
+            match (&mut relationships, dimension) {
+                (Some(all), Some(found)) => {
+                    for relationship in found {
+                        if !all.contains(&relationship) {
+                            all.push(relationship);
+                        }
+                    }
+                }
+                _ => relationships = None,
+            }
         }
         if !(file.starts_with("MdxScript.") && file.ends_with(".scr.xml")) {
             continue;
@@ -224,7 +248,49 @@ fn contents(bytes: &[u8]) -> Option<(Vec<ModelMeasure>, Vec<String>)> {
         let script = decompressed(bytes.get(*offset..offset + size)?)?;
         measures.extend(script_measures(&String::from_utf8_lossy(&script)));
     }
-    Some((measures, tables))
+    if tables.is_empty() {
+        relationships = None;
+    }
+    Some((measures, tables, relationships))
+}
+
+/// The relationships a dimension file holds, each as many side to one side. `None` when one is
+/// not of that kind or does not read.
+fn dimension_relationships(text: &str) -> Option<Vec<ModelRelationship>> {
+    let mut found = Vec::new();
+    for entry in text.split("<ddl300_300:Relationship>").skip(1) {
+        let entry = entry.split("</ddl300_300:Relationship>").next()?;
+        let end = |tag: &str| -> Option<(String, String, String)> {
+            let part = between(
+                entry,
+                &format!("<ddl300_300:{tag}>"),
+                &format!("</ddl300_300:{tag}>"),
+            )?;
+            Some((
+                between(
+                    part,
+                    "<ddl300_300:Multiplicity>",
+                    "</ddl300_300:Multiplicity>",
+                )?
+                .to_owned(),
+                between(part, "<DimensionID>", "</DimensionID>")?.to_owned(),
+                between(part, "<AttributeID>", "</AttributeID>")?.to_owned(),
+            ))
+        };
+        let (from, to) = (end("FromRelationshipEnd")?, end("ToRelationshipEnd")?);
+        let (many, one) = match (from.0.as_str(), to.0.as_str()) {
+            ("Many", "One") => (from, to),
+            ("One", "Many") => (to, from),
+            _ => return None,
+        };
+        found.push(ModelRelationship {
+            from_table: many.1,
+            from_column: many.2,
+            to_table: one.1,
+            to_column: one.2,
+        });
+    }
+    Some(found)
 }
 
 /// A stored file's bytes, block by block, up to its trailer.
@@ -368,5 +434,46 @@ mod tests {
         assert_eq!(found[0].name, "TotalAmount");
         assert_eq!(found[0].expression, "SUM(Table1[Amount])");
         assert_eq!(found[1].expression, "COUNTROWS(Table1)");
+    }
+
+    /// The relationship of the M6 model (Excel 16.0.20527): Sales[Region] many to Regions[Region] one,
+    /// in whichever order the file states the ends; a one-to-one relationship is not read.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_dimension_file_relationship_reads_many_to_one() {
+        let end = |tag: &str, many: &str, table: &str| {
+            format!(
+                "<ddl300_300:{tag}><Role/><ddl300_300:Multiplicity>{many}</ddl300_300:Multiplicity>\
+                 <DimensionID>{table}</DimensionID><Attributes><Attribute><AttributeID>Region</AttributeID>\
+                 </Attribute></Attributes></ddl300_300:{tag}>"
+            )
+        };
+        let file = |from: (&str, &str), to: (&str, &str)| {
+            format!(
+                "<Dimension><ddl300_300:Relationships><ddl300_300:Relationship><ID>x</ID>{}{}\
+                 </ddl300_300:Relationship></ddl300_300:Relationships></Dimension>",
+                end("FromRelationshipEnd", from.0, from.1),
+                end("ToRelationshipEnd", to.0, to.1),
+            )
+        };
+        let want = vec![ModelRelationship {
+            from_table: "Sales".into(),
+            from_column: "Region".into(),
+            to_table: "Regions".into(),
+            to_column: "Region".into(),
+        }];
+        assert_eq!(
+            dimension_relationships(&file(("Many", "Sales"), ("One", "Regions"))),
+            Some(want.clone())
+        );
+        assert_eq!(
+            dimension_relationships(&file(("One", "Regions"), ("Many", "Sales"))),
+            Some(want)
+        );
+        assert_eq!(
+            dimension_relationships(&file(("One", "Regions"), ("One", "Sales"))),
+            None
+        );
+        assert_eq!(dimension_relationships("<Dimension/>"), Some(vec![]));
     }
 }
