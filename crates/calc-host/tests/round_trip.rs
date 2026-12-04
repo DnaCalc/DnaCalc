@@ -16309,6 +16309,7 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
             revision: book.host().revision().get(),
             active_sheet: Some(s),
             sheets: [(s, view)].into(),
+            display_objects: None,
             protections: Default::default(),
         })),
         ..Default::default()
@@ -16334,6 +16335,7 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
             revision: book.host().revision().get(),
             active_sheet: Some(s),
             sheets: [(s, view)].into(),
+            display_objects: None,
             protections: Default::default(),
         })),
         ..Default::default()
@@ -16451,6 +16453,7 @@ fn dc_971p_16__save_window_is_pinned_without_an_undo_entry_and_preserves_other_v
             revision: book.host().revision().get(),
             active_sheet: Some(second),
             sheets: [(sheet, v), (second, v2)].into(),
+            display_objects: None,
             protections: Default::default(),
         })),
         ..Default::default()
@@ -16517,6 +16520,7 @@ fn dc_971p_16__empty_view_elements_and_frozen_split_state_survive_window_save() 
                 revision: book.host().revision().get(),
                 active_sheet: Some(sheet),
                 sheets: [(sheet, state)].into(),
+                display_objects: None,
                 protections: Default::default(),
             })),
             ..Default::default()
@@ -16577,6 +16581,7 @@ fn excel_offset_freeze_and_inactive_selection_survive_save() {
             revision: book.host().revision().get(),
             active_sheet: Some(frozen_sheet),
             sheets: [(frozen_sheet, frozen_view), (other_sheet, other_view)].into(),
+            display_objects: None,
             protections: Default::default(),
         })),
         ..Default::default()
@@ -27056,6 +27061,7 @@ fn dc_971p_65__printing_view_and_partial_pivot_breaks_round_trip() {
             revision: book.host().revision().get(),
             active_sheet: Some(sheet),
             sheets: [(sheet, view)].into(),
+            display_objects: None,
             protections: Default::default(),
         })),
         ..SavePolicy::default()
@@ -31643,6 +31649,7 @@ fn dc_s2xup__view_modes_save_the_zoom_attributes_excel_writes() {
                 revision: book.host().revision().get(),
                 active_sheet: Some(sheet),
                 sheets: [(sheet, view)].into(),
+                display_objects: None,
                 protections: Default::default(),
             })),
             ..SavePolicy::default()
@@ -31665,4 +31672,28 @@ fn dc_s2xup__view_modes_save_the_zoom_attributes_excel_writes() {
     assert!(tag.contains(r#"zoomScale="70""#) && tag.contains(r#"zoomScaleSheetLayoutView="70""#), "{tag}");
     let tag = save(V::Normal, None);
     assert!(tag.contains(r#"zoomScaleNormal="100""#) && !tag.contains("zoomScale="), "{tag}");
+}
+
+/// dc-s2xup: Workbook.DisplayDrawingObjects saves as workbookPr showObjects (xlHide -> none,
+/// xlPlaceholders -> placeholders, all -> no attribute; Excel 16.0.20625, 2026-12-03) and reopens.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s2xup__display_objects_save_as_show_objects_and_reopen() {
+    use calc_doc::DisplayObjects as D;
+    let mut current = calc_host::blank_package();
+    for (display, attr) in [(D::Hidden, Some("none")), (D::Placeholders, Some("placeholders")), (D::All, None)] {
+        let mut book = session(&current);
+        book.set_display_objects(display);
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let xml = part_text(&saved, "xl/workbook.xml");
+        let start = xml.find("<workbookPr").unwrap();
+        let tag = &xml[start..xml[start..].find('>').unwrap() + start];
+        assert_eq!(tag.contains("showObjects"), attr.is_some(), "{tag}");
+        if let Some(attr) = attr {
+            assert!(tag.contains(&format!(r#"showObjects="{attr}""#)), "{tag}");
+        }
+        assert_eq!(session(&saved).host().display_objects(), display);
+        current = saved;
+    }
 }

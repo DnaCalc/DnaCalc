@@ -4269,6 +4269,7 @@ impl Server {
             revision: input.revision,
             active_sheet: Some(input.active_sheet.id()),
             sheets,
+            display_objects: None,
             protections: Default::default(),
         })
     }

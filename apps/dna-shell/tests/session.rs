@@ -622,6 +622,7 @@ fn classic_show_formulas_respects_hidden_styles_on_protected_sheets() {
                 revision: book.host().model().revision().get(),
                 active_sheet: Some(at.sheet()),
                 sheets: Default::default(),
+                display_objects: None,
                 protections: [(
                     at.sheet(), Some(calc_doc::SheetProtectionSave { contents: true, file: Default::default() }),
                 )].into(),
@@ -3802,6 +3803,7 @@ fn only_the_unlocked_cell_of_a_protected_sheet_is_drafted_and_accepts_entry() {
                 revision: workbook.host().model().revision().get(),
                 active_sheet: Some(at.sheet()),
                 sheets: Default::default(),
+                display_objects: None,
                 protections: [(
                     at.sheet(), Some(calc_doc::SheetProtectionSave { contents: true, file: Default::default() }),
                 )].into(),

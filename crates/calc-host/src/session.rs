@@ -547,6 +547,11 @@ impl HostSession {
         Ok(())
     }
 
+    /// Sets `Workbook.DisplayDrawingObjects`, saved as `workbookPr showObjects`.
+    pub fn set_display_objects(&mut self, display: calc_doc::DisplayObjects) {
+        self.host.set_display_objects(display);
+    }
+
     /// Sets the worksheet view's mode (Normal, Page Layout, Page Break Preview).
     pub fn set_sheet_view_mode(&mut self, sheet: SheetId, mode: calc_doc::SheetViewMode) -> Result<(), IntentError> {
         self.host.sheet_view(sheet).ok_or(IntentError::UnknownSheet(sheet))?;

@@ -224,6 +224,8 @@ pub struct HostState {
     /// Sheet protection a macro set (`Some`) or removed (`None`), saved as `sheetProtection` (dc-9b7zd).
     pub(crate) sheet_protection_saves:
         std::collections::BTreeMap<SheetId, Option<crate::automation::ProtectionSave>>,
+    /// `Workbook.DisplayDrawingObjects` as set since the file was opened, saved as `showObjects`.
+    pub(crate) display_objects: Option<calc_doc::DisplayObjects>,
 }
 
 pub(crate) fn next_command_scope() -> u64 {
@@ -564,6 +566,7 @@ impl HostState {
             application: Some(crate::facts::excel_application()),
             sheet_view_overrides: Default::default(),
             sheet_protection_saves: std::collections::BTreeMap::new(),
+            display_objects: None,
         };
         // The package's date system, the options' locale profile, and no clock until one is set:
         // NOW, TODAY and a date read without a year are refused.
@@ -589,6 +592,7 @@ impl HostState {
         ));
         host.sheet_view_overrides = std::cell::RefCell::new(std::rc::Rc::new(std::cell::RefCell::new(self.overrides().borrow().clone())));
         host.sheet_protection_saves = self.sheet_protection_saves.clone();
+        host.display_objects = self.display_objects;
         host
     }
 
@@ -1438,6 +1442,18 @@ impl HostState {
             .entry(sheet)
             .or_default()
             .show_grid_lines = Some(show);
+    }
+
+    /// What the workbook shows of its drawing objects: the setting made since opening, else the file's.
+    pub fn display_objects(&self) -> calc_doc::DisplayObjects {
+        self.display_objects.unwrap_or_else(|| self.loaded.display_objects())
+    }
+
+    pub(crate) fn set_display_objects(&mut self, display: calc_doc::DisplayObjects) {
+        if self.display_objects() != display {
+            self.skin_view += 1;
+        }
+        self.display_objects = Some(display);
     }
 
     pub(crate) fn set_sheet_view_mode(&mut self, sheet: SheetId, mode: calc_doc::SheetViewMode) {

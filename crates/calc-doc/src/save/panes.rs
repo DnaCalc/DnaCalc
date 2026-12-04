@@ -453,3 +453,42 @@ pub(super) fn workbook(xml: &XmlPart, index: usize) -> Result<Vec<u8>, SaveRefus
         }
     }
 }
+
+/// Set `workbookPr showObjects` (removed for all, as Excel writes it), adding a `workbookPr` before
+/// `bookViews` or `sheets` when the part has none.
+pub(super) fn workbook_display_objects(
+    xml: &XmlPart,
+    display: crate::DisplayObjects,
+) -> Result<Vec<u8>, SaveRefusal> {
+    let mut r = Reader::new(xml);
+    let (_, root) = r.root("workbook")?;
+    let tag = RawTag::parse(&xml.bytes()[root.0..root.1]);
+    let prefix = String::from_utf8_lossy(tag.prefix());
+    let mut splice = Splice::new(xml.bytes());
+    let change = [("showObjects", display.as_xml())];
+    loop {
+        match r.expect()? {
+            (XmlEvent::Start(e), span) if e.name.is(MAIN_NAMESPACE, "workbookPr") => {
+                let raw = &xml.bytes()[span.0..span.1];
+                splice.replace(span, &RawTag::parse(raw).rebuilt(&change, raw.ends_with(b"/>")));
+                return Ok(splice.finish());
+            }
+            (XmlEvent::Start(e), span)
+                if e.name.is(MAIN_NAMESPACE, "bookViews") || e.name.is(MAIN_NAMESPACE, "sheets") =>
+            {
+                if let Some(value) = display.as_xml() {
+                    splice.replace(
+                        (span.0, span.0),
+                        format!("<{prefix}workbookPr showObjects=\"{value}\"/>").as_bytes(),
+                    );
+                }
+                return Ok(splice.finish());
+            }
+            (XmlEvent::Start(_), _) => {
+                r.element_end()?;
+            }
+            (XmlEvent::Text(_), _) => {}
+            (XmlEvent::End(_), _) => return Err(refusal("A workbook has no sheets")),
+        }
+    }
+}

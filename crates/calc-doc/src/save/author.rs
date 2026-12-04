@@ -1527,6 +1527,18 @@ pub(super) fn plan(
             );
         }
     }
+    if let Some(display) = views.and_then(|v| v.display_objects) {
+        let original = super::strings::read_part(package, workbook_part)?;
+        let current = out
+            .rewritten
+            .remove(workbook_part)
+            .map(|bytes| original.with_bytes(bytes));
+        let xml = current.as_ref().unwrap_or(&original);
+        out.rewritten.insert(
+            workbook_part.to_owned(),
+            super::panes::workbook_display_objects(xml, display)?,
+        );
+    }
     if let Some(views) = views.filter(|v| !v.protections.is_empty()) {
         for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()) {
             let Some(protection) = views.protections.get(&sheet.id()) else { continue };

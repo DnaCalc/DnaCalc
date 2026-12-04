@@ -349,6 +349,8 @@ pub struct SaveViews {
     pub revision: u64,
     /// Sheet selected in the workbook view, if any.
     pub active_sheet: Option<calc_doc_model::value::SheetId>,
+    /// `workbookPr showObjects` to write; `None` leaves the source's attribute alone.
+    pub display_objects: Option<crate::DisplayObjects>,
     /// Saved view settings by sheet identity.
     pub sheets: BTreeMap<calc_doc_model::value::SheetId, crate::SheetView>,
     /// Sheet protection a macro set, by sheet: `Some` writes that `sheetProtection`, `None` removes the sheet's own

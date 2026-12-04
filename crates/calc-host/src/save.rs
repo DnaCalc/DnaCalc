@@ -251,7 +251,10 @@ pub fn prepare_save_with_cache_policy(
 }
 
 pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> SavePolicy {
-    if host.overrides().borrow().is_empty() && host.sheet_protection_saves.is_empty() {
+    if host.overrides().borrow().is_empty()
+        && host.sheet_protection_saves.is_empty()
+        && host.display_objects.is_none()
+    {
         return policy.clone();
     }
     let mut views = policy
@@ -262,6 +265,7 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             revision: host.revision().get(),
             active_sheet: None,
             sheets: BTreeMap::new(),
+            display_objects: None,
             protections: BTreeMap::new(),
         });
     for (&sheet, o) in host.overrides().borrow().iter() {
@@ -297,6 +301,7 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             views.sheets.insert(sheet, view);
         }
     }
+    views.display_objects = host.display_objects.or(views.display_objects);
     for (&sheet, saved) in &host.sheet_protection_saves {
         let Some(name) = host
             .model

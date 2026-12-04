@@ -432,6 +432,39 @@ impl SharedFormula {
     }
 }
 
+/// What a workbook shows of its drawing objects (`workbookPr showObjects`, ECMA-376 18.2.28;
+/// `Workbook.DisplayDrawingObjects`: xlDisplayShapes, xlPlaceholders, xlHide). Excel 16.0.20625 saves
+/// nothing for all, `placeholders` for xlPlaceholders and `none` for xlHide (2026-12-03).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DisplayObjects {
+    /// Every object is shown: the attribute is absent.
+    #[default]
+    All,
+    /// Objects show as placeholders.
+    Placeholders,
+    /// Objects are hidden.
+    Hidden,
+}
+impl DisplayObjects {
+    pub(crate) fn from_xml(value: &str) -> Option<Self> {
+        match value {
+            "all" => Some(Self::All),
+            "placeholders" => Some(Self::Placeholders),
+            "none" => Some(Self::Hidden),
+            _ => None,
+        }
+    }
+
+    /// The attribute value Excel saves, `None` for all.
+    pub fn as_xml(self) -> Option<&'static str> {
+        match self {
+            Self::All => None,
+            Self::Placeholders => Some("placeholders"),
+            Self::Hidden => Some("none"),
+        }
+    }
+}
+
 /// The date system a workbook's serial date numbers count in, from the `date1904` attribute of
 /// its workbook part's `workbookPr` element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -518,6 +551,8 @@ pub struct LoadedWorkbook {
     calc_mode: CalcMode,
     calc_on_save: bool,
     full_precision: bool,
+    /// `workbookPr showObjects`: what the workbook shows of its drawing objects.
+    display_objects: DisplayObjects,
     /// The sheet `<workbookView activeTab>` names (dc-uar).
     active_sheet: Option<SheetId>,
     defined_names_not_loaded: usize,
@@ -1392,6 +1427,11 @@ impl LoadedWorkbook {
         self.full_precision
     }
 
+    /// The workbook's `workbookPr showObjects` (`Workbook.DisplayDrawingObjects`); all where the file does not say.
+    pub fn display_objects(&self) -> DisplayObjects {
+        self.display_objects
+    }
+
     /// The active sheet: the one the first `<workbookView>`'s `activeTab` names (the first sheet
     /// when it names none), `None` when it names no sheet of the workbook (dc-uar).
     pub fn active_sheet(&self) -> Option<SheetId> {
@@ -1784,6 +1824,7 @@ struct WorkbookPart {
     calc_mode: CalcMode,
     calc_on_save: bool,
     full_precision: bool,
+    display_objects: DisplayObjects,
     /// The first `workbookView`'s `activeTab`, 0 when it states none.
     active_tab: usize,
     /// `calcPr`'s `iterate`, `iterateCount` and `iterateDelta`.
@@ -1826,6 +1867,7 @@ fn read_workbook(package: &Package, workbook: &str) -> Result<WorkbookPart, Load
     let mut calc_mode = CalcMode::Automatic;
     let mut calc_on_save = true;
     let mut full_precision = true;
+    let mut display_objects = DisplayObjects::All;
     let mut active_tab: Option<usize> = None;
     let mut iteration = IterationSettings::EXCEL_DEFAULT;
     let mut defined_names = Vec::new();
@@ -1843,6 +1885,10 @@ fn read_workbook(package: &Package, workbook: &str) -> Result<WorkbookPart, Load
             if date_system.is_some() {
                 return Err(events.invalid("a workbook with two workbookPr elements"));
             }
+            display_objects = element
+                .attribute("showObjects")
+                .and_then(DisplayObjects::from_xml)
+                .unwrap_or(DisplayObjects::All);
             // An xsd:boolean, whose lexical forms are 0, 1, false and true.
             date_system = Some(match element.attribute("date1904") {
                 None | Some("0" | "false") => DateSystem::Date1900,
@@ -2136,6 +2182,7 @@ fn read_workbook(package: &Package, workbook: &str) -> Result<WorkbookPart, Load
         calc_mode,
         calc_on_save,
         full_precision,
+        display_objects,
         active_tab: active_tab.unwrap_or(0),
         iteration,
         defined_names,
@@ -2250,6 +2297,7 @@ pub fn load_preserving_sheet_ids(
         calc_mode,
         calc_on_save,
         full_precision,
+        display_objects,
         active_tab,
         iteration,
         defined_names,
@@ -2672,6 +2720,7 @@ pub fn load_preserving_sheet_ids(
         calc_mode,
         calc_on_save,
         full_precision,
+        display_objects,
         active_sheet: issued.get(active_tab).copied(),
         defined_names_not_loaded: defined_names.len() - layout.locators_resolved,
         defined_names_outside_model: names_outside_model,
