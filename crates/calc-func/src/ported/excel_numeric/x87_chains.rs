@@ -1246,7 +1246,12 @@ fn beta_power_series<F: Fpu>(
     let st = |e: &Ext80| F::store(e, CW);
     let p = st(&F::mul(&load(a), &load(log_with::<F>(x, &ext_ln2())), CW));
     let hi = st(&F::sub(&load(p), &load(ln_beta), CW));
-    let dropped = st(&F::sub(&F::sub(&load(p), &load(hi), CW), &load(ln_beta), CW));
+    // What the stored difference dropped is the exact error `p - (hi + ln_beta)`: `hi + ln_beta`
+    // is exact (both near 708, the sum near `p`), so one subtraction recovers the error. Forming
+    // `(p - hi) - ln_beta` rounded `p - hi` to 64 bits and left ties in `1 + dropped` that Excel
+    // does not have (BETA.DIST(x, a, DBL_MIN, TRUE) at the BETA.INV iterates, 20625: 70 readings,
+    // 16 of them were 1-2 ulp off, 12 now exact; dc-gqlnv).
+    let dropped = st(&F::sub(&load(p), &F::add(&load(hi), &load(ln_beta), CW), CW));
     let factor = st(&F::add(&ext_one(), &load(dropped), CW));
     let sum = beta_power_series_sum::<F>(a, b, x);
     let scaled = st(&F::mul(&load(exp_with::<F>(hi, CW)), &load(sum), CW));

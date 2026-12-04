@@ -241,6 +241,15 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
 /// divided by three, counting only step-limit-admitted trials against Excel
 /// 20527's 700-trial cap, and returning the iterate with strictly smallest
 /// `|I_x(a,b) - p|`.
+///
+/// A start whose first iterate has `x (1 - x) density` flushing to zero while the residual is
+/// positive (BETA.INV with the second shape at `DBL_MIN`, Excel 16.0.20625.20142, dc-j9k.782):
+/// Excel keeps iterating and answers the iterate `x_k` at the first step `k >= 1` whose count of
+/// `/ 3` backtracks differs from the previous step's (114 of the 131 rows of a = 10^-2 .. 10^-15 in
+/// steps of 10^-0.1, p = b = DBL_MIN, within 1e-9 of Excel; the 17 with a < 5e-14 are limited by the
+/// cdf's series sum, dc-71ndz: `k` follows the phase of `log3(1/a)`; p from DBL_MIN to 1e-300
+/// moves `k` not at all); when no step changes the count, it answers the start. A negative
+/// residual (p above the cdf at the start) answers the start at once.
 fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul, excel_x87_sub};
     const MAX_TRIALS: usize = 700;
@@ -268,6 +277,9 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
     let mut best_x = x;
     let mut best_err = f64::INFINITY;
     let mut trials = 0;
+    let start_x = x;
+    let mut backtrack_stop = false;
+    let mut previous_backtracks: Option<usize> = None;
     loop {
         let (Ok(cdf), Ok(density)) = (
             beta_dist_kernel(x, a, b, true, 0.0, 1.0),
@@ -298,7 +310,13 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
                     excel_x87_mul(x, excel_x87_sub(1.0, x)),
                     density,
                 )) == 0.0);
-        if dens_zero || err_df == 0.0 {
+        if dens_zero && iters == 0 && df > 0.0 {
+            // keep iterating (stop rule in the function's documentation); every other exit answers the start.
+            backtrack_stop = true;
+            best_x = start_x;
+            best_err = 0.0;
+        }
+        if (dens_zero && !backtrack_stop) || err_df == 0.0 {
             return Ok(Some(best_x));
         }
         let correction = excel_x87_div(df, density);
@@ -310,9 +328,11 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         }
         last_correction = correction;
         let mut factor = 1.0;
+        let mut backtracks = 0usize;
         loop {
             last_adjustment = excel_x87_div(excel_x87_mul(factor, df), density);
             if last_adjustment.abs() >= step_limit {
+                backtracks += 1;
                 factor = excel_x87_div(factor, 3.0);
                 if factor == 0.0 {
                     return Ok(Some(best_x));
@@ -342,10 +362,17 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
                         Err(WorksheetErrorCode::Num)
                     };
                 }
+                if backtrack_stop {
+                    if previous_backtracks.is_some_and(|previous| previous != backtracks) {
+                        return Ok(Some(x));
+                    }
+                    previous_backtracks = Some(backtracks);
+                }
                 x = next;
                 iters += 1;
                 break;
             }
+            backtracks += 1;
             factor = excel_x87_div(factor, 3.0);
         }
     }
@@ -939,6 +966,42 @@ pub fn gamma_inv_kernel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 16.0.20625.20142 BETA.INV(DBL_MIN, a, DBL_MIN) over a = 10^-2 .. 10^-15 (dc-j9k.782,
+    /// fzd4 probes grid1): Excel answers the iterate at the first step whose backtrack count changes,
+    /// or the start 0.5 when it never does. Our iterates carry the cdf's last-bit differences
+    /// (dc-71ndz), so the answers agree to 1e-9 relative, not bit for bit.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_inv_tiny_second_shape_stops_at_backtrack_change() {
+        let rows: &[(u64, u64)] = &[
+            (0x3f847ae147ae147b, 0x3f6135499ef9dd40),   // k = 2
+            (0x3f8044914f3c02b0, 0x3fbcc7a06edbff8c),   // k = 1
+            (0x3f79d811398ddcc0, 0x3f882e6e92a7d300),   // k = 1
+            (0x3f7487543c6a9257, 0x3fe0000000000000),   // k = 0
+            (0x3f704e74cc73ee88, 0x3f55672a9a360860),   // k = 3
+            (0x3f69e7c6e43390b7, 0x3fc665d4b1fb10da),   // k = 1
+            (0x3f6493cec2631f18, 0x3fb73afac9889b6c),   // k = 1
+            (0x3f60585e4c78b079, 0x3fe0000000000000),   // k = 0
+            (0x3f59f7861b7937a3, 0x3fe0000000000000),   // k = 0
+            (0x3f54a050de314dd8, 0x3fa291d6d22139cc),   // k = 2
+            (0x3f44acda94717d66, 0x3fe0000000000000),   // k = 0
+            (0x3f3a1721471fe405, 0x3f94fb54f1d774d8),   // k = 2
+            (0x3f208040b1c10b0e, 0x3f76e684acec7e80),   // k = 2
+            (0x3f0a46d238da54dc, 0x3f65ac4797be4280),   // k = 3
+            (0x3e8ac7ab4ae8f688, 0x3f1e6d8495af7e00),   // k = 3
+            (0x3e2593b259808faf, 0x3f58b8b85afd8f80),   // k = 3
+        ];
+        let mut bad = Vec::new();
+        for &(a, excel) in rows {
+            let got = beta_inv_kernel(f64::MIN_POSITIVE, f64::from_bits(a), f64::MIN_POSITIVE, 0.0, 1.0);
+            let want = f64::from_bits(excel);
+            if !got.is_ok_and(|v| (v - want).abs() <= 1e-9 * want.abs()) {
+                bad.push(format!("a={a:#x} excel={excel:#x} ours={got:?}"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
 
     /// Excel 16.0.20625 (dc-j9k.797, dc-j9k.798; the "NaN" cell 0x7fcbf3de117baba6 is a finite 4e307): with a second
     /// shape that huge Excel answers the start of the Newton loop: BETAINV(p, 1.01, b, lower) is

@@ -1247,6 +1247,26 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn binom_dist_range_far_lower_tail_matches_excel_fuzz_rows() {
+        // dc-j9k.783: Excel 16.0.20625.20142 (sweep fuzz cluster, n = 2139678, mean far above s2): the
+        // cumulative at s2 is the whole answer (the tail below s is 0), the incomplete beta's far tail.
+        // Not covered: p = 3.9e-20 (1 - p rounds to 1), where Excel answers 0 and we answer n*p.
+        let rows: [(u64, u64, u64, u64, u64); 5] = [
+            (0x4140530f00000000, 0x3fe7333157d66dfc, 0x3ff0000000000000, 0x41379be900000000, 0x3df9b9c225323a00),
+            (0x4140530f00000000, 0x3fe7333157d66dfc, 0x3ff0000000000000, 0x41379be9000003da, 0x3df9b9c225323a00),
+            (0x4140530f00000000, 0x3fe7333157d66dfc, 0x3ff000001ad7f29b, 0x41379be900000000, 0x3df9b9c225323a00),
+            (0x4140530f00000000, 0x3fe7333157d66dfc, 0x3fefae147ae147ae, 0x41379be900000000, 0x3df9b9c225323a00),
+            (0x4140530f00000000, 0x3fe7333157d66dfc, 0x3ff0000000000000, 0x41379be900040000, 0x3df9b9c225323a00),
+        ];
+        for (n, p, s, s2, want) in rows {
+            let (n, p, s, s2) = (f64::from_bits(n), f64::from_bits(p), f64::from_bits(s), f64::from_bits(s2));
+            let got = binom_dist_range_kernel(n, p, s, Some(s2)).unwrap().to_bits();
+            assert_eq!(got, want, "BINOM.DIST.RANGE({n}, {p}, {s}, {s2})");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_7me49_basym_temme_rlog1_and_staging_match_excel() {
         use crate::ported::beta_gamma_stats_family::beta_dist_kernel;
 

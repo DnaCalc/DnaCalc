@@ -233,7 +233,7 @@ impl ParsedComplex {
             return Err(WorksheetErrorCode::Num);
         }
         let im = crt_atan2(self.im, self.re);
-        Ok(Self::new(crt_log(mag), if im.abs() < f64::MIN_POSITIVE { 0.0 } else { im }, None))
+        Ok(Self::new(crate::ported::excel_numeric::excel_log(mag), if im.abs() < f64::MIN_POSITIVE { 0.0 } else { im }, None))
     }
     pub(crate) fn sqrt(self) -> Self {
         // IMSQRT has a distinct magnitude graph from IMABS: square each component with
