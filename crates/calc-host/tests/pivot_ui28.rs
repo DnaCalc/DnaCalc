@@ -4738,6 +4738,7 @@ fn dc_8wp_6__manual_axis_layouts_refresh_matches_excel() {
         };
     }
     let mut matched = 0;
+    let mut reopened_matched = 0;
     let mut total = 0;
     let mut failures = Vec::new();
     for (case, bytes, captured) in [capture!("axis-lean"), capture!("axis-outline")] {
@@ -4761,7 +4762,8 @@ fn dc_8wp_6__manual_axis_layouts_refresh_matches_excel() {
         let mut book =
             HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
         let before = (matched, total);
-        for (name, cells) in expected {
+        for (name, cells) in &expected {
+            let name = *name;
             let table = book
                 .host()
                 .model()
@@ -4791,7 +4793,7 @@ fn dc_8wp_6__manual_axis_layouts_refresh_matches_excel() {
             let height = cells.iter().map(|(a, _)| at(sheet, a).row()).max().unwrap();
             let actual = held(&book, sheet, width, height);
             let pivot_before = matched;
-            for (address, want) in &cells {
+            for (address, want) in cells {
                 let value = actual.get(*address);
                 let equal = match want {
                     Some(want) => same_cell_bits(want, value),
@@ -4811,14 +4813,58 @@ fn dc_8wp_6__manual_axis_layouts_refresh_matches_excel() {
                 cells.len()
             );
         }
+        // Saved and reopened, the refreshed cells hold the same readings.
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved)
+            .expect("it saves");
+        let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(saved));
+        let reopened = HostSession::open(source, &OpenPolicy::default(), HostOptions::default())
+            .expect("the saved workbook opens");
+        for (name, cells) in &expected {
+            let sheet = reopened
+                .host()
+                .model()
+                .definitions()
+                .pivots()
+                .tables()
+                .find(|table| table.name == *name)
+                .unwrap_or_else(|| panic!("{case}: {name} lost on reopen"))
+                .area
+                .first()
+                .sheet();
+            let width = cells
+                .iter()
+                .map(|(a, _)| at(sheet, a).column())
+                .max()
+                .unwrap();
+            let height = cells.iter().map(|(a, _)| at(sheet, a).row()).max().unwrap();
+            let actual = held(&reopened, sheet, width, height);
+            for (address, want) in cells {
+                let value = actual.get(*address);
+                let equal = match want {
+                    Some(want) => same_cell_bits(want, value),
+                    None => value.is_none(),
+                };
+                if equal {
+                    reopened_matched += 1;
+                } else if failures.len() < 40 {
+                    failures.push(format!(
+                        "reopen {case}/{name}/{address}: Excel {want:?}, DNA Calc {value:?}"
+                    ));
+                }
+            }
+        }
         println!(
             "{case}: {}/{} matched",
             matched - before.0,
             total - before.1
         );
     }
-    println!("ww10 manual-axis refresh: {matched}/{total} matched");
+    println!(
+        "ww10 manual-axis refresh: {matched}/{total} matched, after save and reopen {reopened_matched}"
+    );
     assert!(failures.is_empty(), "{matched}/{total}: {failures:#?}");
+    assert_eq!(reopened_matched, total);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
