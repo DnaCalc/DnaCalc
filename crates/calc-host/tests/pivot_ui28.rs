@@ -2917,7 +2917,14 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                 match text {
                     Some(text) if text == fields[5] => text_matches += 1,
                     None => text_unavailable += 1,
-                    _ => {}
+                    Some(text) => {
+                        if std::env::var("PVT_TEXT").is_ok() {
+                            println!(
+                                "TEXT {stage} {} want {:?} got {text:?} fmt {:?}",
+                                fields[1], fields[5], fields[4]
+                            );
+                        }
+                    }
                 }
             } else {
                 value_unavailable += 1;
@@ -3068,7 +3075,11 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
             }
         }
-        if stage.starts_with("refresh-") || matches!(*stage, "area-column-range" | "area-data-cell")
+        if stage.starts_with("refresh-")
+            || matches!(
+                *stage,
+                "area-column-range" | "area-data-cell" | "area-data-body"
+            )
         {
             // Pivot-area formats keep their own cell formats; the preset still draws the rest.
             for i in [8, 9, 10, 11] {
