@@ -3695,13 +3695,13 @@ mod tests {
                 (
                     LiftingMode::Legacy(LegacyContext::Value),
                     Lifting::Unmeasured,
-                    Lifting::Unmeasured,
+                    Lifting::Intersect,
                     legacy_ref,
                 ),
                 (
                     LiftingMode::Legacy(LegacyContext::Aggregate),
                     Lifting::Elementwise,
-                    Lifting::Unmeasured,
+                    Lifting::Intersect,
                     legacy_ref,
                 ),
                 (
@@ -3713,13 +3713,13 @@ mod tests {
                 (
                     LiftingMode::Legacy(LegacyContext::ArrayAggregate),
                     Lifting::Unmeasured,
-                    Lifting::Unmeasured,
+                    Lifting::Intersect,
                     legacy_ref,
                 ),
                 (
                     LiftingMode::Legacy(LegacyContext::Unknown),
                     Lifting::Unmeasured,
-                    Lifting::Unmeasured,
+                    Lifting::Intersect,
                     legacy_ref,
                 ),
             ] {
