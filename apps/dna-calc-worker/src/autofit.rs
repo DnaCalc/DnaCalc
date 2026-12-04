@@ -531,8 +531,8 @@ mod tests {
         assert!(
             book.host()
                 .pivot_style_look(area_table.area.first())
-                .is_none(),
-            "area-format precedence needs separate support"
+                .is_some(),
+            "a pivot with area formats keeps the preset layer on cells without a format of their own"
         );
         let medium = book
             .host()

@@ -93,7 +93,6 @@ impl Total {
         if self.numbers == 0 {
             return false;
         }
-        let n = self.numbers as f64;
         let numerator = self.variance_numerator(matches!(kind, "stdDev" | "var"));
         !numerator.is_finite() || numerator >= 0.0
     }
