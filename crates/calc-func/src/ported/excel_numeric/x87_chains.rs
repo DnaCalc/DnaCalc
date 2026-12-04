@@ -996,12 +996,69 @@ mod tests {
             .to_bits()
         );
     }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_power_series_stops_at_stored_sum_stationarity() {
+        // Excel 16.0.20527 / 20625.20142 witnesses where `|v| <= 2^-53 * (1 / a)` or
+        // `|v| <= 2^-53 * |sum|` stops one term before `st(sum + v) == sum` (dc-7me49):
+        // - `dispatch-small-stores` $[311] and $[81] (`1 < b < 1.35`, `sum < 1 / a`);
+        // - `fractional-asymptotic` $[514] (`b = 0.8`, `bpser_sym`, `sum > 1 / a`);
+        // - frozen Touchstone holdouts separating `2^-53 / a`, `2^-53 |sum|` and `next == sum`.
+        let cases: &[(u64, u64, u64, u64)] = &[
+            (
+                0x3fe0_bb4a_26a9_8a6b,
+                0x3ffd_0038_663e_69a4,
+                0x3ff5_6ba8_db34_cc02,
+                0x3fda_280a_ec65_14c7,
+            ),
+            (
+                0x3fe3_610b_3bfb_4e6b,
+                0x400c_e262_0ca9_e6ea,
+                0x3ff2_7e82_1223_6572,
+                0x3fc9_5e7a_58f2_fefc,
+            ),
+            (
+                0x3fe5_161c_127f_8358,
+                0x4032_5437_c17d_9921,
+                0x3fec_cccc_cccc_cccd,
+                0x3f38_2434_4fbf_20ac,
+            ),
+            (
+                0x3fe0_de6d_0451_817b,
+                0x403b_cea6_11b4_ae59,
+                0x3ff4_faa0_147e_a6f6,
+                0x3e69_39e4_f194_7b03,
+            ),
+            (
+                0x3fe4_3710_adc3_7b3f,
+                0x403e_e058_41d3_d49b,
+                0x3ff0_ed78_0cff_344c,
+                0x3eab_bbf2_8189_9bc7,
+            ),
+        ];
+        for &(x_bits, a_bits, b_bits, expected_bits) in cases {
+            let x = f64::from_bits(x_bits);
+            let a = f64::from_bits(a_bits);
+            let b = f64::from_bits(b_bits);
+            let actual = crate::ported::special_math_common::regularized_beta(x, a, b).to_bits();
+            assert_eq!(
+                actual, expected_bits,
+                "x={x_bits:#x} a={a_bits:#x} b={b_bits:#x}"
+            );
+            let probe_x = if b < 1.0 { 1.0 - x } else { x };
+            let lnb = crate::ported::special_math_common::excel_ln_beta(a, b);
+            assert_eq!(
+                beta_power_series::<Soft>(a, b, probe_x, lnb, true).to_bits(),
+                excel_beta_power_series(a, b, probe_x, lnb, true).to_bits(),
+            );
+        }
+    }
 }
 
 fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
     let st = |e: &Ext80| F::store(e, CW);
     let reciprocal = st(&F::div(&ext_one(), &load(a), CW));
-    let stop = 1.110_223_024_625_156_5e-16 * reciprocal;
     let (mut sum, mut t, mut n) = (reciprocal, 1.0_f64, 1.0_f64);
     loop {
         // The term factor is formed first, `x * (0.5 + (0.5 - b/n))`, then multiplied into the
@@ -1013,9 +1070,11 @@ fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
         let u = st(&F::mul(&load(x), &load(ratio), CW));
         t = st(&F::mul(&load(t), &load(u), CW));
         let v = st(&F::div(&load(t), &load(st(&F::add(&load(a), &load(n), CW))), CW));
-        sum = st(&F::add(&load(sum), &load(v), CW));
+        let next = st(&F::add(&load(sum), &load(v), CW));
+        let stationary = next == sum || !next.is_finite();
+        sum = next;
         n += 1.0;
-        if !(v.abs() > stop) || n > 1.0e6 {
+        if stationary || n > 1.0e6 {
             break;
         }
     }
@@ -1024,13 +1083,14 @@ fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
 
 /// Excel's power series for the incomplete beta ratio `I_x(a, b)`, the arm TOMS 708 calls `bpser`,
 /// given `ln_beta = ln B(a, b)` as Excel forms it. Read from BETA.DIST on Excel 16.0.20527
-/// (dc-6332.8, `docs/research/beta-family-2026-11-12.md`; dc-j9k.44.1):
+/// (dc-6332.8, `docs/research/beta-family-2026-11-12.md`; dc-j9k.44.1; dc-7me49):
 ///
 /// - The prefactor is EXP of the stored `a LN(x) - ln_beta`, with `a LN(x)` stored first and what
 ///   the stored difference dropped put back as the last factor `1 + dropped`.
 /// - The sum starts from the stored `1/a` and takes the terms `t_n / (a + n)` in order, with
-///   `t_n = t_(n-1) (x (0.5 + (0.5 - b/n)))`; every operation is stored. It stops at a term of at most
-///   `2^-53 / a`.
+///   `t_n = t_(n-1) (x (0.5 + (0.5 - b/n)))`; every operation is stored. It stops once adding `v`
+///   leaves the stored `sum` unchanged (verified 30/30 on frozen Touchstone 16.0.20625.20142
+///   separators against both `2^-53 / a` and `2^-53 |sum|`, dc-7me49).
 /// - The answer is `(EXP * sum) * (1 + dropped)`, each product stored.
 /// - When `flush_subnormal_scaled` is true (direct `bpser`/`bpser_sym` exits), Excel flushes a
 ///   subnormal `scaled = EXP(hi) * sum` to `0.0` before applying `1 + dropped` (verified to 1 ULP
