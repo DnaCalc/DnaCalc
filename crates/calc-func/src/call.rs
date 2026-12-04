@@ -377,6 +377,7 @@ pub struct EvalServices<'s> {
     callables: Option<&'s mut dyn CallableInvoker>,
     week: Option<&'s mut dyn WeekState>,
     conditional: Option<&'s mut dyn crate::ConditionalObserver>,
+    lotus_evaluation: bool,
 }
 
 impl<'s> EvalServices<'s> {
@@ -394,6 +395,7 @@ impl<'s> EvalServices<'s> {
             callables: None,
             week: None,
             conditional: None,
+            lotus_evaluation: false,
         }
     }
 
@@ -410,6 +412,7 @@ impl<'s> EvalServices<'s> {
             callables: None,
             week: None,
             conditional: None,
+            lotus_evaluation: false,
         }
     }
 
@@ -478,6 +481,19 @@ impl<'s> EvalServices<'s> {
     pub fn with_host(mut self, host: &'s mut dyn HostFacts) -> Self {
         self.host = Some(host);
         self
+    }
+
+    /// These services for a formula on a sheet with the Lotus evaluation option
+    /// (`sheetPr transitionEvaluation`), which reads text as 0 where the default mode gives
+    /// #VALUE! (dc-4oy5). Only the operators named in the arithmetic module read it.
+    pub fn with_lotus_evaluation(mut self) -> Self {
+        self.lotus_evaluation = true;
+        self
+    }
+
+    /// Whether the formula's sheet has the Lotus evaluation option.
+    pub(crate) fn lotus_evaluation(&self) -> bool {
+        self.lotus_evaluation
     }
 
     /// The explicit environment for this invocation.

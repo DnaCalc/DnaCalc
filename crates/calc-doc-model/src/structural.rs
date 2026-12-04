@@ -874,7 +874,7 @@ impl ModelRoot {
                 );
                 let entry = &parts.sheets[at];
                 parts.sheets[at] =
-                    SheetEntry::new(entry.id(), entry.key(), name.clone(), entry.visibility()).with_kind(entry.kind());
+                    SheetEntry::new(entry.id(), entry.key(), name.clone(), entry.visibility()).with_kind(entry.kind()).with_lotus_evaluation(entry.lotus_evaluation());
             }
             SheetEdit::Move { sheet, position } => {
                 let at = position_of(&parts, *sheet)?;
@@ -921,7 +921,7 @@ impl ModelRoot {
                 let at = position_of(&parts, *sheet)?;
                 let entry = &parts.sheets[at];
                 parts.sheets[at] =
-                    SheetEntry::new(entry.id(), entry.key(), entry.name().clone(), *visibility).with_kind(entry.kind());
+                    SheetEntry::new(entry.id(), entry.key(), entry.name().clone(), *visibility).with_kind(entry.kind()).with_lotus_evaluation(entry.lotus_evaluation());
             }
         }
         Ok(self.rebuilt(parts, self.revision()))

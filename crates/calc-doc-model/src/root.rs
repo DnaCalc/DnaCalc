@@ -30,6 +30,7 @@ pub struct SheetEntry {
     name: SheetName,
     visibility: SheetVisibility,
     kind: SheetKind,
+    lotus_evaluation: bool,
 }
 
 impl SheetEntry {
@@ -40,6 +41,7 @@ impl SheetEntry {
             name,
             visibility,
             kind: SheetKind::Worksheet,
+            lotus_evaluation: false,
         }
     }
 
@@ -47,6 +49,19 @@ impl SheetEntry {
     pub fn with_kind(mut self, kind: SheetKind) -> Self {
         self.kind = kind;
         self
+    }
+
+    /// The same sheet with the worksheet's Lotus evaluation option set (`sheetPr
+    /// transitionEvaluation`, "Transition formula evaluation"): its formulas read text as 0 where
+    /// the default mode gives #VALUE! (dc-4oy5). A calculation input, unlike visibility.
+    pub fn with_lotus_evaluation(mut self, on: bool) -> Self {
+        self.lotus_evaluation = on;
+        self
+    }
+
+    /// Whether the sheet's formulas evaluate in Lotus mode.
+    pub fn lotus_evaluation(&self) -> bool {
+        self.lotus_evaluation
     }
 
     /// A worksheet or a chart sheet.

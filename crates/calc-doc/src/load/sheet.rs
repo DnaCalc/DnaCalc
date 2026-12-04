@@ -36,6 +36,8 @@ pub(super) struct SheetLoad {
     pub(super) conditional_sources: Vec<calc_doc_model::ConditionalRuleSource>,
     pub(super) review: super::SheetReview,
     pub(super) protected: bool,
+    /// `sheetPr transitionEvaluation`: the sheet's Lotus evaluation option (dc-4oy5).
+    pub(super) lotus_evaluation: bool,
     pub(super) protection: Option<super::FileProtection>,
     pub(super) merged_areas: Vec<GridArea>,
     pub(super) ignored_number_text: Vec<GridArea>,
@@ -1105,6 +1107,7 @@ fn empty_load(source: Arc<SourcePart>) -> SheetLoad {
         conditional_sources: Vec::new(),
         review: Default::default(),
         protected: false,
+        lotus_evaluation: false,
         protection: None,
         merged_areas: Vec::new(),
         ignored_number_text: Vec::new(),
@@ -1175,6 +1178,7 @@ pub(super) fn load_sheet(
             conditional_sources: Vec::new(),
             review: super::review::read(package, part, id),
             protected: false,
+            lotus_evaluation: false,
             protection: None,
             merged_areas: Vec::new(),
             ignored_number_text: Vec::new(),
@@ -1332,6 +1336,11 @@ pub(super) fn load_sheet(
             }
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "sheetViews") => {
                 sheet.load.view = read_view(&mut events)?;
+            }
+            Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "sheetPr") => {
+                sheet.load.lotus_evaluation =
+                    matches!(element.attribute("transitionEvaluation"), Some("1" | "true"));
+                events.skip()?;
             }
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "sheetFormatPr") => {
                 sheet.load.geometry.read_format(&element);
