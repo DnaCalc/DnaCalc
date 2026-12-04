@@ -9416,3 +9416,29 @@ fn ets_confint_unordered_timeline_last_interval_is_zero() {
     error(confint(&[3.0, 5.0, 4.0], &[3.0, 2.0, 1.0], 1.5), Num);
     error(confint(&[3.0, 5.0, 4.0], &[2.0, 3.0, 1.0], 2.9996), Num);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ftest_infinite_variance_is_num_before_zero_variance_is_div0_dc_j9k_799() {
+    // Excel 16.0.20625 (Touchstone, fzd2, 28 rows): a sample variance that overflows (or a mean that
+    // overflows) is #NUM! whatever the other sample is, even a constant or underflowing one; two
+    // finite variances with a zero among them stay #DIV/0!.
+    let dx = f64::MAX;
+    let dm = f64::MIN_POSITIVE;
+    let infinite: [&[f64]; 5] = [&[1.0, dx, -dx], &[1e200, -1e200], &[dx, dx], &[dx, -dx, dx], &[dx, dx, 1.0]];
+    let finite_zero: [&[f64]; 3] = [&[1.0, 1.0], &[0.0, -dm], &[1e-200, 2e-200]];
+    let normal: &[f64] = &[1.0, 2.0, 4.0];
+    for name in ["FTEST", "F.TEST"] {
+        for &inf in &infinite {
+            for &other in finite_zero.iter().chain([normal].iter()).chain(infinite.iter()) {
+                error(call(name, vec![col(inf), col(other)]), Num);
+                error(call(name, vec![col(other), col(inf)]), Num);
+            }
+        }
+        for &z in &finite_zero[..2] {
+            error(call(name, vec![col(z), col(normal)]), Div0);
+            error(call(name, vec![col(normal), col(z)]), Div0);
+            error(call(name, vec![col(z), col(z)]), Div0);
+        }
+    }
+}
