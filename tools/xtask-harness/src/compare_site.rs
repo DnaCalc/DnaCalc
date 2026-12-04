@@ -95,7 +95,11 @@ impl CallSite {
 fn written_name(call: &SyntaxNode) -> Option<String> {
     let token = call.tokens().into_iter().next()?;
     let text = token.text();
-    let name = text.rsplit('.').next().filter(|_| text.starts_with("_xl")).unwrap_or(text);
+    // `_xlfn.FORECAST.ETS.STAT` is the file's spelling of `FORECAST.ETS.STAT`: drop the prefix only.
+    let name = match text.strip_prefix("_xl") {
+        Some(rest) => rest.split_once('.').map_or(text, |(_, name)| name),
+        None => text,
+    };
     Some(name.to_ascii_uppercase())
 }
 
@@ -276,6 +280,26 @@ mod tests {
             node(9, 2, SyntaxKind::IdentifierExpr, number(10.0)),
             node(0, 12, SyntaxKind::CallExpr, number(1024.0)),
         ]
+    }
+
+    /// A dotted catalogue name keeps its dots; only a file-format prefix is dropped (dc-5d0v1).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_dotted_name_and_a_prefixed_name_keep_their_catalogue_spelling() {
+        for (formula, spelling) in [
+            ("FORECAST.ETS.SEASONALITY(A1,A2)", "FORECAST.ETS.SEASONALITY"),
+            ("_xlfn.FORECAST.ETS.STAT(A1,A2)", "FORECAST.ETS.STAT"),
+            ("_xlfn.CONCAT(A1,A2)", "CONCAT"),
+        ] {
+            let nodes = vec![
+                node(formula.find('(').unwrap() + 1, 2, SyntaxKind::IdentifierExpr, number(2.0)),
+                node(formula.find(',').unwrap() + 1, 2, SyntaxKind::IdentifierExpr, number(3.0)),
+                node(0, formula.len(), SyntaxKind::CallExpr, number(5.0)),
+            ];
+            let site = join(formula, &nodes, false, &[call(spelling)], &number(5.0))
+                .unwrap_or_else(|why| panic!("{formula}: {why}"));
+            assert_eq!(site.function, spelling);
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
