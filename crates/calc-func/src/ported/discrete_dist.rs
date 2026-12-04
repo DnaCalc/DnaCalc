@@ -1296,4 +1296,53 @@ mod tests {
             );
         }
     }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_bfrac_left_to_right_binade_sums_match_excel() {
+        use crate::ported::beta_gamma_stats_family::beta_dist_kernel;
+
+        // Excel 16.0.20625.20142 via Touchstone (cx11 frozen Probe 1, SHA-256 b2b22f4f7582fbde,
+        // 30/30 exact) and recorded witness-bank rows across BETA.DIST and BETADIST:
+        // DiDonato & Morris (1992) Eq. (2.8) evaluates `(a + n) - 1`, `(ab + n) - 1`,
+        // `((a + n) + n) - 1`, and `((a + n) + n) + 1` left-to-right in binary64, so sums that
+        // cross a power-of-two binade round before `- 1` (and `(a + n) + n` double-rounds across
+        // multi-binade shifts where `a + 2*n` would single-round).
+        let rows: &[(u64, u64, u64, u64)] = &[
+            // Frozen Probe 1 G1 (`((a + n) + n)` vs `a + 2*n` double-rounding discriminators):
+            (0x3f9ff0e365830d2b, 0x400ea82bc455754b, 0x40528b3553ad7d9f, 0x3fcfed8ef25a411e),
+            (0x3f944c874f8407fb, 0x40085c45b15561bb, 0x405ad02c45733918, 0x3fd6e7d006027e84),
+            // Frozen Probe 1 G2 (`(a + n) - 1` vs `a + (n - 1)`):
+            (0x3fb58b660bd1ab81, 0x402c512baa3e7d5d, 0x4059054b9940a720, 0x3fb61d33cca11715),
+            (0x3fb0bbc89903f1e6, 0x402d5f19293d4b8f, 0x406235c7f888dbf0, 0x3fbdd1ad07a7c915),
+            // Frozen Probe 1 G3 (`(ab + n) - 1` vs `ab + (n - 1)`):
+            (0x3fc3e81f0224f558, 0x404167683450c758, 0x4056f04550a5a131, 0x3f37a29765fbe256),
+            (0x3fc9d5013e1c37d0, 0x4041388da958e5c8, 0x40571c1d4423b22f, 0x3fa08cf24bba5d39),
+            // Frozen Probe 1 G4 (`((a + n) + n) - 1` vs `s += 2`):
+            (0x3fbdab6a889ffd79, 0x404d6ebed7be87e9, 0x40616acbd8f2fd90, 0x3d94209960c91a06),
+            (0x3fc45bf8c9e354d8, 0x404d6080fb6d6831, 0x406a836158419ee8, 0x3f7c3ad790ea5afe),
+            // Witness-bank BETA.DIST and BETADIST rows (including -3..+2 ULP binade crossings):
+            (0x3fd999999999999a, 0x4059000000000029, 0x405e000000000000, 0x3faa2238079cf761),
+            (0x3fb880f410f324aa, 0x401c1fa4dbe31e5d, 0x4047b4ee4ad591a9, 0x3fcf33c2ee6b2b07),
+            (0x3febee846bfac688, 0x408b7f6d2c49fd57, 0x405f31f8c0765b8e, 0x3fd858e589ca4913),
+            (0x3fe95cc10086b268, 0x408a0083daad7ce2, 0x406b8cbd8b2d8aad, 0x3fe1d489bbdb4fea),
+        ];
+        for &(xb, ab, bb, exp) in rows {
+            let got = beta_dist_kernel(
+                f64::from_bits(xb),
+                f64::from_bits(ab),
+                f64::from_bits(bb),
+                true,
+                0.0,
+                1.0,
+            )
+            .unwrap()
+            .to_bits();
+            assert_eq!(
+                got, exp,
+                "BETA.DIST({xb:#018x}, {ab:#018x}, {bb:#018x}, TRUE) got {got:#018x}, expected {exp:#018x} ({} ULP)",
+                got.abs_diff(exp)
+            );
+        }
+    }
 }
