@@ -102,12 +102,23 @@ pub(crate) fn deviance(x: f64, np: f64) -> f64 {
 /// returns `#NUM!`.
 pub(crate) fn deviance_checked(x: f64, np: f64) -> R {
     if excel_deviance_in_series(x, np) {
+        // Excel 16.0.20625 (fuzz dc-j9k.776, bisected to the ULP at x = 2^1023): the series' `2x`
+        // overflowing is #NUM!, and it comes before the sum's #DIV/0!. At x = 0x7fdfffffffffffff,
+        // where `2x` is finite, the sum's #DIV/0! stands.
+        if !(2.0 * x).is_finite() {
+            return Err(NUM);
+        }
         let sum = excel_x87_add(x, np);
         if !sum.is_finite() {
             return Err(WorksheetErrorCode::Div0);
         }
         let value = excel_deviance_series(x, np);
         return if value.is_finite() { Ok(value) } else { Err(NUM) };
+    }
+    // Excel 16.0.20625 (fuzz dc-j9k.776, 13 grid rows x in {0.3, 0.5}, shapes near DBL_MAX): outside the
+    // series an overflowing `x + np` is #NUM! as well, though the sum is not an operand here.
+    if !excel_x87_add(x, np).is_finite() {
+        return Err(NUM);
     }
     let value = excel_x87_add(
         excel_x87_mul(x, excel_log(excel_x87_div(x, np))),

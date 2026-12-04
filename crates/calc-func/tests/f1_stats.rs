@@ -8647,6 +8647,31 @@ fn dc_j9k_659_beta_second_shape_half_of_dbl_max_is_num_not_div0() {
     error(cdf(b(0x3fd4_99df_588b_2726), b(0x7fd4_0d3a_3bc9_1779), b(0x7fe0_daed_8476_88c6)), Num);
 }
 
+/// Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.776; 175 grid rows and 81 more, 0 mismatches): near
+/// DBL_MAX the beta density's first deviance call answers #NUM!, not #DIV/0!, from the first shape
+/// 2^1023 upward (bisected to the ULP; 0x7fdfffffffffffff keeps #DIV/0!), and outside the series an
+/// overflowing `x + n p` is #NUM! as well.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_776_beta_density_first_shape_above_half_dbl_max_is_num() {
+    let b = f64::from_bits;
+    let pdf = |x: f64, a: f64, bb: f64| call("BETA.DIST", vec![n(x), n(a), n(bb), f1_support::b(false)]);
+    // The sweep representative.
+    error(pdf(b(0x3fe9_b1bb_c7b1_3af9), b(0x7fe0_e777_d1dc_4e88), b(0x7fc5_0cfd_8255_201b)), Num);
+    let half = b(0x7fdf_ffff_ffff_ffff);
+    let above = b(0x7fe0_0000_0000_0000);
+    error(pdf(0.7, half, 2.5 * 2.0_f64.powi(1021)), Div0);
+    error(pdf(0.7, above, 2.5 * 2.0_f64.powi(1021)), Num);
+    exact(pdf(0.7, half, 1e300), 0.0);
+    error(pdf(0.7, above, 1e300), Num);
+    error(pdf(0.9, 1.7e308, 1e300), Num);
+    // Outside the series: x + n p overflows from a = 1.1e308 with b = 2.96e307 at x = 0.5.
+    error(pdf(0.5, 1.1e308, 2.956466922655793e307), Num);
+    exact(pdf(0.5, 1.1e308, 1e300), 0.0);
+    error(pdf(0.5, 1.3e308, 1e300), Num);
+    error(pdf(0.3, 1.5e308, 1e307), Num);
+}
+
 /// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.662): BETADIST with both shapes near 2^1021..2^1022
 /// and a coordinate above the mean answers 1, not #NUM!: the continued fraction is skipped when
 /// the density prefactor is 0 (TOMS 708 bfrac), so its overflowing first term never matters.
