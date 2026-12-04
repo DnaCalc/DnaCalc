@@ -92,7 +92,7 @@ fn growth(periodic_rate: f64, periods: f64) -> Result<f64, FinancialError> {
 /// `ln(1 + r)` as Excel's internal logarithm forms it (dc-j9k.90 / cb19): shared `PC=64`
 /// forward `atanh` series below `|r| = 3/8` and `LN(stored(1 + r))` from `3/8`.
 fn alnrel(rate: f64) -> f64 {
-    excel_log1p_times(1.0, rate)
+    crate::ported::excel_numeric::excel_log1p_times_stored_division(1.0, rate)
 }
 
 fn growth_from_base(base: f64, periods: f64) -> Result<f64, FinancialError> {
@@ -3080,5 +3080,28 @@ mod tests {
             .to_bits(),
             0x3fb99999999999b0
         );
+    }
+
+    /// Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.787): the payment functions' `ln(1 + rate)` divides the
+    /// stored atanh powers. PPMT(0.2957661884614847, ...) was 1,047 ulp out where the log was one ulp
+    /// high; rates 0.2957 and 0.3730 are rows of 3,000 random-rate readings and 206 at one rate.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ppmt_log_growth_divides_the_stored_atanh_powers() {
+        let b = f64::from_bits;
+        let rows: [(u64, u64, u64, u64, u64); 8] = [
+            (0x3fd2edd54ead18fa, 0x4000000000000000, 0x4000000000000000, 0x41c4b6348305a974, 0xc1b7614b564abc50),
+            (0x3fd2edd54ead18fa, 0x4059400000000000, 0x4059400000000000, 0x41c4b6348305a974, 0xc1a2e90975b8812a),
+            (0x3fd2edd54ead18fa, 0x4000000000000000, 0x4008000000000000, 0x41c4b6348305a974, 0xc1ab02047f46eb88),
+            (0x3fd2edd54ead18fa, 0x4000000000000000, 0x407e100000000000, 0x41c4b6348305a974, 0xb6723b1513ac8c0d),
+            (0x3fd2edd54ead18fa, 0x4059400000000000, 0x4082200000000000, 0x41c4b6348305a974, 0xb6723b1513ac8c0d),
+            (0x3fd2edd54ead18fa, 0x4000000000000000, 0x4080480000000000, 0x41c4b6348305a974, 0xb582d83f98c203f2),
+            (0x3fd7dff50cf9e470, 0x4000000000000000, 0x4008000000000000, 0x41ca0cc9b55400f1, 0xc1b0cc9124a5276a),
+            (0x3fd7dff50cf9e470, 0x4014000000000000, 0x403e000000000000, 0x41ca0cc9b55400f1, 0xc0f4f34a8b4a1f0a),
+        ];
+        for (rate, per, nper, pv, excel) in rows {
+            let got = ppmt(b(rate), b(per), b(nper), b(pv), 0.0, PaymentTiming::EndOfPeriod).unwrap();
+            assert_eq!(got.to_bits(), excel, "rate {} per {} nper {}", b(rate), b(per), b(nper));
+        }
     }
 }
