@@ -312,6 +312,11 @@ pub(crate) fn f_tails(f: f64, d1: f64, d2: f64) -> (f64, f64) {
     let one_plus = excel_x87_add(1.0, r);
     let (small, large) = (excel_x87_div(1.0, one_plus), excel_x87_div(r, one_plus));
     if n > d2 {
+        // The same stored-argument rule as below (Excel 20625, dc-j9k.800: FDIST(4e307, d1, d2) is 0 at the
+        // five pairs where 1 / (1 + d1 x / d2) is subnormal).
+        if small.is_subnormal() {
+            return (0.0, 1.0);
+        }
         bratio_from_wrapper(d2 / 2.0, d1 / 2.0, small, large)
     } else {
         // A stored beta argument below the normal range reads as zero (Excel 20625:
@@ -652,6 +657,21 @@ pub fn t_inv_2t_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Worksh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 16.0.20625 (dc-j9k.800; the "NaN" cell 0x7fcbf3de117baba6 is a finite 4e307): FDIST(x, d1, d2) with
+    /// d1 x finite and a stored beta argument 1 / (1 + d1 x / d2) below the normal range reads as zero, as
+    /// in the d1 x < d2 arm. 30 readings: 0 at the pairs below, the others unchanged.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_800_fdist_huge_x_subnormal_argument_is_zero() {
+        let x = f64::from_bits(0x7fcb_f3de_117b_aba6);
+        for (d1, d2) in [(2.0, 1.0), (3.0, 1.0), (4.0, 1.0), (3.0, 2.0), (4.0, 2.0)] {
+            assert_eq!(f_dist_rt_kernel(x, d1, d2).map(f64::to_bits), Ok(0), "FDIST({x}, {d1}, {d2})");
+        }
+        for (d1, d2, bits) in [(1.0, 1.0, 0x1ff5_cbfe_ffb8_05c2_u64), (1.0, 2.0, 0x0012_5114_5fbf_a593), (2.0, 2.0, 0x0012_5114_5fbf_a4c2)] {
+            assert_eq!(f_dist_rt_kernel(x, d1, d2).map(f64::to_bits), Ok(bits), "FDIST({x}, {d1}, {d2})");
+        }
+    }
 
     /// Full-bank rows (Excel 16.0.20527) where Excel publishes the correctly rounded root and the
     /// lattice search on the binary64 forward was one unit off; the double-double polish matches.
