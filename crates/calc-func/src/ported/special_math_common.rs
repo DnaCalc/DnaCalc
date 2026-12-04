@@ -2200,6 +2200,78 @@ mod tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
+    /// Excel 16.0.20625.20142 through Touchstone (dc-65vvn, lane fbl2, 2026-12-05). BETA.DIST(x, a, b,
+    /// TRUE) with b from DBL_MIN to about 1e4 DBL_MIN and x above 0.9465: when the asymptotic arm's
+    /// own corrections, scaled by the prefactor, store below DBL_MIN and the total is below 2^-970,
+    /// the answer is the seed (the 20-term recurrence sum; its limit at x -> 1 is the sum of
+    /// 1/(a + i), 4.95935 b at a = 1/2). We answered 0, or the seed plus `q exp(g)`. The edge in b,
+    /// bisected at five (x, a), sits where `u * sum(d_k j_k)` equals DBL_MIN to 1e-13. 925 of 928
+    /// fresh rows (387 before; the other three are 1 ulp in the ordinary regime) and the 48 rows at
+    /// b = DBL_MIN, x >= 0.99. The last four rows are controls at b = 1e6 and 1e12 DBL_MIN.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_65vvn_flushed_asymptotic_corrections_answer_the_seed() {
+        let rows: &[(u64, u64, u64, u64)] = &[
+            (0x3fefae7cfd2b9cfe, 0x3fe0000000000000, 0x0010000000000000, 0x0033135f572172de),
+            (0x3fefdb380491c59f, 0x3fe0000000000000, 0x0010000000000000, 0x00337c3e5b1d0493),
+            (0x3fefae7cfd2b9cfe, 0x3fb999999999999a, 0x0010000000000000, 0x004a6acc47430a66),
+            (0x3fefdb380491c59f, 0x3fb999999999999a, 0x0010000000000000, 0x004a9f62a41c80a0),
+            (0x3fefae7cfd2b9cfe, 0x3eb0c6f7a0b5ed8d, 0x0010000000000000, 0x014e8486b6b3dd6a),
+            (0x3fefdb380491c59f, 0x3eb0c6f7a0b5ed8d, 0x0010000000000000, 0x014e8486eb53f5af),
+            (0x3fefae7cfd2b9cfe, 0x3feccccccccccccd, 0x0010000000000000, 0x002ca4e1625b68ca),
+            (0x3fefdb380491c59f, 0x3feccccccccccccd, 0x0010000000000000, 0x002d76047740620f),
+            (0x3fef2dc0c826dfb5, 0x3fe0000000000000, 0x0020000000000000, 0x0041ffd671876a71),
+            (0x3fef9e48919b07bc, 0x3fe0000000000000, 0x0020000000000000, 0x0042ee9abbbf3617),
+            (0x3feee63d547555ba, 0x3fb999999999999a, 0x0020000000000000, 0x00599a2f6eddef3c),
+            (0x3fef9aa4512cb1d6, 0x3fb999999999999a, 0x0020000000000000, 0x005a543999309e51),
+            (0x3feee63d547555ba, 0x3eb0c6f7a0b5ed8d, 0x0020000000000000, 0x015e8485e5a12bf3),
+            (0x3fef9aa4512cb1d6, 0x3eb0c6f7a0b5ed8d, 0x0020000000000000, 0x015e8486a01ab0b6),
+            (0x3fef2dc0c826dfb5, 0x3feccccccccccccd, 0x0020000000000000, 0x003a81b83283f768),
+            (0x3fef9e48919b07bc, 0x3feccccccccccccd, 0x0020000000000000, 0x003c5baacb6fda70),
+            (0x3fee4d7bee46d33a, 0x3fe0000000000000, 0x0028000000000000, 0x0048a441ac85d2d6),
+            (0x3fef963177ca00af, 0x3fe0000000000000, 0x0028000000000000, 0x004c4ab9c88f0ed3),
+            (0x3fee45bb01e93185, 0x3fb999999999999a, 0x0028000000000000, 0x0062c9fc316e3949),
+            (0x3fef8609796fd127, 0x3fb999999999999a, 0x0028000000000000, 0x0063adf2b0a7e8d3),
+            (0x3fee45bb01e93185, 0x3eb0c6f7a0b5ed8d, 0x0028000000000000, 0x0166e3640217993c),
+            (0x3fef8609796fd127, 0x3eb0c6f7a0b5ed8d, 0x0028000000000000, 0x0166e364e6d574b9),
+            (0x3fee5d03bcb34b5f, 0x3feccccccccccccd, 0x0028000000000000, 0x0041b435351229b4),
+            (0x3fef963177ca00af, 0x3feccccccccccccd, 0x0028000000000000, 0x004529b47b5a9255),
+            (0x3fee4d7bee46d33a, 0x3fe0000000000000, 0x0030000000000000, 0x00506d811dae8db1),
+            (0x3fef963177ca00af, 0x3fe0000000000000, 0x0030000000000000, 0x0052dc7bdb0a0b30),
+            (0x3fee45bb01e93185, 0x3fb999999999999a, 0x0030000000000000, 0x00690d5041e84e1e),
+            (0x3fef8609796fd127, 0x3fb999999999999a, 0x0030000000000000, 0x006a3d439635383f),
+            (0x3fee45bb01e93185, 0x3eb0c6f7a0b5ed8d, 0x0030000000000000, 0x016e8485581f7916),
+            (0x3fef8609796fd127, 0x3eb0c6f7a0b5ed8d, 0x0030000000000000, 0x016e8486891c9dbd),
+            (0x3fee5d03bcb34b5f, 0x3feccccccccccccd, 0x0030000000000000, 0x00479af19c18393d),
+            (0x3fef963177ca00af, 0x3feccccccccccccd, 0x0030000000000000, 0x004c379b4f236fb9),
+            (0x3fee4d7bee46d33a, 0x3fe0000000000000, 0x0044000000000000, 0x006488e1651a30d1),
+            (0x3fef963177ca00af, 0x3fe0000000000000, 0x0044000000000000, 0x0067939ad1cc8da4),
+            (0x3fee45bb01e93185, 0x3fb999999999999a, 0x0044000000000000, 0x007f50a452626131),
+            (0x3fef8609796fd127, 0x3fb999999999999a, 0x0044000000000000, 0x0080664a3de142eb),
+            (0x3fefae147ae147ae, 0x3fe0000000000000, 0x0010000000000000, 0x0033127035db6150),
+            (0x3feffffffff24190, 0x3fe0000000000000, 0x0010000000000000, 0x0033d65ee857e81b),
+            (0x3fefffeb074a771d, 0x3fb999999999999a, 0x0010000000000000, 0x004acc6303f22d48),
+            (0x3feffbe76c8b4396, 0x3fe8000000000000, 0x0010000000000000, 0x00305628e14a542d),
+            (0x3fefae147ae147ae, 0x3e7ad7f29abcaf48, 0x0010000000000000, 0x018312d06b63beba),
+            (0x3feffffffff24190, 0x3e7ad7f29abcaf48, 0x0010000000000000, 0x018312d071871591),
+            (0x3fefffeb074a771d, 0x3feccccccccccccd, 0x0010000000000000, 0x002e29b3854f7cac),
+            (0x3feffbe76c8b4396, 0x3fd0000000000000, 0x0010000000000000, 0x003ccd8da41d3b6c),
+            (0x3fedfc74e7ab4084, 0x3fe0000000000000, 0x014e848000000000, 0x39961c438e6118cb),
+            (0x3fef5dc99badec5b, 0x3fb999999999999a, 0x014e848000000000, 0x018a3a236dcf6d2b),
+            (0x3fefd7246927d28b, 0x3eb0c6f7a0b5ed8d, 0x014e848000000000, 0x028d1a9ebbd8f2a2),
+            (0x3fee978807f10233, 0x3fe0000000000000, 0x028d1a94a2000000, 0x02b0533e86b828db),
+        ];
+        let mut bad = Vec::new();
+        for &(x, a, b, expected) in rows {
+            let ours = regularized_beta(f64::from_bits(x), f64::from_bits(a), f64::from_bits(b)).to_bits();
+            if ours != expected {
+                bad.push(format!("x={x:#x} a={a:#x} b={b:#x} ours={ours:#x} excel={expected:#x}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
+    }
+
+
     /// Excel 20625 (Touchstone, fzd3, dc-gqlnv): BETA.DIST(x, a, DBL_MIN, TRUE) at the iterates of the
     /// BETA.INV(DBL_MIN, a, DBL_MIN) loop for a = 1e-2..1e-15 (iterates 0..4: 70 readings; 16 were 1-2 ulp off).
     #[cfg_attr(not(target_arch = "wasm32"), test)]

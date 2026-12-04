@@ -11,7 +11,7 @@ stage located in run 1, the program read and landed in run 2); 2026-12-02 from o
 fidelity fixes (GEOMEAN, LAMBDA depth, COUPDAYS, PV, FVSCHEDULE, UNICHAR, EOMONTH; drafts per
 function in docs/articles/handbook-drafts-2026-12-02/, lane fab4); 2026-12-04 from the atanh tail of
 the shared `ln(1 + u)` helper and the `bgrat` arm (dc-7me49, dc-j9k.91, dc-hywrk, lane fbl1: entries
-41-46); 2026-12-04 from the beta inverse's search loop (dc-j9k.676, dc-6wdee and dc-j9k.791, lane fbl2: entries 47-54). Add to it
+41-46); 2026-12-04 from the beta inverse's search loop (dc-j9k.676, dc-6wdee, dc-j9k.791 and dc-65vvn, lane fbl2: entries 47-56). Add to it
 when a method wins or a trap costs a round; keep each entry short and point at the evidence.
 
 ## Premise
@@ -325,6 +325,19 @@ better program to protect a count.
     double" scores 99%, the program is stored at every operation and the 1% are double-rounding
     ties). Look for the inputs where a later stage does nothing: a tolerance exit, a flushed
     residual, a zero step.
+55. **A limit that is a finite sum names the stage that stopped contributing.** BETA.DIST(x, 1/2,
+    DBL_MIN, TRUE) tends to 4.95935 b as x -> 1 where the true value grows like `-ln(1 - x)`:
+    4.95935 is the sum of `1/(a + i)` for i < 20, the 20-term recurrence alone. So the asymptotic
+    arm after it adds nothing there, and the question became "when does it add nothing" instead of
+    "what does it compute". Compute the closed forms of each stage's limit before modelling.
+56. **Bisect the edge in a second argument and fit it in the arm's own terms.** Moving `b` from
+    DBL_MIN to 1e6 DBL_MIN the arm switched on at one pair of adjacent doubles per (x, a). Five
+    edges gave `b_c * f = DBL_MIN` with `f = exp(-z) (1 + z) v / 6`: the prefactor `u` times the
+    first correction `d_1 j_1` of TOMS 708's `bgrat`. The engine already carried that product
+    (`u * s_no`, from a unit-shape rule) and it equals DBL_MIN at all five edges to 1e-13; only the
+    answer on the flushed side was wrong (0 instead of the seed). An edge measured to one ulp
+    tests a candidate quantity to 16 digits: print the candidates at the edge pair before
+    writing a rule.
 
 ## Traps we fell into
 
@@ -386,6 +399,10 @@ better program to protect a count.
 - Bank rows written against a scratch variant of the kernel, and error answers under a key the
   harness does not read (`expected_error`; it reads `expected_bits: "error:Num"`). Rows go to the
   bank only against the committed kernel, in the format `witness.rs` documents.
+- A probe grid at one value of a hidden argument. The cdf at `b = DBL_MIN` matched Excel on every
+  x below 0.99, and at `b` = 2 to 1,000 DBL_MIN it answered 0 on 466 of 580 rows above 0.9465:
+  the fitted exits had been tuned at the one `b` the bead named. Vary each argument by small
+  factors (2, 3, 4, 10, 1e3) around a special value before trusting a match there.
 - A candidate that gains on tie-concentrated rows and is neutral on random rows (3,990 -> 3,990,
   four gained and four lost) is a partly right change: classify the lost rows before landing it
   (+7, -2). Losses are evidence about the program, not a veto (see the landing rule).
