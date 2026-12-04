@@ -9416,3 +9416,59 @@ fn ets_confint_unordered_timeline_last_interval_is_zero() {
     error(confint(&[3.0, 5.0, 4.0], &[3.0, 2.0, 1.0], 1.5), Num);
     error(confint(&[3.0, 5.0, 4.0], &[2.0, 3.0, 1.0], 2.9996), Num);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ftest_infinite_variance_is_num_before_zero_variance_is_div0_dc_j9k_799() {
+    // Excel 16.0.20625 (Touchstone, fzd2, 28 rows): a sample variance that overflows (or a mean that
+    // overflows) is #NUM! whatever the other sample is, even a constant or underflowing one; two
+    // finite variances with a zero among them stay #DIV/0!.
+    let dx = f64::MAX;
+    let dm = f64::MIN_POSITIVE;
+    let infinite: [&[f64]; 5] = [&[1.0, dx, -dx], &[1e200, -1e200], &[dx, dx], &[dx, -dx, dx], &[dx, dx, 1.0]];
+    let finite_zero: [&[f64]; 3] = [&[1.0, 1.0], &[0.0, -dm], &[1e-200, 2e-200]];
+    let normal: &[f64] = &[1.0, 2.0, 4.0];
+    for name in ["FTEST", "F.TEST"] {
+        for &inf in &infinite {
+            for &other in finite_zero.iter().chain([normal].iter()).chain(infinite.iter()) {
+                error(call(name, vec![col(inf), col(other)]), Num);
+                error(call(name, vec![col(other), col(inf)]), Num);
+            }
+        }
+        for &z in &finite_zero[..2] {
+            error(call(name, vec![col(z), col(normal)]), Div0);
+            error(call(name, vec![col(normal), col(z)]), Div0);
+            error(call(name, vec![col(z), col(z)]), Div0);
+        }
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn growth_subnormal_power_term_flushes_to_zero_dc_j9k_804() {
+    // Excel 16.0.20625 (Touchstone, fzd2): GROWTH's fit is the stored base times the stored power of each
+    // slope factor; a power term below the normal range reads as zero, so the whole prediction is 0
+    // where the unflushed product would be a small normal (sweep rows fuzz-GROWTH-r01-000146, -r00-000011).
+    let y1 = [
+        f64::from_bits(0x7e37e43c8800759c),
+        f64::from_bits(0x2b2bff2ee48e0530),
+        f64::from_bits(0x3fb999999999999a),
+        f64::from_bits(0x408f400000000000),
+    ];
+    let want1 = [0x631525cd5d72fbd0_u64, 0x52a3c6ce362c22d0, 0x42327e90b2b06ca5, 0];
+    let y2 = [
+        2.0,
+        f64::from_bits(0x433fffffffffffff),
+        f64::MAX,
+        f64::from_bits(0x3fb999999999999a),
+        1e-300,
+    ];
+    let want2 = [0x5a8e2ef66aaf0f98_u64, 0x4dbb3e2d38a02eef, 0x40e896bac63ab88d, 0x34163179fa953972, 0];
+    for (y, want) in [(&y1[..], &want1[..]), (&y2[..], &want2[..])] {
+        let x: Vec<f64> = (1..=y.len()).map(|i| i as f64).collect();
+        for (k, w) in want.iter().enumerate() {
+            let got = number(call("GROWTH", vec![col(y), col(&x), n((k + 1) as f64)]));
+            assert_eq!(got.to_bits(), *w, "GROWTH at x = {}", k + 1);
+        }
+    }
+}

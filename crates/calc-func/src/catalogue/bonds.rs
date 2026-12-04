@@ -259,6 +259,13 @@ ported_shared_family! {
         if given(a, 7) && matches!(a[7].core_ref(), crate::value::CoreRef::Text(_)) {
             return fail(WorksheetErrorCode::Value);
         }
+        // dc-j9k.795 (Touchstone, 98 of 98 rows): an error calc_method is the result, ahead of every
+        // range check and of an error in another argument.
+        if given(a, 7) {
+            if let crate::value::CoreRef::Error(code) = a[7].core_ref() {
+                return fail(code);
+            }
+        }
         let (issue, first, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
         let rate = num_without_logical(s, a, 3)?;
         let par = if given(a, 4) { num_without_logical(s, a, 4)? } else { 1000.0 };

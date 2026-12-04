@@ -57,6 +57,11 @@ pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, Works
     }
     let var1 = sample_variance(array1)?;
     let var2 = sample_variance(array2)?;
+    // Excel 16.0.20625 (Touchstone, fzd2, dc-j9k.799): an overflowed variance (or mean) in either sample
+    // is #NUM! ahead of a zero variance in the other, which is #DIV/0!.
+    if !var1.is_finite() || !var2.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
     if var1 == 0.0 || var2 == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }

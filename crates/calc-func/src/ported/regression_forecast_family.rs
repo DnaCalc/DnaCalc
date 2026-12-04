@@ -917,7 +917,10 @@ fn exponential_prediction(model: &LinearRegressionModel, x: &[f64]) -> f64 {
         .iter()
         .zip(x.iter())
         .fold(1.0, |product, (b, x)| {
-            mul(product, excel_numeric::excel_exp(mul(*b, *x)))
+            // Excel 16.0.20625 (Touchstone, fzd2, dc-j9k.804): a stored power term below the normal
+            // range reads as zero, so the prediction is zero (not a small normal number).
+            let term = excel_numeric::excel_exp(mul(*b, *x));
+            mul(product, if term.is_subnormal() { 0.0 } else { term })
         });
     mul(excel_numeric::excel_exp(model.intercept), product)
 }
