@@ -309,8 +309,9 @@ pub(crate) fn excel_log1p_times_reciprocal(c: f64, u: f64) -> f64 {
 /// [`excel_log1p_times`] as the payment functions' `ln(1 + rate)` forms it: each atanh term divides
 /// the stored power, not the 80-bit product. Excel 16.0.20625, PPMT: 3,000 random rows over 1,500
 /// rates in (0.01, 0.375) and the 206 rows at rate 0.2957661884614847 (sweep dc-j9k.787); the
-/// product-division form missed 4 rates (6 rows of 3,000 plus all 206), this form misses 2
-/// (rates 0.3336 and 0.3340), and the Excel 20527 control IPMT(0.2404, 1 + 2^-52, ...) holds.
+/// product-division form missed 3 rates of the random set (6 of 3,000 rows: 0.3336, 0.3340, 0.3730)
+/// and 204 of the 206 rows, this form misses 2 rates (0.3336 and 0.3340; 4 of 3,000 rows, re-measured
+/// by fzd2 with bit-exact inputs, dc-yhc9p), and the Excel 20527 control IPMT(0.2404, 1 + 2^-52, ...) holds.
 pub(crate) fn excel_log1p_times_stored_division(c: f64, u: f64) -> f64 {
     log1p_times_with::<Native>(&load(c), u, TailForm::StoredDivision)
 }

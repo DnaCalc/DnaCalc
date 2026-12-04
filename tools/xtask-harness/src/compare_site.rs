@@ -95,11 +95,9 @@ impl CallSite {
 fn written_name(call: &SyntaxNode) -> Option<String> {
     let token = call.tokens().into_iter().next()?;
     let text = token.text();
-    // `_xlfn.FORECAST.ETS.STAT` is the file's spelling of `FORECAST.ETS.STAT`: drop the prefix only.
-    let name = match text.strip_prefix("_xl") {
-        Some(rest) => rest.split_once('.').map_or(text, |(_, name)| name),
-        None => text,
-    };
+    // `_xlfn.FORECAST.ETS.STAT` is the file's spelling of `FORECAST.ETS.STAT`; `_xlfn._xlws.FILTER` carries two
+    // prefixes and `_XLFN.` any case: the catalogue's one prefix rule, not a second copy.
+    let name = calc_catalogue::file_unprefixed(text);
     Some(name.to_ascii_uppercase())
 }
 
@@ -290,6 +288,9 @@ mod tests {
             ("FORECAST.ETS.SEASONALITY(A1,A2)", "FORECAST.ETS.SEASONALITY"),
             ("_xlfn.FORECAST.ETS.STAT(A1,A2)", "FORECAST.ETS.STAT"),
             ("_xlfn.CONCAT(A1,A2)", "CONCAT"),
+            ("_xlfn._xlws.FILTER(A1,A2)", "FILTER"),
+            ("_XLFN.CONCAT(A1,A2)", "CONCAT"),
+            ("_XLFN._XLWS.SORT(A1,A2)", "SORT"),
         ] {
             let nodes = vec![
                 node(formula.find('(').unwrap() + 1, 2, SyntaxKind::IdentifierExpr, number(2.0)),
