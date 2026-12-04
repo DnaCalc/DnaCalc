@@ -2279,7 +2279,7 @@ mod tests {
         ];
         // Four readings (a ~ 1e-12..1e-15, sum of the series about 1e12..1e15) stay one ulp high:
         // Excel's series sum there is one ulp lower than ours (it leaves out the last term that
-        // changes the stored sum); the stop rule is open under dc-gqlnv. They are pinned so a gain fails here.
+        // changes the stored sum); the stop rule is open under dc-71ndz. They are pinned so a gain fails here.
         let one_high: &[(u64, u64)] = &[
             (0x3fe0000000000000, 0x3d719799812dea11),
             (0x3fca3b82ff5284ae, 0x3d719799812dea11),
