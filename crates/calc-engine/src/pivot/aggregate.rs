@@ -157,7 +157,7 @@ impl Total {
     }
     pub(super) fn result(&self, kind: &str) -> CalcValue {
         // UI28 P6 and M1 err-keys: an empty set has no displayed sum or count cell.
-        if matches!(kind, "sum" | "count" | "countNums") && self.nonempty == 0 {
+        if matches!(kind, "sum" | "count" | "countNums" | "average") && self.nonempty == 0 {
             return CalcValue::empty();
         }
         if !matches!(kind, "count" | "countNums")

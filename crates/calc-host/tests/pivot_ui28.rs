@@ -4500,6 +4500,15 @@ fn dc_8wp_24__pivot_refresh_matches_excel_product_order() {
         capture!("reverse-01"),
         capture!("reverse-10"),
         capture!("ww10-precision"),
+        capture!("axis-boundaryInside"),
+        capture!("axis-boundaryOutside"),
+        capture!("axis-forward"),
+        capture!("axis-missing"),
+        capture!("axis-missingReversed"),
+        capture!("axis-reversed"),
+        capture!("axis-wider"),
+        capture!("axis-zero"),
+        capture!("axis-zeroReversed"),
     ] {
         let before = (matched, mismatched, refused);
         let mut expected = BTreeMap::<&str, Vec<(&str, Option<Cell>)>>::new();
@@ -4580,7 +4589,7 @@ fn dc_8wp_24__pivot_refresh_matches_excel_product_order() {
     println!(
         "ww10/ww12 HostSession refresh: {matched}/{total} matched, {mismatched} mismatched, {refused} refused"
     );
-    assert_eq!(total, 1638);
+    assert_eq!(total, 2124);
     assert!(failures.is_empty(), "{failures:?}");
     assert_eq!(refused, 216);
     assert_eq!(matched, total - refused);
