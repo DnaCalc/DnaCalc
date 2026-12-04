@@ -1218,9 +1218,13 @@ pub fn accrint_kernel(
     // COMPLETE periods contribute exactly 1.0; the act/act issue stub uses its own actual
     // length; the FINAL period touching settlement is always days/canonical (it stays
     // fractional even when settlement lands exactly on the period-end coupon date).
+    // Excel 16.0.20625 (dc-j9k.808, 4 sweep rows): on 30/360 the issue 1900-02-28 (serial 59) and a first interest
+    // date of 1900-02-29 (serial 60) are the same day (both February month-ends), so the issue stub is empty: the
+    // walk takes no step back (which would leave the date range, #NUM! before) and the first period is a plain 1.0.
+    let empty_issue_stub = matches!(basis_, DayCountBasis::Us30_360) && issue == 59 && first == 60;
     let mut p_start = first;
     let mut back_steps = 0usize;
-    while p_start > issue {
+    while p_start > issue && !empty_issue_stub {
         p_start = step_in_range(p_start, -num_months, end_flag)?;
         back_steps += 1;
     }
@@ -1244,7 +1248,7 @@ pub fn accrint_kernel(
                 // A whole period is 1.0; on the 30/360 forms it is the accrual days over the period length,
                 // which differ only when the period starts on serial 60 (1900-02-29).
                 terms.push(match basis_ {
-                    DayCountBasis::Us30_360 if p_start == 60 => {
+                    DayCountBasis::Us30_360 if p_start == 60 && !empty_issue_stub => {
                         days_between_num(p_start, p_end, basis_)? / diff360_us(p_start, p_end, true)?
                     }
                     _ => 1.0,
@@ -1257,7 +1261,10 @@ pub fn accrint_kernel(
                     match basis_ {
                         DayCountBasis::ActualActual => act(p_start, p_end),
                         DayCountBasis::Actual365 => 365.0 / fc,
-                        DayCountBasis::Us30_360 | DayCountBasis::Actual360 => diff360_us(p_start, p_end, true)?,
+                        DayCountBasis::Us30_360 | DayCountBasis::Actual360 => {
+                            let back = change_month_flag(p_end, -num_months, end_flag).unwrap_or(p_start);
+                            diff360_us(back, p_end, true)?
+                        }
                         DayCountBasis::European30_360 => days_between_denum(p_start, p_end, basis_)?,
                     }
                 } else {

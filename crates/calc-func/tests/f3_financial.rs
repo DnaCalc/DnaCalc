@@ -736,6 +736,23 @@ fn accrint_coupon_grid_leaving_the_date_range_is_num_dc_j9k_694() {
     error(rep(&[0, 0x4116_fcc6_0f91_fbf0, 0x40e6_24e0_0000_0000, 0x3ff0_0000_0000_0000, 0x412d_a5d1_2e9e_3b68, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0xbfe0_0000_0000_0000], None), Num);
 }
 
+/// Excel 16.0.20625 (sweep seed 4292392374852218594, dc-j9k.808, .809): issue 59 and first interest 60 are one
+/// 30/360 day (no stub, no step back out of the date range), and an issue stub's period length is the 30/360 span
+/// of the period counted back from its end (Aug 28 1900 to Feb 28 1901 is 182, not 181).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_serial_59_60_and_issue_stub_period_dc_j9k_808() {
+    let b = f64::from_bits;
+    let acc = |issue: f64, par: u64, freq: f64| {
+        let v = vec![n(issue), n(60.0), n(715620.0), n(b(0x3fec_2f8d_87d6_5c3c)), n(b(par)), n(freq)];
+        dated("ACCRINT", v)
+    };
+    exact(acc(59.0, 0x40b9_5630_dc3d_074b, 2.0), b(0x4165_592c_b9c0_77d8));
+    exact(acc(59.0, 0x4129_5630_dc3d_074b, 2.0), b(0x41d5_592c_b9c0_77d8));
+    exact(acc(59.0, 0x4129_5630_dc3d_074b, 1.0), b(0x41d5_592c_b9c0_77d8));
+    exact(acc(424.0, 0x4129_5630_dc3d_074b, 2.0), b(0x41d5_5664_8dd2_e9be));
+}
+
 /// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.663): NPER with a rate so small that 1 + rate is 1 is
 /// #DIV/0! (the logarithm of the base is 0) before the ratio's sign is looked at; 6 of 40 probed rows
 /// were #NUM! here (a non-positive ratio at rates of 1e-17 and 1e-168).
