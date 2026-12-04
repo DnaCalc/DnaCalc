@@ -3079,6 +3079,15 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
             }
         }
+        if matches!(
+            *stage,
+            "layout-compact-medium2" | "layout-outline-medium2" | "layout-tabular-medium2"
+        ) {
+            // Medium2 over one or two row fields with subtotals, one measure.
+            for i in [3, 5, 6, 7, 8, 9, 10, 11] {
+                assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
+            }
+        }
         if *stage == "style-rows-PivotStyleMedium2" {
             for i in [3, 8, 11] {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
