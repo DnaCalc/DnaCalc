@@ -2992,6 +2992,17 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
         }
         if matches!(
             *stage,
+            "style-rows-PivotStyleMedium9"
+                | "style-cols-PivotStyleMedium9"
+                | "style-rows-PivotStyleMedium14"
+                | "style-cols-PivotStyleMedium14"
+        ) {
+            for i in [8, 9, 10, 11] {
+                assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
+            }
+        }
+        if matches!(
+            *stage,
             "style-rows-PivotStyleMedium2" | "style-cols-PivotStyleMedium2"
         ) {
             for i in [8, 9, 10, 11] {

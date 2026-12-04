@@ -688,6 +688,27 @@ impl HostState {
                             pivot_tint(self, 6, 80).map(|color| edge("medium", color));
                     }
                 }
+                Preset::Medium9 | Preset::Medium14 => {
+                    // Captured Medium9/Medium14 rules (M2 style-rows/style-cols): the accent's
+                    // darker shade draws a medium rule over the first row (with column headers),
+                    // a thin rule above the grand total row and a medium rule under it.
+                    let color = || {
+                        theme(
+                            if preset == Preset::Medium14 { 9 } else { 4 },
+                            "-0.249977111117893",
+                        )
+                    };
+                    if header && row == first.row() {
+                        look.borders[1] = Some(edge("medium", color()));
+                    }
+                    if row + 1 == last.row() {
+                        look.borders[2] = Some(edge("thin", color()));
+                    }
+                    if is_total {
+                        look.borders[1] = Some(edge("thin", color()));
+                        look.borders[2] = Some(edge("medium", color()));
+                    }
+                }
                 Preset::Medium2 => {
                     // Captured Medium2 rules (M2 style-rows/style-cols): every horizontal boundary
                     // inside the table is a thin accent tint-80 line; the boundary under a
