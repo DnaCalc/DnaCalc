@@ -1468,8 +1468,9 @@ fn beta_up_sum_split<F: Fpu>(a: f64, b: f64, x: f64, y: f64, coeff: &mut [f64]) 
 /// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3). Evaluates `g = -a * rlog1(b/a) + (b - 1/2) * log1p(b/a)
 /// - b * log1p((b - 1)/(2a)) + (s(a + b) - s(a))` without `v1 - b` cancellation and keeps
 /// `exp(g)`, `u = r * exp(g)`, `j = q / r`, and the `n = 1..=30` recurrence in x87 80-bit
-/// extended precision, storing `u * summ` before adding `w` and preserving the
-/// `|u * s_no| < DBL_MIN && total < 2^-970` underflow cutoff.
+/// extended precision, storing `u * summ` before adding `w`. When the corrections scaled by `u`
+/// store below `DBL_MIN` (`|u * s_no| < DBL_MIN`, or `u` itself is zero) and the total is below
+/// 2^-970, the answer is the seed `w` (0 for the unit shape).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn excel_beta_bgrat(
     a: f64,
@@ -1535,12 +1536,13 @@ fn beta_bgrat<F: Fpu>(
     let u = F::mul(&lr, &eg, CW);
     if F::store(&u, CW) == 0.0 {
         let qe = F::store(&F::mul(&lq, &eg, CW), CW);
-        // Excel 16.0.20625 (fc8, dc-j9k.676): a subnormal `q * exp(g)` adds nothing (BETA.DIST(0.95, 0.1, DBL_MIN)
-        // answers the seed w = 2.79888e-307, not w + 9.4e-309), and for a shape other than 1 a normal total below
-        // 2^-970 is kept (the unit-shape controls of dc-iuwct.63 and dc-j9k.44.1 still flush it).
-        let qe = if qe.is_subnormal() { 0.0 } else { qe };
         let total = F::store(&F::add(&lw, &load(qe), CW), CW);
-        return (if total < TWO_TO_MINUS_970 && (b == 1.0 || total.is_subnormal()) { 0.0 } else { total }, 1);
+        // Excel 16.0.20625 (dc-65vvn, lane fbl2; fc8, dc-j9k.676): a total below 2^-970 answers the seed
+        // `w` for a shape other than 1 (BETA.DIST(0.95, 0.1, DBL_MIN) is w = 2.79888e-307, not
+        // w + 9.4e-309; at x >= 0.99 the normal `q exp(g)` of 1.03 b to 11 b is not added either: 48
+        // rows); the unit shape answers 0 (dc-iuwct.63, dc-j9k.44.1). A larger total is kept (the
+        // 1e-31 of the cdf's cliff below x = 0.9465).
+        return (below_two_to_minus_970(total, w, b), 1);
     }
 
     let v = F::div(&quarter, &F::mul(&lnu, &lnu, CW), CW);
@@ -1601,7 +1603,24 @@ fn beta_bgrat<F: Fpu>(
     let total = F::store(&F::add(&lw, &load(prod), CW), CW);
     let u_sno = F::store(&F::mul(&u, &s_no, CW), CW);
     if u_sno.abs() < f64::MIN_POSITIVE && total < TWO_TO_MINUS_970 {
-        return (0.0, 1);
+        // Excel 16.0.20625 (dc-65vvn, lane fbl2): the same rule as the zero-prefactor exit above. The
+        // edge in b, bisected at five (x, a), is where `u * s_no` equals DBL_MIN to 1e-13 (BETA.DIST(
+        // 0.98, 0.5, b): the seed 4.59271 b up to b = 0x00e40329c3e12de2, 5.28822 b from the next).
+        return (below_two_to_minus_970(total, w, b), 1);
     }
     (total, 0)
+}
+
+/// What `bgrat` answers once its correction has flushed: the total when it is at least 2^-970
+/// (`DBL_MIN / f64::EPSILON`), else the seed `w` for a second shape other than 1 and 0 for the unit
+/// shape or a subnormal seed.
+fn below_two_to_minus_970(total: f64, w: f64, b: f64) -> f64 {
+    const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
+    if total >= TWO_TO_MINUS_970 {
+        total
+    } else if b == 1.0 || w.is_subnormal() {
+        0.0
+    } else {
+        w
+    }
 }
