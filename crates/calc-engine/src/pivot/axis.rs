@@ -191,7 +191,7 @@ impl AxisVisitor for Walk<'_> {
                 if self.subtotal_top
                     && self.subtotal_on[level]
                     && (self.custom_subtotals.is_empty() || level != self.custom_level)
-                    && !self.values_level.is_some_and(|v| level + 1 < v || level == v)
+                    && !self.values_level.is_some_and(|v| level <= v)
                 {
                     self.cells.insert((self.r, self.value_column), total);
                     if self.collect_paths {
@@ -251,7 +251,7 @@ impl AxisVisitor for Walk<'_> {
                 }
             }
             self.printed = level;
-        } else if self.subtotal_on[level] && self.values_level.is_some_and(|v| level + 1 < v) {
+        } else if self.subtotal_on[level] && self.values_level.is_some_and(|v| level < v) {
             let group = &self.levels[level][g];
             for (measure, caption) in self.value_captions.iter().enumerate() {
                 self.cells.insert(
@@ -601,11 +601,14 @@ pub(super) fn render_axes(
                 .is_some_and(|field| truthy(field.attributes.get(*flag), false))
         })
         .collect();
+    let crossed_column_values =
+        value_level == 1 && !compact_rows && table.column_fields.len() > 1 && row_values.is_none();
     let custom = table.fields.len() == cache.fields.len()
-        && ((crossed_row_values
-            && row_fields[custom_level + 1..]
-                .iter()
-                .any(|&field| field != usize::MAX))
+        && (crossed_column_values
+            || (crossed_row_values
+                && row_fields[custom_level + 1..]
+                    .iter()
+                    .any(|&field| field != usize::MAX))
             || (row_fields.len() == 2
                 && row_values.is_none()
                 && ((rows_only && table.data_fields.len() == 1)
@@ -640,9 +643,10 @@ pub(super) fn render_axes(
             && row_values.is_none()
             && table.data_fields.len() != 1
             && !custom
-            && !compact_column_values)
+            && !compact_column_values
+            && !crossed_column_values)
         || (row_values.is_some()
-            && (table.column_fields.len() > 1
+            && ((table.column_fields.len() > 1 && !crossed_row_values)
                 || (!crossed_row_values
                     && (row_fields.len() > 3
                         || table.data_fields.iter().any(|d| d.subtotal != "sum")))
@@ -889,7 +893,7 @@ pub(super) fn render_axes(
             && !tabular_values
             && !rows_only
             && !crossed_row_values
-            && !(custom && values_only))
+            && !(custom && (values_only || crossed_column_values)))
             || row_fields
                 .iter()
                 .filter(|&&field| field < cache.fields.len())
@@ -910,8 +914,9 @@ pub(super) fn render_axes(
         Form::Tabular
     };
     let raw_subtotal_top = truthy(table.fields[row].attributes.get("subtotalTop"), true);
-    let subtotal_top =
-        raw_subtotal_top && form != Form::Tabular && (!custom || crossed_row_values);
+    let subtotal_top = raw_subtotal_top
+        && form != Form::Tabular
+        && (!custom || crossed_row_values || crossed_column_values);
     if multiple_rows
         && row_fields
             .iter()
@@ -946,7 +951,12 @@ pub(super) fn render_axes(
             subtotal_on[level] = false;
         }
         if level > 0 {
-            subtotal_on[level - 1] = false;
+            // Excel keeps the subtotal of the field above Values when more row fields follow Values (ww10 axis).
+            let keeps =
+                crossed_row_values && level + 1 < row_fields.len() && level - 1 != custom_level;
+            if !keeps {
+                subtotal_on[level - 1] = false;
+            }
         } else {
             subtotal_on[0] = false;
         }
@@ -1503,7 +1513,11 @@ pub(super) fn render_axes(
             &mut ColumnWalk {
                 paths: &paths,
                 levels: &levels,
-                measures: table.data_fields.len(),
+                measures: if row_values.is_some() || measure.is_none() {
+                    1
+                } else {
+                    table.data_fields.len()
+                },
                 output: &mut columns,
             },
             &mut Vec::new(),
@@ -1539,6 +1553,7 @@ pub(super) fn render_axes(
     } else if ((rows_only || (custom && values_only)) && form != Form::Compact)
         || tabular_values
         || crossed_row_values
+        || crossed_column_values
     {
         row_fields.len() as u32
     } else {
@@ -1567,8 +1582,12 @@ pub(super) fn render_axes(
         .get("grandTotalCaption")
         .map(String::as_str)
         .unwrap_or("Grand Total");
-    if rows_only || crossed_row_values {
-        let row_header = if crossed_row_values { header - 1 } else { 0 };
+    if rows_only || crossed_row_values || crossed_column_values {
+        let row_header = if crossed_row_values || crossed_column_values {
+            header - 1
+        } else {
+            0
+        };
         if form == Form::Compact {
             cells.insert(
                 (0, 0),
@@ -1627,7 +1646,23 @@ pub(super) fn render_axes(
                 }
             });
         cells.insert((0, label_width), plain_text(column_caption));
-        if !column_root && !crossed_row_values {
+        if !compact && levels.len() > 1 {
+            // Without compact form every column level names itself on the first header row.
+            for (depth, level) in levels.iter().enumerate() {
+                let name = level.field.map_or_else(
+                    || {
+                        table
+                            .attributes
+                            .get("dataCaption")
+                            .map(String::as_str)
+                            .unwrap_or("Values")
+                    },
+                    |field| cache.fields[field].name.as_str(),
+                );
+                cells.insert((0, label_width + depth as u32), plain_text(name));
+            }
+        }
+        if !column_root && !crossed_row_values && !crossed_column_values {
             cells.insert((header - 1, 0), plain_text(row_caption));
         }
     }
@@ -1662,10 +1697,20 @@ pub(super) fn render_axes(
         } else if entry.kind == "default" {
             let depth = entry.path.len() - 1;
             let level = &levels[depth];
+            // A subtotal above the Values level is drawn once per measure and carries its caption.
+            let suffix = if levels
+                .iter()
+                .position(|l| l.field.is_none())
+                .is_some_and(|v| v > depth)
+            {
+                caption(entry.measure)
+            } else {
+                "Total".to_owned()
+            };
             cells.insert(
                 (1 + depth as u32, column),
                 plain_text(&format!(
-                    "{} Total",
+                    "{} {suffix}",
                     label_text(&level.groups[entry.path[depth]])?
                 )),
             );
@@ -1700,10 +1745,11 @@ pub(super) fn render_axes(
             data_index: entry.measure as u32,
             indexes,
         });
-        previous = if entry.kind == "data" {
-            entry.path.clone()
-        } else {
-            Vec::new()
+        previous = match entry.kind {
+            "data" => entry.path.clone(),
+            // A subtotal of one level leaves the labels above it standing.
+            "default" => entry.path[..entry.path.len() - 1].to_vec(),
+            _ => Vec::new(),
         };
     }
     // baseItem names a position in the pivot field's saved item list, or the reserved

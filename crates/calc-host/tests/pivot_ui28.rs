@@ -2963,7 +2963,10 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                     && (8..12).contains(&i)
                     && actual.as_deref() != Some(expected)
                 {
-                    println!("DUMP {stage} {address} {} want {expected} got {actual:?}", names[i]);
+                    println!(
+                        "DUMP {stage} {address} {} want {expected} got {actual:?}",
+                        names[i]
+                    );
                 }
                 match actual {
                     Some(actual) if property_equal(i, actual, expected) => {
@@ -3066,8 +3069,7 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
             }
         }
-        if stage.starts_with("refresh-")
-            || matches!(*stage, "area-column-range" | "area-data-cell")
+        if stage.starts_with("refresh-") || matches!(*stage, "area-column-range" | "area-data-cell")
         {
             // Pivot-area formats keep their own cell formats; the preset still draws the rest.
             for i in [8, 9, 10, 11] {
@@ -4339,7 +4341,10 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
         [&CellKey::new(sheet, count_last.row(), count_last.column()).unwrap()]
         .core_ref();
     assert!(matches!(grand_count, CoreRef::Error(_)), "{grand_count:?}");
-    assert!(matches!(grand_count_nums, CoreRef::Error(_)), "{grand_count_nums:?}");
+    assert!(
+        matches!(grand_count_nums, CoreRef::Error(_)),
+        "{grand_count_nums:?}"
+    );
 
     // 3. Different source fields: Sum Amount (field 4) + Count Units (field 5, has #N/A).
     //    Count Units grand totals are #N/A too (ww15 Excel G36), whatever Sum measures exist.
@@ -4623,7 +4628,8 @@ fn dc_8wp_6__crossed_split_field_refresh_matches_excel() {
         ($name:literal) => {
             (
                 $name,
-                include_bytes!(concat!("fixtures/pivot/ww15-split-field/", $name, ".xlsx")).as_slice(),
+                include_bytes!(concat!("fixtures/pivot/ww15-split-field/", $name, ".xlsx"))
+                    .as_slice(),
                 include_str!(concat!("fixtures/pivot/ww15-split-field/", $name, ".tsv")),
             )
         };
@@ -4641,7 +4647,9 @@ fn dc_8wp_6__crossed_split_field_refresh_matches_excel() {
             let fields: Vec<_> = line.splitn(4, '\t').collect();
             let cell = match fields[2] {
                 "-" => None,
-                "n" => Some(Cell::Number(f64::from_bits(u64::from_str_radix(fields[3], 16).unwrap()))),
+                "n" => Some(Cell::Number(f64::from_bits(
+                    u64::from_str_radix(fields[3], 16).unwrap(),
+                ))),
                 "s" => Some(Cell::Text(fields[3].into())),
                 "e" => Some(Cell::Error(fields[3].into())),
                 kind => panic!("unexpected captured cell kind {kind}"),
@@ -4649,18 +4657,36 @@ fn dc_8wp_6__crossed_split_field_refresh_matches_excel() {
             expected.push((fields[1], cell));
         }
         let source = Arc::new(MemorySource::new(bytes.to_vec()));
-        let mut book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let mut book =
+            HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
         assert!(book.dispatch(SkinIntent::Recalculate).accepted());
-        let table = book.host().model().definitions().pivots().tables().find(|t| t.name == "Crossed").unwrap();
+        let table = book
+            .host()
+            .model()
+            .definitions()
+            .pivots()
+            .tables()
+            .find(|t| t.name == "Crossed")
+            .unwrap();
         let sheet = table.area.first().sheet();
-        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotRefresh {
-            sheet,
-            revision: book.host().revision().get(),
-            part: table.part.clone(),
-        }));
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::PivotRefresh {
+                sheet,
+                revision: book.host().revision().get(),
+                part: table.part.clone(),
+            },
+        ));
         assert!(receipt.accepted(), "{case}: {receipt:?}");
-        let width = expected.iter().map(|(a, _)| at(sheet, a).column()).max().unwrap();
-        let height = expected.iter().map(|(a, _)| at(sheet, a).row()).max().unwrap();
+        let width = expected
+            .iter()
+            .map(|(a, _)| at(sheet, a).column())
+            .max()
+            .unwrap();
+        let height = expected
+            .iter()
+            .map(|(a, _)| at(sheet, a).row())
+            .max()
+            .unwrap();
         let actual = held(&book, sheet, width, height);
         let mut bad = 0;
         if std::env::var("PVT_DUMP").is_ok_and(|v| v == case) {
@@ -4679,13 +4705,120 @@ fn dc_8wp_6__crossed_split_field_refresh_matches_excel() {
             };
             if !equal {
                 bad += 1;
-                failures.push(format!("{case}/{address}: Excel {want:?}, DNA Calc {value:?}"));
+                failures.push(format!(
+                    "{case}/{address}: Excel {want:?}, DNA Calc {value:?}"
+                ));
             }
         }
-        println!("{case}: {}/{} matched", expected.len() - bad, expected.len());
+        println!(
+            "{case}: {}/{} matched",
+            expected.len() - bad,
+            expected.len()
+        );
     }
     assert_eq!(total, 1036);
-    assert!(failures.is_empty(), "{} mismatches: {failures:#?}", failures.len());
+    assert!(
+        failures.is_empty(),
+        "{} mismatches: {failures:#?}",
+        failures.len()
+    );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_8wp_6__manual_axis_layouts_refresh_matches_excel() {
+    // ww10 (Excel 16.0.20625, Win64): twenty manually ordered layouts, refreshed in Excel.
+    macro_rules! capture {
+        ($name:literal) => {
+            (
+                $name,
+                include_bytes!(concat!("fixtures/pivot/ww10-axis/", $name, ".xlsx")).as_slice(),
+                include_str!(concat!("fixtures/pivot/ww10-axis/", $name, ".tsv")),
+            )
+        };
+    }
+    let mut matched = 0;
+    let mut total = 0;
+    let mut failures = Vec::new();
+    for (case, bytes, captured) in [capture!("axis-lean"), capture!("axis-outline")] {
+        let mut expected = BTreeMap::<&str, Vec<(&str, Option<Cell>)>>::new();
+        for line in captured.lines() {
+            let fields: Vec<_> = line.splitn(4, '\t').collect();
+            let cell = match fields[2] {
+                "-" => None,
+                "n" => Some(Cell::Number(f64::from_bits(
+                    u64::from_str_radix(fields[3], 16).unwrap(),
+                ))),
+                "s" => Some(Cell::Text(fields[3].into())),
+                kind => panic!("unexpected captured cell kind {kind}"),
+            };
+            expected
+                .entry(fields[0])
+                .or_default()
+                .push((fields[1], cell));
+        }
+        let source = Arc::new(MemorySource::new(bytes.to_vec()));
+        let mut book =
+            HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let before = (matched, total);
+        for (name, cells) in expected {
+            let table = book
+                .host()
+                .model()
+                .definitions()
+                .pivots()
+                .tables()
+                .find(|table| table.name == name)
+                .unwrap_or_else(|| panic!("{case}: missing pivot {name}"));
+            let sheet = table.area.first().sheet();
+            let receipt = book.dispatch(SkinIntent::Command(
+                calc_host::WorkbookCommand::PivotRefresh {
+                    sheet,
+                    revision: book.host().revision().get(),
+                    part: table.part.clone(),
+                },
+            ));
+            total += cells.len();
+            if !receipt.accepted() {
+                failures.push(format!("{case}/{name}: {receipt:?}"));
+                continue;
+            }
+            let width = cells
+                .iter()
+                .map(|(a, _)| at(sheet, a).column())
+                .max()
+                .unwrap();
+            let height = cells.iter().map(|(a, _)| at(sheet, a).row()).max().unwrap();
+            let actual = held(&book, sheet, width, height);
+            let pivot_before = matched;
+            for (address, want) in &cells {
+                let value = actual.get(*address);
+                let equal = match want {
+                    Some(want) => same_cell_bits(want, value),
+                    None => value.is_none(),
+                };
+                if equal {
+                    matched += 1;
+                } else if failures.len() < 40 {
+                    failures.push(format!(
+                        "{case}/{name}/{address}: Excel {want:?}, DNA Calc {value:?}"
+                    ));
+                }
+            }
+            println!(
+                "  {case}/{name}: {}/{} cells",
+                matched - pivot_before,
+                cells.len()
+            );
+        }
+        println!(
+            "{case}: {}/{} matched",
+            matched - before.0,
+            total - before.1
+        );
+    }
+    println!("ww10 manual-axis refresh: {matched}/{total} matched");
+    assert!(failures.is_empty(), "{matched}/{total}: {failures:#?}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
