@@ -517,6 +517,9 @@ fn text_delim(
             } else if single_delimiter {
                 let units = site.argument(5, coerce::text(&a[5]))?;
                 Ok(CalcValue::text(ExcelText::from_utf16_code_units(units.into_owned())))
+            } else if matches!(a[5].core_ref(), CoreRef::Empty) {
+                // A blank if_not_found cell reads as empty text, not 0 (dc-j9k.807, Excel 16.0.20625).
+                Ok(CalcValue::text(ExcelText::from_utf16_code_units(Vec::new())))
             } else {
                 Ok(a[5].clone())
             }

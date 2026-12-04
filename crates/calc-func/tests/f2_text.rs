@@ -94,6 +94,27 @@ fn textsplit_empty_delimiters_and_error_order() {
     error(call_on(&mut sheet, "TEXTSPLIT", vec![t("abc"), delimiter]), Value);
 }
 
+/// dc-j9k.807 (sweep seed 18224200917213115856, Excel 16.0.20625): with several delimiters and none
+/// found, an empty if_not_found cell reads as empty text, not 0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn textafter_several_delimiters_blank_if_not_found_is_empty_text() {
+    use calc_func::value::CalcValue;
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("-"), t(",")]);
+    let delimiters = sheet.area(1, 1, 2, 1);
+    for name in ["TEXTAFTER", "TEXTBEFORE"] {
+        text(
+            call_on(
+                &mut sheet,
+                name,
+                vec![t("123"), delimiters.clone(), n(-1.0), n(0.0), CalcValue::empty(), CalcValue::empty()],
+            ),
+            "",
+        );
+    }
+}
+
 /// Excel 20527 (standing fuzz sweep, dc-j9k.548, .549; Touchstone probes 2026-11-26): TEXTSPLIT scans
 /// the text left to right once; at a position the column delimiters are tried before the row
 /// delimiters, so a delimiter in both sets splits columns, and a row delimiter inside a longer
