@@ -2959,6 +2959,12 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                 .zip(expected)
                 .enumerate()
             {
+                if std::env::var("PVT_DUMP").is_ok_and(|v| *stage == v)
+                    && (8..12).contains(&i)
+                    && actual.as_deref() != Some(expected)
+                {
+                    println!("DUMP {stage} {address} {} want {expected} got {actual:?}", names[i]);
+                }
                 match actual {
                     Some(actual) if property_equal(i, actual, expected) => {
                         property_matches[i] += 1;
@@ -2981,6 +2987,14 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
             // The shared presentation layer now supplies these parts; the horizontal border
             // colour and other unsupported parts are still counted separately below.
             for i in [3, 6, 7, 8, 11] {
+                assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
+            }
+        }
+        if matches!(
+            *stage,
+            "style-rows-PivotStyleMedium2" | "style-cols-PivotStyleMedium2"
+        ) {
+            for i in [8, 9, 10, 11] {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
             }
         }
@@ -3048,6 +3062,16 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
             }
         }
         matches += stage_matches;
+        if stage_properties[8..12].iter().any(|m| *m != cells.len()) {
+            println!(
+                "{stage}: borders left/top/bottom/right {}/{}/{}/{} of {}",
+                stage_properties[8],
+                stage_properties[9],
+                stage_properties[10],
+                stage_properties[11],
+                cells.len()
+            );
+        }
         if !differences.is_empty() {
             println!(
                 "{stage}: {stage_matches}/{} number formats match; {differences:?}",
