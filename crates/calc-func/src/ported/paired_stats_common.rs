@@ -221,6 +221,19 @@ mod tests {
         assert!(covariance_from_pairs(&ok, CovarianceDivisor::Population).is_ok());
     }
 
+    /// Excel 16.0.20625 (fuzz dc-j9k.762, sweep record 00010407): two pairs whose centred y square
+    /// overflows answer #NUM!, not the #DIV/0! of a short sample; a short sample that does not
+    /// overflow stays #DIV/0!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn steyx_overflow_in_a_short_sample_is_num() {
+        let b = f64::from_bits;
+        let overflow = vec![(-360.0, -1.0), (b(0x0031_fa18_2c40_c60d), b(0xffef_ffff_ffff_ffff))];
+        assert_eq!(crate::ported::moment_stats_family::steyx_kernel(&overflow), Err(WorksheetErrorCode::Num));
+        let short = vec![(1.0, 2.0), (2.0, 5.0)];
+        assert_eq!(crate::ported::moment_stats_family::steyx_kernel(&short), Err(WorksheetErrorCode::Div0));
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn steyx_overflowing_sums_are_num() {
