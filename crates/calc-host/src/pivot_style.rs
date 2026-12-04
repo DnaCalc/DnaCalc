@@ -32,6 +32,8 @@ enum Preset {
     Dark1,
     Dark6,
     Dark11,
+    /// A table with no style name: Excel's DisplayFormat draws grid-style rules (measured, M2 style-none).
+    Bare,
 }
 
 fn theme(index: u32, tint: &str) -> StyleColor {
@@ -396,7 +398,8 @@ impl HostState {
             return None;
         }
         let style = table.style.as_ref()?;
-        let preset = match style.attributes.get("name")?.as_str() {
+        let preset = match style.attributes.get("name").map_or("", String::as_str) {
+            "" => Preset::Bare,
             "PivotStyleLight1" => Preset::Light1,
             "PivotStyleLight8" => Preset::Light8,
             "PivotStyleLight12" => Preset::Light12,
@@ -559,6 +562,33 @@ impl HostState {
         let mut look = PivotStyleLook::default();
         let row = at.row();
         let last = table.area.last();
+        if preset == Preset::Bare {
+            if !header || !row_headers || rows || columns {
+                return None;
+            }
+            let grey = || Some(edge("thin", rgb("FFABABAB")));
+            let white = || Some(edge("thin", rgb("FFFFFFFF")));
+            let wide = column_layout || crossed_layout;
+            let top_of = |row: u32| {
+                if row == first.row() || row <= data_row || row == last.row() {
+                    grey()
+                } else {
+                    white()
+                }
+            };
+            let col = at.column();
+            look.borders[1] = top_of(row);
+            look.borders[2] = if row == last.row() { grey() } else { top_of(row + 1) };
+            if col == first.column() || col == data_col || wide && col == last.column() {
+                look.borders[0] = grey();
+            }
+            if col == last.column() || col + 1 == data_col || wide && col + 1 == last.column() {
+                look.borders[3] = grey();
+            } else if column_layout && row == first.row() && col >= data_col {
+                look.borders[3] = white();
+            }
+            return Some(look);
+        }
         let is_header = row < data_row && header;
         let is_total = row == last.row();
         let subtotal_at = |row| {
@@ -691,6 +721,7 @@ impl HostState {
         }
         {
             match preset {
+                Preset::Bare => unreachable!("handled above"),
                 Preset::Light12 => {
                     let col = at.column();
                     let outline = || Some(edge("medium", theme(7, "0")));
