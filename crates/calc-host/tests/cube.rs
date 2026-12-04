@@ -607,8 +607,9 @@ fn dc_8wp_19__row_only_model_pivot_rejects_malformed_mdx_members() {
     }
     println!("M6 malformed MDX members: {matched}/2 match");
     assert_eq!(matched, 2);
+    // The four valid members calculate from the model snapshot kept at open (dc_8wp_19__m6_workbook_answers_as_excel_did).
     for cell in &result.cells()[..4] {
-        assert!(matches!(cell.value(), ProjectedValue::NotModeled { .. }));
+        assert!(matches!(cell.value(), ProjectedValue::Calculated { .. }));
     }
 }
 
@@ -1002,9 +1003,10 @@ fn dc_8wp_19__m6_workbook_answers_as_excel_did() {
         N(125.0),
         N(125.0),
     ];
+    let pivot = [N(125.0), N(100.0), N(20.0), N(5.0), E("#REF!"), E("#REF!")];
     let mut matched = 0;
     let mut total = 0;
-    for (name, column, wanted) in [("Sheet1", 3, &cube[..])] {
+    for (name, column, wanted) in [("Sheet1", 3, &cube[..]), ("Gpd", 2, &pivot[..])] {
         let sheet = host
             .sheets()
             .iter()
