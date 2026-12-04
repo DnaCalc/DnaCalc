@@ -18,8 +18,8 @@ pub struct PivotStyleLook {
 }
 
 /// Which part of the table a cell is in, for the pivot-area coverage check.
-#[derive(Clone, Copy)]
-struct AreaRegion {
+#[derive(Clone, Default)]
+struct AreaRegion<'a> {
     /// A row or column label cell (left of the data body or above it).
     label: bool,
     /// A data body cell.
@@ -28,15 +28,75 @@ struct AreaRegion {
     grand_row: bool,
     /// The cell is in the grand-total column.
     grand_col: bool,
+    /// The table's row and column field indexes (-2 is the data-field slot).
+    row_fields: &'a [i32],
+    column_fields: &'a [i32],
+    /// For a cell at or below the first data row: the item index chosen in each row field down to the cell's depth
+    /// (None on a grand-total row). Likewise `col_path` for a cell at or right of the first data column.
+    row_path: Option<Vec<u32>>,
+    col_path: Option<Vec<u32>>,
+    /// The data-field index of the cell's row item / column item.
+    row_data: Option<u32>,
+    col_data: Option<u32>,
 }
 
-/// Whether a saved pivot-area selection can cover a cell in this region. Region level: the selection's field
-/// and item references are not resolved, so a referenced area counts for every cell of its kind (labels or data).
-fn area_may_cover(area: &calc_doc::pivot::PivotFormatArea, region: AreaRegion) -> bool {
+/// A cell whose own border (for example from a pivot-area format) sets an edge keeps it: the look drops its edge
+/// there. The look still draws the others (dc-osvug: this holds for pivots with no style too).
+fn keep_own_edges(look: &mut PivotStyleLook, own: Option<&calc_doc_model::Border>) {
+    let Some(own) = own else { return };
+    for (index, own_edge) in [&own.left, &own.top, &own.bottom, &own.right].into_iter().enumerate() {
+        if own_edge.as_ref().is_some_and(|e| e.style.as_deref().is_some_and(|s| s != "none")) {
+            look.borders[index] = None;
+        }
+    }
+}
+
+/// The pivot-field index a reference or area uses for the data-field slot.
+const DATA_FIELD_SLOT: u32 = 4_294_967_294;
+
+/// The item path (field position -> item index) of axis item `at`, built from the repeat counts, and its data index.
+fn axis_path(items: &[calc_doc_model::pivot::PivotAxisItem], at: usize) -> Option<(Vec<u32>, u32)> {
+    let mut path: Vec<u32> = Vec::new();
+    for item in items.get(..=at)? {
+        path.truncate(item.repeat as usize);
+        path.extend(item.indexes.iter().copied());
+    }
+    (items[at].kind != "grand").then(|| (path, items[at].data_index))
+}
+
+/// Whether a saved pivot-area reference selects the cell: its field must be on an axis the cell lies under, and when
+/// the reference lists items, the cell's item for that field must be one of them. Position-based references
+/// (byPosition) are not resolved and select everything of their kind.
+fn reference_selects(reference: &calc_doc::pivot::PivotFormatReference, region: &AreaRegion) -> bool {
+    let Some(field) = reference.attributes.get("field").and_then(|v| v.parse::<u32>().ok()) else {
+        return true;
+    };
+    let by_position = reference.attributes.get("byPosition").is_some_and(|v| v == "1" || v == "true");
+    let listed = |index: u32| by_position || reference.items.is_empty() || reference.items.contains(&index);
+    if field == DATA_FIELD_SLOT {
+        let data = if region.column_fields.contains(&-2) { region.col_data } else { region.row_data };
+        return data.is_some_and(listed);
+    }
+    let on = |fields: &[i32]| fields.iter().position(|f| *f == field as i32);
+    if let Some(depth) = on(region.row_fields) {
+        return region.row_path.as_ref().and_then(|path| path.get(depth)).is_some_and(|i| listed(*i));
+    }
+    if let Some(depth) = on(region.column_fields) {
+        return region.col_path.as_ref().and_then(|path| path.get(depth)).is_some_and(|i| listed(*i));
+    }
+    true
+}
+
+/// Whether a saved pivot-area selection can cover a cell in this region: its kind (labels, data, grand totals) and
+/// every field/item reference it lists.
+fn area_may_cover(area: &calc_doc::pivot::PivotFormatArea, region: &AreaRegion) -> bool {
     let attr = |name: &str| area.attributes.get(name).map(String::as_str);
     let flag = |name: &str, default: bool| attr(name).map_or(default, |v| v == "1" || v == "true");
     if attr("type") == Some("all") {
         return true;
+    }
+    if !area.references.iter().all(|reference| reference_selects(reference, region)) {
+        return false;
     }
     if flag("grandRow", false) && !region.grand_row || flag("grandCol", false) && !region.grand_col {
         return false;
@@ -625,6 +685,7 @@ impl HostState {
             } else if column_layout && row == first.row() && col >= data_col {
                 look.borders[3] = white();
             }
+            keep_own_edges(&mut look, styles.borders.get(border as usize));
             return Some(look);
         }
         let is_header = row < data_row && header;
@@ -657,14 +718,24 @@ impl HostState {
         let muted = matches!(preset, Preset::Medium1 | Preset::Medium2);
         // A pivot-area format whose font leaves bold unset: Excel saves the cell with a full font, but the
         // preset's bold still shows (M2 area-column-range, area-data-body, area-label-range).
+        let row_axis = (row >= data_row).then(|| axis_path(&table.row_items, (row - data_row) as usize)).flatten();
+        let col_axis = (at.column() >= data_col)
+            .then(|| axis_path(&table.col_items, (at.column() - data_col) as usize))
+            .flatten();
         let region = AreaRegion {
             label: row < data_row || at.column() < data_col,
             data: row >= data_row && at.column() >= data_col,
             grand_row: is_total,
             grand_col: at.column() == table.area.last().column(),
+            row_fields: &table.row_fields,
+            column_fields: &table.column_fields,
+            row_data: row_axis.as_ref().map(|(_, d)| *d),
+            row_path: row_axis.map(|(p, _)| p),
+            col_data: col_axis.as_ref().map(|(_, d)| *d),
+            col_path: col_axis.map(|(p, _)| p),
         };
         let area_font_leaves_bold = table.formats.iter().any(|format| {
-            format.area.as_ref().is_none_or(|area| area_may_cover(area, region))
+            format.area.as_ref().is_none_or(|area| area_may_cover(area, &region))
                 && format
                 .attributes
                 .get("dxfId")
@@ -1054,29 +1125,14 @@ impl HostState {
                 }
             }
         }
-        if border != 0 {
-            // A pivot-area format that sets some edges keeps those; the preset still draws the others.
-            if let Some(own) = styles.borders.get(border as usize) {
-                for (index, own_edge) in [&own.left, &own.top, &own.bottom, &own.right]
-                    .into_iter()
-                    .enumerate()
-                {
-                    if own_edge
-                        .as_ref()
-                        .is_some_and(|e| e.style.as_deref().is_some_and(|s| s != "none"))
-                    {
-                        look.borders[index] = None;
-                    }
-                }
-            }
-        }
+        keep_own_edges(&mut look, styles.borders.get(border as usize));
         Some(look)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AreaRegion, area_may_cover, display_number_code};
+    use super::{AreaRegion, PivotStyleLook, area_may_cover, display_number_code, edge, keep_own_edges, rgb};
     use calc_doc::pivot::PivotFormatArea;
 
     fn area(pairs: &[(&str, &str)]) -> PivotFormatArea {
@@ -1090,24 +1146,73 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_8wp_12__area_coverage_is_partial() {
-        let header = AreaRegion { label: true, data: false, grand_row: false, grand_col: false };
-        let body = AreaRegion { label: false, data: true, grand_row: false, grand_col: false };
-        let grand_row = AreaRegion { label: false, data: true, grand_row: true, grand_col: false };
+        let header = AreaRegion { label: true, data: false, grand_row: false, grand_col: false, ..Default::default() };
+        let body = AreaRegion { label: false, data: true, grand_row: false, grand_col: false, ..Default::default() };
+        let grand_row = AreaRegion { label: false, data: true, grand_row: true, grand_col: false, ..Default::default() };
         // Default area: the data body only.
         let data = area(&[("outline", "0")]);
-        assert!(area_may_cover(&data, body));
-        assert!(!area_may_cover(&data, header));
+        assert!(area_may_cover(&data, &body));
+        assert!(!area_may_cover(&data, &header));
         // Label-only area.
         let labels = area(&[("dataOnly", "0"), ("labelOnly", "1")]);
-        assert!(area_may_cover(&labels, header));
-        assert!(!area_may_cover(&labels, body));
+        assert!(area_may_cover(&labels, &header));
+        assert!(!area_may_cover(&labels, &body));
         // The grand-total row alone.
         let grand = area(&[("dataOnly", "0"), ("labelOnly", "1"), ("grandRow", "1")]);
-        assert!(!area_may_cover(&grand, header));
-        assert!(area_may_cover(&grand, AreaRegion { label: true, ..grand_row }));
+        assert!(!area_may_cover(&grand, &header));
+        assert!(area_may_cover(&grand, &AreaRegion { label: true, ..grand_row.clone() }));
         // The whole table.
-        assert!(area_may_cover(&area(&[("type", "all")]), header));
-        assert!(area_may_cover(&area(&[("type", "all")]), body));
+        assert!(area_may_cover(&area(&[("type", "all")]), &header));
+        assert!(area_may_cover(&area(&[("type", "all")]), &body));
+    }
+
+    /// A no-style pivot's drawn edges give way to the cell's own thin border (dc-osvug).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_osvug__own_edges_win_over_drawn_edges() {
+        let mut look = PivotStyleLook::default();
+        for side in 0..4 {
+            look.borders[side] = Some(edge("thin", rgb("FFABABAB")));
+        }
+        let own = calc_doc_model::Border {
+            top: Some(calc_doc_model::BorderEdge { style: Some("thin".into()), color: None }),
+            left: Some(calc_doc_model::BorderEdge { style: Some("none".into()), color: None }),
+            ..Default::default()
+        };
+        keep_own_edges(&mut look, Some(&own));
+        assert!(look.borders[1].is_none(), "own top edge kept");
+        assert!(look.borders[0].is_some() && look.borders[2].is_some() && look.borders[3].is_some());
+    }
+
+    /// A reference that lists one item of a field covers only the cells under that item (dc-bqxei).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bqxei__reference_selects_one_item() {
+        use calc_doc::pivot::PivotFormatReference;
+        let reference = |field: &str, items: &[u32]| PivotFormatReference {
+            attributes: [("field".to_string(), field.to_string())].into(),
+            items: items.to_vec(),
+        };
+        let mut one_item = area(&[("dataOnly", "0"), ("labelOnly", "1")]);
+        one_item.references.push(reference("0", &[2]));
+        let row_fields = [0, 1];
+        let cell = |item: u32| AreaRegion {
+            label: true,
+            row_fields: &row_fields,
+            row_path: Some(vec![item]),
+            ..Default::default()
+        };
+        assert!(area_may_cover(&one_item, &cell(2)));
+        assert!(!area_may_cover(&one_item, &cell(1)));
+        // A header cell has no row item: a row-field reference does not select it.
+        assert!(!area_may_cover(&one_item, &AreaRegion { label: true, row_fields: &row_fields, ..Default::default() }));
+        // A data-field reference selects by the cell's data index.
+        let columns = [-2];
+        let mut measure = area(&[]);
+        measure.references.push(reference("4294967294", &[1]));
+        let data = |index: u32| AreaRegion { data: true, column_fields: &columns, col_data: Some(index), ..Default::default() };
+        assert!(area_may_cover(&measure, &data(1)));
+        assert!(!area_may_cover(&measure, &data(0)));
     }
 
     /// Format constructs without captured spelling evidence must not acquire an inferred override.

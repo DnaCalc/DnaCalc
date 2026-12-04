@@ -21,7 +21,7 @@ pub fn text_style(
     {
         shown
             .unsupported
-            .get_or_insert_with(|| "Some pivot style effects are not painted (dc-8wp.12)".into());
+            .get_or_insert_with(|| "Some pivot style effects are not painted (dc-j9amg)".into());
     }
     if let Some(pivot) = host.pivot_style_look(at) {
         if let Some(bold) = pivot.bold {
@@ -643,7 +643,7 @@ mod tests {
             header
                 .unsupported
                 .as_deref()
-                .is_some_and(|note| note.contains("dc-8wp.12"))
+                .is_some_and(|note| note.contains("dc-j9amg"))
         );
         let stripe = text_style(book.host(), at(5, 2), 64.);
         assert!(!stripe.bold);
