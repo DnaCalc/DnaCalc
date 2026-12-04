@@ -149,6 +149,13 @@ pub(crate) fn mmult_kernel(
     for left_row in left {
         let mut row = Vec::with_capacity(right_cols);
         for col_idx in 0..right_cols {
+            // One inner term: Excel publishes the x87 product RN53(RN64(a*b)), which differs from
+            // the binary64 product by double rounding (dc-j9k.806, 12 sweep rows, build 20625).
+            // Longer inner sums are not yet pinned and keep the binary64 accumulation.
+            if left_cols == 1 {
+                row.push(excel_x87_mul(left_row[0], right[0][col_idx]));
+                continue;
+            }
             let mut acc = 0.0;
             for inner_idx in 0..left_cols {
                 acc += left_row[inner_idx] * right[inner_idx][col_idx];
@@ -183,6 +190,17 @@ mod tests {
             .collect();
         let inverse = inverse_kernel(&matrix).expect("MINVERSE should return an array");
         assert_eq!(inverse[row][col].to_bits(), expected_bits);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn mmult_single_inner_term_is_the_x87_double_rounded_product() {
+        // Excel 16.0.20625 (sweep seed 7360957237878052281): -1.1103... * -12.4936... reads ...a09e;
+        // the binary64 product is ...a09d.
+        let left = vec![vec![f64::from_bits(0xbff1_c2d4_d469_54b9)]];
+        let right = vec![vec![f64::from_bits(0xc028_7e9c_3700_f653)]];
+        let out = mmult_kernel(&left, &right).unwrap();
+        assert_eq!(out[0][0].to_bits(), 0x402b_30ca_f350_a09e);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
