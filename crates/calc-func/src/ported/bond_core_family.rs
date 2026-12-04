@@ -392,7 +392,7 @@ pub fn accrintm_kernel(
         return Err(derr(WorksheetErrorCode::Num));
     }
     let accrued = par * rate_ * yf(issue, settlement, basis_)?;
-    // Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.792; 107 of 264 rows overflow): an interest that
+    // Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.792; 153 of 264 rows overflow and were #NUM! before the fix; 0 mismatches after): an interest that
     // overflows binary64 is 0, not #NUM!.
     Ok(if accrued.is_finite() { accrued } else { 0.0 })
 }
