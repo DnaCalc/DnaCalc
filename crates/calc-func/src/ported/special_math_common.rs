@@ -2050,7 +2050,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                         excel_ln_beta(a0, b0),
                     );
                 } else {
-                    w += bratio_bpser(a0, b0, x0, false);
+                    w = add(w, bratio_bpser(a0, b0, x0, false));
                 }
                 // The series term can be subnormal and still contribute to a
                 // normal recurrence. Excel flushes only the final stored sum.
@@ -2061,7 +2061,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             } else {
                 if a0 <= 15.0 {
                     let nn = 20;
-                    w += bratio_bup(a0, b0, x0, y0, nn, eps);
+                    w = add(w, bratio_bup(a0, b0, x0, y0, nn, eps));
                     a0 += nn as f64;
                 }
                 let (nw, _ie) = bratio_bgrat_checked(a0, b0, x0, y0, w, eps0)?;

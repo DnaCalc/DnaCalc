@@ -2338,4 +2338,26 @@ mod tests {
             assert_eq!(got, expected, "{label}");
         }
     }
+
+    /// Excel 16.0.20625.20142 (dc-7me49, Touchstone Probe 6 frozen SHA-256 `a6caf00d79bc3869`,
+    /// 37/37 across `BETA.DIST(3/32, 13, b, TRUE)` for `b = 1..=37`, including `sx1` `hi.rows[367]`
+    /// at `b = 37`): `bup_160` sums `w_bup + w_bpser` in x87 PC=64 (`excel_x87_add`) rather than
+    /// SSE2 binary64, matching Excel at `b = 35, 36, 37` where `w_bup` (`2^-12`) sits 33 binades
+    /// above `w_bpser` (`2^-45`) and PC=64 double-rounds up to even.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_bup160_x87_addition_matches_sx1_367_ladder() {
+        for &(b, expected) in &[
+            (33.0_f64, 0x3f27_03a8_3cae_a967_u64),
+            (34.0,     0x3f2d_570b_03f3_bcfe),
+            (35.0,     0x3f32_8c49_d423_82c2),
+            (36.0,     0x3f37_4473_422f_5476),
+            (37.0,     0x3f3c_f84f_fc7d_9c8c),
+        ] {
+            let got = beta_dist_kernel(3.0 / 32.0, 13.0, b, true, 0.0, 1.0)
+                .unwrap()
+                .to_bits();
+            assert_eq!(got, expected, "b={b}");
+        }
+    }
 }
