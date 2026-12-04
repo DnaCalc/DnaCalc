@@ -57,6 +57,17 @@ fn edge(style: &str, color: StyleColor) -> BorderEdge {
         color: Some(color),
     }
 }
+/// The page filter block: one page field sits two rows above the table, in its first two columns.
+fn in_page_block(table: &calc_doc_model::pivot::PivotTable, at: CellKey) -> bool {
+    let first = table.area.first();
+    table.page_fields.len() == 1
+        && table.location.get("rowPageCount").map(String::as_str) == Some("1")
+        && at.sheet() == first.sheet()
+        && first.row() >= 2
+        && at.row() == first.row() - 2
+        && (at.column() == first.column() || at.column() == first.column() + 1)
+}
+
 fn flag(style: &calc_doc_model::pivot::PivotStyle, name: &str) -> Option<bool> {
     match style.attributes.get(name).map(String::as_str)? {
         "1" | "true" => Some(true),
@@ -344,7 +355,7 @@ impl HostState {
             .sheet(at.sheet())?
             .tables
             .iter()
-            .filter(|table| table.area.contains(at));
+            .filter(|table| table.area.contains(at) || in_page_block(table, at));
         let table = tables.next()?;
         let column_layout = table.row_fields.len() == 1
             && table.row_fields[0] >= 0
@@ -376,7 +387,7 @@ impl HostState {
             && table.row_fields.iter().all(|field| *field >= 0);
         if tables.next().is_some()
             || (!column_layout && !row_layout && !crossed_layout && !rows_layout)
-            || !table.page_fields.is_empty()
+            || !(table.page_fields.is_empty() || rows_layout && table.page_fields.len() == 1)
             || !table.filters.is_empty()
             || !table.unsupported.is_empty()
         {
@@ -398,6 +409,17 @@ impl HostState {
             "PivotStyleDark11" => Preset::Dark11,
             _ => return None,
         };
+        if !table.page_fields.is_empty() && preset != Preset::Medium2 {
+            return None;
+        }
+        if !table.area.contains(at) {
+            // The page filter cell (Medium2, measured): a thin accent rule above and below.
+            let rule = || pivot_tint(self, 4, 80).map(|color| edge("thin", color));
+            let mut look = PivotStyleLook::default();
+            look.borders[1] = rule();
+            look.borders[2] = rule();
+            return Some(look);
+        }
         let light = matches!(
             preset,
             Preset::Light1 | Preset::Light8 | Preset::Light12 | Preset::Light16 | Preset::Light21
@@ -479,7 +501,10 @@ impl HostState {
                 .is_none_or(|item| item.kind != "grand")
             || table.row_items[..table.row_items.len() - 1]
                 .iter()
-                .any(|item| item.kind != "data" && !(rows_layout && item.kind == "default"))
+                .any(|item| {
+                    item.kind != "data"
+                        && !(rows_layout && matches!(item.kind.as_str(), "default" | "blank"))
+                })
             || column_layout
                 && (table
                     .col_items
@@ -536,9 +561,10 @@ impl HostState {
         let subtotal_at = |row| {
             (row_layout || rows_layout) && (data_row..last.row()).contains(&row) && {
                 let item = &table.row_items[(row - data_row) as usize];
-                (item.repeat as usize)
-                    .checked_add(item.indexes.len())
-                    .is_some_and(|depth| depth < table.row_fields.len())
+                item.kind != "blank"
+                    && (item.repeat as usize)
+                        .checked_add(item.indexes.len())
+                        .is_some_and(|depth| depth < table.row_fields.len())
             }
         };
         let is_subtotal = subtotal_at(row);

@@ -3081,7 +3081,11 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
         }
         if matches!(
             *stage,
-            "layout-compact-medium2" | "layout-outline-medium2" | "layout-tabular-medium2"
+            "layout-compact-medium2"
+                | "layout-outline-medium2"
+                | "layout-tabular-medium2"
+                | "layout-blank-line-medium2"
+                | "layout-page-filter-medium2"
         ) {
             // Medium2 over one or two row fields with subtotals, one measure.
             for i in [3, 5, 6, 7, 8, 9, 10, 11] {
