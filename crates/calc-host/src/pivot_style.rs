@@ -688,13 +688,53 @@ impl HostState {
                             pivot_tint(self, 6, 80).map(|color| edge("medium", color));
                     }
                 }
-                Preset::Medium2 if row_layout => {
-                    if subtotal_at(row - 1) {
-                        look.borders[1] = pivot_tint(self, 4, 80).map(|color| edge("thin", color));
+                Preset::Medium9 | Preset::Medium14 => {
+                    // Captured Medium9/Medium14 rules (M2 style-rows/style-cols): the accent's
+                    // darker shade draws a medium rule over the first row (with column headers),
+                    // a thin rule above the grand total row and a medium rule under it.
+                    let color = || {
+                        theme(
+                            if preset == Preset::Medium14 { 9 } else { 4 },
+                            "-0.249977111117893",
+                        )
+                    };
+                    if header && row == first.row() {
+                        look.borders[1] = Some(edge("medium", color()));
                     }
-                    if is_subtotal {
-                        look.borders[2] = pivot_tint(self, 4, 80).map(|color| edge("thin", color));
+                    if row + 1 == last.row() {
+                        look.borders[2] = Some(edge("thin", color()));
                     }
+                    if is_total {
+                        look.borders[1] = Some(edge("thin", color()));
+                        look.borders[2] = Some(edge("medium", color()));
+                    }
+                }
+                Preset::Medium2 => {
+                    // Captured Medium2 rules (M2 style-rows/style-cols): every horizontal boundary
+                    // inside the table is a thin accent tint-80 line; the boundary under a
+                    // non-final header row is the dark accent; the boundary between the last header
+                    // row and the data body is tint-60 over the measured data columns; the one above
+                    // the grand total row is a dark double rule.
+                    let col = at.column();
+                    let rule_below = |upper_row: u32| {
+                        if !(first.row()..last.row()).contains(&upper_row) {
+                            return None;
+                        }
+                        let dark = theme(4, "-0.249977111117893");
+                        if upper_row + 1 == last.row() {
+                            Some(edge("double", dark))
+                        } else if upper_row + 1 < data_row {
+                            Some(edge("thin", dark))
+                        } else {
+                            let measured = upper_row + 1 == data_row
+                                && col >= data_col
+                                && (row_layout || col < last.column());
+                            pivot_tint(self, 4, if measured { 60 } else { 80 })
+                                .map(|color| edge("thin", color))
+                        }
+                    };
+                    look.borders[1] = rule_below(row.wrapping_sub(1));
+                    look.borders[2] = rule_below(row);
                 }
                 _ => {}
             }
