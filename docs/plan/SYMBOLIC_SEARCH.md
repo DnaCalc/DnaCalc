@@ -19,6 +19,10 @@ than accepting the first value that fits; a value no input separates is reported
 undetermined. Warning signs of fitting the cases: degree or piece count growing to absorb
 residuals, or fresh answers not matching. If you see those, go back to the shape.
 
+Landing rule (owner, 2026-11-04/11-10/12-05): zero losses is not a veto. A change closer to
+Excel's program with a clear net gain lands even if some matching rows now differ; every lost
+row is listed and classified, and each cause gets an owning bead.
+
 ## Round 14: non-annuity corpus families, 2026-11-01
 
 The fresh Linux checkout reproduces 18,812 matches among 20,030 formula cells (93.9191%);

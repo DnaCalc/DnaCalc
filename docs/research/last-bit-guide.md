@@ -20,6 +20,12 @@ Excel's kernels are small hand-written programs from the 1990s and 2000s. Find t
 program first (what someone would have typed), then the constants. A match percentage is a test of a
 finished hypothesis, never a training signal.
 
+**Landing rule (owner, 2026-11-04, repeated 2026-11-10 and 2026-12-05).** Zero losses is not a veto.
+A change that is closer to Excel's program and wins clearly on net lands, even when some rows that
+matched before now differ. List every lost row, say why it moved (a compensating error in the old
+code, a missing guard, a stage not yet found) and give each cause an owning bead. Never hold back a
+better program to protect a count.
+
 ## Methods that have worked
 
 1. **Map before guessing.** Dense windows of consecutive doubles, compared with a high-precision
@@ -381,7 +387,8 @@ finished hypothesis, never a training signal.
   harness does not read (`expected_error`; it reads `expected_bits: "error:Num"`). Rows go to the
   bank only against the committed kernel, in the format `witness.rs` documents.
 - A candidate that gains on tie-concentrated rows and is neutral on random rows (3,990 -> 3,990,
-  four gained and four lost) is a partly right change; the bank's zero-loss rule caught it (+7, -2).
+  four gained and four lost) is a partly right change: classify the lost rows before landing it
+  (+7, -2). Losses are evidence about the program, not a veto (see the landing rule).
 
 ## Toolbox
 
