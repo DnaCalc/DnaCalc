@@ -2838,18 +2838,24 @@ const ONE_MEGABYTE: usize = 1 << 20;
 /// the browser's main thread, where the case runs.
 fn on_a_one_megabyte_stack(body: fn()) {
     #[cfg(not(target_arch = "wasm32"))]
+    on_a_stack(ONE_MEGABYTE, body);
+    #[cfg(target_arch = "wasm32")]
+    body();
+}
+
+/// Runs `body` on a thread spawned with `stack` bytes of stack, passing on its panic.
+#[cfg(not(target_arch = "wasm32"))]
+fn on_a_stack(stack: usize, body: fn()) {
     {
         let thread = std::thread::Builder::new()
             .name("dc_2mlz__maximum_length".to_owned())
-            .stack_size(ONE_MEGABYTE)
+            .stack_size(stack)
             .spawn(body)
             .expect("a thread with a 1 MB stack");
         if let Err(panic) = thread.join() {
             std::panic::resume_unwind(panic);
         }
     }
-    #[cfg(target_arch = "wasm32")]
-    body();
 }
 
 /// The depth of the tree under `node` in nodes, and the deepest nesting of calls in it, counted
@@ -2906,6 +2912,16 @@ fn refusal_kind(refusal: &CompileError) -> String {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn dc_2mlz__maximum_length() {
     on_a_one_megabyte_stack(maximum_length_formulas);
+}
+
+/// dc-2vtgb: the case's Windows frames are larger than Linux's, and it overflowed the 1 MB main
+/// thread there (STATUS_STACK_OVERFLOW) while passing here at 1 MB. A quarter of the stack on
+/// Linux (64 nested IFs needed over 512 KB before the lazy call's frames were split) leaves the
+/// margin. Native-only: the browsers' main-thread stack is not ours to size.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_2vtgb__maximum_length_on_a_quarter_megabyte() {
+    on_a_stack(ONE_MEGABYTE / 4, maximum_length_formulas);
 }
 
 fn maximum_length_formulas() {

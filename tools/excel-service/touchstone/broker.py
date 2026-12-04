@@ -309,6 +309,7 @@ class Broker:
         self.state_dir = options.state.resolve()
         self.loop = None
         self.batcher = batcher.Batcher()
+        self.batcher.known_bad = self.known_deadline_call
         self.admission = load_admission(options.admission)
         self.requests = {}
         self.slots = []
@@ -322,6 +323,7 @@ class Broker:
         self.poisoned = {}                       # (origin, rid) -> wall-clock expiry (crash/excel-error quarantine)
         self.poisoned_deadlines = {}             # (origin, rid) -> {"until": float, "detail": str}
         self.crash_times = {}                    # function -> times of calls that crashed Excel alone (the budget)
+        self.deadline_content = {}               # call content key -> wall-clock expiry (dc-ene5j: refuse a slow call by content)
         self.deadline_times = {}                 # function -> times of calls killed at their deadline alone (its own budget)
         registry = getattr(options, "registry", None)
         self.registry = set(STATE_SENSITIVE if registry is None else [] if registry == ["none"] else registry)
@@ -927,6 +929,11 @@ class Broker:
             # Their answer arrives through an async query (#GETTING_DATA until done); the worker waits for it
             # one call at a time (dc-4rsw), so allow each call its own wait.
             deadline_ms = max(deadline_ms, ASYNC_DEADLINE_MS_PER_CALL * max(1, calls))
+        if batch.calls == 1 and len(batch.slices) == 1 and self.known_deadline_call(batch.groups[0]):
+            self.answer_known_deadline(slot, batch)
+            slot.state = "idle"
+            self.kick()
+            return
         confined = all(sl.item.suspect for sl in batch.slices)       # a suspect or isolated call: crashes are not the pool's
         if self.over_crash_budget(batch, self.deadline_times, "deadline_budget", DEADLINE_BUDGET):
             names = ", ".join(sorted({g["f"] for g in batch.groups}))
@@ -1216,6 +1223,15 @@ class Broker:
         self.batcher.requeue_items(items)
         self.log_event("crash-bisect", worker=slot.name, batch=number, calls=batch.calls, items=len(items))
 
+    @staticmethod
+    def content_key(group):
+        """What identifies a one-call group across request ids: function, kind, shape and argument bits."""
+        return json.dumps([group["f"], group["k"], group.get("x"), bool(group.get("spill")), group["v"]], sort_keys=True)
+
+    def known_deadline_call(self, group):
+        until = self.deadline_content.get(self.content_key(group))
+        return until is not None and until > time.time()
+
     def answer_crashed(self, slot, batch, number, detail, deadline_kill=False):
         """One call that took Excel down when run alone. A deadline kill (our watchdog) is answered as
         "excel-deadline" with its own list and budget; only an Excel fault counts as a crash."""
@@ -1231,6 +1247,8 @@ class Broker:
         f = group["f"]
         now = time.time()
         (self.deadline_times if deadline_kill else self.crash_times).setdefault(f, []).append(now)
+        if deadline_kill and group["n"] == 1:
+            self.deadline_content[self.content_key(group)] = now + self.opt("poison_seconds", POISON_SECONDS)
         if not deadline_kill:
             self.crash_counts[f] = self.crash_counts.get(f, 0) + 1
             if self.crash_counts[f] >= 2:
@@ -1248,6 +1266,19 @@ class Broker:
         self.respond(batch, result, slot)
         counter = "deadline_calls" if deadline_kill else "crashed_calls"
         self.counters[counter] = self.counters.get(counter, 0) + 1
+
+    def answer_known_deadline(self, slot, batch):
+        """The same call (content, not request id) already ran past its deadline: answer it as a timeout without
+        running it, so a caller that resubmits it under a fresh request id costs no Excel start (dc-ene5j)."""
+        group = batch.groups[0]
+        value = {"reason": "excel-deadline", "function": group["f"], "k": group["k"], "args": list(group["v"]),
+                 "detail": "this call ran past its deadline earlier within the hour; not run again", "worker": slot.name}
+        for key in ("x", "spill"):
+            if key in group:
+                value[key] = group[key]
+        self.log_event("excel-deadline-known", worker=slot.name, function=group["f"])
+        self.counters["deadline_known"] = self.counters.get("deadline_known", 0) + 1
+        self.respond(batch, {"env_id": (slot.hello or {}).get("env_id"), "batch": 0, "groups": [{"ty": "x", "v": [value]}]}, slot)
 
     async def finish_restart(self, slot, counted=True, expected_gen=None):
         """The worker restarts its own Excel after a crash; that is a restart, so it counts against the hourly cap,
@@ -1543,6 +1574,8 @@ class Broker:
         wall_time = time.time()
         for key in [k for k, until in self.poisoned.items() if until <= wall_time]:
             del self.poisoned[key]
+        for key in [k for k, until in self.deadline_content.items() if until <= wall_time]:
+            del self.deadline_content[key]
         for key in [k for k, info in self.poisoned_deadlines.items() if info["until"] <= wall_time]:
             del self.poisoned_deadlines[key]
         now = time.monotonic()
