@@ -3072,6 +3072,13 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
             }
         }
+        if stage.starts_with("numfmt-") {
+            // Light16 over one row field: two measures under a column field (three header rows), Values alone
+            // on the columns, and one measure under a column field.
+            for i in [3, 5, 6, 7, 8, 9, 10, 11] {
+                assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
+            }
+        }
         if *stage == "style-rows-PivotStyleMedium2" {
             for i in [3, 8, 11] {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);

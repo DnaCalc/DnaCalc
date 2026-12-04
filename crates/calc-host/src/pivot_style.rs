@@ -356,8 +356,21 @@ impl HostState {
             && table.row_fields[0] != table.row_fields[1]
             && table.column_fields.as_slice() == [-2]
             && table.data_fields.len() == 2;
+        // One row field with Values alone on the columns (two measures), and one row field with a source field
+        // above Values on the columns (ww10 numfmt stages).
+        let values_layout = table.row_fields.len() == 1
+            && table.row_fields[0] >= 0
+            && table.column_fields.as_slice() == [-2]
+            && table.data_fields.len() == 2;
+        let crossed_layout = table.row_fields.len() == 1
+            && table.row_fields[0] >= 0
+            && table.column_fields.len() == 2
+            && table.column_fields[0] >= 0
+            && table.column_fields[1] == -2
+            && table.data_fields.len() == 2;
+        let row_layout = row_layout || values_layout;
         if tables.next().is_some()
-            || (!column_layout && !row_layout)
+            || (!column_layout && !row_layout && !crossed_layout)
             || !table.page_fields.is_empty()
             || !table.filters.is_empty()
             || !table.unsupported.is_empty()
@@ -390,7 +403,9 @@ impl HostState {
         let rows = flag(style, "showRowStripes")?;
         let columns = flag(style, "showColStripes")?;
         let _last_column = flag(style, "showLastColumn")?;
-        if rows && columns || row_layout && (rows || columns || !header || !row_headers) {
+        if rows && columns
+            || (row_layout || crossed_layout) && (rows || columns || !header || !row_headers)
+        {
             return None;
         }
         if !matches!(preset, Preset::Light16 | Preset::Medium9) && (rows || columns) {
@@ -434,6 +449,10 @@ impl HostState {
         let header_offset = table.location.get("firstHeaderRow")?.parse::<u32>().ok()?;
         if column_layout
             && (header_offset != 1 || data_row - first.row() != 2 || data_col - first.column() != 1)
+            || crossed_layout
+                && (header_offset != 1
+                    || data_row - first.row() != 3
+                    || data_col - first.column() != 1)
             || row_layout
                 && (header_offset != 0
                     || data_row - first.row() != 1
@@ -460,6 +479,14 @@ impl HostState {
                     .last()
                     .is_none_or(|item| item.kind != "grand")
                     || table.col_items[..table.col_items.len() - 1]
+                        .iter()
+                        .any(|item| item.kind != "data"))
+            || crossed_layout
+                && (table.col_items.len() < 3
+                    || table.col_items[table.col_items.len() - 2..]
+                        .iter()
+                        .any(|item| item.kind != "grand")
+                    || table.col_items[..table.col_items.len() - 2]
                         .iter()
                         .any(|item| item.kind != "data"))
             || row_layout
