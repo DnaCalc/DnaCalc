@@ -1027,6 +1027,40 @@ mod tests {
             .to_bits()
         );
         assert_eq!(
+            beta_bgrat::<Soft>(
+                31.755268574212185,
+                0.7241509281178736,
+                -0.2758490718821264,
+                31.617344038271122,
+                -0.27725352052599787,
+                8.766020513123754,
+                1.35e-4,
+                1.30e-4,
+                f64::from_bits(0x3f95_db40_4fa9_9ac3),
+                f64::EPSILON,
+                crate::ported::discrete_dist::stirling_error(32.47941950233006),
+                crate::ported::discrete_dist::stirling_error(31.755268574212185),
+            )
+            .0
+            .to_bits(),
+            excel_beta_bgrat(
+                31.755268574212185,
+                0.7241509281178736,
+                -0.2758490718821264,
+                31.617344038271122,
+                -0.27725352052599787,
+                8.766020513123754,
+                1.35e-4,
+                1.30e-4,
+                f64::from_bits(0x3f95_db40_4fa9_9ac3),
+                f64::EPSILON,
+                crate::ported::discrete_dist::stirling_error(32.47941950233006),
+                crate::ported::discrete_dist::stirling_error(31.755268574212185),
+            )
+            .0
+            .to_bits()
+        );
+        assert_eq!(
             beta_bup160_rescaled::<Soft>(
                 933.0,
                 1.0,
@@ -1485,7 +1519,6 @@ fn beta_bgrat<F: Fpu>(
 
     let v = F::div(&quarter, &F::mul(&lnu, &lnu, CW), CW);
     let t2 = F::mul(&F::mul(&quarter, &llnx, CW), &llnx, CW);
-    let l = F::div(&lw, &u, CW);
     let mut j = F::div(&lq, &lr, CW);
     let mut summ = j;
     // Track the n >= 1 correction starting from j = 0 alongside the main recurrence
@@ -1527,8 +1560,11 @@ fn beta_bgrat<F: Fpu>(
         if (summ.0[9] & 0x80 != 0) || summ.0[..8].iter().all(|&byte| byte == 0) {
             return (w, 1);
         }
+        // Excel 16.0.20625.20142 (Touchstone Probe 3, frozen SHA-256 163902752a504020, dc-7me49):
+        // stops on its own asymptotic sum `|d_k j_k| <= eps * summ` without adding `w / u`
+        // (`20/20` vs `0/20` on out-of-sample `bup_140` `G1`/`G2` controls).
         let abs_dj = ext_abs(&dj, CW);
-        let bound = F::mul(&leps, &F::add(&summ, &l, CW), CW);
+        let bound = F::mul(&leps, &summ, CW);
         let gap = F::sub(&bound, &abs_dj, CW);
         if (gap.0[9] & 0x80 == 0) || gap.0[..8].iter().all(|&byte| byte == 0) {
             break;
