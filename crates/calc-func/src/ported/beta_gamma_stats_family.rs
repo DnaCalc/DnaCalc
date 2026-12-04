@@ -150,6 +150,11 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
         let x = excel_x87_div(a, excel_x87_add(a, excel_x87_mul(b, excel_exp(2.0 * w))));
         return if x == 1.0 && a + b == a {
             Some(BetaStart::Failed)
+        } else if x.is_subnormal() {
+            // Excel 20625 (dc-j9k.797): a start that stores below the normal range reads as zero and the
+            // loop starts at 1e-6 (BETAINV(0.386, 1.01, 4e307, lower) is lower + 1e-6 (1 - lower)); a
+            // start that underflows completely is #NUM! (fc8).
+            Some(BetaStart::LowerEndpoint)
         } else if x <= 0.0 {
             // Excel 16.0.20625 (fc8, dc-j9k.559): both shapes above 1 and a start that underflows (a huge
             // second shape, tiny p) is #NUM!; a first shape below 1 starts at 1e-6 (dc-j9k.558).
@@ -202,7 +207,12 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
                 a,
             ))
         };
-        return Some(if x <= 0.0 {
+        return Some(if x.is_subnormal() && a >= 1.0 {
+            // Excel 20625 (dc-j9k.798): at a first shape of 1 or more a power start that stores below the normal range restarts at the
+            // interior 0.5 (BETAINV(p, 1, 4e307, lower): 7 of 7 sweep rows answer lower + 0.5 (1 - lower)); below 1 it
+            // stays the power start, which answers 0 (BETAINV(0.006, 0.15, 1e300), dc-iuwct.50).
+            BetaStart::Interior(0.5)
+        } else if x <= 0.0 {
             BetaStart::LowerEndpoint
         } else if x >= 1.0 {
             BetaStart::UpperEndpoint
@@ -929,6 +939,27 @@ pub fn gamma_inv_kernel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 16.0.20625 (dc-j9k.797, dc-j9k.798; the "NaN" cell 0x7fcbf3de117baba6 is a finite 4e307): with a second
+    /// shape that huge Excel answers the start of the Newton loop: BETAINV(p, 1.01, b, lower) is
+    /// lower + 1e-6 * (1 - lower), BETAINV(p, 1, b, lower) the interior start 0.5.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_inv_huge_second_shape_keeps_the_start() {
+        let f = |bits| f64::from_bits(bits);
+        let b = f(0x7fcb_f3de_117b_aba6);
+        let lower = f(0xbf7a_5669_6997_c9c4);
+        let r1 = beta_inv_kernel(f(0x3fd8_b386_506b_ae74), f(0x3ff0_28f5_c28f_5c29), b, lower, 1.0).map(f64::to_bits);
+        assert_eq!(r1, Ok(0xbf7a_555b_403e_d85c));
+        let r2 = beta_inv_kernel(f(0x3fd8_b386_506b_b268), 1.0, b, lower, 1.0).map(f64::to_bits);
+        assert_eq!(r2, Ok(0x3fdf_cb53_2d2c_d06d));
+        // The sweep rows' own second shape (0x7fc992b7e9611379) and the worst row of the 7.
+        let b = f(0x7fc9_92b7_e961_1379);
+        let r3 = beta_inv_kernel(f(0x3fd8_b386_506b_ae74), f(0x3ff0_28f5_c28f_5c29), b, lower, 1.0).map(f64::to_bits);
+        assert_eq!(r3, Ok(0xbf7a_555b_403e_d85c));
+        let r4 = beta_inv_kernel(f(0x3fd8_b386_506b_ae74), 1.0, b, f(0xbf7a_5669_6997_ccb2), 1.0).map(f64::to_bits);
+        assert_eq!(r4, Ok(0x3fdf_cb53_2d2c_d067));
+    }
 
     /// Live Excel 16.0.20625.20108 (dc-j9k.155): the #DIV/0! to #NUM! step is at 0x7fdd154b28e76973.
     #[cfg_attr(not(target_arch = "wasm32"), test)]

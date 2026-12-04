@@ -665,11 +665,18 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_j9k_800_fdist_huge_x_subnormal_argument_is_zero() {
         let x = f64::from_bits(0x7fcb_f3de_117b_aba6);
-        for (d1, d2) in [(2.0, 1.0), (3.0, 1.0), (4.0, 1.0), (3.0, 2.0), (4.0, 2.0)] {
-            assert_eq!(f_dist_rt_kernel(x, d1, d2).map(f64::to_bits), Ok(0), "FDIST({x}, {d1}, {d2})");
-        }
-        for (d1, d2, bits) in [(1.0, 1.0, 0x1ff5_cbfe_ffb8_05c2_u64), (1.0, 2.0, 0x0012_5114_5fbf_a593), (2.0, 2.0, 0x0012_5114_5fbf_a4c2)] {
-            assert_eq!(f_dist_rt_kernel(x, d1, d2).map(f64::to_bits), Ok(bits), "FDIST({x}, {d1}, {d2})");
+        // All 30 Excel readings: d1 in 1,2,3,4,6 x d2 in 1,2,3,4,6,50; d1 = 6 overflows d1 x to #DIV/0!.
+        let special = [(1.0, 1.0, 0x1ff5_cbfe_ffb8_05c2_u64), (1.0, 2.0, 0x0012_5114_5fbf_a593), (2.0, 2.0, 0x0012_5114_5fbf_a4c2)];
+        for d1 in [1.0, 2.0, 3.0, 4.0, 6.0] {
+            for d2 in [1.0, 2.0, 3.0, 4.0, 6.0, 50.0] {
+                let got = f_dist_rt_kernel(x, d1, d2).map(f64::to_bits);
+                let want = if d1 == 6.0 {
+                    Err(WorksheetErrorCode::Div0)
+                } else {
+                    Ok(special.iter().find(|r| r.0 == d1 && r.1 == d2).map_or(0, |r| r.2))
+                };
+                assert_eq!(got, want, "FDIST({x}, {d1}, {d2})");
+            }
         }
     }
 
