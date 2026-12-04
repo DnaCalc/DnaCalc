@@ -2703,4 +2703,14 @@ mod tests {
             0x0000000000000000
         );
     }
+
+    /// Excel 16.0.20625 sweep row of dc-j9k.670 (seed 10744138269895392695): off-coupon, binade crossing.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn mduration_matches_live_excel_sweep_row_dc_j9k_670() {
+        let a = [0x4102596800000000u64, 0x4102625000000000, 0x3fef29f6ac1bd317, 0x3fec54a5f58b0599, 0x4000000000000000, 0x4000000000000000]
+            .map(f64::from_bits);
+        let got = mduration_kernel(a[0], a[1], a[2], a[3], a[4], Some(a[5])).unwrap();
+        assert_eq!(got.to_bits(), 0x3fdb438bf0a79480);
+    }
 }
