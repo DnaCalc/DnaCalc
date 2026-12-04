@@ -755,6 +755,23 @@ fn sort_descending_orders_adjacent_binary64_keys_and_checks_numeric_mode() {
     ));
 }
 
+/// Excel 16.0.20625 (fuzz dc-j9k.777, sweep record 00011455): each sum takes SUM's final-sum
+/// adjustment, so a total that cancels to 1 against a left operand of -(2^53 - 1) is 0 and the
+/// quotient is #DIV/0!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn percentof_sums_take_the_final_sum_adjustment() {
+    let b = f64::from_bits;
+    let subset = col(&[b(0x2b2b_ff2e_e48e_0530), b(0x3d71_9799_812d_ea11), b(0x3f1a_36e2_eb1c_432d), b(0x54b2_49ad_2594_c37d), b(0x3f1a_36e2_eb1c_432d)]);
+    let all = col(&[b(0xc33f_ffff_ffff_ffff), b(0xbcd2_03af_96e7_5616), b(0x3f1a_36e2_eb1c_432d), b(0x4340_0000_0000_0000)]);
+    error(call("PERCENTOF", vec![subset, all]), calc_func::value::WorksheetErrorCode::Div0);
+    // Touchstone 20625: the subset's sum is adjusted too (-(2^53-1), 1e-4, 2^53 over 4 is 0, not 0.25),
+    // and the same total as the whole is #DIV/0!.
+    let cancels = col(&[-(2.0_f64.powi(53) - 1.0), 1e-4, 2.0_f64.powi(53)]);
+    exact(call("PERCENTOF", vec![cancels.clone(), col(&[4.0])]), 0.0);
+    error(call("PERCENTOF", vec![col(&[4.0]), cancels]), calc_func::value::WorksheetErrorCode::Div0);
+}
+
 /// Excel 16.0.20625 (Touchstone, dc-j9k.721): a sum of either argument that overflows is #NUM!,
 /// even when the other sum is zero, when a later term would cancel it, or when both overflow.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

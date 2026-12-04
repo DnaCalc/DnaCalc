@@ -27,14 +27,18 @@ fn percentof(
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(PERCENTOF, services);
     let mut sums = [0.0f64; 2];
+    // The left operand of each sum's last addition, which SUM's adjustment reads (dc-j9k.777).
+    let mut last_left = [0.0f64; 2];
     let mut read = Ok(());
     for (index, total) in sums.iter_mut().enumerate() {
+        let left = &mut last_left[index];
         let one = std::slice::from_ref(&arguments[index]);
         let held = matches!(one[0].core_ref(), CoreRef::Reference(_) | CoreRef::Array(_));
         read = read
             .and_then(|()| direct_first(&site, one).map_err(|exit| reindex(exit, index)))
             .and_then(|()| {
                 each_number(&site, one, services, Held::Numbers, &mut |n| {
+                    *left = *total;
                     *total = site.add(*total, n)?;
                     // A running sum that overflows is #NUM! even if a later term would cancel
                     // it (Excel 16.0.20625).
@@ -51,7 +55,9 @@ fn percentof(
                 })
             });
     }
-    Site::finish(read.and_then(|()| site.number(site.divide(sums[0], sums[1])?)))
+    // Each sum is adjusted as SUM adjusts its last addition (Excel 16.0.20625, dc-j9k.777).
+    let [subset, all] = [0, 1].map(|i| crate::adjust_final_sum(last_left[i], sums[i]));
+    Site::finish(read.and_then(|()| site.number(site.divide(subset, all)?)))
 }
 
 /// A refusal or fault naming argument 0 of a one-argument read, renamed to argument `index`.
