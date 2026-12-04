@@ -11,7 +11,7 @@ stage located in run 1, the program read and landed in run 2); 2026-12-02 from o
 fidelity fixes (GEOMEAN, LAMBDA depth, COUPDAYS, PV, FVSCHEDULE, UNICHAR, EOMONTH; drafts per
 function in docs/articles/handbook-drafts-2026-12-02/, lane fab4); 2026-12-04 from the atanh tail of
 the shared `ln(1 + u)` helper and the `bgrat` arm (dc-7me49, dc-j9k.91, dc-hywrk, lane fbl1: entries
-41-46); 2026-12-04 from the beta inverse's search loop (dc-j9k.676, dc-6wdee, dc-j9k.791 and dc-65vvn, lane fbl2: entries 47-56). Add to it
+41-46); 2026-12-04 from the beta inverse's search loop (dc-j9k.676, dc-6wdee, dc-j9k.791, dc-65vvn and dc-71ndz, lane fbl2: entries 47-58). Add to it
 when a method wins or a trap costs a round; keep each entry short and point at the evidence.
 
 ## Premise
@@ -338,6 +338,23 @@ better program to protect a count.
     answer on the flushed side was wrong (0 instead of the seed). An edge measured to one ulp
     tests a candidate quantity to 16 digits: print the candidates at the edge pair before
     writing a rule.
+57. **Four odd readings are a sample of a wider fault: go and get nine hundred.** "The series sum
+    stops one term earlier in 4 of 70 readings" had been studied on those 70. One batch of
+    BETA.DIST(1/2 and 1/4, a, DBL_MIN) over a = 3e-16 .. 1e-9 differed on 301 of 900 rows, by up to
+    4 ulp, and the size moved with the mantissa of `1/a` at identical term structure: so not a
+    count of terms in ulps of the sum but a tolerance relative to `1/a`. Choose the family where
+    the suspect stage is nearly the whole answer (here the sum is `1/a` plus a few exact terms
+    `2^-n / n`) and sample it densely before modelling the odd rows.
+58. **Model the read-back value, not the answer.** With the other stages known (the prefactor is
+    the worksheet's own EXP, checked on 70 arguments), the doubles `S` with
+    `st(st(e S) F) = answer` were a single candidate on 900 of 900 rows (entry 16): Excel's stored
+    sum as an integer number of ulps above `1/a`. On that integer four families of stop rule
+    (test on the term or on the power, before or after the add, a minimum count) scanned in
+    seconds: only "after at least two terms, stop once the power `c_n <= T / a`" came near, and in
+    the engine's own arithmetic it is exact for T in (9.96, 10.04) 2^-52. Rows placed on the
+    tolerance then separated `10 * 2^-52` (152 of 152) from a typed 2.22e-15 (96). A proxy score
+    on the answers (predicted against observed ulp difference) had topped out near 50% for the
+    same candidates: the final products blur a one-ulp signal.
 
 ## Traps we fell into
 
@@ -403,6 +420,14 @@ better program to protect a count.
   x below 0.99, and at `b` = 2 to 1,000 DBL_MIN it answered 0 on 466 of 580 rows above 0.9465:
   the fitted exits had been tuned at the one `b` the bead named. Vary each argument by small
   factors (2, 3, 4, 10, 1e3) around a special value before trusting a match there.
+- A stop rule that is right wherever it was tested. "Stop when the stored sum no longer changes"
+  was confirmed on 30 separating rows at ordinary shapes, where it coincides with the tolerance on
+  the power term; at first shapes below 1e-9 the two part and it was 1 to 4 ulp high on a third of
+  the rows. A stationarity stop is what any tolerance looks like from inside its usual regime:
+  look for the regime where the tolerance binds first.
+- A pinned "known difference" test. Four readings were pinned as "one ulp high" so that a gain
+  would fail the test; it did, and that is how the gain was confirmed. Keep such pins, and say in
+  the comment which bead owns the difference.
 - A candidate that gains on tie-concentrated rows and is neutral on random rows (3,990 -> 3,990,
   four gained and four lost) is a partly right change: classify the lost rows before landing it
   (+7, -2). Losses are evidence about the program, not a veto (see the landing rule).

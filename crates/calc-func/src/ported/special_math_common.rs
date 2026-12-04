@@ -2272,6 +2272,67 @@ mod tests {
     }
 
 
+    /// Excel 16.0.20625.20142 through Touchstone (dc-71ndz, lane fbl2, 2026-12-05). BETA.DIST(x, a,
+    /// DBL_MIN, TRUE) at x = 1/2 and 1/4 with a from 3e-16 to 1e-9, where the series sum is `1/a` plus
+    /// a few terms and Excel's stored sum reads back uniquely from each answer (900 of 900 rows). The
+    /// sum stops after a term `n >= 2` once the power `c_n` is at most `10 * 2^-52 / a`; it does not
+    /// run on until the stored sum stops changing (that left us 1 to 4 ulp high on 301 of 900 rows).
+    /// The last twelve rows sit on the tolerance: 152 of 152 rows at `c_n a` = 9.99 to 10.01 times
+    /// 2^-52 fit `<= 10 * 2^-52` (2.22e-15 fits 96).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_71ndz_series_stops_on_the_power_term_tolerance() {
+        let rows: &[(u64, u64, u64)] = &[
+            (0x3fe0000000000000, 0x3d26a3b542fd6bc2, 0x02d69d87f5ec12d0),
+            (0x3fe0000000000000, 0x3d0c88b22796f084, 0x02f1f18ae8f952e8),
+            (0x3fe0000000000000, 0x3d0b5c72e02c025d, 0x02f2b6721fcf8d6d),
+            (0x3fe0000000000000, 0x3d0d34659db91b3e, 0x02f1880c69f27d70),
+            (0x3fe0000000000000, 0x3cf02744e6c4b47f, 0x030fb2351ff8e227),
+            (0x3fe0000000000000, 0x3d10c551b089a285, 0x02ee877fcbb3d75a),
+            (0x3fe0000000000000, 0x3d615f5be7da5686, 0x029d78ccabe6a370),
+            (0x3fe0000000000000, 0x3d30cdbd649b6ba2, 0x02ce783343b796fd),
+            (0x3fe0000000000000, 0x3da003340ad0ac59, 0x025ff9993277a18f),
+            (0x3fe0000000000000, 0x3cfda88f9a737abe, 0x03014361f4326223),
+            (0x3fe0000000000000, 0x3da2cf5af53c3732, 0x025b383716fdb99a),
+            (0x3fe0000000000000, 0x3cf59dcb9b5ba236, 0x0307af8c360b0db1),
+            (0x3fe0000000000000, 0x3db3dfba3f053f75, 0x0249c32bb97aa855),
+            (0x3fe0000000000000, 0x3d70bff7ea98989f, 0x028e91406c6f31f4),
+            (0x3fe0000000000000, 0x3d4e6d9bdf9e0ecf, 0x02b0d396bbd5d072),
+            (0x3fe0000000000000, 0x3d3d9cd0dfad6029, 0x02c14a3ac8e95ed9),
+            (0x3fe0000000000000, 0x3d622241ccd1629b, 0x029c3c0aedb4d689),
+            (0x3fe0000000000000, 0x3d46415824e3062d, 0x02b7017c86797b67),
+            (0x3fe0000000000000, 0x3d493cfa6a414b8f, 0x02b44965ebaaaefa),
+            (0x3fd0000000000000, 0x3d22a0a582dd8b3f, 0x02db7c77fc3958c0),
+            (0x3fe0000000000000, 0x3d8dd175c0e9c408, 0x02712bb445d51ac9),
+            (0x3fe0000000000000, 0x3cdb7b7a48ec263e, 0x0322a1517824e9c8),
+            (0x3fe0000000000000, 0x3df2415a7a1d9a8e, 0x020c0bf28be7670f),
+            (0x3fe0000000000000, 0x3d964cf221853339, 0x0266f5849d77ca73),
+            (0x3fe0000000000000, 0x3d7bcd452ad05dd9, 0x02826a823845ef48),
+            (0x3fe0000000000000, 0x3e0c550f814aa648, 0x01f2123e9b94386a),
+            (0x3fe0000000000000, 0x3d03fae147ae147b, 0x02f9a02900419ac5),
+            (0x3fe0000000000000, 0x3d93fae147ae147b, 0x0269a02900419ac7),
+            (0x3fd0000000000000, 0x3dc3fae147ae147b, 0x0239a029003d35cd),
+            (0x3fe0000000000000, 0x3d83fe76c8b43958, 0x02799b91114902b1),
+            (0x3fd0000000000000, 0x3da3fe76c8b43958, 0x02599b911147e973),
+            (0x3fe0000000000000, 0x3d73ff3b645a1cac, 0x02899a954bc64abd),
+            (0x3fd0000000000000, 0x3d83ff3b645a1cac, 0x02799a954bc6046c),
+            (0x3fe0000000000000, 0x3d63ffbe76c8b439, 0x029999ed7d82a231),
+            (0x3fd0000000000000, 0x3d63ffbe76c8b439, 0x029999ed7d82909c),
+            (0x3fe0000000000000, 0x3d64000000000000, 0x0299999999999a60),
+            (0x3fd0000000000000, 0x3d64000000000000, 0x02999999999988cb),
+            (0x3fe0000000000000, 0x3d140189374bc6a8, 0x02e997a26f396815),
+        ];
+        let mut bad = Vec::new();
+        for &(x, a, expected) in rows {
+            let ours = regularized_beta(f64::from_bits(x), f64::from_bits(a), f64::MIN_POSITIVE).to_bits();
+            if ours != expected {
+                bad.push(format!("x={x:#x} a={a:#x} ours={ours:#x} excel={expected:#x}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
+    }
+
+
     /// Excel 20625 (Touchstone, fzd3, dc-gqlnv): BETA.DIST(x, a, DBL_MIN, TRUE) at the iterates of the
     /// BETA.INV(DBL_MIN, a, DBL_MIN) loop for a = 1e-2..1e-15 (iterates 0..4: 70 readings; 16 were 1-2 ulp off).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -2349,20 +2410,12 @@ mod tests {
             (0x3f984aac7b81d9bd, 0x3cd203af9ee75616, 0x032c6bf5263400bd),
             (0x3f86fca326ac1fc1, 0x3cd203af9ee75616, 0x032c6bf5263400b7),
         ];
-        // Four readings (a ~ 1e-12..1e-15, sum of the series about 1e12..1e15) stay one ulp high:
-        // Excel's series sum there is one ulp lower than ours (it leaves out the last term that
-        // changes the stored sum); the stop rule is open under dc-71ndz. They are pinned so a gain fails here.
-        let one_high: &[(u64, u64)] = &[
-            (0x3fe0000000000000, 0x3d719799812dea11),
-            (0x3fca3b82ff5284ae, 0x3d719799812dea11),
-            (0x3fe0000000000000, 0x3d3c25c268497682),
-            (0x3fe0000000000000, 0x3d06849b86a12b9b),
-        ];
+        // All 70 match since the series stops on the power-term tolerance (dc-71ndz); four of them
+        // were one ulp high while the sum ran on until it stopped changing.
         let mut bad = Vec::new();
         for &(x, a, expected) in rows {
             let ours = regularized_beta(f64::from_bits(x), f64::from_bits(a), f64::MIN_POSITIVE).to_bits();
-            let want = if one_high.contains(&(x, a)) { expected + 1 } else { expected };
-            if ours != want {
+            if ours != expected {
                 bad.push(format!("x={x:#x} a={a:#x} ours={ours:#x} excel={expected:#x}"));
             }
         }

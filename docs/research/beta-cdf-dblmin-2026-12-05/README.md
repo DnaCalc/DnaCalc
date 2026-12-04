@@ -34,3 +34,27 @@ recurrence (`bup`) plus the asymptotic arm (`bgrat` at first shape a + 20).
 Left: the five edge pairs differ on one side each (our product is off Excel's by 1e-14, relative),
 and three rows at b = 1e6, 1e12 DBL_MIN are 1 ulp (the ordinary bgrat arm, dc-7me49).
 Bank rows: dna-firehorse:~/codex-runs/fbl2/bank-rows/BETA.DIST-{65vvn-a,65vvn-edge,cdfgrid-dblmin}.json.
+
+## The power series at first shapes below 1e-9 (dc-71ndz)
+
+BETA.DIST(x, a, DBL_MIN, TRUE) for x <= 0.7 is `EXP(hi) * sum * (1 + dropped)` with
+`sum = 1/a + sum(t_n / (a + n))`. `EXP(hi)` is the worksheet's EXP (70 of 70 arguments, subnormal
+results included), so Excel's stored sum reads back from each answer: one candidate on 900 of 900
+rows (x = 1/2 and 1/4, a = 3e-16 .. 1e-9).
+
+- The sum stops after a term n >= 2 whose power `t_n` is at most `10 * 2^-52 / a`. It does not run
+  on until the stored sum stops changing.
+- In the engine's arithmetic the 900 rows fit a tolerance of 9.98 to 10.02 times 2^-52 (9.96 and
+  10.04 lose one row each); 152 rows placed at `t_n a` = 9.99 .. 10.01 times 2^-52 fit `<= 10 * 2^-52`
+  (152) and not 2.22e-15 (96).
+
+| rows | what | before | after |
+|---|---|---|---|
+| 900 | x = 1/2, 1/4; a = 3e-16 .. 1e-9 (frozen 049959701550c9e5) | 599 | 900 |
+| 152 | on the tolerance (c14bb780e84d7e4d) | 45 | 152 |
+| 70 | the pinned BETA.INV iterates (dc-gqlnv) | 66 | 70 |
+| 393 | fzd4 grid1, BETA.INV(DBL_MIN, a, DBL_MIN), bit for bit | 369 | 393 |
+| 165 | fzd4 grid2 | 164 | 165 |
+
+Not separated: whether the tolerance is `10 * 2^-52 / a`, `10 * 2^-52 * sum` or `t a <= 10 * 2^-52`
+(they agree on every row asked). Bank rows: ~/codex-runs/fbl2/bank-rows/BETA.DIST-71ndz-a.json (301).

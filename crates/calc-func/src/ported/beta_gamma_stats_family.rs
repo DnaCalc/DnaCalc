@@ -1151,8 +1151,8 @@ mod tests {
 
     /// Excel 16.0.20625.20142 BETA.INV(DBL_MIN, a, DBL_MIN) over a = 10^-2 .. 10^-15 (dc-j9k.782,
     /// fzd4 probes grid1): Excel answers the iterate at which the scaled residual flushes to zero
-    /// (dc-j9k.676), the start 0.5 when that is the first. Our iterates carry the cdf's last-bit differences
-    /// (dc-71ndz), so the answers agree to 1e-9 relative, not bit for bit.
+    /// (dc-j9k.676), the start 0.5 when that is the first. Bit for bit since the cdf's series stops on
+    /// the power-term tolerance (dc-71ndz); all 393 grid1 rows match.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn beta_inv_tiny_second_shape_stops_at_backtrack_change() {
@@ -1178,7 +1178,7 @@ mod tests {
         for &(a, excel) in rows {
             let got = beta_inv_kernel(f64::MIN_POSITIVE, f64::from_bits(a), f64::MIN_POSITIVE, 0.0, 1.0);
             let want = f64::from_bits(excel);
-            if !got.is_ok_and(|v| (v - want).abs() <= 1e-9 * want.abs()) {
+            if !got.is_ok_and(|v| v.to_bits() == want.to_bits()) {
                 bad.push(format!("a={a:#x} excel={excel:#x} ours={got:?}"));
             }
         }

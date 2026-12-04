@@ -1181,6 +1181,15 @@ fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
         let next = st(&F::add(&load(sum), &load(v), CW));
         let stationary = next == sum || !next.is_finite();
         sum = next;
+        // Excel 16.0.20625 (dc-71ndz, lane fbl2): after at least two terms the series stops once the
+        // power term is at most `10 * 2^-52 / a` (TOMS 708 tests the term `t / (a + n)` against
+        // `eps / a`). Read from BETA.DIST(1/2 and 1/4, a, DBL_MIN) for a = 3e-16 .. 1e-9, where the
+        // stored sum reads back from the answer: 900 of 900 rows, and 152 of 152 at the tolerance
+        // itself (2.22e-15 fits 96 of those; with the stationarity rule alone 599 and 45). With an
+        // ordinary first shape the stored sum stops changing first.
+        if n >= 2.0 && t.abs() <= 10.0 * f64::EPSILON * reciprocal {
+            break;
+        }
         n += 1.0;
         if stationary || n > 1.0e6 {
             break;
@@ -1196,9 +1205,10 @@ fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
 /// - The prefactor is EXP of the stored `a LN(x) - ln_beta`, with `a LN(x)` stored first and what
 ///   the stored difference dropped put back as the last factor `1 + dropped`.
 /// - The sum starts from the stored `1/a` and takes the terms `t_n / (a + n)` in order, with
-///   `t_n = t_(n-1) (x (0.5 + (0.5 - b/n)))`; every operation is stored. It stops once adding `v`
-///   leaves the stored `sum` unchanged (verified 30/30 on frozen Touchstone 16.0.20625.20142
-///   separators against both `2^-53 / a` and `2^-53 |sum|`, dc-7me49).
+///   `t_n = t_(n-1) (x (0.5 + (0.5 - b/n)))`; every operation is stored. It stops after a term
+///   `n >= 2` whose power `t_n` is at most `10 * 2^-52 / a` (dc-71ndz), or once adding `v` leaves
+///   the stored `sum` unchanged (30/30 frozen Touchstone 16.0.20625.20142 separators against both
+///   `2^-53 / a` and `2^-53 |sum|` on the term, dc-7me49).
 /// - The answer is `(EXP * sum) * (1 + dropped)`, each product stored.
 /// - When `flush_subnormal_scaled` is true (direct `bpser`/`bpser_sym` exits), Excel flushes a
 ///   subnormal `scaled = EXP(hi) * sum` to `0.0` before applying `1 + dropped` (verified to 1 ULP
