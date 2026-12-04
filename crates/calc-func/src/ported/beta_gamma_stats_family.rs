@@ -1969,4 +1969,65 @@ mod tests {
         );
         assert!(rep.is_err());
     }
+
+    /// Excel 16.0.20625.20142 (Touchstone Probe 3, frozen SHA-256 163902752a504020, dc-7me49):
+    /// In `bup_140` (`a <= 15, b <= 1` shifted by 20 before `bgrat`), Excel's `bgrat` stops its
+    /// recurrence at `|d_k j_k| <= eps * summ` on its own asymptotic sum (`20/20` on out-of-sample
+    /// `G1`/`G2`), rather than diluting the stopping bound by `w / u` (`0/20`), and stores
+    /// `u * summ` to `binary64` before adding `w`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_bgrat_stops_on_own_sum_without_bup_seed_dilution() {
+        use crate::value::{CalcValue, NumericMode};
+        use crate::{
+            EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke,
+        };
+
+        struct SliceArgs<'a>(&'a [CalcValue]);
+        impl PreparedArguments for SliceArgs<'_> {
+            fn count(&self) -> usize {
+                self.0.len()
+            }
+            fn argument(&mut self, index: usize) -> CalcValue {
+                self.0[index].clone()
+            }
+        }
+
+        let target = catalogue()
+            .resolve_surface(Notation::Call, "BETA.DIST")
+            .expect("BETA.DIST surface");
+        for &(label, x, a, b, expected) in &[
+            // 4 bup_140 witness-bank rows previously -1 ULP off when bound included + w/u:
+            ("ax3-frac-asym-758", 0x3fe8_4068_7dd7_10c1_u64, 0x4027_82b2_9003_e032_u64, 0x3fe7_2c3e_9134_4c4d_u64, 0x3f95_ec8b_6eda_ff3f_u64),
+            ("ax3-sum-stores-326", 0x3fe8_eb60_f0c2_f087, 0x402c_0000_0000_0000, 0x3fe0_0000_0000_0000, 0x3f81_d712_5722_c613),
+            ("ax3-shift-len-22", 0x3fe9_e2a8_05e4_f613, 0x4023_0000_0000_0000, 0x3fd0_0000_0000_0000, 0x3f93_303f_7e23_45b6),
+            ("ax3-coeff-ord-1620", 0x3fea_81ca_8ae7_6cfc, 0x401c_0000_0000_0000, 0x3fd0_0000_0000_0000, 0x3fa8_31c8_915a_82bb),
+            // Out-of-sample Probe 3 G1 (separates no_l from both eps=2^-52+l and eps=2^-53+l):
+            ("probe3-G1_00", 0x3feb_2a83_f4b8_2a1c, 0x402a_8b38_1b68_f97d, 0x3fe0_0000_0000_0000, 0x3fa3_e555_b57d_d038),
+            ("probe3-G1_01", 0x3fe8_3866_d765_c596, 0x4022_778b_c4e3_3c9b, 0x3fe8_0000_0000_0000, 0x3fa8_4d05_453a_721d),
+            ("probe3-G1_02", 0x3fe7_cf09_2d70_92cc, 0x4026_a3a0_b825_3be5, 0x3fe8_0000_0000_0000, 0x3f95_4a3b_fbce_06fb),
+            // Out-of-sample Probe 3 G2:
+            ("probe3-G2_00", 0x3fe9_735b_4789_4b9f, 0x4025_63ff_7645_8fe6, 0x3fd0_0000_0000_0000, 0x3f86_4a44_e820_b57c),
+            ("probe3-G2_01", 0x3fe9_53d6_a52e_101d, 0x4026_78ef_d837_f9ae, 0x3fd0_0000_0000_0000, 0x3f81_e86c_e5cf_2fff),
+        ] {
+            let args = [
+                CalcValue::number(f64::from_bits(x)),
+                CalcValue::number(f64::from_bits(a)),
+                CalcValue::number(f64::from_bits(b)),
+                CalcValue::logical(true),
+            ];
+            let mut prepared = SliceArgs(&args);
+            let mut services = EvalServices::new(&NumericMode::Fast);
+            let mut scratch = FunctionCallScratch::default();
+            let got = invoke(target, &mut prepared, &mut services, &mut scratch)
+                .unwrap_or_else(|fault| panic!("{label} faulted: {fault:?}"))
+                .as_number()
+                .expect("numeric BETA.DIST")
+                .to_bits();
+            assert_eq!(
+                got, expected,
+                "{label} BETA.DIST({x:#018x}, {a:#018x}, {b:#018x}, TRUE): got {got:#018x}, expected {expected:#018x}"
+            );
+        }
+    }
 }
