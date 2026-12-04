@@ -430,53 +430,23 @@
     <li><b>Conditional formatting</b>. A rule applied to the pinned result by the level-0 host.</li>
   </ol>
 
-  <h3>Inspector, Notebook, App <span class="st built">Built</span></h3>
-  <p>These three views are in the repository and are installed in the preview page at <span class="mono">d002a3c9b</span>, after the deployed build. No screenshot could be taken for this edition (bead <code>dc-72xvs</code>), so these are schematics drawn from the code, not captures. Each region names what is behind it.</p>
-
+  <h3>Inspector, Notebook, App, Forms maker <span class="st built">Built</span></h3>
+  <p>Each of these views is a skin over the same model. The captures below come from a classic-preview bundle built from this repository at <span class="mono">57bbc9976</span> (<code>cargo xtask app bundle classic-preview</code>), served locally and driven in headless Chromium by <code>docs/guide/skinning/shots/views.mjs</code>. The six-row loan model is typed through the name box and formula bar; <code>B4</code> (the <code>PMT</code> formula) is selected in every capture. The deployed preview at dnacalc.com/app/preview/ is older and shows Classic only.</p>
   <figure class="fig">
-    <div class="scroll"><div class="w860">
-    <svg viewBox="0 0 900 282" role="img" aria-label="Schematics of the Inspector, Notebook and App views">
-      <!-- inspector -->
-      <g>
-        <rect x="10" y="10" width="285" height="262" rx="9" class="fpaper sink3 dash w15"/>
-        <rect x="10" y="10" width="285" height="24" rx="9" class="fchrome"/><text x="20" y="27" class="cink sm b">Inspector · dna-view-inspector</text>
-        <g>
-          <rect x="20" y="42" width="56" height="20" rx="5" class="famber"/><text x="48" y="56" text-anchor="middle" class="onamber xs">Overview</text>
-          <rect x="79" y="42" width="64" height="20" rx="5" class="fpaper2 sline"/><text x="111" y="56" text-anchor="middle" class="ink2 xs">Precedents</text>
-          <rect x="146" y="42" width="68" height="20" rx="5" class="fpaper2 sline"/><text x="180" y="56" text-anchor="middle" class="ink2 xs">Dependents</text>
-          <rect x="217" y="42" width="34" height="20" rx="5" class="fpaper2 sline"/><text x="234" y="56" text-anchor="middle" class="ink2 xs">Calc</text>
-          <rect x="254" y="42" width="31" height="20" rx="5" class="fpaper2 sline"/><text x="269.5" y="56" text-anchor="middle" class="ink2 xs">Live</text>
-        </g>
-        <rect x="20" y="70" width="265" height="58" rx="7" class="ftealsoft"/><text x="28" y="88" class="ink sm b">Counts and inventory</text><text x="28" y="104" class="ink3 m">CensusOf · Inventory</text><text x="28" y="119" class="ink3 sm">formulas, literals, errors, hidden sheets</text>
-        <rect x="20" y="134" width="265" height="58" rx="7" class="ftealsoft"/><text x="28" y="152" class="ink sm b">Edges of the selected cell</text><text x="28" y="168" class="ink3 m">Deps { of, dir, depth, group }</text><text x="28" y="183" class="ink3 sm">Evidence::Derived, with its coverage</text>
-        <rect x="20" y="198" width="265" height="66" rx="7" class="fgreensoft"/><text x="28" y="216" class="ink sm b">What the last calculation changed</text><text x="28" y="232" class="ink3 m">CalcState · CalcChanges</text><text x="28" y="247" class="ink3 sm">Evidence::Observed, or Unavailable and</text><text x="28" y="259" class="ink3 sm">why; Sources for links and RTD</text>
-      </g>
-      <!-- notebook -->
-      <g>
-        <rect x="307" y="10" width="285" height="262" rx="9" class="fpaper sink3 dash w15"/>
-        <rect x="307" y="10" width="285" height="24" rx="9" class="fchrome"/><text x="317" y="27" class="cink sm b">Notebook · dna-view-notebook</text>
-        <text x="317" y="52" class="ink3 sm">Link selection · New formula · Add Markdown</text>
-        <rect x="317" y="60" width="265" height="38" rx="7" class="fpaper2 sline"/><text x="325" y="76" class="ink sm b">Markdown cell</text><text x="325" y="90" class="ink3 sm">prose kept in the view document</text>
-        <rect x="317" y="104" width="265" height="84" rx="7" class="fpaper2 samber w2"/><text x="325" y="121" class="ink m">=PMT(B2/12,B3*12,-B1)</text><text x="325" y="137" class="amberink sm b">Edited · not run</text><text x="432" y="137" class="ink3 sm">held draft; Esc keeps it</text>
-        <line x1="317" y1="145" x2="582" y2="145" class="sline"/>
-        <text x="325" y="162" class="greenink m b">1580.17</text><text x="390" y="162" class="ink3 sm">Previous result</text><text x="325" y="179" class="ink3 m">Cells · Rows · ExpressionTree</text>
-        <rect x="317" y="194" width="265" height="70" rx="7" class="ftealsoft"/><text x="325" y="212" class="ink sm b">Where a new formula goes</text><text x="325" y="228" class="ink3 m">Placement { sheet, kind, shape, .. }</text><text x="325" y="243" class="ink3 sm">scalar rows and array lanes on a visible</text><text x="325" y="256" class="ink3 sm">sheet; the cell list is a view document</text>
-      </g>
-      <!-- app -->
-      <g>
-        <rect x="604" y="10" width="286" height="262" rx="9" class="fpaper sink3 dash w15"/>
-        <rect x="604" y="10" width="286" height="24" rx="9" class="fchrome"/><text x="614" y="27" class="cink sm b">App and Forms maker · dna-view-app</text>
-        <text x="614" y="54" class="ink big">Loan planner</text>
-        <rect x="614" y="64" width="160" height="94" rx="7" class="fpaper2 sline"/><text x="622" y="80" class="ink3 xs b">ASSUMPTIONS</text>
-        <rect x="622" y="88" width="144" height="18" rx="4" class="fpaper sline"/><text x="628" y="101" class="ink m">0.065</text>
-        <text x="622" y="121" class="amberink sm">Model change · Loan!B2</text>
-        <text x="622" y="138" class="ink3 m">input → EnterBound</text><text x="622" y="152" class="ink3 m">Rules · ResolveBound</text>
-        <rect x="780" y="64" width="100" height="94" rx="7" class="fpaper2 sline"/><text x="788" y="80" class="ink3 xs b">REPAYMENT</text><text x="788" y="104" class="greenink big">1580.17</text><text x="788" y="122" class="ink3 m">value → Rows</text><text x="788" y="138" class="ink3 xs">says "Saved value"</text><text x="788" y="151" class="ink3 xs">when it is one</text>
-        <rect x="614" y="164" width="266" height="48" rx="7" class="fpaper2 sline"/><text x="622" y="181" class="ink sm b">Schedule · Rows 1–12 of 360</text><text x="622" y="199" class="ink3 m">data-frame → Rows, 12 at a time</text>
-        <rect x="614" y="218" width="266" height="46" rx="7" class="ftealsoft"/><text x="622" y="235" class="ink sm b">Forms maker: same renderer, with handles</text><text x="622" y="251" class="ink3 m">InputCandidates · CreateDoc · PatchDoc</text>
-      </g>
-    </svg>
-    </div></div>
-    <figcaption>Schematic: dashed frames mark a drawing made from the source, not a screen capture. Button labels and status words are the code's own. Inspector instruments also dock beside any view (<code>DockSpec</code>, <code>ToolSpec</code>); the docked Formula Explorer is installed the same way.</figcaption>
+    <div class="scroll"><div class="w640"><div class="shot"><img alt="The Inspector view on the loan model: counts, errors and inventory for Sheet1!B4" src="{{IMG:inspector.webp}}" width="1280" height="760"></div></div></div>
+    <figcaption>Inspector (<code>dna-view-inspector</code>): tabs for Overview, Precedents, Dependents, Calculation and Live, over the selected cell. The Deck and the formula bar stay where they are; only the view region changes.</figcaption>
   </figure>
+  <figure class="fig">
+    <div class="scroll"><div class="w640"><div class="shot"><img alt="The Notebook view with one formula block linked to Sheet1!B4" src="{{IMG:notebook.webp}}" width="1280" height="760"></div></div></div>
+    <figcaption>Notebook (<code>dna-view-notebook</code>): "Start with selected cells" made one formula block. It is Referenced to <code>Sheet1!B4</code>, shows the saved formula and the result 1580.170059, and offers Expression structure.</figcaption>
+  </figure>
+  <figure class="fig">
+    <div class="scroll"><div class="w640"><div class="shot"><img alt="The Forms maker with an App page created and Sheet1!B4 offered as a cell to add" src="{{IMG:forms-maker.webp}}" width="1280" height="760"></div></div></div>
+    <figcaption>Forms maker and App (<code>dna-view-app</code>): after "Create App page", the maker offers the selected cell (<code>Sheet1!B4</code>) with a control label and "Add selected cell". The App view runs the page with no authoring handles; before a page exists it says "No App is defined yet".</figcaption>
+  </figure>
+  <figure class="fig">
+    <div class="scroll"><div class="w640"><div class="shot"><img alt="The Model map view" src="{{IMG:model-map.webp}}" width="1280" height="760"></div></div></div>
+    <figcaption>Model map (<code>dna-view-map</code>), the fourth view in the switcher: the workbook drawn as sheets, with the selected cell's value, provenance word <em>Calculated</em> and a "Rewire reference" action beside it.</figcaption>
+  </figure>
+  <p>Inspector instruments also dock beside any view (<code>DockSpec</code>, <code>ToolSpec</code>); the docked Formula Explorer is installed the same way.</p>
 </section>
