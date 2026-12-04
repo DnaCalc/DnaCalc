@@ -3578,6 +3578,52 @@ fn rate_checks_the_last_step_balance_and_rate_after_its_budget() {
     }
 }
 
+/// dc-j9k.788 (fuzz sweep, Excel 16.0.20625.20142): PPMT(0.2958, ~3149, ~5979, 1.1e8), a principal near
+/// 1e-290 after exp(-(remaining * log1p(rate))) of about -732. The sweep's 32 rows read Excel's bits.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ppmt_deep_tail_principal_matches_excel_fuzz_rows() {
+    for (rate, per, nper, pv, expected) in [
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f93, 0x41c4b6348305a974, 0x8281dbcc44b5134c),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6fbcb5d624f93, 0x41c4b6348305a974, 0x81c2568df5139d39),
+        (0x3fd2edd54ead18fa, 0x40a89b441db29500, 0x40b6dbcb5d624f93, 0x41c4b6348305a974, 0x8281dbcc44210272),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b7164ff55b9d2c, 0x41c4b6348305a974, 0x81237bea79efe7a4),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f93, 0x41c4b6348307a974, 0x8281dbcc44b6ccc4),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d850, 0x40b6dbcb5d624f93, 0x41c4b6348305a974, 0x8281dbcc44bcbd82),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb9eeb86df, 0x41c4b6348305a974, 0x8281da9d0f420dfd),
+        (0x3fd2edd54ead18fa, 0x40a89b441db62ffe, 0x40b6dbcb5d624f93, 0x41c4b6348305a974, 0x8281dbcc4c7871da),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f93, 0x41c4b6348305ad72, 0x8281dbcc44b516bd),
+        (0x3fd2edd54ead18fa, 0x40a89b401db2d500, 0x40b6dbcb5d624f93, 0x41c4b6348305a974, 0x8281d28d8a00367a),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f93, 0x41c4b634830461c6, 0x8281dbcc44b3f8c2),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6a146c56901fa, 0x41c4b6348305a974, 0x83e05e65087c1bfd),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f83, 0x41c4b6348305a974, 0x8281dbcc44b55cf6),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d501, 0x40b6dbcb5d624f93, 0x41c4b6348305a974, 0x8281dbcc44b51587),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f91, 0x41c4b6348305a974, 0x8281dbcc44b51c39),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f93, 0x4234b6348305a974, 0x82f1dbcc44b5134c),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d4fc, 0x40b6dbcb5d624f93, 0x41c4b6348305a974, 0x8281dbcc44b50a5e),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbc8ce06269d, 0x41c4b6348305a974, 0x8281e7a8ae5b9cce),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d60a214, 0x41c4b6348305a974, 0x8281dbcc4c7871da),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f93, 0x41c4b6348305a964, 0x8281dbcc44b5133e),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6fbcb5d624f93, 0x41d4b6348305a974, 0x81d2568df5139d39),
+        (0x3fd2edd54ead18fa, 0x40a85c45feae3c78, 0x40b6dbcb5d624f93, 0x41c4b6348305a974, 0x81c4e4f9d10eb909),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f93, 0x41c4b6348305ad29, 0x8281dbcc44b5167e),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f83, 0x41c4b6348305ad27, 0x8281dbcc44b56027),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d850, 0x40b6dbcb5d624f93, 0x41c4b6348305a970, 0x8281dbcc44bcbd7f),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b7164ff55b9d2c, 0x41c4b0e725b5042a, 0x812376ed91e112ad),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d327, 0x40b6dbcb5d624f93, 0x41c4b6348307a974, 0x8281dbcc44b286ed),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6dbcb5d624f93, 0x41b4b6348305a974, 0x8271dbcc44b5134c),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6a146c56901fc, 0x41c4b6348305a974, 0x83e05e65087c13cd),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d510, 0x40b6dbcb5d60a214, 0x41c4b6348305a974, 0x8281dbcc4c789591),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d501, 0x40b6dbcb5d624f93, 0x41c4b6348305a964, 0x8281dbcc44b51579),
+        (0x3fd2edd54ead18fa, 0x40a89b441db2d500, 0x40b6a14683dfcaae, 0x41c4b6348305a974, 0x83e05f7b04c8a6e1),
+    ] {
+        exact(
+            call("PPMT", vec![n(f64::from_bits(rate)), n(f64::from_bits(per)), n(f64::from_bits(nper)), n(f64::from_bits(pv))]),
+            f64::from_bits(expected),
+        );
+    }
+}
+
 /// Negative-rate period parts retain the quotient before adding FV and flush its underflow store.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
