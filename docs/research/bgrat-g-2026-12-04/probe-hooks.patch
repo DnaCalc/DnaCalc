@@ -1,5 +1,5 @@
 diff --git a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
-index 5b3b35ba4..8292fb9b6 100644
+index 5b3b35ba4..bfe46d4d8 100644
 --- a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
 +++ b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
 @@ -309,6 +309,10 @@ pub(crate) fn excel_log1p_times(c: f64, u: f64) -> f64 {
@@ -57,7 +57,77 @@ index 5b3b35ba4..8292fb9b6 100644
          let mut p = r2;
          let mut sum = load(0.0);
          let mut k = 3.0;
-@@ -1497,6 +1522,9 @@ fn beta_bgrat<F: Fpu>(
+@@ -439,13 +464,26 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64
+ 
+     let e1 = F::store(&F::div(&ext_chs(&llam, CW), &la, CW), CW);
+     let e2 = F::store(&F::div(&llam, &lb, CW), CW);
+-    let rl1 = load(basym_rlog1::<F>(e1));
+-    let rl2 = load(basym_rlog1::<F>(e2));
+-    let f_ext = st(F::add(
+-        &st(F::mul(&la, &rl1, CW)),
+-        &st(F::mul(&lb, &rl2, CW)),
+-        CW,
+-    ));
++    let (rlb, bf) = (fbl_env("FBL_RLB"), fbl_env("FBL_BF"));
++    let (e1x, e2x) = if bf & 2 != 0 {
++        (F::div(&ext_chs(&llam, CW), &la, CW), F::div(&llam, &lb, CW))
++    } else {
++        (load(e1), load(e2))
++    };
++    let (rl1, rl2) = match rlb {
++        2 => (fbl_ext_log::<F>(&e1x, 1), fbl_ext_log::<F>(&e2x, 1)),
++        3 => (fbl_ext_log::<F>(&e1x, 2), fbl_ext_log::<F>(&e2x, 2)),
++        4 => (rlog1_ext::<F>(e1), rlog1_ext::<F>(e2)),
++        5 => (load(rlog1::<F>(e1)), load(rlog1::<F>(e2))),
++        _ => (load(basym_rlog1::<F>(e1)), load(basym_rlog1::<F>(e2))),
++    };
++    let f_ext = if bf & 1 != 0 {
++        st(F::add(&F::mul(&la, &rl1, CW), &F::mul(&lb, &rl2, CW), CW))
++    } else if bf & 4 != 0 {
++        F::add(&F::mul(&la, &rl1, CW), &F::mul(&lb, &rl2, CW), CW)
++    } else {
++        st(F::add(&st(F::mul(&la, &rl1, CW)), &st(F::mul(&lb, &rl2, CW)), CW))
++    };
+     let f_f64 = F::store(&f_ext, CW);
+     let t_f64 = exp_with::<F>(-f_f64, CW);
+     if t_f64 == 0.0 {
+@@ -485,7 +523,20 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64
+     c[1] = st(ext_chs(&F::mul(&half, &a0[1], CW), CW));
+     d[1] = ext_chs(&c[1], CW);
+ 
+-    let scaled_erfc = if z0_f64 >= 0.5 {
++    let be = fbl_env("FBL_BE");
++    let scaled_erfc = if be == 6 {
++        let zz = F::store(&F::mul(&load(z0_f64), &load(z0_f64), CW), CW);
++        let erfc = crate::ported::special_dist_family::erfc_kernel(z0_f64).unwrap_or(f64::NAN);
++        st(F::mul(&load(exp_with::<F>(zz, CW)), &load(erfc), CW))
++    } else if z0_f64 >= 0.5 && be == 1 {
++        st(F::mul(&load(exp_with::<F>(f_f64, CW)), &load(crate::ported::normal_dist_common::erfc_upper(z0_f64)), CW))
++    } else if z0_f64 >= 0.5 && (be == 3 || be == 4 || be == 5) {
++        let zz = F::store(&F::mul(&load(z0_f64), &load(z0_f64), CW), CW);
++        let p = F::mul(&load(exp_with::<F>(zz, CW)), &load(crate::ported::normal_dist_common::erfc_upper(z0_f64)), CW);
++        if be != 4 { st(p) } else { p }
++    } else if z0_f64 >= 0.5 && be == 2 {
++        F::mul(&load(exp_with::<F>(f_f64, CW)), &load(crate::ported::normal_dist_common::erfc_upper(z0_f64)), CW)
++    } else if z0_f64 >= 0.5 {
+         load(erfc_scaled(z0_f64))
+     } else {
+         let comp_erf = st(F::add(
+@@ -493,7 +544,12 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64
+             &st(F::sub(&half, &load(erf_approx(z0_f64)), CW)),
+             CW,
+         ));
+-        st(F::mul(&load(exp_with::<F>(f_f64, CW)), &comp_erf, CW))
++        if be == 5 || be == 6 {
++            let zz = F::store(&F::mul(&load(z0_f64), &load(z0_f64), CW), CW);
++            st(F::mul(&load(exp_with::<F>(zz, CW)), &comp_erf, CW))
++        } else {
++            st(F::mul(&load(exp_with::<F>(f_f64, CW)), &comp_erf, CW))
++        }
+     };
+ 
+     let mut j0 = st(F::mul(&st(F::div(&half, &e0, CW)), &scaled_erfc, CW));
+@@ -1497,6 +1553,9 @@ fn beta_bgrat<F: Fpu>(
  ) -> (f64, i32) {
      // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * total` flushes to zero.
      const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
@@ -67,7 +137,7 @@ index 5b3b35ba4..8292fb9b6 100644
      let one = ext_one();
      let two = load(2.0);
      let quarter = load(0.25);
-@@ -1511,20 +1539,38 @@ fn beta_bgrat<F: Fpu>(
+@@ -1511,20 +1570,38 @@ fn beta_bgrat<F: Fpu>(
      let lq = load(q);
      let lw = load(w);
  
@@ -119,7 +189,7 @@ index 5b3b35ba4..8292fb9b6 100644
      if F::store(&u, CW) == 0.0 {
          let qe = F::store(&F::mul(&lq, &eg, CW), CW);
          // Excel 16.0.20625 (fc8, dc-j9k.676): a subnormal `q * exp(g)` adds nothing (BETA.DIST(0.95, 0.1, DBL_MIN)
-@@ -1535,9 +1581,9 @@ fn beta_bgrat<F: Fpu>(
+@@ -1535,9 +1612,9 @@ fn beta_bgrat<F: Fpu>(
          return (if total < TWO_TO_MINUS_970 && (b == 1.0 || total.is_subnormal()) { 0.0 } else { total }, 1);
      }
  
@@ -132,7 +202,7 @@ index 5b3b35ba4..8292fb9b6 100644
      let mut summ = j;
      // Track the n >= 1 correction starting from j = 0 alongside the main recurrence
      // (dc-iuwct.63 / dc-iuwct.66): when both |u * s_no| < DBL_MIN and w + u * summ < 2^-970,
-@@ -1552,28 +1598,28 @@ fn beta_bgrat<F: Fpu>(
+@@ -1552,28 +1629,28 @@ fn beta_bgrat<F: Fpu>(
      let leps = load(eps);
  
      for k in 1..=30usize {
@@ -172,7 +242,7 @@ index 5b3b35ba4..8292fb9b6 100644
          s_no = F::add(&s_no, &F::mul(&d[k], &j_no, CW), CW);
          if (summ.0[9] & 0x80 != 0) || summ.0[..8].iter().all(|&byte| byte == 0) {
              return (w, 1);
-@@ -1589,7 +1635,7 @@ fn beta_bgrat<F: Fpu>(
+@@ -1589,7 +1666,7 @@ fn beta_bgrat<F: Fpu>(
          }
      }
  
@@ -181,7 +251,7 @@ index 5b3b35ba4..8292fb9b6 100644
      let total = F::store(&F::add(&lw, &load(prod), CW), CW);
      let u_sno = F::store(&F::mul(&u, &s_no, CW), CW);
      if u_sno.abs() < f64::MIN_POSITIVE && total < TWO_TO_MINUS_970 {
-@@ -1597,3 +1643,122 @@ fn beta_bgrat<F: Fpu>(
+@@ -1597,3 +1674,122 @@ fn beta_bgrat<F: Fpu>(
      }
      (total, 0)
  }

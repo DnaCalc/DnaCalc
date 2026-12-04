@@ -413,7 +413,7 @@ fn basym_rlog1<F: Fpu>(e: f64) -> f64 {
 /// Excel's large-shape near-median incomplete-beta asymptotic expansion (TOMS 708 `basym`,
 /// `min(a0, b0) > 10_000` and `lambda <= 0.03 * min(a0, b0)`, dc-iuwct.52 / dc-j9k.621 / dc-7me49).
 /// Evaluates `f = st(st(a * basym_rlog1(-lambda/a)) + st(b * basym_rlog1(lambda/b)))`, seeds
-/// `j0 = st(st(0.5 / E0) * scaled_erfc)`, flushes `raw = st(t * st(u * summ))` below `DBL_MIN`,
+/// `j0 = st(st(0.5 / E0) * st(EXP(st(z0 * z0)) * ERFC(z0)))`, flushes `raw = st(t * st(u * summ))` below `DBL_MIN`,
 /// and returns `st(E0 * raw)`.
 pub(crate) fn excel_beta_basym(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 {
     beta_basym::<Native>(a, b, lambda_, eps)
@@ -421,7 +421,7 @@ pub(crate) fn excel_beta_basym(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 {
 
 pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 {
     use crate::ported::discrete_dist::stirling_error;
-    use crate::ported::normal_dist_common::{erf_approx, erfc_scaled};
+    use crate::ported::special_dist_family::erfc_kernel;
 
     const NUM: usize = 20;
     const E0: f64 = 1.128_379_167_095_512_6; // 2 / sqrt(pi)
@@ -485,15 +485,23 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     c[1] = st(ext_chs(&F::mul(&half, &a0[1], CW), CW));
     d[1] = ext_chs(&c[1], CW);
 
-    let scaled_erfc = if z0_f64 >= 0.5 {
-        load(erfc_scaled(z0_f64))
-    } else {
-        let comp_erf = st(F::add(
-            &half,
-            &st(F::sub(&half, &load(erf_approx(z0_f64)), CW)),
-            CW,
-        ));
-        st(F::mul(&load(exp_with::<F>(f_f64, CW)), &comp_erf, CW))
+    // Excel 16.0.20625.20142 (lane fbl1, dc-7me49): the scaled complementary error function is the
+    // stored product of the worksheet's EXP of the stored `z0 * z0` and the worksheet's ERFC of
+    // `z0`, not the rational body `exp(x^2) erfc(x)` alone and not `exp(f)`. BINOMDIST near the
+    // mean with both shapes above 10,000: 2,988 of 2,989 fresh rows (the rational body with
+    // `exp(f)` below 1/2 gives 2,618; `exp(f) * ERFC` 2,492), then frozen first 1,998 of 2,000
+    // BINOMDIST and 1,996 of 2,000 BETADIST rows (1,573 and 1,599 before).
+    // Past `z0 = 26.55` ERFC is zero and the term is zero, also where `EXP(z0 * z0)` has overflowed
+    // (`f` from 709.8 to 745): BETADIST at `a = b = 1e10` and `3e7` answers 0 for every `f` from
+    // 704 to 760 and the engine's value through 702 (52 rows).
+    let scaled_erfc = {
+        let zz = F::store(&F::mul(&load(z0_f64), &load(z0_f64), CW), CW);
+        let erfc = erfc_kernel(z0_f64).unwrap_or(f64::NAN);
+        if erfc == 0.0 {
+            load(0.0)
+        } else {
+            st(F::mul(&load(exp_with::<F>(zz, CW)), &load(erfc), CW))
+        }
     };
 
     let mut j0 = st(F::mul(&st(F::div(&half, &e0, CW)), &scaled_erfc, CW));

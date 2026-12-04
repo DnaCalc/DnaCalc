@@ -748,6 +748,34 @@ pub fn negbinom_dist_kernel(number_f: f64, number_s: f64, p: f64, cumulative: bo
 mod tests {
     use super::*;
 
+    /// Excel 16.0.20625.20142 (dc-7me49, lane fbl1, Touchstone 2026-12-04): BINOMDIST(k, n, p, TRUE)
+    /// in the large-shape asymptotic arm (`min(k + 1, n - k) > 10,000`, near the mean). The
+    /// expansion's leading term takes the scaled complementary error function as the stored
+    /// `EXP(st(z0 * z0)) * ERFC(z0)`, `z0 = sqrt(f)`, with the worksheet's own ERFC. Ten of 2,989
+    /// fresh rows (SHA-256 `879193ca4c19a062`; this form 2,988, the rational `exp(x^2) erfc(x)`
+    /// body 2,618), three with `z0` below 1/2.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_basym_leading_term_is_exp_times_erfc() {
+        for &(k, n, p, expected) in &[
+            (0x40fb6b0000000000_u64, 0x4118185000000000_u64, 0x3fd2350ddff083df_u64, 0x3fdfb1c728633bef_u64),
+            (0x40d03d0000000000, 0x40e5f90000000000, 0x3fd7a5732efb7aaa, 0x3fe047b4aaa607d5),
+            (0x40dadf8000000000, 0x40e5f90000000000, 0x3fe3921ed7f63a8b, 0x3fdf45782cef529d),
+            (0x4108148800000000, 0x4112aa8c00000000, 0x3fe49bee3a193ef4, 0x3febf1cb2eac8244),
+            (0x40ca608000000000, 0x40e5f90000000000, 0x3fd35dbcc9b206cd, 0x3fc03405c35e2947),
+            (0x40ec09e000000000, 0x40f2f3d000000000, 0x3fe7c03eec2bcd64, 0x3fac88ac32729cc1),
+            (0x40fa807000000000, 0x41150b3800000000, 0x3fd43b0b816145a9, 0x3fac55231b7e7b47),
+            (0x40dc1bc000000000, 0x40f2e42000000000, 0x3fd8238c9514e780, 0x3f57c9b129037209),
+            (0x40e8b8a000000000, 0x4105a10800000000, 0x3fd27e6992254e83, 0x3f567d447019c7be),
+            (0x40df0d8000000000, 0x40e5f90000000000, 0x3fe6d113e2b0dda0, 0x3f56d5bfe1efe50a),
+        ] {
+            let got = binom_dist_kernel(f64::from_bits(k), f64::from_bits(n), f64::from_bits(p), true)
+                .unwrap()
+                .to_bits();
+            assert_eq!(got, expected, "k = {k:#018x}, n = {n:#018x}, p = {p:#018x}");
+        }
+    }
+
     /// Excel 16.0.20625.20142 (dc-7me49 / dc-j9k.91 / dc-hywrk, lane fbl1, Touchstone 2026-12-04):
     /// `BINOM.DIST(0, 16, p, FALSE) = exp(16 ln(1 - p))`, with the logarithm's atanh tail summed by
     /// the term recurrence `t = st(t * st(w * RN((2j - 1)/(2j + 1))))`. Twelve of the 3,000 frozen
