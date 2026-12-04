@@ -329,6 +329,68 @@ pub(crate) fn initial_model(model: &Arc<ModelRoot>) -> Arc<ModelRoot> {
     model.with_initial_data_model(data)
 }
 
+/// A model pivot of the opened workbook reads the workbook's own retained model rows, as a worksheet
+/// pivot reads its source: its cache carries the snapshot taken at open, and the pivot calculates from
+/// it until a refresh takes a new one. Excel reads a model pivot on open the same way: GETPIVOTDATA and
+/// the pivot's cells answer without a refresh (M6, Excel 16.0.20527). A cache whose pivots the
+/// engine cannot lay out keeps none and refuses as before.
+pub(crate) fn with_model_pivots(
+    model: &Arc<ModelRoot>,
+    numeric: &calc_value::NumericMode,
+) -> Arc<ModelRoot> {
+    use calc_doc_model::pivot::{PivotSnapshot, PivotSnapshotOrigin};
+    let definitions = model.definitions();
+    let Some(data) = definitions.data_model() else {
+        return model.clone();
+    };
+    let Some(connection) = data.model_connection_id else {
+        return model.clone();
+    };
+    if data.snapshot.is_none() || !data.other_connections.is_empty() {
+        return model.clone();
+    }
+    let mut state = (**definitions.pivots()).clone();
+    let mut changed = false;
+    for (id, cache) in state.caches.caches.clone() {
+        if cache.snapshot.is_some()
+            || cache.source_type != "external"
+            || cache.source_connection_id != Some(connection)
+        {
+            continue;
+        }
+        let mut held = (*cache).clone();
+        held.snapshot = Some(Arc::new(PivotSnapshot {
+            records: Vec::new(),
+            origin: PivotSnapshotOrigin::DataModel {
+                model: data.clone(),
+            },
+            source_revision: model.revision().get(),
+            numeric: numeric.clone(),
+        }));
+        let laid_out = {
+            let mut tables = state
+                .tables()
+                .filter(|table| table.cache_id == id)
+                .peekable();
+            tables.peek().is_some()
+                && tables.all(|table| {
+                    calc_engine::pivot::layout(table, &held)
+                        .is_ok_and(|layout| layout.table.area == table.area)
+                })
+        };
+        if !laid_out {
+            continue;
+        }
+        state.caches.caches.insert(id, Arc::new(held));
+        changed = true;
+    }
+    if changed {
+        model.with_initial_pivots(state)
+    } else {
+        model.clone()
+    }
+}
+
 pub(crate) fn prepare_model_refresh(
     host: &HostState,
     revision: u64,

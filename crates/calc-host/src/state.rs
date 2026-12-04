@@ -461,6 +461,7 @@ impl HostState {
         let mut sheet_ids: IdAllocator<SheetId> = IdAllocator::new();
         let loaded = calc_doc::load(&document, &mut sheet_ids).map_err(OpenFailure::Workbook)?;
         let model = crate::facts::initial_model(loaded.model());
+        let model = crate::facts::with_model_pivots(&model, &options.numeric);
         let caches = loaded.sheets().iter().flat_map(|sheet| {
             sheet
                 .formulas()
