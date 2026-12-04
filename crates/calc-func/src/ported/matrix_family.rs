@@ -1,4 +1,4 @@
-use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul, excel_x87_sub};
+use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::value::WorksheetErrorCode;
 
 pub(crate) fn determinant_kernel(matrix: &[Vec<f64>]) -> Result<f64, WorksheetErrorCode> {
@@ -149,16 +149,13 @@ pub(crate) fn mmult_kernel(
     for left_row in left {
         let mut row = Vec::with_capacity(right_cols);
         for col_idx in 0..right_cols {
-            // One inner term: Excel publishes the x87 product RN53(RN64(a*b)), which differs from
-            // the binary64 product by double rounding (dc-j9k.806, 12 sweep rows, build 20625).
-            // Longer inner sums are not yet pinned and keep the binary64 accumulation.
-            if left_cols == 1 {
-                row.push(excel_x87_mul(left_row[0], right[0][col_idx]));
-                continue;
-            }
+            // Each product is the x87 double-rounded RN53(RN64(a*b)) and each running sum is stored
+            // the same way: 1700 of 1700 random Excel 16.0.20625 readings (inner 1 to 8) match
+            // this; binary64 accumulation misses one inner-4 row (dc-j9k.806, dc-e771p).
             let mut acc = 0.0;
             for inner_idx in 0..left_cols {
-                acc += left_row[inner_idx] * right[inner_idx][col_idx];
+                let term = excel_x87_mul(left_row[inner_idx], right[inner_idx][col_idx]);
+                acc = if inner_idx == 0 { term } else { excel_x87_add(acc, term) };
             }
             row.push(acc);
         }
@@ -201,6 +198,22 @@ mod tests {
         let right = vec![vec![f64::from_bits(0xc028_7e9c_3700_f653)]];
         let out = mmult_kernel(&left, &right).unwrap();
         assert_eq!(out[0][0].to_bits(), 0x402b_30ca_f350_a09e);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn mmult_inner_sum_is_an_x87_store_per_operation_sum() {
+        // dc-e771p: Excel 16.0.20625 read 1x4 * 4x1 below as ...dce2 (binary64 accumulation: ...dce1).
+        let row: Vec<f64> = [0xc032_ebb6_9259_77ea, 0x3fcc_1747_d87f_9580, 0x4030_ffa5_860b_25aa, 0x402a_48e3_65ed_55a4]
+            .iter()
+            .map(|b| f64::from_bits(*b))
+            .collect();
+        let col: Vec<Vec<f64>> = [0xc01f_71da_9153_358e, 0x4031_4e54_f2a3_2db0, 0xc02a_2083_30a5_630c, 0x4020_3335_9700_bef4]
+            .iter()
+            .map(|b| vec![f64::from_bits(*b)])
+            .collect();
+        let out = mmult_kernel(&[row], &col).unwrap();
+        assert_eq!(out[0][0].to_bits(), 0x4042_76f6_fa42_dce2);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
