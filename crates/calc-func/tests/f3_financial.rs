@@ -5417,3 +5417,44 @@ fn accrint_error_calc_method_wins_over_every_other_argument_dc_j9k_795() {
     v.extend([e(Div0), n(0.0), e(NA)]);
     error(dated("ACCRINT", v), NA);
 }
+
+/// Excel 16.0.20625 (dc-j9k.801, sweep seed 9936849851262403177, Touchstone re-read 2026-12-04):
+/// IPMT at rate -0.2958, nper "1000" as text, end of period, fv 0, per near 201 where the interest
+/// is about 1e-28 and the stored exponent amplifies its rounding. 21 of 21 rows, five of them
+/// 194-353 ulp off before the payment functions' logarithm took the atanh term recurrence
+/// (dc-j9k.787, dc-7me49).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ipmt_deep_cancellation_rows_match_excel_bit_for_bit() {
+    // (rate, per, pv, Excel bits)
+    let rows: [(u64, u64, u64, u64); 21] = [
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d77, 0xc0b76f6e272868d8, 0xba45c60406f26a73),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d67, 0xc0b76f6e272868d8, 0xba45c60406f26e88),
+        (0xbfd2f11d1c23a802, 0x406925e6809586f0, 0xc0b76f6e272868d8, 0xba45c40f5b741909),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d75, 0xc0b76f6e272868d8, 0xba45c60406f26bcf),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d77, 0xc0476f6e272868d8, 0xb9d5c60406f26a73),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d77, 0xc0776f6e272868d8, 0xba05c60406f26a73),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d73, 0xc0b76f6e272868d8, 0xba45c60406f26bcf),
+        (0xbfd2f11d1c23a802, 0x406925de4fa44d5c, 0xc0b76f6e272868d8, 0xba45c603fa20a802),
+        (0xbfd2f11d1c23a802, 0x40692dde4f6e9d77, 0xc0b76f6e272868d8, 0xba43f1d5088c53b0),
+        (0xbfd2f11d1c23a802, 0x406825de4f6e9d77, 0xc0b76f6e272868d8, 0xba868baa7620f043),
+        (0xbfd2f11d1c23a802, 0x406924de4f6e9d77, 0xc0b76f6e272868d8, 0xba46037ad3ca8ad6),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d77, 0xc0b76f6e27286902, 0xba45c60406f26a9a),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d77, 0xc0b76f6e272a1657, 0xba45c60406f3f97e),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d77, 0xc0b76f6e27286be4, 0xba45c60406f26d47),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d65, 0xc0b76f6e272868d8, 0xba45c60406f26fe4),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d77, 0xc0b76f6e272865ef, 0xba45c60406f267be),
+        (0xbfd2f11d1c23a802, 0x406925de4f6ea0f2, 0xc0b76f6e27286be4, 0xba45c60406f19a59),
+        (0xbfd2f11d1c23a802, 0x406924de4f6e9d77, 0xc0876f6e272868d8, 0xba16037ad3ca8ad6),
+        (0xbfd2f11d1c23a802, 0x407925de4f6e9d77, 0xc0b76f6e272a1657, 0xb3e80f86c3b19ff5),
+        (0xbfd2f11d1c23a802, 0x406825de4f6e9d77, 0x40b76f6e272868d8, 0x3a868baa7620f043),
+        (0xbfd2f11d1c23a802, 0x406925de4f6e9d75, 0xc0b76f6e272a68d8, 0xba45c60406f44781),
+    ];
+    for (rate, per, pv, excel) in rows {
+        let got = call(
+            "IPMT",
+            vec![n(f64::from_bits(rate)), n(f64::from_bits(per)), t("1000"), n(f64::from_bits(pv))],
+        );
+        assert_eq!(number(got).to_bits(), excel, "IPMT rate {rate:#x} per {per:#x} pv {pv:#x}");
+    }
+}
