@@ -4883,3 +4883,90 @@ fn a_reconnected_page_is_told_where_its_window_was_scrolled() {
         "a new window starts from what the active window shows"
     );
 }
+
+
+// dc-usr2c: the anchored binding check through the host (SKIN_ARCHITECTURE 12.2).
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_usr2c__a_relocated_anchor_fails_the_binding_check_until_it_is_confirmed() {
+    use calc_host::{CellEdit, SkinIntent};
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let a1 = Key(sheet.0, sheet.1, 1, 1);
+    let b1 = Key(sheet.0, sheet.1, 1, 2);
+    let anchor = AnchorId(NonZeroU128::new(31).unwrap());
+    connection
+        .commit(batch(1, vec![
+            enter(a1, "3"),
+            Change::Presentation(PresentationChange::Bind { anchor, source: target(a1) }),
+        ]))
+        .unwrap();
+    let read = |address: &str| {
+        let request = query::BoundInput { bound: Bound { anchor, address: address.into() } };
+        query::BoundInput::decode(connection.ask(request.request(), BUDGET)?)
+    };
+    assert_eq!(read("Sheet1!A1").unwrap().body.input, "3");
+
+    // A load found the block one column over: the anchor points there, marked unconfirmed.
+    host.with_session(SelectionCause::Open, |session| {
+        let part = session.host().model().view_part().as_ref().clone();
+        let moved = part.anchor(anchor).unwrap().relocated(
+            calc_host::value::GridArea::cell(
+                calc_host::value::CellKey::new(session.host().sheets()[0].id(), 1, 2).unwrap(),
+            ),
+        );
+        let part = part.with_anchor(moved.unwrap());
+        assert!(session.dispatch(SkinIntent::Edit { edits: vec![CellEdit::View(Arc::new(part))] }).accepted());
+    });
+    // Neither the saved address nor the new one binds a page while the move is unconfirmed.
+    assert!(read("Sheet1!A1").is_err());
+    let unconfirmed = format!("{:?}", read("Sheet1!B1").unwrap_err());
+    assert!(unconfirmed.contains("relocated"), "{unconfirmed}");
+
+    // Confirming it is binding the anchor at the new address.
+    connection
+        .commit(batch(2, vec![Change::Presentation(PresentationChange::Bind { anchor, source: target(b1) })]))
+        .unwrap();
+    assert!(read("Sheet1!A1").is_err());
+    read("Sheet1!B1").unwrap();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_usr2c__a_name_anchor_resolves_while_the_name_exists() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let a1 = Key(sheet.0, sheet.1, 1, 1);
+    let anchor = AnchorId(NonZeroU128::new(32).unwrap());
+    let bind = |connection: &dyn Fn(Batch) -> Result<(), Refusal>, seq| {
+        connection(batch(seq, vec![Change::Presentation(PresentationChange::Bind {
+            anchor,
+            source: SourceRef::Name { scope: NameScope::Workbook, name: "Rate".into() },
+        })]))
+    };
+    let commit = |b: Batch| connection.commit(b).map(|_| ());
+    // No such name yet: the bind is refused.
+    assert!(bind(&commit, 1).is_err());
+    let mut define = batch(2, vec![
+            enter(a1, "0.25"),
+            Change::Model(ModelChange::Name {
+                scope: NameScope::Workbook,
+                change: NameChange::Define { name: "Rate".into(), formula: "=Sheet1!$A$1".into() },
+            }),
+        ]);
+    define.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(define).unwrap();
+    bind(&commit, 3).unwrap();
+    let resolved = query::ResolveBound { bound: Bound { anchor, address: "Rate".into() } };
+    let answer = query::ResolveBound::decode(connection.ask(resolved.request(), BUDGET).unwrap()).unwrap();
+    assert_eq!(answer.body, SourceRef::Name { scope: NameScope::Workbook, name: "Rate".into() });
+    // The name goes: the anchor stays, and the binding check refuses it.
+    let mut remove = batch(4, vec![Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Remove { name: "Rate".into() },
+    })]);
+    remove.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(remove).unwrap();
+    assert!(connection.ask(resolved.request(), BUDGET).is_err());
+}

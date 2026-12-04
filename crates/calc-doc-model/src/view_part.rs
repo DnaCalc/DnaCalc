@@ -7,6 +7,28 @@ use std::{collections::BTreeMap, sync::Arc};
 
 pub const VIEW_PART_NAMESPACE: &str = "urn:dnacalc:views:v1";
 
+/// A user-defined name or table an anchor follows by name (SKIN_ARCHITECTURE 12.2 step 1).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum NamedTarget {
+    /// A defined name: workbook scope, or the sheet it is local to.
+    Name { scope: Option<SheetKey>, name: String },
+    /// A table's display name.
+    Table { name: String },
+}
+
+/// Where an anchor stands after a load or an edit (SKIN_ARCHITECTURE 12.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AnchorResolution {
+    /// The saved target holds: address matches its fingerprint, or the name, table or object exists.
+    Bound,
+    /// A file edited outside DNA Calc moved the content; the one matching location is shown and
+    /// waits for a person to confirm it. `from` is the saved address.
+    Relocated { from: GridArea },
+    /// No live location: the saved content is gone or matches more than one place. The saved
+    /// reference is retained for Rebind or Remove, never snapped to a guess.
+    Orphan { saved: Option<GridArea> },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ViewAnchor {
     pub id: AnchorId,
@@ -14,6 +36,11 @@ pub struct ViewAnchor {
     /// An orphan has no live location. It can be rebound by using the same ID in an edit.
     location: Option<GridArea>,
     object: Option<(SheetKey, String)>,
+    named: Option<NamedTarget>,
+    /// Set while `location` is a relocation nobody confirmed: the address the file saved.
+    relocated_from: Option<GridArea>,
+    /// An orphan's saved address (unchanged by the reconciliation that orphaned it).
+    saved: Option<GridArea>,
 }
 
 impl ViewAnchor {
@@ -23,6 +50,9 @@ impl ViewAnchor {
             spill: false,
             location: Some(area),
             object: None,
+            named: None,
+            relocated_from: None,
+            saved: None,
         }
     }
 
@@ -32,6 +62,9 @@ impl ViewAnchor {
             spill: true,
             location: Some(GridArea::cell(at)),
             object: None,
+            named: None,
+            relocated_from: None,
+            saved: None,
         }
     }
 
@@ -41,6 +74,9 @@ impl ViewAnchor {
             spill,
             location: None,
             object: None,
+            named: None,
+            relocated_from: None,
+            saved: None,
         }
     }
 
@@ -50,7 +86,77 @@ impl ViewAnchor {
             spill: false,
             location: None,
             object: Some((sheet, name)),
+            named: None,
+            relocated_from: None,
+            saved: None,
         }
+    }
+
+    /// An anchor on a user-defined name or table; it has no cell location of its own.
+    pub fn named(id: AnchorId, target: NamedTarget) -> Self {
+        Self {
+            id,
+            spill: false,
+            location: None,
+            object: None,
+            named: Some(target),
+            relocated_from: None,
+            saved: None,
+        }
+    }
+
+    /// An anchor that lost its location but keeps the address the file saved.
+    pub fn orphan_saved(id: AnchorId, spill: bool, saved: GridArea) -> Self {
+        Self {
+            saved: Some(saved),
+            ..Self::orphan(id, spill)
+        }
+    }
+
+    /// This anchor's content was found at one other place, `area`, after an outside edit:
+    /// it points there and is marked for confirmation.
+    pub fn relocated(&self, area: GridArea) -> Option<Self> {
+        let from = self.location?;
+        Some(Self {
+            location: Some(area),
+            relocated_from: Some(from),
+            ..self.clone()
+        })
+    }
+
+    /// `anchor` marked as a relocation from `from` (a stored mark read back from the part).
+    pub fn from_relocation(anchor: Self, from: GridArea) -> Self {
+        Self {
+            relocated_from: Some(from),
+            ..anchor
+        }
+    }
+
+    /// The same anchor with its relocation confirmed.
+    pub fn confirmed(&self) -> Self {
+        Self {
+            relocated_from: None,
+            ..self.clone()
+        }
+    }
+
+    pub fn named_target(&self) -> Option<&NamedTarget> {
+        self.named.as_ref()
+    }
+
+    pub fn resolution(&self) -> AnchorResolution {
+        match (self.location, self.relocated_from) {
+            (Some(_), Some(from)) => AnchorResolution::Relocated { from },
+            (None, _) if self.object.is_none() && self.named.is_none() => {
+                AnchorResolution::Orphan { saved: self.saved }
+            }
+            _ => AnchorResolution::Bound,
+        }
+    }
+
+    /// The address the file saved for an orphan.
+    pub fn saved_area(&self) -> Option<GridArea> {
+        self.saved
     }
 
     pub fn object_target(&self) -> Option<(SheetKey, &str)> {

@@ -6,7 +6,7 @@ use crate::load::{address, strings};
 use crate::xml::{XmlElement, XmlEvent, XmlPart};
 use calc_doc_model::value::{CellKey, GridArea};
 use calc_doc_model::{
-    AnchorId, CellInput, DocId, ModelRoot, NoteId, SheetKey, VIEW_PART_NAMESPACE, ViewAnchor,
+    AnchorId, CellInput, DocId, ModelRoot, NamedTarget, NoteId, SheetKey, VIEW_PART_NAMESPACE, ViewAnchor,
     ViewDocument, ViewNote, ViewPart, ViewSkin, ViewTrail, ViewTrailEvent, ViewTrailOutcome,
 };
 use sha2::{Digest, Sha256};
@@ -63,6 +63,21 @@ fn is(element: &XmlElement, local: &str) -> bool {
     element.name.local == local && element.name.namespace.as_deref() == Some(VIEW_PART_NAMESPACE)
 }
 
+fn parse_area(el: &XmlElement, model: &ModelRoot, reference: Option<&str>) -> Option<GridArea> {
+    let key = SheetKey::new(el.attribute("sheet_key")?.parse().ok()?);
+    let sheet = model.sheet_by_key(key)?.id();
+    let reference = reference?;
+    let reference = reference
+        .rsplit_once('!')
+        .map_or(reference, |(_, address)| address);
+    let (first, last) = reference.split_once(':').unwrap_or((reference, reference));
+    let cell = |text: &str| {
+        let (row, column) = address::cell(&text.replace('$', ""))?;
+        CellKey::new(sheet, row, column).ok()
+    };
+    GridArea::new(cell(first)?, cell(last)?).ok()
+}
+
 fn parse_anchor(el: &XmlElement, model: &ModelRoot, id: AnchorId) -> Option<ViewAnchor> {
     let spill = match el.attribute("kind")? {
         "cells" => false,
@@ -72,30 +87,40 @@ fn parse_anchor(el: &XmlElement, model: &ModelRoot, id: AnchorId) -> Option<View
             let name = el.attribute("name")?.to_owned();
             return (!name.is_empty()).then(|| ViewAnchor::object(id, key, name));
         }
+        "name" => {
+            let scope = match el.attribute("sheet_key") {
+                Some(key) => Some(SheetKey::new(key.parse().ok()?)),
+                None => None,
+            };
+            let name = el.attribute("name")?.to_owned();
+            return (!name.is_empty())
+                .then(|| ViewAnchor::named(id, NamedTarget::Name { scope, name }));
+        }
+        "table" => {
+            let name = el.attribute("name")?.to_owned();
+            return (!name.is_empty())
+                .then(|| ViewAnchor::named(id, NamedTarget::Table { name }));
+        }
         _ => return None,
     };
-    let location = || {
-        if el.attribute("state") == Some("orphan") {
-            return None;
-        }
-        let key = SheetKey::new(el.attribute("sheet_key")?.parse().ok()?);
-        let sheet = model.sheet_by_key(key)?.id();
-        let reference = el.attribute("ref")?;
-        let reference = reference
-            .rsplit_once('!')
-            .map_or(reference, |(_, address)| address);
-        let (first, last) = reference.split_once(':').unwrap_or((reference, reference));
-        let cell = |text: &str| {
-            let (row, column) = address::cell(&text.replace('$', ""))?;
-            CellKey::new(sheet, row, column).ok()
-        };
-        GridArea::new(cell(first)?, cell(last)?).ok()
-    };
-    match location() {
-        Some(area) if spill && area.cell_count() == 1 => Some(ViewAnchor::spill(id, area.first())),
-        Some(area) if !spill => Some(ViewAnchor::cells(id, area)),
-        _ => Some(ViewAnchor::orphan(id, spill)),
+    let saved = parse_area(el, model, el.attribute("ref"));
+    if el.attribute("state") == Some("orphan") {
+        return Some(match saved {
+            Some(saved) => ViewAnchor::orphan_saved(id, spill, saved),
+            None => ViewAnchor::orphan(id, spill),
+        });
     }
+    let anchor = match saved {
+        Some(area) if spill && area.cell_count() == 1 => ViewAnchor::spill(id, area.first()),
+        Some(area) if !spill => ViewAnchor::cells(id, area),
+        _ => return Some(ViewAnchor::orphan(id, spill)),
+    };
+    // A relocation nobody confirmed stays marked until it is.
+    let from = parse_area(el, model, el.attribute("relocated_from"));
+    Some(match from {
+        Some(from) => ViewAnchor::from_relocation(anchor, from),
+        None => anchor,
+    })
 }
 
 fn index(xml: &XmlPart, model: &ModelRoot) -> Option<Index> {
@@ -394,6 +419,67 @@ fn input(digest: &mut Sha256, input: &CellInput, spelling: FormulaSpelling) {
     }
 }
 
+/// How many origins `find_elsewhere` tries on one anchor before it refuses (a typed refusal:
+/// the anchor becomes an orphan holding its saved address).
+const RELOCATION_ORIGIN_LIMIT: u64 = 400_000;
+
+enum Found {
+    None,
+    One(GridArea),
+    /// More than one place matches, or the search is over the origin limit.
+    Ambiguous,
+}
+
+/// The places on `area`'s sheet where a block of its shape has the saved fingerprint. An area
+/// with no occupied cell has a fingerprint every blank block shares, so it is never found.
+fn find_elsewhere(model: &ModelRoot, area: GridArea, matches: &dyn Fn(GridArea) -> bool) -> Found {
+    let sheet = area.sheet();
+    let (rows, columns) = (area.row_count(), area.column_count());
+    let Some(cells) = model.sheet_cells(sheet) else {
+        return Found::None;
+    };
+    let (mut top, mut left, mut bottom, mut right) = (u32::MAX, u32::MAX, 0, 0);
+    for (at, _) in cells {
+        top = top.min(at.row());
+        left = left.min(at.column());
+        bottom = bottom.max(at.row());
+        right = right.max(at.column());
+    }
+    if bottom == 0 {
+        return Found::None;
+    }
+    // A window holds an occupied cell only when its origin is within the shape of the used range.
+    let first_row = top.saturating_sub(rows - 1).max(1);
+    let first_column = left.saturating_sub(columns - 1).max(1);
+    let last_row = bottom;
+    let last_column = right;
+    let tries = u64::from(last_row - first_row + 1) * u64::from(last_column - first_column + 1);
+    if tries > RELOCATION_ORIGIN_LIMIT {
+        return Found::Ambiguous;
+    }
+    let mut found = None;
+    for row in first_row..=last_row {
+        for column in first_column..=last_column {
+            let (Ok(a), Ok(b)) = (
+                CellKey::new(sheet, row, column),
+                CellKey::new(sheet, row.saturating_add(rows - 1), column.saturating_add(columns - 1)),
+            ) else {
+                continue;
+            };
+            let Ok(window) = GridArea::new(a, b) else {
+                continue;
+            };
+            if window == area || !matches(window) {
+                continue;
+            }
+            if found.replace(window).is_some() {
+                return Found::Ambiguous;
+            }
+        }
+    }
+    found.map_or(Found::None, Found::One)
+}
+
 fn model_digest(model: &ModelRoot) -> String {
     let mut digest = Sha256::new();
     digest.update(b"dnacalc-view-part-cells-v1");
@@ -469,15 +555,23 @@ pub(crate) fn read(package: &crate::opc::Package, model: &ModelRoot) -> ViewPart
                 let Some(area) = stored.anchor.area() else {
                     return stored.anchor;
                 };
-                if same_model
-                    || stored.fingerprint.as_deref().is_some_and(|stored| {
+                let matches_at = |area| {
+                    stored.fingerprint.as_deref().is_some_and(|stored| {
                         stored == fingerprint(area, model, FormulaSpelling::Display)
                             || stored == fingerprint(area, model, FormulaSpelling::Stored)
                     })
-                {
-                    stored.anchor
-                } else {
-                    ViewAnchor::orphan(stored.anchor.id, stored.anchor.spill)
+                };
+                if same_model || matches_at(area) {
+                    return stored.anchor;
+                }
+                // The file was edited outside DNA Calc and the saved address no longer holds the
+                // content: look for it elsewhere on the sheet and never guess (12.2 steps 3, 4).
+                match find_elsewhere(model, area, &matches_at) {
+                    Found::One(moved) if !stored.anchor.spill => stored
+                        .anchor
+                        .relocated(moved)
+                        .unwrap_or_else(|| ViewAnchor::orphan_saved(stored.anchor.id, false, area)),
+                    _ => ViewAnchor::orphan_saved(stored.anchor.id, stored.anchor.spill, area),
                 }
             });
             let notes = index.known_notes.into_values().map(|stored| stored.note);
@@ -502,17 +596,7 @@ pub(crate) fn read(package: &crate::opc::Package, model: &ModelRoot) -> ViewPart
     }
 }
 
-fn attribute_fields(anchor: &ViewAnchor, model: &ModelRoot) -> (Option<String>, Option<String>) {
-    if let Some((sheet, _)) = anchor.object_target() {
-        return (Some(sheet.get().to_string()), None);
-    }
-    let Some(area) = anchor.area() else {
-        return (None, None);
-    };
-    let key = model
-        .sheet_by_id(area.sheet())
-        .expect("view anchors have live sheets")
-        .key();
+fn area_text(area: GridArea) -> String {
     let address_of =
         |cell: CellKey| format!("{}{}", address::column_letters(cell.column()), cell.row());
     let mut reference = address_of(area.first());
@@ -520,12 +604,52 @@ fn attribute_fields(anchor: &ViewAnchor, model: &ModelRoot) -> (Option<String>, 
         reference.push(':');
         reference.push_str(&address_of(area.last()));
     }
-    (Some(key.get().to_string()), Some(reference))
+    reference
+}
+
+fn attribute_fields(anchor: &ViewAnchor, model: &ModelRoot) -> (Option<String>, Option<String>) {
+    if let Some((sheet, _)) = anchor.object_target() {
+        return (Some(sheet.get().to_string()), None);
+    }
+    match anchor.named_target() {
+        Some(NamedTarget::Name { scope: Some(scope), .. }) => {
+            return (Some(scope.get().to_string()), None);
+        }
+        Some(_) => return (None, None),
+        None => {}
+    }
+    let Some(area) = anchor.area().or(anchor.saved_area()) else {
+        return (None, None);
+    };
+    let key = model
+        .sheet_by_id(area.sheet())
+        .expect("view anchors have live sheets")
+        .key();
+    (Some(key.get().to_string()), Some(area_text(area)))
+}
+
+/// The attribute that marks an unconfirmed relocation, and the address it came from.
+fn relocated_from(anchor: &ViewAnchor) -> Option<String> {
+    match anchor.resolution() {
+        calc_doc_model::AnchorResolution::Relocated { from } => Some(area_text(from)),
+        _ => None,
+    }
+}
+
+fn anchor_target_name(anchor: &ViewAnchor) -> Option<&str> {
+    anchor
+        .object_target()
+        .map(|(_, name)| name)
+        .or(match anchor.named_target() {
+            Some(NamedTarget::Name { name, .. } | NamedTarget::Table { name }) => Some(name),
+            None => None,
+        })
 }
 
 fn new_anchor(anchor: &ViewAnchor, model: &ModelRoot, out: &mut Vec<u8>) {
     let (sheet, reference) = attribute_fields(anchor, model);
     let signature = anchor.area().map(|area| fingerprint(area, model, FormulaSpelling::Display));
+    let relocated = relocated_from(anchor);
     out.extend_from_slice(b"<anchor");
     for (name, value) in [
         ("xmlns", Some(VIEW_PART_NAMESPACE)),
@@ -534,8 +658,9 @@ fn new_anchor(anchor: &ViewAnchor, model: &ModelRoot, out: &mut Vec<u8>) {
         ("sheet_key", sheet.as_deref()),
         ("ref", reference.as_deref()),
         ("signature", signature.as_deref()),
-        ("name", anchor.object_target().map(|(_, name)| name)),
+        ("name", anchor_target_name(anchor)),
         ("state", anchor_state(anchor)),
+        ("relocated_from", relocated.as_deref()),
     ] {
         if let Some(value) = value {
             out.push(b' ');
@@ -550,6 +675,11 @@ fn new_anchor(anchor: &ViewAnchor, model: &ModelRoot, out: &mut Vec<u8>) {
 fn anchor_kind(anchor: &ViewAnchor) -> &'static str {
     if anchor.object_target().is_some() {
         "object"
+    } else if let Some(named) = anchor.named_target() {
+        match named {
+            NamedTarget::Name { .. } => "name",
+            NamedTarget::Table { .. } => "table",
+        }
     } else if anchor.spill {
         "spill"
     } else {
@@ -558,7 +688,8 @@ fn anchor_kind(anchor: &ViewAnchor) -> &'static str {
 }
 
 fn anchor_state(anchor: &ViewAnchor) -> Option<&'static str> {
-    (anchor.area().is_none() && anchor.object_target().is_none()).then_some("orphan")
+    (anchor.area().is_none() && anchor.object_target().is_none() && anchor.named_target().is_none())
+        .then_some("orphan")
 }
 
 /// Inserts into a container which may have been written with a self-closing start tag.
@@ -615,13 +746,15 @@ pub(super) fn item(
             continue;
         }
         let tag = RawTag::parse(&original[stored.start.0..stored.start.1]);
+        let relocated = relocated_from(anchor);
         let (sheet, reference) = attribute_fields(anchor, model);
         let mut changes = vec![
             ("kind", Some(anchor_kind(anchor))),
             ("state", anchor_state(anchor)),
-            ("name", anchor.object_target().map(|(_, name)| name)),
+            ("name", anchor_target_name(anchor)),
+            ("relocated_from", relocated.as_deref()),
         ];
-        if anchor.area().is_some() || anchor.object_target().is_some() {
+        if anchor.area().is_some() || anchor.object_target().is_some() || anchor.named_target().is_some() {
             changes.extend([
                 ("sheet_key", sheet.as_deref()),
                 ("ref", reference.as_deref()),

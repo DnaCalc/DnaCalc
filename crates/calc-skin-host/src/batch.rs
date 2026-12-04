@@ -1490,9 +1490,53 @@ pub(crate) fn prepare(
                                     .ok_or_else(|| invalid("The chart is unavailable"))?;
                                 ViewAnchor::object(*anchor, key, name.clone())
                             }
+                            SourceRef::Name { scope, name } => {
+                                let scope = match scope {
+                                    calc_skin::NameScope::Workbook => None,
+                                    calc_skin::NameScope::Sheet(sheet) => Some(
+                                        before
+                                            .sheet_by_id(sheet.id())
+                                            .ok_or_else(|| invalid("The name's sheet is unavailable"))?
+                                            .key(),
+                                    ),
+                                };
+                                let model_scope = match scope {
+                                    None => calc_doc_model::NameScope::Workbook,
+                                    Some(_) => match source {
+                                        SourceRef::Name {
+                                            scope: calc_skin::NameScope::Sheet(sheet),
+                                            ..
+                                        } => calc_doc_model::NameScope::Sheet(sheet.id()),
+                                        _ => unreachable!("a sheet scope came from a sheet"),
+                                    },
+                                };
+                                before
+                                    .definitions()
+                                    .name_table()
+                                    .lookup(model_scope, name)
+                                    .ok_or_else(|| invalid("The defined name is unavailable"))?;
+                                ViewAnchor::named(
+                                    *anchor,
+                                    calc_doc_model::NamedTarget::Name { scope, name: name.clone() },
+                                )
+                            }
+                            SourceRef::Table { name, part: calc_skin::TablePart::All } => {
+                                let folded = calc_host::value::fold_workbook_name(name);
+                                let table = before
+                                    .definitions()
+                                    .tables()
+                                    .iter()
+                                    .find(|table| calc_host::value::fold_workbook_name(&table.display_name) == folded)
+                                    .ok_or_else(|| invalid("The table is unavailable"))?;
+                                ViewAnchor::named(
+                                    *anchor,
+                                    calc_doc_model::NamedTarget::Table { name: table.display_name.clone() },
+                                )
+                            }
                             _ => return Err(unavailable("dc-aje2v", "This anchor source")),
                         };
                         if binding.object_target().is_none()
+                            && binding.named_target().is_none()
                             && binding.area().is_none_or(|area| {
                                 before.sheet_by_id(area.sheet()).is_none()
                                     && !inserted.as_ref().is_some_and(|(sheet, _)| sheet.id() == area.sheet())

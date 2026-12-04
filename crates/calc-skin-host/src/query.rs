@@ -230,9 +230,15 @@ pub(crate) fn anchor_source(state: &State, id: AnchorId) -> Result<SourceRef, Re
             .ok_or_else(|| invalid("The chart is unavailable"))?;
         return Ok(SourceRef::Object { sheet: Sheet::of(sheet.id()), name: name.into() });
     }
-    let area = anchor
-        .area()
-        .ok_or_else(|| invalid("The anchor is orphaned"))?;
+    if let Some(named) = anchor.named_target() {
+        return named_anchor_source(host, named);
+    }
+    let area = anchor.area().ok_or_else(|| {
+        invalid(match anchor.saved_area() {
+            Some(_) => "The anchor is orphaned: its content is gone or matches more than one place",
+            None => "The anchor is orphaned",
+        })
+    })?;
     Ok(if anchor.spill {
         SourceRef::Spill {
             anchor: Key::of(area.first()),
@@ -240,6 +246,47 @@ pub(crate) fn anchor_source(state: &State, id: AnchorId) -> Result<SourceRef, Re
     } else {
         batch::source_area(area)
     })
+}
+
+/// The source a name or table anchor follows, while it still exists in the workbook.
+fn named_anchor_source(
+    host: &calc_host::HostState,
+    named: &calc_doc_model::NamedTarget,
+) -> Result<SourceRef, Refusal> {
+    use calc_doc_model::NamedTarget;
+    match named {
+        NamedTarget::Name { scope, name } => {
+            let (model_scope, scope) = match scope {
+                None => (calc_host::NameScope::Workbook, NameScope::Workbook),
+                Some(key) => {
+                    let sheet = host
+                        .model()
+                        .sheet_by_key(*key)
+                        .ok_or_else(|| invalid("The name's sheet is unavailable"))?;
+                    (
+                        calc_host::NameScope::Sheet(sheet.id()),
+                        NameScope::Sheet(Sheet::of(sheet.id())),
+                    )
+                }
+            };
+            host.model()
+                .definitions()
+                .name_table()
+                .lookup(model_scope, name)
+                .ok_or_else(|| invalid("The defined name is unavailable"))?;
+            Ok(SourceRef::Name { scope, name: name.clone() })
+        }
+        NamedTarget::Table { name } => {
+            let folded = calc_host::value::fold_workbook_name(name);
+            host.model()
+                .definitions()
+                .tables()
+                .iter()
+                .find(|table| calc_host::value::fold_workbook_name(&table.display_name) == folded)
+                .ok_or_else(|| invalid("The table is unavailable"))?;
+            Ok(SourceRef::Table { name: name.clone(), part: TablePart::All })
+        }
+    }
 }
 
 pub(crate) fn verify_page_bindings(state: &State, page: &Page) -> Result<(), Refusal> {
@@ -262,6 +309,18 @@ pub(crate) fn bound_source(state: &State, bound: &Bound) -> Result<SourceRef, Re
     // A stored binding cannot take its sheet from the current selection.
     book.active = None;
     let source = anchor_source(state, bound.anchor).map_err(|_| invalid("Source missing"))?;
+    // A relocated anchor stands at an address nobody confirmed: a page bound to the saved
+    // address must not follow it silently (SKIN_ARCHITECTURE 12.2 step 3).
+    if state
+        .session()
+        .host()
+        .model()
+        .view_part()
+        .anchor(bound.anchor)
+        .is_some_and(|anchor| matches!(anchor.resolution(), calc_doc_model::AnchorResolution::Relocated { .. }))
+    {
+        return Err(invalid("Source relocated: confirm its new location"));
+    }
     if SourceRef::parse(&bound.address, Notation::A1, &book).ok().as_ref() != Some(&source) {
         return Err(invalid("Source missing"));
     }
