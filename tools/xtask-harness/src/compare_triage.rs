@@ -610,6 +610,15 @@ impl Difference {
                 Ok(site) => {
                     let mut json = site.json();
                     json["excel"] = value_json(&self.expected);
+                    if let Some((index, excel, ours)) =
+                        crate::compare_site::first_differing_member(&site.result, &self.expected)
+                    {
+                        json["spill_member"] = json!({
+                            "index": [index.0, index.1],
+                            "excel": value_json(&excel),
+                            "result": value_json(&ours),
+                        });
+                    }
                     json
                 }
                 Err(reason) => json!({ "proved": false, "omitted": reason }),

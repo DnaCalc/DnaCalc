@@ -2007,6 +2007,42 @@ mod tests {
         assert!(sites[&4].as_ref().unwrap_err().contains("BinaryExpr"));
     }
 
+    /// dc-aaml4: through the route the comparison runs, a spilled dynamic-array anchor joins its call by the array
+    /// its spill shows (the value the verdict compares), so a mismatch in a spilled output gets a call site.
+    #[test]
+    fn call_sites_join_a_spilled_anchor_by_its_published_array() {
+        let mut book = calc_host::HostSession::open(
+            std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+            &calc_host::OpenPolicy::default(),
+            calc_host::HostOptions::default(),
+        )
+        .unwrap();
+        let sheet = book.host().sheets()[0].id();
+        let anchor = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+        assert!(book.dispatch(calc_host::SkinIntent::EnterCell { at: anchor, text: "=SEQUENCE(3)".into() }).accepted());
+        while book.has_pending_calculation() {
+            book.advance_calculation();
+        }
+        let shown = super::spilled_array(book.host(), anchor).expect("the spill fills three cells");
+        let mut fixture = Vec::new();
+        calc_host::save(book.host(), &calc_host::SavePolicy::default(), &mut fixture).unwrap();
+        let capture = crate::compare_inventory::source_record(&fixture, "spill-site-control").unwrap();
+        let _call_sites = super::CallSitesScope::set(true);
+        let run =
+            super::run_workbook(&fixture, None, None, &capture, calc_host::value::NumericMode::Fast, true).unwrap();
+        let kept = run.retained.values().next().expect("the anchor is retained");
+        let site = crate::compare_site::join(
+            kept.formula.as_deref().expect("a traced run keeps the stored text"),
+            &kept.nodes,
+            kept.nodes_truncated,
+            &kept.calls,
+            &shown,
+        )
+        .expect("a spilled anchor joins by the array it shows");
+        assert_eq!(site.function, "SEQUENCE");
+        assert_eq!(site.result, shown);
+    }
+
     #[test]
     fn minimisation_retains_matching_producer_reads_without_changing_results() {
         let mut book = calc_host::HostSession::open(

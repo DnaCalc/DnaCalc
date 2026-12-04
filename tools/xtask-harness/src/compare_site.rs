@@ -179,6 +179,27 @@ pub(crate) fn join(
     })
 }
 
+/// The first element (row-major) in which a spilled result differs from the array Excel's capture holds for the
+/// anchor, as the 1-based `[row, column]` the witness rows' `result_index` uses, with the two elements. `None` when
+/// either is not an array, the shapes differ (the spill's extent is then the difference, not one call element)
+/// or every element agrees.
+pub(crate) fn first_differing_member(ours: &CalcValue, excel: &CalcValue) -> Option<((usize, usize), CalcValue, CalcValue)> {
+    let (ours, excel) = (ours.as_array()?, excel.as_array()?);
+    if ours.shape() != excel.shape() {
+        return None;
+    }
+    let (rows, columns) = (ours.shape().rows as usize, ours.shape().cols as usize);
+    for row in 0..rows {
+        for column in 0..columns {
+            let (a, e) = (ours.get(row, column)?, excel.get(row, column)?);
+            if calc_verdict::compare(e, a).is_some() {
+                return Some(((row + 1, column + 1), e.clone(), a.clone()));
+            }
+        }
+    }
+    None
+}
+
 /// A result as `reference.py` reads an Excel or DNA answer: a number as `0x` and its bits, text as
 /// `text:` and the text; `None` for the rest (arrays, errors, logicals), which the tool has no
 /// comparison for.
@@ -207,11 +228,15 @@ pub(crate) fn trace_rows(cells: &[Value], source: &str, date_1904: bool) -> (Str
             continue;
         }
         proved += 1;
-        let (Some(args), Some(excel), Some(ours)) = (
-            site["witness_args"].as_array(),
-            witness_answer(&site["excel"]),
-            witness_answer(&site["result"]),
-        ) else {
+        // A spilled anchor whose array differs in one element: that element is the call's answer to its operands.
+        let member = site.get("spill_member");
+        let (excel_value, ours_value) = match member {
+            Some(member) => (&member["excel"], &member["result"]),
+            None => (&site["excel"], &site["result"]),
+        };
+        let (Some(args), Some(excel), Some(ours)) =
+            (site["witness_args"].as_array(), witness_answer(excel_value), witness_answer(ours_value))
+        else {
             unencodable += 1;
             continue;
         };
@@ -221,7 +246,7 @@ pub(crate) fn trace_rows(cells: &[Value], source: &str, date_1904: bool) -> (Str
             "function": function,
             "id": format!("{source}!{}!R{row}C{column}", sheet.as_str().unwrap_or("")),
             "args": args,
-            "result_index": null,
+            "result_index": member.map(|m| m["index"].clone()),
             "expected": excel,
             "actual": ours,
             "source": source,
@@ -374,5 +399,39 @@ mod tests {
         assert_eq!(lines[0]["expected"], format!("0x{:016x}", 1023.9999999999998f64.to_bits()));
         assert_eq!(counts["proved"], 1);
         assert_eq!(counts["omitted"]["wrapper"], 2);
+    }
+
+    fn column(values: &[f64]) -> CalcValue {
+        CalcValue::array(
+            calc_host::value::CalcArray::from_rows(values.iter().map(|v| vec![number(*v)]).collect()).unwrap(),
+        )
+    }
+
+    /// dc-aaml4: a spilled anchor whose array differs from Excel's in one element names that element (1-based, as
+    /// the witness rows' `result_index`), and the trace row carries the element, not the array.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_spilled_anchor_names_its_differing_member_for_the_trace_row() {
+        let ours = column(&[1.0, 2.0, 3.0]);
+        let excel = column(&[1.0, 2.0, 3.0000000000000004]);
+        let (index, e, a) = first_differing_member(&ours, &excel).expect("the third element differs");
+        assert_eq!(index, (3, 1));
+        assert_eq!((e, a), (number(3.0000000000000004), number(3.0)));
+        assert!(first_differing_member(&ours, &ours).is_none());
+        assert!(first_differing_member(&ours, &column(&[1.0, 2.0])).is_none(), "a different extent is no element");
+
+        let site = join("POWER(A1,A2)", &power(), false, &[call("POWER")], &number(1024.0)).unwrap();
+        let mut proved = site.json();
+        proved["excel"] = value_json(&excel);
+        proved["result"] = value_json(&ours);
+        proved["spill_member"] =
+            json!({"index": [index.0, index.1], "excel": value_json(&number(3.0000000000000004)), "result": value_json(&number(3.0))});
+        let cells = [json!({"sheet": "Sheet1", "row": 1, "column": 1, "difference": {"call_site": proved}})];
+        let (rows, counts) = trace_rows(&cells, "book.xlsx", false);
+        let line: Value = serde_json::from_str(rows.lines().next().expect("one row")).unwrap();
+        assert_eq!(line["result_index"], json!([3, 1]));
+        assert_eq!(line["actual"], "0x4008000000000000");
+        assert_eq!(counts["trace_rows"], 1);
+        assert_eq!(counts["proved_without_witness_encoding"], 0);
     }
 }
