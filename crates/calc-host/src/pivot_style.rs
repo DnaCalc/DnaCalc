@@ -28,6 +28,7 @@ enum Preset {
     Medium2,
     Medium9,
     Medium14,
+    Medium28,
     Dark1,
     Dark6,
     Dark11,
@@ -404,6 +405,7 @@ impl HostState {
             "PivotStyleMedium2" => Preset::Medium2,
             "PivotStyleMedium9" => Preset::Medium9,
             "PivotStyleMedium14" => Preset::Medium14,
+            "PivotStyleMedium28" => Preset::Medium28,
             "PivotStyleDark1" => Preset::Dark1,
             "PivotStyleDark6" => Preset::Dark6,
             "PivotStyleDark11" => Preset::Dark11,
@@ -586,7 +588,8 @@ impl HostState {
             && (is_total
                 || is_header && (!muted || column_layout && at == first)
                 || is_subtotal && !muted
-                || is_group_total && preset == Preset::Medium2)
+                || is_group_total && preset == Preset::Medium2
+                || preset == Preset::Medium28 && at.column() == first.column())
         {
             look.bold = Some(true);
         }
@@ -598,6 +601,14 @@ impl HostState {
                 || dark && is_total)
         {
             look.font_color = Some(theme(0, "0"));
+        }
+        if preset == Preset::Medium28 && font == 0 {
+            // Captured Medium28 (M2 style-rows/style-cols): accent-6 text, black on subtotal rows.
+            look.font_color = Some(if is_subtotal {
+                theme(1, "0")
+            } else {
+                theme(9, "-0.249977111117893")
+            });
         }
         if preset == Preset::Light12 && font == 0 && !is_header && !is_total && !is_subtotal {
             look.font_color = pivot_tint(self, 7, -25);
@@ -640,6 +651,12 @@ impl HostState {
                 } else {
                     pivot_tint(self, 6, 80)
                 };
+            } else if preset == Preset::Medium28 {
+                look.fill = Some(if at.column() == first.column() {
+                    theme(9, "0.5999938962981048")
+                } else {
+                    theme(9, "0.7999816888943144")
+                });
             } else if preset == Preset::Medium1 && is_header {
                 look.fill = Some(rgb("FF808080"));
             } else if preset == Preset::Medium1 && is_subtotal {
@@ -847,6 +864,22 @@ impl HostState {
                     };
                     look.borders[1] = rule_below(row.wrapping_sub(1));
                     look.borders[2] = rule_below(row);
+                }
+                Preset::Medium28 => {
+                    // White thin rules between the data columns and under the header block.
+                    let white = || Some(edge("thin", rgb("FFFFFFFF")));
+                    if at.column() >= data_col {
+                        look.borders[0] = white();
+                    }
+                    if at.column() < last.column() {
+                        look.borders[3] = white();
+                    }
+                    if row.wrapping_add(1) == data_row {
+                        look.borders[2] = white();
+                    }
+                    if row == data_row {
+                        look.borders[1] = white();
+                    }
                 }
                 Preset::Light8 => {
                     // Captured Light8 rules (M2 style-rows/style-cols): medium 808080 around the header block
