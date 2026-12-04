@@ -2959,7 +2959,7 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                 .zip(expected)
                 .enumerate()
             {
-                if std::env::var("PVT_DUMP").is_ok_and(|v| *stage == v)
+                if std::env::var("PVT_DUMP").is_ok_and(|v| v.split(',').any(|s| s == *stage))
                     && (8..12).contains(&i)
                     && actual.as_deref() != Some(expected)
                 {
@@ -3050,6 +3050,19 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
             "style-rows-PivotStyleLight8" | "style-cols-PivotStyleLight8"
         ) {
             for i in [3, 5, 6, 7] {
+                assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
+            }
+        }
+        if matches!(
+            *stage,
+            "style-rows-PivotStyleLight1"
+                | "style-cols-PivotStyleLight1"
+                | "style-rows-PivotStyleLight21"
+                | "style-cols-PivotStyleLight21"
+                | "style-rows-PivotStyleDark1"
+                | "style-cols-PivotStyleDark1"
+        ) {
+            for i in [9, 10] {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
             }
         }
