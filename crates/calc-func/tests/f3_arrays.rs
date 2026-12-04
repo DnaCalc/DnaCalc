@@ -61,6 +61,25 @@ fn sequence_fractional_dimensions_and_accumulation() {
     );
 }
 
+/// Excel 16.0.20625 (fuzz dc-j9k.772, sweep record 00010974): each SEQUENCE addition is adjusted
+/// to zero as a final sum is, and the later cells continue from the zero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn sequence_step_adds_snap_near_zero_sums() {
+    let args = vec![n(3.0), n(4.0), n(2000.0), n(f64::from_bits(0xc08f_4000_0000_0001))];
+    let (rows, cols, cells) = array(call("SEQUENCE", args));
+    assert_eq!((rows, cols), (3, 4));
+    let bits: Vec<u64> = cells.iter().map(|c| c.to_bits()).collect();
+    assert_eq!(
+        bits,
+        vec![
+            0x409f_4000_0000_0000, 0x408f_3fff_ffff_ffff, 0, 0xc08f_4000_0000_0001, 0xc09f_4000_0000_0001, 0xc0a7_7000_0000_0001,
+            0xc0af_4000_0000_0001, 0xc0b3_8800_0000_0001, 0xc0b7_7000_0000_0001, 0xc0bb_5800_0000_0001, 0xc0bf_4000_0000_0001,
+            0xc0c1_9400_0000_0001
+        ]
+    );
+}
+
 /// Excel 20527 stores each SEQUENCE step, including across rows and resumption.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

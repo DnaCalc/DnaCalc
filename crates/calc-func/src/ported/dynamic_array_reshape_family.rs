@@ -1173,7 +1173,10 @@ impl SequenceWork {
                 CalcValue::error(WorksheetErrorCode::Num)
             };
             self.cells.push(value);
-            self.next += self.step;
+            // Excel adjusts each addition as a final sum (dc-j9k.772): a result 50 binades or more
+            // below the running value is zero, and the next cell continues from it.
+            let sum = self.next + self.step;
+            self.next = if sum.is_finite() { crate::adjust_final_sum(self.next, sum) } else { sum };
         }
         (end == self.count)
             .then(|| build_array(self.rows, self.cols, std::mem::take(&mut self.cells)))
