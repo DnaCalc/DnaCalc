@@ -1,0 +1,54 @@
+RowPivot	A3	s	Row Labels
+RowPivot	B3	s	Sum Val
+RowPivot	C3	s	Average Val
+RowPivot	A4	s	Group
+RowPivot	B4	n	3ff0000000000000
+RowPivot	C4	n	3fd5555555555555
+RowPivot	A5	s	Grand Total
+RowPivot	B5	n	3ff0000000000000
+RowPivot	C5	n	3fd5555555555555
+CrossPivot	A3	-	
+CrossPivot	B3	s	Column Labels
+CrossPivot	C3	-	
+CrossPivot	D3	-	
+CrossPivot	E3	-	
+CrossPivot	F3	-	
+CrossPivot	G3	-	
+CrossPivot	H3	-	
+CrossPivot	I3	-	
+CrossPivot	A4	-	
+CrossPivot	B4	s	A
+CrossPivot	C4	-	
+CrossPivot	D4	s	B
+CrossPivot	E4	-	
+CrossPivot	F4	s	C
+CrossPivot	G4	-	
+CrossPivot	H4	s	Total Sum Val
+CrossPivot	I4	s	Total Average Val
+CrossPivot	A5	s	Row Labels
+CrossPivot	B5	s	Sum Val
+CrossPivot	C5	s	Average Val
+CrossPivot	D5	s	Sum Val
+CrossPivot	E5	s	Average Val
+CrossPivot	F5	s	Sum Val
+CrossPivot	G5	s	Average Val
+CrossPivot	H5	-	
+CrossPivot	I5	-	
+CrossPivot	A6	s	Group
+CrossPivot	B6	n	3fe6666666666666
+CrossPivot	C6	n	3fe6666666666666
+CrossPivot	D6	n	c30c6bf526340000
+CrossPivot	E6	n	c30c6bf526340000
+CrossPivot	F6	n	430c6bf526340002
+CrossPivot	G6	n	430c6bf526340002
+CrossPivot	H6	n	3ff0000000000000
+CrossPivot	I6	n	3fd5555555555555
+CrossPivot	A7	s	Grand Total
+CrossPivot	B7	n	3fe6666666666666
+CrossPivot	C7	n	3fe6666666666666
+CrossPivot	D7	n	c30c6bf526340000
+CrossPivot	E7	n	c30c6bf526340000
+CrossPivot	F7	n	430c6bf526340002
+CrossPivot	G7	n	430c6bf526340002
+CrossPivot	H7	n	3ff0000000000000
+CrossPivot	I7	n	3fd5555555555555

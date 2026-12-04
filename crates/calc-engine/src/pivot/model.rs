@@ -57,6 +57,16 @@ pub fn cube_model(data: &calc_doc_model::DataModel) -> CubeLookup {
                 expression: m.expression.clone(),
             })
             .collect(),
+        relationships: data.relationships.as_ref().map(|list| {
+            list.iter()
+                .map(|r| calc_fml::CubeRelationship {
+                    from_table: r.from_table.clone(),
+                    from_column: r.from_column.clone(),
+                    to_table: r.to_table.clone(),
+                    to_column: r.to_column.clone(),
+                })
+                .collect()
+        }),
     }))
 }
 

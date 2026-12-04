@@ -743,6 +743,50 @@ impl HostState {
                     look.borders[1] = rule_below(row.wrapping_sub(1));
                     look.borders[2] = rule_below(row);
                 }
+                Preset::Light1 | Preset::Light21 | Preset::Dark1 => {
+                    // Captured horizontal rules (M2 style-rows/style-cols). Light1: thin 808080 around
+                    // the table, under the last header row and above the total row, thin D9D9D9
+                    // elsewhere. Light21: thin accent-6 tint-40 under the last header row, under each
+                    // subtotal row and above the total row. Dark1: A6A6A6 next to subtotal rows,
+                    // 808080 under a non-final header row, D9D9D9 elsewhere.
+                    let rule_below = |upper_row: u32| {
+                        let inside = (first.row()..last.row()).contains(&upper_row);
+                        match preset {
+                            Preset::Light1 => {
+                                let dark = rgb("FF808080");
+                                if upper_row.wrapping_add(1) == first.row() || upper_row == last.row()
+                                {
+                                    Some(edge("thin", dark))
+                                } else if !inside {
+                                    None
+                                } else if upper_row + 1 == last.row() || upper_row + 1 == data_row {
+                                    Some(edge("thin", dark))
+                                } else {
+                                    Some(edge("thin", rgb("FFD9D9D9")))
+                                }
+                            }
+                            Preset::Light21 => (inside
+                                && (upper_row + 1 == data_row
+                                    || upper_row + 1 == last.row()
+                                    || subtotal_at(upper_row)))
+                            .then(|| pivot_tint(self, 9, 40))
+                            .flatten()
+                            .map(|color| edge("thin", color)),
+                            _ => inside.then(|| {
+                                let color = if subtotal_at(upper_row) || subtotal_at(upper_row + 1) {
+                                    "FFA6A6A6"
+                                } else if upper_row + 1 < data_row {
+                                    "FF808080"
+                                } else {
+                                    "FFD9D9D9"
+                                };
+                                edge("thin", rgb(color))
+                            }),
+                        }
+                    };
+                    look.borders[1] = rule_below(row.wrapping_sub(1));
+                    look.borders[2] = rule_below(row);
+                }
                 _ => {}
             }
         }

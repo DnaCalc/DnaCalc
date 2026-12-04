@@ -12,6 +12,7 @@ pub(super) struct Total {
     has_zero: bool,
     numbers: u64,
     nonempty: u64,
+    errors: u64,
     min: Option<f64>,
     max: Option<f64>,
     error: Option<WorksheetErrorCode>,
@@ -45,6 +46,7 @@ impl Total {
             }
             calc_value::CoreRef::Error(e) => {
                 self.nonempty += 1;
+                self.errors += 1;
                 self.error.get_or_insert(e);
             }
             calc_value::CoreRef::Text(_) | calc_value::CoreRef::Logical(_) => self.nonempty += 1,
@@ -109,6 +111,11 @@ impl Total {
     pub(super) fn is_empty(&self) -> bool {
         self.nonempty == 0
     }
+    /// Every non-blank source value in the set is an error (ww15 and M8: a custom Count subtotal of
+    /// such a set is that error, while a mixed set still counts).
+    pub(super) fn only_errors(&self) -> bool {
+        self.errors != 0 && self.errors == self.nonempty
+    }
     pub(super) fn source_error(&self) -> Option<WorksheetErrorCode> {
         self.error
     }
@@ -145,11 +152,12 @@ impl Total {
         }
         self.numbers += row.numbers;
         self.nonempty += row.nonempty;
+        self.errors += row.errors;
         self.error = self.error.or(row.error);
     }
     pub(super) fn result(&self, kind: &str) -> CalcValue {
         // UI28 P6 and M1 err-keys: an empty set has no displayed sum or count cell.
-        if matches!(kind, "sum" | "count" | "countNums") && self.nonempty == 0 {
+        if matches!(kind, "sum" | "count" | "countNums" | "average") && self.nonempty == 0 {
             return CalcValue::empty();
         }
         if !matches!(kind, "count" | "countNums")
