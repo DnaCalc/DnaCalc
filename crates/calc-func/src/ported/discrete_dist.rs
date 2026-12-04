@@ -174,9 +174,10 @@ pub(crate) fn beta_density_checked(x: f64, a: f64, b: f64) -> R {
 }
 
 /// [`beta_density`] at the pair `(x, y)` the incomplete beta holds. Both shapes above 1 take `y`;
-/// the `a == 1` and `b == 1` forms use `x` alone; for `a < 1 || b < 1` the complement term uses
-/// `excel_log1p_times(b - 1, -x)` up to `0.99` and `y` directly above `0.99` (matching Excel's
-/// `0.99` complement switch so tiny `y` does not cancel in `1 - x`).
+/// the `a == 1` and `b == 1` forms use `x` alone; for `a < 1 || b < 1` both log terms use `x` up
+/// to `0.99` (`(a - 1) LN(x)` and `excel_log1p_times(b - 1, -x)`) and reflect to `y` above `0.99`
+/// (`excel_log1p_times(a - 1, -y)` and `(b - 1) LN(y)`, dc-7me49: 32/32 on frozen Probe 8
+/// SHA-256 `35ab6ab539e88472`, keeping `bup_140` and tiny-shape `BETA.INV` exact).
 pub(crate) fn beta_density_at(x: f64, y: f64, a: f64, b: f64) -> Option<f64> {
     beta_density_at_checked(x, y, a, b).ok()
 }
@@ -199,11 +200,16 @@ pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
     }
     if a < 1.0 || b < 1.0 {
         let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
-        let t1 = excel_x87_mul(excel_x87_sub(a, 1.0), excel_log(x));
-        let log_y_term = if x > 0.99 {
-            excel_x87_mul(excel_x87_sub(b, 1.0), excel_log(y))
+        let (t1, log_y_term) = if x > 0.99 {
+            (
+                excel_log1p_times(excel_x87_sub(a, 1.0), -y),
+                excel_x87_mul(excel_x87_sub(b, 1.0), excel_log(y)),
+            )
         } else {
-            excel_log1p_times(excel_x87_sub(b, 1.0), -x)
+            (
+                excel_x87_mul(excel_x87_sub(a, 1.0), excel_log(x)),
+                excel_log1p_times(excel_x87_sub(b, 1.0), -x),
+            )
         };
         let two_sum = |u: f64, v: f64| -> (f64, f64) {
             let s = excel_x87_add(u, v);
@@ -1234,6 +1240,26 @@ mod tests {
             ),
         ];
         for (n, p, s, s2, want) in rows {
+            let got = binom_dist_range_kernel(n, p, s, Some(s2)).unwrap().to_bits();
+            assert_eq!(got, want, "BINOM.DIST.RANGE({n}, {p}, {s}, {s2})");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn binom_dist_range_far_lower_tail_matches_excel_fuzz_rows() {
+        // dc-j9k.783: Excel 16.0.20625.20142 (sweep fuzz cluster, n = 2139678, mean far above s2): the
+        // cumulative at s2 is the whole answer (the tail below s is 0), the incomplete beta's far tail.
+        // Not covered: p = 3.9e-20 (1 - p rounds to 1), where Excel answers 0 and we answer n*p.
+        let rows: [(u64, u64, u64, u64, u64); 5] = [
+            (0x4140530f00000000, 0x3fe7333157d66dfc, 0x3ff0000000000000, 0x41379be900000000, 0x3df9b9c225323a00),
+            (0x4140530f00000000, 0x3fe7333157d66dfc, 0x3ff0000000000000, 0x41379be9000003da, 0x3df9b9c225323a00),
+            (0x4140530f00000000, 0x3fe7333157d66dfc, 0x3ff000001ad7f29b, 0x41379be900000000, 0x3df9b9c225323a00),
+            (0x4140530f00000000, 0x3fe7333157d66dfc, 0x3fefae147ae147ae, 0x41379be900000000, 0x3df9b9c225323a00),
+            (0x4140530f00000000, 0x3fe7333157d66dfc, 0x3ff0000000000000, 0x41379be900040000, 0x3df9b9c225323a00),
+        ];
+        for (n, p, s, s2, want) in rows {
+            let (n, p, s, s2) = (f64::from_bits(n), f64::from_bits(p), f64::from_bits(s), f64::from_bits(s2));
             let got = binom_dist_range_kernel(n, p, s, Some(s2)).unwrap().to_bits();
             assert_eq!(got, want, "BINOM.DIST.RANGE({n}, {p}, {s}, {s2})");
         }

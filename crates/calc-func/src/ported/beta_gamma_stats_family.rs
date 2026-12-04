@@ -2170,4 +2170,61 @@ mod tests {
             assert_eq!(got, 0x3fe7_c71b_a3c2_e974);
         }
     }
+
+    /// Excel 16.0.20625.20142 (dc-7me49, Touchstone Probe 8 frozen SHA-256 `35ab6ab539e88472`,
+    /// 32/32 out-of-sample across `y > 0.99` and `0.71 <= y < 0.99`, and 710/710 Newton trajectory
+    /// evaluations): when `x > 0.99` and `a < 1 || b < 1`, `beta_density_at_checked(x, y, a, b)`
+    /// reflects both log terms to the exact complement `y` (`excel_log1p_times(a - 1, -y)` and
+    /// `(b - 1) * excel_log(y)`), keeping `bup_140` exact on tiny shapes and resolving all 7
+    /// negative-damping / negative-midpoint `BETA.INV` witness-bank rows (`du = -160..+135 -> 0`).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_beta_density_complement_above_099_and_tiny_shape_betainv() {
+        for &(x, a, b, expected) in &[
+            // Out-of-sample Probe 8 separators spanning both sides of y = 0.99 (x = 0.01):
+            (0x3f74_64e1_c454_b1e8_u64, 0x3f8f_1d69_07b7_512b_u64, 0x3f8f_9275_30a0_1385_u64, 0x3fdd_c07d_00c0_ea9c_u64),
+            (0x3f80_a9b8_e7d7_fe20,     0x3f8f_1d69_07b7_512b,     0x3f8f_9275_30a0_1385,     0x3fdd_f9e3_270b_3f20),
+            (0x3f7e_421a_5720_6449,     0x3f8f_1d69_07b7_512b,     0x3f8f_9275_30a0_1385,     0x3fdd_ee8d_353d_8d38),
+            (0x3f7c_7e55_5575_c561,     0x3f8f_1d69_07b7_512b,     0x3f8f_9275_30a0_1385,     0x3fdd_e782_9b0a_504e),
+            (0x3f8c_a0a0_77c8_0176,     0x3f8f_1d69_07b7_512b,     0x3f8f_9275_30a0_1385,     0x3fde_39ea_5c97_0226),
+            (0x3f88_1b10_7493_a178,     0x3f8f_1d69_07b7_512b,     0x3f8f_9275_30a0_1385,     0x3fde_257a_14e5_2d2c),
+            // Newton trajectory bup_140 iterates:
+            (0x3f53_76f6_b6fe_16f9,     0x3f8f_1d69_07b7_512b,     0x3f8f_9275_30a0_1385,     0x3fdd_1c0c_96af_56ae),
+            (0x3f6b_ebb6_5d46_49a2,     0x3f8f_1d69_07b7_512b,     0x3f8f_9275_30a0_1385,     0x3fdd_9494_5e74_e73c),
+            (0x3e9d_77f2_aa2e_b956,     0x3f7a_b55a_8d95_b081,     0x3f86_1412_4fde_a059,     0x3fe2_2057_0f6b_42c8),
+        ] {
+            let got = beta_dist_kernel(
+                f64::from_bits(x),
+                f64::from_bits(a),
+                f64::from_bits(b),
+                true,
+                0.0,
+                1.0,
+            )
+            .unwrap()
+            .to_bits();
+            assert_eq!(got, expected, "BETA.DIST x={x:#018x}");
+        }
+
+        for &(label, p, a, b, expected) in &[
+            ("damp-10",  0x3fd0_f15e_29b9_c9fc_u64, 0x3f7a_b55a_8d95_b081_u64, 0x3f86_1412_4fde_a059_u64, 0x3417_f499_fe4c_e68f_u64),
+            ("damp-138", 0x3fda_2f4f_159a_28c8,     0x3f7c_2846_7b8b_4d0a,     0x3f97_7644_796f_1d5f,     0x37a5_edf8_23ba_fb12),
+            ("damp-347", 0x3fdd_ae2d_47ef_1858,     0x3f71_16a0_8ae5_b3c3,     0x3f8d_b807_8cdc_5647,     0x34c8_db56_4161_f6e5),
+            ("mid-44",   0x3fdd_1de6_f796_feed,     0x3f7b_374c_c29a_dbba,     0x3f8a_9acc_acd8_4012,     0x3ad9_525c_394b_3821),
+            ("mid-104",  0x3fdd_b0b2_31f0_c5ff,     0x3f7c_00c5_c2f8_7e25,     0x3f97_2e28_f7cc_d63f,     0x3947_93f5_d8f0_003f),
+            ("mid-422",  0x3fdd_9a68_8532_9dfc,     0x3f8f_1d69_07b7_512b,     0x3f8f_9275_30a0_1385,     0x3f6d_5dba_b963_a0f2),
+            ("mid-106",  0x3fdf_4feb_33c0_1b6a,     0x3f88_fe72_1f69_e9ea,     0x3f8d_4007_d3b1_f1df,     0x3f36_219e_5201_038e),
+        ] {
+            let got = beta_inv_kernel(
+                f64::from_bits(p),
+                f64::from_bits(a),
+                f64::from_bits(b),
+                0.0,
+                1.0,
+            )
+            .unwrap()
+            .to_bits();
+            assert_eq!(got, expected, "{label}");
+        }
+    }
 }
