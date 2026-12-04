@@ -31,6 +31,9 @@ mod dc_1nbp_12_edit_time_refusals;
 #[path = "euroconvert.rs"]
 mod euroconvert;
 
+#[path = "lotus_evaluation.rs"]
+mod lotus_evaluation;
+
 #[path = "events.rs"]
 mod events;
 

@@ -163,6 +163,7 @@ pub struct FormulaEvaluationContext<'s> {
     pub(super) observation_reader: Option<&'s mut dyn ReferenceReader>,
     pub(super) function_diagnostics: Option<&'s mut Vec<String>>,
     pub(super) user_function_effects: Option<&'s mut UserFunctionEffects>,
+    pub(super) lotus_evaluation: bool,
 }
 
 impl<'s> FormulaEvaluationContext<'s> {
@@ -200,6 +201,7 @@ impl<'s> FormulaEvaluationContext<'s> {
             observation_reader: None,
             function_diagnostics: None,
             user_function_effects: None,
+            lotus_evaluation: false,
         }
     }
 
@@ -220,6 +222,13 @@ impl<'s> FormulaEvaluationContext<'s> {
     /// The formula is a worksheet cell's, placed at its anchor and spilling from it.
     pub fn placed_in_cell(mut self) -> Self {
         self.placed = true;
+        self
+    }
+
+    /// The formula's sheet has the Lotus evaluation option (`sheetPr transitionEvaluation`), which
+    /// reads text as 0 in the operators that model it (dc-4oy5).
+    pub fn with_lotus_evaluation(mut self) -> Self {
+        self.lotus_evaluation = true;
         self
     }
 

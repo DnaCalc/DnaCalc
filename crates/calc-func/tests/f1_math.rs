@@ -943,3 +943,29 @@ fn roman_forms_2_to_4_use_l_for_450_and_950_bands() {
     }
     text(call("ROMAN", vec![n(3981.0), n(1.0)]), "MMMLMXXXI");
 }
+
+/// dc-4oy5: a sheet with the Lotus evaluation option (`sheetPr transitionEvaluation="1"`) reads
+/// a text operand of infix `+` as 0, where the default mode gives #VALUE!. Excel 16.0.20527.20150
+/// stored 5174218 for such a sum in the archived Dec Calcs workbook; default-mode Excel
+/// 16.0.20625.20108 gives #VALUE! for the same formulas. Only `+` is modelled; the other
+/// operators wait on the flag-on/off matrix (RUN-ON-WINDOWS).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn lotus_evaluation_reads_text_as_zero_in_infix_plus() {
+    use calc_func::value::CalcValue;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+    let target = catalogue().resolve_surface(Notation::Infix, "+").unwrap();
+    let mode = calc_func::value::NumericMode::Fast;
+    let run = |lotus: bool, left: CalcValue, right: CalcValue| {
+        let services = EvalServices::new(&mode);
+        let mut services = if lotus { services.with_lotus_evaluation() } else { services };
+        invoke(target, &mut Given(vec![left, right]), &mut services, &mut FunctionCallScratch::new())
+    };
+    exact(run(true, t("abc"), n(5.0)), 5.0);
+    exact(run(true, n(5.0), t("abc")), 5.0);
+    exact(run(true, t("abc"), t("")), 0.0);
+    exact(run(true, n(2.0), n(3.0)), 5.0);
+    assert_eq!(run(false, t("abc"), n(5.0)).unwrap(), CalcValue::error(Value));
+    // An error operand is still an error.
+    assert_eq!(run(true, CalcValue::error(Div0), n(5.0)).unwrap(), CalcValue::error(Div0));
+}
