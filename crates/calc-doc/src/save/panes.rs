@@ -10,6 +10,7 @@ use crate::{
     xml::{XmlEvent, XmlPart},
 };
 use calc_doc_model::{ModelRoot, PaneLayout};
+use crate::load::SheetViewMode;
 fn refusal(detail: impl Into<String>) -> SaveRefusal {
     SaveRefusal::WindowView {
         detail: detail.into(),
@@ -163,12 +164,34 @@ fn view(
     if state.is_some() {
         attrs.push(("topLeftCell", origin.as_deref()));
     }
+    let mode = state.and_then(|v| v.mode);
+    // Excel 16.0.20625 (2026-12-03): once a view mode is stored the sheet carries zoomScaleNormal;
+    // Page Break Preview defaults to zoomScale 60; the per-view zoom appears only when set.
+    let default_zoom = (mode == Some(SheetViewMode::PageBreakPreview) && zoom.is_none() && !tag.has("zoomScale"))
+        .then(|| "60".to_owned());
+    let normal_zoom = (mode.is_some() && !tag.has("zoomScaleNormal"))
+        .then(|| if mode == Some(SheetViewMode::Normal) { zoom.clone() } else { None }.unwrap_or_else(|| "100".into()));
+    let per_view = match mode {
+        Some(SheetViewMode::PageLayout) if !tag.has("zoomScalePageLayoutView") => {
+            Some(("zoomScalePageLayoutView", zoom.as_deref()))
+        }
+        Some(SheetViewMode::PageBreakPreview) if !tag.has("zoomScaleSheetLayoutView") => {
+            Some(("zoomScaleSheetLayoutView", zoom.as_deref()))
+        }
+        _ => None,
+    };
     if zoom.is_some() {
         attrs.push(("zoomScale", zoom.as_deref()));
+    } else if default_zoom.is_some() {
+        attrs.push(("zoomScale", default_zoom.as_deref()));
     }
-    if let Some(mode) = state.and_then(|v| v.mode) {
+    if let Some(mode) = mode {
         attrs.push(("view", Some(mode.as_xml())));
     }
+    if normal_zoom.is_some() {
+        attrs.push(("zoomScaleNormal", normal_zoom.as_deref()));
+    }
+    attrs.extend(per_view);
     if let Some(v) = state {
         for (attr, flag) in [
             ("showFormulas", v.show_formulas),

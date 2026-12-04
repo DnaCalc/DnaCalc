@@ -1324,6 +1324,41 @@ fn copy_edits_from(
                     }
                 }
                 if !invert
+                    && let Some((list, first)) = list_position(source_model.cell(seed_at(0)))
+                {
+                    let step = if n > 1 {
+                        let (second_list, second) = list_position(source_model.cell(seed_at(1)))
+                            .ok_or(CopyRefusal::Series)?;
+                        if second_list != list {
+                            return Err(CopyRefusal::Series);
+                        }
+                        (second + list.len() - first) % list.len()
+                    } else {
+                        1
+                    };
+                    for i in 0..n {
+                        let at = (first + step * i as usize) % list.len();
+                        if list_position(source_model.cell(seed_at(i))) != Some((list, at)) {
+                            return Err(CopyRefusal::Series);
+                        }
+                    }
+                    let index = if down {
+                        row - from.first().row()
+                    } else {
+                        column - from.first().column()
+                    } as usize;
+                    let word = list[(first + step * index) % list.len()];
+                    let input = CellText::new(calc_doc_model::value::ExcelText::from_utf16_code_units(
+                        word.encode_utf16().collect(),
+                    ))
+                    .ok_or(CopyRefusal::Series)?;
+                    edits.push(CellEdit::Set {
+                        at: target,
+                        input: CellInput::Text(input),
+                    });
+                    continue;
+                }
+                if !invert
                     && let Some((prefix, suffix, width, first)) =
                         numbered_text(source_model.cell(seed_at(0)))
                 {
@@ -1613,6 +1648,28 @@ fn uses_name(text: &str, name: &str) -> bool {
         let after = text[at + name.len()..].chars().next();
         !before.is_some_and(word) && !after.is_some_and(word)
     })
+}
+
+/// The built-in AutoFill lists (en-US); a seed matches an entry exactly. Case variants are not
+/// observed and are copied.
+const FILL_LISTS: [&[&str]; 4] = [
+    &["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    &["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+    &["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    &[
+        "January", "February", "March", "April", "May", "June", "July", "August", "September",
+        "October", "November", "December",
+    ],
+];
+
+fn list_position(input: Option<&CellInput>) -> Option<(&'static [&'static str], usize)> {
+    let CellInput::Text(text) = input? else {
+        return None;
+    };
+    let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
+    FILL_LISTS
+        .iter()
+        .find_map(|list| Some((*list, list.iter().position(|w| *w == text)?)))
 }
 
 /// The last ASCII digit run, retaining all other UTF-16 units and any leading zero width.

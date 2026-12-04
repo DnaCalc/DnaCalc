@@ -31747,3 +31747,81 @@ fn dc_usr2c__name_and_table_anchors_round_trip() {
     );
     assert_eq!(part.anchor(by_name).unwrap().resolution(), calc_doc_model::AnchorResolution::Bound);
 }
+
+/// dc-s2xup: Excel's AutoFill continues a built-in list (Mon -> Tue Wed Thu) and wraps; a
+/// linear trend of text copies it (observed 2026-12-03, docs/research/skin-excel-observations).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s2xup__text_list_series_continues_the_built_in_lists() {
+    use calc_host::{PasteMode as M, PasteSource as P, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (a, t) in [("A1", "Mon"), ("C1", "Nov"), ("D1", "Dec"), ("F1", "Saturday"), ("H1", "abc")] {
+        assert!(enter(&mut book, at(s, a), t).accepted());
+    }
+    let text_at = |book: &HostSession, a: &str| match book.host().model().cell(at(s, a)) {
+        Some(CellInput::Text(t)) => String::from_utf16(t.text().utf16_code_units()).unwrap(),
+        other => panic!("{a}: {other:?}"),
+    };
+    for (seed, to_first, to_last, down) in [
+        ("A1", "A2", "A4", true),
+        ("C1:D1", "E1", "E1", false),
+        ("F1", "F2", "F3", true),
+    ] {
+        let from = match seed.split_once(':') {
+            Some((a, b)) => GridArea::new(at(s, a), at(s, b)).unwrap(),
+            None => GridArea::cell(at(s, seed)),
+        };
+        let plan = calc_host::prepare_paste(
+            book.host(),
+            P::Fill { from, down, series: true },
+            GridArea::new(at(s, to_first), at(s, to_last)).unwrap(),
+            M::All,
+        )
+        .unwrap();
+        assert!(book.dispatch(SkinIntent::Command(W::Paste(plan))).accepted());
+    }
+    assert_eq!([text_at(&book, "A2"), text_at(&book, "A3"), text_at(&book, "A4")], ["Tue", "Wed", "Thu"]);
+    assert_eq!(text_at(&book, "E1"), "Jan");
+    assert_eq!([text_at(&book, "F2"), text_at(&book, "F3")], ["Sunday", "Monday"]);
+}
+
+/// dc-s2xup: Excel (16.0.20625, 2026-12-03) saves a worksheet in Page Layout or Page Break Preview
+/// with zoomScaleNormal="100"; Page Break Preview defaults to zoomScale="60"; the per-view zoom
+/// attribute appears only when a zoom was set.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s2xup__view_modes_save_the_zoom_attributes_excel_writes() {
+    let part = "xl/worksheets/sheet1.xml";
+    let save = |mode: calc_host::SheetViewMode, zoom: Option<u16>| {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let view = calc_host::SheetView { mode: Some(mode), zoom, ..Default::default() };
+        let policy = SavePolicy {
+            views: Some(std::sync::Arc::new(calc_host::SaveViews {
+                revision: book.host().revision().get(),
+                active_sheet: Some(sheet),
+                sheets: [(sheet, view)].into(),
+                protections: Default::default(),
+            })),
+            ..SavePolicy::default()
+        };
+        let mut saved = Vec::new();
+        book.save(&policy, &mut saved).unwrap();
+        let xml = part_text(&saved, part);
+        let start = xml.find("<sheetView ").unwrap();
+        xml[start..xml[start..].find('>').unwrap() + start].to_string()
+    };
+    use calc_host::SheetViewMode as V;
+    let tag = save(V::PageLayout, None);
+    assert!(tag.contains(r#"view="pageLayout""#) && tag.contains(r#"zoomScaleNormal="100""#), "{tag}");
+    assert!(!tag.contains("zoomScale=") && !tag.contains("zoomScalePageLayoutView"), "{tag}");
+    let tag = save(V::PageBreakPreview, None);
+    assert!(tag.contains(r#"zoomScale="60""#) && tag.contains(r#"zoomScaleNormal="100""#), "{tag}");
+    let tag = save(V::PageLayout, Some(80));
+    assert!(tag.contains(r#"zoomScale="80""#) && tag.contains(r#"zoomScalePageLayoutView="80""#), "{tag}");
+    let tag = save(V::PageBreakPreview, Some(70));
+    assert!(tag.contains(r#"zoomScale="70""#) && tag.contains(r#"zoomScaleSheetLayoutView="70""#), "{tag}");
+    let tag = save(V::Normal, None);
+    assert!(tag.contains(r#"zoomScaleNormal="100""#) && !tag.contains("zoomScale="), "{tag}");
+}

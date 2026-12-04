@@ -213,6 +213,7 @@ fn persistent_failures(run: &Path) -> Result<(u64, u64, Option<String>), String>
     let mut last_error = None;
     let mut deferred_streak = 0u64;
     let mut lost_streak = 0u64;
+    let mut timeout_streak = 0u64;
     for (n, dir) in numbered(run)? {
         let interrupted = dir.join("interrupted.json");
         if interrupted.is_file() {
@@ -225,10 +226,13 @@ fn persistent_failures(run: &Path) -> Result<(u64, u64, Option<String>), String>
             lost_streak = if lost { lost_streak + 1 } else { 0 };
             // dc-9mb8a: a round the broker keeps deferring is not transient forever; after
             // DEFERRED_LIMIT in a row each further deferral counts, so the recipe gives up and backs off.
+            let timed_out = error.is_some_and(|e| e.to_ascii_lowercase().contains("touchstone request failed: timed out"));
+            timeout_streak = if timed_out { timeout_streak + 1 } else { 0 };
             let transient = doc["harness_fault"] != "FunctionDeadline"
                 && error.is_some_and(is_transient_infra_error)
                 && !(deferred && deferred_streak > DEFERRED_LIMIT)
-                && !(lost && lost_streak > CONNECTION_LOST_LIMIT);
+                && !(lost && lost_streak > CONNECTION_LOST_LIMIT)
+                && !(timed_out && timeout_streak > REQUEST_TIMEOUT_LIMIT);
             if transient {
                 continue;
             }
@@ -238,6 +242,7 @@ fn persistent_failures(run: &Path) -> Result<(u64, u64, Option<String>), String>
         } else {
             deferred_streak = 0;
             lost_streak = 0;
+            timeout_streak = 0;
         }
     }
     Ok((count, last_attempt, last_error))
@@ -247,6 +252,9 @@ fn persistent_failures(run: &Path) -> Result<(u64, u64, Option<String>), String>
 const DEFERRED_LIMIT: u64 = 4;
 /// Consecutive passes of one recipe that lose the sweep broker connection tolerated as transient (dc-wu8nx).
 const CONNECTION_LOST_LIMIT: u64 = 3;
+/// Consecutive passes of one recipe whose Touchstone request timed out tolerated as transient (dc-ene5j): a call that
+/// timed out is not resent under a fresh request id by every further attempt.
+const REQUEST_TIMEOUT_LIMIT: u64 = 1;
 
 fn is_transient_infra_error(error: &str) -> bool {
     let lower = error.to_ascii_lowercase();
@@ -1447,6 +1455,25 @@ mod tests {
         write_json(&dir.join("interrupted.json"), &json!({"error": "timed out"})).unwrap();
         let (count2, _, _) = persistent_failures(&run).unwrap();
         assert_eq!(count2, 3);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn sweep_request_timeout_streak_counts_as_failure_after_limit() {
+        // dc-ene5j: a recipe whose Touchstone request times out is replayed (same calls, fresh request ids) by the next
+        // attempt; a timed-out call is final, so a second timeout in a row counts and the recipe gives up and backs off.
+        let tmp = std::env::temp_dir().join(format!("dnacalc-fuzz-timeout-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let run = tmp.join("00000001");
+        let msg = "touchstone request failed: timed out";
+        for attempt in 1..=(REQUEST_TIMEOUT_LIMIT + 3) {
+            let dir = run.join(format!("{attempt:08}"));
+            fs::create_dir_all(&dir).unwrap();
+            write_json(&dir.join("interrupted.json"), &json!({"error": msg})).unwrap();
+        }
+        let (count, last, _) = persistent_failures(&run).unwrap();
+        assert_eq!(count, 3, "timeouts past the limit count so the recipe gives up and backs off");
+        assert_eq!(last, REQUEST_TIMEOUT_LIMIT + 3);
         let _ = fs::remove_dir_all(&tmp);
     }
 
