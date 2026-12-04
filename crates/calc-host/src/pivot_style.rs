@@ -776,6 +776,28 @@ impl HostState {
                             "-0.249977111117893",
                         )
                     };
+                    if preset == Preset::Medium9 {
+                        // Stripes (M2 option-medium9-row/column-stripes): thin tint-40 rules between the
+                        // header and the data rows, between data rows, and beside data columns.
+                        let stripe = || pivot_tint(self, 4, 40).map(|color| edge("thin", color));
+                        if rows {
+                            for (side, upper_row) in [(1, row.wrapping_sub(1)), (2, row)] {
+                                if upper_row.wrapping_add(1) >= data_row
+                                    && upper_row + 2 <= last.row()
+                                {
+                                    look.borders[side] = stripe();
+                                }
+                            }
+                        }
+                        if columns && row >= data_row {
+                            if at.column() >= data_col {
+                                look.borders[0] = stripe();
+                            }
+                            if at.column() < last.column() {
+                                look.borders[3] = stripe();
+                            }
+                        }
+                    }
                     if header && row == first.row() {
                         look.borders[1] = Some(edge("medium", color()));
                     }
@@ -826,6 +848,38 @@ impl HostState {
                     look.borders[1] = rule_below(row.wrapping_sub(1));
                     look.borders[2] = rule_below(row);
                 }
+                Preset::Light8 => {
+                    // Captured Light8 rules (M2 style-rows/style-cols): medium 808080 around the header block
+                    // and the total row, thin white between header rows, thin D9D9D9 between body rows, and a
+                    // thin 808080 divider between the label column and the data.
+                    let dark = || rgb("FF808080");
+                    let rule_below = |upper_row: u32| {
+                        if upper_row.wrapping_add(1) == first.row() || upper_row == last.row() {
+                            Some(edge("medium", dark()))
+                        } else if !(first.row()..last.row()).contains(&upper_row) {
+                            None
+                        } else if upper_row + 1 == data_row || upper_row + 1 == last.row() {
+                            Some(edge("medium", dark()))
+                        } else if upper_row + 1 < data_row {
+                            Some(edge("thin", rgb("FFFFFFFF")))
+                        } else {
+                            Some(edge("thin", rgb("FFD9D9D9")))
+                        }
+                    };
+                    look.borders[1] = rule_below(row.wrapping_sub(1));
+                    look.borders[2] = rule_below(row);
+                    let col = at.column();
+                    if col == data_col {
+                        look.borders[0] = Some(edge("thin", dark()));
+                    } else if col == first.column() && (is_header || is_total) {
+                        look.borders[0] = Some(edge("medium", dark()));
+                    }
+                    if col + 1 == data_col {
+                        look.borders[3] = Some(edge("thin", dark()));
+                    } else if col == last.column() && (is_header || is_total) {
+                        look.borders[3] = Some(edge("medium", dark()));
+                    }
+                }
                 Preset::Light1 | Preset::Light21 | Preset::Dark1 => {
                     // Captured horizontal rules (M2 style-rows/style-cols). Light1: thin 808080 around
                     // the table, under the last header row and above the total row, thin D9D9D9
@@ -872,7 +926,6 @@ impl HostState {
                     look.borders[1] = rule_below(row.wrapping_sub(1));
                     look.borders[2] = rule_below(row);
                 }
-                _ => {}
             }
         }
         Some(look)

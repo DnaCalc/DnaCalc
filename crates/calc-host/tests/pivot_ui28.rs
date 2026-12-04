@@ -3048,7 +3048,7 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
             *stage,
             "style-rows-PivotStyleLight8" | "style-cols-PivotStyleLight8"
         ) {
-            for i in [3, 5, 6, 7] {
+            for i in [3, 5, 6, 7, 8, 9, 10, 11] {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
             }
         }
@@ -3088,6 +3088,14 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                 | "layout-page-filter-medium2"
         ) {
             // Medium2 over one or two row fields with subtotals, one measure.
+            for i in [3, 5, 6, 7, 8, 9, 10, 11] {
+                assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
+            }
+        }
+        if matches!(
+            *stage,
+            "option-medium9-row-stripes" | "option-medium9-column-stripes"
+        ) {
             for i in [3, 5, 6, 7, 8, 9, 10, 11] {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
             }
