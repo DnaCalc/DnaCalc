@@ -352,14 +352,19 @@ fn gratio_gam1(a: f64) -> f64 {
         for &coeff in Q[..4].iter().rev() {
             bot = excel_x87_add(excel_x87_mul(bot, t), coeff);
         }
-        let w = excel_x87_div(top, bot);
+        // Excel 16.0.20625 (cx7, dc-7me49 / dc-j9k.5; frozen out-of-sample 4/120 -> 120/120):
+        // in the two 0 < a < 1 arms (where 1.0 is not added or subtracted from top / bot),
+        // C's left-to-right `*` and `/` evaluate `(a * top) / bot` (0 < a < 0.5) and
+        // `((t / a) * top) / bot` (0.5 < a < 1.0) with binary64 x87 stores rather than
+        // forming `w = top / bot` first.
         if d > 0.0 {
+            let w = excel_x87_div(top, bot);
             excel_x87_mul(
                 excel_x87_div(t, a),
                 excel_x87_sub(excel_x87_sub(w, 0.5), 0.5),
             )
         } else {
-            excel_x87_mul(a, w)
+            excel_x87_div(excel_x87_mul(a, top), bot)
         }
     } else {
         let mut top = R[8];
@@ -370,10 +375,10 @@ fn gratio_gam1(a: f64) -> f64 {
             excel_x87_mul(excel_x87_add(excel_x87_mul(S2, t), S1), t),
             1.0,
         );
-        let w = excel_x87_div(top, bot);
         if d > 0.0 {
-            excel_x87_div(excel_x87_mul(t, w), a)
+            excel_x87_div(excel_x87_mul(excel_x87_div(t, a), top), bot)
         } else {
+            let w = excel_x87_div(top, bot);
             excel_x87_mul(a, excel_x87_add(excel_x87_add(w, 0.5), 0.5))
         }
     }
@@ -2033,7 +2038,20 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             }
             w = bratio_bup(b0, a0, y0, x0, n, eps);
             if x0 <= 0.7 {
-                w += bratio_bpser(a0, b0, x0, false);
+                const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
+                if w > 0.0 && w < TWO_TO_MINUS_970 && bratio_bpser(a0, b0, x0, true) == 0.0 {
+                    w = crate::ported::excel_numeric::excel_beta_bup160_rescaled(
+                        a0,
+                        b0,
+                        x0,
+                        y0,
+                        n,
+                        excel_ln_beta(b0, a0),
+                        excel_ln_beta(a0, b0),
+                    );
+                } else {
+                    w += bratio_bpser(a0, b0, x0, false);
+                }
                 // The series term can be subnormal and still contribute to a
                 // normal recurrence. Excel flushes only the final stored sum.
                 if w.is_subnormal() {
@@ -3518,6 +3536,169 @@ mod tests {
             assert_eq!(
                 got, expected,
                 "cx6 bfrac xy case {idx} ({name}): got {got:#018x}, expected {expected:#018x}"
+            );
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cx7_gratio_gam1_left_to_right_product_order_matches_excel() {
+        use crate::value::{CalcValue, NumericMode};
+        use crate::{
+            EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke,
+        };
+
+        struct SliceArgs<'a>(&'a [CalcValue]);
+        impl PreparedArguments for SliceArgs<'_> {
+            fn count(&self) -> usize {
+                self.0.len()
+            }
+            fn argument(&mut self, index: usize) -> CalcValue {
+                self.0[index].clone()
+            }
+        }
+
+        #[derive(Clone, Copy)]
+        enum Arg {
+            N(u64),
+            T,
+        }
+        use Arg::{N, T};
+
+        let eval = |name: &str, args: &[Arg]| -> u64 {
+            let target = catalogue()
+                .resolve_surface(Notation::Call, name)
+                .unwrap_or_else(|e| panic!("unknown function {name}: {e:?}"));
+            let vals: Vec<CalcValue> = args
+                .iter()
+                .map(|arg| match *arg {
+                    N(bits) => CalcValue::number(f64::from_bits(bits)),
+                    T => CalcValue::logical(true),
+                })
+                .collect();
+            let mut prepared = SliceArgs(&vals);
+            let mut services = EvalServices::new(&NumericMode::Fast);
+            let mut scratch = FunctionCallScratch::default();
+            invoke(target, &mut prepared, &mut services, &mut scratch)
+                .unwrap_or_else(|fault| panic!("{name} faulted: {fault:?}"))
+                .as_number()
+                .expect("expected numeric result")
+                .to_bits()
+        };
+
+        // Frozen out-of-sample Touchstone verification (SHA-256 b495f27952762da5..., 4/120 -> 120/120):
+        // in gratio_gam1 for 0 < a < 1, Excel evaluates the left-to-right C products
+        // `(a * top) / bot` (0 < a < 0.5) and `((t / a) * top) / bot` (0.5 < a < 1.0)
+        // with binary64 x87 stores rather than forming `w = top / bot` first.
+        let cases: &[(&str, &[Arg], u64)] = &[
+            ("GAMMA.DIST", &[N(0x3fd7_67d2_012c_cdd5), N(0x3fd0_3a0e_7bba_6138), N(0x3ff4_0000_0000_0000), T], 0x3fe8_7551_2dcc_5e9c),
+            ("GAMMA.DIST", &[N(0x3fd5_2d82_daed_0725), N(0x3fda_196e_2a04_03fc), N(0x3ff4_0000_0000_0000), T], 0x3fe3_7e25_25d1_97df),
+            ("GAMMADIST", &[N(0x3fe7_47d9_9bf0_5302), N(0x3fca_1ffc_e85b_569f), N(0x4000_0000_0000_0000), T], 0x3fea_cbba_0480_b7f8),
+            ("GAMMA.DIST", &[N(0x3fe0_45c0_79ce_a460), N(0x3fe2_cc26_3e22_4480), N(0x3ff0_0000_0000_0000), T], 0x3fe4_339c_3e60_0cb1),
+            ("GAMMA.DIST", &[N(0x3fde_7837_5be8_0e4c), N(0x3fea_3c21_e37c_d7ab), N(0x3ff0_0000_0000_0000), T], 0x3fde_4c5b_0db6_f942),
+            ("GAMMADIST", &[N(0x3fd9_15cd_c052_43d2), N(0x3fe7_933a_2635_f726), N(0x3fe0_0000_0000_0000), T], 0x3fe5_8097_b016_c699),
+            ("BETA.DIST", &[N(0x3fef_4497_18e3_542b), N(0x4036_f7fb_d9c9_99fa), N(0x3fd2_d960_b188_b1da), T], 0x3fc6_6cd5_6aa8_1b0a),
+            ("BETADIST", &[N(0x3fef_2f21_001f_5442), N(0x4033_ce3b_2a5c_faf8), N(0x3fb8_bb56_7f9f_2578)], 0x3fac_f2de_0d52_a264),
+            ("BETA.DIST", &[N(0x4007_ace3_83b1_d928), N(0x403e_3576_a16f_c146), N(0x3fde_599e_6cba_cc36), T, N(0x3ff0_0000_0000_0000), N(0x4008_0000_0000_0000)], 0x3fd0_2f7f_04aa_7431),
+            ("BETA.DIST", &[N(0x3fee_aef3_ed01_cbeb), N(0x4031_bdf8_87fd_a199), N(0x3fe1_301a_09af_019c), T], 0x3fcf_4139_be24_d932),
+            ("BETA.DIST", &[N(0x3fee_d261_1d0e_0d4f), N(0x4034_619a_0a44_2b89), N(0x3feb_81e0_1f11_738c), T], 0x3fd9_8016_90c4_2fd7),
+            ("BETADIST", &[N(0x3fef_510e_a64d_9b76), N(0x4043_ee09_c07e_3d4c), N(0x3fef_0b77_4fe0_b974)], 0x3fda_32cc_8b18_ba1c),
+        ];
+        for (idx, &(name, args, expected)) in cases.iter().enumerate() {
+            let got = eval(name, args);
+            assert_eq!(
+                got, expected,
+                "cx7 gam1 case {idx} ({name}): got {got:#018x}, expected {expected:#018x}"
+            );
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cx7_bup160_near_dbl_min_uses_two_to_minus_970_rescaled_exponents() {
+        use crate::value::{CalcValue, NumericMode};
+        use crate::{
+            EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke,
+        };
+
+        struct SliceArgs<'a>(&'a [CalcValue]);
+        impl PreparedArguments for SliceArgs<'_> {
+            fn count(&self) -> usize {
+                self.0.len()
+            }
+            fn argument(&mut self, index: usize) -> CalcValue {
+                self.0[index].clone()
+            }
+        }
+
+        #[derive(Clone, Copy)]
+        enum Arg {
+            N(u64),
+            T,
+        }
+        use Arg::{N, T};
+
+        let eval = |name: &str, args: &[Arg]| -> u64 {
+            let target = catalogue()
+                .resolve_surface(Notation::Call, name)
+                .unwrap_or_else(|e| panic!("unknown function {name}: {e:?}"));
+            let vals: Vec<CalcValue> = args
+                .iter()
+                .map(|arg| match *arg {
+                    N(bits) => CalcValue::number(f64::from_bits(bits)),
+                    T => CalcValue::logical(true),
+                })
+                .collect();
+            let mut prepared = SliceArgs(&vals);
+            let mut services = EvalServices::new(&NumericMode::Fast);
+            let mut scratch = FunctionCallScratch::default();
+            invoke(target, &mut prepared, &mut services, &mut scratch)
+                .unwrap_or_else(|fault| panic!("{name} faulted: {fault:?}"))
+                .as_number()
+                .expect("expected numeric result")
+                .to_bits()
+        };
+
+        // dc-j9k.86: all 18 ww2 near-DBL_MIN rows (15 NEGBINOM.DIST + 3 BETA.DIST, 0/18 -> 18/18)
+        // plus frozen out-of-sample Touchstone verification (SHA-256 be338f95fea9fc5d..., 15/80 -> 78/80):
+        // when x0 <= 0.7 in bup_160, w > 0, w < 2^-970, and the normal-flushed bpser term is 0,
+        // Excel rescales both log-bup and log-bpser by -LN(2^-970) (whose binary64 rounding error
+        // produces the uniform -1.0726e-14 offset), sums the normal exponentials, and scales by 2^-970.
+        let cases: &[(&str, &[Arg], u64)] = &[
+            ("NEGBINOM.DIST", &[N(0x3ff0000000000000), N(0x408d280000000000), N(0x3fddf3d550cdb752), T], 0x009ef922fb924936),
+            ("NEGBINOM.DIST", &[N(0x4000000000000000), N(0x408d280000000000), N(0x3fddf3d550cdb752), T], 0x011e1e7f518c03f6),
+            ("NEGBINOM.DIST", &[N(0x4008000000000000), N(0x408d280000000000), N(0x3fddf3d550cdb752), T], 0x01938bf115436f90),
+            ("NEGBINOM.DIST", &[N(0x4010000000000000), N(0x408d280000000000), N(0x3fddf3d550cdb752), T], 0x02030c611c55af48),
+            ("NEGBINOM.DIST", &[N(0x4014000000000000), N(0x408d280000000000), N(0x3fddf3d550cdb752), T], 0x026dbb6e6fcec848),
+            ("NEGBINOM.DIST", &[N(0x3ff0000000000000), N(0x408d280000000000), N(0x3fdde6b1ea2e0cb4), T], 0x00790d17d8a2e5b4),
+            ("NEGBINOM.DIST", &[N(0x4000000000000000), N(0x408d280000000000), N(0x3fdde6b1ea2e0cb4), T], 0x00f865a384105cee),
+            ("NEGBINOM.DIST", &[N(0x4008000000000000), N(0x408d280000000000), N(0x3fdde6b1ea2e0cb4), T], 0x016fb6c1b873a8f7),
+            ("NEGBINOM.DIST", &[N(0x4010000000000000), N(0x408d280000000000), N(0x3fdde6b1ea2e0cb4), T], 0x01def3b12523a290),
+            ("NEGBINOM.DIST", &[N(0x4014000000000000), N(0x408d280000000000), N(0x3fdde6b1ea2e0cb4), T], 0x024831425cffa0b2),
+            ("NEGBINOM.DIST", &[N(0x3ff0000000000000), N(0x408d280000000000), N(0x3fddc2cf0abec727), T], 0x001413c2eb41cb11),
+            ("NEGBINOM.DIST", &[N(0x4000000000000000), N(0x408d280000000000), N(0x3fddc2cf0abec727), T], 0x0093a21783b27627),
+            ("NEGBINOM.DIST", &[N(0x4008000000000000), N(0x408d280000000000), N(0x3fddc2cf0abec727), T], 0x0109a043431e0343),
+            ("NEGBINOM.DIST", &[N(0x4010000000000000), N(0x408d280000000000), N(0x3fddc2cf0abec727), T], 0x01791ce944b6a9af),
+            ("NEGBINOM.DIST", &[N(0x4014000000000000), N(0x408d280000000000), N(0x3fddc2cf0abec727), T], 0x01e3b588fcda9704),
+            ("BETA.DIST", &[N(0x3fddf3d550cdb752), N(0x408d280000000000), N(0x4010000000000000), T], 0x01938bf115436f90),
+            ("BETA.DIST", &[N(0x3fdde6b1ea2e0cb4), N(0x408d280000000000), N(0x4010000000000000), T], 0x016fb6c1b873a8f7),
+            ("BETA.DIST", &[N(0x3fddc2cf0abec727), N(0x408d280000000000), N(0x4010000000000000), T], 0x0109a043431e0343),
+            ("NEGBINOM.DIST", &[N(0x4010000000000000), N(0x408dd80000000000), N(0x3fde67f14ef8f476), T], 0x01ce30f2c1799919),
+            ("NEGBINOM.DIST", &[N(0x4000000000000000), N(0x4082f00000000000), N(0x3fd3d584cbe04d7c), T], 0x00f2c27197422294),
+            ("BETA.DIST", &[N(0x3fe4c197e75eb9b8), N(0x4099a22a4912d862), N(0x40157c406dc6b2ee), T], 0x0211821979671635),
+            ("BETA.DIST", &[N(0x3fe55213a95909b5), N(0x409b590db62d2cf3), N(0x401bfa9d9b35561e), T], 0x02b3a93740cfa499),
+            ("BETADIST", &[N(0x3fd91af28736cb44), N(0x4087acec172bcf01), N(0x401925f6015ea316)], 0x027452777b35857c),
+            ("F.DIST.RT", &[N(0x405ffdfa1984ab17), N(0x402c000000000000), N(0x40a8f80000000000)], 0x02a6b3ed63e4a977),
+            ("F.DIST.RT", &[N(0x4064de0b3334630b), N(0x402c000000000000), N(0x4097e40000000000)], 0x02b7256c0922f0a0),
+            ("BETA.DIST", &[N(0x3fd7488c3d71d478), N(0x4085e00000000000), N(0x4000000000000000), T], 0x00a952fc4c11f35b),
+            ("BETA.DIST", &[N(0x3fd8d3d3869e6344), N(0x4087700000000000), N(0x4024000000000000), T], 0x03b865ed96124885),
+            ("BETA.DIST", &[N(0x3fda15e9468310c7), N(0x4089000000000000), N(0x4000000000000000), T], 0x0000000000000000),
+        ];
+        for (idx, &(name, args, expected)) in cases.iter().enumerate() {
+            let got = eval(name, args);
+            assert_eq!(
+                got, expected,
+                "cx7 bup160 case {idx} ({name}): got {got:#018x}, expected {expected:#018x}"
             );
         }
     }
