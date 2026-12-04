@@ -391,7 +391,10 @@ pub fn accrintm_kernel(
     if issue > settlement {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    Ok(par * rate_ * yf(issue, settlement, basis_)?)
+    let accrued = par * rate_ * yf(issue, settlement, basis_)?;
+    // Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.792; 107 of 264 rows overflow): an interest that
+    // overflows binary64 is 0, not #NUM!.
+    Ok(if accrued.is_finite() { accrued } else { 0.0 })
 }
 pub fn pricemat_kernel(
     settlement: f64,
@@ -2712,5 +2715,19 @@ mod tests {
             .map(f64::from_bits);
         let got = mduration_kernel(a[0], a[1], a[2], a[3], a[4], Some(a[5])).unwrap();
         assert_eq!(got.to_bits(), 0x3fdb438bf0a79480);
+    }
+
+    /// Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.792; 264 rows of issue/settlement 2 to 10000, rate 1e10 to
+    /// 1.7e308 and par 1 to 1.7e308): an overflowing interest is 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn accrintm_overflowing_interest_is_zero() {
+        let b = f64::from_bits;
+        // The sweep representative.
+        assert_eq!(accrintm_kernel(2.0, 10000.0, b(0x7e37_e43c_8800_759c), Some(b(0x4202_a05f_2000_0001)), None), Ok(0.0));
+        assert_eq!(accrintm_kernel(2.0, 3.0, 1e100, Some(1e300), None), Ok(0.0));
+        assert_eq!(accrintm_kernel(2.0, 10000.0, 1.7e308, Some(1.0), None), Ok(0.0));
+        // Just below the overflow the interest is still computed.
+        assert!(accrintm_kernel(2.0, 10000.0, 1e300, Some(1.0), None).unwrap() > 1e301);
     }
 }
