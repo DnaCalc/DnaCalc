@@ -5351,3 +5351,23 @@ fn accrint_text_calc_method_is_value_before_any_range_check_dc_j9k_710() {
     }
     error(acc(3.0, -6.0, n(1.0)), Num);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_error_calc_method_wins_over_every_other_argument_dc_j9k_795() {
+    // Excel 16.0.20625 (Touchstone, fzd2, 98 of 98 rows: 14 defects in the dates, rate, par, frequency and
+    // basis, against calc_method #N/A, #DIV/0!, and #N/A together with #DIV/0! in another argument): an
+    // error calc_method is the result, ahead of every range check and of an error in another argument.
+    for (freq, par, rate) in [(2.0, 1000.0, 0.05), (3.0, 1000.0, 0.05), (2.0, -1.0, 0.05), (2.0, 1000.0, -0.05)] {
+        let acc = |calc: calc_func::value::CalcValue| {
+            let mut v = [43000.0, 43100.0, 43200.0, rate, par, freq, 0.0].map(n).to_vec();
+            v.push(calc);
+            dated("ACCRINT", v)
+        };
+        error(acc(e(NA)), NA);
+        error(acc(e(Div0)), Div0);
+    }
+    let mut v = [43000.0, 43100.0, 43200.0, 0.05, 1000.0].map(n).to_vec();
+    v.extend([e(Div0), n(0.0), e(NA)]);
+    error(dated("ACCRINT", v), NA);
+}
