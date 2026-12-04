@@ -1113,12 +1113,6 @@ fn dc_8wp__m1_calculation_stages_against_excel() {
                     part,
                 },
             ));
-            if stage == "prec-all-functions" {
-                assert!(
-                    !receipt.accepted(),
-                    "unmodelled calculations must refuse: {stage}"
-                );
-            }
             if !receipt.accepted() {
                 format!("refused: {:?}", receipt.error)
             } else {
@@ -1174,6 +1168,7 @@ fn dc_8wp__m1_calculation_stages_against_excel() {
                     stage.as_str(),
                     "agg-two-level-columns"
                         | "nodata-nullstring"
+                        | "prec-all-functions"
                         | "prec-column-grand"
                         | "prec-sum-average"
                         | "subtotals-all-eleven"
@@ -1257,6 +1252,7 @@ fn dc_8wp__m1_calculation_stages_against_excel() {
             "nodata-rows",
             "nodata-rows-hidden",
             "nodata-two-row-fields",
+            "prec-all-functions",
             "prec-column-grand",
             "prec-grand-only",
             "prec-sum-average",
@@ -3076,6 +3072,13 @@ fn dc_8wp_12__all_captured_stages_report_number_format_codes() {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
             }
         }
+        if stage.starts_with("numfmt-") {
+            // Light16 over one row field: two measures under a column field (three header rows), Values alone
+            // on the columns, and one measure under a column field.
+            for i in [3, 5, 6, 7, 8, 9, 10, 11] {
+                assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
+            }
+        }
         if *stage == "style-rows-PivotStyleMedium2" {
             for i in [3, 8, 11] {
                 assert_eq!(stage_properties[i], cells.len(), "{stage}: {}", names[i]);
@@ -4576,9 +4579,7 @@ fn dc_8wp_24__pivot_refresh_matches_excel_product_order() {
             ));
             if !receipt.accepted() {
                 refused += cells.len();
-                if case != "ww10-precision" || !name.starts_with("Prod") {
-                    failures.push(format!("{case}/{name}: {receipt:?}"));
-                }
+                failures.push(format!("{case}/{name}: {receipt:?}"));
                 continue;
             }
             let width = cells
@@ -4617,7 +4618,7 @@ fn dc_8wp_24__pivot_refresh_matches_excel_product_order() {
     );
     assert_eq!(total, 2124);
     assert!(failures.is_empty(), "{failures:?}");
-    assert_eq!(refused, 216);
+    assert_eq!(refused, 0);
     assert_eq!(matched, total - refused);
 }
 

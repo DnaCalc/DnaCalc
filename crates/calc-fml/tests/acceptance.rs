@@ -6474,3 +6474,16 @@ mod f3;
 
 #[path = "acceptance/l3.rs"]
 mod l3;
+
+// dc-b1l: the 156 conditional-aggregate rows Excel measured through `Range.Formula`, in
+// `acceptance/ww28_criteria.rs`.
+
+#[path = "acceptance/ww28_criteria.rs"]
+mod ww28_criteria;
+
+/// Native-only: none; the rows are embedded. Every legacy criteria row calculates to Excel's value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn ww28_criteria__legacy_rows_match_excel() {
+    ww28_criteria::legacy_criteria_rows();
+}

@@ -845,7 +845,8 @@ mod shared_declaration_equivalence {
     }
 
     // Parameter behavior captured before the move into the data crate, with the GETPIVOTDATA
-    // groups corrected against Excel 16.0.20625.20108 (dc-ztvv.26.125).
+    // groups corrected against Excel 16.0.20625.20108 (dc-ztvv.26.125) and the criteria of the
+    // conditional family set to intersect a range in a legacy formula (dc-b1l, same build).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn original_parameter_rules_equal_shared_declarations() {
