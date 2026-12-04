@@ -714,6 +714,17 @@ pub fn prepare_fill_handle_choice(
                 ..default
             },
         ),
+        FillHandleChoice::LinearTrend | FillHandleChoice::GrowthTrend => (
+            true,
+            FillMode {
+                modifier: if choice == FillHandleChoice::LinearTrend {
+                    FillSeriesModifier::LinearTrend
+                } else {
+                    FillSeriesModifier::GrowthTrend
+                },
+                ..default
+            },
+        ),
         FillHandleChoice::FormatsOnly => (
             false,
             FillMode {

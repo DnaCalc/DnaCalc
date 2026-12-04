@@ -31856,3 +31856,42 @@ fn dc_s2xup__display_objects_save_as_show_objects_and_reopen() {
         current = saved;
     }
 }
+
+/// dc-s2xup: AutoFill xlLinearTrend / xlGrowthTrend fit all seeds (Excel 16.0.20625 COM, bits in
+/// docs/research/skin-excel-observations-2026-12-03/sk-observations*.txt).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s2xup__trend_fills_fit_the_seed_values_as_excel_autofill_does() {
+    use calc_host::FillHandleChoice as C;
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let rows: [(&[f64], C, &[u64]); 6] = [
+        (&[10.0, 20.0], C::LinearTrend, &[30f64.to_bits(), 40f64.to_bits(), 50f64.to_bits()]),
+        (&[10.0, 20.0], C::GrowthTrend, &[40f64.to_bits(), 80f64.to_bits(), 160f64.to_bits()]),
+        (&[1.0, 2.0, 4.0], C::LinearTrend, &[0x4015555555555552, 0x401b555555555552, 0x4020aaaaaaaaaaa9]),
+        (&[1.0, 2.0, 4.0], C::GrowthTrend, &[8f64.to_bits(), 16f64.to_bits(), 32f64.to_bits()]),
+        (&[5.0, 3.0], C::LinearTrend, &[1f64.to_bits(), (-1f64).to_bits(), (-3f64).to_bits()]),
+        (&[5.0, 3.0], C::GrowthTrend, &[0x3ffccccccccccccd, 0x3ff147ae147ae148, 0x3fe4bc6a7ef9db23]),
+    ];
+    for (r, (seeds, choice, want)) in rows.iter().enumerate() {
+        let row = r as u32 * 2 + 1;
+        let cell = |c: u32| CellKey::new(s, row, c).unwrap();
+        for (c, v) in seeds.iter().enumerate() {
+            assert!(enter(&mut book, cell(c as u32 + 1), &v.to_string()).accepted());
+        }
+        let n = seeds.len() as u32;
+        let from = GridArea::new(cell(1), cell(n)).unwrap();
+        let to = GridArea::new(cell(n + 1), cell(n + 3)).unwrap();
+        let plan = calc_host::prepare_fill_handle_choice(book.host(), from, to, false, *choice).unwrap();
+        assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Paste(plan))).accepted());
+        for (i, bits) in want.iter().enumerate() {
+            if *bits == 0 { continue; }
+            match book.host().model().cell(cell(n + 1 + i as u32)) {
+                Some(CellInput::Number(v)) => {
+                    assert_eq!(v.get().to_bits(), *bits, "row {r} cell {i}: {} vs {}", v.get(), f64::from_bits(*bits))
+                }
+                other => panic!("row {r} cell {i}: {other:?}"),
+            }
+        }
+    }
+}

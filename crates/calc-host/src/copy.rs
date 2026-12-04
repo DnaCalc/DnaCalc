@@ -232,6 +232,8 @@ pub(crate) enum FillSeriesModifier {
     Default,
     Invert,
     Force,
+    LinearTrend,
+    GrowthTrend,
 }
 
 #[derive(Clone, Copy)]
@@ -1291,6 +1293,29 @@ fn copy_edits_from(
                     Some(CellInput::Number(n)) => Some(n.get()),
                     _ => None,
                 };
+                if matches!(modifier, FillSeriesModifier::LinearTrend | FillSeriesModifier::GrowthTrend) {
+                    // Excel AutoFill xlLinearTrend / xlGrowthTrend: least squares over all seeds at
+                    // x = 1..n; text seeds are copied (observed 2026-12-03). One seed has no
+                    // observation and is refused.
+                    let ys = (0..n).map(number).collect::<Option<Vec<f64>>>();
+                    let growth = modifier == FillSeriesModifier::GrowthTrend;
+                    if n >= 2 && let Some(ys) = ys {
+                        let index = if down {
+                            i64::from(row) - i64::from(from.first().row())
+                        } else {
+                            i64::from(column) - i64::from(from.first().column())
+                        };
+                        let value = trend_value(&ys, growth, index as f64 + 1.0).ok_or(CopyRefusal::Series)?;
+                        edits.push(CellEdit::Set {
+                            at: target,
+                            input: CellInput::Number(FiniteNumber::new(value).ok_or(CopyRefusal::Series)?),
+                        });
+                        continue;
+                    }
+                    if n == 1 && number(0).is_some() {
+                        return Err(CopyRefusal::Series);
+                    }
+                }
                 if let Some(first) = number(0) {
                     let step = if n > 1 && !invert {
                         number(1).map(|v| v - first)
@@ -1648,6 +1673,30 @@ fn uses_name(text: &str, name: &str) -> bool {
         let after = text[at + name.len()..].chars().next();
         !before.is_some_and(word) && !after.is_some_and(word)
     })
+}
+
+/// The least-squares line (or, for growth, the exponential curve) through `ys` at x = 1..n, at `x`.
+fn trend_value(ys: &[f64], growth: bool, x: f64) -> Option<f64> {
+    let ys: Vec<f64> = if growth {
+        ys.iter().map(|y| if *y > 0.0 { Some(y.ln()) } else { None }).collect::<Option<_>>()?
+    } else {
+        ys.to_vec()
+    };
+    let n = ys.len() as f64;
+    let mean_x = (n + 1.0) / 2.0;
+    let mean_y = ys.iter().sum::<f64>() / n;
+    let (mut sxy, mut sxx) = (0.0, 0.0);
+    for (i, y) in ys.iter().enumerate() {
+        let dx = (i + 1) as f64 - mean_x;
+        sxy += dx * (y - mean_y);
+        sxx += dx * dx;
+    }
+    let slope = sxy / sxx;
+    let at = mean_y + slope * (x - mean_x);
+    let value = if growth { at.exp() } else { at };
+    // Excel stores the fitted value at 15 significant digits (5.33333333333333 is 0x4015555555555552).
+    let value = format!("{value:.14e}").parse::<f64>().ok()?;
+    value.is_finite().then_some(value)
 }
 
 /// The built-in AutoFill lists (en-US); a seed matches an entry exactly. Case variants are not

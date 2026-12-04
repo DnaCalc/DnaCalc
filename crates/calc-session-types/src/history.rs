@@ -112,4 +112,8 @@ pub enum FillHandleChoice {
     Series,
     FormatsOnly,
     WithoutFormatting,
+    /// Fit a straight line to the seeds and continue it (Excel's xlLinearTrend).
+    LinearTrend,
+    /// Fit an exponential curve to the seeds and continue it (Excel's xlGrowthTrend).
+    GrowthTrend,
 }

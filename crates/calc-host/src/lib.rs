@@ -177,6 +177,7 @@ pub use actions::{
     WorkbookCommand, prepare_axis_sizes, prepare_column_visibility, prepare_row_visibility,
     prepare_sort_rows, stored_axis_size,
 };
+pub use calc_session_types::FillHandleChoice;
 pub use paste::{
     PasteArithmetic, PasteCellOptions, PasteOptionsRefusal, PastePlan, PasteSource, SeriesRefusal,
     SeriesStep, matrix_shape, prepare_fill_handle, prepare_fill_handle_choice,
