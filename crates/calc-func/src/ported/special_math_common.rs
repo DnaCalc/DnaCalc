@@ -721,12 +721,12 @@ fn gratio_series(a: f64, x: f64, r_series: f64) -> (f64, f64) {
 /// cb8 / dc-j9k.64): Thompson-Barnett Modified Lentz from `b_0 = 0` with `TINY = 1e-30`
 /// on the uncontracted Legendre CF (`a_0 = a, b_1 = x, a_{2m-1} = m - a, b_{2m} = 1,
 /// a_{2m} = m, b_{2m+1} = x`), every arithmetic step stored to binary64 at x87 PC64,
-/// stopping at `k > 0 && del == 1.0`, and multiplying `pm * f` directly.
+/// stopping at `del == 1.0`, and multiplying `pm * f` directly.
 fn gratio_cf(a: f64, x: f64, pm: f64) -> (f64, f64) {
     use crate::ported::excel_numeric::{
         excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
     };
-    const TINY: f64 = 1.0e-30; // 0x39b08b2a2c280291
+    const TINY: f64 = 1.0e-30; // 0x39b4484bfeebc2a0
     let mut f = TINY;
     let mut c = TINY;
     let mut d = 0.0_f64;
@@ -750,7 +750,7 @@ fn gratio_cf(a: f64, x: f64, pm: f64) -> (f64, f64) {
         d = excel_x87_div(1.0, d);
         let del = excel_x87_mul(c, d);
         f = excel_x87_mul(f, del);
-        if k > 0 && del == 1.0 {
+        if del == 1.0 {
             break;
         }
     }
@@ -3701,5 +3701,24 @@ mod tests {
                 "cx7 bup160 case {idx} ({name}): got {got:#018x}, expected {expected:#018x}"
             );
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_gratio_cf_tiny_shape_stops_at_first_step() {
+        // bank2-more-BETADIST-0390: when b = 2.666e-63 < eps * z * TINY in gratio_cf(b, z),
+        // Modified Lentz step j = 1 (k = 0: a_1 = b, b_1 = z) already converges with del == 1.0
+        // and f == TINY = 1e-30; advancing to k = 1 spuriously multiplied f by 1 - 2^-53.
+        let got = crate::ported::beta_gamma_stats_family::beta_dist_kernel(
+            f64::from_bits(0x3fed_1f1c_989c_3e23),
+            f64::from_bits(0x3fea_7b21_7a4b_4be4),
+            f64::from_bits(0x32f1_8c58_756b_7294),
+            true,
+            0.0,
+            1.0,
+        )
+        .unwrap()
+        .to_bits();
+        assert_eq!(got, 0x3987_e202_0ff2_1f6d);
     }
 }

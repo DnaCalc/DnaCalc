@@ -374,7 +374,9 @@ pub fn f_dist_rt_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetEr
 /// Both F quantiles use the lower-probability beta coordinate. The four
 /// logarithms are accumulated by the distribution exponential before publication.
 fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Option<f64> {
-    use crate::ported::excel_numeric::{excel_exp_running, excel_log, excel_log1p_times};
+    use crate::ported::excel_numeric::{
+        excel_exp_running, excel_log, excel_log1p_times, excel_x87_sub,
+    };
     let (q, right) = if p > 0.5 {
         (1.0 - p, !right)
     } else {
@@ -389,7 +391,12 @@ fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Option<f64> {
     if !(z > 0.0 && z < 1.0) {
         return None;
     }
-    let lz = excel_log(z);
+    let y = excel_x87_sub(1.0, z);
+    let lz = if y < 0.375 {
+        excel_log1p_times(1.0, -y)
+    } else {
+        excel_log(z)
+    };
     let lc = excel_log1p_times(1.0, -z);
     let (ln_num, ln_den) = if right { (lc, lz) } else { (lz, lc) };
     let f = excel_exp_running(excel_log(d2), &[-ln_num, excel_log(d1), ln_den]);
@@ -1726,6 +1733,45 @@ mod tests {
             assert_eq!(
                 got, excel,
                 "F.INV.RT({p:#018x}, 1e10, 1e10) got {got:#018x}, expected {excel:#018x}"
+            );
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_f_inverse_beta_upper_log1p_matches_excel() {
+        // Paired witness-bank controls (ax2/f-inverse-coordinates + ax2/f-inverse-images +
+        // ax2/beta-log-F.INV*): when z > 0.625 (1 - z < 0.375), f_inverse_beta evaluates
+        // ln(z) = ln(1 - (1 - z)) via excel_log1p_times(1.0, -(1 - z)), matching brcomp's
+        // symmetric 0.375 endpoint log1p switch (177/186 -> 186/186 exact on paired rows).
+        let rt_cases: &[(u64, u64, u64, u64)] = &[
+            (0x3fcb_2fcc_864f_4070, 0x3ff0_0000_0000_0000, 0x4059_0000_0000_0000, 0x3ff9_3384_8f9f_15c4), // $[1157]
+            (0x3fd8_7f4f_4744_b45e, 0x4040_0000_0000_0000, 0x4055_4000_0000_0000, 0x3ff1_3c4a_1b5a_0515), // $[1198]
+            (0x3fdb_0603_43f1_83b4, 0x4059_0000_0000_0000, 0x407b_4000_0000_0000, 0x3ff0_6a20_01d9_fde5), // $[159]
+            (0x3fe8_c652_43e8_be79, 0x4058_4000_0000_0000, 0x4047_8000_0000_0000, 0x3fea_b565_86d3_1807), // $[415]
+            (0x3fbb_0e95_83f3_3ba5, 0x3ff0_0000_0000_0000, 0x401c_0000_0000_0000, 0x400b_95aa_901f_82b7), // FINV $[414]
+        ];
+        for &(p, d1, d2, excel) in rt_cases {
+            let got = f_inv_rt_kernel(f64::from_bits(p), f64::from_bits(d1), f64::from_bits(d2))
+                .unwrap()
+                .to_bits();
+            assert_eq!(
+                got, excel,
+                "F.INV.RT({p:#018x}, {d1:#018x}, {d2:#018x}) got {got:#018x}, expected {excel:#018x}"
+            );
+        }
+        let lt_cases: &[(u64, u64, u64, u64)] = &[
+            (0x3fd3_eec1_c4d4_87cd, 0x4008_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x3fe5_b23d_30e9_5c3f), // $[407]
+            (0x3fe1_d338_6156_9362, 0x3ff0_0000_0000_0000, 0x4020_0000_0000_0000, 0x3fe4_d7bd_96cc_4515), // $[741]
+            (0x3fe8_364e_d128_50b2, 0x4056_4000_0000_0000, 0x406c_e000_0000_0000, 0x3ff1_fdd0_e73a_7e27), // $[788]
+        ];
+        for &(p, d1, d2, excel) in lt_cases {
+            let got = f_inv_kernel(f64::from_bits(p), f64::from_bits(d1), f64::from_bits(d2))
+                .unwrap()
+                .to_bits();
+            assert_eq!(
+                got, excel,
+                "F.INV({p:#018x}, {d1:#018x}, {d2:#018x}) got {got:#018x}, expected {excel:#018x}"
             );
         }
     }
