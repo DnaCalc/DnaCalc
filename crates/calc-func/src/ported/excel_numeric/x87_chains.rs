@@ -308,28 +308,7 @@ pub(crate) fn excel_log1p_times(c: f64, u: f64) -> f64 {
     log1p_times::<Native>(&load(c), u)
 }
 
-/// [`excel_log1p_times`] as the F density's two internal logs form them: the atanh tail's terms
-/// scale by the double nearest `1/(2j + 1)` (dc-fadzt). The other callers keep the division,
-/// which their bank rows fix (the reciprocal costs BETA.DIST, BINOM.DIST and GAMMA.DIST one row each).
-pub(crate) fn excel_log1p_times_reciprocal(c: f64, u: f64) -> f64 {
-    log1p_times_with::<Native>(&load(c), u, TailForm::Reciprocal)
-}
-
-/// [`excel_log1p_times`] as the payment functions' `ln(1 + rate)` forms it: each atanh term divides
-/// the stored power, not the 80-bit product. Excel 16.0.20625, PPMT: 3,000 random rows over 1,500
-/// rates in (0.01, 0.375) and the 206 rows at rate 0.2957661884614847 (sweep dc-j9k.787); the
-/// product-division form missed 3 rates of the random set (6 of 3,000 rows: 0.3336, 0.3340, 0.3730)
-/// and 204 of the 206 rows, this form misses 2 rates (0.3336 and 0.3340; 4 of 3,000 rows, re-measured
-/// by fzd2 with bit-exact inputs, dc-yhc9p), and the Excel 20527 control IPMT(0.2404, 1 + 2^-52, ...) holds.
-pub(crate) fn excel_log1p_times_stored_division(c: f64, u: f64) -> f64 {
-    log1p_times_with::<Native>(&load(c), u, TailForm::StoredDivision)
-}
-
 fn log1p_times<F: Fpu>(c: &Ext80, u: f64) -> f64 {
-    log1p_times_with::<F>(c, u, TailForm::Division)
-}
-
-fn log1p_times_with<F: Fpu>(c: &Ext80, u: f64, form: TailForm) -> f64 {
     let logarithm = if (f64::MIN_POSITIVE..2.0 * f64::MIN_POSITIVE).contains(&u.abs()) {
         // Here 2 + u rounds to 2 and the atanh tail rounds to zero.
         // Doubling the exact half recovers u before the product is stored.
@@ -362,7 +341,7 @@ fn log1p_times_with<F: Fpu>(c: &Ext80, u: f64, form: TailForm) -> f64 {
             (v, F::store(&v, CW))
         };
         let sum = F::store(
-            &F::add(&load(stored_v), &atanh_tail::<F>(&v, form), CW),
+            &F::add(&load(stored_v), &atanh_tail::<F>(&v), CW),
             CW,
         );
         F::mul(&load(2.0), &load(sum), CW)
@@ -383,7 +362,7 @@ fn rlog1_ext<F: Fpu>(e: f64) -> Ext80 {
     if e.abs() < 0.375 {
         let q = F::store(&F::add(&load(2.0), &load(e), CW), CW);
         let r = F::div(&load(e), &load(q), CW);
-        let tail = atanh_tail::<F>(&r, TailForm::Division);
+        let tail = atanh_tail::<F>(&r);
         let r_stored = load(F::store(&r, CW));
         let er = F::mul(&load(e), &r_stored, CW);
         let two_tail = F::mul(&load(2.0), &tail, CW);
@@ -617,38 +596,28 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     F::store(&F::mul(&e0, &load(raw), CW), CW)
 }
 
-/// The tail `sum_{j >= 1} v^(2j+1) / (2j+1)` of atanh, in the registers. `form` selects how a
-/// term is formed: by the double nearest `1/(2j + 1)` (the internal log1p, dc-fadzt: the division
-/// is one ulp of `lx` off Excel on 8 F.DIST density rows near `u = 0.31`, the reciprocal fits all
-/// 581 informative rows) or by dividing the 80-bit product (the deviance series and `rlog1`, which
-/// the bank holds in that form).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TailForm {
-    /// Each term divides the 80-bit product by `2j + 1`.
-    Division,
-    /// Each term multiplies the stored power by the double nearest `1/(2j + 1)`.
-    Reciprocal,
-    /// Each term divides the stored power by `2j + 1`.
-    StoredDivision,
-}
-
-fn atanh_tail<F: Fpu>(v: &Ext80, form: TailForm) -> Ext80 {
+/// The tail `sum_{j >= 1} v^(2j+1) / (2j+1)` of atanh by its term recurrence: with `w` the stored
+/// `v^2`, each term is the stored product of the term before (the stored `v` to begin with) and
+/// the stored `w * r_j`, where `r_j` is the double nearest `(2j - 1)/(2j + 1)`; the stored running
+/// sum stops when a term no longer changes it.
+///
+/// Read on Excel 16.0.20625.20142 (lane fbl1, 2026-12-04; dc-7me49, dc-j9k.91, dc-hywrk) from
+/// `BINOM.DIST(0, 16, p, FALSE)` at `p` chosen so that the stored `v + tail` sits within a few
+/// ulps of the tail from a rounding boundary. Against a tail that divides each power by `2j + 1`,
+/// Excel's is the same in two rows of three, one ulp lower in 30% and two lower in 4%, never
+/// higher; the first term alone is `st(v * st(w * RN(1/3)))` (1,336 to 1,414 of 1,418 rows), and
+/// 3,000 rows that separate 24 forms of the later terms agree with this one only (the next
+/// 2,575). All 7,223 answers asked match, and PMT at 481 positive rates (the stored-power
+/// division 353). One helper serves the deviance, `ln(1 + u)`, `rlog1`, the F density and the
+/// payment functions, which held three different approximations of it before.
+fn atanh_tail<F: Fpu>(v: &Ext80) -> Ext80 {
     let stored = load(F::store(v, CW));
     let w = load(F::store(&F::mul(&stored, &stored, CW), CW));
-    let (mut tail, mut power, mut j) = (load(0.0), stored, 1.0);
+    let (mut tail, mut term, mut j) = (load(0.0), stored, 1.0);
     loop {
-        let p_ext = F::mul(&power, &w, CW);
-        power = load(F::store(&p_ext, CW));
-        let term = if form == TailForm::StoredDivision {
-            F::div(&power, &load(2.0 * j + 1.0), CW)
-        } else if form == TailForm::Reciprocal {
-            F::mul(&power, &load(1.0 / (2.0 * j + 1.0)), CW)
-        } else {
-            // x87 FST idiom: `power *= w` spills to binary64 while keeping the 80-bit product
-            // in ST(0) for the immediately following division `power / (2*j + 1)`
-            // (dc-iuwct.52: fixes $[368], +11 BINOM.DIST).
-            F::div(&p_ext, &load(2.0 * j + 1.0), CW)
-        };
+        let ratio = load((2.0 * j - 1.0) / (2.0 * j + 1.0));
+        let step = load(F::store(&F::mul(&w, &ratio, CW), CW));
+        term = load(F::store(&F::mul(&term, &step, CW), CW));
         let next = load(F::store(&F::add(&tail, &term, CW), CW));
         if next.0 == tail.0 {
             return tail;
@@ -743,7 +712,7 @@ fn gamma_fraction<F: Fpu>(a: f64, x: f64) -> f64 {
 /// `x = 501`. All 1,000 rows at `x = 100` and 1,199 of 1,200 at `x = 1024` agree.
 ///
 /// The running sums are the two sides of that reading. The series loop is compiled C on doubles:
-/// `v`, `v^2`, the power and the tail are each stored, BINOM.DIST's bank 70,231 to 70,271 of 70,349.
+/// `v`, `v^2`, each term and the tail are each stored (the term recurrence of `atanh_tail`), BINOM.DIST's bank 70,231 to 70,271 of 70,349.
 /// The sum of the stored parts then stays in the registers up to the last addition, 70,320:
 /// a store before `d` is 70,271 again, and each product left in the registers loses thousands.
 pub(crate) fn excel_deviance_series(x: f64, np: f64) -> f64 {
@@ -754,7 +723,7 @@ fn deviance_series<F: Fpu>(x: f64, np: f64) -> f64 {
     let (fx, fnp) = (load(x), load(np));
     let d = F::store(&F::sub(&fx, &fnp, CW), CW);
     let v = F::div(&load(d), &load(F::store(&F::add(&fx, &fnp, CW), CW)), CW);
-    let tail = atanh_tail::<F>(&v, TailForm::Division);
+    let tail = atanh_tail::<F>(&v);
     let quotient = load(F::store(&v, CW));
     let sum = load(F::store(&F::add(&quotient, &tail, CW), CW));
     let twice_x = load(2.0 * x);

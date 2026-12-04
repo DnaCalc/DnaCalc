@@ -92,7 +92,7 @@ fn growth(periodic_rate: f64, periods: f64) -> Result<f64, FinancialError> {
 /// `ln(1 + r)` as Excel's internal logarithm forms it (dc-j9k.90 / cb19): shared `PC=64`
 /// forward `atanh` series below `|r| = 3/8` and `LN(stored(1 + r))` from `3/8`.
 fn alnrel(rate: f64) -> f64 {
-    crate::ported::excel_numeric::excel_log1p_times_stored_division(1.0, rate)
+    excel_log1p_times(1.0, rate)
 }
 
 fn growth_from_base(base: f64, periods: f64) -> Result<f64, FinancialError> {
@@ -1503,6 +1503,31 @@ pub fn map_financial_time_value_error_to_ws(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 16.0.20625.20142 (dc-7me49 / dc-j9k.91, lane fbl1, Touchstone 2026-12-04):
+    /// `PMT(rate, 3, -1, 0, 0)` at positive rates, where `ln(1 + rate)` sums its atanh tail by the
+    /// term recurrence `t = st(t * st(w * RN((2j - 1)/(2j + 1))))`. Eight of 481 frozen rows
+    /// (SHA-256 `6f8195bd4fbe11e6`): the recurrence gives 481 of 481, dividing each stored power
+    /// by `2j + 1` gives 353.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_atanh_tail_term_recurrence_matches_excel_pmt() {
+        for &(rate, expected) in &[
+            (0x3fb5_236f_924d_d718_u64, 0x3fd8_f311_0dc4_fdcb_u64),
+            (0x3fcc_8954_f145_9434, 0x3fdf_7ab6_8a0c_736b),
+            (0x3fd1_0b60_3b7b_f58b, 0x3fe0_ca8c_1ac2_e031),
+            (0x3fd3_5e0b_bafa_8019, 0x3fe1_af51_bd79_6885),
+            (0x3fd4_1c01_a06c_cca4, 0x3fe1_f90b_b720_fe55),
+            (0x3fd5_a181_f680_0543, 0x3fe2_9129_cff2_ec38),
+            (0x3fd6_961e_16ca_cf86, 0x3fe2_f154_208d_aa6f),
+            (0x3fd7_6702_511c_4daa, 0x3fe3_43d4_49b5_c5c9),
+        ] {
+            let got = pmt(f64::from_bits(rate), 3.0, -1.0, 0.0, PaymentTiming::EndOfPeriod)
+                .unwrap()
+                .to_bits();
+            assert_eq!(got, expected, "rate = {rate:#018x}");
+        }
+    }
 
     /// Excel 16.0.20625 (dc-j9k.741, Touchstone): PV flushes the stored annuity quotient (factor - 1) / rate to
     /// zero when it is subnormal, before the timing factor multiplies it back up. Fuzz fuzz-PV-r02-000257.

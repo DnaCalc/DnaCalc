@@ -202,7 +202,7 @@ pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Wo
 pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorCode> {
     use crate::ported::discrete_dist::stirling_error;
     use crate::ported::excel_numeric::{
-        excel_exp_running_over, excel_log, excel_log1p_times, excel_log1p_times_reciprocal,
+        excel_exp_running_over, excel_log, excel_log1p_times,
         excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
     };
     let x = validate_nonnegative_x(x)?;
@@ -242,8 +242,8 @@ pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorC
     let tlop = excel_x87_mul(
         ab,
         excel_x87_sub(
-            excel_log1p_times_reciprocal(1.0, r0),
-            excel_log1p_times_reciprocal(1.0, rx),
+            excel_log1p_times(1.0, r0),
+            excel_log1p_times(1.0, rx),
         ),
     );
     let exponent = excel_x87_add(tx, tlop);

@@ -748,6 +748,35 @@ pub fn negbinom_dist_kernel(number_f: f64, number_s: f64, p: f64, cumulative: bo
 mod tests {
     use super::*;
 
+    /// Excel 16.0.20625.20142 (dc-7me49 / dc-j9k.91 / dc-hywrk, lane fbl1, Touchstone 2026-12-04):
+    /// `BINOM.DIST(0, 16, p, FALSE) = exp(16 ln(1 - p))`, with the logarithm's atanh tail summed by
+    /// the term recurrence `t = st(t * st(w * RN((2j - 1)/(2j + 1))))`. Twelve of the 3,000 frozen
+    /// rows (SHA-256 `9804865f43a126da`) chosen to separate 24 step forms: the recurrence gives
+    /// 3,000 of 3,000, the next form 2,575, and dividing the 80-bit power by `2j + 1` gives 1,555.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_7me49_atanh_tail_term_recurrence_matches_excel_zero_success_mass() {
+        for &(p, expected) in &[
+            (0x3fb9_9b3a_a022_7181_u64, 0x3fc7_b54b_3ed5_297a_u64),
+            (0x3fc6_599d_8a35_5c34, 0x3fa7_c22b_40a1_b788),
+            (0x3fc8_dcfd_3fb2_249a, 0x3fa0_29c4_c762_9fa3),
+            (0x3fcf_8771_94b6_497f, 0x3f86_32ae_96eb_90dd),
+            (0x3fd2_601e_173a_67c4, 0x3f72_397b_2d5e_24d7),
+            (0x3fd3_c692_737f_9513, 0x3f66_22b3_0dc3_d871),
+            (0x3fd4_f4ab_5515_12f6, 0x3f5c_b851_c4bc_1e4b),
+            (0x3fd5_c116_7b89_6d42, 0x3f55_48e6_5fab_04e1),
+            (0x3fd6_6988_b748_ed92, 0x3f50_8ea8_7ad6_f028),
+            (0x3fd6_dda8_ee65_30da, 0x3f4b_c8f1_0fd3_360c),
+            (0x3fd7_466a_cdf7_0642, 0x3f47_ad72_8529_546d),
+            (0x3fd7_934b_3ac1_2250, 0x3f45_0887_82ae_6688),
+        ] {
+            let got = binom_dist_kernel(0.0, 16.0, f64::from_bits(p), false)
+                .unwrap()
+                .to_bits();
+            assert_eq!(got, expected, "p = {p:#018x}");
+        }
+    }
+
     /// The beta density's three forms against Excel 16.0.20527's BETA.DIST(x, a, b, FALSE) (the
     /// Excel answer service, 2026-11-12; dc-6332.8).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
