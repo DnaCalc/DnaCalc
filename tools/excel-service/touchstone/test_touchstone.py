@@ -3338,6 +3338,33 @@ class SelfHealingTests(unittest.TestCase):
         finally:
             stop()
 
+    def test_a_call_that_ran_past_its_deadline_is_refused_by_content_under_a_fresh_request_id(self):
+        # dc-ene5j: a peer resubmitted the same slow call under a new request id every ~80 s; each cost a deadline kill.
+        broker, state, stop = start_broker(workers=3, extra={"cooldown": 0.3, "deadline_budget": 50})
+        try:
+            conn = self.connect(state)
+            first = conn.submit_groups([{"f": "DEADLINEON", "k": "n", "n": 1, "v": [self.CRASH_MARK]}]).raw(90)
+            self.assertEqual(first[1][0]["reason"], "excel-deadline")
+            self.assertTrue(self.wait_for(lambda: all(s.state == "idle" for s in broker.slots), 20))
+            kills = len(broker.deadline_times["DEADLINEON"])
+            restarts = sum(s.restarts for s in broker.slots)
+            # the same call under fresh request ids, alone and among other calls: answered at once, Excel never runs it
+            for _ in range(2):
+                again = conn.submit_groups([{"f": "DEADLINEON", "k": "n", "n": 1, "v": [self.CRASH_MARK]}]).raw(30)
+                self.assertEqual((again[1][0]["reason"], tuple(again[1][0]["args"])), ("excel-deadline", (self.CRASH_MARK,)))
+                self.assertIn("not run", again[1][0]["detail"])
+            mixed = conn.submit_groups([{"f": "ID", "k": "n", "n": 1, "v": [TWO]},
+                                        {"f": "DEADLINEON", "k": "n", "n": 1, "v": [self.CRASH_MARK]}]).raw(30)
+            self.assertEqual(mixed[0], ["n", "x"])
+            self.assertEqual(mixed[1][1]["reason"], "excel-deadline")
+            self.assertEqual(len(broker.deadline_times["DEADLINEON"]), kills)
+            self.assertEqual(sum(s.restarts for s in broker.slots), restarts)
+            # different content of the same function still runs
+            other = conn.submit_groups([{"f": "DEADLINEON", "k": "n", "n": 1, "v": [TWO]}]).raw(30)
+            self.assertEqual(other[0], ["n"])
+        finally:
+            stop()
+
     def test_a_request_that_ran_past_its_deadline_twice_is_quarantined_and_costs_no_restart_cap(self):
         broker, state, stop = start_broker(workers=3, extra={"cooldown": 0.3, "restart_cap": 1})
         try:
