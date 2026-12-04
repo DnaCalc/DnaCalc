@@ -83,7 +83,7 @@ use std::time::{Duration, Instant};
 #[path = "handbook_coverage.rs"]
 pub(crate) mod coverage;
 
-pub const USAGE: &str = "usage: cargo xtask corpus [<dir>] [--recursive] [--oracle] [--release | --profile dev|release|perf] [--out <dir>] [--cache <dir>] [--import <capture.json>]... [--no-capture] [--dna-only] [--saved-excel <provenance.json>] [--trusted-code <manifest.json>] [--timeout <s>] [--shard <index/count>] [--resume] [--lean] [--minimize] [--capture-only] | cargo xtask corpus --merge <summary.json>... --out <dir>";
+pub const USAGE: &str = "usage: cargo xtask corpus [<dir>] [--recursive] [--oracle] [--release | --profile dev|release|perf] [--out <dir>] [--cache <dir>] [--import <capture.json>]... [--no-capture] [--dna-only] [--saved-excel <provenance.json>] [--trusted-code <manifest.json>] [--timeout <s>] [--shard <index/count>] [--resume] [--lean] [--minimize] [--call-sites] [--capture-only] | cargo xtask corpus --merge <summary.json>... --out <dir>";
 
 const EXIT_FAILED: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -109,6 +109,8 @@ pub(crate) struct Args {
     pub(crate) resume: bool,
     pub(crate) lean: bool,
     pub(crate) minimize: bool,
+    /// Pass `--call-sites` to each comparison (dc-5d0v1): `call-sites.jsonl` per workbook.
+    pub(crate) call_sites: bool,
     /// Stop after each workbook's capture is taken or found: the comparison runs elsewhere (dc-vq5b batch 1).
     pub(crate) capture_only: bool,
     pub(crate) dna_only: bool,
@@ -132,6 +134,7 @@ pub(crate) fn parse_args(args: &[String]) -> Result<Args, String> {
         resume: false,
         lean: false,
         minimize: false,
+        call_sites: false,
         capture_only: false,
         dna_only: false,
         saved_excel: None,
@@ -170,6 +173,7 @@ pub(crate) fn parse_args(args: &[String]) -> Result<Args, String> {
             "--resume" => parsed.resume = true,
             "--lean" => parsed.lean = true,
             "--minimize" => parsed.minimize = true,
+            "--call-sites" => parsed.call_sites = true,
             "--capture-only" => parsed.capture_only = true,
             "--trusted-code" => {
                 if parsed.trusted_code.is_some() {
@@ -786,7 +790,7 @@ fn compare_one(
     let attempt = || -> Result<Value, String> {
         fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
         let mut key =
-            crate::corpus_batch::key(&entry.path, capture, program_digest, args.minimize)?;
+            crate::corpus_batch::key(&entry.path, capture, program_digest, args.minimize, args.call_sites)?;
         if args.lean {
             key["lean"] = json!(true);
         }
@@ -865,6 +869,9 @@ fn compare_one(
         }
         if args.minimize {
             command.arg("--minimize");
+        }
+        if args.call_sites {
+            command.arg("--call-sites");
         }
         if args.lean {
             command.arg("--lean");
