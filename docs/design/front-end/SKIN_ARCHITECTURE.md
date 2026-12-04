@@ -755,9 +755,10 @@ Everything DNA Calc authors outside Excel's own parts lives in **one** custom XM
     <sheet key="7" name="Summary" preferred="notebook" decl="5a2d..."/>
   </prefs>
   <anchors>
-    <anchor id="0f1e..." kind="spill" sheet_key="7" ref="Analysis!A10" name="pendingOrders">
-      <fingerprint formula_r1c1="9b2c..." label="pendingOrders" rows="4147" cols="7"/>
-    </anchor>
+    <anchor id="0f1e..." kind="cells" sheet_key="7" ref="B2:C3" signature="sha256:9b2c..."/>
+    <anchor id="3a4b..." kind="name" name="Rate"/>
+    <anchor id="5c6d..." kind="table" name="Sales"/>
+    <anchor id="7e8f..." kind="cells" sheet_key="7" ref="B5:C6" signature="sha256:..." relocated_from="B2:C3"/>
   </anchors>
   <decls>
     <decl id="5a2d..." view="notebook" schema="1" sheet_key="7"><![CDATA[{ ... }]]></decl>
@@ -775,7 +776,7 @@ Everything DNA Calc authors outside Excel's own parts lives in **one** custom XM
 - **Retiring v1 (`urn:dnacalc:view-manifest`):** Because zero user or corpus workbooks use v1 (verified via `git grep`), `crates/calc-doc/src/{load,save}/manifest.rs` and `calc-doc-model/src/layout.rs` (with `_dna.block.<hex>` hidden names) are deleted outright at the switch, satisfying `D10` and `D13`.
 - **Transient viewport state stays local:** Camera pan/zoom, scroll offsets, splitter widths, open companion pane, Inspector recordings, recovery journals (`OPFS` / desktop profile store, replaying committed `CommandIdToken`s once and restoring unrun drafts as drafts, `Pro C-14`) and user skins live in per-user local storage — **never** inside `.xlsx`, avoiding noisy file diffs on scroll. Classic's frozen panes, sheet zoom and active cell remain in Excel's standard `<sheetViews>`.
 
-The codec reads and writes cell ranges, spill anchors and plain-text notes keyed by stable note and anchor IDs. It retains other declarations in the original XML. It writes a SHA-256 digest of authored sheet names, cell inputs and defined names, plus a signature for each anchored range's inputs and shape. A digest mismatch retains a local binding only when the address still matches its signature. Notes follow their anchors through structural edits and retain their text if the anchor becomes orphaned. Named, table and object resolution and unique fingerprint relocation extend this path.
+The codec reads and writes cell ranges, spill anchors and plain-text notes keyed by stable note and anchor IDs. It retains other declarations in the original XML. It writes a SHA-256 digest of authored sheet names, cell inputs and defined names, plus a signature for each anchored range's inputs and shape. A digest mismatch retains a local binding only when the address still matches its signature. Notes follow their anchors through structural edits and retain their text if the anchor becomes orphaned. Name, table and object anchors, the relocated mark and the ambiguous-match refusal are specified in 12.2 and implemented in `calc-doc/src/save/view_part.rs`.
 
 ### 12.2 Anchors and reconciliation after external edits (`D13`)
 
@@ -784,6 +785,14 @@ No hidden defined names are ever written to a workbook. When `model="sha256:..."
 2. **Stored cell/range address still matches `fingerprint`:** `Bound`.
 3. **Unique fingerprint match elsewhere in the sheet's used range:** Marked `Relocated { from }` with a one-click `"Confirm new location"` presentation action.
 4. **Zero or multiple matches:** Marked `Orphan` (shown visibly broken with `Rebind` / `Remove`; never silently snapped to a nearby cell, `Fable R-77`).
+
+**Anchor fingerprint (decided for `dc-usr2c`, 2026-12-04).** An anchor's fingerprint is the `signature` attribute: `sha256` over the domain tag `dnacalc-view-part-anchor-v1`, the block's row and column counts, then for each occupied cell in row-major order its row and column offset from the block's first cell and its input (kind and value; a formula in its displayed spelling, since the writer adds file prefixes to function names). Rationale: it is position independent, so the same hash finds the content where Excel moved it; it includes the shape, so a block that grew or shrank never matches; it depends only on authored inputs (no calculated values), so recalculation never changes it; and it needs no second stored form, the codec already writes it. Limits, stated rather than hidden: a block whose formulas hold relative references that Excel rewrote on the move changes text and becomes an orphan (17.6); a block with no occupied cell has the hash every blank block has and so never relocates. Reconciliation runs only when the model digest differs, on the anchor's own sheet.
+
+The resolutions, in order (`ViewAnchor::resolution()`):
+- `Bound`: name, table and object anchors while the target exists (`kind="name"` with an optional `sheet_key` for a sheet-local name, `kind="table"`, `kind="object"`); a cells or spill anchor whose saved address still holds its fingerprint.
+- `Relocated { from }`: exactly one other block of the same shape on the sheet has the fingerprint. The anchor points there and carries `relocated_from` until a person confirms (rebinding the anchor at its address clears the mark). The mark is saved, so it survives a reopen. `calc-skin-host` refuses a page binding (`Bound { anchor, address }`) to a relocated anchor, at the saved or the new address, with "Source relocated: confirm its new location".
+- `Orphan { saved }`: no block matches, more than one does (two matches are refused, never ranked), or the search would try more than 400,000 block origins. The anchor keeps its saved address as `saved` and the part keeps its `ref`; it is never moved to a guess. A spill anchor is never relocated, since its extent is the engine's.
+- A name or table anchor whose target is gone stays in the part; `calc-skin-host` refuses its binding ("The defined name is unavailable") until the target exists again.
 
 Excel save-route retention (`.xlsx`, `.xlsm` in desktop Excel; explicit loss warning before `.xls` / `.csv` export, `O02`) is verified on Windows under open bead `dc-o6y3m`. The earlier `dc-1nbp.22` experiment covers the prototype locator format.
 

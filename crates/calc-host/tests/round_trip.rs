@@ -31588,3 +31588,162 @@ fn d2_review__manual_entry_keeps_readers_of_an_unsatisfied_producer_as_candidate
     let p = differential_run(87122, 49, &mut a, &mut b, &mut c);
     assert!(p.is_empty(), "{p:#?}");
 }
+
+// dc-usr2c: anchors reconcile after an outside edit (SKIN_ARCHITECTURE 12.2). The fingerprint is
+// the anchor's `signature`: SHA-256 over the block's shape and each occupied cell's offset and input.
+
+/// A saved workbook with the numbers 1..4 in B2:C3 and a cells anchor on them, and the sheet XML
+/// of that save.
+fn anchored_numbers(id: AnchorId) -> Vec<u8> {
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().model().sheets()[0].id();
+    for (address, text) in [("B2", "1"), ("C2", "2"), ("B3", "3"), ("C3", "4")] {
+        enter(&mut book, at(sheet, address), text);
+    }
+    let area = GridArea::new(at(sheet, "B2"), at(sheet, "C3")).unwrap();
+    let part = book
+        .host()
+        .model()
+        .view_part()
+        .as_ref()
+        .clone()
+        .with_anchor(ViewAnchor::cells(id, area));
+    assert!(
+        book.dispatch(SkinIntent::Edit {
+            edits: vec![CellEdit::View(Arc::new(part))]
+        })
+        .accepted()
+    );
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    saved
+}
+
+/// The package with B2:C3's cells (and rows) moved down: each `(from, to)` is a row pair.
+fn with_block_moved(saved: &[u8], moves: &[(u32, u32)]) -> Vec<u8> {
+    package_with_part_from(saved, "xl/worksheets/sheet1.xml", |xml| {
+        let start = xml.find("<sheetData>").unwrap() + "<sheetData>".len();
+        let end = xml.find("</sheetData>").unwrap();
+        let rows = &xml[start..end];
+        let mut moved = String::new();
+        for &(from, to) in moves {
+            let mut copy = rows.to_owned();
+            for column in ["B", "C"] {
+                copy = copy.replace(&format!("r=\"{column}{from}\""), &format!("r=\"{column}{to}\""));
+            }
+            // Only rows `from` and `from`+1 are the block's: keep them in place of the originals.
+            for offset in [1, 0] {
+                copy = copy.replace(&format!("<row r=\"{}\"", from + offset), &format!("<row r=\"{}\"", to + offset));
+                for column in ["B", "C"] {
+                    copy = copy.replace(
+                        &format!("r=\"{column}{}\"", from + offset),
+                        &format!("r=\"{column}{}\"", to + offset),
+                    );
+                }
+            }
+            moved.push_str(&copy);
+        }
+        format!("{}{}{}", &xml[..start], moved, &xml[end..])
+    })
+}
+
+fn anchor_resolution(bytes: &[u8], id: AnchorId) -> calc_doc_model::AnchorResolution {
+    open(bytes).model().view_part().anchor(id).unwrap().resolution()
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_usr2c__a_unique_fingerprint_elsewhere_marks_the_anchor_relocated_until_confirmed() {
+    use calc_doc_model::AnchorResolution::*;
+    let id = AnchorId(NonZeroU128::new(77).unwrap());
+    let saved = anchored_numbers(id);
+    assert_eq!(anchor_resolution(&saved, id), Bound);
+
+    // Excel moved the block from B2:C3 to B5:C6 and left the part as it was.
+    let moved = with_block_moved(&saved, &[(2, 5)]);
+    let host = open(&moved);
+    let sheet = host.sheets()[0].id();
+    let anchor = host.model().view_part().anchor(id).unwrap().clone();
+    assert_eq!(
+        anchor.area().unwrap(),
+        GridArea::new(at(sheet, "B5"), at(sheet, "C6")).unwrap()
+    );
+    assert_eq!(
+        anchor.resolution(),
+        Relocated { from: GridArea::new(at(sheet, "B2"), at(sheet, "C3")).unwrap() }
+    );
+
+    // Saved unconfirmed, the mark survives a reopen (the digest now matches)...
+    let mut book = session(&moved);
+    let mut resaved = Vec::new();
+    book.save(&SavePolicy::default(), &mut resaved).unwrap();
+    assert!(matches!(anchor_resolution(&resaved, id), Relocated { .. }));
+    // ...and confirming it clears the mark and the attribute.
+    let part = book.host().model().view_part().as_ref().clone().with_anchor(anchor.confirmed());
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::View(Arc::new(part))] }).accepted());
+    let mut confirmed = Vec::new();
+    book.save(&SavePolicy::default(), &mut confirmed).unwrap();
+    assert_eq!(anchor_resolution(&confirmed, id), Bound);
+    let reopened = open(&confirmed);
+    assert_eq!(
+        reopened.model().view_part().anchor(id).unwrap().area().unwrap(),
+        GridArea::new(at(sheet, "B5"), at(sheet, "C6")).unwrap()
+    );
+    assert!(!part_text(&confirmed, "customXml/item1.xml").contains("relocated_from"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_usr2c__two_matches_refuse_and_keep_the_saved_reference() {
+    use calc_doc_model::AnchorResolution::*;
+    let id = AnchorId(NonZeroU128::new(78).unwrap());
+    let saved = anchored_numbers(id);
+    // The block now stands twice (B5:C6 and B8:C9) and not at B2:C3.
+    let twice = with_block_moved(&saved, &[(2, 5), (2, 8)]);
+    let host = open(&twice);
+    let sheet = host.sheets()[0].id();
+    let anchor = host.model().view_part().anchor(id).unwrap();
+    assert_eq!(anchor.area(), None);
+    assert_eq!(
+        anchor.resolution(),
+        Orphan { saved: Some(GridArea::new(at(sheet, "B2"), at(sheet, "C3")).unwrap()) }
+    );
+    // Content that is gone altogether is refused the same way.
+    let gone = package_with_part_from(&saved, "xl/worksheets/sheet1.xml", |xml| {
+        let start = xml.find("<sheetData>").unwrap() + "<sheetData>".len();
+        let end = xml.find("</sheetData>").unwrap();
+        format!("{}{}", &xml[..start], &xml[end..])
+    });
+    assert!(matches!(anchor_resolution(&gone, id), Orphan { saved: Some(_) }));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_usr2c__name_and_table_anchors_round_trip() {
+    use calc_doc_model::NamedTarget;
+    let mut book = session(&calc_host::blank_package());
+    let by_name = AnchorId(NonZeroU128::new(81).unwrap());
+    let by_table = AnchorId(NonZeroU128::new(82).unwrap());
+    let part = book
+        .host()
+        .model()
+        .view_part()
+        .as_ref()
+        .clone()
+        .with_anchor(ViewAnchor::named(by_name, NamedTarget::Name { scope: None, name: "Rate".into() }))
+        .with_anchor(ViewAnchor::named(by_table, NamedTarget::Table { name: "Sales".into() }));
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::View(Arc::new(part))] }).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let host = open(&saved);
+    let part = host.model().view_part();
+    assert_eq!(
+        part.anchor(by_name).unwrap().named_target(),
+        Some(&NamedTarget::Name { scope: None, name: "Rate".into() })
+    );
+    assert_eq!(
+        part.anchor(by_table).unwrap().named_target(),
+        Some(&NamedTarget::Table { name: "Sales".into() })
+    );
+    assert_eq!(part.anchor(by_name).unwrap().resolution(), calc_doc_model::AnchorResolution::Bound);
+}

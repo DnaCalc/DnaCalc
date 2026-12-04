@@ -94,7 +94,7 @@ pub use name_table::{NameNode, NameOrigin, NameTable};
 mod layout;
 mod view_part;
 pub use view_part::{
-    TRAIL_LIMIT, VIEW_PART_NAMESPACE, ViewAnchor, ViewDocument, ViewNote, ViewPart, ViewSkin,
+    AnchorResolution, NamedTarget, TRAIL_LIMIT, VIEW_PART_NAMESPACE, ViewAnchor, ViewDocument, ViewNote, ViewPart, ViewSkin,
     ViewTrail, ViewTrailEvent, ViewTrailOutcome,
 };
 pub use axis_layout::{AxisFormat, AxisFormatEdit, AxisLayouts, OutlineGroup};
