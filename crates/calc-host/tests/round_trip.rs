@@ -31588,3 +31588,41 @@ fn d2_review__manual_entry_keeps_readers_of_an_unsatisfied_producer_as_candidate
     let p = differential_run(87122, 49, &mut a, &mut b, &mut c);
     assert!(p.is_empty(), "{p:#?}");
 }
+
+/// dc-s2xup: Excel's AutoFill continues a built-in list (Mon -> Tue Wed Thu) and wraps; a
+/// linear trend of text copies it (observed 2026-12-03, docs/research/skin-excel-observations).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s2xup__text_list_series_continues_the_built_in_lists() {
+    use calc_host::{PasteMode as M, PasteSource as P, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (a, t) in [("A1", "Mon"), ("C1", "Nov"), ("D1", "Dec"), ("F1", "Saturday"), ("H1", "abc")] {
+        assert!(enter(&mut book, at(s, a), t).accepted());
+    }
+    let text_at = |book: &HostSession, a: &str| match book.host().model().cell(at(s, a)) {
+        Some(CellInput::Text(t)) => String::from_utf16(t.text().utf16_code_units()).unwrap(),
+        other => panic!("{a}: {other:?}"),
+    };
+    for (seed, to_first, to_last, down) in [
+        ("A1", "A2", "A4", true),
+        ("C1:D1", "E1", "E1", false),
+        ("F1", "F2", "F3", true),
+    ] {
+        let from = match seed.split_once(':') {
+            Some((a, b)) => GridArea::new(at(s, a), at(s, b)).unwrap(),
+            None => GridArea::cell(at(s, seed)),
+        };
+        let plan = calc_host::prepare_paste(
+            book.host(),
+            P::Fill { from, down, series: true },
+            GridArea::new(at(s, to_first), at(s, to_last)).unwrap(),
+            M::All,
+        )
+        .unwrap();
+        assert!(book.dispatch(SkinIntent::Command(W::Paste(plan))).accepted());
+    }
+    assert_eq!([text_at(&book, "A2"), text_at(&book, "A3"), text_at(&book, "A4")], ["Tue", "Wed", "Thu"]);
+    assert_eq!(text_at(&book, "E1"), "Jan");
+    assert_eq!([text_at(&book, "F2"), text_at(&book, "F3")], ["Sunday", "Monday"]);
+}
