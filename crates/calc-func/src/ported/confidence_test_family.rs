@@ -26,7 +26,13 @@ pub fn confidence_t_kernel(
     // subnormal (sd = DBL_MIN answers 0 at every size, where the product alone would be normal).
     use crate::ported::beta_gamma_stats_family::flush_subnormal;
     let scale = flush_subnormal(excel_x87_div(standard_dev, excel_sqrt_staged(n)));
-    Ok(flush_subnormal(excel_x87_mul(scale, t_inv_2t_kernel(alpha, n - 1.0)?)))
+    // Excel 16.0.20625 (fuzz dc-j9k.768): a tiny alpha at one degree of freedom is #NUM!, where
+    // T.INV.2T's own flush answers #DIV/0!.
+    let quantile = match t_inv_2t_kernel(alpha, n - 1.0) {
+        Err(WorksheetErrorCode::Div0) => return Err(WorksheetErrorCode::Num),
+        other => other?,
+    };
+    Ok(flush_subnormal(excel_x87_mul(scale, quantile)))
 }
 
 pub fn z_test_kernel(
@@ -87,6 +93,16 @@ mod tests {
     fn confidence_t_matches_known_lane() {
         let got = confidence_t_kernel(0.05, 2.5, 50.0).unwrap();
         assert!((got - 0.7104921387393248).abs() < 1e-9);
+    }
+
+    /// Excel 16.0.20625 (fuzz dc-j9k.768, sweep record 00010856): alpha = DBL_MIN, size 2 is #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn confidence_t_tiny_alpha_at_size_two_is_num() {
+        let b = f64::from_bits;
+        assert_eq!(confidence_t_kernel(b(0x0010_0000_0000_0000), b(0x3f84_7ae1_4b1d_b076), 2.0), Err(WorksheetErrorCode::Num));
+        // Size 1 stays #DIV/0!.
+        assert_eq!(confidence_t_kernel(0.05, 1.0, 1.0), Err(WorksheetErrorCode::Div0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
