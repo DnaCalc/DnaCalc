@@ -47,9 +47,23 @@ fn pow2<F: Fpu>(t: &Ext80) -> Ext80 {
     }
 }
 
+/// `2^t` as Excel's EXP forms it (ww34, 2026-12-04, Excel 16.0.20625.20108, 12,063 EXP answers): the fraction left by
+/// `FRNDINT` decides, not the sign of `t`. A negative fraction `f` gives `2^f` as the extended reciprocal
+/// `1 / (1 + F2XM1(-f))`, a non-negative one `1 + F2XM1(f)`; `FSCALE` then applies the whole part.
+fn pow2_excel_exp<F: Fpu>(t: &Ext80) -> Ext80 {
+    let whole = F::rndint(t, CW);
+    let fraction = F::sub(t, &whole, CW);
+    let m = if fraction.0[9] & 0x80 != 0 {
+        F::div(&ext_one(), &F::add(&F::f2xm1(&ext_chs(&fraction, CW), CW), &ext_one(), CW), CW)
+    } else {
+        F::add(&F::f2xm1(&fraction, CW), &ext_one(), CW)
+    };
+    F::scale(&m, &whole, CW)
+}
+
 /// `e^t` for an extended `t`: `2^(t log2 e)`.
 fn exp_ext<F: Fpu>(t: &Ext80) -> Ext80 {
-    pow2::<F>(&F::mul(t, &ext_l2e(), CW))
+    pow2_excel_exp::<F>(&F::mul(t, &ext_l2e(), CW))
 }
 
 fn exp_with<F: Fpu>(x: f64, cw: u16) -> f64 {

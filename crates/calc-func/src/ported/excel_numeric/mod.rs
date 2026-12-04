@@ -941,16 +941,13 @@ mod test_support {
 /// unit of the 64-bit significand, and that unit decides the binary64 rounding. These rows
 /// were harvested as the hardest near-midpoint LN inputs; on random inputs the LN chains
 /// differ 3 times in 200,000.
-/// The EXP witnesses where the clean-room chain ([`x87_chains`], dc-96l.3) gives the binary64
-/// neighbour of Excel's result, on the hardware and the software x87 alike (an interim
-/// difference the owner accepted on 2026-10-30; the remaining sequence detail is dc-j9k's).
+/// The EXP witnesses where the chain ([`x87_chains`], dc-96l.3) gives the binary64 neighbour of
+/// Excel's result. Four rows were listed until 2026-12-04 (0x3fe4a631cec5f8da, 0x3ff1f4e8c801c7ce,
+/// 0x400381fcca4a56ce, 0xbff5a2abdfff61bf): the chain took the reciprocal for every negative
+/// argument, Excel takes it for every negative fraction after `FRNDINT` (ww34, dc-0x8zi); with
+/// that rule all 136 rows match, as do 12,063 fresh EXP answers.
 #[cfg(test)]
-const EXP_WITNESSES_THE_CLEAN_ROOM_CHAIN_ROUNDS_THE_OTHER_WAY: [u64; 4] = [
-    0x3fe4a631cec5f8da,
-    0x3ff1f4e8c801c7ce,
-    0x400381fcca4a56ce,
-    0xbff5a2abdfff61bf,
-];
+const EXP_WITNESSES_THE_CLEAN_ROOM_CHAIN_ROUNDS_THE_OTHER_WAY: [u64; 0] = [];
 
 #[cfg(test)]
 const LN_WITNESSES_THE_SOFTWARE_X87_ROUNDS_THE_OTHER_WAY: [u64; 18] = [

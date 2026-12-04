@@ -908,8 +908,16 @@ pub fn duration_kernel(
         den = excel_x87_add(den, coupon_pv);
         if k + 1 == p.n {
             let redemption_time = (off + p.n as f64) - 1.0;
-            num = excel_x87_add(num, excel_x87_div(redemption_time * 100.0, disc));
-            den = excel_x87_add(den, excel_x87_div(100.0, disc));
+            // The redemption is discounted with its own power of S(S(off + n) - 1), not with the last coupon's
+            // `disc` for `off + (n - 1)`: the two exponents differ whenever off + n crosses a binade (n = 2, 4, 8,
+            // 16, ...). Excel 16.0.20625 (ww34, 2026-12-04): 2,100 random DURATION rows (bases 0-3, frequency 1/2/4,
+            // 12 of 184 rows at n = 4/8/16 missed with the shared `disc`; none miss with this), MDURATION follows.
+            let redemption_disc = excel_bond_pow(base, redemption_time);
+            if !redemption_disc.is_finite() {
+                return Err(derr(WorksheetErrorCode::Num));
+            }
+            num = excel_x87_add(num, excel_x87_div(redemption_time * 100.0, redemption_disc));
+            den = excel_x87_add(den, excel_x87_div(100.0, redemption_disc));
         }
     }
     Ok(excel_x87_div(num, den) / f)
@@ -2025,6 +2033,31 @@ mod tests {
                 "pin {i}: got 0x{:016x} want 0x{excel:016x}",
                 got.to_bits()
             );
+        }
+    }
+
+    /// ww34 (dc-j9k.50): bonds with n = 4, 8, 16 coupons left, where off + n crosses a binade; Excel discounts the
+    /// redemption with its own power of S(S(off + n) - 1). Each row missed 1-3 ulp with the last coupon's discount.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn duration_discounts_the_redemption_with_its_own_power_when_off_plus_n_crosses_a_binade() {
+        let rows: &[(f64, f64, f64, f64, f64, f64, u64)] = &[
+            (46350.0, 47802.0, 0.0333, 0.1478, 4.0, 0.0, 0x400d4f55eafd417e),
+            (46911.0, 49810.0, 0.0451, 0.0826, 1.0, 0.0, 0x401aa5dcf8546445),
+            (45437.0, 48349.0, 0.0233, 0.084, 1.0, 0.0, 0x401cbcef500d5718),
+            (48032.0, 50936.0, 0.1018, 0.0593, 1.0, 0.0, 0x40182d9dbba2577a),
+            (42427.0, 48259.0, 0.0544, 0.1197, 1.0, 0.0, 0x402243c940f09609),
+            (49905.0, 51363.0, 0.0294, 0.1234, 4.0, 0.0, 0x400dd1cb791acaf9),
+            (48403.0, 51302.0, 0.0882, 0.1353, 1.0, 0.0, 0x4016dd6f70b249a6),
+            (47628.0, 50540.0, 0.0214, 0.1217, 1.0, 0.0, 0x401c759e7faeea82),
+            (47852.0, 50754.0, 0.1142, 0.0548, 2.0, 0.0, 0x40173b637721780f),
+            (47487.0, 48197.0, 0.0471, 0.0947, 2.0, 0.0, 0x3ffe02e1752c1152),
+            (47287.0, 48745.0, 0.1025, 0.0979, 1.0, 0.0, 0x400bc6006b52b262),
+            (47631.0, 49079.0, 0.0724, 0.1219, 1.0, 0.0, 0x400c531e1f582d8e),
+        ];
+        for (i, &(s, m, cp, y, f, b, excel)) in rows.iter().enumerate() {
+            let got = duration_kernel(s, m, cp, y, f, Some(b)).unwrap_or_else(|e| panic!("row {i}: {e:?}"));
+            assert_eq!(got.to_bits(), excel, "row {i}: got 0x{:016x} want 0x{excel:016x}", got.to_bits());
         }
     }
 
