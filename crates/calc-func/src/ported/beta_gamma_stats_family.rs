@@ -599,9 +599,8 @@ pub fn gamma_dist_kernel(
 /// - complement residual switch strictly above `0.9999` (`0x3fefff2e48e8a71e`);
 /// - `a < 1.0` Wilson-Hilferty cube `a * exp(3 * ln(c))` (dc-j9k.64, 57/60 vs 1/60 on frozen
 ///   live Excel 16.0.20527 holdouts);
-/// - unfactored Halley step `2*df / (2*pdf - df*((a-1)/x - 1))` with AS 109 sign-change
-///   thirding damping (stopping at `best_x` when damping triggers without residual improvement),
-///   `105`-step cap returning `best_x` iff `best_err <= 1e-12 * target` else `#NUM!` (dc-iuwct.58),
+/// - unfactored Halley step `2*df / (2*pdf - df*((a-1)/x - 1))` with no step limit or damping
+///   (dc-j9k.157), `105`-step cap returning `best_x` iff `best_err <= 1e-12 * target` else `#NUM!` (dc-iuwct.58),
 ///   `|next - x| <= f64::EPSILON * x` relative-step stop returning `best_x` without evaluating
 ///   `next`, and strict-minimum residual `best_x` publication.
 /// Half of DBL_MIN: the gamma inverse's stored residual below it is zero.
@@ -740,9 +739,6 @@ pub(super) fn gamma_halley_unit(
 
     let mut best_x = x;
     let mut best_err = f64::INFINITY;
-    let mut last_corr = 0.0_f64;
-    let mut last_adj = 1.0_f64;
-    let mut step_limit = f64::INFINITY;
     let mut trials = 0usize;
 
     loop {
@@ -786,38 +782,21 @@ pub(super) fn gamma_halley_unit(
             return Ok(best_x);
         }
 
-        if last_corr != 0.0 && corr * last_corr <= 0.0 {
-            step_limit = last_adj.abs();
+        // Excel 16.0.20625 (dc-j9k.157): plain Halley steps. A sign-change step limit with thirding
+        // damping (AS 109) stopped 82 of 1,500 rows at 0.3 <= alpha <= 1 short of Excel's answer by
+        // 1..25 ulp; with no limit 8,000 of 8,000 fresh rows match (448 differed before).
+        let next = excel_x87_sub(x, corr);
+        if !(next > 0.0 && next.is_finite()) {
+            return Err(WorksheetErrorCode::Num);
         }
-        last_corr = corr;
-
-        let mut factor = 1.0_f64;
-        loop {
-            last_adj = excel_x87_mul(factor, corr);
-            if last_adj.abs() >= step_limit {
-                if !improved {
-                    return Ok(best_x);
-                }
-                factor = excel_x87_div(factor, 3.0);
-                if factor == 0.0 || excel_x87_sub(x, last_adj) == x {
-                    return Ok(best_x);
-                }
-                continue;
-            }
-            let next = excel_x87_sub(x, last_adj);
-            if !(next > 0.0 && next.is_finite()) {
-                return Err(WorksheetErrorCode::Num);
-            }
-            if excel_x87_sub(next, x).abs() <= f64::EPSILON * x {
-                return Ok(best_x);
-            }
-            trials += 1;
-            if next == x {
-                return Ok(best_x);
-            }
-            x = next;
-            break;
+        if excel_x87_sub(next, x).abs() <= f64::EPSILON * x {
+            return Ok(best_x);
         }
+        trials += 1;
+        if next == x {
+            return Ok(best_x);
+        }
+        x = next;
     }
 }
 
