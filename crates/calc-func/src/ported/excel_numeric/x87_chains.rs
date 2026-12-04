@@ -959,7 +959,53 @@ mod tests {
             .0
             .to_bits()
         );
+        assert_eq!(
+            beta_bup160_rescaled::<Soft>(
+                933.0,
+                1.0,
+                f64::from_bits(0x3fddc2cf0abec727),
+                1.0 - f64::from_bits(0x3fddc2cf0abec727),
+                3,
+                crate::ported::special_math_common::excel_ln_beta(1.0, 933.0),
+                crate::ported::special_math_common::excel_ln_beta(933.0, 1.0),
+            )
+            .to_bits(),
+            excel_beta_bup160_rescaled(
+                933.0,
+                1.0,
+                f64::from_bits(0x3fddc2cf0abec727),
+                1.0 - f64::from_bits(0x3fddc2cf0abec727),
+                3,
+                crate::ported::special_math_common::excel_ln_beta(1.0, 933.0),
+                crate::ported::special_math_common::excel_ln_beta(933.0, 1.0),
+            )
+            .to_bits()
+        );
     }
+}
+
+fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
+    let st = |e: &Ext80| F::store(e, CW);
+    let reciprocal = st(&F::div(&ext_one(), &load(a), CW));
+    let stop = 1.110_223_024_625_156_5e-16 * reciprocal;
+    let (mut sum, mut t, mut n) = (reciprocal, 1.0_f64, 1.0_f64);
+    loop {
+        // The term factor is formed first, `x * (0.5 + (0.5 - b/n))`, then multiplied into the
+        // running term (lx5, dc-j9k.329: 11,986 of 12,000 BETA.DIST(x, a, 0.5) rows against
+        // 11,877 for `((n - b) x) / n`; every remaining miss is at x > 0.7, another arm).
+        let bn = st(&F::div(&load(b), &load(n), CW));
+        let half_rest = st(&F::sub(&load(0.5), &load(bn), CW));
+        let ratio = st(&F::add(&load(0.5), &load(half_rest), CW));
+        let u = st(&F::mul(&load(x), &load(ratio), CW));
+        t = st(&F::mul(&load(t), &load(u), CW));
+        let v = st(&F::div(&load(t), &load(st(&F::add(&load(a), &load(n), CW))), CW));
+        sum = st(&F::add(&load(sum), &load(v), CW));
+        n += 1.0;
+        if !(v.abs() > stop) || n > 1.0e6 {
+            break;
+        }
+    }
+    sum
 }
 
 /// Excel's power series for the incomplete beta ratio `I_x(a, b)`, the arm TOMS 708 calls `bpser`,
@@ -997,30 +1043,73 @@ fn beta_power_series<F: Fpu>(
     let hi = st(&F::sub(&load(p), &load(ln_beta), CW));
     let dropped = st(&F::sub(&F::sub(&load(p), &load(hi), CW), &load(ln_beta), CW));
     let factor = st(&F::add(&ext_one(), &load(dropped), CW));
-    let reciprocal = st(&F::div(&ext_one(), &load(a), CW));
-    let stop = 1.110_223_024_625_156_5e-16 * reciprocal;
-    let (mut sum, mut t, mut n) = (reciprocal, 1.0_f64, 1.0_f64);
-    loop {
-        // The term factor is formed first, `x * (0.5 + (0.5 - b/n))`, then multiplied into the
-        // running term (lx5, dc-j9k.329: 11,986 of 12,000 BETA.DIST(x, a, 0.5) rows against
-        // 11,877 for `((n - b) x) / n`; every remaining miss is at x > 0.7, another arm).
-        let bn = st(&F::div(&load(b), &load(n), CW));
-        let half_rest = st(&F::sub(&load(0.5), &load(bn), CW));
-        let ratio = st(&F::add(&load(0.5), &load(half_rest), CW));
-        let u = st(&F::mul(&load(x), &load(ratio), CW));
-        t = st(&F::mul(&load(t), &load(u), CW));
-        let v = st(&F::div(&load(t), &load(st(&F::add(&load(a), &load(n), CW))), CW));
-        sum = st(&F::add(&load(sum), &load(v), CW));
-        n += 1.0;
-        if !(v.abs() > stop) || n > 1.0e6 {
-            break;
-        }
-    }
+    let sum = beta_power_series_sum::<F>(a, b, x);
     let scaled = st(&F::mul(&load(exp_with::<F>(hi, CW)), &load(sum), CW));
     if flush_subnormal_scaled && scaled.is_subnormal() {
         return 0.0;
     }
     st(&F::mul(&load(scaled), &load(factor), CW))
+}
+
+/// Rescaled `bup + bpser` sum in `bup_160` (`x0 <= 0.7`) when `w_bup > 0`, `w_bup < 2^-970`
+/// (`DBL_MIN / f64::EPSILON`), and the normal-flushed `bpser` term is `0.0`
+/// (Excel 16.0.20625, cx7 / dc-j9k.86: 18/18 ww2 rows and 78/80 frozen Touchstone holdouts).
+/// Both `log(bup)` and `log(bpser)` are accumulated via `exact_sum`, shifted into the normal
+/// range by `-LN(2^-970)` (`0x4085_02d2_7688_07e1`, whose binary64 rounding error `-1.0726e-14`
+/// produces the measured uniform offset), exponentiated, summed, and scaled back by `2^-970`.
+pub(crate) fn excel_beta_bup160_rescaled(
+    a0: f64,
+    b0: f64,
+    x0: f64,
+    y0: f64,
+    n: i32,
+    lnb_bup: f64,
+    lnb_bps: f64,
+) -> f64 {
+    beta_bup160_rescaled::<Native>(a0, b0, x0, y0, n, lnb_bup, lnb_bps)
+}
+
+fn beta_bup160_rescaled<F: Fpu>(
+    a0: f64,
+    b0: f64,
+    x0: f64,
+    y0: f64,
+    n: i32,
+    lnb_bup: f64,
+    lnb_bps: f64,
+) -> f64 {
+    const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
+    let st = |e: &Ext80| F::store(e, CW);
+    let c_970_ln2 = -log_with::<F>(TWO_TO_MINUS_970, &ext_ln2());
+
+    let sb = beta_up_sum::<F>(b0, a0, y0, x0, n);
+    let tx = if b0 == 1.0 {
+        0.0
+    } else {
+        let bm1 = st(&F::sub(&load(b0), &ext_one(), CW));
+        st(&F::mul(&load(bm1), &load(log_with::<F>(y0, &ext_ln2())), CW))
+    };
+    let am1 = st(&F::sub(&load(a0), &ext_one(), CW));
+    let ty = if y0 > 0.99 {
+        let comp = st(&F::sub(&ext_one(), &load(y0), CW));
+        st(&F::mul(&load(am1), &load(log_with::<F>(comp, &ext_ln2())), CW))
+    } else {
+        log1p_times::<F>(&load(am1), -y0)
+    };
+    let xy = st(&F::mul(&load(x0), &load(y0), CW));
+    let sc = st(&F::div(&load(xy), &load(b0), CW));
+    let tsc = log_with::<F>(sc, &ext_ln2());
+    let tsb = log_with::<F>(sb, &ext_ln2());
+    let e_bup = st(&load(exact_sum(&[tx, ty, -lnb_bup, tsc, tsb])));
+    let bup_sc = exp_with::<F>(st(&F::add(&load(e_bup), &load(c_970_ln2), CW)), CW);
+
+    let s_bps = beta_power_series_sum::<F>(a0, b0, x0);
+    let p_bps = st(&F::mul(&load(a0), &load(log_with::<F>(x0, &ext_ln2())), CW));
+    let e_bps = st(&load(exact_sum(&[p_bps, -lnb_bps, log_with::<F>(s_bps, &ext_ln2())])));
+    let bps_sc = exp_with::<F>(st(&F::add(&load(e_bps), &load(c_970_ln2), CW)), CW);
+
+    let sum_sc = st(&F::add(&load(bup_sc), &load(bps_sc), CW));
+    st(&F::mul(&load(TWO_TO_MINUS_970), &load(sum_sc), CW))
 }
 
 /// Excel's continued fraction for the incomplete beta ratio `I_x(a, b)` when `a, b > 1`
