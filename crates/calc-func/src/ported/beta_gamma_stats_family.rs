@@ -165,7 +165,14 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
             (x > 0.0 && x < 1.0).then_some(BetaStart::Interior(x))
         };
     }
-    let correction = excel_x87_div(1.0, excel_x87_mul(9.0, b));
+    let nine_b = excel_x87_mul(9.0, b);
+    if nine_b.is_infinite() {
+        // Excel 16.0.20625 (dc-6wdee, lane fbl2): once the stored `9 * b` overflows the start is the
+        // interior 0.5. Bisected on b at p = 1e-100, 1e-5 and 0.3 with a = 1: the edge is
+        // 0x7fbc71c71c71c71b / ...1c, the last b with a finite 9 b and the first without.
+        return Some(BetaStart::Interior(0.5));
+    }
+    let correction = excel_x87_div(1.0, nine_b);
     let base = excel_x87_add(
         excel_x87_sub(1.0, correction),
         excel_x87_mul(z, excel_sqrt_staged(correction)),
@@ -207,12 +214,10 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
                 a,
             ))
         };
-        return Some(if x.is_subnormal() && a >= 1.0 {
-            // Excel 20625 (dc-j9k.798): at a first shape of 1 or more a power start that stores below the normal range restarts at the
-            // interior 0.5 (BETAINV(p, 1, 4e307, lower): 7 of 7 sweep rows answer lower + 0.5 (1 - lower)); below 1 it
-            // stays the power start, which answers 0 (BETAINV(0.006, 0.15, 1e300), dc-iuwct.50).
-            BetaStart::Interior(0.5)
-        } else if x <= 0.0 {
+        // A power start below the normal range stays the start, unflushed (dc-6wdee; BETAINV(0.006,
+        // 0.15, 1e300) answers 0, dc-iuwct.50). The 0.5 of BETAINV(p, 1, 4e307, lower), dc-j9k.798, is
+        // the overflow of `9 * b` above.
+        return Some(if x <= 0.0 {
             BetaStart::LowerEndpoint
         } else if x >= 1.0 {
             BetaStart::UpperEndpoint
@@ -360,6 +365,21 @@ pub(crate) fn beta_inv_kernel(
     upper: f64,
 ) -> Result<f64, WorksheetErrorCode> {
     validate_beta_shape(alpha, beta, lower, upper)?;
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
+    let z = beta_inv_unit_root(probability, alpha, beta)?;
+    Ok(flush_subnormal(excel_x87_add(
+        lower,
+        excel_x87_mul(z, excel_x87_sub(upper, lower)),
+    )))
+}
+
+/// The beta quantile on the unit interval as Excel holds it before the bounds are applied.
+///
+/// Excel 16.0.20625 (dc-6wdee, lane fbl2): a root below the normal range is kept as the stored
+/// subnormal; only the published answer is flushed. BETA.INV(1e-298, 1, 1e10, 0, 2^100) is
+/// `1e-308 * 2^100` and with the upper bound 1 it is 0; at a root of 1e-320 the scaled answer carries
+/// the subnormal's own rounding (2,024 units of 2^-1074). F.INV reads the same unflushed root.
+pub(crate) fn beta_inv_unit_root(probability: f64, alpha: f64, beta: f64) -> Result<f64, WorksheetErrorCode> {
     if !probability.is_finite() {
         return Err(WorksheetErrorCode::Value);
     }
@@ -380,19 +400,15 @@ pub(crate) fn beta_inv_kernel(
     if square.is_infinite() || (10.0 / square).is_infinite() {
         return Err(WorksheetErrorCode::Num);
     }
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
-    let z = flush_subnormal(beta_newton_lower(probability, alpha, beta)?.unwrap_or_else(|| {
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
+    let z = beta_newton_lower(probability, alpha, beta)?.unwrap_or_else(|| {
         bisect_inverse_closest(probability, 0.0, 1.0, |v| regularized_beta(v, alpha, beta))
-    }));
-    let z = if reflected {
+    });
+    Ok(if reflected {
         excel_x87_add(0.5, excel_x87_sub(0.5, z))
     } else {
         z
-    };
-    Ok(flush_subnormal(excel_x87_add(
-        lower,
-        excel_x87_mul(z, excel_x87_sub(upper, lower)),
-    )))
+    })
 }
 
 pub(crate) fn flush_subnormal(value: f64) -> f64 {
@@ -953,6 +969,57 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// Excel 16.0.20625.20142 through Touchstone (dc-6wdee, lane fbl2, 2026-12-04). BETA.INV(p, 1, b, 0,
+    /// upper) with the root `p / b` below the normal range: the stored subnormal root is scaled by the
+    /// bounds and only the answer is flushed, so an upper bound of 2^100 or 2^600 shows it and an
+    /// upper bound of 1 answers 0. Once the stored `9 * b` overflows (b from 0x7fbc71c71c71c71c) the
+    /// start 0.5 is the answer; a root below the subnormal range starts at 1e-6. 168 of 168 fresh
+    /// rows (frozen ae4c615f659bacfd; 105 before).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_6wdee_subnormal_unit_root_is_scaled_before_the_flush() {
+        let rows: &[(u64, u64, u64, u64)] = &[
+            (0x0021fa182c40c758, 0x4014000000000000, 0x3ff0000000000000, 0x0000000000000000),
+            (0x0056789e3750f92e, 0x4049000000000000, 0x3ff0000000000000, 0x0000000000000000),
+            (0x0105f1ca820511c3, 0x40f86a0000000000, 0x3ff0000000000000, 0x0000000000000000),
+            (0x009c16c5c5253575, 0x40f86a0000000000, 0x3ff0000000000000, 0x0000000000000000),
+            (0x0210be08d0527e1d, 0x4202a05f20000000, 0x3ff0000000000000, 0x0000000000000000),
+            (0x01a56e1fc2f8f359, 0x4202a05f20000000, 0x3ff0000000000000, 0x0000000000000000),
+            (0x009c16c5c5253575, 0x4202a05f20000000, 0x3ff0000000000000, 0x0000000000000000),
+            (0x14c0701bd527b498, 0x54b249ad2594c37d, 0x3ff0000000000000, 0x0000000000000000),
+            (0x14550a6110d6a9b8, 0x54b249ad2594c37d, 0x3ff0000000000000, 0x0000000000000000),
+            (0x134b9408eefea839, 0x54b249ad2594c37d, 0x3ff0000000000000, 0x0000000000000000),
+            (0x124212dd4de70913, 0x54b249ad2594c37d, 0x3ff0000000000000, 0x0000000000000000),
+            (0x11a281e8c275cbda, 0x54b249ad2594c37d, 0x3ff0000000000000, 0x0000000000000000),
+            (0x3e45798ee2308c3a, 0x7e37e43c8800759c, 0x3ff0000000000000, 0x0000000000000000),
+            (0x3ddb7cdfd9d7bdbb, 0x7e37e43c8800759c, 0x3ff0000000000000, 0x0000000000000000),
+            (0x3cd203af9ee75616, 0x7e37e43c8800759c, 0x3ff0000000000000, 0x0000000000000000),
+            (0x3bc79ca10c924223, 0x7e37e43c8800759c, 0x3ff0000000000000, 0x0000000000000000),
+            (0x3b282db34012b251, 0x7e37e43c8800759c, 0x3ff0000000000000, 0x0000000000000000),
+            (0x3c1d83c94fb6d2ae, 0x7fcc7b1f3cac7433, 0x3ff0000000000000, 0x3fe0000000000000),
+            (0x3b482db34012b253, 0x7fcc7b1f3cac7433, 0x3ff0000000000000, 0x3fe0000000000000),
+            (0x3934c4e977ba1f5d, 0x7fcc7b1f3cac7433, 0x3ff0000000000000, 0x3fe0000000000000),
+            (0x2cc0aff95cc5b094, 0x7fcc7b1f3cac7433, 0x3ff0000000000000, 0x3fe0000000000000),
+        ];
+        let mut bad = Vec::new();
+        for &(p, b, upper, excel) in rows {
+            let got = beta_inv_kernel(f64::from_bits(p), 1.0, f64::from_bits(b), 0.0, f64::from_bits(upper));
+            if !got.is_ok_and(|v| v.to_bits() == excel) {
+                bad.push(format!("p={p:#x} b={b:#x} upper={upper:#x} excel={excel:#x} ours={:x?}", got.map(f64::to_bits)));
+            }
+        }
+        // The edge of the 0.5 start, bisected on b at three probabilities.
+        for (p, below) in [(1e-100, 0x3eb0c6f7a0b5ed8d_u64), (1e-5, 0), (0.3, 0)] {
+            for (b, excel) in [(0x7fbc71c71c71c71b_u64, below), (0x7fbc71c71c71c71c, 0x3fe0000000000000)] {
+                let got = beta_inv_kernel(p, 1.0, f64::from_bits(b), 0.0, 1.0);
+                if !got.is_ok_and(|v| v.to_bits() == excel) {
+                    bad.push(format!("p={p:e} b={b:#x} excel={excel:#x} ours={:x?}", got.map(f64::to_bits)));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} rows differ\n{}", bad.len(), bad.join("\n"));
     }
 
     /// Excel 16.0.20625.20142 through Touchstone (dc-j9k.676, lane fbl2, 2026-12-04). BETAINV(p, a, b)

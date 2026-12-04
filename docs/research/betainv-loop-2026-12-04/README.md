@@ -32,3 +32,19 @@ answers), `tr.py` (iterate trace through temporary `FBL_TRACE` prints in `beta_n
 prints are not in the tree), `oldscore.py` (earlier lanes' readings). The probe binary is the
 uncommitted `crates/calc-func/examples/fbl1_probe.rs` of docs/research/atanh-tail-2026-12-04.
 Bank rows: dna-firehorse:~/codex-runs/fbl2/bank-rows/BETAINV-j9k676-{a,b,c}.json (709).
+
+## The unit root below the normal range (dc-6wdee)
+
+| rows | what | before | after |
+|---|---|---|---|
+| 168 | BETA.INV(p, 1, b, 0, upper), root 1e-290 .. below 1e-324, b 5 .. 4e307, upper 1, 2^100, 2^600 (frozen ae4c615f659bacfd) | 105 | 168 |
+| 315 | F.INV(p, d1, d2), p = DBL_MIN .. 1e20 DBL_MIN | 275 | 314 |
+| 315 | F.INV.RT, same grid | 305 | 315 |
+| 315 | FINV, same grid | 304 | 314 |
+
+- The root is the stored subnormal; the bounds scale it; only the published answer is flushed.
+- Once the stored `9 * b` overflows (b from 0x7fbc71c71c71c71c = DBL_MAX / 9, bisected at p = 1e-100,
+  1e-5, 0.3) the start 0.5 is the answer.
+- F.INV, F.INV.RT and FINV read the unflushed root and pass a #NUM! of the beta quantile through.
+- Left: F.INV(0x002e5682fccaf2ff, 4, 10) 448 ulp and FINV(0x01be0f26dd96efeb, 3, 1e5) 241 ulp (the
+  logarithm chain at general shapes; owner dc-j9k.791).

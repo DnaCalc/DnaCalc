@@ -11,7 +11,7 @@ stage located in run 1, the program read and landed in run 2); 2026-12-02 from o
 fidelity fixes (GEOMEAN, LAMBDA depth, COUPDAYS, PV, FVSCHEDULE, UNICHAR, EOMONTH; drafts per
 function in docs/articles/handbook-drafts-2026-12-02/, lane fab4); 2026-12-04 from the atanh tail of
 the shared `ln(1 + u)` helper and the `bgrat` arm (dc-7me49, dc-j9k.91, dc-hywrk, lane fbl1: entries
-41-46); 2026-12-04 from the beta inverse's search loop (dc-j9k.676, lane fbl2: entries 47-50). Add to it
+41-46); 2026-12-04 from the beta inverse's search loop (dc-j9k.676 and dc-6wdee, lane fbl2: entries 47-53). Add to it
 when a method wins or a trap costs a round; keep each entry short and point at the evidence.
 
 ## Premise
@@ -291,6 +291,25 @@ finished hypothesis, never a training signal.
     density, residual, thirdings, trials) on four rows showed where each #NUM! row went: into the
     cliff, back, and out of budget. No hypothesis about the exit survived until the trace was
     read; the residual-at-exit rule that scored 566 of 660 was a shadow of the count.
+51. **Scale a hidden value out of the final flush with the function's own free arguments.**
+    BETA.INV(p, a, b, 0, upper) multiplies the unit root by `upper` before it publishes: with
+    `upper = 2^100` a root of 1e-310, which BETAINV shows as 0, reads back in full. The read-back
+    also says what kind of value it is: at a root of 1e-320 the answer is exactly 2,024 units of
+    2^-1074 times 2^100, so the root is a stored binary64 subnormal, not a register value ("kept in
+    extended range" was the bead's guess). Bounds, scale and location arguments are free
+    multipliers for any quantile.
+52. **Divide the format's limits by an unexplained edge.** The start 0.5 of BETAINV(p, 1, b) was
+    recorded as "a subnormal power start restarts at 0.5" from seven rows that all had `b = 4e307`.
+    Bisected on `b` at three probabilities the edge is one pair of adjacent doubles,
+    0x7fbc71c71c71c71b / ...1c = `DBL_MAX / 9`: the stored `9 * b` of the start formula overflows.
+    As entry 36 does with 2^16: divide `DBL_MAX` and `DBL_MIN` by the edge, and by it times each
+    small constant in the formula. A rule seen at one value of an argument is not yet a rule.
+53. **The wrapper reads the inner value before the inner function's last step, and takes its error.**
+    F.INV(p, 2, d2) next to `DBL_MIN` is `p` less 36 to 655 ulp: the chain of logarithms over the
+    unflushed subnormal root, reproduced bit for bit once F.INV read the root before BETAINV's
+    flush. And where BETAINV is #NUM! F.INV is #NUM! (10 of 10); our bisection fallback had
+    answered 0x01edcd65... Check a wrapper on rows where the inner function's published value is
+    0 or an error.
 
 ## Traps we fell into
 

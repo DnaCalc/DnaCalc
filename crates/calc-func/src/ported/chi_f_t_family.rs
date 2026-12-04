@@ -378,7 +378,10 @@ pub fn f_dist_rt_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetEr
 
 /// Both F quantiles use the lower-probability beta coordinate. The four
 /// logarithms are accumulated by the distribution exponential before publication.
-fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Option<f64> {
+///
+/// A #NUM! of the beta quantile is the F quantile's answer (Excel 16.0.20625, dc-6wdee: F.INV(p, 1,
+/// 1e9) for p from DBL_MIN to 1e-287 is #NUM!, as BETAINV(p, 0.5, 5e8) is: 10 of 10 rows).
+fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Result<Option<f64>, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{
         excel_exp_running, excel_log, excel_log1p_times, excel_x87_sub,
     };
@@ -392,9 +395,13 @@ fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Option<f64> {
     } else {
         (d1 / 2.0, d2 / 2.0)
     };
-    let z = crate::ported::beta_gamma_stats_family::beta_inv_kernel(q, a, b, 0., 1.).ok()?;
+    let z = match crate::ported::beta_gamma_stats_family::beta_inv_unit_root(q, a, b) {
+        Ok(z) => z,
+        Err(WorksheetErrorCode::Num) => return Err(WorksheetErrorCode::Num),
+        Err(_) => return Ok(None),
+    };
     if !(z > 0.0 && z < 1.0) {
-        return None;
+        return Ok(None);
     }
     let y = excel_x87_sub(1.0, z);
     let lz = if y < 0.375 {
@@ -405,7 +412,10 @@ fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Option<f64> {
     let lc = excel_log1p_times(1.0, -z);
     let (ln_num, ln_den) = if right { (lc, lz) } else { (lz, lc) };
     let f = excel_exp_running(excel_log(d2), &[-ln_num, excel_log(d1), ln_den]);
-    f.is_finite().then_some(f)
+    // Excel 16.0.20625 (dc-6wdee): the beta root is read unflushed, so with d1 = 2 and p next to
+    // DBL_MIN the quantile is p less the chain's 36 to 655 ulp (F.INV(0x0010000000100000, 2, 100) =
+    // 0x00100000000fffdc); a quantile that stores below the normal range is published as 0.
+    Ok(f.is_finite().then_some(crate::ported::beta_gamma_stats_family::flush_subnormal(f)))
 }
 
 pub fn f_inv_kernel(probability: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorCode> {
@@ -419,7 +429,7 @@ pub fn f_inv_kernel(probability: f64, deg1: f64, deg2: f64) -> Result<f64, Works
     if p == 0.0 {
         return Ok(0.0);
     }
-    if let Some(f) = f_inverse_beta(p, d1, d2, false) {
+    if let Some(f) = f_inverse_beta(p, d1, d2, false)? {
         return Ok(f);
     }
     let fwd = move |x: f64| f_tails(x, d1, d2).1;
@@ -438,7 +448,7 @@ pub fn f_inv_rt_kernel(probability: f64, deg1: f64, deg2: f64) -> Result<f64, Wo
     if p == 1.0 {
         return Ok(0.0);
     }
-    if let Some(f) = f_inverse_beta(p, d1, d2, true) {
+    if let Some(f) = f_inverse_beta(p, d1, d2, true)? {
         return Ok(f);
     }
     // Invert the published right-tail surface (f_dist_rt's accurate complement
@@ -1763,6 +1773,52 @@ mod tests {
             );
         }
     }
+
+    /// Excel 16.0.20625.20142 through Touchstone (dc-6wdee, lanes fzn3 and fbl2, 2026-12-04). F.INV(p, 2,
+    /// d2) with p next to DBL_MIN reads the beta root p / (d2 / 2) as the stored subnormal: the
+    /// quantile is p less 36 to 655 ulp of the logarithm chain, and 0 once it stores below the normal
+    /// range. A #NUM! of the beta quantile is the answer (F.INV(p, 1, 1e9); `None`).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_6wdee_f_inv_reads_the_unflushed_beta_root() {
+        let rows: &[(u64, u64, u64, Option<u64>)] = &[
+            (0x0010000000000003, 0x4000000000000000, 0x4059000000000000, Some(0x0000000000000000)),
+            (0x0010000000000003, 0x4000000000000000, 0x4024000000000000, Some(0x0000000000000000)),
+            (0x0010000000000000, 0x4000000000000000, 0x4059000000000000, Some(0x0000000000000000)),
+            (0x0010000000000000, 0x4000000000000000, 0x4024000000000000, Some(0x0000000000000000)),
+            (0x0010000000000001, 0x4000000000000000, 0x4059000000000000, Some(0x0000000000000000)),
+            (0x0010000000000001, 0x4000000000000000, 0x4024000000000000, Some(0x0000000000000000)),
+            (0x0010000000000010, 0x4000000000000000, 0x4059000000000000, Some(0x0000000000000000)),
+            (0x0010000000000010, 0x4000000000000000, 0x4024000000000000, Some(0x0000000000000000)),
+            (0x0010000000100000, 0x4000000000000000, 0x4059000000000000, Some(0x00100000000fffdc)),
+            (0x0010000000100000, 0x4000000000000000, 0x4024000000000000, Some(0x00100000000fffb0)),
+            (0x0018000000000000, 0x4000000000000000, 0x4059000000000000, Some(0x0017ffffffffffae)),
+            (0x0018000000000000, 0x4000000000000000, 0x4024000000000000, Some(0x0017ffffffffff6c)),
+            (0x0020000000000000, 0x4000000000000000, 0x4059000000000000, Some(0x001ffffffffffdc9)),
+            (0x0020000000000000, 0x4000000000000000, 0x4024000000000000, Some(0x001ffffffffffd71)),
+            (0x0030000000000000, 0x4000000000000000, 0x4059000000000000, Some(0x002fffffffffffdb)),
+            (0x0030000000000000, 0x4000000000000000, 0x4024000000000000, Some(0x002fffffffffff83)),
+            (0x0100000000000000, 0x4000000000000000, 0x4059000000000000, Some(0x00fffffffffffeb4)),
+            (0x0100000000000000, 0x4000000000000000, 0x4024000000000000, Some(0x00fffffffffffe5c)),
+            (0x0014b4aa41d34973, 0x3ff0000000000000, 0x41cdcd6500000000, None),
+            (0x0011e85b05188d31, 0x3ff0000000000000, 0x41cdcd6500000000, None),
+            (0x0018869fd082764c, 0x3ff0000000000000, 0x41cdcd6500000000, None),
+            (0x0023057964eb49c0, 0x3ff0000000000000, 0x41cdcd6500000000, None),
+        ];
+        let mut bad = Vec::new();
+        for &(p, d1, d2, excel) in rows {
+            let got = f_inv_kernel(f64::from_bits(p), f64::from_bits(d1), f64::from_bits(d2));
+            let ok = match excel {
+                Some(bits) => got.is_ok_and(|v| v.to_bits() == bits),
+                None => got == Err(WorksheetErrorCode::Num),
+            };
+            if !ok {
+                bad.push(format!("p={p:#x} d1={d1:#x} d2={d2:#x} excel={excel:x?} ours={:x?}", got.map(f64::to_bits)));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
+    }
+
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
