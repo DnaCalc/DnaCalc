@@ -83,6 +83,61 @@ fn exact_total(values: &[f64]) -> Option<f64> {
     (absolute <= 1u128 << 52).then(|| values.iter().sum())
 }
 
+fn close_intervals(a: f64, b: f64) -> bool {
+    let difference = (a - b).abs();
+    difference <= 3e-7 && difference <= a.min(b) * 1e-9
+}
+
+fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
+    let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
+    sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let minimum = sorted[0].1;
+    if !minimum.is_finite() || minimum <= 0.0 {
+        return Err(unfinished(site));
+    }
+
+    // Close binary64 spellings of a decimal interval share one count.
+    // Retain the representative from the earliest occurrence on the timeline.
+    let mut best = (0, 0);
+    let mut tied = false;
+    let mut start = 0;
+    while start < sorted.len() {
+        let representative = sorted[start].1;
+        let mut first = sorted[start].0;
+        let mut end = start + 1;
+        while end < sorted.len() && close_intervals(representative, sorted[end].1) {
+            first = first.min(sorted[end].0);
+            end += 1;
+        }
+        let count = end - start;
+        if count > best.0 {
+            best = (count, first);
+            tied = false;
+        } else if count == best.0 {
+            tied = true;
+        }
+        start = end;
+    }
+    if !tied && best.0 >= intervals.len().div_ceil(2) {
+        return Ok(intervals[best.1]);
+    }
+    if tied && intervals.iter().all(|&d| {
+        let ratio = d / minimum;
+        ratio.is_finite() && ratio.fract() == 0.0
+    }) {
+        return fail(WorksheetErrorCode::Num);
+    }
+    // Calendar-shaped gaps without a dominant interval retain the shortest
+    // step when all gaps are close to its multiples.
+    if intervals.iter().all(|&d| {
+        let periods = (d / minimum).round();
+        periods.is_finite() && d <= (periods * minimum) * 1.1 && d >= (periods * minimum) * 0.9
+    }) {
+        return Ok(minimum);
+    }
+    Err(unfinished(site))
+}
+
 fn prepare(
     site: &Site<'_>,
     y: Vec<f64>,
@@ -99,7 +154,57 @@ fn prepare(
     let ordered = t.windows(2).all(|p| p[0] <= p[1]);
     let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut times = Vec::new();
+    let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
+    times.dedup_by(|a, b| *a == *b);
+    if times.len() < 2 {
+        return fail(WorksheetErrorCode::Num);
+    }
+    let intervals: Vec<_> = times.windows(2).map(|p| p[1] - p[0]).collect();
+    let step = timeline_step(site, &intervals)?;
+    let mut positions = Vec::with_capacity(times.len());
+    positions.push(0usize);
+    let mut uniform = true;
+    for (i, &diff) in intervals.iter().enumerate() {
+        let raw_gap = diff / step;
+        let rounded = raw_gap.round();
+        if !rounded.is_finite() || rounded > 1_000_000.0 {
+            return Err(unfinished(site));
+        }
+        uniform &= close_intervals(diff, step);
+        // An interior half-step belongs to the earlier observation's slot.
+        // The last observation rounds its interval upward at the midpoint.
+        let gap = if raw_gap.fract() == 0.5 && i + 1 < intervals.len() {
+            raw_gap.floor()
+        } else {
+            rounded
+        } as usize;
+        let position = positions[i].checked_add(gap).ok_or_else(|| unfinished(site))?;
+        positions.push(position);
+    }
+    let count = positions.last().unwrap().checked_add(1).ok_or_else(|| unfinished(site))?;
+    let observed = 1 + positions.windows(2).filter(|p| p[0] != p[1]).count();
+    if observed < 2 {
+        return fail(WorksheetErrorCode::Num);
+    }
+    let allowed_missing = count / 10 * 3 + count % 10 * 3 / 10;
+    if count - observed > allowed_missing {
+        return fail(WorksheetErrorCode::Num);
+    }
+
+    // Exact duplicates and observations that snap to the same grid slot use
+    // the same aggregation, in their original (sorted) time order.
+    let mut time_positions = times.iter().copied().zip(positions);
+    let mut current = time_positions.next().unwrap();
+    let pairs: Vec<_> = pairs
+        .into_iter()
+        .map(|(time, value)| {
+            if time != current.0 {
+                current = time_positions.next().unwrap();
+            }
+            (current.1, value)
+        })
+        .collect();
+    let mut positions = Vec::with_capacity(observed);
     let mut values = Vec::new();
     let mut preparation_exact = true;
     let mut i = 0;
@@ -140,67 +245,16 @@ fn prepare(
             7 => group.iter().sum(),
             _ => unreachable!(),
         };
-        times.push(time);
+        positions.push(time);
         values.push(value);
     }
     if values.iter().any(|v| !v.is_finite()) {
         return Err(unfinished(site));
     }
-    if times.len() < 2 {
-        return fail(WorksheetErrorCode::Num);
-    }
-    let min_step = times
-        .windows(2)
-        .map(|p| p[1] - p[0])
-        .fold(f64::INFINITY, f64::min);
-    if !min_step.is_finite() || min_step <= 0.0 {
-        return Err(unfinished(site));
-    }
-    // Excel 20527 clusters consecutive intervals within 3e-7 and keeps the first
-    // representative interval (Touchstone STAT(..., 8) bisection, dc-iuwct.54).
-    // Admit binary64-rounded uniform/missing-step decimal grids while leaving
-    // genuinely irregular or calendar-month timelines as typed refusals.
-    let step = times
-        .windows(2)
-        .map(|p| p[1] - p[0])
-        .find(|&d| (d - min_step).abs() <= 3e-7 && (d - min_step).abs() <= min_step * 1e-9)
-        .unwrap_or(min_step);
-    let mut gaps = Vec::new();
-    let mut count = 1usize;
-    for pair in times.windows(2) {
-        let diff = pair[1] - pair[0];
-        let gap_raw = diff / step;
-        let gap = if gap_raw.fract() == 0.0 {
-            gap_raw
-        } else {
-            let rounded = gap_raw.round();
-            if rounded >= 1.0
-                && rounded <= 1_000_000.0
-                && (gap_raw - rounded).abs() <= 1e-9
-                && (diff - rounded * step).abs() <= 3e-7
-            {
-                rounded
-            } else {
-                return Err(unfinished(site));
-            }
-        };
-        if gap < 1.0 || gap > 1_000_000.0 {
-            return Err(unfinished(site));
-        }
-        count = count
-            .checked_add(gap as usize)
-            .ok_or_else(|| unfinished(site))?;
-        gaps.push(gap as usize);
-    }
-    if count > 128 {
-        return Err(unfinished(site));
-    }
-    if (count - times.len()) * 10 > count * 3 {
-        return fail(WorksheetErrorCode::Num);
-    }
     let mut completed = Vec::with_capacity(count);
     completed.push(values[0]);
-    for (i, &gap) in gaps.iter().enumerate() {
+    for (i, pair) in positions.windows(2).enumerate() {
+        let gap = pair[1] - pair[0];
         for j in 1..gap {
             if completion != 0.0 {
                 let exact = exact_sum(values[i + 1], -values[i]).and_then(|difference| {
@@ -231,7 +285,7 @@ fn prepare(
         step,
         ordered,
         preparation_exact,
-        directly_observed: pairs.len() == times.len() && count == times.len(),
+        directly_observed: uniform && pairs.len() == times.len(),
     })
 }
 
@@ -652,7 +706,11 @@ impl Model {
             .fold(0.0, |sum, v| sum + (v[1] - v[0]).abs())
             / (prefix - 1) as f64;
         [
-            if scale == 0.0 { 0.0 } else { mae / scale },
+            if scale == 0.0 {
+                0.0
+            } else {
+                crate::ported::excel_numeric::excel_x87_div(mae, scale)
+            },
             smape,
             mae,
             rmse,
@@ -969,9 +1027,9 @@ fn confidence_interval(
     } else {
         crate::ported::normal_log_family::norm_s_inv_kernel(probability).map_err(Exit::Error)?
     };
-    // R40 independently certified product-midpoint questions identify
-    // the same PC64-then-binary64 publication used by the forecast.
-    let value = crate::ported::excel_numeric::excel_x87_mul(z, forecast_variance.sqrt());
+    // Both the root and the product are stored from PC64 (dc-j9k.61 and R40).
+    use crate::ported::excel_numeric::{excel_sqrt_staged, excel_x87_mul};
+    let value = excel_x87_mul(z, excel_sqrt_staged(forecast_variance));
     if require_finite {
         finite(site, value)
     } else {
@@ -1180,8 +1238,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mean = e.iter().sum::<f64>() / n as f64;
     let d: Vec<f64> = e.iter().map(|v| v - mean).collect();
     let denominator: f64 = d.iter().map(|v| v * v).sum();
-    let scale = y.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-    if denominator == 0.0 || !denominator.is_finite() || denominator.sqrt() <= scale * 1e-12 {
+    if denominator == 0.0 || !denominator.is_finite() {
         return 0;
     }
     let r = |k: usize| -> f64 { (0..n - k).map(|i| d[i] * d[i + k]).sum::<f64>() / denominator };
@@ -1475,7 +1532,8 @@ const SHORT_TWO_PARAMETERS: &[(f64, f64, f64)] = &[
 /// (eng23 rational tables; cb4/nx3 bit-exact arithmetic):
 /// - a history shorter than N0 = ceil(3.5 p) is first extended to N0 points:
 ///   e_j = y_(j mod p) + (j - j mod p) tau, with tau the mean over the phases of
-///   each phase's 1-indexed raw-moment least-squares slope divided by p^2;
+///   each phase's 1-indexed raw-moment least-squares slope, divided again by p
+///   to convert from cycles to observations (dc-j9k.817);
 /// - over the working length m = min(len, 5p), a subtract-first 2p-point
 ///   sliding moving average T_t (t = 0..m-2p) detrends e_(t + pivot) where
 ///   pivot = p/2 - 1; each phase's raw index is the mean of e_pos - T_t;
@@ -1495,7 +1553,8 @@ fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
             let phase: Vec<f64> = (q..n).step_by(p).map(|i| y[i]).collect();
             tau += regression_slope(&phase);
         }
-        tau /= (p * p) as f64;
+        tau /= p as f64;
+        tau /= p as f64;
         for j in n..start {
             e.push(y[j % p] + (j - j % p) as f64 * tau);
         }
@@ -1807,7 +1866,8 @@ pub(super) fn evaluate(
             return site.number(first);
         }
         let second = fitted(first_horizon + 1.0)?;
-        return finite(site, first + (second - first) * along);
+        let increment = crate::ported::excel_numeric::excel_x87_mul(second - first, along);
+        return finite(site, first + increment);
     }
     if output == Output::Confidence && target <= series.last {
         // On directly observed timelines Excel returns zero inside the last historical
