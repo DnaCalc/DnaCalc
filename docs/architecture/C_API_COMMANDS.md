@@ -80,14 +80,14 @@ the Windows host's own dispatch; this section lists what the portable translatio
 | Ordinal | Command | Translates to | Works against the workbook profile now |
 | ---: | --- | --- | --- |
 | 4 | `SAVE` | `Workbook.Save` | refused by the member |
-| 17 | `RUN` (text) | `Application.Run` | yes |
+| 17 | `RUN` (text) | `Application.Run` | a Sub returns a missing result |
 | 31 | `CALCULATE.NOW` | `Application.Calculate` | yes |
 | 42 | `FORMAT.NUMBER` | `Range.NumberFormat` (selection) | yes |
 | 47 | `COLUMN.WIDTH` | `Range.ColumnWidth` | refused by the member |
 | 49, 50 | `CUT`, `COPY` | `Range.Cut`, `Range.Copy` | destination and clipboard forms |
 | 51 | `PASTE` | `Worksheet.Paste` | from the workbook profile's clipboard |
 | 52 | `CLEAR` (1 all, 2 formats, 3 formulas, 4 notes) | `Range.Clear`, `ClearFormats`, `ClearContents`, `ClearComments` (selection) | type 3 only |
-| 54, 55 | `EDIT.DELETE`, `INSERT` (1 to 4) | `Range.Delete`, `Range.Insert`, or the entire row or column | supported cell shifts and whole axes |
+| 54, 55 | `EDIT.DELETE`, `INSERT` (omitted or 1 to 4) | `Range.Delete`, `Range.Insert`, or the entire row or column | supported cell shifts and whole axes, omitted INSERT with CutCopyMode off |
 | 61, 110 | `DEFINE.NAME`, `DELETE.NAME` | `Names.Add` (RefersToR1C1), `Names.Item` then `Name.Delete` | refused by the member |
 | 96, 97 | `FORMULA`, `FORMULA.FILL` | `Range.FormulaR1C1` (new) | yes |
 | 109 | `SELECT` | `Range.Select` | refused by the member |
@@ -105,9 +105,9 @@ The Windows C2 capture records 57 Excel12 outcomes. The portable dispatcher now 
 captured ECHO toggle, CLEAR's contents-only default, FORMULA into the first cell of an explicit
 rectangle, and EDIT.DELETE's omitted shift. In a workbook command, Selection supplies the
 selected range and ActiveCell supplies one cell. FORMULA with no reference uses ActiveCell,
-as in the Excel 4.0 reference. INSERT with an omitted shift remains with dc-oxh8w.9 because the command can
-also paste a pending cut or copy. RUN result types, remaining C2 replay, and additional coercions
-for `Application.StatusBar` remain with dc-oxh8w.9.
+as in the Excel 4.0 reference. INSERT with an omitted shift uses the selection when CutCopyMode
+is off. RUN of a Sub returns a missing result. INSERT with a pending cut or copy, other RUN result
+types, remaining C2 replay, and additional coercions for `Application.StatusBar` stay dc-oxh8w.9.
 [C2 capture](../../crates/calc-xll-reference/traces/2026-11-25-ww17-c2/README.md) ·
 [Excel StatusBar](https://learn.microsoft.com/en-us/office/vba/api/excel.application.statusbar)
 
