@@ -1506,10 +1506,17 @@ fn read_view(events: &mut Events<'_>) -> Result<super::geometry::SheetView, Load
                 view.mode = element
                     .attribute("view")
                     .and_then(super::geometry::SheetViewMode::from_xml);
-                view.zoom = element
-                    .attribute("zoomScale")
-                    .and_then(|s| s.parse::<u16>().ok())
-                    .filter(|n| (10..=400).contains(n));
+                let zoom = |attribute| {
+                    element.attribute(attribute)
+                        .and_then(|s| s.trim().parse::<u16>().ok())
+                        .filter(|n| (10..=400).contains(n))
+                };
+                for mode in super::geometry::SheetViewMode::ALL {
+                    if let Some(percent) = zoom(mode.zoom_attribute()) {
+                        view.zooms.set(mode, percent);
+                    }
+                }
+                view.zoom = zoom("zoomScale").or(view.zooms.get(view.active_mode()));
                 view.top_left = element.attribute("topLeftCell").and_then(address::cell);
                 let xml_bool = |name: &str| {
                     element.attribute(name).and_then(|s| match collapsed(s) {

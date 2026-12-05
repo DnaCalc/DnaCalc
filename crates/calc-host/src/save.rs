@@ -269,12 +269,20 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             protections: BTreeMap::new(),
         });
     for (&sheet, o) in host.overrides().borrow().iter() {
-        if host.model.sheet_by_id(sheet).is_none() {
+        let Some(view) = host.sheet_view(sheet) else {
             continue;
-        }
+        };
         if let Some(existing) = views.sheets.get_mut(&sheet) {
-            if existing.zoom.is_none() {
-                existing.zoom = o.zoom;
+            if let Some(mode) = o.mode {
+                existing.set_mode(mode);
+            }
+            existing.zoom = existing.zoom.or(o.zooms.get(existing.active_mode()));
+            for mode in calc_doc::SheetViewMode::ALL {
+                if let Some(percent) = o.zooms.get(mode).or(view.zooms.get(mode))
+                    && existing.zooms.get(mode).is_none()
+                {
+                    existing.zooms.set(mode, percent);
+                }
             }
             if existing.top_left.is_none() {
                 existing.top_left = o.top_left;
@@ -291,13 +299,10 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             if existing.show_zeros.is_none() {
                 existing.show_zeros = o.show_zeros;
             }
-            if o.mode.is_some() {
-                existing.mode = o.mode;
-            }
             if existing.show_outline_symbols.is_none() {
                 existing.show_outline_symbols = o.show_outline_symbols;
             }
-        } else if let Some(view) = host.sheet_view(sheet) {
+        } else {
             views.sheets.insert(sheet, view);
         }
     }

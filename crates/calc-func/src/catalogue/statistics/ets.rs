@@ -1164,6 +1164,8 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
 ///   candidate set iff no ACF-validated candidate has `p >= 6`. Ties break by
 ///   fundamental power on trailing whole cycles of raw `y` (strict `>`, keeping
 ///   the earlier candidate).
+/// - If no candidate remains, a longer bin can supply its interior peak at lag
+///   five when the next four lags have a declining fitted slope.
 fn detect_period(y: &[f64]) -> usize {
     const MIN_PEAK_CORRELATION: f64 = 0.45;
     let n = y.len();
@@ -1289,7 +1291,10 @@ fn detect_period(y: &[f64]) -> usize {
     };
 
     let mean_power = power[1..].iter().sum::<f64>() / half as f64;
+    let five_is_peak = u[5] > u[4] && u[5] > u[6];
+    let after_five_declines = ols_mse_and_slope(&u[6..=9]).1 < 0.0;
     let mut candidates = Vec::new();
+    let mut fallback = 0;
     for k in 2..=half {
         if power[k] <= mean_power {
             continue;
@@ -1355,7 +1360,7 @@ fn detect_period(y: &[f64]) -> usize {
                 if u[cand] < MIN_PEAK_CORRELATION {
                     continue;
                 }
-                if cand == 5 && (6 >= n || u[5] <= u[4] || u[5] <= u[6]) {
+                if cand == 5 && !five_is_peak {
                     continue;
                 }
                 let mut t_ok = if cand >= 6 {
@@ -1363,7 +1368,7 @@ fn detect_period(y: &[f64]) -> usize {
                 } else if cand == 4 {
                     6 < n && u[5] > u[6]
                 } else if cand == 5 {
-                    9 < n && ols_mse_and_slope(&u[6..=9]).1 < 0.0
+                    after_five_declines
                 } else {
                     false
                 };
@@ -1384,6 +1389,16 @@ fn detect_period(y: &[f64]) -> usize {
             }
         }
         if !accepted && !hill && p_bin >= 5 {
+            if p_bin > 5
+                && left < 5
+                && 5 < right
+                && five_is_peak
+                && u[5] >= MIN_PEAK_CORRELATION
+                && after_five_declines
+                && argmax_slice(&u, left, right) == 5
+            {
+                fallback = 5;
+            }
             let (mut l2, r2) = (if valley { best_t } else { 2 * a }, (2 * right).min(n - 1));
             let mut hill2 = r2 >= l2 + 4 && check_hill(l2, r2.saturating_sub(2), l2, r2).0;
             if !hill2
@@ -1416,7 +1431,7 @@ fn detect_period(y: &[f64]) -> usize {
         }
     }
     let Some(&first) = candidates.first() else {
-        return 0;
+        return fallback;
     };
     if candidates.len() == 1 {
         return first;
