@@ -1948,15 +1948,12 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     match branch {
         "bpser" => {
             w = bratio_bpser(a0, b0, x0, true);
-            w1 = 0.5 + (0.5 - w);
         }
         "basym" => {
             w = crate::ported::excel_numeric::excel_beta_basym(a0, b0, lambda_, eps);
-            w1 = 0.5 + (0.5 - w);
         }
         "bfrac" => {
             w = bratio_bfrac_checked(a0, b0, x0, y0)?;
-            w1 = 0.5 + (0.5 - w);
         }
         "bup_160" => {
             let mut n = bratio_ftoi(b0);
@@ -1986,7 +1983,6 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                 if w.is_subnormal() {
                     w = 0.0;
                 }
-                w1 = 0.5 + (0.5 - w);
             } else {
                 if a0 <= 15.0 {
                     let nn = 20;
@@ -1995,11 +1991,13 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                 }
                 let (nw, _ie) = bratio_bgrat_checked(a0, b0, x0, y0, w, eps0)?;
                 w = nw;
-                w1 = 0.5 + (0.5 - w);
             }
         }
         _ => unreachable!(),
     }
+    // These arms store the x87 subtraction before adding the other half.
+    // The extended result can land on a binary64 midpoint (dc-7me49).
+    w1 = add(0.5, sub(0.5, w));
     if ind != 0 {
         std::mem::swap(&mut w, &mut w1);
     }
