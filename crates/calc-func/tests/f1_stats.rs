@@ -1225,6 +1225,43 @@ fn ets_seasonality_from_seventeen_points_chooses_long_lags_by_autocorrelation() 
     }
 }
 
+/// Excel 16.0.20625.20142, dc-j9k.68: retain the interior period-five peak
+/// from the wider spectral bin when the other validation paths find no period.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_keeps_a_period_five_peak_in_a_longer_bin() {
+    let history = [
+        0x3fe7_5127_902a_8f54, 0xbff9_8650_ca33_b6f6, 0xbffe_6799_e109_bb20, 0xbfd0_d201_3944_5658,
+        0xbfc3_6ee8_b212_da6c, 0x3fbb_9664_3eac_a7d0, 0xbf9f_9af3_b71b_6500, 0x3fe7_68e6_921c_bee8,
+        0xbffb_517c_c996_0033, 0xbfe2_1cf4_04d1_d758, 0xbff0_a9ef_c55a_7b96, 0x3fc2_604c_f2f0_0960,
+        0x4004_14a2_581c_9860, 0xbfea_95ce_b94c_0b3e, 0x3ff2_34d7_080f_df12, 0xbffc_17a1_f6ca_f828,
+        0xbfba_dfde_e774_a14d, 0x3fff_3ed9_c653_e5ee, 0xbffc_a685_97e8_e63b, 0x3ff1_0ffc_6c44_8ac8,
+    ].map(f64::from_bits);
+    let timeline: Vec<f64> = (1..=history.len()).map(|v| v as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
+}
+
+/// Excel 16.0.20625.20142, dc-j9k.68: the doubled window can confirm the
+/// longer period when its strongest spectral competitor is its second harmonic.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_confirms_an_interior_peak_in_the_doubled_window() {
+    let mut history = [
+        0x4003_bea1_1997_f67c, 0xc001_e920_1ac9_dd73, 0xbff8_eff3_ba00_c83e, 0x4009_c205_089e_f35f,
+        0x3ff8_193c_a2de_d907, 0xbff0_e056_e66a_9ab1, 0x3ff8_77a0_1a51_84bb, 0x3fab_8311_e0a7_47c0,
+        0xbfe7_732d_76a4_a285, 0x3ff0_af3e_9a50_9ac8, 0x3ff1_6acd_1c37_c41b, 0xbfe9_7d19_db58_1dfe,
+        0xbfed_c61d_ba23_3fc8, 0x3ff7_c0d2_4d04_e13a, 0xbffd_a9a0_d388_721e, 0x3fe4_4d8d_9d75_d936,
+        0x4005_f756_2d44_901a, 0xbfdb_ed44_3383_973a, 0x3fcb_c2f3_84e2_f0f0, 0x3fe5_4be5_56bc_0b46,
+        0xc008_029c_37cf_b0ed, 0xbfbc_2a8d_94be_8538, 0x3ff8_89d2_c15e_3587, 0xbfed_712c_3a2d_4c20,
+        0xbff6_86d9_6911_dfa0,
+    ].map(f64::from_bits);
+    let timeline: Vec<f64> = (1..=history.len()).map(|v| v as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
+    // Lag 18 overtakes lag 13 in the doubled window, so the shorter period wins.
+    history[1] = -0.5625;
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
+}
+
 /// Excel 20527 automatic periods from twenty points (eng23 probe_B2: history B at 24 points from
 /// its third value, and at 30 points): the dominant-bin test on the periodogram tapered over
 /// floor(n/10) points at each end by 0.5 (1 - cos(pi (j + 1/2) / L)); at 24 points from the first

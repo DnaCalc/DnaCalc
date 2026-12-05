@@ -33,6 +33,8 @@ pub enum StaleCause {
     /// calculated, and no edit has committed since. The cause stands while a later recalculation
     /// of the same revision is in progress, until one publishes.
     RecalcFailed,
+    /// A keyboard save interrupted a waiting async calculation. The held cache is still available.
+    InterruptedAsync,
     /// The result last published for the cell is the package's cache for the formula the package
     /// holds there, and an edit committed since the workbook was opened changed a cell's input or
     /// formula. Every node is pending from open until the first publication, and calc_engine
@@ -62,6 +64,16 @@ impl StaleValue {
     /// refusal or it has none.
     pub fn last_value(&self) -> Option<&CalcValue> {
         self.last_value.as_ref()
+    }
+
+    /// The value visible in the grid and to workbook automation, including a live cancellation.
+    pub fn displayed_value(&self) -> Option<CalcValue> {
+        if self.cause == StaleCause::InterruptedAsync {
+            return Some(CalcValue::error(calc_value::WorksheetErrorCode::Calc));
+        }
+        self.last_value
+            .clone()
+            .or_else(|| self.file_cache.as_ref().map(|cache| cache.value().to_value()))
     }
 
     /// The calculation that published the cell's last result; `None` when none has.
@@ -346,16 +358,17 @@ impl<'a> ValueProjection<'a> {
                 }
                 Some(CellInput::Error(code)) => ProjectedValue::Literal(CalcValue::error(*code)),
                 Some(input @ CellInput::Formula(_)) => {
-                    let is_stale = self.stale.binary_search(&at).is_ok();
+                    let cancelled = host.async_interrupted_at(at);
+                    let is_stale = cancelled || self.stale.binary_search(&at).is_ok();
                     let result = host.engine.result(at);
-                    let file_cache_stands = !host.inputs_changed_since_open;
-                    let formula_as_opened = !file_cache_stands
+                    let file_cache_stands = !cancelled && !host.inputs_changed_since_open;
+                    let formula_as_opened = !cancelled && !file_cache_stands
                         && matches!(result, Some(FormulaResult::FileCached(_)))
                         && host.loaded.model().cell(at) == Some(input);
                     formula_value(
                         result,
                         is_stale,
-                        self.cause,
+                        if cancelled { StaleCause::InterruptedAsync } else { self.cause },
                         formula_as_opened,
                         file_cache_stands,
                     )
