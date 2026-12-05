@@ -1,0 +1,15 @@
+{
+  "cases": [
+    {
+      "modules": [
+        {
+          "name": "P6c2",
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6c2.bas",
+          "kind": 1
+        }
+      ],
+      "entry": "P6c2.Run",
+      "id": "P6c2"
+    }
+  ]
+}

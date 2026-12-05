@@ -1,0 +1,136 @@
+{
+  "cases": [
+    {
+      "id": "P6a",
+      "modules": [
+        {
+          "name": "P6a",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6a.bas"
+        }
+      ],
+      "entry": "P6a.Run"
+    },
+    {
+      "id": "P6b",
+      "modules": [
+        {
+          "name": "P6b",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6b.bas"
+        }
+      ],
+      "entry": "P6b.Run"
+    },
+    {
+      "id": "P6c",
+      "modules": [
+        {
+          "name": "P6c",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6c.bas"
+        }
+      ],
+      "entry": "P6c.Run"
+    },
+    {
+      "id": "P6d",
+      "modules": [
+        {
+          "name": "P6d",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6d.bas"
+        }
+      ],
+      "entry": "P6d.Run"
+    },
+    {
+      "id": "P6e",
+      "modules": [
+        {
+          "name": "P6e",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6e.bas"
+        }
+      ],
+      "entry": "P6e.Run"
+    },
+    {
+      "id": "P6f",
+      "modules": [
+        {
+          "name": "P6f",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6f.bas"
+        }
+      ],
+      "entry": "P6f.Run"
+    },
+    {
+      "id": "P6i",
+      "modules": [
+        {
+          "name": "P6i",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6i.bas"
+        }
+      ],
+      "entry": "P6i.Run"
+    },
+    {
+      "id": "P6h1023",
+      "modules": [
+        {
+          "name": "P6h1023",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6h1023.bas"
+        }
+      ],
+      "entry": "P6h1023.Run"
+    },
+    {
+      "id": "P6h1024",
+      "modules": [
+        {
+          "name": "P6h1024",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6h1024.bas"
+        }
+      ],
+      "entry": "P6h1024.Run"
+    },
+    {
+      "id": "P6hc24",
+      "modules": [
+        {
+          "name": "P6hc24",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6hc24.bas"
+        }
+      ],
+      "entry": "P6hc24.Run"
+    },
+    {
+      "id": "P6hc25",
+      "modules": [
+        {
+          "name": "P6hc25",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6hc25.bas"
+        }
+      ],
+      "entry": "P6hc25.Run"
+    },
+    {
+      "id": "P6hc26",
+      "modules": [
+        {
+          "name": "P6hc26",
+          "kind": 1,
+          "path": "C:\\Work\\DnaCalc\\codex-runs\\ww36\\probes\\vt1\\P6hc26.bas"
+        }
+      ],
+      "entry": "P6hc26.Run"
+    }
+  ]
+}
