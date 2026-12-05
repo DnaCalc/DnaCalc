@@ -388,11 +388,12 @@ impl WorkbookAutomation {
     }
 }
 
-/// Display an authored A1 formula in the array-evaluation dialect. E7 confirms that Excel
-/// makes the legacy intersection explicit for a direct multicell reference.
+/// Display an authored A1 formula in the array-evaluation dialect. E7 and P09 show the
+/// explicit intersection on a direct range and on a range passed to a scalar argument.
 fn formula2_source(text: &str, form: FormulaForm) -> Result<String, AutoError> {
+    use calc_catalogue::{LegacyContext, Lifting, LiftingMode, LiftingOrigin, parameter_lifting};
     use calc_fml::reference::{ReferenceNotation, is_cell_callee};
-    use calc_fml::syntax::SyntaxKind;
+    use calc_fml::syntax::{SyntaxChild, SyntaxKind};
 
     let refuse = || AutoError::not_modelled("Range.Formula2 formula translation", FORMULA_OWNER);
     let shown = calc_fml::assist::display_formula(text);
@@ -407,25 +408,56 @@ fn formula2_source(text: &str, form: FormulaForm) -> Result<String, AutoError> {
         return Ok(shown);
     }
     let source = shown.strip_prefix('=').ok_or_else(refuse)?.trim();
-    let is_cell = |text| is_cell_callee(text, ReferenceNotation::A1);
-    match tree.expression().map(|expression| expression.kind()) {
-        Some(
-            SyntaxKind::NumberLiteralExpr
-            | SyntaxKind::StringLiteralExpr
-            | SyntaxKind::ErrorLiteralExpr,
-        ) => {}
-        Some(SyntaxKind::IdentifierExpr)
+    let is_cell = |text: &str| is_cell_callee(text, ReferenceNotation::A1);
+    let is_range = |text: &str| {
+        text.split_once(':')
+            .is_some_and(|(first, last)| is_cell(first) && is_cell(last))
+    };
+    let expression = tree.expression().ok_or_else(refuse)?;
+    match expression.kind() {
+        SyntaxKind::NumberLiteralExpr
+        | SyntaxKind::StringLiteralExpr
+        | SyntaxKind::ErrorLiteralExpr => {}
+        SyntaxKind::IdentifierExpr
             if is_cell(source)
                 || source.eq_ignore_ascii_case("TRUE")
                 || source.eq_ignore_ascii_case("FALSE") => {}
-        Some(SyntaxKind::RangeExpr) => {
-            let (first, last) = source.split_once(':').ok_or_else(refuse)?;
-            if !is_cell(first) || !is_cell(last) {
+        SyntaxKind::RangeExpr if is_range(source) => return Ok(format!("=@{source}")),
+        SyntaxKind::CallExpr if tree.diagnostics().is_empty() => {
+            let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = expression.children() else {
+                return Err(refuse());
+            };
+            let mut args = args.child_nodes();
+            let argument = args.next().ok_or_else(refuse)?;
+            if args.next().is_some() || argument.kind() != SyntaxKind::RangeExpr {
                 return Err(refuse());
             }
-            if first.replace('$', "") != last.replace('$', "") {
-                return Ok(format!("=@{source}"));
+            let entry =
+                calc_catalogue::named(&name.text().to_ascii_uppercase()).ok_or_else(refuse)?;
+            let file_form = entry.file_form().ok_or_else(refuse)?;
+            let unary_base = 1_usize
+                .checked_sub(file_form.first_count)
+                .ok_or_else(refuse)?;
+            if entry.result().may_be_reference_or_callable()
+                || file_form.bases.get(unary_base) != Some(&false)
+                || parameter_lifting(
+                    entry,
+                    0,
+                    LiftingMode::Legacy(LegacyContext::Value),
+                    LiftingOrigin::Range,
+                ) != Some(Lifting::Intersect)
+            {
+                return Err(refuse());
             }
+            let span = argument.span();
+            let mut units: Vec<_> = shown.encode_utf16().collect();
+            let argument_text =
+                String::from_utf16(&units[span.start..span.end()]).map_err(|_| refuse())?;
+            if !is_range(&argument_text) {
+                return Err(refuse());
+            }
+            units.insert(span.start, u16::from(b'@'));
+            return String::from_utf16(&units).map_err(|_| refuse());
         }
         _ => return Err(refuse()),
     }
