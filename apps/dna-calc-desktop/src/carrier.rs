@@ -130,7 +130,7 @@ impl SkinCarrier {
                     break;
                 }
             }
-            if worked {
+            if worked || skin.has_pending_frame() {
                 for (control, bytes) in skin.drain_packets() {
                     out.push((channel, control, bytes));
                 }
@@ -163,6 +163,30 @@ mod tests {
             bytes: 256 * 1024,
             millis: 1000,
         }
+    }
+
+    /// Native-only: drives the desktop carrier timer with a runtime event and no calculation.
+    #[test]
+    fn desktop_carrier_publishes_application_status_while_idle() {
+        use calc_host::automation::{Actor, AppCommand};
+        use calc_skin::Event;
+
+        let mut carrier = SkinCarrier::new();
+        let primary = WireSession::open_blank().unwrap();
+        let runtime = primary.host().runtime();
+        assert!(!primary.drain_packets().is_empty());
+        carrier.set_primary(primary);
+        runtime.execute_app(Actor::Face, AppCommand::SetStatusBar(Some("Desktop status".into()))).unwrap();
+        let packets = carrier.tick(Duration::ZERO, Duration::ZERO);
+        assert!(packets.into_iter().any(|(channel, control, bytes)| {
+            assert_eq!(channel, 0);
+            let Message::Frame(frame) = decode(control.as_bytes(), bytes).unwrap().envelope.message else {
+                return false;
+            };
+            frame.events.iter().any(|event| matches!(event,
+                Event::StatusBar { text: Some(text) } if text == "Desktop status"))
+        }));
+        assert!(carrier.tick(Duration::ZERO, Duration::ZERO).is_empty());
     }
 
     /// Native-only: reproduces the legacy missing-schema mismatch and proves the desktop

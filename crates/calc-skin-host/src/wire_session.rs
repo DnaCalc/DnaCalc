@@ -135,12 +135,19 @@ impl WireSession {
         self.host.advance_model_clock(elapsed)
     }
 
-    /// Drives the model clock and one calculation slice if work is pending, returning any
-    /// resulting frame or tile packets.
+    /// Whether an update is ready even when calculation and the model clock are idle.
+    pub fn has_pending_frame(&self) -> bool {
+        self.port.has_pending_frame()
+    }
+
+    /// Drives the model clock and one calculation slice and publishes ready frame or tile packets.
     pub fn tick(&self, elapsed: Duration) -> Vec<(String, Option<Vec<u8>>)> {
         let ticked = self.host.advance_model_clock(elapsed);
-        if ticked || self.host.has_pending_calculation() {
+        let calculating = ticked || self.host.has_pending_calculation();
+        if calculating {
             self.host.advance();
+        }
+        if calculating || self.has_pending_frame() {
             self.drain_packets()
         } else {
             Vec::new()
@@ -212,6 +219,39 @@ mod tests {
             Message::Tile(_)
         ) && p.bytes.as_ref().is_some_and(|b| !b.is_empty())));
         assert!(packets.iter().any(|p| matches!(p.envelope.message, Message::Frame(_))));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn wire_session_publishes_application_view_events_while_idle() {
+        use calc_host::automation::{Actor, AppCommand, ViewCommand};
+        use calc_host::value::{CellKey, Selection};
+        use calc_skin::{Event, SelectionCause};
+
+        let runtime = calc_host::automation::HostRuntime::new();
+        let (wire, workbook) = WireSession::open_blank_in(runtime.clone()).unwrap();
+        let sheet = wire.host().with_session(SelectionCause::Open, |session| session.host().sheets()[0].id());
+        let target = CellKey::new(sheet, 3, 2).unwrap();
+        assert!(!wire.drain_packets().is_empty());
+        runtime.execute_app(Actor::Face, AppCommand::SetStatusBar(Some("Waiting for a selection".into()))).unwrap();
+        runtime.execute_view(Actor::Face, ViewCommand::Select {
+            workbook,
+            window: 1,
+            selection: Selection::cell(target),
+        }).unwrap();
+        assert!(!wire.host().has_pending_calculation());
+        let frames: Vec<_> = wire.tick(Duration::ZERO).into_iter().filter_map(|(control, bytes)| {
+            match decode(control.as_bytes(), bytes).unwrap().envelope.message {
+                Message::Frame(frame) => Some(frame),
+                _ => None,
+            }
+        }).collect();
+        assert_eq!(frames.len(), 1);
+        assert!(frames[0].events.iter().any(|event| matches!(event,
+            Event::StatusBar { text: Some(text) } if text == "Waiting for a selection")));
+        assert!(frames[0].events.iter().any(|event| matches!(event,
+            Event::Selection { selection, .. } if selection.active == Some(Key::of(target)))));
+        assert!(wire.tick(Duration::ZERO).is_empty());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

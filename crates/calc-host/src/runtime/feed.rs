@@ -133,6 +133,12 @@ pub struct Subscription {
 }
 
 impl Subscription {
+    /// Whether this subscriber has buffered events or a ScreenUpdating transition.
+    pub fn has_pending(&self) -> bool {
+        !self.queue.borrow().is_empty()
+            || self.told_screen_updating.get() != self.screen_updating.get()
+    }
+
     /// The events since the last call, in order. While `ScreenUpdating` is False the view events stay queued
     /// (the status events still pass); the batch that follows the reset releases them.
     pub fn next_batch(&self) -> Vec<FeedEvent> {
