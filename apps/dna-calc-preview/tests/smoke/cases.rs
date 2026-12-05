@@ -6548,6 +6548,26 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic opens the saved chart tab and switches to a visible worksheet",
+        actions: &[
+            Action::WriteCast("ClassicSavedChartTab"),
+            Action::UploadDownloadTo("ClassicSavedChartTab.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicSavedChartTab.xlsx")),
+            Action::Wait(Check::Js(
+                "the saved chart tab has its chart",
+                "document.querySelector('[data-dnacalc=chart-sheet] img')?.naturalWidth > 0",
+            )),
+            Action::Wait(Check::Absent("[data-dnacalc=grid] [role=gridcell]")),
+            Action::Click("[aria-label='Worksheets'] button:first-of-type"),
+            Action::Wait(Check::Absent("[data-dnacalc=chart-sheet]")),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+        ],
+        checks: &[
+            Check::Value("name-box", "A1"),
+            Check::Js("selecting a worksheet leaves model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic selects a worksheet chart in Object mode and Escape restores the cell",
         actions: &[
             Action::WriteCast("ClassicCharts"),
@@ -9608,6 +9628,7 @@ classic_group_starts!(DIALOGS;
     OBJECT_ALL: 1,
     OBJECT_TAB: 1,
     SELECT_CHART: 1,
+    SAVED_CHART_TAB: 1,
     CHART_SHEET: 1,
     HIDE_DRAWINGS: 1,
     HEADING_CTRL_COLUMNS: 2,
@@ -11105,6 +11126,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-chart-sheet",
         start: CHART_SHEET,
+        end: SAVED_CHART_TAB,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-saved-chart-tab",
+        start: SAVED_CHART_TAB,
         end: SELECT_CHART,
         core: 1,
         setup: &[],

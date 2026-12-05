@@ -8,6 +8,7 @@ use crate::ported::excel_numeric::{
 use crate::value::WorksheetErrorCode;
 
 const HYPERBOLIC_SINGLE_EXP_MIN: f64 = 20.0;
+const HYPERBOLIC_COSH_SERIES_MAX: f64 = 0.0001;
 
 /// Decimal text of digits with at most one point and an optional exponent, read to its 15 leading
 /// significant digits and converted to the nearest binary64; `None` outside that form or with a
@@ -351,7 +352,7 @@ impl ParsedComplex {
         } else {
             (inv - em) / 2.0
         };
-        let cosh = if x.abs() <= 0.0001 {
+        let cosh = if x.abs() <= HYPERBOLIC_COSH_SERIES_MAX {
             1.0 + (x * x) / 2.0
         } else {
             (inv + em) / 2.0
@@ -470,22 +471,20 @@ impl ParsedComplex {
         self.circular_reciprocal(Self::cos)
     }
     pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
-        // Off the real axis Excel 16.0.20625 (dc-j9k.604) forms 1/sin(x+iy) from
-        // `(cosh(2y) - 1) / 2 + sin(x)^2` with the series sinh for |y| <= 0.01 (exp(2y) range, |y| <= 354); against 3,000
-        // random and 1,500 tiny-imaginary live answers it leaves 129 and 40 differing (1/IMSIN: 400, 1,351).
-        if self.im == 0.0 || self.im.abs() > 354.0 || !self.im.is_finite() {
+        let magnitude = self.im.abs();
+        if self.im == 0.0 || magnitude > 354.0 || !self.im.is_finite() {
             return self.circular_reciprocal(Self::sin);
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
-        // The large-argument form applies separately to y and 2y (Touchstone, dc-j9k.604).
+        // The series and single-exponential forms apply separately to y and 2y.
         let hyperbolic = Self::hyperbolic_parts(self.im);
-        let (sinh, cosh) = if self.im.abs() >= HYPERBOLIC_SINGLE_EXP_MIN {
+        let (sinh, cosh) = if magnitude <= HYPERBOLIC_COSH_SERIES_MAX || magnitude >= HYPERBOLIC_SINGLE_EXP_MIN {
             hyperbolic
         } else {
             let positive = crate::ported::exp_fn::exp_kernel(self.im);
             let negative = crate::ported::excel_numeric::excel_x87_recip(positive);
-            let sinh = if self.im.abs() <= 0.01 {
+            let sinh = if magnitude <= 0.01 {
                 hyperbolic.0
             } else {
                 (positive - negative) / 2.0
@@ -493,7 +492,7 @@ impl ParsedComplex {
             (sinh, (positive + negative) / 2.0)
         };
         let doubled = 2.0 * self.im;
-        let cosh_double = if doubled.abs() <= 0.0001 {
+        let cosh_double = if doubled.abs() <= HYPERBOLIC_COSH_SERIES_MAX {
             1.0 + doubled * doubled / 2.0
         } else if doubled.abs() >= HYPERBOLIC_SINGLE_EXP_MIN {
             Self::hyperbolic_parts(doubled).1

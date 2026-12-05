@@ -993,11 +993,11 @@ impl HostSession {
         self.view.borrow().borrow().current.clone()
     }
 
-    /// A workbook with no selection starts on A1 of its first visible worksheet: the window record's default.
+    /// A workbook with no selection opens at its saved chart sheet or on A1 of its first visible worksheet.
     /// It moves the selection and what follows it (the user view, the selection interests) but is not a
     /// selection the user made, so no SelectionChange is raised.
     pub fn select_default(&mut self) {
-        if self.selection().active.is_some() {
+        if self.selection().active.is_some() || self.host.saved_active_chart().is_some() {
             return;
         }
         let Some(sheet) = self.host.sheets().iter().find(|sheet| {

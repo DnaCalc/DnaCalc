@@ -500,7 +500,11 @@ pub(crate) fn invalidated(
         WorkbookQuery::ResolveBound { .. } => authored || presentation,
         WorkbookQuery::ConsistentBindings { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::BoundInput { .. } => authored || presentation || recalculated,
-        WorkbookQuery::Summary | WorkbookQuery::CloseSummary | WorkbookQuery::History => authored || presentation,
+        WorkbookQuery::Summary => {
+            authored || presentation
+                || selection_changed && state.session().host().saved_active_chart().is_some()
+        }
+        WorkbookQuery::CloseSummary | WorkbookQuery::History => authored || presentation,
         WorkbookQuery::Proposals => false,
         WorkbookQuery::Census { .. } | WorkbookQuery::Issues { .. } => {
             recalculated || rtd_changed || (authored && (scope_touched() || pending()))
@@ -1129,15 +1133,19 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::Summary => {
             let visible = |sheet: &calc_doc_model::SheetEntry| sheet.visibility() == SheetVisibility::Visible;
             let sheets = host.sheets();
-            let chart_sheet = if sheets.iter().any(|sheet| visible(sheet) && sheet.kind() != SheetKind::Chart) {
-                None
+            let only_charts = sheets.iter().filter(|sheet| visible(sheet))
+                .all(|sheet| sheet.kind() == SheetKind::Chart);
+            let chart_sheet = if only_charts {
+                host.saved_active_chart().or_else(|| {
+                    sheets.iter().find(|sheet| visible(sheet) && sheet.kind() == SheetKind::Chart)
+                        .map(calc_doc_model::SheetEntry::id)
+                })
+            } else if state.selection.active.is_none() {
+                host.saved_active_chart()
             } else {
-                let charts = || sheets.iter().filter(|sheet| visible(sheet) && sheet.kind() == SheetKind::Chart);
-                let saved = host.loaded().active_sheet();
-                charts().find(|sheet| Some(sheet.id()) == saved)
-                    .or_else(|| charts().next())
-                    .map(|sheet| Sheet::of(sheet.id()))
-            };
+                None
+            }
+            .map(Sheet::of);
             query::Summary::encode(&WorkbookSummary {
                 name: host
                     .model()

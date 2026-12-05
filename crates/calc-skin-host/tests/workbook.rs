@@ -4393,6 +4393,56 @@ fn chart_sheet_when_no_visible_worksheet_opens_with_its_chart() {
     assert!(!ask(&operator, query::Summary).edited);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn saved_chart_tab_opens_before_a_visible_worksheet_is_selected() {
+    use calc_host::SavePolicy;
+
+    let open = |bytes| HostSession::open(
+        Arc::new(MemorySource::new(bytes)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let mut book = open(include_bytes!(
+        "../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx"
+    ).to_vec());
+    let chart = Sheet::of(book.host().sheets()[1].id());
+    let data = Sheet::of(book.host().sheets()[0].id());
+    let policy = SavePolicy {
+        views: Some(Arc::new(calc_doc::SaveViews {
+            revision: book.host().revision().get(),
+            active_sheet: Some(chart.id()),
+            sheets: Default::default(),
+            display_objects: None,
+            protections: Default::default(),
+        })),
+        ..Default::default()
+    };
+    let mut bytes = Vec::new();
+    book.save(&policy, &mut bytes).unwrap();
+    let reopened = open(bytes);
+    assert_eq!(reopened.host().loaded().active_sheet(), Some(chart.id()));
+    let host = SkinHost::new(reopened);
+    let operator = port(&host);
+    let snapshot = || operator.ask(query::Summary.request(), BUDGET).unwrap();
+    let summary = snapshot();
+    let initial_stamp = summary.stamp;
+    let summary = query::Summary::decode(summary).unwrap().body;
+    assert_eq!(summary.chart_sheet, Some(chart));
+    assert!(summary.sheets.iter().any(|entry| entry.sheet == data && entry.visible && entry.worksheet));
+    let at = Key(data.0, data.1, 1, 1);
+    operator.select(Selection {
+        seq: 1,
+        target: SourceRef::Cells { sheet: data, areas: vec![Area(at, at)] },
+        active: Some(at),
+        grouped: Vec::new(),
+        item: None,
+    }, 1).unwrap();
+    let selected = snapshot();
+    assert_eq!(selected.stamp.model, initial_stamp.model);
+    assert_eq!(query::Summary::decode(selected).unwrap().body.chart_sheet, None);
+}
+
 /// A-075: Normal, Page Layout and Page Break Preview are a stored per-sheet view mode.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
