@@ -1335,16 +1335,13 @@ impl SpreadsheetContext for ContextBridge<'_> {
     }
     fn read_range(&self, range: Range) -> Result<Value, runtime::ContextError> {
         let reference = self.reference(range)?;
-        if reference.area_count() != 1 {
-            return Err(self
-                .refuse("Value2 of a multi-area Range (dc-hsa5.4)")
-                .into());
-        }
+        // Like the workbook object model, Value2 reads the first area in Range order.
+        let first_area = ReferenceLike::area(reference.areas()[0]);
         let value = self
             .context
             .try_borrow_mut()
             .map_err(|_| "reentrant worksheet read")?
-            .values_of(&reference)?;
+            .values_of(&first_area)?;
         to_vba(&value).map_err(|_| {
             self.refuse("a Range.Value2 outside the supported value surface")
                 .into()

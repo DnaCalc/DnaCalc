@@ -38,6 +38,11 @@ pub struct RangeInfo {
     pub areas: u32,
     pub address: String,
 }
+impl RangeInfo {
+    pub(crate) fn first_area_cells(&self) -> u64 {
+        u64::from(self.rows) * u64::from(self.columns)
+    }
+}
 #[derive(Debug, thiserror::Error)]
 pub enum ContextError {
     #[error("VBA error {0}: {1}")]
@@ -500,7 +505,12 @@ impl SpreadsheetHost {
 
     fn read_for(&self, range: Range, argument: bool) -> HalResult<Value> {
         let info = self.context(|context| context.metadata(range))?;
-        if info.cells > MAX_VALUE_CELLS {
+        let read_cells = if argument {
+            info.cells
+        } else {
+            info.first_area_cells()
+        };
+        if read_cells > MAX_VALUE_CELLS {
             return self.unsupported("Range.Value2 exceeds the per-read cell limit");
         }
         self.context(|context| {
