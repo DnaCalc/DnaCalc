@@ -39,13 +39,14 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 18] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 19] = [
     ("Budget", budget),
     ("ClassicTable", classic_table),
     ("ClassicNotes", classic_notes),
     ("ClassicLinks", classic_links),
     ("ClassicCharts", || classic_charts(calc_doc::DisplayObjects::All)),
     ("ClassicChartsHidden", || classic_charts(calc_doc::DisplayObjects::Hidden)),
+    ("ClassicChartOnly", classic_chart_only),
     ("ClassicPivot", classic_pivot),
     ("Sales", sales),
     ("SalesNotebook", sales_notebook),
@@ -321,6 +322,23 @@ fn classic_charts(display: calc_doc::DisplayObjects) -> BuildResult {
         }
         Ok(())
     })
+}
+
+fn classic_chart_only() -> BuildResult {
+    use calc_doc::model::{SheetEdit, SheetKind, SheetVisibility};
+
+    let mut fixture = Fixture::from_package(include_bytes!(
+        "../../../crates/calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx"
+    ).to_vec())?;
+    let hidden = fixture.model().sheets().iter()
+        .filter(|sheet| sheet.kind() != SheetKind::Chart)
+        .map(|sheet| WorkbookOp::EditSheet(SheetEdit::SetVisibility {
+            sheet: sheet.id(),
+            visibility: SheetVisibility::Hidden,
+        }))
+        .collect::<Vec<_>>();
+    fixture.edits.extend(hidden);
+    fixture.finish()
 }
 
 fn classic_links() -> BuildResult {

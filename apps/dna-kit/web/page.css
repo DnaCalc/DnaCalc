@@ -280,6 +280,7 @@
 /* Classic's stage is a column: a docked dialog's strip first, then the grid in what is left. */
 .dna-classic-stage { display: flex; flex-direction: column; flex: 1 1 auto; min-inline-size: 0; min-block-size: 0; }
 .dna-classic-stage > .dna-sheet { flex: 1 1 0; min-block-size: 0; }
+.dna-classic-chart-sheet { flex: 1 1 0; min-block-size: 0; overflow: auto; padding: var(--dna-gap-5); }
 /* The Model map's Classic companion keeps its least height through the column. */
 .dna-map-companion > .dna-classic-stage > .dna-sheet { min-block-size: 9rem; }
 .dna-dialog-docked[open] { flex: 0 0 auto; overflow: auto; }

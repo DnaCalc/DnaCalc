@@ -47,15 +47,20 @@ impl View for Classic {
 
     fn mount(&self, session: Session) -> MountedView {
         use leptos::prelude::*;
+        let chart = Signal::derive(move || session.summary().and_then(|summary| summary.chart_sheet));
         // A column: a docked dialog (Find and Replace) takes a strip above the grid.
         MountedView::exact(leptos::view! {
             <div class="dna-classic-stage">
                 {dna_kit::dialog::mount_docked(session)}
-                {dna_grid::mount_with_tints(session, move || {
-                    session.view_setting(ID, "provenance_tints")
-                        .and_then(|setting| setting.as_bool())
-                        .unwrap_or(false)
-                })}
+                <Show when=move || chart.get().is_some() fallback=move || {
+                    dna_grid::mount_with_tints(session, move || {
+                        session.view_setting(ID, "provenance_tints")
+                            .and_then(|setting| setting.as_bool())
+                            .unwrap_or(false)
+                    })
+                }>
+                    {chart_stage(session, chart)}
+                </Show>
                 {dna_kit::dialog::mount(session)}
             </div>
         })
@@ -63,6 +68,32 @@ impl View for Classic {
 
     fn cancel_interaction(&self, session: Session) -> bool {
         dna_kit::dialog::close(session) || dna_grid::cancel_interaction(session)
+    }
+}
+
+fn chart_stage(session: Session, chart: leptos::prelude::Signal<Option<calc_skin::grid::Sheet>>) -> impl leptos::IntoView {
+    use calc_skin::query::Objects;
+    use dna_kit::Live;
+    use leptos::prelude::*;
+
+    let objects = session.following::<Objects>();
+    view! {
+        <section class="dna-classic-chart-sheet" data-dnacalc="chart-sheet" aria-label="Chart sheet">
+            {move || match objects.at(chart.get().map(|sheet| Objects { sheet })) {
+                Live::Ready(answer) if session.stamp().is_some_and(|stamp| stamp.workbook == answer.stamp.workbook) => {
+                    if answer.body.charts.is_empty() {
+                        let label = if answer.body.unread_charts == 0 { "This chart sheet is empty." }
+                            else { "This chart sheet could not be displayed." };
+                        view! { <p role="status">{label}</p> }.into_any()
+                    } else {
+                        answer.body.charts.into_iter().map(|object| dna_kit::page::render_chart(object.image))
+                            .collect_view().into_any()
+                    }
+                }
+                Live::Refused(_) => view! { <p role="alert">"This chart sheet could not be displayed."</p> }.into_any(),
+                _ => view! { <p role="status">"Loading chart sheet…"</p> }.into_any(),
+            }}
+        </section>
     }
 }
 

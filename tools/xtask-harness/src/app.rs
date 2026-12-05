@@ -3748,7 +3748,8 @@ fn run_preview_workbook(
             shown: page?.stamp,
             view: page?.view,
             ready: document.querySelector('.dna-book-title')?.textContent === {name}
-                && document.querySelector('[data-dnacalc=grid] [role=gridcell]') !== null,
+                && (document.querySelector('[data-dnacalc=grid] [role=gridcell]') !== null
+                    || document.querySelector('[data-dnacalc=chart-sheet] img')?.naturalWidth > 0),
         }};
     "#);
     loop {
@@ -3781,7 +3782,7 @@ fn run_preview_workbook(
             }
         }
         if started.elapsed() > WORKBOOK_SETTLE {
-            return Err("The open reply and Classic grid did not resolve to the same workbook".into());
+            return Err("The open reply and the mounted Classic view did not resolve to the same workbook".into());
         }
         thread::sleep(Duration::from_millis(50));
     }

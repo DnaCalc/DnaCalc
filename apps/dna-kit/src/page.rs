@@ -458,7 +458,8 @@ pub fn bound_input(
     }
 }
 
-fn render_chart(chart: ChartImage) -> AnyView {
+/// Renders a chart image from the workbook along with its data provenance.
+pub fn render_chart(chart: ChartImage) -> AnyView {
     view! {
         <figure class="dna-page-chart-frame">
             <img class="dna-page-chart" src=chart.data_url alt=chart.label/>
