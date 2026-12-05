@@ -7887,6 +7887,25 @@ fn forecast_ets_confint_fractional_targets() {
     }
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61) stores the prehistory
+/// interpolation product through x87 when both fitted anchors are exact.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_prehistory_interpolation_product_dc_j9k_61() {
+    let b = f64::from_bits;
+    let values = col(&[
+        b(0xc03d_2e5b_8143_4280), b(0xc017_2021_4577_bfa0), b(0x4044_16a5_47f6_8a38),
+        b(0x4049_b55e_88e6_94b8), b(0xc04c_251f_03b7_edf5),
+    ]);
+    exact(
+        call(
+            "FORECAST.ETS",
+            vec![n(b(0x4042_520c_a346_44a6)), values, col(&[37.0, 38.0, 39.0, 40.0, 41.0])],
+        ),
+        b(0xbff9_6e38_cde5_c16c),
+    );
+}
+
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61 and oracle D678) stores
 /// the MASE quotient from x87 extended precision.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
