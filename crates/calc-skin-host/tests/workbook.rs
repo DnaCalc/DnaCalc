@@ -4296,9 +4296,18 @@ fn set_sheet_view_stores_the_mode_per_worksheet_and_restores_normal() {
     let geometry = || ask(&operator, query::Geometry { sheet });
     let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
     assert_eq!(geometry().view_mode, None);
-    for mode in [SheetViewMode::PageLayout, SheetViewMode::PageBreakPreview, SheetViewMode::Normal] {
-        operator.run(Operation::SetSheetView { workbook: stamp().workbook, sheet, mode }).unwrap();
-        assert_eq!(geometry().view_mode, Some(mode));
+    let before = stamp();
+    // Excel 16.0.20625 Window.View and Window.Zoom observations, 2026-12-03.
+    for (mode, zoom) in [
+        (SheetViewMode::PageLayout, 100),
+        (SheetViewMode::PageBreakPreview, 60),
+        (SheetViewMode::Normal, 100),
+    ] {
+        operator.run(Operation::SetSheetView { workbook: before.workbook, sheet, mode }).unwrap();
+        let current = geometry();
+        assert_eq!(current.view_mode, Some(mode));
+        assert_eq!(current.zoom, zoom, "{mode:?}");
+        assert_eq!(stamp().model, before.model);
     }
 }
 

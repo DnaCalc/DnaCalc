@@ -397,7 +397,7 @@ impl WorkbookAutomation {
             let cell = self.window_view_cell(window, session);
             let stored = session.host().sheet_view_with(sheet, &cell).unwrap_or_default();
             Ok(match member {
-                "Zoom" => AutoValue::I4(i32::from(stored.zoom.unwrap_or(100))),
+                "Zoom" => AutoValue::I4(i32::from(stored.display_zoom())),
                 "ScrollRow" => AutoValue::I4(stored.top_left.unwrap_or((1, 1)).0 as i32),
                 "ScrollColumn" => AutoValue::I4(stored.top_left.unwrap_or((1, 1)).1 as i32),
                 "FreezePanes" => AutoValue::Bool(stored.frozen.is_some()),
