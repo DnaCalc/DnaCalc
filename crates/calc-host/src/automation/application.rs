@@ -630,11 +630,15 @@ impl WorkbookAutomation {
         })
     }
 
-    /// Automatic mode uses every logical processor; manual mode the count set.
+    /// Automatic mode reports the logical processor count when enabled and one when disabled.
+    /// Manual mode reports the configured count.
     fn get_mtc_count(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        let (_, mode, count) = self.runtime().app.multithreaded.get();
+        let (enabled, mode, count) = self.runtime().app.multithreaded.get();
         if mode == 0 {
+            if !enabled {
+                return Ok(AutoValue::I4(1));
+            }
             let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
             return Ok(AutoValue::I4(i32::try_from(processors).unwrap_or(i32::MAX)));
         }

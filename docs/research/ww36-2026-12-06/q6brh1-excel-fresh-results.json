@@ -1,0 +1,130 @@
+[
+  {
+    "id": "g00",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_CurDir\nCurDir.1=String:[String]\nCurDir.2=String:[String]\nCurDir.3=Boolean:True\nCurDir.4=Boolean:True\nCurDir.5=Boolean:True\nCurDir.6=Boolean:True\nCurDir.7=Boolean:True\nCurDir.8=ERR5\nCurDir.9=ERR13\nCurDir.10=ERR13\nCurDir.11=String:[3:\\]\nCurDir.12=Boolean:False\nCurDir.13=String:[String]\nCurDir.14=Boolean:True\nCurDir.15=Boolean:True\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g01",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_Dir\nDir.1=String:[4:a.txt|ab1.txt|b.txt|ro.txt|]\nDir.2=String:[5:a.txt|ab1.txt|b.txt|c.dat|ro.txt|]\nDir.3=String:[6:a.txt|ab1.txt|b.txt|c.dat|h.txt|ro.txt|]\nDir.4=String:[5:a.txt|ab1.txt|b.txt|c.dat|ro.txt|]\nDir.5=String:[6:a.txt|ab1.txt|b.txt|c.dat|ro.txt|sys.txt|]\nDir.6=String:[8:.|..|a.txt|ab1.txt|b.txt|c.dat|ro.txt|sub|]\nDir.7=String:[10:.|..|a.txt|ab1.txt|b.txt|c.dat|h.txt|ro.txt|sub|sys.txt|]\nDir.8=String:[2:a.txt|b.txt|]\nDir.9=String:[2:a.txt|ab1.txt|]\nDir.10=String:[5:a.txt|ab1.txt|b.txt|c.dat|ro.txt|]\nDir.11=String:[/Dir]\nDir.12=String:[a.txt//5]\nDir.13=ERR5\nDir.14=String:[String:0]\nDir.15=String:[]\nDir.16=String:[in.txt]\nDir.17=String:[a.txt]\nDir.18=String:[5:a.txt|ab1.txt|b.txt|h.txt|ro.txt|]\nDir.19=String:[c.dat]\nDir.20=ERR13\nDir.21=String:[a.txt/String]\nDir.22=String:[a.txt/c.dat/]\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g02",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_EOF\nEOF.1=Boolean:True\nEOF.2=String:[False,False,True]\nEOF.3=Boolean:True\nEOF.4=String:[String:[ab],True]\nEOF.5=String:[False,False,False]\nEOF.6=Boolean:True\nEOF.7=Boolean:True\nEOF.8=String:[False,False,False]\nEOF.9=String:[5:52,0:52]\nEOF.10=String:[Boolean]\nEOF.11=ERR52\nEOF.12=Boolean:False\nEOF.13=String:[1:False,2:True]\nEOF.14=String:[False,False]\nEOF.15=Boolean:False\nEOF.16=ERR94\nEOF.17=Boolean:False\nEOF.18=String:[False,False]\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g03",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_FileAttr\nFileAttr.1=Long:1\nFileAttr.2=Long:2\nFileAttr.3=Long:8\nFileAttr.4=Long:32\nFileAttr.5=Long:4\nFileAttr.6=Long:32\nFileAttr.7=ERR5\nFileAttr.8=ERR5\nFileAttr.9=ERR5\nFileAttr.10=ERR52\nFileAttr.11=ERR52\nFileAttr.12=Long:32\nFileAttr.13=Long:4\nFileAttr.14=Long:1\nFileAttr.15=Long:1\nFileAttr.16=ERR94\nFileAttr.17=ERR52\nFileAttr.18=String:[1,2]\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g04",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_FileCopy\nFileCopy.1=String:[hello,True]\nFileCopy.2=Long:11\nFileCopy.3=String:[hello]\nFileCopy.4=ERR75\nFileCopy.5=ERR53\nFileCopy.6=ERR76\nFileCopy.7=ERR55\nFileCopy.8=String:[xyz]\nFileCopy.9=Long:0\nFileCopy.10=ERR52\nFileCopy.11=ERR70\nFileCopy.12=Long:0\nFileCopy.13=ERR75\nFileCopy.14=ERR75\nFileCopy.15=String:[String:[a{123}0{125}{123}26{125}{123}13{125}{123}10{125}z]]\nFileCopy.16=ERR75\nFileCopy.17=ERR94\nFileCopy.18=String:[named]\nFileCopy.19=Boolean:True\nFileCopy.20=ERR75\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g05",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_FileDateTime\nFileDateTime.1=String:[Date]\nFileDateTime.2=Boolean:True\nFileDateTime.3=Boolean:True\nFileDateTime.4=String:[Date,True]\nFileDateTime.5=ERR53\nFileDateTime.6=ERR76\nFileDateTime.7=ERR53\nFileDateTime.8=ERR94\nFileDateTime.9=ERR52\nFileDateTime.10=Boolean:True\nFileDateTime.11=Boolean:True\nFileDateTime.12=String:[Date]\nFileDateTime.13=String:[Date]\nFileDateTime.14=ERR53\nFileDateTime.15=Boolean:True\nFileDateTime.16=ERR53\nFileDateTime.17=ERR53\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g06",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_FileLen\nFileLen.1=Long:5\nFileLen.2=Long:0\nFileLen.3=String:[Long]\nFileLen.4=Long:0\nFileLen.5=Long:5\nFileLen.6=Long:3000\nFileLen.7=Long:0\nFileLen.8=ERR53\nFileLen.9=ERR53\nFileLen.10=ERR94\nFileLen.11=ERR52\nFileLen.12=Long:3\nFileLen.13=Long:3\nFileLen.14=Long:6\nFileLen.15=String:[40000:Long]\nFileLen.16=Boolean:True\nFileLen.17=ERR53\nFileLen.18=ERR76\nFileLen.19=Long:3\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g07",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_FreeFile\nFreeFile.1=Integer:1\nFreeFile.2=String:[1,256]\nFreeFile.3=Boolean:True\nFreeFile.4=String:[2,256]\nFreeFile.5=String:[256,257,1]\nFreeFile.6=Integer:1\nFreeFile.7=Integer:256\nFreeFile.8=Integer:256\nFreeFile.9=ERR94\nFreeFile.10=Integer:1\nFreeFile.11=Integer:256\nFreeFile.12=Integer:256\nFreeFile.13=Integer:1\nFreeFile.14=String:[Integer,Integer]\nFreeFile.15=Integer:4\nFreeFile.16=Integer:2\nFreeFile.17=Integer:256\nFreeFile.18=ERR67\nFreeFile.19=Integer:256\nFreeFile.20=Integer:1\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g08",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_GetAttr\nGetAttr.1=Long:32\nGetAttr.2=Long:0\nGetAttr.3=Long:1\nGetAttr.4=Long:2\nGetAttr.5=Long:4\nGetAttr.6=Long:268435472\nGetAttr.7=Long:18\nGetAttr.8=Long:7\nGetAttr.9=Long:22\nGetAttr.10=ERR53\nGetAttr.11=ERR76\nGetAttr.12=ERR53\nGetAttr.13=ERR94\nGetAttr.14=ERR52\nGetAttr.15=String:[Long]\nGetAttr.16=Long:268435472\nGetAttr.17=String:[True,False]\nGetAttr.18=Long:32\nGetAttr.19=Long:32\nGetAttr.20=Long:1\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g09",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_Kill\nKill.1=String:[[]]\nKill.2=ERR53\nKill.3=String:[c.dat|]\nKill.4=String:[a22.txt|b1.txt|]\nKill.5=ERR75\nKill.6=ERR53\nKill.7=ERR53\nKill.8=ERR55\nKill.9=ERR53\nKill.10=ERR53\nKill.11=ERR53\nKill.12=ERR53\nKill.13=ERR94\nKill.14=String:[sub|]\nKill.15=String:[[]]\nKill.16=ERR53\nKill.17=ERR53\nKill.18=String:[75:b.txt|c.txt|]\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g10",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_LOF\nLOF.1=Long:5\nLOF.2=Long:10\nLOF.3=Long:5\nLOF.4=String:[10,12]\nLOF.5=Long:12\nLOF.6=Long:0\nLOF.7=ERR52\nLOF.8=String:[Long]\nLOF.9=ERR52\nLOF.10=Boolean:True\nLOF.11=Long:11\nLOF.12=Long:3\nLOF.13=ERR94\nLOF.14=Long:0\nLOF.15=Long:25\nLOF.16=ERR52\nLOF.17=String:[3,8]\nLOF.18=String:[40000:Long]\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g11",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_Loc\nLoc.1=String:[0,5,1,2]\nLoc.2=String:[0,3,1,2]\nLoc.3=String:[1,3,4]\nLoc.4=String:[1,3]\nLoc.5=String:[0,0]\nLoc.6=ERR52\nLoc.7=ERR52\nLoc.8=String:[Long]\nLoc.9=Long:5\nLoc.10=String:[1,2,1:1]\nLoc.11=Long:1\nLoc.12=ERR94\nLoc.13=Long:3\nLoc.14=Long:1\nLoc.15=String:[3:abc]\nLoc.16=ERR52\nLoc.17=String:[2,3]\nLoc.18=Long:13\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g12",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_MkDir\nMkDir.1=String:[n1,268435472]\nMkDir.2=ERR75\nMkDir.3=ERR76\nMkDir.4=String:[n1]\nMkDir.5=String:[rel]\nMkDir.6=ERR76\nMkDir.7=ERR94\nMkDir.8=ERR76\nMkDir.9=ERR75\nMkDir.10=String:[fw]\nMkDir.11=String:[dot]\nMkDir.12=String:[123]\nMkDir.13=String:[named]\nMkDir.14=Long:100\nMkDir.15=String:[two words]\nMkDir.16=ERR75\nMkDir.17=String:[]\nMkDir.18=ERR76\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g13",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_RmDir\nRmDir.1=Boolean:False\nRmDir.2=ERR75\nRmDir.3=ERR76\nRmDir.4=ERR76\nRmDir.5=ERR94\nRmDir.6=ERR75\nRmDir.7=Boolean:False\nRmDir.8=ERR76\nRmDir.9=ERR75\nRmDir.10=ERR76\nRmDir.11=Boolean:False\nRmDir.12=Boolean:False\nRmDir.13=Boolean:False\nRmDir.14=Boolean:False\nRmDir.15=ERR75\nRmDir.16=ERR76\nRmDir.17=ERR75\nRmDir.18=Boolean:False\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g14",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_Seek\nSeek.1=Long:1\nSeek.2=Long:6\nSeek.3=String:[4,3,5]\nSeek.4=String:[1,3,6]\nSeek.5=String:[1,5]\nSeek.6=String:[1,6]\nSeek.7=String:[1,3]\nSeek.8=ERR63\nSeek.9=ERR63\nSeek.10=String:[100,101]\nSeek.11=String:[True,10]\nSeek.12=String:[3,33,4]\nSeek.13=ERR52\nSeek.14=ERR52\nSeek.15=String:[Long]\nSeek.16=Long:1\nSeek.17=String:[String:[abXYef]]\nSeek.18=ERR94\nSeek.19=String:[3,a,2]\nSeek.20=ERR63\n",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "g15",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "== P_SetAttr\nSetAttr.1=Long:1\nSetAttr.2=Long:2\nSetAttr.3=Long:4\nSetAttr.4=Long:0\nSetAttr.5=Long:3\nSetAttr.6=Long:18\nSetAttr.7=ERR5\nSetAttr.8=Long:32\nSetAttr.9=ERR53\nSetAttr.10=ERR53\nSetAttr.11=Long:1\nSetAttr.12=ERR94\nSetAttr.13=ERR5\nSetAttr.14=ERR5\nSetAttr.15=Long:1\nSetAttr.16=ERR5\nSetAttr.17=ERR52\nSetAttr.18=String:[75,True]\nSetAttr.19=Long:1\nSetAttr.20=Long:17\n",
+    "run_error": null,
+    "run_dialogs": []
+  }
+]

@@ -1,0 +1,114 @@
+[
+  {
+    "id": "P6a",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "x=0;y=0",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "P6b",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "=PF() -> 1 [Double]; =PS() -> 0 [Double]; =PUB() -> 2 [Double]; =PUBV() -> 3 [Double]; =P6b.PF() -> 1 [Double]; =P6b.PS() -> 0 [Double]; =P6b.PUB() -> 2 [Double]; ",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "P6c",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "sheetmodule(active=Other): [Book3]Sheet1!$A$1ERR 438 Object doesn't support this property or method; Sheet1!A1=11; Other!A1=",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "P6d",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "Other!A1 -> ERR 1004 Method 'Range' of object '_Worksheet' failed; 'Other'!A1:B2 -> ERR 1004 Method 'Range' of object '_Worksheet' failed; GlobalN -> ERR 1004 Method 'Range' of object '_Worksheet' failed; LocalN -> ERR 1004 Method 'Range' of object '_Worksheet' failed; SameSheetN -> [Book4]Sheet1!$D$4; SameSheetN -> ERR 1004 Method 'Range' of object '_Worksheet' failed; Missing!A1 -> ERR 1004 Method 'Range' of object '_Worksheet' failed; NoName -> ERR 1004 Method 'Range' of object '_Worksheet' failed; [Book4]Other!A1 -> ERR 1004 Method 'Range' of object '_Worksheet' failed; A1 -> [Book4]Sheet1!$A$1; $A$1 -> [Book4]Sheet1!$A$1; a1 -> [Book4]Sheet1!$A$1",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "P6e",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "[ =1+1] HasFormula=False Type=String V2=[ =1+1] F=[ =1+1] Prefix=[]; [  =SUM(1,2)] HasFormula=False Type=String V2=[  =SUM(1,2)] F=[  =SUM(1,2)] Prefix=[]; [ +1] HasFormula=False Type=Double V2=[1] F=[1] Prefix=[]; [ -1] HasFormula=False Type=Double V2=[-1] F=[-1] Prefix=[]; [ @A1] HasFormula=False Type=String V2=[ @A1] F=[ @A1] Prefix=[]; [<TAB>=1+1] HasFormula=False Type=String V2=[\t=1+1] F=[\t=1+1] Prefix=[]; [=1+1] HasFormula=True Type=Double V2=[2] F=[=1+1] Prefix=[]; ['=1+1] HasFormula=False Type=String V2=[=1+1] F=[=1+1] Prefix=[']; [ \"=1\"] HasFormula=False Type=String V2=[ \"=1\"] F=[ \"=1\"] Prefix=[]; [=] HasFormula=False Type=String V2=[=] F=[=] Prefix=[]; ",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "P6f",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "cap=200 maxdepth=44 calls=44 ERR 28 Out of stack space",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "P6i",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "History -> ERR 1004 History is a reserved name.; history -> ERR 1004 Method 'Name' of object '_Worksheet' failed; HISTORY -> ERR 1004 Method 'Name' of object '_Worksheet' failed; Histor -> ok(Histor); History2 -> ok(History2);  History -> ok( History); History  -> ok(History ); History -> ERR 1004 Method 'Name' of object '_Worksheet' failed; Add after ok; ",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "P6h1023",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "len=1013",
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "P6h1024",
+    "compile_status": "compile-error",
+    "compile_dialogs": [
+      {
+        "schema": "oxvba.excel-vba-oracle-window-observation.v1",
+        "event_type": "dialog-observation",
+        "observation_id": "9c978d30-1584-4bc6-af1d-68f773feaed0",
+        "run_id": "probe-d32cdc747e244cf0ae2e6994ebda18a5",
+        "case_id": "probe",
+        "operation_id": "compile-acacbc18bc6f47fcab739b398f316281",
+        "control_sequence": 18,
+        "event_sequence": 237,
+        "phase": "compile",
+        "excel_pid": 43252,
+        "observed_process_id": 43252,
+        "observed_utc": "2026-12-05T23:08:47.8814244Z",
+        "capture_completed_utc": "2026-12-05T23:08:47.8814313Z",
+        "window_title": "Microsoft Visual Basic for Applications",
+        "window_class": "#32770",
+        "window_handle": "16914598",
+        "is_modal": true,
+        "considered_dialog": true,
+        "dialog_text": [
+          "Compile error:\n\nSyntax error"
+        ],
+        "visible_buttons": [
+          "OK",
+          "Help"
+        ],
+        "selected_token": "\"",
+        "expanded_line": "\"",
+        "classification": "compile-error",
+        "disposition": "capture-then-dismiss"
+      }
+    ],
+    "run_value": null,
+    "run_error": null,
+    "run_dialogs": []
+  },
+  {
+    "id": "P6hc24",
+    "compile_status": "ok",
+    "compile_dialogs": [],
+    "run_value": "x=25",
+    "run_error": null,
+    "run_dialogs": []
+  }
+]

@@ -1,0 +1,10 @@
+ERR [# ?/?] Unable to set the NumberFormat property of the Range class
+ERR [# ??/??] Unable to set the NumberFormat property of the Range class
+ok [#\ ?/?] -> NF=[#\ ?/?] Text=[1 1/4]
+ok [# ?"/"?] -> NF=[# #?"/"?] Text=[ /1]
+ERR [# #/#] Unable to set the NumberFormat property of the Range class
+ok [?/?] -> NF=[?/?] Text=[5/4]
+ERR [# ?/8] Unable to set the NumberFormat property of the Range class
+ok [0.0] -> NF=[0.0] Text=[1.3]
+ok [0.00;-0.00;"zero"] -> NF=[0.00;-0.00;"zero"] Text=[1.25]
+local ERR

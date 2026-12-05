@@ -7887,6 +7887,102 @@ fn forecast_ets_confint_fractional_targets() {
     }
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61) stores the combined
+/// variance factor through x87 before scaling it by the mean squared error.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_variance_factor_dc_j9k_61() {
+    let values = col(&[10.0, 12.0, 15.0, 13.0, 16.0, 19.0, 17.0, 20.0]);
+    let times = col(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+    exact(
+        call(
+            "FORECAST.ETS.CONFINT",
+            vec![n(59749.0), values.clone(), times.clone(), n(0.95)],
+        ),
+        f64::from_bits(0x40b5_4e5d_6380_7b2b),
+    );
+    exact(
+        call(
+            "FORECAST.ETS.CONFINT",
+            vec![n(f64::from_bits(0x40ed_2c9f_bb72_9c63)), values, times, n(0.95)],
+        ),
+        f64::from_bits(0x40b5_4e5d_1905_b195),
+    );
+}
+
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61) stores the confidence
+/// interval's variance root through x87 before multiplying by the quantile.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_confidence_root_dc_j9k_61() {
+    let b = f64::from_bits;
+    let values = col(&[
+        b(0x3ffb_dd83_0000_0000), b(0x4005_63af_8000_0000), b(0x400c_5f6b_0000_0000),
+        b(0x4011_a2c0_8000_0000), b(0x4014_ac59_4000_0000),
+    ]);
+    let times = col(&[1.0, 2.0, 3.0, 4.0, 5.0]);
+    exact(
+        call(
+            "FORECAST.ETS.CONFINT",
+            vec![n(52.01), values, times, n(0.95), n(0.0)],
+        ),
+        b(0x3fda_8466_5b79_8763),
+    );
+}
+
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61) stores the prehistory
+/// interpolation product through x87 when both fitted anchors are exact.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_prehistory_interpolation_product_dc_j9k_61() {
+    let b = f64::from_bits;
+    let values = col(&[
+        b(0xc03d_2e5b_8143_4280), b(0xc017_2021_4577_bfa0), b(0x4044_16a5_47f6_8a38),
+        b(0x4049_b55e_88e6_94b8), b(0xc04c_251f_03b7_edf5),
+    ]);
+    exact(
+        call(
+            "FORECAST.ETS",
+            vec![n(b(0x4042_520c_a346_44a6)), values, col(&[37.0, 38.0, 39.0, 40.0, 41.0])],
+        ),
+        b(0xbff9_6e38_cde5_c16c),
+    );
+}
+
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61 and oracle D678) stores
+/// the MASE quotient from x87 extended precision.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_mean_absolute_scaled_error_dc_j9k_61() {
+    let values = col(&[
+        -14.375, -7.75, 7.75, 2.25, 4.125, -2.375, -6.375, -4.5, -28.125, -13.75,
+        -9.5, -7.0, -29.875, -39.75, -12.875, -12.75, -44.625, -47.0, -19.875,
+        -45.5, -44.375, -37.75, -35.25, -42.5, -35.375, -62.625, -56.375, -54.875,
+        -56.625, -53.75,
+    ]);
+    let times: Vec<_> = (1..=30).map(f64::from).collect();
+    exact(
+        call(
+            "FORECAST.ETS.STAT",
+            vec![values, col(&times), n(4.0), n(0.0), n(1.0), n(1.0)],
+        ),
+        f64::from_bits(0x3fde_0fc0_0eae_7f20),
+    );
+}
+
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): tied interval
+/// populations within the measured spread retain the shorter step.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_tied_interval_step_dc_j9k_96() {
+    let values = col(&[1.0, 2.0, 6.0, 3.0, 4.0]);
+    let timeline = col(&[0.0, 1.0, 2.109375, 3.109375, 4.21875]);
+    exact(
+        call("FORECAST.ETS.STAT", vec![values, timeline, n(8.0)]),
+        1.0,
+    );
+}
+
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): a regular history can exceed
 /// 128 points, and representable adjacent values can still be seasonal.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
