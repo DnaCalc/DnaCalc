@@ -1505,6 +1505,37 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn(reason.lower(), result.stderr.lower())
 
+        sheet = "ThisWorkbook.Worksheets({{target_sheet}})"
+        cell = sheet + ".Range({{target_cell}})"
+        pairs = (
+            ("comments", "' note _ here", "' note _", "line continuation"),
+            ("procedure name", "Private Sub Helper()\nEnd Sub", "Private Sub Sum()\nEnd Sub", "worksheet function"),
+            ("auto procedure", "Private Sub Helper()\nEnd Sub", "Private Sub Auto_Open()\nEnd Sub", "auto_"),
+            ("one declaration", "Dim a As Long\nDim b As Long", "Dim a As Long\nDim a As Long", "dim a as long"),
+            ("raise description", 'Err.Raise 5, "Probe", "notice"', 'Err.Raise 5, "Probe", "notice", "extra"', "Raise"),
+            ("numeric coercion", f"{cell}.Value2 = CDbl(x)", f"{cell}.Value2 = x", "plainly data"),
+            ("visible text lead", f'{cell}.Value2 = " n=" & CDbl(x)', f'{cell}.Value2 = " " & CDbl(x)', "plainly data"),
+            ("index type", f"{sheet}.Cells(CLng(x), 1).ClearContents",
+             f"{sheet}.Cells(CStr(x), 1).ClearContents", "plainly a number"),
+            ("range area", f'{sheet}.Range("A1:XFD64").ClearContents',
+             f'{sheet}.Range("A1:XFD65").ClearContents', "cells"),
+            ("resize dimension", f"{cell}.Resize(1, 1024).ClearContents",
+             f"{cell}.Resize(1, 1025).ClearContents", "Resize"),
+            ("calculate member", f"{sheet}.Calculate", "ThisWorkbook.Calculate", "Calculate"),
+            ("physical line length", "' " + "x" * 1021, "' " + "x" * 1022, "1023"),
+            ("continuations", "Probe = 1" + " + _\n 1" * 24, "Probe = 1" + " + _\n 1" * 25, "24 line breaks"),
+        )
+        for rule, accepted, refused, reason in pairs:
+            module_member = rule in ("procedure name", "auto procedure")
+            old = "Option Explicit\n" if module_member else "    Probe = x * 2\n"
+            for code, refusal in ((accepted, None), (refused, reason)):
+                with self.subTest(rule=rule, accepted=refusal is None):
+                    new = old + code + "\n" if module_member else code + "\n" + old
+                    result = module(old, new)
+                    self.assertEqual(result.returncode, int(refusal is not None), result.stdout + result.stderr)
+                    if refusal:
+                        self.assertIn(refusal.lower(), result.stderr.lower())
+
     def test_a_long_text_parameter_cannot_push_a_template_line_past_the_compile_limit(self):
         """Request-reachable: the rendered line is what Excel compiles, so the request-time grammar check measures it."""
         def edit(scratch, manifest):
