@@ -9208,6 +9208,28 @@ fn gamma_cdf_stores_the_scaled_coordinate_through_x87() {
     }
 }
 
+/// Excel 16.0.20625 retains subnormal chi-square upper tails at two degrees of freedom.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chi_square_upper_tail_underflow_follows_the_degrees_of_freedom() {
+    let cases = [
+        (1420.0, 2.0, 0x0003_3802_fd28_b3c3),
+        (1480.0, 2.0, 0x0000_0000_0000_0055),
+        (1430.0, 3.0, 0),
+        (1440.0, 4.0, 0),
+    ];
+    for function in ["CHISQ.DIST.RT", "CHIDIST"] {
+        for (x, df, expected) in cases {
+            exact(call(function, vec![n(x), n(df)]), f64::from_bits(expected));
+        }
+    }
+    for function in ["CHISQ.TEST", "CHITEST"] {
+        let observed = col(&[f64::from_bits(0x4043_bc42_213e_e0c9), 1.0, 1.0]);
+        let expected = col(&[1.0, 1.0, 1.0]);
+        exact(call(function, vec![observed, expected]), f64::from_bits(0x55));
+    }
+}
+
 /// dc-j9k.684 (Excel 16.0.20625): inside the last interval of a two- or three-point ascending timeline the
 /// confidence interval is zero, as for four or more points; the interval's ends (within 0.001) and earlier intervals are #NUM!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

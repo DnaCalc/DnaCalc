@@ -15,6 +15,28 @@ mod witness_call;
 use crate::x87_cpu;
 use calc_verdict::WitnessSet;
 
+/// Touchstone, Excel 16.0.20625.20142, dc-7me49.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_complement_stores_the_x87_inner_subtraction() {
+    for (k, n, p, expected) in [
+        ("0x40e359a000000000", "0x40e365c000000000", "0x3fefe18062048eee", "0x3feffff92528ddbd"),
+        ("0x4020000000000000", "0x4051000000000000", "0x3f83d0d24df72c2e", "0x3feffffff43f42f5"),
+        ("0x4020000000000000", "0x4030000000000000", "0x3fa8181818496686", "0x3feffffffadcffd7"),
+        ("0x4065e00000000000", "0x4069200000000000", "0x3fe81edb3259c94f", "0x3fefffe3f54a7b2d"),
+        ("0x40cd128000000000", "0x40e5f90000000000", "0x3fd496b8745c80da", "0x3fefffd7fc5c3071"),
+    ] {
+        let args = serde_json::json!([k, n, p, true]);
+        for function in ["BINOM.DIST", "BINOMDIST"] {
+            assert_eq!(
+                witness_call::calculate(function, args.as_array().unwrap(), None, None, true),
+                expected,
+                "{function} {args}"
+            );
+        }
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49. The extended product for z
 /// lands on a binary64 midpoint and rounds down to an even significand.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

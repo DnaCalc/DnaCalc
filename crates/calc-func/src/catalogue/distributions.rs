@@ -125,11 +125,11 @@ ported_shared_family! {
     }
     21 chisq_dist_rt |s, a, sv| {
         let [x, df] = nums::<2>(s, a)?;
-        out(s, cft::chisq_dist_rt_kernel(x, df))
+        out_with_subnormal(s, cft::chisq_dist_rt_kernel(x, df))
     }
     22 chidist |s, a, sv| {
         let [x, df] = nums::<2>(s, a)?;
-        out(s, cft::chisq_dist_rt_kernel(x, df))
+        out_with_subnormal(s, cft::chisq_dist_rt_kernel(x, df))
     }
     23 chisq_inv |s, a, sv| {
         let [p, df] = nums::<2>(s, a)?;
@@ -422,7 +422,7 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
     if pairs == 0 {
         return fail(WorksheetErrorCode::Div0);
     }
-    out(site, cft::chisq_dist_rt_kernel(statistic, df as f64))
+    out_with_subnormal(site, cft::chisq_dist_rt_kernel(statistic, df as f64))
 }
 
 fn t_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
