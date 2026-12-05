@@ -1,8 +1,9 @@
 //! The Formula Explorer's file and test-suite instruments.
 
 use calc_skin::{
-    FormulaAnswer, FormulaPort, FormulaQuery, ProviderRequirement, TestCase, TestOutcome,
-    TestSuite, TestVerdict, Trial,
+    FormulaAnswer, FormulaOperation, FormulaPort, FormulaQuery, NativeWorkbookAnswer,
+    NativeWorkbookOperation, ProviderRequirement, TestCase, TestOutcome, TestSuite, TestVerdict,
+    Trial,
 };
 use dna_formula_ui::web::{download_bytes, read_chosen};
 use leptos::prelude::*;
@@ -25,6 +26,7 @@ pub(crate) fn Files(
     let replacement = RwSignal::new(None::<(Trial, String)>);
     let dialog = NodeRef::<leptos::html::Dialog>::new();
     let file_request = RwSignal::new(0_u64);
+    let recent = RwSignal::new(None::<Vec<String>>);
     let next_request = move || {
         file_request.update(|number| *number += 1);
         file_request.get_untracked()
@@ -40,6 +42,51 @@ pub(crate) fn Files(
         } else {
             replacement.set(Some((trial, label)));
         }
+    };
+    Effect::new(move |_| {
+        port.with_value(|port| {
+            port.operate(
+                FormulaOperation::NativeWorkbook(NativeWorkbookOperation::Recent),
+                Box::new(move |answer| {
+                    if let Ok(FormulaAnswer::NativeWorkbook(NativeWorkbookAnswer::Recent(files))) = answer {
+                        let _ = recent.try_set(files);
+                    }
+                }),
+            );
+        });
+    });
+    let native_workbook = move |operation| {
+        let request = next_request();
+        let exported = match &operation {
+            NativeWorkbookOperation::SaveAs(trial) => Some(authored_trial((**trial).clone())),
+            _ => None,
+        };
+        port.with_value(|port| {
+            port.operate(
+                FormulaOperation::NativeWorkbook(operation),
+                Box::new(move |answer| {
+                    if file_request.try_get_untracked() != Some(request) {
+                        return;
+                    }
+                    match answer {
+                        Ok(FormulaAnswer::NativeWorkbook(NativeWorkbookAnswer::Opened { name, trial, recent: files })) => {
+                            recent.set(Some(files));
+                            request_replacement(*trial, format!("Opened {name}"));
+                        }
+                        Ok(FormulaAnswer::NativeWorkbook(NativeWorkbookAnswer::Saved { path, recent: files })) => {
+                            recent.set(Some(files));
+                            if let Some(trial) = exported {
+                                saved.set(trial);
+                            }
+                            message.set(format!("Saved {path}"));
+                        }
+                        Ok(FormulaAnswer::NativeWorkbook(NativeWorkbookAnswer::Cancelled)) => {}
+                        Ok(_) => message.set("Unexpected native workbook reply".into()),
+                        Err(refusal) => message.set(super::refusal_reason(&refusal)),
+                    }
+                }),
+            );
+        });
     };
     Effect::new(move |_| {
         let pending = replacement.with(Option::is_some);
@@ -127,13 +174,38 @@ pub(crate) fn Files(
         <section class="dna-fe-section" aria-labelledby="dna-fe-files-heading">
             <h2 id="dna-fe-files-heading">"Workbook file"</h2>
             <div class="dna-fe-actions">
-                <button type="button" data-skin0="export-workbook" on:click=export>"Export as .xlsx"</button>
+                <Show when=move || recent.with(Option::is_some) fallback=move || view! {
+                    <button type="button" data-skin0="export-workbook" on:click=export>"Export as .xlsx"</button>
+                }>
+                    <button type="button" data-skin0="open-workbook-native"
+                        on:click=move |_| native_workbook(NativeWorkbookOperation::Choose)>"Open session"</button>
+                    <button type="button" data-skin0="save-workbook-native" on:click=move |_| {
+                        native_workbook(NativeWorkbookOperation::SaveAs(Box::new(draft.run(()))));
+                    }>"Save session as"</button>
+                </Show>
                 <button type="button" data-skin0="new-draft" on:click=move |_| {
                     next_request();
                     request_replacement(Trial::default(), "New scratchpad".into());
                 }>"New scratchpad"</button>
             </div>
-            <label>"Open Explorer .xlsx"<input type="file" data-skin0="open-workbook" accept=".xlsx" on:change=import/></label>
+            <Show when=move || recent.with(Option::is_none)>
+                <label>"Open Explorer .xlsx"<input type="file" data-skin0="open-workbook" accept=".xlsx" on:change=import/></label>
+            </Show>
+            <Show when=move || recent.with(|files| files.as_ref().is_some_and(|files| !files.is_empty()))>
+                <details data-skin0="recent-workbooks">
+                    <summary>"Recent workbooks"</summary>
+                    <ul>
+                        <For each=move || recent.get().unwrap_or_default() key=String::clone children=move |path| {
+                            let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_owned();
+                            view! {
+                                <li><button type="button" title=path.clone() on:click=move |_| {
+                                    native_workbook(NativeWorkbookOperation::OpenRecent { path: path.clone() });
+                                }>{name}</button></li>
+                            }
+                        }/>
+                    </ul>
+                </details>
+            </Show>
             <p aria-live="polite" data-skin0="workbook-status">{move || message.get()}</p>
             <dialog node_ref=dialog data-skin0="draft-replacement" aria-labelledby="dna-fe-replacement-heading"
                 on:cancel=move |_: web_sys::Event| replacement.set(None)>

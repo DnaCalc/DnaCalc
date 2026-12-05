@@ -148,6 +148,7 @@ pub enum FormulaAnswer {
     ProviderCandidate(Option<NativeProvider>),
     File(Vec<u8>),
     Opened(Trial),
+    NativeWorkbook(crate::NativeWorkbookAnswer),
     TestResults(Vec<TestOutcome>),
     Conditional {
         result: Shown<TrialValue>,

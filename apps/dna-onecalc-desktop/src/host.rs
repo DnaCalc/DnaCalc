@@ -23,7 +23,8 @@ use dna_onecalc::bridge::{Answer, Call};
 use dna_onecalc::port::{LoadedAddin, LocalPort, Reply, Request, SessionPort};
 use dna_onecalc::skin::{
     BoundaryCall, FormulaAnswer, FormulaOperation, FormulaQuery, FunctionProvenance,
-    NativeProvider, ProviderLibrary, ProviderOperation, Refusal, Stage, TrialValue,
+    NativeProvider, NativeWorkbookAnswer, NativeWorkbookOperation, ProviderLibrary,
+    ProviderOperation, Refusal, Stage, TrialValue,
 };
 use dna_onecalc::{AddinRef, Session};
 use std::collections::BTreeSet;
@@ -623,6 +624,68 @@ impl<F: Files, L: Libraries> Host<F, L> {
         }
     }
 
+    fn scratch_workbook_query(&mut self, query: FormulaQuery) -> Result<FormulaAnswer, Refusal> {
+        match self.port.send(Request::SkinFormula(query)) {
+            Reply::SkinFormula(answer) => answer,
+            _ => Err(Refusal::Transport("Unexpected scratch workbook reply".into())),
+        }
+    }
+
+    fn open_scratch_workbook(
+        &mut self,
+        name: String,
+        bytes: Vec<u8>,
+    ) -> Result<NativeWorkbookAnswer, Refusal> {
+        let FormulaAnswer::Opened(trial) = self.scratch_workbook_query(FormulaQuery::OpenWorkbook(bytes))?
+        else {
+            return Err(Refusal::Transport("Unexpected scratch workbook open reply".into()));
+        };
+        if let Some(path) = self.files.opened_path() {
+            self.files.remember(&path.to_string_lossy());
+        }
+        Ok(NativeWorkbookAnswer::Opened {
+            name,
+            trial: Box::new(trial),
+            recent: self.files.recent(),
+        })
+    }
+
+    fn native_workbook_operation(
+        &mut self,
+        operation: NativeWorkbookOperation,
+    ) -> Result<FormulaAnswer, Refusal> {
+        let invalid = |reason| Refusal::Invalid { reason };
+        let answer = match operation {
+            NativeWorkbookOperation::Recent => NativeWorkbookAnswer::Recent(Some(self.files.recent())),
+            NativeWorkbookOperation::Choose => match self.files.choose_open().map_err(invalid)? {
+                Some((name, bytes)) => self.open_scratch_workbook(name, bytes)?,
+                None => NativeWorkbookAnswer::Cancelled,
+            },
+            NativeWorkbookOperation::OpenRecent { path } => {
+                if !self.files.recent().contains(&path) {
+                    return Err(invalid("That workbook is no longer in recent files".into()));
+                }
+                let (name, bytes) = self.files.read_recent(Path::new(&path)).map_err(invalid)?;
+                self.open_scratch_workbook(name, bytes)?
+            }
+            NativeWorkbookOperation::SaveAs(trial) => {
+                let FormulaAnswer::File(bytes) =
+                    self.scratch_workbook_query(FormulaQuery::ExportWorkbook(*trial))?
+                else {
+                    return Err(Refusal::Transport("Unexpected scratch workbook save reply".into()));
+                };
+                match self.files.choose_save("onecalc-session.xlsx", &bytes).map_err(invalid)? {
+                    Some(path) => {
+                        self.files.remember(&path);
+                        NativeWorkbookAnswer::Saved { path, recent: self.files.recent() }
+                    }
+                    None => NativeWorkbookAnswer::Cancelled,
+                }
+            }
+        };
+        Ok(FormulaAnswer::NativeWorkbook(answer))
+    }
+
     /// The window is closing: with unsaved changes the person is asked, and `false` keeps it open
     /// (they cancelled, or the save they asked for did not happen).
     pub fn close_requested(&mut self) -> bool {
@@ -753,6 +816,9 @@ impl<F: Files, L: Libraries> Host<F, L> {
             }
             Request::SkinOperation(FormulaOperation::Provider(operation)) => {
                 Reply::SkinFormula(self.provider_operation(operation))
+            }
+            Request::SkinOperation(FormulaOperation::NativeWorkbook(operation)) => {
+                Reply::SkinFormula(self.native_workbook_operation(operation))
             }
             Request::SkinFormula(FormulaQuery::Stage(trial)) => {
                 // Record the native calls of this evaluation while retaining the main result.
@@ -1621,6 +1687,94 @@ mod tests {
             ("seven.xlsx", "number 7")
         );
         assert_eq!(host.files.recent, ["C:\\work\\seven.xlsx"]);
+    }
+
+    /// Native-only: uses the desktop request handler and a scripted native file chooser.
+    #[test]
+    fn skin_zero_opens_saves_and_reopens_a_scratch_workbook_with_native_files() {
+        use dna_onecalc::skin::{NativeWorkbookAnswer, NativeWorkbookOperation, RawValue, ScratchSheet, Trial};
+
+        let picked = "C:\\work\\picked.xlsx";
+        let saved = "C:\\work\\saved.xlsx";
+        let mut scratch = ScratchSheet {
+            formula_cell: "C1".into(),
+            cells: vec![String::new(); (ScratchSheet::ROWS * ScratchSheet::COLUMNS) as usize],
+            ..ScratchSheet::default()
+        };
+        scratch.cells[0] = "2".into();
+        scratch.cells[ScratchSheet::COLUMNS as usize] = "3".into();
+        let trial = Trial {
+            formula: "=SUM(A1:A2)".into(),
+            scratch: Some(scratch),
+            ..Trial::default()
+        };
+        let mut host = host();
+        let request = |operation| Request::SkinOperation(FormulaOperation::NativeWorkbook(operation));
+        let workbook = |host: &mut Host<Scripted, Fake>, operation| {
+            let call = serde_json::to_string(&Call { id: 1, request: request(operation) }).unwrap();
+            let Answer { id, reply } = serde_json::from_str(&host.answer(&call).unwrap()).unwrap();
+            assert_eq!(id, 1);
+            let Reply::SkinFormula(Ok(FormulaAnswer::NativeWorkbook(answer))) = reply else {
+                panic!("unexpected native workbook reply: {reply:?}");
+            };
+            answer
+        };
+
+        assert_eq!(
+            workbook(&mut host, NativeWorkbookOperation::Recent),
+            NativeWorkbookAnswer::Recent(Some(Vec::new())),
+        );
+        assert_eq!(
+            workbook(&mut host, NativeWorkbookOperation::Choose),
+            NativeWorkbookAnswer::Cancelled,
+        );
+        let Reply::SkinFormula(Ok(FormulaAnswer::File(bytes))) =
+            host.handle(Request::SkinFormula(FormulaQuery::ExportWorkbook(trial.clone())))
+        else {
+            panic!("the authored scratch can be saved as a workbook");
+        };
+        host.files.open = Some(("picked.xlsx".into(), bytes));
+        host.files.path = Some(picked.into());
+        let NativeWorkbookAnswer::Opened { name, trial: opened, recent } =
+            workbook(&mut host, NativeWorkbookOperation::Choose)
+        else {
+            panic!("the picker opens the scratch workbook");
+        };
+        assert_eq!(name, "picked.xlsx");
+        assert_eq!(opened.scratch, trial.scratch);
+        assert_eq!(opened.formula, trial.formula);
+        assert_eq!(recent, [picked]);
+
+        let changed = Trial { formula: "=SUM(A1:A2)+1".into(), ..*opened };
+        assert_eq!(
+            workbook(&mut host, NativeWorkbookOperation::SaveAs(Box::new(changed.clone()))),
+            NativeWorkbookAnswer::Cancelled,
+        );
+        assert!(host.files.written.is_empty());
+        host.files.save_to = Some(saved.into());
+        assert_eq!(
+            workbook(&mut host, NativeWorkbookOperation::SaveAs(Box::new(changed.clone()))),
+            NativeWorkbookAnswer::Saved { path: saved.into(), recent: vec![saved.into(), picked.into()] },
+        );
+        let (path, bytes) = host.files.written.pop().expect("the native picker wrote the workbook");
+        assert_eq!(path, saved);
+        host.files.open = Some(("saved.xlsx".into(), bytes));
+        let NativeWorkbookAnswer::Opened { trial: reopened, .. } = workbook(
+            &mut host, NativeWorkbookOperation::OpenRecent { path: saved.into() },
+        ) else {
+            panic!("the saved workbook reopens from recent files");
+        };
+        assert_eq!(reopened.formula, changed.formula);
+        assert_eq!(reopened.scratch, changed.scratch);
+        let Reply::SkinFormula(Ok(FormulaAnswer::Evaluated(shown))) =
+            host.handle(Request::SkinFormula(FormulaQuery::Evaluate(*reopened)))
+        else {
+            panic!("the reopened scratch workbook evaluates");
+        };
+        let TrialValue::Scalar(cell) = shown.value else {
+            panic!("expected a scalar");
+        };
+        assert_eq!(cell.raw, RawValue::Number { bits: 6.0_f64.to_bits() });
     }
 
     /// Native-only: closing a clean session asks nothing; with unsaved changes the person's answer
