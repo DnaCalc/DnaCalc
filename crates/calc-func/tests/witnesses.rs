@@ -226,6 +226,36 @@ fn beta_asymptotic_stores_the_scaled_first_seed() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-7me49.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_asymptotic_stores_the_combined_correction() {
+    let p = "0x3fe43ada338dab49";
+    for (name, args, expected) in [
+        (
+            "NEGBINOM.DIST",
+            serde_json::json!(["0x4123a16e00000000", "0x4131705700000000", p, true]),
+            "0x2b1c70efb1abf993",
+        ),
+        (
+            "BETA.DIST",
+            serde_json::json!([p, "0x4131705700000000", "0x4123a17000000000", true]),
+            "0x2b1c70efb1abf993",
+        ),
+        (
+            "BETA.DIST",
+            serde_json::json!(["0x3fe4742c67aab8ee", "0x4131186900000000", "0x412285f600000000", true]),
+            "0x217077b7963661b2",
+        ),
+    ] {
+        assert_eq!(
+            witness_call::calculate(name, args.as_array().unwrap(), None, None, true),
+            expected,
+            "{name} {args}",
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20142, AMD Ryzen 7 4800H (dc-j9k.811).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

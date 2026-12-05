@@ -596,7 +596,8 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
         let t0 = st(F::mul(&F::mul(&d[n], &w, CW), &j0, CW));
         w = st(F::mul(&w0, &w, CW));
         let t1 = st(F::mul(&F::mul(&d[np1], &w, CW), &j1, CW));
-        summ = st(F::add(&summ, &F::add(&t0, &t1, CW), CW));
+        let correction = st(F::add(&t0, &t1, CW));
+        summ = st(F::add(&summ, &correction, CW));
         let sum_abs = F::add(&ext_abs(&t0, CW), &ext_abs(&t1, CW), CW);
         let bound = F::mul(&leps, &summ, CW);
         let gap = F::sub(&bound, &sum_abs, CW);
