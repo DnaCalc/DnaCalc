@@ -1225,6 +1225,22 @@ fn ets_seasonality_from_seventeen_points_chooses_long_lags_by_autocorrelation() 
     }
 }
 
+/// Excel 16.0.20625.20142, dc-j9k.68: retain the interior period-five peak
+/// from the wider spectral bin when the other validation paths find no period.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_keeps_a_period_five_peak_in_a_longer_bin() {
+    let history = [
+        0x3fe7_5127_902a_8f54, 0xbff9_8650_ca33_b6f6, 0xbffe_6799_e109_bb20, 0xbfd0_d201_3944_5658,
+        0xbfc3_6ee8_b212_da6c, 0x3fbb_9664_3eac_a7d0, 0xbf9f_9af3_b71b_6500, 0x3fe7_68e6_921c_bee8,
+        0xbffb_517c_c996_0033, 0xbfe2_1cf4_04d1_d758, 0xbff0_a9ef_c55a_7b96, 0x3fc2_604c_f2f0_0960,
+        0x4004_14a2_581c_9860, 0xbfea_95ce_b94c_0b3e, 0x3ff2_34d7_080f_df12, 0xbffc_17a1_f6ca_f828,
+        0xbfba_dfde_e774_a14d, 0x3fff_3ed9_c653_e5ee, 0xbffc_a685_97e8_e63b, 0x3ff1_0ffc_6c44_8ac8,
+    ].map(f64::from_bits);
+    let timeline: Vec<f64> = (1..=history.len()).map(|v| v as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
+}
+
 /// Excel 20527 automatic periods from twenty points (eng23 probe_B2: history B at 24 points from
 /// its third value, and at 30 points): the dominant-bin test on the periodogram tapered over
 /// floor(n/10) points at each end by 0.5 (1 - cos(pi (j + 1/2) / L)); at 24 points from the first
