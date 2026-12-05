@@ -1597,6 +1597,32 @@ impl Connection {
         }
     }
 
+    /// Whether a carrier tick can publish a change without advancing calculation.
+    fn has_pending_frame(&self) -> bool {
+        let (Ok(state), Ok(local)) = (self.host.try_borrow(), self.local.try_borrow()) else {
+            return false;
+        };
+        if local.awaiting_tiles.is_some() {
+            return false;
+        }
+        let Ok(session) = state.session.try_borrow() else { return false };
+        if !session.screen_updating() && !local.macro_ended {
+            return false;
+        }
+        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() {
+            return true;
+        }
+        let Some(last) = local.last_stamp else { return false };
+        last != session.host().skin_stamp()
+            || local.last_selection != state.selection_seq
+            || local.last_status != state.status_seq
+            || local.last_copy_mark != state.copy_mark_seq
+            || local.last_rtd != session.host().rtd_revision()
+            || local.last_baseline != state.baseline_revision
+            || local.last_look != state.look_revision
+            || local.last_proposal != state.proposal_revision
+    }
+
     /// Produce one atomic update. A connection has one binary publication in flight.
     pub fn next_packets(&self) -> Result<Vec<Packet>, Refusal> {
         let _serving = self.enter()?;

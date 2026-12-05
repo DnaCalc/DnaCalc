@@ -1804,6 +1804,39 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-skin0=array] tbody td span", "1")],
     },
+    Case {
+        name: "skin 0 asks before New scratchpad discards an edited formula",
+        actions: &[
+            Action::Formula("=6*7"),
+            Action::Click("[data-skin0=new-draft]"),
+            Action::Wait(Check::Rendered("[data-skin0=draft-replacement][open]", true)),
+            Action::Keys("[data-skin0=keep-draft]", ESCAPE),
+            Action::Wait(Check::Absent("[data-skin0=draft-replacement][open]")),
+            Action::Wait(Check::Value("formula", "=6*7")),
+            Action::Click("[data-skin0=new-draft]"),
+            Action::Wait(Check::Rendered("[data-skin0=draft-replacement][open]", true)),
+            Action::Click("[data-skin0=replace-draft]"),
+        ],
+        checks: &[Check::Value("formula", ""), Check::Absent("[data-skin0=draft-replacement][open]")],
+    },
+    Case {
+        name: "skin 0 asks before opening a workbook over an edited formula",
+        actions: &[
+            Action::Formula("=6*7"),
+            Action::Click("[data-skin0=export-workbook]"),
+            Action::Wait(Check::Text("[aria-labelledby=dna-fe-files-heading] [aria-live]", "Workbook exported")),
+            Action::Formula("=5"),
+            Action::UploadDownloadTo("formula-explorer.xlsx", "[data-skin0=open-workbook]"),
+            Action::Wait(Check::Rendered("[data-skin0=draft-replacement][open]", true)),
+            Action::Click("[data-skin0=keep-draft]"),
+            Action::Wait(Check::Value("formula", "=5")),
+            Action::UploadDownloadTo("formula-explorer.xlsx", "[data-skin0=open-workbook]"),
+            Action::Wait(Check::Rendered("[data-skin0=draft-replacement][open]", true)),
+            Action::Click("[data-skin0=replace-draft]"),
+            Action::Click("[data-skin0=evaluate]"),
+        ],
+        checks: &[Check::Value("formula", "=6*7"), Check::Text("[data-skin0=raw]", "42")],
+    },
 ];
 
 /// Groups whose name ends in `-browser` need the browser's own download (Save writes a file the
@@ -1967,12 +2000,26 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "ribbon",
         start: 150,
-        end: ONECALC_CASES.len() - 1,
+        end: ONECALC_CASES.len() - 3,
         core: 0,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-pinned-array",
+        start: ONECALC_CASES.len() - 3,
+        end: ONECALC_CASES.len() - 2,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-new-draft",
+        start: ONECALC_CASES.len() - 2,
+        end: ONECALC_CASES.len() - 1,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-replace-workbook-browser",
         start: ONECALC_CASES.len() - 1,
         end: ONECALC_CASES.len(),
         core: 1,

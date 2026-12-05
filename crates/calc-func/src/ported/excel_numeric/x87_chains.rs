@@ -1531,8 +1531,10 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 /// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3). Evaluates `g = -a * rlog1(b/a) + (b - 1/2) * log1p(b/a)
 /// - b * log1p((b - 1)/(2a)) + (s(a + b) - s(a))` in x87 registers (dc-7me49). Keeps
 /// `exp(g)`, `u = r * exp(g)`, `j = q / r`, and the running sum in x87 80-bit extended precision.
-/// It stores `u * summ` before adding `w`. Below 2^-970, the seed `w` is the
-/// answer when the separately scaled correction stores below `DBL_MIN` or `u` is zero.
+/// It scales the correction starting at zero separately from the leading gamma term and
+/// its contribution to the recurrence. It stores the corrected tail before adding `w`.
+/// When the separately scaled correction stores below `DBL_MIN`, the result keeps the
+/// leading gamma term above 2^-970 and keeps the seed alone below 2^-970.
 /// The unit shape also drops its power term below 2^-970 and applies that cutoff to `w` alone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn excel_beta_bgrat(
@@ -1683,23 +1685,36 @@ fn beta_bgrat<F: Fpu>(
 
     let prod = F::store(&F::mul(&u, &summ, CW), CW);
     let total = F::store(&F::add(&lw, &load(prod), CW), CW);
-    if total < TWO_TO_MINUS_970 {
-        let correction = if b == 1.0 {
-            F::store(&F::mul(&u, &s_no, CW), CW)
-        } else {
-            beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z, &s_no)
-        };
-        if correction.abs() < f64::MIN_POSITIVE {
-            return (below_two_to_minus_970(total, w, b), 1);
-        }
+    if b == 1.0 && total >= TWO_TO_MINUS_970 {
+        return (total, 0);
     }
-    (total, 0)
+    let correction = if b == 1.0 {
+        F::mul(&u, &s_no, CW)
+    } else {
+        beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z, &s_no)
+    };
+    let flushed = F::store(&correction, CW).abs() < f64::MIN_POSITIVE;
+    if total < TWO_TO_MINUS_970 {
+        return if flushed { (below_two_to_minus_970(total, w, b), 1) } else { (total, 0) };
+    }
+
+    let leading = F::mul(&lq, &eg, CW);
+    let tail = if flushed {
+        leading
+    } else {
+        // Separate the part of the recurrence driven by the leading gamma term.
+        let from_gamma = F::mul(&u, &F::sub(&corrections, &s_no, CW), CW);
+        F::add(&leading, &F::add(&correction, &from_gamma, CW), CW)
+    };
+    // Adding w to the extended tail moves answers in the seeded arm (dc-7me49).
+    let stored_tail = F::store(&tail, CW);
+    (F::store(&F::add(&lw, &load(stored_tail), CW), CW), 0)
 }
 
 /// Scale the correction with `exp(-z) * (-ln x)^(b + 1) / (nu * B(a, b))` and
 /// `s_no * nu^2 / z`. The binary64 stores in the prefactor give the repeated crossings of
 /// `DBL_MIN` over adjacent `b` on Excel 16.0.20625.20142 (dc-ua443).
-fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f64, s_no: &Ext80) -> f64 {
+fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f64, s_no: &Ext80) -> Ext80 {
     let ln2 = ext_ln2();
     let lnu = load(nu);
     let power = F::store(&F::add(&load(b), &ext_one(), CW), CW);
@@ -1707,10 +1722,13 @@ fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f6
     let log_power = F::store(&F::mul(&load(power), &ln_base, CW), CW);
     let ln_nu = load(log_with::<F>(nu, &ln2));
     let ln_beta = load(crate::ported::special_math_common::excel_ln_beta(a, b));
-    let exponent = F::sub(&F::sub(&load(log_power), &ln_nu, CW), &ln_beta, CW);
-    let prefactor = F::mul(&exp_ext::<F>(&load(-z)), &exp_ext::<F>(&exponent), CW);
+    // Store the numerator power before dividing by the extended normalization.
+    let numerator = exp_with::<F>(log_power, CW);
+    let denominator = exp_ext::<F>(&F::add(&ln_nu, &ln_beta, CW));
+    let normalized = F::div(&load(numerator), &denominator, CW);
+    let prefactor = F::mul(&exp_ext::<F>(&load(-z)), &normalized, CW);
     let scaled_sum = F::div(&F::mul(&F::mul(s_no, &lnu, CW), &lnu, CW), &load(z), CW);
-    F::store(&F::mul(&prefactor, &scaled_sum, CW), CW)
+    F::mul(&prefactor, &scaled_sum, CW)
 }
 
 /// What `bgrat` answers once its correction has flushed: the total when it is at least 2^-970

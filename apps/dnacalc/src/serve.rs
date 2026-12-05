@@ -378,6 +378,8 @@ enum ToOwner {
     Leave(u64),
     #[cfg(test)]
     Books(mpsc::Sender<Vec<(u64, bool)>>),
+    #[cfg(test)]
+    StatusBar(String),
 }
 
 struct Conn {
@@ -432,6 +434,11 @@ impl Owner {
                 {
                     let _ = conn.out.send(Out::Fail(reason));
                 }
+            }
+            #[cfg(test)]
+            ToOwner::StatusBar(text) => {
+                use calc_host::automation::{Actor, AppCommand};
+                self.runtime.execute_app(Actor::Face, AppCommand::SetStatusBar(Some(text))).unwrap();
             }
             #[cfg(test)]
             ToOwner::Books(reply) => {
@@ -947,6 +954,16 @@ mod tests {
             }
             other => panic!("expected Summary answer, got {other:?}"),
         };
+        assert!(matches!(read_packet(&mut socket).envelope.message, calc_skin::Message::Frame(_)));
+        runner.policy.owner.lock().unwrap().send(ToOwner::StatusBar("Loopback status".into())).unwrap();
+        let frame = read_packet(&mut socket);
+        assert_eq!(frame.envelope.request, 0);
+        let calc_skin::Message::Frame(body) = frame.envelope.message else {
+            panic!("expected a runtime status frame")
+        };
+        assert!(body.events.iter().any(|event| matches!(event,
+            calc_skin::Event::StatusBar { text: Some(text) } if text == "Loopback status")));
+
         let sheet = summary.sheets[0].sheet;
         let watch = calc_skin::Envelope::new(
             2,
