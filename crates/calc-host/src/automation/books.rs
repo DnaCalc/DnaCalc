@@ -28,8 +28,13 @@ pub trait BookRunner {
     /// `Workbook.Close` of this workbook: raises `BeforeClose`; `Ok(false)` when a handler
     /// cancelled it. `Err` when the workbook cannot be closed now (its macro is running).
     fn close(&self) -> Result<bool, AutoError>;
-    /// `Workbook.Close(SaveChanges:=True, Filename)`: saves to `destination` and closes.
-    fn close_saving(&self, _destination: &str) -> Result<bool, AutoError> {
+    /// `Workbook.Close(SaveChanges:=True, Filename)`. An unchanged file-backed workbook can close
+    /// without saving, even when a new destination would require an interactive Save As.
+    fn close_saving(
+        &self,
+        _destination: Result<&str, AutoError>,
+        _file_backed: bool,
+    ) -> Result<bool, AutoError> {
         Err(AutoError::not_modelled(
             "Workbook.Close with SaveChanges True (saving the closed workbook)",
             "dc-oxh8w.75",
@@ -858,34 +863,22 @@ impl WorkbookAutomation {
         })?;
         let closed = if save == Some(true) {
             let read_only = self.runtime().with_books(|books| books.borrow().read_only.contains(&book.id));
-            let destination = match filename.filter(|f| !f.is_empty()) {
-                Some(dest) => {
-                    if read_only && dest.eq_ignore_ascii_case(&book.full_name) {
-                        return Err(AutoError::not_modelled(
-                            "Workbook.Close SaveChanges True on a read-only workbook (Save As dialog)",
-                            "dc-oxh8w.75",
-                        ));
-                    }
-                    dest
-                }
-                None => {
-                    if read_only {
-                        return Err(AutoError::not_modelled(
-                            "Workbook.Close SaveChanges True on a read-only workbook (Save As dialog)",
-                            "dc-oxh8w.75",
-                        ));
-                    }
-                    if book_path(&book.full_name).is_empty() && !has_file_extension(&book.full_name)
-                    {
-                        return Err(AutoError::not_modelled(
-                            "Workbook.Close SaveChanges True on an unsaved workbook (Save As dialog)",
-                            "dc-oxh8w.75",
-                        ));
-                    }
-                    book.full_name.clone()
-                }
+            let file_backed = !book_path(&book.full_name).is_empty() || has_file_extension(&book.full_name);
+            let filename = filename.as_deref().filter(|f| !f.is_empty());
+            let destination = if read_only && filename.is_none_or(|dest| dest.eq_ignore_ascii_case(&book.full_name)) {
+                Err(AutoError::not_modelled(
+                    "Workbook.Close SaveChanges True on a read-only workbook (Save As dialog)",
+                    "dc-oxh8w.75",
+                ))
+            } else if filename.is_none() && !file_backed {
+                Err(AutoError::not_modelled(
+                    "Workbook.Close SaveChanges True on an unsaved workbook (Save As dialog)",
+                    "dc-oxh8w.75",
+                ))
+            } else {
+                Ok(filename.unwrap_or(&book.full_name))
             };
-            runner.close_saving(&destination)?
+            runner.close_saving(destination, file_backed)?
         } else {
             // Without SaveChanges Excel asks about unsaved changes; DNA Calc's macro host never asks, so the
             // changes are dropped (as with DisplayAlerts off).
