@@ -134,7 +134,11 @@ impl FormulaView for Explorer {
                         } else {
                             "Needs attention"
                         };
-                        let coordinates = answer.as_ref().ok().and_then(current_result);
+                        let coordinates = if state == result {
+                            answer.as_ref().ok().and_then(current_result)
+                        } else {
+                            None
+                        };
                         let current = state.try_update(|state| state.finish(id, answer));
                         if current == Some(true) {
                             if let Some(coordinates) = coordinates {
@@ -153,7 +157,7 @@ impl FormulaView for Explorer {
             conditional.set(None);
             request(FormulaQuery::Evaluate(trial.clone()), result);
             trial.formula = other.get_untracked();
-            request(FormulaQuery::Evaluate(trial), other_result);
+            request(FormulaQuery::EvaluateUnpinned(trial), other_result);
         };
         let page_query = move |calc, position| {
             let query = match conditional.get_untracked() {

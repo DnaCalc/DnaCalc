@@ -1781,6 +1781,29 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Check::Text("ribbon-flow", ""),
         ],
     },
+    Case {
+        name: "skin 0 keeps the primary array pageable after Compare and Gallery evaluations",
+        actions: &[
+            Action::SetChecked("[data-skin0=legacy-form]", false),
+            Action::Into("[class=dna-fe-format] input", "General"),
+            Action::Formula("=SEQUENCE(33)"),
+            Action::Into("[data-skin0=compare-formula]", "=1+2"),
+            Action::Click("[data-skin0=compare]"),
+            Action::Wait(Check::Text(
+                "[data-skin0=compare-verdict]",
+                "Compare needs two numbers: both formulas must give a single number.",
+            )),
+            Action::Click("[data-skin0=next-rows]"),
+            Action::Wait(Check::Text("[data-skin0=array] tbody td span", "33")),
+            Action::Click("[data-gallery-plate=lambda-factorial] [data-gallery=show]"),
+            Action::Wait(Check::Text(
+                "[data-gallery-plate=lambda-factorial] [data-gallery=verdict]",
+                "Matches Excel",
+            )),
+            Action::Click("[data-skin0=prev-rows]"),
+        ],
+        checks: &[Check::Text("[data-skin0=array] tbody td span", "1")],
+    },
 ];
 
 /// Groups whose name ends in `-browser` need the browser's own download (Save writes a file the
@@ -1944,8 +1967,15 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "ribbon",
         start: 150,
-        end: ONECALC_CASES.len(),
+        end: ONECALC_CASES.len() - 1,
         core: 0,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-pinned-array",
+        start: ONECALC_CASES.len() - 1,
+        end: ONECALC_CASES.len(),
+        core: 1,
         setup: &[],
     },
 ];
