@@ -688,6 +688,24 @@ fn accrint_stub_follows_the_back_chain_in_every_year_dc_ztvv_26_133() {
     }
 }
 
+/// Excel 16.0.20625 (Touchstone, fz10, dc-blvln): act/365 from a first interest date of serial 60, settlement past the first
+/// clipped grid date (1901-02-28) with the period ending there counted whole: one day short, as a term of minus one
+/// day over the period length after the first period. 4 of the 23 grid rows this fixed (the 181 settlements 426..606
+/// of issue 60, half-yearly, agree bit for bit); rate 0.08, par 1000, basis 3.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_first_60_one_day_short_past_the_clipped_date_dc_blvln() {
+    let rows: [([u64; 7], u64); 4] = [
+        ([0x404e000000000000, 0x404e000000000000, 0x407c200000000000, 0x3fb47ae147ae147b, 0x408f400000000000, 0x4000000000000000, 0x4008000000000000], 0x405549a4d269349b),
+        ([0x404e000000000000, 0x404e000000000000, 0x407c200000000000, 0x3fb47ae147ae147b, 0x408f400000000000, 0x4010000000000000, 0x4008000000000000], 0x40553f1f8fc7e3f2),
+        ([0x4056c00000000000, 0x404e000000000000, 0x4125d6c800000000, 0x3fb47ae147ae147b, 0x408f400000000000, 0x4000000000000000, 0x4008000000000000], 0x4103219eaf57abd6),
+        ([0x404f000000000000, 0x404e000000000000, 0x4125d6c800000000, 0x3fb47ae147ae147b, 0x408f400000000000, 0x4010000000000000, 0x4008000000000000], 0x410321d0381c0e07),
+    ];
+    for (args, excel) in rows {
+        exact(dated("ACCRINT", args.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(excel));
+    }
+}
+
 /// Excel 16.0.20625 (Touchstone, fc11, dc-j9k.717): a first interest date of serial 60 (the 1900-02-29 that
 /// never existed) is a month-end February to the 30/360 period length (Feb 29 to May 29 is 89 days, so the
 /// period holding the issue date is 88/89 of a period) while the accrual days from it count its 29th

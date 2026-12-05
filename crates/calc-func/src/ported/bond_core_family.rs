@@ -1348,6 +1348,29 @@ pub fn accrint_kernel(
         }
         p_start = if restart { first } else { p_end };
     }
+    // Excel 16.0.20625 (fz10, dc-blvln; act/365, half-yearly and quarterly): from a first interest date of serial 60, once settlement is
+    // past the first grid date clipped to a shorter month (1901-02-28) and the period ending there is counted whole, the total
+    // is one day short: a term of minus one day over the period length sits after the first period's term (the sum order
+    // 1 day term, whole period, partial period measured from the clipped date, first period reproduces 181 of 181
+    // settlements 426..606 bit for bit).
+    if first == 60 && !end_flag && num_months != 12 && matches!(basis_, DayCountBasis::Actual365) && issue >= first {
+        let mut start = first;
+        let mut clip = None;
+        while start < settlement {
+            let next = step_in_range(start, num_months, end_flag)?;
+            let day = ymd_from_excel_serial(WorkbookDateSystem::System1900, next as f64).map(|x| x.2).unwrap_or(0);
+            if day != 29 {
+                clip = Some((next, start));
+                break;
+            }
+            start = next;
+        }
+        if let Some((clipped_end, clipped_start)) = clip {
+            if settlement > clipped_end && issue <= clipped_start && !terms.is_empty() {
+                terms.insert(1, -1.0 / canonical);
+            }
+        }
+    }
     let mut a = 0.0;
     for t in terms.iter().rev() {
         a += *t;
