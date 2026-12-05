@@ -245,7 +245,7 @@ ported_shared_family! {
         s.number(sum)
     }
     46 sumx2my2 |s, a, sv| {
-        // Excel 16.0.20625 (fz9; 6,000 random rows each, 6,000 exact against 5,993 plain): each square, the difference
+        // Excel 16.0.20625 (fz9; 6,000 random rows each, 6,000 exact against 5,993 plain for SUMX2MY2 and 5,997 plain for SUMX2PY2): each square, the difference
         // and the running sum are x87 double-rounded.
         sum_pairwise(s, a, sv, |x, y| {
             k::excel_numeric::excel_x87_sub(k::excel_numeric::excel_x87_mul(x, x), k::excel_numeric::excel_x87_mul(y, y))

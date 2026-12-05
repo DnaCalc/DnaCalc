@@ -19,7 +19,7 @@ pub fn decimal_kernel(text: &str, radix: f64) -> Result<f64, WorksheetErrorCode>
         return Ok(0.0);
     }
 
-    // Excel 16.0.20625 (dc-j9k.773; 4,000 random strings of 10..40 digits in radix 2..36, 4,000 exact): the value is the
+    // Excel 16.0.20625 (dc-j9k.773; 8,000 random strings of 10..40 digits in radix 2..36, 8,000 exact): the value is the
     // sum of digit times radix power, from the last digit, with the power built by repeated multiplication, all in
     // binary64. A value past the binary64 range is #NUM! (36 Z's: 198 digits answer, 199 do not).
     let mut digits = Vec::new();

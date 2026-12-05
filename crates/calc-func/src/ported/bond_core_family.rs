@@ -1283,9 +1283,10 @@ pub fn accrint_kernel(
     let mut restarted = back_steps == 0;
     while p_start < settlement {
         let mut p_end = step_in_range(p_start, num_months, end_flag)?;
-        // Excel 16.0.20625 (dc-blvln, first interest dates in 1900): while settlement has not passed the first clipped date of
-        // the forward grid, the periods before the first interest date are the ones of the grid stepped back from it.
-        if first <= 365 && !chain_clipped && back_steps > 0 {
+        // Excel 16.0.20625 (dc-blvln, dc-ztvv.26.133; every year, 6,300 rows on day 28-31: 135 -> 75 differing, none lost): while
+        // settlement has not passed the first clipped date of the forward grid, the periods before the first interest date are
+        // the ones of the grid stepped back from it.
+        if !chain_clipped && back_steps > 0 {
             p_end = back_chain[back_steps - 1];
         }
         back_steps = back_steps.saturating_sub(1);

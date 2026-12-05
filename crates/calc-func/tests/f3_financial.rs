@@ -670,6 +670,24 @@ fn accrint_grid_restarts_at_the_first_interest_date_dc_s1dq8() {
     }
 }
 
+/// Excel 16.0.20625 (Touchstone, fz10, dc-ztvv.26.133): the stub before a first interest date on day 28-31 follows the
+/// back-chain from that date until settlement passes the first clipped date of the forward grid, in every year (the
+/// rule was limited to first <= 365). Rows from a 6,300-row day 28-31 grid over 1900..2100: 135 differed, 75 after;
+/// one row each from 1901, 1930, 2030 and 2100. Rate 0.08, par 1000, frequency 2, bases 3/4/3/3.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_stub_follows_the_back_chain_in_every_year_dc_ztvv_26_133() {
+    let rows: [([u64; 7], u64); 4] = [
+        ([0x4080c80000000000, 0x4082f80000000000, 0x4084880000000000, 0x3fb47ae147ae147b, 0x408f400000000000, 0x4000000000000000, 0x4008000000000000], 0x403a4d269349a4d2),
+        ([0x40c5c90000000000, 0x40c5df8000000000, 0x40c5f88000000000, 0x3fb47ae147ae147b, 0x408f400000000000, 0x4000000000000000, 0x4010000000000000], 0x40349cd65ad56972),
+        ([0x40e73ae000000000, 0x40e74da000000000, 0x40e74dc000000000, 0x3fb47ae147ae147b, 0x408f400000000000, 0x4000000000000000, 0x4008000000000000], 0x40408c46231188c4),
+        ([0x40f1de7000000000, 0x40f1e4b000000000, 0x40f1e4c000000000, 0x3fb47ae147ae147b, 0x408f400000000000, 0x4000000000000000, 0x4008000000000000], 0x4036231188c46230),
+    ];
+    for (args, excel) in rows {
+        exact(dated("ACCRINT", args.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(excel));
+    }
+}
+
 /// Excel 16.0.20625 (Touchstone, fc11, dc-j9k.717): a first interest date of serial 60 (the 1900-02-29 that
 /// never existed) is a month-end February to the 30/360 period length (Feb 29 to May 29 is 89 days, so the
 /// period holding the issue date is 88/89 of a period) while the accrual days from it count its 29th
