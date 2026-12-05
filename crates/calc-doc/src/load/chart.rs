@@ -633,6 +633,13 @@ fn read_chart_xml(
                     ..Default::default()
                 });
             }
+            (Some("valAx" | "catAx" | "dateAx" | "serAx"), "delete")
+                if element.name.namespace.as_deref() == Some(CHART_NAMESPACE) =>
+            {
+                if let Some(axis) = chart.axes.last_mut() {
+                    axis.deleted = matches!(val.as_deref(), None | Some("1" | "true"));
+                }
+            }
             (Some("valAx" | "catAx" | "dateAx" | "serAx"), "numFmt") if element.name.namespace.as_deref() == Some(CHART_NAMESPACE) => {
                 if let Some(axis) = chart.axes.last_mut() {
                     let code = element.attribute("formatCode");
@@ -1065,6 +1072,30 @@ mod tests {
                 let chart = read_chart_xml(&xml, "chart.xml", "Chart".into(), ChartAnchor::Absolute { x: 0, y: 0, width: 100, height: 100 }).unwrap();
                 assert_eq!(chart.axes[0].line_color.as_deref(), expected, "{tag}");
             }
+        }
+    }
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_oxh8w_3_axis_delete_retains_the_axis_record_and_its_presence_flag() {
+        for (marker, deleted) in [
+            ("", false),
+            ("<c:delete/>", true),
+            (r#"<c:delete val="1"/>"#, true),
+            (r#"<c:delete val="false"/>"#, false),
+            (r#"<u:delete val="1"/>"#, false),
+        ] {
+            let text = format!(
+                r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}" xmlns:u="urn:other"><c:chart><c:plotArea><c:catAx><c:axId val="1"/>{marker}</c:catAx></c:plotArea></c:chart></c:chartSpace>"#
+            );
+            let xml = XmlPart::new("chart.xml".into(), text.into_bytes(), crate::xml::XmlLimits::default());
+            let chart = read_chart_xml(
+                &xml,
+                "chart.xml",
+                "Chart".into(),
+                ChartAnchor::Absolute { x: 0, y: 0, width: 100, height: 100 },
+            ).unwrap();
+            assert_eq!(chart.axes[0].id, 1);
+            assert_eq!(chart.axes[0].deleted, deleted, "{marker}");
         }
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
