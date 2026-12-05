@@ -774,17 +774,24 @@ pub(super) fn gamma_halley_unit(
 
         let pdf = gamma_dist_kernel(x, a, 1.0, false)?;
         if pdf == 0.0 {
-            return Ok(best_x);
+            // At zero density Excel publishes the iterate just reached,
+            // including after a step into the underflow region (dc-j9k.71).
+            return Ok(x);
         }
 
         let log_slope = excel_x87_sub(excel_x87_div(a - 1.0, x), 1.0);
-        let denom = excel_x87_sub(2.0 * pdf, excel_x87_mul(df, log_slope));
+        // The curvature product stores separately and flushes below the
+        // normal range (Excel 16.0.20625.20142, dc-j9k.71).
+        let curvature = flush_subnormal(excel_x87_mul(df, log_slope));
+        let denom = excel_x87_sub(2.0 * pdf, curvature);
         let corr = if denom == 0.0 || !denom.is_finite() {
             excel_x87_div(df, pdf)
         } else {
             excel_x87_div(2.0 * df, denom)
         };
-        if !corr.is_finite() {
+        // Excel 16.0.20625.20142 (dc-j9k.71) stops when the stored Halley
+        // correction is subnormal, including when the initial seed is normal.
+        if !corr.is_finite() || corr.is_subnormal() {
             return Ok(best_x);
         }
 

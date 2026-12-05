@@ -7482,6 +7482,74 @@ fn f_quantiles_keep_best_iterate_when_full_beta_step_stalls() {
     error(call("BETAINV", vec![n(1e-65), n(5000.0), n(1.0)]), Num);
 }
 
+/// Touchstone Excel 16.0.20625.20142 preserves the power seed when the
+/// Halley correction is subnormal, including at the first normal seed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_quantiles_stop_on_subnormal_correction() {
+    for name in ["GAMMA.INV", "GAMMAINV"] {
+        let alpha = f64::from_bits(0x3f50_0b5b_9538_d40c);
+        error(call(name, vec![n(0.5), n(f64::from_bits(alpha.to_bits() - 1)), n(1.0)]), Div0);
+        exact(call(name, vec![n(0.5), n(alpha), n(1.0)]), f64::from_bits(0x0010_0000_0000_027c));
+        exact(
+            call(name, vec![n(0.5), n(f64::from_bits(0x3f50_624d_d2f1_a9fc)), n(1.0)]),
+            f64::from_bits(0x0161_fb42_3b74_6b7d),
+        );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20142. At tiny tail probabilities the
+/// curvature product can store subnormal while the density remains normal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_and_chi_quantiles_flush_subnormal_curvature() {
+    for name in ["GAMMA.INV", "GAMMAINV"] {
+        exact(
+            call(name, vec![
+                n(f64::from_bits(0x00b5_f3c1_6fd7_e26a)),
+                n(f64::from_bits(0x412b_a013_4f83_db10)),
+                n(1.0),
+            ]),
+            f64::from_bits(0x412a_8e3e_4dbe_a779),
+        );
+    }
+    exact(
+        call("CHISQ.INV", vec![
+            n(f64::from_bits(0x007a_be78_8f54_aa5b)),
+            n(275345.0),
+        ]),
+        f64::from_bits(0x410e_5634_f982_8729),
+    );
+    for name in ["CHISQ.INV.RT", "CHIINV"] {
+        exact(
+            call(name, vec![
+                n(f64::from_bits(0x013c_14fe_814a_df3d)),
+                n(431088.0),
+            ]),
+            f64::from_bits(0x411c_7982_2807_cc7c),
+        );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20142 publishes the iterate where the density
+/// becomes zero, even when an earlier iterate had a smaller residual.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_and_chi_quantiles_publish_iterate_at_zero_density() {
+    for (probability, degrees, expected) in [
+        (0x001c_64b1_4794_4b0e, 6634.0, 0x40a8_f7cd_9d24_a7a5),
+        (0x0011_4c2a_3ff8_f4e5, 5599.0, 0x40a3_940a_668c_f989),
+        (0x0013_e232_0927_7f79, 1883.0, 0x4079_7114_a585_ac46),
+    ] {
+        let p = n(f64::from_bits(probability));
+        let expected = f64::from_bits(expected);
+        exact(call("CHISQ.INV", vec![p.clone(), n(degrees)]), expected);
+        for name in ["GAMMA.INV", "GAMMAINV"] {
+            exact(call(name, vec![p.clone(), n(degrees / 2.0), n(2.0)]), expected);
+        }
+    }
+}
+
 /// Excel20527 unit-shape inverses use the shared distribution logarithm,
 /// then publish a stored scale with final subnormal flush.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
