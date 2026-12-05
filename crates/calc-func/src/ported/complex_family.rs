@@ -7,6 +7,8 @@ use crate::ported::excel_numeric::{
 };
 use crate::value::WorksheetErrorCode;
 
+const HYPERBOLIC_SINGLE_EXP_MIN: f64 = 20.0;
+
 /// Decimal text of digits with at most one point and an optional exponent, read to its 15 leading
 /// significant digits and converted to the nearest binary64; `None` outside that form or with a
 /// scale outside -308..308 (OxFunc coercion.rs parse_ascii_decimal_15).
@@ -334,7 +336,7 @@ impl ParsedComplex {
     ///   `x + x^3/6 + x^5/120` for `|x| <= 0.01`), `cosh = (inv + em) / 2.0` (or
     ///   `1.0 + x^2/2` for `|x| <= 0.0001`).
     fn hyperbolic_parts(x: f64) -> (f64, f64) {
-        if x.abs() >= 20.0 {
+        if x.abs() >= HYPERBOLIC_SINGLE_EXP_MIN {
             let exp_abs = crate::ported::exp_fn::exp_kernel(x.abs());
             if exp_abs.is_finite() {
                 let half = exp_abs / 2.0;
@@ -476,18 +478,25 @@ impl ParsedComplex {
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
-        let (sinh_series, _) = Self::hyperbolic_parts(self.im);
-        let positive = crate::ported::exp_fn::exp_kernel(self.im);
-        let negative = crate::ported::excel_numeric::excel_x87_recip(positive);
-        let (sinh, cosh) = if self.im.abs() <= 0.01 {
-            ((sinh_series), (positive + negative) / 2.0)
+        // The large-argument form applies separately to y and 2y (Touchstone, dc-j9k.604).
+        let hyperbolic = Self::hyperbolic_parts(self.im);
+        let (sinh, cosh) = if self.im.abs() >= HYPERBOLIC_SINGLE_EXP_MIN {
+            hyperbolic
         } else {
-            ((positive - negative) / 2.0, (positive + negative) / 2.0)
+            let positive = crate::ported::exp_fn::exp_kernel(self.im);
+            let negative = crate::ported::excel_numeric::excel_x87_recip(positive);
+            let sinh = if self.im.abs() <= 0.01 {
+                hyperbolic.0
+            } else {
+                (positive - negative) / 2.0
+            };
+            (sinh, (positive + negative) / 2.0)
         };
         let doubled = 2.0 * self.im;
-        let square = doubled * doubled;
         let cosh_double = if doubled.abs() <= 0.0001 {
-            1.0 + square / 2.0
+            1.0 + doubled * doubled / 2.0
+        } else if doubled.abs() >= HYPERBOLIC_SINGLE_EXP_MIN {
+            Self::hyperbolic_parts(doubled).1
         } else {
             let exponential = crate::ported::exp_fn::exp_kernel(doubled);
             (exponential + 1.0 / exponential) / 2.0
