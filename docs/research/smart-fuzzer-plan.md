@@ -16,8 +16,8 @@ round report (`~/codex-runs/fsf1/report.md`) and the measurement scripts (`~/cod
    (one Value2 rectangle of arguments, one filled formula column, one calculation, one read-back).
    Measured from this Linux host: 1,000,000 BINOM.DIST calls in 13.3 s (75,000 calls per second),
    the same digests on three runs, and grid answers equal to single-call answers on every row
-   tested. The 50 to 550 calls per second in the playbook is what the steered loop achieves, not
-   what Excel or Touchstone can do. Our own engine evaluates the same rows at 307,000 per second
+   tested. The 50 to 550 calls per second in the playbook were solver functions in small steered
+   rounds, not the limit of Excel or Touchstone. Our own engine evaluates the same rows at 307,000 per second
    on one thread.
 3. **A recipe language, `dnacalc-gen/1`.** A batch is a few lines of text: named axes (integer
    ranges, decimal-typed grids, dyadic grids, ulp walks, binades, counter-based random draws,
@@ -90,6 +90,8 @@ BINOM.INV 382/382". Besides the result above, two facts show how little such a l
   run of 50,000 cases gave 35,074 `#NUM!` predictions and 14,202 numbers (28%). The generic
   regions sample signs, magnitudes and types, which is right for finding error-path differences
   and wrong for measuring the numeric kernel.
+- The steered fuzzer itself, run live on BINOM.DIST in this round with 5,000 cases, reports
+  "5000/5000 matched (100.0000%)", 0 clusters. 1,440 of those cases were numbers.
 - The earlier binomial defect was found by volume, not by the bank. Lane lx6 asked 100,000 fresh
   rows and found 88 misses (last-bit guide, "BINOM.DIST mass misses at large n"), while the bank
   stood near 71,042 of 71,359 (`docs/fuzz/order.tsv`).
@@ -314,7 +316,9 @@ and the finding gets a bead.
   thing to prove equal. Not needed at the measured rate.
 - **The generator inside the worker, answers hashed there.** The request would shrink to a recipe
   and an index range and the reply to digests, with values returned only for chunks whose digest
-  differs from ours. This is the fastest design, and the one to build if catalogue-wide runs
+  differs from ours. A trivial `MAX` over the same arguments takes as long as BINOM.DIST (3.5 s
+  for 250,000 calls), so today's rate is set by transport and the worksheet round trip, not by
+  the function. This is the fastest design, and the one to build if catalogue-wide runs
   prove too slow: 500 functions at 10 million invocations each is 5 x 10^9 calls, about 18 hours
   of bulk time at 75,000 per second. It needs the Rust generator callable from the C# worker so
   that there is still one generator. It is the last milestone, built only on measured need.
@@ -688,7 +692,7 @@ All on 2026-12-05 and 2026-12-06 from dna-koderbot (Intel Haswell under KVM, 16 
 scripts are throwaway Python in `~/codex-runs/fsf1/w/`; the engine probe is a standalone cargo
 project there (`batchprobe`, 60 lines, a path dependency on this clone's `crates/calc-func`,
 calling `calc_func::invoke` with `NumericMode::Fast`). Only digests, counts and discrepancy rows
-were kept. About 3.6 million Excel calls were made in all, at bulk priority.
+were kept. About 4.1 million Excel calls were made in all, at bulk priority.
 
 | # | Question | Command | Result |
 |---|---|---|---|
@@ -709,11 +713,14 @@ were kept. About 3.6 million Excel calls were made in all, at bulk priority.
 | 15 | Grid against serial for the rest of the family | `python3 m12.py` (2,000 rows per function, bulk on w1 and w2 against `order=serial` on w3) | 0 differences for BINOMDIST, BINOM.INV, CRITBINOM, BINOM.DIST.RANGE, NEGBINOM.DIST and NEGBINOMDIST |
 | 16 | Does index addressing work as specified | `python3 gen1_check.py` (the model of section 3.3) | Nine recipes: lengths as quoted; `at(i)` equals nested loops; `small-p-decimal` equals the measured rows byte for byte |
 | 17 | The complement lesson, constructed | `python3 m13.py` | 39,614 of 1,000,000 rows differ between the engines before and after dc-j9k.76 (39,537 masses, 77 cumulative); Excel asked 300 of them: 300 equal the fixed engine |
+| 18 | What the steered fuzzer says about the same function | `cargo xtask fuzz --func BINOM.DIST --seed 20261205 --budget 5000 --min-budget 5000 --round-size 5000 --batch 5000 --in-flight 4 --frontiers 0 --fractal-depth 0 --max-textures 0 --dry-rounds 9 --out <dir>` (live) | 5,000 of 5,000 matched, 0 clusters; 1,440 numbers and 3,560 error cases; 0.97 s of Excel, 5,167 calls per second |
+| 19 | Is the Excel rate the function's cost or the transport's | `python3 m2.py 250000 MAX`, `python3 m2.py 250000 BINOM.DIST` | MAX over the same four arguments: 3.47 s. BINOM.DIST: 2.94 s (3.85 s earlier), with the same digest as the first 250,000-call run |
 
 What was not measured, and is therefore not claimed: the engine with hard x87 on the Ryzen or on
 any AMD CPU (so the reference count for the hand-run batch is not known; it is 5 or more); the
 engine's rate in wasm; Excel digests across a worker restart or across days; the cost of BINOM.INV
-at large `n`; the share of the 13 seconds per million that is Excel calculation and not transport.
+at large `n`; the exact share of the 13 seconds per million that is Excel calculation (row 19
+says it is small).
 
 ## 11. Rollout
 
@@ -808,8 +815,9 @@ lanes; 7 needs 3 to 6; 8 and 9 follow 7; 10 follows 8 and 9.
    appendix A's recipes through it, and keep its outputs as the first golden vectors for
    milestone 1.
 7. Run the BINOM.INV cost ramp with care (64 calls per step, watching the deadline budget).
-8. Read the broker's batch log on Windows for the calculation share of the 13 seconds per
-   million, to say how much milestone 11 could gain.
+8. Read the broker's batch log on Windows for the stage times behind the 13 seconds per million.
+   A trivial function takes as long as BINOM.DIST (row 19), so most of it is transport and the
+   worksheet round trip, which is what milestone 11 would remove.
 9. Review the manifest and digest definitions against a reviewer's attack: a chunk with both a
    listed row and a new difference, a recipe edit that keeps the name, an interrupted run, two
    lanes writing manifests for one batch, a listed row whose Excel answer changes with the build.
