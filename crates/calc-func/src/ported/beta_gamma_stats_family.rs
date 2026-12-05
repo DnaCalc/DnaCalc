@@ -513,7 +513,8 @@ pub fn gamma_dist_kernel(
         }
         // Excel 16.0.20527.20196 (dc-ymjf.2.141, frozen Touchstone controls SHA-256 50fe12bf):
         // subnormal `y = x / beta` flushes to `0.0` across all shapes.
-        let y = flush_subnormal(x / beta);
+        // The cumulative body takes the quotient rounded at PC64, then stored to binary64.
+        let y = flush_subnormal(crate::ported::excel_numeric::excel_x87_div(x, beta));
         // Excel 16.0.20625 (dc-j9k.686/687): an overflowing `x / beta` is #NUM! for every shape.
         if !y.is_finite() {
             return Err(WorksheetErrorCode::Num);
