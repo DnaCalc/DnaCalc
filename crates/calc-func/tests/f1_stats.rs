@@ -7421,6 +7421,24 @@ fn f_inverse_probability_endpoints_validate_degrees() {
     }
 }
 
+/// Adjacent probabilities at the overflow boundary from Touchstone Excel 16.0.20625.20142.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_right_tail_quantiles_report_overflow() {
+    for name in ["F.INV.RT", "FINV"] {
+        for (d1, last_overflow, first_finite) in [
+            (1.0, 0x1fe4_5f30_6dc9_c7d9, 0x7fef_ffff_ffff_ff2a),
+            (2.0, 0x1fe6_a09e_667f_3c12, 0x7fef_ffff_ffff_fd3b),
+        ] {
+            error(call(name, vec![n(f64::from_bits(last_overflow)), n(d1), n(1.0)]), Num);
+            exact(
+                call(name, vec![n(f64::from_bits(last_overflow + 1)), n(d1), n(1.0)]),
+                f64::from_bits(first_finite),
+            );
+        }
+    }
+}
+
 
 /// Excel20527 unit-shape inverses use the shared distribution logarithm,
 /// then publish a stored scale with final subnormal flush.
