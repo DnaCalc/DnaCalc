@@ -52,11 +52,21 @@ fn t_probability(abs_t: f64, df: f64, tails: i32) -> Result<f64, WorksheetErrorC
 }
 
 pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, WorksheetErrorCode> {
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div};
+    use crate::ported::variance_common::centered_variance_from_mean;
+
     if array1.len() < 2 || array2.len() < 2 {
         return Err(WorksheetErrorCode::Div0);
     }
-    let var1 = sample_variance(array1)?;
-    let var2 = sample_variance(array2)?;
+    // Excel 16.0.20625.20142 stores the sample sum and each step of the
+    // centered variance through x87 rounding (dc-j9k.74, Touchstone).
+    let variance = |values: &[f64]| {
+        let sum = values.iter().copied().fold(0.0, excel_x87_add);
+        let mean = excel_x87_div(sum, values.len() as f64);
+        centered_variance_from_mean(values, mean, (values.len() - 1) as f64, std::convert::identity)
+    };
+    let var1 = variance(array1);
+    let var2 = variance(array2);
     // Excel 16.0.20625 (Touchstone, fzd2, dc-j9k.799): an overflowed variance (or mean) in either sample
     // is #NUM! ahead of a zero variance in the other, which is #DIV/0!.
     if !var1.is_finite() || !var2.is_finite() {

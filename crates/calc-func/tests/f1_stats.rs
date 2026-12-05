@@ -4236,6 +4236,25 @@ fn tests_of_samples() {
     error(call("T.TEST", vec![a1, a2, n(2.0), n(4.0)]), Num);
 }
 
+/// Touchstone Excel 16.0.20625.20142, selected because the sample variance
+/// changes when the deviations are rounded through x87 stores.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_test_stores_sample_variance_operations() {
+    let x = [
+        0x41a3_73c8_904c_9d5a,
+        0x3e30_0183_3731_79be,
+        0x3fb4_71ed_1575_323e,
+        0x3df1_ab9b_3420_9180,
+    ];
+    let y = [0xc17b_827a_2ff2_6f31, 0x417b_827a_2ff2_6f31];
+    for name in ["F.TEST", "FTEST"] {
+        let x = arr(vec![x.into_iter().map(f64::from_bits).collect()]);
+        let y = arr(vec![y.into_iter().map(f64::from_bits).collect()]);
+        exact(call(name, vec![x, y]), f64::from_bits(0x3fe6_4ead_31fb_9c99));
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn subtotal_neutral_cells_do_not_need_exclusion_locations() {
