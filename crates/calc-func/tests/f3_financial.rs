@@ -2210,6 +2210,24 @@ fn vdb_stores_requested_book_updates() {
     );
 }
 
+/// Excel 16.0.20625.20142, dc-j9k.818: the switched interval at the end of life
+/// distinguishes a zero rate from declining balance when salvage covers the cost.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_empty_final_interval_at_or_below_salvage() {
+    let vdb = |cost, salvage, life, factor| {
+        call("VDB", vec![n(cost), n(salvage), n(life), n(life), n(life), n(factor)])
+    };
+    exact(call("VDB", vec![n(2.0), n(10.0), n(1.0), n(1.0), n(1.0)]), 0.0);
+    exact(vdb(0.0, 0.5, 1.0, 0.5), 0.0);
+    exact(vdb(2.0, 10.0, 2.0, 1.0), 0.0);
+    error(vdb(0.0, 0.5, 1.0, 0.0), Div0);
+    error(vdb(2.0, 2.0, 1.0, 0.0), Div0);
+    error(vdb(0.5, 0.0, 2.0, 2.0), Div0);
+    error(vdb(2.0, 10.0, 1.5, f64::from_bits(0x0017_ffff_ffff_ffff)), Div0);
+    exact(vdb(2.0, 10.0, 1.5, f64::from_bits(0x0018_0000_0000_0000)), 0.0);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn amortisation_needs_the_date_system() {

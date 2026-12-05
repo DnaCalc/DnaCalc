@@ -379,11 +379,11 @@ fn switched_interval_depreciation(
     };
     accumulate(start_period.floor(), false)?;
     if start_period == end_period {
-        // Excel 20625 (dc-j9k.613) still forms available / remaining life for the empty
-        // interval: an exhausted book with no life left is 0 / 0.
-        // Fuzz dc-j9k.764: a salvage above the cost leaves the same 0 / 0 (cost 0, salvage 0.5: the
-        // clipped negative amount lifts the book back to the salvage).
-        let exhausted = (salvage == 0.0 && book == 0.0) || (cost < salvage && book == salvage);
+        // Excel 20625 still divides 0 / 0 with no life left when the book reaches
+        // zero (dc-j9k.613), or reaches salvage with a stored rate of zero
+        // (dc-j9k.764, dc-j9k.818). A factor that gives a subnormal rate also
+        // takes the zero-rate path.
+        let exhausted = book == salvage && (salvage == 0.0 || rate == 0.0);
         if straight_line.is_none() && exhausted && remaining_life == 0.0 {
             return Err(WorksheetErrorCode::Div0);
         }
