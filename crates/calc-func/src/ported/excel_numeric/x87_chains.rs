@@ -1474,6 +1474,26 @@ fn beta_up_sum_split<F: Fpu>(a: f64, b: f64, x: f64, y: f64, coeff: &mut [f64]) 
     sum
 }
 
+/// The prefactor `r = exp(-z) z^b / Gamma(b)` of the asymptotic arm (TOMS 708 `bgrat`) for
+/// `b < 1`, as Excel forms it: `exp(b * ln z - z - GAMMALN(b))`, the logarithm and the log-gamma
+/// stored binary64, the exponent and `exp` extended, the result stored.
+///
+/// Measured on Excel 16.0.20625.20142 (dc-zcdae, lane fbl4): at `b` near 1e4 DBL_MIN the edge in
+/// `b` where the arm's corrections reach DBL_MIN stays put over 24 adjacent `x` and steps by 512
+/// units of 2^-1074, a relative grid of 2^-43: the spacing of doubles near ln(DBL_MIN) = -708. All
+/// 455 bisected edges sit on a rounding boundary of the stored `LN(b)`, which is GAMMALN(b) there.
+/// The public gamma density (`z` times which the prefactor was taken to be) has no such grid.
+pub(crate) fn excel_beta_bgrat_prefactor(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
+    beta_bgrat_prefactor::<Native>(b, z, ln_gamma_b)
+}
+
+fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
+    let ln_z = log_with::<F>(z, &ext_ln2());
+    let power = F::mul(&load(b), &load(ln_z), CW);
+    let exponent = F::sub(&F::sub(&power, &load(z), CW), &load(ln_gamma_b), CW);
+    F::store(&exp_ext::<F>(&exponent), CW)
+}
+
 /// Excel's asymptotic expansion for the incomplete beta ratio `I_x(a, b)` when `a > b` and
 /// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3). Evaluates `g = -a * rlog1(b/a) + (b - 1/2) * log1p(b/a)
 /// - b * log1p((b - 1)/(2a)) + (s(a + b) - s(a))` without `v1 - b` cancellation and keeps
@@ -1559,6 +1579,8 @@ fn beta_bgrat<F: Fpu>(
     let t2 = F::mul(&F::mul(&quarter, &llnx, CW), &llnx, CW);
     let mut j = F::div(&lq, &lr, CW);
     let mut summ = j;
+    // The corrections `sum(d_k j_k)` on their own, without the leading `j`.
+    let mut corrections = zero;
     // Track the n >= 1 correction starting from j = 0 alongside the main recurrence
     // (dc-iuwct.63 / dc-iuwct.66): when both |u * s_no| < DBL_MIN and w + u * summ < 2^-970,
     // Excel returns 0.0 (discarding the bup seed w as well).
@@ -1598,11 +1620,15 @@ fn beta_bgrat<F: Fpu>(
         if (summ.0[9] & 0x80 != 0) || summ.0[..8].iter().all(|&byte| byte == 0) {
             return (w, 1);
         }
-        // Excel 16.0.20625.20142 (Touchstone Probe 3, frozen SHA-256 163902752a504020, dc-7me49):
-        // stops on its own asymptotic sum `|d_k j_k| <= eps * summ` without adding `w / u`
-        // (`20/20` vs `0/20` on out-of-sample `bup_140` `G1`/`G2` controls).
+        // Excel 16.0.20625.20142: the sum stops on its own corrections, `|d_k j_k| <= eps *
+        // |sum(d_i j_i)|`, without the leading `j` and without `w / u` (Touchstone Probe 3, frozen
+        // SHA-256 163902752a504020, dc-7me49: `20/20` vs `0/20` on `bup_140` `G1`/`G2` controls
+        // against TOMS's `sum + w / u`; dc-zcdae, lane fbl4: at x >= 0.999 the flush edge in `b`
+        // needs the sixth correction, 5e-14 of the corrections and 1.5e-18 of `j` plus them, 37
+        // edge rows; of 268 near-boundary rows this moves, Excel is on this side on 165).
+        corrections = F::add(&corrections, &dj, CW);
         let abs_dj = ext_abs(&dj, CW);
-        let bound = F::mul(&leps, &summ, CW);
+        let bound = F::mul(&leps, &ext_abs(&corrections, CW), CW);
         let gap = F::sub(&bound, &abs_dj, CW);
         if (gap.0[9] & 0x80 == 0) || gap.0[..8].iter().all(|&byte| byte == 0) {
             break;

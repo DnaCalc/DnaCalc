@@ -1707,10 +1707,18 @@ fn bratio_bgrat_checked(
         r0 = r0
             * crate::ported::excel_numeric::excel_exp(a * lnx)
             * crate::ported::excel_numeric::excel_exp(0.5 * bm1 * lnx);
-        // The gamma-family pieces, as the gamma upper tail forms them: the prefactor `r` is `z` times
-        // the gamma density at `b`.
-        if let Ok(dens) = crate::ported::beta_gamma_stats_family::gamma_dist_kernel(z, b, 1.0, false)
+        if b < 1.0 {
+            // Excel 16.0.20625.20142 (dc-zcdae, lane fbl4): `exp(b ln z - z - GAMMALN(b))` with the
+            // log-gamma stored; the flush edge in `b` sits on the stored logarithm's grid.
+            r0 = crate::ported::excel_numeric::excel_beta_bgrat_prefactor(
+                b,
+                z,
+                crate::ported::excel_numeric::gammaln_excel(b),
+            );
+        } else if let Ok(dens) =
+            crate::ported::beta_gamma_stats_family::gamma_dist_kernel(z, b, 1.0, false)
         {
+            // The unit shape: `z` times the gamma density at `b`.
             r0 = z * dens;
         }
         // Excel stores a subnormal prefactor as zero (BETA.DIST at b = DBL_MIN, x > 0.95, 20625:
@@ -2194,6 +2202,141 @@ mod tests {
         assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
     }
 
+
+    /// Excel 16.0.20625.20142 through Touchstone (dc-zcdae, lane fbl4, 2026-12-05). The edge in `b`
+    /// where BETA.DIST(x, a, b, TRUE) stops answering the 20-term seed, bisected to adjacent doubles
+    /// at 455 (x, a): 56 pairs here (the seed at the lower `b`, the seed plus the arm at the upper).
+    /// The edge does not move over 24 adjacent `x` and then steps by 512 units of 2^-1074: a grid of
+    /// 2^-43, the spacing of doubles near ln(DBL_MIN). All 455 edges sit on a rounding boundary of
+    /// the stored `LN(b)` (GAMMALN(b) for tiny `b`): the prefactor is `exp(b ln z - z - GAMMALN(b))`.
+    /// At x >= 0.999 the edge also needs the sixth correction, 5e-14 of the corrections' own sum and
+    /// 1.5e-18 of the whole sum: the series stops on its own sum. 910 of 910 edge rows (455 before).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zcdae_flush_edge_sits_on_the_stored_log_gamma_grid() {
+        let rows: &[(u64, u64, u64, u64)] = &[
+            (0x3fef5c28f5c28f5c, 0x3fe0000000000000, 0x00e40329c3e12de2, 0x0106fa4b5a6e8e72),
+            (0x3fef5c28f5c28f5c, 0x3fe0000000000000, 0x00e40329c3e12de3, 0x010a751bf8431eec),
+            (0x3fee6a7ef9db22d1, 0x3fe0000000000000, 0x00e9b22a3fed664a, 0x010aadf3edda5916),
+            (0x3fee6a7ef9db22d1, 0x3fe0000000000000, 0x00e9b22a3fed664b, 0x010c0d6cfe422ffa),
+            (0x3feff7ced916872b, 0x3fe0000000000000, 0x00e2c30c23162f68, 0x01072b161ecaf8fc),
+            (0x3feff7ced916872b, 0x3fe0000000000000, 0x00e2c30c23162f69, 0x0113735946aa98a2),
+            (0x3fef5c28f5c28f5c, 0x3fb999999999999a, 0x00e32d06fb50380a, 0x011f3c6282dffbb6),
+            (0x3fef5c28f5c28f5c, 0x3fb999999999999a, 0x00e32d06fb50380b, 0x012077bde7beab68),
+            (0x3fef5c28f5c28f5c, 0x3feccccccccccccd, 0x00e4de8bc1ac7bcb, 0x0101c44f4a676f6b),
+            (0x3fef5c28f5c28f5c, 0x3feccccccccccccd, 0x00e4de8bc1ac7bcc, 0x010553afeb60197a),
+            (0x3feff80000000000, 0x3fe0000000000000, 0x00e2c300f1bfed6b, 0x01072b971d5e82b9),
+            (0x3feff80000000000, 0x3fe0000000000000, 0x00e2c300f1bfed6c, 0x0113818be795988f),
+            (0x3fefe80000000000, 0x3fe0000000000000, 0x00e2ca10e3abde83, 0x0107062781790df2),
+            (0x3fefe80000000000, 0x3fe0000000000000, 0x00e2ca10e3abde84, 0x0110f3affa119126),
+            (0x3fefd80000000000, 0x3fe0000000000000, 0x00e2d7c4736bae28, 0x0106e9746c0b0cc3),
+            (0x3fefd80000000000, 0x3fe0000000000000, 0x00e2d7c4736bae29, 0x010f96d7aa5cc41b),
+            (0x3fefc80000000000, 0x3fe0000000000000, 0x00e2ebbc41bde1cd, 0x0106d4d7cf2d4f7c),
+            (0x3fefc80000000000, 0x3fe0000000000000, 0x00e2ebbc41bde1ce, 0x010e1fc03a6d1476),
+            (0x3fefb80000000000, 0x3fe0000000000000, 0x00e305a8ab11bdc6, 0x0106c7c3a12f996d),
+            (0x3fefb80000000000, 0x3fe0000000000000, 0x00e305a8ab11bdc7, 0x010d15e1b69000c5),
+            (0x3fefa80000000000, 0x3fe0000000000000, 0x00e325477434f82b, 0x0106c1be2edd1a5d),
+            (0x3fefa80000000000, 0x3fe0000000000000, 0x00e325477434f82c, 0x010c4f275dadd2e6),
+            (0x3fef980000000000, 0x3fe0000000000000, 0x00e34a61e5f43059, 0x0106c25f1b822db0),
+            (0x3fef980000000000, 0x3fe0000000000000, 0x00e34a61e5f4305a, 0x010bb694a53dd586),
+            (0x3fef880000000000, 0x3fe0000000000000, 0x00e374cb40c240f4, 0x0106c94ceab70714),
+            (0x3fef880000000000, 0x3fe0000000000000, 0x00e374cb40c240f5, 0x010b4022180a8520),
+            (0x3fef780000000000, 0x3fe0000000000000, 0x00e3a45f76c38884, 0x0106d63af83da0b9),
+            (0x3fef780000000000, 0x3fe0000000000000, 0x00e3a45f76c38885, 0x010ae415d9f2a89e),
+            (0x3fef680000000000, 0x3fe0000000000000, 0x00e3d9021e8d51a1, 0x0106e8e7c873dd4b),
+            (0x3fef680000000000, 0x3fe0000000000000, 0x00e3d9021e8d51a2, 0x010a9d9904abef2a),
+            (0x3fef580000000000, 0x3fe0000000000000, 0x00e4129d93e6068b, 0x0107011ba08a178d),
+            (0x3fef580000000000, 0x3fe0000000000000, 0x00e4129d93e6068c, 0x010a68fe3c45694d),
+            (0x3fef480000000000, 0x3fe0000000000000, 0x00e451223e18a9d9, 0x01071ea7593f224f),
+            (0x3fef480000000000, 0x3fe0000000000000, 0x00e451223e18a9da, 0x010a43a7d598aeba),
+            (0x3fef380000000000, 0x3fe0000000000000, 0x00e49485f52cdc8f, 0x01074163619f9eb5),
+            (0x3fef380000000000, 0x3fe0000000000000, 0x00e49485f52cdc90, 0x010a2b9e15152e8c),
+            (0x3fef280000000000, 0x3fe0000000000000, 0x00e4dcc380ae9582, 0x0107692ee964f51e),
+            (0x3fef280000000000, 0x3fe0000000000000, 0x00e4dcc380ae9583, 0x010a1f5d69be433c),
+            (0x3fef180000000000, 0x3fe0000000000000, 0x00e529da2bbe0d85, 0x010795ef2c36ad89),
+            (0x3fef180000000000, 0x3fe0000000000000, 0x00e529da2bbe0d86, 0x010a1dda75f31de6),
+            (0x3fef080000000000, 0x3fe0000000000000, 0x00e57bcd6af3d3aa, 0x0107c78ed85c5ed1),
+            (0x3fef080000000000, 0x3fe0000000000000, 0x00e57bcd6af3d3ab, 0x010a25eb11f2719b),
+            (0x3feef80000000000, 0x3fe0000000000000, 0x00e5d2a4914c2f86, 0x0107fdfd8c745f79),
+            (0x3feef80000000000, 0x3fe0000000000000, 0x00e5d2a4914c2f87, 0x010a36e78614807a),
+            (0x3feee80000000000, 0x3fe0000000000000, 0x00e62e6a91d1608d, 0x0108392f6892f632),
+            (0x3feee80000000000, 0x3fe0000000000000, 0x00e62e6a91d1608e, 0x010a50345fd857af),
+            (0x3feed80000000000, 0x3fe0000000000000, 0x00e68f2dcc26c4fd, 0x0108791cafd4572e),
+            (0x3feed80000000000, 0x3fe0000000000000, 0x00e68f2dcc26c4fe, 0x010a715395854e33),
+            (0x3feec80000000000, 0x3fe0000000000000, 0x00e6f4ffe26c0e83, 0x0108bdc177f0ffa8),
+            (0x3feec80000000000, 0x3fe0000000000000, 0x00e6f4ffe26c0e84, 0x010a99ded1e1e3b1),
+            (0x3feeb80000000000, 0x3fe0000000000000, 0x00e75ff59734cb1f, 0x0109071d64d00154),
+            (0x3feeb80000000000, 0x3fe0000000000000, 0x00e75ff59734cb20, 0x010ac98327041f36),
+            (0x3feea80000000000, 0x3fe0000000000000, 0x00e7d026b288a626, 0x010955336e6a6b66),
+            (0x3feea80000000000, 0x3fe0000000000000, 0x00e7d026b288a627, 0x010affd9bc73bb2c),
+            (0x3fee980000000000, 0x3fe0000000000000, 0x00e845aded0e6e6f, 0x0109a809af9a45d7),
+            (0x3fee980000000000, 0x3fe0000000000000, 0x00e845aded0e6e70, 0x010b3ce8dce97fbf),
+            (0x3fee880000000000, 0x3fe0000000000000, 0x00e8c0a8e0aa0908, 0x0109ffa93caaa860),
+            (0x3fee880000000000, 0x3fe0000000000000, 0x00e8c0a8e0aa0909, 0x010b806bb5580e0e),
+            (0x3fee780000000000, 0x3fe0000000000000, 0x00e94137fdf3e6b2, 0x010a5c1e00ae07b5),
+            (0x3fee780000000000, 0x3fe0000000000000, 0x00e94137fdf3e6b3, 0x010bca41b23fc5a0),
+            (0x3fee680000000000, 0x3fe0000000000000, 0x00e9c77e860b23b6, 0x010abd76a0c8955a),
+            (0x3fee680000000000, 0x3fe0000000000000, 0x00e9c77e860b23b7, 0x010c1a52cd25f768),
+            (0x3fee580000000000, 0x3fe0000000000000, 0x00ea53a28858599e, 0x010b23c464bd0fa9),
+            (0x3fee580000000000, 0x3fe0000000000000, 0x00ea53a28858599f, 0x010c708e832f7782),
+            (0x3fef5c28f5c28f5c, 0x3fe0000000000000, 0x00e40329c3e12de2, 0x0106fa4b5a6e8e72),
+            (0x3fef5c28f5c28f5c, 0x3fe0000000000000, 0x00e40329c3e12de3, 0x010a751bf8431eec),
+            (0x3fef580000000000, 0x3fc0000000000000, 0x00e348a17813fec0, 0x011a7cfbb8375c12),
+            (0x3fef580000000000, 0x3fc0000000000000, 0x00e348a17813fec1, 0x011c278946614a88),
+            (0x3fef580000000000, 0x3fd0000000000000, 0x00e38b715ce1465a, 0x0110b294e929d652),
+            (0x3fef580000000000, 0x3fd0000000000000, 0x00e38b715ce1465b, 0x011260446d4b210e),
+            (0x3fef580000000000, 0x3fd8000000000000, 0x00e3cec5426c2b92, 0x010a94e8bef028ab),
+            (0x3fef580000000000, 0x3fd8000000000000, 0x00e3cec5426c2b93, 0x010df68a48efc690),
+            (0x3fef580000000000, 0x3fe0000000000000, 0x00e4129d93e6068b, 0x0107011ba08a178d),
+            (0x3fef580000000000, 0x3fe0000000000000, 0x00e4129d93e6068c, 0x010a68fe3c45694d),
+            (0x3fef580000000000, 0x3fe4000000000000, 0x00e456fabd13424e, 0x0104bf3e4086c564),
+            (0x3fef580000000000, 0x3fe4000000000000, 0x00e456fabd13424f, 0x01082d60784c7515),
+            (0x3fef580000000000, 0x3fe8000000000000, 0x00e49bdd2a4b6360, 0x01032a6e28201b8f),
+            (0x3fef580000000000, 0x3fe8000000000000, 0x00e49bdd2a4b6361, 0x01069ece80adcd4a),
+            (0x3fef580000000000, 0x3fec000000000000, 0x00e4e14548791fec, 0x0101fb30dbfc087c),
+            (0x3fef580000000000, 0x3fec000000000000, 0x00e4e14548791fed, 0x010575cdd49cb515),
+            (0x3fef580000000000, 0x3fe4000000000000, 0x00e456fabd13424e, 0x0104bf3e4086c564),
+            (0x3fef580000000000, 0x3fe4000000000000, 0x00e456fabd13424f, 0x01082d60784c7515),
+            (0x3fef580000000000, 0x3fe4000000000001, 0x00e456fabd13424e, 0x0104bf3e4086c564),
+            (0x3fef580000000000, 0x3fe4000000000001, 0x00e456fabd13424f, 0x01082d60784c7515),
+            (0x3fef580000000000, 0x3fe4000000000002, 0x00e456fabd13424e, 0x0104bf3e4086c563),
+            (0x3fef580000000000, 0x3fe4000000000002, 0x00e456fabd13424f, 0x01082d60784c7514),
+            (0x3fee6a7ef9db22d1, 0x3fe0000000000000, 0x00e9b22a3fed664a, 0x010aadf3edda5916),
+            (0x3fee6a7ef9db22d1, 0x3fe0000000000000, 0x00e9b22a3fed664b, 0x010c0d6cfe422ffa),
+            (0x3feff7ced916872b, 0x3fe0000000000000, 0x00e2c30c23162f68, 0x01072b161ecaf8fc),
+            (0x3feff7ced916872b, 0x3fe0000000000000, 0x00e2c30c23162f69, 0x0113735946aa98a2),
+            (0x3feff7ced9168871, 0x3fe0000000000000, 0x00e2c30c23162f68, 0x01072b161ecafcae),
+            (0x3feff7ced9168871, 0x3fe0000000000000, 0x00e2c30c23162f69, 0x0113735946aaf5fd),
+            (0x3fef5c28f5c28f5c, 0x3fb999999999999a, 0x00e32d06fb50380a, 0x011f3c6282dffbb6),
+            (0x3fef5c28f5c28f5c, 0x3fb999999999999a, 0x00e32d06fb50380b, 0x012077bde7beab68),
+            (0x3fef5c28f5c28f5c, 0x3feccccccccccccd, 0x00e4de8bc1ac7bcb, 0x0101c44f4a676f6b),
+            (0x3fef5c28f5c28f5c, 0x3feccccccccccccd, 0x00e4de8bc1ac7bcc, 0x010553afeb60197a),
+            (0x3feeb851eb851eb8, 0x3fd3333333333333, 0x00e6d15e950d6d3d, 0x011092244bcc0d7e),
+            (0x3feeb851eb851eb8, 0x3fd3333333333333, 0x00e6d15e950d6d3e, 0x0111718c5cb59058),
+            (0x3feeb851eb851ec6, 0x3fd3333333333333, 0x00e6d15e950d6d3d, 0x011092244bcc0d91),
+            (0x3feeb851eb851ec6, 0x3fd3333333333333, 0x00e6d15e950d6d3e, 0x0111718c5cb5907a),
+            (0x3fefff2e48e8a71e, 0x3fe0000000000000, 0x00e2c21b95b0fa37, 0x01073f6dd2f50373),
+            (0x3fefff2e48e8a71e, 0x3fe0000000000000, 0x00e2c21b95b0fa38, 0x0118d8be49a9be9f),
+            (0x3fefff2e48e8b3a4, 0x3fe0000000000000, 0x00e2c21b95b0fa37, 0x01073f6dd2f5281d),
+            (0x3fefff2e48e8b3a4, 0x3fe0000000000000, 0x00e2c21b95b0fa38, 0x0118d8be49cd9786),
+            (0x3fefff2e48e8c02a, 0x3fe0000000000000, 0x00e2c21b95b0fa37, 0x01073f6dd2f54cc8),
+            (0x3fefff2e48e8c02a, 0x3fe0000000000000, 0x00e2c21b95b0fa38, 0x0118d8be49f1706e),
+            (0x3fefff2e48e8ccb0, 0x3fe0000000000000, 0x00e2c21b95b0fa37, 0x01073f6dd2f57176),
+            (0x3fefff2e48e8ccb0, 0x3fe0000000000000, 0x00e2c21b95b0fa38, 0x0118d8be4a154958),
+            (0x3fefae147ae147ae, 0x3fe6666666666666, 0x00e37c828332ffc1, 0x0103a7bb439f649d),
+            (0x3fefae147ae147ae, 0x3fe6666666666666, 0x00e37c828332ffc2, 0x01098d2a51154463),
+            (0x3fefae147ae147d3, 0x3fe6666666666666, 0x00e37c828332ffc1, 0x0103a7bb439f6502),
+            (0x3fefae147ae147d3, 0x3fe6666666666666, 0x00e37c828332ffc2, 0x01098d2a51154697),
+        ];
+        let mut bad = Vec::new();
+        for &(x, a, b, expected) in rows {
+            let ours = regularized_beta(f64::from_bits(x), f64::from_bits(a), f64::from_bits(b)).to_bits();
+            if ours != expected {
+                bad.push(format!("x={x:#x} a={a:#x} b={b:#x} ours={ours:#x} excel={expected:#x}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
+    }
 
     /// Excel 16.0.20625.20142 through Touchstone (dc-71ndz, lane fbl2, 2026-12-05). BETA.DIST(x, a,
     /// DBL_MIN, TRUE) at x = 1/2 and 1/4 with a from 3e-16 to 1e-9, where the series sum is `1/a` plus

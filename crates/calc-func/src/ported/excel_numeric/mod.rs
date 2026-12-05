@@ -79,7 +79,7 @@ mod soft87;
 /// describe: written clean-room under dc-96l.3 from Intel's documented instruction set.
 mod x87_chains;
 pub(crate) use x87_chains::{
-    excel_beta_basym, excel_beta_bgrat, excel_beta_bup160_rescaled, excel_beta_fraction,
+    excel_beta_basym, excel_beta_bgrat, excel_beta_bgrat_prefactor, excel_beta_bup160_rescaled, excel_beta_fraction,
     excel_beta_power_series, excel_beta_up_sum, excel_deviance_in_series, excel_deviance_series,
     excel_exp, excel_exp_compensated, excel_exp_of_sum, excel_exp_running, excel_exp_running_over,
     excel_exp_rz, excel_gamma_fraction, excel_geomean_extended, excel_log, excel_log10,

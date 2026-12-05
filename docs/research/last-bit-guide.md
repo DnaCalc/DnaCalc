@@ -409,6 +409,30 @@ better program to protect a count.
     own; 20,000 arguments below 0.5 then gave ERF.PRECISE 12 misses, clustered at a few
     arguments. An earlier check of the callee (9,109 arguments, none differing) had been at the
     arguments of one sample; the cluster was outside it.
+68. **An edge that ignores one argument and then jumps is a stored value inside a function: read
+    the grid from the jump.** The flush edge of BETA.DIST in `b` (tiny `b`, x > 0.9465) was "1e-14
+    off" at five points. Bisected at 24 adjacent `x` it did not move at all; over 1,536 ulps of
+    `x` it jumped nine times by 640.4 ulps of `b` each, 512 units of 2^-1074, and by 512 at every
+    other (x, a). A relative grid of 2^-43 at any argument is the spacing of doubles in
+    [512, 1024): a stored double near ln(DBL_MIN) = -708 inside an `exp`. Relative grids name the
+    magnitude of the stored value: 2^-52 times its binade.
+69. **Then test the edges against the rounding boundaries of the one value that size.** For tiny
+    `b` the only -708 is `ln b` (GAMMALN(b)). All 455 edges straddle a round-to-nearest boundary of
+    `ln b` on the 2^-43 grid, 383 with a correctly rounded log and 72 within 0.002 of a step. No
+    fit, no constant: the prefactor is `exp(b ln z - z - GAMMALN(b))`. The public function that had
+    been taken for the same factor (the gamma density) was asked directly and is smooth there.
+70. **The offset window of an edge is an accuracy read-out of everything else.** Against a
+    60-digit value the 455 edges lie in [-256, 256) units: the rest of Excel's product is exact to
+    a few units. The engine's own offsets were -4 .. -2 at four points and +220 at x = 0.999: one
+    region off by a fixed fraction is a series cut short (the sixth correction is 4.9e-14 of the
+    corrections there), which named the stop rule: the corrections stop on their own sum, not on
+    `j` plus them.
+71. **Move the edge to where the grid is fine.** With `b` near 1/2 one ulp of `b` moves the flush
+    quantity by 2.5 units, so 200 edges bisected in `b` at a = 2,100 .. 22,800 read it to a unit:
+    the corrections start from j = 0 (the alternative is 2e-6 away), `z` is the stored double, and
+    Excel, not the engine, carries a rounding noise of 3 units there. A regression of that noise
+    on sixteen candidate rounding residuals found one, the stored `ln(nu)` times `b` (r = +0.57).
+    Not yet a program (docs/research/bgrat-flush-edge-2026-12-05, owner dc-7me49).
 
 ## Traps we fell into
 
@@ -485,6 +509,11 @@ better program to protect a count.
 - A candidate that gains on tie-concentrated rows and is neutral on random rows (3,990 -> 3,990,
   four gained and four lost) is a partly right change: classify the lost rows before landing it
   (+7, -2). Losses are evidence about the program, not a veto (see the landing rule).
+- **Scoring an edge by the answer far from it.** The first edge scorer compared the engine's
+  answer at the edge with Excel's answer at `b` = 40,000 DBL_MIN to a tolerance of 1e-6 and called
+  135 edges wrong. The answers differ there on purpose: above the edge the arm's pieces come in
+  one by one as each rises above DBL_MIN (4.3668261 b, then 4.3668577 b from 3e4 DBL_MIN, ...),
+  and the engine already had all of it. Score bit for bit on the rows Excel was asked.
 
 ## Toolbox
 
@@ -510,6 +539,7 @@ better program to protect a count.
 | Bank trace triage | `cargo xtask witness judge --func F --bank full --report r.json --trace t.jsonl` | per-row actual and expected; split what is left by regime before naming an owner |
 | Hidden-term boundary probe (`gen.c`, `exp1.py`, `an2.py`), per-term offset-set search (`fbl1_t1.c`, `fbl1_t2.c`), candidate-separating generator (`gen2`, `exp3.py`) | docs/research/atanh-tail-2026-12-04/ | read the error profile of a hidden stored term, then one term's expression, then freeze rows on which the surviving forms disagree |
 | 80-bit boundary probe (`bg_ties.py`, `bg_ask.py`), store-mask and input-nudge scorers (`bg_score.py`, `bg_cover.py`), per-shape offsets (`bg_shape.py`) and float128 term check (`gtrue.c`, `bg_true.py`) | docs/research/bgrat-g-2026-12-04/ | read how far an extended intermediate is from Excel's, which factor carries it, and each term's share |
+| Parallel edge bisection (`bis.py`, `bisa.py`, `bisb.py`), exact flush quantity in 60 digits (`edge2.py`, `bd.py`, `bd2.py`), rounding-boundary test (`c1.py`), residual regression on edges (`reg.py`) | docs/research/bgrat-flush-edge-2026-12-05/ | bisect hundreds of edges in one batch per round; read a stored value's grid from the jumps; score a candidate on both sides of every edge |
 | Phase-and-count grid for a thirding loop (`p = b * r * 3^n`), iterate trace, old-readings re-score | ~/codex-runs/fbl2/w (ask.py, score.py, tr.py, oldscore.py), test `dc_j9k_676_scaled_residual_flush_and_trial_budget_match_excel` | separate a flush window from a trial budget; read where an iteration spends its trials |
 | To build next | fable-r2 review section 3 | additive-lattice (gcd) reader, equality-at-boundary scorer for `bisect_edge` switch points, preimage-chain tester for iterative solvers |
 

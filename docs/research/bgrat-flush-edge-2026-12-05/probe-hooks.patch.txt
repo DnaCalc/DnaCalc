@@ -1,0 +1,190 @@
+diff --git a/crates/calc-func/src/ported/excel_numeric/mod.rs b/crates/calc-func/src/ported/excel_numeric/mod.rs
+index 71e232117..6d3c4a9d1 100644
+--- a/crates/calc-func/src/ported/excel_numeric/mod.rs
++++ b/crates/calc-func/src/ported/excel_numeric/mod.rs
+@@ -1499,3 +1499,5 @@ mod tests {
+         }
+     }
+ }
++
++pub(crate) static FBL4_U: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+diff --git a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
+index 803750c4f..1d44b40bf 100644
+--- a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
++++ b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
+@@ -1543,6 +1543,27 @@ fn beta_bgrat<F: Fpu>(
+     let g = F::add(&F::sub(&F::add(&t1, &t2_g, CW), &t3, CW), &t4, CW);
+ 
+     let eg = exp_ext::<F>(&g);
++    // FBL4 scratch hook (not for commit): candidate forms of the prefactor r.
++    let fbl4: u32 = std::env::var("FBL4_R").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
++    let lr = if fbl4 != 0 && b < 1.0 {
++        let lg = crate::ported::excel_numeric::gammaln_excel(b);
++        let lnz = log_with::<F>(z, &ext_ln2());
++        let e = match fbl4 {
++            // ext: b*ln z - z - LG
++            1 => F::sub(&F::sub(&F::mul(&lb, &load(lnz), CW), &lz, CW), &load(lg), CW),
++            // (b*ln z - LG) - z
++            2 => F::sub(&F::sub(&F::mul(&lb, &load(lnz), CW), &load(lg), CW), &lz, CW),
++            // stored b*ln z
++            3 => F::sub(&F::sub(&load(F::store(&F::mul(&lb, &load(lnz), CW), CW)), &lz, CW), &load(lg), CW),
++            // whole exponent stored
++            4 => load(F::store(&F::sub(&F::sub(&F::mul(&lb, &load(lnz), CW), &lz, CW), &load(lg), CW), CW)),
++            _ => F::sub(&F::sub(&F::mul(&lb, &load(lnz), CW), &lz, CW), &load(lg), CW),
++        };
++        let re = exp_ext::<F>(&e);
++        if fbl4 >= 10 { load(F::store(&re, CW)) } else { re }
++    } else {
++        lr
++    };
+     let u = F::mul(&lr, &eg, CW);
+     if F::store(&u, CW) == 0.0 {
+         let qe = F::store(&F::mul(&lq, &eg, CW), CW);
+@@ -1559,6 +1580,10 @@ fn beta_bgrat<F: Fpu>(
+     let t2 = F::mul(&F::mul(&quarter, &llnx, CW), &llnx, CW);
+     let mut j = F::div(&lq, &lr, CW);
+     let mut summ = j;
++    let fstop: u32 = std::env::var("FBL4_STOP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
++    let fasm: u32 = std::env::var("FBL4_ASM").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
++    let j0 = j;
++    let mut s_own = zero;
+     // Track the n >= 1 correction starting from j = 0 alongside the main recurrence
+     // (dc-iuwct.63 / dc-iuwct.66): when both |u * s_no| < DBL_MIN and w + u * summ < 2^-970,
+     // Excel returns 0.0 (discarding the bup seed w as well).
+@@ -1601,17 +1626,109 @@ fn beta_bgrat<F: Fpu>(
+         // Excel 16.0.20625.20142 (Touchstone Probe 3, frozen SHA-256 163902752a504020, dc-7me49):
+         // stops on its own asymptotic sum `|d_k j_k| <= eps * summ` without adding `w / u`
+         // (`20/20` vs `0/20` on out-of-sample `bup_140` `G1`/`G2` controls).
++        s_own = F::add(&s_own, &dj, CW);
+         let abs_dj = ext_abs(&dj, CW);
+-        let bound = F::mul(&leps, &summ, CW);
++        let bound = match fstop {
++            1 => F::mul(&leps, &ext_abs(&s_own, CW), CW),
++            2 => F::mul(&load(f64::EPSILON), &ext_abs(&s_own, CW), CW),
++            3 => F::mul(&load(f64::EPSILON), &summ, CW),
++            4 => F::mul(&load(f64::EPSILON * 0.5), &ext_abs(&s_own, CW), CW),
++            5 => zero,
++            _ => F::mul(&leps, &summ, CW),
++        };
++        if std::env::var("FBL4_DBGK").is_ok() {
++            let tot = F::store(&F::add(&lw, &load(F::store(&F::mul(&u, &summ, CW), CW)), CW), CW);
++            eprintln!(
++                "K {} dj/summ {:e} dj/sown {:e} total_if_stop {:016x}",
++                k,
++                F::store(&abs_dj, CW) / F::store(&summ, CW),
++                F::store(&abs_dj, CW) / F::store(&s_own, CW).abs(),
++                tot.to_bits()
++            );
++        }
++        let fk: usize = std::env::var("FBL4_K").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
++        if fk != 0 {
++            if k >= fk {
++                break;
++            } else {
++                continue;
++            }
++        }
+         let gap = F::sub(&bound, &abs_dj, CW);
+         if (gap.0[9] & 0x80 == 0) || gap.0[..8].iter().all(|&byte| byte == 0) {
+             break;
+         }
+     }
+ 
+-    let prod = F::store(&F::mul(&u, &summ, CW), CW);
++    let prod = match fasm {
++        1 => F::store(&F::mul(&u, &F::add(&j0, &s_own, CW), CW), CW),
++        2 => F::store(&F::add(&F::mul(&u, &j0, CW), &F::mul(&u, &s_own, CW), CW), CW),
++        3 => F::store(&F::add(&load(F::store(&F::mul(&u, &j0, CW), CW)), &load(F::store(&F::mul(&u, &s_own, CW), CW)), CW), CW),
++        4 => F::store(&F::add(&F::mul(&lq, &eg, CW), &F::mul(&u, &s_own, CW), CW), CW),
++        5 => F::store(&F::add(&load(F::store(&F::mul(&lq, &eg, CW), CW)), &load(F::store(&F::mul(&u, &s_own, CW), CW)), CW), CW),
++        6 => F::store(&F::add(&F::mul(&lq, &eg, CW), &load(F::store(&F::mul(&u, &s_own, CW), CW)), CW), CW),
++        _ => F::store(&F::mul(&u, &summ, CW), CW),
++    };
+     let total = F::store(&F::add(&lw, &load(prod), CW), CW);
+-    let u_sno = F::store(&F::mul(&u, &s_no, CW), CW);
++    let ffq: u32 = std::env::var("FBL4_FQ").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
++    let fq_eg = if ffq & 4 != 0 { load(F::store(&eg, CW)) } else { eg };
++    let fq_u0 = if ffq & 4 != 0 { F::mul(&lr, &fq_eg, CW) } else { u };
++    let fub: u32 = std::env::var("FBL4_UB").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
++    let fq_u0 = if fub != 0 {
++        let ut = f64::from_bits(super::FBL4_U.load(std::sync::atomic::Ordering::Relaxed));
++        match fub {
++            1 => F::mul(&lr, &exp_ext::<F>(&load(-ut)), CW),
++            2 => load(F::store(&F::mul(&load(F::store(&lr, CW)), &load(exp_with::<F>(-ut, CW)), CW), CW)),
++            _ => F::mul(&load(F::store(&lr, CW)), &exp_ext::<F>(&load(-ut)), CW),
++        }
++    } else {
++        fq_u0
++    };
++    let fq_u = if ffq & 1 != 0 { load(F::store(&fq_u0, CW)) } else { fq_u0 };
++    let fq_s = if ffq & 2 != 0 { load(F::store(&s_no, CW)) } else { s_no };
++    let fsb: u32 = std::env::var("FBL4_SB").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
++    let fq_s = if fsb != 0 {
++        // all-binary64 from-zero correction sum
++        let vd = if fsb & 2 != 0 { 0.25 * (1.0 / nu) * (1.0 / nu) } else { 0.25 / (nu * nu) };
++        let t2d = 0.25 * lnx * lnx;
++        let (mut jd, mut sd, mut td, mut cnd, mut n2d) = (0.0f64, 0.0f64, 1.0f64, 1.0f64, 0.0f64);
++        let mut cd = [0.0f64; 31];
++        let mut dd = [0.0f64; 31];
++        for k in 1..=30usize {
++            let bp2n = b + n2d;
++            jd = (bp2n * (bp2n + 1.0) * jd + (z + bp2n + 1.0) * td) * vd;
++            n2d += 2.0;
++            td *= t2d;
++            cnd /= n2d * (n2d + 1.0);
++            cd[k] = cnd;
++            let mut ss = 0.0f64;
++            if k != 1 {
++                let mut coef = b - k as f64;
++                for i in 1..k {
++                    ss += coef * cd[i] * dd[k - i];
++                    coef += b;
++                }
++            }
++            dd[k] = bm1 * cnd + ss / k as f64;
++            let djd = dd[k] * jd;
++            sd += djd;
++            if djd.abs() <= eps * sd.abs() {
++                break;
++            }
++        }
++        load(sd)
++    } else {
++        fq_s
++    };
++    let fq_s = if ffq & 8 != 0 { load(F::store(&F::sub(&summ, &j0, CW), CW)) } else { fq_s };
++    let u_sno = F::store(&F::mul(&fq_u, &fq_s, CW), CW);
++    if std::env::var("FBL4_DBG").is_ok() {
++        eprintln!(
++            "DBG a={:016x} b={:016x} nu={:016x} lnx={:016x} z={:016x} r={:016x} q={:016x} w={:016x} u={:016x} sno={:016x} usno={:016x} summ={:016x}",
++            a.to_bits(), b.to_bits(), nu.to_bits(), lnx.to_bits(), z.to_bits(), r.to_bits(), q.to_bits(), w.to_bits(),
++            F::store(&u, CW).to_bits(), F::store(&s_no, CW).to_bits(), u_sno.to_bits(), F::store(&summ, CW).to_bits()
++        );
++    }
+     if u_sno.abs() < f64::MIN_POSITIVE && total < TWO_TO_MINUS_970 {
+         // Excel 16.0.20625 (dc-65vvn, lane fbl2): the same rule as the zero-prefactor exit above. The
+         // edge in b, bisected at five (x, a), is where `u * s_no` equals DBL_MIN to 1e-13 (BETA.DIST(
+diff --git a/crates/calc-func/src/ported/special_math_common.rs b/crates/calc-func/src/ported/special_math_common.rs
+index 695218450..5cb4ab519 100644
+--- a/crates/calc-func/src/ported/special_math_common.rs
++++ b/crates/calc-func/src/ported/special_math_common.rs
+@@ -1673,7 +1673,7 @@ fn bratio_bgrat_checked(
+     let nu = a + 0.5 * bm1;
+     // Excel switches the logarithm at the stored 0.99 threshold for all b <= 1
+     // (dc-j9k.58), consuming the companion coordinate above 0.99.
+-    let lnx = if x < 0.99 {
++    let lnx = if x < 0.99 || std::env::var("FBL4_LN").is_ok() {
+         crate::ported::excel_numeric::excel_log(x)
+     } else {
+         crate::ported::excel_numeric::excel_log1p_times(1.0, -y)
+@@ -1726,6 +1726,10 @@ fn bratio_bgrat_checked(
+         // Excel 16.0.20625 (fc8, dc-j9k.676): only a unit shape flushes a normal seed below 2^-970.
+         return Ok((if w < TWO_TO_MINUS_970 && (b == 1.0 || w.is_subnormal()) { 0.0 } else { w }, 1));
+     }
++    if std::env::var("FBL4_UB").is_ok() {
++        let ut = bratio_algdiv(b, a) + b * crate::ported::excel_numeric::excel_log(nu);
++        crate::ported::excel_numeric::FBL4_U.store(ut.to_bits(), std::sync::atomic::Ordering::Relaxed);
++    }
+     let n = a + b;
+     let s_n = crate::ported::discrete_dist::stirling_error(n);
+     let s_a = crate::ported::discrete_dist::stirling_error(a);
