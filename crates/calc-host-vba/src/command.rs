@@ -722,6 +722,14 @@ Public Function CloseReadOnlySave(ByVal path As String) As String
  wb.Close True
  CloseReadOnlySave = "closed"
 End Function
+Public Function CloseCleanSave(ByVal path As String, ByVal useReadOnly As Boolean) As String
+ Dim oldCount As Long
+ oldCount = Workbooks.Count
+ Dim wb As Workbook
+ Set wb = Workbooks.Open(path, 0, useReadOnly)
+ wb.Close True
+ CloseCleanSave = CStr(Workbooks.Count = oldCount)
+End Function
 Public Function CloseWritableSave(ByVal path As String) As String
  Dim wb As Workbook
  Set wb = Workbooks.Open(path)
@@ -1226,6 +1234,8 @@ End Function
             loader: Some(Rc::new(|path: &str| {
                 if path == "fixture.xlsm" || path == "dir/Data.xlsm" {
                     Ok(include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm").to_vec())
+                } else if path == "clean.xlsx" {
+                    Ok(calc_doc::blank_package())
                 } else if path == "encrypted.xlsx" {
                     let mut ole = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
                     ole.extend_from_slice(&[0u8; 64]);
@@ -1267,6 +1277,19 @@ End Function
         let ro_close = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CloseReadOnlySave"), AutoValue::text("fixture.xlsm")]);
         assert!(matches!(&ro_close, Err(AutoError::NotModelled { owner: "dc-oxh8w.75", .. })), "{ro_close:?}");
         assert!(saved.borrow().is_empty(), "read-only Close(True) must not write bytes");
+        // Excel ignores SaveChanges when the workbook has no changes, even if the file is read-only.
+        let clean = [false, true].map(|read_only| {
+            run(&mut session, &owner, &[
+                AutoValue::text("Other.xlsm!CloseCleanSave"),
+                AutoValue::text("clean.xlsx"),
+                AutoValue::Bool(read_only),
+            ])
+        });
+        let writes = saved.borrow().len();
+        assert!(
+            clean.iter().all(|answer| matches!(answer, Ok(AutoValue::Text(value)) if value.to_string_lossy() == "True")) && writes == 0,
+            "unchanged writable and read-only books close without a save: {clean:?}, writes={writes}",
+        );
         // Workbook.Close(True) on a writable opened workbook writes saved bytes that reopen with the edit.
         let rw_close = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CloseWritableSave"), AutoValue::text("fixture.xlsm")]);
         assert_eq!(text(rw_close), "closed");

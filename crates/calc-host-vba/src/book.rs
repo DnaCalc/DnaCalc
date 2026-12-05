@@ -57,22 +57,31 @@ impl BookRunner for OwnedBook {
         }
         Ok(!session.notify_before_close())
     }
-    fn close_saving(&self, destination: &str) -> Result<bool, AutoError> {
+    fn close_saving(
+        &self,
+        destination: Result<&str, AutoError>,
+        file_backed: bool,
+    ) -> Result<bool, AutoError> {
         let mut session = self.session.try_borrow_mut().map_err(|_| {
             AutoError::not_modelled("Workbook.Close of a workbook whose macro is running", "dc-oxh8w.75")
         })?;
         if self.events.automation.is_lent() {
             return Err(AutoError::not_modelled("Workbook.Close of a workbook whose macro is running", "dc-oxh8w.75"));
         }
+        if session.notify_before_close() {
+            return Ok(false);
+        }
+        let host = session.host();
+        if file_backed && host.revision() == host.loaded().model().revision() {
+            return Ok(true);
+        }
+        let destination = destination?;
         let Some(saver) = &self.saver else {
             return Err(AutoError::not_modelled(
                 "Workbook.Close with SaveChanges True without a file saver",
                 "dc-oxh8w.75",
             ));
         };
-        if session.notify_before_close() {
-            return Ok(false);
-        }
         let mut bytes = Vec::new();
         match session.save_without_after_event(&calc_host::SavePolicy::default(), &mut bytes) {
             Ok(_) => {}
