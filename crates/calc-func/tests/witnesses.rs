@@ -15,6 +15,29 @@ mod witness_call;
 use crate::x87_cpu;
 use calc_verdict::WitnessSet;
 
+/// Touchstone, Excel 16.0.20625.20142, dc-7me49. The extended product for z
+/// lands on a binary64 midpoint and rounds down to an even significand.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_bgrat_rounds_z_through_x87() {
+    let args = serde_json::json!([
+        "0x3fe9751b7cfe7617",
+        "0x4035cccccccccccd",
+        "0x3fe0000000000000",
+    ]);
+    let args = args.as_array().unwrap();
+    assert_eq!(
+        witness_call::calculate("BETADIST", args, None, None, true),
+        "0x3f5ba8d1cd20d231",
+    );
+    let mut cumulative = args.clone();
+    cumulative.push(serde_json::Value::Bool(true));
+    assert_eq!(
+        witness_call::calculate("BETA.DIST", &cumulative, None, None, true),
+        "0x3f5ba8d1cd20d231",
+    );
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
