@@ -1450,6 +1450,37 @@ mod tests {
         }
     }
 
+    /// dc-j9k.813: with a huge first shape and a second shape in [~20, 40) the cumulative takes the
+    /// `bup` arm, whose shift sum has overflowed coefficients, so a first term that underflows to zero
+    /// still gives `0 * Inf` = #NUM! (Excel 16.0.20625.20142, Touchstone 2026-12-05; x does not matter).
+    /// Outside that band the same underflow is a plain 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_dist_underflowed_first_term_with_overflowed_shift_sum_is_num() {
+        // (x, a, b, Excel): Some(bits) is a number, None is #NUM!.
+        let rows: [(f64, f64, f64, Option<u64>); 12] = [
+            (0.5, 4503599627370494.0, 38.0, None),
+            (0.5, 4503599627370494.0, 30.5, None),
+            (0.5, 4503599627370494.0, 39.5, None),
+            (0.1, 4503599627370494.0, 25.5, None),
+            (0.9, 1e10, 39.5, None),
+            (0.5, 1e20, 20.5, None),
+            (0.5, 4503599627370494.0, 20.5, Some(0)),
+            (0.5, 4503599627370494.0, 40.0, Some(0)),
+            (0.5, 1e10, 35.5, Some(0)),
+            (0.5, 1e6, 39.5, Some(0)),
+            (0.999999999, 1e10, 38.0, Some(0x3feffffffffe6672)),
+            (0.999999999, 1e10, 30.5, Some(0x3fefffffb3b43afb)),
+        ];
+        for (x, a, b, expected) in rows {
+            let got = beta_dist_kernel(x, a, b, true, 0.0, 1.0);
+            match expected {
+                None => assert_eq!(got, Err(WorksheetErrorCode::Num), "BETA.DIST({x},{a:e},{b},TRUE)"),
+                Some(bits) => assert_eq!(got.map(f64::to_bits), Ok(bits), "BETA.DIST({x},{a:e},{b},TRUE)"),
+            }
+        }
+    }
+
     /// BETA.DIST(x, 1, b, TRUE) below x = 0.1 is -expm1(b * log1p(-x)) on the x87 chain
     /// (R43). Excel 16.0 build 20527, the question service, 2026-11-09.
     #[cfg_attr(not(target_arch = "wasm32"), test)]

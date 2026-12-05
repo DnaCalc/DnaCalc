@@ -1372,8 +1372,10 @@ fn bratio_bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64) -> f64 {
             // Coefficients are stored binary64; the terms up to TOMS 708's largest term are a
             // binary64 Horner evaluation and the later ones are stored products
             // c_i * exp(i ln x) added forward.
-            if n >= 2 && first != 0.0 {
+            if n >= 2 {
                 let sum = excel_beta_up_sum(a, b, x, y, n);
+                // A zero first term times a sum whose coefficients overflowed is 0 * Inf = NaN, which
+                // the callers answer #NUM! (BETA.DIST(x, 4.5e15, 38, TRUE) for any x, Excel 16.0.20625).
                 return excel_x87_mul(first, sum);
             }
             first
