@@ -197,6 +197,16 @@ fn atan2_double_rounds_the_quotient() {
     }
 }
 
+/// Excel 16.0.20625 rounds the expm1 pair used in TANH's small-argument denominator.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn tanh_stores_the_small_argument_expm1_pair() {
+    for x in [0x3fde_30d1_6bec_9c04, 0x3fde_30d1_6bec_9c05] {
+        let actual = number(call("TANH", vec![n(f64::from_bits(x))]));
+        assert_eq!(actual.to_bits(), 0x3fdc_2256_3a74_dcf3, "{x:016x}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn hyperbolic_functions() {
