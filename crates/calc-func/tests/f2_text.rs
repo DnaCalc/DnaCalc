@@ -397,6 +397,35 @@ fn text_digit_only_format_needs_no_locale() {
     );
 }
 
+/// Excel 16.0.20625.20142, dc-j9k.820, with "." as decimal and "," as grouping.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_literal_digit_formats_use_the_active_group_token() {
+    use calc_func::locale::{CalcEnvironment, DateSystem};
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
+    let mode = NumericMode::Fast;
+    for (number, code, separator, expected) in [
+        (f64::from_bits(0x4045_4161_84b0_1859), "12,2", ",", "122"),
+        (-42.5, "12,,2", ",", "-122"),
+        (-0.001, "12,2", ",", "122"),
+        (42.5, "2-,,2", ",", "2-,2"),
+        (42.5, ",,12,,2,,", ",", ",122"),
+        (42.5, "12,2", "\u{00a0}", "12,2"),
+    ] {
+        let mut services = EvalServices::new(&mode)
+            .with_environment(&env)
+            .with_number_separators(".", separator);
+        text(
+            invoke(target, &mut Given(vec![n(number), t(code)]), &mut services, &mut FunctionCallScratch::new()),
+            expected,
+        );
+    }
+}
+
 /// Excel 16.0.20527 readings with a blank format, plain numeric text and
 /// decimal separators supplied without a full locale profile.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
