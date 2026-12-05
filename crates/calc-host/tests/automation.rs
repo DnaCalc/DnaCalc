@@ -7414,7 +7414,11 @@ mod xlc {
             Ok(AutoValue::Bool(false))
         ));
 
-        done(run(&*model, "xlcRun", vec![AutoValue::text("TestCommand")]));
+        // ww17 C2: RUN of a VBA Sub returns xltypeMissing after the Sub runs.
+        assert!(matches!(
+            run(&*model, "xlcRun", vec![AutoValue::text("TestCommand")]),
+            Ok(AutoValue::Missing)
+        ));
         assert_eq!(host.runs.get(), 1);
         assert!(matches!(
             run(&*model, "xlcRun", vec![AutoValue::Object(app.clone())]),
@@ -7480,6 +7484,45 @@ mod xlc {
                 Ok(AutoValue::Empty)
             ));
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn omitted_insert_shifts_the_selection_down_as_in_c2() {
+        // The three ww17 C2 selections with CutCopyMode off.
+        for (last, height) in [((2, 2), 1), ((2, 3), 1), ((3, 3), 2)] {
+            let (host, model, _) = blank_report();
+            value2(&model, "B2", AutoValue::R8(22.0));
+            value2(&model, "C2", AutoValue::R8(23.0));
+            select_cells(&host, (2, 2), last);
+            model.context_changed(&host.session.borrow());
+            done(run(&*model, "xlcInsert", vec![]));
+
+            for row in 2..2 + height {
+                let inserted = range(&model, &format!("B{row}"));
+                assert!(matches!(
+                    invoke(&model, &inserted, "Value2", vec![]),
+                    Ok(AutoValue::Empty)
+                ));
+            }
+            assert_eq!(number(&model, &format!("B{}", 2 + height)), 22.0);
+            let c = if last.1 == 3 { 2 + height } else { 2 };
+            assert_eq!(number(&model, &format!("C{c}")), 23.0);
+        }
+
+        let (host, model, _) = blank_report();
+        value2(&model, "B2", AutoValue::R8(22.0));
+        done(run(&*model, "xlcCopy", vec![AutoValue::text("R2C2")]));
+        select_cells(&host, (2, 2), (2, 2));
+        model.context_changed(&host.session.borrow());
+        assert!(matches!(
+            run(&*model, "xlcInsert", vec![]),
+            Err(XlcError::NotModelled {
+                owner: "dc-oxh8w.9",
+                ..
+            })
+        ));
+        assert_eq!(number(&model, "B2"), 22.0);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -12,9 +12,9 @@
 //! form (`R2C3`, `R2C3:R4C5`, always R1C1).
 //!
 //! Sources: the Excel 4.0 Macro Functions Reference (arguments and codes), MS-XLSB Cetab (operand
-//! counts), and docs/architecture/C_API_COMMANDS.md (ordinals). The portable dispatcher currently
-//! maps completed member calls to TRUE. The Windows C2 capture records command-specific return
-//! values in Excel. Their replay and the remaining operand translations belong to dc-oxh8w.9.
+//! counts), and docs/architecture/C_API_COMMANDS.md (ordinals). Most completed commands return
+//! TRUE. The Windows C2 capture records the missing result of `RUN` of a VBA Sub. The remaining
+//! return values and operand translations belong to dc-oxh8w.9.
 
 use calc_fml::reference::{AxisRef, column_letters};
 use calc_object_model::{
@@ -162,7 +162,7 @@ impl From<AutoError> for XlcError {
 
 type Done = Result<AutoValue, XlcError>;
 
-/// Run the command `ordinal` with `operands` against `model`. Success is TRUE.
+/// Run the command `ordinal` with `operands` against `model` and return its result operand.
 pub fn execute(model: &dyn ObjectModel, ordinal: u16, operands: &[AutoValue]) -> Done {
     let spec = command(ordinal).ok_or(XlcError::NotServed(ordinal))?;
     // Trailing omitted operands are as if absent; an omitted one before a given one stays.
@@ -174,37 +174,41 @@ pub fn execute(model: &dyn ObjectModel, ordinal: u16, operands: &[AutoValue]) ->
         return Err(XlcError::Operand("too many operands"));
     }
     let run = Run { model, operands };
-    let result = match ordinal {
-        4 => run.save(),
-        17 => run.run_macro(),
-        22 => run.set_print_area(),
-        31 => run.calculate_now(),
-        42 => run.format_number(),
-        47 => run.column_width(),
-        49 => run.copy_cut("Cut"),
-        50 => run.copy_cut("Copy"),
-        51 => run.paste(),
-        52 => run.clear(),
-        53 => run.paste_special(),
-        54 => run.shift("Delete", [-4159, -4162]),
-        55 => run.shift("Insert", [-4161, -4121]),
-        61 => run.define_name(),
-        96 => run.formula(false),
-        97 => run.formula(true),
-        109 => run.select(),
-        110 => run.delete_name(),
-        122 => run.message(),
-        127 => run.row_height(),
-        141 => run.echo(),
-        167 => run.calculate_document(),
-        354 => run.workbook_insert(),
-        386 => run.workbook_name(),
-        _ => Err(XlcError::NotServed(ordinal)),
+    let result = if ordinal == 17 {
+        run.run_macro()
+    } else {
+        match ordinal {
+            4 => run.save(),
+            22 => run.set_print_area(),
+            31 => run.calculate_now(),
+            42 => run.format_number(),
+            47 => run.column_width(),
+            49 => run.copy_cut("Cut"),
+            50 => run.copy_cut("Copy"),
+            51 => run.paste(),
+            52 => run.clear(),
+            53 => run.paste_special(),
+            54 => run.shift("Delete", [-4159, -4162]),
+            55 => run.shift("Insert", [-4161, -4121]),
+            61 => run.define_name(),
+            96 => run.formula(false),
+            97 => run.formula(true),
+            109 => run.select(),
+            110 => run.delete_name(),
+            122 => run.message(),
+            127 => run.row_height(),
+            141 => run.echo(),
+            167 => run.calculate_document(),
+            354 => run.workbook_insert(),
+            386 => run.workbook_name(),
+            _ => Err(XlcError::NotServed(ordinal)),
+        }
+        .map(|()| AutoValue::Bool(true))
     };
     if let Err(XlcError::Model(error @ AutoError::NotModelled { .. })) = &result {
         model.record_refusal(error);
     }
-    result.map(|_| AutoValue::Bool(true))
+    result
 }
 
 struct Run<'a> {
@@ -396,13 +400,17 @@ impl Run<'_> {
 
     // RUN (macro_text): the named procedure. A reference to a macro-sheet cell and the step
     // argument are XLM macro-sheet control flow, not a procedure call.
-    fn run_macro(&self) -> Result<(), XlcError> {
+    fn run_macro(&self) -> Done {
         self.require_supported_operands(1, "RUN with a second operand")?;
         match self.operand(0) {
             AutoValue::Text(_) => {
                 let name = self.text(0)?;
                 self.call(&self.application(), "Run", InvokeKind::Method, vec![name])
-                    .map(|_| ())
+                    .map(|value| match value {
+                        // A VBA Sub completed without a value in the ww17 C2 capture.
+                        AutoValue::Empty | AutoValue::Missing => AutoValue::Missing,
+                        _ => AutoValue::Bool(true),
+                    })
             }
             AutoValue::Object(_) => Err(refuse("RUN of a macro-sheet reference")),
             _ => Err(XlcError::Operand("macro operand")),
@@ -516,9 +524,13 @@ impl Run<'_> {
     fn shift(&self, member: &str, codes: [i32; 2]) -> Result<(), XlcError> {
         self.require_supported_operands(1, "INSERT with a second operand")?;
         if self.operand(0).is_missing() {
-            // INSERT can paste an active cut or copy. That command form remains unmodelled.
-            if member == "Insert" {
-                return Err(refuse("INSERT without shift_num"));
+            if member == "Insert"
+                && !matches!(
+                    self.call(&self.application(), "CutCopyMode", InvokeKind::Get, vec![])?,
+                    AutoValue::Bool(false) | AutoValue::I2(0) | AutoValue::I4(0)
+                )
+            {
+                return Err(refuse("INSERT with a pending cut or copy"));
             }
             let selection = self.object(&self.application(), "Selection")?;
             let result = self.method(&selection, member, vec![]);
