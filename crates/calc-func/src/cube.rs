@@ -800,15 +800,12 @@ impl CubeModel {
         }
         // The measured column-wide rule implies one representation for every slice: a value
         // outside the selected rows can determine whether a SUM uses scaled integers or binary64
-        // addition. A sliced column with seven decimal places has not yet been captured.
+        // addition (ww35 captured sliced columns of seven to fifteen decimal places, see
+        // [`scaled_sum`]).
         let sum = || {
             let all_numbers: Vec<f64> =
                 held.cells.iter().filter_map(CalcValue::as_number).collect();
-            if scaled_sum(&all_numbers).is_some() {
-                scaled_sum(&numbers).unwrap_or_else(|| numbers.iter().sum())
-            } else {
-                numbers.iter().sum()
-            }
+            model_sum(&all_numbers, &numbers)
         };
         Ok(CalcValue::number(match function.as_str() {
             "SUM" => sum(),
@@ -820,28 +817,50 @@ impl CubeModel {
     }
 }
 
-/// The most decimal places, and the largest magnitude, of a column held as scaled integers.
-const SCALED_PLACES: usize = 6;
-const SCALED_LIMIT: f64 = 1e9;
+/// The largest scaled integer a column is held as: every value of the column, times ten to the
+/// power of the column's most decimal places, must be below this.
+const SCALED_LIMIT: i128 = 1_000_000_000;
 
-/// The exact sum of `numbers` when every one has at most [`SCALED_PLACES`] decimal places, as the
-/// nearest binary64.
+/// The sum of the selected `numbers` of a column whose values are `all`: exact when the column is
+/// held as scaled integers, else added in row order in binary64.
+fn model_sum(all: &[f64], numbers: &[f64]) -> f64 {
+    if scaled_sum(all).is_some() {
+        scaled_sum(numbers).unwrap_or_else(|| numbers.iter().sum())
+    } else {
+        numbers.iter().sum()
+    }
+}
+
+/// The exact sum of `numbers` as the nearest binary64, when the column is held as scaled integers:
+/// the column's values, each scaled by ten to its most decimal places, are all below
+/// [`SCALED_LIMIT`]. Excel 16.0.20625 (ww35, a model column rewritten and refreshed 15 times, East
+/// 0.1 + 0.2 sliced by Regions[Region], every slice, total and bit read back): sums were exact
+/// (East 0.3, not 0.30000000000000004) for a most-decimal-places of 1, 4, 6, 7, 8 and 9 with the
+/// largest value 0.2 to 100000.1234567 at 7 places (scaled 1.0e12 was binary), and added in row
+/// order at 10, 12 and 15 places (largest scaled 2e9 and more), at 7 places with 100000.1234567 in the
+/// column, and with 1000000000 + 0.1 + 0.2 (scaled 1e10). The boundary between 2e8 (exact) and 2e9
+/// (binary) is taken as 1e9, the older limit; it is not bisected.
 fn scaled_sum(numbers: &[f64]) -> Option<f64> {
+    let texts: Vec<String> = numbers.iter().map(|number| format!("{}", number.abs())).collect();
+    let places = texts
+        .iter()
+        .map(|text| text.split_once('.').map_or(0, |(_, fraction)| fraction.len()))
+        .max()
+        .unwrap_or(0);
+    if places > 15 {
+        return None;
+    }
     let mut sum = 0_i128;
-    for number in numbers {
-        if number.abs() >= SCALED_LIMIT {
-            return None;
-        }
-        let text = format!("{}", number.abs());
-        let (whole, places) = text.split_once('.').unwrap_or((&text, ""));
-        if places.len() > SCALED_PLACES {
-            return None;
-        }
-        let digits = format!("{whole}{places:0<width$}", width = SCALED_PLACES);
+    for (number, text) in numbers.iter().zip(&texts) {
+        let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+        let digits = format!("{whole}{fraction:0<width$}", width = places);
         let scaled: i128 = digits.parse().ok()?;
+        if scaled >= SCALED_LIMIT {
+            return None;
+        }
         sum += if *number < 0.0 { -scaled } else { scaled };
     }
-    format!("{sum}e-{SCALED_PLACES}").parse().ok()
+    format!("{sum}e-{places}").parse().ok()
 }
 
 fn empty_text() -> CalcValue {
@@ -1274,14 +1293,48 @@ mod tests {
         assert_eq!(model.member(""), Err(NA));
     }
 
-    /// Excel's sums of the p41 and p43 columns: six places are exact, seven add in row order.
+    /// Excel's sums of the p41 and p43 columns (six places are exact) and the ww35 columns (see [`scaled_sum`]).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn sums_are_scaled_up_to_six_places() {
         assert_eq!(scaled_sum(&[10.0, 20.0, 5.0, 7.0, 0.1, 0.2]), Some(42.3));
         assert_eq!(scaled_sum(&[-0.000001, 0.000002]), Some(0.000001));
-        assert_eq!(scaled_sum(&[1.5, 0.1234567]), None);
+        assert_eq!(scaled_sum(&[1.5, 0.1234567]), Some(1.6234567));
         assert_eq!(scaled_sum(&[1e10]), None);
+    }
+
+    /// ww35 (Excel 16.0.20625): a model column of the Sales table rewritten 15 ways, each slice (East, West) and the
+    /// whole column summed by CUBEVALUE of SUM, bits as read. A slice is exact or added in row order by the column's rule.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(clippy::type_complexity)]
+    fn dc_nulz8__sums_follow_the_scaled_integer_rule_of_the_whole_column() {
+        let cases: [(&str, &[(&str, f64)], Option<u64>, Option<u64>, u64); 15] = [
+            ("p1-east-only", &[("East", 0.1), ("East", 0.2)], Some(0x3fd3333333333333), None, 0x3fd3333333333333),
+            ("p7-west", &[("East", 0.1), ("East", 0.2), ("West", 1E-07)], Some(0x3fd3333333333333), Some(0x3e7ad7f29abcaf48), 0x3fd333339e92fd9e),
+            ("p8-west", &[("East", 0.1), ("East", 0.2), ("West", 1E-08)], Some(0x3fd3333333333333), Some(0x3e45798ee2308c3a), 0x3fd333333deffaa4),
+            ("p9-west", &[("East", 0.1), ("East", 0.2), ("West", 1E-09)], Some(0x3fd3333333333333), Some(0x3e112e0be826d695), 0x3fd33333344613f2),
+            ("p10-west", &[("East", 0.1), ("East", 0.2), ("West", 1E-10)], Some(0x3fd3333333333334), Some(0x3ddb7cdfd9d7bdbb), 0x3fd33333334eb014),
+            ("p12-west", &[("East", 0.1), ("East", 0.2), ("West", 1E-12)], Some(0x3fd3333333333334), Some(0x3d719799812dea11), 0x3fd3333333337992),
+            ("p15-west", &[("East", 0.1), ("East", 0.2), ("West", 1E-15)], Some(0x3fd3333333333334), Some(0x3cd203af9ee75616), 0x3fd3333333333346),
+            ("p7-east-order", &[("East", 0.1), ("East", 0.2), ("East", 1E-07)], Some(0x3fd333339e92fd9e), None, 0x3fd333339e92fd9e),
+            ("p7-sevens", &[("East", 0.1234567), ("East", 0.2345678), ("East", 0.3456789), ("West", 0.7654321), ("West", 1E-07)], Some(0x3fe684bcfe22b02e), Some(0x3fe87e6bab49c546), 0x3ff7819454b63aba),
+            ("p7-wide", &[("East", 100000.1234567), ("East", 0.2000001), ("West", 0.7654321), ("West", 1E-07), ("West", 0.1)], Some(0x40f86a052ce1099b), Some(0x3febb19ede7cf878), 0x40f86a1305b078da),
+            ("p8-sevens", &[("East", 0.12345678), ("East", 0.23456789), ("West", 0.7654321), ("West", 1E-08)], Some(0x3fd6e9e04e33ea93), Some(0x3fe87e6b7af843c9), 0x3ff1f9add1091c89),
+            ("p6-only", &[("East", 0.1), ("East", 0.2), ("West", 1E-06), ("West", 0.7654321)], Some(0x3fd3333333333333), Some(0x3fe87e6d8e78d427), 0x3ff10c03940936e0),
+            ("p4-only", &[("East", 0.1), ("East", 0.2), ("West", 0.0001), ("West", 0.7654)], Some(0x3fd3333333333333), Some(0x3fe87ef9db22d0e5), 0x3ff10c49ba5e353f),
+            ("big-int", &[("East", 1000000000.0), ("East", 0.1), ("East", 0.2)], Some(0x41cdcd6500266667), None, 0x41cdcd6500266667),
+            ("neg", &[("East", -0.1), ("East", -0.2), ("West", 1E-07), ("West", -0.7654321)], Some(0xbfd3333333333333), Some(0xbfe87e6b3fe9fadb), 0xbff10c026cc1ca3a),
+        ];
+        for (name, rows, east, west, all) in cases {
+            let column: Vec<f64> = rows.iter().map(|(_, value)| *value).collect();
+            for (label, region, want) in [("East", "East", east), ("West", "West", west)] {
+                let Some(want) = want else { continue };
+                let slice: Vec<f64> = rows.iter().filter(|(r, _)| *r == region).map(|(_, value)| *value).collect();
+                assert_eq!(model_sum(&column, &slice).to_bits(), want, "{name} {label}");
+            }
+            assert_eq!(model_sum(&column, &column).to_bits(), all, "{name} all rows");
+        }
     }
 
     /// Exercise the inferred whole-column representation for a filtered slice.
@@ -1297,6 +1350,10 @@ mod tests {
             CalcValue::number(0.0000001),
         ];
         let members = ["[Measures].[TotalAmount]", "[Table1].[Region].&[East]"];
+        // Seven places in the West row leave the East slice exact (ww35 p7-west, Excel 16.0.20625).
+        assert_eq!(value(&model, &members), Ok(CalcValue::number(0.3)));
+        // Ten places in the column make every slice add in row order (ww35 p10-west).
+        model.tables[0].columns[2].cells[2] = CalcValue::number(0.0000000001);
         assert_eq!(value(&model, &members), Ok(CalcValue::number(0.1 + 0.2)));
         model.tables[0].columns[2].cells[2] = CalcValue::number(0.000001);
         assert_eq!(value(&model, &members), Ok(CalcValue::number(0.3)));

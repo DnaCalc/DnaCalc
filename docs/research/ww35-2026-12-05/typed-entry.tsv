@@ -1,0 +1,373 @@
+route	input	NumberFormat	Value2type	Value2	Text	HasFormula	Formula
+Value	3-Jan	dd-mmm	Double	46025	03-Jan	False	46025
+Value	Jan-3	dd-mmm	Double	46025	03-Jan	False	46025
+Value	1/3	dd-mmm	Double	46025	03-Jan	False	46025
+Value	1-3	dd-mmm	Double	46025	03-Jan	False	46025
+Value	1/3/2020	yyyy/mm/dd	Double	43833	########	False	43833
+Value	3-1-2020	yyyy/mm/dd	Double	43891	########	False	43891
+Value	2020-01-03	yyyy/mm/dd	Double	43833	########	False	43833
+Value	1/2	dd-mmm	Double	46024	02-Jan	False	46024
+Value	1 1/2	#" "?/?	Double	1.5	1 1/2	False	1.5
+Value	12%	0%	Double	0.12	12%	False	0.12
+Value	1.5%	0.00%	Double	0.015	1.50%	False	0.015
+Value	12 %	0%	Double	0.12	12%	False	0.12
+Value	-12%	0%	Double	-0.12	-12%	False	-0.12
+Value	%12	0%	Double	0.12	12%	False	0.12
+Value	+abc	General	String	+abc	+abc	False	+abc
+Value	-abc	General	String	-abc	-abc	False	-abc
+Value	+1	General	Double	1	1	False	1
+Value	-1	General	Double	-1	-1	False	-1
+Value	+1.5	General	Double	1.5	1.5	False	1.5
+Value	-1.5	General	Double	-1.5	-1.5	False	-1.5
+Value	+	General	String	+	+	False	+
+Value	-	General	String	-	-	False	-
+Value	+ 1	General	Double	1	1	False	1
+Value	1:30	hh:mm	Double	0.0625	01:30	False	0.0625
+Value	1:30:45	hh:mm:ss	Double	0.0630208333333333	01:30:45	False	0.0630208333333333
+Value	13:45	hh:mm	Double	0.572916666666667	13:45	False	0.572916666666667
+Value	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	False	0.5625
+Value	1:30 pm	h:mm am/pm	Double	0.5625	1:30 pm	False	0.5625
+Value	1:30:45.5	mm:ss.0	Double	0.0630266203703704	30:45.5	False	0.0630266203703704
+Value	0:0:0.5	mm:ss.0	Double	5.78703703703704E-06	00:00.5	False	5.78703703703704E-06
+Value	25:00	[h]:mm:ss	Double	1.04166666666667	25:00:00	False	1.04166666666667
+Value	1:60	General	Double	0.0833333333333333	0.083333	False	0.0833333333333333
+Value	12:30:45.5	mm:ss.0	Double	0.521359953703704	30:45.5	False	0.521359953703704
+Value	24:00	[h]:mm:ss	Double	1	24:00:00	False	1
+Value	$1,234.50	R# ##0.00;[Red]-R# ##0.00	Double	1234.5	R1 234.50	False	1234.5
+Value	$5	R# ##0;[Red]-R# ##0	Double	5	R5	False	5
+Value	-$5	R# ##0;[Red]-R# ##0	Double	-5	-R5	False	-5
+Value	($5)	R# ##0;[Red]-R# ##0	Double	-5	-R5	False	-5
+Value	5$	General	String	5$	5$	False	5$
+Value	1234.5 $	General	String	1234.5 $	1234.5 $	False	1234.5 $
+Value	EUR 5	General	String	EUR 5	EUR 5	False	EUR 5
+Value	€5	General	Double	5	5	False	5
+Value	£5	General	String	£5	£5	False	£5
+Value	1,234	# ##0	Double	1234	1 234	False	1234
+Value	1,2	General	String	1,2	1,2	False	1,2
+Value	1,234.5	# ##0.00	Double	1234.5	1 234.50	False	1234.5
+Value	(12)	General	Double	-12	-12	False	-12
+Value	12-	General	String	12-	12-	False	12-
+Value	1e3	0.00E+00	Double	1000	1.00E+03	False	1000
+Value	1E3	0.00E+00	Double	1000	1.00E+03	False	1000
+Value	1.5E+3	0.00E+00	Double	1500	1.50E+03	False	1500
+Value	0x10	General	String	0x10	0x10	False	0x10
+Value	00123	General	Double	123	123	False	123
+Value	.5	General	Double	0.5	0.5	False	0.5
+Value	5.	General	Double	5	5	False	5
+Value	TRUE	General	Boolean	True	TRUE	False	TRUE
+Value	true	General	Boolean	True	TRUE	False	TRUE
+Value	#N/A	General	Int32	err:-2146826246	#N/A	False	#N/A
+Value	#DIV/0!	General	Int32	err:-2146826281	#DIV/0!	False	#DIV/0!
+Value	'abc	General	String	abc	abc	False	abc
+Value	'12	General	String	12	12	False	12
+Value	 12 	General	Double	12	12	False	12
+Value	12 	General	Double	12	12	False	12
+Value	Jan 3	dd-mmm	Double	46025	03-Jan	False	46025
+Value	January 3, 2020	dd-mmm-yy	Double	43833	03-Jan-20	False	43833
+Value	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	False	43833
+Value	Jan-20	dd-mmm	Double	46042	20-Jan	False	46042
+Value	Jan 2020	mmm-yy	Double	43831	Jan-20	False	43831
+Value	3/Jan	dd-mmm	Double	46025	03-Jan	False	46025
+Value	12/31/9999	yyyy/mm/dd	Double	2958465	########	False	2958465
+Value	1/1/1900	yyyy/mm/dd	Double	1	########	False	1
+Value	2/29/1900	yyyy/mm/dd	Double	60	########	False	60
+Value	1/0/1900	General	String	1/0/1900	1/0/1900	False	1/0/1900
+Value	12:00 AM	h:mm am/pm	Double	0	12:00 am	False	0
+Value	1:30:45 PM	h:mm:ss am/pm	Double	0.563020833333333	########	False	0.563020833333333
+Value	5 1/2	#" "?/?	Double	5.5	5 1/2	False	5.5
+Value	1/3/20	yyyy/mm/dd	Double	43833	########	False	43833
+Value	1.2.3	General	String	1.2.3	1.2.3	False	1.2.3
+Value	1,2,3	General	String	1,2,3	1,2,3	False	1,2,3
+Value	1 2	General	String	1 2	1 2	False	1 2
+Value	12:	hh:mm	Double	0.5	12:00	False	0.5
+Value	1:	hh:mm	Double	0.0416666666666667	01:00	False	0.0416666666666667
+Value	1:2:3:4	General	String	1:2:3:4	1:2:3:4	False	1:2:3:4
+Value	10%%	General	String	10%%	10%%	False	10%%
+Value	1e	General	String	1e	1e	False	1e
+Value	e5	General	String	e5	e5	False	e5
+Value	Infinity	General	String	Infinity	Infinity	False	Infinity
+Value	NaN	General	String	NaN	NaN	False	NaN
+Value	1d3	General	String	1d3	1d3	False	1d3
+Value	1D3	General	String	1D3	1D3	False	1D3
+Value	1_000	General	String	1_000	1_000	False	1_000
+Value	١٢٣	[$-2000401]0	Double	123	١٢٣	False	123
+Value	12.34.56	General	String	12.34.56	12.34.56	False	12.34.56
+Formula	3-Jan	dd-mmm	Double	46025	03-Jan	False	46025
+Formula	Jan-3	dd-mmm	Double	46025	03-Jan	False	46025
+Formula	1/3	dd-mmm	Double	46025	03-Jan	False	46025
+Formula	1-3	dd-mmm	Double	46025	03-Jan	False	46025
+Formula	1/3/2020	yyyy/mm/dd	Double	43833	########	False	43833
+Formula	3-1-2020	yyyy/mm/dd	Double	43891	########	False	43891
+Formula	2020-01-03	yyyy/mm/dd	Double	43833	########	False	43833
+Formula	1/2	dd-mmm	Double	46024	02-Jan	False	46024
+Formula	1 1/2	#" "?/?	Double	1.5	1 1/2	False	1.5
+Formula	12%	0%	Double	0.12	12%	False	0.12
+Formula	1.5%	0.00%	Double	0.015	1.50%	False	0.015
+Formula	12 %	0%	Double	0.12	12%	False	0.12
+Formula	-12%	0%	Double	-0.12	-12%	False	-0.12
+Formula	%12	0%	Double	0.12	12%	False	0.12
+Formula	+abc	General	String	+abc	+abc	False	+abc
+Formula	-abc	General	String	-abc	-abc	False	-abc
+Formula	+1	General	Double	1	1	False	1
+Formula	-1	General	Double	-1	-1	False	-1
+Formula	+1.5	General	Double	1.5	1.5	False	1.5
+Formula	-1.5	General	Double	-1.5	-1.5	False	-1.5
+Formula	+	General	String	+	+	False	+
+Formula	-	General	String	-	-	False	-
+Formula	+ 1	General	Double	1	1	False	1
+Formula	1:30	hh:mm	Double	0.0625	01:30	False	0.0625
+Formula	1:30:45	hh:mm:ss	Double	0.0630208333333333	01:30:45	False	0.0630208333333333
+Formula	13:45	hh:mm	Double	0.572916666666667	13:45	False	0.572916666666667
+Formula	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	False	0.5625
+Formula	1:30 pm	h:mm am/pm	Double	0.5625	1:30 pm	False	0.5625
+Formula	1:30:45.5	mm:ss.0	Double	0.0630266203703704	30:45.5	False	0.0630266203703704
+Formula	0:0:0.5	mm:ss.0	Double	5.78703703703704E-06	00:00.5	False	5.78703703703704E-06
+Formula	25:00	[h]:mm:ss	Double	1.04166666666667	25:00:00	False	1.04166666666667
+Formula	1:60	General	Double	0.0833333333333333	0.083333	False	0.0833333333333333
+Formula	12:30:45.5	mm:ss.0	Double	0.521359953703704	30:45.5	False	0.521359953703704
+Formula	24:00	[h]:mm:ss	Double	1	24:00:00	False	1
+Formula	$1,234.50	R# ##0.00;[Red]-R# ##0.00	Double	1234.5	R1 234.50	False	1234.5
+Formula	$5	R# ##0;[Red]-R# ##0	Double	5	R5	False	5
+Formula	-$5	R# ##0;[Red]-R# ##0	Double	-5	-R5	False	-5
+Formula	($5)	R# ##0;[Red]-R# ##0	Double	-5	-R5	False	-5
+Formula	5$	General	String	5$	5$	False	5$
+Formula	1234.5 $	General	String	1234.5 $	1234.5 $	False	1234.5 $
+Formula	EUR 5	General	String	EUR 5	EUR 5	False	EUR 5
+Formula	€5	General	Double	5	5	False	5
+Formula	£5	General	String	£5	£5	False	£5
+Formula	1,234	# ##0	Double	1234	1 234	False	1234
+Formula	1,2	General	String	1,2	1,2	False	1,2
+Formula	1,234.5	# ##0.00	Double	1234.5	1 234.50	False	1234.5
+Formula	(12)	General	Double	-12	-12	False	-12
+Formula	12-	General	String	12-	12-	False	12-
+Formula	1e3	0.00E+00	Double	1000	1.00E+03	False	1000
+Formula	1E3	0.00E+00	Double	1000	1.00E+03	False	1000
+Formula	1.5E+3	0.00E+00	Double	1500	1.50E+03	False	1500
+Formula	0x10	General	String	0x10	0x10	False	0x10
+Formula	00123	General	Double	123	123	False	123
+Formula	.5	General	Double	0.5	0.5	False	0.5
+Formula	5.	General	Double	5	5	False	5
+Formula	TRUE	General	Boolean	True	TRUE	False	TRUE
+Formula	true	General	Boolean	True	TRUE	False	TRUE
+Formula	#N/A	General	Int32	err:-2146826246	#N/A	False	#N/A
+Formula	#DIV/0!	General	Int32	err:-2146826281	#DIV/0!	False	#DIV/0!
+Formula	'abc	General	String	abc	abc	False	abc
+Formula	'12	General	String	12	12	False	12
+Formula	 12 	General	Double	12	12	False	12
+Formula	12 	General	Double	12	12	False	12
+Formula	Jan 3	dd-mmm	Double	46025	03-Jan	False	46025
+Formula	January 3, 2020	dd-mmm-yy	Double	43833	03-Jan-20	False	43833
+Formula	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	False	43833
+Formula	Jan-20	dd-mmm	Double	46042	20-Jan	False	46042
+Formula	Jan 2020	mmm-yy	Double	43831	Jan-20	False	43831
+Formula	3/Jan	dd-mmm	Double	46025	03-Jan	False	46025
+Formula	12/31/9999	yyyy/mm/dd	Double	2958465	########	False	2958465
+Formula	1/1/1900	yyyy/mm/dd	Double	1	########	False	1
+Formula	2/29/1900	yyyy/mm/dd	Double	60	########	False	60
+Formula	1/0/1900	General	String	1/0/1900	1/0/1900	False	1/0/1900
+Formula	12:00 AM	h:mm am/pm	Double	0	12:00 am	False	0
+Formula	1:30:45 PM	h:mm:ss am/pm	Double	0.563020833333333	########	False	0.563020833333333
+Formula	5 1/2	#" "?/?	Double	5.5	5 1/2	False	5.5
+Formula	1/3/20	yyyy/mm/dd	Double	43833	########	False	43833
+Formula	1.2.3	General	String	1.2.3	1.2.3	False	1.2.3
+Formula	1,2,3	General	String	1,2,3	1,2,3	False	1,2,3
+Formula	1 2	General	String	1 2	1 2	False	1 2
+Formula	12:	hh:mm	Double	0.5	12:00	False	0.5
+Formula	1:	hh:mm	Double	0.0416666666666667	01:00	False	0.0416666666666667
+Formula	1:2:3:4	General	String	1:2:3:4	1:2:3:4	False	1:2:3:4
+Formula	10%%	General	String	10%%	10%%	False	10%%
+Formula	1e	General	String	1e	1e	False	1e
+Formula	e5	General	String	e5	e5	False	e5
+Formula	Infinity	General	String	Infinity	Infinity	False	Infinity
+Formula	NaN	General	String	NaN	NaN	False	NaN
+Formula	1d3	General	String	1d3	1d3	False	1d3
+Formula	1D3	General	String	1D3	1D3	False	1D3
+Formula	1_000	General	String	1_000	1_000	False	1_000
+Formula	١٢٣	[$-2000401]0	Double	123	١٢٣	False	123
+Formula	12.34.56	General	String	12.34.56	12.34.56	False	12.34.56
+FormulaLocal	3-Jan	dd-mmm	Double	46025	03-Jan	False	46025
+FormulaLocal	Jan-3	dd-mmm	Double	46025	03-Jan	False	46025
+FormulaLocal	1/3	dd-mmm	Double	46025	03-Jan	False	46025
+FormulaLocal	1-3	dd-mmm	Double	46025	03-Jan	False	46025
+FormulaLocal	1/3/2020	General	String	1/3/2020	1/3/2020	False	1/3/2020
+FormulaLocal	3-1-2020	General	String	3-1-2020	3-1-2020	False	3-1-2020
+FormulaLocal	2020-01-03	yyyy/mm/dd	Double	43833	########	False	43833
+FormulaLocal	1/2	dd-mmm	Double	46024	02-Jan	False	46024
+FormulaLocal	1 1/2	#" "?/?	Double	1.5	1 1/2	False	1.5
+FormulaLocal	12%	0%	Double	0.12	12%	False	0.12
+FormulaLocal	1.5%	0.00%	Double	0.015	1.50%	False	0.015
+FormulaLocal	12 %	0%	Double	0.12	12%	False	0.12
+FormulaLocal	-12%	0%	Double	-0.12	-12%	False	-0.12
+FormulaLocal	%12	0%	Double	0.12	12%	False	0.12
+FormulaLocal	+abc	General	String	+abc	+abc	False	+abc
+FormulaLocal	-abc	General	String	-abc	-abc	False	-abc
+FormulaLocal	+1	General	Double	1	1	False	1
+FormulaLocal	-1	General	Double	-1	-1	False	-1
+FormulaLocal	+1.5	General	Double	1.5	1.5	False	1.5
+FormulaLocal	-1.5	General	Double	-1.5	-1.5	False	-1.5
+FormulaLocal	+	General	String	+	+	False	+
+FormulaLocal	-	General	String	-	-	False	-
+FormulaLocal	+ 1	General	Double	1	1	False	1
+FormulaLocal	1:30	hh:mm	Double	0.0625	01:30	False	0.0625
+FormulaLocal	1:30:45	hh:mm:ss	Double	0.0630208333333333	01:30:45	False	0.0630208333333333
+FormulaLocal	13:45	hh:mm	Double	0.572916666666667	13:45	False	0.572916666666667
+FormulaLocal	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	False	0.5625
+FormulaLocal	1:30 pm	h:mm am/pm	Double	0.5625	1:30 pm	False	0.5625
+FormulaLocal	1:30:45.5	mm:ss.0	Double	0.0630266203703704	30:45.5	False	0.0630266203703704
+FormulaLocal	0:0:0.5	mm:ss.0	Double	5.78703703703704E-06	00:00.5	False	5.78703703703704E-06
+FormulaLocal	25:00	[h]:mm:ss	Double	1.04166666666667	25:00:00	False	1.04166666666667
+FormulaLocal	1:60	General	Double	0.0833333333333333	0.083333	False	0.0833333333333333
+FormulaLocal	12:30:45.5	mm:ss.0	Double	0.521359953703704	30:45.5	False	0.521359953703704
+FormulaLocal	24:00	[h]:mm:ss	Double	1	24:00:00	False	1
+FormulaLocal	$1,234.50	General	String	$1,234.50	$1,234.50	False	$1,234.50
+FormulaLocal	$5	General	String	$5	$5	False	$5
+FormulaLocal	-$5	General	String	-$5	-$5	False	-$5
+FormulaLocal	($5)	General	String	($5)	($5)	False	($5)
+FormulaLocal	5$	General	String	5$	5$	False	5$
+FormulaLocal	1234.5 $	General	String	1234.5 $	1234.5 $	False	1234.5 $
+FormulaLocal	EUR 5	General	String	EUR 5	EUR 5	False	EUR 5
+FormulaLocal	€5	General	Double	5	5	False	5
+FormulaLocal	£5	General	String	£5	£5	False	£5
+FormulaLocal	1,234	General	String	1,234	1,234	False	1,234
+FormulaLocal	1,2	General	String	1,2	1,2	False	1,2
+FormulaLocal	1,234.5	General	String	1,234.5	1,234.5	False	1,234.5
+FormulaLocal	(12)	General	Double	-12	-12	False	-12
+FormulaLocal	12-	General	String	12-	12-	False	12-
+FormulaLocal	1e3	0.00E+00	Double	1000	1.00E+03	False	1000
+FormulaLocal	1E3	0.00E+00	Double	1000	1.00E+03	False	1000
+FormulaLocal	1.5E+3	0.00E+00	Double	1500	1.50E+03	False	1500
+FormulaLocal	0x10	General	String	0x10	0x10	False	0x10
+FormulaLocal	00123	General	Double	123	123	False	123
+FormulaLocal	.5	General	Double	0.5	0.5	False	0.5
+FormulaLocal	5.	General	Double	5	5	False	5
+FormulaLocal	TRUE	General	Boolean	True	TRUE	False	TRUE
+FormulaLocal	true	General	Boolean	True	TRUE	False	TRUE
+FormulaLocal	#N/A	General	Int32	err:-2146826246	#N/A	False	#N/A
+FormulaLocal	#DIV/0!	General	Int32	err:-2146826281	#DIV/0!	False	#DIV/0!
+FormulaLocal	'abc	General	String	abc	abc	False	abc
+FormulaLocal	'12	General	String	12	12	False	12
+FormulaLocal	 12 	General	Double	12	12	False	12
+FormulaLocal	12 	General	Double	12	12	False	12
+FormulaLocal	Jan 3	dd-mmm	Double	46025	03-Jan	False	46025
+FormulaLocal	January 3, 2020	General	String	January 3, 2020	January 3, 2020	False	January 3, 2020
+FormulaLocal	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	False	43833
+FormulaLocal	Jan-20	dd-mmm	Double	46042	20-Jan	False	46042
+FormulaLocal	Jan 2020	mmm-yy	Double	43831	Jan-20	False	43831
+FormulaLocal	3/Jan	dd-mmm	Double	46025	03-Jan	False	46025
+FormulaLocal	12/31/9999	General	String	12/31/9999	12/31/9999	False	12/31/9999
+FormulaLocal	1/1/1900	General	String	1/1/1900	1/1/1900	False	1/1/1900
+FormulaLocal	2/29/1900	General	String	2/29/1900	2/29/1900	False	2/29/1900
+FormulaLocal	1/0/1900	General	String	1/0/1900	1/0/1900	False	1/0/1900
+FormulaLocal	12:00 AM	h:mm am/pm	Double	0	12:00 am	False	0
+FormulaLocal	1:30:45 PM	h:mm:ss am/pm	Double	0.563020833333333	########	False	0.563020833333333
+FormulaLocal	5 1/2	#" "?/?	Double	5.5	5 1/2	False	5.5
+FormulaLocal	1/3/20	yyyy/mm/dd	Double	36970	########	False	36970
+FormulaLocal	1.2.3	General	String	1.2.3	1.2.3	False	1.2.3
+FormulaLocal	1,2,3	General	String	1,2,3	1,2,3	False	1,2,3
+FormulaLocal	1 2	General	String	1 2	1 2	False	1 2
+FormulaLocal	12:	hh:mm	Double	0.5	12:00	False	0.5
+FormulaLocal	1:	hh:mm	Double	0.0416666666666667	01:00	False	0.0416666666666667
+FormulaLocal	1:2:3:4	General	String	1:2:3:4	1:2:3:4	False	1:2:3:4
+FormulaLocal	10%%	General	String	10%%	10%%	False	10%%
+FormulaLocal	1e	General	String	1e	1e	False	1e
+FormulaLocal	e5	General	String	e5	e5	False	e5
+FormulaLocal	Infinity	General	String	Infinity	Infinity	False	Infinity
+FormulaLocal	NaN	General	String	NaN	NaN	False	NaN
+FormulaLocal	1d3	General	String	1d3	1d3	False	1d3
+FormulaLocal	1D3	General	String	1D3	1D3	False	1D3
+FormulaLocal	1_000	General	String	1_000	1_000	False	1_000
+FormulaLocal	١٢٣	[$-2000401]0	Double	123	١٢٣	False	123
+FormulaLocal	12.34.56	General	String	12.34.56	12.34.56	False	12.34.56
+Value2	3-Jan	dd-mmm	Double	46025	03-Jan	False	46025
+Value2	Jan-3	dd-mmm	Double	46025	03-Jan	False	46025
+Value2	1/3	dd-mmm	Double	46025	03-Jan	False	46025
+Value2	1-3	dd-mmm	Double	46025	03-Jan	False	46025
+Value2	1/3/2020	yyyy/mm/dd	Double	43833	########	False	43833
+Value2	3-1-2020	yyyy/mm/dd	Double	43891	########	False	43891
+Value2	2020-01-03	yyyy/mm/dd	Double	43833	########	False	43833
+Value2	1/2	dd-mmm	Double	46024	02-Jan	False	46024
+Value2	1 1/2	#" "?/?	Double	1.5	1 1/2	False	1.5
+Value2	12%	0%	Double	0.12	12%	False	0.12
+Value2	1.5%	0.00%	Double	0.015	1.50%	False	0.015
+Value2	12 %	0%	Double	0.12	12%	False	0.12
+Value2	-12%	0%	Double	-0.12	-12%	False	-0.12
+Value2	%12	0%	Double	0.12	12%	False	0.12
+Value2	+abc	General	String	+abc	+abc	False	+abc
+Value2	-abc	General	String	-abc	-abc	False	-abc
+Value2	+1	General	Double	1	1	False	1
+Value2	-1	General	Double	-1	-1	False	-1
+Value2	+1.5	General	Double	1.5	1.5	False	1.5
+Value2	-1.5	General	Double	-1.5	-1.5	False	-1.5
+Value2	+	General	String	+	+	False	+
+Value2	-	General	String	-	-	False	-
+Value2	+ 1	General	Double	1	1	False	1
+Value2	1:30	hh:mm	Double	0.0625	01:30	False	0.0625
+Value2	1:30:45	hh:mm:ss	Double	0.0630208333333333	01:30:45	False	0.0630208333333333
+Value2	13:45	hh:mm	Double	0.572916666666667	13:45	False	0.572916666666667
+Value2	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	False	0.5625
+Value2	1:30 pm	h:mm am/pm	Double	0.5625	1:30 pm	False	0.5625
+Value2	1:30:45.5	mm:ss.0	Double	0.0630266203703704	30:45.5	False	0.0630266203703704
+Value2	0:0:0.5	mm:ss.0	Double	5.78703703703704E-06	00:00.5	False	5.78703703703704E-06
+Value2	25:00	[h]:mm:ss	Double	1.04166666666667	25:00:00	False	1.04166666666667
+Value2	1:60	General	Double	0.0833333333333333	0.083333	False	0.0833333333333333
+Value2	12:30:45.5	mm:ss.0	Double	0.521359953703704	30:45.5	False	0.521359953703704
+Value2	24:00	[h]:mm:ss	Double	1	24:00:00	False	1
+Value2	$1,234.50	R# ##0.00;[Red]-R# ##0.00	Double	1234.5	R1 234.50	False	1234.5
+Value2	$5	R# ##0;[Red]-R# ##0	Double	5	R5	False	5
+Value2	-$5	R# ##0;[Red]-R# ##0	Double	-5	-R5	False	-5
+Value2	($5)	R# ##0;[Red]-R# ##0	Double	-5	-R5	False	-5
+Value2	5$	General	String	5$	5$	False	5$
+Value2	1234.5 $	General	String	1234.5 $	1234.5 $	False	1234.5 $
+Value2	EUR 5	General	String	EUR 5	EUR 5	False	EUR 5
+Value2	€5	General	Double	5	5	False	5
+Value2	£5	General	String	£5	£5	False	£5
+Value2	1,234	# ##0	Double	1234	1 234	False	1234
+Value2	1,2	General	String	1,2	1,2	False	1,2
+Value2	1,234.5	# ##0.00	Double	1234.5	1 234.50	False	1234.5
+Value2	(12)	General	Double	-12	-12	False	-12
+Value2	12-	General	String	12-	12-	False	12-
+Value2	1e3	0.00E+00	Double	1000	1.00E+03	False	1000
+Value2	1E3	0.00E+00	Double	1000	1.00E+03	False	1000
+Value2	1.5E+3	0.00E+00	Double	1500	1.50E+03	False	1500
+Value2	0x10	General	String	0x10	0x10	False	0x10
+Value2	00123	General	Double	123	123	False	123
+Value2	.5	General	Double	0.5	0.5	False	0.5
+Value2	5.	General	Double	5	5	False	5
+Value2	TRUE	General	Boolean	True	TRUE	False	TRUE
+Value2	true	General	Boolean	True	TRUE	False	TRUE
+Value2	#N/A	General	Int32	err:-2146826246	#N/A	False	#N/A
+Value2	#DIV/0!	General	Int32	err:-2146826281	#DIV/0!	False	#DIV/0!
+Value2	'abc	General	String	abc	abc	False	abc
+Value2	'12	General	String	12	12	False	12
+Value2	 12 	General	Double	12	12	False	12
+Value2	12 	General	Double	12	12	False	12
+Value2	Jan 3	dd-mmm	Double	46025	03-Jan	False	46025
+Value2	January 3, 2020	dd-mmm-yy	Double	43833	03-Jan-20	False	43833
+Value2	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	False	43833
+Value2	Jan-20	dd-mmm	Double	46042	20-Jan	False	46042
+Value2	Jan 2020	mmm-yy	Double	43831	Jan-20	False	43831
+Value2	3/Jan	dd-mmm	Double	46025	03-Jan	False	46025
+Value2	12/31/9999	yyyy/mm/dd	Double	2958465	########	False	2958465
+Value2	1/1/1900	yyyy/mm/dd	Double	1	########	False	1
+Value2	2/29/1900	yyyy/mm/dd	Double	60	########	False	60
+Value2	1/0/1900	General	String	1/0/1900	1/0/1900	False	1/0/1900
+Value2	12:00 AM	h:mm am/pm	Double	0	12:00 am	False	0
+Value2	1:30:45 PM	h:mm:ss am/pm	Double	0.563020833333333	########	False	0.563020833333333
+Value2	5 1/2	#" "?/?	Double	5.5	5 1/2	False	5.5
+Value2	1/3/20	yyyy/mm/dd	Double	43833	########	False	43833
+Value2	1.2.3	General	String	1.2.3	1.2.3	False	1.2.3
+Value2	1,2,3	General	String	1,2,3	1,2,3	False	1,2,3
+Value2	1 2	General	String	1 2	1 2	False	1 2
+Value2	12:	hh:mm	Double	0.5	12:00	False	0.5
+Value2	1:	hh:mm	Double	0.0416666666666667	01:00	False	0.0416666666666667
+Value2	1:2:3:4	General	String	1:2:3:4	1:2:3:4	False	1:2:3:4
+Value2	10%%	General	String	10%%	10%%	False	10%%
+Value2	1e	General	String	1e	1e	False	1e
+Value2	e5	General	String	e5	e5	False	e5
+Value2	Infinity	General	String	Infinity	Infinity	False	Infinity
+Value2	NaN	General	String	NaN	NaN	False	NaN
+Value2	1d3	General	String	1d3	1d3	False	1d3
+Value2	1D3	General	String	1D3	1D3	False	1D3
+Value2	1_000	General	String	1_000	1_000	False	1_000
+Value2	١٢٣	[$-2000401]0	Double	123	١٢٣	False	123
+Value2	12.34.56	General	String	12.34.56	12.34.56	False	12.34.56
