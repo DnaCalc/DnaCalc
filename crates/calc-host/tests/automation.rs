@@ -10764,6 +10764,49 @@ fn dc_oxh8w_43__worksheet_names_lists_the_sheet_scoped_names() {
     assert_eq!(text(&model, &parent, "Name"), first);
 }
 
+/// Excel ww24 copies Loc, the worksheet name for a fixed cell on the source sheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_43_worksheet_copy_rebinds_the_local_cell_name() {
+    let (host, model, source) = blank_report();
+    let source_name = text(&model, &source, "Name");
+    let names = obj(invoke(&model, &source, "Names", vec![]).unwrap());
+    invoke_kind(&model, &names, "Add", InvokeKind::Method, vec![
+        AutoValue::text("Loc"),
+        AutoValue::text(&format!("='{source_name}'!$A$1")),
+    ]).unwrap();
+    invoke_kind(&model, &source, "Copy", InvokeKind::Method, vec![
+        AutoValue::Missing, AutoValue::Object(source.clone()),
+    ]).unwrap();
+    let clone = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let clone_name = format!("{source_name} (2)");
+    let clone_names = obj(invoke(&model, &clone, "Names", vec![]).unwrap());
+    assert_eq!(int(invoke(&model, &clone_names, "Count", vec![]).unwrap()), 1);
+    let copied = obj(invoke_kind(&model, &clone_names, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    assert_eq!(text(&model, &copied, "Name"), format!("'{clone_name}'!Loc"));
+
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+    let reopened = HostSession::open(
+        Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(),
+    ).unwrap();
+    let loaded = reopened.host().model();
+    assert_eq!(loaded.definitions().names().len(), 2);
+    for sheet in loaded.sheets() {
+        let name = sheet.name().text().to_string_lossy();
+        let definition = loaded.definitions().names().iter()
+            .find(|definition| definition.scope == calc_doc_model::NameScope::Sheet(sheet.id()))
+            .unwrap();
+        assert_eq!(definition.name, "Loc");
+        let anchor = CellKey::new(sheet.id(), 1, 1).unwrap();
+        assert_eq!(
+            reopened.host().resolve_reference_text(anchor, &definition.formula),
+            calc_host::ReferenceTarget::Area(calc_value::GridArea::cell(anchor)),
+            "{name}!Loc refers to its own A1",
+        );
+    }
+}
+
 /// dc-oxh8w.22: Chart.Export counts its arguments (1004), answers False for a filter it has no
 /// encoder for, refuses while no rasteriser is installed (typed, owner dc-oxh8w.22), and otherwise draws the
 /// chart at its frame's size at 100% (300 x 200 points = 400 x 267 pixels) and writes the bytes it gets

@@ -2,9 +2,9 @@
 //! and placed by the Sheets.Add route; its cells and cell styles go in through the one paste planner
 //! (`prepare_paste_oriented`, as `Range.Copy` does), and the sheet-level state rides in the same paste
 //! command as further edits (one undo step): column and row sizes, merges, validations, conditional
-//! rules, page setup, the AutoFilter, frozen panes, authored charts and external hyperlinks. State the clone cannot yet
-//! carry (file-backed charts, drawing objects, sparklines, internal hyperlinks, tables, pivots, sheet-local
-//! names) refuses the copy before anything changes, typed, naming the owning bead.
+//! rules, page setup, the AutoFilter, frozen panes, authored charts, external hyperlinks and local names
+//! for fixed cells on the source sheet. Other sheet state refuses the copy before anything changes,
+//! with a typed error naming the owning bead.
 use super::*;
 use crate::{
     CellEdit, CopySnapshot, PasteMode, PasteSource, SheetChange, SessionCommand,
@@ -279,7 +279,7 @@ impl WorkbookAutomation {
     }
 
     /// Sheet state the clone cannot carry refuses the copy, typed.
-    fn check_copyable(host: &crate::HostState, source: SheetId) -> Result<(), AutoError> {
+    fn check_copyable(host: &crate::HostState, source: SheetId) -> Result<Vec<(String, String)>, AutoError> {
         let refuse = |what: &str| {
             Err(AutoError::not_modelled(
                 format!("Worksheet.Copy of a sheet with {what}"),
@@ -308,14 +308,14 @@ impl WorkbookAutomation {
         {
             return refuse("tables or an AutoFilter the host does not model");
         }
-        if defs
-            .names()
-            .iter()
-            .any(|n| n.scope == calc_doc_model::NameScope::Sheet(source))
-        {
-            return refuse("sheet-local names");
+        let mut local_names = Vec::new();
+        for name in defs.names().iter().filter(|n| n.scope == calc_doc_model::NameScope::Sheet(source)) {
+            let Some(address) = fixed_local_cell(host, source, name) else {
+                return refuse("sheet-local names other than fixed cells on the same sheet");
+            };
+            local_names.push((name.name.clone(), address.to_owned()));
         }
-        Ok(())
+        Ok(local_names)
     }
 
     /// Copies one worksheet next to an anchor; returns the new sheet.
@@ -328,7 +328,7 @@ impl WorkbookAutomation {
         call: &Call<'_>,
     ) -> Result<SheetId, AutoError> {
         let model = session.host().model();
-        Self::check_copyable(session.host(), source)?;
+        let local_names = Self::check_copyable(session.host(), source)?;
         let defs = model.definitions();
         let order: Vec<SheetId> = model.sheets().iter().map(|s| s.id()).collect();
         let position_of = |sheet: SheetId| {
@@ -547,6 +547,14 @@ impl WorkbookAutomation {
                 .collect::<Result<Vec<_>, AutoError>>()?;
             edits.push(CellEdit::ReviewLinks { sheet: added, links });
         }
+        let prefix = reference_prefix(&name);
+        for (name, address) in local_names {
+            edits.push(CellEdit::SetName {
+                name,
+                scope: calc_doc_model::NameScope::Sheet(added),
+                formula: Some(format!("{prefix}{address}")),
+            });
+        }
         let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Paste(plan)),
         );
         if let Some(error) = receipt.error {
@@ -566,6 +574,30 @@ impl WorkbookAutomation {
         Self::settle(session, progress, call)?;
         Ok(added)
     }
+}
+
+/// A plain worksheet name for one fixed cell, as Excel copied in ww24.
+fn fixed_local_cell<'a>(
+    host: &crate::HostState,
+    sheet: SheetId,
+    name: &'a calc_doc_model::DefinedName,
+) -> Option<&'a str> {
+    if name.hidden || name.comment.is_some() || name.function || name.vb_procedure || name.xlm {
+        return None;
+    }
+    let (_, address) = name.formula.rsplit_once('!')?;
+    let (column, row) = address.strip_prefix('$')?.split_once('$')?;
+    if column.is_empty() || row.is_empty()
+        || !column.bytes().all(|c| c.is_ascii_alphabetic())
+        || !row.bytes().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let anchor = CellKey::new(sheet, 1, 1).ok()?;
+    let crate::ReferenceTarget::Area(area) = host.resolve_reference_text(anchor, &name.formula) else {
+        return None;
+    };
+    (area.sheet() == sheet && area.first() == area.last()).then_some(address)
 }
 
 /// A sheet name as a reference prefix: bare when it is a plain identifier, else quoted with doubled apostrophes.
