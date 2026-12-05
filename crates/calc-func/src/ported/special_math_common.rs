@@ -720,14 +720,15 @@ fn gratio_cf_lower(a: f64, x: f64, pm: f64) -> (f64, f64) {
 /// Measured on Excel 16.0.20527 across five 256-double windows (1,280/1,280 exact `s = sqrt(y)`)
 /// and verified on a 300-point frozen-prediction holdout (291/300 0-ULP, 300/300 <= 1 ULP):
 /// - `u = (x - a) / a`, `d2 = u + 2`, `r = u / d2`, `sum = r^2/3 + r^4/5 + ...` (each step stored),
-///   `z = r * (u - 2 * sum)`, `y = a * z`, `s = sqrt(y)`, `eta = sgn(x - a) * sqrt(2 * z)`;
+///   `z = r * (u - 2 * sum)`, `y = a * z`, `s = sqrt(y)`, `eta = sgn(x - a) * sqrt(2 * z)`
+///   (x87 roots, stored);
 /// - `h = 0.5 * ERFC.PRECISE(s)` (0.5 at `x == a`), `c = EXP(-y)`,
 /// - `t = S_a(eta)`, Temme's backward recurrence over `f_m` (dc-j9k.743),
 /// - `term = ((c * TEMME_RT2PIN) / sqrt(a)) * t`;
 /// - `x > a`: `Q = h + term`, `P = 1 - Q`; `x <= a`: `P = h - term`, `Q = 1 - P`.
 fn gratio_temme(a: f64, x: f64) -> (f64, f64) {
     use crate::ported::excel_numeric::{
-        excel_exp, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
+        excel_exp, excel_sqrt_staged, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
     };
 
     let u = excel_x87_div(excel_x87_sub(x, a), a);
@@ -749,8 +750,9 @@ fn gratio_temme(a: f64, x: f64) -> (f64, f64) {
     let inner = excel_x87_sub(u, excel_x87_mul(2.0, sum));
     let z = excel_x87_mul(r, inner);
     let y = excel_x87_mul(a, z);
-    let s = y.sqrt();
-    let mut eta = (z + z).sqrt();
+    // The roots are x87 roots, rounded to 64 bits and then stored (dc-ql0vy).
+    let s = excel_sqrt_staged(y);
+    let mut eta = excel_sqrt_staged(z + z);
     if x < a {
         eta = -eta;
     }
@@ -772,7 +774,7 @@ fn gratio_temme(a: f64, x: f64) -> (f64, f64) {
     let t = excel_x87_div(sum, excel_x87_add(1.0, excel_x87_div(bm[1], a)));
 
     let flush = |v: f64| if v.is_subnormal() { 0.0 } else { v };
-    let rta = a.sqrt();
+    let rta = excel_sqrt_staged(a);
     let c = excel_exp(-y);
     let h = if x == a {
         0.5
@@ -2643,6 +2645,54 @@ mod tests {
         ];
         for (x, df, expected) in q_rows {
             let (x, df) = (f64::from_bits(x), f64::from_bits(df));
+            assert_eq!(gratio(df / 2.0, x / 2.0).1.to_bits(), expected, "CHIDIST({x}, {df})");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_ql0vy_temme_square_roots_are_x87_stored() {
+        // Excel 16.0.20625.20142 (Touchstone, 2026-12-05). `sqrt(y)` and `sqrt(a)` in the Temme
+        // arm are x87 roots, rounded to 64 bits and then stored. Where the exact root is within
+        // 2^-12 ulp of a binary64 tie they are one ulp from the correctly rounded root, and the
+        // answer moves by 1 to 89 ulps. GAMMADIST(x, a, 1, TRUE): (x, a, Excel).
+        let rows: [(u64, u64, u64); 19] = [
+            // Six of the seven differing rows of 30,000 random ones (the seventh is an
+            // ERFC.PRECISE difference at 0.4529, dc-j9k.6).
+            (0x40502f9d75c2baea, 0x4053ad7507d23640, 0x3fa9d927d1a55c0b),
+            (0x40864dce54bb42a3, 0x408dfc06231b96c1, 0x3c38a1e7a0a02193),
+            (0x403e4fef40d67f59, 0x403904992b26ab3e, 0x3feb5aeed54de292),
+            (0x408ae5f7fb181d5b, 0x4090011ab4b0fb05, 0x3e61eff6b16a536a),
+            (0x4059ba6ff2a219b6, 0x405af8c63cf6ef7b, 0x3fd4ca20ddb5450e),
+            (0x4031d839d756598b, 0x40363a767e522d2d, 0x3fc6a603df8185c6),
+            // Chosen where the two roots of y differ.
+            (0x4063dbe92cb8665d, 0x4067b96fadcbc394, 0x3f82f75f80e07a45),
+            (0x4095693f76a201c3, 0x409594d61908c979, 0x3fd8d201943f6bce),
+            (0x4038f53a3bbf49a1, 0x4040ffd78a9db4da, 0x3fa90907af17d891),
+            (0x408c66c9c57d8c35, 0x4092517626db6bcc, 0x3c8336dadb8a7b94),
+            (0x40a2d03632e2bfea, 0x40a5ddd9fe31a976, 0x3cf3c7bfc499f9f1),
+            (0x4086c9bc27a7c809, 0x408c3fae272ec5bc, 0x3df0a3b157bf5f17),
+            (0x409b7a7511cfae50, 0x409f20abc66bdcbd, 0x3e5bd635810d84e8),
+            (0x4049524af0151012, 0x4050436818aab9e5, 0x3f9da2368c0b029b),
+            (0x4044bf8654762c21, 0x40406a598fdd8859, 0x3feda9d35d1fa044),
+            (0x405be9ed6bfa9ac3, 0x40621c76156e2e5f, 0x3f57cd4ba4d5a9fe),
+            // Chosen where the two roots of a differ.
+            (0x407d4fd0b3f55c82, 0x4082d2d04f3829d1, 0x3e215c17668ca737),
+            (0x4071780783cc7235, 0x40767c9b5de3a583, 0x3ec3aa3b4220933d),
+            (0x405b1254d0280226, 0x4063312a1e2835a7, 0x3ef99e53600bd1a4),
+        ];
+        for (x, a, expected) in rows {
+            let (x, a) = (f64::from_bits(x), f64::from_bits(a));
+            assert_eq!(gratio(a, x).0.to_bits(), expected, "P({a}, {x})");
+        }
+        // CHIDIST(x, df), the four rows dc-j9k.743 left: (x, df, Excel).
+        let chidist: [(f64, f64, u64); 4] = [
+            (346.0, 291.0, 0x3f8e27aca157aa2c),
+            (164.0, 141.0, 0x3fb70a8530bc7ed7),
+            (285.0, 256.0, 0x3fba5545dc94327a),
+            (507.0, 397.0, 0x3f23a837ed351aaa),
+        ];
+        for (x, df, expected) in chidist {
             assert_eq!(gratio(df / 2.0, x / 2.0).1.to_bits(), expected, "CHIDIST({x}, {df})");
         }
     }
