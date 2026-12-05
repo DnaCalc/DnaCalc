@@ -268,7 +268,10 @@ impl WorkbookAutomation {
             .points
             .iter()
             .find(|(i, _)| *i == point)
-            .map(|(_, l)| l.clone());
+            .map(|(_, own)| ChartLabels {
+                number_format: own.number_format.clone().or_else(|| labels.number_format.clone()),
+                ..own.clone()
+            });
         Ok(Some(own.unwrap_or_else(|| ChartLabels {
             points: Vec::new(),
             ..labels
@@ -310,6 +313,9 @@ impl WorkbookAutomation {
         let mut next = self.labels_shown(target)?.ok_or_else(|| {
             AutoError::excel(1004, "Unable to set the property of the DataLabel class")
         })?;
+        // Carry only this point's format override into the saved point, so an inherited format can still change.
+        next.number_format = series.points.iter().find(|(i, _)| *i == point)
+            .and_then(|(_, own)| own.number_format.clone());
         edit(&mut next);
         // A point's label that shows nothing is deleted (`c:delete`); it keeps the point's place among the overrides.
         next.deleted = !shows(&ChartLabels {
@@ -479,18 +485,24 @@ impl WorkbookAutomation {
         call: &Call<'_>,
     ) -> Reply {
         let on = geometry::boolean(one_value(call)?)?;
-        self.labels_edit(target, call, |l| {
-            l.number_format = if on {
-                None
-            } else {
-                Some((
-                    l.number_format
-                        .take()
-                        .map_or_else(|| "General".to_owned(), |(code, _)| code),
-                    false,
-                ))
+        let format = if on {
+            if Self::label_point(target).is_some()
+                && self.labels_state(target)?.0.and_then(|l| l.number_format)
+                    .is_some_and(|(_, linked)| !linked)
+            {
+                return Err(AutoError::not_modelled(
+                    "DataLabel.NumberFormatLinked overriding an unlinked series format",
+                    POINTS,
+                ));
             }
-        })
+            None
+        } else {
+            let code = self.labels_read(target, |l| {
+                l.number_format.as_ref().map_or("General", |(code, _)| code).to_owned()
+            })?;
+            Some((code, false))
+        };
+        self.labels_edit(target, call, |l| l.number_format.clone_from(&format))
     }
     pub(super) fn labels_separator(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;

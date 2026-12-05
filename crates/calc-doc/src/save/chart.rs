@@ -1210,6 +1210,9 @@ fn label_format_xml(format: &(String, bool)) -> Vec<u8> {
 /// One `c:dLbl`: the label of the point `idx` as `labels` states it (dc-oxh8w.29).
 fn point_xml(idx: u32, labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     let mut bytes = format!("<c:dLbl xmlns:c=\"{C}\"><c:idx val=\"{idx}\"/>").into_bytes();
+    if !labels.deleted && let Some(format) = labels.number_format.as_ref() {
+        bytes.extend(label_format_xml(format));
+    }
     bytes.extend(labels_group(labels));
     bytes.extend_from_slice(b"</c:dLbl>");
     bytes
@@ -1239,10 +1242,14 @@ fn labels_patch(
     after: Option<&calc_doc_model::ChartLabels>,
     patches: &mut Vec<Patch>,
 ) -> Result<usize, SaveRefusal> {
+    struct StoredPoint {
+        index: Option<u32>,
+        span: (usize, usize),
+        format: (usize, usize),
+    }
     let mut group = Vec::new();
     let mut tail = None;
-    // The `c:dLbl` overrides the element holds, by point, and where the first child and the last override end.
-    let mut stored: Vec<(Option<u32>, (usize, usize))> = Vec::new();
+    let mut stored = Vec::<StoredPoint>::new();
     let (mut first_child, mut last_point) = (None, None);
     // The `c:numFmt` and the first child after the points (where a new one goes).
     let (mut format_at, mut after_points): (Option<(usize, usize)>, Option<usize>) = (None, None);
@@ -1251,34 +1258,43 @@ fn labels_patch(
             (XmlEvent::Start(e), s) => {
                 first_child.get_or_insert(s.0);
                 let is_point = e.name.is(C, "dLbl");
-                let mut idx = None;
                 let end = if is_point {
-                    // The point's `c:idx` is its first child; the rest is skipped.
+                    let mut index = None;
+                    let mut format = None;
+                    let mut insert = None;
                     let mut depth = 1usize;
-                    loop {
+                    let (close, end) = loop {
                         match reader.expect()? {
-                            (XmlEvent::Start(inner), _) => {
-                                if depth == 1 && inner.name.is(C, "idx") {
-                                    idx = inner.attribute("val").and_then(|v| v.parse().ok());
+                            (XmlEvent::Start(inner), inner_span) => {
+                                if depth == 1 && inner.name.namespace.as_deref() == Some(C) {
+                                    match inner.name.local.as_str() {
+                                        "idx" => index = inner.attribute("val").and_then(|v| v.parse().ok()),
+                                        "numFmt" => {
+                                            format = Some((inner_span.0, reader.element_end()?));
+                                            continue;
+                                        }
+                                        "delete" | "layout" | "tx" => {}
+                                        _ => { insert.get_or_insert(inner_span.0); }
+                                    }
                                 }
                                 depth += 1;
                             }
-                            (XmlEvent::End(_), (_, end)) => {
+                            (XmlEvent::End(_), (close, end)) => {
                                 depth -= 1;
                                 if depth == 0 {
-                                    break end;
+                                    break (close, end);
                                 }
                             }
                             _ => {}
                         }
-                    }
+                    };
+                    let insert = insert.unwrap_or(close);
+                    stored.push(StoredPoint { index, span: (s.0, end), format: format.unwrap_or((insert, insert)) });
+                    last_point = Some(end);
+                    end
                 } else {
                     reader.element_end()?
                 };
-                if is_point {
-                    stored.push((idx, (s.0, end)));
-                    last_point = Some(end);
-                }
                 if !is_point && e.name.namespace.as_deref() == Some(C) {
                     after_points.get_or_insert(s.0);
                     if e.name.local == "numFmt" {
@@ -1308,17 +1324,29 @@ fn labels_patch(
     }
     // Points the session changed or took away are rewritten or removed; ones it added are written after the last.
     let (was, now) = (before.map(|b| &b.points[..]).unwrap_or(&[]), &after.points[..]);
-    for (idx, at) in &stored {
-        let Some(idx) = idx else { continue };
-        let before_point = was.iter().find(|(i, _)| i == idx).map(|(_, l)| l);
-        match now.iter().find(|(i, _)| i == idx).map(|(_, l)| l) {
-            None if before_point.is_some() => patches.push((*at, Vec::new())),
-            Some(point) if before_point != Some(point) => patches.push((*at, point_xml(*idx, point))),
+    for retained in &stored {
+        let Some(index) = retained.index else { continue };
+        let before_point = was.iter().find(|(i, _)| *i == index).map(|(_, l)| l);
+        match now.iter().find(|(i, _)| *i == index).map(|(_, l)| l) {
+            None if before_point.is_some() => patches.push((retained.span, Vec::new())),
+            Some(point) if before_point != Some(point) => {
+                // Changing only a point's format leaves its retained layout, text and styling in place.
+                if let Some(before_point) = before_point {
+                    let mut formatted = before_point.clone();
+                    formatted.number_format.clone_from(&point.number_format);
+                    if &formatted == point {
+                        let bytes = point.number_format.as_ref().map(label_format_xml).unwrap_or_default();
+                        patches.push((retained.format, bytes));
+                        continue;
+                    }
+                }
+                patches.push((retained.span, point_xml(index, point)));
+            }
             _ => {}
         }
     }
     let mut added: Vec<&(u32, calc_doc_model::ChartLabels)> =
-        now.iter().filter(|(i, _)| !stored.iter().any(|(s, _)| *s == Some(*i))).collect();
+        now.iter().filter(|(i, _)| !stored.iter().any(|s| s.index == Some(*i))).collect();
     added.sort_by_key(|(i, _)| *i);
     if !added.is_empty() {
         let at = last_point.or(first_child).unwrap_or(close);
@@ -2094,6 +2122,10 @@ mod colour_order_tests {
         assert!(!text.contains("<c:idx val=\"3\"/>"), "{text}");
         assert!(text.contains("</c:dLbl><c:dLbl><c:idx val=\"2\"/><c:showLegendKey"), "{text}");
         assert!(text.contains("</c:dLbl><c:numFmt formatCode=\"0.0\" sourceLinked=\"0\"/><c:spPr/><c:showLegendKey"), "{text}");
+        let mut formatted_point = base.clone();
+        formatted_point.points[0].1.number_format = Some(("0.00".into(), false));
+        let text = run(base.clone(), formatted_point);
+        assert!(text.contains("<c:dLbl><c:idx val=\"0\"/><c:numFmt formatCode=\"0.00\" sourceLinked=\"0\"/><c:spPr/><c:showVal val=\"0\"/></c:dLbl>"), "{text}");
         // Nothing changed: the element is as stored.
         assert_eq!(run(base.clone(), base).matches("<c:dLbl>").count(), 3);
     }

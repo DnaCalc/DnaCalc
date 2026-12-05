@@ -8805,6 +8805,52 @@ fn saved_chart_xml(host: &Host) -> String {
     )
 }
 
+/// Excel ww24 formats one data label without changing its neighbor, and relinking restores General.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_58_single_data_label_number_format_round_trips() {
+    let (host, model, series) = labelled_series();
+    invoke_kind(
+        &model, &series, "HasDataLabels", InvokeKind::Put, vec![AutoValue::Bool(true)],
+    ).unwrap();
+    let label = |model: &WorkbookAutomation, series: &ObjectRef, index| {
+        obj(invoke_kind(model, series, "DataLabels", InvokeKind::Method, vec![AutoValue::I4(index)]).unwrap())
+    };
+    let check = |model: &WorkbookAutomation, target: &ObjectRef, code, linked| {
+        assert_eq!(text(model, target, "NumberFormat"), code);
+        assert!(matches!(invoke(model, target, "NumberFormatLinked", vec![]).unwrap(), AutoValue::Bool(actual) if actual == linked));
+    };
+    let first = label(&model, &series, 1);
+    let second = label(&model, &series, 2);
+    check(&model, &second, "General", true);
+    invoke_kind(
+        &model, &second, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("0.00")],
+    ).unwrap();
+    check(&model, &second, "0.00", false);
+    check(&model, &first, "General", true);
+    let xml = saved_chart_xml(&host);
+    assert!(xml.contains("<c:dLbl><c:idx val=\"1\"/><c:numFmt formatCode=\"0.00\" sourceLinked=\"0\"/>"), "{xml}");
+
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+    let (reopened_host, reopened) = setup_session(
+        HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+    );
+    let sheet = obj(invoke(&reopened, &reopened.application(), "ActiveSheet", vec![]).unwrap());
+    let frame = obj(invoke_kind(&reopened, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let chart = obj(invoke(&reopened, &frame, "Chart", vec![]).unwrap());
+    let series = obj(invoke_kind(&reopened, &chart, "SeriesCollection", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let second = label(&reopened, &series, 2);
+    check(&reopened, &second, "0.00", false);
+    check(&reopened, &label(&reopened, &series, 1), "General", true);
+    invoke_kind(
+        &reopened, &second, "NumberFormatLinked", InvokeKind::Put, vec![AutoValue::Bool(true)],
+    ).unwrap();
+    check(&reopened, &second, "General", true);
+    let xml = saved_chart_xml(&reopened_host);
+    assert!(!xml.contains("<c:dLbl><c:idx val=\"1\"/><c:numFmt"), "{xml}");
+}
+
 /// Excel 16.0.20625.20108, ww23/c: a pie chart reports no category axis.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -8871,8 +8917,6 @@ fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {
     .unwrap());
     for (target, interface, member) in [
         (&labels, "DataLabels", "Font"),
-        (&label, "DataLabel", "NumberFormat"),
-        (&label, "DataLabel", "NumberFormatLinked"),
         (&label, "DataLabel", "Text"),
         (&label, "DataLabel", "Caption"),
         (&label, "DataLabel", "Left"),

@@ -243,6 +243,10 @@ impl WorkbookAutomation {
             on(label, "ShowPercentage", Put, Self::labels_put_show_percent);
             on(label, "Position", Get, Self::labels_position);
             on(label, "Position", Put, Self::labels_put_position);
+            on(label, "NumberFormat", Get, Self::labels_number_format);
+            on(label, "NumberFormat", Put, Self::labels_put_number_format);
+            on(label, "NumberFormatLinked", Get, Self::labels_number_format_linked);
+            on(label, "NumberFormatLinked", Put, Self::labels_put_number_format_linked);
             on(label, "Separator", Get, Self::labels_separator);
             on(label, "Separator", Put, Self::labels_put_separator);
             on(label, "Delete", Method, Self::labels_delete);

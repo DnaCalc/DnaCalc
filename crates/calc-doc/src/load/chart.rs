@@ -954,6 +954,7 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
         position: Option<String>,
         separator: Option<String>,
         deleted: Option<bool>,
+        number_format: Option<(String, bool)>,
     }
     let mut shown = calc_doc_model::ChartLabels::default();
     let mut in_separator = false;
@@ -971,6 +972,9 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
         match events.next()? {
             Some(XmlEvent::Start(element)) => {
                 depth += 1;
+                let number_format = || element.attribute("formatCode").map(|code| {
+                    (code.to_owned(), matches!(element.attribute("sourceLinked"), Some("1" | "true")))
+                });
                 if depth == 1 && element.name.is(CHART_NAMESPACE, "dLbl") {
                     point = Some(PointOverride::default());
                 } else if depth == 2 && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) && let Some(p) = point.as_mut() {
@@ -983,6 +987,7 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
                         "showPercent" => p.percent = Some(on),
                         "dLblPos" => p.position = element.attribute("val").map(str::to_owned),
                         "delete" => p.deleted = Some(on),
+                        "numFmt" => p.number_format = number_format(),
                         "separator" => in_point_separator = true,
                         _ => {}
                     }
@@ -996,11 +1001,7 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
                         "showPercent" => shown.percent = on,
                         "dLblPos" => shown.position = element.attribute("val").map(str::to_owned),
                         "delete" => shown.deleted = on,
-                        "numFmt" => {
-                            shown.number_format = element.attribute("formatCode").map(|code| {
-                                (code.to_owned(), matches!(element.attribute("sourceLinked"), Some("1" | "true")))
-                            })
-                        }
+                        "numFmt" => shown.number_format = number_format(),
                         "separator" => in_separator = true,
                         _ => {}
                     }
@@ -1045,7 +1046,7 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
             position: p.position.or_else(|| shown.position.clone()),
             separator: p.separator.or_else(|| shown.separator.clone()),
             deleted: p.deleted.unwrap_or(shown.deleted),
-            number_format: shown.number_format.clone(),
+            number_format: p.number_format,
             points: Vec::new(),
         };
         shown.points.push((p.idx, resolved));
