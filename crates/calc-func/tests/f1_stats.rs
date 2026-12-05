@@ -9138,6 +9138,28 @@ fn gamma_inverse_small_shape_seed_overflow_is_num() {
     }
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.80): the cumulative
+/// correction's stored numerator lands on a binary64 midpoint.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn weibull_cumulative_correction_dc_j9k_80() {
+    let b = f64::from_bits;
+    for name in ["WEIBULL", "WEIBULL.DIST"] {
+        exact(
+            call(
+                name,
+                vec![
+                    n(b(0x4045_7fff_ffff_ffff)),
+                    n(b(0x3feb_4646_cd8e_6755)),
+                    n(b(0x408c_1acd_dc60_2ab6)),
+                    n(-0.5),
+                ],
+            ),
+            b(0x3fb2_79dd_9f2d_8e64),
+        );
+    }
+}
+
 /// Excel 20527 (dc-j9k.255): WEIBULL.DIST and WEIBULL answer #NUM! when the stored exponent
 /// product alpha * ln(x / beta) overflows (a huge shape with a ratio below one), not zero.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
