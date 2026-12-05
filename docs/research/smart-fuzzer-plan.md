@@ -864,7 +864,7 @@ batch round/decimal-halves
   x    = around x0 -2..2
   space  sample 2000000 of (d, m, x) seed 1
 
-batch edate/all-month-ends
+batch edate/all-serials
   claim  exhaustive: every serial 1..73050 (1900 to 2099), months -24..24
   call   EDATE(s, m)
   call   EOMONTH(s, m)
