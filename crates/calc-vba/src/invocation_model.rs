@@ -583,7 +583,7 @@ impl InvocationModel {
 
     fn read_context_range(range: Range) -> Result<Value, AutoError> {
         let info = Self::with_ctx(|ctx| ctx.metadata(range))?;
-        if info.cells > 1_048_576 {
+        if info.first_area_cells() > 1_048_576 {
             return Err(AutoError::not_modelled(
                 "Range.Value2 exceeds the per-read cell limit",
                 OWNER,

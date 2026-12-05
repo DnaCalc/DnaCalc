@@ -7381,7 +7381,7 @@ fn contract_vba_stored_ranges_track_unions_and_never_revive_after_delete_or_reop
     #[cfg(not(target_arch = "wasm32"))]
     backends.push(calc_vba::Backend::Jit);
     for backend in backends {
-        let source = "Private kept As Range\nPublic Function Hold(ByVal r As Range) As Long\n Set kept=r\n Hold=r.Count\nEnd Function\nPublic Function WhereHeld() As String\n On Error GoTo Gone\n WhereHeld=kept.Address\n Exit Function\nGone:\n WhereHeld=\"error\" & CStr(Err.Number)\nEnd Function\nPublic Function ReadHeld()\n On Error GoTo Gone\n ReadHeld=kept.Cells(1,1).Value2\n Exit Function\nGone:\n ReadHeld=Err.Number\nEnd Function\nPublic Function AreaCount() As Long\n AreaCount=kept.Areas.Count\nEnd Function\nPublic Function SecondArea()\n SecondArea=kept.Areas.Item(2).Value2\nEnd Function\nPublic Function StillObject() As Boolean\n StillObject=IsObject(kept)\nEnd Function\n";
+        let source = "Private kept As Range\nPublic Function Hold(ByVal r As Range) As Long\n Set kept=r\n Hold=r.Count\nEnd Function\nPublic Function WhereHeld() As String\n On Error GoTo Gone\n WhereHeld=kept.Address\n Exit Function\nGone:\n WhereHeld=\"error\" & CStr(Err.Number)\nEnd Function\nPublic Function ReadHeld()\n On Error GoTo Gone\n ReadHeld=kept.Cells(1,1).Value2\n Exit Function\nGone:\n ReadHeld=Err.Number\nEnd Function\nPublic Function AreaCount() As Long\n AreaCount=kept.Areas.Count\nEnd Function\nPublic Function SecondArea()\n SecondArea=kept.Areas.Item(2).Value2\nEnd Function\nPublic Function FirstAreaValues()\n FirstAreaValues=kept.Value2\nEnd Function\nPublic Function StillObject() As Boolean\n StillObject=IsObject(kept)\nEnd Function\n";
         // The caller-owned provider intentionally survives the first workbook, like a
         // controller add-in. Its stored Range still belongs to the first incarnation.
         let functions =
@@ -7415,6 +7415,43 @@ fn contract_vba_stored_ranges_track_unions_and_never_revive_after_delete_or_reop
                 value.encode_utf16().collect(),
             ))
         };
+        assert_eq!(
+            evaluate(&mut book, "=Hold((A2,C4))"),
+            CalcValue::number(2.0)
+        );
+        assert_eq!(
+            evaluate(&mut book, "=FirstAreaValues()"),
+            CalcValue::number(7.0)
+        );
+        enter(&mut book, at(s, "A3"), "10");
+        assert_eq!(
+            evaluate(&mut book, "=Hold((A2:A3,C4))"),
+            CalcValue::number(3.0)
+        );
+        assert_eq!(
+            evaluate(&mut book, "=ROWS(FirstAreaValues())"),
+            CalcValue::number(2.0)
+        );
+        assert_eq!(
+            evaluate(&mut book, "=INDEX(FirstAreaValues(),2,1)"),
+            CalcValue::number(10.0)
+        );
+        assert_eq!(
+            evaluate(&mut book, "=Hold((C4,A2:A3))"),
+            CalcValue::number(3.0)
+        );
+        assert_eq!(
+            evaluate(&mut book, "=FirstAreaValues()"),
+            CalcValue::number(9.0)
+        );
+        assert_eq!(
+            evaluate(&mut book, "=Hold((C4,A:A))"),
+            CalcValue::number(1_048_577.0)
+        );
+        assert_eq!(
+            evaluate(&mut book, "=FirstAreaValues()"),
+            CalcValue::number(9.0)
+        );
         assert_eq!(
             evaluate(&mut book, "=Hold((A2,C4))"),
             CalcValue::number(2.0)

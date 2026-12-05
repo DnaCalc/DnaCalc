@@ -1132,6 +1132,42 @@ fn document_event_calculates_paramarray_functions_on_its_owning_session() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn document_event_calculates_range_functions_on_its_owning_session() {
+    let examples = include_str!("../../calc-xll-reference/fixture/vba/DnaExamples.bas");
+    let start = examples.find("Public Function DnaCells(").unwrap();
+    let end = examples.find("Public Function DnaWsSum(").unwrap();
+    let functions = &examples[start..end];
+    for backend in backends() {
+        let mut session = opened(&calc_host::blank_package(), "owner.xlsx");
+        session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+        enter(&mut session, 1, 4, "=DnaCells(A1:B3)");
+        enter(&mut session, 1, 5, "=DnaWhere(A1:B3)");
+        mutable_owner(
+            &mut session,
+            "Private Sub Worksheet_Change(ByVal Target As Excel.Range)\n Application.Calculate\nEnd Sub\n",
+            functions,
+            10000,
+            backend,
+        );
+        enter(&mut session, 1, 1, "9");
+        assert!(
+            session.workbook_event_failures().failures.is_empty(),
+            "{backend:?}: {:?}",
+            session.workbook_event_failures()
+        );
+        assert!(!session.has_pending_calculation());
+        // Recorded in excel-reopen-dnaexamples-xlsm.json.
+        assert_eq!(value(&session, 1, 4).as_number(), Some(6.0), "{backend:?}");
+        assert_eq!(
+            value(&session, 1, 5).as_text().unwrap().to_string_lossy(),
+            "$A$1:$B$3",
+            "{backend:?}"
+        );
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn original_recalculation_probe_project_is_admitted_without_source_removal() {
     let bytes = include_bytes!(
         "../../calc-engine/tests/fixtures/excel-calc-probes/P04/plain-settles-full-01.xlsm"
