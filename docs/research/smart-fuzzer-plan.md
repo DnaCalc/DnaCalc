@@ -36,8 +36,9 @@ data is in, reporting stays per platform class, and the reference is Excel's own
    on any platform. Recipes are self-contained; hints and domain specs are used to draft them and
    are not read at run time.
 4. **Chunk digests instead of readings.** A batch is cut into chunks of 65,536 invocations. For
-   each chunk we keep a 128-bit digest of Excel's answers, with the recipe id, Excel build and CPU,
-   and we keep Excel's answer for every row on which any of our platforms has differed. With
+   each chunk we keep a 128-bit digest of the arguments and a 128-bit digest of Excel's answers,
+   under a key for the Excel build and CPU, and we keep Excel's answer for every row on which any
+   of our platforms has differed. With
    those two things any platform (Linux, Windows, wasm in a browser, the soft-x87 build, later
    macOS) checks every invocation against Excel offline and gets an exact discrepancy count. Excel
    is asked again only for chunks that differ. No matching reading is stored: 15 million
@@ -290,9 +291,10 @@ model's `exact-steps` lookup took 9 ms until then), and joining two axes needs i
 - **Value2-exact values only.** Excel's `Range.Value2` does not carry subnormals or -0. The
   generator refuses to emit one, with an error that names the index. These inputs stay with hand
   probes (open question 5).
-- **Identity.** The batch id is the first 16 hex digits of the SHA-256 of the canonical recipe
-  text (comments and spacing removed, the `gen 1` line included). Any change to the meaning of the
-  language is a new version, and manifests name the version they were made with.
+- **Identity.** The batch id and the run id are the first 16 hex digits of SHA-256 over canonical
+  recipe text, as section 3.5 defines them. They are names. What binds Excel's answers to a batch
+  is the argument digest of each chunk (section 5.1), so a rewritten recipe that enumerates the
+  same arguments keeps its digests. Any change to the meaning of the language is a new version.
 - **Golden vectors.** A committed table of (recipe, index, argument bits) is tested natively and
   in the browsers. That one test shows the generator is the same on every platform.
 
@@ -430,52 +432,95 @@ and the finding gets a bead.
 
 ### 5.1 The manifest
 
-One manifest per (batch, function, Excel environment), committed, a few KB:
+Round 2 attacked the round-1 definitions (section 5.6) and changed them. A manifest is now a text
+file of lines, one per (run id, Excel key), committed, a few KB:
 
 ```
-format: dnacalc-batch-manifest/1
-batch: {name, id, gen_version, recipe_file}      function      invocations      chunk_size: 65536
-excel: {env_id, file_version, cpu, cpu_id, bitness, mt_calc, precision_as_displayed}
-captured: {utc, engine_commit, platform_class, profile}
-counts: {asked, unread, crashed}
-audit: {serial_chunks, single_calls, differences}
-digests: [one 128-bit digest per chunk; null while a chunk is incomplete]      root
-listed: [{index, excel, reasked}]      rows on which any of our platform classes has ever differed
+manifest dnacalc-batch-manifest/1
+run      d0cc96f902d2354a  binom.dist/small-exhaustive  BINOM.DIST  invocations 4294290  chunk 65536
+excel    3f6c1a09d2e4  16.0.20625.20142  "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"  64-bit  precision-as-displayed off  manual  iteration off  1900
+chunk    0   <argument digest>  <answer digest>
+...
+chunk    65  <argument digest>  <answer digest>
+listed   17817  n:3fd15810624dd2f0
+...
+listed   4292087  n:3feff6576b490a16
 ```
 
-A chunk digest is SHA-256 over a header (format, batch id, function, chunk number) and then, per
-invocation, the verdict path's result string (`0x3fefffff7996480b`, `error:Num`), cut to 128
-bits. The arguments are not hashed; the recipe fixes them. Chunks with unread or crashed rows are
-incomplete, are asked again, and count for nothing until complete. A run accepts answers under
-one environment id only (w1 and w2 share one); if Excel updates in the middle of a run, the chunks
-answered under the new id are asked again in a new manifest.
+- **Value token.** One canonical text form per value: `n:<16 hex digits>`, `b:0` or `b:1`,
+  `e:<Excel's error text>`, `t:<UTF-8 text with backslash and line feed escaped>`, `z` for blank.
+  One function in `tools/calc-verdict` produces it, with a property test: two results have equal
+  tokens exactly when the one verdict path judges them equal. Without that test the digest would
+  be a second verdict path.
+- **Argument digest of a chunk.** The first 128 bits of SHA-256 over `dnacalc-batch-args/1`, LF,
+  the function name, LF, then one line per invocation: its argument tokens, each led by its
+  Touchstone kind letter. It names what Excel was asked, independent of how the recipe is written.
+- **Answer digest of a chunk.** The first 128 bits of SHA-256 over `dnacalc-batch-answers/1`, LF,
+  the argument digest in hex, LF, then one line per invocation: Excel's answer token. A chunk line
+  is written only when every invocation of the chunk was answered under one Excel key, with no
+  unread and no crashed row.
+- **Excel key.** Twelve hex digits of SHA-256 over the fields that can change an answer: file
+  version, CPU id, bitness, precision as displayed, calculation mode, iteration and date system,
+  and the separator settings for a batch whose calls take or return text. Touchstone's environment
+  id is not the key: the service knows 24 ids for 4 file versions, and they differ by add-in
+  lists, calculation threads and separators. The ids that answered a run are provenance.
+- **Listed row.** The index and Excel's answer for an invocation on which one of our platform
+  classes has differed. A row stays listed after its fix.
+- **Nothing else.** Every line is a function of (recipe, function, Excel). There is no time,
+  worker, host, engine commit or count in a manifest, so two honest writers produce the same
+  bytes. The batch id and name in the `run` line are a pointer for readers; validity comes from
+  the argument digests.
 
-`listed` holds Excel's answer for discrepancy rows only, which is what the storage rule allows. A
-row stays listed after its fix, as the bank keeps every row that ever differed. A manifest changes
-only when `listed` grows. Verification results (platform class, `cpu_id`, commit, discrepancies)
-go to `batch-status.tsv`, which the lane that changes a kernel refreshes in the same commit, as
-`witness-status.tsv` is refreshed today. Keepers verify and report; they commit nothing.
+What varies goes to `runs.jsonl` beside the manifests, append-only, one line per live run or
+re-ask: time, host, tool commit, run id, Excel key, Touchstone environment ids, workers with their
+batch counters, the request id of every chunk, seconds, the cost ramp, the grid audit (serial
+chunks, single calls, differences), which engine commit and platform class found each listed row,
+and each re-ask of a listed row. Verification results per platform class go to
+`batch-status.tsv` (section 6.2), which is derived and can be regenerated.
 
 ### 5.2 Offline verification
 
-For each chunk the platform computes its own answers and then:
+For each chunk of the recipe as it stands today, a platform does this:
 
-1. It compares its answer with Excel's recorded answer at each listed index. That gives this
-   platform's discrepancies among the listed rows, exactly.
+0. It computes the argument digest. If the manifest has no chunk line with that digest at that
+   position, the chunk is **not captured**: Excel has not answered these arguments. A batch line
+   is shown only when every chunk is captured.
+1. It computes its own answers and compares them with Excel's at each listed index. That gives
+   this platform's discrepancies among the listed rows, exactly.
 2. It replaces its answers at the listed indexes with Excel's and hashes. If the digest equals the
-   manifest's, the chunk is verified: every other invocation equals Excel bit for bit, and the
+   manifest's, the chunk is **verified**: every other invocation equals Excel bit for bit, and the
    chunk's discrepancy count is the count from step 1.
-3. If the digest differs, the chunk has an unexplained difference: a regression, or a row that
-   differs on this platform class and is not listed yet. The rows are located by one of two
-   routes: ask Excel for this chunk again (about one second), or, with no Excel in reach, write
-   this platform's answers for the chunk (512 KB) and diff them against a platform that verifies.
-   The located rows are re-asked singly and added to `listed`.
+3. If the digest differs, the chunk is **unexplained**: it holds a regression, or a row that
+   differs on this platform class and is not listed yet. Its count is then not known and is
+   reported as "unexplained", never as a number.
+4. An unexplained chunk is located by one of two routes. With Excel in reach: ask the chunk again
+   (about one second) and compare. Without Excel: diff this platform's answers against any build
+   that verifies the chunk, for example another platform class at the same commit or this
+   platform at the previous commit. For that build, Excel's answer at every unlisted row is its
+   own answer, so each differing row gets Excel's answer without asking, is written as a listed
+   line, and the chunk must then verify. The digest checks the derivation: a wrong value in a
+   listed line makes step 2 fail. Rows listed this way are re-asked singly and in serial order
+   the next time Excel is in reach, as the last-bit guide requires, and the re-ask is logged.
 
-Section 2.1 ran exactly this on a million rows: hard x87 went from 8 to 16 of 16 chunks at step 2,
-and the software x87 was left with one unexplained chunk, the one holding its own unlisted row.
+Three properties follow, each shown on real data in round 2 (section 10, row 34):
 
-A chunk with more than 64 listed rows is marked dense: its rows go to the evidence repository's
-bank rows, and it is reported as differing until its cluster is fixed.
+- **A manifest with one verifying build is the whole oracle.** Excel's answer for every
+  invocation of a batch can be re-created without Excel from the digests, the listed rows and any
+  build that verifies. `batch-status.tsv` keeps the last commit at which each class verified
+  each run, so such a build can always be rebuilt from history.
+- **A listed row cannot hide a new difference in its chunk, and cannot be forged.** The software
+  x87 on `small-exhaustive` leaves 35 chunks unexplained, 2 of which also hold a listed row;
+  diffing against the hard-x87 build locates 57 rows without Excel, and with them listed the
+  software x87 verifies 66 of 66 chunks with 66 discrepancies and hard x87 still verifies 66 of 66
+  with 9. A fabricated listed value fails the digest of its chunk. A difference planted in a
+  chunk that holds a listed row is located at its index.
+- **What verification does not see:** a listed row whose wrong answer changes to another wrong
+  answer. The count and the digest are unchanged. `batch diff` shows it, and the status line
+  therefore carries, per class, a hash of the class's answers at the listed rows.
+
+A chunk in which a capture finds more than 64 differing rows is **dense**: its rows are not
+listed, its count at capture goes to the run log and the cluster's bead, and it is reported as
+unexplained until the cluster is fixed and the chunk is asked again.
 
 ### 5.3 Platform classes and drift
 
@@ -539,12 +584,42 @@ re-check the last-bit guide requires, not to find out what happened.
 
 ### 5.5 More than one Excel
 
-A second Excel environment (a new build, or an Intel machine when one exists) runs the same
-recipes and writes its own manifests. Two manifests of one batch are compared digest by digest.
-For a chunk that differs, Excel's answers in the older environment are re-created from our engine
-plus that manifest's listed rows, verified by the old digest, and compared row by row with the
-new environment's answers. An Excel build that no longer exists therefore stays comparable. This
-turns the build-drift recheck (dc-ymjf.3) into a routine batch run.
+A second Excel (a new build, or an Intel machine when one exists) has its own Excel key, runs the
+same recipes and writes its own manifests. Two manifests of one run are compared chunk line by
+chunk line. For a chunk whose answer digests differ, Excel's answers under the older key are
+re-created from a build that verified that manifest plus its listed rows, and compared row by row
+with the new answers, which the runner has in hand at that moment; each differing invocation
+becomes a build-drift record with both answers. An Excel build that no longer exists therefore
+stays comparable, as long as a commit that verified it can be rebuilt. This turns the build-drift
+recheck (dc-ymjf.3) into a routine batch run, and section 5.6 says what a new file version costs.
+
+
+### 5.6 The definitions under attack
+
+Round 2 attacked the manifest and digest definitions of round 1 with the five cases the
+coordinator named and with others met on the way, on the real data of `small-exhaustive`
+(section 10, rows 34 and 35). The first three columns say what was wrong; the last is the rule
+sections 5.1 and 5.2 now state.
+
+| Attack | What round 1's text allowed | What the prototype showed | Rule now |
+|---|---|---|---|
+| A chunk with both a listed row and a new difference | Step 2 failed the chunk, which is right, but the chunk's count in the meantime was undefined and asking Excel was the only way to list a row | Software x87: 35 unexplained chunks, 2 of them holding a listed row; 57 rows located without Excel; afterwards 66 of 66 chunks verify for both backends, with 66 and 9 discrepancies. A planted difference beside a listed row is located at its index. A forged listed value fails the digest | "Unexplained" is a state, not a number. Rows are located against any verifying build, and the digest checks every listed value |
+| A recipe edit that keeps the name | The batch id hashed the whole text, so a corrected claim or an added `call` line orphaned every digest; with the id check skipped, listed indexes would point at other invocations | Extending `n` from 0..64 to 0..65 keeps the arguments of 65 of the 66 chunks; halving the step of `p` keeps none | Chunks are bound to their arguments, not to recipe text. After an edit, a chunk whose argument digest is unchanged stays valid with its listed rows; the others are not captured and need Excel, and the batch line is withheld until they have it. A batch grows at the end of its slowest axis, or by a new batch. A sampling space cannot carry the word "exhaustive" in its claim (checked by the parser); the rest of a claim is reviewed like code. The random key holds the batch and axis names, so renaming either changes the rows, and the argument digests show it |
+| An interrupted run | "Resumable" was not defined, and the manifest's single `captured` and `counts` blocks had no true value after a resume at another commit or another Excel build | Chunks 0 and 33 asked alone, earlier, have the digests they have in both full runs | A chunk line is complete or absent and independent of every other chunk. The runner rewrites the manifest by atomic rename after each chunk; a resume asks the chunks without a line. Partial answers stay in memory. A piece answered under another Excel key voids its chunk and stops the run, which restarts under the new key. A deadline kill, an Excel crash or an unread row stops the batch and names the invocation; none is retried automatically. A manifest with missing chunks may be committed and claims nothing |
+| Two writers of one manifest | "Written by the one scheduled runner or by the lane that adds a recipe" was a hope. The JSON manifest held a time, a commit and counts, so two runs always conflicted, and a JSON array merges badly | The canonical chunk lines of two runs five minutes apart are byte-identical. The union of two writers' listed lines (9 and 60, 3 shared) is 66 lines with no index holding two values | Every manifest line is a function of (recipe, Excel): two writers agree byte for byte or disagree about a fact. A merge is the sorted union of lines (`batch manifest normalize`). Two digests for one chunk, or two values for one listed index, under one Excel key are refused; the tool asks Excel for that chunk three more times, and then either corrects the line with a log entry or marks the function unsafe for batches and files a bead. `batch run` never rewrites a complete manifest (`--again` only compares), and `batch eval` cannot write one |
+| A listed row whose Excel answer changes with the build | A new environment got its own manifest, which is right. But the bank row and the pinned test kept the old answer, section 5.5 assumed today's engine re-creates old Excel, and every new revision number forced a full re-run before any line could be shown | Not observed in the round. The service's registry holds 4 file versions among 24 environment ids; the build was round 1's throughout | Each Excel key has its own manifest and its own listed rows; status shows the newest complete key and names it. A run under a new key that meets a chunk whose answer digest differs from the older key's has the new answers in hand, re-creates the old ones, and writes one build-drift record per differing invocation with both answers and both keys. Such an invocation is a discrepancy for one of the two Excels whatever our engine answers, so storing it keeps the storage rule. Bank rows are keyed by Excel build; a drift row supersedes and never edits. On a new file version the runner first asks a rotating 5% of every batch's chunks; if all equal the previous key's digests, lines read "16.0.x.A; 16.0.x.B sampled, N chunks equal" and the full run completes in the background. An old Excel stays re-creatable only through a commit that verified it, which is why the status file keeps that commit |
+| A wrong arbiter | "Differs on both x87 backends" was read as an engine defect | 5 rows misfiled; hard x87 on AMD equals Excel on all of them | The class is read from the reference platform (section 7, step 2) |
+| Generator drift read as an engine difference | Golden vectors test about a dozen indexes per batch; a generator fault elsewhere on one platform would look like wrong answers | Three implementations of one recipe (Python model, numpy, Rust) agree on 137 MB of arguments, which is the check an argument digest makes | The argument digest of every chunk is checked on every platform at every verification, before any answer is compared |
+| Digest and verdict path disagree | "The verdict path's result string" was undefined for text, booleans and signed zero | Not prototyped | One value token function in `calc-verdict`, with the property test of section 5.1 |
+| Digests made from our own answers | Nothing kept a tool or a lane from writing digests of our answers, which is a golden file regenerated to force green | Not prototyped | Only `batch run` writes chunk lines, and the run log holds each chunk's Touchstone request id, which the broker's log can confirm. The keepers' nightly run asks Excel again for a random 0.5% of all chunks and compares digests; that also finds an Excel that changed under an unchanged file version |
+| A repeat answered from a cache | The broker answers a resent request id from a 15-minute cache without evaluating | Each run here used new request ids, and 61 of 66 chunks were divided differently between the workers in the second run | A repeat run uses new request ids and logs them |
+| Touchstone's environment id as identity | The manifest pinned `env_id`, and the serial audit on w3 has another id by design | 24 ids for 4 file versions | The Excel key of section 5.1 |
+
+Two limits remain and are stated rather than solved. A chunk is a fixed index range, so an edit
+that inserts invocations early in a batch moves every later chunk and needs a full re-run; the
+rule "grow at the end" avoids it. And a client cannot prove which Excel process answered: the
+worker's batch counter shows a restart, nothing more, and the broker's log is the only other
+witness.
 
 ## 6. Accounting
 
@@ -672,8 +747,10 @@ A discrepancy found by a batch follows one path. Steps 1 to 4 are automatic.
 | The Excel build changes (a new `file_version` in the environment entry) | Re-run all batches live; report chunks whose digests changed | Yes |
 | A cluster is fixed | Run its diamond recipe live; run sibling lesson batches | Yes |
 
-Nothing here runs per commit, and `cargo xtask check` is unchanged. Manifests are written by the
-one scheduled runner, or by the lane that adds a recipe, so two lanes do not write the same file.
+Nothing here runs per commit, and `cargo xtask check` is unchanged. A manifest's lines are a
+function of the recipe and of Excel, so two writers agree byte for byte or disagree about a fact
+that the tool then settles by asking Excel (section 5.6). A manifest write is committed and pushed
+at once, as a tracker write is.
 
 ### 8.2 How it fits the existing machinery
 
@@ -876,6 +953,8 @@ in its own target folder. Only digests, counts and discrepancy rows were kept.
 | 31 | BINOM.INV cost ramp over `n` | `python3 ramp.py BINOM.INV` (64 calls a step, `n = 2^6, 2^8, ... 2^30`, 8 values of `p` by 8 of `alpha`, one request at a time, stop rule on predicted time) | Baseline for 64 calls at `n = 8`: 0.21 to 0.29 s. Every step 0.20 to 0.37 s; no growth; 0 discrepancies in 832 calls; no deadline event |
 | 32 | BINOM.INV and CRITBINOM at large `n`, more calls | inline script: 256, 1,024 and 4,096 calls, `n` log-uniform in [2^12, 2^31), `p` and `alpha` uniform | 4,096 calls in 0.66 s and 0.68 s; 0 discrepancies in 10,752 calls. The stop rule ended the ramp before 16,384 calls (predicted 3 s). Our engine: 4,060 calls per second on one thread at small and at large `n` |
 | 33 | Do the digests repeat across hosts, hours and workers | inline script: the hand-run million again, one chunk in flight; two chunks of `small-exhaustive` with `order=serial` | 16 of 16 digests equal to round 1's, asked about two hours later from another client host (44 s). Chunks 0 and 45 on w3 with multithreaded calculation off: equal (7.1 and 7.4 s a chunk, 9,000 calls per second) |
+| 34 | Do the manifest definitions survive the five attacks | inline script over the two backends' outputs for `small-exhaustive`, Excel's digests of runs 1 and 2 and the smoke run (chunks 0 and 33 alone) | Section 5.6: listed row and new difference in one chunk (35 unexplained chunks, 57 rows located without Excel, then 66 of 66 for both backends); planted difference located; forged listed value refused; chunks asked alone equal the full run; two runs' chunk lines byte-identical; extending `n` keeps 65 of 66 argument digests |
+| 35 | What identifies an Excel | the environment entries of the service hello | 24 environment ids, 4 file versions (20527.20150, 20527.20196, 20625.20108, 20625.20142). The ids differ in add-in lists, calculation threads and separators; the fields of the Excel key of section 5.1 give 4 keys |
 
 ## 11. Rollout
 
