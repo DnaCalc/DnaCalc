@@ -1866,7 +1866,8 @@ pub(super) fn evaluate(
             return site.number(first);
         }
         let second = fitted(first_horizon + 1.0)?;
-        return finite(site, first + (second - first) * along);
+        let increment = crate::ported::excel_numeric::excel_x87_mul(second - first, along);
+        return finite(site, first + increment);
     }
     if output == Output::Confidence && target <= series.last {
         // On directly observed timelines Excel returns zero inside the last historical
