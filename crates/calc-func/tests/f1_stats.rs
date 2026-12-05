@@ -7890,6 +7890,22 @@ fn forecast_ets_confint_fractional_targets() {
     }
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.817): the period-three fit
+/// feeds the confidence interval at long horizons.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_period_three_confidence_dc_j9k_817() {
+    let values = col(&[10.0, 12.0, 15.0, 13.0, 16.0, 19.0, 17.0, 20.0]);
+    let timeline = col(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+    exact(
+        call(
+            "FORECAST.ETS.CONFINT",
+            vec![n(36526.0), values, timeline, n(0.5), n(1.0), n(0.0)],
+        ),
+        f64::from_bits(0x408c_417d_46b9_072b),
+    );
+}
+
 /// Touchstone (eng21, Excel 20527): between two historical timestamps the
 /// forecast is anchored at the later one with the slope of the interval after
 /// it (bank2 history of row target 1.5325303972943622; period two).
