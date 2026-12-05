@@ -1854,6 +1854,22 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Check::Text("[data-skin0=raw]", "6"),
         ],
     },
+    Case {
+        name: "skin 0 starts a new scratchpad after adding an empty input row",
+        actions: &[
+            Action::Reload,
+            Action::Wait(Check::Rendered("[data-skin0=new-draft]", true)),
+            Action::Click("[data-skin0=new-draft]"),
+            Action::Wait(Check::Value("formula", "")),
+            Action::Click("[aria-labelledby=dna-fe-inputs-heading] button"),
+            Action::Wait(Check::Count("[aria-labelledby=dna-fe-inputs-heading] .dna-fe-input-row", 2)),
+            Action::Click("[data-skin0=new-draft]"),
+        ],
+        checks: &[
+            Check::Absent("[data-skin0=draft-replacement][open]"),
+            Check::Count("[aria-labelledby=dna-fe-inputs-heading] .dna-fe-input-row", 1),
+        ],
+    },
 ];
 
 /// Groups whose name ends in `-browser` need the browser's own download (Save writes a file the
@@ -2017,33 +2033,40 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "ribbon",
         start: 150,
-        end: ONECALC_CASES.len() - 4,
+        end: ONECALC_CASES.len() - 5,
         core: 0,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-pinned-array",
+        start: ONECALC_CASES.len() - 5,
+        end: ONECALC_CASES.len() - 4,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-new-draft",
         start: ONECALC_CASES.len() - 4,
         end: ONECALC_CASES.len() - 3,
         core: 1,
         setup: &[],
     },
     CaseGroup {
-        name: "skin-0-new-draft",
+        name: "skin-0-replace-workbook-browser",
         start: ONECALC_CASES.len() - 3,
         end: ONECALC_CASES.len() - 2,
         core: 1,
         setup: &[],
     },
     CaseGroup {
-        name: "skin-0-replace-workbook-browser",
+        name: "skin-0-completion",
         start: ONECALC_CASES.len() - 2,
         end: ONECALC_CASES.len() - 1,
         core: 1,
         setup: &[],
     },
     CaseGroup {
-        name: "skin-0-completion",
+        name: "skin-0-empty-draft-inputs",
         start: ONECALC_CASES.len() - 1,
         end: ONECALC_CASES.len(),
         core: 1,
