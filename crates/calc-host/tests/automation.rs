@@ -242,6 +242,51 @@ fn dc_17spk_12__formula2_spills_and_reports_obstruction() {
     ));
 }
 
+// P09: FormulaArray at B2:B5 preserves one CSE extent and each member's formula.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12_formula_array_enters_a_fixed_extent() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["4"], &["9"], &["16"]]);
+    let app = model.application();
+    invoke_kind(
+        &model,
+        &app,
+        "Calculation",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4135)],
+    )
+    .unwrap();
+    let selection = range(&model, "B2:B5");
+    let source = "=SQRT(A1:A4)";
+    invoke_kind(
+        &model,
+        &selection,
+        "FormulaArray",
+        InvokeKind::Put,
+        vec![AutoValue::text(source)],
+    )
+    .unwrap();
+    invoke_kind(&model, &app, "CalculateFull", InvokeKind::Method, vec![]).unwrap();
+    for (address, expected) in [("B2", 1.0_f64), ("B3", 2.0), ("B4", 3.0), ("B5", 4.0)] {
+        let cell = range(&model, address);
+        let value = invoke(&model, &cell, "Value2", vec![]).unwrap();
+        assert!(
+            matches!(value, AutoValue::R8(n) if n.to_bits() == expected.to_bits()),
+            "{address}: {value:?}"
+        );
+        assert_eq!(text(&model, &cell, "Formula"), source, "{address}");
+        assert_eq!(text(&model, &cell, "Formula2"), source, "{address}");
+    }
+    let anchor = at(&host, 2, 2);
+    let last = at(&host, 5, 2);
+    let session = host.session.borrow();
+    let array = session.host().model().array_containing(last).unwrap();
+    assert_eq!(array.kind(), calc_doc_model::ArrayKind::Legacy);
+    assert_eq!(array.area().first(), anchor);
+    assert_eq!(array.area().last(), last);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_horizontal_alignment_formats_a_whole_column() {
