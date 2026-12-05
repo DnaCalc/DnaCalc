@@ -1,0 +1,188 @@
+stage	row	formula	value	text
+base/pivot	A3	<pivot cell $A$3:$B$7>	Row Labels	Row Labels
+base/pivot	B3	<pivot cell $A$3:$B$7>	TotalAmount	TotalAmount
+base/pivot	A4	<pivot cell $A$3:$B$7>	East	East
+base/pivot	B4	<pivot cell $A$3:$B$7>	10.0|4024000000000000	10
+base/pivot	A5	<pivot cell $A$3:$B$7>	Unknown	Unknown
+base/pivot	B5	<pivot cell $A$3:$B$7>	5.0|4014000000000000	5
+base/pivot	A6	<pivot cell $A$3:$B$7>	West	West
+base/pivot	B6	<pivot cell $A$3:$B$7>	20.0|4034000000000000	20
+base/pivot	A7	<pivot cell $A$3:$B$7>	Grand Total	Grand Total
+base/pivot	B7	<pivot cell $A$3:$B$7>	35.0|4041800000000000	35
+base/gpd	1	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3)	35.0|4041800000000000	35
+base/gpd	2	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+base/gpd	3	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[West]")	20.0|4034000000000000	20
+base/gpd	4	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[North]")	-2146826265	#REF!
+base/gpd	5	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[Unknown]")	5.0|4014000000000000	5
+base/cube	1	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+base/cube	2	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[West]")	20.0|4034000000000000	20
+base/cube	3	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[North]")	-2146826246	#N/A
+base/cube	4	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[Unknown]")	5.0|4014000000000000	5
+base/cube	5	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[East]")	10.0|4024000000000000	10
+base/cube	6	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[West]")	20.0|4034000000000000	20
+base/cube	7	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[North]")	-2146826246	#N/A
+base/cube	8	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]")	35.0|4041800000000000	35
+base/cube	9	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[RowCount]")	3.0|4008000000000000	3
+north-added/pivot	A3	<pivot cell $A$3:$B$8>	Row Labels	Row Labels
+north-added/pivot	B3	<pivot cell $A$3:$B$8>	TotalAmount	TotalAmount
+north-added/pivot	A4	<pivot cell $A$3:$B$8>	East	East
+north-added/pivot	B4	<pivot cell $A$3:$B$8>	10.0|4024000000000000	10
+north-added/pivot	A5	<pivot cell $A$3:$B$8>	North	North
+north-added/pivot	B5	<pivot cell $A$3:$B$8>	7.0|401c000000000000	7
+north-added/pivot	A6	<pivot cell $A$3:$B$8>	Unknown	Unknown
+north-added/pivot	B6	<pivot cell $A$3:$B$8>	5.0|4014000000000000	5
+north-added/pivot	A7	<pivot cell $A$3:$B$8>	West	West
+north-added/pivot	B7	<pivot cell $A$3:$B$8>	20.0|4034000000000000	20
+north-added/pivot	A8	<pivot cell $A$3:$B$8>	Grand Total	Grand Total
+north-added/pivot	B8	<pivot cell $A$3:$B$8>	42.0|4045000000000000	42
+north-added/gpd	1	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3)	42.0|4045000000000000	42
+north-added/gpd	2	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+north-added/gpd	3	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[West]")	20.0|4034000000000000	20
+north-added/gpd	4	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[North]")	7.0|401c000000000000	7
+north-added/gpd	5	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[Unknown]")	5.0|4014000000000000	5
+north-added/cube	1	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+north-added/cube	2	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[West]")	20.0|4034000000000000	20
+north-added/cube	3	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[North]")	7.0|401c000000000000	7
+north-added/cube	4	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[Unknown]")	5.0|4014000000000000	5
+north-added/cube	5	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[East]")	10.0|4024000000000000	10
+north-added/cube	6	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[West]")	20.0|4034000000000000	20
+north-added/cube	7	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[North]")	-2146826246	#N/A
+north-added/cube	8	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]")	42.0|4045000000000000	42
+north-added/cube	9	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[RowCount]")	4.0|4010000000000000	4
+unknown-removed/pivot	A3	<pivot cell $A$3:$B$7>	Row Labels	Row Labels
+unknown-removed/pivot	B3	<pivot cell $A$3:$B$7>	TotalAmount	TotalAmount
+unknown-removed/pivot	A4	<pivot cell $A$3:$B$7>	East	East
+unknown-removed/pivot	B4	<pivot cell $A$3:$B$7>	10.0|4024000000000000	10
+unknown-removed/pivot	A5	<pivot cell $A$3:$B$7>	North	North
+unknown-removed/pivot	B5	<pivot cell $A$3:$B$7>	7.0|401c000000000000	7
+unknown-removed/pivot	A6	<pivot cell $A$3:$B$7>	West	West
+unknown-removed/pivot	B6	<pivot cell $A$3:$B$7>	20.0|4034000000000000	20
+unknown-removed/pivot	A7	<pivot cell $A$3:$B$7>	Grand Total	Grand Total
+unknown-removed/pivot	B7	<pivot cell $A$3:$B$7>	37.0|4042800000000000	37
+unknown-removed/gpd	1	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3)	37.0|4042800000000000	37
+unknown-removed/gpd	2	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+unknown-removed/gpd	3	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[West]")	20.0|4034000000000000	20
+unknown-removed/gpd	4	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[North]")	7.0|401c000000000000	7
+unknown-removed/gpd	5	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[Unknown]")	-2146826265	#REF!
+unknown-removed/cube	1	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+unknown-removed/cube	2	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[West]")	20.0|4034000000000000	20
+unknown-removed/cube	3	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[North]")	7.0|401c000000000000	7
+unknown-removed/cube	4	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[Unknown]")	-2146826246	#N/A
+unknown-removed/cube	5	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[East]")	10.0|4024000000000000	10
+unknown-removed/cube	6	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[West]")	20.0|4034000000000000	20
+unknown-removed/cube	7	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[North]")	-2146826246	#N/A
+unknown-removed/cube	8	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]")	37.0|4042800000000000	37
+unknown-removed/cube	9	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[RowCount]")	3.0|4008000000000000	3
+transform/hide-west/pivot	F3	<pivot cell $F$3:$G$6>	Row Labels	Row Labels
+transform/hide-west/pivot	G3	<pivot cell $F$3:$G$6>	TotalAmount	TotalAmount
+transform/hide-west/pivot	F4	<pivot cell $F$3:$G$6>	East	East
+transform/hide-west/pivot	G4	<pivot cell $F$3:$G$6>	10.0|4024000000000000	10
+transform/hide-west/pivot	F5	<pivot cell $F$3:$G$6>	North	North
+transform/hide-west/pivot	G5	<pivot cell $F$3:$G$6>	7.0|401c000000000000	7
+transform/hide-west/pivot	F6	<pivot cell $F$3:$G$6>	Grand Total	Grand Total
+transform/hide-west/pivot	G6	<pivot cell $F$3:$G$6>	17.0|4031000000000000	17
+transform/hide-west/gpd	1	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$F$3)	17.0|4031000000000000	17
+transform/hide-west/gpd	2	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$F$3,"[Sales].[Region]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+transform/hide-west/gpd	3	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$F$3,"[Sales].[Region]","[Sales].[Region].&[West]")	-2146826265	#REF!
+transform/hide-west/gpd	4	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$F$3,"[Sales].[Region]","[Sales].[Region].&[North]")	7.0|401c000000000000	7
+transform/hide-west/gpd	5	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$F$3,"[Sales].[Region]","[Sales].[Region].&[Unknown]")	-2146826265	#REF!
+transform/sort-desc/pivot	J3	<pivot cell $J$3:$K$7>	Row Labels	Row Labels
+transform/sort-desc/pivot	K3	<pivot cell $J$3:$K$7>	TotalAmount	TotalAmount
+transform/sort-desc/pivot	J4	<pivot cell $J$3:$K$7>	West	West
+transform/sort-desc/pivot	K4	<pivot cell $J$3:$K$7>	20.0|4034000000000000	20
+transform/sort-desc/pivot	J5	<pivot cell $J$3:$K$7>	East	East
+transform/sort-desc/pivot	K5	<pivot cell $J$3:$K$7>	10.0|4024000000000000	10
+transform/sort-desc/pivot	J6	<pivot cell $J$3:$K$7>	North	North
+transform/sort-desc/pivot	K6	<pivot cell $J$3:$K$7>	7.0|401c000000000000	7
+transform/sort-desc/pivot	J7	<pivot cell $J$3:$K$7>	Grand Total	Grand Total
+transform/sort-desc/pivot	K7	<pivot cell $J$3:$K$7>	37.0|4042800000000000	37
+transform/sort-desc/gpd	1	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$J$3)	37.0|4042800000000000	37
+transform/sort-desc/gpd	2	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$J$3,"[Sales].[Region]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+transform/sort-desc/gpd	3	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$J$3,"[Sales].[Region]","[Sales].[Region].&[West]")	20.0|4034000000000000	20
+transform/sort-desc/gpd	4	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$J$3,"[Sales].[Region]","[Sales].[Region].&[North]")	7.0|401c000000000000	7
+transform/sort-desc/gpd	5	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$J$3,"[Sales].[Region]","[Sales].[Region].&[Unknown]")	-2146826265	#REF!
+transform/second-field/pivot	N3	<pivot cell $N$3:$P$7>	Row Labels	Row Labels
+transform/second-field/pivot	O3	<pivot cell $N$3:$P$7>	TotalAmount	TotalAmount
+transform/second-field/pivot	P3	<pivot cell $N$3:$P$7>	AvgAmount	AvgAmount
+transform/second-field/pivot	N4	<pivot cell $N$3:$P$7>	East	East
+transform/second-field/pivot	O4	<pivot cell $N$3:$P$7>	10.0|4024000000000000	10
+transform/second-field/pivot	P4	<pivot cell $N$3:$P$7>	10.0|4024000000000000	10
+transform/second-field/pivot	N5	<pivot cell $N$3:$P$7>	North	North
+transform/second-field/pivot	O5	<pivot cell $N$3:$P$7>	7.0|401c000000000000	7
+transform/second-field/pivot	P5	<pivot cell $N$3:$P$7>	7.0|401c000000000000	7
+transform/second-field/pivot	N6	<pivot cell $N$3:$P$7>	West	West
+transform/second-field/pivot	O6	<pivot cell $N$3:$P$7>	20.0|4034000000000000	20
+transform/second-field/pivot	P6	<pivot cell $N$3:$P$7>	20.0|4034000000000000	20
+transform/second-field/pivot	N7	<pivot cell $N$3:$P$7>	Grand Total	Grand Total
+transform/second-field/pivot	O7	<pivot cell $N$3:$P$7>	37.0|4042800000000000	37
+transform/second-field/pivot	P7	<pivot cell $N$3:$P$7>	12.333333333333334|4028aaaaaaaaaaab	12.33333333
+transform/second-field/gpd	1	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$N$3)	37.0|4042800000000000	37
+transform/second-field/gpd	2	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$N$3,"[Sales].[Region]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+transform/second-field/gpd	3	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$N$3,"[Sales].[Region]","[Sales].[Region].&[West]")	20.0|4034000000000000	20
+transform/second-field/gpd	4	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$N$3,"[Sales].[Region]","[Sales].[Region].&[North]")	7.0|401c000000000000	7
+transform/second-field/gpd	5	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$N$3,"[Sales].[Region]","[Sales].[Region].&[Unknown]")	-2146826265	#REF!
+transform/report-filter/pivot	R1	<pivot cell $R$1:$S$4>	Region	Region
+transform/report-filter/pivot	S1	<pivot cell $R$1:$S$4>	East	East
+transform/report-filter/pivot	R2	<pivot cell $R$1:$S$4>		
+transform/report-filter/pivot	S2	<pivot cell $R$1:$S$4>		
+transform/report-filter/pivot	R3	<pivot cell $R$1:$S$4>	TotalAmount	TotalAmount
+transform/report-filter/pivot	S3	<pivot cell $R$1:$S$4>		
+transform/report-filter/pivot	R4	<pivot cell $R$1:$S$4>	10.0|4024000000000000	10
+transform/report-filter/pivot	S4	<pivot cell $R$1:$S$4>		
+transform/report-filter/gpd	1	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$R$3)	10.0|4024000000000000	10
+transform/report-filter/gpd	2	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$R$3,"[Sales].[Region]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+transform/report-filter/gpd	3	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$R$3,"[Sales].[Region]","[Sales].[Region].&[West]")	-2146826265	#REF!
+transform/report-filter/gpd	4	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$R$3,"[Sales].[Region]","[Sales].[Region].&[North]")	-2146826265	#REF!
+transform/report-filter/gpd	5	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$R$3,"[Sales].[Region]","[Sales].[Region].&[Unknown]")	-2146826265	#REF!
+transform/percent-of-total/pivot	V3	<pivot cell $V$3:$W$7>	Row Labels	Row Labels
+transform/percent-of-total/pivot	W3	<pivot cell $V$3:$W$7>	TotalAmount	TotalAmount
+transform/percent-of-total/pivot	V4	<pivot cell $V$3:$W$7>	East	East
+transform/percent-of-total/pivot	W4	<pivot cell $V$3:$W$7>	0.2702702702702703|3fd14c1bacf914c2	27.03%  [number format 0.00%]
+transform/percent-of-total/pivot	V5	<pivot cell $V$3:$W$7>	North	North
+transform/percent-of-total/pivot	W5	<pivot cell $V$3:$W$7>	0.1891891891891892|3fc83759f2298376	18.92%  [number format 0.00%]
+transform/percent-of-total/pivot	V6	<pivot cell $V$3:$W$7>	West	West
+transform/percent-of-total/pivot	W6	<pivot cell $V$3:$W$7>	0.5405405405405406|3fe14c1bacf914c2	54.05%  [number format 0.00%]
+transform/percent-of-total/pivot	V7	<pivot cell $V$3:$W$7>	Grand Total	Grand Total
+transform/percent-of-total/pivot	W7	<pivot cell $V$3:$W$7>	1.0|3ff0000000000000	100.00%  [number format 0.00%]
+transform/percent-of-total/gpd	1	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$V$3)	1.0|3ff0000000000000	1
+transform/percent-of-total/gpd	2	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$V$3,"[Sales].[Region]","[Sales].[Region].&[East]")	0.2702702702702703|3fd14c1bacf914c2	0.27027
+transform/percent-of-total/gpd	3	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$V$3,"[Sales].[Region]","[Sales].[Region].&[West]")	0.5405405405405406|3fe14c1bacf914c2	0.540541
+transform/percent-of-total/gpd	4	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$V$3,"[Sales].[Region]","[Sales].[Region].&[North]")	0.1891891891891892|3fc83759f2298376	0.189189
+transform/percent-of-total/gpd	5	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$V$3,"[Sales].[Region]","[Sales].[Region].&[Unknown]")	-2146826265	#REF!
+transform/number-format/pivot	Z3	<pivot cell $Z$3:$AA$7>	Row Labels	Row Labels
+transform/number-format/pivot	AA3	<pivot cell $Z$3:$AA$7>	TotalAmount	TotalAmount
+transform/number-format/pivot	Z4	<pivot cell $Z$3:$AA$7>	East	East
+transform/number-format/pivot	AA4	<pivot cell $Z$3:$AA$7>	10.0|4024000000000000	10.00  [number format 0.00]
+transform/number-format/pivot	Z5	<pivot cell $Z$3:$AA$7>	North	North
+transform/number-format/pivot	AA5	<pivot cell $Z$3:$AA$7>	7.0|401c000000000000	7.00  [number format 0.00]
+transform/number-format/pivot	Z6	<pivot cell $Z$3:$AA$7>	West	West
+transform/number-format/pivot	AA6	<pivot cell $Z$3:$AA$7>	20.0|4034000000000000	20.00  [number format 0.00]
+transform/number-format/pivot	Z7	<pivot cell $Z$3:$AA$7>	Grand Total	Grand Total
+transform/number-format/pivot	AA7	<pivot cell $Z$3:$AA$7>	37.0|4042800000000000	37.00  [number format 0.00]
+transform/number-format/gpd	1	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$Z$3)	37.0|4042800000000000	37
+transform/number-format/gpd	2	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$Z$3,"[Sales].[Region]","[Sales].[Region].&[East]")	10.0|4024000000000000	10
+transform/number-format/gpd	3	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$Z$3,"[Sales].[Region]","[Sales].[Region].&[West]")	20.0|4034000000000000	20
+transform/number-format/gpd	4	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$Z$3,"[Sales].[Region]","[Sales].[Region].&[North]")	7.0|401c000000000000	7
+transform/number-format/gpd	5	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$Z$3,"[Sales].[Region]","[Sales].[Region].&[Unknown]")	-2146826265	#REF!
+exact/cube	1	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[East]")	0.4234567|3fdb19ea217169d0	0.423457
+exact/cube	2	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[West]")	0.7654322|3fe87e6bab49c546	0.765432
+exact/cube	3	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[North]")	-2146826246	#N/A
+exact/cube	4	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Sales].[Region].&[Unknown]")	-2146826246	#N/A
+exact/cube	5	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[East]")	0.4234567|3fdb19ea217169d0	0.423457
+exact/cube	6	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[West]")	0.7654322|3fe87e6bab49c546	0.765432
+exact/cube	7	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]","[Regions].[Region].&[North]")	-2146826246	#N/A
+exact/cube	8	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]")	1.1888889|3ff305b05e013d17	1.188889
+exact/cube	9	=CUBEVALUE("ThisWorkbookDataModel","[Measures].[RowCount]")	5.0|4014000000000000	5
+exact/pivot	A3	<pivot cell $A$3:$B$6>	Row Labels	Row Labels
+exact/pivot	B3	<pivot cell $A$3:$B$6>	TotalAmount	TotalAmount
+exact/pivot	A4	<pivot cell $A$3:$B$6>	East	East
+exact/pivot	B4	<pivot cell $A$3:$B$6>	0.4234567|3fdb19ea217169d0	0.4234567
+exact/pivot	A5	<pivot cell $A$3:$B$6>	West	West
+exact/pivot	B5	<pivot cell $A$3:$B$6>	0.7654322|3fe87e6bab49c546	0.7654322
+exact/pivot	A6	<pivot cell $A$3:$B$6>	Grand Total	Grand Total
+exact/pivot	B6	<pivot cell $A$3:$B$6>	1.1888889|3ff305b05e013d17	1.1888889
+exact/gpd	1	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3)	1.1888889|3ff305b05e013d17	1.188889
+exact/gpd	2	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[East]")	0.4234567|3fdb19ea217169d0	0.423457
+exact/gpd	3	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[West]")	0.7654322|3fe87e6bab49c546	0.765432
+exact/gpd	4	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[North]")	-2146826265	#REF!
+exact/gpd	5	=GETPIVOTDATA("[Measures].[TotalAmount]",ModelPivot!$A$3,"[Sales].[Region]","[Sales].[Region].&[Unknown]")	-2146826265	#REF!

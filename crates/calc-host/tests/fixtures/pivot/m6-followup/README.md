@@ -43,3 +43,16 @@ for numbers. The source for 1 and 2 is the M2 `Source` sheet (36 rows) with the 
 5. `fonts.tsv`: Aptos Narrow 11 and Courier New 11, `Range.Text`, `ColumnWidth` and `Width` (points) of 778.5, 2194.75,
    123456789.125 and 123463844.625 at widths 6.29, 7.14, 8.43, 10.57 (`before-autofit`), after `AutoFit` (`after-autofit`) and
    after `AutoFit` started from each width (`autofit-from-width`). The standard width is 8.43 in both fonts.
+6. `changes.tsv` (lane ww35, 2026-12-05, Excel 16.0.20625, en-ZA; scenario `changes` of the same job): the model of 3 (Sales East 10, West 20, Unknown 5; Regions
+   East, West; relationship in place), the model pivot at A3 (Region rows, TotalAmount), GETPIVOTDATA (all, East, West, North, Unknown) and CUBEVALUE for
+   `[Sales]` and `[Regions]` members. Stages: `base`; `north-added` (a Sales row North 7, `RefreshAll`: the pivot gains a North row between East and
+   Unknown, the grand total is 42, so the key missing from Regions stays in the total; CUBEVALUE `[Regions].[Region].&[North]` is #N/A, `[Sales]...&[North]` 7,
+   RowCount 4); `unknown-removed` (the row deleted, `RefreshAll`: the pivot shrinks to East, North, West, total 37, GETPIVOTDATA Unknown is #REF!, CUBEVALUE
+   Unknown #N/A); `transform/<name>` on a second pivot of the same model (hide-west via VisibleItemsList: rows East, North, total 17, West #REF!; sort-desc by value:
+   West, East, North; second-field AvgAmount: grand total average 12.33333333; report-filter Region = East: one value 10; percent-of-total: 27.03%, 18.92%, 54.05%,
+   100.00% with number format 0.00%; number-format 0.00 on the data field); `exact` (Sales rewritten to East 0.1, 0.2, 0.1234567 and West 1e-7, 0.7654321:
+   East 0.4234567 and West 0.7654322 are the correctly rounded exact sums, the binary row-order West would be 0.7654321999999999).
+7. `exact2.tsv` (ww35, scenario `exact2`): a model column rewritten 15 ways, each slice and the total as bits. Sums are exact (scaled integers) when every value
+   times ten to the column's most decimal places is below about 1e9 (most places 1, 4, 6, 7, 8, 9 exact; 10, 12, 15 places, 100000.1234567 at 7 places and
+   1000000000 + 0.1 + 0.2 add in binary64 row order). The rule is `scaled_sum` in crates/calc-func/src/cube.rs; the old six-places limit and the
+   dc_8wp_19 inference that seven places add in row order were wrong (p7-west: East 0.3).

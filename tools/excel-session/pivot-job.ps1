@@ -1322,6 +1322,160 @@ public static class DialogWatch {
             }
             Save ('m6-'+[string]$req.scenario+'.xlsx')
          }
+         'changes' {
+            # dc-nulz8 (cub1): the model pivot after changed axis members, transformed layouts and exact arithmetic, with the
+            # Sales[Region] -> Regions[Region] relationship in place. Raw bits as hex through Enc.
+            $excel.ScreenUpdating=$true
+            $ws=$book.Worksheets.Item(1);$ws.Name='Sheet1'
+            $sales=@(@('Region','Amount'),@('East',10),@('West',20),@('Unknown',5))
+            for($r=0;$r -lt $sales.Count;$r++){for($c=0;$c -lt 2;$c++){$v=$sales[$r][$c];$rr=$r+1;$cc=10+$c;if($v -is [int]){$ws.Cells.Item($rr,$cc).Value2=[double]$v}else{$ws.Cells.Item($rr,$cc).Value2=[string]$v}}}
+            $lo=$ws.ListObjects.Add(1,$ws.Range('J1:K4'),$null,1);$lo.Name='Sales'
+            $ws.Cells.Item(1,13).Value2='Region';$ws.Cells.Item(2,13).Value2='East';$ws.Cells.Item(3,13).Value2='West'
+            $lr=$ws.ListObjects.Add(1,$ws.Range('M1:M3'),$null,1);$lr.Name='Regions'
+            $modelPath=Join-Path $dir 'm6-changes-model.xlsx'
+            $book.SaveAs($modelPath,51)
+            [void](Try-Step 'connect-sales' { [void]$book.Connections.Add2('WorksheetConnection_Sales','',('WORKSHEET;'+$modelPath),'Sales',7,$true,$false) })
+            [void](Try-Step 'connect-regions' { [void]$book.Connections.Add2('WorksheetConnection_Regions','',('WORKSHEET;'+$modelPath),'Regions',7,$true,$false) })
+            $model=$book.Model;$salesT=$null;$regionsT=$null
+            [void](Try-Step 'model-tables' { $script:salesT=$model.ModelTables.Item('Sales');$script:regionsT=$model.ModelTables.Item('Regions') })
+            $salesT=$script:salesT;$regionsT=$script:regionsT
+            foreach($m in @(@('TotalAmount','SUM(Sales[Amount])'),@('AvgAmount','AVERAGE(Sales[Amount])'),@('RowCount','COUNTROWS(Sales)'))){
+                $mm=$m;[void](Try-Step ('measure-'+$mm[0]) { [void]$model.ModelMeasures.Add($mm[0],$salesT,$mm[1],$model.ModelFormatGeneral) })
+            }
+            [void](Try-Step 'add-relationship' { [void]$model.ModelRelationships.Add($salesT.ModelTableColumns.Item('Region'),$regionsT.ModelTableColumns.Item('Region')) })
+            $pv=$book.Worksheets.Add([Type]::Missing,$ws);$pv.Name='ModelPivot'
+            $g=$book.Worksheets.Add([Type]::Missing,$pv);$g.Name='Gpd'
+            $script:cache=$null
+            [void](Try-Step 'cache' { $script:cache=$book.PivotCaches().Create(2,$book.Connections.Item('ThisWorkbookDataModel'),8) })
+            function Settle6 { [void](Try-Step 'settle' { $excel.CalculateFull();$excel.CalculateUntilAsyncQueriesDone();$excel.CalculateFull();$excel.CalculateUntilAsyncQueriesDone() }) }
+            function Gpd7([string]$Stage,[string]$Sheet,[string]$Anchor,[string[]]$Extra){
+                $forms=@(('=GETPIVOTDATA("[Measures].[TotalAmount]",{0}!{1})' -f $Sheet,$Anchor))
+                foreach($k in 'East','West','North','Unknown'){$forms+=('=GETPIVOTDATA("[Measures].[TotalAmount]",{0}!{1},"[Sales].[Region]","[Sales].[Region].&[{2}]")' -f $Sheet,$Anchor,$k)}
+                $forms+=$Extra
+                $rows=[Collections.Generic.List[object]]::new();$n=0
+                foreach($ff in $forms){$n++;$cc=$g.Cells.Item($n,2);$fx=$ff;[void](Try-Step "$Stage/gpd-$n" {$cc.Formula=$fx})}
+                Settle6
+                $n=0;foreach($ff in $forms){$n++;$cc=$g.Cells.Item($n,2);$rows.Add([ordered]@{row=$n;formula=[string]$cc.Formula;value=(Enc $cc.Value2);text=[string]$cc.Text})}
+                $obs.Add(@{stage="$Stage/gpd";rows=$rows.ToArray()})
+            }
+            function Cube7([string]$Stage){
+                $cv='=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]",{0})'
+                $forms=@(($cv -f '"[Sales].[Region].&[East]"'),($cv -f '"[Sales].[Region].&[West]"'),($cv -f '"[Sales].[Region].&[North]"'),($cv -f '"[Sales].[Region].&[Unknown]"'),($cv -f '"[Regions].[Region].&[East]"'),($cv -f '"[Regions].[Region].&[West]"'),($cv -f '"[Regions].[Region].&[North]"'),'=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]")','=CUBEVALUE("ThisWorkbookDataModel","[Measures].[RowCount]")')
+                $rows=[Collections.Generic.List[object]]::new();$n=0
+                foreach($ff in $forms){$n++;$cc=$g.Cells.Item($n,5);$fx=$ff;[void](Try-Step "$Stage/cube-$n" { for($a=1;;$a++){ try{$cc.Formula=$fx;break}catch{ if($a -ge 40 -or $_.Exception.HResult -ne -2146777998){throw}; try{$excel.CalculateUntilAsyncQueriesDone()}catch{}; Start-Sleep -Milliseconds 250 } } })}
+                Settle6
+                $n=0;foreach($ff in $forms){$n++;$cc=$g.Cells.Item($n,5);$rows.Add([ordered]@{row=$n;formula=[string]$cc.Formula;value=(Enc $cc.Value2);text=[string]$cc.Text})}
+                $obs.Add(@{stage="$Stage/cube";rows=$rows.ToArray()})
+            }
+            function NewPivot7([string]$Name,[string]$Anchor){
+                $script:pvt=$null
+                [void](Try-Step "pivot-$Name" { $c2=$book.PivotCaches().Create(2,$book.Connections.Item('ThisWorkbookDataModel'),8);$script:pvt=$c2.CreatePivotTable($pv.Range($Anchor),$Name,$true,8) })
+                return $script:pvt
+            }
+            function ReadPivot7([string]$Stage,$Pivot){
+                Settle6
+                [void](Try-Step "$Stage/read" { $obs.Add(@{stage="$Stage/pivot";range=[string]$Pivot.TableRange2.Address();cells=(Range-Read $Pivot.TableRange2)}) })
+            }
+            # 1. Changed axis members.
+            $pt=NewPivot7 'pvt_chg' 'A3'
+            [void](Try-Step 'axes' { $pt.CubeFields.Item('[Sales].[Region]').Orientation=1;$pt.CubeFields.Item('[Measures].[TotalAmount]').Orientation=4 })
+            ReadPivot7 'base' $pt;Gpd7 'base' 'ModelPivot' '$A$3' @();Cube7 'base'
+            [void](Try-Step 'add-north' { $ws.Range('J5').Value2='North';$ws.Range('K5').Value2=[double]7;[void]$lo.Resize($ws.Range('J1:K5')) })
+            [void](Try-Step 'refresh-all-north' { $book.RefreshAll();$excel.CalculateUntilAsyncQueriesDone() })
+            ReadPivot7 'north-added' $pt;Gpd7 'north-added' 'ModelPivot' '$A$3' @();Cube7 'north-added'
+            [void](Try-Step 'remove-unknown' { $lo.ListRows.Item(3).Delete() })
+            [void](Try-Step 'refresh-all-unknown' { $book.RefreshAll();$excel.CalculateUntilAsyncQueriesDone() })
+            ReadPivot7 'unknown-removed' $pt;Gpd7 'unknown-removed' 'ModelPivot' '$A$3' @();Cube7 'unknown-removed'
+            # 2. Transformed layouts, each on its own pivot of the same cache (columns apart), after Refresh All.
+            [void](Try-Step 'refresh-all-transforms' { $book.RefreshAll();$excel.CalculateUntilAsyncQueriesDone() })
+            $T=@('hide-west','sort-desc','second-field','report-filter','percent-of-total','number-format')
+            $col=6
+            foreach($t in $T){
+                $anchor=('{0}3' -f [string][char](64+$col))
+                $tp=NewPivot7 ('pvt_'+$t.Replace('-','_')) $anchor
+                if($null -eq $tp){continue}
+                $stage="transform/$t"
+                [void](Try-Step "$stage/build" {
+                    switch($t){
+                        'hide-west' { $tp.CubeFields.Item('[Sales].[Region]').Orientation=1;$tp.CubeFields.Item('[Measures].[TotalAmount]').Orientation=4;$pf=$tp.PivotFields('[Sales].[Region].[Region]');$pf.VisibleItemsList=@('[Sales].[Region].&[East]','[Sales].[Region].&[North]') }
+                        'sort-desc' { $tp.CubeFields.Item('[Sales].[Region]').Orientation=1;$tp.CubeFields.Item('[Measures].[TotalAmount]').Orientation=4;$tp.PivotFields('[Sales].[Region].[Region]').AutoSort(2,'[Measures].[TotalAmount]') }
+                        'second-field' { $tp.CubeFields.Item('[Sales].[Region]').Orientation=1;$tp.CubeFields.Item('[Measures].[TotalAmount]').Orientation=4;$tp.CubeFields.Item('[Measures].[AvgAmount]').Orientation=4 }
+                        'report-filter' { $tp.CubeFields.Item('[Sales].[Region]').Orientation=3;$tp.CubeFields.Item('[Measures].[TotalAmount]').Orientation=4;$tp.PivotFields('[Sales].[Region].[Region]').CurrentPageName='[Sales].[Region].&[East]' }
+                        'percent-of-total' { $tp.CubeFields.Item('[Sales].[Region]').Orientation=1;$tp.CubeFields.Item('[Measures].[TotalAmount]').Orientation=4;$d=(Items (Call $tp 'DataFields'))[0];[void][System.__ComObject].InvokeMember('Calculation',[Reflection.BindingFlags]::SetProperty,$null,$d,@(8)) }
+                        'number-format' { $tp.CubeFields.Item('[Sales].[Region]').Orientation=1;$tp.CubeFields.Item('[Measures].[TotalAmount]').Orientation=4;$d=(Items (Call $tp 'DataFields'))[0];[void][System.__ComObject].InvokeMember('NumberFormat',[Reflection.BindingFlags]::SetProperty,$null,$d,@('0.00')) }
+                    }
+                })
+                [void](Try-Step "$stage/refresh" { $book.RefreshAll();$excel.CalculateUntilAsyncQueriesDone() })
+                ReadPivot7 $stage $tp
+                Gpd7 $stage 'ModelPivot' ('$'+$anchor.Substring(0,1)+'$3') @()
+                $col+=4
+            }
+            # 3. Exact arithmetic: seven-decimal rows sliced by Regions[Region] (the relationship is in place).
+            [void](Try-Step 'exact-rows' {
+                $vals=@(0.1,0.2,0.0000001,0.1234567,0.7654321)
+                $names=@('East','East','West','East','West')
+                [void]$lo.Resize($ws.Range('J1:K6'))
+                for($i=0;$i -lt 5;$i++){$ws.Cells.Item(2+$i,10).Value2=$names[$i];$ws.Cells.Item(2+$i,11).Value2=[double]$vals[$i]}
+            })
+            [void](Try-Step 'refresh-all-exact' { $book.RefreshAll();$excel.CalculateUntilAsyncQueriesDone() })
+            Cube7 'exact'
+            ReadPivot7 'exact' $pt;Gpd7 'exact' 'ModelPivot' '$A$3' @()
+            Save 'm6-changes.xlsx'
+         }
+         'exact2' {
+            # dc-nulz8: how many decimal places a model column sums exactly. Each case rewrites the Sales table, Refresh All, then
+            # CUBEVALUE of TotalAmount for East, West and all rows (raw bits). The relationship Sales[Region] -> Regions[Region] is in place.
+            $excel.ScreenUpdating=$true
+            $ws=$book.Worksheets.Item(1);$ws.Name='Sheet1'
+            $ws.Cells.Item(1,10).Value2='Region';$ws.Cells.Item(1,11).Value2='Amount'
+            $ws.Cells.Item(2,10).Value2='East';$ws.Cells.Item(2,11).Value2=[double]1
+            $lo=$ws.ListObjects.Add(1,$ws.Range('J1:K2'),$null,1);$lo.Name='Sales'
+            $ws.Cells.Item(1,13).Value2='Region';$ws.Cells.Item(2,13).Value2='East';$ws.Cells.Item(3,13).Value2='West'
+            $lr=$ws.ListObjects.Add(1,$ws.Range('M1:M3'),$null,1);$lr.Name='Regions'
+            $modelPath=Join-Path $dir 'm6-exact2-model.xlsx'
+            $book.SaveAs($modelPath,51)
+            [void](Try-Step 'connect-sales' { [void]$book.Connections.Add2('WorksheetConnection_Sales','',('WORKSHEET;'+$modelPath),'Sales',7,$true,$false) })
+            [void](Try-Step 'connect-regions' { [void]$book.Connections.Add2('WorksheetConnection_Regions','',('WORKSHEET;'+$modelPath),'Regions',7,$true,$false) })
+            $model=$book.Model;$salesT=$null;$regionsT=$null
+            [void](Try-Step 'model-tables' { $script:salesT=$model.ModelTables.Item('Sales');$script:regionsT=$model.ModelTables.Item('Regions') })
+            $salesT=$script:salesT;$regionsT=$script:regionsT
+            [void](Try-Step 'measure' { [void]$model.ModelMeasures.Add('TotalAmount',$salesT,'SUM(Sales[Amount])',$model.ModelFormatGeneral) })
+            [void](Try-Step 'add-relationship' { [void]$model.ModelRelationships.Add($salesT.ModelTableColumns.Item('Region'),$regionsT.ModelTableColumns.Item('Region')) })
+            $g=$book.Worksheets.Add([Type]::Missing,$ws);$g.Name='Cube'
+            $cases=[ordered]@{
+              'p1-east-only'=@(@('East',0.1),@('East',0.2));
+              'p7-west'=@(@('East',0.1),@('East',0.2),@('West',0.0000001));
+              'p8-west'=@(@('East',0.1),@('East',0.2),@('West',0.00000001));
+              'p9-west'=@(@('East',0.1),@('East',0.2),@('West',0.000000001));
+              'p10-west'=@(@('East',0.1),@('East',0.2),@('West',0.0000000001));
+              'p12-west'=@(@('East',0.1),@('East',0.2),@('West',0.000000000001));
+              'p15-west'=@(@('East',0.1),@('East',0.2),@('West',0.000000000000001));
+              'p7-east-order'=@(@('East',0.1),@('East',0.2),@('East',0.0000001));
+              'p7-sevens'=@(@('East',0.1234567),@('East',0.2345678),@('East',0.3456789),@('West',0.7654321),@('West',0.0000001));
+              'p7-wide'=@(@('East',100000.1234567),@('East',0.2000001),@('West',0.7654321),@('West',0.0000001),@('West',0.1));
+              'p8-sevens'=@(@('East',0.12345678),@('East',0.23456789),@('West',0.7654321),@('West',0.00000001));
+              'p6-only'=@(@('East',0.1),@('East',0.2),@('West',0.000001),@('West',0.7654321));
+              'p4-only'=@(@('East',0.1),@('East',0.2),@('West',0.0001),@('West',0.7654));
+              'big-int'=@(@('East',1000000000),@('East',0.1),@('East',0.2));
+              'neg'=@(@('East',-0.1),@('East',-0.2),@('West',0.0000001),@('West',-0.7654321))
+            }
+            foreach($name in $cases.Keys){
+                $rowsIn=$cases[$name];$n=$rowsIn.Count
+                [void](Try-Step "$name/rewrite" {
+                    [void]$lo.Resize($ws.Range(('J1:K'+($n+1))))
+                    for($i=0;$i -lt $n;$i++){$rr=2+$i;$ws.Cells.Item($rr,10).Value2=[string]$rowsIn[$i][0];$ws.Cells.Item($rr,11).Value2=[double]$rowsIn[$i][1]}
+                })
+                [void](Try-Step "$name/refresh" { $book.RefreshAll();$excel.CalculateUntilAsyncQueriesDone() })
+                $cv='=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]",{0})'
+                $forms=@(($cv -f '"[Sales].[Region].&[East]"'),($cv -f '"[Sales].[Region].&[West]"'),($cv -f '"[Regions].[Region].&[East]"'),($cv -f '"[Regions].[Region].&[West]"'),'=CUBEVALUE("ThisWorkbookDataModel","[Measures].[TotalAmount]")')
+                $k=0;foreach($ff in $forms){$k++;$cc=$g.Cells.Item($k,1);$fx=$ff;[void](Try-Step "$name/enter-$k" { for($a=1;;$a++){ try{$cc.Formula=$fx;break}catch{ if($a -ge 40 -or $_.Exception.HResult -ne -2146777998){throw}; try{$excel.CalculateUntilAsyncQueriesDone()}catch{}; Start-Sleep -Milliseconds 250 } } })}
+                [void](Try-Step "$name/calc" { $excel.CalculateFull();$excel.CalculateUntilAsyncQueriesDone();$excel.CalculateFull();$excel.CalculateUntilAsyncQueriesDone() })
+                $vals=[Collections.Generic.List[object]]::new();$k=0
+                foreach($ff in $forms){$k++;$cc=$g.Cells.Item($k,1);$vals.Add([ordered]@{row=$k;formula=[string]$cc.Formula;value=(Enc $cc.Value2);text=[string]$cc.Text})}
+                $obs.Add(@{stage="exact2/$name";inputs=@($rowsIn|%{ ,@($_[0],('{0:x16}' -f [BitConverter]::DoubleToInt64Bits([double]$_[1])),([double]$_[1]).ToString('R',[Globalization.CultureInfo]::InvariantCulture)) });rows=$vals.ToArray()})
+            }
+            Save 'm6-exact2.xlsx'
+         }
          default { throw "unknown m6 scenario $($req.scenario)" }
         }
         $book=$holder6
