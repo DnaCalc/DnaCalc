@@ -54,6 +54,40 @@ fn beta_complement_stores_the_x87_inner_subtraction() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-j9k.76.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn binomial_mass_cdf_and_inverse_store_the_complement() {
+    let mass = serde_json::json!([
+        "0x4044000000000000", "0x412a0dc200000000", "0x3f0126ec2a975fff", false,
+    ]);
+    for name in ["BINOM.DIST", "BINOMDIST"] {
+        assert_eq!(
+            witness_call::calculate(name, mass.as_array().unwrap(), None, None, true),
+            "0x3f79eb4abb9ec82b",
+            "{name} {mass}",
+        );
+    }
+    for (name, args, expected) in [
+        (
+            "BINOM.DIST",
+            serde_json::json!(["0x4050800000000000", "0x411e5c1800000000", "0x3f1b21ccfbd02fff", true]),
+            "0x3fef501c59869aa0",
+        ),
+        (
+            "BINOM.INV",
+            serde_json::json!(["0x41b7436008000000", "0x3e8e2202385fff00", "0x3fe00f3e11b63c18"]),
+            "0x4056000000000000",
+        ),
+    ] {
+        assert_eq!(
+            witness_call::calculate(name, args.as_array().unwrap(), None, None, true),
+            expected,
+            "{name} {args}",
+        );
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49. The extended product for z
 /// and the sum for nu can each land on a binary64 midpoint.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

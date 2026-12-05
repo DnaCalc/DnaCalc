@@ -404,7 +404,9 @@ pub fn binom_dist_kernel(number_s: f64, trials: f64, p: f64, cumulative: bool) -
             Ok(0.0)
         };
     }
-    let q = 1.0 - p;
+    // At the complement's midpoint the extended subtraction rounds before the binary64
+    // store. This is the same stored complement used by BINOM.DIST.RANGE (dc-j9k.76).
+    let q = excel_x87_sub(1.0, p);
     let value = if cumulative {
         binom_cumulative(k, n, p, q)
     } else {
@@ -534,7 +536,7 @@ pub fn binom_inv_kernel(trials: f64, p: f64, alpha: f64) -> R {
     if !(0.0..i32::MAX as f64).contains(&n) || !(p > 0.0 && p < 1.0) || !(alpha > 0.0 && alpha < 1.0) {
         return Err(NUM);
     }
-    let q = 1.0 - p;
+    let q = excel_x87_sub(1.0, p);
     // Search the same cumulative predicate directly. Scanning the masses from zero
     // can take billions of evaluations even at a valid trial count.
     let mut low = -1;
