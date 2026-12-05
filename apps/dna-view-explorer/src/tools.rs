@@ -20,11 +20,45 @@ pub(crate) fn Files(
     open: Callback<Trial>,
 ) -> impl IntoView {
     let message = RwSignal::new(String::new());
+    let authored = move || without_clock(draft.run(()));
+    let saved = RwSignal::new(authored());
+    let replacement = RwSignal::new(None::<(Trial, String)>);
+    let dialog = NodeRef::<leptos::html::Dialog>::new();
+    let file_request = RwSignal::new(0_u64);
+    let next_request = move || {
+        file_request.update(|number| *number += 1);
+        file_request.get_untracked()
+    };
+    let accept = move |trial, label| {
+        open.run(trial);
+        saved.set(authored());
+        message.set(label);
+    };
+    let request_replacement = move |trial, label| {
+        if authored() == saved.get_untracked() {
+            accept(trial, label);
+        } else {
+            replacement.set(Some((trial, label)));
+        }
+    };
+    Effect::new(move |_| {
+        let pending = replacement.with(Option::is_some);
+        if let Some(dialog) = dialog.get() {
+            if pending && !dialog.open() {
+                let _ = dialog.show_modal();
+            } else if !pending && dialog.open() {
+                dialog.close();
+            }
+        }
+    });
     let export = move |_| {
+        let request = next_request();
+        let trial = draft.run(());
+        let exported = without_clock(trial.clone());
         message.set("Preparing workbook…".into());
         port.with_value(|port| {
             port.ask(
-                FormulaQuery::ExportWorkbook(draft.run(())),
+                FormulaQuery::ExportWorkbook(trial),
                 Box::new(move |answer| {
                     let outcome = match answer {
                         Ok(FormulaAnswer::File(bytes)) => download_bytes(
@@ -36,23 +70,40 @@ pub(crate) fn Files(
                         Ok(_) => Err("Unexpected workbook reply".into()),
                         Err(refusal) => Err(super::refusal_reason(&refusal)),
                     };
-                    show_message(message, outcome);
+                    if file_request.try_get_untracked() == Some(request) {
+                        if outcome.is_ok() {
+                            let _ = saved.try_set(exported);
+                        }
+                        show_message(message, outcome);
+                    }
                 }),
             )
         });
     };
     let import = move |event: leptos::ev::Event| {
-        read_chosen(
-            event_target::<web_sys::HtmlInputElement>(&event),
-            Some(MAX_WORKBOOK_BYTES),
-            move |file| match file {
-                Ok((name, bytes)) => port.with_value(|port| {
-                    port.ask(
-                        FormulaQuery::OpenWorkbook(bytes),
-                        Box::new(move |answer| match answer {
+        let request = next_request();
+        let input = event_target::<web_sys::HtmlInputElement>(&event);
+        read_chosen(input.clone(), Some(MAX_WORKBOOK_BYTES), move |file| {
+            if file_request.try_get_untracked() != Some(request) {
+                return;
+            }
+            let (name, bytes) = match file {
+                Ok(file) => file,
+                Err(error) => {
+                    let _ = message.try_set(error);
+                    return;
+                }
+            };
+            port.with_value(|port| {
+                port.ask(
+                    FormulaQuery::OpenWorkbook(bytes),
+                    Box::new(move |answer| {
+                        if file_request.try_get_untracked() != Some(request) {
+                            return;
+                        }
+                        match answer {
                             Ok(FormulaAnswer::Opened(trial)) => {
-                                open.run(trial);
-                                let _ = message.try_set(format!("Opened {name}"));
+                                request_replacement(trial, format!("Opened {name}"));
                             }
                             Ok(_) => {
                                 let _ = message.try_set("Unexpected workbook reply".into());
@@ -60,15 +111,17 @@ pub(crate) fn Files(
                             Err(refusal) => {
                                 let _ = message.try_set(super::refusal_reason(&refusal));
                             }
-                        }),
-                    )
-                }),
-                Err(error) => {
-                    let _ = message.try_set(error);
-                }
-            },
-        );
-        event_target::<web_sys::HtmlInputElement>(&event).set_value("");
+                        }
+                    }),
+                )
+            });
+        });
+        input.set_value("");
+    };
+    let replace = move |_| {
+        if let Some((trial, label)) = replacement.try_update(Option::take).flatten() {
+            accept(trial, label);
+        }
     };
     view! {
         <section class="dna-fe-section" aria-labelledby="dna-fe-files-heading">
@@ -76,14 +129,29 @@ pub(crate) fn Files(
             <div class="dna-fe-actions">
                 <button type="button" data-skin0="export-workbook" on:click=export>"Export as .xlsx"</button>
                 <button type="button" data-skin0="new-draft" on:click=move |_| {
-                    open.run(Trial::default());
-                    message.set("New scratchpad".into());
+                    next_request();
+                    request_replacement(Trial::default(), "New scratchpad".into());
                 }>"New scratchpad"</button>
             </div>
             <label>"Open Explorer .xlsx"<input type="file" data-skin0="open-workbook" accept=".xlsx" on:change=import/></label>
             <p aria-live="polite">{move || message.get()}</p>
+            <dialog node_ref=dialog data-skin0="draft-replacement" aria-labelledby="dna-fe-replacement-heading"
+                on:cancel=move |_: web_sys::Event| replacement.set(None)>
+                <h2 id="dna-fe-replacement-heading">"Replace the scratchpad?"</h2>
+                <p>"Replacing it discards your unsaved edits."</p>
+                <div class="dna-fe-actions">
+                    <button type="button" data-skin0="keep-draft" autofocus
+                        on:click=move |_| replacement.set(None)>"Keep editing"</button>
+                    <button type="button" data-skin0="replace-draft" on:click=replace>"Replace scratchpad"</button>
+                </div>
+            </dialog>
         </section>
     }
+}
+
+fn without_clock(mut trial: Trial) -> Trial {
+    trial.now = None;
+    trial
 }
 
 #[component]
