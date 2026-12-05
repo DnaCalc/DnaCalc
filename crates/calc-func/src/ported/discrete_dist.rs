@@ -1404,6 +1404,41 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn binom_cumulative_keeps_the_recurrence_when_the_unit_shape_addend_flushes() {
+        // Excel 16.0.20625.20142, Touchstone dc-7me49. Each adjacent pair
+        // straddles the cutoff of the power term or of the recurrence seed.
+        let cases = [
+            (3.0, 5_000.0, 0x3fc0_1d3a_37ba_245a, 0x04e3_e44a_d32c_0dd9),
+            (3.0, 5_000.0, 0x3fc0_1d3a_37ba_245b, 0x04e3_e44a_cb2c_0b61),
+            (3.0, 716_717.0, 0x3f4e_b9b3_d798_4c01, 0x04e8_3ab5_06d8_d6b7),
+            (3.0, 716_717.0, 0x3f4e_b9b3_d798_4c02, 0x04e8_3ab4_fed8_d3b1),
+            (1.0, 2_299.0, 0x3fd0_5df0_dbfa_b9e1, 0x0350_0000_0000_01e8),
+            (1.0, 2_299.0, 0x3fd0_5df0_dbfa_b9e2, 0),
+            (1.0, 67_500.0, 0x3f84_7e93_4306_edc9, 0x0350_0000_0000_027d),
+            (1.0, 67_500.0, 0x3f84_7e93_4306_edca, 0),
+        ];
+        for (k, n, bits, expected) in cases {
+            let p = f64::from_bits(bits);
+            assert_eq!(
+                binom_dist_kernel(k, n, p, true).unwrap().to_bits(),
+                expected,
+                "BINOM.DIST({k}, {n}, {bits:#018x}, TRUE)",
+            );
+        }
+        let n = 18_945.0;
+        let p = f64::from_bits(0x3fa2_1a3c_98a0_0865);
+        assert_eq!(
+            binom_dist_kernel(3.0, n, p, true).unwrap().to_bits(),
+            0x040d_91b6_5f9c_d0bb,
+        );
+        assert_eq!(
+            binom_dist_range_kernel(n, p, 1.0, Some(3.0)).unwrap().to_bits(),
+            0x040d_91b6_56c2_53dd,
+        );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_7me49_basym_temme_rlog1_and_staging_match_excel() {
         use crate::ported::beta_gamma_stats_family::beta_dist_kernel;
 
