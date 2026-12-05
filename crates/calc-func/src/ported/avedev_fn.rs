@@ -1,15 +1,15 @@
-/// AVEDEV: the mean's running sum goes through the x87 double-rounded add (RN53(RN64(a + b))), as
-/// Excel's does (dc-j9k.740: 6,002 of 6,002 rows of 8-43 values read the same bits as Excel 16.0.20625,
-/// plain binary64 adds 5,994 of 6,002).
+/// AVEDEV stores the running mean sum after x87 rounding (dc-j9k.740: 6,002 of 6,002
+/// rows match Excel 16.0.20625, versus 5,994 with binary64 additions). It also stores
+/// each subtraction from the mean after x87 rounding (dc-j9k.816).
 pub fn avedev_kernel(values: &[f64]) -> Option<f64> {
-    use crate::ported::excel_numeric::excel_x87_add;
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
     if values.is_empty() {
         return None;
     }
     let n = values.len() as f64;
     let sum = values.iter().fold(0.0, |a, v| excel_x87_add(a, *v));
     let mean = sum / n;
-    Some(values.iter().map(|v| (v - mean).abs()).sum::<f64>() / n)
+    Some(values.iter().map(|v| excel_x87_sub(*v, mean).abs()).sum::<f64>() / n)
 }
 
 #[cfg(test)]

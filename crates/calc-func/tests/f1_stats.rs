@@ -4517,6 +4517,24 @@ fn random_numbers_draw_from_the_services_source() {
     assert_eq!((rows, cols, cells), (2, 2, vec![1.0, 3.0, 4.0, 4.0]));
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.816).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn avedev_rounds_the_deviations_before_final_division() {
+    let values = [
+        0xbf3a_51de_a60a_fc40,
+        0x4167_dc33_efe4_6351,
+        0xbf09_331d_c2d3_ca9a,
+        0x401b_0354_d2c0_acf8,
+        0x408d_cb27_33ef_c801,
+    ];
+    let column = values.into_iter().map(|bits| vec![f64::from_bits(bits)]).collect();
+    exact(
+        call("AVEDEV", vec![arr(column)]),
+        f64::from_bits(0x414e_8a59_837a_2ae0),
+    );
+}
+
 /// Recorded build-20131 rows oc1540/oc35142/oc35121 and W111 product-overflow rows.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
