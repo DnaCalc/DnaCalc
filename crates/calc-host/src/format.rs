@@ -241,7 +241,7 @@ pub struct InteriorPatch {
     pub pattern: Option<String>,
     /// Cell colour: the solid colour, or the background behind a pattern.
     pub color: Option<FillColor>,
-    /// Colour of the pattern's marks. The cell must have a pattern other than solid.
+    /// Colour of the pattern's marks. On a solid fill Excel retains it separately from the visible colour.
     pub pattern_color: Option<FillColor>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -776,13 +776,8 @@ pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill
             }
             ("none", _) => {}
             ("solid", "solid") => {}
-            // The cell colour moves between the solid foreground and the pattern's background.
-            ("solid", _) => {
-                fill.bg_color = fill.fg_color.take();
-            }
-            (_, "solid") => {
-                fill.fg_color = fill.bg_color.take();
-            }
+            // Solid fills store the cell colour in the foreground, and patterned fills in the background.
+            ("solid", _) | (_, "solid") => std::mem::swap(&mut fill.fg_color, &mut fill.bg_color),
             _ => {}
         }
         fill.pattern_type = Some(pattern.clone());
@@ -799,10 +794,13 @@ pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill
         }
     }
     if let Some(c) = &patch.pattern_color {
-        if matches!(kind(&fill).as_str(), "none" | "solid") {
-            return Err("The pattern colour needs a fill pattern".into());
+        if kind(&fill) == "none" {
+            fill.pattern_type = Some("solid".into());
         }
-        fill.fg_color = c.style()?;
+        match kind(&fill).as_str() {
+            "solid" => fill.bg_color = c.style()?,
+            _ => fill.fg_color = c.style()?,
+        }
     }
     Ok(fill)
 }

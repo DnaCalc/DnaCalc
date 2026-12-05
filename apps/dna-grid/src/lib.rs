@@ -806,7 +806,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 let selection = session.selection();
                 let view = session.view();
                 session.commit_edit_then(move || {
-                    if session.selection() == selection && session.view() == view {
+                    let same_selection = session.selection().zip(selection).is_some_and(|(mut current, original)| {
+                        current.seq = original.seq;
+                        current == original
+                    });
+                    if same_selection && session.view() == view {
                         advance();
                     }
                 });

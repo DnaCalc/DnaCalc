@@ -9686,6 +9686,49 @@ const BOUNDARY_SOURCE: &[Action] = &[
     )),
 ];
 
+pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
+    Case {
+        name: "Classic type-ahead keeps successive values across delayed selection and edit replies",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::HoldWorkerReplies(true),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}"),
+            Action::Wait(Check::Js("a reply is in flight", "window.__dcHeldReplies.length > 0")),
+            Action::HoldWorkerReplies(false),
+            Action::Wait(Check::Value("name-box", "B3")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", ""),
+            Check::Text("[data-cell=B1]", "1"),
+            Check::Text("[data-cell=B2]", "2"),
+        ],
+    },
+    Case {
+        name: "Classic type-ahead returns Enter to the start column after Tab",
+        actions: &[
+            Action::HoldWorkerReplies(true),
+            Action::Click("[data-cell=D1]"),
+            Action::Keys("grid", "1\u{e004}2\u{e007}"),
+            Action::Wait(Check::Js("a reply is in flight", "window.__dcHeldReplies.length > 0")),
+            Action::HoldWorkerReplies(false),
+            Action::Wait(Check::Value("name-box", "D2")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=D1]", "1"),
+            Check::Text("[data-cell=E1]", "2"),
+        ],
+    },
+];
+
+pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[CaseGroup {
+    name: "classic-type-ahead",
+    start: 0,
+    end: PREVIEW_LATENCY_CASES.len(),
+    core: 0,
+    setup: &[],
+}];
+
 pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic",

@@ -1718,7 +1718,7 @@ use calc_cases::{CALC_CASES, CALC_GROUPS, CALC_LATENCY_CASES, CALC_WORKER_FAULT_
 use onecalc_cases::{ONECALC_CASES, ONECALC_GROUPS};
 #[path = "../../../apps/dna-calc-preview/tests/smoke/cases.rs"]
 mod preview_cases;
-use preview_cases::{PREVIEW_CASES, PREVIEW_GROUPS};
+use preview_cases::{PREVIEW_CASES, PREVIEW_GROUPS, PREVIEW_LATENCY_CASES, PREVIEW_LATENCY_GROUPS};
 const BAR: &str = "[data-onecalc=\"formula\"]";
 
 const READ_PLANS: &str = r#"var plans=Object.values(window.__dnacalcRenderPlans||{}).map(f=>{try{return JSON.parse(f());}catch(e){return null;}}).filter(s=>s&&s.active&&s.plan&&s.plan.publication&&!s.plan.interrupted);"#;
@@ -4576,23 +4576,28 @@ fn smoke_selected(
     fault_app.cases = CALC_WORKER_FAULT_CASES;
     fault_app.groups = &FAULT_GROUPS;
     let mut latency_app = app.clone();
-    latency_app.cases = CALC_LATENCY_CASES;
-    latency_app.groups = &LATENCY_GROUPS;
-    let extra = app.key == "calc" && matches!(&target, SmokeTarget::Bundle(_));
+    let preview_latency = app.key == "classic-preview" && selection.desktop.is_none();
+    if preview_latency {
+        latency_app.cases = PREVIEW_LATENCY_CASES;
+        latency_app.groups = PREVIEW_LATENCY_GROUPS;
+    } else {
+        latency_app.cases = CALC_LATENCY_CASES;
+        latency_app.groups = &LATENCY_GROUPS;
+    }
+    let local = matches!(&target, SmokeTarget::Bundle(_));
+    let run_fault = local && app.key == "calc";
+    let run_latency = local && (app.key == "calc" || preview_latency);
     let count = selection.count(app)
-        + if extra {
-            selection.count(&fault_app) + selection.count(&latency_app)
-        } else {
-            0
-        };
+        + if run_fault { selection.count(&fault_app) } else { 0 }
+        + if run_latency { selection.count(&latency_app) } else { 0 };
     if count == 0 && workbook.is_none() {
         eprintln!("{} SMOKE: no cases match the selection", app.label);
         return ExitCode::from(2);
     }
     if selection.list {
         for variant in std::iter::once(app)
-            .chain(extra.then_some(&fault_app))
-            .chain(extra.then_some(&latency_app))
+            .chain(run_fault.then_some(&fault_app))
+            .chain(run_latency.then_some(&latency_app))
         {
             for group in variant.groups {
                 for index in group.start..group.end {
@@ -4637,7 +4642,7 @@ fn smoke_selected(
                     return ExitCode::from(1);
                 }
             };
-            if app.key == "calc" && selection.count(&fault_app) > 0 {
+            if run_fault && selection.count(&fault_app) > 0 {
                 match serve_mode(dir.clone(), Some(headers.clone()), 0, true, false) {
                     Ok(port) => fault_page = Some(format!("http://127.0.0.1:{port}/index.html")),
                     Err(error) => {
@@ -4646,7 +4651,7 @@ fn smoke_selected(
                     }
                 }
             }
-            if app.key == "calc" && selection.count(&latency_app) > 0 {
+            if run_latency && selection.count(&latency_app) > 0 {
                 match serve_mode(dir.clone(), Some(headers), 0, false, true) {
                     Ok(port) => latency_page = Some(format!("http://127.0.0.1:{port}/index.html")),
                     Err(error) => {
