@@ -969,3 +969,95 @@ fn lotus_evaluation_reads_text_as_zero_in_infix_plus() {
     // An error operand is still an error.
     assert_eq!(run(true, CalcValue::error(Div0), n(5.0)).unwrap(), CalcValue::error(Div0));
 }
+
+/// dc-4oy5, ww35 (Excel 16.0.20625 en-ZA, `tev1-matrix-live.tsv`, `tev1b-matrix-live.tsv`, a sheet with
+/// `TransitionExpEval`): a text operand of every arithmetic operator reads as 0, numeric text
+/// included; a comparison of a number with text or a logical reads the text as 0 and the logical as
+/// 1 or 0; `&` gives #VALUE! for an operand that is not text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn lotus_evaluation_reads_text_as_zero_in_every_operator() {
+    use calc_func::value::CalcValue;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+    let mode = calc_func::value::NumericMode::Fast;
+    let run = |notation: Notation, name: &str, lotus: bool, args: Vec<CalcValue>| {
+        let target = catalogue().resolve_surface(notation, name).unwrap();
+        let services = EvalServices::new(&mode);
+        let mut services = if lotus { services.with_lotus_evaluation() } else { services };
+        invoke(target, &mut Given(args), &mut services, &mut FunctionCallScratch::new())
+    };
+    let infix = |name: &str, lotus: bool, a: CalcValue, b: CalcValue| run(Notation::Infix, name, lotus, vec![a, b]);
+    let b = CalcValue::logical;
+    // Arithmetic: `A1+5` 5, `A1-1` -1, `A1*2` 0, `A1/2` 0, `A1^2` 0, numeric text "5": `A2*2` 0, `A2-1` -1.
+    for text in ["abc", "5", " 5 ", "1e2", "2020-01-01", ""] {
+        exact(infix("-", true, t(text), n(1.0)), -1.0);
+        exact(infix("*", true, t(text), n(2.0)), 0.0);
+        exact(infix("/", true, t(text), n(2.0)), 0.0);
+        exact(infix("^", true, t(text), n(2.0)), 0.0);
+        exact(infix("*", true, n(2.0), t(text)), 0.0);
+        exact(infix("-", true, n(1.0), t(text)), 1.0);
+        exact(infix("+", true, t(text), t(text)), 0.0);
+    }
+    // Default mode is unchanged: numeric text is its number, other text is #VALUE!.
+    exact(infix("*", false, t("5"), n(2.0)), 10.0);
+    assert_eq!(infix("*", false, t("abc"), n(2.0)).unwrap(), CalcValue::error(Value));
+    // `1/A1` #DIV/0!, `A1^0` #NUM! (0^0), `0/A1` #DIV/0!, an error operand on the right wins over text on the left.
+    assert_eq!(infix("/", true, n(1.0), t("abc")).unwrap(), CalcValue::error(Div0));
+    assert_eq!(infix("^", true, t("abc"), n(0.0)).unwrap(), CalcValue::error(Num));
+    assert_eq!(infix("+", true, t("abc"), CalcValue::error(NA)).unwrap(), CalcValue::error(NA));
+    // Unary minus and percent: `-A1` 0, `A1%` 0.
+    let unary = |name: &str, lotus: bool, a: CalcValue| run(Notation::Prefix, name, lotus, vec![a]);
+    let postfix = |lotus: bool, a: CalcValue| run(Notation::Postfix, "%", lotus, vec![a]);
+    exact(unary("-", true, t("abc")), 0.0);
+    exact(unary("-", true, t("5")), 0.0);
+    exact(postfix(true, t("5")), 0.0);
+    exact(postfix(false, t("5")), 0.05);
+    // Comparisons.
+    for text in ["abc", "5", "", " 5 ", "2020-01-01"] {
+        assert_eq!(infix("=", true, t(text), n(0.0)).unwrap(), b(true), "{text}");
+        assert_eq!(infix("<>", true, t(text), n(0.0)).unwrap(), b(false), "{text}");
+        assert_eq!(infix(">", true, t(text), n(1.0)).unwrap(), b(false), "{text}");
+        assert_eq!(infix("<=", true, t(text), n(0.0)).unwrap(), b(true), "{text}");
+    }
+    assert_eq!(infix("<", true, t("a"), n(5.0)).unwrap(), b(true));
+    assert_eq!(infix("<", true, n(5.0), t("a")).unwrap(), b(false));
+    assert_eq!(infix("=", true, b(true), n(1.0)).unwrap(), b(true));
+    assert_eq!(infix("=", false, b(true), n(1.0)).unwrap(), b(false));
+    assert_eq!(infix("<", true, t("abc"), t("abd")).unwrap(), b(true));
+    assert_eq!(infix("=", true, t("abc"), t("ABC")).unwrap(), b(true));
+    assert_eq!(infix("=", true, t("abc"), t("")).unwrap(), b(false));
+    // Concatenation.
+    let join = |lotus: bool, a: CalcValue, c: CalcValue| infix("&", lotus, a, c);
+    assert_eq!(join(true, t("abc"), t("x")).unwrap(), t("abcx"));
+    assert_eq!(join(true, t("abc"), t("")).unwrap(), t("abc"));
+    for other in [n(7.0), b(true), CalcValue::empty()] {
+        assert_eq!(join(true, other.clone(), t("x")).unwrap(), CalcValue::error(Value));
+        assert_eq!(join(true, t("x"), other.clone()).unwrap(), CalcValue::error(Value));
+    }
+    assert_eq!(join(true, n(7.0), n(7.0)).unwrap(), CalcValue::error(Value));
+    assert_eq!(join(true, CalcValue::error(NA), n(7.0)).unwrap(), CalcValue::error(NA));
+    assert_eq!(join(false, n(7.0), t("x")).unwrap(), t("7x"));
+}
+
+/// dc-mci5i (ww35, Excel 16.0.20625 en-ZA, `cs1-imreal.tsv`): the extreme exponents of a complex
+/// text. IMREAL, IMAGINARY and IMABS gave the same answer on every text probed: a mantissa of 0 with
+/// the exponent 308 is 0, with 309 or 999 #NUM!, with -999 #NUM!; 1e308 and 1e309 are #NUM! (a text
+/// that overflows or is subnormal-small is refused), 1e-309, -0e308 and 2.2250738585072014e-308 read as 0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imreal_family_extreme_exponent_texts_match_excel() {
+    use calc_func::value::CalcValue;
+    let zero = ["0e308+0i", "1e-309+0i", "-0e308+0i", "2.2250738585072014e-308+0i"];
+    let num = [
+        "0e309+0i", "1e999+0i", "0e-999+0i", "1e308+0i", "1e309+0i", "0e-310+0i", "1e-400+0i",
+        "5e-324+0i", "0e999+1i", "0+0e309i", "1e308", "1e309", "1e-999",
+    ];
+    for function in ["IMREAL", "IMAGINARY", "IMABS"] {
+        for text in zero {
+            exact(call(function, vec![t(text)]), 0.0);
+        }
+        for text in num {
+            assert_eq!(call(function, vec![t(text)]).unwrap(), CalcValue::error(Num), "{function}({text})");
+        }
+    }
+}

@@ -157,8 +157,36 @@ fn compare(
     want: Want,
     holds: fn(Ordering) -> bool,
 ) -> Result<CalcValue, FunctionFault> {
+    let lotus = lotus_operands(arguments, services);
+    let arguments = lotus.as_deref().unwrap_or(arguments);
     let site = Site::new(id, services);
     Site::finish(order(&site, arguments, want).map(|ordering| CalcValue::logical(holds(ordering))))
+}
+
+/// The operands of a comparison on a sheet with the Lotus evaluation option (dc-4oy5): beside a
+/// number a text operand reads as 0 and a logical as 1 or 0. Excel 16.0.20625 (en-ZA, ww35
+/// `tev1-matrix-live.tsv`, `tev1b-matrix-live.tsv`): with the flag `"abc"=0`, `"5"=0`, `""=0` and
+/// `A3=0` (blank) are TRUE, `"5">1` is FALSE, `"a"<5` TRUE, `5<"a"` FALSE, `TRUE=1` TRUE; two texts
+/// compare as texts as before (`"abc"<"abd"` TRUE, `"abc"="ABC"` TRUE). `None` when the option is off or
+/// nothing changes.
+fn lotus_operands(arguments: &[CalcValue], services: &EvalServices<'_>) -> Option<Vec<CalcValue>> {
+    if !services.lotus_evaluation() {
+        return None;
+    }
+    let [left, right] = arguments else { return None };
+    let number = |value: &CalcValue| matches!(value.core_ref(), CoreRef::Number(_));
+    let read = |value: &CalcValue| match value.core_ref() {
+        CoreRef::Text(_) => Some(CalcValue::number(0.0)),
+        CoreRef::Logical(b) => Some(CalcValue::number(if b { 1.0 } else { 0.0 })),
+        _ => None,
+    };
+    if number(right) && let Some(l) = read(left) {
+        return Some(vec![l, right.clone()]);
+    }
+    if number(left) && let Some(r) = read(right) {
+        return Some(vec![left.clone(), r]);
+    }
+    None
 }
 
 /// A scalar operand as a comparison sees it.

@@ -31857,6 +31857,46 @@ fn dc_s2xup__display_objects_save_as_show_objects_and_reopen() {
     }
 }
 
+/// dc-s2xup (ww35, Excel 16.0.20625 en-ZA AutoFill through COM, `sk31-readings.txt`): one numeric seed under
+/// xlLinearTrend steps by 1, under xlGrowthTrend repeats; a growth fit over a seed that is zero or
+/// negative leaves 0 after the seeds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s2xup__trend_fills_of_one_seed_and_of_non_positive_seeds() {
+    use calc_host::FillHandleChoice as C;
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let rows: [(&[f64], C, &[f64]); 9] = [
+        (&[5.0], C::LinearTrend, &[6.0, 7.0, 8.0]),
+        (&[0.0], C::LinearTrend, &[1.0, 2.0, 3.0]),
+        (&[-5.0], C::LinearTrend, &[-4.0, -3.0, -2.0]),
+        (&[5.0], C::GrowthTrend, &[5.0, 5.0, 5.0]),
+        (&[0.0], C::GrowthTrend, &[0.0, 0.0, 0.0]),
+        (&[-5.0], C::GrowthTrend, &[-5.0, -5.0, -5.0]),
+        (&[2.0, 0.0], C::GrowthTrend, &[0.0, 0.0, 0.0]),
+        (&[-2.0, -4.0], C::GrowthTrend, &[0.0, 0.0, 0.0]),
+        (&[2.0, 0.0], C::LinearTrend, &[-2.0, -4.0, -6.0]),
+    ];
+    for (r, (seeds, choice, want)) in rows.iter().enumerate() {
+        let row = r as u32 * 2 + 1;
+        let cell = |c: u32| CellKey::new(s, row, c).unwrap();
+        for (c, v) in seeds.iter().enumerate() {
+            assert!(enter(&mut book, cell(c as u32 + 1), &v.to_string()).accepted());
+        }
+        let n = seeds.len() as u32;
+        let from = GridArea::new(cell(1), cell(n)).unwrap();
+        let to = GridArea::new(cell(n + 1), cell(n + 3)).unwrap();
+        let plan = calc_host::prepare_fill_handle_choice(book.host(), from, to, false, *choice).unwrap();
+        assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Paste(plan))).accepted());
+        for (i, value) in want.iter().enumerate() {
+            match book.host().model().cell(cell(n + 1 + i as u32)) {
+                Some(CellInput::Number(v)) => assert_eq!(v.get(), *value, "row {r} cell {i}"),
+                other => panic!("row {r} cell {i}: {other:?}"),
+            }
+        }
+    }
+}
+
 /// dc-s2xup: AutoFill xlLinearTrend / xlGrowthTrend fit all seeds (Excel 16.0.20625 COM, bits in
 /// docs/research/skin-excel-observations-2026-12-03/sk-observations*.txt).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

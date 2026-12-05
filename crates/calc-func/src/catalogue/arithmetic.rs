@@ -39,12 +39,7 @@ fn plus(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    if services.lotus_evaluation() && arguments.iter().any(is_text) {
-        // The sheet's Lotus evaluation option reads a text operand as 0 (dc-4oy5).
-        let zeroed: Vec<CalcValue> = arguments
-            .iter()
-            .map(|a| if is_text(a) { CalcValue::number(0.0) } else { a.clone() })
-            .collect();
+    if let Some(zeroed) = lotus_zeroed(arguments, services) {
         return binary(PLUS, &zeroed, services, Site::add);
     }
     binary(PLUS, arguments, services, Site::add)
@@ -54,10 +49,32 @@ fn is_text(value: &CalcValue) -> bool {
     matches!(value.core_ref(), CoreRef::Text(_))
 }
 
+/// The operands of an arithmetic operator on a sheet with the Lotus evaluation option, a text
+/// operand read as 0 (dc-4oy5). Excel 16.0.20625 (en-ZA, ww35 `tev1-matrix-live.tsv`): with the flag
+/// every one of + - * / ^, unary -, `--` and % gave the number-0 reading for any text operand, from a
+/// cell, a literal, a function result, a name or an array element, numeric text ("5", " 5 ", "1e2",
+/// "2020-01-01") and empty text included (default mode reads numeric text as its number and gives
+/// #VALUE! for the rest). A later operand's error still wins (`="abc"+#N/A` is #N/A). `None` when
+/// the option is off or no operand is text.
+fn lotus_zeroed(arguments: &[CalcValue], services: &EvalServices<'_>) -> Option<Vec<CalcValue>> {
+    if !(services.lotus_evaluation() && arguments.iter().any(is_text)) {
+        return None;
+    }
+    Some(
+        arguments
+            .iter()
+            .map(|a| if is_text(a) { CalcValue::number(0.0) } else { a.clone() })
+            .collect(),
+    )
+}
+
 fn minus(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    if let Some(zeroed) = lotus_zeroed(arguments, services) {
+        return binary(MINUS, &zeroed, services, Site::subtract);
+    }
     binary(MINUS, arguments, services, Site::subtract)
 }
 
@@ -65,7 +82,8 @@ fn times(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    binary(TIMES, arguments, services, |site, a, b| {
+    let zeroed = lotus_zeroed(arguments, services);
+    binary(TIMES, zeroed.as_deref().unwrap_or(arguments), services, |site, a, b| {
         Ok(flushed(site.multiply(a, b)?))
     })
 }
@@ -74,7 +92,8 @@ fn divide(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    binary(DIVIDE, arguments, services, |site, a, b| {
+    let zeroed = lotus_zeroed(arguments, services);
+    binary(DIVIDE, zeroed.as_deref().unwrap_or(arguments), services, |site, a, b| {
         Ok(flushed(site.divide(a, b)?))
     })
 }
@@ -89,6 +108,8 @@ fn power(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    let zeroed = lotus_zeroed(arguments, services);
+    let arguments = zeroed.as_deref().unwrap_or(arguments);
     let site = Site::new(POWER, services);
     Site::finish(operands(&site, arguments).and_then(|(x, y)| {
         if x.is_subnormal() {
@@ -183,6 +204,8 @@ fn negate(
     if arguments[0].is_excel_overflow() {
         return Ok(arguments[0].clone());
     }
+    let zeroed = lotus_zeroed(arguments, services);
+    let arguments = zeroed.as_deref().unwrap_or(arguments);
     let site = Site::new(NEGATE, services);
     Site::finish(
         site.scalar_operands(arguments)
@@ -219,6 +242,8 @@ fn percent(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    let zeroed = lotus_zeroed(arguments, services);
+    let arguments = zeroed.as_deref().unwrap_or(arguments);
     let site = Site::new(PERCENT, services);
     Site::finish(
         site.scalar_operands(arguments)

@@ -1299,6 +1299,15 @@ fn copy_edits_from(
                     // observation and is refused.
                     let ys = (0..n).map(number).collect::<Option<Vec<f64>>>();
                     let growth = modifier == FillSeriesModifier::GrowthTrend;
+                    if n >= 2 && let Some(ys) = &ys && growth && ys.iter().any(|y| *y <= 0.0) {
+                        // A growth fit over a seed that is zero or negative leaves 0 after the seeds
+                        // (Excel 16.0.20625 AutoFill, ww35 sk31-readings.txt: {2,0}, {-2,-4}, {-2,4}).
+                        edits.push(CellEdit::Set {
+                            at: target,
+                            input: CellInput::Number(FiniteNumber::new(0.0).ok_or(CopyRefusal::Series)?),
+                        });
+                        continue;
+                    }
                     if n >= 2 && let Some(ys) = ys {
                         let index = if down {
                             i64::from(row) - i64::from(from.first().row())
@@ -1312,8 +1321,16 @@ fn copy_edits_from(
                         });
                         continue;
                     }
-                    if n == 1 && number(0).is_some() {
-                        return Err(CopyRefusal::Series);
+                    // One numeric seed (Excel 16.0.20625 AutoFill, ww35 sk31-readings.txt, 5, 0 and -5):
+                    // xlLinearTrend steps by 1 (5, 6, 7), xlGrowthTrend repeats the seed.
+                    if n == 1 && let Some(seed) = number(0) {
+                        if growth {
+                            edits.push(CellEdit::Set {
+                                at: target,
+                                input: CellInput::Number(FiniteNumber::new(seed).ok_or(CopyRefusal::Series)?),
+                            });
+                            continue;
+                        }
                     }
                 }
                 if let Some(first) = number(0) {
@@ -1321,6 +1338,7 @@ fn copy_edits_from(
                         number(1).map(|v| v - first)
                     } else if n == 1
                         && (modifier == FillSeriesModifier::Force
+                            || modifier == FillSeriesModifier::LinearTrend
                             || snapshot.dates.contains(&source) != invert)
                     {
                         Some(1.0)

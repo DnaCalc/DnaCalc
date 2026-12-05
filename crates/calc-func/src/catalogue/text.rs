@@ -17,7 +17,7 @@ fn concatenate(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(CONCATENATE, services);
-    Site::finish(joined(&site, arguments))
+    Site::finish(joined(&site, arguments, services.lotus_evaluation()))
 }
 
 /// The operands' text joined, a number's text as coercion gives it. An operand's error is the
@@ -27,7 +27,7 @@ fn concatenate(
 /// mixed_operands rows of cfunc-m1.2's oracle workbook =C2&"b", with 32767 characters in C2, and
 /// C1, with 32766 characters, joined with a text of the one character U+1F600. The cut of an &
 /// whose result another operator or function reads is unmeasured.
-fn joined(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
+fn joined(site: &Site<'_>, arguments: &[CalcValue], lotus: bool) -> Step<CalcValue> {
     site.scalar_operands(arguments)?;
     if let Some(code) = arguments
         .iter()
@@ -37,6 +37,16 @@ fn joined(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
         })
     {
         return Err(Exit::Error(code));
+    }
+    // A sheet with the Lotus evaluation option gives #VALUE! for an & operand that is not text:
+    // a number, a logical or a blank (Excel 16.0.20625, en-ZA, ww35 `tev1b-matrix-live.tsv`:
+    // `A5&"x"`, `A3&"x"`, `A4&"x"`, `5&"x"`, `1&2`). An operand's error still comes first.
+    if lotus
+        && arguments
+            .iter()
+            .any(|a| !matches!(a.core_ref(), CoreRef::Text(_)))
+    {
+        return Err(Exit::Error(crate::value::WorksheetErrorCode::Value));
     }
     let left = site.argument(0, coerce::text(&arguments[0]))?;
     let right = site.argument(1, coerce::text(&arguments[1]))?;

@@ -3937,6 +3937,17 @@ mod tests {
         assert_eq!(run("=5+A1", true).unwrap(), CalcValue::number(5.0));
         assert_eq!(run("=\"x\"+5", true).unwrap(), CalcValue::number(5.0));
         assert_eq!(run("=A1+5", false).unwrap(), CalcValue::error(WorksheetErrorCode::Value));
+        // dc-4oy5 matrix rows (Excel 16.0.20625, ww35 tev1-matrix-live.tsv; every cell holds "abc").
+        for (formula, number) in [("=A1-1", -1.0), ("=A1*2", 0.0), ("=A1/2", 0.0), ("=A1^2", 0.0), ("=-A1", 0.0), ("=A1%", 0.0), ("=--A1", 0.0), ("=A1+A1", 0.0)] {
+            assert_eq!(run(formula, true).unwrap(), CalcValue::number(number), "{formula}");
+            assert_eq!(run(formula, false).unwrap(), CalcValue::error(WorksheetErrorCode::Value), "{formula} flag off");
+        }
+        for (formula, logical) in [("=A1=0", true), ("=A1<>0", false), ("=A1<1", true), ("=A1>1", false), ("=A1<=0", true), ("=A1=\"ABC\"", true), ("=5<A1", false)] {
+            assert_eq!(run(formula, true).unwrap(), CalcValue::logical(logical), "{formula}");
+        }
+        assert_eq!(run("=A1&A1", true).unwrap(), text("abcabc"));
+        assert_eq!(run("=1&A1", true).unwrap(), CalcValue::error(WorksheetErrorCode::Value));
+        assert_eq!(run("=A1&5", true).unwrap(), CalcValue::error(WorksheetErrorCode::Value));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
