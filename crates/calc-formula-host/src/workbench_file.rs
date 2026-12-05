@@ -1,7 +1,8 @@
 //! Workbook interchange for named literal trials, over the CalcDoc authoring route.
 
-use super::trial::{evaluate_value, invalid, local_names};
+use super::trial::{evaluate_value, invalid, local_names, scratch_context};
 use crate::Session;
+use crate::session::SessionOptions;
 use calc_doc::model::{
     ArrayFormula, ArrayKind, CellInput, CellText, FiniteNumber, FormulaForm, FormulaText,
     ModelRoot, NameScope, OpBatch, WorkbookOp,
@@ -10,7 +11,7 @@ use calc_doc::model::{
 use calc_doc::{LoadedWorkbook, MemorySource, OpenPolicy, SavePolicy};
 use calc_func::value::{CalcValue, CoreValue};
 use calc_skin::address::column_letters;
-use calc_skin::{Refusal, TestInput, Trial};
+use calc_skin::{Refusal, ScratchSheet, TestInput, Trial};
 use std::{collections::BTreeSet, sync::Arc};
 
 const SHEET: &str = "Trial";
@@ -20,7 +21,7 @@ fn codec(error: impl std::fmt::Debug) -> Refusal {
     invalid(format!("Workbook: {error:?}"))
 }
 
-fn load(bytes: Vec<u8>) -> Result<LoadedWorkbook, Refusal> {
+fn load(bytes: impl Into<Arc<[u8]>>) -> Result<LoadedWorkbook, Refusal> {
     let source = Arc::new(MemorySource::new(bytes));
     let opened = calc_doc::open(source, &OpenPolicy::default()).map_err(codec)?;
     calc_doc::load(&opened, &mut Default::default()).map_err(codec)
@@ -33,6 +34,12 @@ pub(crate) fn export(session: &mut Session, trial: Trial) -> Result<Vec<u8>, Ref
         ));
     }
     let names = local_names(&trial.inputs)?;
+    if let Some(scratch) = &trial.scratch {
+        if !names.is_empty() {
+            return Err(invalid("Clear the local names before exporting a scratch worksheet"));
+        }
+        return export_scratch(&trial, scratch);
+    }
     let loaded = load(
         calc_doc::blank_package_for_sheets_in(&[SHEET, INPUTS], trial.date_1904)
             .map_err(invalid)?,
@@ -156,7 +163,15 @@ fn absolute(at: CellKey) -> String {
 }
 
 pub(crate) fn import(bytes: Vec<u8>) -> Result<Trial, Refusal> {
-    let loaded = load(bytes)?;
+    let bytes: Arc<[u8]> = bytes.into();
+    let loaded = load(Arc::clone(&bytes))?;
+    if loaded.model().sheets().len() == 1 {
+        if loaded.model().definitions().external_books().next().is_some() {
+            return Err(invalid("Open the workbook in DNA Calc to use linked workbooks"));
+        }
+        drop(loaded);
+        return import_scratch(&bytes);
+    }
     let model = loaded.model();
     let off_scope = || {
         invalid(
@@ -226,9 +241,49 @@ pub(crate) fn import(bytes: Vec<u8>) -> Result<Trial, Refusal> {
         now: None,
         inputs: entries,
         caller: None,
+        scratch: None,
         date_1904: loaded.date_system() == calc_doc::DateSystem::Date1904,
         legacy,
     })
+}
+
+fn import_scratch(bytes: &[u8]) -> Result<Trial, Refusal> {
+    let (session, vba) = crate::file::open(bytes).map_err(|error| invalid(error.to_string()))?;
+    let authored = crate::shown::authored_of(&session);
+    if vba.is_some() || !session.addins().is_empty() || !authored.style.is_default() || !authored.cf_rules.is_empty() {
+        return Err(Refusal::NotModelled {
+            what: "Scratch worksheet files with VBA, add-ins or saved result styles".into(),
+            owner: "dc-iopjy".into(),
+        });
+    }
+    let (sheet, _) = session.sheets().next().expect("opened scratch worksheet");
+    Ok(Trial {
+        formula: authored.formula,
+        culture: authored.locale,
+        number_format: authored.number_format,
+        date_1904: authored.date_1904,
+        legacy: authored.legacy,
+        scratch: Some(ScratchSheet {
+            sheet: sheet.into(),
+            formula_cell: authored.formula_cell,
+            cells: authored.grid,
+        }),
+        ..Trial::default()
+    })
+}
+
+fn export_scratch(trial: &Trial, scratch: &ScratchSheet) -> Result<Vec<u8>, Refusal> {
+    let (fixture, at) = scratch_context(scratch)?;
+    let mut session = Session::new(&scratch.sheet).map_err(codec)?;
+    session.set_formula(&trial.formula);
+    session.set_options(SessionOptions {
+        locale: trial.culture.clone(),
+        number_format: trial.number_format.clone(),
+        date_1904: trial.date_1904,
+    });
+    let form = if trial.legacy { calc_fml::FormulaForm::Legacy } else { calc_fml::FormulaForm::Dynamic };
+    let environment = crate::environment(&trial.culture, trial.now, trial.date_1904);
+    session.with_trial(fixture, at, environment, form, crate::file::save_authored).map_err(invalid)
 }
 
 fn named_range(sheet: calc_func::value::SheetId, formula: &str) -> Option<GridArea> {
