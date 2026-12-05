@@ -48,9 +48,23 @@ Its value agrees with Temme's to an ulp or two of `S`; its rounding does not.
   answer under both. No row differs; the engine has the first.
 - The number of coefficients (25): the last ones are below an ulp at `a > 20`.
 
+## The rows that were left (dc-ql0vy, dc-t2t9m; commits 23b91de4c, ea92112fb)
+
+Eleven rows of 50,000 stayed 1 to 89 ulps off, and moving `y` by one ulp reproduced eight of them.
+The cause was not `z`: `sqrt(y)` and `sqrt(a)` are x87 roots, rounded to 64 bits and then stored,
+and in those rows the exact root lies within 0.0003 ulp of a binary64 tie. The same root
+normalizes the gamma density (`sqrt(2 pi a)`: 11 of 11 differing GAMMA.DIST density rows), and
+`1 - v` everywhere in the incomplete gamma is the x87 `0.5 + (0.5 - v)` with each step stored.
+Rows chosen with a switchable engine where each choice changes the answer: 87 of 87 for the x87
+form (root of `y` 40, root of `a` 3, complements 44).
+
+After both: CHIDIST 20,000 of 20,000; GAMMADIST over the arm 29,999 of 30,000; GAMMA.DIST density
+36,000 of 36,000 and 20,000 of 20,000; cumulative 24,000 of 24,000.
+
+Not separated, no row differs: the root of `2 z` (300,000 rows) and the complement after the lower
+continued fraction.
+
 ## Still differing
 
-Four of the 20,000 CHIDIST rows (x, df) = (346, 291), (164, 141), (285, 256), (507, 397), by 8, 2,
-2 and 12 ulps. Moving `y` by one ulp (down, up) reproduces the first and third exactly, and at
-(285, 256) `a = 128` so `y = 128 z` exactly: Excel's `z = u - ln(1+u)` is one ulp above ours there.
-Owner: dc-j9k.743.
+GAMMADIST(17.9258, 20.7052, 1, TRUE), one ulp: Excel's ERFC.PRECISE(0.45290518748150327) is one ulp
+above ours. ERF.PRECISE differs on 12 of 20,001 arguments below 0.5. Owner: dc-j9k.6.

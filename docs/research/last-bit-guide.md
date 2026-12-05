@@ -384,6 +384,31 @@ better program to protect a count.
     CHIDIST rows with the plain Horner in `eta` (the loop with a relative stop matched fewer).
     The four rows left were 2 to 13 ulps off: a different stage (`u - ln(1+u)`), visible only
     once the 350 one-ulp rows were gone.
+64. **A miss rate near 1 in 2,000 to 4,000 is one double rounding: look for the intermediate that
+    sits on a tie.** GAMMA.DIST's density missed 8 of 36,000 rows, the cumulative 2 of 24,000, the
+    Temme arm 11 of 50,000, all "scattered". An x87 result rounded to 64 bits and then stored
+    differs from the correctly rounded double only when the exact value is within 2^-12 ulp of a
+    tie: once in 2,048 results, less after the stages that follow. For every intermediate of the
+    failing rows print the fraction of an ulp the exact value sits at: in 11 of 11 density rows
+    `sqrt(2 pi a)` read 0.4999 to 0.5001, every other operation anything. The root was the
+    engine's one correctly rounded operation; Excel's is `fsqrt` and a store.
+65. **A nudge that reproduces the answer names the neighbourhood, not the operation.** Moving `y`
+    by one ulp reproduced 8 of 11 Temme rows exactly, one of them with `y = 128 z` exact, and the
+    bead was opened as "Excel's `z` is one ulp from ours". `z` was right. `s = sqrt(y)` maps two
+    adjacent `y` onto one `s` half the time, so a nudge of `y` is a nudge of `s`: the tie table
+    of entry 64 showed `sqrt(y)` at 0.4998 to 0.5002 in 9 rows. Every rounding variant of the
+    series (11 steps, stored, single or extended) had already failed on all 11.
+66. **Build the two candidates into one switchable engine and ask only the rows where they
+    differ.** With each site (three roots, six complements) behind a bit of an environment
+    variable, 2,000,000 engine evaluations found the 87 rows on which any one choice changes the
+    answer, and Excel settled eight sites in one question: 87 of 87 for the x87 form. Random
+    sampling would have needed 400,000 Excel calls for the same rows. Sites with no differing row
+    are recorded as not separated and take their neighbours' helper (entry 45).
+67. **When the last rows of a kernel are another function's rows, check the callee on its own
+    worksheet name.** The one row left of 30,000 was ERFC.PRECISE at 0.4529, one ulp off on its
+    own; 20,000 arguments below 0.5 then gave ERF.PRECISE 12 misses, clustered at a few
+    arguments. An earlier check of the callee (9,109 arguments, none differing) had been at the
+    arguments of one sample; the cluster was outside it.
 
 ## Traps we fell into
 
