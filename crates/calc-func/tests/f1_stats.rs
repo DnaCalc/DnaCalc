@@ -7531,6 +7531,25 @@ fn gamma_and_chi_quantiles_flush_subnormal_curvature() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20142 publishes the iterate where the density
+/// becomes zero, even when an earlier iterate had a smaller residual.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_and_chi_quantiles_publish_iterate_at_zero_density() {
+    for (probability, degrees, expected) in [
+        (0x001c_64b1_4794_4b0e, 6634.0, 0x40a8_f7cd_9d24_a7a5),
+        (0x0011_4c2a_3ff8_f4e5, 5599.0, 0x40a3_940a_668c_f989),
+        (0x0013_e232_0927_7f79, 1883.0, 0x4079_7114_a585_ac46),
+    ] {
+        let p = n(f64::from_bits(probability));
+        let expected = f64::from_bits(expected);
+        exact(call("CHISQ.INV", vec![p.clone(), n(degrees)]), expected);
+        for name in ["GAMMA.INV", "GAMMAINV"] {
+            exact(call(name, vec![p.clone(), n(degrees / 2.0), n(2.0)]), expected);
+        }
+    }
+}
+
 /// Excel20527 unit-shape inverses use the shared distribution logarithm,
 /// then publish a stored scale with final subnormal flush.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

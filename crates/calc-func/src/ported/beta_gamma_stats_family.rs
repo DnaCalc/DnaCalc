@@ -774,7 +774,9 @@ pub(super) fn gamma_halley_unit(
 
         let pdf = gamma_dist_kernel(x, a, 1.0, false)?;
         if pdf == 0.0 {
-            return Ok(best_x);
+            // At zero density Excel publishes the iterate just reached,
+            // including after a step into the underflow region (dc-j9k.71).
+            return Ok(x);
         }
 
         let log_slope = excel_x87_sub(excel_x87_div(a - 1.0, x), 1.0);
