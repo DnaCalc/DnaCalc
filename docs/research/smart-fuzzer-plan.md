@@ -296,7 +296,44 @@ model's `exact-steps` lookup took 9 ms until then), and joining two axes needs i
 - **Golden vectors.** A committed table of (recipe, index, argument bits) is tested natively and
   in the browsers. That one test shows the generator is the same on every platform.
 
-### 3.5 Relation to what exists
+### 3.5 What the reference model settled (round 2)
+
+Round 2 wrote the whole language as a throwaway reference model (`~/codex-runs/fsf2/w/gen/gen2.py`,
+570 lines of Python: a text parser, every axis kind, ragged products, zips, samples and
+concatenation) and ran this plan's recipes through it. All seven recipes printed in sections 3.1
+and appendix A parse as printed, and every count this plan quotes comes out. `at(i)` equals plain
+nested loops on every index of ten batches (3.1 million rows) and on samples of the other
+sixteen. `small-exhaustive` from the model equals the same recipe written by hand in Rust and in
+numpy, byte for byte, on all 4,294,290 rows. The outputs are milestone 1's test data:
+`golden.json` (26 batches: ids, canonical text, lengths, 275 argument vectors, a hash of chunk 0
+and of every batch's arguments) and `golden-mix.json` (the counter generator alone).
+`SPEC-NOTES.md` beside them lists 30 places where the text above was wrong, ambiguous or silent,
+with the choice the model made. Milestone 1 implements the model's choices; these are the ones a
+reader of sections 3.1 to 3.4 must know:
+
+| Point | Rule now |
+|---|---|
+| Identity | Three hashes, not one. The **batch id** covers the `gen` line, the batch name, the axis lines and the space line. The **run id** covers that plus one call line and names one (batch, function) run. The claim line is in neither, so correcting a claim or adding a second `call` line does not orphan a manifest. Canonical form: a line's tokens joined by one blank, literals as spelled, LF line ends |
+| Comments | A whole line whose first non-blank character is `#`. `#` inside a line starts an error literal |
+| `ulps` and `around` | One kind. The centre is a literal, one axis name or a parenthesised expression; the bounds are signed integer literals (`around x0 -2..2` cannot then be read as a subtraction) |
+| Functions | `clamp(x, lo, hi)` is added (section 3.1 used it). `min` and `max` are defined by comparison, not by the platform's library |
+| Key bytes | UTF-8 of `dnacalc-gen/1`, LF, batch name, LF, axis name, LF, the seed in decimal; the first 8 digest bytes read big-endian |
+| `loguniform`, `mantissa`, `uniform`, `randint` | One 64-bit word per (axis, index). `loguniform 2^A..2^B`: binade `A + mulhi(u, B - A)`, mantissa the low 52 bits. `mantissa`: `[1, 2)` from the top 52 bits. `uniform A..B`: `A + (B - A) * ((u >> 11) * 2^-53)` in that order with no fused multiply-add. `randint A..B`: `A + mulhi(u, B - A + 1)` |
+| -0, infinities, NaN | Refused when they reach a call argument, with the index. `floor`, `trunc`, unary minus and `*` can produce -0 for ordinary inputs, so a recipe is admitted only after every index has been expanded once (`batch expand --check`) |
+| `strat` | Stratum `i mod K` puts two `strat` axes with the same K on a diagonal. A sample may hold one `strat` axis until a recipe needs two |
+| `dec` | Plain decimals with at most 22 decimal places and scaled bounds below 2^53, so that one binary64 division gives the double nearest the decimal text |
+| `dyadic A..B / 2^m` | `m` may be an axis name; `exact-steps` needs `alpha = j / 2^n` |
+| `distinct` | Values in the order written, kept at their first occurrence |
+| `sample` | Axes are drawn in the order listed and may read only axes listed before them; an enumerable axis draws a position `mulhi(u, length)`. A sample is a whole term of the space, never a factor of a product |
+| Prefix tables | Needed only where a value changes how many invocations follow. The largest table among this plan's recipes has 900 entries |
+| Argument forms | Every argument is a cell value (Touchstone kinds `n`, `s`, `b`, `e`, `z`). Literal forms (`S`, `B`) and omitted arguments have no syntax in version 1; a shorter call is its own batch. Section 4.3's "literal forms are separate invocations" waits for a version that has them |
+| Mixed kinds | An axis that mixes kinds in one argument position makes a chunk request of several Touchstone groups; the digest is unaffected |
+
+One count in section 9.1 is now exact: `p-edges` is 972,918 invocations with the 72 values of `n`
+taken as 1..64 and 2^7..2^14. The model expands 199,000 rows per second by plain loops and 44,000
+by `at(i)` in Python; the Rust interpreter has to be faster only than Excel's route.
+
+### 3.6 Relation to what exists
 
 | Existing piece | What happens to it |
 |---|---|
@@ -334,12 +371,26 @@ compares each answer with the engine's as it arrives. Nothing in Touchstone, the
 workers changes. Bulk work is shared between clients by estimated Excel time and never takes the
 last worker, so single questions from other lanes are still answered.
 
-Before a batch runs in full, the runner sends its first 4,096 invocations as a cost probe and
-stops if the projected Excel time is over the recipe's budget. This matters for functions with a
-search loop, on both sides: six Excel calls past their deadline in an hour close a function to
-every lane (last-bit guide, traps), and our own BINOM.INV once ran for 87 minutes at full CPU
-with no Excel call (dc-ztvv.26.129). Recipes for such functions start with bounded arguments and
-a measured cost ramp.
+Before a batch runs in full, the runner sends a cost ramp: 64, 256, 1,024 and 4,096 invocations
+spread evenly over the batch's index range, one request at a time, each asked only if the time
+predicted from the one before stays under 2 seconds. It stops the batch if the projected Excel
+time for a chunk is over the recipe's budget. The worker's own limit is known: a batch may take
+5 s plus the larger of 0.1 ms per call and four times the broker's estimate for the function
+(`broker.py`, `BASE_DEADLINE_MS`), and six calls killed at that deadline within an hour close the
+function to every lane (last-bit guide, traps). A deadline kill is never retried by the runner.
+This matters on our side too: our own BINOM.INV once ran for 87 minutes at full CPU with no Excel
+call (dc-ztvv.26.129), so every engine chunk runs in a watched child process.
+
+Round 2 ran the ramp for BINOM.INV and CRITBINOM (section 10, rows 31 and 32). Excel's time for
+64 calls is flat from `n = 2^6` to `n = 2^30` (0.20 to 0.37 s a request, the same as the transport
+alone), and 4,096 calls with `n` log-uniform in [2^12, 2^31) take 0.66 s. So Excel's cost does not
+grow with `n`, about 0.1 ms a call, and the bound `n <= 4,096` that round 1 put on the BINOM.INV
+recipes is not needed for cost. All 11,584 ramp calls matched our engine bit for bit.
+
+Two facts about the route that the definitions of section 5 rely on were seen in the runs: one
+chunk request is usually answered in pieces by both workers (61 of 66 chunks were divided
+differently in two runs of the same batch), and the broker answers a resent request id from a
+15-minute cache without evaluating, so a repeat run must use new request ids (the client does).
 
 ### 4.3 What must hold for a grid answer to equal the per-call answer
 
@@ -347,10 +398,10 @@ a measured cost ramp.
 |---|---|---|
 | The function is pure in its cell arguments | Volatile, state-sensitive (WEEKNUM's registry), reference-reading (CELL, ROW, OFFSET, SUBTOTAL) and environment-reading functions answer differently by position or history | Batches are admitted for scalar-argument functions only; the Touchstone serial registry and the catalogue's parameter classes exclude the rest |
 | Arguments are cells holding the exact doubles | A formula literal goes through Excel's decimal parser; a boolean or text literal can coerce differently from a cell | Numbers always travel through Value2 cells and are read back per row. A batch claims cell arguments. Literal forms (`S`, `B` tokens) are separate invocations in a recipe |
-| The calculation thread does not matter | Excel's calculation threads could carry different floating-point control state | Measured: 0 of 20,000 BINOM.DIST rows and 0 of 2,000 rows for each of the other six family functions differ between the 4-thread workers and w3. Each batch re-asks a fixed sample of chunks with `order=serial` on w3 |
+| The calculation thread does not matter | Excel's calculation threads could carry different floating-point control state | Measured: 0 of 20,000 BINOM.DIST rows and 0 of 2,000 rows for each of the other six family functions differ between the 4-thread workers and w3; in round 2 two whole chunks of `small-exhaustive` asked with `order=serial` on w3 gave the digests of the 4-thread run. Each batch re-asks a fixed sample of chunks with `order=serial` on w3 |
 | Row position and neighbours do not matter | Formulas are relative; a shared sheet could leak state | Measured: reversed order and mixed-function requests give the same bits. Touchstone's own leakage check repeats one batch in a hundred reversed on another worker |
 | Precision as displayed off, manual calculation, iteration off, General format | These change stored values or results | They are fields of the environment entry, which the manifest pins by `env_id` |
-| A fresh session agrees with a long-running one | State inside one Excel process | Touchstone's daily repeat in a fresh Excel; a batch re-run after a worker restart must reproduce the digests (round 2 measures this) |
+| A fresh session agrees with a long-running one | State inside one Excel process | Touchstone's daily repeat in a fresh Excel. Round 2: `small-exhaustive` run REPRO_RUNS gave equal digests on all 66 chunks; the hand-run million asked again about two hours after round 1, from another client host and with one chunk in flight instead of four, gave round 1's 16 digests. A client cannot see a worker restart directly; the worker's batch counter in each answer frame (`b`) drops when one happens, and the runner records it so that a repeat across a restart is recognised when it occurs (REPRO_RESTART) |
 
 Each manifest records this audit (`serial_chunks`, `single_calls`, `differences`). A difference
 is not averaged away: the function is marked unsafe for grid evaluation, its batch claims nothing,
@@ -443,6 +494,19 @@ The browser test embeds recipes and manifests (both small) and verifies a rotati
 chunks within a time budget; the full software-x87 run happens natively with the feature flag,
 which is the cheap stand-in for wasm numerics. The verify result records `cpu_id`, so two hosts
 are treated as one class only after their digests have been seen to agree.
+
+Round 2 measured the browser (section 10, row 29). One chunk of 65,536 BINOM.DIST invocations
+takes 3.3 to 4.3 s in headless Chromium 143 and 3.3 to 4.3 s in headless Firefox 157 with a
+release wasm build, which is 0.5 to 0.6 of the native software-x87 speed (round 1 guessed a
+third). With the dev profile that the sweep's browser tests use today it takes 10.6 to 16.8 s.
+The wasm answers equal the native software-x87 answers wherever compared (62,500 uniform
+rows one by one, and two other mixes of 65,536 rows by hash), and chunk 0 of the hand-run million gives Excel's digest in Chromium,
+Firefox, node and bun. So the browser sample is sized as follows: the batch test builds
+calc-func optimised (a profile override for that one test), verifies 8 chunks per browser in a
+60-second budget, chosen by rotation from the chunks that the native software-x87 run has
+verified, and always includes one chunk with a listed software-x87 row so that the test is seen
+to fail where it should. With the dev profile the sample would be 2 or 3 chunks. Browser start-up
+adds 2 to 10 s. The module is 3.9 MB (1.1 MB gzipped).
 
 Each known source of drift has a pair of runs that isolates it: the C library (glibc against
 ucrt) is Linux against Windows on the same CPU vendor; x87 against binary64 emulation is hard
@@ -689,8 +753,9 @@ function and are computed from the axes; a recipe file of about 150 lines holds 
 | edges-and-errors | `alpha` and `p` at 0, 1 and one ulp inside; `n = 0`; non-integer `n` | about 100,000 |
 | **Total per function** | | **about 6.4 million** |
 
-`n` stays at or below 4,096 until a cost ramp (64 calls each at `n = 2^12, 2^14, ...`) has shown
-what larger `n` costs in Excel and in our engine.
+Round 1 kept `n` at or below 4,096 until a cost ramp had been run. Round 2 ran it (section 4.2):
+neither Excel's cost nor ours grows with `n`, so the sampled batch takes `n` log-uniform in
+[2^6, 2^31).
 
 **BINOM.DIST.RANGE** (`n, p, s, [s2]`): every `0 <= s <= s2 <= n` for `n` 1..40 (12,340 triples)
 times `p` 0.00..1.00 step 0.01 gives 1,246,340; the three-argument form adds 86,860; a sampled
@@ -716,10 +781,13 @@ already found 5 engine rows. The pilot is expected to find more. That is the poi
 | Our engine, hard x87, release, 8 threads | 1,640,000 per second (307,000 on one thread) | Under a minute if the other functions cost what BINOM.DIST costs; BINOM.INV will cost more | Measured for BINOM.DIST on dna-koderbot at load above 20 |
 | Our engine, software x87, release, 8 threads | 246,000 per second (39,000 on one thread) | About 4 minutes on the same assumption | Measured |
 | Our engine, unoptimised, 8 threads | 141,000 per second (28,000 on one thread) | About 6 minutes on the same assumption | Measured |
-| wasm in a browser | Not measured. If it runs at a third of the native software-x87 rate, one chunk takes about 5 s | A sample of chunks per run | Estimate; round 2 measures |
+| wasm in a browser, release build | 15,000 to 20,000 per second in Chromium and Firefox (3.3 to 4.3 s a chunk); 3,700 to 6,200 with the dev profile | 8 chunks per browser in 60 s | Measured in round 2 |
+| Our engine on the AMD EPYC host (load 15 to 30) | BINOM.DIST: 123,000 to 144,000 per second on one thread, 445,000 to 732,000 on 8; software x87 83,000 on 8. BINOM.INV: 4,060 on one thread and 16,500 to 21,600 on 8, at small and at large `n` alike | BINOM.INV's 6.4 million take about 26 minutes on one thread, 5 to 7 on 8 | Measured in round 2. For BINOM.INV one engine thread is slower than Excel's route (about 9,000 to 12,700 per second) |
 
-On eight threads the engine is about twenty times faster than the Excel route, so offline
-verification and `batch diff` are cheap enough to run whenever a kernel changes.
+On eight threads the engine is about twenty times faster than the Excel route for BINOM.DIST
+(six to ten times on the loaded AMD host), so offline verification and `batch diff` are cheap
+enough to run whenever a kernel changes. The inverse functions are the exception: our BINOM.INV
+is a bisection over the cumulative and costs about 0.25 ms a call, more than Excel's 0.1 ms.
 
 ### 9.3 Acceptance numbers
 
@@ -803,6 +871,11 @@ in its own target folder. Only digests, counts and discrepancy rows were kept.
 | 26 | What is the shape of the cluster | inline script, three requests (4,608, 19,008 and 3,581 calls) | Appendix C: only at exactly `p = 0.9`, only at `k = n - 1` cumulative, 92 of 512 values of `n` |
 | 27 | Offline verification of the exhaustive batch | `batchprobe2 secheck se-digests.txt` with each backend | Hard x87 on AMD: 58 of 66 as they are, 66 of 66 with the 9 listed rows replaced. Software x87: 25 of 66 as they are, 31 of 66 with the 9 replaced |
 | 28 | How many rows does the software x87 add | diff of the two backends' outputs | 57 of 4,294,290 rows in 35 chunks; none of them among the 9. Software x87: 83,100 rows per second on 8 threads |
+| 29 | One chunk in wasm in a browser | `w/wasm/`: a wasm32 cdylib with raw exports and no imports (so no wasm-bindgen), `run_browser.py` serving a page to the Playwright browser binaries started headless | 65,536 uniform BINOM.DIST rows, release: Chromium 143 3.3 to 4.3 s, Firefox 157 3.3 to 4.3 s, node 3.5 to 5.2 s, bun 3.7 to 4.4 s; native software x87 2.0 s. Dev profile in Chromium: 10.6 to 16.8 s. Chunk 0 of the hand-run million gives Excel's digest in every engine; chunk 9 fails on row 600766 only and passes with that row replaced. wasm equals native software x87 wherever compared. This host has no chromedriver or geckodriver, so `wasm-bindgen-test-runner` cannot run here |
+| 30 | The language as a reference model | `w/gen/`: `python3 check2.py`, `full_check.py`, `golden.py`, `verify_golden.py` | Section 3.5. 26 batches, 28,273,821 rows expanded in about four minutes on four processes; 16 refusals fire; every count of this plan comes out |
+| 31 | BINOM.INV cost ramp over `n` | `python3 ramp.py BINOM.INV` (64 calls a step, `n = 2^6, 2^8, ... 2^30`, 8 values of `p` by 8 of `alpha`, one request at a time, stop rule on predicted time) | Baseline for 64 calls at `n = 8`: 0.21 to 0.29 s. Every step 0.20 to 0.37 s; no growth; 0 discrepancies in 832 calls; no deadline event |
+| 32 | BINOM.INV and CRITBINOM at large `n`, more calls | inline script: 256, 1,024 and 4,096 calls, `n` log-uniform in [2^12, 2^31), `p` and `alpha` uniform | 4,096 calls in 0.66 s and 0.68 s; 0 discrepancies in 10,752 calls. The stop rule ended the ramp before 16,384 calls (predicted 3 s). Our engine: 4,060 calls per second on one thread at small and at large `n` |
+| 33 | Do the digests repeat across hosts, hours and workers | inline script: the hand-run million again, one chunk in flight; two chunks of `small-exhaustive` with `order=serial` | 16 of 16 digests equal to round 1's, asked about two hours later from another client host (44 s). Chunks 0 and 45 on w3 with multithreaded calculation off: equal (7.1 and 7.4 s a chunk, 9,000 calls per second) |
 
 ## 11. Rollout
 
