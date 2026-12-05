@@ -951,17 +951,16 @@ fn last_day_of_feb(s: i64) -> bool {
 /// semantics, or force the target month-end when `last_day` is set).
 fn change_month_flag(s: i64, months: i64, last_day: bool) -> Option<i64> {
     let (y, mo, d) = ymd_from_excel_serial(WorkbookDateSystem::System1900, s as f64)?;
+    // Excel 16.0.20625 (dc-blvln): a coupon-grid step lands in the real calendar, where 1900 has no 29 February
+    // (a step into it clips to serial 59), while serial 60 as a starting point keeps its day 29.
     let idx = y
         .checked_mul(12)?
         .checked_add(mo - 1)?
         .checked_add(months)?;
     let ty = idx.div_euclid(12);
     let tm = idx.rem_euclid(12) + 1;
-    let td = if last_day {
-        dim(ty, tm)
-    } else {
-        d.min(dim(ty, tm))
-    };
+    let grid_dim = if ty == 1900 && tm == 2 { 28 } else { dim(ty, tm) };
+    let td = if last_day { grid_dim } else { d.min(grid_dim) };
     // Excel 16.0.20625 (fc5, dc-j9k.665): a coupon date before 1900 (one period before a first interest
     // date of serial 1..182) still counts; serial 0 itself is refused by the caller's own checks.
     match excel_serial_from_ymd(WorkbookDateSystem::System1900, ty, tm, td) {
@@ -1260,6 +1259,23 @@ pub fn accrint_kernel(
         p_start = step_in_range(p_start, -num_months, end_flag)?;
         back_steps += 1;
     }
+    // The first date of the forward grid that is clipped to a shorter month (first on day 29-31).
+    let chain_clipped = {
+        let first_day = ymd_from_excel_serial(WorkbookDateSystem::System1900, first as f64)
+            .map(|x| x.2)
+            .unwrap_or(0);
+        let mut c = first;
+        let mut clip = None;
+        while c < settlement && !end_flag {
+            c = step_in_range(c, num_months, end_flag)?;
+            let day = ymd_from_excel_serial(WorkbookDateSystem::System1900, c as f64).map(|x| x.2).unwrap_or(0);
+            if day != first_day {
+                clip = Some(c);
+                break;
+            }
+        }
+        clip.is_some_and(|c| settlement > c)
+    };
     let mut terms: Vec<f64> = Vec::new();
     // An issue on or after the first interest date walks no grid back from it, so there is nothing to restart.
     let mut restarted = back_steps == 0;
@@ -1268,7 +1284,12 @@ pub fn accrint_kernel(
         back_steps = back_steps.saturating_sub(1);
         // Excel 16.0.20625 (dc-s1dq8): the grid restarts at the first interest date itself once the walk
         // reaches it (the chain's clipped copy of it ends the period before and starts none).
-        let restart = back_steps == 0 && !restarted && p_end != first;
+        // Excel 16.0.20625 (dc-blvln, first interest dates in 1900 only): while settlement has not passed the first
+        // clipped date of the forward grid the stub ends at the first interest date itself (not at the clipped copy),
+        // and once settlement is past it the clipped chain runs through unbroken.
+        let in_1900 = first <= 365;
+        let restart = !in_1900 && back_steps == 0 && !restarted && p_end != first;
+        let p_end = if in_1900 && back_steps == 0 && !restarted && !chain_clipped { first } else { p_end };
         if back_steps == 0 {
             restarted = true;
         }
@@ -1282,6 +1303,16 @@ pub fn accrint_kernel(
                 terms.push(match basis_ {
                     DayCountBasis::Us30_360 if p_start == 60 && !empty_issue_stub => {
                         days_between_num(p_start, p_end, basis_)? / diff360_us(p_start, p_end, true)?
+                    }
+                    // Excel 16.0.20625 (dc-blvln): a period that starts on serial 60 is no clean 1.0 on any basis.
+                    _ if p_start == 60 && !empty_issue_stub => {
+                        days_between_num(p_start, p_end, basis_)?
+                            / match basis_ {
+                                DayCountBasis::ActualActual => act(p_start, p_end),
+                                DayCountBasis::Actual365 => 365.0 / fc,
+                                DayCountBasis::Actual360 => diff360_us(p_start, p_end, true)?,
+                                _ => days_between_denum(p_start, p_end, basis_)?,
+                            }
                     }
                     _ => 1.0,
                 });
