@@ -39,6 +39,14 @@ pub enum SheetViewMode {
     PageLayout,
 }
 impl SheetViewMode {
+    /// The scale Excel uses before the window supplies one for this view.
+    pub const fn default_zoom(self) -> u16 {
+        match self {
+            Self::PageBreakPreview => 60,
+            Self::Normal | Self::PageLayout => 100,
+        }
+    }
+
     pub(crate) fn from_xml(value: &str) -> Option<Self> {
         match value {
             "normal" => Some(Self::Normal),
@@ -95,6 +103,11 @@ pub struct SheetView {
     pub show_outline_symbols: Option<bool>,
 }
 impl SheetView {
+    /// The displayed scale, using Excel's default for an unspecified zoom.
+    pub fn display_zoom(self) -> u16 {
+        self.zoom.unwrap_or(self.mode.unwrap_or(SheetViewMode::Normal).default_zoom())
+    }
+
     /// Return the geometry of the worksheet's pane layout.
     pub fn pane_layout(self) -> Option<calc_doc_model::PaneLayout> {
         use calc_doc_model::{PaneLayout, SplitPanes};

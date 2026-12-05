@@ -317,7 +317,10 @@ impl HostRuntime {
             self.windows.view_cell(id).borrow().get(&sheet).cloned()
         }
         .unwrap_or_default();
-        Some((stored.zoom.unwrap_or(100), stored.top_left.unwrap_or((1, 1))))
+        let zoom = stored.zoom.unwrap_or_else(|| {
+            stored.mode.unwrap_or(calc_doc::SheetViewMode::Normal).default_zoom()
+        });
+        Some((zoom, stored.top_left.unwrap_or((1, 1))))
     }
 
     /// The number of the window of `workbook` that `ActiveWindow` answers.

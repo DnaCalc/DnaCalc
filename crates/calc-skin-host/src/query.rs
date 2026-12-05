@@ -1731,7 +1731,7 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
         merges: host.merged_areas(id).into_iter().map(Area::of).collect(),
         frozen_rows: panes.map_or(0, |p| p.rows()),
         frozen_columns: panes.map_or(0, |p| p.columns()),
-        zoom: view.as_ref().and_then(|v| v.zoom).unwrap_or(100),
+        zoom: view.unwrap_or_default().display_zoom(),
         show_formulas: view.as_ref().and_then(|v| v.show_formulas).unwrap_or(false),
         show_outline_symbols: view.as_ref().and_then(|v| v.show_outline_symbols),
         view_mode: view.as_ref().and_then(|v| v.mode).map(|mode| match mode {
