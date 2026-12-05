@@ -4,7 +4,9 @@
 
 use calc_object_model::{AutoArray, AutoValue};
 use calc_value::ExcelText;
-pub use dna_calc_protocol::automation::*;
+
+mod messages;
+pub use messages::*;
 
 pub fn to_wire(
     value: &AutoValue,

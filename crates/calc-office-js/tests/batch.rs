@@ -6,10 +6,8 @@ use calc_host::{
 };
 use calc_object_model::profile::ApplicationHost;
 use calc_object_model::{AutoError, AutoValue, Call, ObjectKey, ObjectModel, ObjectRef};
+use calc_office_js::wire::{FromServer, ReleaseRequest, Reply, Request, ToServer};
 use calc_office_js::{BatchReply, BatchRequest, Executor, Op, WireValue};
-use dna_calc_protocol::{
-    FromServer, Reply, Request, ToServer, automation::ReleaseRequest, decode, encode,
-};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -91,16 +89,18 @@ fn batch<M: ObjectModel>(host: &Executor<M>, id: u64, ops: Vec<Op>) -> BatchRepl
 }
 
 fn request_through_wire<M: ObjectModel>(host: &Executor<M>, id: u64, request: Request) -> Reply {
-    let message = decode::<ToServer>(&encode(&ToServer { id, request })).unwrap();
-    let reply = host.handle(&message.request).unwrap();
-    let response = encode(&FromServer::Reply {
+    let encoded = serde_json::to_string(&ToServer { id, request }).unwrap();
+    let message: ToServer = serde_json::from_str(&encoded).unwrap();
+    let reply = host.handle(&message.request);
+    let response = serde_json::to_string(&FromServer::Reply {
         id: message.id,
         reply,
-    });
+    })
+    .unwrap();
     let FromServer::Reply {
         id: response_id,
         reply,
-    } = decode(&response).unwrap()
+    } = serde_json::from_str(&response).unwrap()
     else {
         panic!("expected a reply envelope")
     };
@@ -434,17 +434,12 @@ fn office_js_excel_run_reuse_runs_against_real_executor() {
     let host_for_js = Rc::clone(&host);
     context.with(|ctx| {
         let transport = Function::new(ctx.clone(), move |request_json: String| -> String {
-            let message = decode::<ToServer>(&request_json).expect("valid wire request");
-            match host_for_js.handle(&message.request) {
-                Some(reply) => encode(&FromServer::Reply {
-                    id: message.id,
-                    reply,
-                }),
-                None => encode(&FromServer::Failed {
-                    id: Some(message.id),
-                    message: "unhandled request".into(),
-                }),
-            }
+            let message: ToServer = serde_json::from_str(&request_json).expect("valid wire request");
+            serde_json::to_string(&FromServer::Reply {
+                id: message.id,
+                reply: host_for_js.handle(&message.request),
+            })
+            .unwrap()
         })
         .unwrap();
         ctx.globals()
