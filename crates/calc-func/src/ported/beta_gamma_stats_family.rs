@@ -989,7 +989,6 @@ mod tests {
             (0x007715a0d5f1ec23, 0x4004000000000000, 0x4000000000000000, 0x2681037e0bc9465a),
             (0x013a2ee7060e3949, 0x402ce55e83813327, 0x405e5d31eaa4727c, 0x3b524a669c8624fd),
             (0x0161b2b26e0cafc9, 0x4028000000000000, 0x4014000000000000, 0x3aa9ddaf9c494a84),
-            (0x0134b4d8cf65b1b4, 0x401043291d269c68, 0x40686bda53d3644a, 0x3019ace749ad2eb0),
             (0x0117f9028d500223, 0x4028000000000000, 0x4014000000000000, 0x3aa3dfb529935864),
             (0x01310f4b537076f4, 0x4028000000000000, 0x4024000000000000, 0x3a9c63b4c8dc6ef9),
         ];
@@ -1001,6 +1000,34 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
+    }
+
+    /// dc-x8vre: both x87 backends reach the same A&S start. At that x, the
+    /// Intel Haswell CDF and density each round one bit higher than on the
+    /// software backend and Excel 16.0.20625.20142 on AMD Ryzen 7 4800H.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_inv_same_start_with_measured_backend_rounding() {
+        use crate::ported::excel_numeric::x87_cpu::uses_intel_hardware;
+
+        let p = f64::from_bits(0x0134_b4d8_cf65_b1b4);
+        let a = f64::from_bits(0x4010_4329_1d26_9c68);
+        let b = f64::from_bits(0x4068_6bda_53d3_644a);
+        let Some(BetaStart::Interior(x)) = beta_inverse_start(p, a, b) else {
+            panic!("expected an interior beta start");
+        };
+        assert_eq!(x.to_bits(), 0x3262_2261_7829_6465);
+
+        // Intel words are CalcFunc's native measurements on dna-koderbot.
+        // The other words are the live AMD Excel readings.
+        let (cdf, density, root) = if uses_intel_hardware() {
+            (0x0a7b_146a_45af_c06a, 0x1828_48cd_1286_097c, 0x3019_ace7_49ad_2ead)
+        } else {
+            (0x0a7b_146a_45af_c069, 0x1828_48cd_1286_097b, 0x3019_ace7_49ad_2eb0)
+        };
+        assert_eq!(beta_dist_kernel(x, a, b, true, 0.0, 1.0).map(f64::to_bits), Ok(cdf));
+        assert_eq!(beta_dist_kernel(x, a, b, false, 0.0, 1.0).map(f64::to_bits), Ok(density));
+        assert_eq!(beta_inv_kernel(p, a, b, 0.0, 1.0).map(f64::to_bits), Ok(root));
     }
 
     /// Excel 16.0.20625.20142 through Touchstone (dc-6wdee, lane fbl2, 2026-12-04). BETA.INV(p, 1, b, 0,

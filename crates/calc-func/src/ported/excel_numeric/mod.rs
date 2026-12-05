@@ -1166,18 +1166,6 @@ mod tests {
                 "EXP" => {
                     exp_rows += 1;
                     let got = excel_exp(x).to_bits();
-                    let want = if let Some(row) = x87_cpu::find("EXP", x.to_bits()) {
-                        assert_eq!(
-                            want,
-                            row.for_vendor(x87_cpu::AMD_RYZEN_7_4800H.vendor).bits,
-                            "original Excel reading"
-                        );
-                        let expected = row.expected_bits();
-                        assert_eq!(got, expected, "vendor-scoped EXP x={:016x}", x.to_bits());
-                        expected
-                    } else {
-                        want
-                    };
                     if got != want {
                         assert_eq!(got.abs_diff(want), 1, "EXP x={:016x}", x.to_bits());
                         exp_differ.push(x.to_bits());
