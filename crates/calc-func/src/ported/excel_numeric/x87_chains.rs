@@ -475,7 +475,9 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let mut c = [zero; 22];
     let mut d = [zero; 22];
 
-    let two_thirds = F::div(&two, &load(3.0), CW);
+    // Excel stores 2/3 as binary64 before forming the first correction
+    // coefficient. Touchstone 16.0.20625.20142, dc-7me49.
+    let two_thirds = load(2.0 / 3.0);
     a0[1] = st(F::mul(&two_thirds, &r1, CW));
     c[1] = st(ext_chs(&F::mul(&half, &a0[1], CW), CW));
     d[1] = ext_chs(&c[1], CW);
