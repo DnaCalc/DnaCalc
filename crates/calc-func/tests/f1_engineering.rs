@@ -2708,6 +2708,22 @@ fn imcsc_uses_the_doubled_argument_denominator() {
     }
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.604).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imcsc_divides_hyperbolic_factors_before_circular_products() {
+    use calc_func::value::WorksheetErrorCode::Num;
+    use f1_support::{call, error, t, text};
+    for (input, expected) in [
+        ("1-i", "0.621518017170428+0.303931001628427i"),
+        ("0.0001+5e-05i", "8000.00002772395-3999.99999719531i"),
+        ("8e-155+1e-160i", "1.25E+154-1.5625E+148i"),
+    ] {
+        text(call("IMCSC", vec![t(input)]), expected);
+    }
+    error(call("IMCSC", vec![t("7e-155+1e-160i")]), Num);
+}
+
 /// Excel 16.0.20625 (Touchstone env 08b9a38a9bc7, dc-e053w): CONVERT over every unit group, prefixes,
 /// the temperature scales and their prefixed kelvin, a product past binary64 and a subnormal result.
 /// A sample of the 33,461 calls compared (all but 10 bit-identical; the 10, a binary prefix against a

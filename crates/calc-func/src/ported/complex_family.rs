@@ -3,7 +3,7 @@
 
 use crate::ported::excel_numeric::{
     crt_atan2, crt_cos, crt_cosh, crt_exp, crt_hypot, crt_log, crt_pow, crt_sin, crt_sinh,
-    excel_x87_div, excel_x87_sub,
+    excel_x87_div, excel_x87_mul, excel_x87_sub,
 };
 use crate::value::WorksheetErrorCode;
 
@@ -468,8 +468,8 @@ impl ParsedComplex {
         self.circular_reciprocal(Self::cos)
     }
     pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
-        // Off the real axis Excel 16.0.20625 (dc-j9k.604) forms 1/sin(x+iy) from the doubled-argument
-        // denominator `(cosh(2y) - 1) + 2 sin(x)^2` with the series sinh for |y| <= 0.01 (exp(2y) range, |y| <= 354); against 3,000
+        // Off the real axis Excel 16.0.20625 (dc-j9k.604) forms 1/sin(x+iy) from
+        // `(cosh(2y) - 1) / 2 + sin(x)^2` with the series sinh for |y| <= 0.01 (exp(2y) range, |y| <= 354); against 3,000
         // random and 1,500 tiny-imaginary live answers it leaves 129 and 40 differing (1/IMSIN: 400, 1,351).
         if self.im == 0.0 || self.im.abs() > 354.0 || !self.im.is_finite() {
             return self.circular_reciprocal(Self::sin);
@@ -492,11 +492,17 @@ impl ParsedComplex {
             let exponential = crate::ported::exp_fn::exp_kernel(doubled);
             (exponential + 1.0 / exponential) / 2.0
         };
-        let denom = excel_x87_sub(cosh_double - 1.0, -2.0 * sin * sin);
+        // Excel 16.0.20625.20142 (dc-j9k.604) divides the hyperbolic factors by the
+        // half-denominator before the circular products. The quotient can overflow
+        // before a small circular factor would bring the finished component into range.
+        let denom = excel_x87_sub((cosh_double - 1.0) / 2.0, -sin * sin);
         if denom == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
-        Ok(Self::quotient(excel_x87_div(2.0 * sin * cosh, denom), excel_x87_div(-2.0 * cos * sinh, denom)))
+        Ok(Self::quotient(
+            excel_x87_mul(sin, excel_x87_div(cosh, denom)),
+            excel_x87_mul(-cos, excel_x87_div(sinh, denom)),
+        ))
     }
     fn circular_reciprocal(self, denominator: fn(Self) -> Self) -> Result<Self, WorksheetErrorCode> {
         // Excel applies the imaginary limit before evaluating the real angle (dc-j9k.397).
