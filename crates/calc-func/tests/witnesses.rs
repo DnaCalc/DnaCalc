@@ -542,6 +542,34 @@ fn binom_dist_range_rounds_the_probability_complement_through_x87() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-5ne91.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn binom_dist_range_uses_the_stored_complement_for_multiple_counts() {
+    let last_q_equal_to_one = "0x3c90020000000000";
+    let first_q_below_one = "0x3c90020000000001";
+    let zero = "0x0000000000000000";
+    let one = "0x3ff0000000000000";
+    let two = "0x4000000000000000";
+    let three = "0x4008000000000000";
+    for (n, p, start, end, expected) in [
+        (three, last_q_equal_to_one, one, two, zero),
+        (three, last_q_equal_to_one, two, three, zero),
+        (three, first_q_below_one, one, two, "0x3cb7ffffffffffff"),
+        (three, first_q_below_one, two, three, "0x3948060060000030"),
+        (three, last_q_equal_to_one, zero, one, one),
+        (three, last_q_equal_to_one, one, one, "0x3ca802ffffffffef"),
+        ("0x41dfffffff800000", "0x3c90000000000000", zero, one, "0x3fefffffffffffc0"),
+    ] {
+        let args = serde_json::json!([n, p, start, end]);
+        assert_eq!(
+            witness_call::calculate("BINOM.DIST.RANGE", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}"
+        );
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-urnlv.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
