@@ -519,9 +519,10 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
 
     let mut j0 = st(F::mul(&st(F::div(&half, &e0, CW)), &scaled_erfc, CW));
     let mut j1 = e1_c;
-    // Excel stores the first correction before adding it to j0 (dc-urnlv). The
-    // rounding is visible when the correction lies near half an ULP of j0.
-    let first_correction = st(F::mul(&F::mul(&d[1], &w0, CW), &j1, CW));
+    // Excel stores w0 * j1, then the correction, before adding it to j0.
+    // The stores distinguish the rounding at half an ULP of j0 (dc-urnlv, dc-7me49).
+    let scaled_j1 = st(F::mul(&w0, &j1, CW));
+    let first_correction = st(F::mul(&d[1], &scaled_j1, CW));
     let mut summ = st(F::add(&j0, &first_correction, CW));
     let mut s = one;
     let h2 = st(F::mul(&h, &h, CW));

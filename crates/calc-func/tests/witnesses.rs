@@ -105,6 +105,23 @@ fn beta_asymptotic_first_coefficient_is_binary64() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-7me49.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_asymptotic_stores_the_scaled_first_seed() {
+    let p = "0x3fe2fa5922328fdb";
+    for (name, args) in [
+        ("NEGBINOM.DIST", serde_json::json!(["0x4130e32e00000000", "0x4139102c00000000", p, true])),
+        ("BETA.DIST", serde_json::json!([p, "0x4139102c00000000", "0x4130e32f00000000", true])),
+    ] {
+        assert_eq!(
+            witness_call::calculate(name, args.as_array().unwrap(), None, None, true),
+            "0x35b87927a6c28e5d",
+            "{name} {args}",
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20142, AMD Ryzen 7 4800H (dc-j9k.811).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
