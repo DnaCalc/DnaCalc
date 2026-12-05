@@ -8877,6 +8877,13 @@ fn dc_oxh8w_3_chart_has_axis_reads_each_chart_type() {
                 matches!(invoke(&model, &chart, "HasAxis", args).unwrap(), AutoValue::Bool(actual) if actual == want),
                 "chart type {chart_type}, axis {axis_type}"
             );
+            if axis_type <= 2 {
+                let secondary = invoke(&model, &chart, "HasAxis", vec![AutoValue::I4(axis_type), AutoValue::I4(2)]);
+                assert!(
+                    matches!(secondary, Ok(AutoValue::Bool(false))),
+                    "chart type {chart_type}, secondary axis {axis_type}: {secondary:?}"
+                );
+            }
         }
     }
 }
