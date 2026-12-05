@@ -9124,6 +9124,23 @@ fn gamma_dist_overflowing_scaled_coordinate_is_num() {
     }
 }
 
+/// Excel 16.0.20625 stores the PC64 quotient for the cumulative scaled coordinate.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_cdf_stores_the_scaled_coordinate_through_x87() {
+    let cases = [
+        (0x3f82_dbac_2ad9_79d8, 0.5, 0x4036_8d9e_52ca_5170, 0x3f97_5812_3bf6_b0cf),
+        (0x3fd3_7749_23dd_296a, 1.0, 0x3fd2_b789_9232_b375, 0x3fe4_b08d_3ce3_e861),
+        (0x3fff_b87a_b0f3_1e04, 2.0, 0x402b_3fd8_9d07_a45e, 0x3f83_b04e_54d4_19f6),
+    ];
+    for function in ["GAMMA.DIST", "GAMMADIST"] {
+        for (x, shape, scale, expected) in cases {
+            let args = vec![n(f64::from_bits(x)), n(shape), n(f64::from_bits(scale)), b(true)];
+            exact(call(function, args), f64::from_bits(expected));
+        }
+    }
+}
+
 /// dc-j9k.684 (Excel 16.0.20625): inside the last interval of a two- or three-point ascending timeline the
 /// confidence interval is zero, as for four or more points; the interval's ends (within 0.001) and earlier intervals are #NUM!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

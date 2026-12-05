@@ -469,6 +469,12 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
         let point = if p == 0.0 { 0.0 } else { n };
         return Ok(if (s..=s2).contains(&point) { 1.0 } else { 0.0 });
     }
+    // A multi-count range starting above zero answers zero when the stored
+    // complement is one. Six bisected Excel 16.0.20625 edges include values
+    // above 2^-54 that still round to that complement (dc-5ne91).
+    if s > 0.0 && q == 1.0 {
+        return Ok(0.0);
+    }
     // Live: the difference of the two tails on 383 of 421 rows, against 20 for the sum of masses.
     let lower = if s == 0.0 { 0.0 } else { binom_cumulative(s - 1.0, n, p, q) };
     if s == 1.0 && lower.is_subnormal() {
