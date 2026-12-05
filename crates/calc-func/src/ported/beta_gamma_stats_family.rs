@@ -778,7 +778,10 @@ pub(super) fn gamma_halley_unit(
         }
 
         let log_slope = excel_x87_sub(excel_x87_div(a - 1.0, x), 1.0);
-        let denom = excel_x87_sub(2.0 * pdf, excel_x87_mul(df, log_slope));
+        // The curvature product stores separately and flushes below the
+        // normal range (Excel 16.0.20625.20142, dc-j9k.71).
+        let curvature = flush_subnormal(excel_x87_mul(df, log_slope));
+        let denom = excel_x87_sub(2.0 * pdf, curvature);
         let corr = if denom == 0.0 || !denom.is_finite() {
             excel_x87_div(df, pdf)
         } else {

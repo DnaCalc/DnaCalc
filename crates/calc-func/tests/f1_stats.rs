@@ -7498,6 +7498,39 @@ fn gamma_quantiles_stop_on_subnormal_correction() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20142. At tiny tail probabilities the
+/// curvature product can store subnormal while the density remains normal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_and_chi_quantiles_flush_subnormal_curvature() {
+    for name in ["GAMMA.INV", "GAMMAINV"] {
+        exact(
+            call(name, vec![
+                n(f64::from_bits(0x00b5_f3c1_6fd7_e26a)),
+                n(f64::from_bits(0x412b_a013_4f83_db10)),
+                n(1.0),
+            ]),
+            f64::from_bits(0x412a_8e3e_4dbe_a779),
+        );
+    }
+    exact(
+        call("CHISQ.INV", vec![
+            n(f64::from_bits(0x007a_be78_8f54_aa5b)),
+            n(275345.0),
+        ]),
+        f64::from_bits(0x410e_5634_f982_8729),
+    );
+    for name in ["CHISQ.INV.RT", "CHIINV"] {
+        exact(
+            call(name, vec![
+                n(f64::from_bits(0x013c_14fe_814a_df3d)),
+                n(431088.0),
+            ]),
+            f64::from_bits(0x411c_7982_2807_cc7c),
+        );
+    }
+}
+
 /// Excel20527 unit-shape inverses use the shared distribution logarithm,
 /// then publish a stored scale with final subnormal flush.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
