@@ -8,8 +8,8 @@
 //! `SkinIntent` of the same name, so the two faces share one commit path.
 use crate::{CellEdit, SkinIntent};
 use calc_doc::CalcMode;
-use calc_doc_model::AxisEdit;
 use calc_doc_model::value::{CellKey, GridArea};
+use calc_doc_model::{AxisEdit, FormulaForm};
 
 /// One typed request to a session that needs no user interface.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +36,8 @@ pub enum SessionCommand {
     EnterEntries {
         /// Areas and their entries.
         entries: Vec<(GridArea, String)>,
+        /// The evaluation dialect selected by the automation member.
+        form: FormulaForm,
     },
     /// Cell edits applied in order as one transaction and one undo step.
     Edit {
@@ -91,7 +93,9 @@ impl From<SessionCommand> for SkinIntent {
             SessionCommand::EnterCellAndLayout { at, text, layout } => {
                 SkinIntent::EnterCellAndLayout { at, text, layout }
             }
-            SessionCommand::EnterEntries { entries } => SkinIntent::EnterEntries { entries },
+            SessionCommand::EnterEntries { entries, form } => {
+                SkinIntent::EnterEntries { entries, form }
+            }
             SessionCommand::Edit { edits } => SkinIntent::Edit { edits },
             SessionCommand::EditAxis(edit) => SkinIntent::EditAxis(edit),
             SessionCommand::Copy { from, to, cut } => SkinIntent::Copy { from, to, cut },
@@ -121,7 +125,9 @@ impl SkinIntent {
             SkinIntent::EnterCellAndLayout { at, text, layout } => {
                 SessionCommand::EnterCellAndLayout { at, text, layout }
             }
-            SkinIntent::EnterEntries { entries } => SessionCommand::EnterEntries { entries },
+            SkinIntent::EnterEntries { entries, form } => {
+                SessionCommand::EnterEntries { entries, form }
+            }
             SkinIntent::Edit { edits } => SessionCommand::Edit { edits },
             SkinIntent::EditAxis(edit) => SessionCommand::EditAxis(edit),
             SkinIntent::Copy { from, to, cut } => SessionCommand::Copy { from, to, cut },

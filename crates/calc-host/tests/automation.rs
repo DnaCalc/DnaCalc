@@ -180,6 +180,66 @@ fn text(model: &WorkbookAutomation, object: &ObjectRef, name: &str) -> String {
         .unwrap()
 }
 
+// Excel E7 observed Formula intersecting A1:A3 at E2 and leaving the next cell empty.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12__formula_intersects_on_the_entered_row() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["2"], &["3"]]);
+    let cell = range(&model, "E2");
+    invoke_kind(
+        &model,
+        &cell,
+        "Formula",
+        InvokeKind::Put,
+        vec![AutoValue::text("=A1:A3")],
+    )
+    .unwrap();
+    let value = invoke(&model, &cell, "Value2", vec![]).unwrap();
+    assert!(matches!(value, AutoValue::R8(2.0)), "{value:?}");
+    assert_eq!(text(&model, &cell, "Formula"), "=A1:A3");
+    assert_eq!(text(&model, &cell, "Formula2"), "=@A1:A3");
+    assert!(matches!(
+        invoke(&model, &range(&model, "E3"), "Value2", vec![]),
+        Ok(AutoValue::Empty)
+    ));
+}
+
+// The same E7 source entered through Formula2 spills, or reports #SPILL! when blocked.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12__formula2_spills_and_reports_obstruction() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["2"], &["3"]]);
+    enter(&host, at(&host, 3, 9), "99");
+    for address in ["G2", "I2"] {
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Formula2",
+            InvokeKind::Put,
+            vec![AutoValue::text("=A1:A3")],
+        )
+        .unwrap();
+    }
+    for (address, value) in [("G2", 1.0_f64), ("G3", 2.0), ("G4", 3.0), ("I3", 99.0)] {
+        let actual = invoke(&model, &range(&model, address), "Value2", vec![]).unwrap();
+        assert!(
+            matches!(actual, AutoValue::R8(n) if n.to_bits() == value.to_bits()),
+            "{address}: {actual:?}"
+        );
+    }
+    assert_eq!(text(&model, &range(&model, "G2"), "Formula2"), "=A1:A3");
+    let blocked = at(&host, 2, 9);
+    let session = host.session.borrow();
+    let page = project(session.host(), &ProjectionRequest { cells: vec![blocked] }).unwrap();
+    assert!(matches!(
+        page.cells()[0].value(),
+        ProjectedValue::Calculated { value, .. }
+            if value == &CalcValue::error(calc_value::WorksheetErrorCode::Spill)
+    ));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_horizontal_alignment_formats_a_whole_column() {
