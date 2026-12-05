@@ -7482,6 +7482,37 @@ fn f_quantiles_keep_best_iterate_when_full_beta_step_stalls() {
     error(call("BETAINV", vec![n(1e-65), n(5000.0), n(1.0)]), Num);
 }
 
+/// Touchstone Excel 16.0.20625.20142 exponentiates the log conversion's
+/// dropped term. These probabilities distinguish EXP from adding it to 1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_right_tail_quantiles_exponentiate_the_conversion_correction() {
+    for name in ["F.INV.RT", "FINV"] {
+        for (p, expected) in [
+            (0x3fc3_3333_3333_3313, 0x403b_f5ae_104c_d208),
+            (0x3fc3_3333_3333_3333, 0x403b_f5ae_104c_d1b4),
+            (0x3fc3_3333_3333_3353, 0x403b_f5ae_104c_d144),
+        ] {
+            exact(call(name, vec![n(f64::from_bits(p)), n(1e9), n(1.0)]), f64::from_bits(expected));
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20142 treats the subnormal CDF at the
+/// power seed as zero before forming the beta inverse residual.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_quantiles_flush_subnormal_beta_cdf_before_subtraction() {
+    let p = n(f64::MIN_POSITIVE);
+    for name in ["BETA.INV", "BETAINV"] {
+        exact(call(name, vec![p.clone(), n(10.0), n(0.5)]), f64::from_bits(0x3991_1b50_a598_954d));
+    }
+    exact(call("F.INV", vec![p.clone(), n(20.0), n(1.0)]), f64::from_bits(0x394b_5ee7_6f5a_8886));
+    for name in ["F.INV.RT", "FINV"] {
+        exact(call(name, vec![p.clone(), n(1.0), n(20.0)]), f64::from_bits(0x4692_b4c4_64d7_d154));
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20142 preserves the power seed when the
 /// Halley correction is subnormal, including at the first normal seed.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

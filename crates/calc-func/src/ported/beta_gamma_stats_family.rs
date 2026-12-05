@@ -278,7 +278,10 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         ) else {
             return Err(WorksheetErrorCode::Num);
         };
-        // Touchstone (dc-ufazo): Excel treats a subnormal beta CDF residual as zero.
+        // Read the CDF through the same store as BETA.DIST: its unit second
+        // shape can publish a subnormal, and the other shapes flush it.
+        let cdf = if b == 1.0 { cdf } else { flush_subnormal(cdf) };
+        // Touchstone (dc-ufazo): Excel also treats a subnormal residual as zero.
         let df = flush_subnormal(excel_x87_sub(cdf, p));
         let err_df = df.abs();
         if err_df < best_err {
