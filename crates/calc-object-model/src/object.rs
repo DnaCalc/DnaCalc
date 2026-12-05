@@ -222,6 +222,10 @@ pub enum ReportItem {
     ColorFormat(u32, bool),
     /// The worksheet's `PageSetup` (dc-oxh8w.8).
     PageSetup,
+    /// The `Pages` collection of the worksheet's `PageSetup` (dc-oxh8w.45).
+    Pages,
+    /// One page, identified by its one-based position in the worksheet's print plan.
+    Page(u32),
     /// The worksheet's `HPageBreaks` (`true`) or `VPageBreaks` (`false`) collection.
     PageBreaks(bool),
     /// One conditional-format rule of the worksheet (`FormatCondition`): its position in the worksheet's rule list.
