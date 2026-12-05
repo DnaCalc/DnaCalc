@@ -1241,6 +1241,22 @@ fn ets_seasonality_keeps_a_period_five_peak_in_a_longer_bin() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
 }
 
+/// Excel 16.0.20625.20142, dc-j9k.68: the recovered five-lag peak can win
+/// over a dominant two-lag spectral bin on whole-cycle harmonic power.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_compares_the_recovered_peak_with_the_dominant_bin() {
+    let history = [
+        0x3ff5_9c2d_e1bc_317e, 0xc007_30b7_8326_8347, 0x3fe1_f61d_5d36_a224, 0xbfa2_4052_7767_44b8,
+        0x3fe0_98e4_d7a2_cdec, 0x4000_bc70_dacb_3f90, 0xbffd_d8d2_a710_20fc, 0x3fc9_6a5a_ef5a_a0c0,
+        0xbfda_e8e7_a0ae_4100, 0x3ff0_ef1c_a148_4af2, 0x400c_6e7a_9c52_370e, 0xbff0_cfce_acae_0f3a,
+        0x3fea_7295_b524_91fb, 0xbfee_c057_6392_28a4, 0xbfed_981d_b7e7_e738, 0x3f77_e0df_9ef7_9d00,
+        0xbff9_2a27_e7cc_dbe9, 0x3ff8_3958_4e63_74c4, 0xbffb_9b11_1b30_2045,
+    ].map(f64::from_bits);
+    let timeline: Vec<f64> = (1..=history.len()).map(|v| v as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
+}
+
 /// Excel 16.0.20625.20142, dc-j9k.68: the doubled window can confirm the
 /// longer period when its strongest spectral competitor is its second harmonic.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1166,8 +1166,9 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
 ///   candidate set iff no ACF-validated candidate has `p >= 6`. Ties break by
 ///   fundamental power on trailing whole cycles of raw `y` (strict `>`, keeping
 ///   the earlier candidate).
-/// - If no candidate remains, a longer bin can supply its interior peak at lag
-///   five when the next four lags have a declining fitted slope.
+/// - If no ACF candidate remains, a longer bin can supply its interior peak at
+///   lag five when the next four lags have a declining fitted slope. It
+///   competes with the spectral period on fundamental power.
 fn detect_period(y: &[f64]) -> usize {
     const MIN_PEAK_CORRELATION: f64 = 0.45;
     let n = y.len();
@@ -1433,6 +1434,9 @@ fn detect_period(y: &[f64]) -> usize {
         }
     }
 
+    if candidates.is_empty() && fallback != 0 {
+        candidates.push(fallback);
+    }
     if !candidates.iter().any(|&p| p >= 6) {
         let sp = if p_top <= 5 { dominant_period } else { outlier_period };
         if sp != 0 {
@@ -1440,7 +1444,7 @@ fn detect_period(y: &[f64]) -> usize {
         }
     }
     let Some(&first) = candidates.first() else {
-        return fallback;
+        return 0;
     };
     if candidates.len() == 1 {
         return first;
