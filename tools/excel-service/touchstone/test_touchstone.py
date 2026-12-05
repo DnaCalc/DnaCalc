@@ -1449,6 +1449,28 @@ class AdmissionTests(unittest.TestCase):
         result = self.heiq6_layout({"name": "Probe", "refers_to": "=1"})      # a name that is also a procedure
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
+    def test_vba_template_layout_formula_boundaries(self):
+        cases = (
+            ("worksheet edge", "=Data!$XFD$1048576", "=Data!$XFE$1048576", "fixed A1 reference"),
+            ("last row", "=$A$1048576", "=$A$1048577", "outside the worksheet"),
+            ("sheet parameter", "={{target_sheet}}!$A$1", "={{target_sheet}}", "must qualify"),
+            ("text parameter", "=LEN({{message}})", "=LEN({{message}}0)", "must end a literal"),
+            ("length", "=1" + " " * 8190, "=1" + " " * 8191, "8192"),
+            ("empty expression", "=1", "= ", "end with a value"),
+            ("trailing operator", "=1+1", "=1+", "end with a value"),
+            ("extra closing parenthesis", "=SUM(1)", "=SUM(1))", "unmatched closing parenthesis"),
+        )
+        for rule, accepted, refused, reason in cases:
+            for formula, refusal in ((accepted, None), (refused, reason)):
+                with self.subTest(rule=rule, accepted=refusal is None):
+                    result = self.heiq6_layout({"sheet": "Data", "at": "D4", "formula": formula})
+                    self.assertEqual(result.returncode, int(refusal is not None), result.stdout + result.stderr)
+                    if refusal:
+                        self.assertIn(refusal, result.stderr)
+        # Excel supplies a missing final close for this call.
+        result = self.heiq6_layout({"sheet": "Data", "at": "D4", "formula": "=SUM(1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_vba_layout_functions_are_catalogue_functions(self):
         rules = json.loads((HERE.parent / "vba-probe-policy.json").read_text(encoding="ascii"))
         families = (ROOT / "crates/calc-catalogue/tests/fixtures/admission-families.tsv").read_text(encoding="ascii")
@@ -1534,6 +1556,50 @@ class AdmissionTests(unittest.TestCase):
         expanded = {"sheets": smoke["sheets"], "names": {}, "modules": modules, "calls": smoke["calls"],
                     "readback": [], "event_log": []}
         self.check_source({"f": "_VBA", "k": "V", "n": 1, "o": 0, "v": [expanded]})
+
+    @unittest.skipUnless(os.environ.get("TOUCHSTONE_VBA_POLICY_WORKER"), "set path to the built Excel worker")
+    def test_vba_worker_renders_request_parameters_only_in_their_slots(self):
+        import vba_package_reader as reader
+
+        worker = os.environ["TOUCHSTONE_VBA_POLICY_WORKER"]
+        probes = HERE.parent / "vba-probes"
+        module = (probes / "smoke-module1.bas").read_text(encoding="ascii")
+        event = (probes / "smoke-sheet1.bas").read_text(encoding="ascii")
+        accepted = ("plain", '"quoted"', 'say "hi" {{target_cell}} _', '"' * 255)
+        for index, message in enumerate(accepted):
+            with self.subTest(accepted=index), tempfile.TemporaryDirectory() as directory:
+                group = template_vba_group(sheets=[{"name": "Data", "cells": {
+                    "A1": {"type": "text", "value": '=1+1\n"cell data"'}}}, {"name": "Events"}],
+                    calls=[{"procedure": "Module1.Probe", "args": [number(TWO)]}])
+                group["v"][0]["params"].update(message=message, target_sheet="events", target_cell="XFD1048576",
+                                                event_sheet="data", event_cell="B2")
+                out = Path(directory) / "probe.xlsm"
+                result = subprocess.run([worker, "--build-vba-package", str(out)], input=json.dumps(group),
+                                        text=True, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                streams = reader.read_compound_file(reader.read_package(out.read_bytes())["xl/vbaProject.bin"])
+                expected_module = module.replace("{{target_sheet}}", '"Events"').replace("{{target_cell}}", '"XFD1048576"')
+                expected_module = expected_module.replace("{{message}}", '"' + message.replace('"', '""') + '"')
+                expected_event = event.replace("{{event_sheet}}", '"Data"').replace("{{event_cell}}", '"B2"')
+                for name, expected in (("Module1", expected_module), ("Sheet1", expected_event)):
+                    source = reader.decompress_vba_stream(streams["VBA/" + name]).decode("ascii").replace("\r\n", "\n")
+                    self.assertEqual("".join(line for line in source.splitlines(keepends=True)
+                                             if not line.startswith("Attribute VB_")), expected)
+                for name in ("Sheet2", "ThisWorkbook"):
+                    source = reader.decompress_vba_stream(streams["VBA/" + name]).decode("ascii")
+                    self.assertTrue(all(line.startswith("Attribute VB_") for line in source.splitlines()))
+
+        refused = ("=1+1", "+1", "-1", "@SUM(1)", " =1+1", "one\ntwo", "one\rtwo", "", '"' * 256)
+        for index, message in enumerate(refused):
+            with self.subTest(refused=index), tempfile.TemporaryDirectory() as directory:
+                group = template_vba_group()
+                group["v"][0]["params"]["message"] = message
+                out = Path(directory) / "probe.xlsm"
+                result = subprocess.run([worker, "--build-vba-package", str(out)], input=json.dumps(group),
+                                        text=True, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("text parameter", result.stderr)
+                self.assertFalse(out.exists())
 
     @unittest.skipUnless(os.environ.get("TOUCHSTONE_VBA_POLICY_WORKER"), "set path to the built Excel worker")
     def test_a_worker_built_from_an_unadmitted_template_refuses_its_cases(self):
