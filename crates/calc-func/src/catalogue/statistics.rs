@@ -344,15 +344,19 @@ ported_shared_family! {
         if values.is_empty() {
             return fail(WorksheetErrorCode::Num);
         }
-        let mean = values.iter().sum::<f64>() / values.len() as f64;
+        use k::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
+        // Excel stores each running total and each difference from the mean to binary64
+        // after x87 rounding. Adjacent inputs and tie probes distinguish these stores.
+        let sum = values.iter().copied().fold(0.0, excel_x87_add);
+        let mean = sum / values.len() as f64;
         let devsq = values
             .iter()
-            .map(|v| {
-                let delta = v - mean;
-                let square = k::excel_numeric::excel_x87_mul(delta, delta);
+            .map(|&v| {
+                let delta = excel_x87_sub(v, mean);
+                let square = excel_x87_mul(delta, delta);
                 if square < f64::MIN_POSITIVE { 0.0 } else { square }
             })
-            .sum::<f64>();
+            .fold(0.0, excel_x87_add);
         s.number(devsq)
     }
     3 geomean |s, a, sv| {

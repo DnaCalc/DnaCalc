@@ -15,6 +15,46 @@ mod witness_call;
 use crate::x87_cpu;
 use calc_verdict::WitnessSet;
 
+/// Touchstone Excel 16.0.20625.20142, AMD Ryzen 7 4800H (dc-j9k.811).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn devsq_stores_x87_sums_and_differences() {
+    let cases: &[(&[&str], &str)] = &[
+        // Running sum of squared deviations.
+        (
+            &[
+                "0x3fb170ebd96aef18",
+                "0x3ff0924b1130c134",
+                "0xbfdcfbc1446903b8",
+                "0x3fc97f2c2902eb0c",
+            ],
+            "0x3ff2433df8d61f00",
+        ),
+        // Running sum before division by the count.
+        (
+            &["0xbfe459da8a1d2c54", "0xc081ccf4639a5fb0", "0xbecb3b21e7ff1686"],
+            "0x410a602c65acec60",
+        ),
+        // Subtraction of the mean.
+        (
+            &[
+                "0x40e350c241f7fc0a",
+                "0x40bf32516fefe1aa",
+                "0xbf57cbd928bff880",
+                "0x3f75d811e4b3b30c",
+            ],
+            "0x41cfb1e60599d57d",
+        ),
+    ];
+    for (args, expected) in cases {
+        let args: Vec<_> = args.iter().copied().map(serde_json::Value::from).collect();
+        assert_eq!(
+            witness_call::calculate("DEVSQ", &args, None, None, true),
+            *expected,
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20108, pz1 XMATCH match_mode 3.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
