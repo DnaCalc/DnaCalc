@@ -1,8 +1,10 @@
-//! `Range.Formula`, `Range.Formula2` and `Range.Text`. Formula writes select the Excel dialect
-//! and share the session's typed-entry path, range relocation and recalculation.
+//! Range formula and text properties. Formula writes select the Excel dialect and
+//! share the session's typed-entry path, range relocation and recalculation.
 use super::*;
 use crate::{CellInput, SessionCommand};
-use calc_doc_model::FormulaForm;
+use calc_doc_model::{ArrayKind, FormulaForm};
+
+const FORMULA_OWNER: &str = "dc-17spk.12";
 
 /// Why a Range.Formula answer is the simplest Excel-like one: ~/codex-runs/eng4/excel-questions.md.
 impl WorkbookAutomation {
@@ -11,6 +13,12 @@ impl WorkbookAutomation {
         handlers.on("Range", "Formula", InvokeKind::Put, Self::put_formula);
         handlers.on("Range", "Formula2", InvokeKind::Get, Self::range_formula);
         handlers.on("Range", "Formula2", InvokeKind::Put, Self::put_formula2);
+        handlers.on(
+            "Range",
+            "FormulaArray",
+            InvokeKind::Put,
+            Self::put_formula_array,
+        );
         handlers.on(
             "Range",
             "FormulaR1C1",
@@ -84,36 +92,39 @@ impl WorkbookAutomation {
             no_args(call)?;
             let area = range.areas()[0];
             let cells = Self::session_cells(access, area, "Range.Formula")?;
-            let width = area.column_count() as usize;
+            let root = access_model(access);
             let formula2 = call.member.name == "Formula2";
             let values = cells
                 .iter()
-                .enumerate()
-                .map(|(i, cell)| {
-                    let at = CellKey::new(
-                        area.sheet(),
-                        area.first().row() + (i / width) as u32,
-                        area.first().column() + (i % width) as u32,
-                    )
-                    .expect("cell in valid area");
-                    let Some(CellInput::Formula(formula)) = cell.input() else {
+                .map(|cell| {
+                    let mut at = cell.at();
+                    let mut input = cell.input();
+                    // P09: every fixed-array member reads the formula at the array's anchor.
+                    if let Some(root) = root
+                        && let Some(array) = root.array_containing(at)
+                        && array.kind() == ArrayKind::Legacy
+                    {
+                        at = array.anchor();
+                        input = root.cell(at);
+                    }
+                    let Some(CellInput::Formula(formula)) = input else {
                         return if formula2 {
                             match cell.value() {
                                 ProjectedValue::Empty => Ok(AutoValue::text("")),
                                 ProjectedValue::Literal(value) => auto_value(value),
                                 _ => Err(AutoError::not_modelled(
                                     "Range.Formula2 of a spill cell",
-                                    "dc-17spk.12",
+                                    FORMULA_OWNER,
                                 )),
                             }
                         } else {
-                            Ok(AutoValue::text(&constant_entry_text(cell.input())))
+                            Ok(AutoValue::text(&constant_entry_text(input)))
                         };
                     };
-                    let text = normalise_formula(&crate::search::entry_text(cell.input()));
+                    let text = normalise_formula(&crate::search::entry_text(input));
                     let shown = if formula2 {
                         formula2_source(&text, formula.form())?
-                    } else if let (true, Some(root)) = (r1c1, access_model(access)) {
+                    } else if let (true, Some(root)) = (r1c1, root) {
                         convert_text(root, &text, at, false)?
                     } else {
                         text
@@ -282,6 +293,30 @@ impl WorkbookAutomation {
     fn put_formula2(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.formula_put(target, call, false, FormulaForm::Dynamic)
     }
+    /// P09: one text formula over the selected rectangle becomes one fixed CSE array.
+    fn put_formula_array(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.mutate_range_with_owner(target, call, FORMULA_OWNER, |session, range| {
+            if call.args.len() != 1 {
+                return Err(geometry::bad_count());
+            }
+            let unsupported =
+                || AutoError::not_modelled("Range.FormulaArray formula argument", FORMULA_OWNER);
+            let AutoValue::Text(source) = call.arg(0) else {
+                return Err(unsupported());
+            };
+            let units = source.utf16_code_units();
+            if units.len() > 255 {
+                return Err(unsupported());
+            }
+            let source = String::from_utf16(units).map_err(|_| unsupported())?;
+            let edit = session
+                .prepare_legacy_array(range.areas()[0], &source)
+                .map_err(|error| {
+                    AutoError::not_modelled(format!("{}: {error}", call.label()), FORMULA_OWNER)
+                })?;
+            Ok(SessionCommand::Edit { edits: vec![edit] })
+        })
+    }
     /// `Range.FormulaR1C1` put: a formula's references are read relative to the cell they are entered in
     /// (`=RC[-1]*2`), so one text over a range is the same relative formula in every cell.
     fn put_formula_r1c1(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -359,7 +394,7 @@ fn formula2_source(text: &str, form: FormulaForm) -> Result<String, AutoError> {
     use calc_fml::reference::{ReferenceNotation, is_cell_callee};
     use calc_fml::syntax::SyntaxKind;
 
-    let refuse = || AutoError::not_modelled("Range.Formula2 formula translation", "dc-17spk.12");
+    let refuse = || AutoError::not_modelled("Range.Formula2 formula translation", FORMULA_OWNER);
     let shown = calc_fml::assist::display_formula(text);
     let tree = calc_fml::parse_formula(&shown);
     if tree.tokens().iter().any(|token| {
