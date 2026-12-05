@@ -7184,6 +7184,15 @@ mod xlc {
             invoke(&model, &mtc, "Enabled", vec![]),
             Ok(AutoValue::Bool(false))
         ));
+        assert!(matches!(
+            invoke(&model, &mtc, "ThreadMode", vec![]),
+            Ok(AutoValue::I4(0))
+        ));
+        let disabled_count = invoke(&model, &mtc, "ThreadCount", vec![]).unwrap();
+        assert!(
+            matches!(disabled_count, AutoValue::I4(1)),
+            "Excel reports one thread with automatic mode disabled, got {disabled_count:?}"
+        );
         // The state belongs to the application: a second acquisition sees it.
         let again = obj(invoke(&model, &app, "MultiThreadedCalculation", vec![]).unwrap());
         assert!(matches!(
