@@ -287,6 +287,43 @@ fn dc_17spk_12_formula_array_enters_a_fixed_extent() {
     assert_eq!(array.area().last(), last);
 }
 
+// P09 and the Excel 20625 formula-bar controls keep the scalar intersection explicit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12_formula2_shows_intersection_in_legacy_readback() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["4"], &["9"], &["16"]]);
+    let mut readbacks = Vec::new();
+    for (address, source, expected) in [
+        ("B2", "=SQRT(A1:A4)", 2.0_f64),
+        ("C2", "=A1:A1", 1.0),
+    ] {
+        let target = range(&model, address);
+        invoke_kind(
+            &model,
+            &target,
+            "Formula",
+            InvokeKind::Put,
+            vec![AutoValue::text(source)],
+        )
+        .unwrap();
+        assert_eq!(text(&model, &target, "Formula"), source);
+        readbacks.push(invoke(&model, &target, "Formula2", vec![]).map(|value| value.as_text()));
+        let actual = invoke(&model, &target, "Value2", vec![]).unwrap();
+        assert!(
+            matches!(actual, AutoValue::R8(value) if value.to_bits() == expected.to_bits()),
+            "{source}: {actual:?}"
+        );
+    }
+    assert_eq!(
+        readbacks,
+        [
+            Ok(Some("=SQRT(@A1:A4)".into())),
+            Ok(Some("=@A1:A1".into())),
+        ]
+    );
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_horizontal_alignment_formats_a_whole_column() {
