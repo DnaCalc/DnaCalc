@@ -51,11 +51,14 @@ pub(super) fn required_num(site: &Site<'_>, a: &[CalcValue], index: usize) -> St
 
 /// A time-value kernel's result: its number, or the worksheet error its failure maps to.
 fn tv_out(site: &Site<'_>, result: Result<f64, FinancialError>) -> Step<CalcValue> {
-    match result {
-        Ok(n) => site.number(n),
-        Err(FinancialError::Num | FinancialError::NoConvergence) => fail(W::Num),
-        Err(FinancialError::Div0) => fail(W::Div0),
-        Err(FinancialError::Value) => fail(W::Value),
+    out(site, result.map_err(tv_error))
+}
+
+fn tv_error(error: FinancialError) -> W {
+    match error {
+        FinancialError::Num | FinancialError::NoConvergence => W::Num,
+        FinancialError::Div0 => W::Div0,
+        FinancialError::Value => W::Value,
     }
 }
 
@@ -235,7 +238,8 @@ ported_shared_family! {
     }
     2 fv_fn |s, a, sv| {
         let t = timing(s, a, 4)?;
-        tv_out(s, tv::fv(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t))
+        let value = tv::fv(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t);
+        out_with_subnormal(s, value.map_err(tv_error))
     }
     3 pmt_fn |s, a, sv| {
         let t = timing(s, a, 4)?;

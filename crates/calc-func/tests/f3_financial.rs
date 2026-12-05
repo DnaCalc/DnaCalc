@@ -3511,6 +3511,25 @@ fn rate_stores_underflow_before_the_secant_division() {
     );
 }
 
+/// Excel 16.0.20625.20142, dc-j9k.97: the stored cancellation from two
+/// normal cashflow products crosses the FV and RATE boundary at 2^-1026.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_and_fv_keep_the_subnormal_cashflow_cancellation() {
+    let below = f64::from_bits(0x0280_8132_426b_2afb);
+    let at = f64::from_bits(0x0280_8132_426b_2afc);
+    for sign in [1.0, -1.0] {
+        let rate = |cash: f64| {
+            call("RATE", vec![n(1.0), n(-cash), n(cash), n(0.0), n(1.0), n(0.0)])
+        };
+        let fv = |cash: f64| call("FV", vec![n(0.001), n(1.0), n(-cash), n(cash), n(1.0)]);
+        error(rate(sign * below), Num);
+        error(rate(sign * at), Div0);
+        exact(fv(sign * below), f64::from_bits(0x0000_ff80_0000_0000));
+        exact(fv(sign * at), -sign * f64::from_bits(0x0001_0000_0000_0000));
+    }
+}
+
 /// Excel 16.0.20527.20150, RATE underflow v3 holdout rows 5, 36, 55 and 80.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
