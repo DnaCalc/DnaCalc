@@ -245,10 +245,16 @@ ported_shared_family! {
         s.number(sum)
     }
     46 sumx2my2 |s, a, sv| {
-        sum_pairwise(s, a, sv, |x, y| x * x - y * y, false)
+        // Excel 16.0.20625 (fz9; 6,000 random rows each, 6,000 exact against 5,993 plain): each square, the difference
+        // and the running sum are x87 double-rounded.
+        sum_pairwise(s, a, sv, |x, y| {
+            k::excel_numeric::excel_x87_sub(k::excel_numeric::excel_x87_mul(x, x), k::excel_numeric::excel_x87_mul(y, y))
+        }, true)
     }
     47 sumx2py2 |s, a, sv| {
-        sum_pairwise(s, a, sv, |x, y| x * x + y * y, false)
+        sum_pairwise(s, a, sv, |x, y| {
+            k::excel_numeric::excel_x87_add(k::excel_numeric::excel_x87_mul(x, x), k::excel_numeric::excel_x87_mul(y, y))
+        }, true)
     }
     48 sumxmy2 |s, a, sv| {
         // Excel 16.0.20625 (fuzz dc-j9k.805; 12,000 random rows, 12,000 exact against 11,996 plain): the difference, the

@@ -1083,3 +1083,22 @@ fn sumxmy2_stores_each_step_dc_j9k_805() {
         exact(call("SUMXMY2", vec![col(&x), col(&y)]), f64::from_bits(excel));
     }
 }
+
+/// Excel 16.0.20625 (Touchstone, fz9): SUMX2MY2 and SUMX2PY2 store each square, the sum or difference and the running
+/// sum through the x87 double rounding; rows the plain binary64 form missed (7 of 6,000 and 3 of 6,000 random rows).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn sumx2my2_and_sumx2py2_store_each_step_fz9() {
+    let rows: Vec<(&str, Vec<f64>, Vec<f64>, u64)> = vec![
+        ("SUMX2MY2", vec![f64::from_bits(0x3f8864cd8091cc19), f64::from_bits(0xbf938e27dea472dd), f64::from_bits(0x3fb86c336b8b10c4)], vec![f64::from_bits(0x40587ceea1cf3470), f64::from_bits(0xbfb148ea1f3d7a0d), f64::from_bits(0xbfec19f19cc340e2)], 0xc0c2bdafc38ca5c4),
+        ("SUMX2MY2", vec![f64::from_bits(0x40547e76262db7c0), f64::from_bits(0xbfd8fc85f9bcdfd7), f64::from_bits(0x3fd2454d82b8e9ef)], vec![f64::from_bits(0xc00c2265053c7e49), f64::from_bits(0x3fcee1c71dac6003), f64::from_bits(0xbfa4f834f5f3e704)], 0x40ba33dd4a5c2160),
+        ("SUMX2MY2", vec![f64::from_bits(0xc04b575d62890b01), f64::from_bits(0x3f9d9b65943eb085), f64::from_bits(0x406cd3b3cb380ed7)], vec![f64::from_bits(0xbfe01f653e5105d1), f64::from_bits(0xc06c6c117e4c3c3b), f64::from_bits(0xbf8b394e73d6e714)], 0x40b1792a386a1040),
+        ("SUMX2MY2", vec![f64::from_bits(0x3fdca4cbadf7b9dd), f64::from_bits(0x3fea25af34777601), f64::from_bits(0x3fe8bd7bfcbc69f1)], vec![f64::from_bits(0xbfa13ec09d2b8388), f64::from_bits(0xc07c25a1cf4183d2), f64::from_bits(0x4002a0f90057484b)], 0xc108c22715b1dbf8),
+        ("SUMX2PY2", vec![f64::from_bits(0x3ff430fdfd88120c), f64::from_bits(0xc037331e22208618), f64::from_bits(0x3f987c067c82a9d7)], vec![f64::from_bits(0x40375484a4f89ca7), f64::from_bits(0xc07b881eee8b765c), f64::from_bits(0xbf92ad1d5a34e5dc)], 0x4107d1d823d8689a),
+        ("SUMX2PY2", vec![f64::from_bits(0xbfde600632b32951), f64::from_bits(0xc05b37eb3099ddd1), f64::from_bits(0xbfc75ce820143560)], vec![f64::from_bits(0x3f971b5db445b04e), f64::from_bits(0x40681080e040f640), f64::from_bits(0xbfbd8945930ecbea)], 0x40e7e28231047c01),
+        ("SUMX2PY2", vec![f64::from_bits(0x3fa4b5e63f4e0cfe), f64::from_bits(0xbfeea5351ef8f25f), f64::from_bits(0x3fe5fe61b228b614)], vec![f64::from_bits(0x4044f0a2f07169bc), f64::from_bits(0xbf9e618f2075c69e), f64::from_bits(0xc072e4639d4fc3af)], 0x40f6bc516b004aa1),
+    ];
+    for (name, x, y, excel) in rows {
+        exact(call(name, vec![col(&x), col(&y)]), f64::from_bits(excel));
+    }
+}
