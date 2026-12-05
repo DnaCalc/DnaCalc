@@ -164,7 +164,9 @@ fn gratio_half_integer_sum(ii: usize, x: f64) -> f64 {
     use crate::ported::excel_numeric::{
         excel_exp, excel_log, excel_x87_add, excel_x87_mul, excel_x87_sub,
     };
-    let e0 = crate::ported::special_dist_family::erfc_precise_kernel(x.sqrt())
+    // The x87 root, stored (6 of 6 separating CHIDIST rows at odd degrees, Excel 16.0.20625).
+    let root = crate::ported::excel_numeric::excel_sqrt_staged(x);
+    let e0 = crate::ported::special_dist_family::erfc_precise_kernel(root)
         .unwrap_or_else(|_| gratio(0.5, x).1);
     let ex = excel_exp(excel_x87_sub(-x, excel_x87_mul(0.5, excel_log(x))));
     let t = excel_x87_mul(ex, GRATIO_INV_RTPI);

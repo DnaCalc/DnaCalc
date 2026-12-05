@@ -542,7 +542,10 @@ pub fn gamma_dist_kernel(
         // bank). Staging is divide-then-sqrt, matching the df=1 chi route
         // when beta=2. Other shapes are not claimed.
         if alpha == 0.5 && beta > 0.0 && beta.is_finite() {
-            return crate::ported::special_dist_family::erf_precise_kernel(y.sqrt())
+            // The root is the worksheet's SQRT: x87, rounded to 64 bits, then stored (48 of 48
+            // separating rows, Excel 16.0.20625).
+            let root = crate::ported::excel_numeric::excel_sqrt_staged(y);
+            return crate::ported::special_dist_family::erf_precise_kernel(root)
                 .map(flush_subnormal);
         }
         // Inverse-problem identity, live Excel 16.0 b20228:
@@ -1490,6 +1493,31 @@ mod tests {
             let (x, a) = (f64::from_bits(x), f64::from_bits(a));
             let got = gamma_dist_kernel(x, a, 1.0, false).unwrap();
             assert_eq!(got.to_bits(), expected, "GAMMA.DIST({x}, {a}, 1, FALSE)");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_t2t9m_half_shape_root_is_the_x87_square_root() {
+        // Excel 16.0.20625.20142 (Touchstone, 2026-12-05): GAMMADIST(x, 0.5, 1, TRUE) is
+        // ERF.PRECISE of the worksheet's own SQRT, the x87 root rounded to 64 bits and then
+        // stored. Rows chosen where that root and the correctly rounded one differ: (x, Excel).
+        let rows: [(u64, u64); 10] = [
+            (0x3f64cf1a1fe5cbe0, 0x3fad17cc80ad2745),
+            (0x3f9988b55495e222, 0x3fc69e826cf964df),
+            (0x3fd34785323a83c0, 0x3fe1fee8bca09b84),
+            (0x3f86a9dd45f91600, 0x3fbe46946590c899),
+            (0x3f483b428b944d62, 0x3f9f69cb6f9fa111),
+            (0x3f66e7eb0f5d0777, 0x3fae856325b51b3c),
+            (0x3f2913b9573a2cba, 0x3f8ff66577d85387),
+            (0x3f9207bf523c8d74, 0x3fc30dad5ab7caba),
+            (0x3fa1d71e2ef4a673, 0x3fcaa69b2154b39a),
+            (0x3f9bb7e32bb9fe6f, 0x3fc78cd79c48548e),
+        ];
+        for (x, expected) in rows {
+            let x = f64::from_bits(x);
+            let got = gamma_dist_kernel(x, 0.5, 1.0, true).unwrap();
+            assert_eq!(got.to_bits(), expected, "GAMMADIST({x}, 0.5, 1, TRUE)");
         }
     }
 

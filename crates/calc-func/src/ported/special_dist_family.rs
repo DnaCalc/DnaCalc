@@ -75,13 +75,14 @@ pub fn erf_precise_kernel(x: f64) -> Result<f64, WorksheetErrorCode> {
 /// and `GAMMA.DIST(x, 0.5, 2, TRUE)` identities. Live Excel 16.0 build 20228
 /// matched `ERF.PRECISE` / `ERFC.PRECISE` of this argument on 154/154
 /// distinct nonnegative x (divide-by-two first; `SQRT(x)/SQRT(2)` is not
-/// the same graph).
+/// the same graph). The root is the worksheet's: x87, rounded to 64 bits, then stored (35 of 35
+/// separating CHIDIST(x, 1) rows, Excel 16.0.20625).
 pub fn erf_of_sqrt_half_x(x: f64) -> Result<f64, WorksheetErrorCode> {
-    erf_precise_kernel((x / 2.0).sqrt())
+    erf_precise_kernel(crate::ported::excel_numeric::excel_sqrt_staged(x / 2.0))
 }
 
 pub fn erfc_of_sqrt_half_x(x: f64) -> Result<f64, WorksheetErrorCode> {
-    erfc_precise_kernel((x / 2.0).sqrt())
+    erfc_precise_kernel(crate::ported::excel_numeric::excel_sqrt_staged(x / 2.0))
 }
 
 pub fn erfc_kernel(x: f64) -> Result<f64, WorksheetErrorCode> {
