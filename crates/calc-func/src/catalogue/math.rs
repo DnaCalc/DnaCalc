@@ -245,13 +245,18 @@ ported_shared_family! {
         s.number(sum)
     }
     46 sumx2my2 |s, a, sv| {
-        sum_pairwise(s, a, sv, |x, y| x * x - y * y)
+        sum_pairwise(s, a, sv, |x, y| x * x - y * y, false)
     }
     47 sumx2py2 |s, a, sv| {
-        sum_pairwise(s, a, sv, |x, y| x * x + y * y)
+        sum_pairwise(s, a, sv, |x, y| x * x + y * y, false)
     }
     48 sumxmy2 |s, a, sv| {
-        sum_pairwise(s, a, sv, |x, y| (x - y) * (x - y))
+        // Excel 16.0.20625 (fuzz dc-j9k.805; 12,000 random rows, 12,000 exact against 11,996 plain): the difference, the
+        // square and the running sum are each stored through the x87 double rounding.
+        sum_pairwise(s, a, sv, |x, y| {
+            let d = k::excel_numeric::excel_x87_sub(x, y);
+            k::excel_numeric::excel_x87_mul(d, d)
+        }, true)
     }
     49 mdeterm |s, a, sv| {
         let m = matrix(s, a, 0, sv)?;
@@ -342,6 +347,7 @@ fn sum_pairwise(
     a: &[CalcValue],
     services: &mut crate::call::EvalServices<'_>,
     term: fn(f64, f64) -> f64,
+    staged_sum: bool,
 ) -> Step<CalcValue> {
     validate_paired_singletons(site, a, [0, 1], services)?;
     // Arguments of different cell counts are #N/A before an error cell of either is read (Excel
@@ -364,7 +370,7 @@ fn sum_pairwise(
     for (x, y) in left.1.iter().zip(&right.1) {
         if let (Some(x), Some(y)) = (x, y) {
             seen = true;
-            sum += term(*x, *y);
+            sum = if staged_sum { k::excel_numeric::excel_x87_add(sum, term(*x, *y)) } else { sum + term(*x, *y) };
         }
     }
     if !seen {
