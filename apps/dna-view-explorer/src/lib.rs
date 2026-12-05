@@ -116,6 +116,7 @@ impl FormulaView for Explorer {
         let draft = Callback::new(move |()| snapshot());
         let open = Callback::new(move |trial: Trial| {
             formula.set(trial.formula);
+            assist.start_edit(formula.get_untracked());
             culture.set(trial.culture);
             format.set(trial.number_format);
             inputs.set(rows(trial.inputs));
@@ -333,7 +334,7 @@ impl FormulaView for Explorer {
                         <button type="button" on:click=move |_| inputs.update(|rows| rows.push(empty_input()))>"Add input"</button>
                     </section>
                     {context.apply.is_none().then(|| view! {
-                        <scratch::Worksheet sheet=scratch on_edit=Callback::new(move |()| edited())/>
+                        <scratch::Worksheet sheet=scratch assist on_edit=Callback::new(move |()| edited())/>
                     })}
                     <section class="dna-fe-section" aria-labelledby="dna-fe-result-heading">
                         <h2 id="dna-fe-result-heading">"Result"</h2>

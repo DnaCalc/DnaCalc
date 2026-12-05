@@ -201,6 +201,11 @@
 
 .dna-fe-scratch-grid input { inline-size: 7ch; }
 
+.dna-fe-scratch-pointed {
+    outline: 2px solid var(--dna-accent);
+    outline-offset: -2px;
+}
+
 .dna-fe-steps button { text-align: start; }
 
 .dna-fe-rule, .dna-fe-trust {
