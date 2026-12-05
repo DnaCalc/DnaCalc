@@ -7887,6 +7887,29 @@ fn forecast_ets_confint_fractional_targets() {
     }
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61) stores the combined
+/// variance factor through x87 before scaling it by the mean squared error.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_variance_factor_dc_j9k_61() {
+    let values = col(&[10.0, 12.0, 15.0, 13.0, 16.0, 19.0, 17.0, 20.0]);
+    let times = col(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+    exact(
+        call(
+            "FORECAST.ETS.CONFINT",
+            vec![n(59749.0), values.clone(), times.clone(), n(0.95)],
+        ),
+        f64::from_bits(0x40b5_4e5d_6380_7b2b),
+    );
+    exact(
+        call(
+            "FORECAST.ETS.CONFINT",
+            vec![n(f64::from_bits(0x40ed_2c9f_bb72_9c63)), values, times, n(0.95)],
+        ),
+        f64::from_bits(0x40b5_4e5d_1905_b195),
+    );
+}
+
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61) stores the confidence
 /// interval's variance root through x87 before multiplying by the quantile.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

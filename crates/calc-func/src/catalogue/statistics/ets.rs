@@ -987,7 +987,8 @@ fn horizon_variance(h: f64, alpha: f64, beta: f64, gamma: f64, period: usize) ->
     let variance = 1.0
         + (h - 1.0)
             * ((h * alpha * beta + h * twice_h_minus_one * beta * beta / 6.0) + alpha * alpha);
-    (variance + gamma * k * ((2.0 * alpha + gamma) + p * beta * (k + 1.0))).max(0.0)
+    let seasonal_variance = gamma * k * ((2.0 * alpha + gamma) + p * beta * (k + 1.0));
+    crate::ported::excel_numeric::excel_x87_add(variance, seasonal_variance).max(0.0)
 }
 
 /// Publish a FORECAST.ETS.CONFINT value at integer or fractional horizon `h`.
