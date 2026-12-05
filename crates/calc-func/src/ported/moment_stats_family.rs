@@ -121,18 +121,25 @@ pub(crate) fn steyx_kernel(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCo
     if pairs.is_empty() {
         return Err(WorksheetErrorCode::Div0);
     }
+    use crate::ported::excel_numeric::{
+        excel_sqrt_staged, excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
+    };
+    // Excel 16.0.20625 (fz10, dc-j9k.778; 6,000 wide-range rows 31 -> 0 differing, 6,000 wide-range hard rows with
+    // powers of two and integers 65 -> 0, 4,000 near-exact fits 816 -> 0): every sum, product, difference and quotient is
+    // stored (x87 double rounding), and a negative residual is #NUM! however small (the old |sse| < 1e-12 clamp to 0
+    // answered a value where Excel answers #NUM!, or a different tiny value).
     let n = pairs.len() as f64;
-    let mean_x = pairs.iter().map(|(x, _)| *x).sum::<f64>() / n;
-    let mean_y = pairs.iter().map(|(_, y)| *y).sum::<f64>() / n;
+    let mean_x = div(pairs.iter().fold(0.0, |acc, (x, _)| add(acc, *x)), n);
+    let mean_y = div(pairs.iter().fold(0.0, |acc, (_, y)| add(acc, *y)), n);
     let mut sum_x2 = 0.0;
     let mut sum_y2 = 0.0;
     let mut sum_xy = 0.0;
     for (x, y) in pairs {
-        let dx = *x - mean_x;
-        let dy = *y - mean_y;
-        sum_x2 += dx * dx;
-        sum_y2 += dy * dy;
-        sum_xy += dx * dy;
+        let dx = sub(*x, mean_x);
+        let dy = sub(*y, mean_y);
+        sum_x2 = add(sum_x2, mul(dx, dx));
+        sum_y2 = add(sum_y2, mul(dy, dy));
+        sum_xy = add(sum_xy, mul(dx, dy));
     }
     if !(sum_x2.is_finite() && sum_y2.is_finite() && sum_xy.is_finite()) {
         return Err(WorksheetErrorCode::Num);
@@ -141,13 +148,16 @@ pub(crate) fn steyx_kernel(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCo
     if pairs.len() < 3 || sum_x2 == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    let sse = sum_y2 - (sum_xy * sum_xy) / sum_x2;
-    let residual = if sse < 0.0 && sse.abs() < 1.0e-12 {
-        0.0
+    let sse = sub(sum_y2, div(mul(sum_xy, sum_xy), sum_x2));
+    if sse < 0.0 || sse.is_nan() {
+        return Err(WorksheetErrorCode::Num);
+    }
+    let result = excel_sqrt_staged(div(sse, n - 2.0));
+    if result.is_finite() {
+        Ok(result)
     } else {
-        sse
-    };
-    Ok((residual / (n - 2.0)).sqrt())
+        Err(WorksheetErrorCode::Num)
+    }
 }
 
 pub(crate) fn trimmean_kernel(values: &mut [f64], percent: f64) -> Result<f64, WorksheetErrorCode> {
@@ -273,5 +283,34 @@ mod tests {
             got, 0x3fe2_48d2_df7b_d583,
             "SKEW.P(1e-154, 2e-154, 5e-154) got {got:#018x}, expected 0x3fe248d2df7bd583"
         );
+    }
+
+    /// Excel 16.0.20625 (fz10, dc-j9k.778; Touchstone): STEYX stores every sum, product and quotient, and a negative residual is
+    /// #NUM! however small. Rows are (y bits, x bits, Excel bits): three wide-range rows one ulp off before, and the sweep's
+    /// 2^52 row.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn steyx_stores_every_stage_and_a_negative_residual_is_num_dc_j9k_778() {
+        let b = f64::from_bits;
+        let rows: [(&[u64], &[u64], u64); 4] = [
+            (&[0xbd50000000000000, 0x3db6e20154a5b25b, 0xc000000000000000, 0xc022000000000000, 0xc340000000000000, 0x40138e4b1f988a7c, 0x424e431aba185780, 0xc350000000000000], &[0x416cfa8d06a474ff, 0x3ed93b1e6351e66c, 0x4084702fb671b636, 0x405460beb5387c11, 0x4022000000000000, 0xbff0000000000000, 0x40916f8d8fdc6311, 0xc006401c57424aea], 0x43392d69ef8989b3),
+            (&[0x4000000000000000, 0xc014000000000000, 0x41db2df4b537ce92, 0xc1f0000000000000, 0xbc223537c0440320, 0xc1dbb90a49ac57d9], &[0xc250000000000000, 0xbc40000000000000, 0xc000000000000000, 0x3de0000000000000, 0x4370000000000000, 0xc1188bc7328d5d6a], 0x41e1443990d532c4),
+            (&[0x4010000000000000, 0x4008000000000000, 0xc0527037e76b453b, 0xc370000000000000, 0xbf7832cb35f720ba], &[0xc273309afd26788a, 0x401c000000000000, 0xbf617cdd9a83b7ba, 0xbf2cadd82f7ee541, 0x4022000000000000], 0x43600000000011c8),
+            (&[0xc340000000000000, 0xc000000000000000, 0, 0x2b2bff2ee48e0530, 0xbf1a36e2eb1c432d], &[0xbfb999999999999a, 0x3f847ae147ae142a, 0x3ff0000000000000, 0x3cd203af9ee75616, 0x54b249ad2594c37d], 0x4330000000000000),
+        ];
+        for (ys, xs, excel) in rows {
+            let pairs: Vec<(f64, f64)> = xs.iter().zip(ys).map(|(x, y)| (b(*x), b(*y))).collect();
+            assert_eq!(steyx_kernel(&pairs).unwrap().to_bits(), excel);
+        }
+        // A near-exact fit whose residual comes out slightly negative: Excel #NUM! (the old clamp answered 0).
+        let ys = [0xc014000000000000_u64, 0x3fea3d70a3d70a40, 0xbfd5555555555558, 0xc010000000000000, 0xc00a1b4e81b4e81b, 0xc00f0369d0369d03];
+        let xs = [0xc022000000000000_u64, 0x4020eb851eb851ec, 0x4014000000000000, 0xc018000000000000, 0xc00e51eb851eb852, 0xc016851eb851eb85];
+        let pairs: Vec<(f64, f64)> = xs.iter().zip(ys).map(|(x, y)| (b(*x), b(y))).collect();
+        assert_eq!(steyx_kernel(&pairs), Err(WorksheetErrorCode::Num));
+        // A fit whose residual is zero stays 0.
+        let ys = [0x400a666666666666_u64, 0xc00599999999999a, 0x403b4cccccd11850];
+        let xs = [0xbff0000000000000_u64, 0x3ff0000000000000, 0xc022000000000000];
+        let pairs: Vec<(f64, f64)> = xs.iter().zip(ys).map(|(x, y)| (b(*x), b(y))).collect();
+        assert_eq!(steyx_kernel(&pairs).unwrap(), 0.0);
     }
 }
