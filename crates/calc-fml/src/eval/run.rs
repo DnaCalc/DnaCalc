@@ -3953,6 +3953,12 @@ mod tests {
         assert_eq!(run("=AND(A1,TRUE)", true).unwrap(), CalcValue::logical(false));
         assert_eq!(run("=OR(A1,A2)", true).unwrap(), CalcValue::logical(false));
         assert_eq!(run("=OR(A1,A2)", false).unwrap(), CalcValue::error(WorksheetErrorCode::Value));
+        // Direct text arguments of the aggregates read as 0 (tev1: SUM("5",5) 5, PRODUCT("abc",2) 0, MAX("abc",1) 1, COUNT("abc") 1, AVERAGE("abc",3) 1.5).
+        for (formula, number) in [("=SUM(\"5\",5)", 5.0), ("=PRODUCT(\"abc\",2)", 0.0), ("=MAX(\"abc\",1)", 1.0), ("=COUNT(\"abc\")", 1.0), ("=AVERAGE(\"abc\",3)", 1.5)] {
+            assert_eq!(run(formula, true).unwrap(), CalcValue::number(number), "{formula}");
+        }
+        assert_eq!(run("=SUM(\"5\",5)", false).unwrap(), CalcValue::number(10.0));
+        assert_eq!(run("=SUM(\"abc\",5)", false).unwrap(), CalcValue::error(WorksheetErrorCode::Value));
         assert_eq!(run("=A1&A1", true).unwrap(), text("abcabc"));
         assert_eq!(run("=1&A1", true).unwrap(), CalcValue::error(WorksheetErrorCode::Value));
         assert_eq!(run("=A1&5", true).unwrap(), CalcValue::error(WorksheetErrorCode::Value));

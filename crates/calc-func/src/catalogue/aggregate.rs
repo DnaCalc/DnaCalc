@@ -64,6 +64,20 @@ attach_eager_family! {
     MAXA => maxa;
 }
 
+/// The arguments of SUM, PRODUCT, COUNT, AVERAGE, MIN and MAX on a sheet with the Lotus evaluation option, a
+/// direct text argument (a literal, a function result or an array element, numeric text included) read as 0
+/// (dc-4oy5). Excel 16.0.20625 (en-ZA, ww35 `tev1-matrix-live.tsv`): `SUM("5",5)` is 5, `PRODUCT("abc",2)` 0,
+/// `MAX("abc",1)` 1, `COUNT("abc")` 1 and `AVERAGE("abc",3)` 1.5. Text that a reference holds keeps its
+/// reading except in PRODUCT, where it is 0 (`PRODUCT(A1,2)` is 0; not replayed here: open on dc-4oy5).
+/// `None` when the option is off or no direct argument is text.
+fn lotus_direct(arguments: &[CalcValue], services: &EvalServices<'_>) -> Option<Vec<CalcValue>> {
+    let text = |a: &CalcValue| matches!(a.core_ref(), CoreRef::Text(_));
+    if !(services.lotus_evaluation() && arguments.iter().any(text)) {
+        return None;
+    }
+    Some(arguments.iter().map(|a| if text(a) { CalcValue::number(0.0) } else { a.clone() }).collect())
+}
+
 /// SUM: the numbers added from 0, in the reading order, then the last addition
 /// adjusted by [`crate::adjust_final_sum`]. The error is the first among the direct
 /// arguments, in argument order, a coercion's #VALUE! included, before any error that a reference
@@ -78,6 +92,8 @@ fn sum(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    let lotus = lotus_direct(arguments, services);
+    let arguments = lotus.as_deref().unwrap_or(arguments);
     let site = Site::new(SUM, services);
     let mut total = 0.0;
     let mut last_left = 0.0;
@@ -119,6 +135,8 @@ fn product(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    let lotus = lotus_direct(arguments, services);
+    let arguments = lotus.as_deref().unwrap_or(arguments);
     let site = Site::new(PRODUCT, services);
     if holds_held_arrays(arguments) {
         return Site::finish(Err(Exit::Error(WorksheetErrorCode::NA)));
@@ -160,7 +178,8 @@ fn average(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    mean(AVERAGE, Held::Numbers, arguments, services)
+    let lotus = lotus_direct(arguments, services);
+    mean(AVERAGE, Held::Numbers, lotus.as_deref().unwrap_or(arguments), services)
 }
 
 /// AVERAGEA: AVERAGE, with held text read as 0 and held logicals as 1 and 0.
@@ -209,7 +228,8 @@ fn min(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    extreme(MIN, Held::Numbers, |n, best| n < best, arguments, services)
+    let lotus = lotus_direct(arguments, services);
+    extreme(MIN, Held::Numbers, |n, best| n < best, lotus.as_deref().unwrap_or(arguments), services)
 }
 
 /// MAX: the largest number, or 0 when there is none.
@@ -217,7 +237,8 @@ fn max(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    extreme(MAX, Held::Numbers, |n, best| n > best, arguments, services)
+    let lotus = lotus_direct(arguments, services);
+    extreme(MAX, Held::Numbers, |n, best| n > best, lotus.as_deref().unwrap_or(arguments), services)
 }
 
 /// MINA: MIN, with held text read as 0 and held logicals as 1 and 0.
@@ -308,6 +329,8 @@ fn count(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    let lotus = lotus_direct(arguments, services);
+    let arguments = lotus.as_deref().unwrap_or(arguments);
     let site = Site::new(COUNT, services);
     let mut counted = 0u64;
     let read_through = read_through_held_arrays(arguments);
