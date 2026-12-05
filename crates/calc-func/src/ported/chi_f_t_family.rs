@@ -385,7 +385,7 @@ pub fn f_dist_rt_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetEr
 /// 1e9) for p from DBL_MIN to 1e-287 is #NUM!, as BETAINV(p, 0.5, 5e8) is: 10 of 10 rows).
 fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Result<Option<f64>, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{
-        excel_exp_running, excel_log, excel_log1p_times, excel_x87_sub,
+        excel_exp_running_with_exp_correction, excel_log, excel_log1p_times, excel_x87_sub,
     };
     let (q, right) = if p > 0.5 {
         (1.0 - p, !right)
@@ -413,7 +413,7 @@ fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Result<Option<f64>, 
     };
     let lc = excel_log1p_times(1.0, -z);
     let (ln_num, ln_den) = if right { (lc, lz) } else { (lz, lc) };
-    let f = excel_exp_running(excel_log(d2), &[-ln_num, excel_log(d1), ln_den]);
+    let f = excel_exp_running_with_exp_correction(excel_log(d2), &[-ln_num, excel_log(d1), ln_den]);
     // An overflowing conversion of the beta root is #NUM!. The last
     // overflowing probability can be adjacent to one returning a finite F.
     if !f.is_finite() {
