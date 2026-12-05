@@ -64,6 +64,8 @@ fn beta_bgrat_flushes_the_separately_scaled_correction() {
         ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab572", "0x01c1141796122ce4"),
         ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab575", "0x0000000000000000"),
         ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab577", "0x01c1141796122ceb"),
+        ("0x3fe8459ff3759f4a", "0x40a3c69807a66aea", "0x3feb564cf8349d3e", "0x0000000000000000"),
+        ("0x3fe8459ff3759f4a", "0x40a3c69807a66aea", "0x3feb564cf8349d3f", "0x00c0ccd7e65e24e4"),
     ] {
         let args = serde_json::json!([x, a, b, true]);
         assert_eq!(
@@ -219,6 +221,36 @@ fn beta_asymptotic_stores_the_scaled_first_seed() {
         assert_eq!(
             witness_call::calculate(name, args.as_array().unwrap(), None, None, true),
             "0x35b87927a6c28e5d",
+            "{name} {args}",
+        );
+    }
+}
+
+/// Touchstone, Excel 16.0.20625.20142, dc-7me49.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_asymptotic_stores_the_combined_correction() {
+    let p = "0x3fe43ada338dab49";
+    for (name, args, expected) in [
+        (
+            "NEGBINOM.DIST",
+            serde_json::json!(["0x4123a16e00000000", "0x4131705700000000", p, true]),
+            "0x2b1c70efb1abf993",
+        ),
+        (
+            "BETA.DIST",
+            serde_json::json!([p, "0x4131705700000000", "0x4123a17000000000", true]),
+            "0x2b1c70efb1abf993",
+        ),
+        (
+            "BETA.DIST",
+            serde_json::json!(["0x3fe4742c67aab8ee", "0x4131186900000000", "0x412285f600000000", true]),
+            "0x217077b7963661b2",
+        ),
+    ] {
+        assert_eq!(
+            witness_call::calculate(name, args.as_array().unwrap(), None, None, true),
+            expected,
             "{name} {args}",
         );
     }
