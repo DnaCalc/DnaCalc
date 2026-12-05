@@ -391,7 +391,10 @@ pub fn accrintm_kernel(
     if issue > settlement {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    let accrued = par * rate_ * yf(issue, settlement, basis_)?;
+    // Touchstone Excel 16.0.20625.20142 (dc-j9k.819): store both products
+    // after x87 rounding, including the principal-rate product before scaling.
+    let interest = excel_x87_mul(par, rate_);
+    let accrued = excel_x87_mul(interest, yf(issue, settlement, basis_)?);
     // Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.792; 153 of 264 rows overflow and were #NUM! before the fix; 0 mismatches after): an interest that
     // overflows binary64 is 0, not #NUM!.
     Ok(if accrued.is_finite() { accrued } else { 0.0 })

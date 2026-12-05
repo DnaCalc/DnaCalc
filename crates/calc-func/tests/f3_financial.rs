@@ -4981,6 +4981,28 @@ fn securities_error_order_matches_excel_fuzz_rows() {
     error(dated("YIELDMAT", vec![n(40000.0), n(0.0), n(30000.0), n(0.05), n(100.0)]), Num);
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.819). The two rows expose the
+/// rounding of the principal-rate product and of the final accrued interest.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrintm_double_rounds_both_products() {
+    for (rate, par, basis, expected) in [
+        (0x3fff_c8cf_9958_3b5d, 0x410c_c980_b85b_52c8, 0.0, 0x41d0_67ef_be90_cbbb),
+        (0x3fef_af29_d5f0_29be, 0x4114_3876_faed_07ce, 1.0, 0x41c6_f99e_735e_8ea6),
+    ] {
+        exact(
+            dated("ACCRINTM", vec![
+                n(427_992.0),
+                n(1_286_376.0),
+                n(f64::from_bits(rate)),
+                n(f64::from_bits(par)),
+                n(basis),
+            ]),
+            f64::from_bits(expected),
+        );
+    }
+}
+
 /// Excel 20430 (dc-j9k.369, relay 2026-11-25, 225-row grid): COUPDAYS with Actual/Actual counts a
 /// period that starts before 1900-01-01 on the true calendar and otherwise the serial difference,
 /// and reads serial 60 as 1900-03-01.
