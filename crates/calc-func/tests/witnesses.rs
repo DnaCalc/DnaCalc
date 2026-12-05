@@ -18,6 +18,23 @@ use calc_verdict::WitnessSet;
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_bgrat_keeps_the_normalizer_in_x87_registers() {
+    for (x, a, b, expected) in [
+        ("0x3febf9b29068a886", "0x4045512631b3ada8", "0x3fe92ac4e601ca2a", "0x3f5e838369e4616f"),
+        ("0x3fee7ab97c0c5824", "0x40473a5120df3e98", "0x3fdb6d4e33ba3bc0", "0x3f9b8fbfaf04f926"),
+    ] {
+        let args = serde_json::json!([x, a, b]);
+        assert_eq!(
+            witness_call::calculate("BETADIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}",
+        );
+    }
+}
+
+/// Touchstone, Excel 16.0.20625.20142, dc-7me49.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn beta_complement_stores_the_x87_inner_subtraction() {
     for (k, n, p, expected) in [
         ("0x40e359a000000000", "0x40e365c000000000", "0x3fefe18062048eee", "0x3feffff92528ddbd"),

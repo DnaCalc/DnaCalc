@@ -256,13 +256,24 @@ const STIRLING_TERMS: [f64; 10] = [
 /// division separates PC64 from binary64. Individual Horner store sites
 /// have not all been separated from alternatives.
 pub(super) fn stirling_series_stored(n: f64) -> f64 {
-    let z = super::excel_x87_div(1.0, n);
-    let t = super::excel_x87_mul(z, z);
-    let mut w = STIRLING_TERMS[9];
+    Native::store(&stirling_series::<Native, true>(&load(n)), CW)
+}
+
+fn stirling_series<F: Fpu, const STORE: bool>(n: &Ext80) -> Ext80 {
+    let round = |value: Ext80| {
+        if STORE {
+            load(F::store(&value, CW))
+        } else {
+            value
+        }
+    };
+    let z = round(F::div(&ext_one(), n, CW));
+    let t = round(F::mul(&z, &z, CW));
+    let mut w = load(STIRLING_TERMS[9]);
     for term in STIRLING_TERMS[..9].iter().rev() {
-        w = super::excel_x87_add(super::excel_x87_mul(w, t), *term);
+        w = round(F::add(&round(F::mul(&w, &t, CW)), &load(*term), CW));
     }
-    super::excel_x87_mul(z, w)
+    round(F::mul(&z, &w, CW))
 }
 
 /// `stirling_error(n)` away from its table: a bottom-up `while m < 6.0` recurrence accumulating
@@ -619,14 +630,25 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
 /// division 353). One helper serves the deviance, `ln(1 + u)`, `rlog1`, the F density and the
 /// payment functions, which held three different approximations of it before.
 fn atanh_tail<F: Fpu>(v: &Ext80) -> Ext80 {
-    let stored = load(F::store(v, CW));
-    let w = load(F::store(&F::mul(&stored, &stored, CW), CW));
-    let (mut tail, mut term, mut j) = (load(0.0), stored, 1.0);
+    atanh_series_tail::<F, true>(v)
+}
+
+fn atanh_series_tail<F: Fpu, const STORE: bool>(v: &Ext80) -> Ext80 {
+    let round = |value: Ext80| {
+        if STORE {
+            load(F::store(&value, CW))
+        } else {
+            value
+        }
+    };
+    let v = round(*v);
+    let w = round(F::mul(&v, &v, CW));
+    let (mut tail, mut term, mut j) = (load(0.0), v, 1.0);
     loop {
         let ratio = load((2.0 * j - 1.0) / (2.0 * j + 1.0));
-        let step = load(F::store(&F::mul(&w, &ratio, CW), CW));
-        term = load(F::store(&F::mul(&term, &step, CW), CW));
-        let next = load(F::store(&F::add(&tail, &term, CW), CW));
+        let step = round(F::mul(&w, &ratio, CW));
+        term = round(F::mul(&term, &step, CW));
+        let next = round(F::add(&tail, &term, CW));
         if next.0 == tail.0 {
             return tail;
         }
@@ -1012,8 +1034,6 @@ mod tests {
                 2.0e-279,
                 0.0,
                 1e-15,
-                3.703621401191947e-6,
-                3.7037037037037037e-6,
             )
             .0
             .to_bits(),
@@ -1028,8 +1048,6 @@ mod tests {
                 2.0e-279,
                 0.0,
                 1e-15,
-                3.703621401191947e-6,
-                3.7037037037037037e-6,
             )
             .0
             .to_bits()
@@ -1046,8 +1064,6 @@ mod tests {
                 1.30e-4,
                 f64::from_bits(0x3f95_db40_4fa9_9ac3),
                 f64::EPSILON,
-                crate::ported::discrete_dist::stirling_error(32.47941950233006),
-                crate::ported::discrete_dist::stirling_error(31.755268574212185),
             )
             .0
             .to_bits(),
@@ -1062,8 +1078,6 @@ mod tests {
                 1.30e-4,
                 f64::from_bits(0x3f95_db40_4fa9_9ac3),
                 f64::EPSILON,
-                crate::ported::discrete_dist::stirling_error(32.47941950233006),
-                crate::ported::discrete_dist::stirling_error(31.755268574212185),
             )
             .0
             .to_bits()
@@ -1508,7 +1522,7 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 
 /// Excel's asymptotic expansion for the incomplete beta ratio `I_x(a, b)` when `a > b` and
 /// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3). Evaluates `g = -a * rlog1(b/a) + (b - 1/2) * log1p(b/a)
-/// - b * log1p((b - 1)/(2a)) + (s(a + b) - s(a))` without `v1 - b` cancellation and keeps
+/// - b * log1p((b - 1)/(2a)) + (s(a + b) - s(a))` in x87 registers (dc-7me49). Keeps
 /// `exp(g)`, `u = r * exp(g)`, `j = q / r`, and the `n = 1..=30` recurrence in x87 80-bit
 /// extended precision, storing `u * summ` before adding `w`. When the corrections scaled by `u`
 /// store below `DBL_MIN` (`|u * s_no| < DBL_MIN`, or `u` itself is zero) and the total is below
@@ -1525,10 +1539,8 @@ pub(crate) fn excel_beta_bgrat(
     q: f64,
     w: f64,
     eps: f64,
-    s_n: f64,
-    s_a: f64,
 ) -> (f64, i32) {
-    beta_bgrat::<Native>(a, b, bm1, nu, lnx, z, r, q, w, eps, s_n, s_a)
+    beta_bgrat::<Native>(a, b, bm1, nu, lnx, z, r, q, w, eps)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1543,8 +1555,6 @@ fn beta_bgrat<F: Fpu>(
     q: f64,
     w: f64,
     eps: f64,
-    s_n: f64,
-    s_a: f64,
 ) -> (f64, i32) {
     // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * total` flushes to zero.
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
@@ -1562,16 +1572,26 @@ fn beta_bgrat<F: Fpu>(
     let lq = load(q);
     let lw = load(w);
 
-    let h = F::store(&F::div(&lb, &la, CW), CW);
-    let rl = rlog1::<F>(h);
-    let lp1 = log1p_times::<F>(&one, h);
-    let h2 = F::store(&F::div(&lbm1, &F::mul(&two, &la, CW), CW), CW);
-    let lp2 = log1p_times::<F>(&one, h2);
+    let log_parts = |u: &Ext80| {
+        let v = F::div(u, &F::add(&two, u, CW), CW);
+        (v, atanh_series_tail::<F, false>(&v))
+    };
+    let h = F::div(&lb, &la, CW);
+    let (v, tail) = log_parts(&h);
+    let rl = F::sub(&F::mul(&h, &v, CW), &F::mul(&two, &tail, CW), CW);
+    let lp1 = F::mul(&two, &F::add(&v, &tail, CW), CW);
+    let h2 = F::div(&lbm1, &F::mul(&two, &la, CW), CW);
+    let (v2, tail2) = log_parts(&h2);
+    let lp2 = F::mul(&two, &F::add(&v2, &tail2, CW), CW);
 
-    let t1 = ext_chs(&F::mul(&la, &load(rl), CW), CW);
-    let t2_g = F::mul(&F::sub(&lb, &load(0.5), CW), &load(lp1), CW);
-    let t3 = F::mul(&lb, &load(lp2), CW);
-    let t4 = F::sub(&load(s_n), &load(s_a), CW);
+    let t1 = ext_chs(&F::mul(&la, &rl, CW), CW);
+    let t2_g = F::mul(&F::sub(&lb, &load(0.5), CW), &lp1, CW);
+    let t3 = F::mul(&lb, &lp2, CW);
+    let t4 = F::sub(
+        &stirling_series::<F, false>(&F::add(&la, &lb, CW)),
+        &stirling_series::<F, false>(&la),
+        CW,
+    );
     let g = F::add(&F::sub(&F::add(&t1, &t2_g, CW), &t3, CW), &t4, CW);
 
     let eg = exp_ext::<F>(&g);

@@ -1729,11 +1729,8 @@ fn bratio_bgrat_checked(
         // Excel 16.0.20625 (fc8, dc-j9k.676): only a unit shape flushes a normal seed below 2^-970.
         return Ok((if w < TWO_TO_MINUS_970 && (b == 1.0 || w.is_subnormal()) { 0.0 } else { w }, 1));
     }
-    let n = a + b;
-    let s_n = crate::ported::discrete_dist::stirling_error(n);
-    let s_a = crate::ported::discrete_dist::stirling_error(a);
     Ok(crate::ported::excel_numeric::excel_beta_bgrat(
-        a, b, bm1, nu, lnx, z, r, q, w, eps, s_n, s_a,
+        a, b, bm1, nu, lnx, z, r, q, w, eps,
     ))
 }
 

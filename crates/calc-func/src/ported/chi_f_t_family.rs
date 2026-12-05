@@ -1405,25 +1405,19 @@ mod tests {
         }
     }
 
-    /// Excel 20625, cb21-student-t-bup-2. With `bratio_bgrat_checked` stopping at `eps0 = 2^-52`
-    /// (Carbon cb27, dc-j9k.70: +66 net full-bank matches across 29 callers, +40/-0 on T.DIST*/TDIST,
-    /// and 22/26 exact vs 0/26 on unseen B3b/B3c), the direct `bgrat` control (`df = 33`) sits
-    /// 1 ULP from Excel's recorded bits (tracked in dc-j9k.75 / dc-j9k.55). The shifted control
-    /// (`df = 3`, the twenty-term sum before `bgrat`) is exact since dc-j9k.55's Horner sum (lb1).
+    /// Excel 16.0.20625.20142, cb21-student-t-bup-2. The direct control (`df = 33`)
+    /// matches with the extended bgrat normalizer (dc-7me49, re-read through
+    /// Touchstone). The shifted control (`df = 3`) includes the twenty-term sum.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn t_dist_rt_bgrat_direct_and_shifted_tails_match_excel() {
-        for (x, df, excel, known_ulp_offset) in [
-            (0x4002_9eb9_4db8_b7d0_u64, 33.0, 0x3f8a_d91e_5b36_4b6a_u64, -1_i64),
-            (0x3ff0_3c63_cda4_df44_u64, 3.0, 0x3fc8_a307_e4b0_8257_u64, 0_i64),
+        for (x, df, excel) in [
+            (0x4002_9eb9_4db8_b7d0_u64, 33.0, 0x3f8a_d91e_5b36_4b6a_u64),
+            (0x3ff0_3c63_cda4_df44_u64, 3.0, 0x3fc8_a307_e4b0_8257_u64),
         ] {
             let tail = t_dist_rt_kernel(f64::from_bits(x), df).unwrap();
             let got = tail.to_bits();
-            let expected = excel.wrapping_add_signed(known_ulp_offset);
-            assert_eq!(
-                got, expected,
-                "x={x:#018x}, df={df}: got {got:#018x}, excel={excel:#018x} ({known_ulp_offset:+} ULP)"
-            );
+            assert_eq!(got, excel, "x={x:#018x}, df={df}");
         }
     }
 
