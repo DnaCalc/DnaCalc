@@ -32,6 +32,29 @@ fn beta_bgrat_keeps_the_normalizer_in_x87_registers() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-ua443. Adjacent b values can
+/// cross the correction underflow threshold several times at the same x and a.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_bgrat_flushes_the_separately_scaled_correction() {
+    for (x, a, b, expected) in [
+        ("0x3fed32e136eee28d", "0x40bdb6ccde0ca160", "0x3fe5408f87b6dce8", "0x0000000000000000"),
+        ("0x3fed32e136eee28d", "0x40bdb6ccde0ca160", "0x3fe5408f87b6dce9", "0x00e09512a1406d38"),
+        ("0x3fed32e136eee28d", "0x40bdb6ccde0ca160", "0x3fe5408f87b6dcea", "0x0000000000000000"),
+        ("0x3fed32e136eee28d", "0x40bdb6ccde0ca160", "0x3fe5408f87b6dceb", "0x00e09512a1406d41"),
+        ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab572", "0x01c1141796122ce4"),
+        ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab575", "0x0000000000000000"),
+        ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab577", "0x01c1141796122ceb"),
+    ] {
+        let args = serde_json::json!([x, a, b, true]);
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}",
+        );
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
