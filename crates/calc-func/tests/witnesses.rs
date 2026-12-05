@@ -64,6 +64,8 @@ fn beta_bgrat_flushes_the_separately_scaled_correction() {
         ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab572", "0x01c1141796122ce4"),
         ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab575", "0x0000000000000000"),
         ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab577", "0x01c1141796122ceb"),
+        ("0x3fe8459ff3759f4a", "0x40a3c69807a66aea", "0x3feb564cf8349d3e", "0x0000000000000000"),
+        ("0x3fe8459ff3759f4a", "0x40a3c69807a66aea", "0x3feb564cf8349d3f", "0x00c0ccd7e65e24e4"),
     ] {
         let args = serde_json::json!([x, a, b, true]);
         assert_eq!(
