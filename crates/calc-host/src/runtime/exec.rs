@@ -204,7 +204,11 @@ impl HostRuntime {
                 if !(10..=400).contains(percent) {
                     return Err(AutoError::excel(1004, "Zoom property of Window class failed"));
                 }
-                cell.borrow_mut().entry(*sheet).or_default().zoom = Some(*percent);
+                let session = self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))
+                    .ok_or_else(|| AutoError::excel(1004, "The workbook is not open"))?;
+                let held = session.try_borrow().map_err(|_| busy())?;
+                let mode = held.host().sheet_view_with(*sheet, &cell).unwrap_or_default().active_mode();
+                cell.borrow_mut().entry(*sheet).or_default().zooms.set(mode, *percent);
             }
             ViewCommand::Scroll { sheet, row, column, .. } => {
                 if !(1..=1_048_576).contains(row) || !(1..=16_384).contains(column) {
@@ -309,18 +313,14 @@ impl HostRuntime {
         if !self.windows.exists(id) {
             return None;
         }
-        let stored = if window == 1 {
-            let session = self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))?;
-            let held = session.try_borrow().ok()?;
-            held.host().overrides().borrow().get(&sheet).cloned()
+        let session = self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))?;
+        let held = session.try_borrow().ok()?;
+        let view = if window == 1 {
+            held.host().sheet_view(sheet)
         } else {
-            self.windows.view_cell(id).borrow().get(&sheet).cloned()
-        }
-        .unwrap_or_default();
-        let zoom = stored.zoom.unwrap_or_else(|| {
-            stored.mode.unwrap_or(calc_doc::SheetViewMode::Normal).default_zoom()
-        });
-        Some((zoom, stored.top_left.unwrap_or((1, 1))))
+            held.host().sheet_view_with(sheet, &self.windows.view_cell(id))
+        }?;
+        Some((view.display_zoom(), view.top_left.unwrap_or((1, 1))))
     }
 
     /// The number of the window of `workbook` that `ActiveWindow` answers.

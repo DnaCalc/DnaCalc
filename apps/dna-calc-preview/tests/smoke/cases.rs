@@ -3582,6 +3582,44 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic restores the saved scale for each worksheet view without editing the workbook",
+        actions: &[
+            Action::WritePlainSession("ViewZoom.xlsx", "A1+A2"),
+            Action::ViewDownloadFixtureFor("ViewZoom.xlsx", concat!(
+                r#"<sheetViews><sheetView workbookViewId="0" view="pageBreakPreview" "#,
+                r#"zoomScale="80" zoomScaleNormal="125" zoomScalePageLayoutView="140" "#,
+                r#"zoomScaleSheetLayoutView="80"/></sheetViews>"#,
+            )),
+            Action::UploadDownloadTo("view.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "view.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Wait(Check::Js(
+                "Page Break Preview opens at 80%",
+                "document.querySelector('.dna-sheet-content').style.getPropertyValue('--dna-worksheet-scale').trim() === '0.8'",
+            )),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}wl"),
+            Action::Wait(Check::Js(
+                "Normal restores the stored 125% zoom",
+                "document.querySelector('.dna-sheet-content').style.getPropertyValue('--dna-worksheet-scale').trim() === '1.25'",
+            )),
+            Action::Keys("grid", "\u{e03a}wp"),
+            Action::Wait(Check::Js(
+                "Page Layout restores the stored 140% zoom",
+                "document.querySelector('.dna-sheet-content').style.getPropertyValue('--dna-worksheet-scale').trim() === '1.4'",
+            )),
+            Action::Keys("grid", "\u{e03a}wi"),
+            Action::Wait(Check::Js(
+                "Page Break Preview restores the stored 80% zoom",
+                "document.querySelector('.dna-sheet-content').style.getPropertyValue('--dna-worksheet-scale').trim() === '0.8'",
+            )),
+        ],
+        checks: &[
+            Check::Attr("[data-view-mode]", "data-view-mode", "page-break-preview"),
+            Check::Js("view changes leave the model revision at zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic Ctrl+T asks for headers and creates one table over the current region in one edit",
         actions: &[
             Action::Window(640, 540),
@@ -9609,6 +9647,7 @@ classic_group_starts!(DIALOGS;
     REVEAL_ACTIVE: 1,
     SCROLLBAR_THUMB: 1,
     CREATE_TABLE: 2,
+    SAVED_VIEW_ZOOM: 1,
     OUTLINE_SYMBOLS: 2,
     OUTLINE_GROUP: 1,
     HYPERLINK_EXTERNAL: 1,
@@ -10363,8 +10402,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-outline-symbols",
         start: OUTLINE_SYMBOLS,
-        end: CREATE_TABLE,
+        end: SAVED_VIEW_ZOOM,
         core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-view-zoom",
+        start: SAVED_VIEW_ZOOM,
+        end: CREATE_TABLE,
+        core: 1,
         setup: &[],
     },
     CaseGroup {
