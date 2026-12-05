@@ -593,7 +593,7 @@ impl HostSession {
             .host
             .sheet_view(sheet)
             .ok_or(IntentError::UnknownSheet(sheet))?;
-        let current = view.zoom.unwrap_or(100);
+        let current = view.display_zoom();
         let ratio = if inward { 1.25 } else { 0.8 };
         let next = (f64::from(current) * ratio).round().clamp(10.0, 400.0) as u16;
         if next != current {

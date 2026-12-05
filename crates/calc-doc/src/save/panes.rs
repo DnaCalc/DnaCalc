@@ -168,7 +168,7 @@ fn view(
     // Excel 16.0.20625 (2026-12-03): once a view mode is stored the sheet carries zoomScaleNormal;
     // Page Break Preview defaults to zoomScale 60; the per-view zoom appears only when set.
     let default_zoom = (mode == Some(SheetViewMode::PageBreakPreview) && zoom.is_none() && !tag.has("zoomScale"))
-        .then(|| "60".to_owned());
+        .then(|| SheetViewMode::PageBreakPreview.default_zoom().to_string());
     let normal_zoom = (mode.is_some() && !tag.has("zoomScaleNormal"))
         .then(|| if mode == Some(SheetViewMode::Normal) { zoom.clone() } else { None }.unwrap_or_else(|| "100".into()));
     let per_view = match mode {

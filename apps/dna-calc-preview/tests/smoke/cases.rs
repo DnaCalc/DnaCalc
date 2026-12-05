@@ -3553,17 +3553,29 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic Alt,W,P and Alt,W,I store the sheet view mode and Alt,W,L restores Normal",
+        name: "Classic Alt,W,P and Alt,W,I apply the view zoom and Alt,W,L restores Normal",
         actions: &[
             Action::Window(640, 540),
             Action::Wait(Check::Rendered("[data-cell=A1]", true)),
             Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "\u{e03a}wp"),
             Action::Wait(Check::Attr("[data-view-mode]", "data-view-mode", "page-layout")),
+            Action::Wait(Check::Js(
+                "Page Layout uses 100% zoom",
+                "document.querySelector('.dna-sheet-content').style.getPropertyValue('--dna-worksheet-scale').trim() === '1'",
+            )),
             Action::Keys("grid", "\u{e03a}wi"),
             Action::Wait(Check::Attr("[data-view-mode]", "data-view-mode", "page-break-preview")),
+            Action::Wait(Check::Js(
+                "Page Break Preview uses 60% zoom",
+                "document.querySelector('.dna-sheet-content').style.getPropertyValue('--dna-worksheet-scale').trim() === '0.6'",
+            )),
             Action::Keys("grid", "\u{e03a}wl"),
             Action::Wait(Check::Attr("[data-view-mode]", "data-view-mode", "normal")),
+            Action::Wait(Check::Js(
+                "Normal restores 100% zoom",
+                "document.querySelector('.dna-sheet-content').style.getPropertyValue('--dna-worksheet-scale').trim() === '1'",
+            )),
         ],
         checks: &[
             Check::Attr("[data-view-mode]", "data-view-mode", "normal"),
