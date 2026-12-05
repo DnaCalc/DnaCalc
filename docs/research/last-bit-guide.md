@@ -433,6 +433,20 @@ better program to protect a count.
     Excel, not the engine, carries a rounding noise of 3 units there. A regression of that noise
     on sixteen candidate rounding residuals found one, the stored `ln(nu)` times `b` (r = +0.57).
     Not yet a program (docs/research/bgrat-flush-edge-2026-12-05, owner dc-7me49).
+72. **Ask the rows that sit beside a rounding boundary, not random ones.** A coefficient's wrong
+    low bit shows once in thousands of random arguments (ERF below 0.5: 6 of 12,000). An emulator
+    of the known shape keeps the arguments at which a small change of any coefficient changes the
+    answer: 1.7% of random ones, and Excel disagreed on 3.3% of those, 19% of a set aimed at one
+    term. 110,000 such rows carry what 30 million random rows would.
+73. **A best integer that drifts with the argument is the next coefficient.** Local searches over
+    the low bits stalled at 98.6% with a leftover that changed sign twice. Scanned alone by band
+    of `t`, N2's best offset ran +4, +2, 0, -1 from t = 0.01 to 0.2: the slope is N3's error
+    (-2,000 ulp), the curvature N4's (+40,000), both far outside the search window. Read the low
+    order where only it matters (small `t`), then the next from the drift, then search.
+74. **A race between stores needs rows that can tell them apart.** On 40,000 boundary rows a
+    single-rounded binary64 operation in place of the double-rounded x87 one moved at most 13 rows
+    at any stage, while an unstored product moved 6,000. Count the rows a variant changes before
+    reading its score as evidence for or against it.
 
 ## Traps we fell into
 
@@ -539,6 +553,7 @@ better program to protect a count.
 | Bank trace triage | `cargo xtask witness judge --func F --bank full --report r.json --trace t.jsonl` | per-row actual and expected; split what is left by regime before naming an owner |
 | Hidden-term boundary probe (`gen.c`, `exp1.py`, `an2.py`), per-term offset-set search (`fbl1_t1.c`, `fbl1_t2.c`), candidate-separating generator (`gen2`, `exp3.py`) | docs/research/atanh-tail-2026-12-04/ | read the error profile of a hidden stored term, then one term's expression, then freeze rows on which the surviving forms disagree |
 | 80-bit boundary probe (`bg_ties.py`, `bg_ask.py`), store-mask and input-nudge scorers (`bg_score.py`, `bg_cover.py`), per-shape offsets (`bg_shape.py`) and float128 term check (`gtrue.c`, `bg_true.py`) | docs/research/bgrat-g-2026-12-04/ | read how far an extended intermediate is from Excel's, which factor carries it, and each term's share |
+| Boundary-row generator (`gen.c`, `gen2.c`, `gen3.c`), coefficient scans by band (`scan1.c`, `pref.c`, `grid2.c`), low-bit searches (`srch.c`, `anneal.c`), store race (`race3.c`, `fin.c`) on the host's x87 (`emu.h`) | docs/research/erf-low-bits-2026-12-05/ | read the low bits of a rational's coefficients once its shape is known |
 | Parallel edge bisection (`bis.py`, `bisa.py`, `bisb.py`), exact flush quantity in 60 digits (`edge2.py`, `bd.py`, `bd2.py`), rounding-boundary test (`c1.py`), residual regression on edges (`reg.py`) | docs/research/bgrat-flush-edge-2026-12-05/ | bisect hundreds of edges in one batch per round; read a stored value's grid from the jumps; score a candidate on both sides of every edge |
 | Phase-and-count grid for a thirding loop (`p = b * r * 3^n`), iterate trace, old-readings re-score | ~/codex-runs/fbl2/w (ask.py, score.py, tr.py, oldscore.py), test `dc_j9k_676_scaled_residual_flush_and_trial_budget_match_excel` | separate a flush window from a trial budget; read where an iteration spends its trials |
 | To build next | fable-r2 review section 3 | additive-lattice (gcd) reader, equality-at-boundary scorer for `bisect_edge` switch points, preimage-chain tester for iterative solvers |

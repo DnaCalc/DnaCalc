@@ -29,23 +29,27 @@ pub fn phi_kernel(x: f64) -> f64 {
 /// `N(t)` of Excel's erf rational `x * N(t) / D(t)`, `t = x*x`, lowest power first. Measured from
 /// Excel's answers (see [`erf_approx`]); the published table is not identified. Orders 0 and 1 are
 /// exact. Orders 2 and above were read from runs of 20,000 consecutive doubles at a dozen sites,
-/// so the last bits of order 3 and above can be off, which shows only above 0.25. N2 and D3 gained one ulp each (dc-j9k.733, 8,900 Excel answers).
+/// and then from 109,673 answers at arguments beside a rounding boundary of a Horner stage (dc-j9k.6,
+/// lane fbl4, Excel 16.0.20625.20142): N2 +5 ulp, N3 -2,264, N4 +50,234, D2 +1, D3 -103, D4 +5,167,
+/// D5 -33,338 against the earlier reading. 60,000 fresh random arguments in (0.02, 0.5): 59,996 match
+/// (59,971 before). The set is not final: 2.5% of the boundary rows still differ, and D3 to D5 move
+/// together along a direction the answers constrain weakly.
 const ERF_N: [u64; 5] = [
     0x3ff1_df5e_70c7_956b,
     0x3fc2_01d8_627a_7d2c,
-    0x3fa6_f289_d165_b304,
-    0x3f5d_93a5_813e_372c,
-    0x3f29_3276_7df2_64b2,
+    0x3fa6_f289_d165_b309,
+    0x3f5d_93a5_813e_2e54,
+    0x3f29_3276_7df3_28ec,
 ];
 /// `D(t)`, lowest power first, measured as [`ERF_N`]. The degrees (4, 5) are measured: a fifth
 /// term of `N` and a sixth of `D` fit to zero.
 const ERF_D: [u64; 6] = [
     0x3fef_ada1_5778_ece6,
     0x3fdd_191a_ca8d_2499,
-    0x3fb7_9f85_ba68_803e,
-    0x3f85_6de5_da86_af13,
-    0x3f46_0975_1b5b_6488,
-    0x3ef4_f20a_473a_5ab0,
+    0x3fb7_9f85_ba68_803f,
+    0x3f85_6de5_da86_aeac,
+    0x3f46_0975_1b5b_78b7,
+    0x3ef4_f20a_4739_d876,
 ];
 
 /// One Horner evaluation with every product and sum stored to binary64, as `erf_approx` needs.
@@ -298,6 +302,58 @@ mod tests {
                 "ERF.PRECISE({x:#018x}): calculated {actual:#018x}, Excel {excel:#018x}"
             );
         }
+    }
+
+    /// Excel 16.0.20625.20142 through Touchstone (dc-j9k.6, lane fbl4, 2026-12-05): 32 of the 35
+    /// random arguments (of 72,000 in (0.02, 0.5)) that the earlier coefficients missed by 1 or 2
+    /// ulp. They are fixed by the low bits read from 109,673 answers at arguments chosen to sit
+    /// beside a rounding boundary of a Horner stage. The other three still differ and are not listed
+    /// (0x3fdef950113157ef, 0x3fdd827d5916697d, 0x3fd622650f137277).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn erf_rational_low_bits_match_fresh_excel_answers() {
+        let rows: &[(u64, u64)] = &[
+            (0x3fdcdf172d369288, 0x3fde7f23aba127b6),
+            (0x3fdf375713777c4f, 0x3fe04f3aa857f51d),
+            (0x3fdee965d8817add, 0x3fe02c7c1f3b9523),
+            (0x3fdad985695c734c, 0x3fdc9bf809228219),
+            (0x3fdc7b4bd145c5b5, 0x3fde23042e9ae542),
+            (0x3fdcda9b8db6fe5d, 0x3fde7b0308329089),
+            (0x3fdd2f79f54d913f, 0x3fdec8fa9660df79),
+            (0x3fdf46d7f97fdeb6, 0x3fe0561ef77a6419),
+            (0x3fdc741d28cff625, 0x3fde1c5de82ed9e4),
+            (0x3fdfd28723f30627, 0x3fe093ed60493cd6),
+            (0x3fc804ca615b859c, 0x3fcac9963306f225),
+            (0x3fdfbd2c5ce36ab2, 0x3fe08a831a9e1099),
+            (0x3fc49e16f34e232c, 0x3fc71093fd3fccac),
+            (0x3fdf6f5ee1323810, 0x3fe0681b40c72878),
+            (0x3fdd705ce1073d36, 0x3fdf04573d6df022),
+            (0x3fdbabfbfbe1cbd6, 0x3fdd620b8598c1fc),
+            (0x3fdd4033370b0c5d, 0x3fded84c9b0007a8),
+            (0x3fdf0d006018194f, 0x3fe03c6031c0378f),
+            (0x3fdebb3ea21c49b6, 0x3fe017d5f034918e),
+            (0x3fdb2d842b5a7a96, 0x3fdceb47b7c0986b),
+            (0x3fdfc02d1db74304, 0x3fe08bd63b45ce61),
+            (0x3fdd9cc5ea8f65dc, 0x3fdf2cd877613536),
+            (0x3fddc835eea468f3, 0x3fdf545d710d7248),
+            (0x3fdcfd6526706361, 0x3fde9b03bd28f92b),
+            (0x3fd8972cbc37cc08, 0x3fda70bd7f51a1ec),
+            (0x3fc273f4517a7549, 0x3fc4adb694cc8da0),
+            (0x3fdb25814b03fe7c, 0x3fdce3bb003a1365),
+            (0x3fdc9ce56ba1feba, 0x3fde4216eebad0b9),
+            (0x3fdfdec5e240b728, 0x3fe099520f207fda),
+            (0x3fd919ad914f9848, 0x3fdaef6547565851),
+            (0x3fdd758962f7b5e2, 0x3fdf09109a331d0b),
+            (0x3fde28e31f015075, 0x3fdfabf89b14a23d),
+        ];
+        let mut bad = Vec::new();
+        for &(x, excel) in rows {
+            let actual = erf_approx(f64::from_bits(x)).to_bits();
+            if actual != excel {
+                bad.push(format!("x={x:#x} ours={actual:#x} excel={excel:#x}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
