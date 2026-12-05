@@ -1531,8 +1531,9 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 /// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3). Evaluates `g = -a * rlog1(b/a) + (b - 1/2) * log1p(b/a)
 /// - b * log1p((b - 1)/(2a)) + (s(a + b) - s(a))` in x87 registers (dc-7me49). Keeps
 /// `exp(g)`, `u = r * exp(g)`, `j = q / r`, and the running sum in x87 80-bit extended precision.
-/// It stores `u * summ` before adding `w`. Below 2^-970, the seed `w` is the
-/// answer when the separately scaled correction stores below `DBL_MIN` or `u` is zero.
+/// It stores `u * summ` before adding `w`. When the separately scaled correction stores
+/// below `DBL_MIN`, the result keeps the leading gamma term above 2^-970 and keeps
+/// the seed alone below 2^-970. The zero-`u` path uses the same cutoff.
 /// The unit shape also drops its power term below 2^-970 and applies that cutoff to `w` alone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn excel_beta_bgrat(
@@ -1683,14 +1684,20 @@ fn beta_bgrat<F: Fpu>(
 
     let prod = F::store(&F::mul(&u, &summ, CW), CW);
     let total = F::store(&F::add(&lw, &load(prod), CW), CW);
-    if total < TWO_TO_MINUS_970 {
+    if b != 1.0 || total < TWO_TO_MINUS_970 {
         let correction = if b == 1.0 {
             F::store(&F::mul(&u, &s_no, CW), CW)
         } else {
             beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z, &s_no)
         };
         if correction.abs() < f64::MIN_POSITIVE {
-            return (below_two_to_minus_970(total, w, b), 1);
+            if total < TWO_TO_MINUS_970 {
+                return (below_two_to_minus_970(total, w, b), 1);
+            }
+            // Excel 16.0.20625.20142 drops the standalone subnormal correction
+            // even in normal tails above 2^-970 (dc-7me49).
+            let leading = F::store(&F::mul(&lq, &eg, CW), CW);
+            return (F::store(&F::add(&lw, &load(leading), CW), CW), 0);
         }
     }
     (total, 0)
