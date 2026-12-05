@@ -27,7 +27,7 @@ data is in, reporting stays per platform class, and the reference is Excel's own
    Measured from this Linux host: 1,000,000 BINOM.DIST calls in 13.3 s (75,000 calls per second),
    the same digests on three runs, and grid answers equal to single-call answers on every row
    tested. Round 2 measured the same rate on 4,294,290 calls (74,500 per second) and asked about
-   32 million calls in all. The 50 to 550 calls per second in the playbook were solver functions
+   35 million calls in all. The 50 to 550 calls per second in the playbook were solver functions
    in small steered rounds, not the limit of Excel or Touchstone. Our own engine evaluates the same rows at 307,000 per second
    on one thread.
 3. **A recipe language, `dnacalc-gen/1`.** A batch is a few lines of text: named axes (integer
@@ -408,7 +408,7 @@ differently in two runs of the same batch), and the broker answers a resent requ
 | The calculation thread does not matter | Excel's calculation threads could carry different floating-point control state | Measured: 0 of 20,000 BINOM.DIST rows and 0 of 2,000 rows for each of the other six family functions differ between the 4-thread workers and w3; in round 2 two whole chunks of `small-exhaustive` asked with `order=serial` on w3 gave the digests of the 4-thread run. Each batch re-asks a fixed sample of chunks with `order=serial` on w3 |
 | Row position and neighbours do not matter | Formulas are relative; a shared sheet could leak state | Measured: reversed order and mixed-function requests give the same bits. Touchstone's own leakage check repeats one batch in a hundred reversed on another worker |
 | Precision as displayed off, manual calculation, iteration off, General format | These change stored values or results | They are fields of the environment entry and part of the Excel key (section 5.1) |
-| A fresh session agrees with a long-running one | State inside one Excel process | Touchstone's daily repeat in a fresh Excel. Round 2: `small-exhaustive` run three times over 41 minutes gave equal digests on all 66 chunks; the hand-run million asked again about two hours after round 1, from another client host and with one chunk in flight instead of four, gave round 1's 16 digests. A client cannot see a worker restart directly; the worker's batch counter in each answer frame (`b`) drops when one happens, and the runner records it. Worker w1 restarted between the second and the third run (its counter fell from 1,687 to below 700), so the third run is a repeat across a natural restart |
+| A fresh session agrees with a long-running one | State inside one Excel process | Touchstone's daily repeat in a fresh Excel. Round 2: `small-exhaustive` run three times over 41 minutes gave equal digests on all 66 chunks; the hand-run million asked again about two hours after round 1, from another client host and with one chunk in flight instead of four, gave round 1's 16 digests. A client cannot see a worker restart directly; the worker's batch counter in each answer frame (`b`) starts again when its Excel is replaced, and the runner records it. The broker replaces a worker's Excel after 5,000,000 calls (`RECYCLE_CALLS`), so runs of this size cross fresh Excel instances as a matter of course: w1's counter fell from 1,687 to below 700 between the second and the third run, and to 1 before a later run. The third run is therefore a repeat in a fresh Excel |
 
 The run log records this audit for each live run (serial chunks, single calls, differences). A
 difference is not averaged away: the function is marked unsafe for grid evaluation, its batch claims nothing,
@@ -868,7 +868,7 @@ already found 5 engine rows. The pilot is expected to find more. That is the poi
 | Our engine, software x87, release, 8 threads | 246,000 per second (39,000 on one thread) | About 4 minutes on the same assumption | Measured |
 | Our engine, unoptimised, 8 threads | 141,000 per second (28,000 on one thread) | About 6 minutes on the same assumption | Measured |
 | wasm in a browser, release build | 15,000 to 20,000 per second in Chromium and Firefox (3.3 to 4.3 s a chunk); 3,700 to 6,200 with the dev profile | 8 chunks per browser in 60 s | Measured in round 2 |
-| Our engine on the AMD EPYC host (load 15 to 30) | BINOM.DIST: 123,000 to 144,000 per second on one thread, 445,000 to 732,000 on 8; software x87 83,000 on 8. BINOM.INV: 4,060 on one thread and 16,500 to 21,600 on 8, at small and at large `n` alike | BINOM.INV's 6.4 million take about 26 minutes on one thread, 5 to 7 on 8 | Measured in round 2. For BINOM.INV one engine thread is slower than Excel's route (about 9,000 to 12,700 per second) |
+| Our engine on the AMD EPYC host (load 15 to 30) | BINOM.DIST: 123,000 to 144,000 per second on one thread, 445,000 to 732,000 on 8; software x87 83,000 on 8. BINOM.INV: 4,060 on one thread and 16,500 to 21,600 on 8 for `n` uniform in 1..2,000 and for `n` log-uniform up to 2^31 alike; 367,000 on 8 threads for `n` up to 32 | BINOM.INV's `small-exhaustive` took 8.6 s on 8 threads; a sampled 2 million at larger `n` take about two minutes on 8 | Measured in round 2. For BINOM.INV one engine thread is slower than Excel's route (about 9,000 to 12,700 per second) |
 
 On eight threads the engine is about twenty times faster than the Excel route for BINOM.DIST
 (six to ten times on the loaded AMD host), so offline verification and `batch diff` are cheap
@@ -883,8 +883,9 @@ report, whatever it is.
 1. **Generator determinism.** Golden vectors pass natively on Linux and Windows and in Chrome and
    Firefox. Sequential expansion equals `at(i)` for every index of every pilot batch.
 2. **Excel reproducibility.** Every pilot batch run twice gives identical digests for every
-   chunk, with new request ids. Where the worker batch counters show a restart between the two
-   runs, the report says so; round 2 saw one such repeat and 66 of 66 equal digests.
+   chunk, with new request ids. The report names the repeats between which the worker batch
+   counters show a fresh Excel (the broker replaces one every 5,000,000 calls); round 2 saw one
+   such repeat and 66 of 66 equal digests.
 3. **Grid audit.** For every (batch, function) run, at least 2 chunks re-asked serially on w3 and
    at least 32 single calls, with 0 differences.
 4. **Verification on every platform class.** The reference class (Windows on the Ryzen), hard x87
@@ -983,7 +984,8 @@ host (section 10, rows 39 and 40). Nothing was banked; the discrepancy rows are 
 | NEGBINOM.DIST `sampled` | 1,000,000 | 84,200 | 0 |
 | BINOM.INV `exact-steps` | 393,258 | 62,300 | 0 |
 | BINOM.INV `sampled` | 200,000 | 25,400 | 0 |
-| **Thirteen runs** | **17,466,264** | | **784** |
+| BINOM.INV `small-exhaustive` | 3,164,832 | 78,200 | 0 |
+| **Fourteen runs** | **20,631,096** | | **784** |
 
 The generators written in round 2 were run live in the same way: 4,583,938 invocations in ten
 runs. Eight have no discrepancy (`binom.dist/complement-midpoint` 1,000,000, the BINOM.INV
@@ -995,7 +997,7 @@ BINOM.DIST had its complement midpoint before that fix. The lesson found a clust
 nobody was looking at, at exactly the probability it was written from.
 
 The rates are lower than the 75,000 of a free client because the detection runs were using this
-host's processors at the same time. With the round-2 generators the preview is 22.1 million
+host's processors at the same time. With the round-2 generators the preview is 25.2 million
 invocations and 825 discrepancy rows in seven clusters (appendix D), four of them on one edge: the
 count one below the number of trials. The steered fuzzer's own report for BINOM.DIST the day
 before was 5,000 of 5,000 matched, and the bank's was 71,359 of 71,359.
@@ -1064,9 +1066,9 @@ in its own target folder. Only digests, counts and discrepancy rows were kept.
 | 36 | Detection power: the builds | `build_old.sh <revs>`: `git archive <rev> Cargo.toml Cargo.lock crates/calc-value crates/calc-catalogue crates/calc-func`, one probe source, one target folder, builds named by the tree hash of the three crates | 23 distinct engines for 12 fixes and their parents (two pairs share a tree), 47 to 91 s each with 4 jobs; no source change needed back to 2026-11-26 |
 | 37 | Detection power: the diffs | `python3 gen/expand.py rows` (14 row files, 20.6 million rows, 130 s on four processes); `python3 detect.py <fix> ...` (both engines over every row file, 8 threads) | Section 9.4. About 90 s a fix. The engine before dc-ztvv.26.129 was stopped by the 40 s watch on 138 BINOM.INV invocations |
 | 38 | Detection power: Excel's verdict | `python3 detect_ask.py` (one request per batch, at most 200 differing invocations) | Section 9.4: 3,341 invocations asked in 27 requests |
-| 39 | A preview of the pilot | `preview.sh`: each expanded batch live at `7c50f128a`, one batch at a time, four chunk requests in flight | Section 9.5: 13,171,974 invocations in 12 runs beside `small-exhaustive`, 775 discrepancy rows |
+| 39 | A preview of the pilot | `preview.sh`: each expanded batch live at `7c50f128a`, one batch at a time, four chunk requests in flight | Section 9.5: 16,336,806 invocations in 13 runs beside BINOM.DIST's `small-exhaustive`, 775 discrepancy rows. BINOM.INV's `small-exhaustive`: 3,164,832 invocations in 40.5 s, 0 discrepancies; our engine 367,000 per second on 8 threads at `n` up to 32 |
 | 40 | The round-2 generators, live | `preview2.sh` | 4,583,938 invocations in 10 runs, 41 discrepancies: 24 NEGBINOM.DIST masses at `p = 0.000222` and 17 NEGBINOM.DIST rows near the mode at large counts |
-| 41 | A third run, and a restart | `python3 se_run.py se3 ...`, 41 minutes after the first | 66 of 66 digests equal. The worker's batch counter (`++Batches` in `Program.cs`, counted from the worker's start) was 1,687 for w1 twenty minutes earlier and 557 to 678 in this run: w1 had restarted |
+| 41 | A third run, and a restart | `python3 se_run.py se3 ...`, 41 minutes after the first | 66 of 66 digests equal. The worker's batch counter (`++Batches` in `Program.cs`) was 1,687 for w1 twenty minutes earlier and 557 to 678 in this run: its Excel had been replaced. `broker.py` does that after 5,000,000 calls, 10,000 batches or four hours, so this round's own volume caused it; nobody restarted a worker by hand |
 
 ## 11. Rollout
 
@@ -1085,7 +1087,7 @@ Windows session does and reports back. Lanes that judge discrepancies run on an 
 | 4 | Verification on every platform class | `batch verify` (native hard and software x87), `batch locate` (against a verifying build, or by asking Excel), `batch-status.tsv` writer, the browser test over embedded recipes and manifests with calc-func optimised for that test | Linux AMD: `small-exhaustive` verifies 58 of 66 chunks as they are and 66 of 66 with listed rows, 9 discrepancies. Software x87 natively: 35 unexplained chunks, 57 rows located without Excel, then 66 of 66 and 66 discrepancies. Intel host (dna-koderbot): its extra rows located by asking Excel, listed, marked CPU differences. Browsers: 8 chunks per browser within 60 s, one of them holding a listed software-x87 row, with the expected count per chunk. **Windows:** `RUN-ON-WINDOWS.txt` first (the round-2 probe; it needs no tool from this plan), then `batch verify` in a Windows clone; the reference counts are recorded and compared with the EPYC's | Windows; AMD and Intel Linux hosts; a host with browser drivers |
 | 5 | Diamonds: from listed row to bead | Bank rows from listed rows through the witness path, the extended cluster key, the patient-zero hand-off, the diamond report and diamond recipe, filing through the sweep's dedupe path, the closing check | The `p = 0.9` cluster of appendix C goes from 9 listed rows to one bead whose report states what round 2 found by hand: sensitive to `p` only at exactly `0x3feccccccccccccd` (0 of the 8 neighbouring doubles), only at `k = n - 1` in cumulative mode, 92 of the 512 values of `n` in 1..512. Its diamond recipe has those 92 discrepancies live, and the closing check refuses to close on it. The 57 software-x87 rows become clusters on dc-d24r4 and no engine bead | Excel; AMD Linux host |
 | 6 | Detection power as a command | `batch power --fix <commit> ...`: export the engine before and after each fix, build both, `batch diff` over the function's batches, ask Excel a sample of the differing invocations, report gains, losses and invocations where both are wrong. The scripts of round 2 are the prototype (`build_old.sh`, `detect.py`, `detect_ask.py`) | The table of section 9.4 is reproduced: for each of the twelve fixes the same differing counts per batch, and Excel's verdicts on the sampled rows. Twenty-three exports built in 47 to 91 s each here; the command caches builds by the tree hash of the three crates | Excel; AMD Linux host |
-| 7 | The binomial pilot | The family's recipes in `crates/calc-func/batches/` (from `~/codex-runs/fsf2/w/gen/recipes/`, with the batches section 9.1 still lacks), live runs, manifests for all seven functions, the pilot report | The acceptance numbers of section 9.3, each from tool output. The preview of section 9.5 sets what to expect: 825 discrepancy rows in 22.1 million invocations, in seven clusters, before any fix and before the legacy names and BINOM.INV's `small-exhaustive` are run | Excel; AMD Linux host; **Windows** for the reference counts |
+| 7 | The binomial pilot | The family's recipes in `crates/calc-func/batches/` (from `~/codex-runs/fsf2/w/gen/recipes/`, with the batches section 9.1 still lacks), live runs, manifests for all seven functions, the pilot report | The acceptance numbers of section 9.3, each from tool output. The preview of section 9.5 sets what to expect: 825 discrepancy rows in 25.2 million invocations, in seven clusters, before any fix and before the legacy names are run | Excel; AMD Linux host; **Windows** for the reference counts |
 | 8 | Accounting | `batch-status.tsv` as the source of the Function Bank block and the `/status` metric; the paragraphs for AGENTS.md ("Measure" and "Close") and the playbook; a "Generator batches" section in `docs/design/smart-fuzzer.md` that replaces this plan as the reference | The pages show the pilot's lines, each with its claim, its Excel and its platform class. Corpus and bank numbers are unchanged. No percentage of an input space appears anywhere. A stale line (verified at a commit that no longer verifies) is shown as stale | Linux |
 | 9 | Trace markers and the route list | `trace::hit` markers for the regimes of `discrete_dist.rs` and the arms of `bratio`; route counts in `batch eval` | A route table for each pilot batch and the list of routes no batch reaches; no change of any digest with tracing off | Linux |
 | 10 | Lessons, siblings, scheduling, keepers | Lesson files with origin beads, the planner that instantiates them for sibling functions, batch jobs in the sweep scheduler, the keepers' nightly offline verify and the 0.5% audit re-ask | The complement lesson in its decimal and constructed forms and the threshold lesson of appendix C, instantiated for every function with a probability argument in `discrete_dist.rs` and its sibling kernels, and run. One nightly verify on each keeper; one audit re-ask with all digests equal | Excel; both keepers; **Windows** keeper |
@@ -1119,8 +1121,8 @@ the CPU question until the data is in.
    the design question stays with dc-y7hz.
 3. **What should the engine answer on a CPU that is not Excel's?** Twelve rows in a million on
    Intel. No position, as decided; they are the first rows for an Intel Excel (dc-ymjf.7).
-4. **Is Excel reproducible at this scale?** Within what was measured, yes: three runs of `small-exhaustive` over 41 minutes with worker w1 restarted before the third, the hand-run million about two hours after round 1 from another client host, and two chunks in serial order on w3 all reproduce the digests. Not
-   measured: a day's gap, an Excel update, a restart seen with certainty. *Recommendation:* the
+4. **Is Excel reproducible at this scale?** Within what was measured, yes: three runs of `small-exhaustive` over 41 minutes with worker w1's Excel replaced before the third, the hand-run million about two hours after round 1 from another client host, and two chunks in serial order on w3 all reproduce the digests. Not
+   measured: a day's gap and an Excel update. *Recommendation:* the
    keepers' nightly audit re-ask (0.5% of all chunks) is the standing measurement; a chunk that
    ever differs is a finding about Excel to investigate before any batch count is published.
 5. **Subnormals and -0 cannot be sent through Value2.** They are outside every batch.
@@ -1131,7 +1133,7 @@ the CPU question until the data is in.
    and literal forms when a family needs them, as a language version; leave reference-reading
    functions to the steered fuzzer and the corpus until Touchstone evaluates ranges in bulk
    (dc-ztvv.26.11).
-7. **Load on Touchstone.** Round 2 asked about 32 million calls in about ten minutes of bulk
+7. **Load on Touchstone.** Round 2 asked about 35 million calls in about eleven minutes of bulk
    time, one process at a time, with no refusal, timeout or deadline event. A catalogue run is
    many hours. *Recommendation:* batch jobs run from one place between sweep passes, never from
    several lanes at once, behind the cost ramp. Lanes use `batch diff`, which asks Excel a few
@@ -1342,7 +1344,7 @@ Round 2, Excel 16.0.20625.20142 on Ryzen 7 4800H, engine `7c50f128a` with hard x
 Every row is in `~/codex-runs/fsf2/w/disc-pv-<batch>.jsonl` with its index, argument bits, Excel's
 answer and ours; the recipes are in `~/codex-runs/fsf2/w/gen/recipes/`. Nothing is banked and no
 row was re-asked singly except the nine of appendix C; milestone 3 re-asks and milestone 5 files
-them. The coordinator decides the owners. 825 rows in 22.1 million invocations fall into seven
+them. The coordinator decides the owners. 825 rows in 25.2 million invocations fall into seven
 clusters, four of them on one edge, the count one below the number of trials:
 
 | Cluster | Where it was found | Rows | Shape |
