@@ -14,10 +14,10 @@ use calc_fml::syntax::SyntaxKind;
 use calc_func::value::WorksheetErrorCode;
 
 /// The grid's rows: 1 to 12.
-pub const ROWS: u32 = 12;
+pub const ROWS: u32 = calc_skin::ScratchSheet::ROWS;
 
 /// The grid's columns: A to H.
-pub const COLUMNS: u32 = 8;
+pub const COLUMNS: u32 = calc_skin::ScratchSheet::COLUMNS;
 
 /// What a grid entry gives its cell.
 #[derive(Clone, Debug, PartialEq)]

@@ -3,6 +3,7 @@
 pub mod gallery;
 pub mod microscope;
 mod providers;
+mod scratch;
 mod tools;
 mod workbook;
 pub use workbook::install_docked;
@@ -37,6 +38,7 @@ impl FormulaView for Explorer {
         let clock = context.clock;
         let port = StoredValue::new_local(context.port);
         let caller = RwSignal::new(context.draft.caller);
+        let scratch = RwSignal::new(context.draft.scratch);
         let date_1904 = RwSignal::new(context.draft.date_1904);
         let legacy = RwSignal::new(context.draft.legacy);
         let pinned = RwSignal::new(None::<(CalcGeneration, ArrayPosition)>);
@@ -91,6 +93,7 @@ impl FormulaView for Explorer {
                 now,
                 inputs: inputs.get_untracked(),
                 caller,
+                scratch: scratch.get_untracked(),
                 date_1904: date_1904.get_untracked(),
                 legacy: legacy.get_untracked(),
             }
@@ -104,6 +107,7 @@ impl FormulaView for Explorer {
                     inputs: inputs.get(),
                     now: None,
                     caller: None,
+                    scratch: scratch.get(),
                     date_1904: date_1904.get(),
                     legacy: legacy.get(),
                 })
@@ -116,6 +120,7 @@ impl FormulaView for Explorer {
             format.set(trial.number_format);
             inputs.set(rows(trial.inputs));
             caller.set(trial.caller);
+            scratch.set(trial.scratch);
             date_1904.set(trial.date_1904);
             legacy.set(trial.legacy);
             edited();
@@ -327,6 +332,9 @@ impl FormulaView for Explorer {
                         }/>
                         <button type="button" on:click=move |_| inputs.update(|rows| rows.push(empty_input()))>"Add input"</button>
                     </section>
+                    {context.apply.is_none().then(|| view! {
+                        <scratch::Worksheet sheet=scratch on_edit=Callback::new(move |()| edited())/>
+                    })}
                     <section class="dna-fe-section" aria-labelledby="dna-fe-result-heading">
                         <h2 id="dna-fe-result-heading">"Result"</h2>
                         <div class="dna-fe-format">
