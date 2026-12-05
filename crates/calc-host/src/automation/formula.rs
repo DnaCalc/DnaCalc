@@ -157,11 +157,10 @@ impl WorkbookAutomation {
             ProjectedValue::Empty => return Ok(String::new()),
             ProjectedValue::Literal(v) | ProjectedValue::Calculated { value: v, .. } => v.clone(),
             ProjectedValue::FileCached(cache) => cache.value().to_value(),
-            ProjectedValue::Stale(stale) => stale
-                .last_value()
-                .cloned()
-                .or_else(|| stale.file_cache().map(|c| c.value().to_value()))
-                .unwrap_or_else(CalcValue::empty),
+            ProjectedValue::Stale(stale) if stale.cause() == crate::StaleCause::InterruptedAsync => {
+                return Ok(WorksheetErrorCode::Calc.excel_spelling().to_owned());
+            }
+            ProjectedValue::Stale(stale) => stale.displayed_value().unwrap_or_else(CalcValue::empty),
             ProjectedValue::NotModeled { .. } => {
                 return Err(AutoError::not_modelled(
                     "Range.Text of an unmodelled formula",

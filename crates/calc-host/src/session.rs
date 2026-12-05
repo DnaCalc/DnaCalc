@@ -117,6 +117,11 @@ pub enum DeltaCause {
         /// Revision whose calculation did not publish replacement results.
         revision: AuthoredRevision,
     },
+    /// Cancellation changed the live display of waiting formulas.
+    CalculationCancelled {
+        /// Authored revision at cancellation.
+        revision: AuthoredRevision,
+    },
 }
 
 /// The cells of a subscription's interest that changed.
@@ -889,6 +894,43 @@ impl HostSession {
         self.host.transformed_calculation_scope = None;
         self.host.calculation_source = None;
         self.host.calculation_cancelled = true;
+    }
+
+    /// Interrupt a Manual workbook calculation parked on an async return for a keyboard save.
+    /// The affected formulas show the cancellation error while the writer retains their caches.
+    pub fn cancel_waiting_calculation_for_save(&mut self) {
+        if self.host.calc_mode() != CalcMode::Manual {
+            return;
+        }
+        let Some(work) = self.host.work.as_ref() else { return };
+        if !matches!(work.admission().scope, calc_engine::CalcScope::Workbook) {
+            return;
+        }
+        let mut waiting: Vec<_> = work.pending_async().map(|token| token.target.locus).collect();
+        if waiting.is_empty() {
+            return;
+        }
+        let mut affected = BTreeSet::new();
+        while let Some(at) = waiting.pop() {
+            if affected.insert(at) {
+                waiting.extend(self.host.dependents(at));
+            }
+        }
+        self.cancel_calculation();
+        let engine = &self.host.engine;
+        let requirement = |at| {
+            let node = engine.node_at(at)?;
+            let state = engine.requirement_at(at)?;
+            (state.required != state.satisfied).then_some((node, state.required))
+        };
+        self.host.interrupted_async.retain(|at, mark| requirement(*at) == Some(*mark));
+        self.host.interrupted_async.extend(
+            affected.into_iter().filter_map(|at| Some((at, requirement(at)?))),
+        );
+        self.deliver_changes(
+            DeltaCause::CalculationCancelled { revision: self.host.revision() },
+            false,
+        );
     }
 
     /// Continues an already authorized calculation. It creates no authored command or history

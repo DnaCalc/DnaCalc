@@ -143,6 +143,8 @@ pub struct HostState {
     /// The recalculation in progress, between two [`crate::step`] calls.
     pub(crate) work: Option<RecalcWork>,
     pub(crate) async_records: calc_engine::AsyncReturns,
+    /// Unmet requirements whose live display was interrupted by a noncalculating keyboard save.
+    pub(crate) interrupted_async: std::collections::BTreeMap<CellKey, (calc_value::NodeId, u64)>,
     pub(crate) last_calculation_completion: Option<calc_engine::CompletionReceipt>,
     pub(crate) pinned_calculations: std::rc::Rc<std::cell::Cell<usize>>,
     /// Revokes owner-held continuations even when no cell calculation is active.
@@ -523,6 +525,7 @@ impl HostState {
             options,
             work: None,
             async_records: Default::default(),
+            interrupted_async: Default::default(),
             last_calculation_completion: None,
             pinned_calculations: Default::default(),
             calculation_authority: 0,
@@ -1030,6 +1033,15 @@ impl HostState {
     /// cell order. A formula not bound yet is not among them.
     pub fn dependents(&self, at: CellKey) -> Vec<CellKey> {
         self.engine.dependents_at(&self.model, at)
+    }
+
+    pub(crate) fn async_interrupted_at(&self, at: CellKey) -> bool {
+        self.interrupted_async.get(&at).is_some_and(|&(node, required)| {
+            self.engine.node_at(at) == Some(node)
+                && self.engine.requirement_at(at).is_some_and(|state| {
+                    state.required == required && state.satisfied != required
+                })
+        })
     }
 
     /// The existing graph's placed and dynamic input edges, kept apart for inspection.

@@ -1090,6 +1090,11 @@ pub enum Request {
         #[serde(default)]
         views: Option<SaveWindow>,
     },
+    /// Saves through the workbook keyboard shortcut, which can interrupt a Manual async calculation.
+    SaveFromShortcut {
+        #[serde(default)]
+        views: Option<SaveWindow>,
+    },
     /// Uses the ordinary pinned save, with an explicit format and file name.
     SaveAs {
         name: String,
@@ -1363,6 +1368,7 @@ impl Request {
                 | Self::SaveAs { .. }
                 | Self::Save
                 | Self::SaveWithContext { .. }
+                | Self::SaveFromShortcut { .. }
                 | Self::SaveCalculated
                 | Self::PollSave { .. }
                 | Self::TakeMacroFile

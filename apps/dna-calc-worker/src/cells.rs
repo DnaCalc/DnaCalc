@@ -141,11 +141,7 @@ pub fn shown(
             FormatShown::General,
         ),
         ProjectedValue::Stale(stale) => {
-            let last = stale
-                .last_value()
-                .cloned()
-                .or_else(|| stale.file_cache().map(|cache| cache.value().to_value()));
-            match last {
+            match stale.displayed_value() {
                 Some(value) => value_of(&value, Provenance::Stale),
                 None => (String::new(), "", Provenance::Stale, FormatShown::General),
             }
@@ -222,10 +218,7 @@ pub fn error_meaning(cell: &ProjectedCell) -> Option<String> {
     let value = match cell.value() {
         ProjectedValue::Literal(value) | ProjectedValue::Calculated { value, .. } => value.clone(),
         ProjectedValue::FileCached(cache) => cache.value().to_value(),
-        ProjectedValue::Stale(stale) => stale
-            .last_value()
-            .cloned()
-            .or_else(|| stale.file_cache().map(|cache| cache.value().to_value()))?,
+        ProjectedValue::Stale(stale) => stale.displayed_value()?,
         _ => return None,
     };
     match value.core() {
@@ -260,6 +253,7 @@ pub fn provenance_text(host: &HostState, cell: &ProjectedCell) -> String {
             let why = match stale.cause() {
                 StaleCause::AwaitingRecalc => "awaiting recalculation",
                 StaleCause::RecalcFailed => "the last recalculation failed",
+                StaleCause::InterruptedAsync => "the last asynchronous calculation was cancelled",
                 StaleCause::FileCacheUnverified => {
                     "the file's stored value, which an edit since opening may have changed"
                 }

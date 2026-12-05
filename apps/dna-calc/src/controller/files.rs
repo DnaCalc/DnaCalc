@@ -236,7 +236,10 @@ impl Controller {
     /// Saves the workbook as a package's bytes; `saved` gets its name and bytes, and the status
     /// line says how it went.
     pub fn save(&self, saved: impl FnOnce(String, Vec<u8>) + 'static) {
-        self.save_choice(None, saved);
+        self.save_choice(false, saved);
+    }
+    pub fn save_from_shortcut(&self, saved: impl FnOnce(String, Vec<u8>) + 'static) {
+        self.save_choice(true, saved);
     }
     pub fn prepare_save_as(&self, ready: impl FnOnce() + 'static) {
         let controller = *self;
@@ -268,16 +271,16 @@ impl Controller {
             self.say(reason, true);
             return;
         }
-        self.save_package(Some((name, format)), saved);
+        self.save_package(Some((name, format)), false, saved);
     }
-    pub(super) fn save_choice(
+    fn save_choice(
         &self,
-        target: Option<(String, wire::FileFormat)>,
+        shortcut: bool,
         saved: impl FnOnce(String, Vec<u8>) + 'static,
     ) {
         if self.waiting_input() {
             let controller = *self;
-            self.enqueue(move || controller.save_choice(target, saved));
+            self.enqueue(move || controller.save_choice(shortcut, saved));
             return;
         }
         if let Some(reason) = self.model.with_untracked(|m| m.views.pending_reason()) {
@@ -288,19 +291,20 @@ impl Controller {
         if self.editing.get_untracked().is_some() {
             self.commit_edit(move |accepted| {
                 if accepted {
-                    controller.save_package(target, saved);
+                    controller.save_package(None, shortcut, saved);
                 } else {
                     controller.focus_editor();
                 }
             });
         } else {
-            self.save_package(target, saved);
+            self.save_package(None, shortcut, saved);
         }
     }
 
-    pub(super) fn save_package(
+    fn save_package(
         &self,
         target: Option<(String, wire::FileFormat)>,
+        shortcut: bool,
         saved: impl FnOnce(String, Vec<u8>) + 'static,
     ) {
         if self.save_download.with_value(|pending| pending.is_some()) {
@@ -344,6 +348,7 @@ impl Controller {
                 format,
                 views,
             },
+            None if shortcut => Request::SaveFromShortcut { views },
             None => Request::SaveWithContext {
                 calculate_before_save: None,
                 views,

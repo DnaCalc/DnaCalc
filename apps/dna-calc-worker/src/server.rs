@@ -1183,6 +1183,7 @@ impl Server {
                 }
                 request @ (Request::Save
                 | Request::SaveWithContext { .. }
+                | Request::SaveFromShortcut { .. }
                 | Request::SaveAs { .. }) => {
                     if self.pending_save.is_some() {
                         return Err("Finish or cancel the pending save first".into());
@@ -1198,6 +1199,7 @@ impl Server {
                     };
                     let views = match &request {
                         Request::SaveWithContext { views: Some(v), .. }
+                        | Request::SaveFromShortcut { views: Some(v) }
                         | Request::SaveAs { views: Some(v), .. } => {
                             Some(std::sync::Arc::new(self.save_window(v)?))
                         }
@@ -1236,6 +1238,9 @@ impl Server {
                     // Put only once the save is certain to start (a rejected name or window changes nothing).
                     if let Request::SaveWithContext { calculate_before_save: Some(explicit), .. } = &request {
                         self.book_mut().dispatch(SkinIntent::SetCalculateBeforeSave(*explicit));
+                    }
+                    if matches!(request, Request::SaveFromShortcut { .. }) && !calculate_before_save {
+                        self.book.shared_session().borrow_mut().cancel_waiting_calculation_for_save();
                     }
                     let save = self.book.begin_ordinary_save_operation(
                         calculate_before_save,
@@ -1970,10 +1975,7 @@ impl Server {
         let value = match projected.as_ref().map(|page| page.cells()[0].value()) {
             Ok(calc_host::ProjectedValue::Calculated { value, .. }) => Some(value.clone()),
             Ok(calc_host::ProjectedValue::FileCached(cache)) => Some(cache.value().to_value()),
-            Ok(calc_host::ProjectedValue::Stale(stale)) => stale
-                .last_value()
-                .cloned()
-                .or_else(|| stale.file_cache().map(|cache| cache.value().to_value())),
+            Ok(calc_host::ProjectedValue::Stale(stale)) => stale.displayed_value(),
             _ => None,
         };
         let Some(image) = value.as_ref().and_then(|value| value.image_value()) else {
@@ -8411,6 +8413,111 @@ mod async_contract_tests {
             server.advance_calculation();
         }
         panic!("bounded worker calculation did not park or finish");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn contract_p07_save_shortcut_cancels_live_wait_and_preserves_held_caches() {
+        // The native P07 probe returns a scalar and saves an ordinary formula cell.
+        let (mut server, b, counts) = configured("=@(AsyncEcho(A1)+2)");
+        let a = CellKey::new(b.sheet(), 1, 1).unwrap();
+        let c = CellKey::new(b.sheet(), 1, 3).unwrap();
+        server.book_mut().dispatch(SkinIntent::SetCalculateBeforeSave(false));
+        for (at, text) in [(a, "1"), (c, "=B1+1")] {
+            server.book_mut().dispatch(SkinIntent::EnterCell { at, text: text.into() });
+        }
+        let recalculate = |server: &mut Server| {
+            server.execute_current(Request::Intent(Intent::Recalculate), None).reply.unwrap();
+            drain(server);
+            server.pending_async()[0].clone()
+        };
+        let seed = recalculate(&mut server);
+        assert_eq!(
+            server.complete_async(&seed, calc_host::value::CalcValue::number(39.0)),
+            calc_host::AsyncDisposition::Accepted
+        );
+        drain(&mut server);
+        assert_eq!(counts.borrow().suffix, 1);
+
+        server.book_mut().dispatch(SkinIntent::EnterCell { at: a, text: "201".into() });
+        let waiting = recalculate(&mut server);
+        let saved_while_waiting = server.execute_current(
+            Request::SaveWithContext { calculate_before_save: None, views: None },
+            None,
+        );
+        assert!(matches!(saved_while_waiting.reply, Ok(Reply::Done { outcome, .. }) if outcome.accepted));
+        assert!(saved_while_waiting.bytes.is_some());
+        assert_eq!(server.pending_async(), [waiting.clone()]);
+
+        let saved = server.execute_current(Request::SaveFromShortcut { views: None }, None);
+        assert!(matches!(saved.reply, Ok(Reply::Done { outcome, .. }) if outcome.accepted));
+        assert!(server.pending_async().is_empty(), "the save interrupted the live wait");
+        for (at, held) in [(b, 41.0), (c, 42.0)] {
+            let cell = server.book.cell(at).unwrap();
+            assert!(matches!(cell.value(), ProjectedValue::Stale(value) if value.last_value().and_then(|value| value.as_number()) == Some(held)));
+            assert_eq!(crate::cells::shown(&cell, None, None).text, "#CALC!");
+        }
+        assert!(matches!(
+            server.complete_async(&waiting, calc_host::value::CalcValue::number(201.0)),
+            calc_host::AsyncDisposition::Rejected(_)
+        ));
+        assert_eq!(counts.borrow().prefix, 2);
+        assert_eq!(counts.borrow().suffix, 1);
+
+        let mut copy = Vec::new();
+        server.book.shared_session().borrow_mut().prepare_save_with_context(
+            &calc_host::SavePolicy::default(),
+            calc_host::ExcelSaveContext {
+                operation: calc_host::SaveOperation::SaveCopyAs,
+                calculate_before_save: false,
+                active_sheet: b.sheet(),
+                disabled_sheets: &[],
+                before_save: None,
+            },
+        ).unwrap().write(&mut copy).unwrap();
+        for (label, bytes) in [
+            ("keyboard save", saved.bytes.unwrap()),
+            ("SaveCopyAs", copy),
+        ] {
+            let source = std::sync::Arc::new(calc_host::MemorySource::new(bytes));
+            let document = calc_doc::open(source.clone(), &calc_host::OpenPolicy::default()).unwrap();
+            let workbook = document.package().read_part("xl/workbook.xml").unwrap();
+            assert!(String::from_utf8_lossy(&workbook).contains("calcCompleted=\"0\""), "{label}");
+            let worksheet = document.package().read_part("xl/worksheets/sheet1.xml").unwrap();
+            assert_eq!(String::from_utf8_lossy(&worksheet).matches("ca=\"1\"").count(), 2, "{label}");
+            let reopened = calc_host::HostState::open(
+                source,
+                &calc_host::OpenPolicy::default(),
+                calc_host::HostOptions::default(),
+            )
+            .unwrap();
+            assert_eq!(reopened.calc_mode(), CalcMode::Manual, "{label}");
+            assert!(!reopened.calculate_before_save(), "{label}");
+            let sheet = reopened.sheets()[0].id();
+            let cells = vec![CellKey::new(sheet, 1, 1).unwrap()];
+            let page = calc_host::project(&reopened, &calc_host::ProjectionRequest { cells }).unwrap();
+            assert!(matches!(page.cells()[0].value(), ProjectedValue::Literal(value) if value.as_number() == Some(201.0)), "{label}");
+            let image = reopened.loaded().sheet(sheet).unwrap();
+            for (column, expected) in [(2, 41.0), (3, 42.0)] {
+                let cache = image
+                    .formula(1, column)
+                    .and_then(|formula| formula.cache())
+                    .and_then(|cache| cache.value().to_value().as_number());
+                assert_eq!(cache, Some(expected), "{label}, column {column}");
+            }
+        }
+
+        let retry = recalculate(&mut server);
+        assert_eq!(
+            server.complete_async(&retry, calc_host::value::CalcValue::number(201.0)),
+            calc_host::AsyncDisposition::Accepted
+        );
+        drain(&mut server);
+        for (at, expected) in [(b, 203.0), (c, 204.0)] {
+            assert!(matches!(server.book.cell(at).unwrap().value(),
+                ProjectedValue::Calculated { value, .. } if value.as_number() == Some(expected)));
+        }
+        assert_eq!((counts.borrow().prefix, counts.borrow().suffix), (3, 2));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
