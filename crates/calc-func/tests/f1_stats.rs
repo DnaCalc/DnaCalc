@@ -7887,6 +7887,27 @@ fn forecast_ets_confint_fractional_targets() {
     }
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61 and oracle D678) stores
+/// the MASE quotient from x87 extended precision.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_mean_absolute_scaled_error_dc_j9k_61() {
+    let values = col(&[
+        -14.375, -7.75, 7.75, 2.25, 4.125, -2.375, -6.375, -4.5, -28.125, -13.75,
+        -9.5, -7.0, -29.875, -39.75, -12.875, -12.75, -44.625, -47.0, -19.875,
+        -45.5, -44.375, -37.75, -35.25, -42.5, -35.375, -62.625, -56.375, -54.875,
+        -56.625, -53.75,
+    ]);
+    let times: Vec<_> = (1..=30).map(f64::from).collect();
+    exact(
+        call(
+            "FORECAST.ETS.STAT",
+            vec![values, col(&times), n(4.0), n(0.0), n(1.0), n(1.0)],
+        ),
+        f64::from_bits(0x3fde_0fc0_0eae_7f20),
+    );
+}
+
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): a regular history can exceed
 /// 128 points, and representable adjacent values can still be seasonal.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

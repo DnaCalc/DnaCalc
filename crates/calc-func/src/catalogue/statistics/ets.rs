@@ -706,7 +706,11 @@ impl Model {
             .fold(0.0, |sum, v| sum + (v[1] - v[0]).abs())
             / (prefix - 1) as f64;
         [
-            if scale == 0.0 { 0.0 } else { mae / scale },
+            if scale == 0.0 {
+                0.0
+            } else {
+                crate::ported::excel_numeric::excel_x87_div(mae, scale)
+            },
             smape,
             mae,
             rmse,
