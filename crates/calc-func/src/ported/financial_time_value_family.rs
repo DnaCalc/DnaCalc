@@ -189,7 +189,15 @@ pub fn fv(
 fn payment_balance(present_value: f64, payment_value: f64, factor: f64, term: f64) -> f64 {
     let present_component = excel_underflow_to_zero(excel_x87_mul(present_value, factor));
     let payment_component = excel_underflow_to_zero(excel_x87_mul(payment_value, term));
-    excel_underflow_to_zero(excel_x87_add(present_component, payment_component))
+    let balance = excel_x87_add(present_component, payment_component);
+    // Excel 16.0.20625.20142 (dc-j9k.97) keeps a subnormal left by the
+    // addition of normal products. Below 2^-1026 the balance takes the
+    // negative magnitude, which FV negates and RATE treats as a flat change.
+    if balance.abs() < f64::MIN_POSITIVE / 16.0 {
+        -balance.abs()
+    } else {
+        balance
+    }
 }
 
 /// The discount arm stores the total balance and its quotient from PC64.

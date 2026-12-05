@@ -113,8 +113,7 @@
         "0x0990000000000000",
         "0x8010000000000001"
       ],
-      "expected_bits": "error:Div0",
-      "calc_func": "0x4748a1cfc08869ae"
+      "expected_bits": "error:Div0"
     },
     {
       "id": "R2-dc-j9k-97-div0-vs-err",
@@ -127,8 +126,7 @@
         "0x0000000000000000",
         "0xbfe997d02f738d25"
       ],
-      "expected_bits": "error:Div0",
-      "calc_func": "error:Num"
+      "expected_bits": "error:Div0"
     },
     {
       "id": "R4-dc-j9k-79-frac-nper",
