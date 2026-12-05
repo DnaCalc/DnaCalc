@@ -12715,6 +12715,33 @@ fn dc_oxh8w_11_page_break_collections_list_automatic_breaks() {
     );
 }
 
+/// dc-oxh8w.45: the Letter case has three pages, and ww21 recorded DISP_E_BADINDEX
+/// for Item(0) and Item(4). PB1 c1 records the row boundaries at 48 and 95.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_45__page_setup_lists_printed_pages() {
+    let (host, model, sheet) = blank_report();
+    enter(&host, at(&host, 120, 1), "1");
+    let setup = obj(invoke(&model, &sheet, "PageSetup", vec![]).unwrap());
+    let pages = obj(invoke(&model, &setup, "Pages", vec![]).unwrap());
+    assert!(matches!(
+        invoke(&model, &pages, "Count", vec![]),
+        Ok(AutoValue::I4(3))
+    ));
+
+    let page_interface = Descriptor::get().id("Page").unwrap();
+    for (member, index) in [("Item", 1), ("_Default", 2), ("Item", 3)] {
+        let page = obj(invoke(&model, &pages, member, vec![AutoValue::I4(index)]).unwrap());
+        assert_eq!(page.interface, page_interface);
+    }
+    for index in [0, 4] {
+        assert_eq!(
+            invoke(&model, &pages, "Item", vec![AutoValue::I4(index)]).unwrap_err(),
+            AutoError::Status(0x8002_000B_u32 as i32)
+        );
+    }
+}
+
 /// dc-oxh8w.36: Worksheet.Copy makes a sheet clone: cells (values, formulas that stay on their own sheet),
 /// styles, column widths and merges; it is placed by Before or After, named "<name> (2)", and becomes active.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

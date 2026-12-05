@@ -90,6 +90,10 @@ impl WorkbookAutomation {
             on("PageSetup", member, Get, Self::page_setup_get);
             on("PageSetup", member, Put, Self::page_setup_put);
         }
+        on("PageSetup", "Pages", Get, Self::page_setup_pages);
+        on("Pages", "Count", Get, Self::pages_count);
+        on("Pages", "Item", Get, Self::pages_item);
+        on("Pages", "_Default", Get, Self::pages_item);
         for (collection, one) in [("HPageBreaks", "HPageBreak"), ("VPageBreaks", "VPageBreak")] {
             on(collection, "Count", Get, Self::breaks_count);
             on(collection, "Item", Get, Self::breaks_item);
@@ -113,6 +117,46 @@ impl WorkbookAutomation {
         no_args(call)?;
         self.collection(target, "PageSetup", ReportItem::PageSetup)
     }
+
+    fn page_setup_pages(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.collection(target, "Pages", ReportItem::Pages)
+    }
+
+    fn printed_page_count(session: &HostSession, sheet: SheetId) -> Result<u32, AutoError> {
+        print_plan::page_count(session.host(), sheet).map_err(|error| {
+            AutoError::not_modelled(format!("PageSetup.Pages: {error}"), "dc-oxh8w.45")
+        })
+    }
+
+    fn pages_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.read_host(target, |session, sheet, _| {
+            let count = Self::printed_page_count(session, sheet)?;
+            Ok(AutoValue::I4(count as i32))
+        })
+    }
+
+    fn pages_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let index = geometry::integer(call.arg(0))?;
+        let (workbook, _, _) = Self::report_key(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let count = Self::printed_page_count(session, sheet)?;
+            if !(1..=i64::from(count)).contains(&index) {
+                return Err(AutoError::Status(0x8002_000B_u32 as i32));
+            }
+            Ok(report(
+                workbook,
+                sheet,
+                "Page",
+                ReportItem::Page(index as u32),
+            ))
+        })
+    }
+
     fn sheet_h_breaks(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         self.collection(target, "HPageBreaks", ReportItem::PageBreaks(true))
