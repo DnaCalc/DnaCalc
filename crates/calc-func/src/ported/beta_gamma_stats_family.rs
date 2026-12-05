@@ -41,25 +41,9 @@ pub(crate) fn beta_absorbed_shape_error(alpha: f64, beta: f64, z: f64) -> bool {
     if !large.is_finite() || large + small != large || !(z > 0.0 && z < 1.0) || !(coordinate <= 0.99) {
         return false;
     }
-    if small >= 40.0 {
-        return true;
-    }
-    if small < 2.0 || small.fract() != 0.0 {
-        return false;
-    }
-    // For an integer shape below 40 the beta recurrence reduces the
-    // smaller shape to two. Excel reports NUM when this stored product
-    // vanishes; the stable reduction alone would hide that failure.
-    let mut shape = small;
-    let mut product = 1.0;
-    for _ in 0..(small as u32 - 2) {
-        shape -= 1.0;
-        product *= shape / (shape + large);
-        if product == 0.0 {
-            return true;
-        }
-    }
-    false
+    // Below 40 the failure is the arms' own: the bup shift sum's overflowing coefficients and the
+    // power series' EXP(dropped) (dc-j9k.813), which replaced the integer-recurrence product test here.
+    small >= 40.0
 }
 
 pub(crate) fn beta_dist_kernel(
@@ -1471,6 +1455,39 @@ mod tests {
             (0.5, 1e6, 39.5, Some(0)),
             (0.999999999, 1e10, 38.0, Some(0x3feffffffffe6672)),
             (0.999999999, 1e10, 30.5, Some(0x3fefffffb3b43afb)),
+        ];
+        for (x, a, b, expected) in rows {
+            let got = beta_dist_kernel(x, a, b, true, 0.0, 1.0);
+            match expected {
+                None => assert_eq!(got, Err(WorksheetErrorCode::Num), "BETA.DIST({x},{a:e},{b},TRUE)"),
+                Some(bits) => assert_eq!(got.map(f64::to_bits), Ok(bits), "BETA.DIST({x},{a:e},{b},TRUE)"),
+            }
+        }
+    }
+
+    /// dc-j9k.813: the power series' prefactor is `EXP(hi) * sum * EXP(dropped)`, where `dropped` is the
+    /// error of the stored `a LN(x) - ln B`. A first shape so large that the store absorbs `ln B` leaves
+    /// `dropped = -ln B`, and once that is above 709.78 the last factor is Inf and the zero prefactor
+    /// times it is #NUM!. The edge in `a` at fixed `b` and `x` is where ln B crosses -709.78 for b < 18
+    /// and where `a LN(x)` reaches 2^63 (b < 26) or 2^64 beyond. Excel 16.0.20625.20142, Touchstone
+    /// 2026-12-05; 3,000 of 3,000 random rows with a in 1e16..2e20 and b in 14..45 agree.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_dist_power_series_prefactor_overflow_is_num() {
+        // (x, a, b, Excel): Some(bits) is a number, None is #NUM!.
+        let rows: [(f64, f64, f64, Option<u64>); 12] = [
+            (3.9904475264193554e-08, 4.946733044607542e+18, 22.0, None),
+            (0.001, 1.4e18, 20.0, None),
+            (0.001, 1.2e18, 20.0, Some(0)),
+            (0.001, 2.0e18, 30.0, Some(0)),
+            (0.001, 3.0e18, 30.0, None),
+            (0.001, 1.0e19, 17.0, None),
+            (0.001, 1.0e19, 16.0, Some(0)),
+            (0.001, 2.0e20, 16.0, None),
+            (5.7005579744334945e-12, 1.0075697205753507e+17, 22.0, Some(0)),
+            (4.519553053810283e-11, 1.4752833993211838e+20, 14.5, Some(0)),
+            (0.5173116466569779, 6.246287802964323e+16, 16.0, Some(0)),
+            (0.10114471522246671, 2.4515266163083604e+19, 16.0, Some(0)),
         ];
         for (x, a, b, expected) in rows {
             let got = beta_dist_kernel(x, a, b, true, 0.0, 1.0);

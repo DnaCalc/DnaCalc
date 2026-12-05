@@ -1238,8 +1238,20 @@ fn beta_power_series<F: Fpu>(
     // `(p - hi) - ln_beta` rounded `p - hi` to 64 bits and left ties in `1 + dropped` that Excel
     // does not have (BETA.DIST(x, a, DBL_MIN, TRUE) at the BETA.INV iterates, 20625: 70 readings,
     // 16 of them were 1-2 ulp off, 12 now exact; dc-gqlnv).
-    let dropped = st(&F::sub(&load(p), &F::add(&load(hi), &load(ln_beta), CW), CW));
-    let factor = st(&F::add(&ext_one(), &load(dropped), CW));
+    let hi_plus = F::add(&load(hi), &load(ln_beta), CW);
+    let dropped = if F::sub(&hi_plus, &load(hi), CW) == load(ln_beta) {
+        st(&F::sub(&load(p), &hi_plus, CW))
+    } else {
+        // The 64-bit sum rounded `ln_beta` (|p| beyond 2^63 times it), so take the error the other way,
+        // `(p - hi) - ln_beta`, where `p - hi` is exact; `ln_beta` absorbed whole leaves `-ln_beta`.
+        st(&F::sub(&F::sub(&load(p), &load(hi), CW), &load(ln_beta), CW))
+    };
+    // The prefactor's last factor is EXP of the dropped error, which is `1 + dropped` while it is tiny. A
+    // stored difference that absorbed `ln_beta` (a first shape so large that `a LN(x)` has ulp beyond it)
+    // leaves `dropped = -ln_beta`, beyond 709.78 when `ln_beta` is below -709.78: EXP overflows and the
+    // zero prefactor times it is NaN, #NUM! (BETA.DIST(0.001, 1.4e18, 20, TRUE), dc-j9k.813: 4,000 of 4,000
+    // random and 3,000 of 3,000 shapes in 14..45 against Excel 16.0.20625.20142 differ in 4 and 11 rows).
+    let factor = exp_with::<F>(dropped, CW);
     let sum = beta_power_series_sum::<F>(a, b, x);
     let scaled = st(&F::mul(&load(exp_with::<F>(hi, CW)), &load(sum), CW));
     if flush_subnormal_scaled && scaled.is_subnormal() {
