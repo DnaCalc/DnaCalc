@@ -914,7 +914,7 @@ pub(crate) fn shown_value_for(
             },
         ),
         ProjectedValue::Stale(stale) => {
-            let cause = if stale.cause() == calc_host::StaleCause::RecalcFailed {
+            let cause = if matches!(stale.cause(), calc_host::StaleCause::RecalcFailed | calc_host::StaleCause::InterruptedAsync) {
                 StaleCause::CalcFailed
             } else if host.calc_mode() == calc_host::CalcMode::Manual {
                 StaleCause::ManualMode
@@ -922,10 +922,7 @@ pub(crate) fn shown_value_for(
                 StaleCause::Calculating
             };
             (
-                stale
-                    .last_value()
-                    .cloned()
-                    .or_else(|| stale.file_cache().map(|cache| cache.value().to_value())),
+                stale.displayed_value(),
                 Provenance::Stale {
                     since: stamp.model,
                     cause,

@@ -384,12 +384,12 @@ pub fn app_with_transport(
     let bar_key = Callback::new(move |ev| controller.editor_key(ev, assist));
 
     let save_as_open = RwSignal::new(false);
-    let save = move |_| {
+    let save = move |shortcut: bool| {
         if controller.summary.get_untracked().unsaved {
             controller.prepare_save_as(move || save_as_open.set(true));
             return;
         }
-        controller.save(move |name, bytes| {
+        let saved = move |name: String, bytes: Vec<u8>| {
             if let Err(error) = download(&name, &bytes) {
                 controller.status.set(crate::controller::Status {
                     text: format!("The download did not start: {error}. Keep this workbook open."),
@@ -401,7 +401,12 @@ pub fn app_with_transport(
                     refused: false,
                 });
             }
-        });
+        };
+        if shortcut {
+            controller.save_from_shortcut(saved);
+        } else {
+            controller.save(saved);
+        }
     };
 
     let skin_buttons = {
@@ -470,6 +475,11 @@ pub fn app_with_transport(
             ev.ctrl_key() || ev.meta_key(),
             ev.alt_key(),
         );
+        if chord.ctrl && !chord.shift && !chord.alt && chord.key.eq_ignore_ascii_case("s") {
+            ev.prevent_default();
+            save(true);
+            return;
+        }
         if let Some(id) = dna_calc_model::resolve_shell_key(&chord) {
             use wasm_bindgen::JsCast;
             let native_text = ev
@@ -876,7 +886,7 @@ pub fn app_with_transport(
                     type="button"
                     data-dnacalc="save"
                     disabled=move || assist.readonly.get()
-                    on:click=save
+                    on:click=move |_| save(false)
                 >
                     "Save"
                 </button>
