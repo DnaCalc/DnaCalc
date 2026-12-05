@@ -3381,8 +3381,8 @@ fn ets_errors_and_unresolved_arithmetic_remain_distinct() {
             1.0,
         );
     }
-    // Refuse the bounded model before multiplying a very large completed
-    // timestamp count; those products can overflow usize in a browser.
+    // Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): the dominant million-unit
+    // interval determines the grid even with a single one-unit interval.
     let sparse: Vec<f64> = (0..432)
         .map(|i| {
             if i == 0 {
@@ -3392,16 +3392,13 @@ fn ets_errors_and_unresolved_arithmetic_remain_distinct() {
             }
         })
         .collect();
-    assert!(matches!(
+    exact(
         call(
             "FORECAST.ETS.STAT",
             vec![arr(vec![vec![1.0; 432]]), arr(vec![sparse]), n(8.0)]
         ),
-        Err(calc_func::FunctionFault::NotHeld {
-            owner: "dc-j9k",
-            ..
-        })
-    ));
+        1_000_000.0,
+    );
 }
 
 /// Excel20527 root-word controls: the sample deviation stores FSQRT from PC64.
@@ -7888,6 +7885,27 @@ fn forecast_ets_confint_fractional_targets() {
     ] {
         exact(call("FORECAST.ETS.CONFINT", vec![n(target), y.clone(), t.clone()]), expected);
     }
+}
+
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): a regular history can exceed
+/// 128 points, and representable adjacent values can still be seasonal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_seasonality_preparation_dc_j9k_96() {
+    let times: Vec<_> = (0..129).map(f64::from).collect();
+    let values: Vec<_> = (0..129).map(|i| if i % 2 == 0 { 11.0 } else { 9.0 }).collect();
+    exact(
+        call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&times)]),
+        2.0,
+    );
+    let low = f64::from_bits(1.0_f64.to_bits() - 1);
+    exact(
+        call(
+            "FORECAST.ETS.SEASONALITY",
+            vec![col(&[1.0, low, 1.0, low, 1.0]), col(&[1.0, 2.0, 3.0, 4.0, 5.0])],
+        ),
+        2.0,
+    );
 }
 
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.817): the period-three fit
