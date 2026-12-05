@@ -5617,3 +5617,20 @@ fn accrint_periods_before_first_follow_the_back_chain_in_1900_dc_blvln() {
         exact(dated("ACCRINT", args.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(excel));
     }
 }
+
+/// Touchstone, Excel 16.0.20625.20142, dc-blvln.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_false_uses_the_issue_period_on_the_backward_grid() {
+    for (first, settlement, frequency, basis, expected) in [
+        (242.0, 61.0, 4.0, 0.0, 0x3fe5_69c9_aafc_7c0c),
+        (242.0, 61.0, 4.0, 1.0, 0x3fdb_ac56_98e3_fda8),
+        (242.0, 61.0, 4.0, 2.0, 0x3fdc_9aaf_c7c0_1470),
+        (242.0, 61.0, 4.0, 3.0, 0x3fcc_0e07_0381_c0c0),
+        (242.0, 61.0, 4.0, 4.0, 0x3fcc_c1cc_1cc1_cc50),
+        (425.0, 100.0, 2.0, 4.0, 0x4020_e4ce_4ce4_ce4e),
+    ] {
+        let args = [60.0, first, settlement, 0.08, 1000.0, frequency, basis, 0.0];
+        exact(dated("ACCRINT", args.into_iter().map(n).collect()), f64::from_bits(expected));
+    }
+}

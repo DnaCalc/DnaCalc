@@ -1078,24 +1078,37 @@ fn coup_days_accr(
     }
 }
 
-/// The coupon period `[B0, B1]` on `first`'s grid schedule that contains `issue`
-/// (`B0 <= issue < B1`). Uses a STRICT lower step so an `issue` landing exactly on a grid
-/// boundary yields `B1 == issue` (a zero-length stub — the whole periods are then skipped).
+/// The two dates stepped back from `first` that enclose an issue stub. An issue
+/// on a coupon date has no stub.
 fn issue_period_grid(
     issue: i64,
     first: i64,
     num_months: i64,
     last_day: bool,
-) -> Result<(i64, i64), BondCoreEvalError> {
-    let mut b1 = first;
-    while b1 > issue {
-        b1 = step_in_range(b1, -num_months, last_day)?;
+) -> Result<Option<(i64, i64)>, BondCoreEvalError> {
+    let mut end = first;
+    while end > issue {
+        let start = step_in_range(end, -num_months, last_day)?;
+        if start < issue {
+            return Ok(Some((start, end)));
+        }
+        end = start;
     }
-    while b1 < issue {
-        b1 = step_in_range(b1, num_months, last_day)?;
+    Ok(None)
+}
+
+fn accrint_issue_stub_days(
+    start: i64,
+    end: i64,
+    frequency: f64,
+    basis_: DayCountBasis,
+) -> Result<f64, BondCoreEvalError> {
+    match basis_ {
+        // Actual/360 uses the US 30/360 period length (dc-xax77).
+        DayCountBasis::Us30_360 | DayCountBasis::Actual360 => diff360_us(start, end, true),
+        DayCountBasis::Actual365 => Ok(365.0 / frequency),
+        _ => days_between_denum(start, end, basis_),
     }
-    let b0 = change_month_flag(b1, -num_months, last_day).ok_or(derr(WorksheetErrorCode::Num))?;
-    Ok((b0, b1))
 }
 
 /// Excel 16.0.20625 (dc-r9d5l, 29,040 Touchstone rows over issue 1..424, first 59..600, settlement 1..715620,
@@ -1196,13 +1209,15 @@ pub fn accrint_kernel(
             // issue in a coupon period earlier than the canonical (last-before-first) period.
             // Accrue the stub in issue's own grid period [B0,B1]; SKIP the whole grid periods
             // [B1, pcd] entirely; measure the remainder from pcd. Two divisions, summed.
-            let (b0, b1) = issue_period_grid(issue, first, num_months, end_flag)?;
-            let l_issue = match basis_ {
-                DayCountBasis::ActualActual => act(b0, b1),
-                DayCountBasis::Actual365 => 365.0 / fc,
-                _ => 360.0 / fc,
+            // Excel keeps the backward grid dates and uses the stub's own period length.
+            // For example, clipping the start to February 28 preserves a May 29 end
+            // when the first coupon is August 29 (dc-blvln).
+            let stub = match issue_period_grid(issue, first, num_months, end_flag)? {
+                Some((start, end)) => {
+                    days_between_num(issue, end, basis_)? / accrint_issue_stub_days(start, end, fc, basis_)?
+                }
+                None => 0.0,
             };
-            let stub = days_between_num(issue, b1, basis_)? / l_issue;
             let rest = days_between_num(pcd, settlement, basis_)? / canonical;
             stub + rest
         } else {
@@ -1231,13 +1246,7 @@ pub fn accrint_kernel(
                     DayCountBasis::Us30_360 => diff360_us(fd, ncd_i, false)?,
                     _ => days_between_num(fd, ncd_i, basis_)?,
                 };
-                let coup_days_i = match basis_ {
-                    // Excel 16.0.20625 (fc7, dc-xax77): act/360 takes the same 30/360 period length.
-                    DayCountBasis::Us30_360 | DayCountBasis::Actual360 => diff360_us(pcd_i, ncd_i, true)?,
-                    DayCountBasis::ActualActual => act(pcd_i, ncd_i),
-                    DayCountBasis::Actual365 => 365.0 / fc,
-                    _ => days_between_denum(pcd_i, ncd_i, basis_)?,
-                };
+                let coup_days_i = accrint_issue_stub_days(pcd_i, ncd_i, fc, basis_)?;
                 a += days_i / coup_days_i;
             }
         }
