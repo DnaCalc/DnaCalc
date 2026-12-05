@@ -230,6 +230,8 @@ fn dc_17spk_12__formula2_spills_and_reports_obstruction() {
         );
     }
     assert_eq!(text(&model, &range(&model, "G2"), "Formula2"), "=A1:A3");
+    let spill = invoke(&model, &range(&model, "I2"), "Value2", vec![]);
+    assert!(matches!(spill, Ok(AutoValue::Error(2045))), "{spill:?}");
     let blocked = at(&host, 2, 9);
     let session = host.session.borrow();
     let page = project(session.host(), &ProjectionRequest { cells: vec![blocked] }).unwrap();
