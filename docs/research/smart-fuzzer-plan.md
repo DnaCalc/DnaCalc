@@ -1,9 +1,19 @@
 # Smart-fuzzer plan: the generator batch level
 
-Planning round 1 of 2, lane fsf1, 2026-12-05. Requested by the owner on 2026-12-05. This is a plan
-for review; no engine, fuzzer or Touchstone code was changed. Companion files outside the
-repository, on dna-koderbot: the proposed bead tree (`~/codex-runs/fsf1/beads-proposed.md`), the
-round report (`~/codex-runs/fsf1/report.md`) and the measurement scripts (`~/codex-runs/fsf1/w/`).
+Requested by the owner on 2026-12-05. Planning round 1 (lane fsf1, dna-koderbot, an Intel host,
+2026-12-05) wrote the plan; round 2 (lane fsf2, dna-firehorse, an AMD host, 2026-12-06) prototyped
+its riskiest parts and changed the plan where the prototypes disagreed with it. This is a plan for
+review; no engine, fuzzer or Touchstone code was changed. Companion files outside the repository,
+on dna-firehorse: the proposed bead tree (`~/codex-runs/fsf2/beads-proposed.md`), the round report
+(`~/codex-runs/fsf2/report.md`), the steps for the Windows machine
+(`~/codex-runs/fsf2/RUN-ON-WINDOWS.txt`) and the prototypes (`~/codex-runs/fsf2/w/`; round 1's
+are in `~/codex-runs/fsf1/w/`). Section 10 lists every measurement with its command; round 2's
+are rows 20 onward.
+
+Coordinator decisions on round 1 (2026-12-06), which this text now assumes: digests fit the
+storage rule (section 2.4); archive rows leave routine replay function by function once that
+function's detection-power check passes (section 8.2); no position on the CPU question until the
+data is in, reporting stays per platform class, and the reference is Excel's own CPU.
 
 ## 1. The decisions, in short
 
@@ -45,10 +55,14 @@ round report (`~/codex-runs/fsf1/report.md`) and the measurement scripts (`~/cod
    million: a uniform sample 0, small probabilities sampled 10, a decimal grid of small
    probabilities 78, a batch constructed from the rule the fix teaches 39,614. Excel confirmed
    every detecting row it was asked (426 calls in all).
-7. **Our CPU is part of the answer too.** Of 12 rows on which the engine on this host differed
-   from Excel, 7 differ only with hard x87 on this host's Intel CPU, 1 differs only with the
-   software x87, and 5 differ on both. A batch result is therefore stated per platform class (x87
-   route and CPU vendor), and the class with Excel's own CPU is the reference.
+7. **Our CPU is part of the answer too, and only Excel's CPU vendor can judge the engine.** The
+   million rows that gave 12 discrepancies with hard x87 on an Intel host give 0 with hard x87 on
+   an AMD host: the same engine there reproduces all 16 of Excel's chunk digests as they are. The
+   software x87 (the browser's route) differs from AMD hardware on 6 of those rows, and on 5 of the
+   6 it gives the Intel answer. A batch result is therefore stated per platform class (x87 route
+   and CPU vendor), the class with Excel's own CPU vendor is the reference, and a row is an engine
+   defect only if it differs there. "Differs with both x87 backends" proves nothing (round 1
+   assumed it did, and 5 rows were misfiled as engine defects).
 8. **Diamonds have a fixed path.** Every discrepancy is re-asked singly, banked as a discrepancy
    row, clustered, explored by the existing patient-zero, boundary and fractal tools, and turned
    into a small **diamond recipe** that is the fix's closing test and stays as a standing batch.
@@ -85,14 +99,29 @@ the commands. What it showed:
 | Finding | Numbers |
 |---|---|
 | The bank's "every row" did not survive a million rows | 12 discrepancies in 1,000,000, where the full bank is reported at 71,359 of 71,359 for BINOM.DIST (dc-j9k.76 close note). All 12 were re-asked singly and in serial order; Excel repeated all 12 |
-| Discrepancies split by our own platform | 5 rows differ with both x87 backends (engine defects: +1, +5, -47, +617, -830 ulp); 7 differ only with hard x87 on this host's Intel Haswell and match with the software x87; 1 matches on Intel hardware and is 979 ulp off with the software x87 |
+| Discrepancies split by our own platform | On the Intel host: 5 rows differ with both x87 backends (+1, +5, -47, +617, -830 ulp); 7 differ only with hard x87 on Intel Haswell and match with the software x87; 1 matches on Intel hardware and is 979 ulp off with the software x87. Round 1 read the 5 as engine defects. Round 2 ran the same rows with hard x87 on an AMD EPYC: **all 13 equal Excel, and the million has 0 discrepancies there** (section 10, row 20). All 12 Intel rows are CPU differences; the software x87 has 6 rows of its own |
 | Digests work as planned | Excel's 16 chunk digests were equal on three runs. Our hard-x87 answers reproduce 8 of 16 digests as they are and 16 of 16 once the 12 listed rows are replaced by Excel's recorded answers. The soft-x87 answers reproduce 15 of 16 after the same replacement, and the one failing chunk is the chunk holding the soft-only row. No Excel was asked for this check |
 | A uniform sample has no power against the last fix | The engine from before dc-j9k.76 (`2859bb3f0`) gives the same 12 discrepancies; the fix changes none of the million rows |
 | A designed batch finds it at once | The fix replaced `1 - p` by the x87 subtraction stored to binary64, which can differ only for `p` below 2^-12, on a rounding midpoint. A batch with `p = j * 10^-6` for j 1..488 (1,486,448 invocations) has 116 rows on which the engines before and after the fix differ, all in mass mode at one of the 488 probabilities, `p = 0.000222`. Excel was asked those 116 rows: 116 of 116 equal the engine after the fix. A sampled batch with `p` log-uniform in [2^-40, 2^-11) has 10 such rows in 1,000,000, and Excel agrees with the fixed engine on 10 of 10. A batch constructed from the rule itself (`p` one to three doubles away from `(2j + 1) * 2^-54`, where `1 - p` lands on a midpoint) has 39,614 such rows in 1,000,000; Excel agrees with the fixed engine on 300 of 300 sampled |
 | Our side is the cheap side | One thread: 307,000 rows per second with hard x87 in release, 39,000 with the software x87, 28,000 unoptimised. Eight threads: 1,640,000, 246,000 and 141,000. Unoptimised and release answers are identical on 2,000,000 rows |
 
-The 13 rows are listed in appendix B so that they are not lost; the coordinator decides which
-beads take them.
+The 13 rows are listed in appendix B with their answers on all three platform classes. The
+coordinator recorded them on 2026-12-05 (5 on dc-ymjf.2.25, 7 on dc-ymjf.7, 1 as dc-d24r4);
+round 2's AMD run moves the 5 from the first bead to the other two, and says so on all three.
+
+Round 2 then ran the first recipe of section 3.1 end to end against Excel, twice
+(`binom.dist/small-exhaustive` for BINOM.DIST, 4,294,290 invocations in 66 chunks; section 10,
+rows 23 to 28):
+
+| Finding | Numbers |
+|---|---|
+| The rate holds when the client host is free | 57.6 s for 4,294,290 calls (74,500 per second), four chunk requests in flight; round 1 measured 75,000 on the million. The second run took 93.5 s (45,900 per second) while this host was also compiling; which side was the slow one was not measured |
+| The digests repeat | 66 of 66 chunk digests equal between the two runs, although 61 of the 66 chunks were split differently between workers w1 and w2 |
+| An exhaustive batch over typed values finds what sampling cannot | 9 discrepancies with hard x87 on AMD, all of one shape: `BINOM.DIST(n-1, n, 0.9, TRUE)`, +1 or -1 ulp (one +2). Excel repeated all 9 singly and in serial order. A uniform `p` never equals the typed 0.9 |
+| The neighbourhood is sharp | Asked of Excel around the 9 rows (27,197 calls): the difference exists only at exactly `p = 0x3feccccccccccccd` (none of the 8 neighbouring doubles), only at `k = n - 1` in cumulative mode (not at `n - 2`, `n - 3`, not in mass mode, not at the mirrored `k = 0, p = 0.1`), and at 92 of the 512 values of `n` in 1..512. No other two-decimal `p` shows it for `n` up to 256. This is what an equality case of a branch test looks like (appendix C) |
+| Offline verification works on an exhaustive batch | Hard x87 on AMD reproduces 58 of 66 digests as they are and 66 of 66 with the 9 listed rows replaced by Excel's answers |
+| The browser's route has its own rows | The software x87 differs from AMD hardware on 57 further rows of this batch, for example `BINOM.DIST(1, 8, 0.156, FALSE)` by 1 ulp; with the 9 listed rows replaced it reproduces 31 of 66 digests. Excel was not asked: the digests already say that Excel equals AMD hardware on those 57 rows |
+| Excel's oddities are part of the digest | 64 of the invocations answer `#NUM!` in Excel and in our engine: `BINOM.DIST(0, n, 1, FALSE)` for `n` 1..64 |
 
 ### 2.2 The lopsided scope
 
@@ -126,6 +155,12 @@ chunk's digest, then our answers are Excel's answers for all 65,536 invocations,
 Excel and without a stored value. If it does not, the listed discrepancies explain the chunk or
 they do not, and only in the second case is anything more needed. The same digests compare two
 Excel builds or two Excel CPUs chunk by chunk, and compare our own platforms with each other.
+
+The coordinator decided on 2026-12-06 that digests fit the storage rule. The sentence that joins
+dc-ztvv.26.7: **"A digest of Excel's answers for a chunk of a generator batch is provenance, not a
+reading: no answer can be recovered from it, so it is stored with the recipe, the Excel build and
+the CPU. Excel's answer itself is stored only for an invocation on which one of our platform
+classes has differed from Excel."**
 
 ### 2.5 Why designed generators and not only volume
 
@@ -397,10 +432,10 @@ A platform class is the numeric route plus the CPU that matters to it:
 
 | Class | Where | Role |
 |---|---|---|
-| Hard x87 on AMD Zen 2 | The Windows machine (the Ryzen that runs Excel) | **Reference.** Same instructions as Excel's. The headline count is this class's |
-| Hard x87 on other AMD | An AMD Linux lane host (the last-bit guide records an EPYC) | Verify; same digests as the reference are expected and are checked, not assumed |
-| Hard x87 on Intel | dna-koderbot (Haswell, measured here) | Verify. Its extra rows (7 in the hand-run million) are listed and labelled as CPU differences; they are the candidate rows for the Intel Excel study (dc-ymjf.7) |
-| Software x87 | Native with `--features soft-x87`; wasm32 in Chrome and Firefox; later ARM and macOS | Verify. Its extra rows (1 in the hand-run million) are findings for the software backend; `docs/design/x87-in-calc-func.md` records the known differences and the open policy |
+| Hard x87 on AMD Zen 2 | The Windows machine (the Ryzen that runs Excel) | **Reference.** Same instructions as Excel's. The headline count is this class's. Not yet run: the steps and a cross-built binary are in `~/codex-runs/fsf2/RUN-ON-WINDOWS.txt` |
+| Hard x87 on other AMD | dna-firehorse (EPYC, Family 23 Model 1, Zen 1), measured in round 2 | Verify, and stand in for the reference until the Windows run: 0 discrepancies in the hand-run million, 9 in `small-exhaustive`. Equal digests to the Zen 2 are expected and will be checked, not assumed |
+| Hard x87 on Intel | dna-koderbot (Haswell), measured in round 1 | Verify. Its extra rows (12 in the hand-run million) are listed and labelled as CPU differences; they are the candidate rows for the Intel Excel study (dc-ymjf.7) |
+| Software x87 | Native with `--features soft-x87`; wasm32 in Chrome and Firefox; later ARM and macOS | Verify. Its extra rows (6 in the hand-run million, 57 in `small-exhaustive`) are findings for the software backend (dc-d24r4). It is deterministic across hosts: built on the AMD host it gave the six differences round 1 measured on Intel, and wasm in Chromium and Firefox gave the native software answers on every row compared (section 10, row 29) |
 | Unoptimised and optimised builds | Any host | Must give identical digests; measured identical on 2,000,000 rows |
 | A build with CPU features (FMA, `target-cpu`) or rewritten arithmetic | The perf experiments AGENTS.md describes | Must give identical digests before it lands |
 
@@ -510,10 +545,13 @@ A discrepancy found by a batch follows one path. Steps 1 to 4 are automatic.
    Confirmed, it is a diamond. Not reproduced, it is an Excel flake, recorded for Touchstone's
    leakage list and counted apart. A batch with thousands of discrepancies re-asks a sample of
    each cluster, not every row.
-2. **Classify by platform.** The runner evaluates the row with the other x87 backend. A row that
-   differs on both is an engine defect. A row that differs only with hard x87 on a CPU other than
-   Excel's is a CPU difference and goes to the CPU study. A row that differs only with the
-   software x87 is a defect of that backend.
+2. **Classify by platform.** The class is read from the reference platform, never inferred from
+   two backends agreeing with each other. A row that differs with hard x87 on an AMD CPU is an
+   engine defect. A row that matches there and differs with hard x87 on Intel is a CPU difference
+   and goes to the CPU study (dc-ymjf.7). A row that matches there and differs with the software
+   x87 is a defect of that backend (dc-d24r4); it may be both. A runner on a host that is not
+   AMD marks its discrepancies "unclassified" until a reference host has verified the chunk, and
+   files no engine bead for them. Round 1 did not have this rule and misfiled 5 rows.
 3. **Bank row and cluster.** The diamond is written as a discrepancy row in the existing
    `dnacalc-witness-set/1` form with the id `gb:<batch id>:<function>:<index>`, harvested by the
    existing path, and listed in the manifest. The existing cluster key (kind, severity bucket,
@@ -711,7 +749,9 @@ report, whatever it is.
 8. **Storage.** Recipes, manifests and status for the family stay under 300 KB, and
    `--verify-storage` finds no matching reading.
 
-## 10. Measurements made in this round
+## 10. Measurements
+
+### 10.1 Round 1
 
 All on 2026-12-05 and 2026-12-06 from dna-koderbot (Intel Haswell under KVM, 16 CPUs, load 20 to 32) through
 `~/.excel-service/excel.sock`, against Excel 16.0.20625.20142 on GOVERT-OMEN (Ryzen 7 4800H). The
@@ -742,11 +782,27 @@ were kept. About 4.1 million Excel calls were made in all, at bulk priority.
 | 18 | What the steered fuzzer says about the same function | `cargo xtask fuzz --func BINOM.DIST --seed 20261205 --budget 5000 --min-budget 5000 --round-size 5000 --batch 5000 --in-flight 4 --frontiers 0 --fractal-depth 0 --max-textures 0 --dry-rounds 9 --out <dir>` (live) | 5,000 of 5,000 matched, 0 clusters; 1,440 numbers and 3,560 error cases; 0.97 s of Excel, 5,167 calls per second |
 | 19 | Is the Excel rate the function's cost or the transport's | `python3 m2.py 250000 MAX`, `python3 m2.py 250000 BINOM.DIST` | MAX over the same four arguments: 3.47 s. BINOM.DIST: 2.94 s (3.85 s earlier), with the same digest as the first 250,000-call run |
 
-What was not measured, and is therefore not claimed: the engine with hard x87 on the Ryzen or on
-any AMD CPU (so the reference count for the hand-run batch is not known; it is 5 or more); the
-engine's rate in wasm; Excel digests across a worker restart or across days; the cost of BINOM.INV
-at large `n`; the exact share of the 13 seconds per million that is Excel calculation (row 19
-says it is small).
+### 10.2 Round 2
+
+All on 2026-12-06 (local time; 2026-12-05 23:05 UTC onward) from dna-firehorse (AMD EPYC, Family 23
+Model 1, 16 CPUs under KVM, load 15 to 30 from other lanes) through `~/.excel-service/excel.sock`,
+against the same Excel: 16.0.20625.20142 on GOVERT-OMEN, environment `00851215b6f4` for w1 and w2
+and `39fb1b4d1cf4` for w3. The prototypes are in `~/codex-runs/fsf2/w/`. The engine is a pinned
+export of `7c50f128a` (`eng-head`), called by `batchprobe2` (round 1's probe plus a built-in
+`small-exhaustive` generator, a SHA-256 and the offline check), built with `CARGO_BUILD_JOBS=4`
+in its own target folder. Only digests, counts and discrepancy rows were kept.
+
+| # | Question | Command | Result |
+|---|---|---|---|
+| 20 | Do the Intel-only rows disappear on AMD | `batchprobe2 m5check rows-m5.bin m5-run1-digests.txt m5-listed.txt` (hard x87, release) | 16 of 16 of Excel's round-1 digests reproduced as they are; 0 of the 13 listed rows differ from Excel. 0 discrepancies in the million. 144,000 rows per second on one thread, 732,000 on 8 |
+| 21 | Is that the CPU or a changed engine | the same with `--features soft`; `git diff --stat 27a49f1e0 7c50f128a -- crates/calc-func/src crates/calc-value/src` | The software x87 differs from AMD hardware on 6 rows, by -830, -47, +1, +5, +617 and -979 ulp: round 1's numbers. The source diff touches `random.rs`, `ets.rs` and `special_dist_family.rs` only |
+| 22 | Can the Windows binary be built from Linux | `cargo xwin build --release --target x86_64-pc-windows-msvc` | Built in 72 s, 4.6 MB. Not run: it needs the Windows machine |
+| 23 | `small-exhaustive` end to end | `batchprobe2 gen se se-rust.bin`; a numpy version of the recipe; `batchprobe2 eval BINOM.DIST nnnb ...`; `python3 se_run.py se1 ...` | The Rust and numpy generators give the same 137,417,280 bytes. Excel: 4,294,290 calls in 57.6 s (74,500 per second), 66 chunks, 4,294,226 numbers and 64 `#NUM!`. Engine: 9.6 s on 8 threads, 35.0 s on one (122,700 per second), same output. 9 discrepancies in 8 chunks |
+| 24 | Do the digests repeat | `python3 se_run.py se2 ...` five minutes later | 66 of 66 digests equal. 61 chunks were divided differently between w1 and w2. 93.5 s |
+| 25 | Do the 9 rows repeat | inline script: 9 single-call requests, one `order=serial` request | 9 of 9 singly, 9 of 9 serially on w3 |
+| 26 | What is the shape of the cluster | inline script, three requests (4,608, 19,008 and 3,581 calls) | Appendix C: only at exactly `p = 0.9`, only at `k = n - 1` cumulative, 92 of 512 values of `n` |
+| 27 | Offline verification of the exhaustive batch | `batchprobe2 secheck se-digests.txt` with each backend | Hard x87 on AMD: 58 of 66 as they are, 66 of 66 with the 9 listed rows replaced. Software x87: 25 of 66 as they are, 31 of 66 with the 9 replaced |
+| 28 | How many rows does the software x87 add | diff of the two backends' outputs | 57 of 4,294,290 rows in 35 chunks; none of them among the 9. Software x87: 83,100 rows per second on 8 threads |
 
 ## 11. Rollout
 
@@ -899,28 +955,74 @@ probe.
 
 BINOM.DIST arguments as binary64 bits (`number_s`, `trials`, `probability_s`, `cumulative` as 0 or
 1), Excel 16.0.20625.20142 on Ryzen 7 4800H, each repeated singly and in serial order. Differences
-are our answer minus Excel's in ulps, with hard x87 on Intel Haswell and with the software x87, at
-master `27a49f1e0`. The rows are also in `~/codex-runs/fsf1/w/m10-diamonds.json`, and all million
+are our answer minus Excel's in ulps, with hard x87 on Intel Haswell and with the software x87 at
+master `27a49f1e0` (round 1), and with hard x87 on AMD EPYC at `7c50f128a` (round 2; the binomial
+kernels are the same at both commits, and the software x87 gave the same six differences on both
+hosts). **With hard x87 on AMD every one of the 13 rows equals Excel.** The class column is
+corrected accordingly. The rows are also in `~/codex-runs/fsf1/w/m10-diamonds.json`, and all million
 rows of the hand-run batch are kept as `rows-m5.bin` beside it (they came from a Python generator,
 so no recipe re-creates them).
 
-| Index | Arguments | Excel | Hard, Intel | Software | Class |
-|---:|---|---|---:|---:|---|
-| 285426 | `408b400000000000 4095d00000000000 3fee236427e3c783 0000000000000000` | `07c9f3dca477c31d` | -830 | -830 | Engine |
-| 444930 | `4041800000000000 405bc00000000000 3fe63fcf31197a38 0000000000000000` | `3ca741db72a902d8` | -47 | -47 | Engine |
-| 766896 | `408f380000000000 40a4800000000000 3fda98cad7af9d66 0000000000000000` | `3ef6577030a77e88` | +1 | +1 | Engine |
-| 849817 | `4032000000000000 404d000000000000 3fe13635167fdc42 3ff0000000000000` | `3f398ef560f5f390` | +5 | +5 | Engine |
-| 943256 | `404e000000000000 4090840000000000 3fe287b5399215de 0000000000000000` | `03b348d527965c5b` | +617 | +617 | Engine |
-| 166060 | `40a1fc0000000000 40a8a40000000000 3fe2b7bdd14392f3 0000000000000000` | `329c25055cc8d38c` | -451 | 0 | Intel hard x87 only |
-| 254890 | `4095c00000000000 409de80000000000 3fe2926e1bf6981e 0000000000000000` | `378b606687686c58` | -219 | 0 | Intel hard x87 only |
-| 735720 | `406f000000000000 4086c00000000000 3fe7749252ce6d3c 0000000000000000` | `29a242e418ab915d` | +293 | 0 | Intel hard x87 only |
-| 808457 | `4044800000000000 4088700000000000 3fd9b928a8724cb4 3ff0000000000000` | `28798d896f3e7058` | +1 | 0 | Intel hard x87 only |
-| 861408 | `4082b00000000000 408c880000000000 3fcea86b86cfda68 0000000000000000` | `1fd13869e7697cbf` | -552 | 0 | Intel hard x87 only |
-| 914686 | `40a0280000000000 40a6d00000000000 3fd9b82131c572b4 0000000000000000` | `0d0bffdb27facbfb` | +1792 | 0 | Intel hard x87 only |
-| 990815 | `40982c0000000000 4099bc0000000000 3fefc9154d33f861 3ff0000000000000` | `33959e4dd0273e42` | +346 | 0 | Intel hard x87 only |
-| 600766 | `4077400000000000 40acf20000000000 3f9649c4e7ec5a40 0000000000000000` | `257e987126e76b31` | 0 | -979 | Software x87 only |
+| Index | Arguments | Excel | Hard, Intel | Software | Hard, AMD | Class |
+|---:|---|---|---:|---:|---:|---|
+| 285426 | `408b400000000000 4095d00000000000 3fee236427e3c783 0000000000000000` | `07c9f3dca477c31d` | -830 | -830 | 0 | Intel hard x87 and software x87 |
+| 444930 | `4041800000000000 405bc00000000000 3fe63fcf31197a38 0000000000000000` | `3ca741db72a902d8` | -47 | -47 | 0 | Intel hard x87 and software x87 |
+| 766896 | `408f380000000000 40a4800000000000 3fda98cad7af9d66 0000000000000000` | `3ef6577030a77e88` | +1 | +1 | 0 | Intel hard x87 and software x87 |
+| 849817 | `4032000000000000 404d000000000000 3fe13635167fdc42 3ff0000000000000` | `3f398ef560f5f390` | +5 | +5 | 0 | Intel hard x87 and software x87 |
+| 943256 | `404e000000000000 4090840000000000 3fe287b5399215de 0000000000000000` | `03b348d527965c5b` | +617 | +617 | 0 | Intel hard x87 and software x87 |
+| 166060 | `40a1fc0000000000 40a8a40000000000 3fe2b7bdd14392f3 0000000000000000` | `329c25055cc8d38c` | -451 | 0 | 0 | Intel hard x87 only |
+| 254890 | `4095c00000000000 409de80000000000 3fe2926e1bf6981e 0000000000000000` | `378b606687686c58` | -219 | 0 | 0 | Intel hard x87 only |
+| 735720 | `406f000000000000 4086c00000000000 3fe7749252ce6d3c 0000000000000000` | `29a242e418ab915d` | +293 | 0 | 0 | Intel hard x87 only |
+| 808457 | `4044800000000000 4088700000000000 3fd9b928a8724cb4 3ff0000000000000` | `28798d896f3e7058` | +1 | 0 | 0 | Intel hard x87 only |
+| 861408 | `4082b00000000000 408c880000000000 3fcea86b86cfda68 0000000000000000` | `1fd13869e7697cbf` | -552 | 0 | 0 | Intel hard x87 only |
+| 914686 | `40a0280000000000 40a6d00000000000 3fd9b82131c572b4 0000000000000000` | `0d0bffdb27facbfb` | +1792 | 0 | 0 | Intel hard x87 only |
+| 990815 | `40982c0000000000 4099bc0000000000 3fefc9154d33f861 3ff0000000000000` | `33959e4dd0273e42` | +346 | 0 | 0 | Intel hard x87 only |
+| 600766 | `4077400000000000 40acf20000000000 3f9649c4e7ec5a40 0000000000000000` | `257e987126e76b31` | 0 | -979 | 0 | Software x87 only |
 
-Suggested owners, for the coordinator to decide: the five engine rows to dc-ymjf.2.25 (BINOM.DIST
-probability-mass misses; one of the five is cumulative); the seven Intel rows to dc-ymjf.7; the
-software-only row to a new bead on the software x87 backend. They are not banked yet: a bank row is
-written against the committed kernel through the witness path, which milestone 3 does.
+Owners after round 2: all 12 rows with an Intel difference belong to dc-ymjf.7 (the first rows to
+ask an Intel Excel); the 6 rows with a software-x87 difference belong to dc-d24r4. None is an
+engine defect on the reference class, so none belongs to dc-ymjf.2.25; round 2 said so in comments
+on the three beads. They are not banked yet: a bank row is written against the committed kernel
+through the witness path, which milestone 3 does.
+
+## Appendix C. The discrepancies of `binom.dist/small-exhaustive`
+
+Round 2, Excel 16.0.20625.20142 on Ryzen 7 4800H (environment `00851215b6f4`, workers w1 and w2),
+engine `7c50f128a`. Nothing is banked; the coordinator decides the owner. Index is the invocation's
+position in the batch (`n` slowest, then `k`, then `p`, then `cum`).
+
+**Reference class (hard x87 on AMD EPYC): 9 discrepancies in 4,294,290, one cluster.** Each was
+repeated by Excel singly and in serial order on w3. The software x87 gives the same nine answers
+as AMD hardware.
+
+| Index | Invocation | Excel | Ours minus Excel, ulp |
+|---:|---|---|---:|
+| 17817 | `BINOM.DIST(2, 3, 0.9, TRUE)` | `3fd15810624dd2f0` | +1 |
+| 39839 | `BINOM.DIST(4, 5, 0.9, TRUE)` | `3fda35696e58a32e` | +2 |
+| 504303 | `BINOM.DIST(20, 21, 0.9, TRUE)` | `3fec7fa3bf83cd00` | +1 |
+| 810609 | `BINOM.DIST(26, 27, 0.9, TRUE)` | `3fee23a329a9a150` | +1 |
+| 1120919 | `BINOM.DIST(31, 32, 0.9, TRUE)` | `3feee6b66e5bda42` | +1 |
+| 1639437 | `BINOM.DIST(38, 39, 0.9, TRUE)` | `3fef79760be226fe` | +1 |
+| 2970767 | `BINOM.DIST(52, 53, 0.9, TRUE)` | `3fefe138c927b246` | +1 |
+| 3661457 | `BINOM.DIST(58, 59, 0.9, TRUE)` | `3fefefa4a99a0062` | +1 |
+| 4292087 | `BINOM.DIST(63, 64, 0.9, TRUE)` | `3feff6576b490a16` | -1 |
+
+What the hand-made neighbourhood probe adds (section 10, row 26): with `k = n - 1`, cumulative,
+`n` 1..512 and `p` from 4 doubles below 0.9 to 4 above, 92 of 4,608 invocations differ, all 92 at
+exactly `p = 0x3feccccccccccccd`, by -1 (47 rows), +1 (44) or +2 (1) ulp; the first values of `n`
+are 3, 5, 21, 27, 32, 39, 53, 59, 64, 69, 78, 81, 83, 87, 88. With `p = j/100` for j 1..99 and `n`
+65..256, 55 of 19,008 differ, all at `p = 0.9`. At `p = 0.9` and `n` up to 512 there is no
+difference at `k = n - 2`, at `k = n - 3`, in mass mode at `k = n - 1`, or at the mirrored
+`k = 0, p = 0.1` in either mode (3,581 invocations). So the cluster is one argument value on one
+edge of `k`: an equality case, where Excel takes one arm at `p = 0.9` exactly and we take the
+other. The diamond recipe is three lines (`p = list 0.9`, `n = ints 1..4096`, `k = n - 1`, cumulative,
+with `around 0.9 -4..4` as the control), and the lesson for the siblings is "probability exactly
+at a typed threshold of a kernel branch (0.9, 0.5, 0.1), `k` on the edge that makes the tail a
+single power".
+
+**Software x87 (the browser's route): 57 further rows**, on which it differs from AMD hardware and
+therefore from Excel (the chunks verify on AMD hardware). 39 are masses and 18 cumulative; 18 are
+1 ulp, 7 are 2 to 4 ulp and 32 are 5 to 1,024 ulp; 17 of the 57 are at `p = 0.346`. The first is
+`BINOM.DIST(1, 8, 0.156, FALSE)`: Excel and AMD hardware `3fd85dcd8dbfb1f0`, software x87
+`3fd85dcd8dbfb1f1`. The 57 indexes are in `~/codex-runs/fsf2/w/se-soft-vs-hard-indexes.json`; the
+recipe and an index re-create each row. They belong with dc-d24r4.
