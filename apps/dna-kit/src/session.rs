@@ -26,7 +26,7 @@ use dna_skin_runtime::commands::{
 use leptos::prelude::*;
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
 
 /// Where the keyboard focus is when a key arrives.
@@ -103,11 +103,20 @@ struct Inner {
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
+    type_ahead: TypeAhead,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
     alt_tap: Cell<bool>,
     editor_selection: RefCell<Option<EditorSelection>>,
     /// The crash-recovery journal of this session, when the host gave it a store.
     journal: RefCell<Option<dna_skin_runtime::journal::Writer>>,
+}
+
+#[derive(Default)]
+struct TypeAhead {
+    keys: RefCell<VecDeque<KeyInput>>,
+    /// The next draft needs the model revision from the committed edit's frame.
+    edit_frame: Cell<Option<Stamp>>,
+    replaying: Cell<bool>,
 }
 
 struct OpeningEdit {
@@ -181,6 +190,7 @@ impl Session {
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
                 after_commit: RefCell::new(None),
+                type_ahead: TypeAhead::default(),
                 macro_view: RefCell::new(None),
                 alt_tap: Cell::new(false),
                 editor_selection: RefCell::new(None),
@@ -223,7 +233,17 @@ impl Session {
     /// client is released before anything is sent, so a carrier may answer inside `send`.
     fn update(self, call: impl FnOnce(&mut Client) -> Changes) {
         let inner = self.inner();
-        let mut changes = call(&mut inner.client.borrow_mut());
+        let mut changes = {
+            let mut client = inner.client.borrow_mut();
+            let cell_edit = client.edit().is_some_and(|edit| edit.surface == EditSurface::Cell);
+            let changes = call(&mut client);
+            if cell_edit && let Some(stamp) = changes.committed {
+                inner.type_ahead.edit_frame.set(Some(stamp));
+            } else if changes.seam && matches!(client.seam(), Seam::Idle | Seam::Review(_)) {
+                inner.type_ahead.keys.borrow_mut().clear();
+            }
+            changes
+        };
         let geometry_changed = (changes.selection || changes.stamp) && self.aim_cell_watches(&inner);
         self.record(&inner, &changes);
         self.flush(&inner);
@@ -273,6 +293,28 @@ impl Session {
                 handle(request);
             }
         }
+        self.replay_type_ahead(&inner);
+    }
+
+    fn replay_type_ahead(self, inner: &Inner) {
+        let input = &inner.type_ahead;
+        if input.replaying.replace(true) {
+            return;
+        }
+        while self.peek(|client| matches!(client.seam(), Seam::Idle)) {
+            if let Some(expected) = input.edit_frame.get() {
+                let Some(shown) = self.peek(Client::stamp) else { break };
+                if shown.workbook != expected.workbook {
+                    input.keys.borrow_mut().clear();
+                } else if shown.model < expected.model {
+                    break;
+                }
+                input.edit_frame.set(None);
+            }
+            let Some(key) = input.keys.borrow_mut().pop_front() else { break };
+            self.key(&key, Focus::Stage);
+        }
+        input.replaying.set(false);
     }
 
     /// Writes what this call made durable work of: the changes the workbook accepted, the
@@ -1227,6 +1269,7 @@ impl Session {
         let previous = self.view.get_untracked();
         if previous != view {
             self.tip_path.set(None);
+            self.inner().type_ahead.keys.borrow_mut().clear();
             if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
                 self.cancel();
             }
@@ -1589,6 +1632,17 @@ impl Session {
 
     /// Resolve a key from a view's named keyboard component through the shared map.
     pub fn key_in_component(self, input: &KeyInput, focus: Focus, component: Option<&str>) -> bool {
+        let inner = self.inner();
+        let cell_commit = inner.type_ahead.edit_frame.get().is_some() || self.peek(|client| {
+            client.edit().is_some_and(|edit| edit.surface == EditSurface::Cell)
+                && matches!(client.seam(), Seam::Queued | Seam::Previewing | Seam::Committing)
+        });
+        let entry_key = input.text().is_some() || (!input.ctrl && !input.alt && !input.meta
+            && !input.alt_graph && !input.composing && matches!(input.key.as_str(), "Enter" | "Tab"));
+        if cell_commit && entry_key && component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) {
+            inner.type_ahead.keys.borrow_mut().push_back(input.clone());
+            return true;
+        }
         let mut context = self.context();
         context.component = component.map(str::to_owned);
         let deck_keys = component.is_none() && matches!(focus, Focus::Stage | Focus::KeyTip);

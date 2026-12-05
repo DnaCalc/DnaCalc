@@ -24,6 +24,37 @@ mod vba_project;
 mod page;
 use page::Page;
 
+/// Native-only: holds a real workbook carrier's replies while Classic receives several keys.
+#[test]
+fn classic_type_ahead_preserves_entries_and_navigation_across_carrier_replies() {
+    for (first_commit, destination, end) in [
+        ("Enter", (2, 2), (3, 2)),
+        ("Tab", (1, 3), (2, 2)),
+    ] {
+        let page = Page::open();
+        page.session.select_cell(page.at(1, 2));
+        for key in ["1", first_commit, "2", "Enter"] {
+            assert!(page.session.key(
+                &KeyInput {
+                    key: key.into(),
+                    ctrl: false,
+                    alt: false,
+                    shift: false,
+                    meta: false,
+                    alt_graph: false,
+                    composing: false,
+                },
+                Focus::Stage,
+            ));
+        }
+        page.settle();
+        assert_eq!(page.shown(page.at(1, 1)), "");
+        assert_eq!(page.shown(page.at(1, 2)), "1");
+        assert_eq!(page.shown(page.at(destination.0, destination.1)), "2");
+        assert_eq!(page.session.active(), Some(page.at(end.0, end.1)));
+    }
+}
+
 /// Native-only: links the workbook service to exercise the shell's command table.
 #[test]
 fn run_macro_is_available_in_the_workbook_command_table() {
