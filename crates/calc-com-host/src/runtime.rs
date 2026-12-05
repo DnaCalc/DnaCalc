@@ -374,6 +374,7 @@ pub(crate) fn error(error: &AutoError, exception: *mut EXCEPINFO) -> HRESULT {
     // Do not let an earlier local COM failure supply the description of this failure.
     let _ = unsafe { SetErrorInfo(0, None::<&IErrorInfo>) };
     let code = match error {
+        AutoError::AfterCommit { cause, .. } => return self::error(cause, exception),
         AutoError::Status(code) => return HRESULT(*code),
         AutoError::Disconnected => return CO_E_OBJNOTCONNECTED,
         AutoError::Excel { number, .. } if *number < 0 => HRESULT(*number),

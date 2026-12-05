@@ -77,6 +77,13 @@ pub enum AutoError {
     Status(i32),
     /// The object's workbook or projection is gone (CO_E_OBJNOTCONNECTED on COM).
     Disconnected,
+    /// The call reported a failure after committing an authored edit.
+    AfterCommit {
+        /// Authored revision published by the call.
+        revision: u64,
+        /// Error reported by the call.
+        cause: Box<AutoError>,
+    },
 }
 
 impl AutoError {
@@ -104,6 +111,7 @@ impl AutoError {
             AutoError::Excel { number, .. } | AutoError::PolicyDenied { number, .. } => *number,
             AutoError::Status(status) => *status,
             AutoError::Disconnected => 0x8004_0201u32 as i32,
+            AutoError::AfterCommit { cause, .. } => cause.number(),
         }
     }
     /// Return the client-facing Automation error description.
@@ -129,6 +137,7 @@ impl AutoError {
             }
             AutoError::Status(status) => format!("COM status {status:#x}"),
             AutoError::Disconnected => "the object is no longer connected".into(),
+            AutoError::AfterCommit { cause, .. } => cause.description(),
         }
     }
 }

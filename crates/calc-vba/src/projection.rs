@@ -282,6 +282,7 @@ fn map_auto_error(model: &dyn ObjectModel, error: AutoError) -> api::TypedFault 
             fault(number, error.description())
         }
         AutoError::Disconnected => fault(424, error.description()),
+        AutoError::AfterCommit { cause, .. } => map_auto_error(model, cause.as_ref().clone()),
     }
 }
 
