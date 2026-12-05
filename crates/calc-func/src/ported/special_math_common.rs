@@ -2032,7 +2032,9 @@ pub(crate) fn regularized_beta_checked(
     if x == 1.0 {
         return Ok(1.0);
     }
-    let y = 1.0 - x;
+    // The extended subtraction can land on a binary64 midpoint before it stores
+    // the companion coordinate (Touchstone Excel 16.0.20625.20142, dc-7me49).
+    let y = crate::ported::excel_numeric::excel_x87_sub(1.0, x);
     let cdf = bratio_checked(a, b, x, y)?.0;
     if cdf.is_finite() {
         Ok(cdf)

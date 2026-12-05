@@ -1530,9 +1530,8 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 /// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3). Evaluates `g = -a * rlog1(b/a) + (b - 1/2) * log1p(b/a)
 /// - b * log1p((b - 1)/(2a)) + (s(a + b) - s(a))` in x87 registers (dc-7me49). Keeps
 /// `exp(g)`, `u = r * exp(g)`, `j = q / r`, and the `n = 1..=30` recurrence in x87 80-bit
-/// extended precision, storing `u * summ` before adding `w`. When the corrections scaled by `u`
-/// store below `DBL_MIN` (`|u * s_no| < DBL_MIN`, or `u` itself is zero) and the total is below
-/// 2^-970, the answer is the seed `w` (0 for the unit shape).
+/// extended precision, storing `u * summ` before adding `w`. Below 2^-970, the seed `w` is the
+/// answer when the separately scaled correction stores below `DBL_MIN` or `u` is zero.
 /// The unit shape also drops its power term below 2^-970 and applies that cutoff to `w` alone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn excel_beta_bgrat(
@@ -1626,9 +1625,7 @@ fn beta_bgrat<F: Fpu>(
     let mut summ = j;
     // The corrections `sum(d_k j_k)` on their own, without the leading `j`.
     let mut corrections = zero;
-    // Track the n >= 1 correction starting from j = 0 alongside the main recurrence
-    // (dc-iuwct.63 / dc-iuwct.66): when both |u * s_no| < DBL_MIN and w + u * summ < 2^-970,
-    // Excel returns 0.0 (discarding the bup seed w as well).
+    // The underflow check uses the corrections starting from j = 0 (dc-iuwct.63 / dc-iuwct.66).
     let mut j_no = zero;
     let mut s_no = zero;
     let mut t = one;
@@ -1682,14 +1679,33 @@ fn beta_bgrat<F: Fpu>(
 
     let prod = F::store(&F::mul(&u, &summ, CW), CW);
     let total = F::store(&F::add(&lw, &load(prod), CW), CW);
-    let u_sno = F::store(&F::mul(&u, &s_no, CW), CW);
-    if u_sno.abs() < f64::MIN_POSITIVE && total < TWO_TO_MINUS_970 {
-        // Excel 16.0.20625 (dc-65vvn, lane fbl2): the same rule as the zero-prefactor exit above. The
-        // edge in b, bisected at five (x, a), is where `u * s_no` equals DBL_MIN to 1e-13 (BETA.DIST(
-        // 0.98, 0.5, b): the seed 4.59271 b up to b = 0x00e40329c3e12de2, 5.28822 b from the next).
-        return (below_two_to_minus_970(total, w, b), 1);
+    if total < TWO_TO_MINUS_970 {
+        let correction = if b == 1.0 {
+            F::store(&F::mul(&u, &s_no, CW), CW)
+        } else {
+            beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z, &s_no)
+        };
+        if correction.abs() < f64::MIN_POSITIVE {
+            return (below_two_to_minus_970(total, w, b), 1);
+        }
     }
     (total, 0)
+}
+
+/// Scale the correction with `exp(-z) * (-ln x)^(b + 1) / (nu * B(a, b))` and
+/// `s_no * nu^2 / z`. The binary64 stores in the prefactor give the repeated crossings of
+/// `DBL_MIN` over adjacent `b` on Excel 16.0.20625.20142 (dc-ua443).
+fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f64, s_no: &Ext80) -> f64 {
+    let ln2 = ext_ln2();
+    let lnu = load(nu);
+    let power = F::store(&F::add(&load(b), &ext_one(), CW), CW);
+    let log_power = F::mul(&load(power), &load(log_with::<F>(-lnx, &ln2)), CW);
+    let ln_nu = load(log_with::<F>(nu, &ln2));
+    let ln_beta = load(crate::ported::special_math_common::excel_ln_beta(a, b));
+    let exponent = F::sub(&F::sub(&log_power, &ln_nu, CW), &ln_beta, CW);
+    let prefactor = F::mul(&load(exp_with::<F>(-z, CW)), &exp_ext::<F>(&exponent), CW);
+    let scaled_sum = F::div(&F::mul(&F::mul(s_no, &lnu, CW), &lnu, CW), &load(z), CW);
+    F::store(&F::mul(&prefactor, &scaled_sum, CW), CW)
 }
 
 /// What `bgrat` answers once its correction has flushed: the total when it is at least 2^-970

@@ -32,6 +32,29 @@ fn beta_bgrat_keeps_the_normalizer_in_x87_registers() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-ua443. Adjacent b values can
+/// cross the correction underflow threshold several times at the same x and a.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_bgrat_flushes_the_separately_scaled_correction() {
+    for (x, a, b, expected) in [
+        ("0x3fed32e136eee28d", "0x40bdb6ccde0ca160", "0x3fe5408f87b6dce8", "0x0000000000000000"),
+        ("0x3fed32e136eee28d", "0x40bdb6ccde0ca160", "0x3fe5408f87b6dce9", "0x00e09512a1406d38"),
+        ("0x3fed32e136eee28d", "0x40bdb6ccde0ca160", "0x3fe5408f87b6dcea", "0x0000000000000000"),
+        ("0x3fed32e136eee28d", "0x40bdb6ccde0ca160", "0x3fe5408f87b6dceb", "0x00e09512a1406d41"),
+        ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab572", "0x01c1141796122ce4"),
+        ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab575", "0x0000000000000000"),
+        ("0x3feffc3b847bb8a6", "0x4136a7cc09e70728", "0x3fcaf65bc06ab577", "0x01c1141796122ceb"),
+    ] {
+        let args = serde_json::json!([x, a, b, true]);
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}",
+        );
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -78,6 +101,32 @@ fn binomial_mass_cdf_and_inverse_store_the_complement() {
             "BINOM.INV",
             serde_json::json!(["0x41b7436008000000", "0x3e8e2202385fff00", "0x3fe00f3e11b63c18"]),
             "0x4056000000000000",
+        ),
+    ] {
+        assert_eq!(
+            witness_call::calculate(name, args.as_array().unwrap(), None, None, true),
+            expected,
+            "{name} {args}",
+        );
+    }
+}
+
+/// Touchstone, Excel 16.0.20625.20142, dc-7me49.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn incomplete_beta_stores_the_coordinate_complement() {
+    let (x, a, b) = ("0x3e7de3fa8fbfff00", "0x4060600000000000", "0x41d429d656400000");
+    let expected = "0x3fee79faaafd5d86";
+    for (name, args, expected) in [
+        ("BETA.DIST", serde_json::json!([x, a, b, true]), expected),
+        ("BETADIST", serde_json::json!([x, a, b]), expected),
+        ("NEGBINOM.DIST", serde_json::json!(["0x41d429d656000000", a, x, true]), expected),
+        (
+            "BINOM.DIST.RANGE",
+            serde_json::json!([
+                "0x410c31d000000000", "0x3f16d74abf54efff", "0x403b000000000000", "0x4048000000000000",
+            ]),
+            "0x3fb50d7599ba5511",
         ),
     ] {
         assert_eq!(
