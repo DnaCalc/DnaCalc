@@ -11324,6 +11324,22 @@ fn merge_area_address(model: &WorkbookAutomation, address: &str) -> String {
     text(model, &area, "Address")
 }
 
+/// The ww28 Excel capture reports error 1004 for multi-cell and multi-area inputs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_39_merge_area_requires_a_single_cell() {
+    let (_, model, _) = blank_report();
+    assert_eq!(merge_area_address(&model, "B2"), "$B$2");
+    for address in ["B2:C3", "B2:D4", "B2:C3,E5:F6"] {
+        let target = range(&model, address);
+        assert_eq!(
+            excel_error(invoke(&model, &target, "MergeArea", vec![])).0,
+            1004,
+            "{address}"
+        );
+    }
+}
+
 /// Excel ww23 d/Merge.overlap and Merge.single.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
