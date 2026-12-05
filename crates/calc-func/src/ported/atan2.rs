@@ -1,3 +1,4 @@
+use crate::ported::excel_numeric::{excel_atan, excel_atan2, excel_x87_div};
 use crate::value::WorksheetErrorCode;
 
 const TINY_RATIO: f64 = 1.0 / (1u64 << 26) as f64;
@@ -6,26 +7,23 @@ pub fn atan2_kernel(x_num: f64, y_num: f64) -> Result<f64, WorksheetErrorCode> {
     if x_num == 0.0 && y_num == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    // Excel returns #NUM! when the implicit y/x ratio overflows to infinity
-    // (x != 0 and |y| >> |x|), e.g. ATAN2(1e-200, 1e109). A finite ratio stays a
-    // number, and the axis case x == 0 (ratio undefined, not overflowing) keeps
-    // its ±pi/2 value. Pinned against live Excel 16.0 b20026 (BUG-FUNC-027 B3).
-    if x_num != 0.0 && (y_num / x_num).is_infinite() {
-        return Err(WorksheetErrorCode::Num);
-    }
-    // Excel's angle is the arctangent of the binary64 ratio y/x, moved by pi into the left
-    // half-plane (dc-j9k: 15 of 15 sweep readings and the catalogue oracle's ATAN2 rows of sheet
-    // dcj9k_math; the correctly rounded atan2 matched 10 of 15). On the y axis it is ±pi/2.
     if x_num == 0.0 {
         return Ok(std::f64::consts::FRAC_PI_2.copysign(y_num));
     }
-    let ratio = y_num / x_num;
+    // Excel computes the quotient at x87 precision and stores it before ATAN (dc-j9k.79).
+    let ratio = excel_x87_div(y_num, x_num);
+    // Excel returns #NUM! when the implicit y/x ratio overflows to infinity
+    // (x != 0 and |y| >> |x|), e.g. ATAN2(1e-200, 1e109).
+    // Pinned against live Excel 16.0 b20026 (BUG-FUNC-027 B3).
+    if ratio.is_infinite() {
+        return Err(WorksheetErrorCode::Num);
+    }
     // A ratio so small that its arctangent is the ratio itself stays in the x87 register: the
     // quotient is not stored as a binary64 before the angle is formed.
     if ratio.abs() < TINY_RATIO {
-        return Ok(crate::ported::excel_numeric::excel_atan2(y_num, x_num));
+        return Ok(excel_atan2(y_num, x_num));
     }
-    let angle = crate::ported::excel_numeric::excel_atan(ratio);
+    let angle = excel_atan(ratio);
     Ok(if x_num > 0.0 {
         angle
     } else if y_num >= 0.0 {

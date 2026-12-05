@@ -183,6 +183,20 @@ fn inverse_circular_functions() {
     close(call("ACOT", vec![n(1.0)]), PI / 4.0, 1e-15);
 }
 
+/// Excel 16.0.20625 stores the PC64 quotient before taking ATAN on ordinary ratios.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn atan2_double_rounds_the_quotient() {
+    let rows = [
+        (0x402f_ffff_ffff_ffff, 0x3fe0_0000_0000_0000, 0x3f9f_fd55_bba9_7625),
+        (0x408d_16a0_3d81_71f2, 0x4068_c000_0000_0000, 0x3fca_d3d7_cbbc_e9e4),
+    ];
+    for (x, y, expected) in rows {
+        let args = vec![n(f64::from_bits(x)), n(f64::from_bits(y))];
+        assert_eq!(number(call("ATAN2", args)).to_bits(), expected, "{x:016x}, {y:016x}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn hyperbolic_functions() {
