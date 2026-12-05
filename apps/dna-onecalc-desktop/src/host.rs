@@ -755,10 +755,9 @@ impl<F: Files, L: Libraries> Host<F, L> {
                 Reply::SkinFormula(self.provider_operation(operation))
             }
             Request::SkinFormula(FormulaQuery::Stage(trial)) => {
-                // The stage watches the evaluation the page would run anyway: the same request,
-                // with the add-in host recording each native call it makes.
+                // Record the native calls of this evaluation while retaining the main result.
                 self.libs.trace_calls(STAGE_CALLS);
-                let reply = self.handle(Request::SkinFormula(FormulaQuery::Evaluate(trial)));
+                let reply = self.handle(Request::SkinFormula(FormulaQuery::EvaluateUnpinned(trial)));
                 let calls = self.libs.take_calls();
                 self.libs.trace_calls(0);
                 let result = match reply {
@@ -1102,7 +1101,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_cabinet_and_the_stage_show_a_real_add_in_loaded_through_the_portable_loader() {
-        use dna_onecalc::skin::{BoundaryOutcome, Trial};
+        use dna_onecalc::skin::{ArrayPosition, BoundaryOutcome, Provenance, Trial};
         let addin = demo_addin();
         let (session, set) = crate::addins::session_and_addins("Sheet1").unwrap();
         let files = Scripted { addin: Some(addin.clone()), ..Scripted::default() };
@@ -1156,6 +1155,17 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         };
+        let Reply::SkinFormula(Ok(FormulaAnswer::Evaluated(primary))) =
+            host.handle(Request::SkinFormula(FormulaQuery::Evaluate(Trial {
+                formula: "=SEQUENCE(33)".into(),
+                ..Trial::default()
+            })))
+        else {
+            panic!("the primary array evaluates")
+        };
+        let Provenance::Calculated { calc } = primary.provenance else {
+            panic!("the primary result has a calculation generation")
+        };
         let shown = stage(&mut host, "=DnaSparkline({3,1,4,1,5,9,2,6})");
         assert!(shown.native);
         assert_eq!(shown.result, "▃▁▄▁▅█▂▅");
@@ -1166,6 +1176,18 @@ mod tests {
         assert_eq!(call.arguments[0].given, "array of 1 rows and 8 columns: 3, 1, 4, 1, ...");
         let callbacks: Vec<_> = call.callbacks.iter().map(|c| (c.name.as_str(), c.count, c.status)).collect();
         assert_eq!(callbacks, [("MIN", 1, 0), ("MAX", 1, 0)]);
+        let Reply::SkinFormula(Ok(FormulaAnswer::Evaluated(next))) =
+            host.handle(Request::SkinFormula(FormulaQuery::ArrayWindow {
+                calc,
+                position: ArrayPosition { row: 32, column: 0 },
+            }))
+        else {
+            panic!("the stage leaves the primary result pageable")
+        };
+        let TrialValue::Array { cells, .. } = next.value else {
+            panic!("missing array page")
+        };
+        assert_eq!(cells[0][0].raw.display(), "33");
         assert_eq!(
             call.outcome,
             BoundaryOutcome::Returned {

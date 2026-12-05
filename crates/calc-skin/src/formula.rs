@@ -83,6 +83,8 @@ pub struct TestInput {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum FormulaQuery {
     Evaluate(Trial),
+    /// Evaluates a comparison formula or Gallery plate without replacing the pageable result.
+    EvaluateUnpinned(Trial),
     /// Evaluates a linked example with the built-in catalogue only.
     Preview(Trial),
     Providers,

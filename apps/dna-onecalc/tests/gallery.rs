@@ -27,7 +27,7 @@ fn dc_z5s6h__every_plate_matches_excel_or_is_a_counted_failure() {
             assert!(all.len() >= 60, "{} plates", all.len());
             for plate in &all {
                 let trial = Trial { formula: plate.formula.clone(), ..Default::default() };
-                let answer = host.handle(FormulaQuery::Evaluate(trial));
+                let answer = host.handle(FormulaQuery::EvaluateUnpinned(trial));
                 let verdict = judge(plate, &answer);
                 if verdict != Verdict::Match {
                     eprintln!("FAIL {}: {verdict:?}", plate.id);

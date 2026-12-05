@@ -25,7 +25,7 @@ struct Sums;
 
 impl FormulaPort for Sums {
     fn ask(&self, query: FormulaQuery, complete: FormulaReply) {
-        let FormulaQuery::Evaluate(trial) = query else {
+        let (FormulaQuery::Evaluate(trial) | FormulaQuery::EvaluateUnpinned(trial)) = query else {
             return complete(Err(Refusal::Invalid { reason: "not scripted".into() }));
         };
         let sum: f64 = trial

@@ -220,7 +220,7 @@ fn evaluate(port: &crate::tools::Port, plate: &Plate, done: impl FnOnce(Outcome)
     let plate = plate.clone();
     port.with_value(|port| {
         port.ask(
-            calc_skin::FormulaQuery::Evaluate(trial),
+            calc_skin::FormulaQuery::EvaluateUnpinned(trial),
             Box::new(move |answer| {
                 let verdict = judge(&plate, &answer);
                 done(Outcome { verdict, answer: answer.ok() });
