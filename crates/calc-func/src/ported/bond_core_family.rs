@@ -1255,9 +1255,11 @@ pub fn accrint_kernel(
     let empty_issue_stub = issue == 59 && first == 60;
     let mut p_start = first;
     let mut back_steps = 0usize;
+    let mut back_chain = vec![first];
     while p_start > issue && !empty_issue_stub {
         p_start = step_in_range(p_start, -num_months, end_flag)?;
         back_steps += 1;
+        back_chain.push(p_start);
     }
     // The first date of the forward grid that is clipped to a shorter month (first on day 29-31).
     let chain_clipped = {
@@ -1280,7 +1282,12 @@ pub fn accrint_kernel(
     // An issue on or after the first interest date walks no grid back from it, so there is nothing to restart.
     let mut restarted = back_steps == 0;
     while p_start < settlement {
-        let p_end = step_in_range(p_start, num_months, end_flag)?;
+        let mut p_end = step_in_range(p_start, num_months, end_flag)?;
+        // Excel 16.0.20625 (dc-blvln, first interest dates in 1900): while settlement has not passed the first clipped date of
+        // the forward grid, the periods before the first interest date are the ones of the grid stepped back from it.
+        if first <= 365 && !chain_clipped && back_steps > 0 {
+            p_end = back_chain[back_steps - 1];
+        }
         back_steps = back_steps.saturating_sub(1);
         // Excel 16.0.20625 (dc-s1dq8): the grid restarts at the first interest date itself once the walk
         // reaches it (the chain's clipped copy of it ends the period before and starts none).
