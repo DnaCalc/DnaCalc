@@ -79,20 +79,19 @@ pub fn chisq_dist_kernel(
 pub fn chisq_dist_rt_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     let x = validate_nonnegative_x(x)?;
     let k = truncate_positive_integer(deg_freedom)?;
-    // Same capture: CHIDIST(x,1) == CHISQ.DIST.RT(x,1) == ERFC.PRECISE(SQRT(x/2))
-    // bit-exactly. Routing through the published ERFC kernel is the identified
-    // graph, not a numeric fit.
-    if k == 1.0 {
-        erfc_of_sqrt_half_x(x)
-    } else if k == 2.0 {
-        // Inverse-problem identity, live Excel 16.0 b20228: CHIDIST(x,2)
-        // == EXP(-x/2) == EXP(-(x/2)) on 68/68 nonnegative rows. The
-        // worksheet EXP is the signed-off x87 elementary. The complementary
-        // CDF 1-EXP(-x/2) is NOT this graph (9/11 on a follow-up bank).
-        Ok(crate::ported::excel_numeric::excel_exp(-(x / 2.0)))
-    } else {
-        Ok(regularized_gamma_q(k / 2.0, x / 2.0))
+    if k == 2.0 {
+        // Excel 16.0 b20228 matched EXP(-x/2) on 68/68 rows. Excel 20625 also
+        // retains subnormal EXP results at two degrees of freedom (dc-j9k.42).
+        return Ok(crate::ported::excel_numeric::excel_exp(-(x / 2.0)));
     }
+    let upper = if k == 1.0 {
+        // Excel also matches the public ERFC.PRECISE(SQRT(x/2)) at one degree of freedom.
+        erfc_of_sqrt_half_x(x)?
+    } else {
+        regularized_gamma_q(k / 2.0, x / 2.0)
+    };
+    // The remaining branches publish subnormal upper tails as zero (dc-j9k.42).
+    Ok(crate::ported::beta_gamma_stats_family::flush_subnormal(upper))
 }
 
 fn search_upper_bound<F>(target: f64, initial_hi: f64, f: F) -> f64
