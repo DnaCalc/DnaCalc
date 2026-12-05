@@ -354,7 +354,7 @@ pub struct SheetSummary {
 pub struct WorkbookSummary {
     pub name: String,
     pub sheets: Vec<SheetSummary>,
-    /// The chart sheet shown when all visible sheets are chart sheets.
+    /// The chart sheet shown at open or when only chart sheets are visible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart_sheet: Option<Sheet>,
     pub edited: bool,

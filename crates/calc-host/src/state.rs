@@ -6,7 +6,7 @@ use calc_doc::{
     CalcMode, DateSystem, LoadError, LoadedWorkbook, OpenError, OpenPolicy, PackageRead,
 };
 use calc_doc_model::value::{CellKey, GridArea, IdAllocator, NumericMode, SheetId};
-use calc_doc_model::{AuthoredRevision, ModelRoot, SheetEntry};
+use calc_doc_model::{AuthoredRevision, ModelRoot, SheetEntry, SheetKind, SheetVisibility};
 use calc_engine::{CacheWithoutFormula, EngineState, RecalcWork};
 use calc_fml::{CalcEnvironment, DateSystem as FmlDateSystem, FormatProfile};
 use std::fmt;
@@ -680,6 +680,17 @@ impl HostState {
     /// Borrows the workbook package and model as loaded at open.
     pub fn loaded(&self) -> &LoadedWorkbook {
         &self.loaded
+    }
+
+    /// The chart sheet selected in the saved workbook view, when it is visible.
+    pub fn saved_active_chart(&self) -> Option<SheetId> {
+        let id = self.loaded.active_sheet()?;
+        self.model
+            .sheet_by_id(id)
+            .filter(|sheet| {
+                sheet.kind() == SheetKind::Chart && sheet.visibility() == SheetVisibility::Visible
+            })
+            .map(SheetEntry::id)
     }
 
     /// The successful open's repair diagnostics, retained for the life of this host.
