@@ -772,6 +772,42 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_90qmz_chidist_one_degree_and_odd_degrees() {
+        // Excel 16.0.20625.20142 (Touchstone, 2026-12-05). Rows chosen where the x87 root
+        // (rounded to 64 bits, then stored) and the correctly rounded root differ.
+        // CHIDIST(x, 1) = ERFC.PRECISE(SQRT(x / 2)): (x, Excel).
+        let one_degree: [(u64, u64); 8] = [
+            (0x401745223b6a8a35, 0x3f903f889fe95abc),
+            (0x401c60c55956ff07, 0x3f7fabaac090f37b),
+            (0x404bf53bbc9b895a, 0x3d354a5ba1626e57),
+            (0x401464b94d132297, 0x3f9885f01f8f51b9),
+            (0x3ff02cd68cde6448, 0x3fd423a7516a4c31),
+            (0x40018ec4668e1713, 0x3fc1b9e23d5247ba),
+            (0x3fd9ac303d9dc4fa, 0x3fe0d91eba40d2e4),
+            (0x404ca41a8ea9f81b, 0x3d25418db0596c8f),
+        ];
+        for (x, expected) in one_degree {
+            let x = f64::from_bits(x);
+            assert_eq!(chisq_dist_rt_kernel(x, 1.0).unwrap().to_bits(), expected, "CHIDIST({x}, 1)");
+        }
+        // CHIDIST(x, df), df odd from 3 to 39 and x / 2 at most 30: the finite sum starts from
+        // ERFC.PRECISE(SQRT(x / 2)). (x, df, Excel).
+        let odd_degrees: [(u64, u64, u64); 6] = [
+            (0x4030534ce3576e06, 0x4008000000000000, 0x3f4fdd5ee64c1ea9),
+            (0x40418cd7020a8489, 0x4008000000000000, 0x3e7f2503767f76c2),
+            (0x4043b89013618ab5, 0x4008000000000000, 0x3e4e0b7945ce094b),
+            (0x4040815ebb0113e8, 0x4008000000000000, 0x3e95806249edb8c5),
+            (0x4032eebdb983c6f6, 0x4008000000000000, 0x3f32807923e5cf9c),
+            (0x4034020c17d008ca, 0x4008000000000000, 0x3f2629ead3c20c24),
+        ];
+        for (x, df, expected) in odd_degrees {
+            let (x, df) = (f64::from_bits(x), f64::from_bits(df));
+            assert_eq!(chisq_dist_rt_kernel(x, df).unwrap().to_bits(), expected, "CHIDIST({x}, {df})");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn chisq_df1_matches_published_erf_erfc_sqrt_half_x() {
         use crate::ported::special_dist_family::{erf_of_sqrt_half_x, erfc_of_sqrt_half_x};
         for x in [0.0, 0.25, 0.5, 1.0, 2.0, 3.841458820694124, 10.0, 20.0] {

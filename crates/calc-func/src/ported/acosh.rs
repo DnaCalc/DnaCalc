@@ -12,13 +12,36 @@ pub fn acosh_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {
     if !(n * n).is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
-    Ok(crate::ported::excel_numeric::excel_log(
-        n + (n * n - 1.0).sqrt(),
-    ))
+    // Each step is an x87 operation stored to binary64, the root included, as in ASINH (15 of 15
+    // separating rows, Excel 16.0.20625).
+    use crate::ported::excel_numeric::{excel_sqrt_staged, excel_x87_add, excel_x87_mul, excel_x87_sub};
+    let radicand = excel_x87_sub(excel_x87_mul(n, n), 1.0);
+    Ok(crate::ported::excel_numeric::excel_log(excel_x87_add(n, excel_sqrt_staged(radicand))))
 }
 
 #[cfg(test)]
 mod tests {
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_90qmz_acosh_is_stored_x87_like_asinh() {
+        // Excel 16.0.20625.20142 (Touchstone, 2026-12-05): rows where LN(x + SQRT(x*x - 1)) in
+        // binary64 and with each step an x87 operation stored (the root included) differ.
+        let rows: [(u64, u64); 8] = [
+            (0x40c0b972dd605905, 0x40237f268f7b63a5),
+            (0x3ff89768d40a4068, 0x3fefd539800596c6),
+            (0x40657c95ac88d1b2, 0x40175c2c3b98cfea),
+            (0x40a400bd59dae4f5, 0x402115050c1b9047),
+            (0x3ff35c4e72fb11f0, 0x3fe464adb34a57d9),
+            (0x3ffaba0212ce1dac, 0x3ff19f66e086d06a),
+            (0x4003c6eec846792b, 0x3ff8df76af82a00d),
+            (0x4086c61bbdb6bfee, 0x401d2352edb11142),
+        ];
+        for (x, expected) in rows {
+            let x = f64::from_bits(x);
+            assert_eq!(super::acosh_kernel(x).unwrap().to_bits(), expected, "ACOSH({x})");
+        }
+    }
     use super::*;
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
