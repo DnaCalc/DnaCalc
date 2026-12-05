@@ -372,6 +372,50 @@ fn f_dist_unit_first_shape_at_smallest_normal_x() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-j9k.763.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn binom_dist_range_underflow_of_the_tail_operands() {
+    for (args, expected) in [
+        (["0x412e848000000000", "0x3f47345b0573ed37", "0x3ff0000000000000", "0x412e848000000000"], "0x3ff0000000000000"),
+        (["0x412e848000000000", "0x3f47345b0573ed38", "0x3ff0000000000000", "0x412e848000000000"], "error:Div0"),
+        (["0x412e848000000000", "0x3f48684d628b8011", "0x3ff0000000000000", "0x412e848000000000"], "error:Div0"),
+        (["0x412e848000000000", "0x3f48684d628b8012", "0x3ff0000000000000", "0x412e848000000000"], "0x3ff0000000000000"),
+        (["0x4090840000000000", "0x3f9c46f5f61ac90b", "0x4078000000000000", "0x4078500000000000"], "0x00144864197f543b"),
+        (["0x4081b00000000000", "0x3feed94e4b4eae9e", "0x406e000000000000", "0x406e200000000000"], "0x00350243ac0224ea"),
+        (["0x408f400000000000", "0x3fe0447363546236", "0x0000000000000000", "0x0000000000000000"], "0x00033802fd28b3c3"),
+        (["0x408f400000000000", "0x3fdf771939573b94", "0x408f400000000000", "0x408f400000000000"], "0x00033802fd28b3c3"),
+        (["0x41448e1e00000000", "0x3f30b7f0b3a8d246", "0x3ff0000000000000", "0x4000000000000000"], "0x0311de2ea76c8fb1"),
+    ] {
+        let args = args.map(|arg| serde_json::json!(arg));
+        assert_eq!(
+            witness_call::calculate("BINOM.DIST.RANGE", &args, None, None, true),
+            expected,
+            "{args:?}"
+        );
+    }
+}
+
+/// Touchstone, Excel 16.0.20625.20142, dc-j9k.763.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn binom_dist_preserves_subnormal_endpoint_powers() {
+    for (k, p, cumulative) in [
+        ("0x0000000000000000", "0x3fe0447363546236", false),
+        ("0x0000000000000000", "0x3fe0447363546236", true),
+        ("0x408f400000000000", "0x3fdf771939573b94", false),
+    ] {
+        let args = serde_json::json!([k, "0x408f400000000000", p, cumulative]);
+        for function in ["BINOM.DIST", "BINOMDIST"] {
+            assert_eq!(
+                witness_call::calculate(function, args.as_array().unwrap(), None, None, true),
+                "0x00033802fd28b3c3",
+                "{function} {args}"
+            );
+        }
+    }
+}
+
 /// Excel 16.0.20527 from ax2, nx2 and cb5's retained discrepancy sets.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

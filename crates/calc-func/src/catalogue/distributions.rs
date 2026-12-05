@@ -283,16 +283,16 @@ ported_shared_family! {
     // The discrete distributions.
     70 binom_dist |s, a, sv| {
         let [n, t, p] = nums::<3>(s, a)?;
-        out(s, dd::binom_dist_kernel(n, t, p, flag(s, a, 3)?))
+        out_with_subnormal(s, dd::binom_dist_kernel(n, t, p, flag(s, a, 3)?))
     }
     71 binomdist |s, a, sv| {
         let [n, t, p] = nums::<3>(s, a)?;
-        out(s, dd::binom_dist_kernel(n, t, p, flag(s, a, 3)?))
+        out_with_subnormal(s, dd::binom_dist_kernel(n, t, p, flag(s, a, 3)?))
     }
     72 binom_dist_range |s, a, sv| {
         let [t, p, n] = nums::<3>(s, a)?;
         let n2 = if given(a, 3) { Some(num(s, a, 3)?) } else { None };
-        out(s, dd::binom_dist_range_kernel(t, p, n, n2))
+        out_with_subnormal(s, dd::binom_dist_range_kernel(t, p, n, n2))
     }
     73 binom_inv |s, a, sv| {
         let [t, p, alpha] = nums::<3>(s, a)?;

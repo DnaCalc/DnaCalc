@@ -348,6 +348,16 @@ fn finite(v: f64) -> R {
     }
 }
 
+/// Both endpoint masses are stored powers. Excel publishes a subnormal
+/// power, while the interior mass and cumulative arms flush subnormals.
+fn binom_probability(value: f64, k: f64, n: f64) -> R {
+    if (k == 0.0 || k == n) && value.is_subnormal() {
+        Ok(value)
+    } else {
+        finite(value)
+    }
+}
+
 /// `EXPON.DIST(x, lambda, cumulative)`.
 pub fn expon_dist_kernel(x: f64, lambda: f64, cumulative: bool) -> R {
     use crate::ported::excel_numeric::excel_x87_mul;
@@ -395,10 +405,12 @@ pub fn binom_dist_kernel(number_s: f64, trials: f64, p: f64, cumulative: bool) -
         };
     }
     let q = 1.0 - p;
-    if !cumulative {
-        return finite(binom_mass(k, n, p, q));
-    }
-    finite(binom_cumulative(k, n, p, q))
+    let value = if cumulative {
+        binom_cumulative(k, n, p, q)
+    } else {
+        binom_mass(k, n, p, q)
+    };
+    binom_probability(value, k, n)
 }
 
 /// The binomial's lower tail: the mass at 0, one at `n`, and between them the incomplete beta
@@ -429,6 +441,7 @@ fn binom_cumulative(k: f64, n: f64, p: f64, q: f64) -> f64 {
 
 /// `BINOM.DIST.RANGE(trials, probability_s, number_s, [number_s2])`.
 pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Option<f64>) -> R {
+    use crate::ported::beta_gamma_stats_family::flush_subnormal;
     if trials < 0.0 || number_s < 0.0 || number_s2.is_some_and(|value| value < 0.0) {
         return Err(NUM);
     }
@@ -447,21 +460,22 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
             binom_mass(i, n, p, 1.0 - p)
         }
     };
-    if s == s2 || p == 0.0 || p == 1.0 {
-        return finite(if s == s2 {
-            mass(s)
-        } else {
-            let (first, last) = if p == 0.0 { (0.0, 0.0) } else { (n, n) };
-            if s <= first && first <= s2 && last <= s2 {
-                1.0
-            } else {
-                0.0
-            }
-        });
+    if s == s2 {
+        return binom_probability(mass(s), s, n);
+    }
+    if p == 0.0 || p == 1.0 {
+        let point = if p == 0.0 { 0.0 } else { n };
+        return Ok(if (s..=s2).contains(&point) { 1.0 } else { 0.0 });
     }
     // Live: the difference of the two tails on 383 of 421 rows, against 20 for the sum of masses.
     let q = 1.0 - p;
-    if s == 1.0 && binom_cumulative(0.0, n, p, q) > 0.9 {
+    let lower = if s == 0.0 { 0.0 } else { binom_cumulative(s - 1.0, n, p, q) };
+    if s == 1.0 && lower.is_subnormal() {
+        // Excel errors on the subnormal mass at zero. The guard ends when the mass rounds to
+        // zero (dc-j9k.763, both edges bisected at a million trials for s2 = 3 and s2 = n).
+        return Err(WorksheetErrorCode::Div0);
+    }
+    if s == 1.0 && lower > 0.9 {
         // Excel 16.0.20625 (fz10, dc-j9k.763): with the lower tail one mass, q^n, near 1 the answer is
         // -EXPM1(n * LN(q)) minus the upper tail, each step stored (the product and the difference x87-stored,
         // the EXPM1 the spilled graph); it is not on the 2^-53 grid a difference of two stored tails gives.
@@ -475,7 +489,7 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
         let x = -excel_expm1_spilled(excel_x87_mul(n, excel_log(q)));
         return finite(excel_x87_sub(x, tail));
     }
-    if s > 0.0 && binom_cumulative(s - 1.0, n, p, q) > 0.9 {
+    if lower > 0.9 {
         // Beyond a cumulative of 0.9 at s - 1 Excel subtracts the two upper tails, each the public
         // BETA.DIST(p, k + 1, n - k, TRUE) (Touchstone 20625: 1,253 of 1,253 rows).
         let up = |lo: f64| {
@@ -483,16 +497,19 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
                 Ok(0.0)
             } else {
                 crate::ported::beta_gamma_stats_family::beta_dist_kernel(p, lo + 1.0, n - lo, true, 0.0, 1.0)
+                    .map(flush_subnormal)
             }
         };
         return up(s - 1.0).and_then(|a| Ok(excel_x87_sub(a, up(s2)?))).and_then(finite);
     }
-    let upper = binom_cumulative(s2, n, p, q);
-    finite(if s == 0.0 {
-        upper
-    } else {
-        excel_x87_sub(upper, binom_cumulative(s - 1.0, n, p, q))
-    })
+    let upper = flush_subnormal(binom_cumulative(s2, n, p, q));
+    if s == 1.0 && upper == 0.0 && lower > 0.0 {
+        // A stored zero upper cumulative would subtract the positive mass at zero.
+        // Excel instead sums the requested masses (dc-j9k.763).
+        let total = (1..=s2 as i32).fold(0.0, |sum, k| excel_x87_add(sum, mass(f64::from(k))));
+        return finite(total);
+    }
+    finite(excel_x87_sub(upper, flush_subnormal(lower)))
 }
 
 /// `BINOM.INV(trials, probability_s, alpha)`: the smallest count whose public cumulative
