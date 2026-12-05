@@ -1708,3 +1708,63 @@ fn dc_j9k_688_binom_dist_sweep_00004438_and_fc12_grid_match_excel() {
         );
     }
 }
+
+
+/// Live Excel 16.0.20625 distinguishes the stored x87 running sum from a binary64 sum.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2pfoa_ztest_rounds_each_addition_in_the_sample_mean() {
+    use serde_json::json;
+
+    let cases = [
+        (
+            &[
+                "0xc08d07a10581f900",
+                "0x40d3571097941d30",
+                "0xc06cd01d6a74cb65",
+                "0x3fe0c06c80d1c004",
+                "0x3f469e3e0bdaa8e1",
+            ][..],
+            "0x40b0cc9dc11d6eb9",
+            "0x3fe1ced13860a777",
+        ),
+        (
+            &["0xbf8af9ab8984a6fe", "0xc120812f7743c136", "0x3fe0762985c8006f"],
+            "0xc12330aae67efafd",
+            "0x3f7a4cb63dbfa39c",
+        ),
+        (
+            &["0x3fa3e207b8150c84", "0xc0f035fce56474a8", "0xbfc452ef1303ffd7"],
+            "0xc0eaccd50c6a5a76",
+            "0x3fb1c81f9725d843",
+        ),
+    ];
+    for (values, x, expected) in cases {
+        let column: Vec<_> = values.iter().map(|cell| json!([cell])).collect();
+        let args = [json!(column), json!(x)];
+        for name in ["ZTEST", "Z.TEST"] {
+            assert_eq!(
+                witness_call::calculate(name, &args, None, None, true),
+                expected,
+                "{name}({args:?})"
+            );
+        }
+    }
+
+    // With a small supplied sigma, this reads 0.5 only at the rounded sample mean.
+    let column: Vec<_> = cases[0].0.iter().map(|cell| json!([cell])).collect();
+    let args = [json!(column), json!("0x40ad22216792072a"), json!("0x3d90000000000000")];
+    assert_eq!(witness_call::calculate("ZTEST", &args, None, None, true), "0x3fe0000000000000");
+}
+
+/// With 4,095 values the division can also distinguish the two rounding paths.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2pfoa_ztest_rounds_the_sample_mean_quotient() {
+    use serde_json::json;
+
+    let mut column = vec![json!(["0x0000000000000000"]); 4095];
+    column[0] = json!(["0x3ffc2bebdafac99d"]);
+    let args = [json!(column), json!("0x3f3c2daeb5e62800"), json!("0x3c20000000000000")];
+    assert_eq!(witness_call::calculate("ZTEST", &args, None, None, true), "0x3fe0000000000000");
+}

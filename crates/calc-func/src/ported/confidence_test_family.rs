@@ -50,8 +50,12 @@ pub fn z_test_kernel(
     if values.len() == 1 {
         return Err(WorksheetErrorCode::Div0);
     }
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul};
     let count = values.len() as f64;
-    let mean = values.iter().sum::<f64>() / count;
+    // Live ZTEST probes with small supplied sigma distinguish x87 rounding of both
+    // the running sum and the quotient for the mean.
+    let total = values.iter().copied().fold(0.0, excel_x87_add);
+    let mean = excel_x87_div(total, count);
     let sigma = match sigma {
         Some(value) => value,
         None => {
@@ -77,7 +81,6 @@ pub fn z_test_kernel(
     // Excel stores the scaled difference before dividing by sigma and uses the
     // lower normal CDF of the resulting statistic (catalogue Z.TEST({1,5,3},2)).
     // Excel 16.0.20625 (fuzz dc-j9k.810): the product with sqrt(n) and the quotient are each stored before the next step.
-    use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
     let z = excel_x87_div(excel_x87_mul(x - mean, count.sqrt()), sigma);
     // Excel returns the midpoint when standardization overflows with a valid mean (dc-j9k.407).
     if mean.is_finite() && z.is_infinite() {
