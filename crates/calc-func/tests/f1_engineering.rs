@@ -2738,6 +2738,20 @@ fn imcsc_uses_the_positive_exponential_for_large_hyperbolic_factors() {
     }
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.604). A small imaginary coefficient
+/// uses the hyperbolic series for both factors before the division.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imcsc_uses_the_cosh_series_for_small_imaginary_coefficients() {
+    use f1_support::{call, t, text};
+    for (input, expected) in [
+        ("3.14159161471967-1e-07i", "953754.111250513-91806.8668819545i"),
+        ("9.8e-05-4.9e-05i", "8163.26535476275+4081.63266104804i"),
+    ] {
+        text(call("IMCSC", vec![t(input)]), expected);
+    }
+}
+
 /// Excel 16.0.20625 (Touchstone env 08b9a38a9bc7, dc-e053w): CONVERT over every unit group, prefixes,
 /// the temperature scales and their prefixed kelvin, a product past binary64 and a subnormal result.
 /// A sample of the 33,461 calls compared (all but 10 bit-identical; the 10, a binary prefix against a
