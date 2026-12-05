@@ -799,29 +799,39 @@ impl LoadedWorkbook {
         crate::save::chart::check_shapes(&self.package, &self.model, self.sheet(sheet), original, shapes)
     }
 
-    /// Preflight the same retained-element rewrite used by a sorted hyperlink save.
+    /// Preflight the hyperlink and relationship rewrite used when saving a worksheet.
     pub fn check_sorted_links(
         &self,
+        model: &ModelRoot,
         sheet: SheetId,
         links: &[calc_doc_model::ReviewLink],
     ) -> Result<(), crate::SaveRefusal> {
-        let Some(source) = self.sheet(sheet) else {
-            return if links.is_empty() {
-                Ok(())
-            } else {
-                Err(crate::SaveRefusal::InvalidPart {
-                    part: "worksheet".into(),
-                    detail: "Hyperlinks have no original worksheet (dc-971p)".into(),
-                })
-            };
-        };
-        let xml = self.package.read_xml(source.part().name()).map_err(|e| {
-            crate::SaveRefusal::InvalidPart {
-                part: source.part().name().into(),
-                detail: e.to_string(),
-            }
-        })?;
-        crate::save::review::check_links(&self.package, &xml, &source.review().links, links)
+        if let Some(source) = self.sheet(sheet) {
+            let xml = self.package.read_xml(source.part().name()).map_err(|e| {
+                crate::SaveRefusal::InvalidPart {
+                    part: source.part().name().into(),
+                    detail: e.to_string(),
+                }
+            })?;
+            return crate::save::review::check_links(
+                &self.package, &xml, &source.review().links, links,
+            );
+        }
+        if links.is_empty() {
+            return Ok(());
+        }
+        let sheets = crate::save::sheets::expanded(
+            &self.package, &self.workbook_part, &self.sheets, model,
+        );
+        let source = sheets
+            .iter()
+            .find(|entry| entry.id() == sheet && !crate::save::sheets::is_chart_sheet_part(entry.part().name()))
+            .ok_or_else(|| crate::SaveRefusal::InvalidPart {
+                part: "worksheet".into(),
+                detail: "Hyperlinks require an editable worksheet (dc-971p)".into(),
+            })?;
+        let xml = crate::save::sheets::read_sheet(&self.package, source.part().name())?;
+        crate::save::review::check_links(&self.package, &xml, &[], links)
     }
     /// Adopt a validated package extension into the existing authored lineage.
     pub fn adopt_template_lineage(

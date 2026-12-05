@@ -1020,7 +1020,7 @@ fn stage_slice<T>(
                 )));
             }
             host.loaded
-                .check_sorted_links(*sheet, links)
+                .check_sorted_links(host.model(), *sheet, links)
                 .map_err(|e| CommandError::Document(EditError::SheetOperation(e.to_string())))?;
         }
     }

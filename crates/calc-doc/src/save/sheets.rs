@@ -32,7 +32,7 @@ pub(crate) fn is_chart_sheet_part(name: &str) -> bool {
 }
 const EMPTY: &[u8] = b"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData/></worksheet>";
 
-pub(super) fn expanded<'a>(
+pub(crate) fn expanded<'a>(
     package: &Package,
     workbook: &str,
     loaded: &'a [LoadedSheet],
