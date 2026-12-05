@@ -1837,6 +1837,23 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
         checks: &[Check::Value("formula", "=6*7"), Check::Text("[data-skin0=raw]", "42")],
     },
+    Case {
+        name: "skin 0 shows function completion and first-argument help in the editor",
+        actions: &[
+            Action::Formula("=SUM"),
+            Action::Wait(Check::Rendered("[data-onecalc=caret-overlay] [data-onecalc=completions]", true)),
+            Action::Wait(Check::Text("completion-label", "SUM")),
+            Action::Keys("formula", TAB),
+            Action::Wait(Check::Value("formula", "=SUM(")),
+            Action::Wait(Check::Text("active-parameter", "number1")),
+            Action::Keys("formula", "1,2,3)"),
+            Action::Click("[data-skin0=evaluate]"),
+        ],
+        checks: &[
+            Check::Value("formula", "=SUM(1,2,3)"),
+            Check::Text("[data-skin0=raw]", "6"),
+        ],
+    },
 ];
 
 /// Groups whose name ends in `-browser` need the browser's own download (Save writes a file the
@@ -2000,26 +2017,33 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "ribbon",
         start: 150,
-        end: ONECALC_CASES.len() - 3,
+        end: ONECALC_CASES.len() - 4,
         core: 0,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-pinned-array",
+        start: ONECALC_CASES.len() - 4,
+        end: ONECALC_CASES.len() - 3,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-new-draft",
         start: ONECALC_CASES.len() - 3,
         end: ONECALC_CASES.len() - 2,
         core: 1,
         setup: &[],
     },
     CaseGroup {
-        name: "skin-0-new-draft",
+        name: "skin-0-replace-workbook-browser",
         start: ONECALC_CASES.len() - 2,
         end: ONECALC_CASES.len() - 1,
         core: 1,
         setup: &[],
     },
     CaseGroup {
-        name: "skin-0-replace-workbook-browser",
+        name: "skin-0-completion",
         start: ONECALC_CASES.len() - 1,
         end: ONECALC_CASES.len(),
         core: 1,

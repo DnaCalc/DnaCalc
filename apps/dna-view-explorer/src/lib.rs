@@ -290,7 +290,7 @@ impl FormulaView for Explorer {
                 <section class="dna-fe-main">
                     <h1>"Formula workbench"</h1>
                     <div class="dna-fe-editor">
-                        {assist.field(Signal::derive(Vec::new), Some(keys), 5, "=SUM(1,2,3)")}
+                        {assist.anchored_field(Signal::derive(Vec::new), Some(keys), 5, "=SUM(1,2,3)")}
                     </div>
                     <div class="dna-fe-actions">
                         <button type="button" class="dna-fe-primary" data-skin0="evaluate"
