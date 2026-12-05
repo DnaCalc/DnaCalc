@@ -1158,7 +1158,9 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
 ///   `right - 1` trim for `p_bin in {4, 5}`, unified doubled-window tail
 ///   confirmation (`a >= 2 && 2*right < n`, searching
 ///   `[(2*a).max(cand+2)..=2*right]`, plus `p_bin == 4` spillover to `5`),
-///   and valley subharmonic recovery for `p_bin >= 5`.
+///   and valley subharmonic recovery for `p_bin >= 5`. A full doubled
+///   window can also confirm the first window's interior peak when the
+///   strongest spectral bin is its second harmonic.
 /// - Two-regime spectral competition: `sp = dominant_period` (`p_top <= 5`) or
 ///   `outlier_period` (`p_top >= 6`, 2.5-sigma spectral outlier) enters the
 ///   candidate set iff no ACF-validated candidate has `p >= 6`. Ties break by
@@ -1411,7 +1413,14 @@ fn detect_period(y: &[f64]) -> usize {
             }
             if hill2 {
                 let half_pk = argmax_slice(&u, l2, r2) / 2;
-                if half_pk > b
+                let confirmed_harmonic = top == 2 * k
+                    && half_pk == 2 * p_top
+                    && l2 == 2 * a
+                    && r2 == 2 * right
+                    && left < half_pk
+                    && half_pk < right
+                    && argmax_slice(&u, left, right) == half_pk;
+                if (half_pk > b || confirmed_harmonic)
                     && (6..=last_lag).contains(&half_pk)
                     && u[half_pk] >= MIN_PEAK_CORRELATION
                     && u[half_pk] > u[half_pk - 1]
