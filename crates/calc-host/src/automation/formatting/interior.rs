@@ -48,6 +48,12 @@ impl WorkbookAutomation {
                 Self::range_interior_put,
             );
         }
+        handlers.on(
+            "Interior",
+            "PatternColorIndex",
+            InvokeKind::Get,
+            Self::range_interior_get,
+        );
     }
 
     fn range_interior(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -107,10 +113,10 @@ pub(super) fn read_interior_member(
     let kind = fill
         .and_then(|f| f.pattern_type.as_deref())
         .unwrap_or("none");
-    let cell = match kind {
-        "none" => None,
-        "solid" => fill.and_then(|f| f.fg_color.as_ref()),
-        _ => fill.and_then(|f| f.bg_color.as_ref()),
+    let (cell, pattern) = match kind {
+        "none" => (None, None),
+        "solid" => fill.map_or((None, None), |f| (f.fg_color.as_ref(), f.bg_color.as_ref())),
+        _ => fill.map_or((None, None), |f| (f.bg_color.as_ref(), f.fg_color.as_ref())),
     };
     match member {
         "Pattern" => PATTERNS
@@ -124,11 +130,9 @@ pub(super) fn read_interior_member(
         "Color" => color_bgr(host, cell, WHITE),
         "ColorIndex" if kind == "none" => Ok(NO_COLOR),
         "ColorIndex" => color_index(host, cell),
-        "PatternColor" if matches!(kind, "none" | "solid") => Err(AutoError::not_modelled(
-            "Interior.PatternColor of a fill without a pattern",
-            OWNER,
-        )),
-        "PatternColor" => color_bgr(host, fill.and_then(|f| f.fg_color.as_ref()), 0),
+        "PatternColor" => color_bgr(host, pattern, 0),
+        "PatternColorIndex" if kind == "none" => Ok(NO_COLOR),
+        "PatternColorIndex" => color_index(host, pattern),
         _ => unreachable!("registered interior property"),
     }
 }
@@ -139,11 +143,8 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
         "Color" => patch.color = Some(FillColor::Rgb(rgb_arg(call)?)),
         "PatternColor" => patch.pattern_color = Some(FillColor::Rgb(rgb_arg(call)?)),
         "Pattern" => match integral_format_arg(call)? {
-            // ww23: xlAutomatic reads back xlSolid with the automatic (white) colour.
-            AUTOMATIC_COLOR => {
-                patch.pattern = Some("solid".into());
-                patch.color = Some(FillColor::Automatic);
-            }
+            // ww23/ww24: xlAutomatic reads back xlSolid and keeps the cell colour.
+            AUTOMATIC_COLOR => patch.pattern = Some("solid".into()),
             4000 | 4001 => {
                 return Err(AutoError::not_modelled(
                     "Interior.Pattern gradient values",
