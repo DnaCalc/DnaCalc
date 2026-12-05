@@ -9691,6 +9691,7 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
         name: "Classic type-ahead keeps successive values across delayed selection and edit replies",
         actions: &[
             Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Rendered("[data-cell=B1]", true)),
             Action::HoldWorkerReplies(true),
             Action::Click("[data-cell=B1]"),
             Action::Keys("grid", "1\u{e007}2\u{e007}"),
@@ -9707,6 +9708,7 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
     Case {
         name: "Classic type-ahead returns Enter to the start column after Tab",
         actions: &[
+            Action::Wait(Check::Rendered("[data-cell=D1]", true)),
             Action::HoldWorkerReplies(true),
             Action::Click("[data-cell=D1]"),
             Action::Keys("grid", "1\u{e004}2\u{e007}"),
