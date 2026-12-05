@@ -10806,6 +10806,56 @@ fn dc_oxh8w_33_interior_defaults_report_no_fill() {
     assert_eq!(i4(&model, &cell, "Pattern"), -4142);
 }
 
+/// Excel 16.0.20625.20108, ww23 Interior.nofill and Interior.solid.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_2_interior_pattern_color_without_pattern() {
+    let (host, model, _) = blank_report();
+    let solid = interior(&model, "B3");
+    put_font(&model, &solid, "Color", AutoValue::I4(255)).unwrap();
+
+    let check = |model: &WorkbookAutomation| {
+        let blank = interior(model, "B2");
+        let solid = interior(model, "B3");
+        for (cell, index) in [(&blank, -4142), (&solid, -4105)] {
+            assert_eq!(i4(model, cell, "PatternColor"), 0);
+            assert_eq!(i4(model, cell, "PatternColorIndex"), index);
+        }
+    };
+    check(&model);
+    check(&reopen_formatting(&host));
+}
+
+/// Excel 16.0.20625.20108, ww24 VBA.case3.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_2_interior_pattern_color_and_automatic_pattern_preserve_fill_color() {
+    let (host, model, _) = blank_report();
+    let blank = interior(&model, "B2");
+    let solid = interior(&model, "B3");
+    put_font(&model, &solid, "Color", AutoValue::I4(65280)).unwrap();
+    for cell in [&blank, &solid] {
+        put_font(&model, cell, "PatternColor", AutoValue::I4(255)).unwrap();
+    }
+    let automatic = interior(&model, "B4");
+    put_font(&model, &automatic, "Color", AutoValue::I4(255)).unwrap();
+    put_font(&model, &automatic, "Pattern", AutoValue::I4(-4105)).unwrap();
+
+    let check = |model: &WorkbookAutomation| {
+        for (address, fill_color) in [("B2", 16_777_215), ("B3", 65280)] {
+            let cell = interior(model, address);
+            assert_eq!(i4(model, &cell, "Pattern"), 1);
+            assert_eq!(i4(model, &cell, "PatternColor"), 255);
+            assert_eq!(i4(model, &cell, "Color"), fill_color);
+        }
+        let automatic = interior(model, "B4");
+        assert_eq!(i4(model, &automatic, "Pattern"), 1);
+        assert_eq!(i4(model, &automatic, "Color"), 255);
+    };
+    check(&model);
+    check(&reopen_formatting(&host));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_33_interior_color_is_solid_and_survives_reopen() {
