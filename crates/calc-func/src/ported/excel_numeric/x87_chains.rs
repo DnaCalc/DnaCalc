@@ -1529,8 +1529,8 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 /// Excel's asymptotic expansion for the incomplete beta ratio `I_x(a, b)` when `a > b` and
 /// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3). Evaluates `g = -a * rlog1(b/a) + (b - 1/2) * log1p(b/a)
 /// - b * log1p((b - 1)/(2a)) + (s(a + b) - s(a))` in x87 registers (dc-7me49). Keeps
-/// `exp(g)`, `u = r * exp(g)`, `j = q / r`, and the `n = 1..=30` recurrence in x87 80-bit
-/// extended precision, storing `u * summ` before adding `w`. Below 2^-970, the seed `w` is the
+/// `exp(g)`, `u = r * exp(g)`, `j = q / r`, and the running sum in x87 80-bit extended precision.
+/// It stores `u * summ` before adding `w`. Below 2^-970, the seed `w` is the
 /// answer when the separately scaled correction stores below `DBL_MIN` or `u` is zero.
 /// The unit shape also drops its power term below 2^-970 and applies that cutoff to `w` alone.
 #[allow(clippy::too_many_arguments)]
@@ -1592,7 +1592,8 @@ fn beta_bgrat<F: Fpu>(
     let (v, tail) = log_parts(&h);
     let rl = F::sub(&F::mul(&h, &v, CW), &F::mul(&two, &tail, CW), CW);
     let lp1 = F::mul(&two, &F::add(&v, &tail, CW), CW);
-    let h2 = F::div(&lbm1, &F::mul(&two, &la, CW), CW);
+    let b_minus_one = F::sub(&lb, &one, CW);
+    let h2 = F::div(&b_minus_one, &F::mul(&two, &la, CW), CW);
     let (v2, tail2) = log_parts(&h2);
     let lp2 = F::mul(&two, &F::add(&v2, &tail2, CW), CW);
 
@@ -1644,7 +1645,9 @@ fn beta_bgrat<F: Fpu>(
         j_no = F::mul(&F::add(&F::mul(&fac, &j_no, CW), &rhs, CW), &v, CW);
         n2 = F::add(&n2, &two, CW);
         t = F::mul(&t, &t2, CW);
-        cn = F::div(&cn, &F::mul(&n2, &F::add(&n2, &one, CW), CW), CW);
+        // The next coefficient starts from the preceding stored quotient (dc-7me49).
+        let divisor = F::mul(&n2, &F::add(&n2, &one, CW), CW);
+        cn = load(F::store(&F::div(&cn, &divisor, CW), CW));
         c[k] = cn;
         let mut s = zero;
         let lk = load(k as f64);
