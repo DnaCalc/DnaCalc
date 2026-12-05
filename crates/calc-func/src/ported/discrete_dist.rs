@@ -1134,10 +1134,9 @@ mod tests {
 
     /// ax2/beta-stages-BINOMDIST-answers.jsonl $[219], re-read through
     /// Touchstone on Excel 16.0.20625.20142. The basym first correction
-    /// rounds one ULP low with the corrected coefficient (dc-urnlv).
+    /// uses the binary64 2/3 coefficient (dc-7me49).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    #[ignore = "dc-7me49: one ULP remaining in the asymptotic beta expansion"]
     fn basym_binomdist_ax2_219_matches_excel() {
         let actual = binom_dist_kernel(
             f64::from_bits(0x40cd128000000000),
