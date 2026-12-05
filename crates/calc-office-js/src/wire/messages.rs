@@ -3,6 +3,30 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ToServer {
+    pub id: u64,
+    pub request: Request,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub enum Request {
+    AutomationBatch(BatchRequest),
+    AutomationRelease(ReleaseRequest),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub enum FromServer {
+    Reply { id: u64, reply: Reply },
+    Failed { id: Option<u64>, message: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub enum Reply {
+    AutomationBatch(BatchReply),
+    AutomationReleased,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum WireValue {
     Empty,

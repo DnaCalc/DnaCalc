@@ -415,15 +415,14 @@ Office.js splits cleanly into two complementary runtimes (`dc-17spk.5` and `dc-1
 Revised 2026-12-01 (`docs/architecture/HOST_LAYERS.md` 5.4-5.7, 8.3). The batch no longer rides on
 the legacy `dna-calc-protocol` and worker `Server`, which SKIN_ARCHITECTURE M3 deletes. It runs
 against the runtime's one object model through a facade scoped to the Office.js add-in (its
-`CallerContext`: actor, Guarded grant, calling workbook). The executor is built
-(`crates/calc-office-js`: `Executor`, `wire.rs`, `map.rs`, tests) but wired to no application, and
-`crates/calc-office-js/src/exec.rs:9` still imports `dna_calc_protocol::{Reply, Request}`; that import
-goes before the M3 switch commit.
+`CallerContext`: actor, Guarded grant, calling workbook). `calc-office-js` owns the batch and
+release messages and the executor. Connecting the executor to the runtime belongs to AF-12
+(`dc-17spk.21`).
 
 - **Carrier:** an add-in batch is a request on the add-in's own connection to the runtime: over the
   calc-skin wire's application channel where the add-in's frame runs beside a DNA Calc page (the page
   relays it, HOST_LAYERS 5.7), or over the hosting API's object-model handoff in a hosted session.
-  The request and reply types (`AutomationBatchRequest`, `AutomationBatchReply`, release) live in
+  The request and reply types (`BatchRequest`, `BatchReply`, `ReleaseRequest`) live in
   `calc-office-js`, not in `dna-calc-model`.
 - **Lossless internal wire values:** `AutomationBatch` encodes values in a tagged `WireAutoValue` format preserving `Empty`, `Null`, `Missing`, `Bool`, `I4`, `R8` (with exact IEEE-754 bits for `-0.0`), `Text` (UTF-16 code units if unpaired surrogates occur), `Error(CVErr)`, `Object(HandleId)`, and 2-D `Array`. Only the JS client adapter converts `WireAutoValue` to public Office.js `any[][]`, keeping capture/verdict records lossless (`14-object-model-and-js-answer.md` 3.10).
 - **Batch execution on the runtime's owner thread:**

@@ -6,7 +6,6 @@ use crate::wire::*;
 use calc_object_model::{
     AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef,
 };
-use dna_calc_protocol::{Reply, Request};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -39,15 +38,14 @@ impl<M: ObjectModel> Executor<M> {
         self.handles.borrow().len()
     }
 
-    /// Handle the Office.js requests carried by the shared application protocol.
-    pub fn handle(&self, request: &Request) -> Option<Reply> {
+    /// Handle a request from the Office add-in connection.
+    pub fn handle(&self, request: &Request) -> Reply {
         match request {
-            Request::AutomationBatch(batch) => Some(Reply::AutomationBatch(self.run(batch))),
+            Request::AutomationBatch(batch) => Reply::AutomationBatch(self.run(batch)),
             Request::AutomationRelease(request) => {
                 self.release(request.context);
-                Some(Reply::AutomationReleased)
+                Reply::AutomationReleased
             }
-            _ => None,
         }
     }
 

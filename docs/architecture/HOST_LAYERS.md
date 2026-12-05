@@ -1116,8 +1116,8 @@ the add-in host's own concern, created when such an add-in loads; it is not tier
 - **G13. `calc-host-vba` depends on `calc-skin`** for `ViewId` and `ViewRequest`.
 - **G14. Ingress is chosen, not derived**: skin batches from agents and extensions commit in UI order.
 - **G15. Macro-set sheet protection and AdvancedFilter state are invisible to the page.**
-- **G16. Office.js executor tied to the legacy protocol** (`calc-office-js/src/exec.rs:9`) and wired
-  to nothing; C API command translator wired to nothing.
+- **G16. Office.js runtime connection and C API command dispatch remain open** (`dc-17spk.21` and
+  `dc-17spk.17`).
 - **G17. The ribbon and extra page channels are side channels** outside both wires (4.1 item 10).
 - **G18. `LocalAutomation` registers one workbook; `LockServer` does nothing.**
 
