@@ -26,8 +26,9 @@ data is in, reporting stays per platform class, and the reference is Excel's own
    (one Value2 rectangle of arguments, one filled formula column, one calculation, one read-back).
    Measured from this Linux host: 1,000,000 BINOM.DIST calls in 13.3 s (75,000 calls per second),
    the same digests on three runs, and grid answers equal to single-call answers on every row
-   tested. The 50 to 550 calls per second in the playbook were solver functions in small steered
-   rounds, not the limit of Excel or Touchstone. Our own engine evaluates the same rows at 307,000 per second
+   tested. Round 2 measured the same rate on 4,294,290 calls (74,500 per second) and asked about
+   32 million calls in all. The 50 to 550 calls per second in the playbook were solver functions
+   in small steered rounds, not the limit of Excel or Touchstone. Our own engine evaluates the same rows at 307,000 per second
    on one thread.
 3. **A recipe language, `dnacalc-gen/1`.** A batch is a few lines of text: named axes (integer
    ranges, decimal-typed grids, dyadic grids, ulp walks, binades, counter-based random draws,
@@ -55,7 +56,9 @@ data is in, reporting stays per platform class, and the reference is Excel's own
    with today's. Measured in this round for the last binomial fix (dc-j9k.76), in detecting rows per
    million: a uniform sample 0, small probabilities sampled 10, a decimal grid of small
    probabilities 78, a batch constructed from the rule the fix teaches 39,614. Excel confirmed
-   every detecting row it was asked (426 calls in all).
+   every detecting row it was asked (426 calls in all). Round 2 measured twelve past fixes
+   (section 9.4): the planned batches see nine of them, and each of the other three needed one
+   aimed batch of a few lines. Three of the twelve fixes also lost rows that no bank row showed.
 7. **Our CPU is part of the answer too, and only Excel's CPU vendor can judge the engine.** The
    million rows that gave 12 discrepancies with hard x87 on an Intel host give 0 with hard x87 on
    an AMD host: the same engine there reproduces all 16 of Excel's chunk digests as they are. The
@@ -68,7 +71,9 @@ data is in, reporting stays per platform class, and the reference is Excel's own
    row, clustered, explored by the existing patient-zero, boundary and fractal tools, and turned
    into a small **diamond recipe** that is the fix's closing test and stays as a standing batch.
    The rule a fix teaches is written once as a **lesson** (a recipe template keyed by argument
-   kind and kernel helper) and instantiated for every sibling function.
+   kind and kernel helper) and instantiated for every sibling function. Round 2 instantiated the
+   one lesson we have for NEGBINOM.DIST: 24 discrepancies, all at the probability where the
+   lesson's own fix had been needed in BINOM.DIST (appendix D, cluster F).
 9. **Process stays light.** Nothing is added per commit. A lane that changes a kernel runs
    `batch diff` and `batch verify` for that function offline before it closes its bead. Keepers
    verify all batches offline at night. Batches run live when a recipe is new or changed, when a
@@ -290,7 +295,7 @@ model's `exact-steps` lookup took 9 ms until then), and joining two axes needs i
   ucrt. `loguniform` picks a random binade and a random mantissa, as `rng.rs` does today.
 - **Value2-exact values only.** Excel's `Range.Value2` does not carry subnormals or -0. The
   generator refuses to emit one, with an error that names the index. These inputs stay with hand
-  probes (open question 5).
+  probes (section 12, question 5).
 - **Identity.** The batch id and the run id are the first 16 hex digits of SHA-256 over canonical
   recipe text, as section 3.5 defines them. They are names. What binds Excel's answers to a batch
   is the argument digest of each chunk (section 5.1), so a rewritten recipe that enumerates the
@@ -399,14 +404,14 @@ differently in two runs of the same batch), and the broker answers a resent requ
 | Condition | Why | How it is shown |
 |---|---|---|
 | The function is pure in its cell arguments | Volatile, state-sensitive (WEEKNUM's registry), reference-reading (CELL, ROW, OFFSET, SUBTOTAL) and environment-reading functions answer differently by position or history | Batches are admitted for scalar-argument functions only; the Touchstone serial registry and the catalogue's parameter classes exclude the rest |
-| Arguments are cells holding the exact doubles | A formula literal goes through Excel's decimal parser; a boolean or text literal can coerce differently from a cell | Numbers always travel through Value2 cells and are read back per row. A batch claims cell arguments. Literal forms (`S`, `B` tokens) are separate invocations in a recipe |
+| Arguments are cells holding the exact doubles | A formula literal goes through Excel's decimal parser; a boolean or text literal can coerce differently from a cell | Numbers always travel through Value2 cells and are read back per row. A batch claims cell arguments. Literal forms (`S`, `B` tokens) have no syntax in version 1 (section 3.5) |
 | The calculation thread does not matter | Excel's calculation threads could carry different floating-point control state | Measured: 0 of 20,000 BINOM.DIST rows and 0 of 2,000 rows for each of the other six family functions differ between the 4-thread workers and w3; in round 2 two whole chunks of `small-exhaustive` asked with `order=serial` on w3 gave the digests of the 4-thread run. Each batch re-asks a fixed sample of chunks with `order=serial` on w3 |
 | Row position and neighbours do not matter | Formulas are relative; a shared sheet could leak state | Measured: reversed order and mixed-function requests give the same bits. Touchstone's own leakage check repeats one batch in a hundred reversed on another worker |
-| Precision as displayed off, manual calculation, iteration off, General format | These change stored values or results | They are fields of the environment entry, which the manifest pins by `env_id` |
-| A fresh session agrees with a long-running one | State inside one Excel process | Touchstone's daily repeat in a fresh Excel. Round 2: `small-exhaustive` run REPRO_RUNS gave equal digests on all 66 chunks; the hand-run million asked again about two hours after round 1, from another client host and with one chunk in flight instead of four, gave round 1's 16 digests. A client cannot see a worker restart directly; the worker's batch counter in each answer frame (`b`) drops when one happens, and the runner records it so that a repeat across a restart is recognised when it occurs (REPRO_RESTART) |
+| Precision as displayed off, manual calculation, iteration off, General format | These change stored values or results | They are fields of the environment entry and part of the Excel key (section 5.1) |
+| A fresh session agrees with a long-running one | State inside one Excel process | Touchstone's daily repeat in a fresh Excel. Round 2: `small-exhaustive` run three times over 41 minutes gave equal digests on all 66 chunks; the hand-run million asked again about two hours after round 1, from another client host and with one chunk in flight instead of four, gave round 1's 16 digests. A client cannot see a worker restart directly; the worker's batch counter in each answer frame (`b`) drops when one happens, and the runner records it. Worker w1 restarted between the second and the third run (its counter fell from 1,687 to below 700), so the third run is a repeat across a natural restart |
 
-Each manifest records this audit (`serial_chunks`, `single_calls`, `differences`). A difference
-is not averaged away: the function is marked unsafe for grid evaluation, its batch claims nothing,
+The run log records this audit for each live run (serial chunks, single calls, differences). A
+difference is not averaged away: the function is marked unsafe for grid evaluation, its batch claims nothing,
 and the finding gets a bead.
 
 ### 4.4 Routes considered and set aside for now
@@ -422,7 +427,7 @@ and the finding gets a bead.
   the function. This is the fastest design, and the one to build if catalogue-wide runs
   prove too slow: 500 functions at 10 million invocations each is 5 x 10^9 calls, about 18 hours
   of bulk time at 75,000 per second. It needs the Rust generator callable from the C# worker so
-  that there is still one generator. It is the last milestone, built only on measured need.
+  that there is still one generator. It is the last milestone (12), built only on measured need.
 - **Running the runner on the Windows machine** against the broker's local endpoint. The service
   README records 200,000 to 270,000 calls per second locally for elementary functions. This is a
   configuration choice for the scheduled runs and needs no new code. It also puts the engine on
@@ -637,21 +642,22 @@ Per function, in a committed `crates/calc-func/batch-status.tsv` that feeds the 
 and `/status` the way `witness-status.tsv` and `fuzz-status.tsv` do today:
 
 ```
-BINOM.DIST   generator batches   Excel 16.0.20625.20142 on Ryzen 7 4800H   engine <commit>
-  small-exhaustive   4,294,290   exhaustive: every n <= 64, every k <= n, every 3-decimal p, both modes     0 discrepancies
+BINOM.DIST   generator batches   Excel 16.0.20625.20142 on Ryzen 7 4800H   engine 7c50f128a, hard x87 on AMD EPYC
+  small-exhaustive   4,294,290   exhaustive: every n <= 64, every k <= n, every 3-decimal p, both modes     9 discrepancies (cluster A)
   small-p-decimal    1,486,448   exhaustive: p = j * 10^-6 for j 1..488, n 1..256, six k, both modes          0 discrepancies
-  uniform-control    1,000,000   sampled: n uniform 1..3,999, k uniform 0..n, p uniform, both modes           5 discrepancies (dc-xxxx)
+  dyadic-p           3,122,150   exhaustive: p = j/1024, n 1..256, six k, both modes                          2 discrepancies (cluster B)
+  uniform-control    1,000,000   sampled: n uniform 1..3,999, k uniform 0..n, p uniform, both modes           0 discrepancies
   ...
-  total: 15.1 million invocations in 7 batches, 5 discrepancies in 2 open clusters; detects 4 of 4 past defects
-  other classes at <commit>: hard x87 on Intel Haswell 12; software x87 6 (native, all chunks; Chrome and Firefox, 64 chunks)
+  total: 11.8 million distinct invocations in 6 batches, 307 distinct discrepancies in 3 open clusters; detects 5 of 5 past fixes of this function
+  other classes at 7c50f128a: software x87 66 in small-exhaustive (native, all chunks; Chrome and Firefox, 8 chunks); hard x87 on Intel not yet run
 ```
 
-Only the `uniform-control` line and the last line hold measured numbers (section 2.1); the 5 is
-the count common to both backends here, since the reference class has not been run yet. The rest
-are placeholders the pilot fills. The Function Bank gets one block per function with these lines,
-and `/status` gets one metric: total invocations, total discrepancies, functions with at least
-one batch. Discrepancies are always shown as a count beside the total, never folded into a rate
-that rounds to 100%.
+These lines are measured (sections 2.1, 9.4 and 9.5) on the stand-in for the reference class;
+the Windows run replaces "AMD EPYC" with the Ryzen. The total counts the six BINOM.DIST runs of
+the preview, of which `large-n-sampled` is the first million only. The Function Bank gets one
+block per function with these lines, and `/status` gets one metric: total distinct invocations,
+total distinct discrepancies, functions with at least one batch. Discrepancies are always shown
+as a count beside the total, never folded into a rate that rounds to 100%.
 
 ### 6.3 What a batch claims and what it does not
 
@@ -741,8 +747,8 @@ A discrepancy found by a batch follows one path. Steps 1 to 4 are automatic.
 | Event | Action | Excel needed |
 |---|---|---|
 | A recipe is added or changed | Run it live; commit recipe, manifest and status line | Yes |
-| A lane changes a kernel or a shared numeric helper | `batch diff` against the previous build and `batch verify --touched`, offline, before closing the bead; quote the lines in the close note | Only the rows that changed, and chunks that differ |
-| Every night (keepers, Linux and Windows) | Verify all batches offline; a new unexplained chunk is a keeper finding | Only for chunks that differ |
+| A lane changes a kernel or a shared numeric helper | `batch diff` against the previous build and `batch verify --touched`, offline, before closing the bead; quote gains, losses and the lines in the close note. On a host that is not AMD the lane's own differences are "unclassified" until a reference host has verified | Only the rows that changed, and chunks that differ |
+| Every night (keepers, Linux and Windows) | Verify all batches offline; a new unexplained chunk is a keeper finding. The Windows keeper's result is the reference class's. One keeper asks Excel again for a random 0.5% of all chunks and compares digests | The audit sample, and chunks that differ |
 | Milestone sweep | Browser verification of a larger chunk sample | No |
 | The Excel build changes (a new `file_version` in the environment entry) | Re-run all batches live; report chunks whose digests changed | Yes |
 | A cluster is fixed | Run its diamond recipe live; run sibling lesson batches | Yes |
@@ -766,7 +772,8 @@ at once, as a tracker write is.
   answer. Pinned stays as it is. Active keeps rows that have a reason. The archive tier
   (3,275,354 matching rows in the sized proposal) is what recipes replace: once a function has
   batches whose detection power is shown, its archive rows leave routine replay. Nothing is
-  deleted from the evidence repository. This is an owner decision (open question 2).
+  deleted from the evidence repository. The coordinator adopted this on 2026-12-06; it joins
+  dc-jkf7s and is reported to the owner, who may overrule it.
 - **Function Bank and `/status`.** One new block and one new metric, from `batch-status.tsv`.
 
 ### 8.3 What this simplifies or retires
@@ -844,7 +851,9 @@ of 2,000,000; edges about 100,000. About 3.8 million and 2.9 million.
 
 The pilot total is about 52 million invocations in 33 (batch, function) runs. The constructed
 form of the complement lesson (1,000,000 invocations per function, section 2.1) joins all seven
-functions when lessons are instantiated (milestone 9); it is not in these totals.
+functions when lessons are instantiated (milestone 10); it is not in these totals. Round 2 wrote
+it as a recipe (`binom.dist/complement-midpoint`) and ran it for BINOM.DIST: 1,000,000 invocations,
+0 discrepancies at today's master.
 
 Three of these functions have open work today (BINOM.DIST.RANGE tail rows under dc-7me49,
 NEGBINOM.DIST under dc-j9k.821, BINOM.DIST masses under dc-ymjf.2.25), and the hand-run batch has
@@ -874,25 +883,122 @@ report, whatever it is.
 1. **Generator determinism.** Golden vectors pass natively on Linux and Windows and in Chrome and
    Firefox. Sequential expansion equals `at(i)` for every index of every pilot batch.
 2. **Excel reproducibility.** Every pilot batch run twice gives identical digests for every
-   chunk, with the second run after a worker restart.
+   chunk, with new request ids. Where the worker batch counters show a restart between the two
+   runs, the report says so; round 2 saw one such repeat and 66 of 66 equal digests.
 3. **Grid audit.** For every (batch, function) run, at least 2 chunks re-asked serially on w3 and
    at least 32 single calls, with 0 differences.
 4. **Verification on every platform class.** The reference class (Windows on the Ryzen), hard x87
-   on AMD Linux, hard x87 on Intel Linux, software x87 natively and the browser sample each end
-   with 0 unexplained chunks, and every row that differs on one class only is listed with its
-   classification and a bead.
-5. **Detection power.** For each binomial fix of the last weeks (dc-j9k.76 at `db99120f6`, and
-   the cluster fixes dc-j9k.747 to .749, .763, .783, .765 to .767, .590, .591), `batch diff`
-   between the engine at the fix's parent and at the fix shows differing rows in at least one
-   batch, and Excel agrees with the fixed engine on them. A fix no batch detects gets a new
-   generator, and the check is run again. dc-j9k.76 already passes with `small-p-decimal` (116 rows)
-   and with the constructed lesson (39,614 rows).
+   on AMD Linux, hard x87 on Intel Linux, software x87 natively and the browser sample (8 chunks
+   per browser) each end with 0 unexplained chunks, and every row that differs on one class only
+   is listed with its classification and a bead. The Ryzen's and the EPYC's counts are compared
+   and any difference between them is reported first.
+5. **Detection power.** `batch power` reproduces the table of section 9.4 for the twelve fixes:
+   every fix changes at least one invocation of the family's batches, with at least one gain
+   confirmed by Excel, and gains, losses and invocations wrong on both sides are listed. A fix no
+   batch detects gets a new generator and the check is run again. The inverse side of dc-j9k.76
+   gets its boundary batch (section 9.4, last point).
 6. **A planted difference is found.** One answer flipped by a test hook is reported at its exact
    index, and the chunk digest fails on every platform.
 7. **Diamonds are handled.** Every discrepancy is re-asked, classified, banked and clustered;
    each cluster has a bead, a report and a diamond recipe.
 8. **Storage.** Recipes, manifests and status for the family stay under 300 KB, and
    `--verify-storage` finds no matching reading.
+9. **Distinct counts.** Every exhaustive batch has as many distinct invocations as rows, and the
+   report gives distinct invocations, distinct discrepancies and clusters.
+
+### 9.4 Detection power, measured for twelve past fixes
+
+Round 2 took the twelve commits of the last ten days that change the binomial kernels or the
+incomplete beta under them, exported the three calculation crates before and after each
+(23 distinct builds, 47 to 91 s each), and ran both engines over the pilot batches as the
+reference model expands them (14 runs, 20.6 million invocations; BINOM.INV's `small-exhaustive`,
+3.2 million of them, only for the first fix). This is `batch diff` by hand. Excel was then asked a sample of at most
+200 differing invocations per batch: a **gain** is an invocation where Excel equals the engine
+after the fix, a **loss** one where it equals the engine before, and the rest are wrong on both
+sides. All of it ran with hard x87 on the AMD host (section 10, rows 36 to 38).
+
+| Fix | What it changed | Differing invocations in the plan's batches | Excel on the sample | Generator written in round 2 |
+|---|---|---|---|---|
+| `db99120f6` dc-j9k.76 | The stored x87 complement in the distribution and the inverse | 116, all in BINOM.DIST `small-p-decimal` | 116 gains | `binom.dist/complement-midpoint`, the constructed lesson as a recipe: 33,816 in 1,000,000; 200 of 200 asked are gains. The inverse side stays unseen: 0 differing invocations in five BINOM.INV batches (4.7 million invocations) |
+| `27e45e320` dc-j9k.763 | BINOM.DIST.RANGE's complement through x87 | **0** | | `binom.dist.range/small-p-decimal` 154 of 274,744 and its three-argument form 247 of 1,046,272: 354 of 354 asked are gains |
+| `ea5d387d9` dc-j9k.763 | The tail underflow rules | 5,045 in five batches (`dyadic-p` 1,815, `small-p-decimal` 2,107, `p-edges` 915, RANGE `sampled` 194, `uniform-control` 14) | 806 gains, 2 wrong on both sides, of 808 | |
+| `48540c9ee` dc-j9k.763 | BINOM.DIST.RANGE from 1 as -EXPM1 | 40 (RANGE `sampled` 10, `small-exhaustive` 30) | 40 gains | RANGE `small-p-decimal`: 24,229 |
+| `1cfd0d99d` dc-j9k.763 | The step before it (q^n near 1) | 70 | 31 gains, 8 losses, 31 wrong on both sides | RANGE `small-p-decimal`: 60,932 |
+| `2a7f56825` dc-urnlv | The first asymptotic beta correction, made for NEGBINOM.DIST | 75, all in BINOM.DIST `large-n-sampled`; **0 in the NEGBINOM.DIST batches** | 44 gains, 31 losses | `negbinom.dist/large-near-mode`: 99 in 1,000,000; 65 gains, 34 losses |
+| `79ef88b08` dc-7me49 | The first asymptotic beta coefficient | 26 in `large-n-sampled` | 22 gains, 4 losses | `negbinom.dist/large-near-mode`: 32; 28 gains, 4 losses |
+| `f03c2b5c5` dc-5ne91 | Zero for a range above zero when the complement is 1 | **0** | | `binom.dist.range/complement-one` (`p` within 64 doubles of 2^-52 to 2^-55): 11,352 of 31,992; 200 of 200 asked are gains |
+| `9f6920298` dc-7me49 | The unit-shape bgrat seed | 3 in `uniform-control` | 3 gains | |
+| `962f419a3` dc-j9k.447 | BINOM.DIST.RANGE as a difference of two upper tails | 606,891 (RANGE `sampled` 357,272, `small-exhaustive` 249,619) | 387 gains, 13 wrong on both sides, of 400 | |
+| `0c4cd68bb` dc-j9k.446 | The trial-count limit of BINOM.DIST.RANGE | **0** | | `binom.dist.range/trial-limit` (`n` from 2^31 - 8 to 2^31 + 8): 80 of 136; 80 gains |
+| `f18cfe77b` dc-ztvv.26.129 | BINOM.INV's search, bounded | 0 values differ | | `binom.inv/trial-limit`: the engine before the fix does not finish 138 invocations in 40 s; after it they take under 0.1 s. A watched child process turns a cost defect into a detection |
+
+What this says:
+
+- **Nine of the twelve fixes change at least one invocation of the batches section 9.1 planned;
+  three change none.** Each of the three needed a batch aimed at one edge (a probability below
+  2^-12, a complement that rounds to 1, the 32-bit trial limit), and each such batch was a few
+  lines and found the fix at once. The edge batches of section 9.1 that had no axes yet
+  (`truncation-and-errors`, `edges-and-errors`) are therefore not optional.
+- **A fix is seen through a sibling before it is seen in its own function.** The NEGBINOM.DIST
+  fix changed 75 invocations of BINOM.DIST and none of NEGBINOM.DIST's two batches, because only
+  the binomial batch sampled near the mode at large counts. Lessons are designs ("near the mode at
+  large counts"), and every sibling gets every design.
+- **Fixes lose rows, and nobody saw it.** Three of the twelve had losses in the sample: 8 for
+  `1cfd0d99d`, 31 and 4 in BINOM.DIST for `2a7f56825` and `79ef88b08`, and 34 and 4 more in the
+  new NEGBINOM.DIST batch. None of the 101 BINOM.DIST invocations those two fixes changed is a
+  discrepancy at today's master, so later commits repaired the 35 losses; the lanes that landed
+  the fixes had no row that could show them. This is the use of `batch diff` that section 5.4
+  promises, seen on real history.
+- **The acceptance sentence changes.** "Excel agrees with the fixed engine on the differing rows"
+  is false for honest fixes. A batch set detects a fix when at least one differing invocation is
+  a gain, and the report lists gains, losses and invocations wrong on both sides.
+- **An integer-valued inverse needs boundaries the language cannot compute.** No BINOM.INV batch
+  saw dc-j9k.76's inverse side, including `alpha` within one double of `1 - p` at `n = 1`. To see
+  a one-ulp change of the cumulative, `alpha` must sit on the cumulative's own steps, and a recipe
+  may not call the engine. The route is a drafting tool: it takes a verified forward batch, writes
+  our engine's answers for it as an explicit list of centres with `around ... -1..1`, and names
+  the commit and the forward manifest in the recipe's claim. The values are ours, shown equal to
+  Excel's by the forward batch's digests; they are not stored readings. Milestone 7 does this for
+  BINOM.INV and CRITBINOM.
+
+### 9.5 A preview of the pilot
+
+So that the pilot's size is known before its lane starts, round 2 ran the expanded batches live
+once, for the newer function names only, with the engine at `7c50f128a` and hard x87 on the AMD
+host (section 10, rows 39 and 40). Nothing was banked; the discrepancy rows are in
+`~/codex-runs/fsf2/w/disc-pv-*.jsonl`, and appendix D describes the clusters.
+
+| Run | Invocations | Excel's rate per second | Discrepancies |
+|---|---:|---:|---:|
+| BINOM.DIST `small-exhaustive` | 4,294,290 | 74,500 | 9 |
+| BINOM.DIST `dyadic-p` | 3,122,150 | 47,500 | 2 |
+| BINOM.DIST `small-p-decimal` | 1,486,448 | 58,500 | 0 |
+| BINOM.DIST `large-n-sampled`, first 1,000,000 | 1,000,000 | 42,200 | 27 |
+| BINOM.DIST `p-edges` (865,654 distinct invocations) | 972,918 | 69,100 | 528 (269 distinct) |
+| BINOM.DIST `uniform-control` | 1,000,000 | 43,900 | 0 |
+| BINOM.DIST.RANGE `small-exhaustive` | 1,246,340 | 54,100 | 138 |
+| BINOM.DIST.RANGE `small-exhaustive-3` | 86,860 | 45,400 | 0 |
+| BINOM.DIST.RANGE `sampled` | 1,000,000 | 33,200 | 80 |
+| NEGBINOM.DIST `small-exhaustive` | 1,664,000 | 74,300 | 0 |
+| NEGBINOM.DIST `sampled` | 1,000,000 | 84,200 | 0 |
+| BINOM.INV `exact-steps` | 393,258 | 62,300 | 0 |
+| BINOM.INV `sampled` | 200,000 | 25,400 | 0 |
+| **Thirteen runs** | **17,466,264** | | **784** |
+
+The generators written in round 2 were run live in the same way: 4,583,938 invocations in ten
+runs. Eight have no discrepancy (`binom.dist/complement-midpoint` 1,000,000, the BINOM.INV
+batches `complement-boundary`, `small-p-decimal` and `trial-limit`, and the four new
+BINOM.DIST.RANGE batches). Two have: `negbinom.dist/small-p-decimal` 24 in 257,664 and
+`negbinom.dist/large-near-mode` 17 in 1,000,000. The first is the dc-j9k.76 lesson applied to a
+sibling: all 24 are NEGBINOM.DIST masses at `p = 0.000222`, the one probability in 488 at which
+BINOM.DIST had its complement midpoint before that fix. The lesson found a cluster in a function
+nobody was looking at, at exactly the probability it was written from.
+
+The rates are lower than the 75,000 of a free client because the detection runs were using this
+host's processors at the same time. With the round-2 generators the preview is 22.1 million
+invocations and 825 discrepancy rows in seven clusters (appendix D), four of them on one edge: the
+count one below the number of trials. The steered fuzzer's own report for BINOM.DIST the day
+before was 5,000 of 5,000 matched, and the bank's was 71,359 of 71,359.
 
 ## 10. Measurements
 
@@ -955,106 +1061,155 @@ in its own target folder. Only digests, counts and discrepancy rows were kept.
 | 33 | Do the digests repeat across hosts, hours and workers | inline script: the hand-run million again, one chunk in flight; two chunks of `small-exhaustive` with `order=serial` | 16 of 16 digests equal to round 1's, asked about two hours later from another client host (44 s). Chunks 0 and 45 on w3 with multithreaded calculation off: equal (7.1 and 7.4 s a chunk, 9,000 calls per second) |
 | 34 | Do the manifest definitions survive the five attacks | inline script over the two backends' outputs for `small-exhaustive`, Excel's digests of runs 1 and 2 and the smoke run (chunks 0 and 33 alone) | Section 5.6: listed row and new difference in one chunk (35 unexplained chunks, 57 rows located without Excel, then 66 of 66 for both backends); planted difference located; forged listed value refused; chunks asked alone equal the full run; two runs' chunk lines byte-identical; extending `n` keeps 65 of 66 argument digests |
 | 35 | What identifies an Excel | the environment entries of the service hello | 24 environment ids, 4 file versions (20527.20150, 20527.20196, 20625.20108, 20625.20142). The ids differ in add-in lists, calculation threads and separators; the fields of the Excel key of section 5.1 give 4 keys |
+| 36 | Detection power: the builds | `build_old.sh <revs>`: `git archive <rev> Cargo.toml Cargo.lock crates/calc-value crates/calc-catalogue crates/calc-func`, one probe source, one target folder, builds named by the tree hash of the three crates | 23 distinct engines for 12 fixes and their parents (two pairs share a tree), 47 to 91 s each with 4 jobs; no source change needed back to 2026-11-26 |
+| 37 | Detection power: the diffs | `python3 gen/expand.py rows` (14 row files, 20.6 million rows, 130 s on four processes); `python3 detect.py <fix> ...` (both engines over every row file, 8 threads) | Section 9.4. About 90 s a fix. The engine before dc-ztvv.26.129 was stopped by the 40 s watch on 138 BINOM.INV invocations |
+| 38 | Detection power: Excel's verdict | `python3 detect_ask.py` (one request per batch, at most 200 differing invocations) | Section 9.4: 3,341 invocations asked in 27 requests |
+| 39 | A preview of the pilot | `preview.sh`: each expanded batch live at `7c50f128a`, one batch at a time, four chunk requests in flight | Section 9.5: 13,171,974 invocations in 12 runs beside `small-exhaustive`, 775 discrepancy rows |
+| 40 | The round-2 generators, live | `preview2.sh` | 4,583,938 invocations in 10 runs, 41 discrepancies: 24 NEGBINOM.DIST masses at `p = 0.000222` and 17 NEGBINOM.DIST rows near the mode at large counts |
+| 41 | A third run, and a restart | `python3 se_run.py se3 ...`, 41 minutes after the first | 66 of 66 digests equal. The worker's batch counter (`++Batches` in `Program.cs`, counted from the worker's start) was 1,687 for w1 twenty minutes earlier and 557 to 678 in this run: w1 had restarted |
 
 ## 11. Rollout
 
-Each milestone is sized for one lane run and ends with something that can be shown working.
+Final after round 2. Twelve milestones, each sized for one Codex lane run, each ending with numbers
+that a tool prints. Where round 2 already produced a number by hand, that number is the lane's
+oracle: the tool must reproduce it or the lane explains the difference. "Excel" in the last column
+means Touchstone from a Linux host; "Windows" means a step on the machine Excel runs on, which a
+Windows session does and reports back. Lanes that judge discrepancies run on an AMD host
+(dna-firehorse), because only there is a difference an engine defect (section 7, step 2).
 
-| # | Milestone | Output | How it is shown to work | Needs |
+| # | Milestone | Output | Acceptance numbers | Needs |
 |---|---|---|---|---|
-| 1 | Generator language | `dnacalc-gen/1` parser and interpreter in `tools/calc-verdict` (portable): axes, spaces, `len`, `at`, canonical text, batch id. `cargo xtask fuzz batch expand <recipe> --index a..b` | Golden vectors and the sequential-equals-indexed property test, native and in both browsers; the binomial recipes and the four recipes of appendix A load and report their counts | Linux; browsers for the wasm test |
-| 2 | Offline evaluator and `batch diff` | `batch eval`: our engine over a recipe in chunks, in parallel, each chunk in a watched child process, through the witness call path; chunk digests; rate report. `batch diff` between two builds | Two runs give equal digests; dev, perf and soft-x87 digests compared and every difference listed; `batch diff` between `2859bb3f0` and master on `small-p-decimal` returns the 116 rows of section 2.1, or explains any change | Linux |
-| 3 | Live runner and manifest | `batch run`: cost probe, chunk requests at bulk priority, comparison through `judge_pair`, grid audit, re-ask and platform classification of discrepancies, resumable manifest | The 13 rows of appendix B, written as a zip of four lists, are classified as in the appendix when run on dna-koderbot; `small-exhaustive` run twice with equal digests; the planted difference found at its index; `--verify-storage` passes | Touchstone (real Excel), from Linux |
-| 4 | Verification on every platform class | `batch verify` (native, soft-x87) and the browser test over embedded recipes and manifests; `batch locate` for a differing chunk | The reference count from the Windows machine for the milestone 3 batches; 0 unexplained chunks on each class; the software-only row is located from chunk 9 without Excel | Windows machine; an AMD Linux host; browsers |
-| 5 | Diamonds | Bank rows from manifests, cluster key with platform class, route and axis stratum, patient-zero hand-off, diamond report and diamond recipe, bead filing through the sweep's path | The engine rows of appendix B go from manifest to bead with report and recipe; a closing check runs a diamond recipe live | Touchstone |
-| 6 | Trace markers for the family | `trace::hit` markers for the regimes of `discrete_dist.rs` and the arms of `bratio`; route counts in `batch eval` | Route table for each pilot batch; routes no batch reaches are listed | Linux |
-| 7 | The binomial pilot | The family's recipes, live runs, manifests, the detection-power check against past fixes, a pilot report | Acceptance numbers of section 9.3, each from tool output | Touchstone; Windows machine for criterion 4 |
-| 8 | Accounting | `batch-status.tsv`, the Function Bank block, the `/status` metric, the paragraphs for AGENTS.md and the playbook, and a "Generator batches" section in `docs/design/smart-fuzzer.md` that replaces this plan as the reference | The pages show the pilot's lines with claims and platform classes; the corpus and bank numbers are unchanged | Linux |
-| 9 | Lessons and scheduling | Lesson files with origin beads, the planner that instantiates them for siblings, batch jobs in the sweep scheduler, the keepers' nightly verify | The small-probability lesson instantiated for every function with a probability argument in `discrete_dist.rs` and its sibling kernels, and run; one nightly verify on each keeper | Touchstone; both keepers |
-| 10 | Catalogue expansion | `batch draft` from specs, hints and lessons; recipes for the scalar numeric families in `order.tsv` order; the bank-tier decision applied | Batch lines for the next 30 functions; archive rows of covered functions out of routine replay, with the list recorded | Touchstone |
-| 11 | Worker-side generation (only if milestone 10 shows the need) | A Touchstone protocol extension: recipe and index range in, digests out, values only for differing chunks | Equal digests to the client-side route on the pilot; measured gain | Windows machine; a Touchstone change agreed with its owner |
+| 1 | Generator language | `dnacalc-gen/1` parser and interpreter in `tools/calc-verdict` (portable), implementing the reference model's choices (section 3.5): axes, spaces, `len`, `at`, canonical text, batch id and run id, refusals. `cargo xtask fuzz batch expand <recipe> [--index a..b] [--check]` | The 275 vectors of `golden.json` and the 32 outputs of `golden-mix.json` pass natively and as wasm. The 26 batches have the golden lengths and ids, and the golden hashes of chunk 0 and of the whole batch over 28,273,821 rows. `at(i)` equals sequential expansion on every index of the ten batches `full_check.py` names (3.1 million rows). The 16 refusals fire. Expansion runs at 500,000 invocations per second or more on one thread | Linux. The browser run of the wasm test needs a host with chromedriver and geckodriver (the Windows sweep; dna-firehorse has neither) |
+| 2 | Tokens, digests, evaluator, `batch diff` | The value token function with its property test against the verdict path; argument and answer digests (section 5.1); `batch eval` (our engine over a recipe, chunk by chunk, in parallel, each chunk in a watched child process, through the witness call path); `batch diff --a <build> --b <build>`, where a build is the working tree, a variant behind a test switch, or a commit exported to a scratch folder | Token equality equals verdict equality on a generated set of value pairs that includes both zeros, every error, booleans, text and blanks. `batch eval` gives equal digests on two runs, on 1 and 8 threads, and for dev and perf builds, on every pilot batch. `batch diff` between `2859bb3f0` and `db99120f6` returns 116 invocations of `small-p-decimal`, all at `p = 0.000222` in mass mode, and 0 of `small-exhaustive`; between `ea5d387d9^` and `ea5d387d9` it returns 1,815 of `dyadic-p`, 2,107 of `small-p-decimal` and 915 of `p-edges`. Hard against software x87 on an AMD host: 57 invocations of `small-exhaustive`. Rate recorded per function; BINOM.DIST at 100,000 per second per thread or more | Linux (AMD host for the software-x87 number) |
+| 3 | Live runner and manifest | `batch run`: cost ramp, one chunk per request at bulk priority with four in flight, the Excel key, manifest lines written by atomic rename after each chunk, `runs.jsonl`, resume, `--again`, the grid audit (2 chunks with `order=serial`, 32 single calls), the single and serial re-ask of every discrepancy. No Touchstone change | `binom.dist/small-exhaustive` for BINOM.DIST: 4,294,290 invocations in 66 chunks, 64 `#NUM!` answers, and on an AMD host exactly the 9 listed rows of appendix C with those answers. `--again` reports 66 of 66 equal. A run killed after at least 20 chunks and resumed gives a manifest byte-identical to an uninterrupted one. A planted difference is reported at its index; a forged listed value is refused; two manifests with different listed sets merge by `normalize` to their union. The 13 rows of appendix B as a zip of four lists give 0 discrepancies on an AMD host. `--verify-storage` finds Excel answers for listed rows only | Excel; AMD Linux host |
+| 4 | Verification on every platform class | `batch verify` (native hard and software x87), `batch locate` (against a verifying build, or by asking Excel), `batch-status.tsv` writer, the browser test over embedded recipes and manifests with calc-func optimised for that test | Linux AMD: `small-exhaustive` verifies 58 of 66 chunks as they are and 66 of 66 with listed rows, 9 discrepancies. Software x87 natively: 35 unexplained chunks, 57 rows located without Excel, then 66 of 66 and 66 discrepancies. Intel host (dna-koderbot): its extra rows located by asking Excel, listed, marked CPU differences. Browsers: 8 chunks per browser within 60 s, one of them holding a listed software-x87 row, with the expected count per chunk. **Windows:** `RUN-ON-WINDOWS.txt` first (the round-2 probe; it needs no tool from this plan), then `batch verify` in a Windows clone; the reference counts are recorded and compared with the EPYC's | Windows; AMD and Intel Linux hosts; a host with browser drivers |
+| 5 | Diamonds: from listed row to bead | Bank rows from listed rows through the witness path, the extended cluster key, the patient-zero hand-off, the diamond report and diamond recipe, filing through the sweep's dedupe path, the closing check | The `p = 0.9` cluster of appendix C goes from 9 listed rows to one bead whose report states what round 2 found by hand: sensitive to `p` only at exactly `0x3feccccccccccccd` (0 of the 8 neighbouring doubles), only at `k = n - 1` in cumulative mode, 92 of the 512 values of `n` in 1..512. Its diamond recipe has those 92 discrepancies live, and the closing check refuses to close on it. The 57 software-x87 rows become clusters on dc-d24r4 and no engine bead | Excel; AMD Linux host |
+| 6 | Detection power as a command | `batch power --fix <commit> ...`: export the engine before and after each fix, build both, `batch diff` over the function's batches, ask Excel a sample of the differing invocations, report gains, losses and invocations where both are wrong. The scripts of round 2 are the prototype (`build_old.sh`, `detect.py`, `detect_ask.py`) | The table of section 9.4 is reproduced: for each of the twelve fixes the same differing counts per batch, and Excel's verdicts on the sampled rows. Twenty-three exports built in 47 to 91 s each here; the command caches builds by the tree hash of the three crates | Excel; AMD Linux host |
+| 7 | The binomial pilot | The family's recipes in `crates/calc-func/batches/` (from `~/codex-runs/fsf2/w/gen/recipes/`, with the batches section 9.1 still lacks), live runs, manifests for all seven functions, the pilot report | The acceptance numbers of section 9.3, each from tool output. The preview of section 9.5 sets what to expect: 825 discrepancy rows in 22.1 million invocations, in seven clusters, before any fix and before the legacy names and BINOM.INV's `small-exhaustive` are run | Excel; AMD Linux host; **Windows** for the reference counts |
+| 8 | Accounting | `batch-status.tsv` as the source of the Function Bank block and the `/status` metric; the paragraphs for AGENTS.md ("Measure" and "Close") and the playbook; a "Generator batches" section in `docs/design/smart-fuzzer.md` that replaces this plan as the reference | The pages show the pilot's lines, each with its claim, its Excel and its platform class. Corpus and bank numbers are unchanged. No percentage of an input space appears anywhere. A stale line (verified at a commit that no longer verifies) is shown as stale | Linux |
+| 9 | Trace markers and the route list | `trace::hit` markers for the regimes of `discrete_dist.rs` and the arms of `bratio`; route counts in `batch eval` | A route table for each pilot batch and the list of routes no batch reaches; no change of any digest with tracing off | Linux |
+| 10 | Lessons, siblings, scheduling, keepers | Lesson files with origin beads, the planner that instantiates them for sibling functions, batch jobs in the sweep scheduler, the keepers' nightly offline verify and the 0.5% audit re-ask | The complement lesson in its decimal and constructed forms and the threshold lesson of appendix C, instantiated for every function with a probability argument in `discrete_dist.rs` and its sibling kernels, and run. One nightly verify on each keeper; one audit re-ask with all digests equal | Excel; both keepers; **Windows** keeper |
+| 11 | Catalogue expansion and the archive tier | `batch draft` from specs, hints and lessons; recipes for the scalar numeric families in `order.tsv` order; archive rows of a function out of routine replay once its detection-power check passes, with the rows listed and nothing deleted (coordinator decision of 2026-12-06, reported to the owner) | Batch lines for the next 30 functions; per function the detection-power line and the list of archive rows that left routine replay | Excel |
+| 12 | Worker-side generation, only if milestone 11 shows the need | A Touchstone protocol extension: recipe and index range in, digests out, values only for differing chunks | Equal digests to the client-side route on the pilot; the measured gain over 75,000 calls per second | **Windows**; a Touchstone change agreed with its owner |
 
-Milestones 1 to 3 are a strict sequence. After 3, milestones 4, 5 and 6 can run in parallel
-lanes; 7 needs 3 to 6; 8 and 9 follow 7; 10 follows 8 and 9.
+Order: 1, 2 and 3 are a strict sequence. Then 4, 5, 6 and 9 can run in parallel lanes. 7 needs 3
+to 6. 8 and 10 follow 7. 11 follows 8 and 10. Fix lanes get their main tool, `batch diff`, at
+milestone 2 and need nothing later to use it.
+
+Two steps do not wait for any milestone: the Windows reference run of `RUN-ON-WINDOWS.txt`, and
+the owners for the findings of this round (appendices B to D).
 
 ## 12. Open questions and risks
 
-1. **Do digests of matching answers fit the storage rule?** A digest cannot be turned back into
-   a value, and 15 million invocations cost a few KB. *Recommendation:* yes; add one sentence to
-   dc-ztvv.26.7 saying digests are provenance, not readings.
-2. **May archive rows leave routine replay once batches cover a function?** *Recommendation:*
-   yes, function by function, only after the detection-power check passes for that function, with
-   the list of rows recorded and nothing deleted from the evidence repository. Owner decision.
-3. **What should the engine answer on a CPU that is not Excel's?** With hard x87 on Intel the
-   engine gave 7 answers in a million that differ from Excel on AMD. Excel itself may give those
-   answers on Intel; nobody has measured it. *Recommendation:* the plan takes no position and
-   reports per class. The 7 rows go to dc-ymjf.7 as the first rows to ask an Intel Excel. Until
-   then, lanes on dna-koderbot should know that their hard-x87 counts include CPU differences.
-4. **Is Excel reproducible at this scale across sessions and days?** Three runs of a million
-   agreed within one hour. A worker restart, a day's gap and a different worker mix are untested.
-   *Recommendation:* round 2 runs one pilot batch three times across a restart. If a chunk ever
-   differs between runs, that is a finding about Excel to investigate before any batch count is
-   published.
+Decided since round 1 (coordinator, 2026-12-06): digests fit the storage rule, with the sentence
+of section 2.4; archive rows leave routine replay function by function after that function's
+detection-power check, listed, with nothing deleted, and the owner may overrule; no position on
+the CPU question until the data is in.
+
+1. **Is the EPYC the Ryzen?** Every "engine defect" in appendices C and D is a difference with
+   hard x87 on an AMD EPYC (Zen 1). Excel runs on a Ryzen 7 4800H (Zen 2). The hand-run million
+   says the two agree there (16 of 16 of Excel's digests), and nothing yet says they differ, but
+   our engine has not run on the Ryzen. The Windows build also imports the C runtime's math
+   library where the Linux build uses glibc's. *Recommendation:* run `RUN-ON-WINDOWS.txt` before
+   any bead is filed from appendices C and D; it takes a minute and asks Excel nothing.
+2. **What should the software x87 answer?** It is what browsers, ARM and macOS run. It differs
+   from AMD hardware on 6 rows in the hand-run million and 57 in `small-exhaustive`, and on 5 of
+   the first 6 it gives Intel's answer. *Recommendation:* its target is Excel's CPU vendor, so
+   these rows are defects of that backend (dc-d24r4), reported on the software class's own line;
+   the design question stays with dc-y7hz.
+3. **What should the engine answer on a CPU that is not Excel's?** Twelve rows in a million on
+   Intel. No position, as decided; they are the first rows for an Intel Excel (dc-ymjf.7).
+4. **Is Excel reproducible at this scale?** Within what was measured, yes: three runs of `small-exhaustive` over 41 minutes with worker w1 restarted before the third, the hand-run million about two hours after round 1 from another client host, and two chunks in serial order on w3 all reproduce the digests. Not
+   measured: a day's gap, an Excel update, a restart seen with certainty. *Recommendation:* the
+   keepers' nightly audit re-ask (0.5% of all chunks) is the standing measurement; a chunk that
+   ever differs is a finding about Excel to investigate before any batch count is published.
 5. **Subnormals and -0 cannot be sent through Value2.** They are outside every batch.
    *Recommendation:* say so in each claim where it matters, and keep these inputs with sheet-case
-   probes that scale a cell in-sheet (guide entry 51 uses the function's own free arguments).
-6. **Reference, array and text-heavy functions.** The first version covers scalar arguments
-   (numbers, booleans, text and blanks through cells). *Recommendation:* add small arrays through
-   the existing `aRxC` token when a family needs them; leave reference-reading functions to the
-   steered fuzzer and the corpus until Touchstone evaluates ranges in bulk (dc-ztvv.26.11).
-7. **Load on Touchstone.** The pilot is about half an hour of bulk time, and bulk is shared fairly
-   and never takes the last worker. A catalogue run is many hours. *Recommendation:* batch jobs
-   run from one place (the sweep host or the Windows machine) between sweep passes, never from
-   several lanes at once, with the cost probe and a per-recipe time budget. Lanes use `batch diff`,
-   which asks Excel a few hundred rows.
-8. **Slow or endless calls.** A kernel loop on our side or a search in Excel can stall a chunk.
-   *Recommendation:* evaluate chunks in a watched child process as the sweep worker does; bound the
-   arguments of search-type functions until a cost ramp is measured; treat a deadline as a typed
-   answer and stop the batch.
-9. **Chunk size.** The 12 discrepancies of the hand-run batch sat in 8 of 16 chunks of 62,500 and
-   in 12 of 245 chunks of 4,096. Listed rows cost nothing at verification, so density matters only
-   when rows are first located. *Recommendation:* 65,536 by default, 4,096 for functions slower
-   than 5,000 calls per second, decided again after the pilot.
-10. **Detection power needs old engines.** Exporting `crates/` at an old commit and building a
-    probe against it worked here for a commit one day old. Older commits may not fit today's
-    runner. *Recommendation:* limit the check to fixes whose parent still builds under the runner,
-    and for older fixes use their banked discrepancy rows as the test that a batch contains the
-    regime.
-11. **The language could grow without end.** *Recommendation:* keep the algebra closed. A set
-    that the language cannot express is written as an explicit list by a script kept in the
-    research folder. A new axis kind needs two recipes that want it.
-12. **Sampling repeats.** A sampled batch can repeat an invocation. *Recommendation:* report
-    distinct invocations beside the total and use the distinct count in the status line.
+   probes that scale a cell in-sheet (guide entry 51).
+6. **Reference, array and text-heavy functions, and literal arguments.** Version 1 covers scalar
+   arguments through cells. *Recommendation:* add small arrays through the existing `aRxC` token
+   and literal forms when a family needs them, as a language version; leave reference-reading
+   functions to the steered fuzzer and the corpus until Touchstone evaluates ranges in bulk
+   (dc-ztvv.26.11).
+7. **Load on Touchstone.** Round 2 asked about 32 million calls in about ten minutes of bulk
+   time, one process at a time, with no refusal, timeout or deadline event. A catalogue run is
+   many hours. *Recommendation:* batch jobs run from one place between sweep passes, never from
+   several lanes at once, behind the cost ramp. Lanes use `batch diff`, which asks Excel a few
+   hundred rows.
+8. **Slow or endless calls.** *Recommendation:* as section 4.2: the ramp, a watched child process
+   for every engine chunk, and no automatic retry after a deadline kill. Round 2 saw the watch do
+   its work: the engine from before dc-ztvv.26.129 did not finish 138 BINOM.INV invocations in
+   40 seconds.
+9. **Chunk size.** *Recommendation:* 65,536 by default; 4,096 for functions slower than 5,000
+   calls per second in Excel. BINOM.INV at 0.1 ms a call is 6.5 s a chunk, inside the worker's
+   deadline formula. Decided again after the pilot.
+10. **Detection power needs old engines.** Round 2 built 23 exports back to 2026-11-26 with one
+    probe source and no change for an older interface. Older commits may not fit. *Recommendation:*
+    limit the check to fixes whose parent still builds under the runner, and for older fixes use
+    their banked discrepancy rows as the test that a batch contains the regime.
+11. **The language could grow without end, and it cannot compute a boundary.** *Recommendation:*
+    keep the algebra closed and exact. A set it cannot express, such as the steps of a cumulative
+    for an inverse function (section 9.4), is written by a drafting tool as an explicit list of
+    centres, with the tool, the commit and the forward manifest named in the claim. A new axis
+    kind needs two recipes that want it; `strat` and `mantissa` have none yet.
+12. **Repeats.** A sampled batch can repeat an invocation, and so can a product: `p-edges` as
+    drafted has 972,918 rows and 865,654 distinct invocations, because two of its ulp walks
+    overlap. *Recommendation:* `batch expand --check` reports the distinct count for every batch;
+    a batch labelled exhaustive with a repeat is refused (overlapping walks are written as one
+    `cat` axis, which keeps a value at its first occurrence); status lines count distinct
+    invocations and distinct discrepancies.
 13. **A count can go stale.** A status line is true for one engine commit. *Recommendation:* the
     line shows the commit it was verified at; the lane that changes a kernel refreshes it; the
     keeper reports when the committed line no longer matches what it computes.
-14. **The probe is not the application's route.** This round called `calc_func::invoke`
-    directly; it agreed with the witness call path on 27,655 dry-run cases. *Recommendation:* the
-    runner uses the witness call path with the Touchstone bulk context, and milestone 3 reproduces
-    the 13 rows of appendix B as its first check.
+14. **The probe is not the application's route.** Rounds 1 and 2 called `calc_func::invoke`
+    directly; round 1 found it equal to the witness call path on 27,655 cases. *Recommendation:*
+    the tools use the witness call path, and milestone 3's first check is appendix C's nine rows.
+15. **Generators fitted to past fixes.** Detection power is measured against known fixes, and a
+    batch written after reading a fix will find it. That is a regression test, and it is worth
+    having, but it does not show that the set finds the next defect. *Recommendation:* quote
+    separately how many fixes the batches planned before the check found (9 of 12 here) and how
+    many needed a new batch (3); keep the uniform control and the sibling instances of every
+    lesson; never tune a kernel constant against a batch count (section 2.6).
+16. **Discrepancies of kind, not of bits.** 78 of the preview's rows are Excel answering
+    `#DIV/0!` where we answer a number. A batch finds these as readily as last-bit rows, and they
+    count the same. They are Excel's behaviour and the target.
 
-## 13. What round 2 should do
+## 13. What the reviewer should look at hardest
 
-1. Run the hand-run batch with hard x87 on the Windows Ryzen and on an AMD Linux host, to get the
-   reference count and to confirm that the 7 Intel-only rows are CPU differences.
-2. Run `small-exhaustive` for BINOM.DIST (4,294,290 invocations) end to end with a throwaway
-   implementation of the recipe, for the first exhaustive batch line and a second measure of
-   Excel's rate.
-3. Measure Excel reproducibility across a worker restart and on w3 for one batch (open
-   question 4).
-4. Extend the detection-power check to the other past binomial fixes with `batch diff` between
-   exported commits, and write the generator each undetected fix needs.
-5. Time one chunk in wasm with the software x87 in a headless browser, to size the browser sample.
-6. Extend the throwaway model (`gen1.py`) with a parser and the remaining axis kinds, run
-   appendix A's recipes through it, and keep its outputs as the first golden vectors for
-   milestone 1.
-7. Run the BINOM.INV cost ramp with care (64 calls per step, watching the deadline budget).
-8. Read the broker's batch log on Windows for the stage times behind the 13 seconds per million.
-   A trivial function takes as long as BINOM.DIST (row 19), so most of it is transport and the
-   worksheet round trip, which is what milestone 11 would remove.
-9. Review the manifest and digest definitions against a reviewer's attack: a chunk with both a
-   listed row and a new difference, a recipe edit that keeps the name, an interrupted run, two
-   lanes writing manifests for one batch, a listed row whose Excel answer changes with the build.
+1. **The reference-class rule (section 7, step 2, and question 1).** Round 1 misfiled five rows
+   because two backends agreed. Round 2's rule leans on one unmeasured step: that an EPYC stands
+   in for the Ryzen. Is it right to call appendix C's nine rows engine defects before the Windows
+   run, and is the rule "a host that is not AMD files no engine bead" workable for the lanes on
+   dna-koderbot?
+2. **Re-creating Excel's answers without Excel (section 5.2, step 4).** Listing a row by diffing
+   against a build that verifies is what makes offline work possible, and it is the place where a
+   mistake would write a wrong "Excel answer" into a committed file. The digest is meant to make
+   that impossible. Check the argument: can a listed value be wrong and the chunk still verify?
+3. **Who may write a chunk line (section 5.6, "digests made from our own answers").** The defence
+   is one writer, the request ids in the run log, and a nightly 0.5% re-ask. Is that enough for
+   the honesty rule "no golden file regenerated to force green", or should the Windows keeper own
+   every manifest write?
+4. **The Excel key (section 5.1).** Are the listed fields all that can change an answer? The
+   service has shown environments with EUROTOOL.XLAM open and with different separators. A field
+   missing from the key lets two different Excels share a manifest.
+5. **Token equality equals verdict equality (section 5.1).** If the property test is weak, the
+   digest becomes a second verdict path. Which values need care: signed zero, text case, error
+   kinds, numbers that Excel returns as text?
+6. **Argument digests against simplicity.** Binding chunks to arguments keeps 65 of 66 chunks
+   alive after an edit and catches generator drift, at the price of a second hash and a token
+   format that can never change within a version. Round 1 did not have it. Is it worth it?
+7. **The size of milestone 3.** Runner, manifest, resume, audit and re-ask in one lane run. If it
+   is too much, the cut is after the manifest: the grid audit and re-ask become their own lane.
+8. **Detection power as acceptance (sections 9.3 and 9.4, question 15).** "At least one gain" is
+   a low bar chosen because honest fixes lose rows. Is it the right bar for letting a function's
+   archive rows leave routine replay?
+9. **Boundary lists for inverse functions (section 9.4, last point).** A recipe that holds our
+   own verified answers as centres is not a stored Excel reading in the letter of the rule. Is it
+   in its spirit?
+10. **What a number on the status page means.** Rows, distinct invocations, discrepancy rows and
+    clusters all appeared in this round and differ (972,918 against 865,654; 528 against 269;
+    825 rows in seven clusters). Section 6 should show distinct invocations, distinct
+    discrepancies and open clusters, and nothing else.
 
 ## Appendix A. Recipes for four unlike families
 
@@ -1166,8 +1321,10 @@ are 3, 5, 21, 27, 32, 39, 53, 59, 64, 69, 78, 81, 83, 87, 88. With `p = j/100` f
 65..256, 55 of 19,008 differ, all at `p = 0.9`. At `p = 0.9` and `n` up to 512 there is no
 difference at `k = n - 2`, at `k = n - 3`, in mass mode at `k = n - 1`, or at the mirrored
 `k = 0, p = 0.1` in either mode (3,581 invocations). So the cluster is one argument value on one
-edge of `k`: an equality case, where Excel takes one arm at `p = 0.9` exactly and we take the
-other. The diamond recipe is three lines (`p = list 0.9`, `n = ints 1..4096`, `k = n - 1`, cumulative,
+edge of `k`, which is what an equality case looks like: Excel taking one arm at `p = 0.9` exactly
+and we the other. That reading is a hypothesis for the fixing lane, not a finding. The preview
+(appendix D) later met the same edge at other probabilities: two dyadic values above 0.9 and four
+values just below 1. The diamond recipe is three lines (`p = list 0.9`, `n = ints 1..4096`, `k = n - 1`, cumulative,
 with `around 0.9 -4..4` as the control), and the lesson for the siblings is "probability exactly
 at a typed threshold of a kernel branch (0.9, 0.5, 0.1), `k` on the edge that makes the tail a
 single power".
@@ -1178,3 +1335,27 @@ therefore from Excel (the chunks verify on AMD hardware). 39 are masses and 18 c
 `BINOM.DIST(1, 8, 0.156, FALSE)`: Excel and AMD hardware `3fd85dcd8dbfb1f0`, software x87
 `3fd85dcd8dbfb1f1`. The 57 indexes are in `~/codex-runs/fsf2/w/se-soft-vs-hard-indexes.json`; the
 recipe and an index re-create each row. They belong with dc-d24r4.
+
+## Appendix D. The discrepancies of the pilot preview
+
+Round 2, Excel 16.0.20625.20142 on Ryzen 7 4800H, engine `7c50f128a` with hard x87 on AMD EPYC.
+Every row is in `~/codex-runs/fsf2/w/disc-pv-<batch>.jsonl` with its index, argument bits, Excel's
+answer and ours; the recipes are in `~/codex-runs/fsf2/w/gen/recipes/`. Nothing is banked and no
+row was re-asked singly except the nine of appendix C; milestone 3 re-asks and milestone 5 files
+them. The coordinator decides the owners. 825 rows in 22.1 million invocations fall into seven
+clusters, four of them on one edge, the count one below the number of trials:
+
+| Cluster | Where it was found | Rows | Shape |
+|---|---|---:|---|
+| A. The last cumulative step at `p = 0.9` exactly | BINOM.DIST `small-exhaustive` 9 and `p-edges` 10; BINOM.DIST.RANGE `small-exhaustive` 121 | 140 | `BINOM.DIST(n-1, n, 0.9, TRUE)` and `BINOM.DIST.RANGE(n, 0.9, s, n-1)`, 1 ulp (some 2). Appendix C has the neighbourhood. The sibling batch found the same cluster through the other function without being told |
+| B. The last cumulative step with `p` just below 1 | BINOM.DIST `p-edges` 518 rows, which are 259 distinct invocations; `dyadic-p` 2 | 520 | `k = n - 1`, cumulative, +1 to +3 ulp, at four of the 128 probabilities within 64 doubles of 1 (`1 - p` equal to 2, 12, 40 and 56 units of 2^-53) and at nearly every `n` tried (71 of 72). The two `dyadic-p` rows are at `p` 0.93359375 and 0.9189453125 |
+| C. BINOM.DIST masses at large `n` | `large-n-sampled` | 27 | Mass mode, `n` from 423,209 to 2.08 x 10^9 (19 of the 27 at or above 2^26), -1 or +1 ulp, one -2. 27 per million of that distribution |
+| D. BINOM.DIST.RANGE far tail: Excel answers `#DIV/0!` | RANGE `sampled` | 78 | All 78 have `s2 = n - 1` (the batch holds 12,973 such rows). We answer a number, 19 times zero and up to 0.00077. An Excel oddity to match |
+| E. BINOM.DIST.RANGE, other | RANGE `small-exhaustive` 17; `sampled` 2 | 19 | 17 rows with `s2 = n - 1` and `p` from 0.33 to 0.46, 1 ulp. One row `(103, 0.9973..., 67, 102)` at -1 ulp. One row where we answer a negative number: `BINOM.DIST.RANGE(396, 0x3fc467a38da6b62c, 391, 392)`, Excel `0161899fcf5c882d`, ours `804571d8a7cdcbc8` |
+| F. NEGBINOM.DIST masses at `p = 0.000222` | `negbinom.dist/small-p-decimal`, the dc-j9k.76 lesson applied to the sibling | 24 | Mass mode, `s` 2..8, `f` 2..31, +4 to +65 ulp, all at the one probability in 488 where BINOM.DIST had its complement midpoint before dc-j9k.76. This is what the sibling would show if it still used the complement that fix replaced in BINOM.DIST; the cause is not established |
+| G. NEGBINOM.DIST near the mode at large counts | `negbinom.dist/large-near-mode` | 17 | 15 masses and 2 cumulatives, `s` from 795 to 14.3 million, -3 to +2 ulp. 17 per million |
+
+`p-edges` repeats invocations: its ulp walks around 1 - 2^-53 and around 1 overlap, and so do
+those around 2^-52 and 2^-53, so its 972,918 rows are 865,654 distinct invocations. A batch
+labelled exhaustive must not repeat one; the expander now has to report the distinct count for
+every batch and refuse a product that repeats (section 12, question 12).
