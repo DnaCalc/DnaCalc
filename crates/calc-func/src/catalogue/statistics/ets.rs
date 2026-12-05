@@ -1475,7 +1475,8 @@ const SHORT_TWO_PARAMETERS: &[(f64, f64, f64)] = &[
 /// (eng23 rational tables; cb4/nx3 bit-exact arithmetic):
 /// - a history shorter than N0 = ceil(3.5 p) is first extended to N0 points:
 ///   e_j = y_(j mod p) + (j - j mod p) tau, with tau the mean over the phases of
-///   each phase's 1-indexed raw-moment least-squares slope divided by p^2;
+///   each phase's 1-indexed raw-moment least-squares slope, divided again by p
+///   to convert from cycles to observations (dc-j9k.817);
 /// - over the working length m = min(len, 5p), a subtract-first 2p-point
 ///   sliding moving average T_t (t = 0..m-2p) detrends e_(t + pivot) where
 ///   pivot = p/2 - 1; each phase's raw index is the mean of e_pos - T_t;
@@ -1495,7 +1496,8 @@ fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
             let phase: Vec<f64> = (q..n).step_by(p).map(|i| y[i]).collect();
             tau += regression_slope(&phase);
         }
-        tau /= (p * p) as f64;
+        tau /= p as f64;
+        tau /= p as f64;
         for j in n..start {
             e.push(y[j % p] + (j - j % p) as f64 * tau);
         }
