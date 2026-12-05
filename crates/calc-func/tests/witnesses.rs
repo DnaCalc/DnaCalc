@@ -15,6 +15,35 @@ mod witness_call;
 use crate::x87_cpu;
 use calc_verdict::WitnessSet;
 
+/// Touchstone, Excel 16.0.20625.20142, dc-7me49.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_asymptotic_first_coefficient_is_binary64() {
+    for (function, failures, trials_or_successes, p, expected) in [
+        (
+            "BINOMDIST",
+            "0x40cd128000000000",
+            "0x40e5f90000000000",
+            "0x3fd58896360aa55e",
+            "0x3f761298426e14ac",
+        ),
+        (
+            "NEGBINOM.DIST",
+            "0x4130279a00000000",
+            "0x4144db8c00000000",
+            "0x3fe6e1ded620cf39",
+            "0x237b6e754d956c3d",
+        ),
+    ] {
+        let args = serde_json::json!([failures, trials_or_successes, p, true]);
+        assert_eq!(
+            witness_call::calculate(function, args.as_array().unwrap(), None, None, true),
+            expected,
+            "{function} {args}"
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20142, AMD Ryzen 7 4800H (dc-j9k.811).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
