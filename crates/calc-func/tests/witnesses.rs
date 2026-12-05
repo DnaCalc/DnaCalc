@@ -456,6 +456,24 @@ fn binom_dist_preserves_subnormal_endpoint_powers() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-j9k.763.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn binom_dist_range_rounds_the_probability_complement_through_x87() {
+    for (n, p, last, expected) in [
+        ("0x403d000000000000", "0x3ee0b5f114e88010", "0x4018000000000000", "0x3f2e48e78aa63d01"),
+        ("0x4000000000000000", "0x3e25232657ffffc0", "0x4000000000000000", "0x3e3523265f904db8"),
+        ("0x413e848000000000", "0x3e27ac38d7ffffc0", "0x413e848000000000", "0x3f768394791e8d5e"),
+    ] {
+        let args = serde_json::json!([n, p, "0x3ff0000000000000", last]);
+        assert_eq!(
+            witness_call::calculate("BINOM.DIST.RANGE", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}"
+        );
+    }
+}
+
 /// Excel 16.0.20527 from ax2, nx2 and cb5's retained discrepancy sets.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -451,13 +451,15 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
     if !(0.0..i32::MAX as f64).contains(&n) || !(0.0..=1.0).contains(&p) || s < 0.0 || s > n || s2 < s || s2 > n {
         return Err(NUM);
     }
+    // Excel stores the probability complement after x87 subtraction (dc-j9k.763).
+    let q = excel_x87_sub(1.0, p);
     let mass = |i: f64| {
         if p == 0.0 {
             if i == 0.0 { 1.0 } else { 0.0 }
         } else if p == 1.0 {
             if i == n { 1.0 } else { 0.0 }
         } else {
-            binom_mass(i, n, p, 1.0 - p)
+            binom_mass(i, n, p, q)
         }
     };
     if s == s2 {
@@ -468,7 +470,6 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
         return Ok(if (s..=s2).contains(&point) { 1.0 } else { 0.0 });
     }
     // Live: the difference of the two tails on 383 of 421 rows, against 20 for the sum of masses.
-    let q = 1.0 - p;
     let lower = if s == 0.0 { 0.0 } else { binom_cumulative(s - 1.0, n, p, q) };
     if s == 1.0 && lower.is_subnormal() {
         // Excel errors on the subnormal mass at zero. The guard ends when the mass rounds to
