@@ -425,7 +425,7 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
 
     const NUM: usize = 20;
     const E0: f64 = 1.128_379_167_095_512_6; // 2 / sqrt(pi)
-    const E1: f64 = 0.353_553_390_593_273_73; // 1 / (2 * sqrt(2))
+    const E1: f64 = 0.353_553_390_593_273_8; // 1 / (2 * sqrt(2)), rounded to binary64
 
     let st = |x: Ext80| -> Ext80 { load(F::store(&x, CW)) };
     let la = load(a);
@@ -506,7 +506,10 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
 
     let mut j0 = st(F::mul(&st(F::div(&half, &e0, CW)), &scaled_erfc, CW));
     let mut j1 = e1_c;
-    let mut summ = st(F::add(&j0, &F::mul(&F::mul(&d[1], &w0, CW), &j1, CW), CW));
+    // Excel stores the first correction before adding it to j0 (dc-urnlv). The
+    // rounding is visible when the correction lies near half an ULP of j0.
+    let first_correction = st(F::mul(&F::mul(&d[1], &w0, CW), &j1, CW));
+    let mut summ = st(F::add(&j0, &first_correction, CW));
     let mut s = one;
     let h2 = st(F::mul(&h, &h, CW));
     let mut hn = one;

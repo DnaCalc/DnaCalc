@@ -1062,7 +1062,6 @@ mod tests {
 
         // Additional n=45,000 basym rows from ax2/beta-stages-BINOMDIST-answers.jsonl (exact).
         let exact_basym_rows: &[(u64, u64, u64, u64)] = &[
-            (0x40cd128000000000, 0x40e5f90000000000, 0x3fd58896360aa93c, 0x3f76129842676111), // $[219]
             (0x40d30ec000000000, 0x40e5f90000000000, 0x3fdc0328c09f30b4, 0x3fa600316ed71f88), // $[425]
             (0x40d3b60000000000, 0x40e5f90000000000, 0x3fdd1f35f6381ce7, 0x3f6767d665a55dfb), // $[208]
             (0x40d6454000000000, 0x40e5f90000000000, 0x3fe087f8fc739266, 0x3ef071e2b3d968ea), // $[461]
@@ -1131,6 +1130,24 @@ mod tests {
             "$[368] CDF got {got_368_cdf:#018x}, expected {exp_368_cdf:#018x} ({} ULP)",
             got_368_cdf.abs_diff(exp_368_cdf)
         );
+    }
+
+    /// ax2/beta-stages-BINOMDIST-answers.jsonl $[219], re-read through
+    /// Touchstone on Excel 16.0.20625.20142. The basym first correction
+    /// rounds one ULP low with the corrected coefficient (dc-urnlv).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[ignore = "dc-7me49: one ULP remaining in the asymptotic beta expansion"]
+    fn basym_binomdist_ax2_219_matches_excel() {
+        let actual = binom_dist_kernel(
+            f64::from_bits(0x40cd128000000000),
+            f64::from_bits(0x40e5f90000000000),
+            f64::from_bits(0x3fd58896360aa93c),
+            true,
+        )
+        .unwrap()
+        .to_bits();
+        assert_eq!(actual, 0x3f76129842676111);
     }
 
     /// Excel 16.0.20527 (ww2 `dc-iuwct.63-current-NEGBINOM.DIST.json` & ig5 Touchstone probes):

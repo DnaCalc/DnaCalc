@@ -474,6 +474,24 @@ fn binom_dist_range_rounds_the_probability_complement_through_x87() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-urnlv.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn negbinom_dist_large_shape_cumulative_tail_rounding() {
+    for (failures, successes, p, expected) in [
+        ("0x411c182400000000", "0x413c192b00000000", "0x3fe9810bfe035280", "0x39c2974f7886fb0b"),
+        ("0x4123a16e00000000", "0x4131705600000000", "0x3fe44caf6f0115f4", "0x351563acd111ae23"),
+        ("0x4162753500000000", "0x40fb164000000000", "0x3f86de665289cdba", "0x3e92d3853f7c59fb"),
+    ] {
+        let args = serde_json::json!([failures, successes, p, true]);
+        assert_eq!(
+            witness_call::calculate("NEGBINOM.DIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}"
+        );
+    }
+}
+
 /// Excel 16.0.20527 from ax2, nx2 and cb5's retained discrepancy sets.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
