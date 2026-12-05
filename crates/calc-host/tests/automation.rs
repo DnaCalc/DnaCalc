@@ -20057,10 +20057,15 @@ fn dc_oxh8w_43_worksheet_copy_preserves_the_external_hyperlink() {
         let model = session.host().model();
         assert_eq!(model.sheets().len(), 2);
         for sheet in model.sheets() {
+            let cell = CellKey::new(sheet.id(), 1, 4).unwrap();
+            assert!(matches!(
+                model.cell(cell),
+                Some(calc_host::CellInput::Text(text)) if text.text().to_string_lossy() == "Report link"
+            ), "the link's cell text stays in D1 on sheet {:?}", sheet.id());
             let [saved] = model.definitions().review_links(sheet.id()) else {
                 panic!("each sheet has one hyperlink");
             };
-            assert_eq!(saved.area.first(), CellKey::new(sheet.id(), 1, 4).unwrap());
+            assert_eq!(saved.area.first(), cell);
             assert_eq!(saved.target, link.target);
             assert_eq!(saved.display, link.display);
             assert_eq!(saved.tooltip, link.tooltip);

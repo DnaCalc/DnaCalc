@@ -435,8 +435,7 @@ impl WorkbookAutomation {
             why
         };
         // Cells and styles through the paste planner, then the sheet-level edits in the same command.
-        let to = GridArea::new(key(added, 1, 1)?, key(added, 1, 1)?)
-            .map_err(|_| geometry::type_mismatch())?;
+        let to = GridArea::cell(key(added, r0, c0)?);
         let mut plan = match prepare_paste_oriented(
             session.host(),
             PasteSource::Snapshot {
