@@ -415,10 +415,15 @@ fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Result<Option<f64>, 
     let lc = excel_log1p_times(1.0, -z);
     let (ln_num, ln_den) = if right { (lc, lz) } else { (lz, lc) };
     let f = excel_exp_running(excel_log(d2), &[-ln_num, excel_log(d1), ln_den]);
+    // An overflowing conversion of the beta root is #NUM!. The last
+    // overflowing probability can be adjacent to one returning a finite F.
+    if !f.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
     // Excel 16.0.20625 (dc-6wdee): the beta root is read unflushed, so with d1 = 2 and p next to
     // DBL_MIN the quantile is p less the chain's 36 to 655 ulp (F.INV(0x0010000000100000, 2, 100) =
     // 0x00100000000fffdc); a quantile that stores below the normal range is published as 0.
-    Ok(f.is_finite().then_some(crate::ported::beta_gamma_stats_family::flush_subnormal(f)))
+    Ok(Some(crate::ported::beta_gamma_stats_family::flush_subnormal(f)))
 }
 
 pub fn f_inv_kernel(probability: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorCode> {
