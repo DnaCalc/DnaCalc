@@ -1702,11 +1702,12 @@ fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f6
     let ln2 = ext_ln2();
     let lnu = load(nu);
     let power = F::store(&F::add(&load(b), &ext_one(), CW), CW);
-    let log_power = F::mul(&load(power), &load(log_with::<F>(-lnx, &ln2)), CW);
+    let ln_base = load(log_with::<F>(-lnx, &ln2));
+    let log_power = F::store(&F::mul(&load(power), &ln_base, CW), CW);
     let ln_nu = load(log_with::<F>(nu, &ln2));
     let ln_beta = load(crate::ported::special_math_common::excel_ln_beta(a, b));
-    let exponent = F::sub(&F::sub(&log_power, &ln_nu, CW), &ln_beta, CW);
-    let prefactor = F::mul(&load(exp_with::<F>(-z, CW)), &exp_ext::<F>(&exponent), CW);
+    let exponent = F::sub(&F::sub(&load(log_power), &ln_nu, CW), &ln_beta, CW);
+    let prefactor = F::mul(&exp_ext::<F>(&load(-z)), &exp_ext::<F>(&exponent), CW);
     let scaled_sum = F::div(&F::mul(&F::mul(s_no, &lnu, CW), &lnu, CW), &load(z), CW);
     F::store(&F::mul(&prefactor, &scaled_sum, CW), CW)
 }
