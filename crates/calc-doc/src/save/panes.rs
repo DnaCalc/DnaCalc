@@ -75,7 +75,9 @@ pub(super) fn validate(views: &SaveViews, model: &ModelRoot) -> Result<(), SaveR
                 ));
             }
         }
-        if v.zoom.is_some_and(|z| !(10..=400).contains(&z))
+        if v.zoom.into_iter()
+            .chain(SheetViewMode::ALL.into_iter().filter_map(|mode| v.zooms.get(mode)))
+            .any(|z| !(10..=400).contains(&z))
             || v.active_pane > 3
             || v.active_pane & !mask(v) != 0
             || (v.frozen.is_some() && v.split.is_some())
@@ -160,38 +162,40 @@ fn view(
         attrs.push(("tabSelected", selection));
     }
     let origin = state.map(|v| address(v.top_left.unwrap_or((1, 1))));
-    let zoom = state.and_then(|v| v.zoom).map(|z| z.to_string());
     if state.is_some() {
         attrs.push(("topLeftCell", origin.as_deref()));
     }
     let mode = state.and_then(|v| v.mode);
-    // Excel 16.0.20625 (2026-12-03): once a view mode is stored the sheet carries zoomScaleNormal;
-    // Page Break Preview defaults to zoomScale 60; the per-view zoom appears only when set.
-    let default_zoom = (mode == Some(SheetViewMode::PageBreakPreview) && zoom.is_none() && !tag.has("zoomScale"))
-        .then(|| SheetViewMode::PageBreakPreview.default_zoom().to_string());
-    let normal_zoom = (mode.is_some() && !tag.has("zoomScaleNormal"))
-        .then(|| if mode == Some(SheetViewMode::Normal) { zoom.clone() } else { None }.unwrap_or_else(|| "100".into()));
-    let per_view = match mode {
-        Some(SheetViewMode::PageLayout) if !tag.has("zoomScalePageLayoutView") => {
-            Some(("zoomScalePageLayoutView", zoom.as_deref()))
-        }
-        Some(SheetViewMode::PageBreakPreview) if !tag.has("zoomScaleSheetLayoutView") => {
-            Some(("zoomScaleSheetLayoutView", zoom.as_deref()))
-        }
-        _ => None,
-    };
-    if zoom.is_some() {
+    let active_zoom = state.and_then(|v| v.zoom.or(v.zooms.get(v.active_mode())));
+    // Excel 16.0.20625 saves an active Page Break Preview scale even at the 60% default.
+    let zoom = active_zoom.or_else(|| {
+        (mode == Some(SheetViewMode::PageBreakPreview)).then(|| SheetViewMode::PageBreakPreview.default_zoom())
+    }).map(|z| z.to_string());
+    if zoom.is_some() || mode.is_some() {
         attrs.push(("zoomScale", zoom.as_deref()));
-    } else if default_zoom.is_some() {
-        attrs.push(("zoomScale", default_zoom.as_deref()));
     }
     if let Some(mode) = mode {
         attrs.push(("view", Some(mode.as_xml())));
     }
-    if normal_zoom.is_some() {
-        attrs.push(("zoomScaleNormal", normal_zoom.as_deref()));
+    let stored_zooms = SheetViewMode::ALL.map(|view_mode| {
+        let percent = state.and_then(|v| {
+            let stored = v.zooms.get(view_mode);
+            let active = active_zoom.filter(|&value| {
+                v.active_mode() == view_mode
+                    && (stored.is_some() || (v.mode.is_some() && value != view_mode.default_zoom()))
+            });
+            active.or(stored).or_else(|| {
+                (view_mode == SheetViewMode::Normal && mode.is_some() && !tag.has(view_mode.zoom_attribute()))
+                    .then(|| view_mode.default_zoom())
+            })
+        });
+        (view_mode.zoom_attribute(), percent.map(|z| z.to_string()))
+    });
+    for (attribute, percent) in &stored_zooms {
+        if let Some(percent) = percent {
+            attrs.push((*attribute, Some(percent.as_str())));
+        }
     }
-    attrs.extend(per_view);
     if let Some(v) = state {
         for (attr, flag) in [
             ("showFormulas", v.show_formulas),

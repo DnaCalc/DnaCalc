@@ -454,7 +454,19 @@ pub(crate) fn datedif(start_serial: f64, end_serial: f64, unit: DateDiffUnit) ->
             let year = sy + i64::from((em, ed) < (sm, sd));
             let projected_end =
                 excel_serial_from_ymd(DateSystem::System1900, year, em, ed).ok_or(W::Num)?;
-            Ok(projected_end - rounded_start as f64)
+            let february_adjustment = if em < 3 || (year == sy && sm > 2) {
+                0
+            } else if em == 3 && ed < sd {
+                // Borrow February from the actual end year.
+                excel_days_in_month(ey, 2) - excel_days_in_month(year, 2)
+            } else if year > sy && sm > 3 && year % 4 == 0 {
+                // An April-or-later start uses the four-year cycle for a
+                // whole February in the next year, including at a century.
+                29 - excel_days_in_month(year, 2)
+            } else {
+                0
+            };
+            Ok(projected_end - rounded_start as f64 + february_adjustment as f64)
         }
         DateDiffUnit::Md => Ok(remaining_days()),
     }

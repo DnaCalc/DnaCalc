@@ -109,7 +109,7 @@ pub struct OpenReport<'a> {
 /// Worksheet window view properties changed by automation and persisted on save (dc-p3rg9).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SheetViewOverride {
-    pub zoom: Option<u16>,
+    pub zooms: calc_doc::SheetZooms,
     pub top_left: Option<(u32, u32)>,
     pub show_grid_lines: Option<bool>,
     pub show_row_col_headers: Option<bool>,
@@ -117,6 +117,22 @@ pub(crate) struct SheetViewOverride {
     pub show_zeros: Option<bool>,
     pub show_outline_symbols: Option<bool>,
     pub mode: Option<calc_doc::SheetViewMode>,
+}
+
+impl SheetViewOverride {
+    fn apply_zoom(&self, view: &mut calc_doc::SheetView) {
+        if let Some(mode) = self.mode {
+            view.set_mode(mode);
+        }
+        for mode in calc_doc::SheetViewMode::ALL {
+            if let Some(percent) = self.zooms.get(mode) {
+                view.zooms.set(mode, percent);
+                if mode == view.active_mode() {
+                    view.zoom = Some(percent);
+                }
+            }
+        }
+    }
 }
 
 /// One open workbook: the workbook calc-doc loaded from a package (which keeps the package for a
@@ -1384,9 +1400,7 @@ impl HostState {
             view = view.with_pane_layout(self.model.definitions().pane_layout(sheet));
         }
         if let Some(o) = overrides.borrow().get(&sheet) {
-            if let Some(zoom) = o.zoom {
-                view.zoom = Some(zoom);
-            }
+            o.apply_zoom(&mut view);
             if let Some(top_left) = o.top_left {
                 view.top_left = Some(top_left);
             }
@@ -1404,9 +1418,6 @@ impl HostState {
             }
             if let Some(v) = o.show_outline_symbols {
                 view.show_outline_symbols = Some(v);
-            }
-            if let Some(v) = o.mode {
-                view.mode = Some(v);
             }
         }
         Some(view)
@@ -1430,15 +1441,11 @@ impl HostState {
     }
 
     pub(crate) fn set_sheet_zoom(&mut self, sheet: SheetId, zoom: u16) {
-        if self
-            .sheet_view(sheet)
-            .and_then(|view| view.zoom)
-            .unwrap_or(100)
-            != zoom
-        {
+        let view = self.sheet_view(sheet).unwrap_or_default();
+        if view.display_zoom() != zoom {
             self.skin_view += 1;
         }
-        self.overrides().borrow_mut().entry(sheet).or_default().zoom = Some(zoom);
+        self.overrides().borrow_mut().entry(sheet).or_default().zooms.set(view.active_mode(), zoom);
     }
 
     pub(crate) fn set_sheet_grid_lines(&mut self, sheet: SheetId, show: bool) {

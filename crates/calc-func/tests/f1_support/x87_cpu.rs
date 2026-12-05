@@ -48,6 +48,17 @@ fn cpuid_vendor() -> [u8; 12] {
     vendor
 }
 
+pub fn uses_intel_hardware() -> bool {
+    #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+    {
+        cpuid_vendor() == *b"GenuineIntel"
+    }
+    #[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
+    {
+        false
+    }
+}
+
 pub struct Measurement {
     pub vendor: &'static str,
     pub bits: u64,
@@ -62,23 +73,15 @@ pub struct Row {
 }
 
 const AMD_LN: &str = "AMD Ryzen 7 4800H, Windows; existing x87_excel_ground_truth.tsv pin";
-const AMD_EXP: &str = "AMD Ryzen 7 4800H, Windows; existing x87_excel_ground_truth.tsv pin and four clean-room EXP differences";
 const AMD_COS: &str =
     "AMD Ryzen 7 4800H, Windows; existing COS.json cos-tan-held-0043 pin (Excel build 20228)";
 const INTEL: &str = "dna-koderbot, Linux x86_64, Intel Haswell under KVM, 2026-10-30; codex-runs/dnacalc-setup/native-tests.log and codex-runs/phase3-land/elementary-hard.jsonl";
 
 // (function, input, AMD result, Intel result, software result, AMD measurement source).
 // The original assertion stopped on the first difference. Measuring all 249 EXP/LN rows found
-// 13 vendor-dependent LN inputs and one EXP input; COS has one among 31,200 pinned witness rows.
+// 13 vendor-dependent LN inputs; COS has one among 31,200 pinned witness rows.
+// EXP's former Intel offset disappeared with the reciprocal change in 5f7ce1957.
 pub const ROWS: &[Row] = &[
-    Row::new(
-        "EXP",
-        0xc00aff210cf81b26,
-        0x3fa186f1e0bf9266,
-        0x3fa186f1e0bf9265,
-        0x3fa186f1e0bf9266,
-        AMD_EXP,
-    ),
     Row::new(
         "LN",
         0x11f544676cf1bf2f,

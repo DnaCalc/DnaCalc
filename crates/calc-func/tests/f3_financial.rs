@@ -2210,6 +2210,24 @@ fn vdb_stores_requested_book_updates() {
     );
 }
 
+/// Excel 16.0.20625.20142, dc-j9k.818: the switched interval at the end of life
+/// distinguishes a zero rate from declining balance when salvage covers the cost.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_empty_final_interval_at_or_below_salvage() {
+    let vdb = |cost, salvage, life, factor| {
+        call("VDB", vec![n(cost), n(salvage), n(life), n(life), n(life), n(factor)])
+    };
+    exact(call("VDB", vec![n(2.0), n(10.0), n(1.0), n(1.0), n(1.0)]), 0.0);
+    exact(vdb(0.0, 0.5, 1.0, 0.5), 0.0);
+    exact(vdb(2.0, 10.0, 2.0, 1.0), 0.0);
+    error(vdb(0.0, 0.5, 1.0, 0.0), Div0);
+    error(vdb(2.0, 2.0, 1.0, 0.0), Div0);
+    error(vdb(0.5, 0.0, 2.0, 2.0), Div0);
+    error(vdb(2.0, 10.0, 1.5, f64::from_bits(0x0017_ffff_ffff_ffff)), Div0);
+    exact(vdb(2.0, 10.0, 1.5, f64::from_bits(0x0018_0000_0000_0000)), 0.0);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn amortisation_needs_the_date_system() {
@@ -3491,6 +3509,25 @@ fn rate_stores_underflow_before_the_secant_division() {
         call("RATE", vec![n(1.0), n(-1e-304), n(1e-304), n(0.0), n(1.0), n(0.0)]),
         Num,
     );
+}
+
+/// Excel 16.0.20625.20142, dc-j9k.97: the stored cancellation from two
+/// normal cashflow products crosses the FV and RATE boundary at 2^-1026.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_and_fv_keep_the_subnormal_cashflow_cancellation() {
+    let below = f64::from_bits(0x0280_8132_426b_2afb);
+    let at = f64::from_bits(0x0280_8132_426b_2afc);
+    for sign in [1.0, -1.0] {
+        let rate = |cash: f64| {
+            call("RATE", vec![n(1.0), n(-cash), n(cash), n(0.0), n(1.0), n(0.0)])
+        };
+        let fv = |cash: f64| call("FV", vec![n(0.001), n(1.0), n(-cash), n(cash), n(1.0)]);
+        error(rate(sign * below), Num);
+        error(rate(sign * at), Div0);
+        exact(fv(sign * below), f64::from_bits(0x0000_ff80_0000_0000));
+        exact(fv(sign * at), -sign * f64::from_bits(0x0001_0000_0000_0000));
+    }
 }
 
 /// Excel 16.0.20527.20150, RATE underflow v3 holdout rows 5, 36, 55 and 80.

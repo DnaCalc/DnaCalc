@@ -31870,6 +31870,54 @@ fn dc_s2xup__view_modes_save_the_zoom_attributes_excel_writes() {
     assert!(tag.contains(r#"zoomScaleNormal="100""#) && !tag.contains("zoomScale="), "{tag}");
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s2xup__view_modes_restore_and_round_trip_independent_zoom() {
+    use calc_host::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
+    let part = "xl/worksheets/sheet1.xml";
+    let fixture = package_with_part(part, |xml| {
+        xml.replace(
+            "<sheetData",
+            concat!(
+                r#"<sheetViews><sheetView workbookViewId="0" view="pageBreakPreview" "#,
+                r#"zoomScale="80" zoomScaleNormal="125" zoomScalePageLayoutView="140" "#,
+                r#"zoomScaleSheetLayoutView="80"/></sheetViews><sheetData"#,
+            ),
+        )
+    });
+    let mut book = session(&fixture);
+    let sheet = book.host().sheets()[0].id();
+    let revision = book.host().revision();
+    assert_eq!(book.host().sheet_view(sheet).unwrap().display_zoom(), 80);
+    for (mode, percent) in [(Normal, 125), (PageLayout, 140), (PageBreakPreview, 80)] {
+        book.set_sheet_view_mode(sheet, mode).unwrap();
+        assert_eq!(book.host().sheet_view(sheet).unwrap().display_zoom(), percent, "{mode:?}");
+    }
+
+    book.step_worksheet_zoom(sheet, true).unwrap();
+    book.set_sheet_view_mode(sheet, Normal).unwrap();
+    assert_eq!(book.host().sheet_view(sheet).unwrap().display_zoom(), 125);
+    book.step_worksheet_zoom(sheet, false).unwrap();
+    assert_eq!(book.host().revision(), revision);
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, part);
+    for attr in [
+        r#"zoomScale="100""#,
+        r#"zoomScaleNormal="100""#,
+        r#"zoomScalePageLayoutView="140""#,
+        r#"zoomScaleSheetLayoutView="100""#,
+    ] {
+        assert!(xml.contains(attr), "missing {attr}: {xml}");
+    }
+    let mut reopened = session(&saved);
+    let sheet = reopened.host().sheets()[0].id();
+    for (mode, percent) in [(Normal, 100), (PageLayout, 140), (PageBreakPreview, 100)] {
+        reopened.set_sheet_view_mode(sheet, mode).unwrap();
+        assert_eq!(reopened.host().sheet_view(sheet).unwrap().display_zoom(), percent, "{mode:?}");
+    }
+}
+
 /// dc-s2xup: Workbook.DisplayDrawingObjects saves as workbookPr showObjects (xlHide -> none,
 /// xlPlaceholders -> placeholders, all -> no attribute; Excel 16.0.20625, 2026-12-03) and reopens.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

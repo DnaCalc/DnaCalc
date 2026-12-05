@@ -454,7 +454,9 @@ impl WorkbookAutomation {
                     if window.number == 1 {
                         HostRuntime::apply_view(self.actor(), session, &ViewCommand::Zoom { workbook, window: 1, sheet, percent: zoom })?;
                     } else {
-                        self.window_view_cell(window, session).borrow_mut().entry(sheet).or_default().zoom = Some(zoom);
+                        let cell = self.window_view_cell(window, session);
+                        let mode = session.host().sheet_view_with(sheet, &cell).unwrap_or_default().active_mode();
+                        cell.borrow_mut().entry(sheet).or_default().zooms.set(mode, zoom);
                     }
                     Ok(AutoValue::Empty)
                 });

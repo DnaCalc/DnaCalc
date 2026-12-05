@@ -39,6 +39,17 @@ pub enum SheetViewMode {
     PageLayout,
 }
 impl SheetViewMode {
+    /// The worksheet views that each retain a separate magnification.
+    pub const ALL: [Self; 3] = [Self::Normal, Self::PageBreakPreview, Self::PageLayout];
+
+    pub(crate) const fn zoom_attribute(self) -> &'static str {
+        match self {
+            Self::Normal => "zoomScaleNormal",
+            Self::PageBreakPreview => "zoomScaleSheetLayoutView",
+            Self::PageLayout => "zoomScalePageLayoutView",
+        }
+    }
+
     /// The scale Excel uses before the window supplies one for this view.
     pub const fn default_zoom(self) -> u16 {
         match self {
@@ -65,6 +76,22 @@ impl SheetViewMode {
     }
 }
 
+/// Magnification remembered separately by each worksheet view mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SheetZooms([Option<u16>; 3]);
+
+impl SheetZooms {
+    /// The stored percentage for this mode, or the automatic setting.
+    pub fn get(self, mode: SheetViewMode) -> Option<u16> {
+        self.0[mode as usize]
+    }
+
+    /// Set the stored percentage for this mode.
+    pub fn set(&mut self, mode: SheetViewMode, percent: u16) {
+        self.0[mode as usize] = Some(percent);
+    }
+}
+
 /// What a worksheet's first window (`<sheetView>`) shows as the file states it (dc-uar): its top
 /// left cell (`topLeftCell`) and its active cell (the `activeCell` of the selection in the active
 /// pane), each as (row, column). INFO("origin") and CELL without a reference read them.
@@ -74,6 +101,8 @@ pub struct SheetView {
     pub mode: Option<SheetViewMode>,
     /// Saved zoom percentage, if supplied.
     pub zoom: Option<u16>,
+    /// Saved magnifications for the individual worksheet view modes.
+    pub zooms: SheetZooms,
     /// Saved top-left cell coordinate, if supplied.
     pub top_left: Option<(u32, u32)>,
     /// Saved active cell coordinate, if supplied.
@@ -103,9 +132,28 @@ pub struct SheetView {
     pub show_outline_symbols: Option<bool>,
 }
 impl SheetView {
+    /// The active mode, using Normal for an omitted mode.
+    pub fn active_mode(self) -> SheetViewMode {
+        self.mode.unwrap_or(SheetViewMode::Normal)
+    }
+
     /// The displayed scale, using Excel's default for an unspecified zoom.
     pub fn display_zoom(self) -> u16 {
-        self.zoom.unwrap_or(self.mode.unwrap_or(SheetViewMode::Normal).default_zoom())
+        self.zoom.unwrap_or(self.active_mode().default_zoom())
+    }
+
+    /// Switch modes and restore the destination mode's magnification.
+    pub fn set_mode(&mut self, mode: SheetViewMode) {
+        let current = self.active_mode();
+        if current != mode {
+            if let Some(percent) = self.zoom
+                && (percent != current.default_zoom() || self.zooms.get(current).is_some())
+            {
+                self.zooms.set(current, percent);
+            }
+            self.zoom = self.zooms.get(mode);
+        }
+        self.mode = Some(mode);
     }
 
     /// Return the geometry of the worksheet's pane layout.

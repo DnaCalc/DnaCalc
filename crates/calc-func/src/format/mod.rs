@@ -90,6 +90,9 @@ pub(crate) fn integer_code(code: &str) -> bool {
 /// Integer placeholders and literal punctuation whose meaning is established
 /// by the supplied decimal and grouping separators.
 pub(crate) fn literal_integer_code(code: &str, decimal: &str, group: &str) -> bool {
+    if decimal != "," && literal_comma_group_code(code, group) {
+        return true;
+    }
     let mut digit = false;
     for c in code.chars() {
         if c.is_ascii_digit() {
@@ -99,6 +102,14 @@ pub(crate) fn literal_integer_code(code: &str, decimal: &str, group: &str) -> bo
         }
     }
     digit
+}
+
+/// A comma-grouped digit literal has no zero placeholder, quoting or decimal point.
+fn literal_comma_group_code(code: &str, group: &str) -> bool {
+    group == ","
+        && code.contains(',')
+        && code.bytes().any(|c| matches!(c, b'1'..=b'9'))
+        && code.bytes().all(|c| matches!(c, b'1'..=b'9' | b'-' | b','))
 }
 
 /// A decimal code whose only tokens are digits, a literal sign and the known
@@ -2256,6 +2267,23 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         }
     }
     if !items.iter().any(|i| matches!(i, Item::Digit(_))) {
+        if literal_comma_group_code(&stripped, profile.format_code_group_token) {
+            // Excel 16.0.20625.20142 (dc-j9k.820): in a digit literal, a run of
+            // grouping commas after a digit disappears. Elsewhere the run
+            // renders one comma. With an inactive comma, each stays literal.
+            items.dedup_by(|a, b| *a == Item::Group && *b == Item::Group);
+            let mut after_digit = false;
+            items.retain_mut(|item| {
+                if *item == Item::Group {
+                    if after_digit {
+                        return false;
+                    }
+                    *item = Item::Literal(",".to_owned());
+                }
+                after_digit = matches!(item, Item::Literal(text) if text.ends_with(|c: char| c.is_ascii_digit()));
+                true
+            });
+        }
         // Fn8 literal-only controls: a run of ordinary-space grouping tokens
         // writes one space. Numeric grouping and trailing scaling stay below.
         if measured_host(profile) && profile.format_code_group_token == " " {

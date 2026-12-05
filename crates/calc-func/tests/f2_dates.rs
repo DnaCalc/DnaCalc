@@ -132,6 +132,27 @@ fn datedif_uses_excel_leap_rules_when_rounding_reverses_a_day() {
     }
 }
 
+/// Excel 16.0.20625.20142, dc-ztvv.26.127: the YD projection beginning in
+/// April or later uses the four-year cycle when it crosses February.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn datedif_yd_projection_crosses_the_century_leap_day() {
+    let env = host();
+    for (start, end, days) in [
+        (73020.0, 73384.0, 365.0), // December 1, 2099 to November 30, 2100.
+        (73050.0, 73414.0, 365.0), // December 31, 2099 to December 30, 2100.
+        (72774.0, 73110.0, 336.0), // A March start uses the ordinary calendar.
+        (72776.0, f64::from_bits(0x40f1_d95f_fff9_ee8d), 333.0),
+        (72776.0, f64::from_bits(0x40f1_d95f_fff9_ee8e), 335.0),
+        (72805.0, 73110.0, 305.0), // Borrow February from 2100.
+        (36187.0, 36586.0, 34.0), // Borrow across a real leap day.
+        (36552.0, 36951.0, 33.0), // Borrow across an ordinary February.
+        (182592.0, 182957.0, 365.0), // The real 2400 leap day counts once.
+    ] {
+        exact(c(&env, "DATEDIF", vec![n(start), n(end), t("YD")]), days);
+    }
+}
+
 /// Excel 16.0.20625 treats 28 February 1900 as the month end for YEARFRAC basis 0.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
