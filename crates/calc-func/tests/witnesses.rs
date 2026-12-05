@@ -55,6 +55,22 @@ fn devsq_stores_x87_sums_and_differences() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20142, AMD Ryzen 7 4800H (dc-j9k.680).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn lognorm_density_keeps_the_full_exponent_residual() {
+    let args = serde_json::json!([
+        "0x4059000000000000",
+        "0xbfe0000000000000",
+        "0x4202a05f20000000",
+        false,
+    ]);
+    assert_eq!(
+        witness_call::calculate("LOGNORM.DIST", args.as_array().unwrap(), None, None, true),
+        "0x3d5c12b489644ecf",
+    );
+}
+
 /// Touchstone Excel 16.0.20625.20108, pz1 XMATCH match_mode 3.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
