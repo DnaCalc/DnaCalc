@@ -55,6 +55,15 @@ pub fn operate(
                 route: Some(calc_skin::site::SitePage::Download.url()),
             });
         }
+        FormulaOperation::NativeWorkbook(calc_skin::NativeWorkbookOperation::Recent) => {
+            return Ok(FormulaAnswer::NativeWorkbook(calc_skin::NativeWorkbookAnswer::Recent(None)));
+        }
+        FormulaOperation::NativeWorkbook(_) => {
+            return Err(Refusal::NotAvailableHere {
+                capability: Capability::NativeFileDialogs,
+                route: Some(calc_skin::site::SitePage::Download.url()),
+            });
+        }
     }
     Ok(FormulaAnswer::Providers(providers(session)))
 }

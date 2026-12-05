@@ -51,9 +51,27 @@ pub struct ProviderRequirement {
     pub sha256: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum FormulaOperation {
     Provider(ProviderOperation),
+    NativeWorkbook(NativeWorkbookOperation),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum NativeWorkbookOperation {
+    Recent,
+    Choose,
+    OpenRecent { path: String },
+    SaveAs(Box<Trial>),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum NativeWorkbookAnswer {
+    /// The native picker's current recent list. None selects browser workbook controls.
+    Recent(Option<Vec<String>>),
+    Opened { name: String, trial: Box<Trial>, recent: Vec<String> },
+    Saved { path: String, recent: Vec<String> },
+    Cancelled,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
