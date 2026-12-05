@@ -59,6 +59,19 @@ round report (`~/codex-runs/fsf1/report.md`) and the measurement scripts (`~/cod
    verify all batches offline at night. Batches run live when a recipe is new or changed, when a
    chunk differs, and when the Excel build changes.
 
+### Words used in this plan
+
+| Word | Meaning |
+|---|---|
+| Invocation | One function call with fully given argument values, evaluated by Excel and by our engine and compared bit for bit |
+| Recipe, batch | The text that enumerates a set of invocations; the set itself, run for one function |
+| Chunk, digest | 65,536 consecutive invocations of a batch; a 128-bit hash of Excel's answers for them |
+| Manifest | The committed record of one batch on one Excel environment: digests and listed rows |
+| Listed row | An invocation on which any of our platforms has ever differed from Excel, with Excel's answer |
+| Platform class | Our numeric route and CPU: hard x87 on AMD, hard x87 on Intel, software x87 |
+| Diamond | A confirmed discrepancy; its diamond recipe is the small batch that covers its neighbourhood |
+| Lesson | A recipe template written from the rule a fix taught, applied to sibling functions |
+
 ## 2. Why this shape
 
 ### 2.1 A batch run by hand in this round
@@ -387,14 +400,18 @@ A platform class is the numeric route plus the CPU that matters to it:
 | Hard x87 on Intel | dna-koderbot (Haswell, measured here) | Verify. Its extra rows (7 in the hand-run million) are listed and labelled as CPU differences; they are the candidate rows for the Intel Excel study (dc-ymjf.7) |
 | Software x87 | Native with `--features soft-x87`; wasm32 in Chrome and Firefox; later ARM and macOS | Verify. Its extra rows (1 in the hand-run million) are findings for the software backend; `docs/design/x87-in-calc-func.md` records the known differences and the open policy |
 | Unoptimised and optimised builds | Any host | Must give identical digests; measured identical on 2,000,000 rows |
+| A build with CPU features (FMA, `target-cpu`) or rewritten arithmetic | The perf experiments AGENTS.md describes | Must give identical digests before it lands |
 
 The browser test embeds recipes and manifests (both small) and verifies a rotating sample of
 chunks within a time budget; the full software-x87 run happens natively with the feature flag,
 which is the cheap stand-in for wasm numerics. The verify result records `cpu_id`, so two hosts
 are treated as one class only after their digests have been seen to agree.
 
-Drift shows as a chunk that verifies on one class and not on another at the same commit, and the
-locating step of section 5.2 needs no Excel. This is the first check that whole worksheet results
+Each known source of drift has a pair of runs that isolates it: the C library (glibc against
+ucrt) is Linux against Windows on the same CPU vendor; x87 against binary64 emulation is hard
+against software on one host; contraction and vector code are the perf build against the
+unoptimised one. Drift shows as a chunk that verifies on one class and not on another at the
+same commit, and the locating step of section 5.2 needs no Excel. This is the first check that whole worksheet results
 agree between the software and hardware x87 backends; today only operation-level tests compare
 them (`excel_numeric/mod.rs`, `soft87.rs`), and `tests/f1_support/x87_cpu.rs` carries 15 inputs
 known to differ between AMD and Intel.
@@ -495,7 +512,9 @@ A discrepancy found by a batch follows one path. Steps 1 to 4 are automatic.
    existing path, and listed in the manifest. The existing cluster key (kind, severity bucket,
    feature signature) gains three parts: the platform classification, the route mask where the
    kernel has trace markers, and the stratum of each axis the diamond sits in. One cluster is one
-   bead through the sweep's existing filing and dedupe path. Never one bead per diamond.
+   bead through the sweep's existing filing and dedupe path. Never one bead per diamond. Each
+   cluster's representative is pinned in `tests/witnesses/fuzz_representatives/` as today, which
+   stays the per-commit lock on native and wasm.
 4. **Explore the neighbourhood.** For each cluster's representatives the runner hands a
    patient-zero file to the tools that exist:
    - ulp walks per axis (integer axes step by 1) to learn which arguments the difference depends
