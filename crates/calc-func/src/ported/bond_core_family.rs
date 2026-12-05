@@ -1111,6 +1111,37 @@ fn accrint_issue_stub_days(
     }
 }
 
+/// A non-month-end coupon on day 29 or 30 can clip when the grid reaches
+/// February. Once settlement passes that coupon, its shortened day anchors
+/// the backward grid. A second February can shorten it again.
+fn accrint_coupon_grid_anchor(
+    first: i64,
+    settlement: i64,
+    months: i64,
+    end_flag: bool,
+) -> Result<i64, BondCoreEvalError> {
+    let (_, month, mut day) = ymd_from_excel_serial(WorkbookDateSystem::System1900, first as f64)
+        .ok_or(derr(WorksheetErrorCode::Num))?;
+    if end_flag || (month - 2).rem_euclid(months) != 0 {
+        return Ok(first);
+    }
+    let mut anchor = first;
+    let mut date = first;
+    while day > 28 {
+        date = step_in_range(date, months, false)?;
+        if date >= settlement {
+            break;
+        }
+        let (_, _, next_day) = ymd_from_excel_serial(WorkbookDateSystem::System1900, date as f64)
+            .ok_or(derr(WorksheetErrorCode::Num))?;
+        if next_day < day {
+            day = next_day;
+            anchor = date;
+        }
+    }
+    Ok(anchor)
+}
+
 /// Excel 16.0.20625 (dc-r9d5l, 29,040 Touchstone rows over issue 1..424, first 59..600, settlement 1..715620,
 /// frequency 1/2/4, bases 0..4; 29,040 of 29,040 agree after this rule on error versus value): ACCRINT
 /// steps the coupon grid back from the first interest date until it is on or before the issue date, and
@@ -1262,54 +1293,22 @@ pub fn accrint_kernel(
     // date of 1900-02-29 (serial 60) are the same day (both February month-ends), so the issue stub is empty: the
     // walk takes no step back (which would leave the date range, #NUM! before) and the first period is a plain 1.0.
     let empty_issue_stub = issue == 59 && first == 60;
-    let mut p_start = first;
-    let mut back_steps = 0usize;
-    let mut back_chain = vec![first];
-    while p_start > issue && !empty_issue_stub {
-        p_start = step_in_range(p_start, -num_months, end_flag)?;
-        back_steps += 1;
-        back_chain.push(p_start);
-    }
-    // The first date of the forward grid that is clipped to a shorter month (first on day 29-31).
-    let chain_clipped = {
-        let first_day = ymd_from_excel_serial(WorkbookDateSystem::System1900, first as f64)
-            .map(|x| x.2)
-            .unwrap_or(0);
-        let mut c = first;
-        let mut clip = None;
-        while c < settlement && !end_flag {
-            c = step_in_range(c, num_months, end_flag)?;
-            let day = ymd_from_excel_serial(WorkbookDateSystem::System1900, c as f64).map(|x| x.2).unwrap_or(0);
-            if day != first_day {
-                clip = Some(c);
-                break;
-            }
-        }
-        clip.is_some_and(|c| settlement > c)
+    let mut p_start = if empty_issue_stub {
+        first
+    } else {
+        accrint_coupon_grid_anchor(first, settlement, num_months, end_flag)?
     };
+    let mut back_chain = Vec::new();
+    while p_start > issue && !empty_issue_stub {
+        back_chain.push(p_start);
+        p_start = step_in_range(p_start, -num_months, end_flag)?;
+    }
     let mut terms: Vec<f64> = Vec::new();
-    // An issue on or after the first interest date walks no grid back from it, so there is nothing to restart.
-    let mut restarted = back_steps == 0;
     while p_start < settlement {
-        let mut p_end = step_in_range(p_start, num_months, end_flag)?;
-        // Excel 16.0.20625 (dc-blvln, dc-ztvv.26.133; every year, 6,300 rows on day 28-31: 135 -> 75 differing, none lost): while
-        // settlement has not passed the first clipped date of the forward grid, the periods before the first interest date are
-        // the ones of the grid stepped back from it.
-        if !chain_clipped && back_steps > 0 {
-            p_end = back_chain[back_steps - 1];
-        }
-        back_steps = back_steps.saturating_sub(1);
-        // Excel 16.0.20625 (dc-s1dq8): the grid restarts at the first interest date itself once the walk
-        // reaches it (the chain's clipped copy of it ends the period before and starts none).
-        // Excel 16.0.20625 (dc-blvln, first interest dates in 1900 only): while settlement has not passed the first
-        // clipped date of the forward grid the stub ends at the first interest date itself (not at the clipped copy),
-        // and once settlement is past it the clipped chain runs through unbroken.
-        let in_1900 = first <= 365;
-        let restart = !in_1900 && back_steps == 0 && !restarted && p_end != first;
-        let p_end = if in_1900 && back_steps == 0 && !restarted && !chain_clipped { first } else { p_end };
-        if back_steps == 0 {
-            restarted = true;
-        }
+        let p_end = match back_chain.pop() {
+            Some(end) => end,
+            None => step_in_range(p_start, num_months, end_flag)?,
+        };
         let ov_start = issue.max(p_start);
         let ov_end = settlement.min(p_end);
         if ov_end > ov_start {
@@ -1355,30 +1354,7 @@ pub fn accrint_kernel(
                 terms.push(days_between_num(ov_start, ov_end, basis_)? / denom);
             }
         }
-        p_start = if restart { first } else { p_end };
-    }
-    // Excel 16.0.20625 (fz10, dc-blvln; act/365, half-yearly and quarterly): from a first interest date of serial 60, once settlement is
-    // past the first grid date clipped to a shorter month (1901-02-28) and the period ending there is counted whole, the total
-    // is one day short: a term of minus one day over the period length sits after the first period's term (the sum order
-    // 1 day term, whole period, partial period measured from the clipped date, first period reproduces 181 of 181
-    // settlements 426..606 bit for bit).
-    if first == 60 && !end_flag && num_months != 12 && matches!(basis_, DayCountBasis::Actual365) && issue >= first {
-        let mut start = first;
-        let mut clip = None;
-        while start < settlement {
-            let next = step_in_range(start, num_months, end_flag)?;
-            let day = ymd_from_excel_serial(WorkbookDateSystem::System1900, next as f64).map(|x| x.2).unwrap_or(0);
-            if day != 29 {
-                clip = Some((next, start));
-                break;
-            }
-            start = next;
-        }
-        if let Some((clipped_end, clipped_start)) = clip {
-            if settlement > clipped_end && issue <= clipped_start && !terms.is_empty() {
-                terms.insert(1, -1.0 / canonical);
-            }
-        }
+        p_start = p_end;
     }
     let mut a = 0.0;
     for t in terms.iter().rev() {

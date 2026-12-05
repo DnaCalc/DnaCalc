@@ -688,10 +688,10 @@ fn accrint_stub_follows_the_back_chain_in_every_year_dc_ztvv_26_133() {
     }
 }
 
-/// Excel 16.0.20625 (Touchstone, fz10, dc-blvln): act/365 from a first interest date of serial 60, settlement past the first
-/// clipped grid date (1901-02-28) with the period ending there counted whole: one day short, as a term of minus one
-/// day over the period length after the first period. 4 of the 23 grid rows this fixed (the 181 settlements 426..606
-/// of issue 60, half-yearly, agree bit for bit); rate 0.08, par 1000, basis 3.
+/// Excel 16.0.20625 (Touchstone, fz10, dc-blvln): for actual/365 and first
+/// interest on serial 60, the clipped 1901-02-28 coupon anchors earlier
+/// periods once settlement passes it. The reanchored first stub is a day shorter.
+/// Rate 0.08, par 1000, basis 3.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn accrint_first_60_one_day_short_past_the_clipped_date_dc_blvln() {
@@ -5631,6 +5631,22 @@ fn accrint_false_uses_the_issue_period_on_the_backward_grid() {
         (425.0, 100.0, 2.0, 4.0, 0x4020_e4ce_4ce4_ce4e),
     ] {
         let args = [60.0, first, settlement, 0.08, 1000.0, frequency, basis, 0.0];
+        exact(dated("ACCRINT", args.into_iter().map(n).collect()), f64::from_bits(expected));
+    }
+}
+
+/// Touchstone, Excel 16.0.20625.20142, dc-blvln.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_true_anchors_the_backward_grid_at_the_last_clipped_coupon() {
+    for (issue, first, settlement, frequency, basis, expected) in [
+        (60.0, 60.0, 450.0, 2.0, 0.0, 0x4055_71f0_051d_156a),
+        (60.0, 60.0, 450.0, 4.0, 2.0, 0x4055_7219_dbcc_4868),
+        (61.0, 60.0, 450.0, 2.0, 4.0, 0x4055_5555_5555_5555),
+        (150.0, 242.0, 450.0, 4.0, 1.0, 0x4050_4de9_bd37_a6f5),
+        (48030.0, 48090.0, 48790.0, 4.0, 3.0, 0x4064_d0a8_542a_150b),
+    ] {
+        let args = [issue, first, settlement, 0.08, 1000.0, frequency, basis];
         exact(dated("ACCRINT", args.into_iter().map(n).collect()), f64::from_bits(expected));
     }
 }
