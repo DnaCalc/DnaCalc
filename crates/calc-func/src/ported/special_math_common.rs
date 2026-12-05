@@ -1656,10 +1656,14 @@ fn bratio_bgrat_checked(
     w: f64,
     eps: f64,
 ) -> Result<(f64, i32), WorksheetErrorCode> {
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul};
+
     // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * total` flushes to zero.
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
     let bm1 = (b - 0.5) - 0.5;
-    let nu = a + 0.5 * bm1;
+    // At large a the extended addition can round to a binary64 midpoint
+    // before the store (Touchstone 16.0.20625.20142, dc-7me49).
+    let nu = excel_x87_add(a, 0.5 * bm1);
     // Excel switches the logarithm at the stored 0.99 threshold for all b <= 1
     // (dc-j9k.58), consuming the companion coordinate above 0.99.
     let lnx = if x < 0.99 {
@@ -1669,7 +1673,7 @@ fn bratio_bgrat_checked(
     };
     // Store the extended product before the gamma tail and correction use z
     // (Touchstone 16.0.20625.20142, dc-7me49).
-    let z = crate::ported::excel_numeric::excel_x87_mul(-nu, lnx);
+    let z = excel_x87_mul(-nu, lnx);
     // Q(b, z): half-shape uses Excel's erf/erfc both directly and when seeded
     // by a finite recurrence (w > 0); unit shape uses exp(-z); all other
     // fractional shapes `b < 1` share Excel's unified `gratio_checked`

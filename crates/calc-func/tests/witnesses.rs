@@ -38,26 +38,25 @@ fn beta_complement_stores_the_x87_inner_subtraction() {
 }
 
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49. The extended product for z
-/// lands on a binary64 midpoint and rounds down to an even significand.
+/// and the sum for nu can each land on a binary64 midpoint.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn beta_bgrat_rounds_z_through_x87() {
-    let args = serde_json::json!([
-        "0x3fe9751b7cfe7617",
-        "0x4035cccccccccccd",
-        "0x3fe0000000000000",
-    ]);
-    let args = args.as_array().unwrap();
-    assert_eq!(
-        witness_call::calculate("BETADIST", args, None, None, true),
-        "0x3f5ba8d1cd20d231",
-    );
-    let mut cumulative = args.clone();
-    cumulative.push(serde_json::Value::Bool(true));
-    assert_eq!(
-        witness_call::calculate("BETA.DIST", &cumulative, None, None, true),
-        "0x3f5ba8d1cd20d231",
-    );
+fn beta_bgrat_rounds_nu_and_z_through_x87() {
+    for (x, a, b, expected) in [
+        ("0x3fe9751b7cfe7617", "0x4035cccccccccccd", "0x3fe0000000000000", "0x3f5ba8d1cd20d231"),
+        ("0x3fee37c5920fc273", "0x40ae3ddf86917023", "0x3fbdb1a47e61800b", "0x2b512ec3c5c87ee7"),
+    ] {
+        let args = serde_json::json!([x, a, b]);
+        assert_eq!(
+            witness_call::calculate("BETADIST", args.as_array().unwrap(), None, None, true),
+            expected,
+        );
+        let cumulative = serde_json::json!([x, a, b, true]);
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", cumulative.as_array().unwrap(), None, None, true),
+            expected,
+        );
+    }
 }
 
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49.
