@@ -7459,6 +7459,29 @@ fn f_right_tail_quantiles_report_overflow() {
 }
 
 
+/// Touchstone Excel 16.0.20625.20142 returns the best iterate when a full
+/// Newton step cannot change the stored beta coordinate.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_quantiles_keep_best_iterate_when_full_beta_step_stalls() {
+    let p = f64::from_bits(0x2f52_f8ac_174d_6123);
+    exact(
+        call("BETAINV", vec![n(p), n(5000.0), n(1.0)]),
+        f64::from_bits(0x3fed_addc_81d1_b3a5),
+    );
+    exact(
+        call("F.INV", vec![n(p), n(10000.0), n(2.0)]),
+        f64::from_bits(0x3f64_f3b0_00fc_071f),
+    );
+    for name in ["F.INV.RT", "FINV"] {
+        exact(
+            call(name, vec![n(p), n(2.0), n(10000.0)]),
+            f64::from_bits(0x4078_6fd9_f4bd_43e5),
+        );
+    }
+    error(call("BETAINV", vec![n(1e-65), n(5000.0), n(1.0)]), Num);
+}
+
 /// Excel20527 unit-shape inverses use the shared distribution logarithm,
 /// then publish a stored scale with final subnormal flush.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
