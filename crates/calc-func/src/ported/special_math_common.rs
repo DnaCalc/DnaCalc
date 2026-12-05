@@ -139,6 +139,15 @@ const GRATIO_HALF_RECIP: [u64; 20] = [
     0x3c92_6d4d_5e13_2b8c, 0x3c4e_3d36_c1c3_8faa,
 ];
 
+/// `1 - v` as the incomplete gamma forms it: `0.5 + (0.5 - v)` on the x87, each step rounded to
+/// 64 bits and then stored (dc-t2t9m). It differs from the binary64 form on about one answer in
+/// two thousand of those near 1: 44 of 44 separating rows over the finite sums, the asymptotic
+/// sum, the continued fraction and the series (Excel 16.0.20625).
+fn gratio_complement(v: f64) -> f64 {
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
+    excel_x87_add(0.5, excel_x87_sub(0.5, v))
+}
+
 fn gratio_integer_sum(a: usize, x: f64) -> f64 {
     use crate::ported::excel_numeric::{excel_exp, excel_x87_add, excel_x87_mul};
     let mut polynomial = f64::from_bits(GRATIO_RECIP_FACTORIAL[a - 1]);
@@ -523,13 +532,13 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
     if a <= 20.0 && a < x && x <= 30.0 {
         if a == a.floor() {
             let qans = gratio_integer_sum(a as usize, x);
-            return Ok((0.5 + (0.5 - qans), qans));
+            return Ok((gratio_complement(qans), qans));
         }
         let twoa = a + a;
         let m = twoa as i64;
         if twoa == m as f64 {
             let qans = gratio_half_integer_sum((m / 2) as usize, x);
-            return Ok((0.5 + (0.5 - qans), qans));
+            return Ok((gratio_complement(qans), qans));
         }
     }
 
@@ -586,7 +595,7 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
         }
     }
     let qans = excel_x87_mul(pm, excel_x87_mul(excel_x87_div(a, x), s));
-    Ok((0.5 + (0.5 - qans), qans))
+    Ok((gratio_complement(qans), qans))
 }
 
 /// Excel's incomplete-gamma-ratio kernel. Returns `(P(a,x), Q(a,x))`.
@@ -620,7 +629,7 @@ fn gratio_series(a: f64, x: f64, r_series: f64) -> (f64, f64) {
         }
     }
     let p = excel_x87_mul(r_series, ans);
-    (p, 0.5 + (0.5 - p))
+    (p, gratio_complement(p))
 }
 
 /// Upper incomplete gamma continued fraction for all `a <= 20` upper-tail calls
@@ -662,7 +671,7 @@ fn gratio_cf(a: f64, x: f64, pm: f64) -> (f64, f64) {
         }
     }
     let qans = excel_x87_mul(pm, f);
-    (0.5 + (0.5 - qans), qans)
+    (gratio_complement(qans), qans)
 }
 
 /// Lower incomplete gamma continued fraction for both `a < 1, x < 1.1, !go200` and
@@ -703,7 +712,7 @@ fn gratio_cf_lower(a: f64, x: f64, pm: f64) -> (f64, f64) {
         }
     }
     let p = excel_x87_mul(pm, f);
-    (p, 0.5 + (0.5 - p))
+    (p, gratio_complement(p))
 }
 
 /// Temme expansion for `a > 20` and `0.7 < x/a < 1.3` (dc-ymjf.2.27).
@@ -2587,6 +2596,55 @@ mod tests {
         assert!(regularized_gamma_q(1.0, f64::INFINITY).is_nan());
         assert_eq!(regularized_gamma_p(2.5, 0.0), 0.0);
         assert_eq!(regularized_gamma_q(2.5, 0.0), 1.0);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_t2t9m_complements_are_x87_stored() {
+        // Excel 16.0.20625.20142 (Touchstone, 2026-12-05). Rows chosen where the binary64
+        // `0.5 + (0.5 - v)` and the x87 one (each step rounded to 64 bits, then stored) differ.
+        // GAMMA.DIST(x, a, 1, TRUE) = P: (x, a, Excel).
+        let p_rows: [(u64, u64, u64); 20] = [
+            // dc-t2t9m's two rows (continued fraction).
+            (0x403408560a0f1a3b, 0x4003490b17bc262a, 0x3fefffffc10a77ad),
+            (0x4035fc3408b459f3, 0x4016851e2231df66, 0x3fefffed35521ec7),
+            // Whole shape, finite sum.
+            (0x4036b05078ecff9b, 0x401c000000000000, 0x3fefffb5b7dda1ef),
+            (0x403b3bf4e5905452, 0x401c000000000000, 0x3feffffdc2939e5b),
+            (0x403966dba684cfe1, 0x4018000000000000, 0x3feffffde262813f),
+            (0x403d72fa98f6fc2f, 0x4000000000000000, 0x3fefffffffff5217),
+            // Half-integer shape, finite sum.
+            (0x40297f47b7bf5377, 0x4004000000000000, 0x3fefff15cddd6a27),
+            (0x403de409b8d0252c, 0x401e000000000000, 0x3fefffff6c5f4cd7),
+            (0x403cea82765e6d08, 0x4025000000000000, 0x3fefffc74f5c334d),
+            (0x4038646bae95684e, 0x4012000000000000, 0x3fefffff9e34f945),
+            // a > 20, x >= 1.3 a: the forward asymptotic sum.
+            (0x407c5c33e39ff96c, 0x4072eba2c33f2268, 0x3fefffffffffff57),
+            (0x406b41d2512da7a5, 0x4061b36b0cd378f5, 0x3feffffff8d6a1bb),
+            (0x406584a21e0b4c3f, 0x405a9f1ff561f168, 0x3fefffffefd4efe7),
+            (0x4069632b4f093686, 0x4062ae5bc61a3e46, 0x3fefffb73aa945d7),
+            // a <= 20, x > a: the continued fraction.
+            (0x403abf448b7bf2f9, 0x4023e658d680e04e, 0x3fefff778633f009),
+            (0x404c129fd1af993f, 0x4031dfe8d362c464, 0x3fefffffff951f6f),
+            (0x403acd319a06ea30, 0x400223585447f83e, 0x3fefffffffed623b),
+            (0x4044076541f4e9ed, 0x4032b19b6114b3ac, 0x3fefff8147a23783),
+            (0x4040fb055ddcb1fc, 0x40071d78bb1a7d94, 0x3fefffffffffe369),
+            (0x403e6b48a331362a, 0x3ff9849d5eeca7e2, 0x3fefffffffffed27),
+        ];
+        for (x, a, expected) in p_rows {
+            let (x, a) = (f64::from_bits(x), f64::from_bits(a));
+            assert_eq!(gratio(a, x).0.to_bits(), expected, "P({a}, {x})");
+        }
+        // CHIDIST(x, df) = Q(df / 2, x / 2) from the series for P: (x, df, Excel).
+        let q_rows: [(u64, u64, u64); 3] = [
+            (0x3ff8a84e0dab0b41, 0x403a000000000000, 0x3fefffffffffa29d),
+            (0x4015c74e837e2d47, 0x403d000000000000, 0x3feffffefdb628c7),
+            (0x40108d9dff9dfeab, 0x4044000000000000, 0x3feffffffffffbcf),
+        ];
+        for (x, df, expected) in q_rows {
+            let (x, df) = (f64::from_bits(x), f64::from_bits(df));
+            assert_eq!(gratio(df / 2.0, x / 2.0).1.to_bits(), expected, "CHIDIST({x}, {df})");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -36,8 +36,8 @@
 
 use crate::ported::excel_numeric::{
     excel_deviance_in_series, excel_deviance_series, excel_exp, excel_exp_compensated,
-    excel_exp_running, excel_expm1_spilled, excel_log, excel_log1p_times, excel_stirling_recurrence,
-    excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub, gammaln_excel,
+    excel_exp_running, excel_expm1_spilled, excel_log, excel_log1p_times, excel_sqrt_staged,
+    excel_stirling_recurrence, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub, gammaln_excel,
 };
 use crate::value::WorksheetErrorCode;
 
@@ -327,7 +327,8 @@ pub(crate) fn poisson_mass_checked(x: f64, lambda: f64) -> R {
         if !exponent.is_finite() {
             return Err(NUM);
         }
-        excel_x87_div(excel_exp(exponent), two_pi_x.sqrt())
+        // The root is the x87 one, rounded to 64 bits and then stored (dc-t2t9m).
+        excel_x87_div(excel_exp(exponent), excel_sqrt_staged(two_pi_x))
     };
     // Excel 16.0.20527.20196 (dc-ymjf.2.141, frozen Touchstone controls SHA-256 05399aac /
     // 50fe12bf): nonzero-count Poisson mass flushes subnormal results to 0.0 before callers

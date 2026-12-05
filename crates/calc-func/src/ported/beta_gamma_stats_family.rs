@@ -1468,6 +1468,33 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_t2t9m_density_normalizer_is_the_x87_square_root() {
+        // Excel 16.0.20625.20142 (Touchstone; fzg4 2026-12-05 and fbl3 2026-12-05). In each row
+        // the exact sqrt(2 pi a) lies within 0.0003 ulp of a binary64 rounding tie: the x87 root,
+        // rounded to 64 bits and then stored, lands on the other side of the correctly rounded
+        // root. GAMMA.DIST(x, a, 1, FALSE): (x, a, Excel).
+        let density: [(u64, u64, u64); 11] = [
+            (0x40317b17ecb6ed6d, 0x4008683ba5573470, 0x3ed218334d6448e1),
+            (0x40133e6a4b3c6fea, 0x4022734ef970cf15, 0x3faa03c3b5d0af8a),
+            (0x4038d20682ad1394, 0x40241cd2c5d9bec3, 0x3f26a63e100576e5),
+            (0x402bf616b721fc03, 0x402513170c1009ff, 0x3fad9681d2ea0a35),
+            (0x40120cc9e7e19654, 0x4012075b68217580, 0x3fc795cbfc638b99),
+            (0x4024f6046d92d7b9, 0x4014ad95fa69f064, 0x3f909f978616a0da),
+            (0x4013947f8f3b025f, 0x4023dc0a76d792df, 0x3fa1d896f6b132b4),
+            (0x402d6d6f9c976cce, 0x40109fdd1bd4d840, 0x3f31a9a44e322d85),
+            (0x402ad87431f49915, 0x4008454b650e4982, 0x3f2280b26fe307ef),
+            (0x4030152bcebe1037, 0x4019861b25e1f4a4, 0x3f5699bd4770a9bd),
+            (0x40324fcbec16cdc4, 0x4024836b4ad2dda8, 0x3f812e820fde21be),
+        ];
+        for (x, a, expected) in density {
+            let (x, a) = (f64::from_bits(x), f64::from_bits(a));
+            let got = gamma_dist_kernel(x, a, 1.0, false).unwrap();
+            assert_eq!(got.to_bits(), expected, "GAMMA.DIST({x}, {a}, 1, FALSE)");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn gamma_dist_half_shape_scale_two_matches_erf_sqrt_half_x() {
         use crate::ported::special_dist_family::erf_precise_kernel;
         for (x, beta) in [
