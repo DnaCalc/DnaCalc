@@ -34,6 +34,7 @@ static class VbaLayoutFormula
         if (!formula.StartsWith('=') || formula.Length > 8192 || formula.Any(ch => ch < ' ' || ch > '~'))
             throw Refuse("it is formula text of at most 8192 printable ASCII characters");
         bool operand = false;      // the previous token ended a value: the next must be an operator
+        int parentheses = 0;
         for (int at = 1; at < formula.Length;)
         {
             if (formula.AsSpan(at).StartsWith("{{", StringComparison.Ordinal))
@@ -61,7 +62,16 @@ static class VbaLayoutFormula
             if (match.Groups["op"].Success)
             {
                 var op = match.Value;
-                if (op == "(" && operand) throw Refuse("a call of a value");
+                if (op == "(")
+                {
+                    if (operand) throw Refuse("a call of a value");
+                    parentheses++;
+                }
+                else if (op == ")")
+                {
+                    if (parentheses == 0) throw Refuse("an unmatched closing parenthesis");
+                    parentheses--;
+                }
                 operand = op is ")" or "%";
                 continue;
             }
@@ -89,6 +99,7 @@ static class VbaLayoutFormula
                 {
                     if (!VbaGrammar.LayoutFunctions.Contains(name.ToLowerInvariant()) && !functions.Contains(name.ToLowerInvariant()))
                         throw Refuse("a function that is not a listed layout function or a public function of the template: " + name);
+                    parentheses++;
                     operand = false;
                 }
                 else if (!name.Equals("TRUE", StringComparison.OrdinalIgnoreCase) && !name.Equals("FALSE", StringComparison.OrdinalIgnoreCase)
@@ -96,6 +107,8 @@ static class VbaLayoutFormula
                     throw Refuse("a name the layout does not define: " + name);
             }
         }
+        if (!operand) throw Refuse("a formula must end with a value");
+        // Excel may supply final closing parentheses, so a positive count is allowed here.
     }
 
     static void Sheet(string name, ISet<string> sheets)

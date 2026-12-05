@@ -87,15 +87,20 @@ impl WorkbookAutomation {
                 AXES,
             ));
         }
-        if !call.arg(1).is_missing() && geometry::integer(call.arg(1))? != 1 {
-            return Err(AutoError::not_modelled(
-                "Chart.HasAxis outside the primary axis group",
-                AXES,
-            ));
+        let group = if call.arg(1).is_missing() { 1 } else { geometry::integer(call.arg(1))? };
+        if group == 1 {
+            return self.real_chart(target, |chart| {
+                AutoValue::Bool(axis_of(chart, kind as u8).is_some_and(|axis| !axis.deleted))
+            });
         }
-        self.real_chart(target, |chart| {
-            AutoValue::Bool(axis_of(chart, kind as u8).is_some_and(|axis| !axis.deleted))
-        })
+        // The chart creation path creates only primary axes. File-held charts can carry another group.
+        if group == 2 && kind <= 2 && self.real_chart(target, |chart| {
+            chart.drawing_id.is_some() || chart.part.is_empty()
+                || chart.axes.iter().all(|axis| axis.deleted)
+        })? {
+            return Ok(AutoValue::Bool(false));
+        }
+        Err(AutoError::not_modelled("Chart.HasAxis outside the primary axis group", AXES))
     }
 
     /// `Chart.Axes(Type, AxisGroup)`: the primary category (1) or value (2) axis. Excel's error for a
