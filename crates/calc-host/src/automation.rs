@@ -1514,19 +1514,20 @@ impl WorkbookAutomation {
         }
         let mut values = Vec::with_capacity(cells.len());
         for (index, value) in cells.into_iter().enumerate() {
-            if let CoreRef::Number(number) = value.core_ref() {
-                if !value2 {
-                    let at = CellKey::new(
-                        area.sheet(),
-                        area.first().row() + index as u32 / area.column_count(),
-                        area.first().column() + index as u32 % area.column_count(),
-                    )
-                    .expect("cell in valid area");
-                    values.push(meta.formats.number(&meta.model, at, number)?);
-                    continue;
+            let at = || CellKey::new(
+                area.sheet(),
+                area.first().row() + index as u32 / area.column_count(),
+                area.first().column() + index as u32 % area.column_count(),
+            ).expect("cell in valid area");
+            values.push(match value.core_ref() {
+                CoreRef::Number(number) if !value2 => meta.formats.number(&meta.model, at(), number)?,
+                CoreRef::Error(WorksheetErrorCode::Calc)
+                    if matches!(access, Access::Session(session, _) if session.host().async_interrupted_at(at())) =>
+                {
+                    AutoValue::Error(2051)
                 }
-            }
-            values.push(auto_value(value)?);
+                _ => auto_value(value)?,
+            });
         }
         if area.cell_count() == 1 {
             return Ok(values.pop().expect("one cell"));
@@ -1947,11 +1948,7 @@ fn read_session(
                 match value {
                     ProjectedValue::Calculated { value: v, .. } => Ok(v.clone()),
                     ProjectedValue::FileCached(cache) => Ok(cache.value().to_value()),
-                    ProjectedValue::Stale(stale) => Ok(stale
-                        .last_value()
-                        .cloned()
-                        .or_else(|| stale.file_cache().map(|c| c.value().to_value()))
-                        .unwrap_or_else(CalcValue::empty)),
+                    ProjectedValue::Stale(stale) => Ok(stale.displayed_value().unwrap_or_else(CalcValue::empty)),
                     _ => unreachable!("only cached or calculated values carry provenance"),
                 }
             }
@@ -1962,11 +1959,7 @@ fn read_session(
             // Automation observes Excel's current cache. This is never counted as a calculation;
             // invocation reads above always go through the evaluator's admitted read service.
             ProjectedValue::FileCached(cache) => Ok(cache.value().to_value()),
-            ProjectedValue::Stale(stale) => Ok(stale
-                .last_value()
-                .cloned()
-                .or_else(|| stale.file_cache().map(|c| c.value().to_value()))
-                .unwrap_or_else(CalcValue::empty)),
+            ProjectedValue::Stale(stale) => Ok(stale.displayed_value().unwrap_or_else(CalcValue::empty)),
             ProjectedValue::NotModeled { .. } => Err(AutoError::not_modelled(
                 "Range.Value read an unmodelled formula",
                 OWNER,

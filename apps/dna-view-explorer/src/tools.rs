@@ -134,7 +134,7 @@ pub(crate) fn Files(
                 }>"New scratchpad"</button>
             </div>
             <label>"Open Explorer .xlsx"<input type="file" data-skin0="open-workbook" accept=".xlsx" on:change=import/></label>
-            <p aria-live="polite">{move || message.get()}</p>
+            <p aria-live="polite" data-skin0="workbook-status">{move || message.get()}</p>
             <dialog node_ref=dialog data-skin0="draft-replacement" aria-labelledby="dna-fe-replacement-heading"
                 on:cancel=move |_: web_sys::Event| replacement.set(None)>
                 <h2 id="dna-fe-replacement-heading">"Replace the scratchpad?"</h2>

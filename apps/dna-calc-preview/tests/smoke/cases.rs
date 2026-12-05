@@ -6529,6 +6529,25 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic opens a workbook with only a visible chart sheet without editing the model",
+        actions: &[
+            Action::WriteCast("ClassicChartOnly"),
+            Action::UploadDownloadTo("ClassicChartOnly.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicChartOnly.xlsx")),
+            Action::Wait(Check::Js(
+                "the chart sheet renders the chart's data point",
+                r#"(() => {
+                    const image = document.querySelector('[data-dnacalc=chart-sheet] img');
+                    return image?.naturalWidth > 0 && atob(image.src.split(',')[1]).includes('data-point="0"');
+                })()"#,
+            )),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=grid] [role=gridcell]"),
+            Check::Js("viewing the chart leaves model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic selects a worksheet chart in Object mode and Escape restores the cell",
         actions: &[
             Action::WriteCast("ClassicCharts"),
@@ -9557,6 +9576,7 @@ classic_group_starts!(DIALOGS;
     OBJECT_ALL: 1,
     OBJECT_TAB: 1,
     SELECT_CHART: 1,
+    CHART_SHEET: 1,
     HIDE_DRAWINGS: 1,
     HEADING_CTRL_COLUMNS: 2,
     EDIT_POINT: 1,
@@ -11046,6 +11066,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-hide-drawings",
         start: HIDE_DRAWINGS,
+        end: CHART_SHEET,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-chart-sheet",
+        start: CHART_SHEET,
         end: SELECT_CHART,
         core: 1,
         setup: &[],

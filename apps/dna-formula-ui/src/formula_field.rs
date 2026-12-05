@@ -483,6 +483,8 @@ impl FormulaAssist {
         self.caret.set(end);
         self.history.start(original, text, end);
         self.composing.set(false);
+        self.pointing().set(None);
+        self.point_armed().set(true);
         self.reset();
     }
 
@@ -1065,6 +1067,12 @@ impl FormulaAssist {
     /// Start keyboard range pointing on a full Excel worksheet.
     pub fn enable_worksheet_pointing(self, origin: impl Fn() -> (u32, u32) + 'static) {
         self.enable_point_mode(calc_func::value::MAX_ROWS, calc_func::value::MAX_COLUMNS, origin);
+    }
+
+    /// Remove the worksheet context and any reference being pointed at.
+    pub fn disable_point_mode(self) {
+        self.pointing().set(None);
+        self.point().set_value(None);
     }
 
     /// Let the worksheet owner enable reference picking and respond to the first accepted pick.

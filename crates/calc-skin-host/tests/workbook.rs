@@ -4310,6 +4310,46 @@ fn worksheet_geometry_follows_workbook_drawing_visibility() {
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chart_sheet_when_no_visible_worksheet_opens_with_its_chart() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use calc_host::{SavePolicy, SheetChange, SheetVisibility, SkinIntent, WorkbookCommand};
+
+    let open = |bytes| HostSession::open(
+        Arc::new(MemorySource::new(bytes)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let mut book = open(include_bytes!(
+        "../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx"
+    ).to_vec());
+    let hidden = book.host().sheets().iter().enumerate()
+        .filter_map(|(index, sheet)| (index != 1).then_some(sheet.id()))
+        .collect::<Vec<_>>();
+    for sheet in hidden {
+        let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
+            sheet: Some(sheet),
+            change: SheetChange::SetVisibility(SheetVisibility::Hidden),
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    }
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    let reopened = open(bytes);
+    let sheet = Sheet::of(reopened.host().sheets()[1].id());
+    let host = SkinHost::new(reopened);
+    let operator = port(&host);
+    let summary = ask(&operator, query::Summary);
+    assert_eq!(summary.chart_sheet, Some(sheet));
+    assert!(!summary.edited);
+    let objects = ask(&operator, query::Objects { sheet });
+    let [chart] = objects.charts.as_slice() else { panic!("expected the chart sheet's chart"); };
+    let svg = STANDARD.decode(chart.image.data_url.strip_prefix("data:image/svg+xml;base64,").unwrap()).unwrap();
+    assert!(std::str::from_utf8(&svg).unwrap().contains(r#"data-point="0""#));
+    assert!(!ask(&operator, query::Summary).edited);
+}
+
 /// A-075: Normal, Page Layout and Page Break Preview are a stored per-sheet view mode.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

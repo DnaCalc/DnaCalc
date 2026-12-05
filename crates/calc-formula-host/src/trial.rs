@@ -10,7 +10,7 @@ use calc_func::value::{CalcArray, CalcValue, CellKey, CoreValue};
 use calc_skin::{
     ARRAY_PAGE_COLUMNS, ARRAY_PAGE_ROWS, ArrayPosition, CalcGeneration, CallerSnapshot,
     ConditionalRule, FormulaAnswer, FormulaLink, FormulaOperation, FormulaQuery, Provenance,
-    RawValue, Refusal, Shown, TestInput, TrialCell, TrialValue,
+    RawValue, Refusal, ScratchSheet, Shown, TestInput, TrialCell, TrialValue,
 };
 use std::collections::BTreeMap;
 
@@ -178,7 +178,11 @@ fn in_context<T>(
     let profile = environment
         .profile
         .ok_or_else(|| invalid("This locale is unavailable"))?;
-    let (mut fixture, at) = trial_context(trial.caller.as_ref())?;
+    let (mut fixture, at) = match (&trial.scratch, &trial.caller) {
+        (Some(scratch), None) => scratch_context(scratch)?,
+        (None, caller) => trial_context(caller.as_ref())?,
+        (Some(_), Some(_)) => return Err(invalid("A trial can use one worksheet context")),
+    };
     fixture.local_names = local_names(&trial.inputs)?;
     let form = if trial.legacy {
         calc_fml::FormulaForm::Legacy
@@ -322,6 +326,7 @@ impl PinnedResult {
 fn trial_context(snapshot: Option<&CallerSnapshot>) -> Result<(Fixture, CellKey), Refusal> {
     let mut fixture = Fixture::default();
     let Some(snapshot) = snapshot else {
+        fixture.workbookless = true;
         let sheet = fixture.add_sheet("Trial");
         return Ok((
             fixture,
@@ -367,6 +372,39 @@ fn trial_context(snapshot: Option<&CallerSnapshot>) -> Result<(Fixture, CellKey)
         }
     }
     *fixture.inputs_mut() = inputs;
+    Ok((fixture, at))
+}
+
+pub(crate) fn scratch_context(scratch: &ScratchSheet) -> Result<(Fixture, CellKey), Refusal> {
+    use crate::grid::{self, COLUMNS, Entry, ROWS};
+    let count = (ROWS * COLUMNS) as usize;
+    if scratch.cells.len() > count {
+        return Err(invalid("The scratch worksheet has inputs outside A1:H12"));
+    }
+    let mut fixture = Fixture::default();
+    crate::session::check_sheet_name(&fixture, &scratch.sheet)
+        .map_err(|error| invalid(display::sheet_error(&error)))?;
+    let sheet = fixture.add_sheet(&scratch.sheet);
+    let (row, column) = calc_skin::address::parse_address(scratch.formula_cell.trim())
+        .ok_or_else(|| invalid("Enter an A1 address for the scratch worksheet's formula cell"))?;
+    let at = CellKey::new(sheet, row, column).map_err(|_| invalid("The formula cell is outside the worksheet"))?;
+    for index in 0..count {
+        let text = scratch.cells.get(index).map_or("", String::as_str);
+        let row = index as u32 / COLUMNS + 1;
+        let column = index as u32 % COLUMNS + 1;
+        let cell = CellKey::new(sheet, row, column).expect("scratch grid coordinates");
+        let entry = grid::entry(text);
+        if cell == at && entry == Entry::Blank {
+            continue;
+        }
+        let value = match entry {
+            Entry::Blank => InputValue::blank(),
+            Entry::Value(value) if cell != at => value,
+            Entry::Value(_) => return Err(invalid(format!("{} is the formula cell", grid::address(row, column)))),
+            Entry::Refused(reason) => return Err(invalid(format!("{}: {reason}", grid::address(row, column)))),
+        };
+        fixture.inputs_mut().insert(cell, value);
+    }
     Ok((fixture, at))
 }
 
@@ -523,6 +561,7 @@ mod tests {
             now: None,
             inputs: Vec::new(),
             caller: None,
+            scratch: None,
             date_1904: false,
             legacy: false,
         }))
@@ -590,6 +629,37 @@ mod tests {
         f64::from_bits(bits)
     }
 
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn scratch_worksheet_binds_constants_blanks_and_the_formula_cell() {
+        let mut host = FormulaHost::default();
+        let mut request = serde_json::to_value(Trial::default()).unwrap();
+        request["scratch"] = serde_json::json!({
+            "sheet": "Sheet1",
+            "formula_cell": "J2",
+            "cells": ["2", "", "", "", "", "", "", "", "3"]
+        });
+        let answers = ["=SUM(A1:A3)", "=COUNTBLANK(A1:A3)", "=ROW()", "=COLUMN()"].map(|formula| {
+            request["formula"] = serde_json::json!(formula);
+            let trial = serde_json::from_value(request.clone()).unwrap();
+            host.handle(FormulaQuery::Evaluate(trial))
+        });
+        assert!(answers.iter().all(Result::is_ok), "{answers:?}");
+        assert_eq!(answers.map(number_of), [5.0, 1.0, 2.0, 10.0]);
+        assert!(matches!(evaluate(&mut host, "=ROW()"), Err(Refusal::RequiresWorkbook { .. })));
+
+        request["formula"] = serde_json::json!("=SUM(A1:A3)");
+        let trial = serde_json::from_value(request).unwrap();
+        let FormulaAnswer::File(bytes) = host.handle(FormulaQuery::ExportWorkbook(trial)).unwrap() else {
+            panic!("expected an authored worksheet file");
+        };
+        let FormulaAnswer::Opened(trial) = host.handle(FormulaQuery::OpenWorkbook(bytes)).unwrap() else {
+            panic!("expected a scratch trial");
+        };
+        assert_eq!(trial.scratch.as_ref().unwrap().formula_cell, "J2");
+        assert_eq!(number_of(host.handle(FormulaQuery::Evaluate(trial))), 5.0);
+    }
+
     /// dc-ujbq8: the date system and the legacy formula form are Trial fields.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -652,6 +722,7 @@ mod tests {
                     constant: constant.into(),
                 }],
                 caller: None,
+                scratch: None,
                 date_1904: false,
                 legacy: false,
             })
@@ -693,6 +764,7 @@ mod tool_tests {
             now: None,
             inputs: vec![],
             caller: None,
+            scratch: None,
             date_1904: false,
             legacy: false,
         }

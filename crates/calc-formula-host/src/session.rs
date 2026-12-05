@@ -1103,7 +1103,7 @@ impl Session {
             formula,
             self.formula_cell,
             self.formula_cell,
-            !self.fixture.detached,
+            self.fixture.workbookless,
             true,
         )
     }
@@ -1342,7 +1342,7 @@ impl Session {
 }
 
 /// Refuses a name Excel does not accept for a sheet, or one the session already has.
-fn check_sheet_name(fixture: &Fixture, name: &str) -> Result<(), SheetError> {
+pub(crate) fn check_sheet_name(fixture: &Fixture, name: &str) -> Result<(), SheetError> {
     let invalid = name.trim().is_empty()
         || name.encode_utf16().count() > MAX_SHEET_NAME_UNITS
         || name.contains(SHEET_NAME_FORBIDDEN)

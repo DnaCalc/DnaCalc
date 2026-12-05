@@ -914,7 +914,7 @@ pub(crate) fn shown_value_for(
             },
         ),
         ProjectedValue::Stale(stale) => {
-            let cause = if stale.cause() == calc_host::StaleCause::RecalcFailed {
+            let cause = if matches!(stale.cause(), calc_host::StaleCause::RecalcFailed | calc_host::StaleCause::InterruptedAsync) {
                 StaleCause::CalcFailed
             } else if host.calc_mode() == calc_host::CalcMode::Manual {
                 StaleCause::ManualMode
@@ -922,10 +922,7 @@ pub(crate) fn shown_value_for(
                 StaleCause::Calculating
             };
             (
-                stale
-                    .last_value()
-                    .cloned()
-                    .or_else(|| stale.file_cache().map(|cache| cache.value().to_value())),
+                stale.displayed_value(),
                 Provenance::Stale {
                     since: stamp.model,
                     cause,
@@ -1129,32 +1126,42 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         meter.check()?;
     }
     let body = match query {
-        WorkbookQuery::Summary => query::Summary::encode(&WorkbookSummary {
-            name: host
-                .model()
-                .definitions()
-                .workbook_name()
-                .unwrap_or("Book1")
-                .to_owned(),
-            sheets: host
-                .sheets()
-                .iter()
-                .map(|sheet| SheetSummary {
+        WorkbookQuery::Summary => {
+            let visible = |sheet: &calc_doc_model::SheetEntry| sheet.visibility() == SheetVisibility::Visible;
+            let sheets = host.sheets();
+            let chart_sheet = if sheets.iter().any(|sheet| visible(sheet) && sheet.kind() != SheetKind::Chart) {
+                None
+            } else {
+                let charts = || sheets.iter().filter(|sheet| visible(sheet) && sheet.kind() == SheetKind::Chart);
+                let saved = host.loaded().active_sheet();
+                charts().find(|sheet| Some(sheet.id()) == saved)
+                    .or_else(|| charts().next())
+                    .map(|sheet| Sheet::of(sheet.id()))
+            };
+            query::Summary::encode(&WorkbookSummary {
+                name: host
+                    .model()
+                    .definitions()
+                    .workbook_name()
+                    .unwrap_or("Book1")
+                    .to_owned(),
+                sheets: sheets.iter().map(|sheet| SheetSummary {
                     sheet: Sheet::of(sheet.id()),
                     name: sheet.name().text().to_string_lossy(),
-                    visible: sheet.visibility() == SheetVisibility::Visible,
+                    visible: visible(sheet),
                     worksheet: sheet.kind() == SheetKind::Worksheet,
-                })
-                .collect(),
-            edited: stamp.model != state.opened_at.model,
-            layout_edited: stamp.view != state.opened_at.view,
-            date1904: host.declared_date1904(),
-            macros: host.model().definitions().macro_enabled(),
-            pending_proposals: state.proposals.values().filter(|proposal| {
-                proposal.review.units.iter().any(|unit| unit.status == ProposalStatus::Pending)
-            }).count() as u64,
-            capabilities: capabilities(state),
-        })?,
+                }).collect(),
+                chart_sheet,
+                edited: stamp.model != state.opened_at.model,
+                layout_edited: stamp.view != state.opened_at.view,
+                date1904: host.declared_date1904(),
+                macros: host.model().definitions().macro_enabled(),
+                pending_proposals: state.proposals.values().filter(|proposal| {
+                    proposal.review.units.iter().any(|unit| unit.status == ProposalStatus::Pending)
+                }).count() as u64,
+                capabilities: capabilities(state),
+            })?
+        }
         WorkbookQuery::CloseSummary => query::CloseSummaryOf::encode(
             &close_summary(state, &mut meter)?
         )?,
