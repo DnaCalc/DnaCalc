@@ -534,6 +534,56 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "argument"):
                 self.check_vba(case)
 
+    @unittest.skipUnless(os.environ.get("TOUCHSTONE_VBA_POLICY_WORKER"), "set path to the built Excel worker")
+    def test_vba_layout_writes_request_cells_as_literals(self):
+        import shutil
+
+        if shutil.which("dotnet") is None:
+            self.skipTest("needs the .NET SDK")
+        worker = Path(os.environ["TOUCHSTONE_VBA_POLICY_WORKER"]).resolve().with_suffix(".dll")
+        texts = ("=1+1", "+1", "-1", "@SUM(1)", 'say "hi"', "line one\r\nline two",
+                 " =1+1", "'apostrophe", "text {{target_cell}}")
+        text_cells = {f"A{i}": {"type": "text", "value": value} for i, value in enumerate(texts, 2)}
+        cells = {"A1": number(ONE), **text_cells, "A11": {"type": "boolean", "value": True},
+                 "A12": {"type": "blank"}, "A13": {"type": "error", "code": "#N/A"}}
+        error = {"error": "800a07fa"}  # Excel's VT_ERROR encoding for CVErr(xlErrNA).
+        long_text = "x" * 32767
+        group = template_vba_group(sheets=[
+            {"name": "Data", "cells": cells},
+            {"name": "Events", "cells": {**cells, "XFD1048576": {"type": "text", "value": long_text}}},
+        ])
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            shutil.copyfile(HERE / "VbaLayoutRecorder.cs", project / "VbaLayoutRecorder.cs")
+            (project / "Recorder.csproj").write_text(
+                '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
+                '<TargetFramework>net9.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings>'
+                '</PropertyGroup></Project>', encoding="ascii")
+            build = subprocess.run(["dotnet", "build", "--nologo", "-v", "q"], cwd=project,
+                                   text=True, capture_output=True, timeout=120)
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            result = subprocess.run(["dotnet", str(project / "bin/Debug/net9.0/Recorder.dll"), str(worker)],
+                                    input=json.dumps(group), text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        by_sheet = {name: [(w["Address"], w["Property"], w["Value"]) for w in json.loads(result.stdout)
+                           if w["Sheet"] == name] for name in ("Data", "Events")}
+        values = (1, *texts, True, None, error)
+        with self.subTest(layout="rectangle"):
+            self.assertEqual(by_sheet["Data"], [
+                (",".join(text_cells), "NumberFormat", "@"),
+                ("A1:A13", "Value2", [[v] for v in values]),
+                ("C1", "Formula2", "=A1*2"),
+            ])
+        with self.subTest(layout="sparse"):
+            expected = []
+            for i, value in enumerate(values, 1):
+                if isinstance(value, str):
+                    expected.append((f"A{i}", "NumberFormat", "@"))
+                expected.append((f"A{i}", "Value2", value))
+            self.assertEqual(by_sheet["Events"], [
+                *expected, ("XFD1048576", "NumberFormat", "@"), ("XFD1048576", "Value2", long_text),
+            ])
+
     def test_python_vba_admission_uses_the_worker_decision(self):
         from touchstone import vba_policy
 

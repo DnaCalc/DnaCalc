@@ -668,7 +668,7 @@ static class Program
 
     /// <summary>
     /// Builds a sheet case's workbook: a new workbook of one worksheet, its sheets named and ordered as listed,
-    /// constants written per sheet as one Value2 rectangle (text cells formatted as text first, errors entered as
+    /// constants written per sheet as one Value2 rectangle (text cells formatted as text first, sheet-case errors entered as
     /// error formulas afterwards), formulas by Formula2, names added, rows and columns hidden; then every constant
     /// read back in one rectangle per sheet. Ported from tools/excel-session/cell-context-job.ps1 (fn1), which did
     /// the same one COM call per cell and one workbook per case.
@@ -725,8 +725,11 @@ static class Program
                     case "boolean": constants.Add((r, col, (bool)cell["value"], kv.Key)); break;
                     case "error":
                         string code = (string)cell["code"];
-                        constants.Add((r, col, new ErrorWrapper(Codes[code]), kv.Key));
-                        errors.Add((kv.Key, code));
+                        // Excel's VT_ERROR carries the CVErr code in an Excel HRESULT.
+                        int error = Codes[code];
+                        if (opened == null) errors.Add((kv.Key, code));
+                        else error |= unchecked((int)0x800A0000);
+                        constants.Add((r, col, new ErrorWrapper(error), kv.Key));
                         break;
                     case "formula": formulas.Add((ws, kv.Key, (string)cell["formula"])); break;
                     case "blank": constants.Add((r, col, null, kv.Key)); break;
@@ -741,18 +744,14 @@ static class Program
                 foreach (var x in constants)
                 {
                     dynamic target = ws.Range[x.at];
-                    if (x.v is ErrorWrapper error) target.Formula = "=" + Names[error.ErrorCode];
-                    else
-                    {
-                        if (x.v is string) target.NumberFormat = "@";
-                        target.Value2 = x.v;
-                    }
+                    if (x.v is string) target.NumberFormat = "@";
+                    target.Value2 = x.v;
                     reads.Add((ws, x.r, x.c, x.r, x.c, new() { x }));
                 }
                 continue;
             }
             var block = new object[r1 - r0 + 1, c1 - c0 + 1];
-            foreach (var x in constants) block[x.r - r0, x.c - c0] = x.v is ErrorWrapper ? null : x.v;
+            foreach (var x in constants) block[x.r - r0, x.c - c0] = opened == null && x.v is ErrorWrapper ? null : x.v;
             // A Range of several areas takes one NumberFormat; its text is kept under 255 characters.
             for (int i = 0; i < texts.Count;)
             {
@@ -1598,7 +1597,7 @@ static class Program
         switch (written)
         {
             case null: return read == null;
-            case ErrorWrapper w: return read is int i && (i & 0xFFFF) == w.ErrorCode;
+            case ErrorWrapper w: return read is int i && (i & 0xFFFF) == (w.ErrorCode & 0xFFFF);
             case double d: return read is double r && BitConverter.DoubleToInt64Bits(r) == BitConverter.DoubleToInt64Bits(d);
             case bool b: return read is bool rb && rb == b;
             case string s: return read is string rs && string.CompareOrdinal(rs, s) == 0;
