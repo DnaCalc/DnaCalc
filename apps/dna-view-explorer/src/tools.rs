@@ -20,7 +20,7 @@ pub(crate) fn Files(
     open: Callback<Trial>,
 ) -> impl IntoView {
     let message = RwSignal::new(String::new());
-    let authored = move || without_clock(draft.run(()));
+    let authored = move || authored_trial(draft.run(()));
     let saved = RwSignal::new(authored());
     let replacement = RwSignal::new(None::<(Trial, String)>);
     let dialog = NodeRef::<leptos::html::Dialog>::new();
@@ -54,7 +54,7 @@ pub(crate) fn Files(
     let export = move |_| {
         let request = next_request();
         let trial = draft.run(());
-        let exported = without_clock(trial.clone());
+        let exported = authored_trial(trial.clone());
         message.set("Preparing workbook…".into());
         port.with_value(|port| {
             port.ask(
@@ -149,8 +149,9 @@ pub(crate) fn Files(
     }
 }
 
-fn without_clock(mut trial: Trial) -> Trial {
+fn authored_trial(mut trial: Trial) -> Trial {
     trial.now = None;
+    trial.inputs.retain(|entry| !entry.name.trim().is_empty() || !entry.constant.trim().is_empty());
     trial
 }
 
