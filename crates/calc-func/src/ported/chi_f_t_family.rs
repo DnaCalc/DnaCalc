@@ -354,7 +354,10 @@ pub fn f_dist_kernel(
         if f_ratio_overflows(x, d1, d2) {
             return Err(WorksheetErrorCode::Num);
         }
-        Ok(f_tails(x, d1, d2).1)
+        let left = f_tails(x, d1, d2).1;
+        // Excel stores the left tail's subnormal results as 0 (the right tail's rule, below); the unit-shape
+        // first-shape arm (d1 = 2) is the one that can publish them.
+        Ok(if d1 != 2.0 && left > 0.0 && left.is_subnormal() { 0.0 } else { left })
     } else {
         f_pdf_kernel(x, d1, d2).map(crate::ported::beta_gamma_stats_family::flush_subnormal)
     }
@@ -667,6 +670,24 @@ pub fn t_inv_2t_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Worksh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// dc-j9k.506 scan: F.DIST(x, d1, d2, TRUE) whose left tail falls below the normal range is 0 in Excel
+    /// (62 of 62 rows with d1 in 100..3000, d2 in 100..1e5, x in 0.003..0.2, Excel 16.0.20625.20142, Touchstone
+    /// 2026-12-05); the kernel returned the subnormal and the catalogue refused it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn f_dist_cumulative_left_tail_below_the_normal_range_is_zero() {
+        let rows: [(u64, u64, u64); 4] = [
+            (0x3fc3125d0c73e023, 0x40953c0000000000, 0x40ef856000000000),
+            (0x3fc22e35e2b68f38, 0x4094480000000000, 0x40f69bf000000000),
+            (0x3fa2fc4e464802eb, 0x4083180000000000, 0x40f03b3000000000),
+            (0x3fa5929f6d9c92d1, 0x4085000000000000, 0x40f678d000000000),
+        ];
+        for (x, d1, d2) in rows {
+            let got = f_dist_kernel(f64::from_bits(x), f64::from_bits(d1), f64::from_bits(d2), true);
+            assert_eq!(got.map(f64::to_bits), Ok(0), "F.DIST({x:#018x}, {d1:#018x}, {d2:#018x}, TRUE)");
+        }
+    }
 
     /// Excel 16.0.20625 (dc-j9k.800; the "NaN" cell 0x7fcbf3de117baba6 is a finite 4e307): FDIST(x, d1, d2) with
     /// d1 x finite and a stored beta argument 1 / (1 + d1 x / d2) below the normal range reads as zero, as
