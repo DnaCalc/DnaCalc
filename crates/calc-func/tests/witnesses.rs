@@ -32,6 +32,25 @@ fn beta_bgrat_keeps_the_normalizer_in_x87_registers() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-7me49. The rows separate the
+/// extended difference in g from the stored coefficient division.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_bgrat_stages_the_normalizer_difference_and_series_coefficient() {
+    let cases = [
+        ("0x3fe982da169867c5", "0x4036bb8532ab24b1", "0x3fdd3f077d3f1783", "0x3f53aaaf287ccabd"),
+        ("0x3fe755e2bc96c1f3", "0x40462ae7fed0c743", "0x3f7f1054c1e11ec1", "0x3e0180d8d06822e1"),
+    ];
+    for (x, a, b, expected) in cases {
+        let args = serde_json::json!([x, a, b]);
+        assert_eq!(
+            witness_call::calculate("BETADIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}",
+        );
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-ua443. Adjacent b values can
 /// cross the correction underflow threshold several times at the same x and a.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
