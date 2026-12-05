@@ -783,7 +783,9 @@ pub(super) fn gamma_halley_unit(
         } else {
             excel_x87_div(2.0 * df, denom)
         };
-        if !corr.is_finite() {
+        // Excel 16.0.20625.20142 (dc-j9k.71) stops when the stored Halley
+        // correction is subnormal, including when the initial seed is normal.
+        if !corr.is_finite() || corr.is_subnormal() {
             return Ok(best_x);
         }
 

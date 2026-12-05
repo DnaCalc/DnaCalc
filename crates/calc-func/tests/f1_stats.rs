@@ -7482,6 +7482,22 @@ fn f_quantiles_keep_best_iterate_when_full_beta_step_stalls() {
     error(call("BETAINV", vec![n(1e-65), n(5000.0), n(1.0)]), Num);
 }
 
+/// Touchstone Excel 16.0.20625.20142 preserves the power seed when the
+/// Halley correction is subnormal, including at the first normal seed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_quantiles_stop_on_subnormal_correction() {
+    for name in ["GAMMA.INV", "GAMMAINV"] {
+        let alpha = f64::from_bits(0x3f50_0b5b_9538_d40c);
+        error(call(name, vec![n(0.5), n(f64::from_bits(alpha.to_bits() - 1)), n(1.0)]), Div0);
+        exact(call(name, vec![n(0.5), n(alpha), n(1.0)]), f64::from_bits(0x0010_0000_0000_027c));
+        exact(
+            call(name, vec![n(0.5), n(f64::from_bits(0x3f50_624d_d2f1_a9fc)), n(1.0)]),
+            f64::from_bits(0x0161_fb42_3b74_6b7d),
+        );
+    }
+}
+
 /// Excel20527 unit-shape inverses use the shared distribution logarithm,
 /// then publish a stored scale with final subnormal flush.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
