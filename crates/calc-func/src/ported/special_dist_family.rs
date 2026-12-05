@@ -205,7 +205,7 @@ pub fn weibull_dist_kernel(
     //         division-first association: `alpha / pow(beta, alpha) *
     //         pow(x, alpha-1) * exp(-pow(x/beta, alpha))` left-to-right)
     use crate::ported::excel_numeric::{
-        excel_exp, excel_expm1_internal, excel_log, excel_pow_chain, excel_x87_div, excel_x87_mul,
+        excel_exp, excel_expm1_spilled, excel_log, excel_pow_chain, excel_x87_div, excel_x87_mul,
     };
     // Excel flushes a subnormal x/beta, alpha/beta^alpha and pdf result to zero (dc-j9k.368; live, bit-exact cells).
     let ftz = |v: f64| if v.is_subnormal() { 0.0 } else { v };
@@ -258,8 +258,9 @@ pub fn weibull_dist_kernel(
         return Err(WorksheetErrorCode::Num);
     }
     let value = if cumulative {
+        // The small-power correction stores its arithmetic through x87 too (dc-j9k.80).
         // A result below 2^-1026 comes back negative (live Excel, powers 2^-1027 .. 2^-1074).
-        let v = -excel_expm1_internal(-power);
+        let v = -excel_expm1_spilled(-power);
         if v > 0.0 && v.to_bits() < 0x0001_0000_0000_0000 {
             -v
         } else {
