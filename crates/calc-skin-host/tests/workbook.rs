@@ -4286,6 +4286,30 @@ fn toggle_outline_symbols_flips_the_sheet_view_flag_and_keeps_the_groups() {
     assert_eq!(geometry().show_outline_symbols, Some(true));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn worksheet_geometry_follows_workbook_drawing_visibility() {
+    use calc_host::DisplayObjects;
+
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let watch = operator.watch(query::Geometry { sheet }.request(), BUDGET).unwrap();
+    let mut previous = operator.next_frame().unwrap().unwrap().stamp;
+
+    for (mode, hidden) in [(DisplayObjects::Hidden, true), (DisplayObjects::All, false)] {
+        host.with_session(SelectionCause::Open, |session| session.set_display_objects(mode));
+        let frame = operator.next_frame().unwrap().expect("drawing visibility changed");
+        assert_eq!(frame.stamp.model, previous.model);
+        assert!(frame.stamp.view > previous.view);
+        let [Update::Ready { watch: changed, body, .. }] = frame.updates.as_slice() else {
+            panic!("expected an updated worksheet geometry");
+        };
+        assert_eq!(*changed, watch);
+        assert_eq!(body["hide_drawing_objects"].as_bool().unwrap_or(false), hidden);
+        previous = frame.stamp;
+    }
+}
+
 /// A-075: Normal, Page Layout and Page Break Preview are a stored per-sheet view mode.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

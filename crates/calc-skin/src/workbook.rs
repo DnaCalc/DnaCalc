@@ -399,6 +399,9 @@ pub struct WorksheetGeometry {
     pub frozen_columns: u32,
     pub zoom: u16,
     pub show_grid_lines: Option<bool>,
+    /// The workbook's drawing visibility when Excel saves `showObjects="none"`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_drawing_objects: bool,
     /// The sheet view's outline symbols flag (Ctrl+8); `None` means shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_outline_symbols: Option<bool>,
