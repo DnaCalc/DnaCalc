@@ -43,7 +43,7 @@ impl FormulaHost {
 #[derive(Debug, Default)]
 pub struct FormulaRequests {
     generation: u64,
-    result: Option<PinnedResult>,
+    result: Option<(CalcGeneration, PinnedResult)>,
 }
 
 #[derive(Debug)]
@@ -83,6 +83,12 @@ impl FormulaRequests {
                 rule,
             } => self.pinned(calc)?.conditional(calc, position, rule),
             FormulaQuery::Evaluate(trial) => self.evaluate(session, trial, false),
+            FormulaQuery::EvaluateUnpinned(trial) => {
+                let result = evaluate_value(session, &trial, false)?;
+                result
+                    .answer(self.next_generation(), ArrayPosition::default())
+                    .map(FormulaAnswer::Evaluated)
+            }
             FormulaQuery::Preview(trial) => self.evaluate(session, trial, true),
             FormulaQuery::Trace(trial) => in_context(session, &trial, |session, _, _| {
                 let calculated = session.calculate_trial(&trial.formula);
@@ -116,16 +122,22 @@ impl FormulaRequests {
     ) -> Result<FormulaAnswer, Refusal> {
         self.result = None;
         let pinned = evaluate_value(session, &trial, preview)?;
-        self.generation += 1;
-        let answer = pinned.answer(CalcGeneration(self.generation), ArrayPosition::default())?;
-        self.result = Some(pinned);
+        let calc = self.next_generation();
+        let answer = pinned.answer(calc, ArrayPosition::default())?;
+        self.result = Some((calc, pinned));
         Ok(FormulaAnswer::Evaluated(answer))
+    }
+
+    fn next_generation(&mut self) -> CalcGeneration {
+        self.generation += 1;
+        CalcGeneration(self.generation)
     }
 
     fn pinned(&self, calc: CalcGeneration) -> Result<&PinnedResult, Refusal> {
         self.result
             .as_ref()
-            .filter(|_| calc.0 == self.generation)
+            .filter(|(pinned, _)| *pinned == calc)
+            .map(|(_, result)| result)
             .ok_or_else(|| invalid("Evaluate to refresh this result"))
     }
 }
@@ -776,6 +788,20 @@ mod tool_tests {
             column: 31,
         };
         let query = FormulaQuery::ArrayWindow { calc, position };
+        let FormulaAnswer::Evaluated(other) = host
+            .handle(FormulaQuery::EvaluateUnpinned(trial("=1")))
+            .unwrap()
+        else {
+            panic!("missing comparison result")
+        };
+        let Provenance::Calculated { calc: other_calc } = other.provenance else {
+            panic!("missing comparison generation")
+        };
+        assert_ne!(other_calc, calc);
+        assert!(matches!(
+            host.handle(FormulaQuery::ArrayWindow { calc: other_calc, position }),
+            Err(Refusal::Invalid { .. })
+        ));
         let FormulaAnswer::Evaluated(next) = host.handle(query.clone()).unwrap() else {
             panic!("missing array page")
         };
