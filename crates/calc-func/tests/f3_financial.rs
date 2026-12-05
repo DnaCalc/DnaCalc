@@ -5543,3 +5543,22 @@ fn accrint_grid_through_february_1900_dc_blvln() {
         exact(dated("ACCRINT", args.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(excel));
     }
 }
+
+/// Excel 16.0.20625 (Touchstone, fz9, dc-blvln): a period that starts on serial 60 is measured from serial 59 (the clipped
+/// 28 February), so on 30E/360 an issue stub in [60, 150] over a quarter counts its days over 91, not 90. Six
+/// rows (issue 61..90, first interest date 60, 30E/360, quarterly and semiannual) that differed before.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_period_starting_on_serial_60_is_measured_from_59_dc_blvln() {
+    let rows: [([u64; 8], u64); 6] = [
+        ([0x404e_8000_0000_0000, 0x404e_0000_0000_0000, 0x4069_0000_0000_0000, 0x3fb4_7ae1_47ae_147b, 0x408f_4000_0000_0000, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x403e3ac3ac3ac3ac),
+        ([0x404f_0000_0000_0000, 0x404e_0000_0000_0000, 0x4069_0000_0000_0000, 0x3fb4_7ae1_47ae_147b, 0x408f_4000_0000_0000, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x403e028028028028),
+        ([0x404f_8000_0000_0000, 0x404e_0000_0000_0000, 0x4069_0000_0000_0000, 0x3fb4_7ae1_47ae_147b, 0x408f_4000_0000_0000, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x403dca3ca3ca3ca4),
+        ([0x4056_8000_0000_0000, 0x404e_0000_0000_0000, 0x4069_0000_0000_0000, 0x3fb4_7ae1_47ae_147b, 0x408f_4000_0000_0000, 0x4010_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4037db1db1db1db2),
+        ([0x404e_8000_0000_0000, 0x404e_0000_0000_0000, 0x4072_c000_0000_0000, 0x3fb4_7ae1_47ae_147b, 0x408f_4000_0000_0000, 0x4000_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x404a0078b1445c68),
+        ([0x404f_8000_0000_0000, 0x404e_0000_0000_0000, 0x4072_c000_0000_0000, 0x3fb4_7ae1_47ae_147b, 0x408f_4000_0000_0000, 0x4000_0000_0000_0000, 0x4010_0000_0000_0000, 0x3ff0_0000_0000_0000], 0x4049c7e599390bc9),
+    ];
+    for (args, excel) in rows {
+        exact(dated("ACCRINT", args.iter().map(|b| n(f64::from_bits(*b))).collect()), f64::from_bits(excel));
+    }
+}

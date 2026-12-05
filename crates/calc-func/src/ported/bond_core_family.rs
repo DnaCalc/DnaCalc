@@ -1308,10 +1308,10 @@ pub fn accrint_kernel(
                     _ if p_start == 60 && !empty_issue_stub => {
                         days_between_num(p_start, p_end, basis_)?
                             / match basis_ {
-                                DayCountBasis::ActualActual => act(p_start, p_end),
+                                DayCountBasis::ActualActual => act(59, p_end),
                                 DayCountBasis::Actual365 => 365.0 / fc,
-                                DayCountBasis::Actual360 => diff360_us(p_start, p_end, true)?,
-                                _ => days_between_denum(p_start, p_end, basis_)?,
+                                DayCountBasis::Actual360 => diff360_us(59, p_end, true)?,
+                                _ => days_between_denum(59, p_end, basis_)?,
                             }
                     }
                     _ => 1.0,
@@ -1320,15 +1320,17 @@ pub fn accrint_kernel(
                 // Excel 16.0.20625 (fc5, dc-j9k.665): the issue stub takes its own period's length on
                 // every basis, as the settlement-before-first branch does (a 30/360 February-August
                 // grid has periods of 178 and 182 days, not 180).
+                // Excel 16.0.20625 (dc-blvln): a period that starts on serial 60 is measured from 59 (the clipped 28 February).
+                let period_start = if p_start == 60 && !empty_issue_stub { 59 } else { p_start };
                 let denom = if ov_start == issue && issue > p_start && !is_last {
                     match basis_ {
-                        DayCountBasis::ActualActual => act(p_start, p_end),
+                        DayCountBasis::ActualActual => act(period_start, p_end),
                         DayCountBasis::Actual365 => 365.0 / fc,
                         DayCountBasis::Us30_360 | DayCountBasis::Actual360 => {
                             let back = change_month_flag(p_end, -num_months, end_flag).unwrap_or(p_start);
                             diff360_us(back, p_end, true)?
                         }
-                        DayCountBasis::European30_360 => days_between_denum(p_start, p_end, basis_)?,
+                        DayCountBasis::European30_360 => days_between_denum(period_start, p_end, basis_)?,
                     }
                 } else {
                     canonical
