@@ -360,7 +360,9 @@ listed: [{index, excel, reasked}]      rows on which any of our platform classes
 A chunk digest is SHA-256 over a header (format, batch id, function, chunk number) and then, per
 invocation, the verdict path's result string (`0x3fefffff7996480b`, `error:Num`), cut to 128
 bits. The arguments are not hashed; the recipe fixes them. Chunks with unread or crashed rows are
-incomplete, are asked again, and count for nothing until complete.
+incomplete, are asked again, and count for nothing until complete. A run accepts answers under
+one environment id only (w1 and w2 share one); if Excel updates in the middle of a run, the chunks
+answered under the new id are asked again in a new manifest.
 
 `listed` holds Excel's answer for discrepancy rows only, which is what the storage rule allows. A
 row stays listed after its fix, as the bank keeps every row that ever differed. A manifest changes
@@ -430,6 +432,11 @@ question "what does my change alter, and is each altered row closer to Excel" is
 millions of invocations for the price of a few hundred Excel calls. The second build is either a
 variant behind a test switch or an older commit's `crates/` exported to a scratch folder (done
 here for `2859bb3f0`; it built in 44 s).
+
+For a batch that the old build verifies, `batch diff` classifies every changed row without Excel:
+a changed row that is not listed is a loss, and Excel's answer for it is the old answer; a changed
+listed row is a gain when the new answer equals the listed one. Excel is then asked only as the
+re-check the last-bit guide requires, not to find out what happened.
 
 ### 5.5 More than one Excel
 
@@ -754,7 +761,7 @@ Each milestone is sized for one lane run and ends with something that can be sho
 | 5 | Diamonds | Bank rows from manifests, cluster key with platform class, route and axis stratum, patient-zero hand-off, diamond report and diamond recipe, bead filing through the sweep's path | The engine rows of appendix B go from manifest to bead with report and recipe; a closing check runs a diamond recipe live | Touchstone |
 | 6 | Trace markers for the family | `trace::hit` markers for the regimes of `discrete_dist.rs` and the arms of `bratio`; route counts in `batch eval` | Route table for each pilot batch; routes no batch reaches are listed | Linux |
 | 7 | The binomial pilot | The family's recipes, live runs, manifests, the detection-power check against past fixes, a pilot report | Acceptance numbers of section 9.3, each from tool output | Touchstone; Windows machine for criterion 4 |
-| 8 | Accounting | `batch-status.tsv`, the Function Bank block, the `/status` metric, the paragraphs for AGENTS.md and the playbook | The pages show the pilot's lines with claims and platform classes; the corpus and bank numbers are unchanged | Linux |
+| 8 | Accounting | `batch-status.tsv`, the Function Bank block, the `/status` metric, the paragraphs for AGENTS.md and the playbook, and a "Generator batches" section in `docs/design/smart-fuzzer.md` that replaces this plan as the reference | The pages show the pilot's lines with claims and platform classes; the corpus and bank numbers are unchanged | Linux |
 | 9 | Lessons and scheduling | Lesson files with origin beads, the planner that instantiates them for siblings, batch jobs in the sweep scheduler, the keepers' nightly verify | The small-probability lesson instantiated for every function with a probability argument in `discrete_dist.rs` and its sibling kernels, and run; one nightly verify on each keeper | Touchstone; both keepers |
 | 10 | Catalogue expansion | `batch draft` from specs, hints and lessons; recipes for the scalar numeric families in `order.tsv` order; the bank-tier decision applied | Batch lines for the next 30 functions; archive rows of covered functions out of routine replay, with the list recorded | Touchstone |
 | 11 | Worker-side generation (only if milestone 10 shows the need) | A Touchstone protocol extension: recipe and index range in, digests out, values only for differing chunks | Equal digests to the client-side route on the pilot; measured gain | Windows machine; a Touchstone change agreed with its owner |
