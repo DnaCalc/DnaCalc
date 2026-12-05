@@ -180,6 +180,66 @@ fn text(model: &WorkbookAutomation, object: &ObjectRef, name: &str) -> String {
         .unwrap()
 }
 
+// Excel E7 observed Formula intersecting A1:A3 at E2 and leaving the next cell empty.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12__formula_intersects_on_the_entered_row() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["2"], &["3"]]);
+    let cell = range(&model, "E2");
+    invoke_kind(
+        &model,
+        &cell,
+        "Formula",
+        InvokeKind::Put,
+        vec![AutoValue::text("=A1:A3")],
+    )
+    .unwrap();
+    let value = invoke(&model, &cell, "Value2", vec![]).unwrap();
+    assert!(matches!(value, AutoValue::R8(2.0)), "{value:?}");
+    assert_eq!(text(&model, &cell, "Formula"), "=A1:A3");
+    assert_eq!(text(&model, &cell, "Formula2"), "=@A1:A3");
+    assert!(matches!(
+        invoke(&model, &range(&model, "E3"), "Value2", vec![]),
+        Ok(AutoValue::Empty)
+    ));
+}
+
+// The same E7 source entered through Formula2 spills, or reports #SPILL! when blocked.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12__formula2_spills_and_reports_obstruction() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["2"], &["3"]]);
+    enter(&host, at(&host, 3, 9), "99");
+    for address in ["G2", "I2"] {
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Formula2",
+            InvokeKind::Put,
+            vec![AutoValue::text("=A1:A3")],
+        )
+        .unwrap();
+    }
+    for (address, value) in [("G2", 1.0_f64), ("G3", 2.0), ("G4", 3.0), ("I3", 99.0)] {
+        let actual = invoke(&model, &range(&model, address), "Value2", vec![]).unwrap();
+        assert!(
+            matches!(actual, AutoValue::R8(n) if n.to_bits() == value.to_bits()),
+            "{address}: {actual:?}"
+        );
+    }
+    assert_eq!(text(&model, &range(&model, "G2"), "Formula2"), "=A1:A3");
+    let blocked = at(&host, 2, 9);
+    let session = host.session.borrow();
+    let page = project(session.host(), &ProjectionRequest { cells: vec![blocked] }).unwrap();
+    assert!(matches!(
+        page.cells()[0].value(),
+        ProjectedValue::Calculated { value, .. }
+            if value == &CalcValue::error(calc_value::WorksheetErrorCode::Spill)
+    ));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_horizontal_alignment_formats_a_whole_column() {
@@ -12713,6 +12773,33 @@ fn dc_oxh8w_11_page_break_collections_list_automatic_breaks() {
         rows.iter().skip(1).all(|(_, kind)| *kind == -4105),
         "{rows:?}"
     );
+}
+
+/// dc-oxh8w.45: the Letter case has three pages, and ww21 recorded DISP_E_BADINDEX
+/// for Item(0) and Item(4). PB1 c1 records the row boundaries at 48 and 95.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_45__page_setup_lists_printed_pages() {
+    let (host, model, sheet) = blank_report();
+    enter(&host, at(&host, 120, 1), "1");
+    let setup = obj(invoke(&model, &sheet, "PageSetup", vec![]).unwrap());
+    let pages = obj(invoke(&model, &setup, "Pages", vec![]).unwrap());
+    assert!(matches!(
+        invoke(&model, &pages, "Count", vec![]),
+        Ok(AutoValue::I4(3))
+    ));
+
+    let page_interface = Descriptor::get().id("Page").unwrap();
+    for (member, index) in [("Item", 1), ("_Default", 2), ("Item", 3)] {
+        let page = obj(invoke(&model, &pages, member, vec![AutoValue::I4(index)]).unwrap());
+        assert_eq!(page.interface, page_interface);
+    }
+    for index in [0, 4] {
+        assert_eq!(
+            invoke(&model, &pages, "Item", vec![AutoValue::I4(index)]).unwrap_err(),
+            AutoError::Status(0x8002_000B_u32 as i32)
+        );
+    }
 }
 
 /// dc-oxh8w.36: Worksheet.Copy makes a sheet clone: cells (values, formulas that stay on their own sheet),

@@ -1,14 +1,16 @@
-//! `Range.Formula` (get and put) and `Range.Text` (dc-piw0.6). The put enters the text through
-//! the session's typed-entry path (`SessionCommand::EnterEntries`: `interpret_entry_in`, the formula
-//! parser, relocation across the range, one recalculation), the get reads what the session holds.
+//! `Range.Formula`, `Range.Formula2` and `Range.Text`. Formula writes select the Excel dialect
+//! and share the session's typed-entry path, range relocation and recalculation.
 use super::*;
 use crate::{CellInput, SessionCommand};
+use calc_doc_model::FormulaForm;
 
 /// Why a Range.Formula answer is the simplest Excel-like one: ~/codex-runs/eng4/excel-questions.md.
 impl WorkbookAutomation {
     pub(super) fn register_formula(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Formula", InvokeKind::Get, Self::range_formula);
         handlers.on("Range", "Formula", InvokeKind::Put, Self::put_formula);
+        handlers.on("Range", "Formula2", InvokeKind::Get, Self::range_formula);
+        handlers.on("Range", "Formula2", InvokeKind::Put, Self::put_formula2);
         handlers.on(
             "Range",
             "FormulaR1C1",
@@ -83,6 +85,7 @@ impl WorkbookAutomation {
             let area = range.areas()[0];
             let cells = Self::session_cells(access, area, "Range.Formula")?;
             let width = area.column_count() as usize;
+            let formula2 = call.member.name == "Formula2";
             let values = cells
                 .iter()
                 .enumerate()
@@ -93,16 +96,29 @@ impl WorkbookAutomation {
                         area.first().column() + (i % width) as u32,
                     )
                     .expect("cell in valid area");
-                    Ok(AutoValue::text(&match cell.input() {
-                        Some(CellInput::Formula(_)) => {
-                            let text = normalise_formula(&crate::search::entry_text(cell.input()));
-                            match (r1c1, access_model(access)) {
-                                (true, Some(root)) => convert_text(root, &text, at, false)?,
-                                _ => text,
+                    let Some(CellInput::Formula(formula)) = cell.input() else {
+                        return if formula2 {
+                            match cell.value() {
+                                ProjectedValue::Empty => Ok(AutoValue::text("")),
+                                ProjectedValue::Literal(value) => auto_value(value),
+                                _ => Err(AutoError::not_modelled(
+                                    "Range.Formula2 of a spill cell",
+                                    "dc-17spk.12",
+                                )),
                             }
-                        }
-                        other => constant_entry_text(other),
-                    }))
+                        } else {
+                            Ok(AutoValue::text(&constant_entry_text(cell.input())))
+                        };
+                    };
+                    let text = normalise_formula(&crate::search::entry_text(cell.input()));
+                    let shown = if formula2 {
+                        formula2_source(&text, formula.form())?
+                    } else if let (true, Some(root)) = (r1c1, access_model(access)) {
+                        convert_text(root, &text, at, false)?
+                    } else {
+                        text
+                    };
+                    Ok(AutoValue::text(&shown))
                 })
                 .collect::<Result<Vec<_>, AutoError>>()?;
             Self::shaped(area, values)
@@ -261,14 +277,23 @@ impl WorkbookAutomation {
     }
 
     fn put_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.formula_put(target, call, false)
+        self.formula_put(target, call, false, FormulaForm::Legacy)
+    }
+    fn put_formula2(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.formula_put(target, call, false, FormulaForm::Dynamic)
     }
     /// `Range.FormulaR1C1` put: a formula's references are read relative to the cell they are entered in
     /// (`=RC[-1]*2`), so one text over a range is the same relative formula in every cell.
     fn put_formula_r1c1(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.formula_put(target, call, true)
+        self.formula_put(target, call, true, FormulaForm::Legacy)
     }
-    fn formula_put(&self, target: &ObjectRef, call: &Call<'_>, r1c1: bool) -> Reply {
+    fn formula_put(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        r1c1: bool,
+        form: FormulaForm,
+    ) -> Reply {
         // An array of arrays writes nothing and raises no error (Q16).
         if matches!(call.args.last(), Some(AutoValue::Array(a))
             if a.values.iter().any(|v| matches!(v, AutoValue::Array(_))))
@@ -323,9 +348,53 @@ impl WorkbookAutomation {
                     }
                 }
             }
-            Ok(SessionCommand::EnterEntries { entries })
+            Ok(SessionCommand::EnterEntries { entries, form })
         })
     }
+}
+
+/// Display an authored A1 formula in the array-evaluation dialect. E7 confirms that Excel
+/// makes the legacy intersection explicit for a direct multicell reference.
+fn formula2_source(text: &str, form: FormulaForm) -> Result<String, AutoError> {
+    use calc_fml::reference::{ReferenceNotation, is_cell_callee};
+    use calc_fml::syntax::SyntaxKind;
+
+    let refuse = || AutoError::not_modelled("Range.Formula2 formula translation", "dc-17spk.12");
+    let shown = calc_fml::assist::display_formula(text);
+    let tree = calc_fml::parse_formula(&shown);
+    if tree.tokens().iter().any(|token| {
+        token.text().eq_ignore_ascii_case("_xlfn.SINGLE")
+            || token.text().eq_ignore_ascii_case("_xlfn.ANCHORARRAY")
+    }) {
+        return Err(refuse());
+    }
+    if form == FormulaForm::Dynamic {
+        return Ok(shown);
+    }
+    let source = shown.strip_prefix('=').ok_or_else(refuse)?.trim();
+    let is_cell = |text| is_cell_callee(text, ReferenceNotation::A1);
+    match tree.expression().map(|expression| expression.kind()) {
+        Some(
+            SyntaxKind::NumberLiteralExpr
+            | SyntaxKind::StringLiteralExpr
+            | SyntaxKind::ErrorLiteralExpr,
+        ) => {}
+        Some(SyntaxKind::IdentifierExpr)
+            if is_cell(source)
+                || source.eq_ignore_ascii_case("TRUE")
+                || source.eq_ignore_ascii_case("FALSE") => {}
+        Some(SyntaxKind::RangeExpr) => {
+            let (first, last) = source.split_once(':').ok_or_else(refuse)?;
+            if !is_cell(first) || !is_cell(last) {
+                return Err(refuse());
+            }
+            if first.replace('$', "") != last.replace('$', "") {
+                return Ok(format!("=@{source}"));
+            }
+        }
+        _ => return Err(refuse()),
+    }
+    Ok(shown)
 }
 
 /// The model of a session read, when the access is one.

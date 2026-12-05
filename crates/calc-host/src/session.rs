@@ -39,7 +39,9 @@ use crate::state::{HostOptions, HostState, OpenFailure};
 use calc_doc::{CalcMode, OpenPolicy, PackageRead, PackageWrite, SavePolicy, SaveReceipt};
 use calc_doc_model::value::ExcelText;
 use calc_doc_model::value::{CellKey, GridArea, SheetId};
-use calc_doc_model::{ArrayFormula, ArrayKind, AuthoredRevision, AxisEdit, CellInput, FormulaText};
+use calc_doc_model::{
+    ArrayFormula, ArrayKind, AuthoredRevision, AxisEdit, CellInput, FormulaForm, FormulaText,
+};
 use calc_engine::{CalcTick, Unobserved, WorkBudget};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -179,6 +181,8 @@ pub enum SkinIntent {
     EnterEntries {
         /// Areas and their entries, each interpreted at its own starting cell.
         entries: Vec<(GridArea, String)>,
+        /// The dialect selected by the formula property that supplied the entries.
+        form: FormulaForm,
     },
     /// Cell edits (values, formulas and clears, over any cells) applied in order as one
     /// transaction and one undo step.
@@ -542,7 +546,7 @@ impl fmt::Debug for HostSession {
 }
 
 enum CellEntry<'a> {
-    Text(&'a str),
+    Text(&'a str, Option<FormulaForm>),
     Literal(CellInput),
 }
 
@@ -1588,10 +1592,14 @@ impl HostSession {
                     edits.extend(layout.into_iter().map(CellEdit::Layout));
                     self.enter(edits, &mut receipt)
                 }),
-            SkinIntent::EnterEntries { entries } => {
+            SkinIntent::EnterEntries { entries, form } => {
                 let mut edits = Ok(Vec::new());
                 for (area, text) in &entries {
-                    match self.prepare_entries(area.first(), text, &[*area]) {
+                    match self.prepare_entries_from(
+                        area.first(),
+                        &[*area],
+                        CellEntry::Text(text, Some(form)),
+                    ) {
                         Ok(more) => {
                             if let Ok(all) = &mut edits {
                                 all.extend(more);
@@ -2018,7 +2026,7 @@ impl HostSession {
         text: &str,
         areas: &[GridArea],
     ) -> Result<Vec<CellEdit>, IntentError> {
-        self.prepare_entries_from(origin, areas, CellEntry::Text(text))
+        self.prepare_entries_from(origin, areas, CellEntry::Text(text, None))
     }
 
     /// Prepare an exact literal for the same validated worksheet entry route.
@@ -2050,11 +2058,15 @@ impl HostSession {
             }));
         }
         let (entry, text) = match entry {
-            CellEntry::Text(text) => (
-                interpret_entry_in(text, Some(&self.host.entry_environment()))
-                    .map_err(IntentError::Entry)?,
-                Some(text),
-            ),
+            CellEntry::Text(text, form) => {
+                let mut entry = interpret_entry_in(text, Some(&self.host.entry_environment()))
+                    .map_err(IntentError::Entry)?;
+                if let (Some(CellInput::Formula(formula)), Some(form)) = (&mut entry, form) {
+                    *formula = FormulaText::with_form(formula.text().clone(), form)
+                        .expect("entry parser accepted a nonempty formula");
+                }
+                (entry, Some(text))
+            }
             CellEntry::Literal(input) => (Some(input), None),
         };
         let mut edits = Vec::new();
