@@ -1,5 +1,6 @@
 //! Runtime composition over neutral code/session ownership; no spreadsheet adapter dependency.
 use super::*;
+use calcvba_host_api as api;
 pub struct OwnedSession {
     inner: calcvba_host::OwnedSession,
     functions: Vec<(Function, calcvba_host::Procedure)>,
@@ -10,7 +11,7 @@ pub struct OwnedSession {
     event_project: bool,
     /// Per function of a document project: why it runs on the dynamic runtime, as a worksheet
     /// function of an add-in or a module does, instead of its owning typed entry: a signature the
-    /// owning value carriers do not hold (Date, Currency, Range, arrays), or a body the
+    /// owning value carriers do not hold (Date, Currency, Range results, arrays), or a body the
     /// typed route cannot link (a VBA library function it has no owning builtin for, a class
     /// created with `New`). `None`: the owning typed entry runs it (dc-hsa5.12).
     dynamic: Vec<Option<String>>,
@@ -34,24 +35,22 @@ impl OwnedSession {
         let mut dynamic = vec![None; functions.len()];
         if event_project {
             for (index, ((_, procedure), bound)) in functions.iter().zip(&bound).enumerate() {
-                let carried = |ty: &OxTy| {
-                    matches!(
-                        ty,
-                        OxTy::Long | OxTy::Double | OxTy::Bool | OxTy::Str | OxTy::Variant
-                    )
-                };
-                let fixed = procedure.parameters.iter().take_while(|p| !p.param_array);
-                if !(fixed.clone().all(|p| carried(&p.ty))
-                    && procedure.return_type.as_ref().is_some_and(carried))
-                {
+                let fixed = procedure
+                    .parameters
+                    .iter()
+                    .take_while(|p| !p.param_array)
+                    .map(|p| owning_parameter_type(&inner, &p.ty))
+                    .collect::<Option<Vec<_>>>();
+                let result = procedure.return_type.as_ref().and_then(owning_type);
+                let (Some(fixed), Some(result)) = (fixed, result) else {
                     dynamic[index] =
                         Some("a signature outside the owning value carriers".to_owned());
                     continue;
-                }
+                };
                 let linked = inner.bind_values(
                     neutral::handle(bound).map_err(neutral::adapter_error)?,
-                    &fixed.map(|p| owning_type(&p.ty)).collect::<Vec<_>>(),
-                    owning_type(procedure.return_type.as_ref().expect("function result")),
+                    &fixed,
+                    result,
                 );
                 match linked {
                     Ok(()) => {}
@@ -217,17 +216,31 @@ impl CodeCache {
     }
 }
 
-fn owning_type(ty: &OxTy) -> calcvba_host_api::ValueType {
-    use calcvba_host_api::ValueType as T;
-    match ty {
+fn owning_type(ty: &OxTy) -> Option<api::ValueType> {
+    use api::ValueType as T;
+    Some(match ty {
         OxTy::Long => T::Long,
         OxTy::Double => T::Double,
         OxTy::Bool => T::Boolean,
         OxTy::Str => T::String,
         OxTy::Variant => T::Variant,
-        _ => unreachable!("document project signature was checked before preparation"),
-    }
+        _ => return None,
+    })
 }
+
+fn owning_parameter_type(inner: &calcvba_host::OwnedSession, ty: &OxTy) -> Option<api::ValueType> {
+    use calcvba_oxir::{ComInterface, ObjClass};
+
+    if let OxTy::Object(ObjClass::ComIface(id) | ObjClass::Iface(id)) = ty
+        && let Some(ComInterface::Com(meta)) = inner.com_interfaces().get(id.0)
+        && let Some(range) = crate::descriptor::interface_id_by_name("Range")
+        && meta.iid == Some(crate::descriptor::bytes_to_com_iid(crate::descriptor::interface_iid_bytes(range)))
+    {
+        return Some(api::ValueType::HostObject);
+    }
+    owning_type(ty)
+}
+
 impl OwnedSession {
     fn call_owning(
         &self,
@@ -236,13 +249,14 @@ impl OwnedSession {
         tail: &[Variant],
         max_steps: u64,
     ) -> Result<Variant, Error> {
-        use calcvba_host_api as api;
         let procedure = &self.functions[index].1;
         let values = values
             .iter()
             .zip(&procedure.parameters)
             .map(|(value, parameter)| {
-                Ok(match owning_type(&parameter.ty) {
+                let carrier = owning_parameter_type(&self.inner, &parameter.ty)
+                    .expect("document project signature was checked before preparation");
+                Ok(match carrier {
                     api::ValueType::Long => api::Value::Long(value.as_i32().ok_or_else(|| {
                         Error::ValueConversion("Long event-project argument".into())
                     })?),
@@ -265,6 +279,9 @@ impl OwnedSession {
                             .into(),
                     ),
                     api::ValueType::Variant => api::Value::Variant(value.clone()),
+                    api::ValueType::HostObject => value
+                        .as_object_ref()
+                        .map_or(api::Value::Object(None), api::Value::RuntimeObject),
                     _ => unreachable!("admitted owning value type"),
                 })
             })
