@@ -7209,7 +7209,7 @@ mod xlc {
 
     /// Application.CalculationState is xlPending (2) while a recalculation waits and xlDone (0)
     /// after it; Application.MultiThreadedCalculation answers Enabled, ThreadMode and
-    /// ThreadCount, and puts outside Excel's ranges are 1004 (dc-oxh8w.40).
+    /// ThreadCount. The ww36 Excel capture records E_INVALIDARG for out-of-range counts.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn application_calculation_state_and_multithreaded_calculation() {
@@ -7293,18 +7293,90 @@ mod xlc {
             invoke(&model, &mtc, "ThreadCount", vec![]),
             Ok(AutoValue::I4(3))
         ));
-        for (name, bad) in [
-            ("ThreadMode", AutoValue::I4(2)),
-            ("ThreadCount", AutoValue::I4(0)),
-            ("ThreadCount", AutoValue::I4(1025)),
-        ] {
-            assert_eq!(put(name, bad).unwrap_err().number(), 1004, "{name}");
+        assert_eq!(
+            put("ThreadMode", AutoValue::I4(2)).unwrap_err().number(),
+            1004
+        );
+        for count in [0, 1025, -1] {
+            assert!(matches!(
+                put("ThreadCount", AutoValue::I4(count)),
+                Err(AutoError::Status(status)) if status as u32 == 0x8007_0057
+            ));
         }
         assert_eq!(
             invoke(&model, &mtc, "Enabled", vec![AutoValue::I4(1)])
                 .unwrap_err()
                 .number(),
             1004
+        );
+    }
+
+    /// The ww36 thread-option replay covers independent calculation modes and a fresh application scope.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_oxh8w_65__thread_option_puts_follow_excel_state_transitions() {
+        let (host, model) = setup();
+        let app = model.application();
+        let mtc = obj(invoke(&model, &app, "MultiThreadedCalculation", vec![]).unwrap());
+        let put = |name: &str, value: AutoValue| {
+            invoke_kind(&model, &mtc, name, InvokeKind::Put, vec![value]).unwrap();
+        };
+        let read = || {
+            let enabled = invoke(&model, &mtc, "Enabled", vec![]).unwrap();
+            let AutoValue::Bool(enabled) = enabled else {
+                panic!("Enabled: {enabled:?}")
+            };
+            let mode = int(invoke(&model, &mtc, "ThreadMode", vec![]).unwrap());
+            let count = int(invoke(&model, &mtc, "ThreadCount", vec![]).unwrap());
+            (enabled, mode, count)
+        };
+        let (_, _, automatic_count) = read();
+        assert_eq!(read(), (true, 0, automatic_count));
+        for calc_mode in [-4105, -4135] {
+            invoke_kind(
+                &model,
+                &app,
+                "Calculation",
+                InvokeKind::Put,
+                vec![AutoValue::I4(calc_mode)],
+            )
+            .unwrap();
+            put("ThreadMode", AutoValue::I4(0));
+            for count in [1, 17, 1024] {
+                put("ThreadCount", AutoValue::I4(count));
+                assert_eq!(
+                    read(),
+                    (true, 1, i64::from(count)),
+                    "count put in calculation mode {calc_mode}"
+                );
+            }
+            put("Enabled", AutoValue::Bool(false));
+            assert_eq!(read(), (false, 1, 1));
+            put("ThreadMode", AutoValue::I4(1));
+            assert_eq!(read(), (true, 1, 1024));
+            put("Enabled", AutoValue::Bool(false));
+            put("ThreadMode", AutoValue::I4(0));
+            assert_eq!(read(), (true, 0, automatic_count));
+            put("ThreadMode", AutoValue::I4(1));
+            assert_eq!(read(), (true, 1, 1024));
+        }
+        put("Enabled", AutoValue::Bool(false));
+        let fresh_runtime = calc_host::automation::HostRuntime::new();
+        let fresh = WorkbookAutomation::with_runtime(host, &fresh_runtime);
+        let fresh_mtc = obj(
+            invoke(&fresh, &fresh.application(), "MultiThreadedCalculation", vec![]).unwrap(),
+        );
+        assert!(matches!(
+            invoke(&fresh, &fresh_mtc, "Enabled", vec![]),
+            Ok(AutoValue::Bool(true))
+        ));
+        assert_eq!(
+            int(invoke(&fresh, &fresh_mtc, "ThreadMode", vec![]).unwrap()),
+            0
+        );
+        assert_eq!(
+            int(invoke(&fresh, &fresh_mtc, "ThreadCount", vec![]).unwrap()),
+            automatic_count
         );
     }
 
