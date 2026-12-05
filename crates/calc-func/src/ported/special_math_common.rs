@@ -1667,7 +1667,9 @@ fn bratio_bgrat_checked(
     } else {
         crate::ported::excel_numeric::excel_log1p_times(1.0, -y)
     };
-    let z = -nu * lnx;
+    // Store the extended product before the gamma tail and correction use z
+    // (Touchstone 16.0.20625.20142, dc-7me49).
+    let z = crate::ported::excel_numeric::excel_x87_mul(-nu, lnx);
     // Q(b, z): half-shape uses Excel's erf/erfc both directly and when seeded
     // by a finite recurrence (w > 0); unit shape uses exp(-z); all other
     // fractional shapes `b < 1` share Excel's unified `gratio_checked`
