@@ -1027,9 +1027,9 @@ fn confidence_interval(
     } else {
         crate::ported::normal_log_family::norm_s_inv_kernel(probability).map_err(Exit::Error)?
     };
-    // R40 independently certified product-midpoint questions identify
-    // the same PC64-then-binary64 publication used by the forecast.
-    let value = crate::ported::excel_numeric::excel_x87_mul(z, forecast_variance.sqrt());
+    // Both the root and the product are stored from PC64 (dc-j9k.61 and R40).
+    use crate::ported::excel_numeric::{excel_sqrt_staged, excel_x87_mul};
+    let value = excel_x87_mul(z, excel_sqrt_staged(forecast_variance));
     if require_finite {
         finite(site, value)
     } else {

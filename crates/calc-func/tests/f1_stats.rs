@@ -7887,6 +7887,26 @@ fn forecast_ets_confint_fractional_targets() {
     }
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61) stores the confidence
+/// interval's variance root through x87 before multiplying by the quantile.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_confidence_root_dc_j9k_61() {
+    let b = f64::from_bits;
+    let values = col(&[
+        b(0x3ffb_dd83_0000_0000), b(0x4005_63af_8000_0000), b(0x400c_5f6b_0000_0000),
+        b(0x4011_a2c0_8000_0000), b(0x4014_ac59_4000_0000),
+    ]);
+    let times = col(&[1.0, 2.0, 3.0, 4.0, 5.0]);
+    exact(
+        call(
+            "FORECAST.ETS.CONFINT",
+            vec![n(52.01), values, times, n(0.95), n(0.0)],
+        ),
+        b(0x3fda_8466_5b79_8763),
+    );
+}
+
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.61) stores the prehistory
 /// interpolation product through x87 when both fitted anchors are exact.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
