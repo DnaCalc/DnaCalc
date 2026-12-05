@@ -677,9 +677,9 @@ dependencies = [
  "calc-host",
  "calc-object-model",
  "calc-value",
- "dna-calc-protocol",
  "quick-xml",
  "rquickjs",
+ "serde",
  "serde_json",
  "wasm-bindgen-test",
 ]

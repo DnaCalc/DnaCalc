@@ -1,6 +1,13 @@
 {
   "dependency_rules": [
     {
+      "package": "calc-office-js",
+      "scope": "closure",
+      "forbidden": [],
+      "forbid_apps": true,
+      "reason": "API Faces section 5.2: Office add-in batches are independent of the application and its skin protocol"
+    },
+    {
       "package": "calc-host",
       "scope": "direct",
       "forbidden": [
