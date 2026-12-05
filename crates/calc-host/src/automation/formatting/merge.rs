@@ -144,19 +144,11 @@ impl WorkbookAutomation {
     fn range_merge_area(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
         let (areas, merges) = self.merged_sets(target, call)?;
-        let [only] = &areas[..] else {
-            return Err(AutoError::not_modelled(
-                "MergeArea of a multi-area range",
-                "dc-oxh8w.39",
-            ));
+        // The ww28 Excel probe returned 1004 for both multi-cell and multi-area inputs.
+        let at = match areas.as_slice() {
+            [area] if area.first() == area.last() => *area,
+            _ => return Err(format_error()),
         };
-        if only.first() != only.last() {
-            return Err(AutoError::not_modelled(
-                "MergeArea of a multi-cell range",
-                "dc-oxh8w.39",
-            ));
-        }
-        let at = *only;
         let found = merges
             .iter()
             .find(|m| covered(m, &at) == 1)
