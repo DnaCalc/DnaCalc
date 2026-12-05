@@ -7970,6 +7970,19 @@ fn forecast_ets_mean_absolute_scaled_error_dc_j9k_61() {
     );
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): tied interval
+/// populations within the measured spread retain the shorter step.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_tied_interval_step_dc_j9k_96() {
+    let values = col(&[1.0, 2.0, 6.0, 3.0, 4.0]);
+    let timeline = col(&[0.0, 1.0, 2.109375, 3.109375, 4.21875]);
+    exact(
+        call("FORECAST.ETS.STAT", vec![values, timeline, n(8.0)]),
+        1.0,
+    );
+}
+
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): a regular history can exceed
 /// 128 points, and representable adjacent values can still be seasonal.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
