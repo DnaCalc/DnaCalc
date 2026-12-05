@@ -1,0 +1,87 @@
+step	detail	result
+meta	build	16.0 20625 cpu=AMD Ryzen 7 4800H with Radeon Graphics          logical=16 culture=en-ZA
+pre-change	fresh launch	Enabled=True ThreadMode=0 ThreadCount=16 Calculation=-4105
+mode	calc=-4105 enabled=True put ThreadMode=0	ok -> Enabled=True ThreadMode=0 ThreadCount=16
+count	calc=-4105 enabled=True tm=0 put ThreadCount=0	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=0 ThreadCount=16
+count	calc=-4105 enabled=True tm=0 put ThreadCount=1	ok -> Enabled=True ThreadMode=1 ThreadCount=1
+count	calc=-4105 enabled=True tm=0 put ThreadCount=16	ok -> Enabled=True ThreadMode=1 ThreadCount=16
+count	calc=-4105 enabled=True tm=0 put ThreadCount=17	ok -> Enabled=True ThreadMode=1 ThreadCount=17
+count	calc=-4105 enabled=True tm=0 put ThreadCount=1024	ok -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=True tm=0 put ThreadCount=1025	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=True tm=0 put ThreadCount=-1	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=True tm=0 put ThreadCount=2	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+mode	calc=-4105 enabled=True put ThreadMode=1	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+count	calc=-4105 enabled=True tm=1 put ThreadCount=0	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=2
+count	calc=-4105 enabled=True tm=1 put ThreadCount=1	ok -> Enabled=True ThreadMode=1 ThreadCount=1
+count	calc=-4105 enabled=True tm=1 put ThreadCount=16	ok -> Enabled=True ThreadMode=1 ThreadCount=16
+count	calc=-4105 enabled=True tm=1 put ThreadCount=17	ok -> Enabled=True ThreadMode=1 ThreadCount=17
+count	calc=-4105 enabled=True tm=1 put ThreadCount=1024	ok -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=True tm=1 put ThreadCount=1025	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=True tm=1 put ThreadCount=-1	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=True tm=1 put ThreadCount=2	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+mode	calc=-4105 enabled=False put ThreadMode=0	ok -> Enabled=True ThreadMode=0 ThreadCount=16
+count	calc=-4105 enabled=False tm=0 put ThreadCount=0	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=0 ThreadCount=16
+count	calc=-4105 enabled=False tm=0 put ThreadCount=1	ok -> Enabled=True ThreadMode=1 ThreadCount=1
+count	calc=-4105 enabled=False tm=0 put ThreadCount=16	ok -> Enabled=True ThreadMode=1 ThreadCount=16
+count	calc=-4105 enabled=False tm=0 put ThreadCount=17	ok -> Enabled=True ThreadMode=1 ThreadCount=17
+count	calc=-4105 enabled=False tm=0 put ThreadCount=1024	ok -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=False tm=0 put ThreadCount=1025	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=False tm=0 put ThreadCount=-1	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=False tm=0 put ThreadCount=2	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+mode	calc=-4105 enabled=False put ThreadMode=1	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+count	calc=-4105 enabled=False tm=1 put ThreadCount=0	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=2
+count	calc=-4105 enabled=False tm=1 put ThreadCount=1	ok -> Enabled=True ThreadMode=1 ThreadCount=1
+count	calc=-4105 enabled=False tm=1 put ThreadCount=16	ok -> Enabled=True ThreadMode=1 ThreadCount=16
+count	calc=-4105 enabled=False tm=1 put ThreadCount=17	ok -> Enabled=True ThreadMode=1 ThreadCount=17
+count	calc=-4105 enabled=False tm=1 put ThreadCount=1024	ok -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=False tm=1 put ThreadCount=1025	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=False tm=1 put ThreadCount=-1	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4105 enabled=False tm=1 put ThreadCount=2	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+mode	calc=-4135 enabled=True put ThreadMode=0	ok -> Enabled=True ThreadMode=0 ThreadCount=16
+count	calc=-4135 enabled=True tm=0 put ThreadCount=0	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=0 ThreadCount=16
+count	calc=-4135 enabled=True tm=0 put ThreadCount=1	ok -> Enabled=True ThreadMode=1 ThreadCount=1
+count	calc=-4135 enabled=True tm=0 put ThreadCount=16	ok -> Enabled=True ThreadMode=1 ThreadCount=16
+count	calc=-4135 enabled=True tm=0 put ThreadCount=17	ok -> Enabled=True ThreadMode=1 ThreadCount=17
+count	calc=-4135 enabled=True tm=0 put ThreadCount=1024	ok -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=True tm=0 put ThreadCount=1025	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=True tm=0 put ThreadCount=-1	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=True tm=0 put ThreadCount=2	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+mode	calc=-4135 enabled=True put ThreadMode=1	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+count	calc=-4135 enabled=True tm=1 put ThreadCount=0	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=2
+count	calc=-4135 enabled=True tm=1 put ThreadCount=1	ok -> Enabled=True ThreadMode=1 ThreadCount=1
+count	calc=-4135 enabled=True tm=1 put ThreadCount=16	ok -> Enabled=True ThreadMode=1 ThreadCount=16
+count	calc=-4135 enabled=True tm=1 put ThreadCount=17	ok -> Enabled=True ThreadMode=1 ThreadCount=17
+count	calc=-4135 enabled=True tm=1 put ThreadCount=1024	ok -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=True tm=1 put ThreadCount=1025	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=True tm=1 put ThreadCount=-1	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=True tm=1 put ThreadCount=2	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+mode	calc=-4135 enabled=False put ThreadMode=0	ok -> Enabled=True ThreadMode=0 ThreadCount=16
+count	calc=-4135 enabled=False tm=0 put ThreadCount=0	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=0 ThreadCount=16
+count	calc=-4135 enabled=False tm=0 put ThreadCount=1	ok -> Enabled=True ThreadMode=1 ThreadCount=1
+count	calc=-4135 enabled=False tm=0 put ThreadCount=16	ok -> Enabled=True ThreadMode=1 ThreadCount=16
+count	calc=-4135 enabled=False tm=0 put ThreadCount=17	ok -> Enabled=True ThreadMode=1 ThreadCount=17
+count	calc=-4135 enabled=False tm=0 put ThreadCount=1024	ok -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=False tm=0 put ThreadCount=1025	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=False tm=0 put ThreadCount=-1	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=False tm=0 put ThreadCount=2	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+mode	calc=-4135 enabled=False put ThreadMode=1	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+count	calc=-4135 enabled=False tm=1 put ThreadCount=0	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=2
+count	calc=-4135 enabled=False tm=1 put ThreadCount=1	ok -> Enabled=True ThreadMode=1 ThreadCount=1
+count	calc=-4135 enabled=False tm=1 put ThreadCount=16	ok -> Enabled=True ThreadMode=1 ThreadCount=16
+count	calc=-4135 enabled=False tm=1 put ThreadCount=17	ok -> Enabled=True ThreadMode=1 ThreadCount=17
+count	calc=-4135 enabled=False tm=1 put ThreadCount=1024	ok -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=False tm=1 put ThreadCount=1025	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=False tm=1 put ThreadCount=-1	ERR 0x80070057 Value does not fall within the expected range. -> Enabled=True ThreadMode=1 ThreadCount=1024
+count	calc=-4135 enabled=False tm=1 put ThreadCount=2	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+cycle	put Enabled=false	ok -> Enabled=False ThreadMode=1 ThreadCount=1
+cycle	put ThreadMode=1	ok -> Enabled=True ThreadMode=1 ThreadCount=2
+cycle	put ThreadCount=3	ok -> Enabled=True ThreadMode=1 ThreadCount=3
+cycle	put Enabled=true	ok -> Enabled=True ThreadMode=1 ThreadCount=3
+cycle	put ThreadMode=0	ok -> Enabled=True ThreadMode=0 ThreadCount=16
+cycle	put ThreadMode=1	ok -> Enabled=True ThreadMode=1 ThreadCount=3
+cycle	put ThreadCount=3	ok -> Enabled=True ThreadMode=1 ThreadCount=3
+cycle	put Enabled=false	ok -> Enabled=False ThreadMode=1 ThreadCount=1
+persist-set	state before quit	Enabled=False ThreadMode=1 ThreadCount=1
+persist-restart1	after quit and relaunch	Enabled=True ThreadMode=0 ThreadCount=16
+restore	to originals Enabled=True ThreadMode=0 ThreadCount=16	Enabled=True ThreadMode=1 ThreadCount=16
+persist-restart2	after restore and relaunch	Enabled=True ThreadMode=0 ThreadCount=16

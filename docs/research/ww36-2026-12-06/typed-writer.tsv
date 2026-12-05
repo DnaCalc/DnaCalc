@@ -1,0 +1,35 @@
+layout	cell	written	HasFormula	Value2type	Value2(summary)	same
+meta	Excel	16.0 20625
+dense	A1	number	False	Double	400921fb54442d18	True
+dense	B1	number	False	Double	0000000000000000	False
+dense	C1	error	False	Int32	-2146826246	False
+dense	D1	bool	False	Boolean	True	True
+dense	E1	bool	False	Boolean	False	True
+dense	A2	blank	False	null		True
+dense	B2	text	False	String	=1+1	True
+dense	C2	text	False	String	+1	True
+dense	D2	text	False	String	-1	True
+dense	E2	text	False	String	@SUM(1)	True
+dense	A3	text	False	String	"quoted" text	True
+dense	B3	text	False	String	line1\nline2\r\nline3	True
+dense	C3	text	False	String	len=32767	True
+dense	D3	text	False	String	 =1+1	True
+dense	E3	text	False	String	leading apostrophe	False
+dense	G1	formula positive control	True	Double	2	
+sparse	A1	number	False	Double	400921fb54442d18	True
+sparse	B1	number	False	Double	0000000000000000	False
+sparse	C1	error	False	Int32	-2146826246	False
+sparse	D1	bool	False	Boolean	True	True
+sparse	E1	bool	False	Boolean	False	True
+sparse	A2	blank	False	null		True
+sparse	B2	text	False	String	=1+1	True
+sparse	C2	text	False	String	+1	True
+sparse	D2	text	False	String	-1	True
+sparse	E2	text	False	String	@SUM(1)	True
+sparse	A3	text	False	String	"quoted" text	True
+sparse	B3	text	False	String	line1\nline2\r\nline3	True
+sparse	C3	text	False	String	len=32767	True
+sparse	D3	text	False	String	 =1+1	True
+sparse	E3	text	False	String	leading apostrophe	False
+sparse	XFD1048576	text	False	String	=far+corner	True
+sparse	XFC1048575	error	False	Int32	-2146826246	False

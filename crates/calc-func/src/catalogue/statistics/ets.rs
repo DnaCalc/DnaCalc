@@ -127,6 +127,15 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     }) {
         return fail(WorksheetErrorCode::Num);
     }
+    // At a close tie, Excel retains the earliest representative of the
+    // shortest interval group while every interval is below 112% of it
+    // (Touchstone 16.0.20625.20142, five adjacent boundaries, dc-j9k.96).
+    let first_minimum = intervals.iter().copied()
+        .find(|&interval| close_intervals(interval, minimum))
+        .unwrap_or(minimum);
+    if intervals.iter().all(|&interval| interval < first_minimum * 1.12) {
+        return Ok(first_minimum);
+    }
     // Calendar-shaped gaps without a dominant interval retain the shortest
     // step when all gaps are close to its multiples.
     if intervals.iter().all(|&d| {
@@ -987,7 +996,8 @@ fn horizon_variance(h: f64, alpha: f64, beta: f64, gamma: f64, period: usize) ->
     let variance = 1.0
         + (h - 1.0)
             * ((h * alpha * beta + h * twice_h_minus_one * beta * beta / 6.0) + alpha * alpha);
-    (variance + gamma * k * ((2.0 * alpha + gamma) + p * beta * (k + 1.0))).max(0.0)
+    let seasonal_variance = gamma * k * ((2.0 * alpha + gamma) + p * beta * (k + 1.0));
+    crate::ported::excel_numeric::excel_x87_add(variance, seasonal_variance).max(0.0)
 }
 
 /// Publish a FORECAST.ETS.CONFINT value at integer or fractional horizon `h`.
