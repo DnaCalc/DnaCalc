@@ -1532,6 +1532,7 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 /// extended precision, storing `u * summ` before adding `w`. When the corrections scaled by `u`
 /// store below `DBL_MIN` (`|u * s_no| < DBL_MIN`, or `u` itself is zero) and the total is below
 /// 2^-970, the answer is the seed `w` (0 for the unit shape).
+/// The unit shape also drops its power term below 2^-970 and applies that cutoff to `w` alone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn excel_beta_bgrat(
     a: f64,
@@ -1563,6 +1564,12 @@ fn beta_bgrat<F: Fpu>(
 ) -> (f64, i32) {
     // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * total` flushes to zero.
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
+    if b == 1.0 && q < TWO_TO_MINUS_970 {
+        // Excel 16.0.20625.20142 (dc-7me49), adjacent BINOM.DIST rows at both
+        // cutoffs. Here q = exp(-z) and the correction terms vanish. Excel
+        // drops q and compares the recurrence seed itself with 2^-970.
+        return (if w < TWO_TO_MINUS_970 { 0.0 } else { w }, 1);
+    }
     let one = ext_one();
     let two = load(2.0);
     let quarter = load(0.25);
