@@ -1,6 +1,6 @@
 //! Workbook inputs shared by the Design Book scenes. Generation writes ordinary Excel data.
 
-use calc_doc::model::value::{CellKey, ExcelText, GridArea, NameScope};
+use calc_doc::model::value::{CellKey, ExcelText, GridArea, NameScope, SheetId};
 use calc_doc::model::{
     ArrayFormula, ArrayKind, CachedValue, CellInput, CellText, FiniteNumber, FormulaForm,
     FormulaText, IterationSettings, ModelRoot, OpBatch, SheetEdit, SheetVisibility, Table,
@@ -39,7 +39,7 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 19] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 20] = [
     ("Budget", budget),
     ("ClassicTable", classic_table),
     ("ClassicNotes", classic_notes),
@@ -47,6 +47,7 @@ const FIXTURES: [(&str, fn() -> BuildResult); 19] = [
     ("ClassicCharts", || classic_charts(calc_doc::DisplayObjects::All)),
     ("ClassicChartsHidden", || classic_charts(calc_doc::DisplayObjects::Hidden)),
     ("ClassicChartOnly", classic_chart_only),
+    ("ClassicSavedChartTab", classic_saved_chart_tab),
     ("ClassicPivot", classic_pivot),
     ("Sales", sales),
     ("SalesNotebook", sales_notebook),
@@ -66,6 +67,7 @@ struct Fixture {
     edits: Vec<WorkbookOp>,
     caches: BTreeMap<CellKey, CachedValue>,
     formulas: usize,
+    active_sheet: Option<SheetId>,
 }
 
 impl Fixture {
@@ -92,6 +94,7 @@ impl Fixture {
             edits: Vec::new(),
             caches: BTreeMap::new(),
             formulas: 0,
+            active_sheet: None,
         })
     }
 
@@ -185,9 +188,19 @@ impl Fixture {
             .into_model();
         }
         let snapshot = self.workbook.snapshot_with_values(&model, self.caches);
+        let policy = calc_doc::SavePolicy {
+            views: self.active_sheet.map(|sheet| Arc::new(calc_doc::SaveViews {
+                revision: model.revision().get(),
+                active_sheet: Some(sheet),
+                display_objects: None,
+                sheets: BTreeMap::new(),
+                protections: BTreeMap::new(),
+            })),
+            ..Default::default()
+        };
         let mut bytes = Vec::new();
         calc_doc::write(
-            calc_doc::prepare_save(&snapshot, &Default::default())?,
+            calc_doc::prepare_save(&snapshot, &policy)?,
             &mut bytes,
         )?;
         Ok((bytes, self.formulas))
@@ -338,6 +351,14 @@ fn classic_chart_only() -> BuildResult {
         }))
         .collect::<Vec<_>>();
     fixture.edits.extend(hidden);
+    fixture.finish()
+}
+
+fn classic_saved_chart_tab() -> BuildResult {
+    let mut fixture = Fixture::from_package(include_bytes!(
+        "../../../crates/calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx"
+    ).to_vec())?;
+    fixture.active_sheet = Some(fixture.model().sheets()[1].id());
     fixture.finish()
 }
 

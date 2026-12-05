@@ -1880,7 +1880,7 @@ fn auto_value(value: &CalcValue) -> Reply {
             WorksheetErrorCode::Num => 2036,
             WorksheetErrorCode::NA => 2042,
             WorksheetErrorCode::GettingData => 2043,
-            // Existing XLL conversion refuses the newer CVErr codes pending measurement.
+            WorksheetErrorCode::Spill => 2045,
             _ => return Err(AutoError::not_modelled("Range.Value error code", OWNER)),
         }),
         _ => return Err(AutoError::not_modelled("Range.Value cell kind", OWNER)),

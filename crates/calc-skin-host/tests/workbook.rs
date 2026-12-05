@@ -3716,6 +3716,49 @@ fn find_lists_matches_in_search_order_and_replace_rewrites_entries_in_one_edit()
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_replace_accepts_escaped_wildcard_characters_in_find_text() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |column| Key(sheet.0, sheet.1, 1, column);
+    operator.commit(batch(1, vec![
+        enter(at(1), "slot*?~code"),
+        enter(at(2), "slotXYZcode"),
+        enter(at(3), "=\"slot*?~code\""),
+    ])).unwrap();
+    while host.advance() {}
+
+    let change = ModelChange::Replace {
+        scope: FindScope { sheet, areas: vec![Area(at(1), at(1))] },
+        options: FindOptions {
+            text: "~*~?~~".into(),
+            within: FindWithin::Sheet,
+            order: FindOrder::ByRows,
+            look_in: FindLookIn::Formulas,
+            match_case: false,
+            entire_cell: false,
+        },
+        replacement: "/".into(),
+        only: None,
+    };
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let replace = revised(2, stamp, change);
+    let preview = operator.preview(&replace, PreviewDepth::WritesOnly).unwrap();
+    assert_eq!(preview.writes.len(), 2, "{preview:?}");
+
+    let inputs = || {
+        let mut cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(1), at(3))) }).cells;
+        cells.sort_by_key(|cell| cell.at.3);
+        cells.into_iter().map(|cell| cell.input).collect::<Vec<_>>()
+    };
+    assert_eq!(inputs(), ["slot*?~code", "slotXYZcode", "=\"slot*?~code\""]);
+    assert_eq!(operator.commit(replace).unwrap().model, Revision(stamp.model.0 + 1));
+    assert_eq!(inputs(), ["slot/code", "slotXYZcode", "=\"slot/code\""]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(inputs(), ["slot*?~code", "slotXYZcode", "=\"slot*?~code\""]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
     use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
 
@@ -4348,6 +4391,56 @@ fn chart_sheet_when_no_visible_worksheet_opens_with_its_chart() {
     let svg = STANDARD.decode(chart.image.data_url.strip_prefix("data:image/svg+xml;base64,").unwrap()).unwrap();
     assert!(std::str::from_utf8(&svg).unwrap().contains(r#"data-point="0""#));
     assert!(!ask(&operator, query::Summary).edited);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn saved_chart_tab_opens_before_a_visible_worksheet_is_selected() {
+    use calc_host::SavePolicy;
+
+    let open = |bytes| HostSession::open(
+        Arc::new(MemorySource::new(bytes)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let mut book = open(include_bytes!(
+        "../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx"
+    ).to_vec());
+    let chart = Sheet::of(book.host().sheets()[1].id());
+    let data = Sheet::of(book.host().sheets()[0].id());
+    let policy = SavePolicy {
+        views: Some(Arc::new(calc_doc::SaveViews {
+            revision: book.host().revision().get(),
+            active_sheet: Some(chart.id()),
+            sheets: Default::default(),
+            display_objects: None,
+            protections: Default::default(),
+        })),
+        ..Default::default()
+    };
+    let mut bytes = Vec::new();
+    book.save(&policy, &mut bytes).unwrap();
+    let reopened = open(bytes);
+    assert_eq!(reopened.host().loaded().active_sheet(), Some(chart.id()));
+    let host = SkinHost::new(reopened);
+    let operator = port(&host);
+    let snapshot = || operator.ask(query::Summary.request(), BUDGET).unwrap();
+    let summary = snapshot();
+    let initial_stamp = summary.stamp;
+    let summary = query::Summary::decode(summary).unwrap().body;
+    assert_eq!(summary.chart_sheet, Some(chart));
+    assert!(summary.sheets.iter().any(|entry| entry.sheet == data && entry.visible && entry.worksheet));
+    let at = Key(data.0, data.1, 1, 1);
+    operator.select(Selection {
+        seq: 1,
+        target: SourceRef::Cells { sheet: data, areas: vec![Area(at, at)] },
+        active: Some(at),
+        grouped: Vec::new(),
+        item: None,
+    }, 1).unwrap();
+    let selected = snapshot();
+    assert_eq!(selected.stamp.model, initial_stamp.model);
+    assert_eq!(query::Summary::decode(selected).unwrap().body.chart_sheet, None);
 }
 
 /// A-075: Normal, Page Layout and Page Break Preview are a stored per-sheet view mode.

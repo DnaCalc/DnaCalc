@@ -72,11 +72,11 @@ ported_shared_family! {
         if rows == 0.0 || cols == 0.0 {
             return fail(WorksheetErrorCode::Calc);
         }
-        let (lo, hi) = if whole { (min.ceil(), max.floor()) } else { (min, max) };
-        if hi < lo {
+        // Excel checks the bounds before reporting a spill. Whole-number mode
+        // requires both bounds to be integers, even one ULP from an integer (dc-j9k.822).
+        if max < min || (whole && (min.fract() != 0.0 || max.fract() != 0.0)) {
             return fail(WorksheetErrorCode::Value);
         }
-        // Excel 16.0.20527: a minimum above the maximum is #VALUE! before the size can spill.
         if cols > 16_384.0 {
             return fail(WorksheetErrorCode::Spill);
         }
@@ -89,12 +89,12 @@ ported_shared_family! {
             for _ in 0..cols as usize {
                 let unit = draw(s, sv)?;
                 row.push(if whole {
-                    let count = hi - lo + 1.0;
-                    lo + (unit * count).floor().min(count - 1.0)
-                } else if hi == lo {
-                    lo
+                    let count = max - min + 1.0;
+                    min + (unit * count).floor().min(count - 1.0)
+                } else if max == min {
+                    min
                 } else {
-                    lo + unit * (hi - lo)
+                    min + unit * (max - min)
                 });
             }
             cells.push(row);

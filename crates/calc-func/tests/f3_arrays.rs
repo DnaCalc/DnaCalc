@@ -642,6 +642,29 @@ fn randarray_minimum_above_maximum_is_value_before_spill() {
     error(call("RANDARRAY", vec![n(10.5), n(32768.0)]), Spill);
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.822).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn randarray_whole_numbers_require_integral_bounds_before_spill() {
+    use calc_func::value::WorksheetErrorCode::Spill;
+    let representative = [
+        0x406c_8000_0000_0000,
+        0x4130_0000_0006_8db7,
+        0xc340_0000_0000_0000,
+        0x406b_6000_0001_0000,
+        0x4048_0000_8000_0000,
+    ];
+    error(
+        call("RANDARRAY", representative.into_iter().map(|bits| n(f64::from_bits(bits))).collect()),
+        Value,
+    );
+    let above_one = f64::from_bits(1.0_f64.to_bits() + 1);
+    error(call("RANDARRAY", vec![n(1.0), n(1.0), n(above_one), n(4.0), b(true)]), Value);
+    error(call("RANDARRAY", vec![n(1.0), n(1.0), n(0.0), n(above_one), b(true)]), Value);
+    error(call("RANDARRAY", vec![n(0.0), n(1.0), n(above_one), n(4.0), b(true)]), Calc);
+    error(call("RANDARRAY", vec![n(1.0), n(16_385.0), n(above_one), n(4.0), b(false)]), Spill);
+}
+
 /// Excel 16.0.20527 (Touchstone, dc-j9k.351 to .353): SEQUENCE floors a dimension the way RANDARRAY does,
 /// so a negative dimension within about 2^-23 of zero is a zero dimension (#CALC!), not #VALUE!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

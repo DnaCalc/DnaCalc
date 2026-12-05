@@ -6548,6 +6548,26 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic opens the saved chart tab and switches to a visible worksheet",
+        actions: &[
+            Action::WriteCast("ClassicSavedChartTab"),
+            Action::UploadDownloadTo("ClassicSavedChartTab.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicSavedChartTab.xlsx")),
+            Action::Wait(Check::Js(
+                "the saved chart tab has its chart",
+                "document.querySelector('[data-dnacalc=chart-sheet] img')?.naturalWidth > 0",
+            )),
+            Action::Wait(Check::Absent("[data-dnacalc=grid] [role=gridcell]")),
+            Action::Click("[aria-label='Worksheets'] button:first-of-type"),
+            Action::Wait(Check::Absent("[data-dnacalc=chart-sheet]")),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+        ],
+        checks: &[
+            Check::Value("name-box", "A1"),
+            Check::Js("selecting a worksheet leaves model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic selects a worksheet chart in Object mode and Escape restores the cell",
         actions: &[
             Action::WriteCast("ClassicCharts"),
@@ -9495,10 +9515,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the formula is the next workbook edit", "__dnaProbe().stamp.model === 5"),
         ],
     },
+    Case {
+        name: "Classic Replace treats an escaped asterisk as a literal character",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "slot*code"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "slot*code")),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "slotXcode"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "slotXcode")),
+            Action::Click("[data-cell=C1]"),
+            Action::Into("formula-bar", "=\"slot*code\""),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "slot*code")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}h\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='replace'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='find.what']", "~*"),
+            Action::Into("[data-field='find.replace-with']", "/"),
+            Action::Click("[data-field='find.replace-all']"),
+            Action::Wait(Check::TextContains("seam-review", "2 cell entries changed")),
+            Action::Wait(Check::Text("[data-cell=A1]", "slot*code")),
+            Action::Click("[data-command='edit.apply-review']"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "slot/code"),
+            Check::Text("[data-cell=B1]", "slotXcode"),
+            Check::Text("[data-cell=C1]", "slot/code"),
+            Check::Js("Replace All applies once", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 31;
+const DIALOG_CASES: usize = 32;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -9576,6 +9628,7 @@ classic_group_starts!(DIALOGS;
     OBJECT_ALL: 1,
     OBJECT_TAB: 1,
     SELECT_CHART: 1,
+    SAVED_CHART_TAB: 1,
     CHART_SHEET: 1,
     HIDE_DRAWINGS: 1,
     HEADING_CTRL_COLUMNS: 2,
@@ -11073,6 +11126,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-chart-sheet",
         start: CHART_SHEET,
+        end: SAVED_CHART_TAB,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-saved-chart-tab",
+        start: SAVED_CHART_TAB,
         end: SELECT_CHART,
         core: 1,
         setup: &[],
@@ -11647,6 +11707,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-create-names",
         start: DIALOGS + 30,
+        end: DIALOGS + 31,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-replace-escaped",
+        start: DIALOGS + 31,
         end: PREVIEW_CASES.len(),
         core: 1,
         setup: &[],
