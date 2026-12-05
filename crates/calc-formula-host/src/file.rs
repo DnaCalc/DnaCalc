@@ -221,6 +221,15 @@ pub fn read_vba_addin(bytes: &[u8]) -> Result<calc_vba::OfficeProject, String> {
 /// The bytes of the file `session` is saved as, with its calculated result as the formula's cached
 /// result when that is a single value.
 pub fn save(session: &mut Session) -> Result<Vec<u8>, String> {
+    save_session(session, true)
+}
+
+/// Saves authored scratch cells and the formula without evaluating it for a file cache.
+pub(crate) fn save_authored(session: &mut Session) -> Result<Vec<u8>, String> {
+    save_session(session, false)
+}
+
+fn save_session(session: &mut Session, calculate: bool) -> Result<Vec<u8>, String> {
     if session.has_vba_module() {
         return Err(format!(
             "A VBA module typed into a session without a VBA project has no project to be saved in ({VBA_BEAD}): open an .xlsm session to keep modules in its project, or unload the module to save the session as .xlsx."
@@ -259,7 +268,7 @@ pub fn save(session: &mut Session) -> Result<Vec<u8>, String> {
         },
     });
     let mut shape = (1u32, 1u32);
-    let cached = if formula.is_some() {
+    let cached = if calculate && formula.is_some() {
         let calculation = session.calculate();
         // The cells the result fills: the window the panels draw and test the rules over.
         if let Some(CoreValue::Array(array)) = calculation.result.as_ref().map(CalcValue::core) {

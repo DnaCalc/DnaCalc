@@ -18,6 +18,9 @@ pub struct Trial {
     pub inputs: Vec<TestInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caller: Option<CallerSnapshot>,
+    /// An explicitly opened scratch worksheet for a formula-only session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch: Option<ScratchSheet>,
     /// Serial dates count from 1904 (the workbook's date system). A caller snapshot's own
     /// `date_1904` also selects it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -37,9 +40,34 @@ impl Default for Trial {
             now: None,
             inputs: Vec::new(),
             caller: None,
+            scratch: None,
             date_1904: false,
             legacy: false,
         }
+    }
+}
+
+/// One worksheet with a single formula and a bounded grid of editable constants.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScratchSheet {
+    /// The worksheet name used to bind sheet-qualified references.
+    pub sheet: String,
+    /// The A1 address of the single formula.
+    pub formula_cell: String,
+    /// Text entered in the scratch cells, in row-major order. Omitted entries are blank.
+    pub cells: Vec<String>,
+}
+
+impl ScratchSheet {
+    /// The number of rows in the scratch grid.
+    pub const ROWS: u32 = 12;
+    /// The number of columns in the scratch grid.
+    pub const COLUMNS: u32 = 8;
+}
+
+impl Default for ScratchSheet {
+    fn default() -> Self {
+        Self { sheet: "Sheet1".into(), formula_cell: "H1".into(), cells: Vec::new() }
     }
 }
 

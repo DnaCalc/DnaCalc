@@ -187,6 +187,20 @@
     font-size: 0.875rem;
 }
 
+.dna-fe-scratch-scroll { overflow-x: auto; }
+
+.dna-fe-scratch-grid {
+    border-collapse: collapse;
+    margin-block-start: var(--dna-gap-3);
+}
+
+.dna-fe-scratch-grid :is(th, td) {
+    border: 1px solid var(--dna-line);
+    padding: var(--dna-gap-1);
+}
+
+.dna-fe-scratch-grid input { inline-size: 7ch; }
+
 .dna-fe-steps button { text-align: start; }
 
 .dna-fe-rule, .dna-fe-trust {

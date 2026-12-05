@@ -9,6 +9,7 @@ fn trial(formula: &str) -> Trial {
         now: None,
         inputs: vec![],
         caller: None,
+        scratch: None,
         date_1904: false,
         legacy: false,
     }

@@ -19,6 +19,7 @@ pub(crate) struct Fixture {
     inputs: BTreeMap<CellKey, InputValue>,
     pub(crate) local_names: BTreeMap<String, String>,
     pub(crate) detached: bool,
+    pub(crate) workbookless: bool,
 }
 
 impl Fixture {
