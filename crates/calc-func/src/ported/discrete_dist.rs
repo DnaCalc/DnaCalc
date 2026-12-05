@@ -427,6 +427,25 @@ fn binom_cumulative(k: f64, n: f64, p: f64, q: f64) -> f64 {
     }
 }
 
+fn dd_two_sum(a: f64, b: f64) -> (f64, f64) {
+    let s = a + b;
+    let bb = s - a;
+    (s, (a - (s - bb)) + (b - bb))
+}
+
+fn dd_add(ah: f64, al: f64, bh: f64, bl: f64) -> (f64, f64) {
+    let (s, e) = dd_two_sum(ah, bh);
+    let (t, f) = dd_two_sum(al, bl);
+    let (s, e) = dd_two_sum(s, e + t);
+    dd_two_sum(s, e + f)
+}
+
+fn dd_mul(ah: f64, al: f64, bh: f64, bl: f64) -> (f64, f64) {
+    let p = ah * bh;
+    let e = ah.mul_add(bh, -p) + (ah * bl + al * bh);
+    dd_two_sum(p, e)
+}
+
 /// `BINOM.DIST.RANGE(trials, probability_s, number_s, [number_s2])`.
 pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Option<f64>) -> R {
     if trials < 0.0 || number_s < 0.0 || number_s2.is_some_and(|value| value < 0.0) {
@@ -461,6 +480,29 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
     }
     // Live: the difference of the two tails on 383 of 421 rows, against 20 for the sum of masses.
     let q = 1.0 - p;
+    if s == 1.0 && binom_cumulative(0.0, n, p, q) > 0.9 {
+        // Excel 16.0.20625 (fz10, dc-j9k.763): with the lower tail one mass, q^n, near 1 the answer is the extended
+        // difference (1 - q^n) - tail, not the difference of two stored tails: it is not on the 2^-53 grid.
+        let (qh, ql) = (q, 0.0);
+        let (mut rh, mut rl) = (1.0_f64, 0.0_f64);
+        let mut e = n as u64;
+        let (mut bh, mut bl) = (qh, ql);
+        while e > 0 {
+            if e & 1 == 1 {
+                (rh, rl) = dd_mul(rh, rl, bh, bl);
+            }
+            (bh, bl) = dd_mul(bh, bl, bh, bl);
+            e >>= 1;
+        }
+        let tail = if s2 >= n {
+            0.0
+        } else {
+            crate::ported::beta_gamma_stats_family::beta_dist_kernel(p, s2 + 1.0, n - s2, true, 0.0, 1.0)?
+        };
+        let (h, l) = dd_add(1.0, 0.0, -rh, -rl);
+        let (h, l) = dd_add(h, l, -tail, 0.0);
+        return finite(h + l);
+    }
     if s > 0.0 && binom_cumulative(s - 1.0, n, p, q) > 0.9 {
         // Beyond a cumulative of 0.9 at s - 1 Excel subtracts the two upper tails, each the public
         // BETA.DIST(p, k + 1, n - k, TRUE) (Touchstone 20625: 1,253 of 1,253 rows).
@@ -1465,6 +1507,24 @@ mod tests {
                 "BETA.DIST({xb:#018x}, {ab:#018x}, {bb:#018x}, TRUE) got {got:#018x}, expected {exp:#018x} ({} ULP)",
                 got.abs_diff(exp)
             );
+        }
+    }
+
+    /// Excel 16.0.20625.20142 (fz10, dc-j9k.763): with the first count 1 and the mass at 0 near 1 the answer is the
+    /// extended difference (1 - q^n) - tail, not on the 2^-53 grid a difference of two stored tails gives. Four rows of
+    /// 4,000 fresh s = 1 rows (1,485 differed before, 676 after; 3 of the 4,000 matched before and are 1 ulp off now).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn binom_dist_range_from_one_is_the_extended_difference_dc_j9k_763() {
+        let rows: [([u64; 4], u64); 4] = [
+            ([0x4018000000000000, 0x3f1a12c8621e8086, 0x3ff0000000000000, 0x4018000000000000], 0x3f438cd7a9ee8510),
+            ([0x4037000000000000, 0x3ef1be780788cc5a, 0x3ff0000000000000, 0x4010000000000000], 0x3f3980956b29d8f2),
+            ([0x4073600000000000, 0x3f0b891a91c18176, 0x3ff0000000000000, 0x4010000000000000], 0x3f908990e538074b),
+            ([0x4117f97800000000, 0x3e7bb177aeada8c2, 0x3ff0000000000000, 0x4008000000000000], 0x3fa4554154d61798),
+        ];
+        for ([n, p, s, s2], excel) in rows {
+            let got = binom_dist_range_kernel(f64::from_bits(n), f64::from_bits(p), f64::from_bits(s), Some(f64::from_bits(s2))).unwrap();
+            assert_eq!(got.to_bits(), excel, "BINOM.DIST.RANGE({n:#x}, {p:#x}, 1, {s2:#x})");
         }
     }
 }
