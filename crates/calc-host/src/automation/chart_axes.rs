@@ -38,7 +38,7 @@ fn axis_of(c: &calc_doc_model::Chart, kind: u8) -> Option<&calc_doc_model::Chart
         .iter()
         .filter_map(|id| c.axes.iter().find(|a| a.id == *id))
         .collect();
-    if plot.kind == "scatterChart" {
+    if plot.kind == "scatterChart" && kind != 3 {
         let horizontal =
             |a: &&calc_doc_model::ChartAxis| matches!(a.position.as_deref(), Some("b" | "t"));
         let found = mine
@@ -68,6 +68,34 @@ impl WorkbookAutomation {
             } => Ok(*kind),
             _ => Err(geometry::type_mismatch()),
         }
+    }
+
+    pub(super) fn chart_has_axis(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 2 {
+            return Err(geometry::bad_count());
+        }
+        if call.arg(0).is_missing() {
+            return Err(AutoError::not_modelled(
+                "Chart.HasAxis without AxisType",
+                AXES,
+            ));
+        }
+        let kind = geometry::integer(call.arg(0))?;
+        if !(1..=3).contains(&kind) {
+            return Err(AutoError::not_modelled(
+                "Chart.HasAxis with an unknown AxisType",
+                AXES,
+            ));
+        }
+        if !call.arg(1).is_missing() && geometry::integer(call.arg(1))? != 1 {
+            return Err(AutoError::not_modelled(
+                "Chart.HasAxis outside the primary axis group",
+                AXES,
+            ));
+        }
+        self.real_chart(target, |chart| {
+            AutoValue::Bool(axis_of(chart, kind as u8).is_some_and(|axis| !axis.deleted))
+        })
     }
 
     /// `Chart.Axes(Type, AxisGroup)`: the primary category (1) or value (2) axis. Excel's error for a

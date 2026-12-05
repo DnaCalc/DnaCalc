@@ -8805,6 +8805,36 @@ fn saved_chart_xml(host: &Host) -> String {
     )
 }
 
+/// Excel 16.0.20625.20108, ww23/c: a pie chart reports no category axis.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_3_chart_has_axis_reads_each_chart_type() {
+    let (_, model, sheet) = blank_report();
+    let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
+    for (chart_type, expected) in [(51, [true, true, false]), (5, [false; 3]), (-4169, [true, true, false])] {
+        let shape = obj(invoke_kind(
+            &model,
+            &shapes,
+            "AddChart2",
+            InvokeKind::Method,
+            vec![AutoValue::I4(201), AutoValue::I4(chart_type)],
+        )
+        .unwrap());
+        let chart = obj(invoke(&model, &shape, "Chart", vec![]).unwrap());
+        for (axis_type, want) in (1..=3).zip(expected) {
+            let args = if axis_type == 1 {
+                vec![AutoValue::I4(axis_type)]
+            } else {
+                vec![AutoValue::I4(axis_type), AutoValue::I4(1)]
+            };
+            assert!(
+                matches!(invoke(&model, &chart, "HasAxis", args).unwrap(), AutoValue::Bool(actual) if actual == want),
+                "chart type {chart_type}, axis {axis_type}"
+            );
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {

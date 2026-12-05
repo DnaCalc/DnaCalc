@@ -2679,6 +2679,7 @@ fn assemble(
             cross_axis: Some(4),
             kind: "catAx".into(),
             position: Some("b".into()),
+            deleted: true,
             ..Default::default()
         });
     }
