@@ -7531,6 +7531,25 @@ fn gamma_and_chi_quantiles_flush_subnormal_curvature() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20142 publishes the iterate where the density
+/// becomes zero, even when an earlier iterate had a smaller residual.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_and_chi_quantiles_publish_iterate_at_zero_density() {
+    for (probability, degrees, expected) in [
+        (0x001c_64b1_4794_4b0e, 6634.0, 0x40a8_f7cd_9d24_a7a5),
+        (0x0011_4c2a_3ff8_f4e5, 5599.0, 0x40a3_940a_668c_f989),
+        (0x0013_e232_0927_7f79, 1883.0, 0x4079_7114_a585_ac46),
+    ] {
+        let p = n(f64::from_bits(probability));
+        let expected = f64::from_bits(expected);
+        exact(call("CHISQ.INV", vec![p.clone(), n(degrees)]), expected);
+        for name in ["GAMMA.INV", "GAMMAINV"] {
+            exact(call(name, vec![p.clone(), n(degrees / 2.0), n(2.0)]), expected);
+        }
+    }
+}
+
 /// Excel20527 unit-shape inverses use the shared distribution logarithm,
 /// then publish a stored scale with final subnormal flush.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -9171,6 +9190,28 @@ fn gamma_cdf_stores_the_scaled_coordinate_through_x87() {
             let args = vec![n(f64::from_bits(x)), n(shape), n(f64::from_bits(scale)), b(true)];
             exact(call(function, args), f64::from_bits(expected));
         }
+    }
+}
+
+/// Excel 16.0.20625 retains subnormal chi-square upper tails at two degrees of freedom.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chi_square_upper_tail_underflow_follows_the_degrees_of_freedom() {
+    let cases = [
+        (1420.0, 2.0, 0x0003_3802_fd28_b3c3),
+        (1480.0, 2.0, 0x0000_0000_0000_0055),
+        (1430.0, 3.0, 0),
+        (1440.0, 4.0, 0),
+    ];
+    for function in ["CHISQ.DIST.RT", "CHIDIST"] {
+        for (x, df, expected) in cases {
+            exact(call(function, vec![n(x), n(df)]), f64::from_bits(expected));
+        }
+    }
+    for function in ["CHISQ.TEST", "CHITEST"] {
+        let observed = col(&[f64::from_bits(0x4043_bc42_213e_e0c9), 1.0, 1.0]);
+        let expected = col(&[1.0, 1.0, 1.0]);
+        exact(call(function, vec![observed, expected]), f64::from_bits(0x55));
     }
 }
 
