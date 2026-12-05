@@ -3716,6 +3716,49 @@ fn find_lists_matches_in_search_order_and_replace_rewrites_entries_in_one_edit()
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_replace_accepts_escaped_wildcard_characters_in_find_text() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |column| Key(sheet.0, sheet.1, 1, column);
+    operator.commit(batch(1, vec![
+        enter(at(1), "slot*?~code"),
+        enter(at(2), "slotXYZcode"),
+        enter(at(3), "=\"slot*?~code\""),
+    ])).unwrap();
+    while host.advance() {}
+
+    let change = ModelChange::Replace {
+        scope: FindScope { sheet, areas: vec![Area(at(1), at(1))] },
+        options: FindOptions {
+            text: "~*~?~~".into(),
+            within: FindWithin::Sheet,
+            order: FindOrder::ByRows,
+            look_in: FindLookIn::Formulas,
+            match_case: false,
+            entire_cell: false,
+        },
+        replacement: "/".into(),
+        only: None,
+    };
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let replace = revised(2, stamp, change);
+    let preview = operator.preview(&replace, PreviewDepth::WritesOnly).unwrap();
+    assert_eq!(preview.writes.len(), 2, "{preview:?}");
+
+    let inputs = || {
+        let mut cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(1), at(3))) }).cells;
+        cells.sort_by_key(|cell| cell.at.3);
+        cells.into_iter().map(|cell| cell.input).collect::<Vec<_>>()
+    };
+    assert_eq!(inputs(), ["slot*?~code", "slotXYZcode", "=\"slot*?~code\""]);
+    assert_eq!(operator.commit(replace).unwrap().model, Revision(stamp.model.0 + 1));
+    assert_eq!(inputs(), ["slot/code", "slotXYZcode", "=\"slot/code\""]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(inputs(), ["slot*?~code", "slotXYZcode", "=\"slot*?~code\""]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
     use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
 

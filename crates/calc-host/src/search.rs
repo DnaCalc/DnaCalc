@@ -78,6 +78,7 @@ enum Token {
     Star,
     Any,
     Char(char),
+    Escape(Option<char>),
 }
 fn tokens(pattern: &str) -> Vec<Token> {
     let mut out = Vec::new();
@@ -86,12 +87,21 @@ fn tokens(pattern: &str) -> Vec<Token> {
         out.push(match c {
             '*' => Token::Star,
             '?' => Token::Any,
-            '~' => Token::Char(chars.next().unwrap_or('~')),
+            '~' => Token::Escape(chars.next()),
             c => Token::Char(c),
         });
     }
     out
 }
+
+/// Returns the literal text of a Find pattern with only text and documented wildcard escapes.
+pub fn literal_pattern(pattern: &str) -> Option<String> {
+    tokens(pattern).into_iter().map(|token| match token {
+        Token::Char(c) | Token::Escape(Some(c @ ('*' | '?' | '~'))) => Some(c),
+        _ => None,
+    }).collect()
+}
+
 /// Excel's documented *, ? and ~ pattern syntax, with explicit case and whole-cell options.
 pub fn matches(text: &str, needle: &str, case: bool, whole: bool, wildcards: bool) -> bool {
     if needle.is_empty() {
@@ -126,6 +136,7 @@ pub fn matches(text: &str, needle: &str, case: bool, whole: bool, wildcards: boo
             && match pattern[p] {
                 Token::Any => true,
                 Token::Char(c) => same(text[at], c, case),
+                Token::Escape(c) => same(text[at], c.unwrap_or('~'), case),
                 Token::Star => false,
             }
         {

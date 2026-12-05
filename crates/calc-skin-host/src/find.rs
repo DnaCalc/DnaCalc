@@ -108,11 +108,11 @@ pub(crate) fn replace(
         return Err(Refusal::Excel { reason: "Replace looks in formulas: set Look in to Formulas.".into() });
     }
     let mut search = search(state, scope, options)?;
-    // A search text without wildcards is the literal replacement CalcHost makes.
-    search.wildcards = options.text.contains(['*', '?', '~']);
-    if search.wildcards {
+    let Some(text) = calc_host::search::literal_pattern(&search.text) else {
         return Err(unavailable(OWNER, "Replace with wildcards in Find what"));
-    }
+    };
+    search.text = text;
+    search.wildcards = false;
     let only = only.map(cell).transpose()?;
     let edits = state
         .session()

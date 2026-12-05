@@ -9495,10 +9495,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the formula is the next workbook edit", "__dnaProbe().stamp.model === 5"),
         ],
     },
+    Case {
+        name: "Classic Replace treats an escaped asterisk as a literal character",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "slot*code"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "slot*code")),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "slotXcode"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "slotXcode")),
+            Action::Click("[data-cell=C1]"),
+            Action::Into("formula-bar", "=\"slot*code\""),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "slot*code")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}h\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='replace'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='find.what']", "~*"),
+            Action::Into("[data-field='find.replace-with']", "/"),
+            Action::Click("[data-field='find.replace-all']"),
+            Action::Wait(Check::TextContains("seam-review", "2 cell entries changed")),
+            Action::Wait(Check::Text("[data-cell=A1]", "slot*code")),
+            Action::Click("[data-command='edit.apply-review']"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "slot/code"),
+            Check::Text("[data-cell=B1]", "slotXcode"),
+            Check::Text("[data-cell=C1]", "slot/code"),
+            Check::Js("Replace All applies once", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 31;
+const DIALOG_CASES: usize = 32;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -11647,6 +11679,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-create-names",
         start: DIALOGS + 30,
+        end: DIALOGS + 31,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-replace-escaped",
+        start: DIALOGS + 31,
         end: PREVIEW_CASES.len(),
         core: 1,
         setup: &[],
