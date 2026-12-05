@@ -199,6 +199,25 @@ fn beta_bgrat_scales_the_correction_before_storing_the_tail() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-ua443.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_bgrat_stores_the_correction_power_before_dividing() {
+    for (x, a, b, expected) in [
+        ("0x3fea3e2b75f6fd9e", "0x40ab5b137a06f4f8", "0x3fc31170df0434bd", "0x0000000000000000"),
+        ("0x3fea3e2b75f6fd9e", "0x40ab5b137a06f4f8", "0x3fc31170df0434be", "0x00a6544e0bc2446a"),
+        ("0x3fef7c2e48807e33", "0x40e4c5b3c0693d54", "0x3fcae7eac8ce0e39", "0x0000000000000000"),
+        ("0x3fef7c2e48807e33", "0x40e4c5b3c0693d54", "0x3fcae7eac8ce0e3a", "0x011c1c38a2368595"),
+    ] {
+        let args = serde_json::json!([x, a, b, true]);
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}",
+        );
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49. The extended product for z
 /// and the sum for nu can each land on a binary64 midpoint.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
