@@ -839,7 +839,7 @@ pub(crate) fn permute_rows(
     }
     if links != host.model().definitions().review_links(sheet) {
         host.loaded()
-            .check_sorted_links(sheet, &links)
+            .check_sorted_links(host.model(), sheet, &links)
             .map_err(|_| refusal("The original hyperlinks cannot follow this sort (dc-971p)"))?;
         edits.push(CellEdit::ReviewLinks { sheet, links });
     }

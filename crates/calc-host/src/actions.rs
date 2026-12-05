@@ -2413,7 +2413,7 @@ pub(crate) fn prepare_sort_rows_moving(
     if !review.unsupported.is_empty()
         || host
             .loaded
-            .check_sorted_links(area.sheet(), &review.links)
+            .check_sorted_links(host.model(), area.sheet(), &review.links)
             .is_err()
     {
         return Err(unavailable("cells with unread review fields or hyperlinks"));

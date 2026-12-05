@@ -20005,6 +20005,81 @@ fn dc_oxh8w_43__worksheet_copy_copies_notes() {
     assert_eq!(counts(source), 1, "the source keeps its own");
 }
 
+/// Excel ww24 copies the source worksheet's external hyperlink along with the cell.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_43_worksheet_copy_preserves_the_external_hyperlink() {
+    use calc_doc_model::ReviewLink;
+
+    let (host, _, _) = blank_report();
+    let at = at(&host, 1, 4);
+    enter(&host, at, "Report link");
+    let link = ReviewLink {
+        area: calc_value::GridArea::cell(at),
+        source: None,
+        target: Some("https://example.invalid/report?x=1&y=2".into()),
+        location: None,
+        display: Some("Report link".into()),
+        tooltip: Some("Open report".into()),
+    };
+    let receipt = host.session.borrow_mut().execute(SessionCommand::Edit {
+        edits: vec![CellEdit::ReviewLinks {
+            sheet: at.sheet(),
+            links: vec![link.clone()],
+        }],
+    });
+    assert!(receipt.accepted(), "{receipt:?}");
+    let mut source = Vec::new();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut source)
+        .unwrap();
+    let open = |bytes| {
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap()
+    };
+    let (host, model) = setup_session(open(source));
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    invoke_kind(
+        &model,
+        &sheet,
+        "Copy",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(sheet.clone())],
+    )
+    .unwrap();
+
+    let check = |session: &HostSession| {
+        let model = session.host().model();
+        assert_eq!(model.sheets().len(), 2);
+        for sheet in model.sheets() {
+            let cell = CellKey::new(sheet.id(), 1, 4).unwrap();
+            assert!(matches!(
+                model.cell(cell),
+                Some(calc_host::CellInput::Text(text)) if text.text().to_string_lossy() == "Report link"
+            ), "the link's cell text stays in D1 on sheet {:?}", sheet.id());
+            let [saved] = model.definitions().review_links(sheet.id()) else {
+                panic!("each sheet has one hyperlink");
+            };
+            assert_eq!(saved.area.first(), cell);
+            assert_eq!(saved.target, link.target);
+            assert_eq!(saved.display, link.display);
+            assert_eq!(saved.tooltip, link.tooltip);
+        }
+    };
+    check(&host.session.borrow());
+    let mut bytes = Vec::new();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .unwrap();
+    check(&open(bytes));
+}
+
 /// dc-oxh8w.59 (ww22/ww24, Excel 16.0.20625): a chart frame's Left, Top, Width and Height are stored as singles: 50.7 reads
 /// back 50.70000076293945 (bits 40495999a0000000), 33.3 as 33.29999923706055, 211.9 and 123.4 likewise.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

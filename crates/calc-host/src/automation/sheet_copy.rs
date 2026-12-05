@@ -2,8 +2,8 @@
 //! and placed by the Sheets.Add route; its cells and cell styles go in through the one paste planner
 //! (`prepare_paste_oriented`, as `Range.Copy` does), and the sheet-level state rides in the same paste
 //! command as further edits (one undo step): column and row sizes, merges, validations, conditional
-//! rules, page setup, the AutoFilter, frozen panes and the authored charts. State the clone cannot yet
-//! carry (file-backed charts, drawing objects, sparklines, notes, hyperlinks, tables, pivots, sheet-local
+//! rules, page setup, the AutoFilter, frozen panes, authored charts and external hyperlinks. State the clone cannot yet
+//! carry (file-backed charts, drawing objects, sparklines, internal hyperlinks, tables, pivots, sheet-local
 //! names) refuses the copy before anything changes, typed, naming the owning bead.
 use super::*;
 use crate::{
@@ -104,7 +104,7 @@ impl WorkbookAutomation {
             }
             // Refuse before anything changes.
             for source in &listed {
-                Self::check_copyable(session.host().model(), *source)?;
+                Self::check_copyable(session.host(), *source)?;
             }
             let mut after = after;
             for source in listed {
@@ -279,13 +279,14 @@ impl WorkbookAutomation {
     }
 
     /// Sheet state the clone cannot carry refuses the copy, typed.
-    fn check_copyable(model: &ModelRoot, source: SheetId) -> Result<(), AutoError> {
+    fn check_copyable(host: &crate::HostState, source: SheetId) -> Result<(), AutoError> {
         let refuse = |what: &str| {
             Err(AutoError::not_modelled(
                 format!("Worksheet.Copy of a sheet with {what}"),
                 OWNER,
             ))
         };
+        let model = host.model();
         let defs = model.definitions();
         if defs.charts(source).iter().any(|c| !c.part.is_empty()) {
             return refuse("charts read from a file");
@@ -296,9 +297,11 @@ impl WorkbookAutomation {
         if !defs.sparklines(source).is_empty() {
             return refuse("sparklines");
         }
-        // Notes follow through the paste planner (copy_metadata::append_notes); hyperlinks do not (dc-oxh8w.43).
-        if !defs.review_links(source).is_empty() {
-            return refuse("hyperlinks");
+        let links = defs.review_links(source);
+        if links.iter().any(|link| link.target.is_none() || link.location.is_some())
+            || !links.is_empty() && host.loaded().check_sorted_links(model, source, links).is_err()
+        {
+            return refuse("hyperlinks with a subaddress or unread fields");
         }
         if defs.tables().iter().any(|t| t.sheet == source)
             || defs.auto_filter(source).is_some_and(|f| f.unsupported)
@@ -325,7 +328,7 @@ impl WorkbookAutomation {
         call: &Call<'_>,
     ) -> Result<SheetId, AutoError> {
         let model = session.host().model();
-        Self::check_copyable(model, source)?;
+        Self::check_copyable(session.host(), source)?;
         let defs = model.definitions();
         let order: Vec<SheetId> = model.sheets().iter().map(|s| s.id()).collect();
         let position_of = |sheet: SheetId| {
@@ -400,6 +403,7 @@ impl WorkbookAutomation {
         let panes = defs.frozen_panes(source);
         let layout = defs.pane_layout(source);
         let charts: Vec<calc_doc_model::Chart> = defs.charts(source).to_vec();
+        let links = defs.review_links(source).to_vec();
         let band_one: Vec<(calc_doc_model::Axis, calc_doc_model::AxisFormat)> = summary_before
             .iter()
             .map(|axis| (*axis, layouts.get(source, *axis, 1)))
@@ -431,8 +435,7 @@ impl WorkbookAutomation {
             why
         };
         // Cells and styles through the paste planner, then the sheet-level edits in the same command.
-        let to = GridArea::new(key(added, 1, 1)?, key(added, 1, 1)?)
-            .map_err(|_| geometry::type_mismatch())?;
+        let to = GridArea::cell(key(added, r0, c0)?);
         let mut plan = match prepare_paste_oriented(
             session.host(),
             PasteSource::Snapshot {
@@ -531,6 +534,18 @@ impl WorkbookAutomation {
                 sheet: added,
                 charts,
             });
+        }
+        if !links.is_empty() {
+            let links = links
+                .into_iter()
+                .map(|mut link| {
+                    link.area = remap(link.area, added)?;
+                    // The new worksheet needs its own hyperlink element and relationship.
+                    link.source = None;
+                    Ok(link)
+                })
+                .collect::<Result<Vec<_>, AutoError>>()?;
+            edits.push(CellEdit::ReviewLinks { sheet: added, links });
         }
         let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Paste(plan)),
         );
