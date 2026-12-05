@@ -1732,6 +1732,7 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
         frozen_rows: panes.map_or(0, |p| p.rows()),
         frozen_columns: panes.map_or(0, |p| p.columns()),
         zoom: view.unwrap_or_default().display_zoom(),
+        hide_drawing_objects: host.display_objects() == calc_host::DisplayObjects::Hidden,
         show_formulas: view.as_ref().and_then(|v| v.show_formulas).unwrap_or(false),
         show_outline_symbols: view.as_ref().and_then(|v| v.show_outline_symbols),
         view_mode: view.as_ref().and_then(|v| v.mode).map(|mode| match mode {

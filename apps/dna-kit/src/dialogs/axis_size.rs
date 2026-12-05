@@ -207,6 +207,7 @@ mod tests {
             frozen_rows: 0,
             frozen_columns: 0,
             zoom: 100,
+            hide_drawing_objects: false,
             show_grid_lines: None,
             show_formulas: false,
             show_outline_symbols: None,

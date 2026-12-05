@@ -243,7 +243,8 @@ pub use calc_doc::{
     VbaReadError, VbaReadPolicy, WriteError,
 };
 pub use calc_doc::{
-    ColumnSpan, LoadedSheet, LoadedWorkbook, RowFormat, SheetGeometry, SheetView, SheetViewMode,
+    ColumnSpan, DisplayObjects, LoadedSheet, LoadedWorkbook, RowFormat, SheetGeometry, SheetView,
+    SheetViewMode,
 };
 /// An add-in file's (`.xlam`) VBA project part, for a desktop host that loads VBA add-ins.
 pub use calc_doc::{SessionVba, read_vba_file};

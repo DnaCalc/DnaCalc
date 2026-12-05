@@ -39,12 +39,13 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 17] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 18] = [
     ("Budget", budget),
     ("ClassicTable", classic_table),
     ("ClassicNotes", classic_notes),
     ("ClassicLinks", classic_links),
-    ("ClassicCharts", classic_charts),
+    ("ClassicCharts", || classic_charts(calc_doc::DisplayObjects::All)),
+    ("ClassicChartsHidden", || classic_charts(calc_doc::DisplayObjects::Hidden)),
     ("ClassicPivot", classic_pivot),
     ("Sales", sales),
     ("SalesNotebook", sales_notebook),
@@ -266,7 +267,7 @@ fn classic_pivot() -> BuildResult {
     })
 }
 
-fn classic_charts() -> BuildResult {
+fn classic_charts(display: calc_doc::DisplayObjects) -> BuildResult {
     use calc_host::{Points, SkinIntent, WorkbookCommand};
 
     let mut w = Fixture::new(&["Data"])?;
@@ -277,6 +278,9 @@ fn classic_charts() -> BuildResult {
         w.number(0, row, 2, units);
     }
     w.finish_with(|book| {
+        if display == calc_doc::DisplayObjects::Hidden {
+            book.set_display_objects(display);
+        }
         let sheet = book.host().sheets()[0].id();
         let data = GridArea::new(CellKey::new(sheet, 1, 1)?, CellKey::new(sheet, 4, 2)?)?;
         for (index, kind) in ["column", "bar", "line", "area", "pie", "scatter"]

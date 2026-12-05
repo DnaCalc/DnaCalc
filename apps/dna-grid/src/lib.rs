@@ -2404,6 +2404,7 @@ fn worksheet(
                 }
                 let hide_gridlines = geometry.as_ref().is_some_and(|g| g.show_grid_lines == Some(false));
                 let show_formulas = geometry.as_ref().is_some_and(|g| g.show_formulas);
+                let show_drawing_objects = geometry.as_ref().is_some_and(|g| !g.hide_drawing_objects);
                 let view_mode = match geometry.as_ref().and_then(|g| g.view_mode) {
                     Some(calc_skin::SheetViewMode::PageLayout) => "page-layout",
                     Some(calc_skin::SheetViewMode::PageBreakPreview) => "page-break-preview",
@@ -2836,7 +2837,7 @@ fn worksheet(
                     </table>
                     {move || {
                         let watch = worksheet_objects?;
-                        let query = Some(query::Objects { sheet: Sheet(first.0, first.1) });
+                        let query = show_drawing_objects.then_some(query::Objects { sheet: Sheet(first.0, first.1) });
                         match watch.at(query) {
                             Live::Ready(answer) if !answer.body.charts.is_empty() || !answer.body.drawings.is_empty() || !answer.body.controls.is_empty() => {
                                 let viewport = objects::Viewport {

@@ -6471,6 +6471,26 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic opens a workbook with drawing objects hidden",
+        actions: &[
+            Action::WriteCast("ClassicCharts"),
+            Action::UploadDownloadTo("ClassicCharts.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicCharts.xlsx")),
+            Action::Wait(Check::Js("the source workbook renders all six worksheet charts",
+                "document.querySelectorAll('[data-worksheet-chart]').length === 6")),
+            Action::WriteCast("ClassicChartsHidden"),
+            Action::UploadDownloadTo("ClassicChartsHidden.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicChartsHidden.xlsx")),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Click("[data-cell=B3]"),
+            Action::Wait(Check::Value("name-box", "B3")),
+        ],
+        checks: &[
+            Check::Count("[data-worksheet-chart]", 0),
+            Check::Js("drawing visibility is read without editing the workbook", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic selects a worksheet chart in Object mode and Escape restores the cell",
         actions: &[
             Action::WriteCast("ClassicCharts"),
@@ -9499,6 +9519,7 @@ classic_group_starts!(DIALOGS;
     OBJECT_ALL: 1,
     OBJECT_TAB: 1,
     SELECT_CHART: 1,
+    HIDE_DRAWINGS: 1,
     HEADING_CTRL_COLUMNS: 2,
     EDIT_POINT: 1,
     ZOOM_ROW_RESIZE: 1,
@@ -10972,6 +10993,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-control-heading-drag",
         start: HEADING_CTRL_COLUMNS,
+        end: HIDE_DRAWINGS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-hide-drawings",
+        start: HIDE_DRAWINGS,
         end: SELECT_CHART,
         core: 1,
         setup: &[],
