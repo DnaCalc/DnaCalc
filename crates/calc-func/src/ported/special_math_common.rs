@@ -1294,15 +1294,6 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
     }
 }
 
-/// `x^a y^b / B(a, b)` as Excel's recurrence arm forms it: the stored `x y` times the beta density
-/// (dc-6332.8: with Excel's own density, all 80 calls at each of BETA.DIST(x, a, 2) for eleven
-/// `a`, less one row).
-fn excel_brcomp_checked(a: f64, b: f64, x: f64, y: f64) -> Result<f64, WorksheetErrorCode> {
-    use crate::ported::excel_numeric::excel_x87_mul;
-    let density = crate::ported::discrete_dist::beta_density_at_checked(x, y, a, b)?;
-    Ok(excel_x87_mul(excel_x87_mul(x, y), density))
-}
-
 /// bpser: power series expansion for Ix(a, b) when b <= 1 or b*x <= 0.7.
 /// Direct `bpser`/`bpser_sym` exits pass `flush_subnormal_scaled = true` (dc-j9k.44.1);
 /// `bup_160` passes `false` so a subnormal series term still contributes to a normal
@@ -1624,26 +1615,22 @@ fn bratio_brcmp1(mu: i32, a: f64, b: f64, x: f64, y: f64) -> f64 {
 
 /// bfrac: continued fraction expansion for Ix(a, b) when a, b > 1.
 fn bratio_bfrac_checked(a: f64, b: f64, x: f64, y: f64) -> Result<f64, WorksheetErrorCode> {
-    // Below 0.99, the continued fraction evaluates the single-coordinate beta density at
-    // `(x, 1 - x)` while scaling by the caller's exact stored `x * y` (dc-7me49: frozen
-    // Touchstone verification 0/60 -> 60/60 across BINOM.DIST, NEGBINOM.DIST, BETA.DIST,
-    // F.DIST and F.DIST.RT). Above 0.99, 1 - x cancels up to 53 bits for F/T callers, so
-    // Excel reflects the density to `(y, x)` as well (dc-j9k.58).
+    // The continued fraction evaluates the single-coordinate beta density while scaling by the
+    // caller's stored `x * y` (dc-7me49: frozen Touchstone verification 0/60 -> 60/60 across
+    // BINOM.DIST, NEGBINOM.DIST, BETA.DIST, F.DIST and F.DIST.RT).
+    // Above 0.99, 1 - x cancels up to 53 bits for F/T callers, so
+    // Excel reflects the density to `(y, 1 - y)` (dc-j9k.58, dc-m0wqw). A caller's stored
+    // `x` can differ from `1 - y` and move the density's deviance at large shapes.
     // Intermediate #DIV/0! (series sum overflow) and #NUM! (deviance/shape overflow) propagate
     // directly (dc-j9k.571, dc-j9k.572); when the density itself overflows to +Inf or is NaN for
     // absorbed shapes above 0.99, retain the scaled beta prefactor.
-    let raw_bf = if x > 0.99 {
-        excel_brcomp_checked(b, a, y, x)?
+    use crate::ported::excel_numeric::excel_x87_mul;
+    let density = if x > 0.99 {
+        crate::ported::discrete_dist::beta_density_checked(y, b, a)?
     } else {
-        use crate::ported::excel_numeric::{excel_x87_mul, excel_x87_sub};
-        let density = crate::ported::discrete_dist::beta_density_at_checked(
-            x,
-            excel_x87_sub(1.0, x),
-            a,
-            b,
-        )?;
-        excel_x87_mul(excel_x87_mul(x, y), density)
+        crate::ported::discrete_dist::beta_density_checked(x, a, b)?
     };
+    let raw_bf = excel_x87_mul(excel_x87_mul(x, y), density);
     let bf = if raw_bf.is_finite() {
         raw_bf
     } else {

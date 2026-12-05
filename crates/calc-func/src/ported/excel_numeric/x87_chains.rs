@@ -1250,7 +1250,7 @@ fn beta_power_series<F: Fpu>(
     // stored difference that absorbed `ln_beta` (a first shape so large that `a LN(x)` has ulp beyond it)
     // leaves `dropped = -ln_beta`, beyond 709.78 when `ln_beta` is below -709.78: EXP overflows and the
     // zero prefactor times it is NaN, #NUM! (BETA.DIST(0.001, 1.4e18, 20, TRUE), dc-j9k.813: 4,000 of 4,000
-    // random and 3,000 of 3,000 shapes in 14..45 against Excel 16.0.20625.20142 differ in 4 and 11 rows).
+    // random rows and 3,000 of 3,000 with second shape in 14..45 match Excel 16.0.20625.20142).
     let factor = exp_with::<F>(dropped, CW);
     let sum = beta_power_series_sum::<F>(a, b, x);
     let scaled = st(&F::mul(&load(exp_with::<F>(hi, CW)), &load(sum), CW));

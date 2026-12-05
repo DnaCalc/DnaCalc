@@ -335,6 +335,43 @@ fn f_dist_flushes_subnormal_density() {
     );
 }
 
+/// Touchstone, Excel 16.0.20625.20142, dc-m0wqw.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_dist_cumulative_unequal_degrees_of_freedom() {
+    for (x, d1, d2, expected) in [
+        ("0x3fdcbaa40d59aea0", "0x40e7164000000000", "0x405f400000000000", "0x3d40c5b9ad5bbcc5"),
+        ("0x3fea55c586ff39a0", "0x411348f000000000", "0x406fc00000000000", "0x3f861dbcee2a4bc2"),
+        ("0x3fea5cc577490f7c", "0x40e5560000000000", "0x4071a00000000000", "0x3f80f19a79abf55d"),
+    ] {
+        let args = serde_json::json!([x, d1, d2, true]);
+        assert_eq!(
+            witness_call::calculate("F.DIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}"
+        );
+    }
+}
+
+/// Touchstone, Excel 16.0.20625.20142, dc-m0wqw.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_dist_unit_first_shape_at_smallest_normal_x() {
+    for (d2, expected) in [
+        ("0x3ff0000000000000", "0x0010000000000000"),
+        ("0x4000000000000000", "0x001000000000007c"),
+        ("0x4008000000000000", "0x0000000000000000"),
+        ("0x4024000000000000", "error:Num"),
+    ] {
+        let args = serde_json::json!(["0x0010000000000000", "0x4000000000000000", d2, true]);
+        assert_eq!(
+            witness_call::calculate("F.DIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}"
+        );
+    }
+}
+
 /// Excel 16.0.20527 from ax2, nx2 and cb5's retained discrepancy sets.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -355,9 +355,9 @@ pub fn f_dist_kernel(
             return Err(WorksheetErrorCode::Num);
         }
         let left = f_tails(x, d1, d2).1;
-        // Excel stores the left tail's subnormal results as 0 (the right tail's rule, below); the unit-shape
-        // first-shape arm (d1 = 2) is the one that can publish them.
-        Ok(if d1 != 2.0 && left > 0.0 && left.is_subnormal() { 0.0 } else { left })
+        // Excel stores the left tail's subnormal results as zero. At d1 = 2, probes
+        // at the smallest normal x also return zero or a normal value when the ratio fits.
+        Ok(crate::ported::beta_gamma_stats_family::flush_subnormal(left))
     } else {
         f_pdf_kernel(x, d1, d2).map(crate::ported::beta_gamma_stats_family::flush_subnormal)
     }
