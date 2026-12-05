@@ -76,7 +76,9 @@ pub fn z_test_kernel(
     }
     // Excel stores the scaled difference before dividing by sigma and uses the
     // lower normal CDF of the resulting statistic (catalogue Z.TEST({1,5,3},2)).
-    let z = (x - mean) * count.sqrt() / sigma;
+    // Excel 16.0.20625 (fuzz dc-j9k.810): the product with sqrt(n) and the quotient are each stored before the next step.
+    use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
+    let z = excel_x87_div(excel_x87_mul(x - mean, count.sqrt()), sigma);
     // Excel returns the midpoint when standardization overflows with a valid mean (dc-j9k.407).
     if mean.is_finite() && z.is_infinite() {
         return Ok(0.5);
@@ -152,5 +154,16 @@ mod tests {
                 .to_bits(),
             0x3febc87d3294a339
         );
+    }
+
+    /// Excel 16.0.20625 (fuzz dc-j9k.810, sweep record 00016414): the product of the centred mean with sqrt(n) and the
+    /// quotient by sigma are each stored; one bit-for-bit row.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn z_test_stores_the_scaled_difference_before_dividing_dc_j9k_810() {
+        let b = f64::from_bits;
+        let values = [0xbf5b_a0d2_755d_21cb_u64, 0x3eb2_efef_abb2_8122, 0x411d_1f5e_0371_11e9, 0x4111_96d5_b80a_b2b5, 0x3fb8_b96f_c5b1_dd01].map(b);
+        let got = z_test_kernel(&values, b(0xc022_db51_488a_33a9), None).unwrap();
+        assert_eq!(got.to_bits(), 0x3fae_a5cc_d29c_e387);
     }
 }
