@@ -3945,6 +3945,14 @@ mod tests {
         for (formula, logical) in [("=A1=0", true), ("=A1<>0", false), ("=A1<1", true), ("=A1>1", false), ("=A1<=0", true), ("=A1=\"ABC\"", true), ("=5<A1", false)] {
             assert_eq!(run(formula, true).unwrap(), CalcValue::logical(logical), "{formula}");
         }
+        // Text conditions read as FALSE (tev1: IF(A1,..) takes the false branch, NOT(A1) TRUE, AND(A1,TRUE) and OR(A1,A2) FALSE).
+        assert_eq!(run("=IF(A1,1,2)", true).unwrap(), CalcValue::number(2.0));
+        assert_eq!(run("=IF(\"5\",1,2)", true).unwrap(), CalcValue::number(2.0));
+        assert_eq!(run("=IF(A1,1,2)", false).unwrap(), CalcValue::error(WorksheetErrorCode::Value));
+        assert_eq!(run("=NOT(A1)", true).unwrap(), CalcValue::logical(true));
+        assert_eq!(run("=AND(A1,TRUE)", true).unwrap(), CalcValue::logical(false));
+        assert_eq!(run("=OR(A1,A2)", true).unwrap(), CalcValue::logical(false));
+        assert_eq!(run("=OR(A1,A2)", false).unwrap(), CalcValue::error(WorksheetErrorCode::Value));
         assert_eq!(run("=A1&A1", true).unwrap(), text("abcabc"));
         assert_eq!(run("=1&A1", true).unwrap(), CalcValue::error(WorksheetErrorCode::Value));
         assert_eq!(run("=A1&5", true).unwrap(), CalcValue::error(WorksheetErrorCode::Value));

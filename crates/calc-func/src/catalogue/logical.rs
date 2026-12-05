@@ -45,6 +45,20 @@ attach_family! {
     FALSE => Eager(false_value);
 }
 
+/// `value` as a logical ([`coerce::logical`]); on a sheet with the Lotus evaluation option text that does
+/// not spell TRUE or FALSE reads as FALSE, as the 0 it reads as everywhere there (Excel 16.0.20625, ww35
+/// `tev1-matrix-live.tsv`: `IF("abc",1,2)`, `IF("5",1,2)` and `NOT("abc")` over text cells and literals give
+/// the FALSE reading, 2 and TRUE; the default mode gives #VALUE!).
+fn logical_in(value: &CalcValue, lotus: bool) -> Result<bool, coerce::Stop> {
+    if lotus
+        && let CoreRef::Text(text) = value.core_ref()
+        && coerce::spelled_logical(text).is_none()
+    {
+        return Ok(false);
+    }
+    coerce::logical(value)
+}
+
 /// IF: the condition alone is asked for first and read as a logical; its error is the result.
 /// Then only the chosen branch is asked for, and it is the result as it is (a reference stays a
 /// reference); an omitted branch is 0, and a FALSE condition without a third argument is FALSE.
@@ -54,7 +68,7 @@ fn if_selected(
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(IF, services);
     let condition = arguments.argument(0)?;
-    let branch = match coerce::logical(&condition) {
+    let branch = match logical_in(&condition, services.lotus_evaluation()) {
         Ok(true) => 1,
         Ok(false) if arguments.count() > 2 => 2,
         Ok(false) => return Ok(CalcValue::logical(false)),
@@ -122,6 +136,7 @@ fn decide(
 /// Reads every argument in the two passes of the module documentation and counts the logicals;
 /// stops at the first error or refusal.
 fn tally(site: &Site<'_>, arguments: &[CalcValue], services: &mut EvalServices<'_>) -> Step<Tally> {
+    let lotus = services.lotus_evaluation();
     let mut tally = Tally::default();
     let mut take = |logical: Option<bool>| {
         if let Some(logical) = logical {
@@ -134,7 +149,7 @@ fn tally(site: &Site<'_>, arguments: &[CalcValue], services: &mut EvalServices<'
             argument.core_ref(),
             CoreRef::Reference(_) | CoreRef::Array(_)
         ) {
-            take(direct(site, index, argument)?);
+            take(direct(site, index, argument, lotus)?);
         }
     }
     for (index, argument) in arguments.iter().enumerate() {
@@ -142,13 +157,13 @@ fn tally(site: &Site<'_>, arguments: &[CalcValue], services: &mut EvalServices<'
             CoreRef::Reference(reference) => {
                 let cells = reader(site, services, index)?;
                 read_reference(site, cells, reference, index, &mut |_, _, value| {
-                    take(held(site, index, value)?);
+                    take(held(site, index, value, lotus)?);
                     Ok(())
                 })?;
             }
             CoreRef::Array(array) => {
                 for element in array.iter_row_major() {
-                    take(held(site, index, element)?);
+                    take(held(site, index, element, lotus)?);
                 }
             }
             _ => {}
@@ -158,7 +173,7 @@ fn tally(site: &Site<'_>, arguments: &[CalcValue], services: &mut EvalServices<'
 }
 
 /// A direct argument, at `index`, as a logical, or `None` when it is skipped.
-fn direct(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Option<bool>> {
+fn direct(site: &Site<'_>, index: usize, value: &CalcValue, lotus: bool) -> Step<Option<bool>> {
     not_callable(site, index, value)?;
     if value.is_excel_overflow() {
         return Ok(Some(false));
@@ -168,7 +183,7 @@ fn direct(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Option<bool>
             .argument(index, coerce::operand(n))
             .map(|n| Some(n != 0.0)),
         CoreRef::Logical(b) => Ok(Some(b)),
-        CoreRef::Text(text) => Ok(coerce::spelled_logical(text)),
+        CoreRef::Text(text) => Ok(coerce::spelled_logical(text).or(lotus.then_some(false))),
         CoreRef::Missing | CoreRef::Empty => Ok(Some(false)),
         CoreRef::Error(code) => Err(Exit::Error(code)),
         CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
@@ -177,7 +192,7 @@ fn direct(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Option<bool>
 
 /// A value that a reference or an array at `index` holds, as a logical, or `None` when it is
 /// skipped.
-fn held(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Option<bool>> {
+fn held(site: &Site<'_>, index: usize, value: &CalcValue, lotus: bool) -> Step<Option<bool>> {
     not_callable(site, index, value)?;
     if value.is_excel_overflow() {
         return Ok(Some(false));
@@ -187,6 +202,7 @@ fn held(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Option<bool>> 
             .argument(index, coerce::operand(n))
             .map(|n| Some(n != 0.0)),
         CoreRef::Logical(b) => Ok(Some(b)),
+        CoreRef::Text(_) if lotus => Ok(Some(false)),
         CoreRef::Text(_) | CoreRef::Empty | CoreRef::Missing => Ok(None),
         CoreRef::Error(code) => Err(Exit::Error(code)),
         CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
@@ -210,6 +226,7 @@ fn not(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    let lotus = services.lotus_evaluation();
     let site = Site::new(NOT, services);
     Site::finish(
         site.scalar_operands(arguments)
@@ -221,7 +238,7 @@ fn not(
                 {
                     return Ok(CalcValue::logical(false));
                 }
-                let logical = site.argument(0, coerce::logical(&arguments[0]))?;
+                let logical = site.argument(0, logical_in(&arguments[0], lotus))?;
                 Ok(CalcValue::logical(!logical))
             }),
     )
