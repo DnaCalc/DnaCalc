@@ -581,6 +581,18 @@ fn expand_beyond_the_grid_answers_without_allocating() {
     assert_eq!(array(call("EXPAND", vec![n(1.0), n(1.5), n(1.0)])), (1, 1, vec![1.0]));
 }
 
+/// Excel 16.0.20625 coerces both dimensions before checking their numeric bounds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn expand_coerces_dimensions_before_checking_bounds() {
+    let source = || arr_values(vec![vec![n(1.0)], vec![n(2.0)]]);
+    for rows in [n(0.99), n(1.0), n(1_048_577.0), n(2_147_483_648.0), t("0.99")] {
+        error(call("EXPAND", vec![source(), rows, e(Name)]), Name);
+    }
+    error(call("EXPAND", vec![source(), t("bad"), e(Name)]), Value);
+    error(call("EXPAND", vec![source(), e(NA), e(Name)]), NA);
+}
+
 /// Excel 16.0.20527 (Touchstone, 2026-11-25; dc-j9k.256 to .269): the wrap count is truncated and must be in
 /// 1..=2147483647 (else #NUM!); an error vector wins first, then the count's own error, then a blank or
 /// two-dimensional vector is #VALUE!, then the count range.

@@ -443,8 +443,7 @@ pub(crate) fn check_generated_shape(rows: usize, cols: usize) -> Result<(), Dyna
 
 /// EXPAND's target dimension: truncated; below 1 or from 2^31 is #VALUE!. A count above 1,048,576 is #NUM!,
 /// but only after both dimensions are valid and not smaller than the array (Excel 16.0.20625, dc-j9k.674/689).
-fn expand_dimension(value: &CalcValue) -> Result<usize, DynamicArrayReshapeEvalError> {
-    let raw = coerce_prepared_to_number(value).map_err(DynamicArrayReshapeEvalError::Preparation)?;
+fn expand_dimension(raw: f64) -> Result<usize, DynamicArrayReshapeEvalError> {
     if !raw.is_finite() || raw.trunc() < 1.0 || raw >= 2_147_483_648.0 {
         return Err(DynamicArrayReshapeEvalError::InvalidCount);
     }
@@ -453,12 +452,12 @@ fn expand_dimension(value: &CalcValue) -> Result<usize, DynamicArrayReshapeEvalE
 
 pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
     let array = materialize_array_arg(&args[0]);
-    let target_rows = expand_dimension(&args[1])?;
-    let target_cols = if let Some(arg) = args.get(2) {
-        expand_dimension(arg)?
-    } else {
-        array.shape().cols
-    };
+    // Coercion errors from either dimension precede range validation of the numeric counts.
+    let rows = coerce_prepared_to_number(&args[1]).map_err(DynamicArrayReshapeEvalError::Preparation)?;
+    let cols = args.get(2).map(coerce_prepared_to_number).transpose()
+        .map_err(DynamicArrayReshapeEvalError::Preparation)?;
+    let target_rows = expand_dimension(rows)?;
+    let target_cols = cols.map(expand_dimension).transpose()?.unwrap_or(array.shape().cols);
     if target_rows < array.shape().rows || target_cols < array.shape().cols {
         return Err(DynamicArrayReshapeEvalError::DimensionTooSmall);
     }
