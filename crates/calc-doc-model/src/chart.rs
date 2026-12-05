@@ -270,6 +270,8 @@ pub struct ChartAxis {
     pub cross_axis: Option<u32>,
     pub kind: String,
     pub position: Option<String>,
+    /// The package retains the axis for layout but marks it absent with `c:delete`.
+    pub deleted: bool,
     /// Whether the file explicitly hides the axis tick labels.
     pub tick_labels_hidden: bool,
     /// Whether the file explicitly suppresses the axis line.

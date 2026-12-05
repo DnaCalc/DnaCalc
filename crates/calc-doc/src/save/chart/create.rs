@@ -357,7 +357,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         bytes.extend(fresh_number("axId", &a.id.to_string()));
         bytes.extend(fresh_scaling(a));
         let secondary = is_secondary(a);
-        if secondary && a.kind == "catAx" {
+        if a.deleted || (secondary && a.kind == "catAx") {
             bytes.extend(fresh_number("delete", "1"));
         } else if excel {
             bytes.extend(fresh_number("delete", "0"));
