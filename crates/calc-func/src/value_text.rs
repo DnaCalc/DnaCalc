@@ -87,11 +87,13 @@ impl Reading {
     }
 }
 
-/// The numeric-text host grammar measured by the fn8 scalar questions.
+/// The numeric-text host grammar measured by the fn8 scalar questions: en-ZA with "." and a
+/// space, and the same host when Application reports U+00A0 for the space or its separators are
+/// set to "." and "," (use_system_separators off; dc-rw9wi, Touchstone, Excel 16.0.20625.20142).
 pub(crate) fn measured_host_reader(profile: &FormatProfile) -> bool {
     matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost)
         && profile.decimal_separator == "."
-        && profile.thousands_separator == " "
+        && matches!(profile.thousands_separator, " " | "\u{a0}" | ",")
         && profile.currency_symbol == "R"
 }
 

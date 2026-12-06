@@ -1610,6 +1610,9 @@ fn text_renders_the_packed_hijri_name_lists() {
         (45000.5, "[$-6040c]mmmm ddd dddd", "Chaaban mer. mercredi"),
         (45000.5, "[$-6043e]mmm mmmm ddd", "Syb Syaaban Rab"),
         (0.0, "[$-6ffff]mmmm dddd", "شعبان السبت"),
+        (f64::from_bits(0x40dd_4390_0000_0000), "[$-173809]ddd dddd mmm mmmm mmmmm", "AlJumaa AlJumaa Rabi' Awwal Rabi' Awwal R"),
+        (f64::from_bits(0x40dd_4390_0000_0000), "[$-17040C]ddd dddd mmm mmmm mmmmm", "Vendredi Vendredi Rabi' Aoual Rabi' Aoual R"),
+        (f64::from_bits(0x40dd_4390_0000_0000), "[$-170429]ddd dddd mmm mmmm mmmmm", "جمعه جمعه ربيع الأول ربيع الأول ر"),
     ] {
         text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
     }
@@ -1619,15 +1622,22 @@ fn text_renders_the_packed_hijri_name_lists() {
     let serials = |row: &str| {
         row.split_once('\t').unwrap().1.split(',').map(|serial| serial.parse::<f64>().unwrap()).collect::<Vec<_>>()
     };
-    let months = serials(rows.next().unwrap());
-    let weekdays = serials(rows.next().unwrap());
+    let mut months = serials(rows.next().unwrap());
+    let mut weekdays = serials(rows.next().unwrap());
     let env = CalcEnvironment {
         profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
         ..env
     };
-    for row in rows {
+    let mut calendar = 6;
+    while let Some(row) = rows.next() {
+        if let Some(id) = row.strip_prefix("calendar\t") {
+            calendar = u32::from_str_radix(id, 16).unwrap();
+            months = serials(rows.next().unwrap());
+            weekdays = serials(rows.next().unwrap());
+            continue;
+        }
         let fields: Vec<&str> = row.split('\t').collect();
-        let packed = 0x60000 | u32::from_str_radix(fields[0], 16).unwrap();
+        let packed = (calendar << 16) | u32::from_str_radix(fields[0], 16).unwrap();
         for (code, dates, long, short) in [
             ("mmm\"|\"mmmm", &months, fields[1], fields[2]),
             ("ddd\"|\"dddd", &weekdays, fields[3], fields[4]),
