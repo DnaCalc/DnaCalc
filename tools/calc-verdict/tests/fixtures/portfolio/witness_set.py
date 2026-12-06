@@ -12,9 +12,11 @@ a check fails.
 """
 import hashlib
 import json
+import os
 import sys
 
-import classify
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import classify  # noqa: E402  (beside this file)
 
 FORMAT = "dnacalc-witness-set/2"
 HEADER = {"format", "profile", "function", "aliases", "readings", "classifier", "axes", "selection",
@@ -90,7 +92,7 @@ def read(path):
         if forms is not None and (len(forms) != len(row["args"]) or
                                   any(f not in ("cell", "literal") for f in forms)):
             raise FileError("%s: forms are cell or literal, one per argument" % where)
-        if not row["why"]:
+        if not row.get("why"):
             raise FileError("%s: a row gives at least one reason" % where)
         for reason in row["why"]:
             named = [p for p in WHY_NAMED if reason.startswith(p) and len(reason) > len(p)]
@@ -170,6 +172,12 @@ def check(path, axes=None, protected=None):
             if written.get(k) != v:
                 failures.append("coverage %s: the header says %s, the rows give %s"
                                 % (k, written.get(k), v))
+        c = report["coverage"]
+        holes = (c["typed_declared"] - c["typed"] + c["strata_declared"] - c["strata"]
+                 + c.get("cells_declared", 0) - c.get("cells", 0))
+        listed = sum(len(h["what"]) for h in written.get("holes", []))
+        if "holes" in written and listed != holes:
+            failures.append("holes: %d listed, the rows leave %d" % (listed, holes))
     if axes is not None and header.get("axes") is not None:
         with open(axes.path, "rb") as f:
             digest = hashlib.sha256(f.read()).hexdigest()
