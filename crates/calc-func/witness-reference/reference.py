@@ -355,6 +355,30 @@ def _rdec(x, digits, mode):
     q = Fraction(sign * r) / s
     return mpf(q.numerator) / mpf(q.denominator)
 
+def _dollar_terms(x, fraction):
+    """Exact whole part, fractional part, integer denominator and 10^ceil(log10(denominator)):
+    the fraction is truncated, and a power-of-ten denominator scales by itself."""
+    from fractions import Fraction
+    denominator = math.trunc(fraction)
+    if denominator < 1:
+        raise ValueError('denominator below 1')
+    scale = 1
+    while scale < denominator:
+        scale *= 10
+    x = Fraction(x)
+    whole = Fraction(math.trunc(x))
+    return whole, x - whole, Fraction(denominator), Fraction(scale)
+
+def _fraction_value(q): return mpf(q.numerator) / mpf(q.denominator)
+@ref('DOLLARFR')
+def _(x, fraction):
+    whole, part, denominator, scale = _dollar_terms(x, fraction)
+    return _fraction_value(whole + part * denominator / scale)
+@ref('DOLLARDE')
+def _(x, fraction):
+    whole, part, denominator, scale = _dollar_terms(x, fraction)
+    return _fraction_value(whole + part * scale / denominator)
+
 def _digits(d): return int(math.trunc(d))
 @ref('ROUND')
 def _(x, d): return _rdec(x, _digits(d), 'away')
