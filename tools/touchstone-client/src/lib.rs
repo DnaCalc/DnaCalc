@@ -174,6 +174,13 @@ pub enum Priority {
     Sweep,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Order {
+    #[default]
+    Any,
+    Serial,
+}
+
 /// A question: one function over many calls.
 #[derive(Debug)]
 pub struct Request {
@@ -182,6 +189,7 @@ pub struct Request {
     /// `(row, column)` of the one output of a regression function.
     pub result_index: Option<(u32, u32)>,
     pub priority: Option<Priority>,
+    pub order: Order,
     pub echo_inputs: bool,
     /// Ask for full spill results at isolated worksheet anchors.
     pub spill: bool,
@@ -194,15 +202,29 @@ impl Request {
             rows,
             result_index: None,
             priority: None,
+            order: Order::Any,
             echo_inputs: false,
             spill: false,
         }
     }
 }
 
+/// Provenance carried by one answer frame.
+#[derive(Debug)]
+pub struct AnswerPiece {
+    pub sequence: Option<u64>,
+    pub worker: Option<String>,
+    pub batch: Option<u64>,
+    pub env_id: Option<String>,
+    pub order: Option<Order>,
+    pub calls: usize,
+}
+
 /// The answers to a request, in the order of its calls, and the environment that produced them.
 #[derive(Debug)]
 pub struct Reply {
+    pub request_id: String,
+    pub pieces: Vec<AnswerPiece>,
     pub rows: Vec<Answer>,
     /// The inputs Excel read back, when `echo_inputs` asked for them.
     pub inputs: Option<Vec<Vec<Answer>>>,
@@ -519,7 +541,12 @@ fn submit_frames(id: &str, request: &Request) -> Vec<Value> {
             let mut frame =
                 json!({"id": id, "seq": seq, "last": seq + 1 == count, "groups": groups});
             if seq == 0 {
-                let mut opts = json!({"echo": request.echo_inputs, "order": "any", "calls": request.rows.len()});
+                let order = match request.order {
+                    Order::Any => "any",
+                    Order::Serial => "serial",
+                };
+                let mut opts =
+                    json!({"echo": request.echo_inputs, "order": order, "calls": request.rows.len()});
                 match request.priority {
                     Some(Priority::Interactive) => opts["priority"] = json!("interactive"),
                     Some(Priority::Bulk) => opts["priority"] = json!("bulk"),
@@ -618,12 +645,14 @@ fn client_lane() -> Option<String> {
 type RequestResult = Result<Reply, (Error, Option<Box<Reply>>)>;
 
 struct Slot {
+    request_id: String,
     frames: Arc<[Vec<u8>]>,
     answers: Vec<Option<Answer>>,
     inputs: Option<Vec<Option<Vec<Answer>>>>,
     env_id: Option<String>,
     env_by_row: Vec<Option<String>>,
     worker_calls: BTreeMap<String, usize>,
+    pieces: Vec<AnswerPiece>,
     sender: Sender<RequestResult>,
     sweep: bool,
     started: std::time::Instant,
@@ -742,6 +771,8 @@ impl Shared {
             .filter_map(|id| known_envs.get(id).map(|env| (id.clone(), env.clone())))
             .collect();
         Reply {
+            request_id: slot.request_id,
+            pieces: slot.pieces,
             rows: slot
                 .answers
                 .into_iter()
@@ -804,6 +835,7 @@ impl Shared {
                 slot.env_id = None;
                 slot.env_by_row.fill(None);
                 slot.worker_calls.clear();
+                slot.pieces.clear();
                 Arc::clone(&slot.frames)
             })
             .collect();
@@ -1040,6 +1072,7 @@ impl Client {
         self.shared.slots.lock().unwrap().insert(
             id.clone(),
             Slot {
+                request_id: id.clone(),
                 frames: Arc::clone(&frames),
                 answers: vec![None; calls],
                 inputs: if request.echo_inputs {
@@ -1050,6 +1083,7 @@ impl Client {
                 env_id: None,
                 env_by_row: vec![None; calls],
                 worker_calls: BTreeMap::new(),
+                pieces: Vec::new(),
                 sender,
                 sweep,
                 started: Instant::now(),
@@ -1122,6 +1156,7 @@ fn route(shared: &Shared, kind: u8, body: Value) {
                 slot.env_id = Some(env.clone());
             }
             let worker_name = body["w"].as_str().map(str::to_string);
+            let mut calls = 0;
             for g in body["g"].as_array().into_iter().flatten() {
                 let ty: Vec<char> = g["ty"].as_str().unwrap_or("").chars().collect();
                 let values = g["v"].as_array().cloned().unwrap_or_default();
@@ -1133,9 +1168,7 @@ fn route(shared: &Shared, kind: u8, body: Value) {
                         .collect(),
                     _ => Vec::new(),
                 };
-                if let Some(worker) = &worker_name {
-                    *slot.worker_calls.entry(worker.clone()).or_insert(0) += positions.len();
-                }
+                calls += positions.len();
                 for (k, position) in positions.iter().enumerate() {
                     if let (Some(&letter), Some(value)) = (ty.get(k), values.get(k)) {
                         if *position < slot.answers.len() {
@@ -1172,6 +1205,21 @@ fn route(shared: &Shared, kind: u8, body: Value) {
                     }
                 }
             }
+            if let Some(worker) = &worker_name {
+                *slot.worker_calls.entry(worker.clone()).or_insert(0) += calls;
+            }
+            slot.pieces.push(AnswerPiece {
+                sequence: body["seq"].as_u64(),
+                worker: worker_name,
+                batch: body["b"].as_u64(),
+                env_id: frame_env,
+                order: match body["order"].as_str() {
+                    Some("any") => Some(Order::Any),
+                    Some("serial") => Some(Order::Serial),
+                    _ => None,
+                },
+                calls,
+            });
         }
         b'D' => {
             let id = body["id"].as_str().unwrap_or("").to_string();

@@ -56,6 +56,7 @@ pub(crate) enum Calendar {
     Gregorian,
     Hijri,
     PackedHijri,
+    JapaneseEra(SolarTag),
     KoreanDangi(SolarTag),
     ThaiBuddhist(SolarTag),
 }
@@ -73,14 +74,14 @@ impl Calendar {
 
     pub(super) fn has_b2_bounds(self) -> bool {
         match self {
-            Self::KoreanDangi(tag) | Self::ThaiBuddhist(tag) => tag.preceded_by_b2,
+            Self::JapaneseEra(tag) | Self::KoreanDangi(tag) | Self::ThaiBuddhist(tag) => tag.preceded_by_b2,
             _ => self.is_hijri(),
         }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum HijriNameSelection {
+enum B2NameSelection {
     FirstField,
     NumericField,
     Weekday,
@@ -177,7 +178,9 @@ pub(crate) fn render_with_datetime_tokens(
         return Err(Value);
     }
 
+    let packed_japanese = matches!(calendar, Some(Calendar::JapaneseEra(_)));
     let (year_offset, buddhist_offset, solar_tag) = match calendar {
+        Some(Calendar::JapaneseEra(tag)) => (0, 0, Some(tag)),
         Some(Calendar::KoreanDangi(tag)) => (2333, 0, Some(tag)),
         Some(Calendar::ThaiBuddhist(tag)) => (543, 543, Some(tag)),
         _ => (0, 0, None),
@@ -287,8 +290,29 @@ pub(crate) fn render_with_datetime_tokens(
         ..*profile
     };
 
+    let japanese_names = matches!(name_lcid, Some(0x0011 | 0x0411));
+    let date_name_lcid = if packed_japanese {
+        Some(if japanese_names { 0x0411 } else { 0x0409 })
+    } else {
+        name_lcid
+    };
+    let month_name_lcid = if packed_japanese && preceded_by_b2 {
+        Some(0x0409)
+    } else {
+        date_name_lcid
+    };
+    let era = |(year, month, day)| {
+        let first = japanese_era(year, month, day);
+        if packed_japanese && preceded_by_b2 {
+            // A preceding B2 feeds the first era year through the calendar again.
+            let (year, latin, short, long) = japanese_era(first.0, month, day);
+            (i64::from(year as u32), latin, short, long)
+        } else {
+            first
+        }
+    };
     let hijri_names = hijri.then(|| hijri_tagged_names(name_lcid)).flatten();
-    let mut hijri_selection = HijriNameSelection::FirstField;
+    let mut b2_name_selection = B2NameSelection::FirstField;
     let mut rendered = String::new();
     for part in parts {
         match part {
@@ -296,14 +320,20 @@ pub(crate) fn render_with_datetime_tokens(
                 rendered.push_str(&render_datetime_literal(profile, &text))
             }
             DateTimePart::Token { kind, width, position } => {
-                if hijri && !packed_hijri && hijri_selection == HijriNameSelection::FirstField
+                if hijri && !packed_hijri && b2_name_selection == B2NameSelection::FirstField
                     && !(matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::Day) && width >= 3)
                 {
-                    hijri_selection = HijriNameSelection::NumericField;
+                    b2_name_selection = B2NameSelection::NumericField;
                 }
                 let fragment = match kind {
                     DateTimeTokenKind::Year => {
-                        let (year, _, _) = date.ok_or(NotModelled)?;
+                        let date = date.ok_or(NotModelled)?;
+                        if packed_japanese {
+                            let (year, _, _, _) = era(date);
+                            rendered.push_str(&format!("{year:02}"));
+                            continue;
+                        }
+                        let (year, _, _) = date;
                         // B2 applies one shift, then y fields after the packed tag apply it again.
                         let year = year + year_offset
                             + if solar_tag.is_some_and(|tag| position >= tag.position) {
@@ -319,21 +349,24 @@ pub(crate) fn render_with_datetime_tokens(
                     }
                     DateTimeTokenKind::Month => {
                         let (_, month, _) = date.ok_or(NotModelled)?;
+                        if packed_japanese && preceded_by_b2 && width >= 3 {
+                            b2_name_selection = B2NameSelection::Month;
+                        }
                         if hijri && width >= 3 {
                             let index = (month - 1) as usize;
                             let name = if packed_hijri {
                                 let field = if width == 3 { Field::MonthsShort } else { Field::MonthsLong };
                                 packed_hijri_name(name_lcid, field, index)
                             } else if width == 3 {
-                                hijri_selection = HijriNameSelection::Month;
+                                b2_name_selection = B2NameSelection::Month;
                                 HIJRI_ARABIC.months[index]
                             } else if let Some(names) = hijri_names {
                                 names.months[index]
-                            } else if hijri_selection == HijriNameSelection::Weekday {
+                            } else if b2_name_selection == B2NameSelection::Weekday {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[weekday_index.ok_or(NotModelled)?]);
                                 continue;
                             } else {
-                                hijri_selection = HijriNameSelection::Month;
+                                b2_name_selection = B2NameSelection::Month;
                                 HIJRI_ARABIC.months[index]
                             };
                             if width == 5 {
@@ -346,15 +379,15 @@ pub(crate) fn render_with_datetime_tokens(
                         match width {
                             1 => month.to_string(),
                             2 => format!("{month:02}"),
-                            3 => month_name(&names_profile, month, true, name_locale.is_some(), name_lcid),
+                            3 => month_name(&names_profile, month, true, name_locale.is_some(), month_name_lcid),
                             // mmmmm is the month name's first letter (measured, Excel 16.0 build
                             // 20527, dc-0f1k formats oracle).
-                            5 => month_name(&names_profile, month, false, name_locale.is_some(), name_lcid)
+                            5 => month_name(&names_profile, month, false, name_locale.is_some(), month_name_lcid)
                                 .chars()
                                 .next()
                                 .map(String::from)
                                 .unwrap_or_default(),
-                            _ => month_name(&names_profile, month, false, name_locale.is_some(), name_lcid),
+                            _ => month_name(&names_profile, month, false, name_locale.is_some(), month_name_lcid),
                         }
                     }
                     DateTimeTokenKind::Minute => {
@@ -371,11 +404,11 @@ pub(crate) fn render_with_datetime_tokens(
                                 let field = if width == 3 { Field::WeekdaysShort } else { Field::WeekdaysLong };
                                 let weekday = weekday_index.ok_or(NotModelled)?;
                                 rendered.push_str(packed_hijri_name(name_lcid, field, weekday));
-                            } else if hijri_selection == HijriNameSelection::Month {
+                            } else if b2_name_selection == B2NameSelection::Month {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[(month - 1).min(6) as usize]);
                             } else {
                                 let use_serial_weekday = hijri_names.is_some()
-                                    || hijri_selection == HijriNameSelection::NumericField;
+                                    || b2_name_selection == B2NameSelection::NumericField;
                                 let weekday = if use_serial_weekday {
                                     crate::ported::date_kernels::weekday(serial_1900 as f64, None)
                                         .map_err(|_| Value)? as usize - 1
@@ -384,10 +417,30 @@ pub(crate) fn render_with_datetime_tokens(
                                 };
                                 let names = hijri_names.unwrap_or(&HIJRI_ARABIC);
                                 let days = if width == 3 { &names.short_weekdays } else { &names.weekdays };
-                                if hijri_names.is_none() && hijri_selection == HijriNameSelection::FirstField {
-                                    hijri_selection = HijriNameSelection::Weekday;
+                                if hijri_names.is_none() && b2_name_selection == B2NameSelection::FirstField {
+                                    b2_name_selection = B2NameSelection::Weekday;
                                 }
                                 rendered.push_str(days[weekday]);
+                            }
+                            continue;
+                        }
+                        if packed_japanese && preceded_by_b2 && width >= 3 {
+                            let after_month = b2_name_selection == B2NameSelection::Month;
+                            let arabic_fallback = !japanese_names
+                                && name_lcid != Some(0x007f)
+                                && super::names::tagged_designator(name_lcid, true).is_none();
+                            let weekday = if after_month && !arabic_fallback {
+                                (month - 1).min(6) as usize
+                            } else if arabic_fallback && serial_1900 == 0 {
+                                0
+                            } else {
+                                weekday_index.ok_or(NotModelled)?
+                            };
+                            let lcid = if after_month { Some(0x0409) } else { date_name_lcid };
+                            if arabic_fallback {
+                                rendered.push_str(HIJRI_ARABIC.weekdays[weekday]);
+                            } else {
+                                rendered.push_str(&weekday_name(&names_profile, weekday, width == 3, true, lcid));
                             }
                             continue;
                         }
@@ -399,14 +452,14 @@ pub(crate) fn render_with_datetime_tokens(
                                 weekday_index.ok_or(NotModelled)?,
                                 true,
                                 name_locale.is_some(),
-                                name_lcid,
+                                date_name_lcid,
                             ),
                             _ => weekday_name(
                                 &names_profile,
                                 weekday_index.ok_or(NotModelled)?,
                                 false,
                                 name_locale.is_some(),
-                                name_lcid,
+                                date_name_lcid,
                             ),
                         }
                     }
@@ -443,19 +496,38 @@ pub(crate) fn render_with_datetime_tokens(
                         format!("{}{:0width$}", profile.decimal_separator, time.subsecond)
                     }
                     DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower => {
-                        super::names::tagged_designator(name_lcid, time.hour < 12)
+                        let lcid = if packed_japanese && japanese_names { Some(0x0411) } else { name_lcid };
+                        super::names::tagged_designator(lcid, time.hour < 12)
                             .unwrap_or_else(|| super::designator(profile, time.hour < 12))
                             .to_string()
                     }
                     DateTimeTokenKind::BuddhistYear => {
-                        let (year, _, _) = date.ok_or(NotModelled)?;
+                        let (year, month, day) = date.ok_or(NotModelled)?;
                         if untagged_locale && !super::measured_host(profile) {
                             return Err(NotModelled);
                         }
-                        let year = if untagged_locale {
+                        let before_tag = solar_tag.is_some_and(|tag| position < tag.position);
+                        let year = if packed_japanese && preceded_by_b2 {
+                            // The b field uses the first era conversion under B2. With
+                            // fewer than four digits, the wide field shows its first digit.
+                            let year_for_b = japanese_era(year, month, day).0 + if before_tag { 543 } else { 0 };
+                            if width > 2 && year_for_b < 1000 {
+                                rendered.push('0');
+                                rendered.push(year_for_b.to_string().chars().next().ok_or(NotModelled)?);
+                                continue;
+                            }
+                            if year_for_b >= 1000 { year_for_b } else { year }
+                        } else if untagged_locale {
                             year + 543
                         } else {
-                            year + base_year_offset + buddhist_offset
+                            let field_offset = if before_tag
+                                && (packed_japanese || matches!(calendar, Some(Calendar::KoreanDangi(_))))
+                            {
+                                543
+                            } else {
+                                buddhist_offset
+                            };
+                            year + base_year_offset + field_offset
                         };
                         if width <= 2 {
                             // Two digits are the third and fourth of the year's digits
@@ -472,15 +544,16 @@ pub(crate) fn render_with_datetime_tokens(
                         if hijri && kind == DateTimeTokenKind::Era {
                             continue;
                         }
-                        let (year, month, day) = date.ok_or(NotModelled)?;
+                        let date = date.ok_or(NotModelled)?;
                         // Fn5 zero section and fn8 width/era-boundary controls:
                         // an untagged e is Gregorian; g contributes no era name.
-                        if hijri || solar_tag.is_some()
-                            || (name_locale != Some(LocaleId::JaJp) && super::measured_host(profile))
+                        if !packed_japanese
+                            && (hijri || solar_tag.is_some()
+                                || (name_locale != Some(LocaleId::JaJp) && super::measured_host(profile)))
                         {
                             match kind {
                                 DateTimeTokenKind::EraYear => {
-                                    rendered.push_str(&(year + base_year_offset).to_string());
+                                    rendered.push_str(&(date.0 + base_year_offset).to_string());
                                     continue;
                                 }
                                 DateTimeTokenKind::Era => continue,
@@ -489,32 +562,25 @@ pub(crate) fn render_with_datetime_tokens(
                         }
                         // Excel 20527 readings cover g/gg/ggg and e/ee on both
                         // sides of the era transitions in Excel's date range.
-                        if name_locale != Some(LocaleId::JaJp) {
+                        if packed_japanese && kind == DateTimeTokenKind::UpperExponent {
+                            return Err(Value);
+                        }
+                        if !packed_japanese && name_locale != Some(LocaleId::JaJp) {
                             return Err(NotModelled);
                         }
-                        let (base_year, latin, short, long) = if (year, month, day) >= (2019, 5, 1)
-                        {
-                            (2018, "R", "令", "令和")
-                        } else if (year, month, day) >= (1989, 1, 8) {
-                            (1988, "H", "平", "平成")
-                        } else if (year, month, day) >= (1926, 12, 25) {
-                            (1925, "S", "昭", "昭和")
-                        } else if (year, month, day) >= (1912, 7, 30) {
-                            (1911, "T", "大", "大正")
-                        } else {
-                            // The earliest displayable date, serial zero, is in Meiji.
-                            (1867, "M", "明", "明治")
-                        };
+                        let (year, latin, short, long) = era(date);
                         match (kind, width) {
                             (DateTimeTokenKind::Era, 1) => latin.to_owned(),
                             (DateTimeTokenKind::Era, 2) => short.to_owned(),
                             (DateTimeTokenKind::Era, 3) => long.to_owned(),
+                            (DateTimeTokenKind::Era, _) if packed_japanese => long.to_owned(),
                             (DateTimeTokenKind::EraYear | DateTimeTokenKind::UpperExponent, 1) => {
-                                (year - base_year).to_string()
+                                year.to_string()
                             }
                             (DateTimeTokenKind::EraYear | DateTimeTokenKind::UpperExponent, 2) => {
-                                format!("{:02}", year - base_year)
+                                format!("{year:02}")
                             }
+                            (DateTimeTokenKind::EraYear, _) if packed_japanese => format!("{year:02}"),
                             _ => return Err(NotModelled),
                         }
                     }
@@ -525,6 +591,21 @@ pub(crate) fn render_with_datetime_tokens(
     }
 
     Ok(rendered)
+}
+
+fn japanese_era(year: i64, month: i64, day: i64) -> (i64, &'static str, &'static str, &'static str) {
+    let (base, latin, short, long) = if (year, month, day) >= (2019, 5, 1) {
+        (2018, "R", "令", "令和")
+    } else if (year, month, day) >= (1989, 1, 8) {
+        (1988, "H", "平", "平成")
+    } else if (year, month, day) >= (1926, 12, 25) {
+        (1925, "S", "昭", "昭和")
+    } else if (year, month, day) >= (1912, 7, 30) {
+        (1911, "T", "大", "大正")
+    } else {
+        (1867, "M", "明", "明治")
+    };
+    (year - base, latin, short, long)
 }
 
 /// Excel's tabular Hijri calendar uses this leap-year placement in its 30-year cycle.
