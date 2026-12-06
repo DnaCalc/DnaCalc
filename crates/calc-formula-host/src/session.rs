@@ -23,15 +23,18 @@ pub struct InputValue {
 }
 
 impl InputValue {
-    /// A number input. A worksheet number carries no negative zero (calc-func publishes every zero
-    /// as +0), so -0 is held as +0. NaN, the infinities and subnormal numbers are refused: no
-    /// cell holds the first three, and Excel's handling of a subnormal is not modelled (calc-fml
-    /// refuses such literals for the same reason).
+    /// A number input. Excel's typed cell writes (Value2) flush `-0.0` and subnormal numbers of
+    /// either sign to `+0.0` (`NUM.SUBNORMAL.CELL-WRITE`, `NUM.NEGZERO.CELL`, dc-0610x). Only
+    /// non-finite IEEE values (`NaN`, `+inf`, `-inf`) are refused.
     pub fn number(value: f64) -> Result<InputValue, InputError> {
-        if !value.is_finite() || value.is_subnormal() {
+        if !value.is_finite() {
             return Err(InputError::NumberNotHeld { value });
         }
-        let value = if value == 0.0 { 0.0 } else { value };
+        let value = if value == 0.0 || value.is_subnormal() {
+            0.0
+        } else {
+            value
+        };
         Ok(InputValue {
             value: CalcValue::number(value),
         })
@@ -100,7 +103,7 @@ pub enum InputError {
     Address { address: String, error: BindError },
     /// The cell is the formula's own cell, which holds the formula and so no input.
     FormulaCell { cell: CellKey },
-    /// A number no worksheet cell holds: NaN, an infinity, or a subnormal number.
+    /// A number no worksheet cell holds: NaN or an infinity.
     NumberNotHeld { value: f64 },
     /// Text longer than Excel's 32,767 UTF-16 code units.
     TextTooLong { units: usize },

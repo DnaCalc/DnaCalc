@@ -825,9 +825,18 @@ fn input(
     let value = worksheet_function::to_calc(value)?;
     Ok(match value.core_ref() {
         CoreRef::Empty => None,
-        CoreRef::Number(v) => Some(CellInput::Number(
-            calc_doc_model::FiniteNumber::new(v).ok_or_else(geometry::type_mismatch)?,
-        )),
+        CoreRef::Number(v) => {
+            // Excel's Range.Value2 writes flush -0.0 and signed subnormals to +0.0
+            // (NUM.SUBNORMAL.CELL-WRITE, NUM.NEGZERO.CELL, dc-0610x).
+            let v = if v == 0.0 || v.is_subnormal() {
+                0.0
+            } else {
+                v
+            };
+            Some(CellInput::Number(
+                calc_doc_model::FiniteNumber::new(v).ok_or_else(geometry::type_mismatch)?,
+            ))
+        }
         CoreRef::Text(v) => {
             if v.utf16_code_units().len() > 32_767 {
                 return Err(AutoError::not_modelled(
