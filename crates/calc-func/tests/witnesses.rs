@@ -243,6 +243,31 @@ fn beta_bgrat_stores_the_correction_power_before_dividing() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142 and Excel 16.0.20527, dc-ua443.
+/// Excel stages the asymptotic series arrays `c[k]` and `d[k]` as binary64 doubles, forming
+/// `d[k] = st(st(st(b * cn) - cn) + s / k)` with stored inner Cauchy steps rather than
+/// `((b - 0.5) - 0.5) * cn` in x87 extended registers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_bgrat_stages_the_series_coefficient_from_stored_c() {
+    for (x, a, b, expected) in [
+        ("0x3fe83246ee43986a", "0x4041000000000000", "0x3fe8000000000000", "0x3f025dde6f9573ba"),
+        ("0x3feaf98050a60ebb", "0x40afe9d7c4002504", "0x3fef278ccaa502b1", "0x0000000000000000"),
+        ("0x3fec8944b8e69741", "0x40b7c27fe95a769a", "0x3fef5de47181a6d4", "0x0000000000000000"),
+        ("0x3febdeb56ee01d41", "0x40b3b84fd1ac8409", "0x3feef4a11c82617f", "0x0102c07d959b065c"),
+        ("0x3fe75f61b6026ce0", "0x4045dd29a7439358", "0x3feb5d89be9d48ad", "0x3ea6ad8efd5177c4"),
+        ("0x3fe7798067254a3c", "0x4038a0218c4448df", "0x3fec3e303476fc3a", "0x3f37429e90fc1fb2"),
+        ("0x3febbc8ef16d3a36", "0x40502e2534bccb41", "0x3fef757970af18b3", "0x3f17e9df297ef9d4"),
+    ] {
+        let args = serde_json::json!([x, a, b, true]);
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}",
+        );
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49. The extended product for z
 /// and the sum for nu can each land on a binary64 midpoint.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
