@@ -246,7 +246,7 @@ impl<'a> Pieces<'a> {
         mut utf16: bool,
         what: &str,
     ) -> Result<Vec<u16>, Malformed> {
-        let mut out = Vec::with_capacity(count);
+        let mut out = Vec::with_capacity(count.min(4096));
         while out.len() < count {
             let width = if utf16 { 2 } else { 1 };
             let left = self.pieces[self.piece].len().saturating_sub(self.at) / width;
@@ -292,7 +292,7 @@ impl<'a> Pieces<'a> {
         let run_count = if flags & 0x08 != 0 { usize::from(self.u16(what)?) } else { 0 };
         let phonetic = if flags & 0x04 != 0 { self.u32(what)? as usize } else { 0 };
         let units = self.characters(count, flags & 1 != 0, what)?;
-        let mut runs = Vec::with_capacity(run_count);
+        let mut runs = Vec::with_capacity(run_count.min(1024));
         for _ in 0..run_count {
             runs.push((self.u16(what)?, self.u16(what)?));
         }

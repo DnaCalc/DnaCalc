@@ -91,6 +91,9 @@ pub(crate) fn attribute_value(value: &str, out: &mut Vec<u8>) {
 /// binary64, positional from 1E-5 up to 1E+15 and otherwise with an upper-case `E` and a signed
 /// exponent (`1E+16`, `1.5E-7`), which the loader reads back as the same binary64.
 pub(crate) fn number(value: f64) -> String {
+    if !value.is_finite() {
+        return "0".to_owned();
+    }
     let magnitude = value.abs();
     if value == 0.0 || (1e-5..1e15).contains(&magnitude) {
         return format!("{value}");
