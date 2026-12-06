@@ -38,6 +38,7 @@ every other byte becomes `%XX`. Further keys follow, joined with `&`:
 | `d1904` | `1` for the 1904 date system | `d1904=1` |
 | `legacy` | `1` for the legacy formula form (implicit intersection) | `legacy=1` |
 | `calc` | `auto` or `enter`: when the Explorer calculates | `calc=enter` |
+| `hdr` | `1`: number the rows and columns of an array answer (plain by default) | `hdr=1` |
 | `view` | Open a view: `steps`, `look`, `display`, `inputs`, `functions` | `view=steps` |
 | `from` | Where the link came from: `daily:<id>`, `handbook:<NAME>`, `start:<n>`, `plate:<id>` | `from=handbook:ROUND` |
 | `g` | A daily puzzle choice, by its index | `g=2` |
