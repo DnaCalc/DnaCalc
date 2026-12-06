@@ -287,6 +287,125 @@ fn dc_17spk_12_formula_array_enters_a_fixed_extent() {
     assert_eq!(array.area().last(), last);
 }
 
+// ww36 P09: FormulaArray reads one formula across any rectangle inside the fixed extent.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12_formula_array_reads_a_fixed_extent() {
+    let source = "=SQRT(A1:A4)";
+    for mode in [-4105, -4135] {
+        let (host, model, _) = blank_report();
+        fill(&host, (1, 1), &[&["1"], &["4"], &["9"], &["16"]]);
+        let app = model.application();
+        invoke_kind(
+            &model,
+            &app,
+            "Calculation",
+            InvokeKind::Put,
+            vec![AutoValue::I4(mode)],
+        )
+        .unwrap();
+        invoke_kind(
+            &model,
+            &range(&model, "B2:B5"),
+            "FormulaArray",
+            InvokeKind::Put,
+            vec![AutoValue::text(source)],
+        )
+        .unwrap();
+        for after_calculate in [false, true] {
+            if after_calculate {
+                invoke_kind(&model, &app, "CalculateFull", InvokeKind::Method, vec![]).unwrap();
+            }
+            let readback = ["B2:B5", "B2:B3", "B2", "B3", "C1"].map(|address| {
+                invoke(&model, &range(&model, address), "FormulaArray", vec![])
+                    .map(|value| value.as_text())
+            });
+            assert_eq!(
+                readback,
+                [source, source, source, source, ""].map(|value| Ok(Some(value.to_owned()))),
+                "calculation mode {mode}, after explicit calculation: {after_calculate}"
+            );
+            for member in ["Formula", "Formula2"] {
+                let actual = invoke(&model, &range(&model, "B2:B5"), member, vec![]).unwrap();
+                let AutoValue::Array(matrix) = actual else {
+                    panic!("{member} at B2:B5: {actual:?}");
+                };
+                assert_eq!(matrix.grid_size(), (4, 1));
+                assert!(
+                    matrix
+                        .values
+                        .iter()
+                        .all(|value| value.as_text().as_deref() == Some(source))
+                );
+            }
+        }
+    }
+}
+
+// ww36 E7: FormulaArray reads the spill anchor's formula on a child. Formula and Formula2
+// read a BSTR of length zero there, and the projected value still comes from the spill.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12_formula2_reads_an_empty_string_on_a_spill_child() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["4"], &["9"]]);
+    let anchor = range(&model, "K2");
+    invoke_kind(
+        &model,
+        &anchor,
+        "Formula2",
+        InvokeKind::Put,
+        vec![AutoValue::text("=A1:A3")],
+    )
+    .unwrap();
+    let child = range(&model, "K3");
+    assert_eq!(text(&model, &child, "Formula"), "");
+    assert_eq!(text(&model, &child, "Formula2"), "");
+    assert!(matches!(
+        invoke(&model, &child, "Value2", vec![]),
+        Ok(AutoValue::R8(4.0))
+    ));
+}
+
+// Read FormulaArray on the ww36 legacy and dynamic P09 anchors and both E7 outcomes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12_formula_array_reads_ordinary_cells_and_spills() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["4"], &["9"], &["16"]]);
+    enter(&host, at(&host, 3, 9), "blocker");
+    for (address, member, source) in [
+        ("D2", "Formula", "=SQRT(A1:A4)"),
+        ("D3", "Formula2", "=SQRT(A1:A4)"),
+        ("I2", "Formula2", "=A1:A3"),
+        ("K2", "Formula2", "=A1:A3"),
+    ] {
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            member,
+            InvokeKind::Put,
+            vec![AutoValue::text(source)],
+        )
+        .unwrap();
+    }
+    let readback = ["D2", "D3", "I2", "I3", "K2", "K3"].map(|address| {
+        invoke(&model, &range(&model, address), "FormulaArray", vec![]).map(|value| value.as_text())
+    });
+    assert_eq!(
+        readback,
+        [
+            "=SQRT(@A1:A4)",
+            "=SQRT(A1:A4)",
+            "=A1:A3",
+            "blocker",
+            "=A1:A3",
+            "=A1:A3"
+        ]
+        .map(|value| Ok(Some(value.to_owned())))
+    );
+}
+
 // P09 and the Excel 20625 formula-bar controls keep the scalar intersection explicit.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

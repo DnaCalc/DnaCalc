@@ -16,6 +16,12 @@ impl WorkbookAutomation {
         handlers.on(
             "Range",
             "FormulaArray",
+            InvokeKind::Get,
+            Self::range_formula_array,
+        );
+        handlers.on(
+            "Range",
+            "FormulaArray",
             InvokeKind::Put,
             Self::put_formula_array,
         );
@@ -109,9 +115,10 @@ impl WorkbookAutomation {
                     }
                     let Some(CellInput::Formula(formula)) = input else {
                         return if formula2 {
-                            match cell.value() {
-                                ProjectedValue::Empty => Ok(AutoValue::text("")),
-                                ProjectedValue::Literal(value) => auto_value(value),
+                            match (cell.spill(), cell.value()) {
+                                (Some(crate::ProjectedSpill::Filled(_)), _)
+                                | (_, ProjectedValue::Empty) => Ok(AutoValue::text("")),
+                                (_, ProjectedValue::Literal(value)) => auto_value(value),
                                 _ => Err(AutoError::not_modelled(
                                     "Range.Formula2 of a spill cell",
                                     FORMULA_OWNER,
@@ -133,6 +140,56 @@ impl WorkbookAutomation {
                 })
                 .collect::<Result<Vec<_>, AutoError>>()?;
             Self::shaped(area, values)
+        })
+    }
+
+    /// Excel 20625's ww36 COM readings: a fixed-array member reads the whole array's
+    /// formula. A dynamic spill child reads its anchor here and an empty string in Formula2.
+    fn range_formula_array(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_range(target, |access, _, range, _| {
+            no_args(call)?;
+            let unsupported = || AutoError::not_modelled(call.label(), FORMULA_OWNER);
+            let [area] = range.areas() else {
+                return Err(unsupported());
+            };
+            let Access::Session(session, _) = access else {
+                return Err(unsupported());
+            };
+            let host = session.host();
+            let root = host.model();
+            let first = area.first();
+            if let Some(array) = root.array_containing(first)
+                && array.kind() == ArrayKind::Legacy
+                && array.area().contains(area.last())
+            {
+                return match root.cell(array.anchor()) {
+                    input @ Some(CellInput::Formula(_)) => {
+                        let formula = formula_entry_text(input);
+                        Ok(AutoValue::text(&calc_fml::assist::display_formula(&formula)))
+                    }
+                    _ => Err(unsupported()),
+                };
+            }
+            if area.cell_count() != 1 {
+                return Err(unsupported());
+            }
+            let page = crate::project(host, &ProjectionRequest { cells: vec![first] })
+                .map_err(|e| AutoError::not_modelled(e.to_string(), FORMULA_OWNER))?;
+            let cell = &page.cells()[0];
+            let input = if let Some(crate::ProjectedSpill::Filled(spill)) = cell.spill() {
+                root.cell(spill.first())
+            } else {
+                cell.input()
+            };
+            match input {
+                Some(CellInput::Formula(formula)) => {
+                    let text = formula_entry_text(input);
+                    Ok(AutoValue::text(&formula2_source(&text, formula.form())?))
+                }
+                Some(CellInput::Text(text)) => Ok(AutoValue::Text(text.text().clone())),
+                None if matches!(cell.value(), ProjectedValue::Empty) => Ok(AutoValue::text("")),
+                _ => Err(unsupported()),
+            }
         })
     }
 
