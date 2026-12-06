@@ -681,6 +681,8 @@ pub enum ModelChange {
     },
     /// Shift+F11: create a worksheet named "SheetN" before `before`; the host picks the name and the identity.
     InsertWorksheetBefore { before: Sheet },
+    /// Change the name of the sheet at this identity through the workbook's normal sheet edit.
+    RenameSheet { sheet: Sheet, name: String },
     Enter {
         at: Key,
         text: String,
@@ -1178,6 +1180,7 @@ pub enum ModelPropertyDiff {
     },
     EditedScenario { scenario: crate::ScenarioRef, change: ScenarioChange },
     WorksheetInserted { sheet: Sheet, name: String },
+    WorksheetRenamed { sheet: Sheet, before: String, after: String },
     CellFormat {
         at: Key,
         before: Option<u32>,

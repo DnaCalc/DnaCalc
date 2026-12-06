@@ -2073,7 +2073,7 @@ impl HostSession {
         Ok((sheet, edit))
     }
 
-    /// Stage worksheet insertion, cell contents, worksheet properties, PivotTable caches and view-part edits as for commit.
+    /// Stage worksheet insertion and rename, cell contents, worksheet properties, PivotTable caches and view-part edits as for commit.
     /// The returned root is for inspection only; the live model, history and calculation stay put.
     pub fn preview_edits(
         &mut self,
@@ -2105,11 +2105,11 @@ impl HostSession {
                     | CellEdit::Charts { .. }
                     | CellEdit::Shapes { .. }
                     | CellEdit::View(_)
-                    | CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { .. })
+                    | CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::Rename { .. })
             )
         }) {
             return Err(IntentError::Workbook(
-                "Preview supports worksheet insertion, rows and columns, cell contents, worksheet properties, page setup, PivotTable caches and view-part edits".into(),
+                "Preview supports worksheet insertion and rename, rows and columns, cell contents, worksheet properties, page setup, PivotTable caches and view-part edits".into(),
             ));
         }
         let edits = self.authored_edits(edits.to_vec());
