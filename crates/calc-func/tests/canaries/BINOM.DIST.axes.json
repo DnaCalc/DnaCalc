@@ -1,0 +1,40 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "BINOM.DIST",
+ "aliases": ["BINOMDIST"],
+ "arity": 4,
+ "inputs": ["number", "number", "number", "flag"],
+ "forms": ["cell"],
+ "let": [
+  ["k", "floor(a1)"],
+  ["n", "floor(a2)"],
+  ["p", "a3"],
+  ["mode", "n * p"],
+  ["sd", "sqrt(max(n * p * (1 - p), 0))"]
+ ],
+ "axes": [
+  {"name": "k against n", "strata": [
+   ["k<0", "k < 0"], ["k>n", "k > n"], ["k=n", "k == n"], ["k=0", "k == 0"], ["k=n-1", "k == n - 1"],
+   ["near mode", "abs(k - mode) <= max(1, sd)"], ["below mode", "k < mode"], ["above mode", "true"]]},
+  {"name": "p", "strata": [
+   ["p<0", "p < 0"], ["p=0", "p == 0"], ["p<2^-12", "p < pow2(-12)"], ["p<0.5", "p < 0.5"], ["p=0.5", "p == 0.5"],
+   ["p<1-2^-12", "p < 1 - pow2(-12)"], ["p<1", "p < 1"], ["p=1", "p == 1"], ["p>1", "true"]]},
+  {"name": "n", "strata": [
+   ["n<=64", "n <= 64"], ["n<=4096", "n <= 4096"], ["n<2^31", "n < pow2(31)"], ["n>=2^31", "true"]]},
+  {"name": "cumulative", "strata": [["mass", "a4 == 0"], ["cumulative", "true"]]}
+ ],
+ "unreachable": [
+  {"where": {"k against n": "below mode", "p": "p<0"}, "reason": "k < n p <= 0 for n >= 0, so k < 0 holds first; for n < 0 every k is below 0 or above n"},
+  {"where": {"k against n": "below mode", "p": "p=0"}, "reason": "k < n p = 0, so k < 0 holds first"},
+  {"where": {"k against n": "near mode", "p": "p<0"}, "reason": "sd is 0, so near means |k - n p| <= 1 with n p < 0 and k >= 1 (k = 0 holds first): impossible"},
+  {"where": {"k against n": "near mode", "p": "p=1"}, "reason": "the mode is n and sd is 0: |k - n| <= 1 leaves n - 1, n and n + 1, which hold first"},
+  {"where": {"k against n": "above mode", "p": "p=1"}, "reason": "k >= n p = n leaves k = n and k > n, which hold first"},
+  {"where": {"k against n": "near mode", "p": "p>1"}, "reason": "sd is 0 and k <= n - 2 < n p - 1 for n > 0; n <= 0 is caught by k < 0, k > n or k = n"},
+  {"where": {"k against n": "above mode", "p": "p>1"}, "reason": "k <= n - 2 < n p, so below mode holds first"},
+  {"where": {"k against n": "below mode", "p": "p<2^-12", "n": "n<=64"}, "reason": "n p < 1, so k < n p leaves k <= 0, which k < 0 or k = 0 holds first"},
+  {"where": {"k against n": "below mode", "p": "p<2^-12", "n": "n<=4096"}, "reason": "n p < 4096 * 2^-12 = 1, as for n <= 64"},
+  {"where": {"k against n": "near mode", "p": "p<1", "n": "n<=64"}, "reason": "n (1 - p) <= 1/64 and sd <= 1/8, so n p - k > 1 for every k <= n - 2"},
+  {"where": {"k against n": "above mode", "p": "p<1", "n": "n<=64"}, "reason": "n (1 - p) <= 1, so the mode is at least n - 1 and every k <= n - 2 is below it"},
+  {"where": {"k against n": "above mode", "p": "p<1", "n": "n<=4096"}, "reason": "as for n <= 64; near mode stays reachable at n = 4096, p = 1 - 2^-12, k = 4094 only"}
+ ]
+}

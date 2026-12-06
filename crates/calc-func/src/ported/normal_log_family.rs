@@ -458,8 +458,9 @@ pub fn confidence_norm_kernel(
     // NORM.S.INV values (docs/research/confidence-normal-arithmetic-2026-11-12.md).
     // Each operation is stored from x87 (dc-j9k.359: with a huge deviation the binary64 product is
     // one ulp below Excel's).
-    use crate::ported::excel_numeric::{excel_sqrt_staged, excel_x87_div, excel_x87_mul};
-    let z = inverse_standard_normal(1.0 - alpha / 2.0)?;
+    use crate::ported::excel_numeric::{excel_sqrt_staged, excel_x87_div, excel_x87_mul, excel_x87_sub};
+    // The complement is the x87 difference, stored once (dc-3o5ce: 300 of 300 separating rows).
+    let z = inverse_standard_normal(excel_x87_sub(1.0, alpha / 2.0))?;
     // Excel 16.0.20625 (fc5, dc-j9k.672): the stored scale and the stored product flush when subnormal.
     use crate::ported::beta_gamma_stats_family::flush_subnormal;
     let scale = flush_subnormal(excel_x87_div(standard_dev, excel_sqrt_staged(size_int)));

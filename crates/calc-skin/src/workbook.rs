@@ -1377,6 +1377,8 @@ pub enum Operation {
     ToggleOutlineSymbols { workbook: WorkbookId, sheet: Sheet },
     /// Step the saved zoom of one worksheet independently of the shell's scale.
     StepWorksheetZoom { workbook: WorkbookId, sheet: Sheet, inward: bool },
+    /// Set an exact scale on the worksheet's current view.
+    SetWorksheetZoom { workbook: WorkbookId, sheet: Sheet, percent: u16 },
     /// Freeze the leading bands before the confirmed active cell, or unfreeze the sheet.
     ToggleFreezePanes {
         workbook: WorkbookId,

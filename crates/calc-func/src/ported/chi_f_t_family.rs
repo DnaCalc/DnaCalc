@@ -482,7 +482,14 @@ fn t_pdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     if v == 1.0 {
         // Live Excel 16.0 b20326: T.DIST(x,1,FALSE)=1/(PI()*(1+x*x)) 20/20.
         // 1/PI()/(1+x*x) is 12/20; 1/(PI()+PI()*x*x) is 18/20.
-        return Ok(1.0 / (std::f64::consts::PI * (1.0 + x * x)));
+        // Excel 16.0.20625.20142 (dc-7me49): an overflowing denominator is #DIV/0! (x from
+        // 7.57e153 to the overflow of x^2) and a subnormal quotient is 0 (x from 3.8e153).
+        let denominator = std::f64::consts::PI * (1.0 + x * x);
+        if !denominator.is_finite() {
+            return Err(WorksheetErrorCode::Div0);
+        }
+        let density = 1.0 / denominator;
+        return Ok(if density.is_subnormal() { 0.0 } else { density });
     }
     if v == 2.0 {
         // Live Excel 16.0 b20326: T.DIST(x,2,FALSE)=POWER(2+x*x,-1.5) 15/15.
@@ -525,7 +532,10 @@ fn t_pdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
         crate::ported::normal_dist_common::INV_SQRT_2PI,
         excel_sqrt_staged(base),
     );
-    Ok(excel_x87_mul(excel_exp(exponent), factor))
+    // From 3 degrees of freedom a subnormal density is 0 (Excel 16.0.20625.20142, 40 rows at each
+    // of 3, 5, 30, 1000 and 100,000 degrees, dc-7me49); at 2 degrees the stored power is published.
+    let density = excel_x87_mul(excel_exp(exponent), factor);
+    Ok(if density.is_subnormal() { 0.0 } else { density })
 }
 
 /// Excel's stored beta arguments retain the two quotients, but an argument
@@ -555,7 +565,8 @@ fn t_cdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     // A subnormal lower tail is zero (Excel 16.0.20625.20142 at 2, 3, 7, 40, 2001, 2002 and
     // 2500 degrees of freedom, dc-7me49).
     Ok(if x >= 0.0 {
-        1.0 - half
+        // The x87 difference, stored once (6 of 6 rows separating it from a binary64 one, dc-7me49).
+        crate::ported::excel_numeric::excel_x87_sub(1.0, half)
     } else if half.is_subnormal() {
         0.0
     } else {
@@ -578,7 +589,7 @@ pub fn t_dist_kernel(
 pub fn t_dist_rt_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     let v = truncate_positive_integer(deg_freedom)?;
     let half = 0.5 * t_two_tail(x, v)?;
-    let result = if x >= 0.0 { half } else { 1.0 - half };
+    let result = if x >= 0.0 { half } else { crate::ported::excel_numeric::excel_x87_sub(1.0, half) };
     // Excel's right tails publish a subnormal as zero (20527 up to 2001 degrees of freedom;
     // 20625 at 2002 and 2500 as well, dc-7me49).
     Ok(if v >= 2.0 && result.is_subnormal() { 0.0 } else { result })

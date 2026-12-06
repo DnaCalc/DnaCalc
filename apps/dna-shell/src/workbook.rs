@@ -968,6 +968,10 @@ pub fn workbook(
             .iter().map(|sheet| sheet.sheet).collect::<Vec<_>>()
     });
     let comparison = session.following::<calc_skin::query::CompareCells>();
+    let zoom = move || match session.worksheet_geometry() {
+        Live::Ready(answer) => Some(format!("{}%", answer.body.zoom)),
+        _ => None,
+    };
     let switcher = specs.iter().map(|spec| {
         let id = spec.id.clone();
         let command = Invocation::of(CommandId::from(format!("view.{}", id.0).as_str()));
@@ -1273,12 +1277,18 @@ pub fn workbook(
                 }}</span>
                 <span>{move || dna_kit::paste_special::clipboard_notice(session)}</span>
                 <span>{move || session.notice()}</span>
-                <span data-dnacalc="zoom" title="Worksheet zoom">{move || {
-                    match session.worksheet_geometry() {
-                        Live::Ready(answer) => Some(format!("{}%", answer.body.zoom)),
-                        _ => None,
-                    }
-                }}</span>
+                {move || if session.view().0 == "classic" {
+                    view! {
+                        <button type="button" data-dnacalc="zoom" data-dna-action-field title="Worksheet zoom"
+                            hidden=move || session.active().is_none()
+                            disabled=move || zoom().is_none()
+                            on:click=move |_| { let _ = session.command(dna_kit::dialogs::zoom::COMMAND); }>
+                            {zoom}
+                        </button>
+                    }.into_any()
+                } else {
+                    view! { <span data-dnacalc="zoom" title="Worksheet zoom">{zoom}</span> }.into_any()
+                }}
             </footer>
         </div>
     }
