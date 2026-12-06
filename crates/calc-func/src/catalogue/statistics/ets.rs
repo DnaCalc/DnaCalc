@@ -12,6 +12,7 @@
 use super::super::kit::{fail, grid, num, opt};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
+use crate::ported::excel_numeric::excel_x87_mul;
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1178,16 +1179,16 @@ fn ols_slope_indexed(u: &[f64], indices: &[usize]) -> f64 {
 }
 
 /// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
-/// Excel 20625's near ties distinguish the unwrapped angles and normalization after
-/// the magnitude is formed.
+/// Excel 20625's near ties distinguish the unwrapped angles, the separately
+/// rounded phase products and the normalization after the magnitude is formed.
 fn fundamental_amplitude(y: &[f64], period: usize) -> f64 {
     let m = (y.len() / period) * period;
     let seg = &y[y.len() - m..];
     let (mut re, mut im) = (0.0, 0.0);
     for (t, &v) in seg.iter().enumerate() {
         let angle = 2.0 * std::f64::consts::PI * t as f64 / period as f64;
-        re += v * angle.cos();
-        im += v * angle.sin();
+        re += excel_x87_mul(v, angle.cos());
+        im += excel_x87_mul(v, angle.sin());
     }
     (re * re + im * im).sqrt() / m as f64
 }
@@ -1208,6 +1209,14 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
     if !cands.contains(&p) {
         cands.push(p);
     }
+}
+
+fn sum_lag_products(samples: &[f64], lag: usize) -> f64 {
+    let mut sums = [0.0, 0.0];
+    for (index, (&left, &right)) in samples.iter().zip(&samples[lag..]).enumerate() {
+        sums[index % 2] += left * right;
+    }
+    sums[0] + sums[1]
 }
 
 /// The automatic period of FORECAST.ETS.SEASONALITY and seasonality 1.
@@ -1320,6 +1329,19 @@ fn detect_period(y: &[f64]) -> usize {
         return dominant_period;
     }
 
+    // At the qualification cutoff, Excel readbacks also track the rounded
+    // covariance of the standardized deviations. Keep the strict comparison
+    // against the original autocorrelation so an exact cutoff stays rejected.
+    let rms = (sum_lag_products(&d, 0) / n as f64).sqrt();
+    let standardized = (rms.is_finite() && rms > 0.0)
+        .then(|| d.iter().map(|value| value / rms).collect::<Vec<_>>());
+    let qualifies = |lag: usize| {
+        u[lag] > MIN_PEAK_CORRELATION
+            && standardized.as_ref().is_none_or(|samples| {
+                sum_lag_products(samples, lag) / (n - lag) as f64 > MIN_PEAK_CORRELATION
+            })
+    };
+
     let outlier_period = if half >= 2 && p_top >= 6 && p_top <= last_lag && power[top] > 0.0 && power[top].is_finite() {
         let count = half as f64;
         let (total, squares) = power[1..].iter().fold((0.0, 0.0), |(sum, squares), &bin| {
@@ -1423,7 +1445,7 @@ fn detect_period(y: &[f64]) -> usize {
                 && argmax_slice(&u, left, right) == next_lag)
                 .then_some(next_lag);
             for cand in first.into_iter().chain(spillover) {
-                if u[cand] <= MIN_PEAK_CORRELATION {
+                if !qualifies(cand) {
                     continue;
                 }
                 if cand == MAX_SHORT_PERIOD && !is_peak(cand) {
@@ -1480,7 +1502,7 @@ fn detect_period(y: &[f64]) -> usize {
                 }
                 let peak = argmax_slice(&u, doubled_start, doubled_right);
                 let period = peak / 2;
-                if !(6..=last_lag).contains(&period) || u[period] <= MIN_PEAK_CORRELATION {
+                if !(6..=last_lag).contains(&period) || !qualifies(period) {
                     continue;
                 }
                 // Map the two adjacent lags at the midpoint directly to the second harmonic.

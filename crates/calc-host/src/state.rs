@@ -28,8 +28,7 @@ pub struct HostOptions {
     pub calc_mode: Option<CalcMode>,
     /// `Application.CalculateBeforeSave` as a macro put it; `None` follows the file's `calcOnSave`.
     pub calculate_before_save: Option<bool>,
-    /// `Workbook.PrecisionAsDisplayed` as a macro put it (only False: the engine always keeps full
-    /// precision); `None` follows the file's `fullPrecision`.
+    /// `Workbook.PrecisionAsDisplayed` as a macro put it. `None` follows the file's `fullPrecision`.
     pub precision_as_displayed: Option<bool>,
     /// The host's locale profile (decimal and group separators, currency, date order), which
     /// TEXT, VALUE, FIXED, DOLLAR and number text read as a number use. `None` refuses them.
@@ -858,8 +857,8 @@ impl HostState {
     }
 
     /// The calculation context every recalculation of this host applies: the date system the
-    /// package declares, full precision whatever the package declares, the iteration settings the
-    /// current revision holds, under the numeric mode the host was opened with
+    /// package declares, the workbook's precision and iteration settings, and the numeric mode
+    /// the host was opened with
     /// ([`RecalcContext`] says why).
     pub fn recalc_context(&self) -> RecalcContext {
         let iteration = self.model.definitions().iteration();
@@ -868,7 +867,7 @@ impl HostState {
             iteration: iteration.enabled(),
             max_iterations: iteration.max_iterations(),
             max_change_bits: iteration.max_change().to_bits(),
-            precision_as_displayed: false,
+            precision_as_displayed: self.precision_as_displayed(),
             numeric: self.options.numeric.clone(),
         }
     }

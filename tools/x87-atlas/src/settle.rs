@@ -51,7 +51,14 @@ fn flags(sw: u16) -> String {
     }
 }
 
+/// The settle probes cover the register forms; the memory forms and loads are in the canary.
 fn random_set(i: &Inst) -> Option<Set> {
+    if matches!(i.shape, Shape::BinaryMem | Shape::Load | Shape::Compare)
+        || i.name.starts_with("FISTTP.M1")
+        || i.name == "FISTTP.M32"
+    {
+        return None;
+    }
     let mut set = *sets::sets_for(i).iter().find(|s| s.name == "random")?;
     set.n = N;
     Some(set)
@@ -163,6 +170,9 @@ fn c1_and_pe() {
         "inst\tpe_set\tc1_set\tc1_and_above_trunc\tc1_and_at_trunc\tno_c1_and_above_trunc\tno_c1_and_at_trunc\tother"
     );
     for i in INSTRUCTIONS {
+        if random_set(i).is_none() {
+            continue;
+        }
         if soft(
             i.name,
             &ext(false, -3, 1 << 63),

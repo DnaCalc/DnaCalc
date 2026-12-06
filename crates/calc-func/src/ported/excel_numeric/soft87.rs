@@ -1210,6 +1210,122 @@ pub(crate) fn ext_tan(x: &Ext80, cw: u16) -> Ext80 {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The vendor models of the four microcoded instructions (dc-gj1cr.9, docs/x87-atlas).
+// ---------------------------------------------------------------------------------------------
+//
+// `F2XM1`, `FYL2X`, `FPATAN` and `FPTAN` are the instructions Excel's chains reach whose last
+// bit the manuals do not fix and on which Intel and AMD differ. Each vendor module answers them
+// as that vendor's processors do, as far as the x87 atlas has measured; everything not yet
+// measured is the exact value rounded once, the first guess. Each function's comment gives its
+// measured state as rows equal of rows run per host class. None is exact yet.
+
+/// The control word a vendor model rounds a transcendental result under. The hardware ignores
+/// the precision-control field for these instructions and rounds to 64 bits: measured on
+/// INTEL-6-60 (0 of 20,000 random operands differ between PC 64, 53 and 24, for each of the four;
+/// docs/x87-atlas/CLAIMS.md) and documented by both vendors (SDM vol. 1 8.1.5.2, APM vol. 1
+/// 6.2.3.2). Rounding control is honoured (measured on INTEL-6-60).
+fn transcendental_cw(cw: u16) -> u16 {
+    cw | 0x0300
+}
+
+/// `FYL2X` as `log2(x)` cut toward zero to its `bits` leading bits, multiplied by `y` exactly,
+/// the product rounded once under `cw`. `bits` is between 65 and 96.
+fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
+    let (yu, xu) = (unpack(y), unpack(x));
+    // Special operands, a zero, and an exact power of two (an integer logarithm) have no cut.
+    if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || xu.sig == 1 << 63 {
+        return ext_fyl2x(y, x, cw);
+    }
+    let log2 = big_ln(Big::from_unpacked(&xu)).div(Big::ln2());
+    // The cut logarithm is `l * 2^(log2.e + 1 - bits)`, `l` an integer of `bits` bits.
+    let l = log2.m >> (128 - bits);
+    // The exact product `yu.sig * l`, up to `64 + bits` bits, as two 128-bit halves.
+    let (l1, l0) = (l >> 32, l & 0xffff_ffff);
+    let (a, b) = (yu.sig as u128 * l1, yu.sig as u128 * l0);
+    let (low, carry) = (a << 32).overflowing_add(b);
+    let high = (a >> 96) + carry as u128;
+    let (m, sticky, top) = if high == 0 {
+        let lz = low.leading_zeros();
+        (low << lz, false, 127 - lz as i32)
+    } else {
+        let lz = high.leading_zeros();
+        (
+            (high << lz) | (low >> (128 - lz)),
+            low << lz != 0,
+            255 - lz as i32,
+        )
+    };
+    // value = product * 2^(yu.exp - 63 + log2.e + 1 - bits), leading bit at `top`.
+    let e = top + yu.exp + log2.e - 62 - bits as i32;
+    round_pack(
+        yu.neg != log2.neg,
+        e,
+        m,
+        sticky,
+        precision_of(cw),
+        rc_of(cw),
+    )
+}
+
+/// Intel (`Soft-Intel`, `Hybrid-Intel`).
+pub(crate) mod intel {
+    use super::{Ext80, transcendental_cw};
+
+    /// First guess: the exact value rounded once. On INTEL-6-60 (dna-koderbot, 2026-12-06) that
+    /// equals the hardware on 3,674 of 4,096 random operands and 3,752 of 4,096 walk operands.
+    pub(crate) fn ext_f2xm1(x: &Ext80, cw: u16) -> Ext80 {
+        super::ext_f2xm1(x, transcendental_cw(cw))
+    }
+
+    /// `log2(x)` cut to 67 bits, times `y` exactly, rounded once: the form lane fsp1 fitted to
+    /// probe results on INTEL-6-60 (dc-as2q1). Measured state there: see the test
+    /// `fyl2x_models_against_this_processor`.
+    pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+        super::fyl2x_log2_chopped(y, x, transcendental_cw(cw), 67)
+    }
+
+    /// First guess: the exact value rounded once. On INTEL-6-60: 3,993 of 4,096 random operands,
+    /// 4,091 of 4,096 as ATAN calls it (`FPATAN(x, 1)`), 3,819 of 4,096 as the reduced ATAN does.
+    pub(crate) fn ext_fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+        super::ext_fpatan(y, x, transcendental_cw(cw))
+    }
+
+    /// First guess: the exact value rounded once. On INTEL-6-60: 3,883 of 4,096 random operands
+    /// below 1 in magnitude, 3,943 of 4,096 walk operands.
+    pub(crate) fn ext_tan(x: &Ext80, cw: u16) -> Ext80 {
+        super::ext_tan(x, transcendental_cw(cw))
+    }
+}
+
+/// AMD (`Soft-AMD`, `Hybrid-AMD`): Excel's reference machine is AMD.
+pub(crate) mod amd {
+    use super::{Ext80, transcendental_cw};
+
+    /// First guess: the exact value rounded once. Not yet run by the atlas on an AMD host; lane
+    /// fsp1's probe (dc-as2q1) found the AMD hardware differing from this on 2.6% of random
+    /// operands.
+    pub(crate) fn ext_f2xm1(x: &Ext80, cw: u16) -> Ext80 {
+        super::ext_f2xm1(x, transcendental_cw(cw))
+    }
+
+    /// First guess: the exact value rounded once (dc-as2q1: AMD differs on 2.1% of random
+    /// operands, and does not fit Intel's chopped-logarithm form).
+    pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+        super::ext_fyl2x(y, x, transcendental_cw(cw))
+    }
+
+    /// First guess: the exact value rounded once (dc-as2q1: AMD differs on 1.7%).
+    pub(crate) fn ext_fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+        super::ext_fpatan(y, x, transcendental_cw(cw))
+    }
+
+    /// First guess: the exact value rounded once (dc-as2q1: AMD differs on 2.2%).
+    pub(crate) fn ext_tan(x: &Ext80, cw: u16) -> Ext80 {
+        super::ext_tan(x, transcendental_cw(cw))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1218,6 +1334,129 @@ mod tests {
         let mut b = [0u8; 16];
         b[..10].copy_from_slice(&x.0);
         u128::from_le_bytes(b)
+    }
+
+    /// The hardware's transcendental instructions ignore precision control (SDM vol. 1 8.1.5.2,
+    /// APM vol. 1 6.2.3.2; measured on INTEL-6-60: 0 of 20,000 operands differ for each), so the
+    /// vendor models do. The exact-rounding reference keeps rounding to the field.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn vendor_models_ignore_precision_control() {
+        let third = ext_div(&ext_one(), &ext_from_f64(3.0), CW_PC64_RN);
+        let seven = ext_from_f64(7.0);
+        for narrow in [CW_PC53_RN, CW_PC24_RN] {
+            assert_eq!(
+                intel::ext_f2xm1(&third, narrow),
+                intel::ext_f2xm1(&third, CW_PC64_RN)
+            );
+            assert_eq!(
+                amd::ext_f2xm1(&third, narrow),
+                amd::ext_f2xm1(&third, CW_PC64_RN)
+            );
+            assert_eq!(
+                intel::ext_fyl2x(&third, &seven, narrow),
+                intel::ext_fyl2x(&third, &seven, CW_PC64_RN)
+            );
+            assert_eq!(
+                amd::ext_fyl2x(&third, &seven, narrow),
+                amd::ext_fyl2x(&third, &seven, CW_PC64_RN)
+            );
+            assert_eq!(
+                intel::ext_fpatan(&third, &seven, narrow),
+                intel::ext_fpatan(&third, &seven, CW_PC64_RN)
+            );
+            assert_eq!(
+                amd::ext_fpatan(&third, &seven, narrow),
+                amd::ext_fpatan(&third, &seven, CW_PC64_RN)
+            );
+            assert_eq!(
+                intel::ext_tan(&third, narrow),
+                intel::ext_tan(&third, CW_PC64_RN)
+            );
+            assert_eq!(
+                amd::ext_tan(&third, narrow),
+                amd::ext_tan(&third, CW_PC64_RN)
+            );
+            assert_ne!(ext_f2xm1(&third, narrow), ext_f2xm1(&third, CW_PC64_RN));
+        }
+        // Rounding control is honoured: toward zero is below to nearest here.
+        let rz = CW_PC64_RN | 0x0C00;
+        assert_ne!(
+            amd::ext_f2xm1(&third, rz),
+            amd::ext_f2xm1(&third, CW_PC64_RN)
+        );
+    }
+
+    /// `FYL2X(FLDLN2, x)` as LN calls it, on six binary64 operands where the Intel hardware is one
+    /// unit below the exact rounding: results read on INTEL-6-60 (dna-koderbot, CPUID 000306c1,
+    /// 2026-12-06, `x87-atlas canary --listed`, set `FYL2X/chain-ln`). The Intel model returns the
+    /// hardware's bits; the AMD model is still the exact rounding, one unit away.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fyl2x_returns_the_measured_intel_results() {
+        let value = |se: u16, sig: u64| pack_raw(se & 0x8000 != 0, se & 0x7fff, sig);
+        // (x, the Intel hardware's result); the exact rounding is one unit larger in magnitude.
+        let rows: [((u16, u64), (u16, u64)); 6] = [
+            (
+                (0x3ee9, 0xa1f0_50bd_9389_2000),
+                (0xc006, 0xc075_b0c2_8eb2_c07e),
+            ),
+            (
+                (0x3d20, 0x90a8_b453_9da0_6000),
+                (0xc007, 0xfeab_a046_7e6b_03d8),
+            ),
+            (
+                (0x41d9, 0x8cdd_b7be_aca0_5800),
+                (0x4007, 0xa452_e2b0_765e_9473),
+            ),
+            (
+                (0x410d, 0xfe2e_a4af_cc51_3800),
+                (0x4006, 0xbbd5_f45b_0d28_3067),
+            ),
+            (
+                (0x43cc, 0xb427_2ee4_def9_c800),
+                (0x4008, 0xa8b1_88f0_ffc0_0144),
+            ),
+            (
+                (0x4114, 0xd05b_90e5_c52a_9000),
+                (0x4006, 0xc07d_2ec6_33a2_2c19),
+            ),
+        ];
+        for ((xe, xs), (re, rs)) in rows {
+            let (x, hardware) = (value(xe, xs), value(re, rs));
+            let exact = value(re, rs + 1);
+            assert_eq!(
+                intel::ext_fyl2x(&ext_ln2(), &x, CW_PC64_RN),
+                hardware,
+                "{x:?}"
+            );
+            assert_eq!(ext_fyl2x(&ext_ln2(), &x, CW_PC64_RN), exact, "{x:?}");
+            assert_eq!(amd::ext_fyl2x(&ext_ln2(), &x, CW_PC64_RN), exact, "{x:?}");
+        }
+        // Exact cases stay exact: a power of two, and y = 0.
+        let eight = ext_from_f64(8.0);
+        assert_eq!(
+            intel::ext_fyl2x(&ext_ln2(), &eight, CW_PC64_RN),
+            ext_fyl2x(&ext_ln2(), &eight, CW_PC64_RN)
+        );
+        assert_eq!(
+            intel::ext_fyl2x(&zero(false), &ext_from_f64(3.0), CW_PC64_RN),
+            zero(false)
+        );
+        // Under Excel's control word the AMD model is today's software x87 on all four.
+        let third = ext_div(&ext_one(), &ext_from_f64(3.0), CW_PC64_RN);
+        assert_eq!(
+            amd::ext_f2xm1(&third, CW_PC64_RN),
+            ext_f2xm1(&third, CW_PC64_RN)
+        );
+        assert_eq!(
+            amd::ext_fpatan(&third, &ext_one(), CW_PC64_RN),
+            ext_fpatan(&third, &ext_one(), CW_PC64_RN)
+        );
+        assert_eq!(
+            amd::ext_tan(&third, CW_PC64_RN),
+            ext_tan(&third, CW_PC64_RN)
+        );
     }
 
     /// The 128-bit constants against independent series: ln 2 = sum 1/(k 2^k), pi by Machin's
@@ -1470,6 +1709,112 @@ mod hardware {
             )
         });
         assert_eq!(total, 0);
+    }
+
+    fn vendor() -> [u8; 12] {
+        let id = core::arch::x86_64::__cpuid(0);
+        let mut vendor = [0; 12];
+        vendor[..4].copy_from_slice(&id.ebx.to_le_bytes());
+        vendor[4..8].copy_from_slice(&id.edx.to_le_bytes());
+        vendor[8..].copy_from_slice(&id.ecx.to_le_bytes());
+        vendor
+    }
+
+    /// Native-only: runs the x87 hardware. The four ignore precision control on the hardware:
+    /// measured on Intel (docs/x87-atlas/CLAIMS.md, `X87.CTRL.INTEL-6-60.PC-ignored`) and asserted
+    /// there; on another vendor the count is printed, for the atlas to record.
+    #[test]
+    fn the_four_ignore_precision_control_on_this_processor() {
+        let n = 2_000;
+        let mut differing = 0;
+        for narrow in [CW_PC53_RN, CW_PC24_RN] {
+            differing += count("f2xm1 pc", n, 31, |r| {
+                let a = r.ext(-40, 40);
+                (
+                    hw::ext_f2xm1(&a, narrow),
+                    hw::ext_f2xm1(&a, CW_PC64_RN),
+                    format!("{a:?}"),
+                )
+            });
+            differing += count("fyl2x pc", n, 32, |r| {
+                let (y, x) = (r.ext(-8, 16), r.ext_pos(-60, 120));
+                (
+                    hw::ext_fyl2x(&y, &x, narrow),
+                    hw::ext_fyl2x(&y, &x, CW_PC64_RN),
+                    format!("{y:?} {x:?}"),
+                )
+            });
+            differing += count("fpatan pc", n, 33, |r| {
+                let (y, x) = (r.ext(-40, 80), r.ext(-40, 80));
+                (
+                    hw::ext_fpatan(&y, &x, narrow),
+                    hw::ext_fpatan(&y, &x, CW_PC64_RN),
+                    format!("{y:?} {x:?}"),
+                )
+            });
+            differing += count("fptan pc", n, 34, |r| {
+                let a = r.ext(-40, 40);
+                (
+                    hw::ext_tan(&a, narrow),
+                    hw::ext_tan(&a, CW_PC64_RN),
+                    format!("{a:?}"),
+                )
+            });
+        }
+        eprintln!(
+            "{}: {differing} of {} results change with precision control",
+            String::from_utf8_lossy(&vendor()),
+            8 * n
+        );
+        if vendor() == *b"GenuineIntel" {
+            assert_eq!(differing, 0);
+        }
+    }
+
+    /// Native-only: runs the x87 hardware. Each vendor's FYL2X model against this processor, on
+    /// random operands and as LN calls the instruction (`FLDLN2` times the logarithm of a
+    /// binary64), under round to nearest and toward zero.
+    #[test]
+    fn fyl2x_models_against_this_processor() {
+        let n = 20_000;
+        let mut equal = [[0usize; 2]; 2];
+        for (k, cw) in [CW_PC64_RN, CW_PC64_RN | 0x0C00].into_iter().enumerate() {
+            let mut rng = Rng(41);
+            for i in 0..n {
+                let (y, x) = if i % 2 == 0 {
+                    (rng.ext(-8, 16), rng.ext_pos(-60, 120))
+                } else {
+                    (ext_ln2(), ext_from_f64(rng.f64_in(-1000, 2000)))
+                };
+                let hardware = hw::ext_fyl2x(&y, &x, cw);
+                equal[k][0] += (intel::ext_fyl2x(&y, &x, cw) == hardware) as usize;
+                equal[k][1] += (amd::ext_fyl2x(&y, &x, cw) == hardware) as usize;
+            }
+        }
+        let vendor = vendor();
+        eprintln!(
+            "{}: of {n} FYL2X results the Intel model equals {} to nearest and {} toward zero, \
+             the AMD model {} and {}",
+            String::from_utf8_lossy(&vendor),
+            equal[0][0],
+            equal[1][0],
+            equal[0][1],
+            equal[1][1]
+        );
+        if vendor == *b"GenuineIntel" {
+            // INTEL-6-60 (dna-koderbot): the chopped-logarithm form leaves about one row in a
+            // thousand; the exact rounding leaves about one in sixteen.
+            assert!(
+                equal[0][0] >= n * 995 / 1000,
+                "Intel model to nearest: {}",
+                equal[0][0]
+            );
+            assert!(equal[0][0] > equal[0][1]);
+        } else if vendor == *b"AuthenticAMD" {
+            // dc-as2q1, hosts dna-firehorse and kode-fi: AMD differs from the exact rounding on
+            // 2.1% of random operands and from Intel on 6.3%.
+            assert!(equal[0][1] > equal[0][0]);
+        }
     }
 
     /// Native-only: compares with the x87 hardware, which only x86_64 has.

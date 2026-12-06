@@ -259,14 +259,17 @@ fn daily_bar(bench: Bench, open: Callback<Trial>, puzzle: daily::Puzzle, origina
             })
         }
     };
+    // Try next comes after the guess: a follow-up can give the puzzle away.
     let follow_ups = puzzle.follow_ups.clone();
-    let try_next = (!follow_ups.is_empty()).then(|| {
-        let items = follow_ups.into_iter().map(|text| {
-            let load = text.clone();
-            view! { <li><button type="button" class="fx-chip" on:click=move |_| { bench.formula.set(load.clone()); bench.assist.start_edit(load.clone()); }><code>{text}</code></button></li> }
-        }).collect_view();
-        view! { <div class="fx-try-next"><h3>"Try next"</h3><ul class="fx-chips">{items}</ul></div> }
-    });
+    let try_next = move || {
+        (!follow_ups.is_empty() && bench.choice.get().is_some()).then(|| {
+            let items = follow_ups.iter().cloned().map(|text| {
+                let load = text.clone();
+                view! { <li><button type="button" class="fx-chip" data-skin0="try-next" on:click=move |_| { bench.formula.set(load.clone()); bench.assist.start_edit(load.clone()); }><code>{text}</code></button></li> }
+            }).collect_view();
+            view! { <div class="fx-try-next"><h3>"Try next"</h3><ul class="fx-chips">{items}</ul></div> }
+        })
+    };
     view! {
         <section class="fx-context fx-daily" data-skin0="context-daily" aria-label="Puzzle of the day">
             <p class="fx-daily-head"><b>"Puzzle · "</b>{format!("{} · {}", puzzle.tier, puzzle.topic)}": "{puzzle.question.clone()}</p>

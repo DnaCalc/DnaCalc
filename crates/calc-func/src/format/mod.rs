@@ -2203,6 +2203,84 @@ pub enum CellFormatError {
     NotModelled,
 }
 
+/// The numeric cell value with Excel's PrecisionAsDisplayed setting enabled.
+/// The number format uses invariant OOXML punctuation. The rounding families are
+/// measured in the ww36 `pad-matrix.tsv` readback. Unsupported formats return `None`.
+pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
+    if !value.is_finite() {
+        return None;
+    }
+    if value == 0.0 {
+        return Some(0.0);
+    }
+    let sections = sections(code);
+    if sections.iter().any(|section| condition_of(section).is_some()) {
+        return None;
+    }
+    let (section, _) = choose(&sections, value).ok()?;
+    let (code, _, _, _) = strip_tokens(&section).ok()?;
+    let code = code.trim();
+    let decimal = crate::number_text::decimal(value);
+    if code.eq_ignore_ascii_case("General") {
+        return decimal.text().parse().ok();
+    }
+
+    let profile = crate::locale::format_profile(crate::locale::LocaleId::EnUs);
+    if let Some(fraction) = fraction_layout(code, &profile).ok()? {
+        if fraction.percents != 0 || fraction.denominator_commas != 0 {
+            return None;
+        }
+        let DenominatorCalculation::Approximate(width) = fraction.denominator else {
+            return None;
+        };
+        let field = &fraction.denominator_field;
+        if !field.iter().all(|c| matches!(c, '?' | '#')) && !field.iter().all(|c| *c == '0') {
+            return None;
+        }
+        let mixed = !fraction.integer.is_empty();
+        let magnitude = value.abs();
+        let whole = if mixed { magnitude.floor() } else { 0.0 };
+        let (numerator, denominator) = fraction.approximate(magnitude - whole, width, mixed).ok()?;
+        let numerator = whole * denominator as f64 + numerator as f64;
+        // Keep the integer numerator exact until the single binary64 division.
+        return (numerator < (1_u64 << 53) as f64)
+            .then(|| (numerator / denominator as f64).copysign(value));
+    }
+
+    let (mantissa, exponent) = code
+        .split_once("E+")
+        .or_else(|| code.split_once("E-"))
+        .map_or((code, None), |(mantissa, exponent)| (mantissa, Some(exponent)));
+    if exponent.is_none()
+        && matches!(datetime::classify_datetime_format(code, '.'),
+            datetime::DateTimeFormat::DateTime | datetime::DateTimeFormat::NamedDateTime)
+    {
+        return decimal.text().parse().ok();
+    }
+    let mantissa = mantissa.strip_prefix('-').unwrap_or(mantissa);
+    let percent = mantissa.ends_with('%');
+    let mantissa = mantissa.strip_suffix('%').unwrap_or(mantissa);
+    let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digit = |c| matches!(c, '0' | '#' | '?');
+    if integer.is_empty() || integer.starts_with(',') || integer.ends_with(',')
+        || !integer.chars().all(|c| digit(c) || c == ',') || !fraction.chars().all(digit)
+    {
+        return None;
+    }
+    let places = i32::try_from(fraction.len()).ok()?;
+    let position = if let Some(exponent) = exponent {
+        if integer != "0" || percent || exponent.is_empty() || !exponent.bytes().all(|c| c == b'0') {
+            return None;
+        }
+        decimal.magnitude() - places
+    } else {
+        -places - if percent { 2 } else { 0 }
+    };
+    let rounded = decimal.round_at(position, Direction::Nearest).unwrap_or(decimal);
+    let number = rounded.text().parse::<f64>().ok()?;
+    number.is_finite().then_some(if number == 0.0 { 0.0 } else { number })
+}
+
 /// Renders a cell's value under the number format `code` (dc-09v). Numbers and text use the
 /// same renderer as TEXT. A logical keeps its original spelling.
 /// An error or an array gets no text here (`NotModelled`): the caller shows it
@@ -2419,10 +2497,14 @@ pub(crate) fn text_declared_date_locale(
         || !["mmm", "ddd", "aaa"].iter().any(|token| body_lower.contains(token));
     let known_dot = separators.is_some_and(|(decimal, group)| decimal == "." && group != ".");
     let numeric_calendar = body_lower.bytes().all(|byte| {
-        matches!(byte, b'y' | b'm' | b'd' | b'a' | b'h' | b's' | b'b' | b'e' | b'g' | b'-' | b'/' | b':' | b',' | b' ')
+        matches!(byte, b'y' | b'm' | b'd' | b'a' | b'h' | b's' | b'b' | b'e' | b'g' | b'-' | b',' | b' ')
             || (known_dot && matches!(byte, b'.' | b'0'))
     });
-    if (calendar.is_some() || locale_declared) && names_available && (numeric_calendar || lone_elapsed) {
+    // Number separators do not supply the host date and time separators.
+    // A locale tag alone also leaves literal-only formats to the host profile.
+    let tagged_date = locale_declared
+        && datetime::classify_datetime_format(&stripped, '.') != datetime::DateTimeFormat::Other;
+    if (calendar.is_some() || tagged_date) && names_available && (numeric_calendar || lone_elapsed) {
         let mut profile = crate::locale::format_profile(crate::locale::LocaleId::EnZa);
         if let Some((decimal, group)) = separators {
             profile = profile.with_separators(decimal, group).ok_or(Failure::NotModelled)?;
@@ -3272,5 +3354,41 @@ mod tests {
                 "{code}"
             );
         }
+    }
+
+    /// All three numeric columns of the ww36 display-precision enable readback.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn displayed_precision_rounds_the_ww36_format_matrix() {
+        let matrix = std::str::from_utf8(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"), "/../../docs/research/ww36-2026-12-06/pad-matrix.tsv"
+        )))
+        .unwrap();
+        let rows = |stage| {
+            matrix.lines().filter_map(move |line| {
+                let columns: Vec<_> = line.split('\t').collect();
+                (columns[0] == stage).then_some(columns)
+            })
+        };
+        let bits = |text| u64::from_str_radix(text, 16).unwrap();
+        let mut compared = 0;
+        for (before, after) in rows("s0-before").zip(rows("s1-after-enable")) {
+            assert_eq!(before[1], after[1]);
+            let format = before[2];
+            let round = |value| {
+                super::round_displayed_precision(value, format)
+                    .unwrap_or_else(|| panic!("{} {format}: value {value:?}", before[1]))
+            };
+            let constant = round(f64::from_bits(bits(before[6])));
+            let quotient = round(constant / 3.0);
+            let dependent = round(quotient * 3.0);
+            assert_eq!(
+                [constant.to_bits(), quotient.to_bits(), dependent.to_bits()],
+                [bits(after[6]), bits(after[8]), bits(after[10])],
+                "row {} {format}", before[1],
+            );
+            compared += 1;
+        }
+        assert_eq!(compared, 112);
     }
 }
