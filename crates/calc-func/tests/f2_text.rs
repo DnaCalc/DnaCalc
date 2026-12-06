@@ -2646,3 +2646,33 @@ fn text_renders_regional_packed_gregorian_dates() {
     }
     text(call_in(&known, None, None, "TEXT", vec![n(60.0), t("B2[$-150409][h]")]), "1440");
 }
+
+/// Excel 16.0.20625.20142 converts packed calendar ID 10 to the Saka
+/// calendar, using the start of the corresponding Gregorian spring.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_packed_saka_dates_and_era_fields() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "[$-100409]yyyy-mm-dd", "1944-12-24"),
+        (0.0, "[$-100409]yyyy-mm-dd", "1821-10-11"),
+        (45372.0, "[$-100409]yyyy-mm-dd", "1946-01-01"),
+        (45000.5, "[$-100439]mmmm dddd", "फल्गुण बुधवार"),
+        (45000.5, "[$-100409]mmmm dddd", "Phalguna Budhavara"),
+        (45000.5, "B2[$-100409]mmm mmmm ddd dddd", "फल्गुण फल्गुण शनिवार शनिवार"),
+        (45000.5, "B2[$-100000]mmmm dddd", "फल्गुण الأربعاء"),
+        (45000.5, "[$-100411]yy g yy", "44  1944"),
+        (45000.5, "[$-090411]yy g yy", "23  2023"),
+        (45000.5, "[$-050411]yy g yy", "56  2023"),
+    ] {
+        text(call_in(&plain, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        text(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("[$-100409]yyyy-mm-dd")]), Value);
+}
