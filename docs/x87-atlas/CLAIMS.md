@@ -377,6 +377,15 @@ ulp. Changes in the coefficients shift those rounding decisions. The rows
 are in `hosts/dna-firehorse/f2xm1-projection2-*-lost.tsv` and belong to
 dc-gj1cr.4.
 
+The full maps at the original seed confirm the improvement. Each shape contains
+4,194,304 operands. EXP moves from 4,193,866 / 4,193,835 / 4,193,835 to
+4,194,270 / 4,194,277 / 4,194,277 and signed pow2 from
+4,193,916 / 4,193,863 / 4,193,863 to 4,194,280 / 4,194,275 / 4,194,275
+(RN/RD/RU). The native atlas and the independent integer evaluation give
+the same counts. Thirty-five full-map observations moved from a correct
+result to a result one extended ulp away. The lost rows are in
+`hosts/dna-firehorse/f2xm1-projection2-map-lost.tsv` and remain with dc-gj1cr.4.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of
