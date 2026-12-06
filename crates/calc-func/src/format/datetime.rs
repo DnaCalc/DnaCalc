@@ -219,7 +219,7 @@ pub(crate) fn render_with_datetime_tokens(
     };
     if hijri && hijri_ordinal.is_none() && parts.iter().any(|part| matches!(
         part, DateTimePart::Token { kind, .. }
-            if !matches!(kind, DateTimeTokenKind::Era | DateTimeTokenKind::ElapsedHour
+            if !matches!(kind, DateTimeTokenKind::ElapsedHour
                 | DateTimeTokenKind::ElapsedMinute | DateTimeTokenKind::ElapsedSecond)
     )) {
         return Err(Value);
@@ -324,16 +324,21 @@ pub(crate) fn render_with_datetime_tokens(
                         if hijri && width >= 3 {
                             if hijri_selection == HijriNameSelection::Month {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[(month - 1).min(6) as usize]);
-                            } else if let Some(names) = hijri_names {
-                                let weekday = crate::ported::date_kernels::weekday(serial_1900 as f64, None)
-                                    .map_err(|_| Value)? as usize - 1;
-                                let days = if width == 3 { &names.short_weekdays } else { &names.weekdays };
-                                rendered.push_str(days[weekday]);
                             } else {
-                                if hijri_selection == HijriNameSelection::FirstField {
+                                let use_serial_weekday = hijri_names.is_some()
+                                    || hijri_selection == HijriNameSelection::NumericField;
+                                let weekday = if use_serial_weekday {
+                                    crate::ported::date_kernels::weekday(serial_1900 as f64, None)
+                                        .map_err(|_| Value)? as usize - 1
+                                } else {
+                                    weekday_index.ok_or(NotModelled)?
+                                };
+                                let names = hijri_names.unwrap_or(&HIJRI_ARABIC);
+                                let days = if width == 3 { &names.short_weekdays } else { &names.weekdays };
+                                if hijri_names.is_none() && hijri_selection == HijriNameSelection::FirstField {
                                     hijri_selection = HijriNameSelection::Weekday;
                                 }
-                                rendered.push_str(HIJRI_ARABIC.weekdays[weekday_index.ok_or(NotModelled)?]);
+                                rendered.push_str(days[weekday]);
                             }
                             continue;
                         }
