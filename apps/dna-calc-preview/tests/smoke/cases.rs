@@ -277,6 +277,40 @@ macro_rules! paste_blank_case {
     };
 }
 
+macro_rules! go_to_value_kind_case {
+    ($group:literal, $kind:literal, $numbers:literal, $text:literal, $logicals:literal,
+     $errors:literal, $selected:literal, $($setup:expr),* $(,)?) => {
+        Case {
+            name: concat!("Classic Go To Special ", $group, " selects only ", $kind),
+            actions: &[
+                $($setup,)*
+                Action::Into("name-box", "A1:C4"),
+                Action::Keys("name-box", "\u{e007}"),
+                Action::Wait(Check::Attr("[data-cell=C4]", "aria-selected", "true")),
+                Action::Keys("grid", "\u{e03a}hfds"),
+                Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+                Action::Click(concat!("[data-field='special.select'] [value='", $group, "']")),
+                Action::SetChecked("[data-field='special.numbers']", $numbers),
+                Action::SetChecked("[data-field='special.text']", $text),
+                Action::SetChecked("[data-field='special.logicals']", $logicals),
+                Action::SetChecked("[data-field='special.errors']", $errors),
+                Action::Click("dialog-ok"),
+                Action::Wait(Check::Absent("[data-dialog='go-to-special']")),
+            ],
+            checks: &[
+                Check::Js(
+                    "the selection contains exactly the matching cells",
+                    concat!(
+                        "[...document.querySelectorAll('[data-cell][aria-selected=true]')]",
+                        ".map(cell => cell.dataset.cell).join(',') === '", $selected, "'",
+                    ),
+                ),
+                Check::Js("selecting cells authored nothing", "__dnaProbe().stamp.model === 8"),
+            ],
+        }
+    };
+}
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -11323,10 +11357,69 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the selection authored nothing", "__dnaProbe().stamp.model === 4"),
         ],
     },
+    go_to_value_kind_case!(
+        "formulas", "numbers", true, false, false, false, "B1,C1",
+        Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+        Action::Into("formula-bar", "7"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "A2")),
+        Action::Into("formula-bar", "label"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "A3")),
+        Action::Into("formula-bar", "TRUE"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Attr("[data-cell=A3]", "data-provenance", "literal")),
+        Action::Click("[data-cell=B1]"),
+        Action::Into("formula-bar", "=9"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "B2")),
+        Action::Into("formula-bar", "=\"\""),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "B3")),
+        Action::Into("formula-bar", "=1<2"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "B4")),
+        Action::Into("formula-bar", "=1/0"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Text("[data-cell=B4]", "#DIV/0!")),
+        Action::Click("[data-cell=C1]"),
+        Action::Into("formula-bar", "=SEQUENCE(2)"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Text("[data-cell=C2]", "2")),
+    ),
+    go_to_value_kind_case!("formulas", "text", false, true, false, false, "B2",),
+    go_to_value_kind_case!("formulas", "logical values", false, false, true, false, "B3",),
+    go_to_value_kind_case!("formulas", "errors", false, false, false, true, "B4",),
+    go_to_value_kind_case!("constants", "numbers", true, false, false, false, "A1",),
+    go_to_value_kind_case!("constants", "text", false, true, false, false, "A2",),
+    go_to_value_kind_case!("constants", "logical values", false, false, true, false, "A3",),
+    Case {
+        name: "Classic Go To Special preserves a multi-cell selection when its requested value kind is absent",
+        actions: &[
+            Action::Into("name-box", "A1:A3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='formulas']"),
+            Action::SetChecked("[data-field='special.numbers']", false),
+            Action::SetChecked("[data-field='special.text']", false),
+            Action::SetChecked("[data-field='special.logicals']", false),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::TextContains("strip", "No cells were found.")),
+        ],
+        checks: &[
+            Check::Value("name-box", "A1"),
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A3]", "aria-selected", "true"),
+            Check::Js("selecting cells authored nothing", "__dnaProbe().stamp.model === 8"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 145;
+const DIALOG_CASES: usize = 153;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -14314,8 +14407,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-go-to-special-used-range",
         start: DIALOGS + 143,
-        end: PREVIEW_CASES.len(),
+        end: DIALOGS + 145,
         core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-go-to-special-value-kinds",
+        start: DIALOGS + 145,
+        end: PREVIEW_CASES.len(),
+        core: 8,
         setup: &[],
     },
 ];
