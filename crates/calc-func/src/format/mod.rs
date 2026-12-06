@@ -1518,8 +1518,9 @@ fn scientific(
 ///   as there are placeholders and takes the last convergent of the number's continued fraction,
 ///   computed in binary64 (`TEXT(0.7,"?/?")` is `2/3`, `TEXT(0.9,"?/?")` is `8/9` since
 ///   1/(1/0.9-1) is 8.999..., and `TEXT(0.1,"?/?")` is `0/1`). A fixed denominator `d` takes the
-///   numerator from the rounded product. With an integer field and a denominator above one,
-///   a product up to two binary64 steps below a midpoint can round up.
+///   numerator from the rounded product after a relative correction to the fractional
+///   magnitude. An improper fraction corrects the whole magnitude. A denominator of one with
+///   an integer field rounds that field to the nearest integer.
 /// - Without an integer part the fraction is improper (`1234.5678` under `??/??` is `100000/81`);
 ///   a value from 2147483647 up, or a numerator above 32767 over a fixed denominator, shows as a
 ///   row of `#`, which TEXT gives as #VALUE!. With an integer part (`# ?/?`) the integer part is
@@ -1894,24 +1895,29 @@ impl FractionLayout {
             return Err(Failure::Value);
         }
         let mixed = !self.integer.is_empty();
-        let (whole, rest) = if mixed {
-            (x.floor(), x - x.floor())
+        let whole = if !mixed {
+            0.0
+        } else if matches!(self.denominator, Denominator::Fixed(1)) {
+            x
         } else {
-            (0.0, x)
+            x.floor()
         };
+        let rest = x - whole;
         let (mut numerator, denominator) = match &self.denominator {
             Denominator::Fixed(d) => {
-                let product = rest * *d as f64;
+                // At the two inputs below 0.75, an exact epsilon leaves the second input
+                // below the midpoint for d=2. The relative correction is just above epsilon,
+                // and is added to the magnitude before multiplying by the denominator.
+                let bias = f64::EPSILON.next_up().next_up();
+                let magnitude = rest + rest * bias;
+                let product = magnitude * *d as f64;
                 let n = if !product.is_finite() {
                     if !trailing_scale {
                         return Err(Failure::Value);
                     }
                     0
-                } else if mixed && *d > 1 {
-                    product.next_up().next_up().round() as u64
                 } else {
-                    let (digits, _) = digits(product, 0);
-                    if digits.is_empty() { 0 } else { digits.parse().map_err(|_| Failure::Value)? }
+                    product.round() as u64
                 };
                 if !mixed && n > 32767 {
                     return Err(Failure::Value);

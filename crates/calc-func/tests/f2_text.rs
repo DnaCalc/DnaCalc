@@ -606,6 +606,42 @@ fn text_fraction_trailing_commas_scale_the_fraction() {
     text(render(1e-250, &format!("0 ?/2{}", ",".repeat(86))), "10000    ");
 }
 
+/// Excel 16.0.20625.20142 readbacks at adjacent fixed-fraction midpoints.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_fixed_fraction_rounds_at_the_improper_or_whole_field() {
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    let env = calc_func::locale::CalcEnvironment::dates(calc_func::locale::DateSystem::System1900);
+    let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
+    let mut services = EvalServices::new(&NumericMode::Fast)
+        .with_environment(&env)
+        .with_number_separators(".", ",");
+    for (number, code, expected) in [
+        (0x3fdf_ffff_ffff_fffd, "?/1", "0/1"),
+        (0x3fdf_ffff_ffff_fffe, "?/1", "1/1"),
+        (0x3fe7_ffff_ffff_fffd, "?/2", "1/2"),
+        (0x3fe7_ffff_ffff_fffe, "?/2", "2/2"),
+        (0x3ff3_ffff_ffff_fffe, "?/2", "2/2"),
+        (0x3ff3_ffff_ffff_ffff, "?/2", "3/2"),
+        (0x4003_ffff_ffff_fffe, "0 ?/1", "3    "),
+        (0x4003_ffff_ffff_fffe, "0 0/1", "3 0/1"),
+        (0x0b7d_5384_4ee4_7dce, "0 ?/1,", "3    "),
+        (0x0b7d_e9aa_cb59_b389, "0 ?/10,", "2 5/10"),
+    ] {
+        text(
+            invoke(
+                target,
+                &mut Given(vec![n(f64::from_bits(number)), t(code)]),
+                &mut services,
+                &mut FunctionCallScratch::new(),
+            ),
+            expected,
+        );
+    }
+}
+
 /// Excel 16.0.20527 readings with a blank format, plain numeric text and
 /// decimal separators supplied without a full locale profile.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
