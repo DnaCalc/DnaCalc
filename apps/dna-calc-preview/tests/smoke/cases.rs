@@ -6568,6 +6568,27 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic renders every series on a saved chart tab with 5344 points",
+        actions: &[
+            Action::WriteCast("ClassicLargeChartTab"),
+            Action::UploadDownloadTo("ClassicLargeChartTab.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicLargeChartTab.xlsx")),
+            Action::Wait(Check::Js(
+                "the chart includes the last point from the last series",
+                r#"(() => {
+                    const image = document.querySelector('[data-dnacalc=chart-sheet] img');
+                    if (!image?.naturalWidth) return false;
+                    const svg = new DOMParser().parseFromString(atob(image.src.split(',')[1]), 'image/svg+xml');
+                    return svg.querySelectorAll('[data-dnacalc=chart-mark]').length === 5344
+                        && !!svg.querySelector('[data-series="15"][data-point="333"][data-value="348"]');
+                })()"#,
+            )),
+        ],
+        checks: &[
+            Check::Js("viewing the chart leaves model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic selects a worksheet chart in Object mode and Escape restores the cell",
         actions: &[
             Action::WriteCast("ClassicCharts"),
@@ -9628,6 +9649,7 @@ classic_group_starts!(DIALOGS;
     OBJECT_ALL: 1,
     OBJECT_TAB: 1,
     SELECT_CHART: 1,
+    LARGE_CHART_TAB: 1,
     SAVED_CHART_TAB: 1,
     CHART_SHEET: 1,
     HIDE_DRAWINGS: 1,
@@ -11133,6 +11155,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-saved-chart-tab",
         start: SAVED_CHART_TAB,
+        end: LARGE_CHART_TAB,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-large-chart-tab",
+        start: LARGE_CHART_TAB,
         end: SELECT_CHART,
         core: 1,
         setup: &[],
