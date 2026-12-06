@@ -448,7 +448,8 @@ and the finding gets a bead.
 ### 5.1 The manifest
 
 Round 2 attacked the round-1 definitions (section 5.6) and changed them. A manifest is now a text
-file of lines, one per (run id, Excel key), committed, a few KB:
+file of lines, one per (batch, function, Excel key), committed, a few KB. Its `run` line records
+the run id it was captured with:
 
 ```
 manifest dnacalc-batch-manifest/1
@@ -533,9 +534,15 @@ Three properties follow, each shown on real data in round 2 (section 10, row 34)
   answer. The count and the digest are unchanged. `batch diff` shows it, and the status line
   therefore carries, per class, a hash of the class's answers at the listed rows.
 
-A chunk in which a capture finds more than 64 differing rows is **dense**: its rows are not
-listed, its count at capture goes to the run log and the cluster's bead, and it is reported as
-unexplained until the cluster is fixed and the chunk is asked again.
+At capture every chunk verifies for the capturing platform by construction, since each of its
+differing rows is listed; so every listed value is covered by a digest from the start.
+
+The one exception is a **dense** chunk, in which a capture finds more than 4,096 differing rows
+(one in sixteen). Its rows are not listed, its count at capture goes to the run log and the
+cluster's bead, and it is reported as unexplained until the cluster is fixed and the chunk is
+asked again. A dense chunk hides any other difference inside it, so the limit is set high: it
+exists to keep a broken regime out of the repository, not to save lines. The preview's worst
+chunk has 250 differing rows (`p-edges`, chunk 13).
 
 ### 5.3 Platform classes and drift
 
