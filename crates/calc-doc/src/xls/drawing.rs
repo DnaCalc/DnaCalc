@@ -62,25 +62,32 @@ pub(crate) struct Image {
     pub(crate) bytes: Vec<u8>,
 }
 
+const MAX_CONTAINER_DEPTH: usize = 64;
+const MAX_BLIP_STORE_BYTES: usize = 64 << 20;
+
 /// The pictures of the MSODRAWINGGROUP record (the blip store of the drawing group container), in
 /// store order (a picture's `pib` property is a one-based index into it).
 pub(crate) fn blip_store(group: &[u8]) -> Vec<Option<Image>> {
-    fn find_store<'a>(data: &'a [u8]) -> Option<&'a [u8]> {
+    fn find_store<'a>(data: &'a [u8], depth: usize) -> Option<&'a [u8]> {
+        if depth > MAX_CONTAINER_DEPTH {
+            return None;
+        }
         for atom in atoms(data) {
             if atom.kind == 0xF001 {
                 return Some(atom.body);
             }
             if atom.container
-                && let Some(found) = find_store(atom.body)
+                && let Some(found) = find_store(atom.body, depth + 1)
             {
                 return Some(found);
             }
         }
         None
     }
-    let Some(store) = find_store(group) else {
+    let Some(store) = find_store(group, 0) else {
         return Vec::new();
     };
+    let mut budget = MAX_BLIP_STORE_BYTES;
     atoms(store)
         .into_iter()
         .map(|bse| {
@@ -90,7 +97,9 @@ pub(crate) fn blip_store(group: &[u8]) -> Vec<Option<Image>> {
             let name = usize::from(bse.body[33]);
             let blip = bse.body.get(36 + name..)?;
             let atom = atoms(blip).into_iter().next()?;
-            blip_image(&atom)
+            let image = blip_image(&atom, budget)?;
+            budget = budget.saturating_sub(image.bytes.len());
+            Some(image)
         })
         .collect()
 }
@@ -98,20 +107,26 @@ pub(crate) fn blip_store(group: &[u8]) -> Vec<Option<Image>> {
 /// Document drawing defaults can supply properties omitted from an individual shape
 /// (MS-ODRAW 2.2.12). Check feature-specific defaults with the same bounded traversal.
 fn drawing_defaults_safe(data: &[u8], property_safe: &dyn Fn(u16, u32) -> bool) -> bool {
-    let records = atoms(data);
-    if records.iter().map(|atom| atom.body.len() + 8).sum::<usize>() != data.len() { return false; }
-    for atom in records {
-        if !atom.complete { return false; }
-        if matches!(atom.kind, 0xF00B | 0xF121 | 0xF122) {
-            if usize::from(atom.instance) * 6 > atom.body.len() { return false; }
-            for p in atom.body[..usize::from(atom.instance) * 6].chunks_exact(6) {
-                let id = u16::from_le_bytes([p[0], p[1]]);
-                let value = u32::from_le_bytes(p[2..6].try_into().expect("four bytes"));
-                if !property_safe(id, value) { return false; }
-            }
-        } else if atom.container && !drawing_defaults_safe(atom.body, property_safe) { return false; }
+    fn walk(data: &[u8], depth: usize, property_safe: &dyn Fn(u16, u32) -> bool) -> bool {
+        if depth > MAX_CONTAINER_DEPTH {
+            return false;
+        }
+        let records = atoms(data);
+        if records.iter().map(|atom| atom.body.len() + 8).sum::<usize>() != data.len() { return false; }
+        for atom in records {
+            if !atom.complete { return false; }
+            if matches!(atom.kind, 0xF00B | 0xF121 | 0xF122) {
+                if usize::from(atom.instance) * 6 > atom.body.len() { return false; }
+                for p in atom.body[..usize::from(atom.instance) * 6].chunks_exact(6) {
+                    let id = u16::from_le_bytes([p[0], p[1]]);
+                    let value = u32::from_le_bytes(p[2..6].try_into().expect("four bytes"));
+                    if !property_safe(id, value) { return false; }
+                }
+            } else if atom.container && !walk(atom.body, depth + 1, property_safe) { return false; }
+        }
+        true
     }
-    true
+    walk(data, 0, property_safe)
 }
 
 pub(crate) fn solid_fill_defaults_safe(data: &[u8]) -> bool {
@@ -142,7 +157,10 @@ pub(crate) fn hidden_line_defaults_safe(data: &[u8]) -> bool {
 /// Defaults for the simple stroke subset. An unresolved colour can be replaced by an
 /// explicit shape colour; unknown properties cannot safely be flattened this way.
 pub(crate) fn line_defaults(data: &[u8]) -> Option<BTreeMap<u16, u32>> {
-    fn read(data: &[u8], out: &mut BTreeMap<u16, u32>) -> Option<()> {
+    fn read(data: &[u8], depth: usize, out: &mut BTreeMap<u16, u32>) -> Option<()> {
+        if depth > MAX_CONTAINER_DEPTH {
+            return None;
+        }
         let records = atoms(data);
         if records.iter().map(|a| a.body.len() + 8).sum::<usize>() != data.len() { return None; }
         for atom in records {
@@ -158,16 +176,19 @@ pub(crate) fn line_defaults(data: &[u8]) -> Option<BTreeMap<u16, u32>> {
                     if (0x01c0..=0x01ff).contains(&property)
                         && (id != property || out.insert(property, value).is_some()) { return None; }
                 }
-            } else if atom.container { read(atom.body, out)?; }
+            } else if atom.container { read(atom.body, depth + 1, out)?; }
         }
         Some(())
     }
     let mut out = BTreeMap::new();
-    read(data, &mut out)?;
+    read(data, 0, &mut out)?;
     Some(out)
 }
 
-fn blip_image(atom: &Atom<'_>) -> Option<Image> {
+fn blip_image(atom: &Atom<'_>, max_bytes: usize) -> Option<Image> {
+    if max_bytes == 0 {
+        return None;
+    }
     let body = atom.body;
     // One 16-byte UID, two when the instance is the "with second UID" form.
     let (uids, extension, content_type): (&[u16], &'static str, &'static str) = match atom.kind {
@@ -191,8 +212,11 @@ fn blip_image(atom: &Atom<'_>) -> Option<Image> {
             let data = body.get(at..)?;
             let data = &data[..saved.min(data.len())];
             let bytes = if compression == 0 {
-                miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, 64 << 20).ok()?
+                miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, max_bytes).ok()?
             } else {
+                if data.len() > max_bytes {
+                    return None;
+                }
                 data.to_vec()
             };
             Some(Image {
@@ -215,11 +239,20 @@ fn blip_image(atom: &Atom<'_>) -> Option<Image> {
             } else {
                 0
             };
-            let offset = 14 + size + palette * 4 + if compression == 3 { 12 } else { 0 };
+            let offset = palette
+                .checked_mul(4)
+                .and_then(|p| p.checked_add(size))
+                .and_then(|p| p.checked_add(14))
+                .and_then(|p| p.checked_add(if compression == 3 { 12 } else { 0 }))
+                .and_then(|p| u32::try_from(p).ok())?;
+            let total_len = dib.len().checked_add(14).and_then(|n| u32::try_from(n).ok())?;
+            if dib.len().saturating_add(14) > max_bytes {
+                return None;
+            }
             let mut bytes = b"BM".to_vec();
-            bytes.extend(((14 + dib.len()) as u32).to_le_bytes());
+            bytes.extend(total_len.to_le_bytes());
             bytes.extend([0u8; 4]);
-            bytes.extend((offset as u32).to_le_bytes());
+            bytes.extend(offset.to_le_bytes());
             bytes.extend_from_slice(dib);
             Some(Image {
                 extension,
@@ -227,11 +260,17 @@ fn blip_image(atom: &Atom<'_>) -> Option<Image> {
                 bytes,
             })
         }
-        _ => Some(Image {
-            extension,
-            content_type,
-            bytes: body.get(at + 1..)?.to_vec(),
-        }),
+        _ => {
+            let slice = body.get(at + 1..)?;
+            if slice.len() > max_bytes {
+                return None;
+            }
+            Some(Image {
+                extension,
+                content_type,
+                bytes: slice.to_vec(),
+            })
+        }
     }
 }
 
@@ -334,6 +373,13 @@ impl Shape {
 }
 
 fn shapes_of(data: &[u8], out: &mut Vec<Shape>) {
+    shapes_of_depth(data, 0, out);
+}
+
+fn shapes_of_depth(data: &[u8], depth: usize, out: &mut Vec<Shape>) {
+    if depth > MAX_CONTAINER_DEPTH {
+        return;
+    }
     for atom in atoms(data) {
         if atom.kind == 0xF004 {
             let mut shape = Shape::default();
@@ -465,7 +511,7 @@ fn shapes_of(data: &[u8], out: &mut Vec<Shape>) {
             }
             out.push(shape);
         } else if atom.container {
-            shapes_of(atom.body, out);
+            shapes_of_depth(atom.body, depth + 1, out);
         }
     }
 }

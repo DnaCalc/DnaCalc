@@ -181,11 +181,20 @@ pub(crate) fn guid(bytes: &[u8]) -> Option<String> {
 
 /// A0-style text of a 0-based area: `A1` for one cell, `A1:B2` otherwise.
 pub(crate) fn area_text(area: &super::records::Area0) -> String {
-    let first = a1(area.first_row + 1, area.first_column + 1);
+    let first = a1(
+        area.first_row.saturating_add(1),
+        area.first_column.saturating_add(1),
+    );
     if area.first_row == area.last_row && area.first_column == area.last_column {
         first
     } else {
-        format!("{first}:{}", a1(area.last_row + 1, area.last_column + 1))
+        format!(
+            "{first}:{}",
+            a1(
+                area.last_row.saturating_add(1),
+                area.last_column.saturating_add(1),
+            )
+        )
     }
 }
 
@@ -760,6 +769,11 @@ pub(crate) fn external_link(part: &str, data: &[u8]) -> Result<Vec<u8>, OpenErro
                 BRT_EXTERN_ROW_HDR => {
                     close_row(&mut x, &mut row);
                     let r = c.u32("BrtExternRowHdr")?;
+                    if r >= 1_048_576 {
+                        return Err(Malformed(
+                            "an external row outside the worksheet grid".to_owned(),
+                        ));
+                    }
                     x.open("row", &[("r", (r + 1).to_string())]);
                     row = Some(r);
                 }
@@ -767,6 +781,11 @@ pub(crate) fn external_link(part: &str, data: &[u8]) -> Result<Vec<u8>, OpenErro
                     let r =
                         row.ok_or_else(|| Malformed("an external cell outside a row".to_owned()))?;
                     let column = c.u32("an external cell")?;
+                    if column >= 16_384 {
+                        return Err(Malformed(
+                            "an external column outside the worksheet grid".to_owned(),
+                        ));
+                    }
                     let reference = a1(r + 1, column + 1);
                     let (kind, value) = match record.kind {
                         BRT_EXTERN_CELL_BLANK => (None, None),
