@@ -667,6 +667,29 @@ fn student_t_one_tail_subnormal_is_zero() {
     exact(call("T.DIST", vec![n(-4.0e153), n(2.0), b(true)]), f64::from_bits(0x0016_789e_3750_f791));
 }
 
+/// The upper side of the Student t cumulative is `1 - half` subtracted in the x87 register and
+/// stored once: where the 64-bit difference lands on a binary64 midpoint it goes to even, and a
+/// plain binary64 subtraction lands on the other neighbour. Excel 16.0.20625.20142 (dc-7me49,
+/// lane fbl5): of 150,000 rows the two forms differ on 6; Excel is the x87 form on 6 of 6 for
+/// T.DIST(x, df, TRUE) and for T.DIST.RT(-x, df); `0.5 + (0.5 - half)` matches 7 of 12,338 rows
+/// on which it differs from either.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn student_t_upper_complement_is_the_stored_x87_difference() {
+    for (x, df, expected) in [
+        (0x401f_d17b_bf40_7dbe_u64, 194.0, 0x3fef_ffff_ffff_fd70_u64),
+        (0x4015_a57f_4102_1fb7, 32.0, 0x3fef_fff9_b61e_9cae),
+        (0x4019_0270_1127_f562, 90.0, 0x3fef_ffff_fc6f_82d4),
+        (0x401d_b418_1889_7aea, 140.0, 0x3fef_ffff_ffff_5062),
+        (0x400e_8ccb_3e0a_da6d, 61.0, 0x3fef_feb4_40cd_1422),
+        (0x4018_49c4_b68f_2ecc, 199.0, 0x3fef_ffff_fe4f_66fa),
+    ] {
+        let x = f64::from_bits(x);
+        exact(call("T.DIST", vec![n(x), n(df), b(true)]), f64::from_bits(expected));
+        exact(call("T.DIST.RT", vec![n(-x), n(df)]), f64::from_bits(expected));
+    }
+}
+
 /// Excel 20527 validates the signed-32-bit limit after truncating count arguments.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
