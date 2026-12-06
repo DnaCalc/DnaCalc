@@ -1601,6 +1601,31 @@ fn ets_seasonality_keeps_a_separately_supported_lower_lag() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 4.0);
 }
 
+/// Excel 16.0.20625.20142 keeps period eleven when its own spectral
+/// bin exceeds half the runner-up power and the later crest supports it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_keeps_a_confirmed_eleven_lag_cycle() {
+    let history = [
+        0x3fee_ba26_cb31_f02e, 0xbfd1_2542_f451_d6fd, 0xbff1_0b22_26fa_a892, 0xbfd1_eef5_3920_052a,
+        0x3fc6_d406_a6d2_7c93, 0x3fe3_4d06_8117_5b6e, 0x3fb3_bf4b_0301_4328, 0xbfeb_44d7_6adb_2192,
+        0xbfe4_2bf3_49e9_209a, 0x3fce_9dc5_b0b2_8682, 0x3ff7_d55e_3d7d_c56a, 0x3ff4_073a_c22e_7cd8,
+        0x3fcc_1209_21b0_63ff, 0xbff1_3667_6a94_4826, 0xbfed_5e33_0e6d_bd1f, 0x3fcb_4150_f0bb_cbba,
+        0x3fdb_87dc_b121_e734, 0xbfb9_9662_31ef_8d00, 0xbfe8_a339_3dbd_5cf5, 0xbfe7_16d2_0452_cfc8,
+        0x3fc6_61ce_eb6e_e5c4, 0x3ff1_5001_5a6f_c344, 0x3ff4_8e49_4979_e16a, 0xbf9b_07af_3d94_c040,
+        0xbfe8_cd29_06fe_d365, 0xbfeb_98e0_3d5c_d8cd, 0x3fa5_f708_5cab_b3f8, 0x3fbd_b149_0a88_b604,
+        0x3fd5_2ce1_e203_2ea4, 0xbfe1_7a07_4130_7aa6, 0xbff1_7425_5f55_b55f, 0xbfcf_f212_da05_a7f3,
+        0x3ff2_bf70_61a9_dcff, 0x3ff9_b628_c233_d5ec, 0x3fdd_a602_06b0_d4ac, 0xbfe4_4507_7f06_1fd3,
+        0xbff0_0a98_c608_55bd, 0xbfd6_eb1e_fedc_9100, 0x3fda_477a_e278_febc, 0x3fc7_c10f_a5e2_4e30,
+        0xbfe7_e468_22c6_4334, 0xbfe1_bb5e_1348_8428, 0xbfd2_71c1_614d_c001, 0x3fe7_44e0_53fb_8a15,
+        0x3ff3_775e_3135_42cc, 0x3fe9_eaa3_41c3_bc4f, 0xbfe2_d920_37e4_92b5, 0xbfee_f362_cd6e_611a,
+        0xbfd8_93af_3949_3c1f, 0x3fc6_685f_3dd5_a2bd, 0x3fd3_f416_44e5_e789, 0xbfca_47e9_2817_3cbe,
+        0xbfe4_7fa5_4f5e_f9d0, 0xbfe0_487d_76be_453b,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 11.0);
+}
+
 /// Excel 16.0.20625.20142 discards displaced short cycles whose full
 /// crest lies outside the permitted lag or whose doubled window fails.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

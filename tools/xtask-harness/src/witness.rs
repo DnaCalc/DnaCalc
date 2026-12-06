@@ -3406,6 +3406,7 @@ fn write_pinned(
                 expected: r.reading.expected.clone(),
                 reading: id,
                 calc_func: (r.severity != Severity::Exact).then(|| r.actual.clone()),
+                v2: None,
             });
         }
         let set = WitnessSet {
@@ -3417,6 +3418,7 @@ fn write_pinned(
             ),
             readings,
             witnesses,
+            header: None,
         };
         let text = set.encode();
         bytes += text.len();
@@ -4816,6 +4818,7 @@ fn supplied_inputs(
             expected: String::new(),
             reading: "prediction".into(),
             calc_func: None,
+            v2: None,
         });
     }
     Ok((doc, out))
@@ -4929,6 +4932,7 @@ fn predict_inputs(
                 invocation: None,
             }],
             witnesses: rows,
+            header: None,
         },
         metadata,
     ))
@@ -5899,6 +5903,7 @@ mod tests {
                 expected: expected.into(),
                 reading: "r0".into(),
                 calc_func: None,
+                v2: None,
             });
         }
         let set = WitnessSet {
@@ -5906,6 +5911,7 @@ mod tests {
             selection: "original sample".into(),
             readings: vec![base],
             witnesses,
+            header: None,
         };
         let original: Value = serde_json::from_str(&set.encode()).unwrap();
         let mut sets = vec![(PathBuf::from("ISREF.json"), set)];
@@ -5975,7 +5981,9 @@ mod tests {
                 expected: expected.into(),
                 reading: "r0".into(),
                 calc_func: Some("fault:ResultShape".into()),
+                v2: None,
             }],
+            header: None,
         };
         let set = pin("0x3ff0000000000000");
         let original: Value = serde_json::from_str(&set.encode()).unwrap();
@@ -6012,6 +6020,7 @@ mod tests {
             expected: "0x3ff0000000000000".into(),
             reading: "r0".into(),
             calc_func: Some("0x3ff0000000000003".into()),
+            v2: None,
         };
         let original = row.clone();
         assert!(refresh_prediction(&mut row, "0x3ff0000000000002", None).unwrap());
