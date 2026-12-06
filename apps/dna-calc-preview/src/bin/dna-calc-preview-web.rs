@@ -5,13 +5,15 @@ mod recovery_store;
 #[cfg(target_arch = "wasm32")]
 mod browser {
     use calc_skin::{Packet, Refusal, ViewId, decode};
-    use dna_kit::Session;
+    use dna_kit::{InputMode, Seam, Session, ViewCommand};
     use dna_shell::workbook::workbook;
     use leptos::prelude::*;
     use std::cell::RefCell;
     use std::rc::Rc;
     use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
     use web_sys::{ErrorEvent, MessageEvent, Worker, WorkerOptions, WorkerType};
+
+    const SAVE_COPY: &str = "file.download-copy";
 
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
@@ -100,6 +102,18 @@ mod browser {
             dna_view_map::install(&mut registry);
             dna_view_app::install(&mut registry);
             let _ = ready.set_attribute("data-dnacalc-preview-ready", "true");
+            state.install(vec![ViewCommand::global(SAVE_COPY, "Download a copy", &[], move |_| {
+                state.save_copy(move |result| {
+                    let result = result.and_then(|(name, bytes)| {
+                        dna_formula_ui::web::download_bytes(&name, "application/octet-stream", &bytes)
+                            .map_err(Refusal::Transport)
+                    });
+                    if let Err(reason) = result {
+                        state.refuse(reason);
+                    }
+                });
+                Ok(())
+            }).when("mode:ready")]);
             let open = view! {
                 <label class="dna-book-open">
                     "Open workbook"
@@ -117,6 +131,12 @@ mod browser {
                         }
                     }/>
                 </label>
+                <button type="button" data-dnacalc="download-file" data-dna-action-field
+                    disabled=move || state.stamp().is_none() || state.mode() != InputMode::Ready
+                        || !matches!(state.seam(), Seam::Idle)
+                    on:click=move |_| { let _ = state.command(SAVE_COPY); }>
+                    "Download a copy"
+                </button>
             }.into_any();
             let chrome = dna_shell::workbook::install(&registry, state);
             workbook(&registry, state, chrome, open)

@@ -10,8 +10,9 @@ use crate::soft87::{self, Ext80};
 use crate::{CW_RD, CW_RN, CW_RU, Model, answer_row, arg_row, ext, hex, model};
 use std::io::Write;
 
-/// Version of the map sets: a change of a draw is a new name.
-pub const MAP_VERSION: &str = "x87-map/1";
+/// Version of the map sets: a change of a draw is a new name. Version 2 is version 1 (the same
+/// draws and digests) plus the FPATAN and FPTAN shapes.
+pub const MAP_VERSION: &str = "x87-map/2";
 
 /// Rows per chunk digest.
 pub const CHUNK: u64 = 65_536;
@@ -35,6 +36,8 @@ pub enum Draw {
     F64(i32, i32, bool),
     /// A 64-bit significand: exponents, signed.
     Ext(i32, i32, bool),
+    /// As `Ext`, with the significand of the top exponent below a bound (exclusive).
+    ExtBelow(i32, i32, u64, bool),
 }
 
 fn ln2() -> Ext80 {
@@ -43,8 +46,15 @@ fn ln2() -> Ext80 {
 fn lg2() -> Ext80 {
     soft87::ext_lg2()
 }
+fn one() -> Ext80 {
+    soft87::ext_one()
+}
 
-/// The call shapes of FYL2X and F2XM1 (PLAN.md 5.1).
+/// The significand of FLDPI / 4 (FLDPI's under RN, 0xC90FDAA22168C235): the bound of the FPREM1
+/// remainder against FLDPI / 2.
+const PI4_SIG: u64 = 0xC90F_DAA2_2168_C235;
+
+/// The call shapes of the four (PLAN.md 5.1).
 pub const SHAPES: &[Shape] = &[
     // LN and the internal logarithms: FLDLN2 times log2 of a positive binary64.
     Shape {
@@ -81,19 +91,55 @@ pub const SHAPES: &[Shape] = &[
         a: Draw::None,
         b: Draw::Ext(-62, -2, true),
     },
+    // ATAN (and ATAN2 from a ratio of 2^-26 up, through the stored binary64 ratio): FPATAN(x, 1)
+    // of a binary64 x. Exponents -60 to 60 hold every path (the cut quotient below 2^-40, the
+    // direct arctangent, the table, pi/2 less the angle above 1, and its saturation).
+    Shape {
+        inst: "FPATAN",
+        name: "map-atan",
+        a: Draw::F64(-60, 60, true),
+        b: Draw::Fixed(one),
+    },
+    // The magnitude-reduced ATAN: FPATAN(1, |x|) of a binary64 magnitude above 1.
+    Shape {
+        inst: "FPATAN",
+        name: "map-atan-reduced",
+        a: Draw::Fixed(one),
+        b: Draw::F64(0, 60, false),
+    },
+    // ATAN2 below a ratio of 2^-26: FPATAN of the 80-bit quotient y / x, and 1.
+    Shape {
+        inst: "FPATAN",
+        name: "map-atan2",
+        a: Draw::Ext(-80, -27, true),
+        b: Draw::Fixed(one),
+    },
+    // TAN and the sine and cosine chains: FPTAN of the FPREM1 remainder against FLDPI / 2,
+    // magnitude at most FLDPI / 4.
+    Shape {
+        inst: "FPTAN",
+        name: "map-tan",
+        a: Draw::None,
+        b: Draw::ExtBelow(-62, -1, PI4_SIG, true),
+    },
 ];
 
 fn draw(batch: &str, axis: &str, d: Draw, idx: u64, seed: u64) -> Ext80 {
-    let (lo, hi, signed, bits53) = match d {
+    let (lo, hi, signed, bits53, below) = match d {
         Draw::None => return ext(false, 0, 1 << 63),
         Draw::Fixed(f) => return f(),
-        Draw::F64(lo, hi, s) => (lo, hi, s, true),
-        Draw::Ext(lo, hi, s) => (lo, hi, s, false),
+        Draw::F64(lo, hi, s) => (lo, hi, s, true, None),
+        Draw::Ext(lo, hi, s) => (lo, hi, s, false, None),
+        Draw::ExtBelow(lo, hi, cap, s) => (lo, hi, s, false, Some(cap)),
     };
     let e = lo + position(Counter::new(batch, axis, seed, "").word(idx), (hi - lo + 1) as u64) as i32;
-    let mut sig = Counter::new(batch, axis, seed, "\nsig64").word(idx) | (1 << 63);
+    let word = Counter::new(batch, axis, seed, "\nsig64").word(idx);
+    let mut sig = word | (1 << 63);
     if bits53 {
         sig &= !0x7ff;
+    }
+    if let (Some(cap), true) = (below, e == hi) {
+        sig = (1 << 63) + position(word, cap - (1 << 63));
     }
     let neg = signed && Counter::new(batch, axis, seed, "\nsign").word(idx) & 1 == 1;
     ext(neg, e, sig)
