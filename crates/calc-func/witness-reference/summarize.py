@@ -4,11 +4,13 @@ import argparse
 import csv
 import json
 from collections import Counter
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
 CLASSES = ('ours-wrong', 'excel-quirk', 'large-deviation')
+# A table row repeats its arguments; array arguments (FORECAST.ETS histories) pass csv's default.
+csv.field_size_limit(1 << 30)
 
 
 def summarize(directory, judge):
@@ -29,7 +31,7 @@ def summarize(directory, judge):
                     details['text15'] += 1
                 for i, field in enumerate(('excel_ulp', 'ours_ulp')):
                     if row[field]:
-                        worst[i] = max(worst[i], Decimal(row[field]))
+                        worst[i] = max(worst[i], distance(row[field]))
         counts.update(classes)
         summaries.append((path.stem, sum(classes.values()), classes, details, worst))
 
@@ -69,6 +71,21 @@ def summarize(directory, judge):
           f'{sum(n > 0 for _, n, *_ in summaries)} functions')
     for cls, count in sorted(counts.items()):
         print(f'{cls}: {count}')
+
+
+def distance(text):
+    """A published ULP distance as a Decimal. A reference far below the subnormal range (or far
+    above the double range) gives an exponent beyond Decimal's: below, the distance is 0 to every
+    purpose of the summary; above, infinite."""
+    try:
+        return Decimal(text)
+    except InvalidOperation:
+        _, _, exponent = text.lower().partition('e')
+        if exponent.startswith('-'):
+            return Decimal(0)
+        if exponent.lstrip('+').isdigit():
+            return Decimal('Infinity')
+        raise
 
 
 def main():

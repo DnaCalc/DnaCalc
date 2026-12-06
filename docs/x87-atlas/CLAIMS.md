@@ -450,6 +450,34 @@ rounding-boundary rows are listed in
 `hosts/dna-firehorse/f2xm1-lattice-map-remaining.tsv`. The remaining normal
 differences, most at magnitudes from 0.5 to 1, stay with dc-gj1cr.4.
 
+## The AMD model of FPATAN (dc-gj1cr.6)
+
+On AMD-23-1, the smaller magnitude divided by the larger is rounded to nearest at
+68 bits. For tiny ratios, the arctangent is just below that quotient. Quadrant
+placement combines the core angle with pi or pi/2 where required, with pi
+rounded to 68 bits. The exact arctangent of the 68-bit quotient approximates
+the hardware's core angle. A sweep at all 63 positive boundaries `j/64` found
+no repeated jumps like those on Intel. The largest difference between the mean
+error-interval midpoints on opposite sides was 0.02342 extended ulp.
+
+On held-out seed `1822251406` (drawn after the implementation was frozen),
+the 68-bit quotient and quadrant model reduces 66,246 to 3,814 mismatches
+across 3,735,552 observations of paired finite operands under RN, RD and RU.
+The positive-divisor case with the smaller numerator improves from 24,904 to
+1,245 mismatches. The 1,664
+lost observations are in `hosts/dna-firehorse/fpatan-quotient-pairs-lost.tsv`.
+On canary/4 under RN, the random set improves from 4,022 to 4,093 and reduced
+ATAN from 4,003 to 4,094, of 4,096 each. The 28 canary losses are in
+`hosts/dna-firehorse/fpatan-quotient-canary-lost.tsv`.
+
+Touchstone Excel 16.0.20625.20142 matches the native instruction chain on all
+15 discriminating worksheet ATAN inputs. The software baseline and new model
+each match two. The quotient adjustment shifts the binary64 store across its
+rounding boundary on two gains and two losses. The lost inputs and exact
+answers are in `hosts/dna-firehorse/fpatan-quotient-worksheet-lost.tsv`.
+The reduced-angle approximation, the normal-operand losses and the ATAN
+differences belong to dc-gj1cr.6. Extended exceptions belong to dc-r8tc9.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of

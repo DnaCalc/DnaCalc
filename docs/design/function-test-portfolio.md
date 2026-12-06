@@ -484,14 +484,15 @@ atlas has not yet measured an AMD host; it improves in place as dc-as2q1 learns 
 instructions. The Intel model's FYL2X is fitted (19,990 of 20,000 operands on INTEL-6-60).
 
 The only CPUID reads in `crates/calc-func/src` are in `#[cfg(test)]` code that decides whether a
-test compares against the processor (`soft87.rs`, module `hardware`; `x87_cpu.rs`). The rule
-becomes mechanical by extending xtask's os-imports scan (`tools/xtask/src/arch.rs`), which already
-covers the non-test code of every portable package and skips `tests/` and `#[cfg(test)]` items,
-with denied processor checks: `__cpuid`, `__cpuid_count`, `_xgetbv`, the
-`is_*_feature_detected!` macros and the `#[target_feature]` function attribute.
-`cfg(target_feature = ...)` stays allowed: it is a choice made when building. The scan's rules
-match module paths, ABIs and attributes today, so the intrinsics and macros need new matching
-code, not only entries in `architecture.json` (PF.3).
+test compares against the processor (`soft87.rs`, module `hardware`; `x87_cpu.rs`). The rule is
+mechanical (PF.3): xtask's os-imports scan (`tools/xtask/src/arch.rs`), which covers the non-test
+code of every portable package and skips `tests/` and `#[cfg(test)]` items, denies the processor
+checks listed under `processor_checks` in `architecture.json`: `__cpuid`, `__cpuid_count`,
+`_xgetbv`, the `is_*_feature_detected!` macros, the `#[target_feature]` function attribute (also
+inside `cfg_attr`) and a `cpuid` or `xgetbv` instruction in an `asm!`. `cfg(target_feature = ...)`
+stays allowed: it is a choice made when building. The fixture `tools/xtask/tests/fixtures/os_imports`
+holds one case of each, and the test `calc_func_x87_backends_ask_the_processor_only_in_tests`
+scans `excel_numeric` and finds its two CPUID reads only in test code.
 
 **The class key.** A class is the backend and, where the processor answers the four, the
 processor class of the x87 atlas (`docs/x87-atlas/HARNESS.md`: the host key is a SHA-256 over
