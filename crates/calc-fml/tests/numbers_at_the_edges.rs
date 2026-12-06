@@ -233,3 +233,44 @@ fn dc_ddpgx_unary_minus_subnormal_transition() {
     assert_bits("=-(0)", 0x0000_0000_0000_0000);
     assert_bits("=-0", 0x0000_0000_0000_0000);
 }
+
+/// dc-ftmyh: SIGN transitions from 0 to +1 at positive 2^-1026 and returns -1 for all negative
+/// subnormals (Excel 16.0.20625.20142, AMD Ryzen 7 4800H; NUM.SUBNORMAL.SIGN).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_ftmyh_sign_subnormal_transition() {
+    // Positive subnormals below 2^-1026 give 0.
+    assert_bits(
+        "=SIGN(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)))",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits("=SIGN(EXP(-745))", 0x0000_0000_0000_0000);
+    assert_bits("=SIGN(-EXP(-745))", 0x0000_0000_0000_0000);
+    assert_bits(
+        "=SIGN(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)))",
+        0x0000_0000_0000_0000,
+    );
+    // Positive subnormals at or above 2^-1026 give +1.
+    assert_bits(
+        "=SIGN(((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022)))",
+        0x3ff0_0000_0000_0000,
+    );
+    assert_bits(
+        "=SIGN(((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)))",
+        0x3ff0_0000_0000_0000,
+    );
+    // All negative subnormals give -1.
+    assert_bits(
+        "=SIGN((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))))",
+        0xbff0_0000_0000_0000,
+    );
+    assert_bits(
+        "=SIGN((POWER(2,-1022)-(POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))))",
+        0xbff0_0000_0000_0000,
+    );
+    assert_bits(
+        "=SIGN((POWER(2,-1022)-(POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))))",
+        0xbff0_0000_0000_0000,
+    );
+    assert_bits("=SIGN(-0)", 0x0000_0000_0000_0000);
+}
