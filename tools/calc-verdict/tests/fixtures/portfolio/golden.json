@@ -264,6 +264,26 @@
   {
    "number": "3fe0000000000000",
    "stratum": "pos/below-1"
+  },
+  {
+   "number": "7ff005419221015d",
+   "stratum": "nan"
+  },
+  {
+   "number": "7ff8000000000000",
+   "stratum": "nan"
+  },
+  {
+   "number": "fff8000000000001",
+   "stratum": "nan"
+  },
+  {
+   "number": "7ff0000000000000",
+   "stratum": "pos/infinite"
+  },
+  {
+   "number": "fff0000000000000",
+   "stratum": "neg/infinite"
   }
  ],
  "results": [

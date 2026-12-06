@@ -47,7 +47,7 @@ mod blog;
 mod content;
 pub(crate) mod downloads;
 mod llms;
-mod marketing;
+pub(crate) mod marketing;
 
 use crate::accept::utc_now;
 use crate::app::{self, APPS, App, SmokeTarget};
