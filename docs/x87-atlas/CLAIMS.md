@@ -3,9 +3,9 @@
 Ids, statuses and evidence as [PLAN.md](PLAN.md), section 2, defines them. Class `INTEL-6-60` is
 host dna-koderbot (CPUID `000306c1`, "Intel Core Processor (Haswell, no TSX)", KVM, microcode 0x1
 as Linux reports it). Evidence files are in `hosts/dna-koderbot/`: `settle.txt` (`x87-atlas
-settle`) and `canary.tsv` (`x87-atlas canary`, set version `x87-canary/1`). The digests are those
-of `tools/x87-atlas` at commit 2d25082da; the three model columns of `canary.tsv` were added with
-dc-gj1cr.9. "Random operands" are the 20,000 of the settle probe per
+settle`) and `canary.tsv` (`x87-atlas canary`, set version `x87-canary/2`: the 454 lines of
+version 1 with the digests first committed at 2d25082da, three model columns added with
+dc-gj1cr.9, and 408 lines for the memory forms, loads, FCOMI, FUCOMI and FISTTP m32 and m16). "Random operands" are the 20,000 of the settle probe per
 instruction, in the documented range.
 
 Every claim here is single-class until the AMD hosts and the second Intel host run the same two
@@ -55,7 +55,7 @@ commands (dc-gj1cr.3).
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
-| `X87.ALL.INTEL-6-60.VALUE-repeat` | An execution repeats: 0 of 66,000 immediate repetitions (2,000 per instruction) gave another result or status word, and two canary runs gave byte-identical files (455 digest lines, 1,067,500 rows) | measured | settle.txt, last line; canary.tsv |
+| `X87.ALL.INTEL-6-60.VALUE-repeat` | An execution repeats: 0 of 66,000 immediate repetitions (2,000 per instruction) gave another result or status word, and two canary runs gave byte-identical files (862 digest lines, 1,942,114 rows) | measured | settle.txt, last line; canary.tsv |
 
 ## The software x87 against the hardware
 
@@ -66,6 +66,8 @@ every instruction but FYL2X, `Soft-Intel` (dc-gj1cr.9). The Intel model of FYL2X
 | Id | Set | Equal of rows |
 |---|---|---|
 | `X87.SOFT.INTEL-6-60.VALUE-exact-ops` | FADD, FSUB, FSUBR, FMUL, FDIV, FDIVR, FSQRT, FRNDINT, FSCALE, FABS, FCHS `random` | 4,096 of 4,096 each |
+| `X87.SOFT.INTEL-6-60.VALUE-memory-forms` | The 24 memory and integer forms of the arithmetic, `random`; FILD m16, m32, m64 and FBLD, `random` | 4,096 of 4,096 each |
+| `X87.SOFT.INTEL-6-60.VALUE-loads` | FLD m32, FLD m64 over every bit pattern (a NaN operand is not modelled by the runner) | 4,076 of 4,076; 4,091 of 4,091 |
 | `X87.SOFT.INTEL-6-60.VALUE-f2xm1` | `random`; `walk` | 3,674 of 4,096; 3,752 of 4,096 |
 | `X87.SOFT.INTEL-6-60.VALUE-fyl2x` | `random`; `walk`; `chain-ln`; `chain-log10` | 3,850; 3,762; 3,848; 3,846 of 4,096 |
 | `X87.SOFT.INTEL-6-60.VALUE-fpatan` | `random`; `walk`; `chain-atan`; `chain-atan-reduced` | 3,993; 4,015; 4,091; 3,819 of 4,096 |
