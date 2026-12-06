@@ -637,3 +637,64 @@ fn dc_60yms_compare_subnormals() {
         true,
     );
 }
+
+/// dc-tfoh7: TEXT accepts computed subnormals, selects the zero section for positive subnormals
+/// below 2^-1026 (hi16 == 0), positive section at/above 2^-1026, negative section for negative
+/// subnormals, and formats scientific notation as 0.00E+00 vs [-]0.00E-01
+/// (Excel 16.0.20625.20142, AMD Ryzen 7 4800H; NUM.NEGZERO.INTERMEDIATE).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_tfoh7_text_subnormal_formatting() {
+    // 3-section format "0;[Red](0);0.0": zero section below positive 2^-1026, positive at/above,
+    // negative for all negative subnormals.
+    assert_text(r#"=TEXT(EXP(-745),"0;[Red](0);0.0")"#, "0.0");
+    assert_text(r#"=TEXT(-EXP(-745),"0;[Red](0);0.0")"#, "0.0");
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)),"0;[Red](0);0.0")"#,
+        "0.0",
+    );
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022)),"0;[Red](0);0.0")"#,
+        "0",
+    );
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)),"0;[Red](0);0.0")"#,
+        "0",
+    );
+    assert_text(
+        r#"=TEXT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),"0;[Red](0);0.0")"#,
+        "(0)",
+    );
+    // 2-section format: positive subnormals (including < 2^-1026) pick section 0, negatives pick 1.
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022)),"""P"";""N""")"#,
+        "P",
+    );
+    assert_text(
+        r#"=TEXT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),"""P"";""N""")"#,
+        "N",
+    );
+    // Scientific notation: hi16 == 0 -> 0.00E+00; positive >= 2^-1026 -> 0.00E-01; negative -> -0.00E-01.
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)),"0.00E+00")"#,
+        "0.00E+00",
+    );
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022)),"0.00E+00")"#,
+        "0.00E-01",
+    );
+    assert_text(
+        r#"=TEXT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),"0.00E+00")"#,
+        "-0.00E-01",
+    );
+    // General and fixed decimal formats render subnormals as 0 / 0.00 without minus sign.
+    assert_text(
+        r#"=TEXT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),"General")"#,
+        "0",
+    );
+    assert_text(
+        r#"=TEXT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),"0.00")"#,
+        "0.00",
+    );
+    assert_text(r#"=TEXT(-0,"0;[Red](0);0.0")"#, "0.0");
+}
