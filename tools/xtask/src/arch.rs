@@ -9,7 +9,11 @@
 //! - `os-imports` (plan section 1.3, last rule): the non-test sources of the shipped targets (lib
 //!   and bin) of portable packages name no denied std module (`std::fs`, `std::process`,
 //!   `std::os`, `std::net`), declare no denied ABI (`extern "system"`) and carry no denied
-//!   attribute (`#[link]`). Build scripts run on the build host and never enter a library or
+//!   attribute (`#[link]`). Nor do they ask which processor they run on (PF.3, dc-cnd41): no
+//!   processor-query intrinsic (`__cpuid`, `__cpuid_count`, `_xgetbv`), no `is_*_feature_detected!`
+//!   macro, no `#[target_feature]` function attribute (also inside `cfg_attr`) and no `cpuid` or
+//!   `xgetbv` instruction in an `asm!`; `cfg(target_feature = ...)` is a choice made when building
+//!   and stays allowed. Build scripts run on the build host and never enter a library or
 //!   browser build, so they are outside this source scan. No portable package depends directly
 //!   (normal or build dependency) on a denied OS-binding crate on any shipped target, and none has
 //!   one anywhere in its wasm32-unknown-unknown closure (normal dependencies); a transitive
@@ -81,6 +85,64 @@ pub struct Config {
     os_import_paths: Vec<(String, String)>,
     os_import_abis: Vec<String>,
     os_import_attributes: Vec<String>,
+    processor_checks: ProcessorChecks,
+}
+
+/// The processor checks the os-imports scan denies (PF.3): the calculation code never asks which
+/// processor it runs on; a backend is chosen when the crate is built.
+struct ProcessorChecks {
+    /// Intrinsics that read the processor, denied wherever their name appears.
+    functions: Vec<String>,
+    /// Macro names as `<prefix>*<suffix>` patterns, denied wherever a matching name appears.
+    macros: Vec<(String, String)>,
+    /// Function attributes, denied as an attribute's name, also inside `cfg_attr`; the same word
+    /// inside `cfg(...)` is a build-time choice and stays allowed.
+    attributes: Vec<String>,
+    /// Instruction mnemonics, denied in the string literals of an `asm!` or `global_asm!`.
+    instructions: Vec<String>,
+}
+
+impl ProcessorChecks {
+    fn parse(value: &Value) -> Result<ProcessorChecks, String> {
+        let what = "processor_checks";
+        only_keys(
+            value,
+            &["functions", "macros", "attributes", "instructions"],
+            what,
+        )?;
+        let mut macros = Vec::new();
+        for pattern in string_list(&value["macros"], "processor_checks.macros")? {
+            let (prefix, suffix) = pattern
+                .split_once('*')
+                .filter(|(p, s)| !p.is_empty() && !s.is_empty() && !s.contains('*'))
+                .ok_or_else(|| {
+                    format!("processor_checks.macros entry {pattern} is not <prefix>*<suffix>")
+                })?;
+            macros.push((prefix.to_owned(), suffix.to_owned()));
+        }
+        Ok(ProcessorChecks {
+            functions: string_list(&value["functions"], "processor_checks.functions")?,
+            macros,
+            attributes: string_list(&value["attributes"], "processor_checks.attributes")?,
+            instructions: string_list(&value["instructions"], "processor_checks.instructions")?
+                .into_iter()
+                .map(|mnemonic| mnemonic.to_ascii_lowercase())
+                .collect(),
+        })
+    }
+
+    fn is_macro(&self, name: &str) -> bool {
+        self.macros.iter().any(|(prefix, suffix)| {
+            name.len() > prefix.len() + suffix.len()
+                && name.starts_with(prefix.as_str())
+                && name.ends_with(suffix.as_str())
+        })
+    }
+
+    /// The number of denied names, for the summary line.
+    fn len(&self) -> usize {
+        self.functions.len() + self.macros.len() + self.attributes.len() + self.instructions.len()
+    }
 }
 
 fn string_list(value: &Value, what: &str) -> Result<Vec<String>, String> {
@@ -124,6 +186,7 @@ impl Config {
                 "os_import_paths",
                 "os_import_abis",
                 "os_import_attributes",
+                "processor_checks",
             ],
             CONFIG_PATH,
         )?;
@@ -182,6 +245,7 @@ impl Config {
                 &value["os_import_attributes"],
                 "os_import_attributes",
             )?,
+            processor_checks: ProcessorChecks::parse(&value["processor_checks"])?,
         })
     }
 
@@ -447,6 +511,7 @@ pub fn os_import_findings(file: &SourceFile, config: &Config) -> Vec<String> {
                 {
                     found.insert((line, format!("extern \"{abi}\"")));
                 }
+                processor_check_tokens(tokens, i, &first, line, &config.processor_checks, &mut found);
             }
             if let Some(TokenTree::Punct(pound)) = tokens.get(i)
                 && pound.as_char() == '#'
@@ -463,11 +528,90 @@ pub fn os_import_findings(file: &SourceFile, config: &Config) -> Vec<String> {
                             found.insert((at, format!("#[{name}] attribute")));
                         }
                     }
+                    for (name, at) in attribute_names(group.stream()) {
+                        if config.processor_checks.attributes.contains(&name) {
+                            found.insert((at, format!("#[{name}] attribute (a processor check)")));
+                        }
+                    }
                 }
             }
         }
     });
     shown(file, found)
+}
+
+/// The processor checks at token `i`, whose identifier is `name`: a denied intrinsic or macro name
+/// anywhere, and a denied instruction in the string literals of an `asm!` or `global_asm!`.
+fn processor_check_tokens(
+    tokens: &[TokenTree],
+    i: usize,
+    name: &str,
+    line: usize,
+    checks: &ProcessorChecks,
+    found: &mut BTreeSet<(usize, String)>,
+) {
+    let bang = matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!');
+    if checks.functions.iter().any(|function| function == name) {
+        found.insert((line, format!("{name} (a processor check)")));
+    }
+    if checks.is_macro(name) {
+        let shown = if bang { format!("{name}!") } else { name.to_owned() };
+        found.insert((line, format!("{shown} (a processor check)")));
+    }
+    if bang
+        && matches!(name, "asm" | "global_asm")
+        && let Some(TokenTree::Group(group)) = tokens.get(i + 2)
+    {
+        for token in group.stream() {
+            if let TokenTree::Literal(literal) = &token
+                && let Some(text) = rust_source::string_literal_value(literal)
+            {
+                let lower = text.to_ascii_lowercase();
+                let words: Vec<&str> = lower
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .collect();
+                for mnemonic in &checks.instructions {
+                    if words.contains(&mnemonic.as_str()) {
+                        found.insert((
+                            rust_source::line_of(&token),
+                            format!("{mnemonic} in {name}! (a processor check)"),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The names of the attributes in one `#[...]` group with their lines: the first identifier, and,
+/// for `cfg_attr(predicate, attr, ...)`, the names of the attributes after the predicate, at any
+/// nesting. Words inside a `cfg(...)` predicate are not attribute names.
+fn attribute_names(stream: TokenStream) -> Vec<(String, usize)> {
+    let tokens: Vec<TokenTree> = stream.into_iter().collect();
+    let Some(TokenTree::Ident(ident)) = tokens.first() else {
+        return Vec::new();
+    };
+    let name = ident.to_string();
+    let mut names = vec![(name.clone(), rust_source::line_of(&tokens[0]))];
+    if name == "cfg_attr"
+        && let Some(TokenTree::Group(args)) = tokens.get(1)
+    {
+        let mut element = Vec::new();
+        let mut elements = Vec::new();
+        for token in args.stream() {
+            match &token {
+                TokenTree::Punct(p) if p.as_char() == ',' => {
+                    elements.push(std::mem::take(&mut element))
+                }
+                _ => element.push(token),
+            }
+        }
+        elements.push(element);
+        for attr in elements.into_iter().skip(1) {
+            names.extend(attribute_names(attr.into_iter().collect()));
+        }
+    }
+    names
 }
 
 /// The first identifier of each comma-separated element of a `use` group, with its line.
@@ -501,7 +645,7 @@ fn idents_anywhere(stream: TokenStream) -> Vec<(String, usize)> {
 }
 
 /// What `os-imports` covers, recorded in every receipt.
-const OS_IMPORTS_SCOPE: &str = "the non-test code of the lib and bin targets of every portable package, as parsed, for denied std modules, ABIs and attributes and for include! and include_str! (include_bytes! reads data and is allowed); build scripts run on the build host and are scanned only for those include macros; plain comments, tests/, benches/, examples/ and #[cfg(test)] items are outside the scan; OS-binding crates are denied as direct normal or build dependencies of a portable package on every resolved target and anywhere in its wasm32-unknown-unknown closure of normal dependencies excluding host proc-macro trees, while a transitive one on a native target (libc or rustix under a std-only crate) is allowed";
+const OS_IMPORTS_SCOPE: &str = "the non-test code of the lib and bin targets of every portable package, as parsed, for denied std modules, ABIs and attributes, for processor checks (the denied intrinsic and is_*_feature_detected! names anywhere, #[target_feature] also inside cfg_attr while cfg(target_feature) stays allowed, and cpuid or xgetbv in the string literals of asm! and global_asm!) and for include! and include_str! (include_bytes! reads data and is allowed); build scripts run on the build host and are scanned only for those include macros; plain comments, tests/, benches/, examples/ and #[cfg(test)] items are outside the scan; OS-binding crates are denied as direct normal or build dependencies of a portable package on every resolved target and anywhere in its wasm32-unknown-unknown closure of normal dependencies excluding host proc-macro trees, while a transitive one on a native target (libc or rustix under a std-only crate) is allowed";
 
 fn os_imports(
     ws: &Workspace,
@@ -580,11 +724,12 @@ fn os_imports(
     }
     let total: u64 = files_scanned.values().filter_map(Value::as_u64).sum();
     let summary = format!(
-        "{total} non-test source files of {} portable packages against {} denied std modules, {} ABIs, {} attributes and the include macros, plus {build_files} build-script files for the include macros; {} OS-binding crates as direct dependencies on {} and in the {WASM_TARGET} closure",
+        "{total} non-test source files of {} portable packages against {} denied std modules, {} ABIs, {} attributes, {} processor checks and the include macros, plus {build_files} build-script files for the include macros; {} OS-binding crates as direct dependencies on {} and in the {WASM_TARGET} closure",
         files_scanned.len(),
         config.os_import_paths.len(),
         config.os_import_abis.len(),
         config.os_import_attributes.len(),
+        config.processor_checks.len(),
         config.os_binding_crates.len(),
         target_names(resolved)
     );
@@ -819,6 +964,13 @@ mod tests {
             "src/lib.rs:22: #[link] attribute",
             "src/lib.rs:23: extern \"system\"",
             "src/lib.rs:28: std::os",
+            "src/lib.rs:41: __cpuid (a processor check)",
+            "src/lib.rs:44: __cpuid_count (a processor check)",
+            "src/lib.rs:44: _xgetbv (a processor check)",
+            "src/lib.rs:47: is_x86_feature_detected! (a processor check)",
+            "src/lib.rs:50: #[target_feature] attribute (a processor check)",
+            "src/lib.rs:53: #[target_feature] attribute (a processor check)",
+            "src/lib.rs:57: cpuid in asm! (a processor check)",
         ];
         assert_eq!(found, expected, "{found:#?}");
         let build: Vec<String> = build_script("os_imports")
@@ -832,6 +984,26 @@ mod tests {
             ],
             "{build:#?}"
         );
+    }
+
+    /// PF.3 (dc-cnd41): the x87 backend is chosen when the crate is built, never by asking the
+    /// processor. The CPUID reads in `soft87.rs` (module `hardware`) and `excel_numeric/mod.rs`
+    /// are in `#[cfg(test)]` code, which decides whether a test compares against the processor,
+    /// so the scan of the non-test code of `excel_numeric` and everything it declares finds none.
+    #[test]
+    fn calc_func_x87_backends_ask_the_processor_only_in_tests() {
+        let config = real_config();
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = workspace.join("crates/calc-func/src/ported/excel_numeric");
+        let soft87 = fs::read_to_string(dir.join("soft87.rs")).unwrap();
+        assert!(soft87.contains("core::arch::x86_64::__cpuid(0)"));
+        let files = rust_source::crate_sources(&workspace, &[dir.join("mod.rs")]).unwrap();
+        assert!(files.iter().any(|file| file.rel.ends_with("excel_numeric/soft87.rs")));
+        let found: Vec<String> = files
+            .iter()
+            .flat_map(|file| os_import_findings(file, &config))
+            .collect();
+        assert_eq!(found, Vec::<String>::new());
     }
 
     #[test]
