@@ -199,13 +199,21 @@ Done (dc-r5jsp, 2026-12-06):
   A walk is 4,096 consecutive significands. If its intervals intersect, one smooth error explains
   it (`smooth yes`, the intersection in `err_lo`, `err_hi`); otherwise `window` is the narrowest
   range of errors that meets every interval (`err_lo` to `err_hi`) and `drop` the fewest rows to
-  leave out so the rest share a point. Walk sets, version `x87-deep/1`: F2XM1 over the 16
+  leave out so the rest share a point. Walk sets, version `x87-deep/2`: F2XM1 over the 16
   binades below 1/2, FPATAN as ATAN calls it (`FPATAN(x, 1)`) over the 16 below 1, FPTAN over the
   16 below pi/4, each in 8 slices with both signs; FYL2X with y = 1 over 8 binades (2^-4 to 2^4)
-  in 16 slices, and from 1 + 2^-j and 1 - 2^-j for j = 1 to 64. Each walk's line carries a
+  in 16 slices, and from 1 + 2^-j and 1 - 2^-j for j = 1 to 64. F2XM1 and FYL2X walk consecutive
+  significands; FPATAN and FPTAN step 2^20 units (4,096 steps span 2^-31 of the operand), because
+  on consecutive operands atan x and tan x keep their place inside the result's unit and a walk
+  bounds the error only to half an ulp (version 1 did that: 184 and 146 "smooth" walks, each
+  located to about 0.5 ulp). A walk can still land where the result moves exactly one unit per
+  step (FYL2X walk 58, x near log2(e)/4): its intersection stays half an ulp wide. Each walk's line carries a
   digest of its rows' six answers, so two runs compare by line. `intervals` reads listed argument
   rows (`INST cw a b`) and prints each with its interval, the Intel model's offset and, for
-  FYL2X, the Intel model's own internal error (`fyl2x_cut67_error`).
+  FYL2X, the Intel model's own internal error (`fyl2x_cut67_error`). `deep --cut <c>` (or
+  `--near <c>`) reads each row under a shape hypothesis instead: the internal value is
+  `|E| + delta` cut toward zero (rounded to nearest) to `64 + c` bits, and the row's interval
+  becomes the interval of `delta`; a walk is then smooth when one `delta` explains it.
 
 Still open:
 

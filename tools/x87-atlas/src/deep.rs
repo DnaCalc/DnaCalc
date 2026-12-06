@@ -23,7 +23,16 @@ use crate::{CW_RD, CW_RN, CW_RU, Model, ext, hex, model, parts, raw};
 use std::io::Write;
 
 /// Version of the deep walk sets: a change of placement is a new name.
-pub const DEEP_VERSION: &str = "x87-deep/1";
+/// Version 2: FPATAN and FPTAN walks step by `WIDE_STRIDE` (version 1 stepped by one unit and
+/// located their errors only to half an ulp).
+pub const DEEP_VERSION: &str = "x87-deep/2";
+
+/// The step of a strided walk, in units of the operand's last place: 4,096 steps span 2^32
+/// units, 2^-31 of the operand. On consecutive operands atan x and tan x of a small x keep their
+/// place inside the unit of the result (the cubic term moves by about x^2 units a step), so a
+/// walk of 4,096 consecutive operands bounds their error only to half an ulp; at this stride the
+/// place moves by x^2 * 2^20 units a step, while a smooth error stays put over 2^-31 of x.
+pub const WIDE_STRIDE: u64 = 1 << 20;
 
 /// Rows per walk.
 pub const STEPS: u64 = 4096;
@@ -128,6 +137,44 @@ pub fn probe(i: &Inst, a: &Ext80, b: &Ext80) -> Option<Probe> {
     })
 }
 
+/// The internal value a probe's intervals are read as.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    /// The internal value itself: the interval is `|v| - |E|`.
+    Direct,
+    /// `v` is `|E| + delta` cut toward zero to `64 + c` bits at `E`'s exponent: the interval is
+    /// the set of `delta` that gives a `v` inside the row's interval.
+    Cut(u32),
+    /// As `Cut`, rounded to nearest at `64 + c` bits.
+    Near(u32),
+}
+
+/// A probe's interval read under `form` (offset units).
+pub fn read_as(p: &Probe, form: Form) -> Option<(i128, i128)> {
+    let (lo, hi) = p.interval?;
+    let (c, near) = match form {
+        Form::Direct => return Some((lo, hi)),
+        Form::Cut(c) => (c, false),
+        Form::Near(c) => (c, true),
+    };
+    let step = 1i128 << (64 - c);
+    // Grid points of the internal width, as offsets from |E|: -r + k * step.
+    let r = (p.exact.tail as i128) & (step - 1);
+    let k_min = (lo + r + step - 1).div_euclid(step);
+    let k_max = (hi + r).div_euclid(step);
+    if k_min > k_max {
+        return None;
+    }
+    let (g_lo, g_hi) = (-r + k_min * step, -r + k_max * step);
+    // |E| + delta is cut (or rounded) to grid point g when delta lies in [g, g + step) (or
+    // [g - step/2, g + step/2)); the ends are taken closed.
+    Some(if near {
+        (g_lo - step / 2, g_hi + step / 2)
+    } else {
+        (g_lo, g_hi + step - 1)
+    })
+}
+
 /// What a set of rows says about one smooth error.
 #[derive(Default)]
 pub struct Summary {
@@ -142,12 +189,12 @@ pub struct Summary {
 }
 
 impl Summary {
-    pub fn add(&mut self, p: &Probe, model_rn: Option<Ext80>) {
+    pub fn add(&mut self, p: &Probe, model_rn: Option<Ext80>, form: Form) {
         self.rows += 1;
         self.c1_odd += p.c1_odd as u64;
         self.exact_equal += (p.exact.round(CW_RN) == p.rn) as u64;
         self.model_equal += (model_rn == Some(p.rn)) as u64;
-        if let Some((lo, hi)) = p.interval {
+        if let Some((lo, hi)) = read_as(p, form) {
             self.consistent += 1;
             self.max_lo = Some(self.max_lo.map_or(lo, |m| m.max(lo)));
             self.min_hi = Some(self.min_hi.map_or(hi, |m| m.min(hi)));
@@ -200,19 +247,20 @@ impl Summary {
     }
 }
 
-/// One walk: `STEPS` consecutive significands from `start` in operand `b` (ST(0)), or in `a`
+/// One walk: `STEPS` significands `stride` apart from `start` in operand `b` (ST(0)), or in `a`
 /// when `vary_a`; the other operand fixed.
 #[derive(Clone, Copy)]
 pub struct Walk {
     pub start: Ext80,
     pub fixed: Ext80,
     pub vary_a: bool,
+    pub stride: u64,
 }
 
 impl Walk {
     pub fn at(&self, k: u64) -> (Ext80, Ext80) {
         let (se, sig) = parts(&self.start);
-        let v = raw(se, sig + k);
+        let v = raw(se, sig + k * self.stride);
         if self.vary_a {
             (v, self.fixed)
         } else {
@@ -227,9 +275,15 @@ fn one() -> Ext80 {
 
 /// A walk start in the binade `2^e` (sign `neg`), at slice `pos` of `slices` of the significands
 /// from 2^63 to `top`, a counter-drawn offset inside the slice; it stays inside the slice.
-fn placed(batch: &str, w: u64, neg: bool, e: i32, pos: u64, slices: u64, top: u64) -> Ext80 {
+fn placed(
+    batch: &str,
+    w: u64,
+    (neg, e): (bool, i32),
+    (pos, slices, top): (u64, u64, u64),
+    stride: u64,
+) -> Ext80 {
     let width = (top - (1 << 63)) / slices;
-    let room = width - STEPS;
+    let room = width - STEPS * stride;
     let r = Counter::new(batch, "start", 1, "").word(w) % room;
     ext(neg, e, (1 << 63) + pos * width + r)
 }
@@ -254,18 +308,13 @@ pub fn walks(inst: &str) -> Vec<Walk> {
                     _ if k == 0 => (-1, 0xc90f_daa2_2168_c234),
                     _ => (-1 - k as i32, u64::MAX),
                 };
-                let start = placed(&batch, w, neg, e, pos, 8, top);
-                out.push(match inst {
-                    "FPATAN" => Walk {
-                        start,
-                        fixed: one(),
-                        vary_a: true,
-                    },
-                    _ => Walk {
-                        start,
-                        fixed: one(),
-                        vary_a: false,
-                    },
+                let stride = if inst == "F2XM1" { 1 } else { WIDE_STRIDE };
+                let start = placed(&batch, w, (neg, e), (pos, 8, top), stride);
+                out.push(Walk {
+                    start,
+                    fixed: one(),
+                    vary_a: inst == "FPATAN",
+                    stride,
                 });
             }
         }
@@ -275,11 +324,12 @@ pub fn walks(inst: &str) -> Vec<Walk> {
         "FYL2X" => {
             for w in 0..128u64 {
                 let e = -4 + (w % 8) as i32;
-                let start = placed(&batch, w, false, e, w / 8, 16, u64::MAX);
+                let start = placed(&batch, w, (false, e), (w / 8, 16, u64::MAX), 1);
                 out.push(Walk {
                     start,
                     fixed: one(),
                     vary_a: false,
+                    stride: 1,
                 });
             }
             for j in 1..=64u32 {
@@ -300,11 +350,13 @@ pub fn walks(inst: &str) -> Vec<Walk> {
                     start: ext(false, 0, above),
                     fixed: one(),
                     vary_a: false,
+                    stride: 1,
                 });
                 out.push(Walk {
                     start: ext(false, -1, below),
                     fixed: one(),
                     vary_a: false,
+                    stride: 1,
                 });
             }
         }
@@ -376,12 +428,15 @@ pub fn run(args: &[String]) {
     let mut only: Option<String> = None;
     let mut limit = 256usize;
     let mut rows_dir: Option<String> = None;
+    let mut form = Form::Direct;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--only" => only = it.next().cloned(),
             "--walks" => limit = it.next().unwrap().parse().unwrap(),
             "--rows" => rows_dir = it.next().cloned(),
+            "--cut" => form = Form::Cut(it.next().unwrap().parse().unwrap()),
+            "--near" => form = Form::Near(it.next().unwrap().parse().unwrap()),
             other => panic!("unknown option {other}"),
         }
     }
@@ -391,6 +446,16 @@ pub fn run(args: &[String]) {
         writeln!(out, "# {k}\t{v}").unwrap();
     }
     writeln!(out, "# set_version\t{DEEP_VERSION}").unwrap();
+    match form {
+        Form::Direct => {}
+        Form::Cut(c) | Form::Near(c) => writeln!(
+            out,
+            "# read_as\tinternal value = |exact| + delta, {} at {} bits; err_lo, err_hi, window are delta in ulps",
+            if form == Form::Cut(c) { "cut toward zero" } else { "rounded to nearest" },
+            64 + c
+        )
+        .unwrap(),
+    }
     writeln!(
         out,
         "# units\terrors are |internal value| - |exact value| in ulps of the exact value; columns per walk: rows, rows one internal value explains, rows whose C1 under RN contradicts the three results, rows where the hardware's RN equals the exact rounding, rows where the Intel model's RN equals it"
@@ -424,8 +489,8 @@ pub fn run(args: &[String]) {
                     p.sw[2]
                 ));
                 let m = model_rn(name, &a, &b);
-                s.add(&p, m);
-                all.add(&p, m);
+                s.add(&p, m, form);
+                all.add(&p, m, form);
                 if rows_dir.is_some() {
                     rows.push_str(&row_text(name, &a, &b, &p, m));
                     rows.push('\n');
