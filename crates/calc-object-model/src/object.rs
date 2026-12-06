@@ -179,6 +179,8 @@ pub enum ReportItem {
     ChartTitle(String),
     /// The series of a chart, by chart part.
     SeriesCollection(String),
+    /// All series of a chart including filtered ones (`Chart.FullSeriesCollection`, dc-oxh8w.3), by chart part.
+    FullSeriesCollection(String),
     /// One series of a chart (chart part, zero-based place across the plots).
     Series(String, u32),
     /// The interior (fill) of one series (chart part, place across the plots). (dc-oxh8w.19)

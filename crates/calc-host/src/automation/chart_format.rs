@@ -138,12 +138,7 @@ impl WorkbookAutomation {
         let part = Self::chart_token(target)?;
         let color = match paint {
             Paint::Series(place) => self.read_host(target, |s, sheet, _| {
-                let view = s
-                    .host()
-                    .charts(sheet)
-                    .0
-                    .into_iter()
-                    .find(|c| c.part == part);
+                let view = s.host().chart_view_by_part(sheet, &part, true);
                 Ok(view
                     .and_then(|c| {
                         c.plots

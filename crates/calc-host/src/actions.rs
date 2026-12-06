@@ -627,6 +627,45 @@ pub enum WorkbookCommand {
         /// New legend visibility, or `None` to preserve it.
         legend: Option<bool>,
     },
+    /// Show or hide an embedded chart frame (`ChartObject.Visible`, dc-oxh8w.3).
+    ChartFrameVisible {
+        /// Worksheet that owns the target.
+        sheet: SheetId,
+        /// Workbook revision against which this command was prepared.
+        revision: u64,
+        /// Package part path identifying the target.
+        part: String,
+        /// Whether the chart frame is visible.
+        visible: bool,
+    },
+    /// Show or hide one chart axis (`Chart.HasAxis` put, dc-oxh8w.3).
+    ChartAxisVisible {
+        /// Worksheet that owns the target.
+        sheet: SheetId,
+        /// Workbook revision against which this command was prepared.
+        revision: u64,
+        /// Package part path identifying the target.
+        part: String,
+        /// Chart axis ID.
+        axis: u32,
+        /// Whether the axis is visible (`c:delete` 0) rather than deleted (`c:delete` 1).
+        visible: bool,
+        /// Optional updated `c:axPos` token (e.g. `t` when enabling a combination secondary category axis).
+        position: Option<String>,
+    },
+    /// Filter or unfilter one chart series (`Series.IsFiltered`, dc-oxh8w.3).
+    ChartSeriesFiltered {
+        /// Worksheet that owns the target.
+        sheet: SheetId,
+        /// Workbook revision against which this command was prepared.
+        revision: u64,
+        /// Package part path identifying the target.
+        part: String,
+        /// Zero-based place of the series across the chart's plots.
+        series_place: u32,
+        /// Whether the series is filtered out of `SeriesCollection` and rendering.
+        filtered: bool,
+    },
     /// Append the worksheets of an OOXML template as one undoable transaction.
     InsertTemplate {
         /// OOXML template package bytes.
@@ -1151,6 +1190,42 @@ pub(crate) fn prepare(
         } => {
             crate::chart::prepare_properties(host, sheet, revision, &part, title, set_title, legend)
         }
+        WorkbookCommand::ChartFrameVisible {
+            sheet,
+            revision,
+            part,
+            visible,
+        } => crate::chart::prepare_frame_visible(host, sheet, revision, &part, visible),
+        WorkbookCommand::ChartAxisVisible {
+            sheet,
+            revision,
+            part,
+            axis,
+            visible,
+            position,
+        } => crate::chart::prepare_axis_visible(
+            host,
+            sheet,
+            revision,
+            &part,
+            axis,
+            visible,
+            position,
+        ),
+        WorkbookCommand::ChartSeriesFiltered {
+            sheet,
+            revision,
+            part,
+            series_place,
+            filtered,
+        } => crate::chart::prepare_series_filtered(
+            host,
+            sheet,
+            revision,
+            &part,
+            series_place,
+            filtered,
+        ),
         WorkbookCommand::InsertTemplate { .. } => {
             Err("Template insertion must use the session transaction (dc-bctq)".into())
         }

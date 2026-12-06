@@ -1057,7 +1057,34 @@ impl HostSession {
     }
 
     pub(crate) fn set_selection(&self, selection: Selection) {
-        self.view.borrow().borrow_mut().current = selection;
+        let cell = self.view.borrow();
+        let mut view = cell.borrow_mut();
+        view.current = selection;
+        view.embedded_chart = None;
+    }
+
+    /// The embedded chart that is still visible on this window's active worksheet.
+    pub(crate) fn selected_chart(&self) -> Option<(SheetId, String)> {
+        let active = crate::automation::WorkbookAutomation::session_active_sheet(self)?;
+        let view = self.view.borrow();
+        let state = view.borrow();
+        let (sheet, part) = state.embedded_chart.as_ref()?;
+        if active != *sheet {
+            return None;
+        }
+        self.host.model().definitions().charts(*sheet).iter()
+            .any(|chart| chart.part == *part && !chart.hidden)
+            .then(|| (*sheet, part.clone()))
+    }
+
+    pub(crate) fn set_selected_chart(&self, selected: Option<(SheetId, String)>) -> bool {
+        let cell = self.view.borrow();
+        let mut view = cell.borrow_mut();
+        if view.embedded_chart == selected {
+            return false;
+        }
+        view.embedded_chart = selected;
+        true
     }
 
     /// Show another window's selection state in this session and return the one it showed (dc-6974d): paste, edit
@@ -3073,7 +3100,10 @@ impl HostSession {
                 return Err(IntentError::UnknownSheet(sheet));
             }
         }
-        if self.selection() != selection || self.active_chart().is_some() {
+        if self.selection() != selection
+            || self.active_chart().is_some()
+            || self.view.borrow().borrow().embedded_chart.is_some()
+        {
             let left = self.selected_sheet();
             self.select_quietly(selection, receipt);
             let entered = self.selected_sheet();

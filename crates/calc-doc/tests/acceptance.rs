@@ -478,6 +478,7 @@ fn describe(op: &WorkbookOp) -> String {
         WorkbookOp::SetValidations { sheet, rules } => format!("validation {sheet:?} {rules:?}"),
         WorkbookOp::SetScenarios { sheet, records } => format!("scenarios {sheet:?} {records:?}"),
         WorkbookOp::SetMerges { sheet, areas } => format!("merges {sheet:?} {areas:?}"),
+        WorkbookOp::SetVbaArgumentHelp { procedure, arguments } => format!("VBA argument help {procedure} {arguments:?}"),
         WorkbookOp::SetTextSources(sources) => format!("text_sources {sources:?}"),
         WorkbookOp::SetReviewLinks { sheet, links } => format!("links {sheet:?} {links:?}"),
         WorkbookOp::SetReviewNotes { sheet, notes } => format!(
@@ -677,6 +678,7 @@ fn features(op: &WorkbookOp, out: &mut BTreeSet<String>) {
         WorkbookOp::SetSparklines { .. } => "op:sparklines".to_owned(),
         WorkbookOp::SetTables(..) => "op:tables".to_owned(),
         // Wire version 1 refuses review state as EncodeError::ReviewNotes.
+        WorkbookOp::SetVbaArgumentHelp { .. } => "op:set_vba_argument_help".to_owned(),
         WorkbookOp::SetTextSources(_) => "op:text_sources".to_owned(),
         WorkbookOp::SetReviewLinks { .. } => "op:review_links".to_owned(),
         WorkbookOp::SetReviewNotes { .. } => "op:review_notes".to_owned(),

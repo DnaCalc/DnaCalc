@@ -156,6 +156,9 @@ impl<'a> Frame<'a> {
 }
 
 scoped_tls_hkt::scoped_thread_local!(static EVENT_SESSION: for<'a> &'a Frame<'a>);
+scoped_tls_hkt::scoped_thread_local!(
+    static VALUE_OBSERVATION: for<'a> &'a Cell<Option<std::num::NonZeroU32>>
+);
 
 /// The session loan the running event or macro holds for `model`, if any.
 fn event_loan<T>(
@@ -392,6 +395,12 @@ impl WorkbookAutomation {
         handlers.on("Application", "Cells", InvokeKind::Get, Self::app_cells);
         handlers.on(
             "Application",
+            "ActiveChart",
+            InvokeKind::Get,
+            Self::app_active_chart,
+        );
+        handlers.on(
+            "Application",
             "Selection",
             InvokeKind::Get,
             Self::app_selection,
@@ -420,6 +429,12 @@ impl WorkbookAutomation {
             "ActiveSheet",
             InvokeKind::Get,
             Self::get_active_sheet,
+        );
+        handlers.on(
+            "Workbook",
+            "ActiveChart",
+            InvokeKind::Get,
+            Self::own_active_chart,
         );
         handlers.on("Workbook", "Application", InvokeKind::Get, Self::delegate);
         handlers.on("Workbook", "Parent", InvokeKind::Get, Self::delegate);
@@ -1204,6 +1219,34 @@ impl WorkbookAutomation {
             )
         })
     }
+    fn app_active_chart(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(routed) = self.active_book_call(target, call) {
+            return routed;
+        }
+        self.own_active_chart(target, call)
+    }
+    fn own_active_chart(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |access, meta| {
+            no_args(call)?;
+            let Access::Session(session, _) = access else {
+                return Ok(AutoValue::Empty);
+            };
+            if let Some(sheet) = Self::session_active_sheet(session) {
+                if meta.chart_sheets.contains(&sheet) {
+                    return Self::chart_of_sheet(&meta, sheet);
+                }
+                if let Some((_, part)) = session.selected_chart() {
+                    return Ok(report::report(
+                        meta.workbook,
+                        sheet,
+                        "Chart",
+                        calc_object_model::ReportItem::Chart(part),
+                    ));
+                }
+            }
+            Ok(AutoValue::Empty)
+        })
+    }
     fn app_selection(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if let Some(routed) = self.active_book_call(target, call) {
             return routed;
@@ -1219,6 +1262,16 @@ impl WorkbookAutomation {
                     .is_some_and(|sheet| meta.chart_sheets.contains(&sheet))
             {
                 return Ok(AutoValue::Empty);
+            }
+            if let Access::Session(session, _) = access
+                && let Some((active, part)) = session.selected_chart()
+            {
+                return Ok(report::report(
+                    meta.workbook,
+                    active,
+                    "ChartObject",
+                    calc_object_model::ReportItem::ChartObject(part),
+                ));
             }
             if let Access::Session(session, _) = access
                 && !session.selection().areas.is_empty()
@@ -1601,6 +1654,54 @@ impl ObjectModel for WorkbookAutomation {
             self.fallback_member(target, call)
         }
     }
+    fn invoke_with_observation(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Result<(AutoValue, Option<std::num::NonZeroU32>), AutoError> {
+        let tag = Cell::new(None);
+        let value = VALUE_OBSERVATION.set(&tag, || self.invoke(target, call))?;
+        Ok((value, tag.get()))
+    }
+    fn record_observation_tag(&self, tag: std::num::NonZeroU32) {
+        let check_other_books = self
+            .with_access(|access| {
+                Ok(matches!(access, Access::Session(session, true)
+                    if !session.record_reused_observation(tag)))
+            })
+            .unwrap_or(false);
+        if !check_other_books {
+            return;
+        }
+        // A foreign Range read stores its tag with the source workbook. CellKey identifies
+        // a cell within a workbook, so its observation stays in that workbook's report.
+        let Ok(books) = self.open_books() else {
+            return;
+        };
+        let runtime = self.runtime();
+        for book in books {
+            if let Some(handle) = book.automation.filter(|handle| handle.is_lent()) {
+                let mut recorded = false;
+                let _ = handle.with_loaned_session(&mut |session| {
+                    recorded = session.record_reused_observation(tag);
+                    Ok(())
+                });
+                if recorded {
+                    return;
+                }
+            } else if runtime
+                .domain
+                .try_borrow()
+                .ok()
+                .and_then(|domain| domain.shared(crate::DomainWorkbookId::of_book(book.id)))
+                .is_some_and(|session| {
+                    session.try_borrow().is_ok_and(|session| session.record_reused_observation(tag))
+                })
+            {
+                return;
+            }
+        }
+    }
     fn released(&self, target: &ObjectRef) {
         if self.foreign_release(target) {
             return;
@@ -1907,6 +2008,13 @@ fn observed_provenance(value: &ProjectedValue) -> Option<crate::ObservedProvenan
     }
 }
 
+fn observe_macro_value(session: &HostSession, observation: crate::MacroObservation, scalar: bool) {
+    session.record_macro_observation(observation);
+    if scalar && VALUE_OBSERVATION.is_set() {
+        VALUE_OBSERVATION.with(|tag| tag.set(session.tag_macro_observation(observation)));
+    }
+}
+
 fn read_session(
     session: &HostSession,
     area: GridArea,
@@ -1931,10 +2039,14 @@ fn read_session(
         .iter()
         .map(|cell| match cell.value() {
             value if strict_provenance && observed_provenance(value).is_some() => {
-                session.record_macro_observation(crate::MacroObservation {
-                    at: cell.at(),
-                    provenance: observed_provenance(value).expect("checked"),
-                });
+                observe_macro_value(
+                    session,
+                    crate::MacroObservation {
+                        at: cell.at(),
+                        provenance: observed_provenance(value).expect("checked"),
+                    },
+                    area.cell_count() == 1,
+                );
                 match value {
                     ProjectedValue::Calculated { value: v, .. } => Ok(v.clone()),
                     ProjectedValue::FileCached(cache) => Ok(cache.value().to_value()),
