@@ -100,7 +100,7 @@ impl<'m> Site<'m> {
     pub(crate) fn number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
         let numeric = match coerce::number(value) {
             Err(Stop::NotModelled) => {
-                return match self.read_text(index, value)? {
+                return match self.coerced_text(index, value)? {
                     Some(n) => Ok(n),
                     None => Err(self.not_modelled(Some(index))),
                 };
@@ -116,10 +116,40 @@ impl<'m> Site<'m> {
         }
     }
 
+    /// Text read as worksheet number coercion reads it (an operator, a number argument, an
+    /// aggregate's value): as VALUE does, except that date or time text after a leading space is
+    /// #VALUE! (Excel 16.0.20625.20142, dc-h8xb0: " 1/3"+0, ABS(" 12:30") and SUM(" 1/3") are
+    /// #VALUE! and COUNT(" 1/3") is 0, while VALUE(" 1/3") is 46025; " 1 1/2", " 1%" and " R1"
+    /// still read, and of dates only a day and a month name, [`value_text::spaced_date`]).
+    pub(crate) fn coerced_text(&self, index: usize, value: &CalcValue) -> Step<Option<f64>> {
+        let spaced = match value.core_ref() {
+            CoreRef::Text(text) if text.utf16_code_units().first() == Some(&u16::from(b' ')) => {
+                Some(value_text::spaced_date(&text.to_string_lossy()))
+            }
+            _ => None,
+        };
+        if spaced == Some(value_text::SpacedDate::NotModelled) {
+            return Err(self.not_modelled(Some(index)));
+        }
+        match self.reading(index, value)? {
+            Some(value_text::Reading::DateTime(_))
+                if spaced.is_some_and(|spaced| spaced != value_text::SpacedDate::Reads) =>
+            {
+                Err(Exit::Error(WorksheetErrorCode::Value))
+            }
+            reading => Ok(reading.map(value_text::Reading::value)),
+        }
+    }
+
     /// Text read as VALUE reads it under the call's locale profile: `Some` number, #VALUE! when
     /// the grammar does not read it, `None` when the call has no profile, and the refusal of text
     /// whose reading is not modelled. Reading rounds once to binary64, an arithmetic site.
     pub(crate) fn read_text(&self, index: usize, value: &CalcValue) -> Step<Option<f64>> {
+        Ok(self.reading(index, value)?.map(value_text::Reading::value))
+    }
+
+    /// [`Site::read_text`] keeping whether the text read as a number or as a date or time.
+    fn reading(&self, index: usize, value: &CalcValue) -> Step<Option<value_text::Reading>> {
         let CoreRef::Text(text) = value.core_ref() else {
             return Ok(None);
         };
@@ -144,7 +174,7 @@ impl<'m> Site<'m> {
             now: environment.now,
         };
         match value_text::read(text.utf16_code_units(), &context) {
-            Ok(reading) => Ok(Some(reading.value())),
+            Ok(reading) => Ok(Some(reading)),
             Err(value_text::Unread::Rejected) => Err(Exit::Error(WorksheetErrorCode::Value)),
             Err(value_text::Unread::NotModelled) => Err(self.not_modelled(Some(index))),
         }

@@ -438,6 +438,23 @@
 }
 .fx-daily { display: grid; }
 .fx-daily-head { margin: 0; }
+/* dc-4lz0c: every context bar has a close button in its top corner. */
+.fx-context { position: relative; padding-inline-end: calc(var(--dna-gap-3) + 2rem); }
+.dna-fe-workbench button.fx-close {
+    position: absolute;
+    inset-block-start: var(--dna-gap-1);
+    inset-inline-end: var(--dna-gap-1);
+    min-inline-size: 2rem;
+    min-block-size: 2rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--dna-ink-2);
+    font-size: 1.25rem;
+    line-height: 1;
+    cursor: pointer;
+}
+.dna-fe-workbench button.fx-close:hover { color: var(--dna-ink); background: var(--dna-paper-2); }
 .fx-verdict p { margin: 0 0 var(--dna-gap-1); }
 .dna-fe-workbench button.fx-choice { font-family: ui-monospace, monospace; }
 .fx-more { display: grid; gap: var(--dna-gap-3); }

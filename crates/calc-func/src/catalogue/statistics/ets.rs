@@ -1407,6 +1407,7 @@ fn detect_period(y: &[f64]) -> usize {
     let adjacent_to_short = dominant_period + 1;
     let mut dominant_bin_confirms_three = false;
     let mut separate_bin_confirms_four = false;
+    let mut neighboring_four_bins = [false; 2];
     let mut eleven_bin_confirms_eleven = false;
     let mut narrow_spectral_peak = false;
     let mut wide_window_confirms_adjacent = false;
@@ -1533,6 +1534,9 @@ fn detect_period(y: &[f64]) -> usize {
                     push_unique(&mut candidates, cand);
                     dominant_bin_confirms_three |= k == top && p_bin == 3 && cand == 3;
                     separate_bin_confirms_four |= k != top && cand == 4;
+                    if cand == 4 && (top + 1..=top + 2).contains(&k) {
+                        neighboring_four_bins[k - top - 1] = true;
+                    }
                     eleven_bin_confirms_eleven |= k == eleven_bin && cand == 11;
                     if cand == adjacent_to_short {
                         narrow_spectral_peak |= k == top && right < left + 4;
@@ -1676,10 +1680,13 @@ fn detect_period(y: &[f64]) -> usize {
         // A direct period-three candidate has already competed with this peak.
         // The odd-cycle recovery still applies when the dominant bin rounded to four.
         // When another bin confirmed lag four and the next crest shifts from
-        // lag five toward lag four, retain the nine-lag winner.
+        // lag five toward lag four, retain the nine-lag winner. If both
+        // neighboring bins above the dominant harmonic confirmed lag four,
+        // let the short periods compete on amplitude.
         let short_crest_shifts = best_p == 9
             && dominant_period == 5
             && separate_bin_confirms_four
+            && neighboring_four_bins != [true, true]
             && u[4] <= u[5]
             && u[13] > u[14];
         if supports_short_cycle(best_p) && !dominant_bin_confirms_three && !short_crest_shifts {

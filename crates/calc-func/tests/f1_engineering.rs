@@ -83,6 +83,29 @@ fn impower_negative_axis_and_angle_limit() {
     text(call("IMPOWER", vec![n(0.75), n(-15.0)]), "74.8309138807576");
 }
 
+/// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-fwm0u): IMABS takes the larger part times
+/// sqrt(y), y = 1 + r^2 for the parts' ratio r, except that while (y - 1)^2 is below 2^-61 the
+/// root is 1 + (y - 1) / 2 (the switch lies between r = 2.5659e-5 and 2.5664e-5).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imabs_takes_the_first_order_root_for_a_small_ratio() {
+    for (z, bits) in [
+        ("1+4E-8i", 0x3ff0_0000_0000_0004_u64),
+        ("1+19E-8i", 0x3ff0_0000_0000_0052),
+        ("8+5E-6i", 0x4020_0000_0000_0370),
+        ("1+25659E-9i", 0x3ff0_0000_0016_9f36),
+        ("1+25664E-9i", 0x3ff0_0000_0016_a177),
+        ("1+2E-4i", 0x3ff0_0000_055e_63b8),
+        ("5.322545384851871E+35-3.0538667504986217E+40i", 0x4856_6faf_5aff_8b27),
+        ("-1.0584771171214965E-142+5.324164009554548E-149i", 0x2274_a6e1_0962_c9be),
+        ("-3.436923358959269E-183+9.280405629491246E-191i", 0x1a0d_352b_1e64_8fdc),
+        ("7.139609263251396E-287+8.54765585073259E-280i", 0x05ff_0811_678a_d4e7),
+    ] {
+        let got = number(call("IMABS", vec![t(z)]));
+        assert_eq!(got.to_bits(), bits, "IMABS({z}) = {got:e}");
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-df5cy): where IMPOWER squares the modulus
 /// (every operand but a positive real or a pure imaginary one), a square below the binary64
 /// normal range is dropped. A part that small stops counting in the modulus (the angle keeps

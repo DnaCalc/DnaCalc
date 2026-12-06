@@ -10831,6 +10831,32 @@ fn ets_adjacent_bin_confirms_eleven_with_a_stronger_six_lag_crest() {
     }
 }
 
+/// Excel 16.0.20625.20142 keeps the dominant short period when two
+/// neighboring spectral bins confirm lag four beside the nine-lag cycle.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_compares_short_periods_when_neighboring_bins_confirm_four() {
+    let history = [
+        0x3fdf_cb3c_54d2_3936, 0xbff2_3237_5c18_7cdd, 0xbff2_8a9d_a919_803c, 0x3fd5_c77e_7c72_34dc,
+        0x3ff4_bf00_e554_ca1e, 0x3fd0_3425_b8ee_a49b, 0xbfe8_9f76_1211_becb, 0xbfcf_4588_4e03_950c,
+        0x3fec_6a6c_bd2a_1516, 0x3fe0_0e3b_adae_a0ae, 0xbfef_750a_b212_48ed, 0xbff4_493c_936a_0732,
+        0x3fd0_9a24_2344_02df, 0x3ff4_272f_ccbb_a628, 0x3fdb_b634_21bd_3830, 0xbfe8_c89b_f182_d338,
+        0xbfd5_af62_faab_963b, 0x3fec_3f7e_2ae3_8b9d, 0x3fe0_a48a_7e7b_d766, 0xbfec_b58a_a768_51cf,
+        0xbff4_7c0a_43e3_1512, 0x3fc8_59a3_6d17_1ca2, 0x3ff2_326d_6a95_08e2, 0x3fd8_1c06_79d2_d6ec,
+        0xbfe7_e03c_a3be_aef8, 0xbfd5_4544_ea81_8240, 0x3fe6_8926_ba76_98dc, 0x3fdf_e953_8929_40f7,
+        0xbfea_0250_e60c_6bb8, 0xbff3_9575_b202_9ea3, 0x3fc1_7a6f_d590_d16c, 0x3fef_47dc_fbd9_11be,
+        0x3fd3_fe4d_d4aa_ab2c, 0xbfe3_16f5_6b64_f921, 0xbfd3_d802_0b70_bf31, 0x3fe5_34b4_c5e1_0734,
+        0x3fde_499e_4326_befd, 0xbfea_b042_733b_fa58, 0xbff3_27b2_242d_a670, 0x3fb6_70cd_f9d2_767e,
+        0x3fee_db59_5dc8_fb83, 0x3fd6_26e0_605c_c444, 0xbfe2_cf12_03a5_267a, 0xbfce_d7da_943f_9e26,
+        0x3fe3_a957_e2b9_a46e, 0x3fd1_7b90_88e0_8c8f, 0xbfeb_4580_1528_6aac, 0xbff2_71f6_3491_72c8,
+        0x3fc3_6f4a_610e_40c6, 0x3fee_aabf_0cc5_a1d4, 0x3fc2_cd79_8c2e_c07a, 0xbfe6_1874_15d9_85a4,
+        0xbfc7_0dcc_b532_63ed, 0x3fe8_7e2b_98bc_bbb1, 0x3fd1_6796_6525_f227, 0xbff1_1417_2d37_a2bc,
+        0xbff1_9656_3a5a_abb2, 0x3fd2_17e7_5e49_7960, 0x3fef_3783_4465_5a1c, 0x3fb6_2bb7_844b_7b16,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
+}
+
 /// Excel 16.0.20625.20142 chooses eleven across a standardized crest tie.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
