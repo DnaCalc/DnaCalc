@@ -1364,6 +1364,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mean_power = power[1..].iter().sum::<f64>() / half as f64;
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
     let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1 < 0.0;
+    let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
     for k in 2..=half {
@@ -1477,7 +1478,6 @@ fn detect_period(y: &[f64]) -> usize {
                 // Map the two adjacent lags at the midpoint directly to the second harmonic.
                 // Rounding a fundamental bin first and then doubling can skip the strongest bin.
                 let upper_period = peak.div_ceil(2);
-                let second_harmonic_bin = |lag| (2.0 * n as f64 / lag as f64).round() as usize;
                 let harmonic = doubled_start == doubled_left
                     && (second_harmonic_bin(upper_period)..=second_harmonic_bin(period)).contains(&top)
                     && (period..=upper_period).contains(&(2 * p_top))
@@ -1503,14 +1503,25 @@ fn detect_period(y: &[f64]) -> usize {
     let Some(&first) = candidates.first() else {
         return 0;
     };
-    if candidates.len() == 1 {
-        return first;
+    let mut best_p = first;
+    if candidates.len() > 1 {
+        let mut best_score = fundamental_power(y, first);
+        for &p in &candidates[1..] {
+            let s = fundamental_power(y, p);
+            if s > best_score {
+                (best_p, best_score) = (p, s);
+            }
+        }
     }
-    let (mut best_p, mut best_score) = (first, fundamental_power(y, first));
-    for &p in &candidates[1..] {
-        let s = fundamental_power(y, p);
-        if s > best_score {
-            (best_p, best_score) = (p, s);
+    // At an odd long period the short cycle lies between two adjacent lags.
+    // Both correlations must support the shorter choice from its dominant bin.
+    if best_p > MAX_SHORT_PERIOD && best_p % 2 == 1 {
+        let (lower, upper) = (best_p / 2, best_p.div_ceil(2));
+        if (lower..=upper).contains(&dominant_period)
+            && top == second_harmonic_bin(best_p)
+            && u[lower].min(u[upper]) >= MIN_PEAK_CORRELATION
+        {
+            return dominant_period;
         }
     }
     best_p
