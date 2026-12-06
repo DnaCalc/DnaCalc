@@ -1,6 +1,12 @@
 //! Classic preview cases driven through the real worker exchange.
 use super::*;
 
+// Navigation can finish before the new worker has published the blank workbook.
+const RECOVERY_WORKBOOK_READY: Action = Action::WaitWorkbook(Check::Js(
+    "the new workbook worker has published revision zero",
+    "window.__dnaProbe?.().stamp?.model === 0",
+));
+
 const CLASSIC_VIEWPORT_POINT: &str = r#"
     (() => {
         window.pagePoint = () => {
@@ -8875,6 +8881,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("formula-bar", "=SUM(B2:"),
             Action::Wait(Check::Js("the draft is open", "window.__dnaProbe().draft === '=SUM(B2:'")),
             Action::Reload,
+            RECOVERY_WORKBOOK_READY,
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Text(
                 "recovery-summary",
@@ -8909,7 +8916,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Wait(Check::Text("[data-cell=B3]", "")),
+            Action::Wait(Check::Text("[data-cell=B2]", "5")),
             Action::Reload,
+            RECOVERY_WORKBOOK_READY,
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Text(
                 "recovery-summary",
@@ -8918,12 +8927,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='recovery.discard']"),
             Action::Wait(Check::Absent("[data-dnacalc='recovery-bar']")),
             Action::Reload,
+            RECOVERY_WORKBOOK_READY,
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
-            Action::Wait(Check::Js("the page has started", "window.__dnaProbe().stamp !== null")),
         ],
         checks: &[
             Check::Absent("[data-dnacalc='recovery-bar']"),
             Check::Text("[data-cell=B2]", ""),
+            Check::Text("[data-cell=B3]", ""),
             Check::Js("nothing is offered", "window.__dnaProbe().recovery.offer === null"),
         ],
     },

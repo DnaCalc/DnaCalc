@@ -1472,7 +1472,10 @@ fn detect_period(y: &[f64]) -> usize {
                     true
                 } else if cand == 4 {
                     // A displaced crest needs confirmation in the doubled window.
+                    // When the bin's unrounded period reaches five, its odd second
+                    // crest at lag nine competes with the first crest at lag four.
                     !displaced_four && 6 < n && u[5] > u[6]
+                        && (n < (cand + 1) * k || u[2 * cand + 1] <= u[cand])
                 } else if cand == MAX_SHORT_PERIOD {
                     tail_declines(cand)
                 } else {
