@@ -726,6 +726,97 @@ def _(a, b):
     F = var(a) / var(b)
     d1, d2 = len(a) - 1, len(b) - 1
     return 2 * min(_fcdf(F, d1, d2), _fsf(F, d1, d2))
+def _numbers(a): return [mpf(x) for x in _flat(a) if is_numeric_argument(x)]
+def _mean_var(values):
+    mean = mp.fsum(values) / len(values)
+    return mean, mp.fsum((x - mean) ** 2 for x in values) / (len(values) - 1)
+@ref('Z.TEST', 'ZTEST')
+def _(a, x, sigma=None):
+    values = _numbers(a)
+    mean, var = _mean_var(values)
+    sd = mp.sqrt(var) if sigma is None else mpf(sigma)
+    return 1 - mp.ncdf((mean - mpf(x)) / (sd / mp.sqrt(len(values))))
+def _t_two_tail(t, df):
+    """Two-tailed Student t probability for a real df (Welch's df is not an integer)."""
+    t2 = mpf(t) ** 2; df = mpf(df)
+    return beta_lower(df / 2, mpf('0.5'), df / (df + t2), t2 / (df + t2))
+@ref('T.TEST', 'TTEST')
+def _(a, b, tails, kind):
+    tails, kind = fl(tails), fl(kind)
+    if tails not in (1, 2) or kind not in (1, 2, 3):
+        raise ValueError('tails or type out of range')
+    if kind == 1:
+        d = [x - y for x, y in _pairs(a, b)]
+        mean, var = _mean_var(d)
+        t, df = mean / mp.sqrt(var / len(d)), len(d) - 1
+    else:
+        x, y = _numbers(a), _numbers(b)
+        (m1, v1), (m2, v2), n1, n2 = _mean_var(x), _mean_var(y), len(x), len(y)
+        if kind == 2:
+            df = n1 + n2 - 2
+            pooled = ((n1 - 1) * v1 + (n2 - 1) * v2) / df
+            t = (m1 - m2) / mp.sqrt(pooled * (mpf(1) / n1 + mpf(1) / n2))
+        else:
+            e1, e2 = v1 / n1, v2 / n2
+            t = (m1 - m2) / mp.sqrt(e1 + e2)
+            df = (e1 + e2) ** 2 / (e1 ** 2 / (n1 - 1) + e2 ** 2 / (n2 - 1))
+    if not mp.isfinite(t):
+        return mpf(0)
+    return _t_two_tail(abs(t), df) * (mpf(tails) / 2)
+def _percent_rank(a, x, significance, exclusive):
+    from fractions import Fraction
+    values = sorted(Fraction(v) for v in _flat(a) if is_numeric_argument(v))
+    x, n = Fraction(x), len(values)
+    if not values or x < values[0] or x > values[-1]:
+        raise ValueError('x outside the data')
+    below = sum(v < x for v in values)
+    if x in values:
+        rank = Fraction(below)
+    else:
+        lo, hi = values[below - 1], values[below]
+        rank = (below - 1) + (x - lo) / (hi - lo)
+    value = (rank + 1) / (n + 1) if exclusive else rank / (n - 1)
+    digits = 3 if significance is None else fl(significance)
+    if digits < 1:
+        raise ValueError('significance below 1')
+    return _rdec(value, digits, 'down')
+@ref('PERCENTRANK', 'PERCENTRANK.INC')
+def _(a, x, significance=None): return _percent_rank(a, x, significance, False)
+@ref('PERCENTRANK.EXC')
+def _(a, x, significance=None): return _percent_rank(a, x, significance, True)
+@ref('DB')
+def _(cost, salvage, life, period, month=12.0):
+    cost, salvage = mpf(cost), mpf(salvage)
+    if any(v != int(v) for v in (life, period, month)):
+        raise ValueError('non-integer life, period or month')
+    life, period, month = int(life), int(period), int(month)
+    if cost <= 0 or salvage < 0 or life < 1 or period < 1 or not 1 <= month <= 12 or period > life + (month < 12):
+        raise ValueError('outside DB domain')
+    exact = 1 - (salvage / cost) ** (mpf(1) / life)
+    from fractions import Fraction
+    rate = _rdec(Fraction(int(exact.man)) * Fraction(2) ** int(exact.exp) if exact else Fraction(0), 3, 'away')
+    total = cost * rate * month / 12
+    if period == 1:
+        return total
+    for p in range(2, period + 1):
+        if p == life + 1:
+            return (cost - total) * rate * (12 - month) / 12
+        step = (cost - total) * rate
+        if p == period:
+            return step
+        total += step
+@ref('PRICEDISC')
+def _(settle, mat, discount, redemption, basis=0.0):
+    basis = fl(basis)
+    s, m = _date(settle), _date(mat)
+    if basis in (0, 4):
+        days, year = _d360(s, m, basis == 4), 360
+    elif basis in (2, 3):
+        days, year = (m - s).days, 360 if basis == 2 else 365
+    else:
+        raise ValueError('actual/actual PRICEDISC has no reference here')
+    redemption = mpf(redemption)
+    return redemption - mpf(discount) * redemption * days / year
 def _pairs(a, b):
     return [(mpf(x), mpf(y)) for x, y in zip(_flat(a), _flat(b), strict=True)
             if is_numeric_argument(x) and is_numeric_argument(y)]
