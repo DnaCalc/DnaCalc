@@ -11925,10 +11925,8 @@ fn dc_oc78o_authored_merges_move_with_inserted_rows_and_undo_restores_them() {
     assert!(matches!(merged(&model, "B3:C4"), AutoValue::Bool(false)));
 }
 
-/// dc-oxh8w.23: a loaded chart sheet is a Chart in Sheets and Charts, not a Worksheet: Worksheets counts only the
-/// worksheets (the fixture's Data and After), Charts only the chart sheet, Sheets all four (the dialog sheet
-/// is a DialogSheet in Excel and refuses typed here). Indexes count within the collection, a name
-/// of another kind is Excel's subscript error, and the chart answers its members.
+/// dc-oxh8w.23 and dc-oxh8w.57: Sheets exposes the four tabs in workbook order and dispatches the
+/// chart and dialog tabs through their Excel interfaces. Each filtered collection indexes its own tabs.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_23__chart_sheets_are_charts_in_sheets_and_charts_collections() {
@@ -11989,10 +11987,18 @@ fn dc_oxh8w_23__chart_sheets_are_charts_in_sheets_and_charts_collections() {
             "{key:?}: {bad:?}"
         );
     }
-    let dialog = item(&sheets, AutoValue::I4(3));
-    assert!(
-        matches!(dialog, Err(AutoError::NotModelled { .. })),
-        "{dialog:?}"
+    let dialog = obj(item(&sheets, AutoValue::I4(3)).unwrap());
+    assert_eq!(dialog.interface, Descriptor::get().id("DialogSheet").unwrap());
+    assert_eq!(
+        obj(item(&sheets, AutoValue::text("Dialog1")).unwrap()),
+        dialog
+    );
+    assert_eq!(text_of(invoke(&model, &dialog, "Name", vec![]).unwrap()), "Dialog1");
+    assert_eq!(int(invoke(&model, &dialog, "Visible", vec![]).unwrap()), -1);
+    invoke_kind(&model, &dialog, "Activate", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(
+        obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap()),
+        dialog
     );
     let bad = invoke_kind(&model, &charts, "Item", InvokeKind::Get, vec![]);
     assert!(bad.is_err());

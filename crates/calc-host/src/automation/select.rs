@@ -29,6 +29,11 @@ impl WorkbookAutomation {
             InvokeKind::Method,
             Self::worksheet_activate,
         );
+        handlers.on("DialogSheet", "Activate", InvokeKind::Method, |model, target, call| {
+            no_args(call)?;
+            model.activate_sheet(target, "DialogSheet", "Activate")?;
+            Ok(AutoValue::Empty)
+        });
         handlers.on("Application", "Goto", InvokeKind::Method, Self::app_goto);
         handlers.on("Range", "Range", InvokeKind::Get, Self::range_range);
         handlers.on("Worksheet", "Rows", InvokeKind::Get, |m, t, c| {
