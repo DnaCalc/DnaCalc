@@ -237,7 +237,7 @@ pub struct WorkbookEventFailures {
 pub struct WorkbookEventObserverId(u64);
 
 /// Why a value a macro read is not a plain calculated or authored value (dc-oxh8w.38).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum ObservedProvenance {
     /// The cell holds the value loaded from the file; no calculation produced it.
     FileCache,
@@ -255,7 +255,7 @@ pub enum ObservedProvenance {
 
 /// A macro or event read of a cell whose value is a cache or uncertified. The read is admitted,
 /// as Excel returns the loaded cache; the record keeps its provenance traceable.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct MacroObservation {
     /// The cell read.
     pub at: calc_value::CellKey,
@@ -263,8 +263,20 @@ pub struct MacroObservation {
     pub provenance: ObservedProvenance,
 }
 
+#[derive(Default)]
+struct ObservationTags {
+    ids: std::collections::HashMap<MacroObservation, std::num::NonZeroU32>,
+    sources: std::collections::HashMap<std::num::NonZeroU32, MacroObservation>,
+}
+
+thread_local! {
+    static NEXT_OBSERVATION_TAG: Cell<u32> = const { Cell::new(0) };
+}
+
 pub(crate) struct WorkbookEventState {
     pub(crate) observations: std::cell::RefCell<VecDeque<MacroObservation>>,
+    // Retained values may outlive a drain of the observation report.
+    observation_tags: std::cell::RefCell<ObservationTags>,
     owner: Option<Rc<dyn WorkbookEventHandler>>,
     observers: BTreeMap<WorkbookEventObserverId, Rc<dyn WorkbookEventObserver>>,
     application_observer: Option<WorkbookEventObserverId>,
@@ -284,6 +296,7 @@ impl Default for WorkbookEventState {
     fn default() -> Self {
         Self {
             observations: Default::default(),
+            observation_tags: Default::default(),
             owner: None,
             observers: BTreeMap::new(),
             application_observer: None,
@@ -433,6 +446,31 @@ impl HostSession {
             log.pop_front();
         }
         log.push_back(observation);
+    }
+
+    pub(crate) fn tag_macro_observation(
+        &self,
+        observation: MacroObservation,
+    ) -> Option<std::num::NonZeroU32> {
+        let mut tags = self.workbook_events.observation_tags.borrow_mut();
+        if let Some(tag) = tags.ids.get(&observation) {
+            return Some(*tag);
+        }
+        let tag = NEXT_OBSERVATION_TAG.with(|next| {
+            let tag = std::num::NonZeroU32::new(next.get().checked_add(1)?)?;
+            next.set(tag.get());
+            Some(tag)
+        })?;
+        tags.ids.insert(observation, tag);
+        tags.sources.insert(tag, observation);
+        Some(tag)
+    }
+
+    pub(crate) fn record_reused_observation(&self, tag: std::num::NonZeroU32) {
+        let tags = self.workbook_events.observation_tags.borrow();
+        if let Some(observation) = tags.sources.get(&tag) {
+            self.record_macro_observation(*observation);
+        }
     }
 
     /// Inspect the bounded event report without editing or invalidating the workbook.

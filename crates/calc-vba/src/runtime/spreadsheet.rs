@@ -400,7 +400,7 @@ impl SpreadsheetHost {
         }
     }
 
-    fn model(&self) -> HalResult<Rc<dyn ObjectModel>> {
+    pub(super) fn model(&self) -> HalResult<Rc<dyn ObjectModel>> {
         projection::get_model(self.model_id)
             .ok_or_else(|| fault(429, "spreadsheet object model is unavailable on this thread"))
     }

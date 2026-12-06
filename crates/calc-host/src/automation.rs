@@ -156,6 +156,9 @@ impl<'a> Frame<'a> {
 }
 
 scoped_tls_hkt::scoped_thread_local!(static EVENT_SESSION: for<'a> &'a Frame<'a>);
+scoped_tls_hkt::scoped_thread_local!(
+    static VALUE_OBSERVATION: for<'a> &'a Cell<Option<std::num::NonZeroU32>>
+);
 
 /// The session loan the running event or macro holds for `model`, if any.
 fn event_loan<T>(
@@ -1651,6 +1654,23 @@ impl ObjectModel for WorkbookAutomation {
             self.fallback_member(target, call)
         }
     }
+    fn invoke_with_observation(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Result<(AutoValue, Option<std::num::NonZeroU32>), AutoError> {
+        let tag = Cell::new(None);
+        let value = VALUE_OBSERVATION.set(&tag, || self.invoke(target, call))?;
+        Ok((value, tag.get()))
+    }
+    fn record_observation_tag(&self, tag: std::num::NonZeroU32) {
+        let _ = self.with_access(|access| {
+            if let Access::Session(session, true) = access {
+                session.record_reused_observation(tag);
+            }
+            Ok(())
+        });
+    }
     fn released(&self, target: &ObjectRef) {
         if self.foreign_release(target) {
             return;
@@ -1957,6 +1977,13 @@ fn observed_provenance(value: &ProjectedValue) -> Option<crate::ObservedProvenan
     }
 }
 
+fn observe_macro_value(session: &HostSession, observation: crate::MacroObservation, scalar: bool) {
+    session.record_macro_observation(observation);
+    if scalar && VALUE_OBSERVATION.is_set() {
+        VALUE_OBSERVATION.with(|tag| tag.set(session.tag_macro_observation(observation)));
+    }
+}
+
 fn read_session(
     session: &HostSession,
     area: GridArea,
@@ -1981,10 +2008,14 @@ fn read_session(
         .iter()
         .map(|cell| match cell.value() {
             value if strict_provenance && observed_provenance(value).is_some() => {
-                session.record_macro_observation(crate::MacroObservation {
-                    at: cell.at(),
-                    provenance: observed_provenance(value).expect("checked"),
-                });
+                observe_macro_value(
+                    session,
+                    crate::MacroObservation {
+                        at: cell.at(),
+                        provenance: observed_provenance(value).expect("checked"),
+                    },
+                    area.cell_count() == 1,
+                );
                 match value {
                     ProjectedValue::Calculated { value: v, .. } => Ok(v.clone()),
                     ProjectedValue::FileCached(cache) => Ok(cache.value().to_value()),

@@ -177,6 +177,101 @@ fn backends() -> Vec<calc_vba::Backend> {
     backends
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn module_value_remembers_a_stale_cell_after_the_read_log_is_drained() {
+    const SOURCE: &str = r#"
+Private held As Variant
+Public Sub Capture()
+    held = Range("B1").Value2
+End Sub
+Public Sub CaptureText()
+    held = Range("B1").Text
+End Sub
+Public Function Recall() As Variant
+    Recall = held
+End Function
+Public Sub ReplaceHeld()
+    held = 20
+End Sub
+"#;
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: SOURCE,
+    }])
+    .unwrap();
+    let grant = calc_host_vba::ProjectGrant::person_enabled(calc_host_vba::FileOrigin::Local)
+        .unwrap();
+    for backend in backends() {
+        let mut session = opened(&bytes);
+        let owner = calc_host_vba::prepare_file_project_with_events(
+            &calc_host_vba::Placement::thread_default(),
+            &grant,
+            session.host(),
+            "cmd.xlsm",
+            100_000,
+            Some(backend),
+            false,
+        )
+        .unwrap()
+        .unwrap();
+        owner.clone().install(&mut session);
+        let sheet = session.host().sheets()[0].id();
+        let a1 = calc_value::CellKey::new(sheet, 1, 1).unwrap();
+        let b1 = calc_value::CellKey::new(sheet, 1, 2).unwrap();
+        for (at, text) in [(a1, "10"), (b1, "=A1*2")] {
+            assert!(
+                session
+                    .dispatch(calc_host::SkinIntent::EnterCell { at, text: text.into() })
+                    .accepted()
+            );
+        }
+        while session.has_pending_calculation() {
+            session.advance_calculation();
+        }
+        assert!(
+            session
+                .dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual))
+                .accepted()
+        );
+        assert!(
+            session
+                .dispatch(calc_host::SkinIntent::EnterCell { at: a1, text: "99".into() })
+                .accepted()
+        );
+
+        let expected = calc_host::MacroObservation {
+            at: b1,
+            provenance: calc_host::ObservedProvenance::Stale,
+        };
+        let capture = owner.run_procedure(&mut session, "Capture", &[]);
+        assert_eq!(capture.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?}");
+        assert_eq!(session.take_macro_observations(), [expected], "{backend:?}");
+
+        let recall = owner.run_procedure(&mut session, "Recall", &[]);
+        assert_eq!(recall.outcome, Outcome::Success(ProcedureResult::Number(20.0)), "{backend:?}");
+        assert_eq!(session.take_macro_observations(), [expected], "{backend:?}");
+
+        let replace = owner.run_procedure(&mut session, "ReplaceHeld", &[]);
+        assert_eq!(replace.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?}");
+        let recall = owner.run_procedure(&mut session, "Recall", &[]);
+        assert_eq!(recall.outcome, Outcome::Success(ProcedureResult::Number(20.0)), "{backend:?}");
+        assert!(session.take_macro_observations().is_empty(), "{backend:?}");
+
+        let capture = owner.run_procedure(&mut session, "CaptureText", &[]);
+        assert_eq!(capture.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?}");
+        assert_eq!(session.take_macro_observations(), [expected], "{backend:?}");
+        let recall = owner.run_procedure(&mut session, "Recall", &[]);
+        assert_eq!(
+            recall.outcome,
+            Outcome::Success(ProcedureResult::Text("20".into())),
+            "{backend:?}"
+        );
+        assert_eq!(session.take_macro_observations(), [expected], "{backend:?}");
+    }
+}
+
 fn cell(session: &HostSession, row: u32, column: u32) -> Option<calc_host::CellInput> {
     let sheet = session.host().sheets()[0].id();
     session

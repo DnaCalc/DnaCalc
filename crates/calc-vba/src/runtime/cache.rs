@@ -14,6 +14,12 @@ pub struct OwnedSession {
     dynamic: Vec<Option<String>>,
 }
 impl OwnedSession {
+    pub(crate) fn record_observation_tag(&self, tag: std::num::NonZeroU32) {
+        if let Some(model) = self.spreadsheet.as_ref().and_then(|host| host.model().ok()) {
+            model.record_observation_tag(tag);
+        }
+    }
+
     fn wrap(
         inner: calcvba_host::OwnedSession,
         functions: Vec<(Function, calcvba_host::Procedure)>,
