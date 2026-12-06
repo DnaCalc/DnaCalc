@@ -1460,6 +1460,34 @@ fn number_coercion_refuses_date_text_after_a_leading_space() {
     }
 }
 
+/// dc-h8xb0 (Touchstone, Excel 16.0.20625.20142, 2026-12-06): a slash between a day or year and a
+/// month name serves as a hyphen does.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_slash_beside_a_month_name_reads_as_a_hyphen() {
+    let env = host();
+    for (input, bits) in [
+        ("3/jan", 0x40e6_7920_0000_0000),
+        ("jan/3", 0x40e6_7920_0000_0000),
+        ("3/jan/2026", 0x40e6_7920_0000_0000),
+        ("3/jan-2026", 0x40e6_7920_0000_0000),
+        ("3-jan/2026", 0x40e6_7920_0000_0000),
+        ("jan/2026", 0x40e6_78e0_0000_0000),
+        ("13/jan", 0x40e6_7a60_0000_0000),
+        ("jan/32", 0x40c6_d480_0000_0000),
+        ("3 / jan", 0x40e6_7920_0000_0000),
+        ("3/jan 12:00", 0x40e6_7930_0000_0000),
+        ("3/sept", 0x40e6_9780_0000_0000),
+        ("jan/1900", 0x3ff0_0000_0000_0000),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["2026/jan", "jan/3/2026", "31/feb", "29/feb", "3//jan", "3.jan"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+    exact(c(&env, "ABS", vec![t(" 3/jan")]), 46025.0);
+}
+
 /// dc-ukqev (Touchstone, Excel 16.0.20625.20142, 2026-12-06): a TEXT code longer than 255
 /// characters is #VALUE! whatever it holds ("a" x 255 is the weekday name, "a" x 256 #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
