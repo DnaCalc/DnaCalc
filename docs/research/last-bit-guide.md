@@ -451,6 +451,21 @@ better program to protect a count.
     single-rounded binary64 operation in place of the double-rounded x87 one moved at most 13 rows
     at any stage, while an unstored product moved 6,000. Count the rows a variant changes before
     reading its score as evidence for or against it.
+75. **A plain `f64` expression in the port is two stores where the C statement has one.** Fresh
+    random rows in a corner of the direct `bgrat` arm nobody had sampled on its own (`b` below
+    0.15) missed 6 of 3,000 by 8 to 16 ulp beside the known 1-ulp ties: too large for the last
+    add, so a changed input of the whole chain. A 60-digit reference said nothing (Excel and the
+    engine are both up to 14 ulp from it there, the continued fraction's own walk), and the
+    public leaves at the same arguments (the gamma density, GAMMALN, LN) matched 3,000 of 3,000.
+    Listing, for every row, how far each stored input of the chain sits from a rounding tie put
+    all the large misses at a tie of `nu = a + bm1 / 2` with the exact `b - 1` more than half an
+    ulp from the engine's `bm1`: `(b - 0.5) - 0.5` written as an `f64` expression rounds the first
+    difference on its own (it does not fit binary64 for `b < 1/4`), where the x87 statement keeps
+    it in the register and stores once. The 80 rows of 200,000 on which the two forms differ,
+    frozen and asked: 80 to 0 (SHA-256 2c08394d472026dd, dc-7me49, lane fbl5). Sample each
+    argument's small corner apart from the bulk; when a miss is larger than the last operation
+    can make it, tabulate the tie distances of the chain's inputs before touching its stages;
+    and read every `f64` expression with two operations in a ported kernel as a question.
 
 ## Traps we fell into
 

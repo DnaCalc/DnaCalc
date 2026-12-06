@@ -815,6 +815,12 @@ pub(crate) fn excel_x87_mul_add(a: f64, b: f64, c: f64) -> f64 {
     Native::store(&Native::add(&product, &load(c), CW), CW)
 }
 
+/// `RN53(RN64(RN64(a - b) - c))`: both differences in the register, one store to binary64.
+pub(crate) fn excel_x87_sub_sub(a: f64, b: f64, c: f64) -> f64 {
+    let first = Native::sub(&load(a), &load(b), CW);
+    Native::store(&Native::sub(&first, &load(c), CW), CW)
+}
+
 /// The PERCENTRANK interpolation `k / den + (x - lx) / (ux - lx) / den` as Excel's x87 forms it
 /// (dc-j9k.716): the lower rank and the scaled fraction are each stored to binary64, the fraction
 /// itself and the differences stay in the register, and the sum is stored once more. 779 of 800

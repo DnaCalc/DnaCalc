@@ -1659,7 +1659,10 @@ fn bratio_bgrat_checked(
 
     // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * total` flushes to zero.
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-    let bm1 = (b - 0.5) - 0.5;
+    // One statement on the x87: both differences in the register, one store. Rounding the first
+    // difference to binary64 on its own moves `bm1` by an ulp for some `b < 1/4`, and `nu` with it
+    // when `a + bm1 / 2` is a tie (Excel 16.0.20625.20142, 80 of 80 frozen separators, dc-7me49).
+    let bm1 = crate::ported::excel_numeric::excel_x87_sub_sub(b, 0.5, 0.5);
     // At large a the extended addition can round to a binary64 midpoint
     // before the store (Touchstone 16.0.20625.20142, dc-7me49).
     let nu = excel_x87_add(a, 0.5 * bm1);
@@ -3752,6 +3755,47 @@ mod tests {
                 got, expected,
                 "{name} row {index}: got {got:#018x}, expected {expected:#018x}"
             );
+        }
+    }
+
+    /// The asymptotic arm's shape offset `bm1 = (b - 0.5) - 0.5` (TOMS 708 `bgrat`) is one C
+    /// statement on the x87: both differences in the register, one store. For `b < 1/4` the first
+    /// difference does not fit binary64, and rounding it there first (as a plain `f64` expression
+    /// does) moves `bm1` by one ulp when `b - 1` is just off a midpoint, then `nu = a + bm1 / 2` by
+    /// one ulp when that sum is a tie, and the answer by up to 39 ulp.
+    ///
+    /// Excel 16.0.20625.20142 through Touchstone (dc-7me49, lane fbl5, 2026-12-06): of 200,000
+    /// random rows (`b` 1e-5 .. 0.25, `a` 0.6 .. 3000, x 0.55 .. 0.9995) the two forms differ on
+    /// 80, frozen before asking (SHA-256 2c08394d472026dd): register form 80 of 80, binary64 form
+    /// 0 of 80. The first eight rows are the misses of two random samples that located it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn bgrat_shape_offset_is_stored_once_from_the_register() {
+        use crate::ported::beta_gamma_stats_family::beta_dist_kernel;
+        let cases: &[(u64, u64, u64, u64)] = &[
+            (0x3fe66d1f1e9db937, 0x403106de2ea76366, 0x3fb5dae5df0e1afb, 0x3f06514da3a248be), // before -11 ulp
+            (0x3fe66e5dc85bfafd, 0x4033d52d59e7e94e, 0x3fa3e141ae931a09, 0x3ed7c747140c026c), // before +16 ulp
+            (0x3fe791dee4cdc130, 0x4035db09388bd841, 0x3fbc681b78208305, 0x3efd7476fa131933), // before +12 ulp
+            (0x3fe74280d80fbe42, 0x403236996d668a3e, 0x3fa4e49168ce65f5, 0x3ef916e04d1ccb9f), // before -1 ulp
+            (0x3fe75c97459013fc, 0x40328eaf4add8c58, 0x3fbcbca976137105, 0x3f13705b978299dd), // before +8 ulp
+            (0x3fe95cb5bd56cc12, 0x402f031bdee90a08, 0x3fbca089f10f497b, 0x3f4f9282e45e595f), // before +2 ulp
+            (0x3fe97bcb8136fad4, 0x4035f3e4b31e786a, 0x3fb05be8528c56fb, 0x3f192b41bc1aa230), // before -9 ulp
+            (0x3fe7377c9eed0869, 0x40302b27cb7d21fb, 0x3fa98f2da0ac790a, 0x3f101446597fb3e6), // before +3 ulp
+            // From the frozen separators: x, a, b as noted; the last two are ordinary small misses.
+            (0x3fe70dd63a23dd8a, 0x4060083e3f3a937a, 0x3f914cb6e8652fea, 0x3b7462a4916ba1a5), // a=128.3 b=0.0169, before -39 ulp
+            (0x3fe92f822b58ab0c, 0x405fbbedd4af597f, 0x3f163a3417b0128e, 0x3c0c57f4b2184d5e), // a=126.9 b=8e-5, before +27 ulp
+            (0x3fe9fff20cebdb16, 0x4035e56c825303db, 0x3f296f527f89f404, 0x3e9cd6f93c9e9172), // a=21.9 b=1.9e-4, before -27 ulp
+            (0x3fe89459d14e6598, 0x404eb5a088ebc483, 0x3f1143245087e8b5, 0x3d5c6e00cc5160c8), // a=61.4 b=7e-5, before -25 ulp
+            (0x3fe722f053d68728, 0x404badf564fc4ff6, 0x3f7558859fbcdfbe, 0x3d9736c1b6408e43), // a=55.4 b=0.0052, before -24 ulp
+            (0x3feba8f363411abc, 0x40438f5b8a1ec4f0, 0x3f74f74be465dfaa, 0x3ec7f70ec101ed56), // a=39.1 b=0.0051, before -23 ulp
+            (0x3fed2965c35cf002, 0x40452df6bb10fcc2, 0x3eecf607e840918f, 0x3e700bae66e75a8e), // a=42.4 b=1e-5, before +5 ulp
+            (0x3fe96de80d1615e8, 0x403047f3540c39a9, 0x3f2f3392b65d081b, 0x3eb7ba3f4c5082df), // a=16.3 b=2.4e-4, before +5 ulp
+        ];
+        for &(xb, ab, bb, expected) in cases {
+            let got = beta_dist_kernel(f64::from_bits(xb), f64::from_bits(ab), f64::from_bits(bb), true, 0.0, 1.0)
+                .unwrap()
+                .to_bits();
+            assert_eq!(got, expected, "BETA.DIST({xb:#018x}, {ab:#018x}, {bb:#018x}, TRUE): got {got:#018x}");
         }
     }
 
