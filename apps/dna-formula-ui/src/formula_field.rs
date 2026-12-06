@@ -313,6 +313,10 @@ struct Ext {
     pointing: RwSignal<Option<Pointing>>,
     point_armed: RwSignal<bool>,
     literal_suggestion: StoredValue<Option<Signal<Option<String>>>>,
+    /// The field's element id, when the owner gives it one (a skip link's target); the
+    /// completion list and its options take ids from it, for `aria-controls` and
+    /// `aria-activedescendant`.
+    dom_id: StoredValue<Option<&'static str>>,
 }
 
 /// The formula field's state over its owner's text signal. Every part is a signal, a memo or a node
@@ -411,6 +415,7 @@ impl FormulaAssist {
                 pointing: RwSignal::new(None),
                 point_armed: RwSignal::new(true),
                 literal_suggestion: StoredValue::new(None),
+                dom_id: StoredValue::new(None),
             }),
             call,
         }
@@ -418,6 +423,13 @@ impl FormulaAssist {
 
     fn ext(self) -> Ext {
         self.ext.get_value()
+    }
+
+    /// Gives the field an element id (one field per page may take it: a skip link lands on it). The
+    /// textarea keeps its own textbox role; `aria-controls` names the completion list and
+    /// `aria-activedescendant` its selected option while the list is open.
+    pub fn set_dom_id(self, id: &'static str) {
+        self.ext().dom_id.set_value(Some(id));
     }
 
     /// Draw an optional suffix after the field text, without adding it to the draft.
@@ -759,7 +771,7 @@ impl FormulaAssist {
     /// An invisible copy of the text up to the caret, laid out exactly as the field lays out its
     /// own, and a zero-width anchor after it: the pop-up is positioned from the anchor, so it
     /// follows the caret through wrapped lines without measuring anything.
-    fn caret_overlay(self) -> impl IntoView {
+    fn caret_overlay(self, mirror: NodeRef<leptos::html::Div>) -> impl IntoView {
         let (text, caret) = (self.text, self.caret);
         let before = move || {
             let at = caret.get();
@@ -775,7 +787,7 @@ impl FormulaAssist {
             })
         };
         view! {
-            <div class="oc-mirror" data-onecalc="caret-overlay">
+            <div class="oc-mirror" data-onecalc="caret-overlay" node_ref=mirror>
                 <span aria-hidden="true">{before}</span>
                 <div class="oc-anchor">
                     <div class="oc-pop-down">{self.popup()}</div>
@@ -832,9 +844,33 @@ impl FormulaAssist {
         };
         let text = self.text;
         let suffix = self.ext().literal_suggestion.get_value();
+        let dom_id = self.ext().dom_id.get_value();
+        let popup = self.popup;
+        let controls = dom_id.map(|id| format!("{id}-completions"));
+        let active = move || {
+            let id = dom_id?;
+            popup.with(|state| match state {
+                Popup::Open { selected, .. } => Some(format!("{id}-completion-{selected}")),
+                Popup::Hidden => None,
+            })
+        };
+        let highlight_ref = NodeRef::<leptos::html::Pre>::new();
+        let mirror_ref = NodeRef::<leptos::html::Div>::new();
+        // The highlight and the caret mirror scroll with the text (a long formula in a short box).
+        let sync_scroll = move || {
+            if let Some(field) = self.field.get_untracked() {
+                let top = field.scroll_top();
+                if let Some(pre) = highlight_ref.get_untracked() {
+                    pre.set_scroll_top(top);
+                }
+                if let Some(mirror) = mirror_ref.get_untracked() {
+                    mirror.set_scroll_top(top);
+                }
+            }
+        };
         view! {
             <div class="oc-editor">
-                <pre data-onecalc="highlight" aria-hidden="true">
+                <pre data-onecalc="highlight" aria-hidden="true" node_ref=highlight_ref>
                     {highlight}
                     {move || suffix.and_then(|suffix| suffix.get()).map(|suffix| view! {
                         <span class="oc-inline-literal-suggestion"
@@ -850,6 +886,10 @@ impl FormulaAssist {
                     spellcheck="false"
                     autocomplete="off"
                     aria-label=label
+                    id=dom_id
+                    aria-controls=controls
+                    aria-activedescendant=active
+                    on:scroll=move |_| sync_scroll()
                     placeholder=placeholder
                     prop:value=move || text.get()
                     prop:readOnly=move || self.readonly.get() || read_only.is_some_and(|r| r.get())
@@ -948,7 +988,7 @@ impl FormulaAssist {
                         self.sync_from_field(false)
                     }
                 ></textarea>
-                {anchored.then(|| self.caret_overlay())}
+                {anchored.then(|| self.caret_overlay(mirror_ref))}
             </div>
         }
     }
@@ -1411,6 +1451,7 @@ impl FormulaAssist {
                     selected,
                 } => {
                     let selected = *selected;
+                    let list_id = self.ext().dom_id.get_value();
                     let items = completion
                         .proposals
                         .iter()
@@ -1423,8 +1464,10 @@ impl FormulaAssist {
                                 (None, None) => proposal.kind_name().to_owned(),
                             };
                             let class = if index == selected { "oc-sel" } else { "" };
+                            let option_id = list_id.map(|id| format!("{id}-completion-{index}"));
                             view! {
                                 <li
+                                    id=option_id
                                     class=class
                                     data-onecalc="completion"
                                     role="option"
@@ -1442,7 +1485,8 @@ impl FormulaAssist {
                         })
                         .collect_view();
                     Some(view! {
-                        <ul class="oc-pop" data-onecalc="completions" role="listbox">
+                        <ul class="oc-pop" data-onecalc="completions" role="listbox"
+                            id=list_id.map(|id| format!("{id}-completions")) aria-label="Completions">
                             {items}
                         </ul>
                     })

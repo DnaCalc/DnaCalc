@@ -79,7 +79,8 @@
     "type": "boolean",
     "value": true
    },
-   "explanation": "The = operator ignores case when it compares text. Use EXACT for a case-sensitive test."
+   "explanation": "The = operator ignores case when it compares text. Use EXACT for a case-sensitive test.",
+   "follow_ups": ["=EXACT(\"abc\",\"ABC\")"]
   },
   {
    "id": "newcomer-04",
@@ -115,7 +116,8 @@
     "type": "text",
     "value": "Banana"
    },
-   "explanation": "SUBSTITUTE is case-sensitive and Banana has no capital A, so nothing is replaced. With \"a\" the answer is \"Bxnxnx\"."
+   "explanation": "SUBSTITUTE is case-sensitive and Banana has no capital A, so nothing is replaced. With \"a\" the answer is \"Bxnxnx\".",
+   "follow_ups": ["=SUBSTITUTE(\"Banana\",\"a\",\"x\")", "=SUBSTITUTE(UPPER(\"Banana\"),\"A\",\"x\")"]
   },
   {
    "id": "newcomer-06",
@@ -264,7 +266,8 @@
     "value": -4.0,
     "bits": "c010000000000000"
    },
-   "explanation": "INT rounds down, toward negative infinity, not toward zero. TRUNC(-3.5) is -3."
+   "explanation": "INT rounds down, toward negative infinity, not toward zero. TRUNC(-3.5) is -3.",
+   "follow_ups": ["=TRUNC(-3.5)", "=ROUNDDOWN(-3.5,0)"]
   },
   {
    "id": "newcomer-14",
@@ -318,7 +321,8 @@
     "type": "boolean",
     "value": true
    },
-   "explanation": "Both sides are text, so they are compared character by character, and \"1\" comes before \"9\". As numbers, 10<9 is FALSE."
+   "explanation": "Both sides are text, so they are compared character by character, and \"1\" comes before \"9\". As numbers, 10<9 is FALSE.",
+   "follow_ups": ["=VALUE(\"10\")<VALUE(\"9\")"]
   },
   {
    "id": "newcomer-17",
@@ -393,7 +397,8 @@
     "value": 2.0,
     "bits": "4000000000000000"
    },
-   "explanation": "Lookups ignore case, so \"b\" matches \"B\". MATCH returns a position counted from 1."
+   "explanation": "Lookups ignore case, so \"b\" matches \"B\". MATCH returns a position counted from 1.",
+   "follow_ups": ["=XMATCH(\"b\",{\"a\",\"B\",\"c\"})"]
   },
   {
    "id": "newcomer-21",
@@ -412,7 +417,8 @@
     "value": 6.0,
     "bits": "4018000000000000"
    },
-   "explanation": "FIND is case-sensitive, so it skips the capital S and finds the first small s at position 6. SEARCH ignores case and gives 1."
+   "explanation": "FIND is case-sensitive, so it skips the capital S and finds the first small s at position 6. SEARCH ignores case and gives 1.",
+   "follow_ups": ["=SEARCH(\"s\",\"Success\")"]
   },
   {
    "id": "newcomer-22",

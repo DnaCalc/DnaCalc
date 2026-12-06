@@ -51,6 +51,10 @@ impl FormulaPort for Sums {
 }
 
 fn page() -> web_sys::Element {
+    page_with(None)
+}
+
+fn page_with(link: Option<calc_skin::ExplorerLink>) -> web_sys::Element {
     let document = web_sys::window().unwrap().document().unwrap();
     let parent = document.create_element("div").unwrap();
     document.body().unwrap().append_child(&parent).unwrap();
@@ -66,6 +70,9 @@ fn page() -> web_sys::Element {
             clock: || None,
             status: RwSignal::new("Ready"),
             apply: None,
+            link,
+            site: false,
+            compact: false,
         };
         registry.mount_formula(context).expect("the Explorer is installed")
     });
@@ -160,36 +167,34 @@ fn count(page: &web_sys::Element, selector: &str) -> u32 {
     page.query_selector_all(selector).unwrap().length()
 }
 
-/// dc-z5s6h: the Gallery lists every plate in its categories, the Hall of Shame is its own section
-/// with its blurb, and the art plates are fixed-width.
+/// fxi1 pick 16: the gallery leaves the Explorer for its room pages; the content stays one file.
+/// Every plate is in a room, the Hall of Shame is one, and the Start here steps sit apart.
 #[wasm_bindgen_test]
-async fn dc_z5s6h__the_gallery_lists_every_plate_and_the_hall_of_shame() {
+async fn fxi1__the_gallery_rooms_hold_every_plate_and_start_here_sits_apart() {
+    use dna_view_explorer::gallery;
+    let plates = gallery::plates();
+    let rooms = gallery::categories();
+    assert_eq!(plates.len(), 60);
+    assert_eq!(rooms.len(), 7);
+    assert_eq!(plates.iter().filter(|p| p.category == "hall-of-shame").count(), 19);
+    assert_eq!(plates.iter().filter(|p| gallery::is_art(p)).count(), 6);
+    assert!(plates.iter().all(|p| rooms.iter().any(|room| room.id == p.category)));
+    assert_eq!(gallery::starters().len(), 5);
+    assert_eq!(gallery::room_route("recursion"), "/onecalc/gallery/recursion/");
+    // The bench no longer lists the plates.
     let page = page();
     settle().await;
-    assert_eq!(count(&page, "[data-gallery-plate]"), 60);
-    assert_eq!(count(&page, "[data-gallery-category]"), 7);
-    let shame = must(&page, "[data-gallery-category=hall-of-shame]");
-    assert_eq!(shame.query_selector_all("[data-gallery-plate]").unwrap().length(), 19);
-    assert!(shame.text_content().unwrap().contains("DNA Calc reproduces every one of these"));
-    assert_eq!(count(&page, ".dna-fe-gallery-art"), 6, "the six art plates show Excel's answer fixed-width");
+    assert_eq!(count(&page, "[data-gallery-plate]"), 0);
 }
 
-/// dc-z5s6h: a plate shows the answer the port gave beside Excel's recorded one, and a plate the
-/// port does not answer as Excel does says so (this scripted port only adds constants, so the
-/// factorial plate differs: counted, never hidden). Run it loads the formula, Break it asks.
+/// fxi1 pick 16: a plate opened from its room says where it came from and what Excel recorded.
 #[wasm_bindgen_test]
-async fn dc_z5s6h__a_plate_shows_the_engine_answer_beside_excels_and_loads_into_the_editor() {
-    let page = page();
-    let plate = must(&page, "[data-gallery-plate=lambda-factorial]");
-    plate.query_selector("[data-gallery=show]").unwrap().unwrap().unchecked_into::<web_sys::HtmlElement>().click();
+async fn fxi1__a_plate_link_shows_its_room_and_excels_recorded_answer() {
+    let link = calc_skin::ExplorerLink::parse("#f=%3D1&from=plate:lambda-factorial").unwrap();
+    let page = page_with(Some(link));
     settle().await;
-    let verdict = plate.query_selector("[data-gallery=verdict]").unwrap().expect("a verdict line").text_content().unwrap();
-    assert!(verdict.starts_with("Differs from Excel"), "{verdict}");
-    assert_eq!(plate.query_selector("[data-gallery=excel]").unwrap().unwrap().text_content().unwrap(), "3628800");
-    assert!(must(&page, "[data-gallery=summary]").text_content().unwrap().contains("0 of 1 shown match Excel"));
-    plate.query_selector("[data-gallery=break]").unwrap().unwrap().unchecked_into::<web_sys::HtmlElement>().click();
-    settle().await;
-    let editor = must(&page, "textarea[data-onecalc=formula]").unchecked_into::<web_sys::HtmlTextAreaElement>();
-    assert!(editor.value().starts_with("=LET(factorial,"), "{}", editor.value());
-    assert!(must(&page, "[data-gallery=prompt]").text_content().unwrap().contains("170"));
+    let bar = must(&page, "[data-skin0=context-plate]");
+    let back = bar.query_selector("a").unwrap().unwrap();
+    assert_eq!(back.get_attribute("href").as_deref(), Some("/onecalc/gallery/recursion/"));
+    assert!(bar.text_content().unwrap().contains("Excel recorded 3628800"), "{}", bar.text_content().unwrap());
 }

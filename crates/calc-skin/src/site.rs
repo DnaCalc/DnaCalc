@@ -9,6 +9,46 @@ pub const SITE: &str = "https://dnacalc.com";
 /// The Handbook of Excel Functions.
 pub const HANDBOOK: &str = "https://handbook.dnacalc.com/catalogue/index.html";
 
+/// The Handbook's function pages, vendored from its machine index (`api/index.json`) by
+/// `tools/site/refresh-handbook-index.py`, so an offline build keeps its links.
+// include_bytes!, not include_str!: the portable-package scan allows only the former.
+const HANDBOOK_INDEX: &[u8] = include_bytes!("../data/handbook-index.tsv");
+
+/// A Handbook function page: its catalogue ID and address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HandbookPage {
+    pub name: &'static str,
+    pub id: &'static str,
+    pub url: &'static str,
+}
+
+/// Every function page in the vendored Handbook index, in name order.
+pub fn handbook_pages() -> impl Iterator<Item = HandbookPage> {
+    std::str::from_utf8(HANDBOOK_INDEX)
+        .expect("the vendored Handbook index is UTF-8")
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            Some(HandbookPage {
+                name: fields.next()?,
+                id: fields.next()?,
+                url: fields.next()?,
+            })
+        })
+}
+
+/// The Handbook page of the function spelt `name` (any case, with or without `_xlfn.`), when the
+/// Handbook has one.
+pub fn handbook_page(name: &str) -> Option<HandbookPage> {
+    let name = name.trim();
+    let name = name
+        .get(..6)
+        .filter(|prefix| prefix.eq_ignore_ascii_case("_xlfn."))
+        .map_or(name, |_| &name[6..]);
+    handbook_pages().find(|page| page.name.eq_ignore_ascii_case(name))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SitePage {
     Home,
@@ -74,6 +114,22 @@ mod tests {
     use super::*;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn handbook_pages_resolve_by_name() {
+        let round = handbook_page("round").unwrap();
+        assert_eq!(round.url, "https://handbook.dnacalc.com/functions/ROUND.html");
+        assert_eq!(round.id, "FUNC.ROUND");
+        assert_eq!(handbook_page("_xlfn.NORM.S.INV").unwrap().name, "NORM.S.INV");
+        assert_eq!(handbook_page("MISPLED"), None);
+        let pages: Vec<_> = handbook_pages().collect();
+        assert!(pages.len() > 500, "{}", pages.len());
+        for page in pages {
+            assert!(page.url.starts_with("https://handbook.dnacalc.com/functions/"), "{page:?}");
+            assert!(page.id.starts_with("FUNC."), "{page:?}");
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]

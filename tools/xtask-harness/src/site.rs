@@ -135,11 +135,15 @@ fn site(key: &str) -> Option<Site> {
 // The headers.
 
 /// The headers of `deploy/caddy/headers.caddy`, as the local serve sends them: the `header` block's
-/// for every path, then each `header @matcher` line's for the paths its matcher names.
+/// for every path, then each `header @matcher` line's for the paths its matcher names. The
+/// `encode` block's `match` names the `Content-Type`s the host compresses; the local serve sends
+/// files as they are, so it only keeps the list (a test reads it).
 #[derive(Debug, Default, PartialEq)]
 pub struct SiteHeaders {
     all: Vec<(String, String)>,
     rules: Vec<(Vec<String>, String, String)>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    encode: Vec<String>,
 }
 
 /// A header line's name and its quoted value.
@@ -163,9 +167,39 @@ impl SiteHeaders {
         let mut headers = SiteHeaders::default();
         let mut matchers: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut in_block = false;
+        // Inside `encode ... {`: 1, and 2 inside its `match {`.
+        let mut encode_depth = 0;
         for raw in text.lines() {
             let line = raw.trim();
             if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if encode_depth > 0 {
+                if line == "}" {
+                    encode_depth -= 1;
+                } else if encode_depth == 1 && line == "match {" {
+                    encode_depth = 2;
+                } else if let (2, Some(kind)) =
+                    (encode_depth, line.strip_prefix("header Content-Type "))
+                {
+                    headers.encode.push(kind.trim().to_owned());
+                } else if encode_depth == 1
+                    && ["gzip", "zstd", "minimum_length"]
+                        .iter()
+                        .any(|word| line.split_whitespace().next() == Some(*word))
+                {
+                    // An encoder's level or the minimum length: nothing the local serve sends.
+                } else {
+                    return Err(format!(
+                        "a line in the encode block the local serve does not read: {line:?}"
+                    ));
+                }
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("encode ") {
+                if rest.trim_end().ends_with('{') {
+                    encode_depth = 1;
+                }
                 continue;
             }
             if in_block {
@@ -208,6 +242,9 @@ impl SiteHeaders {
         if in_block {
             return Err("the header block is not closed".to_owned());
         }
+        if encode_depth > 0 {
+            return Err("the encode block is not closed".to_owned());
+        }
         if headers.all.is_empty() {
             return Err("the snippet sets no headers".to_owned());
         }
@@ -219,6 +256,18 @@ impl SiteHeaders {
         let text = fs::read_to_string(&path)
             .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         SiteHeaders::parse(&text).map_err(|e| format!("{HEADERS_FILE}: {e}"))
+    }
+
+    /// Whether the host compresses a response of this `Content-Type` (the `encode` block's
+    /// `match`, a trailing `*` for a prefix).
+    #[cfg(test)]
+    pub fn compresses(&self, content_type: &str) -> bool {
+        self.encode
+            .iter()
+            .any(|pattern| match pattern.strip_suffix('*') {
+                Some(prefix) => content_type.starts_with(prefix),
+                None => content_type == pattern,
+            })
     }
 
     /// The headers a response for `path` carries.
@@ -1489,6 +1538,13 @@ mod tests {
                 .iter()
                 .any(|h| h.starts_with("Cache-Control"))
         );
+        // The engine is compressed with the scripts (dc-iopjy: 24 MB went out uncompressed).
+        assert!(headers.compresses("application/wasm"));
+        assert!(headers.compresses("text/javascript; charset=utf-8"));
+        assert!(headers.compresses("application/javascript"));
+        assert!(!headers.compresses("image/png"));
+        assert!(SiteHeaders::parse("encode zstd gzip {\n match {\n header X-A 1\n }\n}\nheader {\n X-A \"1\"\n}").is_err());
+        assert!(SiteHeaders::parse("encode zstd gzip {\n match {\n").is_err());
         assert!(SiteHeaders::parse("header {\n  X-A \"1\"\n").is_err());
         assert!(SiteHeaders::parse("header X-A \"1\"").is_err());
         assert!(SiteHeaders::parse("header {\n X-A 1\n}").is_err());

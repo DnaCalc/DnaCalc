@@ -181,6 +181,9 @@ fn mount(session: Session, side: DockSide) -> AnyView {
                                 args: text.into(),
                             });
                         })),
+                        link: None,
+                        site: false,
+                        compact: false,
                     })
                 }
                 Panel::Refused(_, reason) => view! { <p role="alert">{refusal_reason(&reason)}</p> }.into_any(),
