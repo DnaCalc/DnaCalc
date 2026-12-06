@@ -26,9 +26,9 @@ enum DateTimeTokenKind {
     AmPmLower,
     Era,
     EraYear,
-    /// A lowercase b run: the Buddhist-era year (Gregorian + 543), two digits for b and bb,
-    /// four for bbbb (Excel 20527 en-ZA: TEXT(8843,"abc def") is "a67c 171924f").
+    /// Two digits for b and bb, the full year for a longer run.
     BuddhistYear,
+    InvalidCalendar,
     /// An uppercase E without an exponent sign is invalid in the measured host grammar.
     UpperExponent,
 }
@@ -46,8 +46,26 @@ enum DateTimePart {
 pub(crate) enum DateTimeFormat {
     DateTime,
     NamedDateTime,
-    MixedDateTimeAndNumber,
+    InvalidDateTime,
     Other,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Calendar {
+    Gregorian,
+    Hijri,
+}
+
+pub(crate) fn calendar_prefix(section: &str) -> (Option<Calendar>, &str) {
+    let Some(prefix @ [b'b' | b'B', digit @ (b'1' | b'2')]) = section.as_bytes().get(..2) else {
+        return (None, section);
+    };
+    let mut body = &section[2..];
+    while body.as_bytes().get(..2).is_some_and(|candidate| candidate.eq_ignore_ascii_case(prefix)) {
+        body = &body[2..];
+    }
+    let calendar = if *digit == b'1' { Calendar::Gregorian } else { Calendar::Hijri };
+    (Some(calendar), body)
 }
 
 struct DateTimeParts {
@@ -73,22 +91,20 @@ pub(crate) fn has_invalid_exponent(section: &str) -> bool {
 }
 
 pub(crate) fn classify_datetime_format(section: &str, decimal: char) -> DateTimeFormat {
-    let mut body = section;
-    let mut calendar_prefix = false;
-    if let Some(prefix @ [b'b' | b'B', b'1' | b'2']) = section.as_bytes().get(..2) {
-        while body.as_bytes().get(..2).is_some_and(|candidate| candidate.eq_ignore_ascii_case(prefix)) {
-            body = &body[2..];
-        }
-        calendar_prefix = true;
-    }
+    let (calendar, body) = calendar_prefix(section);
     let parsed = tokenize_datetime_format(body, None, decimal);
+    if parsed.parts.iter().any(|part| matches!(
+        part, DateTimePart::Token { kind: DateTimeTokenKind::InvalidCalendar, .. }
+    )) {
+        return DateTimeFormat::InvalidDateTime;
+    }
     if (parsed.has_placeholder || parsed.has_literal_digit)
-        && (calendar_prefix || parsed.parts.iter().any(|part| {
+        && (calendar.is_some() || parsed.parts.iter().any(|part| {
             matches!(part, DateTimePart::Token { kind, .. }
                 if !matches!(kind, DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower))
         }))
     {
-        return DateTimeFormat::MixedDateTimeAndNumber;
+        return DateTimeFormat::InvalidDateTime;
     }
     let has_date_name = parsed.parts.iter().any(|part| {
         matches!(
@@ -308,22 +324,26 @@ pub(crate) fn render_with_datetime_tokens(
                     }
                     DateTimeTokenKind::BuddhistYear => {
                         let (year, _, _) = date?;
-                        let year = year + 543;
-                        match width {
+                        if untagged_locale && !super::measured_host(profile) {
+                            return None;
+                        }
+                        let year = if untagged_locale { year + 543 } else { year };
+                        if width <= 2 {
                             // Two digits are the third and fourth of the year's digits
                             // (Excel 20527 en-ZA: year 9999 is 10542 under bbbb, 54 under b).
-                            1 | 2 => year.to_string()[2..4].to_owned(),
-                            4 => year.to_string(),
-                            _ => return None,
+                            year.to_string().get(2..4)?.to_owned()
+                        } else {
+                            year.to_string()
                         }
                     }
+                    DateTimeTokenKind::InvalidCalendar => return None,
                     DateTimeTokenKind::Era
                     | DateTimeTokenKind::EraYear
                     | DateTimeTokenKind::UpperExponent => {
                         let (year, month, day) = date?;
                         // Fn5 zero section and fn8 width/era-boundary controls:
                         // an untagged e is Gregorian; g contributes no era name.
-                        if untagged_locale && super::measured_host(profile) {
+                        if name_locale != Some(LocaleId::JaJp) && super::measured_host(profile) {
                             match kind {
                                 DateTimeTokenKind::EraYear => {
                                     rendered.push_str(&year.to_string());
@@ -462,16 +482,17 @@ fn tokenize_datetime_format(
             continue;
         }
 
-        // A minute token followed by a decimal zero writes that suffix literally.
-        // Excel 20527 en-ZA: `aaa m.0` is `Sun 0.0`, `hh:mm.0` is `18:00.0`.
+        // Minute and Buddhist year tokens can have literal trailing decimal zeros.
         if ch == '.'
             && decimal == '.'
             && chars.get(index + 1) == Some(&'0')
             && literal.is_empty()
             && let Some(DateTimePart::Token { kind, width: 1 | 2 }) = parts.last_mut()
-            && *kind == DateTimeTokenKind::Month
+            && matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::BuddhistYear)
         {
-            *kind = DateTimeTokenKind::Minute;
+            if *kind == DateTimeTokenKind::Month {
+                *kind = DateTimeTokenKind::Minute;
+            }
             literal.push(ch);
             index += 1;
             while chars.get(index) == Some(&'0') {
@@ -523,6 +544,7 @@ fn tokenize_datetime_format(
             'e' if ch == 'E' => Some(DateTimeTokenKind::UpperExponent),
             'e' => Some(DateTimeTokenKind::EraYear),
             'b' if ch == 'b' => Some(DateTimeTokenKind::BuddhistYear),
+            'b' => Some(DateTimeTokenKind::InvalidCalendar),
             _ => None,
         };
 
