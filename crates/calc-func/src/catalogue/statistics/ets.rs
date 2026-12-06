@@ -1335,11 +1335,12 @@ fn detect_period(y: &[f64]) -> usize {
     let rms = (sum_lag_products(&d, 0) / n as f64).sqrt();
     let standardized = (rms.is_finite() && rms > 0.0)
         .then(|| d.iter().map(|value| value / rms).collect::<Vec<_>>());
+    let standardized_correlation = |lag: usize| {
+        standardized.as_ref().map(|samples| sum_lag_products(samples, lag) / (n - lag) as f64)
+    };
     let qualifies = |lag: usize| {
         u[lag] > MIN_PEAK_CORRELATION
-            && standardized.as_ref().is_none_or(|samples| {
-                sum_lag_products(samples, lag) / (n - lag) as f64 > MIN_PEAK_CORRELATION
-            })
+            && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
     };
 
     let outlier_period = if half >= 2 && p_top >= 6 && p_top <= last_lag && power[top] > 0.0 && power[top].is_finite() {
@@ -1390,6 +1391,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mut fallbacks = Vec::new();
     let adjacent_to_short = dominant_period + 1;
     let mut dominant_bin_confirms_three = false;
+    let mut separate_bin_confirms_four = false;
     let mut narrow_spectral_peak = false;
     let mut wide_window_confirms_adjacent = false;
     let mut period_four_right = None;
@@ -1473,9 +1475,14 @@ fn detect_period(y: &[f64]) -> usize {
                 } else if cand == 4 {
                     // A displaced crest needs confirmation in the doubled window.
                     // When the bin's unrounded period reaches five, its odd second
-                    // crest at lag nine competes with the first crest at lag four.
+                    // crest must win under both autocorrelation calculations.
+                    let odd_crest = 2 * cand + 1;
                     !displaced_four && 6 < n && u[5] > u[6]
-                        && (n < (cand + 1) * k || u[2 * cand + 1] <= u[cand])
+                        && (n < (cand + 1) * k
+                            || u[odd_crest] <= u[cand]
+                            || standardized_correlation(odd_crest)
+                                .zip(standardized_correlation(cand))
+                                .is_some_and(|(odd, first)| odd <= first))
                 } else if cand == MAX_SHORT_PERIOD {
                     tail_declines(cand)
                 } else {
@@ -1499,6 +1506,7 @@ fn detect_period(y: &[f64]) -> usize {
                 if t_ok {
                     push_unique(&mut candidates, cand);
                     dominant_bin_confirms_three |= k == top && p_bin == 3 && cand == 3;
+                    separate_bin_confirms_four |= k != top && cand == 4;
                     if cand == adjacent_to_short {
                         narrow_spectral_peak |= k == top && right < left + 4;
                         wide_window_confirms_adjacent |= right >= left + 4;
@@ -1583,7 +1591,14 @@ fn detect_period(y: &[f64]) -> usize {
         };
         // A direct period-three candidate has already competed with this peak.
         // The odd-cycle recovery still applies when the dominant bin rounded to four.
-        if supports_short_cycle(best_p) && !dominant_bin_confirms_three {
+        // When another bin confirmed lag four and the next crest shifts from
+        // lag five toward lag four, retain the nine-lag winner.
+        let short_crest_shifts = best_p == 9
+            && dominant_period == 5
+            && separate_bin_confirms_four
+            && u[4] <= u[5]
+            && u[13] > u[14];
+        if supports_short_cycle(best_p) && !dominant_bin_confirms_three && !short_crest_shifts {
             return dominant_period;
         }
         // A narrow window can nominate a peak without testing a full hill.

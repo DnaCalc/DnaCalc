@@ -1907,52 +1907,67 @@ fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     fpatan_table32(&unpack(y), &unpack(x), cw).unwrap_or_else(|| ext_fpatan(y, x, cw))
 }
 
-/// The Intel FPTAN up to pi/4 in magnitude: sin x and cos x each cut toward zero to 67 bits, their
-/// quotient rounded once (measured on INTEL-6-60, docs/x87-atlas/CLAIMS.md, dc-gj1cr.7; it also
-/// gives the hardware's one unit less than the operand toward zero below 2^-32). From 1/4 the
-/// sine and cosine come from a table of 1/16 and 1/8 intervals by the addition formulas. Above
-/// pi/4 (the reduction, not yet measured as a shape): the exact rounding.
-fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
-    let u = unpack(x);
-    if u.class != Class::Finite || u.exp >= 0 {
-        return ext_tan(x, cw);
-    }
+/// pi rounded to nearest at 66 bits, as an integer times 2^-64: the pi FPTAN reduces by (SDM
+/// vol. 1 8.3.8; `X87.FPTAN.INTEL-6-60.VALUE-reduction`).
+const PI66: u128 = 0x3_243F_6A88_85A3_08D3;
+
+/// Sine and cosine of `r` (`|r|` at most about pi/4) as the Intel FPTAN forms them, each cut
+/// toward zero to 67 bits: below 1/4 the exact values; from 1/4 a table of quarter-binade
+/// intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus half its last
+/// place), sin c and cos c rounded to nearest at 67 bits, sin(r - c) rounded to nearest at 64
+/// bits in the products, the corrections cut to 67 bits before they are added.
+fn fptan_sincos_intel(r: Big) -> (Big, Big) {
     let cut67 = |b: Big| Big {
         m: b.m & !((1u128 << 61) - 1),
         ..b
     };
-    let (s, c) = if u.exp < -2 {
-        let r = Big::from_unpacked(&u);
-        (big_sin(r), big_cos(r))
+    let ar = Big { neg: false, ..r };
+    let (s, c) = if ar.e < -2 {
+        (big_sin(ar), big_cos(ar))
     } else {
-        // From 1/4 to pi/4: c = |x| cut to 3 significant bits plus half its last place (the
-        // centre of a 1/16 or 1/8 interval), sin c and cos c rounded to nearest at 67 bits, and
-        // the addition formulas in r = |x| - c.
-        let ax = Big::from_unpacked(&Unpacked { neg: false, ..u });
-        if !ax.sub(Big::pi().scale2(-2)).neg {
-            return ext_tan(x, cw);
-        }
-        let centre = Big::from_unpacked(&Unpacked {
-            neg: false,
-            sig: (u.sig >> 61 << 61) | 1 << 60,
-            ..u
-        });
+        let centre = Big {
+            m: (ar.m >> 125 << 125) | 1 << 124,
+            ..ar
+        };
         let (sk, ck) = (
             big_round_nearest(big_sin(centre), 67),
             big_round_nearest(big_cos(centre), 67),
         );
-        // sin r rounded to 64 bits enters the products; the corrections to sin c and cos c are
-        // each cut toward zero to 67 bits before they are added.
-        let r = ax.sub(centre);
-        let sr = big_round_nearest(big_sin(r), 64);
-        let omc = Big::from_u64(1).sub(big_cos(r)); // 1 - cos r
-        let ds = cut67(ck.mul(sr).sub(sk.mul(omc)));
-        let dc = cut67(sk.mul(sr).add(ck.mul(omc)));
-        let s = sk.add(ds);
-        let c = ck.sub(dc);
-        (if u.neg { s.neg() } else { s }, c)
+        let d = ar.sub(centre);
+        let sd = big_round_nearest(big_sin(d), 64);
+        let omc = Big::from_u64(1).sub(big_cos(d)); // 1 - cos d
+        let ds = cut67(ck.mul(sd).sub(sk.mul(omc)));
+        let dc = cut67(sk.mul(sd).add(ck.mul(omc)));
+        (sk.add(ds), ck.sub(dc))
     };
-    let v = cut67(s).div(cut67(c));
+    (cut67(if r.neg { s.neg() } else { s }), cut67(c))
+}
+
+/// The Intel FPTAN (measured on INTEL-6-60, docs/x87-atlas/CLAIMS.md, dc-gj1cr.7): `|x|` reduced
+/// by pi/2 with the 66-bit pi, exactly (k the nearest integer to `|x| / (pi66/2)`, `r = |x| - k
+/// pi66/2`); sin r and cos r as `fptan_sincos_intel` forms them; `S / C` for an even k and
+/// `-C / S` for an odd one, x's sign, rounded once. Below 2^-32 this gives the hardware's one unit
+/// less than the operand toward zero. From 2^62 in magnitude (and for special operands) the exact
+/// rounding.
+fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
+    let u = unpack(x);
+    if u.class != Class::Finite || u.exp >= 62 {
+        return ext_tan(x, cw);
+    }
+    let ax = Unpacked { neg: false, ..u };
+    let (r, odd) = if u.exp < -1 {
+        (Big::from_unpacked(&ax), false)
+    } else {
+        // |x| in units of 2^-65: sig << (exp + 2), below 2^128 for exp up to 61.
+        let xx = (u.sig as u128) << (u.exp + 2);
+        let k = (xx + PI66 / 2) / PI66;
+        let kp = k * PI66;
+        let (neg, m) = if xx >= kp { (false, xx - kp) } else { (true, kp - xx) };
+        (Big::norm(neg, 62, m), k & 1 == 1)
+    };
+    let (s, c) = fptan_sincos_intel(r);
+    let v = if odd { c.div(s).neg() } else { s.div(c) };
+    let v = if u.neg { v.neg() } else { v };
     round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
 }
 
@@ -1987,8 +2002,8 @@ pub(crate) mod intel {
         super::fpatan_intel(y, x, transcendental_cw(cw))
     }
 
-    /// Up to pi/4 in magnitude sin x and cos x each cut to 67 bits, the quotient rounded once,
-    /// from 1/4 with a table (`fptan_intel`, dc-gj1cr.7); above pi/4 the exact value rounded once.
+    /// The operand reduced by pi/2 with the 66-bit pi, sin r and cos r each cut to 67 bits (from
+    /// 1/4 through a table), their quotient rounded once (`fptan_intel`, dc-gj1cr.7).
     pub(crate) fn ext_tan(x: &Ext80, cw: u16) -> Ext80 {
         super::fptan_intel(x, transcendental_cw(cw))
     }
@@ -2286,7 +2301,41 @@ mod tests {
                 0x3ffe_ee53_1bb1_fce8_51aa,
             ],
         ];
-        for [x, rn, rd, ru] in rows.into_iter().chain(table).chain(corrections) {
+        // Above pi/4 the operand is reduced by pi/2 with the 66-bit pi, exactly, and an odd
+        // quotient returns -cos r / sin r with the same cuts: four operands from 1 to 2^12 (an
+        // even and an odd quotient with r below 1/4 and in the table; same host and day).
+        let reduced: [[u128; 4]; 4] = [
+            [
+                0x4005_e267_f77f_7dc2_6a4f,
+                0x3ffb_d955_98c2_919e_5dbb,
+                0x3ffb_d955_98c2_919e_5dba,
+                0x3ffb_d955_98c2_919e_5dbb,
+            ],
+            [
+                0xc001_9796_7bc4_f616_7e59,
+                0x4004_a1b5_c714_8490_9343,
+                0x4004_a1b5_c714_8490_9342,
+                0x4004_a1b5_c714_8490_9343,
+            ],
+            [
+                0x4003_e6f6_db47_67e4_2675,
+                0x3ffe_adb7_165d_07ca_229c,
+                0x3ffe_adb7_165d_07ca_229b,
+                0x3ffe_adb7_165d_07ca_229c,
+            ],
+            [
+                0x4003_c230_193f_ba1b_3f96,
+                0xbfff_9474_9b3c_c11c_db3d,
+                0xbfff_9474_9b3c_c11c_db3e,
+                0xbfff_9474_9b3c_c11c_db3d,
+            ],
+        ];
+        for [x, rn, rd, ru] in rows
+            .into_iter()
+            .chain(table)
+            .chain(corrections)
+            .chain(reduced)
+        {
             let x = value(x);
             let exact = [ext_tan(&x, CW_PC64_RN), ext_tan(&x, 0x173f), ext_tan(&x, 0x1b3f)];
             assert_ne!(exact, [value(rn), value(rd), value(ru)], "{x:?}");
