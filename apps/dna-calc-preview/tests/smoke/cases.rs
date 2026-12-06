@@ -1000,6 +1000,134 @@ macro_rules! find_wildcard_case {
     };
 }
 
+macro_rules! navigation_edge_case {
+    ($description:literal, $start:literal, $expected:literal, [$($stroke:literal),+]) => {
+        Case {
+            name: concat!("Classic Navigation ", $description),
+            actions: &[
+                Action::Wait(Check::Rendered("name-box", true)),
+                Action::Into("name-box", $start),
+                Action::Keys("name-box", "\u{e007}"),
+                Action::Wait(Check::Value("name-box", $start)),
+                Action::Wait(Check::Attr(concat!("[data-cell=", $start, "]"), "aria-selected", "true")),
+                $(Action::Keys("grid", $stroke),)+
+            ],
+            checks: &[
+                Check::Value("name-box", $expected),
+                Check::Attr(concat!("[data-cell=", $expected, "]"), "aria-selected", "true"),
+                Check::Js("navigation leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
+            ],
+        }
+    };
+}
+
+macro_rules! physical_entry_case {
+    ($description:literal, $at:literal, $formula:literal, $expected:literal) => {
+        Case {
+            name: concat!("Classic Formula Bar ", $description),
+            actions: &[
+                Action::Wait(Check::Rendered("name-box", true)),
+                Action::Into("name-box", $at),
+                Action::Keys("name-box", "\u{e007}"),
+                Action::Wait(Check::Value("name-box", $at)),
+                Action::Wait(Check::Attr(concat!("[data-cell=", $at, "]"), "aria-selected", "true")),
+                Action::Wait(Check::Js(
+                    "record the revision before authoring the formula",
+                    "(window.physicalEntryRevision = __dnaProbe().stamp.model) !== undefined",
+                )),
+                Action::Into("formula-bar", $formula),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text(concat!("[data-cell=", $at, "]"), $expected)),
+                Action::Wait(Check::Attr(concat!("[data-cell=", $at, "]"), "data-provenance", "calculated")),
+                Action::Wait(Check::Js("the formula is one edit", "__dnaProbe().stamp.model === window.physicalEntryRevision + 1")),
+                Action::Click(concat!("[data-cell=", $at, "]")),
+                Action::Wait(Check::Value("formula-bar", $formula)),
+                Action::Keys("grid", "\u{e009}z\u{e000}"),
+            ],
+            checks: &[
+                Check::Text(concat!("[data-cell=", $at, "]"), ""),
+                Check::Js("one Undo removes the formula", "__dnaProbe().stamp.model === window.physicalEntryRevision + 2"),
+            ],
+        }
+    };
+}
+
+macro_rules! general_formula_bar_entry_case {
+    ($description:literal, $raw:literal, $display:literal, $kind:literal) => {
+        Case {
+            name: concat!("Classic Formula Bar ", $description),
+            actions: &[
+                Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+                Action::Click("[data-cell=A1]"),
+                Action::Into("formula-bar", $raw),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=A1]", $display)),
+                Action::Click("[data-cell=B1]"),
+                Action::Into("formula-bar", "=TYPE(A1)"),
+                Action::Keys("formula-bar", "\u{e007}"),
+            ],
+            checks: &[
+                Check::Text("[data-cell=A1]", $display),
+                Check::Attr("[data-cell=A1]", "data-provenance", "literal"),
+                Check::Text("[data-cell=B1]", $kind),
+                Check::Attr("[data-cell=B1]", "data-provenance", "calculated"),
+            ],
+        }
+    };
+}
+
+const CTRL_ENTER_RECTANGLE_SETUP: &[Action] = &[
+    Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+    Action::Click("[data-cell=A1]"),
+    Action::Into("formula-bar", "2"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A1]", "2")),
+    Action::Click("[data-cell=B1]"),
+    Action::Into("formula-bar", "3"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B1]", "3")),
+    Action::Click("[data-cell=C1]"),
+    Action::Into("formula-bar", "5"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C1]", "5")),
+    Action::Click("[data-cell=A2]"),
+    Action::Into("formula-bar", "7"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A2]", "7")),
+];
+
+macro_rules! ctrl_enter_rectangle_case {
+    ($description:literal, $draft:literal, $provenance:literal, [$(($at:literal, $expected:literal)),+]) => {
+        Case {
+            name: concat!("Classic Formula Bar Ctrl+Enter ", $description),
+            actions: &[
+                Action::Into("name-box", "E4:G5"),
+                Action::Keys("name-box", "\u{e007}"),
+                Action::Wait(Check::Value("name-box", "E4")),
+                Action::Wait(Check::Attr("[data-cell=G5]", "aria-selected", "true")),
+                Action::Wait(Check::Js(
+                    "record the revision before authoring the rectangle",
+                    "(window.rectangleEntryRevision = __dnaProbe().stamp.model) !== undefined",
+                )),
+                Action::Into("formula-bar", $draft),
+                Action::Keys("formula-bar", "\u{e009}\u{e007}\u{e000}"),
+                $(
+                    Action::Wait(Check::Text(concat!("[data-cell=", $at, "]"), $expected)),
+                    Action::Wait(Check::Attr(concat!("[data-cell=", $at, "]"), "data-provenance", $provenance)),
+                )+
+                Action::Wait(Check::Value("name-box", "E4")),
+                Action::Wait(Check::Attr("[data-cell=G5]", "aria-selected", "true")),
+                Action::Wait(Check::Js("the rectangle was written in one edit", "__dnaProbe().stamp.model === window.rectangleEntryRevision + 1")),
+                Action::Keys("grid", "\u{e009}z\u{e000}"),
+            ],
+            checks: &[
+                $(Check::Text(concat!("[data-cell=", $at, "]"), ""),)+
+                Check::Js("one Undo clears all six cells", "__dnaProbe().stamp.model === window.rectangleEntryRevision + 2"),
+            ],
+        }
+    };
+}
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -12746,10 +12874,95 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Find All leaves the workbook unchanged", "__dnaProbe().stamp.model === 9"),
         ],
     },
+    Case {
+        name: "Classic Go To uses a typed lowercase rectangle",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e035}"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='go-to.reference']", "e2:f4"),
+            Action::Keys("[data-field='go-to.reference']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dialog='go-to']")),
+        ],
+        checks: &[
+            Check::Js(
+                "Go To selects all cells of the resolved rectangle",
+                "[...document.querySelectorAll('[data-cell][aria-selected=true]')].map(cell => cell.dataset.cell).sort().join(',') === 'E2,E3,E4,F2,F3,F4'",
+            ),
+            Check::Js("Go To leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Go To uses a rectangle with absolute anchors",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e035}"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='go-to.reference']", "$A$2:$B$3"),
+            Action::Keys("[data-field='go-to.reference']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dialog='go-to']")),
+        ],
+        checks: &[
+            Check::Js(
+                "Go To selects all cells of the resolved rectangle",
+                "[...document.querySelectorAll('[data-cell][aria-selected=true]')].map(cell => cell.dataset.cell).sort().join(',') === 'A2,A3,B2,B3'",
+            ),
+            Check::Js("Go To leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Go To normalizes a rectangle entered from bottom right to top left",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e035}"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='go-to.reference']", "D5:C4"),
+            Action::Keys("[data-field='go-to.reference']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dialog='go-to']")),
+        ],
+        checks: &[
+            Check::Js(
+                "Go To selects all cells of the resolved rectangle",
+                "[...document.querySelectorAll('[data-cell][aria-selected=true]')].map(cell => cell.dataset.cell).sort().join(',') === 'C4,C5,D4,D5'",
+            ),
+            Check::Js("Go To leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    navigation_edge_case!("stays at the last column when moving right", "XFD1048576", "XFD1048576", ["\u{e014}"]),
+    navigation_edge_case!("stays at the last row when moving down", "XFD1048576", "XFD1048576", ["\u{e015}"]),
+    navigation_edge_case!("stays at the first column when moving left", "A1", "A1", ["\u{e012}"]),
+    navigation_edge_case!("stays at the first row when moving up", "A1", "A1", ["\u{e013}"]),
+    navigation_edge_case!("reaches the last column from its neighbor", "XFC3", "XFD3", ["\u{e014}"]),
+    navigation_edge_case!("reaches the last row from its neighbor", "D1048575", "D1048576", ["\u{e015}"]),
+    navigation_edge_case!("reaches the last row and column in two steps", "XFC1048575", "XFD1048576", ["\u{e014}", "\u{e015}"]),
+    navigation_edge_case!("moves diagonally back from the physical corner", "XFD1048576", "XFC1048575", ["\u{e012}", "\u{e013}"]),
+    navigation_edge_case!("returns from the physical corner with Ctrl+Home", "XFD1048576", "A1", ["\u{e009}\u{e011}\u{e000}"]),
+    navigation_edge_case!("crosses an empty row to the last column", "A1", "XFD1", ["\u{e009}\u{e014}\u{e000}"]),
+    navigation_edge_case!("crosses an empty column to the last row", "A1", "A1048576", ["\u{e009}\u{e015}\u{e000}"]),
+    navigation_edge_case!("crosses an empty row back to the first column", "XFD2", "A2", ["\u{e009}\u{e012}\u{e000}"]),
+    navigation_edge_case!("crosses an empty column back to the first row", "B1048576", "B1", ["\u{e009}\u{e013}\u{e000}"]),
+    physical_entry_case!("enters an address-sensitive formula at the final worksheet cell", "XFD1048576", "=ROW()*10+MOD(COLUMN(),10)", "10485764"),
+    physical_entry_case!("enters a formula on the final row", "A1048576", "=ROW()*10+MOD(COLUMN(),10)", "10485761"),
+    physical_entry_case!("enters a formula in the final column", "XFD1", "=ROW()*10+MOD(COLUMN(),10)", "14"),
+    physical_entry_case!("enters a formula next to the final row and column", "XFC1048575", "=ROW()*10+MOD(COLUMN(),10)", "10485753"),
+    general_formula_bar_entry_case!("normalizes numeric leading zeros", "00123", "123", "1"),
+    general_formula_bar_entry_case!("keeps leading zeros after an apostrophe", "'00123", "00123", "2"),
+    general_formula_bar_entry_case!("keeps numeric text with written decimal places after an apostrophe", "'2.50", "2.50", "2"),
+    general_formula_bar_entry_case!("accepts a decimal without a leading zero", ".125", "0.125", "1"),
+    general_formula_bar_entry_case!("accepts a leading plus before digits", "+0042", "42", "1"),
+    general_formula_bar_entry_case!("accepts a trailing decimal point", "123.", "123", "1"),
+    general_formula_bar_entry_case!("reads uppercase logical true", "TRUE", "TRUE", "4"),
+    general_formula_bar_entry_case!("reads lowercase logical false", "false", "FALSE", "4"),
+    general_formula_bar_entry_case!("keeps logical text after an apostrophe", "'FALSE", "FALSE", "2"),
+    general_formula_bar_entry_case!("keeps a date as text after an apostrophe", "'1/5/2024", "1/5/2024", "2"),
+    general_formula_bar_entry_case!("keeps leading and trailing spaces in text", " field ", " field ", "2"),
+    ctrl_enter_rectangle_case!("relocates the mixed references in both directions", "=A$1+$A1", "calculated", [("E4", "4"), ("F4", "5"), ("G4", "7"), ("E5", "9"), ("F5", "10"), ("G5", "12")]),
+    ctrl_enter_rectangle_case!("retains calculated errors in the columns that produce them", "=IF(MOD(COLUMN(),2)=0,NA(),COLUMN())", "calculated", [("E4", "5"), ("F4", "#N/A"), ("G4", "7"), ("E5", "5"), ("F5", "#N/A"), ("G5", "7")]),
+    ctrl_enter_rectangle_case!("writes text with leading zeros into every cell of the rectangle", "'0007", "literal", [("E4", "0007"), ("F4", "0007"), ("G4", "0007"), ("E5", "0007"), ("F5", "0007"), ("G5", "0007")]),
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 321;
+const DIALOG_CASES: usize = 355;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -15891,5 +16104,36 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         end: DIALOGS + 321,
         core: 11,
         setup: FIND_WILDCARD_SETUP,
+    },
+    dialog_single_case("dialog-go-to-reference-lowercase", 321),
+    dialog_single_case("dialog-go-to-reference-absolute", 322),
+    dialog_single_case("dialog-go-to-reference-reversed", 323),
+    CaseGroup {
+        name: "classic-navigation-physical-edges",
+        start: DIALOGS + 324,
+        end: DIALOGS + 337,
+        core: 13,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-formula-bar-physical-entry",
+        start: DIALOGS + 337,
+        end: DIALOGS + 341,
+        core: 4,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-formula-bar-general-entry",
+        start: DIALOGS + 341,
+        end: DIALOGS + 352,
+        core: 11,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-formula-bar-rectangle-entry",
+        start: DIALOGS + 352,
+        end: DIALOGS + 355,
+        core: 3,
+        setup: CTRL_ENTER_RECTANGLE_SETUP,
     },
 ];
