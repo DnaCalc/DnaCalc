@@ -128,6 +128,12 @@ pub enum FormulaQuery {
         calc: CalcGeneration,
         position: ArrayPosition,
     },
+    /// Every raw value of the pinned result, for Copy and Download of an array larger than its
+    /// page (dc-zr6e1), answered by [`FormulaAnswer::Values`]. Refused above
+    /// [`crate::clipboard::COPY_CELL_LIMIT`] cells.
+    ArrayValues {
+        calc: CalcGeneration,
+    },
     Trace(Trial),
     /// Evaluates the trial once with each part recorded, and answers with the result and its
     /// steps from that one pass ([`FormulaAnswer::Traced`]; fxi1 pick 7). The result is pinned
@@ -166,6 +172,8 @@ pub enum FormulaAnswer {
         result: Shown<TrialValue>,
         trace: Trace,
     },
+    /// Every raw value of a pinned result, row by row ([`FormulaQuery::ArrayValues`]).
+    Values(Vec<Vec<RawValue>>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -305,6 +313,7 @@ impl CalcMode {
 /// | `loc` | the locale (default `en-US`) |
 /// | `d1904`, `legacy` | `1` for the 1904 date system, for the legacy formula form |
 /// | `calc` | `auto` or `enter` |
+/// | `hdr` | `1`: show row and column numbers around an array result (dc-zr6e1) |
 /// | `view` | a view to open: `steps`, `look`, `display`, `inputs`, `functions` |
 /// | `from` | where the link came from: `daily:<id>`, `handbook:<NAME>`, `start:<n>`, `plate:<id>` |
 /// | `g` | the daily puzzle choice the reader made, by its index |
@@ -319,6 +328,8 @@ pub struct ExplorerLink {
     pub date_1904: bool,
     pub legacy: bool,
     pub calc: Option<CalcMode>,
+    /// Row and column numbers around an array result: a Display option, off by default.
+    pub headers: bool,
     pub view: Option<String>,
     pub from: Option<String>,
     pub choice: Option<u32>,
@@ -343,6 +354,7 @@ impl ExplorerLink {
                 "d1904" => link.date_1904 = flag,
                 "legacy" => link.legacy = flag,
                 "calc" => link.calc = decode_component(value).and_then(|v| CalcMode::from_key(&v)),
+                "hdr" => link.headers = flag,
                 "view" => link.view = decode_component(value),
                 "from" => link.from = decode_component(value),
                 "g" => link.choice = value.parse().ok(),
@@ -392,7 +404,10 @@ impl ExplorerLink {
         if let Some(calc) = self.calc {
             parts.push(format!("calc={}", calc.key()));
         }
-        let text = |key: &str, value: &Option<String>| {
+        if self.headers {
+            parts.push("hdr=1".into());
+        }
+        let text =|key: &str, value: &Option<String>| {
             value
                 .as_ref()
                 .map(|value| format!("{key}={}", encode_component(value)))
@@ -486,6 +501,7 @@ mod tests {
         round_trip(ExplorerLink { legacy: true, ..base() });
         round_trip(ExplorerLink { calc: Some(CalcMode::OnEnter), ..base() });
         round_trip(ExplorerLink { calc: Some(CalcMode::Auto), ..base() });
+        round_trip(ExplorerLink { headers: true, ..base() });
         round_trip(ExplorerLink { view: Some("steps".into()), ..base() });
         round_trip(ExplorerLink { from: Some("daily:newcomer-03".into()), ..base() });
         round_trip(ExplorerLink { from: Some("handbook:NORM.S.INV".into()), ..base() });
@@ -499,6 +515,7 @@ mod tests {
             date_1904: true,
             legacy: true,
             calc: Some(CalcMode::OnEnter),
+            headers: true,
             view: Some("look".into()),
             from: Some("daily:expert-01".into()),
             choice: Some(0),
@@ -527,5 +544,20 @@ mod tests {
         let link = ExplorerLink::of_trial(&set);
         assert_eq!(link.fragment(), "#f=%3D1&fmt=0.0&loc=de-DE&d1904=1");
         assert_eq!(ExplorerLink::parse(&link.fragment()).unwrap().trial(), set);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn array_headers_are_a_link_key_off_by_default() {
+        let plain = ExplorerLink { formula: Some("=SEQUENCE(3,4)".into()), ..ExplorerLink::default() };
+        assert!(!plain.headers);
+        assert_eq!(plain.fragment(), "#f=%3DSEQUENCE%283%2C4%29");
+        let headed = ExplorerLink { headers: true, ..plain.clone() };
+        assert_eq!(headed.fragment(), "#f=%3DSEQUENCE%283%2C4%29&hdr=1");
+        assert!(ExplorerLink::parse("#f=%3D1&hdr=1").unwrap().headers);
+        assert!(ExplorerLink::parse("#f=%3D1&hdr=true").unwrap().headers);
+        assert!(!ExplorerLink::parse("#f=%3D1&hdr=0").unwrap().headers);
+        // The setting travels with the link, not with the trial the link opens.
+        assert_eq!(headed.trial(), plain.trial());
     }
 }

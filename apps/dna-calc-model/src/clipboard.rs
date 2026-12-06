@@ -1,21 +1,6 @@
 //! Shared clipboard output encoding.
-pub fn encode_tsv(rows: &[Vec<String>]) -> String {
-    rows.iter()
-        .map(|row| {
-            row.iter()
-                .map(|text| {
-                    if text.contains(['\t', '\r', '\n', '"']) {
-                        format!("\"{}\"", text.replace('"', "\"\""))
-                    } else {
-                        text.clone()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("\t")
-        })
-        .collect::<Vec<_>>()
-        .join("\r\n")
-}
+/// The grid's tab-separated Copy text: the one encoder the Formula Explorer's Copy shares.
+pub use calc_skin::clipboard::encode_tsv;
 
 pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
