@@ -33,7 +33,7 @@
     var cat = FIX[r[0]] || r[5] || 'Add-ins';
     if (/^User defined/.test(cat)) cat = 'Add-ins';
     if (cat === 'Cubes') cat = 'Cube';
-    return { name: r[0], rows: r[1], matched: r[2], ulp: r[3], cls: r[4], fam: cat, state: r[6], desc: (r[7] || '').replace(/:$/, '.'), notes: r[8] || [], beads: r[9] || [], hist: HIST.fn[r[0]] || [], fuzz: parseFuzz(FUZZ_MAP[r[0]]), port: PORT_MAP[r[0]] || null, classes: CLASS_MAP[r[0]] || [], batches: BATCH_MAP[r[0]] || [] };
+    return { name: r[0], rows: r[1], matched: r[2], ulp: r[3], cls: r[4], fam: cat, state: r[6], desc: (r[7] || '').replace(/:$/, '.'), notes: r[8] || [], beads: r[9] || [], hist: HIST.fn[r[0]] || [], fuzz: parseFuzz(FUZZ_MAP[r[0]]), port: PORT_MAP[r[0]] || null, classes: CLASS_MAP[r[0]] || [], batches: BATCH_MAP[r[0]] || [], range: r[11] || null };
   });
   var DAYS = HIST.dates, LAST = DAYS.length - 1;
   var state = { color: 'match', size: 'answers', day: LAST, hidden: {}, selected: null, focus: null };
@@ -305,6 +305,10 @@
       h += '<p class="desc chart-muted">Canary file <code>crates/calc-func/tests/canaries/' + esc(P[0]) + '.jsonl</code>' + file + '; classifier v1. ' + (P[12] ? fmt(P[12]) + ' of ' + fmt(P[13]) + ' readings carry no Excel key yet (dc-t0kqx). ' : '') + '</p>';
     } else {
       h += '<p class="desc chart-muted">No canary file yet.</p>';
+    }
+    if (d.range) {
+      var R = d.range;
+      h += '<div class="kv"><span>full bank</span><b>' + fmt(d.rows) + ' rows · ' + fmt(R[0]) + ' signatures · typed ' + fmt(R[1]) + ' of ' + fmt(R[2]) + (R[6] ? ' · cells ' + fmt(R[5]) + ' of ' + fmt(R[6]) : '') + (R[7] && R[7] !== '-' ? ' · judged on ' + esc(classLabel(R[7])) : '') + '</b></div>';
     }
     h += batchBlock(d);
     if (d.classes.length) {

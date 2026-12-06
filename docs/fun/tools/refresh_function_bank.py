@@ -28,6 +28,18 @@ CLASS_COLUMNS = ('layer', 'platform_class', 'backend', 'rows', 'equal_reference'
 DATA = 'docs/fun/function-bank-data.js'
 LANDSCAPES = 'docs/fun/function-bank-landscapes.js'
 CALL_CLASSES = ('exact', 'last_bit', 'numeric', 'gross', 'structural', 'refused', 'excluded')
+# The full bank's range under the portfolio classifier and the class it was judged on (PF.1, PF.3),
+# `-` on a line no judge has rewritten since.
+RANGE_COLUMNS = ('signatures', 'typed', 'typed_declared', 'strata', 'strata_declared', 'cells', 'cells_declared')
+
+
+def bank_range(r):
+    """[signatures, typed, typed_declared, strata, strata_declared, cells, cells_declared, class] of a
+    witness-status line, numbers where measured (None for `-`), or None when no judge wrote them."""
+    if (r.get('signatures') or '-') == '-':
+        return None
+    values = [int(r[c]) if (r.get(c) or '-').isdigit() else None for c in RANGE_COLUMNS]
+    return values + [(r.get('platform_class') or '-')]
 
 
 def git(*args):
@@ -189,7 +201,7 @@ def main():
         beads = [[i['id'], i['title'][:90]] for i in open_beads if pat.search(i.get('title', ''))][:4]
         values = [r.get(c) or '' for c in CALL_CLASSES]
         counts = [int(v) for v in values] if all(v.isdigit() for v in values) else None
-        out.append([n, int(r['rows']), int(r['matched']), w, r['class'], cat, state, desc, notes, beads, counts])
+        out.append([n, int(r['rows']), int(r['matched']), w, r['class'], cat, state, desc, notes, beads, counts, bank_range(r)])
     lines = ('const BANK=' + json.dumps(out, ensure_ascii=False, separators=(',', ':')) + ';\n'
              + 'const HIST=' + json.dumps(hist, separators=(',', ':')) + ';\n'
              + 'const BANK_AT=' + json.dumps(head + ', ' + dates[-1]) + ';\n'
