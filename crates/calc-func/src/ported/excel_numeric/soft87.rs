@@ -1635,14 +1635,13 @@ const LN2_F2XM1_INTEL: u128 = 0xB172_17F7_D1CF_79AB_C000_0000_0000_0000;
 
 /// `F2XM1` as `x * ln 2` cut toward zero to 67 bits, then `t + Q` with Q formed in 64 bits,
 /// rounded once; below 2^-68 in magnitude, `x * ln 2` rounded once; from 1/4 to 1/2 the 1/64
-/// table ([`f2xm1_table64`]); from 1/2 up, the exact value rounded once.
+/// table and from 1/2 to 1 the 1/32 table ([`f2xm1_table64`]); from 1 up, the exact value
+/// rounded once.
 fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
     let u = unpack(x);
-    if u.class == Class::Finite && u.exp == -2 {
+    if u.class == Class::Finite && (u.exp == -2 || u.exp == -1) {
         return f2xm1_table64(&u, cw);
     }
-    // From 1/2 up the hardware is nearer the exact rounding than the table form (another path,
-    // not yet measured as a shape; the exact rounding stays the first guess there).
     if u.class != Class::Finite || u.exp >= -2 {
         return ext_f2xm1(x, cw);
     }
@@ -1952,26 +1951,29 @@ fn big_round_nearest(b: Big, bits: u32) -> Big {
     }
 }
 
-/// `F2XM1` from 1/4 to 1/2 in magnitude, the Intel table path: `x = s (c + r)` with
-/// `c = (2j + 1)/128`, `j = floor(64 |x|)`, so `|r| <= 1/128`; `t = s r C` (C the 68-bit ln 2 of
-/// the small path); the result is `T + P * (t64 + Q)` rounded once, with `T = 2^(s c) - 1`
-/// rounded to nearest at 67 bits, `P = 2^(s c)` rounded to nearest at 64 bits, `t64 = t`
-/// rounded to 64 bits and `Q = e^t - 1 - t`. Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md,
-/// dc-gj1cr.4): 99,044 of 100,000 random operands of that binade under RN, RD and RU together,
-/// against 93,345 for the exact rounding.
+/// `F2XM1` from 1/4 to 1 in magnitude, the Intel table path: `x = s (c + r)` with
+/// `c = (2j + 1)/128`, `j = floor(64 |x|)` from 1/4 to 1/2 and `c = (2j + 1)/64`,
+/// `j = floor(32 |x|)` from 1/2 to 1, so `|r|` is at most half the spacing; `t = s r C` (C the
+/// 68-bit ln 2 of the small path); the result is `T + P * (t64 + Q)` rounded once, with
+/// `T = 2^(s c) - 1` rounded to nearest at 67 bits, `P = 2^(s c)` rounded to nearest at 64 bits,
+/// `t64 = t` rounded to 64 bits and `Q = e^t - 1 - t`. Measured on INTEL-6-60
+/// (docs/x87-atlas/CLAIMS.md, dc-gj1cr.4): from 1/4 to 1/2 99,044 of 100,000 random operands
+/// under RN, RD and RU together (exact rounding 93,345); from 1/2 to 1 98,966 of 100,000
+/// (exact rounding 93,453; `X87.F2XM1.INTEL-6-60.VALUE-table-half`).
 fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
-    // |x| = sig * 2^-65, j = floor(64 |x|) in 16..=31, c = (2j + 1) * 2^-7 = ((2j + 1) << 58) * 2^-65.
+    // |x| = sig * 2^(exp - 63) with exp -2 or -1: j = sig >> 59 is floor(64 |x|) or
+    // floor(32 |x|), in 16..=31, and c = (2j + 1) * 2^(exp - 5) = ((2j + 1) << 58) units.
     let j = u.sig >> 59;
     let c_units = (2 * j + 1) << 58;
-    let r = u.sig as i128 - c_units as i128; // |x| - c in units of 2^-65, |r| <= 2^57
+    let r = u.sig as i128 - c_units as i128; // |x| - c in units of 2^(exp - 63), |r| <= 2^57
     let sr = if u.neg { -r } else { r };
     // t = s r C exactly: |r| < 2^58 and C < 2^68, so the product fits in 126 bits.
     let t = if sr == 0 {
         BIG_ZERO
     } else {
-        Big::norm(sr < 0, 127 - 65 - 68, sr.unsigned_abs() * (LN2_F2XM1_INTEL >> 60))
+        Big::norm(sr < 0, 127 + u.exp - 63 - 68, sr.unsigned_abs() * (LN2_F2XM1_INTEL >> 60))
     };
-    let c = Big::from_u64(2 * j + 1).scale2(-7);
+    let c = Big::from_u64(2 * j + 1).scale2(u.exp - 5);
     let sc = if u.neg { c.neg() } else { c };
     let tm1 = big_expm1(sc.mul(Big::ln2())); // 2^(s c) - 1
     let table = big_round_nearest(tm1, 67);
@@ -3564,7 +3566,36 @@ mod tests {
                 0xbffd_8911_89dd_c777_1af8,
             ],
         ];
-        for [x, rn, rd, ru] in table {
+        // From 1/2 to 1 the same form with a 1/32 table centred at (2j + 1)/64: four operands
+        // where the exact rounding is one unit off under RN (x87-atlas intervals on 100,000
+        // random operands of that binade, same host, 2026-12-06, lane x87e).
+        let half: [[u128; 4]; 4] = [
+            [
+                0x3ffe_8b88_c093_e6ee_db63,
+                0x3ffd_eb0c_0fb9_2886_af7e,
+                0x3ffd_eb0c_0fb9_2886_af7d,
+                0x3ffd_eb0c_0fb9_2886_af7e,
+            ],
+            [
+                0x3ffe_a9bd_5f00_5d08_e8fd,
+                0x3ffe_955b_2552_c635_6c3e,
+                0x3ffe_955b_2552_c635_6c3e,
+                0x3ffe_955b_2552_c635_6c3f,
+            ],
+            [
+                0xbffe_f042_f78b_e908_b90e,
+                0xbffd_f4da_ede6_e180_fdeb,
+                0xbffd_f4da_ede6_e180_fdec,
+                0xbffd_f4da_ede6_e180_fdeb,
+            ],
+            [
+                0xbffe_9ce5_e7a9_d3cc_b22e,
+                0xbffd_b135_811d_3773_9062,
+                0xbffd_b135_811d_3773_9063,
+                0xbffd_b135_811d_3773_9062,
+            ],
+        ];
+        for [x, rn, rd, ru] in table.into_iter().chain(half) {
             let x = value(x);
             assert_ne!(ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
