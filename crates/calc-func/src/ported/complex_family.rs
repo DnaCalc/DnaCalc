@@ -169,7 +169,17 @@ impl ParsedComplex {
             return 0.0;
         }
         let ratio = re.min(im) / large;
-        large * (1.0 + ratio * ratio).sqrt()
+        // While (y - 1)^2 is below 2^-61 Excel takes the root of y = 1 + ratio^2 as
+        // 1 + (y - 1) / 2 (dc-fwm0u, Touchstone Excel 16.0.20625.20142: 1372 of 1372 rows, the
+        // switch between ratios 2.5659e-5 and 2.5664e-5).
+        let y = 1.0 + ratio * ratio;
+        let excess = y - 1.0;
+        let root = if excess * excess < 2f64.powi(-61) {
+            1.0 + excess / 2.0
+        } else {
+            y.sqrt()
+        };
+        large * root
     }
     pub(crate) fn argument(self) -> Result<f64, WorksheetErrorCode> {
         let re = normalize_zero(self.re);
@@ -231,7 +241,12 @@ impl ParsedComplex {
         if self.re != 0.0 && self.im != 0.0 && (sum == 0.0 || !sum.is_finite() || (self.im / self.re).is_infinite()) {
             return Err(WorksheetErrorCode::Num);
         }
-        let mag = self.abs();
+        // A square below the normal range is dropped from the modulus too, so a part that small
+        // stops counting (dc-krfr5, Excel 16.0.20625.20142: IMLN("-3.4085115977066143E-152
+        // +1.8264422038020692E-157i") has real part ln 3.4085115977066143E-152).
+        let dropped = |part: f64| part != 0.0 && square(part) == 0.0;
+        let off_axis = self.re != 0.0 && self.im != 0.0;
+        let mag = if off_axis && (dropped(self.re) || dropped(self.im)) { sum.sqrt() } else { self.abs() };
         if mag == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }

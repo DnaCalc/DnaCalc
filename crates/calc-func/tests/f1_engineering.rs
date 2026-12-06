@@ -83,6 +83,62 @@ fn impower_negative_axis_and_angle_limit() {
     text(call("IMPOWER", vec![n(0.75), n(-15.0)]), "74.8309138807576");
 }
 
+/// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-fwm0u): IMABS takes the larger part times
+/// sqrt(y), y = 1 + r^2 for the parts' ratio r, except that while (y - 1)^2 is below 2^-61 the
+/// root is 1 + (y - 1) / 2 (the switch lies between r = 2.5659e-5 and 2.5664e-5).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imabs_takes_the_first_order_root_for_a_small_ratio() {
+    for (z, bits) in [
+        ("1+4E-8i", 0x3ff0_0000_0000_0004_u64),
+        ("1+19E-8i", 0x3ff0_0000_0000_0052),
+        ("8+5E-6i", 0x4020_0000_0000_0370),
+        ("1+25659E-9i", 0x3ff0_0000_0016_9f36),
+        ("1+25664E-9i", 0x3ff0_0000_0016_a177),
+        ("1+2E-4i", 0x3ff0_0000_055e_63b8),
+        ("5.322545384851871E+35-3.0538667504986217E+40i", 0x4856_6faf_5aff_8b27),
+        ("-1.0584771171214965E-142+5.324164009554548E-149i", 0x2274_a6e1_0962_c9be),
+        ("-3.436923358959269E-183+9.280405629491246E-191i", 0x1a0d_352b_1e64_8fdc),
+        ("7.139609263251396E-287+8.54765585073259E-280i", 0x05ff_0811_678a_d4e7),
+    ] {
+        let got = number(call("IMABS", vec![t(z)]));
+        assert_eq!(got.to_bits(), bits, "IMABS({z}) = {got:e}");
+    }
+}
+
+/// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-fwm0u): IMLOG2 and IMLOG10 of an operand off
+/// the axes multiply IMLN's parts by log2(e) and log10(e), as the axis route does, rather than
+/// dividing by ln 2 and ln 10; the two differ at the 15th digit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imlog2_and_imlog10_multiply_by_the_log_of_e() {
+    for (function, z, expected) in [
+        ("IMLOG2", "5.723754316479275E-175+2.5421447166850762E-135i", "-447.114246648806+2.2661800709136i"),
+        ("IMLOG2", "-2.287471098545437E-146-6.16739124181631E-260i", "-483.807748338027-4.53236014182719i"),
+        ("IMLOG2", "1.00726706248528E-153+5.319058550559584E-255i", "-508.244552273705+7.61841588878768E-102i"),
+        ("IMLOG10", "-2.0545775161124808E-190+1.7128056132101375E-141i", "-140.766291922441+0.682188176920921i"),
+    ] {
+        text(call(function, vec![t(z)]), expected);
+    }
+}
+
+/// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-krfr5): IMLN's modulus drops a square below
+/// the binary64 normal range, as IMPOWER's does, so a part that small stops counting in the log.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imln_drops_a_square_below_the_normal_range_from_the_modulus() {
+    for (function, z, expected) in [
+        ("IMLN", "-3.4085115977066143E-152+1.8264422038020692E-157i", "-348.766658420696+3.14158729511542i"),
+        ("IMLN", "1.149707919102765E-159+5.15021261676261E-154i", "-352.959066322451+1.5707940944445i"),
+        ("IMLN", "2.939364051408654E-156-7.484631499769188E-153i", "-350.282667443257-1.57040360687269i"),
+        ("IMLOG2", "-3.4085115977066143E-152+1.8264422038020692E-157i", "-503.163928530954+4.53235241118279i"),
+        ("IMLOG2", "2.939364051408654E-156-7.484631499769188E-153i", "-505.351067229745-2.26561349582938i"),
+        ("IMLOG10", "1.149707919102765E-159+5.15021261676261E-154i", "-153.288174841564+0.682187207423461i"),
+    ] {
+        text(call(function, vec![t(z)]), expected);
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-df5cy): where IMPOWER squares the modulus
 /// (every operand but a positive real or a pure imaginary one), a square below the binary64
 /// normal range is dropped. A part that small stops counting in the modulus (the angle keeps
