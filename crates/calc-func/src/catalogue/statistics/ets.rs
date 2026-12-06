@@ -1448,6 +1448,11 @@ fn detect_period(y: &[f64]) -> usize {
                 if !qualifies(cand) {
                     continue;
                 }
+                // A longer hill must have enough spectral power to compete with
+                // the outlier. The switch is at half the second-highest bin power.
+                if outlier_period != 0 && cand > outlier_period && power[k] <= 0.5 * second {
+                    continue;
+                }
                 if cand == MAX_SHORT_PERIOD && !is_peak(cand) {
                     continue;
                 }
