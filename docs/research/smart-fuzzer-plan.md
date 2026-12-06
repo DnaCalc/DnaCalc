@@ -54,7 +54,8 @@ data is in, reporting stays per platform class, and the reference is Excel's own
 6. **Detection power is the measure of a generator set, not its size.** A function's batches are
    accepted when they rediscover that function's past defects: the engines from before and after
    each past fix are run offline over the batches and must differ on at least one invocation where
-   Excel agrees with the engine after the fix. Measured in round 1 for the last binomial fix (dc-j9k.76), in detecting rows per
+   Excel agrees with the engine after the fix. Measured in round 1 for the last binomial fix
+   (dc-j9k.76), in detecting rows per
    million: a uniform sample 0, small probabilities sampled 10, a decimal grid of small
    probabilities 78, a batch constructed from the rule the fix teaches 39,614. Excel confirmed
    every detecting row it was asked (426 calls in all). Round 2 measured twelve past fixes
@@ -358,7 +359,8 @@ by `at(i)` in Python; the Rust interpreter has to be faster only than Excel's ro
 | Round prediction files | A batch needs none. The prediction is a function of (commit, recipe), and the frozen prediction is the list of our chunk digests computed before Excel is asked. |
 
 Code placement: the interpreter, digest and manifest types go in `tools/calc-verdict` (portable,
-already used by calc-func's browser tests); the runner goes in `tools/xtask-harness/src/fuzz/batch.rs`
+already used by calc-func's browser tests); the runner goes in
+`tools/xtask-harness/src/fuzz/batch.rs`
 and uses the existing Touchstone transport in `oracle.rs`, the witness call path and `judge_pair`
 in `cluster.rs`. Recipes and manifests live in `crates/calc-func/batches/`.
 
@@ -418,7 +420,8 @@ differently in two runs of the same batch), and the broker answers a resent requ
 | A fresh session agrees with a long-running one | State inside one Excel process | Touchstone's daily repeat in a fresh Excel. Round 2: `small-exhaustive` run three times over 41 minutes gave equal digests on all 66 chunks; the hand-run million asked again about two hours after round 1, from another client host and with one chunk in flight instead of four, gave round 1's 16 digests. A client cannot see a worker restart directly; the worker's batch counter in each answer frame (`b`) starts again when its Excel is replaced, and the runner records it. The broker replaces a worker's Excel after 5,000,000 calls (`RECYCLE_CALLS`), so runs of this size cross fresh Excel instances as a matter of course: w1's counter fell from 1,687 to below 700 between the second and the third run, and to 1 before a later run. The third run is therefore a repeat in a fresh Excel |
 
 The run log records this audit for each live run (serial chunks, single calls, differences). A
-difference is not averaged away: the function is marked unsafe for grid evaluation, its batch claims nothing,
+difference is not averaged away: the function is marked unsafe for grid evaluation, its batch
+claims nothing,
 and the finding gets a bead.
 
 ### 4.4 Routes considered and set aside for now
@@ -450,7 +453,7 @@ file of lines, one per (run id, Excel key), committed, a few KB:
 ```
 manifest dnacalc-batch-manifest/1
 run      d0cc96f902d2354a  binom.dist/small-exhaustive  BINOM.DIST  invocations 4294290  chunk 65536
-excel    3f6c1a09d2e4  16.0.20625.20142  "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"  64-bit  precision-as-displayed off  manual  iteration off  1900
+excel    <excel key>   16.0.20625.20142  "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"  64-bit  precision-as-displayed off  manual  iteration off  1900
 chunk    0   <argument digest>  <answer digest>
 ...
 chunk    65  <argument digest>  <answer digest>
@@ -557,19 +560,22 @@ takes 3.3 to 4.3 s in headless Chromium 143 and 3.3 to 4.3 s in headless Firefox
 release wasm build, which is 0.5 to 0.6 of the native software-x87 speed (round 1 guessed a
 third). With the dev profile that the sweep's browser tests use today it takes 10.6 to 16.8 s.
 The wasm answers equal the native software-x87 answers wherever compared (62,500 uniform
-rows one by one, and two other mixes of 65,536 rows by hash), and chunk 0 of the hand-run million gives Excel's digest in Chromium,
+rows one by one, and two other mixes of 65,536 rows by hash), and chunk 0 of the hand-run million
+gives Excel's digest in Chromium,
 Firefox, node and bun. So the browser sample is sized as follows: the batch test builds
 calc-func optimised (a profile override for that one test), verifies 8 chunks per browser in a
 60-second budget, chosen by rotation from the chunks that the native software-x87 run has
-verified, and always includes one chunk with a listed software-x87 row so that the test is seen
-to fail where it should. With the dev profile the sample would be 2 or 3 chunks. Browser start-up
+verified, and always includes one chunk that holds a listed software-x87 row, with its expected
+count asserted, so that the test is seen to count where it should. With the dev profile the sample
+would be 2 or 3 chunks. Browser start-up
 adds 2 to 10 s. The module is 3.9 MB (1.1 MB gzipped).
 
 Each known source of drift has a pair of runs that isolates it: the C library (glibc against
 ucrt) is Linux against Windows on the same CPU vendor; x87 against binary64 emulation is hard
 against software on one host; contraction and vector code are the perf build against the
 unoptimised one. Drift shows as a chunk that verifies on one class and not on another at the
-same commit, and the locating step of section 5.2 needs no Excel. This is the first check that whole worksheet results
+same commit, and the locating step of section 5.2 needs no Excel. This is the first check that
+whole worksheet results
 agree between the software and hardware x87 backends; today only operation-level tests compare
 them (`excel_numeric/mod.rs`, `soft87.rs`), and `tests/f1_support/x87_cpu.rs` carries 15 inputs
 known to differ between AMD and Intel.
@@ -656,7 +662,7 @@ BINOM.DIST   generator batches   Excel 16.0.20625.20142 on Ryzen 7 4800H   engin
   uniform-control    1,000,000   sampled: n uniform 1..3,999, k uniform 0..n, p uniform, both modes           0 discrepancies
   ...
   total: 11.8 million distinct invocations in 6 batches, 307 distinct discrepancies in 3 open clusters; detects 5 of 5 past fixes of this function
-  other classes at 7c50f128a: software x87 66 in small-exhaustive (native, all chunks; Chrome and Firefox, 8 chunks); hard x87 on Intel not yet run
+  other classes at 7c50f128a: software x87 66 in small-exhaustive (native, all chunks); browsers and hard x87 on Intel not yet run
 ```
 
 These lines are measured (sections 2.1, 9.4 and 9.5) on the stand-in for the reference class;
@@ -709,7 +715,8 @@ A discrepancy found by a batch follows one path. Steps 1 to 4 are automatic.
    files no engine bead for them. Round 1 did not have this rule and misfiled 5 rows.
 3. **Bank row and cluster.** The diamond is written as a discrepancy row in the existing
    `dnacalc-witness-set/1` form, keyed by function, argument bits and Excel build and carrying the
-   locator `gb:<run id>:<index>`, harvested by the existing path, and listed in the manifest. The existing cluster key (kind, severity bucket,
+   locator `gb:<run id>:<index>`, harvested by the existing path, and listed in the manifest. The
+   existing cluster key (kind, severity bucket,
    feature signature) gains three parts: the platform classification, the route mask where the
    kernel has trace markers, and the stratum of each axis the diamond sits in. One cluster is one
    bead through the sweep's existing filing and dedupe path. Never one bead per diamond. Each
@@ -946,7 +953,8 @@ Round 2 took the twelve commits of the last ten days that change the binomial ke
 incomplete beta under them, exported the three calculation crates before and after each
 (23 distinct builds, 47 to 91 s each), and ran both engines over the pilot batches as the
 reference model expands them (14 runs, 20.6 million invocations; BINOM.INV's `small-exhaustive`,
-3.2 million of them, only for the first fix). This is `batch diff` by hand. Excel was then asked a sample of at most
+3.2 million of them, only for the first fix). This is `batch diff` by hand. Excel was then asked a
+sample of at most
 200 differing invocations per batch: a **gain** is an invocation where Excel equals the engine
 after the fix, a **loss** one where it equals the engine before, and the rest are wrong on both
 sides. All of it ran with hard x87 on the AMD host (section 10, rows 36 to 38).
@@ -1039,7 +1047,8 @@ before was 5,000 of 5,000 matched, and the bank's was 71,359 of 71,359.
 
 ### 10.1 Round 1
 
-All on 2026-12-05 and 2026-12-06 from dna-koderbot (Intel Haswell under KVM, 16 CPUs, load 20 to 32) through
+All on 2026-12-05 and 2026-12-06 from dna-koderbot (Intel Haswell under KVM, 16 CPUs, load 20 to
+32) through
 `~/.excel-service/excel.sock`, against Excel 16.0.20625.20142 on GOVERT-OMEN (Ryzen 7 4800H). The
 scripts are throwaway Python in `~/codex-runs/fsf1/w/`; the engine probe is a standalone cargo
 project there (`batchprobe`, 60 lines, a path dependency on this clone's `crates/calc-func`,
@@ -1154,7 +1163,10 @@ the CPU question until the data is in.
    the design question stays with dc-y7hz.
 3. **What should the engine answer on a CPU that is not Excel's?** Twelve rows in a million on
    Intel. No position, as decided; they are the first rows for an Intel Excel (dc-ymjf.7).
-4. **Is Excel reproducible at this scale?** Within what was measured, yes: three runs of `small-exhaustive` over 41 minutes with worker w1's Excel replaced before the third, the hand-run million about two hours after round 1 from another client host, and two chunks in serial order on w3 all reproduce the digests. Not
+4. **Is Excel reproducible at this scale?** Within what was measured, yes: three runs of
+   `small-exhaustive` over 41 minutes with worker w1's Excel replaced before the third, the
+   hand-run million about two hours after round 1 from another client host, and two chunks in
+   serial order on w3 all reproduce the digests. Not
    measured: a day's gap and an Excel update. *Recommendation:* the
    keepers' nightly audit re-ask (0.5% of all chunks) is the standing measurement; a chunk that
    ever differs is a finding about Excel to investigate before any batch count is published.
@@ -1359,7 +1371,8 @@ difference at `k = n - 2`, at `k = n - 3`, in mass mode at `k = n - 1`, or at th
 edge of `k`, which is what an equality case looks like: Excel taking one arm at `p = 0.9` exactly
 and we the other. That reading is a hypothesis for the fixing lane, not a finding. The preview
 (appendix D) later met the same edge at other probabilities: two dyadic values above 0.9 and four
-values just below 1. The diamond recipe is three lines (`p = list 0.9`, `n = ints 1..4096`, `k = n - 1`, cumulative,
+values just below 1. The diamond recipe is three lines (`p = list 0.9`, `n = ints 1..4096`, `k = n
+- 1`, cumulative,
 with `around 0.9 -4..4` as the control), and the lesson for the siblings is "probability exactly
 at a typed threshold of a kernel branch (0.9, 0.5, 0.1), `k` on the edge that makes the tail a
 single power".
