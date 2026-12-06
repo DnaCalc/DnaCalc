@@ -44,6 +44,9 @@ impl BookRunner for OwnedBook {
     fn knows(&self, request: &str) -> bool {
         self.events.has_procedure(request)
     }
+    fn set_vba_argument_help(&self, request: &str, arguments: Vec<calc_value::ExcelText>) -> Reply {
+        self.lent(|| Err(calc_host::automation::busy()), || self.events.set_vba_argument_help(request, arguments))
+    }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.lent(|| Err(calc_host::automation::busy()), || self.events.automation.invoke(target, call))
     }
@@ -121,6 +124,9 @@ impl BookRunner for LentBook {
     }
     fn knows(&self, request: &str) -> bool {
         self.0.upgrade().is_some_and(|events| events.has_procedure(request))
+    }
+    fn set_vba_argument_help(&self, request: &str, arguments: Vec<calc_value::ExcelText>) -> Reply {
+        self.events()?.set_vba_argument_help(request, arguments)
     }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.events()?.automation.invoke(target, call)

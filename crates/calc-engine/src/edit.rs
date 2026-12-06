@@ -400,6 +400,7 @@ pub fn prepare_edit<'s, 'r>(
             // name again in the same batch, which binds them anew.
             WorkbookOp::SetTextSources(_)
             | WorkbookOp::EditSkinLayout(_)
+            | WorkbookOp::SetVbaArgumentHelp { .. }
             | WorkbookOp::EditView(_)
             | WorkbookOp::SetFormat { .. }
             | WorkbookOp::SetStyles(_)
@@ -868,6 +869,7 @@ fn structural_moves(
                 SheetEdit::Insert { .. } | SheetEdit::InsertChartSheet { .. },
             )
             | WorkbookOp::EditSkinLayout(_)
+            | WorkbookOp::SetVbaArgumentHelp { .. }
             | WorkbookOp::EditView(_) => {}
         }
     }

@@ -9755,13 +9755,23 @@ fn dc_oxh8w_3_chart_has_axis_reads_each_chart_type() {
                 matches!(invoke(&model, &chart, "HasAxis", args).unwrap(), AutoValue::Bool(actual) if actual == want),
                 "chart type {chart_type}, axis {axis_type}"
             );
-            if axis_type <= 2 {
-                let secondary = invoke(&model, &chart, "HasAxis", vec![AutoValue::I4(axis_type), AutoValue::I4(2)]);
-                assert!(
-                    matches!(secondary, Ok(AutoValue::Bool(false))),
-                    "chart type {chart_type}, secondary axis {axis_type}: {secondary:?}"
-                );
-            }
+            let secondary = invoke(&model, &chart, "HasAxis", vec![AutoValue::I4(axis_type), AutoValue::I4(2)]);
+            assert!(
+                matches!(secondary, Ok(AutoValue::Bool(false))),
+                "chart type {chart_type}, secondary axis {axis_type}: {secondary:?}"
+            );
+        }
+        for bad_args in [
+            vec![],
+            vec![AutoValue::I4(9), AutoValue::I4(1)],
+            vec![AutoValue::I4(1), AutoValue::I4(3)],
+        ] {
+            let err = invoke(&model, &chart, "HasAxis", bad_args.clone()).unwrap_err();
+            assert_eq!(
+                err,
+                AutoError::Status(0x8000_4005_u32 as i32),
+                "chart type {chart_type}, args {bad_args:?}"
+            );
         }
     }
 }
@@ -9791,6 +9801,537 @@ fn dc_oxh8w_3_chart_has_axis_reads_saved_combination_groups() {
                 "{kind}: HasAxis({axis}, {group}) should be {want}, got {actual:?}");
         }
     }
+}
+
+fn ww36_chart() -> (
+    Rc<Host>,
+    Rc<WorkbookAutomation>,
+    ObjectRef,
+    ObjectRef,
+    ObjectRef,
+) {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (1, 1), &[&["1", "10"], &["2", "20"], &["3", "30"]]);
+    let frames =
+        obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let co = obj(invoke_kind(
+        &model,
+        &frames,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(300.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(320.0),
+            AutoValue::R8(220.0),
+        ],
+    )
+    .unwrap());
+    let chart = obj(invoke(&model, &co, "Chart", vec![]).unwrap());
+    set_source(&model, &chart, "A1:B3");
+
+    (host, model, sheet, co, chart)
+}
+
+/// Primary HasAxis puts and invalid index errors (ww36 chart-axes.tsv).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_3_primary_axes_save_and_reopen() {
+    let is_bool = |value, expected| {
+        assert!(
+            matches!(value, AutoValue::Bool(actual) if actual == expected),
+            "expected {expected}, got {value:?}"
+        )
+    };
+    let (host, model, _, _, chart) = ww36_chart();
+    for bad_put in [
+        vec![AutoValue::Bool(false)],
+        vec![AutoValue::I4(9), AutoValue::I4(1), AutoValue::Bool(false)],
+        vec![AutoValue::I4(1), AutoValue::I4(3), AutoValue::Bool(false)],
+    ] {
+        assert_eq!(
+            invoke_kind(&model, &chart, "HasAxis", InvokeKind::Put, bad_put.clone()).unwrap_err(),
+            AutoError::Status(0x8000_4005_u32 as i32),
+            "put {bad_put:?}"
+        );
+    }
+
+    invoke_kind(
+        &model,
+        &chart,
+        "HasAxis",
+        InvokeKind::Put,
+        vec![AutoValue::I4(1), AutoValue::I4(1), AutoValue::Bool(false)],
+    )
+    .unwrap();
+    is_bool(
+        invoke(
+            &model,
+            &chart,
+            "HasAxis",
+            vec![AutoValue::I4(1), AutoValue::I4(1)],
+        )
+        .unwrap(),
+        false,
+    );
+    // Axes(1, 1) still returns the Axis object when HasAxis is False (ww36 line 14).
+    let _ax1 = obj(invoke_kind(
+        &model,
+        &chart,
+        "Axes",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::I4(1)],
+    )
+    .unwrap());
+    let mut saved_col = Vec::new();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut saved_col)
+        .unwrap();
+    let reopened_col = HostSession::open(
+        Arc::new(MemorySource::new(saved_col)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let (_h2, m2) = setup_session(reopened_col);
+    let s2 = obj(invoke(&m2, &m2.application(), "ActiveSheet", vec![]).unwrap());
+    let co2 = obj(invoke_kind(
+        &m2,
+        &s2,
+        "ChartObjects",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    let ch2 = obj(invoke(&m2, &co2, "Chart", vec![]).unwrap());
+    is_bool(
+        invoke(
+            &m2,
+            &ch2,
+            "HasAxis",
+            vec![AutoValue::I4(1), AutoValue::I4(1)],
+        )
+        .unwrap(),
+        false,
+    );
+}
+
+/// Secondary category-axis placement and all four visibility flags (ww36 chart-axes.tsv).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_3_combination_axes_save_and_reopen() {
+    let (combo_bytes, combo_part) = crate::charts_ui28::saved_combination("combo");
+    let combo_session = HostSession::open(
+        Arc::new(MemorySource::new(combo_bytes)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let (combo_host, combo_model) = setup_session(combo_session);
+    let combo_sheet = obj(invoke(
+        &combo_model,
+        &combo_model.application(),
+        "ActiveSheet",
+        vec![],
+    )
+    .unwrap());
+    let combo_frames = obj(invoke_kind(
+        &combo_model,
+        &combo_sheet,
+        "ChartObjects",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap());
+    let combo_idx = invoke(&combo_model, &combo_frames, "Count", vec![]).unwrap();
+    let combo_co = obj(invoke_kind(
+        &combo_model,
+        &combo_sheet,
+        "ChartObjects",
+        InvokeKind::Method,
+        vec![combo_idx],
+    )
+    .unwrap());
+    let combo_ch = obj(invoke(&combo_model, &combo_co, "Chart", vec![]).unwrap());
+    let read4 = |m: &WorkbookAutomation, ch: &ObjectRef| {
+        [(1, 1), (2, 1), (1, 2), (2, 2)].map(|(a, g)| {
+            match invoke(m, ch, "HasAxis", vec![AutoValue::I4(a), AutoValue::I4(g)]).unwrap() {
+                AutoValue::Bool(v) => v,
+                other => panic!("expected Bool, got {other:?}"),
+            }
+        })
+    };
+    invoke_kind(
+        &combo_model,
+        &combo_ch,
+        "HasAxis",
+        InvokeKind::Put,
+        vec![AutoValue::I4(1), AutoValue::I4(2), AutoValue::Bool(true)],
+    )
+    .unwrap();
+    assert_eq!(read4(&combo_model, &combo_ch), [true, true, true, true]);
+    for (a, g) in [(1, 2), (2, 2), (1, 1), (2, 1)] {
+        invoke_kind(
+            &combo_model,
+            &combo_ch,
+            "HasAxis",
+            InvokeKind::Put,
+            vec![AutoValue::I4(a), AutoValue::I4(g), AutoValue::Bool(false)],
+        )
+        .unwrap();
+    }
+    assert_eq!(read4(&combo_model, &combo_ch), [false, false, false, false]);
+    let mut saved_combo = Vec::new();
+    combo_host
+        .session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut saved_combo)
+        .unwrap();
+    let combo_doc = calc_doc::open(
+        Arc::new(MemorySource::new(saved_combo.clone())),
+        &OpenPolicy::default(),
+    )
+    .unwrap();
+    let combo_xml = String::from_utf8(
+        combo_doc
+            .package()
+            .read_part(combo_part.trim_start_matches('/'))
+            .expect("saved combo chart part"),
+    )
+    .unwrap();
+    assert!(
+        combo_xml.contains("<c:axPos ") && combo_xml.contains("val=\"t\"/>"),
+        "{combo_xml}"
+    );
+    assert!(
+        combo_xml.contains("<c:delete ") && combo_xml.contains("val=\"1\"/>"),
+        "{combo_xml}"
+    );
+    let reopened_combo = HostSession::open(
+        Arc::new(MemorySource::new(saved_combo)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let (_ch3, cm3) = setup_session(reopened_combo);
+    let cs3 = obj(invoke(&cm3, &cm3.application(), "ActiveSheet", vec![]).unwrap());
+    let cf3 = obj(invoke_kind(&cm3, &cs3, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let ci3 = invoke(&cm3, &cf3, "Count", vec![]).unwrap();
+    let cco3 = obj(invoke_kind(&cm3, &cs3, "ChartObjects", InvokeKind::Method, vec![ci3]).unwrap());
+    let cch3 = obj(invoke(&cm3, &cco3, "Chart", vec![]).unwrap());
+    assert_eq!(read4(&cm3, &cch3), [false, false, false, false]);
+}
+
+/// Chart focus and frame visibility (ww36 chart-axes.tsv and chart-select2.tsv).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_3_embedded_chart_selection_and_visibility() {
+    let is_bool = |value, expected| {
+        assert!(
+            matches!(value, AutoValue::Bool(actual) if actual == expected),
+            "expected {expected}, got {value:?}"
+        )
+    };
+    let is_empty = |value| {
+        assert!(
+            matches!(value, AutoValue::Empty),
+            "expected Empty, got {value:?}"
+        )
+    };
+    let (host, model, sheet, co, chart) = ww36_chart();
+    let app = model.application();
+    let wb = obj(invoke(&model, &app, "ActiveWorkbook", vec![]).unwrap());
+    let worksheets = obj(invoke(&model, &wb, "Worksheets", vec![]).unwrap());
+    let sheet2 = obj(invoke_kind(
+        &model,
+        &worksheets,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::Missing, AutoValue::Object(sheet.clone())],
+    )
+    .unwrap());
+    invoke_kind(&model, &sheet, "Activate", InvokeKind::Method, vec![]).unwrap();
+    let a1 = range(&model, "A1");
+    invoke_kind(&model, &a1, "Select", InvokeKind::Method, vec![]).unwrap();
+    is_empty(invoke(&model, &app, "ActiveChart", vec![]).unwrap());
+    is_empty(invoke(&model, &wb, "ActiveChart", vec![]).unwrap());
+
+    invoke_kind(&model, &co, "Select", InvokeKind::Method, vec![]).unwrap();
+    let active_ch = obj(invoke(&model, &app, "ActiveChart", vec![]).unwrap());
+    assert_eq!(text(&model, &active_ch, "Name"), "Sheet1 Chart 1");
+    let sel_co = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
+    assert_eq!(text(&model, &sel_co, "Name"), "Chart 1");
+
+    invoke_kind(&model, &a1, "Select", InvokeKind::Method, vec![]).unwrap();
+    is_empty(invoke(&model, &app, "ActiveChart", vec![]).unwrap());
+    for (verb, expected) in [
+        ("Select", "Select method of Chart class failed"),
+        ("Activate", "Activate method of Chart class failed"),
+    ] {
+        let err = invoke_kind(&model, &chart, verb, InvokeKind::Method, vec![]).unwrap_err();
+        assert_eq!(err, AutoError::excel(1004, expected));
+        is_empty(invoke(&model, &app, "ActiveChart", vec![]).unwrap());
+    }
+
+    invoke_kind(&model, &sheet2, "Activate", InvokeKind::Method, vec![]).unwrap();
+    invoke_kind(&model, &co, "Select", InvokeKind::Method, vec![]).unwrap();
+    let active_ws = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+    assert_eq!(
+        text(&model, &active_ws, "Name"),
+        text(&model, &sheet2, "Name")
+    );
+    is_empty(invoke(&model, &app, "ActiveChart", vec![]).unwrap());
+
+    invoke_kind(&model, &co, "Activate", InvokeKind::Method, vec![]).unwrap();
+    let active_ws = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+    assert_eq!(text(&model, &active_ws, "Name"), "Sheet1");
+    let active_ch = obj(invoke(&model, &app, "ActiveChart", vec![]).unwrap());
+    assert_eq!(text(&model, &active_ch, "Name"), "Sheet1 Chart 1");
+
+    is_bool(invoke(&model, &co, "Visible", vec![]).unwrap(), true);
+    invoke_kind(
+        &model,
+        &co,
+        "Visible",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
+    is_bool(invoke(&model, &co, "Visible", vec![]).unwrap(), false);
+    is_empty(invoke(&model, &app, "ActiveChart", vec![]).unwrap());
+    for verb in ["Select", "Activate"] {
+        assert_eq!(
+            invoke_kind(&model, &co, verb, InvokeKind::Method, vec![]).unwrap_err(),
+            AutoError::Status(0x8007_0057_u32 as i32),
+            "ChartObject.{verb} when Visible=False"
+        );
+    }
+    let mut saved_vis = Vec::new();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut saved_vis)
+        .unwrap();
+    let vis_doc = calc_doc::open(
+        Arc::new(MemorySource::new(saved_vis.clone())),
+        &OpenPolicy::default(),
+    )
+    .unwrap();
+    let drawing_xml = vis_doc
+        .package()
+        .parts()
+        .iter()
+        .filter(|p| p.name().starts_with("xl/drawings/") && p.name().ends_with(".xml"))
+        .map(|p| {
+            String::from_utf8_lossy(&vis_doc.package().read_part(p.name()).unwrap()).into_owned()
+        })
+        .next()
+        .expect("saved drawing part");
+    assert!(drawing_xml.contains("hidden=\"1\""), "{drawing_xml}");
+    let reopened_vis = HostSession::open(
+        Arc::new(MemorySource::new(saved_vis)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let (hv, mv) = setup_session(reopened_vis);
+    let sv = obj(invoke(&mv, &mv.application(), "ActiveSheet", vec![]).unwrap());
+    let fv = obj(invoke_kind(&mv, &sv, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    assert_eq!(int(invoke(&mv, &fv, "Count", vec![]).unwrap()), 1);
+    let cov = obj(invoke_kind(
+        &mv,
+        &sv,
+        "ChartObjects",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    is_bool(invoke(&mv, &cov, "Visible", vec![]).unwrap(), false);
+    // Stored chart frame visibility toggle round-trips through stored.rs cNvPr patch.
+    invoke_kind(
+        &mv,
+        &cov,
+        "Visible",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    let mut saved_vis2 = Vec::new();
+    hv.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut saved_vis2)
+        .unwrap();
+    let reopened_vis2 = HostSession::open(
+        Arc::new(MemorySource::new(saved_vis2)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let (_hv2, mv2) = setup_session(reopened_vis2);
+    let sv2 = obj(invoke(&mv2, &mv2.application(), "ActiveSheet", vec![]).unwrap());
+    let cov2 = obj(invoke_kind(
+        &mv2,
+        &sv2,
+        "ChartObjects",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    is_bool(invoke(&mv2, &cov2, "Visible", vec![]).unwrap(), true);
+}
+
+/// Filtering preserves indexes in the full collection (ww36 chart-axes.tsv).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_3_filtering_keeps_full_series_positions() {
+    let is_bool = |value, expected| {
+        assert!(
+            matches!(value, AutoValue::Bool(actual) if actual == expected),
+            "expected {expected}, got {value:?}"
+        )
+    };
+    let (fhost, fmodel, fsheet) = blank_report();
+    fill(
+        &fhost,
+        (1, 1),
+        &[
+            &["A", "10", "20", "30"],
+            &["B", "11", "21", "31"],
+            &["C", "12", "22", "32"],
+        ],
+    );
+    let fframes =
+        obj(invoke_kind(&fmodel, &fsheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let fco = obj(invoke_kind(
+        &fmodel,
+        &fframes,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::R8(20.0),
+            AutoValue::R8(20.0),
+            AutoValue::R8(300.0),
+            AutoValue::R8(200.0),
+        ],
+    )
+    .unwrap());
+    let fch = obj(invoke(&fmodel, &fco, "Chart", vec![]).unwrap());
+    set_source_by(&fmodel, &fch, "A1:D3", Some(2));
+    let sc = obj(invoke_kind(
+        &fmodel,
+        &fch,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap());
+    assert_eq!(int(invoke(&fmodel, &sc, "Count", vec![]).unwrap()), 3);
+    let fs2 = obj(invoke_kind(
+        &fmodel,
+        &fch,
+        "FullSeriesCollection",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2)],
+    )
+    .unwrap());
+    is_bool(invoke(&fmodel, &fs2, "IsFiltered", vec![]).unwrap(), false);
+    invoke_kind(
+        &fmodel,
+        &fs2,
+        "IsFiltered",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(true)],
+    )
+    .unwrap();
+    is_bool(invoke(&fmodel, &fs2, "IsFiltered", vec![]).unwrap(), true);
+    assert_eq!(int(invoke(&fmodel, &sc, "Count", vec![]).unwrap()), 2);
+    let vis1 = obj(invoke_kind(
+        &fmodel,
+        &fch,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    let vis2 = obj(invoke_kind(
+        &fmodel,
+        &fch,
+        "SeriesCollection",
+        InvokeKind::Method,
+        vec![AutoValue::I4(2)],
+    )
+    .unwrap());
+    assert_eq!(text(&fmodel, &vis1, "Name"), "Series1");
+    assert_eq!(text(&fmodel, &vis2, "Name"), "Series3");
+    assert_eq!(
+        invoke_kind(
+            &fmodel,
+            &fch,
+            "SeriesCollection",
+            InvokeKind::Method,
+            vec![AutoValue::text("Series2")]
+        )
+        .unwrap_err(),
+        AutoError::excel(1004, "Parameter not valid")
+    );
+    let fs2_by_name = obj(invoke_kind(
+        &fmodel,
+        &fch,
+        "FullSeriesCollection",
+        InvokeKind::Method,
+        vec![AutoValue::text("Series2")],
+    )
+    .unwrap());
+    assert_eq!(text(&fmodel, &fs2_by_name, "Name"), "Series2");
+    assert_eq!(
+        invoke_kind(
+            &fmodel,
+            &fch,
+            "FullSeriesCollection",
+            InvokeKind::Method,
+            vec![AutoValue::text("S2")]
+        )
+        .unwrap_err(),
+        AutoError::Status(0x8002_0003_u32 as i32)
+    );
+    let mut sink = Vec::new();
+    fhost.session.borrow_mut().save(&SavePolicy::default(), &mut sink).unwrap();
+    let reopened = HostSession::open(
+        Arc::new(MemorySource::new(sink)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let sheet = reopened.host().sheets()[0].id();
+    let charts = reopened.host().model().definitions().charts(sheet);
+    let filtered: Vec<_> = charts[0].plots[0].series.iter().map(|series| series.filtered).collect();
+    assert_eq!(filtered, [false, true, false]);
+
+    let (loaded, model) = setup_session(reopened);
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let frame = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
+    for (index, expected, filtered) in [(1, "Series1", true), (2, "Series2", false)] {
+        let series = obj(invoke_kind(
+            &model,
+            &chart,
+            "FullSeriesCollection",
+            InvokeKind::Method,
+            vec![AutoValue::I4(index)],
+        ).unwrap());
+        assert_eq!(text(&model, &series, "Name"), expected);
+        invoke_kind(&model, &series, "IsFiltered", InvokeKind::Put, vec![AutoValue::Bool(filtered)]).unwrap();
+    }
+    let mut saved = Vec::new();
+    loaded.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = HostSession::open(
+        Arc::new(MemorySource::new(saved)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let sheet = reopened.host().sheets()[0].id();
+    let series = &reopened.host().model().definitions().charts(sheet)[0].plots[0].series;
+    assert_eq!(series.iter().map(|entry| (entry.index, entry.filtered)).collect::<Vec<_>>(),
+        [(0, true), (1, false), (2, false)]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

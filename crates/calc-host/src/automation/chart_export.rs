@@ -51,12 +51,7 @@ impl WorkbookAutomation {
         let part = Self::chart_token(target)?;
         let (view, [_, _, width, height]) = self.read_host(target, |s, sheet, _| {
             let rectangle = Self::chart_rectangle(s, sheet, &part)?;
-            let view = s
-                .host()
-                .charts(sheet)
-                .0
-                .into_iter()
-                .find(|c| c.part == part);
+            let view = s.host().chart_view_by_part(sheet, &part, false);
             let view = view.ok_or_else(|| AutoError::excel(424, "Object required"))?;
             Ok((view, rectangle))
         })?;

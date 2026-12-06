@@ -868,6 +868,7 @@ impl ModelRoot {
         let mut review = Vec::new();
         let mut links = Vec::new();
         let mut charts = Vec::new();
+        let mut vba_argument_help = Vec::new();
         let mut shapes = Vec::new();
         let mut sparklines = Vec::new();
         let mut controls = Vec::new();
@@ -905,6 +906,9 @@ impl ModelRoot {
                         self.position_of(operation, table.area.sheet())?;
                     }
                     pivots = Some(value.clone());
+                }
+                WorkbookOp::SetVbaArgumentHelp { procedure, arguments } => {
+                    vba_argument_help.push((procedure.clone(), arguments.clone()));
                 }
                 WorkbookOp::SetCharts {
                     sheet,
@@ -1154,6 +1158,7 @@ impl ModelRoot {
             || !review.is_empty()
             || !links.is_empty()
             || !charts.is_empty()
+            || !vba_argument_help.is_empty()
             || !shapes.is_empty()
             || !sparklines.is_empty()
             || !controls.is_empty()
@@ -1198,6 +1203,9 @@ impl ModelRoot {
             }
             for (sheet, setup) in page_setups {
                 next = next.with_page_setup(sheet, setup);
+            }
+            for (procedure, arguments) in vba_argument_help {
+                next.set_vba_argument_help(procedure, arguments);
             }
             for (sheet, values) in charts {
                 next = next.with_charts(sheet, values);

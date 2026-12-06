@@ -12,6 +12,7 @@
 //! the plan to the sink entry by entry.
 
 mod array_metadata;
+mod vba_argument_help;
 mod author;
 pub(crate) mod chart;
 pub(crate) mod conditional;

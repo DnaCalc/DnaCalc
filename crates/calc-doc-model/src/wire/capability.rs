@@ -572,6 +572,9 @@ impl WireOp {
             WorkbookOp::SetNameFormula { .. } | WorkbookOp::RestoreNames(_) => {
                 unreachable!("encode_batch refuses a name's formula before it reaches here")
             }
+            WorkbookOp::SetVbaArgumentHelp { .. } => {
+                unreachable!("VBA argument help is refused before encoding")
+            }
             WorkbookOp::SetIteration(_) => {
                 unreachable!("encode_batch refuses the iteration settings before it reaches here")
             }

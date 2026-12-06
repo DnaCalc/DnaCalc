@@ -133,6 +133,11 @@ pub enum WorkbookOp {
     },
     /// Restore retained scoped name groups through the ordinary authored edit route.
     RestoreNames(Vec<NameRestoration>),
+    /// Amend the workbook's x14 argument help for one VBA function.
+    SetVbaArgumentHelp {
+        procedure: String,
+        arguments: Vec<calc_value::ExcelText>,
+    },
     /// Set the workbook's iterative-calculation settings (dc-y2o.2): whether circular references
     /// are calculated iteratively, the most iterations and the maximum change, as the workbook
     /// part's `calcPr` holds them. It changes no cell.

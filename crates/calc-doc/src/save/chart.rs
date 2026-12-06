@@ -16,6 +16,7 @@ const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 pub(crate) mod cache;
 mod colour;
 mod create;
+mod filter;
 mod stored;
 mod font;
 pub(crate) fn check_frames(
@@ -101,8 +102,9 @@ pub(crate) fn check_unique_chart_part(base: &ModelRoot, part: &str) -> Result<()
 pub(crate) fn content_changed(before: &Chart, after: &Chart) -> bool {
     let mut same = after.clone();
     same.anchor = before.anchor;
-    // The frame's name is patched into the drawing, not the chart part.
+    // The frame's name and visibility are patched into the drawing, not the chart part.
     same.name = before.name.clone();
+    same.hidden = before.hidden;
     same != *before
 }
 
@@ -158,6 +160,8 @@ fn source_with_xml(
     check_unique_chart_part(base, &before.part)?;
     let mut retained = after.clone();
     retained.anchor = before.anchor;
+    retained.name = before.name.clone();
+    retained.hidden = before.hidden;
     retained.title = before.title.clone();
     retained.title_formula = before.title_formula.clone();
     retained.auto_title_deleted = before.auto_title_deleted;
@@ -257,6 +261,7 @@ fn source_with_xml(
                 keep.labels = original.labels.clone();
                 keep.show_values = original.show_values;
                 keep.value_labels_source_linked = original.value_labels_source_linked;
+                keep.filtered = original.filtered;
                 if keep != *original {
                     return Err(invalid(
                         "Changing series formatting is not modelled (dc-zjsg)",
@@ -313,7 +318,17 @@ fn source_with_xml(
             })
             .to_owned()
         });
-        if new.position != expected {
+        let secondary_cat_top = !swap
+            && matches!(old.kind.as_str(), "catAx" | "dateAx")
+            && old.position.as_deref() == Some("b")
+            && new.position.as_deref() == Some("t")
+            && before.axes.iter().any(|v| {
+                v.kind == "valAx"
+                    && v.position.as_deref() == Some("r")
+                    && v.cross_axis == Some(old.id)
+                    && old.cross_axis == Some(v.id)
+            });
+        if new.position != expected && !secondary_cat_top {
             return Err(invalid(
                 "Only a type conversion can transpose chart axis positions (dc-zjsg)",
             ));
@@ -325,6 +340,7 @@ fn source_with_xml(
             || old.reversed != new.reversed;
         let mut retained = new.clone();
         retained.position = old.position.clone();
+        retained.deleted = old.deleted;
         retained.minimum = old.minimum.clone();
         retained.maximum = old.maximum.clone();
         retained.major_unit = old.major_unit.clone();
@@ -737,6 +753,10 @@ fn chart(
     }
     Ok(())
 }
+fn has_filtered_series(plot: &ChartPlot) -> bool {
+    plot.series.iter().any(|series| series.filtered)
+}
+
 pub(super) fn finish(
     package: &Package,
     before: &ModelRoot,
@@ -972,6 +992,22 @@ fn plot_series(
     after: &ChartPlot,
     patches: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
+    if has_filtered_series(before) || has_filtered_series(after) {
+        let only_filter_changed = before.series.len() == after.series.len()
+            && before.series.iter().zip(&after.series).all(|(old, new)| {
+                let mut retained = new.clone();
+                retained.filtered = old.filtered;
+                &retained == old
+            });
+        if only_filter_changed && !plot_type_changed(before, after) {
+            return filter::rewrite(xml, reader, root, after, patches);
+        }
+        return Err(SaveRefusal::ChartNotModelled {
+            part: xml.name().to_owned(),
+            detail: "Editing a plot with filtered series is not modelled".into(),
+            owner: "dc-oxh8w.3",
+        });
+    }
     let changed = plot_type_changed(before, after);
     let converted = before.kind != after.kind;
     if converted {
@@ -1679,7 +1715,9 @@ fn axis_settings(
 ) -> Result<(), SaveRefusal> {
     let mut scale = false;
     let mut unit = false;
+    let mut delete_seen = false;
     let mut scale_at = None;
+    let mut before_pos = None;
     let mut unit_at = None;
     let (mut title_seen, mut fmt_seen) = (false, false);
     let (mut after_title, mut after_fmt) = (None, None);
@@ -1703,7 +1741,22 @@ fn axis_settings(
                     reader.element_end()?;
                 }
             }
+            (XmlEvent::Start(e), child) if e.name.is(C, "delete") => {
+                delete_seen = true;
+                let end = reader.element_end()?;
+                if before.deleted != after.deleted {
+                    numeric_field(
+                        xml,
+                        child,
+                        end,
+                        "delete",
+                        Some(if after.deleted { "1" } else { "0" }),
+                        patches,
+                    );
+                }
+            }
             (XmlEvent::Start(e), child) if e.name.is(C, "axPos") => {
+                before_pos.get_or_insert(child.0);
                 let end = reader.element_end()?;
                 if before.position != after.position {
                     numeric_field(xml, child, end, "axPos", after.position.as_deref(), patches);
@@ -1779,6 +1832,13 @@ fn axis_settings(
             reader.invalid("The axis has no identity before scaling (dc-zjsg)")
         })?;
         patches.push(((at, at), fresh_scaling(after)));
+    }
+    if !delete_seen && before.deleted != after.deleted {
+        let at = before_pos.unwrap_or(close);
+        patches.push((
+            (at, at),
+            fresh_number("delete", if after.deleted { "1" } else { "0" }),
+        ));
     }
     if !title_seen && before.title != after.title {
         if let Some(text) = after.title.as_deref() {

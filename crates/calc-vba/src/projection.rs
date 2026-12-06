@@ -599,11 +599,16 @@ impl ModelObject {
             args,
             lcid: 0,
         };
-        let result = self
+        let (result, observation) = self
             .model
-            .invoke(&self.object, &call)
+            .invoke_with_observation(&self.object, &call)
             .map_err(|err| map_auto_error(&*self.model, err))?;
-        auto_to_variant(result, &self.model).map_err(|err| map_auto_error(&*self.model, err))
+        let mut value =
+            auto_to_variant(result, &self.model).map_err(|err| map_auto_error(&*self.model, err))?;
+        if let Some(tag) = observation {
+            value.set_observation_tag(tag);
+        }
+        Ok(value)
     }
 
     pub(crate) fn invoke_early_hal(
