@@ -6659,7 +6659,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "document.querySelector('[data-dnacalc=chart-sheet] img')?.naturalWidth > 0",
             )),
             Action::Wait(Check::Attr("[data-dnacalc=chart-tab]", "aria-current", "true")),
-            Action::Click(".dna-book-sheets button:first-of-type"),
+            Action::Click("[aria-label='Worksheets'] button:first-of-type"),
         ],
         checks: &[
             Check::Absent("[data-dnacalc=chart-sheet]"),
