@@ -1864,26 +1864,33 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
     (table.add(atan_r), false)
 }
 
-/// `FPATAN` for a positive divisor, the Intel paths measured so far: for `|y| <= x` the angle of
-/// `|y| / x`; for `|y| > x`, pi/2 rounded to nearest at 67 bits less the angle of `x / |y|` cut
-/// toward zero to 67 bits. The sign is y's, and the result is rounded once. A negative divisor is
-/// not yet measured (`None`).
+/// `FPATAN` of finite nonzero operands as the Intel hardware forms it: with `a` the angle of the
+/// smaller of `|y|` and `|x|` over the larger (`fpatan_angle_intel`), the result is `a` itself for
+/// `x > 0`, `|y| <= x`; and pi/2 less `a`, pi less `a`, or pi/2 plus `a` (a cut toward zero to 67
+/// bits, pi and pi/2 rounded to nearest at 67 bits) for `|y| > x > 0`, `x < 0` with
+/// `|y| <= |x|`, and `x < 0` with `|y| > |x|`. The sign is y's; the result is rounded once.
+/// Zeros, infinities and NaNs return `None` (the exact rounding's handling).
 fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
-    if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg {
+    if yu.class != Class::Finite || xu.class != Class::Finite {
         return None;
     }
+    let cut67 = |b: Big| Big {
+        m: b.m & !((1u128 << 61) - 1),
+        ..b
+    };
+    // pi or pi/2 rounded to nearest at 67 bits (66 and 68 bits give the same values).
+    let pi67 = |k: i32| big_round_nearest(Big::pi().scale2(k), 67);
     // `inexact`: an angle carries a transcendental part unless it is the cut quotient itself;
-    // pi/2 less a 67-bit angle is exact.
-    let (v, inexact) = if (yu.exp, yu.sig) <= (xu.exp, xu.sig) {
-        let (angle, exact) = fpatan_angle_intel(yu, xu);
-        (angle, !exact)
-    } else {
-        let (angle, _) = fpatan_angle_intel(xu, yu);
-        let angle = Big {
-            m: angle.m & !((1u128 << 61) - 1),
-            ..angle
-        };
-        (big_round_nearest(Big::pi().scale2(-1), 67).sub(angle), false)
+    // pi or pi/2 plus or less a 67-bit angle is exact.
+    let below = (yu.exp, yu.sig) <= (xu.exp, xu.sig);
+    let (v, inexact) = match (xu.neg, below) {
+        (false, true) => {
+            let (angle, exact) = fpatan_angle_intel(yu, xu);
+            (angle, !exact)
+        }
+        (false, false) => (pi67(-1).sub(cut67(fpatan_angle_intel(xu, yu).0)), false),
+        (true, true) => (pi67(0).sub(cut67(fpatan_angle_intel(yu, xu).0)), false),
+        (true, false) => (pi67(-1).add(cut67(fpatan_angle_intel(xu, yu).0)), false),
     };
     Some(round_pack(
         yu.neg,
@@ -1973,10 +1980,9 @@ pub(crate) mod intel {
         super::fyl2x_intel(y, x, transcendental_cw(cw))
     }
 
-    /// For a positive divisor: below 3/64 the arctangent of the quotient cut to 67 bits (below
-    /// 2^-40 the cut quotient itself), a table of atan(j/32) from 3/64 to 1, and for `|y| > x`
-    /// pi/2 less the angle of `x / |y|` cut to 67 bits (`fpatan_table32`, dc-gj1cr.6); for a
-    /// negative divisor the exact value rounded once.
+    /// The angle of the smaller ratio (below 3/64 the arctangent of the quotient cut to 67 bits,
+    /// below 2^-40 that quotient itself; a table of atan(j/32) from 3/64 to 1), and outside the
+    /// first octant pi/2 or pi with that angle cut to 67 bits (`fpatan_table32`, dc-gj1cr.6).
     pub(crate) fn ext_fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         super::fpatan_intel(y, x, transcendental_cw(cw))
     }
@@ -2402,7 +2408,30 @@ mod tests {
                 0xbfdd_b66d_03c4_1826_f0b3,
             ],
         ];
-        for [y, x, rn, rd, ru] in rows.into_iter().chain(above).chain(direct) {
+        // A negative divisor: pi less the cut angle for |y| <= |x|, pi/2 plus it above (same
+        // host and day).
+        let negative: [[u128; 5]; 2] = [
+            [
+                0x4010_ffd7_fef2_e17e_2b25,
+                0xc00c_ce20_1562_95c8_233f,
+                0x3fff_cf80_78ad_05e6_efad,
+                0x3fff_cf80_78ad_05e6_efad,
+                0x3fff_cf80_78ad_05e6_efae,
+            ],
+            [
+                0xbfcd_8e87_2c57_c744_086d,
+                0xbff8_d291_f7db_2874_3267,
+                0xc000_c90f_daa2_2163_57fb,
+                0xc000_c90f_daa2_2163_57fc,
+                0xc000_c90f_daa2_2163_57fb,
+            ],
+        ];
+        for [y, x, rn, rd, ru] in rows
+            .into_iter()
+            .chain(above)
+            .chain(direct)
+            .chain(negative)
+        {
             let (y, x) = (value(y), value(x));
             let exact = [
                 ext_fpatan(&y, &x, CW_PC64_RN),

@@ -249,11 +249,14 @@ to 66 or 67 bits increased the disagreements on that sample.
 
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
-`Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) with x > 0 from the angle of the ratio
-`q = abs(y)/x` (or `x/abs(y)` when `abs(y) > x`): below 3/64 the arctangent of q cut to 67 bits,
-below 2^-40 that cut q itself; from 3/64 a table of atan(j/32); for `abs(y) > x` pi/2 less that
-angle cut to 67 bits (calc-func `soft87::fpatan_table32`, `fpatan_angle_intel`). A negative
-divisor keeps the exact rounding.
+`Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of
+the smaller of `abs(y)`, `abs(x)` over the larger: below 3/64 the arctangent of that quotient cut
+to 67 bits, below 2^-40 that cut quotient itself; from 3/64 a table of atan(j/32). For x > 0 and
+`abs(y) <= x` the angle is the result; otherwise the angle is cut to 67 bits and taken from pi/2
+(`abs(y) > x > 0`), from pi (x < 0, `abs(y) <= abs(x)`) or added to pi/2 (x < 0,
+`abs(y) > abs(x)`), pi and pi/2 rounded to nearest at 67 bits (calc-func
+`soft87::fpatan_table32`, `fpatan_angle_intel`). Zeros, infinities and NaNs keep the exact
+rounding's handling.
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
@@ -269,7 +272,7 @@ divisor keeps the exact rounding.
 | `X87.FPATAN.INTEL-6-60.VALUE-holdout-direct` | Seed 0xbad383a1 (the id of bad383a1a, which froze the direct path), drawn after the freeze: 60,000 random pairs with ratios from 2^-62 to 3/64, 60,000 under RN (the model before it 55,780) | measured | `intervals` (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.VALUE-map` | As calc-func calls it, 4,194,304 rows each under RN; RD; RU (map.tsv, `x87-map/2`): `map-atan` (FPATAN(x, 1), x a binary64 with exponent -60 to 60) 4,193,698; 4,193,729; 4,193,768 (exact rounding, the model before dc-gj1cr.6's steps, 4,149,481; 3,804,008; 3,802,341); `map-atan-reduced` (FPATAN(1, m), m from 1 to 2^61) 4,193,381; 4,193,139; 4,193,563 (3,914,640; 4,005,093; 3,824,616); `map-atan2` (FPATAN(q, 1), an 80-bit q below 2^-26) every row under all three (4,194,304; 2,639,996; 2,640,655) | measured | map.tsv; the missed rows by `map --listed` |
 | `X87.FPATAN.INTEL-6-60.VALUE-map-holdout` | The map shapes with seed 0xbad383a1 (fixed after bad383a1a froze the model), 1,048,576 rows each under RN; RD; RU (`holdout-bad383a1.tsv`): `map-atan` 1,048,418; 1,048,444; 1,048,408 (exact rounding 1,037,412; 950,526; 950,855); `map-atan-reduced` 1,048,342; 1,048,307; 1,048,416 (978,499; 1,000,855; 955,494); `map-atan2` every row (1,048,576; 660,165; 659,506) | measured | `map --seed` (lane x87b) |
-| `X87.FPATAN.INTEL-6-60.EDGE-open` | Not yet measured as a shape: a negative divisor (pi minus the angle) | open | dc-gj1cr.6 |
+| `X87.FPATAN.INTEL-6-60.VALUE-negative` | With x < 0: for `abs(y) <= abs(x)` pi rounded to nearest at 67 bits less the angle of `abs(y)/abs(x)` cut to 67 bits, for `abs(y) > abs(x)` pi/2 at 67 bits plus the angle of `abs(x)/abs(y)` cut to 67 bits, the sign y's, rounded once: 24,866 of 24,868 and 5,131 of 5,132 random pairs under RN, RD and RU together (magnitudes 2^-20 to 2^20, ratios 2^-50 to 2^10); without the cut 24,816 and 5,065. Soft-Intel before this: 29,429 of 30,000 under RN, after 29,998; canary `random` 4,096 of 4,096 under 133f (4,065), 4,096, 4,095, 4,095 under 173f, 1b3f, 1f3f (4,060, 4,057, 4,059); `special` 1,287 (1,286); no canary row lost. Excel's chains never pass a negative divisor (ATAN2 divides first) | measured | `intervals`, canary (lane x87b) |
 
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
