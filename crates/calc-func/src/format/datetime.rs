@@ -432,10 +432,11 @@ pub(crate) fn render_with_datetime_tokens(
                             rendered.push_str(&(year + base_year_offset).to_string());
                             continue;
                         }
-                        // B2 applies one shift, then y fields after the packed tag apply it again.
-                        let year = year + year_offset
+                        // B2 applies one shift to the date. A y field then applies the
+                        // packed calendar's shift only after the tag.
+                        let year = year + base_year_offset
                             + if solar_tag.is_some_and(|tag| position >= tag.position) {
-                                base_year_offset
+                                year_offset
                             } else {
                                 0
                             };
