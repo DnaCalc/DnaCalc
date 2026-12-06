@@ -33,6 +33,11 @@ dna-calc-protocol = { path = "../dna-calc-protocol" }
 calc-xll-fixture = { path = "../../crates/calc-xll-fixture" }
 calc-xll-shim = { path = "../../platform/calc-xll-shim" }
 
+[target.'cfg(unix)'.dev-dependencies]
+calc-object-model = { path = "../../crates/calc-object-model" }
+calc-value = { path = "../../crates/calc-value" }
+calc-xll-abi = { path = "../../crates/calc-xll-abi" }
+
 # calc-platform-desktop refuses wasm32 with its own compile_error!, which would stop cargo before this package's own refusal
 # (the architecture check wasm-refusal wants it from this package's sources), so wasm32 does not reach it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
