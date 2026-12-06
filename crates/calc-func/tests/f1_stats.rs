@@ -4514,6 +4514,34 @@ fn random_numbers_draw_from_the_services_source() {
     assert_eq!((rows, cols, cells), (2, 2, vec![1.0, 3.0, 4.0, 4.0]));
 }
 
+/// Excel 16.0.20625.20142 returns finite draws in both modes when the span overflows (dc-081b5).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn randarray_draws_within_bounds_when_the_span_overflows() {
+    let almost_one = f64::from_bits(1.0_f64.to_bits() - 1);
+    for (lo, hi) in [
+        (-f64::MAX, f64::MAX),
+        (-f64::MAX, 1e302),
+        (-1e301, f64::MAX),
+        (-1e308, 1e308),
+    ] {
+        for whole in [false, true] {
+            let (rows, cols, cells) = array(call_random(
+                &mut Fixed(vec![0.0, 0.5, almost_one]),
+                "RANDARRAY",
+                vec![n(1.0), n(3.0), n(lo), n(hi), b(whole)],
+            ));
+            assert_eq!((rows, cols), (1, 3));
+            assert_eq!(cells[0], lo);
+            assert!(cells.windows(2).all(|pair| pair[0] < pair[1]));
+            for value in cells {
+                assert!((lo..=hi).contains(&value));
+                assert!(!whole || value.fract() == 0.0);
+            }
+        }
+    }
+}
+
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.816).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
