@@ -101,10 +101,13 @@ pub(crate) fn literal_integer_code(code: &str, decimal: &str, group: &str) -> bo
     digit
 }
 
+fn dot_comma_code(profile: &FormatProfile) -> bool {
+    profile.format_code_decimal_token == "." && profile.format_code_group_token == ","
+}
+
 /// Numeric and literal comma formats that can render with the recorded separators alone.
 pub(crate) fn active_comma_code(code: &str, profile: &FormatProfile) -> bool {
-    profile.format_code_decimal_token == "."
-        && profile.format_code_group_token == ","
+    dot_comma_code(profile)
         && code.contains(',')
         && sections(code).iter().all(|section| {
             let Ok((section, _, _, locale_declared)) = strip_tokens(section) else {
@@ -115,7 +118,8 @@ pub(crate) fn active_comma_code(code: &str, profile: &FormatProfile) -> bool {
             }
             match items(&section, profile) {
                 Ok(tokens) => !tokens.iter().any(|item| matches!(item, Item::General | Item::TextPlaceholder)),
-                Err(_) => matches!(fraction_layout(&section, profile), Ok(Some(_)) | Err(Failure::Value)),
+                Err(Failure::Value) => true,
+                Err(Failure::NotModelled) => matches!(fraction_layout(&section, profile), Ok(Some(_)) | Err(Failure::Value)),
             }
         })
 }
@@ -212,6 +216,22 @@ pub(crate) fn literal_scientific_decimal_code(code: &str) -> bool {
     literal_scientific_parts(code).is_some_and(|(mantissa, _, _)| mantissa.contains('.'))
 }
 
+/// Scientific codes that need only the recorded numeric punctuation.
+pub(crate) fn plain_scientific_code(code: &str) -> bool {
+    let code = code.strip_prefix('-').unwrap_or(code).trim_end_matches('%');
+    let Some((mantissa, exponent)) = code.split_once('E') else {
+        return false;
+    };
+    let Some(exponent) = exponent.strip_prefix(['+', '-']) else {
+        return false;
+    };
+    let digit = |c: u8| c.is_ascii_digit() || matches!(c, b'#' | b'?');
+    !mantissa.is_empty()
+        && mantissa.bytes().all(|c| digit(c) || c == b'.')
+        && !exponent.is_empty()
+        && exponent.bytes().all(digit)
+}
+
 /// Excel 16.0.20527: zero placeholders in a decimal mantissa hold the
 /// significant digits; the exponent moves past them. With no placeholders,
 /// rounding to zero significant places carries if the leading digit is at
@@ -222,21 +242,7 @@ fn literal_scientific(profile: &FormatProfile, value: f64, code: &str) -> Render
     let places = mantissa
         .split_once('.')
         .map_or(0, |(_, fraction)| fraction.bytes().filter(|&c| c == b'0').count());
-    let (exponent, digits) = if value == 0.0 {
-        (0, "0".repeat(places))
-    } else {
-        let decimal = fifteen(value.abs());
-        let digits = decimal.coefficient.digits();
-        let point = digits.len() as i64 + decimal.exponent as i64;
-        if places > 0 {
-            let (shown, carry) = significant(&decimal, places);
-            (point + carry, shown)
-        } else if digits.as_bytes()[0] >= b'5' {
-            (point + 1, String::new())
-        } else {
-            (1, String::new())
-        }
-    };
+    let (exponent, digits) = literal_significand(value, places);
     let mut digits = digits.chars();
     let mantissa: String = mantissa
         .chars()
@@ -270,6 +276,23 @@ fn literal_scientific(profile: &FormatProfile, value: f64, code: &str) -> Render
         "{}{mantissa}E{sign}{shown}",
         if value < 0.0 { "-" } else { "" }
     ))
+}
+
+fn literal_significand(value: f64, places: usize) -> (i64, String) {
+    if value == 0.0 {
+        return (0, "0".repeat(places));
+    }
+    let decimal = fifteen(value.abs());
+    let digits = decimal.coefficient.digits();
+    let point = digits.len() as i64 + decimal.exponent as i64;
+    if places > 0 {
+        let (shown, carry) = significant(&decimal, places);
+        (point + carry, shown)
+    } else if digits.as_bytes()[0] >= b'5' {
+        (point + 1, String::new())
+    } else {
+        (1, String::new())
+    }
 }
 
 /// The magnitude of `x` rounded to 15 significant digits and then to `places` decimal places
@@ -795,10 +818,11 @@ enum Item {
 fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
     let decimal = profile.format_code_decimal_token;
     let group = profile.format_code_group_token;
-    let active_comma = decimal == "." && group == "," && section.contains(',');
+    let active_comma = dot_comma_code(profile) && section.contains(',');
     let chars: Vec<char> = section.chars().collect();
     let mut out = Vec::new();
     let mut at = 0;
+    let mut exponent_literals = false;
     let literal = |out: &mut Vec<Item>, text: &str| {
         let text = currency_literal(profile, text);
         match out.last_mut() {
@@ -837,7 +861,7 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
                 out.push(Item::Digit(ch));
                 at += 1;
             }
-            '1'..='9' if active_comma => {
+            '1'..='9' if active_comma || exponent_literals => {
                 out.push(Item::LiteralDigit(ch));
                 at += 1;
             }
@@ -857,13 +881,14 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
                 at += 7;
             }
             // Excel 20527 en-ZA: a lowercase e exponent (`0.000e+00`, `0e-0`, `0.0e0`) is #VALUE!.
-            'e' if measured_host(profile)
+            'e' if (measured_host(profile) || dot_comma_code(profile))
                 && chars.get(at + 1).is_some_and(|c| matches!(c, '+' | '-') || c.is_ascii_digit()) =>
             {
                 return Err(Failure::Value);
             }
             'E' | 'e' if matches!(chars.get(at + 1), Some('+' | '-')) => {
                 out.push(Item::Exponent(chars[at + 1] == '+'));
+                exponent_literals = dot_comma_code(profile);
                 at += 2;
             }
             _ if rest.starts_with(decimal) => {
@@ -908,8 +933,9 @@ fn comma_digit(item: &Item) -> bool {
 /// A run after a digit contributes grouping when it joins two integer digits,
 /// or scaling at the end of the integer or mantissa. A run after a literal
 /// writes one comma. Keep quoted or escaped digits as literal text.
-fn resolve_commas(items: &mut Vec<Item>) -> CommaLayout {
-    let end = items.iter().position(|item| matches!(item, Item::Exponent(_))).unwrap_or(items.len());
+fn resolve_commas(items: &mut Vec<Item>) -> Result<CommaLayout, Failure> {
+    let exponent = items.iter().position(|item| matches!(item, Item::Exponent(_)));
+    let end = exponent.unwrap_or(items.len());
     let point = items[..end].iter().position(|item| *item == Item::Point).unwrap_or(end);
     let last = items[..end].iter().rposition(|item| comma_digit(item) || *item == Item::Point);
     let mut layout = CommaLayout::default();
@@ -927,8 +953,12 @@ fn resolve_commas(items: &mut Vec<Item>) -> CommaLayout {
         }
         let before = start.checked_sub(1).map(|p| &items[p]);
         let after = items.get(at);
-        if before.is_some_and(|item| comma_digit(item) || *item == Item::Point) && start < end {
-            if at == point || last.is_some_and(|last| start > last) {
+        if before.is_some_and(|item| comma_digit(item) || *item == Item::Point) {
+            if start >= end {
+                if after.is_some_and(comma_digit) {
+                    return Err(Failure::Value);
+                }
+            } else if (at == point || last.is_some_and(|last| start > last)) && exponent.is_none() {
                 layout.scale += (at - start) as i32;
             } else if start < point && before.is_some_and(comma_digit) && after.is_some_and(comma_digit) {
                 layout.grouping = true;
@@ -938,7 +968,7 @@ fn resolve_commas(items: &mut Vec<Item>) -> CommaLayout {
         }
     }
     *items = out;
-    layout
+    Ok(layout)
 }
 
 fn scaled_magnitude(value: f64, items: &[Item], scale_groups: i32) -> f64 {
@@ -959,15 +989,18 @@ fn numeric(
     show_minus: bool,
     comma: Option<CommaLayout>,
 ) -> Rendered {
-    let first = items
+    let exponent_at = items.iter().position(|i| matches!(i, Item::Exponent(_)));
+    let active_exponent = exponent_at.filter(|_| dot_comma_code(profile));
+    let scientific_tokens = active_exponent.is_some();
+    let first = items[..active_exponent.unwrap_or(items.len())]
         .iter()
         .position(|i| matches!(i, Item::Digit(_)))
+        .or(active_exponent)
         .ok_or(Failure::NotModelled)?;
     let last = items
         .iter()
         .rposition(|i| matches!(i, Item::Digit(_)))
-        .expect("a digit placeholder");
-    let exponent_at = items.iter().position(|i| matches!(i, Item::Exponent(_)));
+        .unwrap_or(first);
     let mantissa_end = exponent_at.unwrap_or_else(|| {
         if comma.is_some() {
             items.iter().rposition(|item| comma_digit(item) || *item == Item::Point).unwrap_or(last) + 1
@@ -1027,6 +1060,9 @@ fn numeric(
                     Item::Group => {}
                     Item::Literal(text) => fraction_literals.push((places.len(), text.clone())),
                     Item::LiteralDigit(digit) => fraction_literals.push((places.len(), digit.to_string())),
+                    Item::Point | Item::Percent if scientific_tokens => {
+                        fraction_literals.push((places.len(), literal_text(item, profile)?));
+                    }
                     _ => return Err(Failure::NotModelled),
                 }
             }
@@ -1037,7 +1073,7 @@ fn numeric(
     // A literal among the decimal places stands after as many of them as precede it in the code
     // (Excel 16.0.20430, dc-uar: TEXT(1234567.891,"# ##0.0,0") is 1 234 567.8,9); modelled for
     // `0` places only.
-    if !fraction_literals.is_empty() && fraction.iter().any(|c| *c != '0') {
+    if !scientific_tokens && !fraction_literals.is_empty() && fraction.iter().any(|c| *c != '0') {
         return Err(Failure::NotModelled);
     }
     let grouping = integer.iter().enumerate().any(|(at, i)| {
@@ -1051,6 +1087,7 @@ fn numeric(
         .map(|i| literal_text(i, profile))
         .collect::<Result<String, Failure>>()?;
     let suffix_from = match exponent_at {
+        Some(e) if scientific_tokens => items[e + 1..].iter().rposition(comma_digit).map_or(e + 1, |i| e + i + 2),
         Some(_) => last + 1,
         None => scale_end.max(mantissa_end),
     };
@@ -1059,15 +1096,23 @@ fn numeric(
         .map(|i| literal_text(i, profile))
         .collect::<Result<String, Failure>>()?;
 
-    let scaled = scaled_magnitude(value, items, scale_groups);
+    let scaled = if scientific_tokens { value.abs() } else { scaled_magnitude(value, items, scale_groups) };
+    let comma_grouping = comma.is_some_and(|layout| layout.grouping);
     let places = fraction.len() as i32;
 
     let (body, nonzero) = match exponent_at {
-        Some(e) => scientific(profile, scaled, &integer, &fraction, items, e)?,
+        Some(e) => scientific(
+            profile,
+            scaled,
+            &integer,
+            point_at.map(|_| (fraction.as_slice(), fraction_literals.as_slice())),
+            &items[e..suffix_from],
+            comma_grouping,
+        )?,
         None => {
             let (whole, frac) = digits(scaled, places);
             let nonzero = whole.chars().chain(frac.chars()).any(|c| c != '0');
-            let whole_text = if comma.is_some_and(|layout| layout.grouping) {
+            let whole_text = if comma_grouping {
                 comma_grouped_integer_part(profile, &whole, &integer)?
             } else {
                 integer_part(profile, &whole, &integer, grouping)?
@@ -1297,112 +1342,139 @@ fn fraction_part(digits: &str, pattern: &[char]) -> String {
     out.into_iter().collect()
 }
 
+/// Fraction literals split runs of placeholders. A later significant digit keeps earlier
+/// places, while zeros that only fill a later run do not fill earlier optional places.
+fn scientific_fraction(digits: &str, pattern: &[char], literals: &[(usize, String)]) -> String {
+    let last_digit = digits.bytes().rposition(|digit| digit != b'0');
+    let mut out = String::new();
+    let mut start = 0;
+    for (end, literal) in literals {
+        let run = &digits[start..*end];
+        if last_digit.is_some_and(|last| last >= *end) {
+            out.push_str(run);
+        } else {
+            out.push_str(&fraction_part(run, &pattern[start..*end]));
+        }
+        out.push_str(literal);
+        start = *end;
+    }
+    out.push_str(&fraction_part(&digits[start..], &pattern[start..]));
+    out
+}
+
+fn scientific_exponent(
+    profile: &FormatProfile,
+    exponent: i64,
+    sign: &str,
+    pattern: &[Item],
+) -> Rendered {
+    let first = pattern.iter().position(comma_digit).ok_or(Failure::Value)?;
+    let prefix = pattern[..first]
+        .iter()
+        .map(|item| literal_text(item, profile))
+        .collect::<Result<String, _>>()?;
+    let mut padded = false;
+    let pattern: Vec<_> = pattern[first..]
+        .iter()
+        .map(|item| match item {
+            Item::Digit(digit) => {
+                padded |= *digit == '0';
+                Item::Digit(if padded { '0' } else { '#' })
+            }
+            other => other.clone(),
+        })
+        .collect();
+    let places: Vec<_> = pattern.iter().collect();
+    let digits = exponent.abs().to_string();
+    let shown = integer_part(profile, &digits, &places, false)?;
+    Ok(format!("E{prefix}{sign}{shown}"))
+}
+
 /// A scientific mantissa and exponent.
 fn scientific(
     profile: &FormatProfile,
     value: f64,
     integer: &[&Item],
-    fraction: &[char],
-    items: &[Item],
-    exponent_at: usize,
+    decimal: Option<(&[char], &[(usize, String)])>,
+    exponent_items: &[Item],
+    grouped: bool,
 ) -> Result<(String, bool), Failure> {
-    let Item::Exponent(plus) = items[exponent_at] else {
+    let Some((Item::Exponent(plus), exponent_items)) = exponent_items.split_first() else {
         unreachable!()
     };
-    let exponent_digits: Vec<char> = items[exponent_at + 1..]
+    let comma_tokens = dot_comma_code(profile);
+    let whole_places: Vec<_> = integer
         .iter()
-        .take_while(|i| matches!(i, Item::Digit(_)))
-        .map(|i| match i {
-            Item::Digit(c) => *c,
-            _ => unreachable!(),
-        })
-        .collect();
-    if exponent_digits.is_empty() {
-        return Err(Failure::NotModelled);
-    }
-    let whole_places: Vec<char> = integer
-        .iter()
-        .filter_map(|i| match i {
+        .filter_map(|item| match item {
             Item::Digit(c) => Some(*c),
             Item::Group => None,
+            _ if comma_tokens => None,
             _ => Some('!'),
         })
         .collect();
-    if whole_places.contains(&'!') || whole_places.is_empty() {
+    if whole_places.contains(&'!') || (!comma_tokens && whole_places.is_empty()) {
         return Err(Failure::NotModelled);
     }
-    let width = whole_places.len() as i64;
-    let engineering = width > 1 && whole_places[0] == '#';
-    if value == 0.0 {
-        // Zero fills every whole-number placeholder: `##0.0E+0` gives `000.0E+0` (measured, Excel
-        // 16.0 build 20527, dc-0f1k formats oracle).
-        let mantissa = format!(
-            "{}{}{}",
-            "0".repeat(whole_places.len()),
-            if fraction.is_empty() {
-                ""
-            } else {
-                profile.decimal_separator
-            },
-            // Excel 20527 en-ZA: # places after the point write nothing and ? a space
-            // (`#.##E+00` gives `0.E+00`, `?.??E+00` gives `0.  E+00`).
-            fraction_part(&"0".repeat(fraction.len()), fraction)
-        );
-        let exponent = format!(
-            "E{}{}",
-            if plus { "+" } else { "" },
-            "0".repeat(exponent_digits.len())
-        );
-        return Ok((format!("{mantissa}{exponent}"), false));
-    }
-    let first = fifteen(value);
-    let length = first.coefficient.digits().len() as i64;
-    let point = length + first.exponent as i64; // value = 0.d * 10^point
-    let engineering_leading = |point: i64| point - (point - 1).div_euclid(width) * width;
-    let mut leading = if engineering {
-        // The exponent is a multiple of the width.
-        engineering_leading(point)
+    // Excel 20625 uses the integer width for the exponent's step. Grouping reserves at least
+    // four digits even when the code writes fewer placeholders beside the comma.
+    let width = whole_places.len().max(if grouped { 4 } else { 0 });
+    let engineering = width > 1 && (comma_tokens || whole_places[0] == '#');
+    let (fraction, literals) = decimal.unwrap_or_default();
+    let (mantissa, leading, exponent) = if value == 0.0 {
+        ("0".repeat(width + fraction.len()), width, 0)
+    } else if width == 0 {
+        let (exponent, digits) = literal_significand(value, fraction.len());
+        (digits, 0, exponent)
     } else {
-        width.min(point.max(1)).max(1)
+        let first = fifteen(value);
+        let point = first.coefficient.digits().len() as i64 + first.exponent as i64;
+        let width = width as i64;
+        let engineering_leading = |point: i64| point - (point - 1).div_euclid(width) * width;
+        let mut leading = if engineering {
+            engineering_leading(point)
+        } else {
+            width.min(point.max(1)).max(1)
+        };
+        let mut exponent = point - leading;
+        let count = leading as usize + fraction.len();
+        let (mut digits, carry) = significant(&first, count);
+        if carry == 1 {
+            exponent += 1;
+            if engineering && exponent.rem_euclid(width) != 0 {
+                leading = engineering_leading(point + 1);
+                exponent = point + 1 - leading;
+                digits = format!("1{}", "0".repeat((leading - 1) as usize + fraction.len()));
+            }
+        }
+        (digits, leading as usize, exponent)
     };
-    let mut exponent = point - leading;
-    let count = (leading + fraction.len() as i64) as usize;
-    let (mut mantissa_digits, carry) = significant(&first, count);
-    if carry == 1 {
-        exponent += 1;
-        if engineering && exponent.rem_euclid(width) != 0 {
-            // A carry rounds the mantissa up to a power of ten (Excel 20527 en-ZA:
-            // 0.9999999 under `##0.0E+0` is `1.0E+0`); the exponent is a multiple of the
-            // width again.
-            leading = engineering_leading(point + 1);
-            exponent = point + 1 - leading;
-            mantissa_digits = format!(
-                "1{}",
-                "0".repeat((leading - 1) as usize + fraction.len())
-            );
+    let (whole, frac) = mantissa.split_at(leading);
+    let mut out = if grouped && !whole_places.is_empty() {
+        comma_grouped_integer_part(profile, whole, integer)?
+    } else if comma_tokens {
+        integer_part(profile, whole, integer, false)?
+    } else {
+        whole.to_owned()
+    };
+    if (comma_tokens && decimal.is_some()) || !fraction.is_empty() {
+        out.push_str(profile.decimal_separator);
+        if comma_tokens {
+            out.push_str(&scientific_fraction(frac, fraction, literals));
+        } else {
+            out.push_str(&fraction_part(frac, fraction));
         }
     }
-    let lead = leading as usize;
-    let (whole, frac) = mantissa_digits.split_at(lead.min(mantissa_digits.len()));
-    let frac = fraction_part(&frac[..fraction.len().min(frac.len())], fraction);
-    let mut out = whole.to_owned();
-    if !fraction.is_empty() {
-        out.push_str(profile.decimal_separator);
-        out.push_str(&frac);
-    }
-    let sign = if exponent < 0 {
-        "-"
-    } else if plus {
-        "+"
+    let sign = if exponent < 0 { "-" } else if *plus { "+" } else { "" };
+    if comma_tokens {
+        out.push_str(&scientific_exponent(profile, exponent, sign, exponent_items)?);
     } else {
-        ""
-    };
-    out.push_str(&format!(
-        "E{sign}{:0width$}",
-        exponent.abs(),
-        width = exponent_digits.len()
-    ));
-    Ok((out, true))
+        let width = exponent_items.iter().take_while(|item| matches!(item, Item::Digit(_))).count();
+        if width == 0 {
+            return Err(Failure::NotModelled);
+        }
+        out.push_str(&format!("E{sign}{:0width$}", exponent.abs()));
+    }
+    Ok((out, value != 0.0))
 }
 
 /// A fraction section: an optional integer part, then numerator placeholders, `/` and a
@@ -2293,6 +2365,9 @@ pub(crate) fn text(
     if value.is_finite()
         && (literal_scientific_code(code)
             || (profile.decimal_separator == "."
+                && profile.thousands_separator == ","
+                && literal_scientific_parts(code).is_some())
+            || (profile.decimal_separator == "."
                 && profile.thousands_separator != "."
                 && literal_scientific_decimal_code(code)))
     {
@@ -2321,7 +2396,7 @@ fn has_calendar_prefix(section: &str) -> bool {
 }
 
 fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &str) -> Rendered {
-    use datetime::DateTimeFormat::{DateTime, MixedNameAndNumber, NamedDateTime};
+    use datetime::DateTimeFormat::{DateTime, MixedNameAndNumber, NamedDateTime, Other};
     if !value.is_finite() {
         return Err(Failure::Value);
     }
@@ -2333,7 +2408,16 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         .chars()
         .next()
         .unwrap_or('.');
-    let date_format = datetime::classify_datetime_format(&stripped, code_decimal);
+    let mut date_format = datetime::classify_datetime_format(&stripped, code_decimal);
+    // An exponent made entirely of literal digits can leave no placeholders for the
+    // date classifier. Use the numeric lexer to distinguish its E token from an era.
+    if date_format == DateTime
+        && dot_comma_code(profile)
+        && (stripped.contains("E+") || stripped.contains("E-"))
+        && items(&stripped, profile).is_ok_and(|tokens| tokens.iter().any(|token| matches!(token, Item::Exponent(_))))
+    {
+        date_format = Other;
+    }
     // Excel 20527 en-ZA validates date names even in sections the current value does not use.
     if measured_host(profile) {
         if date_format == MixedNameAndNumber && !has_calendar_prefix(&stripped) {
@@ -2421,10 +2505,9 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         return layout.render(profile, value, !magnitude_only);
     }
     let mut items = items(&stripped, profile)?;
-    let comma = (profile.format_code_decimal_token == "."
-        && profile.format_code_group_token == ","
-        && stripped.contains(','))
-        .then(|| resolve_commas(&mut items));
+    let comma = (dot_comma_code(profile) && stripped.contains(','))
+        .then(|| resolve_commas(&mut items))
+        .transpose()?;
     // Excel 16.0.20527 treats a digit-literal integer part as having an
     // implicit optional placeholder before the decimal: TEXT(4186,"1.0")
     // is "14186.0" and TEXT(0.5977337408497776,"12.34") is "121.34"
@@ -2448,7 +2531,8 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
             items.insert(point, Item::Digit('#'));
         }
     }
-    if !items.iter().any(|i| matches!(i, Item::Digit(_))) {
+    let scientific_tokens = dot_comma_code(profile) && items.iter().any(|item| matches!(item, Item::Exponent(_)));
+    if !scientific_tokens && !items.iter().any(|i| matches!(i, Item::Digit(_))) {
         // Fn8 literal-only controls: a run of ordinary-space grouping tokens
         // writes one space. Numeric grouping and trailing scaling stay below.
         if measured_host(profile) && profile.format_code_group_token == " " {

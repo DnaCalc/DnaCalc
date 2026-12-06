@@ -227,7 +227,9 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             decimal == "." && group != "." && format::plain_decimal_code(&code)
         });
         let known_scientific_decimal = site.number_separators().is_some_and(|(decimal, group)| {
-            decimal == "." && group != "." && format::literal_scientific_decimal_code(&code)
+            decimal == "." && group != "."
+                && (format::literal_scientific_decimal_code(&code)
+                    || (group == "," && format::plain_scientific_code(&code)))
         });
         let known_alpha_literal = site.number_separators().is_some_and(|(decimal, group)| {
             format::plain_letter_literal_code(&code, decimal, group)
