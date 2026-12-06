@@ -1,0 +1,1243 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "function": "_CASE",
+  "selection": "Formula2 worksheet observations from the Excel quirks inventory. Replay the whole sheet case and read the selected probe.",
+  "readings": [
+    {
+      "id": "1a63a411eab64dd489fc9043f8678a92",
+      "source": "dna-firehorse:~/codex-runs/na4/quirks-arithmetic-batch-000.json",
+      "excel_build": "16.0.20625.20142",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "lane": "na4",
+      "timestamp": "2026-12-06T17:20:25.694841+00:00",
+      "env_id": "00851215b6f4",
+      "invocation": {
+        "input_transport": "Formula2",
+        "cell_layout": "touchstone/1 sheet case"
+      }
+    },
+    {
+      "id": "2f55523ea8884eabaf415829c4ac639e",
+      "source": "dna-firehorse:~/codex-runs/na4/quirks-names-batch-000.json",
+      "excel_build": "16.0.20625.20142",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "lane": "na4",
+      "timestamp": "2026-12-06T17:41:05.932141+00:00",
+      "env_id": "00851215b6f4",
+      "invocation": {
+        "input_transport": "Formula2",
+        "cell_layout": "touchstone/1 sheet case"
+      }
+    },
+    {
+      "id": "4ef8c6ada18443498cb27af6ba20851f",
+      "source": "dna-firehorse:~/codex-runs/na4/quirks-worksheet-batch-048.json",
+      "excel_build": "16.0.20625.20142",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "lane": "na4",
+      "timestamp": "2026-12-06T17:24:14.491623+00:00",
+      "env_id": "00851215b6f4",
+      "invocation": {
+        "input_transport": "Formula2",
+        "cell_layout": "touchstone/1 sheet case"
+      }
+    },
+    {
+      "id": "70588bde3d31478fa484c934fcd94816",
+      "source": "dna-firehorse:~/codex-runs/na4/quirks-worksheet-batch-096.json",
+      "excel_build": "16.0.20625.20142",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "lane": "na4",
+      "timestamp": "2026-12-06T17:24:55.592105+00:00",
+      "env_id": "00851215b6f4",
+      "invocation": {
+        "input_transport": "Formula2",
+        "cell_layout": "touchstone/1 sheet case"
+      }
+    },
+    {
+      "id": "87fb6220aa18434386aef59eb6c92c3a",
+      "source": "dna-firehorse:~/codex-runs/na4/quirks-worksheet-batch-128.json",
+      "excel_build": "16.0.20625.20142",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "lane": "na4",
+      "timestamp": "2026-12-06T17:25:26.511695+00:00",
+      "env_id": "00851215b6f4",
+      "invocation": {
+        "input_transport": "Formula2",
+        "cell_layout": "touchstone/1 sheet case"
+      }
+    },
+    {
+      "id": "338ed8a85f2145c88bbfa3aa68e46e04",
+      "source": "dna-firehorse:~/codex-runs/na4/quirks-worksheet-batch-160.json",
+      "excel_build": "16.0.20625.20142",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "lane": "na4",
+      "timestamp": "2026-12-06T17:25:49.488142+00:00",
+      "env_id": "00851215b6f4",
+      "invocation": {
+        "input_transport": "Formula2",
+        "cell_layout": "touchstone/1 sheet case"
+      }
+    },
+    {
+      "id": "02ed042d5fa240eca19747be63c1e3a1",
+      "source": "dna-firehorse:~/codex-runs/na4/quirks-worksheet-batch-176.json",
+      "excel_build": "16.0.20625.20142",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "lane": "na4",
+      "timestamp": "2026-12-06T17:26:01.382761+00:00",
+      "env_id": "00851215b6f4",
+      "invocation": {
+        "input_transport": "Formula2",
+        "cell_layout": "touchstone/1 sheet case"
+      }
+    }
+  ],
+  "witnesses": [
+    {
+      "id": "na4-8109010c26b262ab",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {}
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=0.1+0.2"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=0.1+0.2=0.3"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=0.1+0.2-0.3"
+              },
+              {
+                "at": "Sheet1!D4",
+                "formula": "=(0.1+0.2-0.3)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=0.1+0.2=0.3",
+      "at": "Sheet1!D2",
+      "probe_index": 1,
+      "claim": "QUIRK.A003",
+      "reading": "1a63a411eab64dd489fc9043f8678a92",
+      "expected_bits": "logical:True"
+    },
+    {
+      "id": "na4-28313ecb1c8ffe72",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {}
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=0.1+0.2"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=0.1+0.2=0.3"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=0.1+0.2-0.3"
+              },
+              {
+                "at": "Sheet1!D4",
+                "formula": "=(0.1+0.2-0.3)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=0.1+0.2-0.3",
+      "at": "Sheet1!D3",
+      "probe_index": 2,
+      "claim": "QUIRK.A003",
+      "reading": "1a63a411eab64dd489fc9043f8678a92",
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "na4-eee5f41abbe1148b",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {}
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=1E307*100"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=1/0"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=SQRT(-1)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=1E307*100",
+      "at": "Sheet1!D1",
+      "probe_index": 0,
+      "claim": "QUIRK.A007",
+      "reading": "1a63a411eab64dd489fc9043f8678a92",
+      "expected_bits": "error:Num"
+    },
+    {
+      "id": "na4-589c0796f546d83c",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {}
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=1E307*100"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=1/0"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=SQRT(-1)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=1/0",
+      "at": "Sheet1!D2",
+      "probe_index": 1,
+      "claim": "QUIRK.A007",
+      "reading": "1a63a411eab64dd489fc9043f8678a92",
+      "expected_bits": "error:Div0"
+    },
+    {
+      "id": "na4-bbd6085c9b9febb7",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {}
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=1E307*100"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=1/0"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=SQRT(-1)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=SQRT(-1)",
+      "at": "Sheet1!D3",
+      "probe_index": 2,
+      "claim": "QUIRK.A007",
+      "reading": "1a63a411eab64dd489fc9043f8678a92",
+      "expected_bits": "error:Num"
+    },
+    {
+      "id": "na4-c5f13f35a2f3be51",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {}
+              },
+              {
+                "name": "Sheet2",
+                "cells": {}
+              }
+            ],
+            "names": {
+              "TaxRate": "=10",
+              "Sheet1!TaxRate": "=20"
+            },
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=TaxRate"
+              },
+              {
+                "at": "Sheet2!D1",
+                "formula": "=TaxRate"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=TaxRate",
+      "at": "Sheet1!D1",
+      "probe_index": 0,
+      "claim": "QUIRK.N001",
+      "reading": "2f55523ea8884eabaf415829c4ac639e",
+      "expected_bits": "0x4034000000000000"
+    },
+    {
+      "id": "na4-298d2823ad79684b",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {}
+              },
+              {
+                "name": "Sheet2",
+                "cells": {}
+              }
+            ],
+            "names": {
+              "TaxRate": "=10",
+              "Sheet1!TaxRate": "=20"
+            },
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=TaxRate"
+              },
+              {
+                "at": "Sheet2!D1",
+                "formula": "=TaxRate"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=TaxRate",
+      "at": "Sheet2!D1",
+      "probe_index": 1,
+      "claim": "QUIRK.N001",
+      "reading": "2f55523ea8884eabaf415829c4ac639e",
+      "expected_bits": "0x4024000000000000"
+    },
+    {
+      "id": "na4-6d59f9b75cdf2f5d",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4045000000000000"
+                  }
+                }
+              }
+            ],
+            "names": {
+              "ConstX": "=42",
+              "RefX": "=Sheet1!$A$1"
+            },
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=ISREF(ConstX)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=ISREF(RefX)"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=SUM(ConstX,RefX)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=ISREF(ConstX)",
+      "at": "Sheet1!D1",
+      "probe_index": 0,
+      "claim": "QUIRK.N006",
+      "reading": "2f55523ea8884eabaf415829c4ac639e",
+      "expected_bits": "logical:False"
+    },
+    {
+      "id": "na4-2f457260614a6d87",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4045000000000000"
+                  }
+                }
+              }
+            ],
+            "names": {
+              "ConstX": "=42",
+              "RefX": "=Sheet1!$A$1"
+            },
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=ISREF(ConstX)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=ISREF(RefX)"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=SUM(ConstX,RefX)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=ISREF(RefX)",
+      "at": "Sheet1!D2",
+      "probe_index": 1,
+      "claim": "QUIRK.N006",
+      "reading": "2f55523ea8884eabaf415829c4ac639e",
+      "expected_bits": "logical:True"
+    },
+    {
+      "id": "na4-d3f03befc78b7c3c",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4045000000000000"
+                  }
+                }
+              }
+            ],
+            "names": {
+              "ConstX": "=42",
+              "RefX": "=Sheet1!$A$1"
+            },
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=ISREF(ConstX)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=ISREF(RefX)"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=SUM(ConstX,RefX)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=SUM(ConstX,RefX)",
+      "at": "Sheet1!D3",
+      "probe_index": 2,
+      "claim": "QUIRK.N006",
+      "reading": "2f55523ea8884eabaf415829c4ac639e",
+      "expected_bits": "0x4055000000000000"
+    },
+    {
+      "id": "na4-cd63613976f4f2c9",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4024000000000000"
+                  },
+                  "A2": {
+                    "type": "number",
+                    "bits": "4034000000000000"
+                  },
+                  "A3": {
+                    "type": "number",
+                    "bits": "403e000000000000"
+                  },
+                  "B1": {
+                    "type": "number",
+                    "bits": "4000000000000000"
+                  }
+                }
+              }
+            ],
+            "names": {
+              "PickRef": "=INDEX(Sheet1!$A$1:$A$3,Sheet1!$B$1)"
+            },
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=SUM(PickRef)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=ISREF(PickRef)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=SUM(PickRef)",
+      "at": "Sheet1!D1",
+      "probe_index": 0,
+      "claim": "QUIRK.N007",
+      "reading": "2f55523ea8884eabaf415829c4ac639e",
+      "expected_bits": "0x4034000000000000"
+    },
+    {
+      "id": "na4-8be79e8ac453f119",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4024000000000000"
+                  },
+                  "A2": {
+                    "type": "number",
+                    "bits": "4034000000000000"
+                  },
+                  "A3": {
+                    "type": "number",
+                    "bits": "403e000000000000"
+                  },
+                  "B1": {
+                    "type": "number",
+                    "bits": "4008000000000000"
+                  }
+                }
+              }
+            ],
+            "names": {
+              "PickRef": "=INDEX(Sheet1!$A$1:$A$3,Sheet1!$B$1)"
+            },
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=SUM(PickRef)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=ISREF(PickRef)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=SUM(PickRef)",
+      "at": "Sheet1!D1",
+      "probe_index": 0,
+      "claim": "QUIRK.N007",
+      "reading": "2f55523ea8884eabaf415829c4ac639e",
+      "expected_bits": "0x403e000000000000"
+    },
+    {
+      "id": "na4-84dd2bb94e41c801",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "S1",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "3ff0000000000000"
+                  }
+                }
+              },
+              {
+                "name": "S2",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4000000000000000"
+                  }
+                }
+              },
+              {
+                "name": "S3",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4008000000000000"
+                  }
+                }
+              },
+              {
+                "name": "Result",
+                "cells": {}
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Result!D1",
+                "formula": "=SUM(S1:S3!A1)"
+              },
+              {
+                "at": "Result!D2",
+                "formula": "=SUM('S1:S3'!A1)"
+              },
+              {
+                "at": "Result!D3",
+                "formula": "=SUM(S1!A1,S2!A1,S3!A1)"
+              },
+              {
+                "at": "Result!D4",
+                "formula": "=FORMULATEXT(D1)"
+              },
+              {
+                "at": "Result!D5",
+                "formula": "=FORMULATEXT(D2)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=SUM(S1:S3!A1)",
+      "at": "Result!D1",
+      "probe_index": 0,
+      "claim": "QUIRK.R036",
+      "reading": "2f55523ea8884eabaf415829c4ac639e",
+      "expected_bits": "error:Value"
+    },
+    {
+      "id": "na4-f33cfa620f78f582",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "S1",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "3ff0000000000000"
+                  }
+                }
+              },
+              {
+                "name": "S2",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4000000000000000"
+                  }
+                }
+              },
+              {
+                "name": "S3",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4008000000000000"
+                  }
+                }
+              },
+              {
+                "name": "Result",
+                "cells": {}
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Result!D1",
+                "formula": "=SUM(S1:S3!A1)"
+              },
+              {
+                "at": "Result!D2",
+                "formula": "=SUM('S1:S3'!A1)"
+              },
+              {
+                "at": "Result!D3",
+                "formula": "=SUM(S1!A1,S2!A1,S3!A1)"
+              },
+              {
+                "at": "Result!D4",
+                "formula": "=FORMULATEXT(D1)"
+              },
+              {
+                "at": "Result!D5",
+                "formula": "=FORMULATEXT(D2)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=SUM('S1:S3'!A1)",
+      "at": "Result!D2",
+      "probe_index": 1,
+      "claim": "QUIRK.R036",
+      "reading": "2f55523ea8884eabaf415829c4ac639e",
+      "expected_bits": "0x4018000000000000"
+    },
+    {
+      "id": "na4-992e555f17451983",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "S1",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "3ff0000000000000"
+                  }
+                }
+              },
+              {
+                "name": "S2",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4000000000000000"
+                  }
+                }
+              },
+              {
+                "name": "S3",
+                "cells": {
+                  "A1": {
+                    "type": "number",
+                    "bits": "4008000000000000"
+                  }
+                }
+              },
+              {
+                "name": "Result",
+                "cells": {}
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Result!D1",
+                "formula": "=SUM(S1:S3!A1)"
+              },
+              {
+                "at": "Result!D2",
+                "formula": "=SUM('S1:S3'!A1)"
+              },
+              {
+                "at": "Result!D3",
+                "formula": "=SUM(S1!A1,S2!A1,S3!A1)"
+              },
+              {
+                "at": "Result!D4",
+                "formula": "=FORMULATEXT(D1)"
+              },
+              {
+                "at": "Result!D5",
+                "formula": "=FORMULATEXT(D2)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=FORMULATEXT(D1)",
+      "at": "Result!D4",
+      "probe_index": 3,
+      "claim": "QUIRK.R036",
+      "reading": "2f55523ea8884eabaf415829c4ac639e",
+      "expected_bits": "text:=SUM(S1:'S3'!A1)"
+    },
+    {
+      "id": "na4-505aa2176b1e1090",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {},
+                "hidden_rows": [],
+                "hidden_columns": []
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=REGEXTEST(\"abc\",\"[\")"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=REGEXEXTRACT(\"abc\",\"[0-9]+\")"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=REGEXREPLACE(\"ab\",\"^\",\"X\")"
+              },
+              {
+                "at": "Sheet1!H1",
+                "formula": "=REGEXEXTRACT(\"ab\",\".*?\",1)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=REGEXEXTRACT(\"ab\",\".*?\",1)",
+      "at": "Sheet1!H1",
+      "probe_index": 3,
+      "claim": "QUIRK.T036",
+      "reading": "4ef8c6ada18443498cb27af6ba20851f",
+      "expected_bits": "array:{\"array\":{\"rows\":1,\"columns\":5,\"cells\":[{\"text\":\"\"},{\"text\":\"0061\"},{\"text\":\"\"},{\"text\":\"0062\"},{\"text\":\"\"}]}}"
+    },
+    {
+      "id": "na4-be3f72f999887953",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {},
+                "hidden_rows": [],
+                "hidden_columns": []
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!A1",
+                "formula": "=DATE(2024,1,1)"
+              },
+              {
+                "at": "Sheet1!A2",
+                "formula": "=DATE(2024,2,1)"
+              },
+              {
+                "at": "Sheet1!D1",
+                "formula": "=EOMONTH(A1:A2,0)"
+              },
+              {
+                "at": "Sheet1!G1",
+                "formula": "=EOMONTH(+A1:A2,0)"
+              },
+              {
+                "at": "Sheet1!J1",
+                "formula": "=MAP(A1:A2,LAMBDA(x,EOMONTH(x,0)))"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=EOMONTH(A1:A2,0)",
+      "at": "Sheet1!D1",
+      "probe_index": 2,
+      "claim": "QUIRK.Y012",
+      "reading": "70588bde3d31478fa484c934fcd94816",
+      "expected_bits": "error:Value"
+    },
+    {
+      "id": "na4-941a7b1cb3492776",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {},
+                "hidden_rows": [],
+                "hidden_columns": []
+              }
+            ],
+            "names": {
+              "Depth": "=LAMBDA(n,IF(n=0,0,1+Depth(n-1)))"
+            },
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=Depth(8)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=Depth(512)"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=Depth(4096)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=Depth(8)",
+      "at": "Sheet1!D1",
+      "probe_index": 0,
+      "claim": "QUIRK.Y036",
+      "reading": "87fb6220aa18434386aef59eb6c92c3a",
+      "expected_bits": "0x4020000000000000"
+    },
+    {
+      "id": "na4-672fe50d7edf3b9e",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {},
+                "hidden_rows": [],
+                "hidden_columns": []
+              }
+            ],
+            "names": {
+              "Depth": "=LAMBDA(n,IF(n=0,0,1+Depth(n-1)))"
+            },
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=Depth(8)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=Depth(512)"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=Depth(4096)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=Depth(512)",
+      "at": "Sheet1!D2",
+      "probe_index": 1,
+      "claim": "QUIRK.Y036",
+      "reading": "87fb6220aa18434386aef59eb6c92c3a",
+      "expected_bits": "0x4080000000000000"
+    },
+    {
+      "id": "na4-9b4d4f0aa29f6528",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {},
+                "hidden_rows": [],
+                "hidden_columns": []
+              }
+            ],
+            "names": {
+              "Depth": "=LAMBDA(n,IF(n=0,0,1+Depth(n-1)))"
+            },
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=Depth(8)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=Depth(512)"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=Depth(4096)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=Depth(4096)",
+      "at": "Sheet1!D3",
+      "probe_index": 2,
+      "claim": "QUIRK.Y036",
+      "reading": "87fb6220aa18434386aef59eb6c92c3a",
+      "expected_bits": "0x40b0000000000000"
+    },
+    {
+      "id": "na4-95ca080948c803b1",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {
+                  "B1": {
+                    "type": "number",
+                    "bits": "3ff0000000000000"
+                  },
+                  "B2": {
+                    "type": "number",
+                    "bits": "4000000000000000"
+                  }
+                },
+                "hidden_rows": [],
+                "hidden_columns": []
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!A1",
+                "formula": "=REPT(\"x\",255)"
+              },
+              {
+                "at": "Sheet1!A2",
+                "formula": "=REPT(\"x\",256)"
+              },
+              {
+                "at": "Sheet1!D1",
+                "formula": "=SUMIF(A1:A2,A1,B1:B2)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=SUMIF(A1:A2,A2,B1:B2)"
+              },
+              {
+                "at": "Sheet1!D3",
+                "formula": "=SUMIF(A1:A2,REPT(\"x\",128)&REPT(\"x\",128),B1:B2)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=SUMIF(A1:A2,A1,B1:B2)",
+      "at": "Sheet1!D1",
+      "probe_index": 2,
+      "claim": "QUIRK.G013",
+      "reading": "338ed8a85f2145c88bbfa3aa68e46e04",
+      "expected_bits": "0x3ff0000000000000"
+    },
+    {
+      "id": "na4-5906fae0caf1e193",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {
+                  "A1": {
+                    "type": "text",
+                    "value": "#VALUE!"
+                  },
+                  "B1": {
+                    "type": "number",
+                    "bits": "4024000000000000"
+                  },
+                  "B2": {
+                    "type": "number",
+                    "bits": "4034000000000000"
+                  }
+                },
+                "hidden_rows": [],
+                "hidden_columns": []
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!A2",
+                "formula": "=VALUE(\"x\")"
+              },
+              {
+                "at": "Sheet1!D1",
+                "formula": "=SUMIF(A1:A2,\"#VALUE!\",B1:B2)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=SUMIF(A1:A2,A2,B1:B2)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=SUMIF(A1:A2,\"#VALUE!\",B1:B2)",
+      "at": "Sheet1!D1",
+      "probe_index": 1,
+      "claim": "QUIRK.G014",
+      "reading": "338ed8a85f2145c88bbfa3aa68e46e04",
+      "expected_bits": "0x4034000000000000"
+    },
+    {
+      "id": "na4-d527f911cf8bb04b",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {
+                  "A1": {
+                    "type": "text",
+                    "value": "#VALUE!"
+                  },
+                  "B1": {
+                    "type": "number",
+                    "bits": "4024000000000000"
+                  },
+                  "B2": {
+                    "type": "number",
+                    "bits": "4034000000000000"
+                  }
+                },
+                "hidden_rows": [],
+                "hidden_columns": []
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!A2",
+                "formula": "=VALUE(\"x\")"
+              },
+              {
+                "at": "Sheet1!D1",
+                "formula": "=SUMIF(A1:A2,\"#VALUE!\",B1:B2)"
+              },
+              {
+                "at": "Sheet1!D2",
+                "formula": "=SUMIF(A1:A2,A2,B1:B2)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=SUMIF(A1:A2,A2,B1:B2)",
+      "at": "Sheet1!D2",
+      "probe_index": 2,
+      "claim": "QUIRK.G014",
+      "reading": "338ed8a85f2145c88bbfa3aa68e46e04",
+      "expected_bits": "0x4034000000000000"
+    },
+    {
+      "id": "na4-aa1e7419cc1e508a",
+      "args": [
+        {
+          "type": "sheet_case",
+          "value": {
+            "sheets": [
+              {
+                "name": "Sheet1",
+                "cells": {},
+                "hidden_rows": [],
+                "hidden_columns": []
+              }
+            ],
+            "names": {},
+            "probes": [
+              {
+                "at": "Sheet1!D1",
+                "formula": "=IFERROR(1+,7)"
+              },
+              {
+                "at": "Sheet1!E1",
+                "formula": "=ISBLANK(D1)"
+              }
+            ]
+          }
+        }
+      ],
+      "formula": "=ISBLANK(D1)",
+      "at": "Sheet1!E1",
+      "probe_index": 1,
+      "claim": "QUIRK.E013",
+      "reading": "02ed042d5fa240eca19747be63c1e3a1",
+      "expected_bits": "logical:True"
+    }
+  ]
+}

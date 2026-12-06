@@ -180,6 +180,23 @@ and the second replay used the public CalcFml evaluator with the calculated
 source cells. Excel was asked again after the change and returned the same
 216 values in request `ce999e65849b49db951f6a85da56f79c`.
 
+The public CalcEngine route recalculated the catalogue layouts and the
+visibility, wrapper and boundary controls. The replay used the recorded
+calendar, worksheet form and separators and compared anchors and full
+spills through CalcVerdict. **5,234 of 13,902 probes matched (37.65%)**.
+There were 8,007 engine refusals, 514 differing values, 133 Excel entry
+refusals and 14 unavailable COMBINA reads. Seven extra readings from a
+misspelled HARMEAN control are excluded from this comparison. The main
+sweep includes the correctly spelled function.
+
+The 8,521 engine differences are in
+`dna-firehorse:~/codex-runs/na4/bank-rows/catalogue-replay-*.json`, with
+additional differing pre-change scalar cases retained in
+`survey-before-*.json`. The summary and paired records are in
+`catalogue-score.json` and `catalogue-engine-paired.json` in that run
+directory. The general worksheet alignment and remaining catalogue
+traits belong to dc-vs2xl.5.
+
 ## Cell readings
 
 On the same Excel build and CPU, Touchstone wrote the following words through a bulk Value2
@@ -263,7 +280,7 @@ dc-rdyv3 holds the topic's questions; epic dc-vs2xl carries the parts:
 
 - dc-vs2xl.1 remains open for scalar Value2, Value, classic Formula and xlSet writes, direct Value/Text reads, paste values, xlsx/xlsb/xls save and reopen, and handmade numeric XML. The private-desktop packet and instructions are in `dna-koderbot:~/codex-runs/na1/RUN-ON-WINDOWS.txt`.
 - dc-vs2xl.2 measured the operator and intermediate cases above. The implementation beads in the table own the differences;
-- dc-vs2xl.3: bank the remaining local comparisons from the catalogue sweep. dc-c0jtt owns the provider fixtures and one COMBINA deadline. dc-vs2xl.5 owns engine alignment for the worksheet observations;
+- dc-c0jtt owns the provider fixtures and one COMBINA deadline from the completed dc-vs2xl.3 worksheet sweep.
 - dc-vs2xl.4: the C API, VBA and Office.js;
 - dc-vs2xl.5: aligning the engine and the CalcValue contract with the measured claims;
 - dc-vs2xl.6: an in-formula argument form in the recipe language for values no cell can be given.
