@@ -116,7 +116,7 @@ subjects.
 | C1 | "Set if result was rounded up; cleared otherwise" on every arithmetic and transcendental page (SDM v2); AMD: rounded up or down "if a precision exception was detected" (APM v5). Only AMD says which FSINCOS result it describes (ST(1)) | Exact for FADD, FMUL, FDIV, FSQRT (20,000 of 20,000 each). For the transcendentals C1 is the direction of the instruction's own last rounding of its internal value: it is set on rows whose result equals the truncated exact value (F2XM1 1,979, FYL2X 1,260, FPATAN 487, FPTAN 4,057, FYL2XP1 1,889 of 20,000) |
 | DE | Raised by the arithmetic families, FSQRT, FPREM, FPREM1, FSCALE, FRNDINT, FXTRACT, compares, FTST, FLD of a narrow denormal, and all eight transcendentals; not by the stores, FILD, FBLD, FABS, FCHS, FXAM, the constants | Set by all eight transcendentals and the arithmetic on a denormal operand |
 | UE, OE, ZE, IE | Specified | UE and PE on a denormal result of F2XM1, FPTAN, FSIN, FSINCOS, FYL2XP1; ZE from FYL2X at x = 0 and FXTRACT of 0 |
-| C2 | Incomplete reduction (FPREM, FPREM1) or operand out of range (FSIN, FCOS, FSINCOS, FPTAN) | Set at 2^63 with the operand unchanged; FPTAN and FSINCOS then leave the real indefinite in the first result on this host |
+| C2 | Incomplete reduction (FPREM, FPREM1) or operand out of range (FSIN, FCOS, FSINCOS, FPTAN); out of range, ST(0) is left unchanged and FPTAN and FSINCOS push nothing (SDM v2, their operation sections) | Set at 2^63 with the operand unchanged in ST(0). FPTAN and FSINCOS push nothing: one value on the stack, the operand (TOP in the status word, AMD-23-1, `hosts/dna-firehorse/settle.txt`). The first runner always stored two registers and so read an empty one, which it reported as "the real indefinite in the first result": a stack underflow of the runner, not the processor's result (corrected in dc-gj1cr.11; the INTEL-6-60 file is rerun under dc-gj1cr.3) |
 | C0, C3 and C1 after FPREM | The low three quotient bits | Recorded in the status word of every row |
 
 A condition code that the manuals leave undefined for an instruction is recorded as the
@@ -138,7 +138,7 @@ rows until the runner was changed.
 
 ### Outside the documented ranges (measured on INTEL-6-60; "undefined" in the manuals)
 
-- F2XM1 with a magnitude above 1 returns its operand unchanged with PE set (11 operands from 1 +
+- F2XM1 with a magnitude above 1 returns its operand unchanged with PE set (10 operands from 1 +
   2^-63 to 2^63); -1 gives -0.5 and +1 gives 1.
 - FYL2XP1 beyond its bound still returns y log2(1 + x) for the operands probed with 1 + x > 0 (0.3,
   0.5, 1, 3, -0.3, -0.5); -1 and -2 return the operand.

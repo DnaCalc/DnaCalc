@@ -114,6 +114,7 @@ impl Shape {
 /// map; a holdout uses a seed fixed after the model it tests was frozen.
 pub fn run(args: &[String]) {
     let mut only: Option<String> = None;
+    let mut microcode: Option<String> = None;
     let mut n: u64 = 1 << 22;
     let mut listed_dir: Option<String> = None;
     let mut seed: u64 = 1;
@@ -130,12 +131,13 @@ pub fn run(args: &[String]) {
                     None => v.parse().unwrap(),
                 }
             }
+            "--microcode" => microcode = it.next().cloned(),
             other => panic!("unknown option {other}"),
         }
     }
     let out = std::io::stdout();
     let mut out = out.lock();
-    for (k, v) in hw::fingerprint(None) {
+    for (k, v) in hw::fingerprint(microcode.as_deref()) {
         writeln!(out, "# {k}\t{v}").unwrap();
     }
     writeln!(out, "# set_version\t{MAP_VERSION}").unwrap();
