@@ -17,15 +17,25 @@ form are in [HARNESS.md](HARNESS.md).
 3. **Three control words in every deep probe.** The transcendentals honour rounding control
    (measured, CLAIMS.md), so one operand run under round-down, round-up and round-to-nearest gives
    the floor and the ceiling of the instruction's internal value on the 64-bit grid and which half
-   it lies in. C1 repeats the direction of the last rounding. That is three constraints per
-   operand where one result gives one, from the documented interface alone. Precision control is
-   not an axis for them: they ignore it (measured).
+   it lies in. C1 under RN repeats which of RD and RU RN chose: a consistency check on the three
+   results, not a fourth constraint. That is three constraints per operand where one result gives
+   one, from the documented interface alone. Precision control is not an axis for them: they
+   ignore it (measured). Intel bounds the directed modes (SDM v1 §8.3.10); AMD gives no bound or
+   monotonicity for them (APM v1 §6.4.5.1), so the interval reading holds for a class only once
+   `settle` shows RD <= RN <= RU, RU - RD <= 1 unit and C1 = (RN != RZ) on that class (AMD-23-1:
+   20,000 of 20,000 rows per instruction, settle after dc-gj1cr.11). A class that fails it is fitted
+   on RN alone (error curves and ties). A row with RD = RU (F2XM1 36, FPATAN 199 of 20,000 on
+   INTEL-6-60; FPATAN 25 on AMD-23-1) has its internal value on the 64-bit grid: its interval is a
+   point, an equality constraint.
 4. **Shape first, on intervals.** A model is fitted to the intervals of item 3, never to a match
    rate. The first question per instruction and class is whether "the exact value plus a smooth
    error, rounded once" explains a walk of consecutive operands: each row bounds the error to an
    interval, and the intervals of a walk either intersect (a smooth error, located to about
-   1/4096 of a unit by a 4,096-step walk) or do not (the internal rounding sequence shows, and its
-   size is the smallest number of rows that must be dropped to make them intersect).
+   1/4096 of a unit by a 4,096-step walk) or do not (the internal rounding sequence shows). How far
+   they miss is measured by the slack, the largest lower end minus the smallest upper end
+   (`deep.tsv`, `err_lo`, `err_hi`, `window`). The number of rows that must be dropped (`drop`) is a
+   diagnostic only: it counts operands whose exact value lies near the grid, not the size of the
+   error.
 5. **A model is labelled by rows, per class and per set**: rows equal of rows run. It is never
    called exact before a frozen holdout drawn after the model was frozen shows zero differing rows.
 6. **Software state today** (CLAIMS.md, `X87.SOFT.*`): the software x87 rounds the exact value
@@ -67,7 +77,7 @@ fuzzer; HARNESS.md gives the form. The sets of version `x87-canary/2` are built 
 | A arithmetic | `random` 4,096; `special` 47 x 47 | random 64-bit significands, exponents -40..40; every pair of the 47 special and edge encodings | RN, RD, RU, RZ at PC 64; RN at PC 53 and PC 24 |
 | A, memory and integer forms | `random` 4,096; `special` | a random extended ST(0) against a binary32 or binary64 with exponent -30..30, or any int16 or int32; seven special ST(0) values against 17 special narrow operands (zeros, denormals, infinities, signalling and quiet NaNs) or 6 special integers | as above |
 | B x87-specific | `random` 4,096; `special` | per instruction: FPREM and FPREM1 with exponent differences 0..70 (the partial case above 63); FSCALE scales to 2^13; FRNDINT and the integer stores up to their overflow; FSTP m64 and m32 across their denormal and overflow ranges; FBSTP to 2^62 | as above |
-| B, loads | `random` 4,096; `special` | FLD m32 and m64 over every bit pattern; FILD m16, m32, m64; FBLD over valid packed BCD, with four invalid encodings in its special set (undefined in both manuals) | as above |
+| B, loads | `random` 4,096; `special` | FLD m32 and m64 over every bit pattern; FILD m16, m32, m64; FBLD over valid packed BCD, with three invalid-digit encodings and one with non-zero ignored bits 72..78 in its special set (undefined in both manuals) | as above |
 | C constants | `const` 1 | none | all six: 42 rows, complete |
 | D the four | `random` 4,096; `walk` 4 x 1,024 consecutive significands; `chain-*` 4,096 per call shape of calc-func; `special` | section 5 | random and special under all six; walk and chain under RN (deep sets add RD and RU) |
 | E the rest | `random` 4,096; `walk`; `wide` 4,096 up to 2^62; `special` | reduced operands below 1; the wide set shows the argument reduction | as D |
@@ -115,14 +125,18 @@ When it runs:
 4. Otherwise monthly, with the keepers' full bank replay: 15 s per host.
 
 Version `x87-canary/3` (dc-r5jsp) adds RD and RU on the walk and chain sets: 886 lines, the 862 of
-version 2 with the same digests; run on dna-koderbot only so far.
+version 2 with the same digests. Version `x87-canary/4` (dc-gj1cr.11) has the same sets and
+argument digests and records FPTAN and FSINCOS with C2 set as the one value they leave; earlier
+files hold the first runner's stack underflow on those rows. dna-firehorse has version 4, dna-koderbot
+version 3, the other three hosts version 2; each reruns under dc-gj1cr.3.
 
 ## 5. The deep plan for the four
 
 ### 5.1 What Excel's chains feed them
 
 calc-func has ten call sites of the four (`grep -rn 'F::fyl2x(\|F::f2xm1(\|F::fpatan(\|F::tan('
-crates/calc-func/src` prints 10 lines, in `ported/excel_numeric/mod.rs` and `x87_chains.rs`). Every
+crates/calc-func/src` prints 14 lines, in `ported/excel_numeric/mod.rs` and `x87_chains.rs`: the
+ten and the four forwarders of `Counting<F>`). Every
 one runs under control word 133f. The operand shapes follow from the code and are pinned by the
 test `the_four_are_fed_only_these_operand_shapes` (dc-gj1cr.9):
 

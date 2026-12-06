@@ -494,6 +494,26 @@ better program to protect a count.
     candidates scored at most one). Open result, dc-ua443: the residual of the `bgrat` correction
     is constant along `b`, not `nu` arithmetic, not a function of x or of `nu` alone, and no
     single store (docs/research/bgrat-flush-residual-2026-12-06).
+78. **Scan the edge of the normal range for every function: a refusal is cheaper to find than a
+    last bit.** Where a kernel returns a subnormal the function call refuses it (a typed
+    not-modelled result) unless its wrapper publishes subnormals, and Excel does one of three
+    things there: answers 0, publishes the subnormal, or reports an error. For each function and
+    shape, bisect the engine's own edge of the normal range in one argument, ask 40 rows around
+    it and compare kinds (normal, subnormal, zero, error, refused). A corner sample of the T and F
+    wrappers and four such scans (164 cases) found five rules in minutes each: F.DIST's unit-shape power is published at `d2 = 2`, a one-tail
+    Student t is 0, T.DIST's density is 0 from 3 degrees of freedom, published at 2 and #DIV/0!
+    at 1 where its denominator overflows, the Weibull cumulative is published (negative values
+    included), PV is 0 (docs/research/far-tail-scan-2026-12-06, lane fbl5). The unit-shape arms
+    publish and the interior arms flush: when a wrapper has both, key the rule on the shape.
+79. **Settle a suspected binary64-against-x87 statement with Excel's own inner function.** Where
+    the engine has no switch, compute the inner argument both ways outside Excel and ask the
+    wrapper once and the inner function twice: CONFIDENCE.NORM(alpha, 1, 1) equalled NORM.S.INV
+    at the x87 complement of `alpha / 2` on 300 of 300 inputs where the two complements differ,
+    and at the binary64 one on none. The inputs are found by scanning a window of 4,096 doubles
+    above a random start for one where the two forms differ (a 64-bit difference on a binary64
+    midpoint, about one input in 2,000 to 4,000); the misses they cause are not small where the
+    next function is steep (1,893 ulp here, 116 in NEGBINOM.DIST's mass). Six fixes of one day
+    were this one statement in different kernels; the open sites are dc-bmoab.
 
 ## Traps we fell into
 
@@ -607,6 +627,7 @@ better program to protect a count.
 | Boundary-row generator (`gen.c`, `gen2.c`, `gen3.c`), coefficient scans by band (`scan1.c`, `pref.c`, `grid2.c`), low-bit searches (`srch.c`, `anneal.c`), store race (`race3.c`, `fin.c`) on the host's x87 (`emu.h`) | docs/research/erf-low-bits-2026-12-05/ | read the low bits of a rational's coefficients once its shape is known |
 | Parallel edge bisection (`bis.py`, `bisa.py`, `bisb.py`), exact flush quantity in 60 digits (`edge2.py`, `bd.py`, `bd2.py`), rounding-boundary test (`c1.py`), residual regression on edges (`reg.py`) | docs/research/bgrat-flush-edge-2026-12-05/ | bisect hundreds of edges in one batch per round; read a stored value's grid from the jumps; score a candidate on both sides of every edge |
 | Flush-edge runs and per-run offset intervals (`d1.py`, `d4.py`, `d2.py`), noise simulation (`d8.py`), frozen-argument designs (`d9.py`, `d11.py`, `d14.py`), store candidates and planted-store power check (`d5.py`, `d6.py`, `d13.py`, `d15.py`, `d16.py`), input tie tables (`a5.py`, `a7.py`) | docs/research/bgrat-flush-residual-2026-12-06/ | size and kind of a hidden value's error from one-bit comparisons; which arguments it depends on |
+| Corner samples (`t1.py`, `r1.py`), rows on which two forms differ (`n1.py`, `n2.py`), far-tail scans around DBL_MIN (`s1.py`, `s3.py`, `s4.py`, `s5.py`) | docs/research/far-tail-scan-2026-12-06/ | find refusals, flush rules and binary64-against-x87 statements across functions in minutes |
 | Phase-and-count grid for a thirding loop (`p = b * r * 3^n`), iterate trace, old-readings re-score | ~/codex-runs/fbl2/w (ask.py, score.py, tr.py, oldscore.py), test `dc_j9k_676_scaled_residual_flush_and_trial_budget_match_excel` | separate a flush window from a trial budget; read where an iteration spends its trials |
 | To build next | fable-r2 review section 3 | additive-lattice (gcd) reader, equality-at-boundary scorer for `bisect_edge` switch points, preimage-chain tester for iterative solvers |
 

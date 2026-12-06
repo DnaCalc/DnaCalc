@@ -1,6 +1,8 @@
 //! CPU provenance and exact expectations for measured vendor-dependent x87 rows.
 //! Excel itself on Intel has not been measured for these inputs. These expectations describe
-//! calc-func's hardware instructions. Excel build 20527 on the AMD machine independently
+//! calc-func's hardware instructions, and on a build where a software model answers the four
+//! (Hybrid, Soft) the model's vendor where the model reproduces it (dc-gj1cr.11). Excel build
+//! 20527 on the AMD machine independently
 //! agrees with all 15 AMD results (2026-10-31, CalcFunc-Evidence b047ad6a).
 //! That observation does not measure Excel on Intel or replace other Excel answers.
 
@@ -17,30 +19,32 @@ pub const AMD_RYZEN_7_4800H: CaptureCpu = CaptureCpu {
 };
 
 impl CaptureCpu {
-    /// Software builds replay the capture on every host. A hardware build only
-    /// compares with Excel captures from the same vendor.
+    /// Whether this build compares with an Excel capture made on this CPU: only when it answers
+    /// as the capture's vendor ([`answering_vendor`]: the processor on Hard, the vendor model on
+    /// Hybrid and Soft).
     pub fn compares_on_active_backend(&self) -> bool {
-        #[cfg(all(
-            target_arch = "x86_64",
-            not(feature = "soft-x87"),
-            not(feature = "x87-amd"),
-            not(feature = "x87-intel")
-        ))]
-        {
-            let vendor = cpuid_vendor();
-            if vendor.as_slice() != self.vendor.as_bytes() {
-                eprintln!(
-                    "Skipping native x87 comparison with {} ({}): host CPUID vendor is {}",
-                    self.model,
-                    self.vendor,
-                    String::from_utf8_lossy(&vendor)
-                );
-                return false;
-            }
+        let vendor = answering_vendor();
+        if vendor.as_slice() != self.vendor.as_bytes() {
+            eprintln!(
+                "Skipping x87 comparison with {} ({}): this build answers as {}",
+                self.model,
+                self.vendor,
+                String::from_utf8_lossy(&vendor)
+            );
+            return false;
         }
         true
     }
 }
+
+/// Whether the build runs the processor's own x87 (`Hard`, the default on x86_64); otherwise a
+/// vendor model answers the four (mirrors `excel_numeric::Chosen`).
+const HARDWARE: bool = cfg!(all(
+    target_arch = "x86_64",
+    not(feature = "soft-x87"),
+    not(feature = "x87-amd"),
+    not(feature = "x87-intel")
+));
 
 #[cfg(target_arch = "x86_64")]
 fn cpuid_vendor() -> [u8; 12] {
@@ -53,25 +57,36 @@ fn cpuid_vendor() -> [u8; 12] {
     vendor
 }
 
-pub fn uses_intel_hardware() -> bool {
-    #[cfg(all(
-        target_arch = "x86_64",
-        not(feature = "soft-x87"),
-        not(feature = "x87-amd"),
-        not(feature = "x87-intel")
-    ))]
-    {
-        cpuid_vendor() == *b"GenuineIntel"
+/// The CPUID vendor this build answers as for the four instructions the manuals leave open
+/// (F2XM1, FYL2X, FPATAN, FPTAN): the processor's own on Hard, `GenuineIntel` with `x87-intel`
+/// alone (Hybrid-Intel, Soft-Intel), `AuthenticAMD` otherwise (Hybrid-AMD, Soft-AMD: the wasm32
+/// and `soft-x87` default). docs/design/x87-in-calc-func.md, "Backends".
+pub fn answering_vendor() -> [u8; 12] {
+    #[cfg(target_arch = "x86_64")]
+    if HARDWARE {
+        return cpuid_vendor();
     }
-    #[cfg(not(all(
-        target_arch = "x86_64",
-        not(feature = "soft-x87"),
-        not(feature = "x87-amd"),
-        not(feature = "x87-intel")
-    )))]
-    {
-        false
+    if cfg!(all(feature = "x87-intel", not(feature = "x87-amd"))) {
+        *b"GenuineIntel"
+    } else {
+        *b"AuthenticAMD"
     }
+}
+
+/// Whether this build answers the four as Intel: an Intel processor on Hard, or the Intel model.
+pub fn answers_as_intel() -> bool {
+    answering_vendor() == *b"GenuineIntel"
+}
+
+/// Whether a vendor's software model (soft87.rs, `intel` and `amd`) gives that vendor's measured
+/// result on the rows listed here through `instruction`. The others are still the exact value
+/// rounded once, so their rows expect `software_bits` on a model build. When a model learns a
+/// listed row, its entry changes here with it (the test
+/// `x87_cpu_expects_what_the_chosen_backend_answers` fails until it does).
+fn model_reproduces(vendor: &str, instruction: &str) -> bool {
+    // Intel FYL2X: log2 cut to 67 bits (dc-gj1cr.5), all 13 LN rows
+    // (`soft_intel_ln_returns_the_measured_intel_results`).
+    matches!((vendor, instruction), ("GenuineIntel", "FYL2X"))
 }
 
 pub struct Measurement {
@@ -263,23 +278,23 @@ impl Row {
             .bits
     }
 
-    pub fn expected_bits(&self) -> u64 {
-        #[cfg(all(
-            target_arch = "x86_64",
-            not(feature = "soft-x87"),
-            not(feature = "x87-amd"),
-            not(feature = "x87-intel")
-        ))]
-        {
-            self.hardware_bits()
+    /// The instruction of the four through which the row's function differs between vendors.
+    pub fn instruction(&self) -> &'static str {
+        match self.function {
+            "LN" => "FYL2X",
+            "COS" => "FPTAN",
+            other => panic!("x87_cpu row of {other}: name its instruction"),
         }
-        #[cfg(not(all(
-            target_arch = "x86_64",
-            not(feature = "soft-x87"),
-            not(feature = "x87-amd"),
-            not(feature = "x87-intel")
-        )))]
-        {
+    }
+
+    /// What this build gives on the row: the answering vendor's measured result on Hard and where
+    /// that vendor's model reproduces it, otherwise the exact rounding (`software_bits`).
+    pub fn expected_bits(&self) -> u64 {
+        let vendor = answering_vendor();
+        let vendor = core::str::from_utf8(&vendor).expect("CPUID vendor is not ASCII");
+        if HARDWARE || model_reproduces(vendor, self.instruction()) {
+            self.for_vendor(vendor).bits
+        } else {
             self.software_bits
         }
     }

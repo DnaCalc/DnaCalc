@@ -981,7 +981,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_j9k_791_start_operations_are_x87_stored() {
-        use crate::ported::excel_numeric::x87_cpu::uses_intel_hardware;
+        use crate::ported::excel_numeric::x87_cpu::answers_as_intel;
 
         let rows: &[(u64, u64, u64, u64)] = &[
             (0x0053dcffc75c21b4, 0x40291f194c249e98, 0x4014000000000000, 0x3ad123466f1a7eae),
@@ -1002,7 +1002,7 @@ mod tests {
             if got != Ok(excel) {
                 let difference = format!("p={p:#x} a={a:#x} b={b:#x} excel={excel:#x} ours={got:x?}");
                 // This row differs on Intel x87. The Intel Excel reading belongs to dc-ymjf.7.
-                if p == 0x0134b4d8cf65b1b4 && uses_intel_hardware() && got.is_ok() {
+                if p == 0x0134b4d8cf65b1b4 && answers_as_intel() && got.is_ok() {
                     eprintln!("Known Intel x87 difference (dc-ymjf.7): {difference}");
                 } else {
                     bad.push(difference);
@@ -1018,7 +1018,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn beta_inv_same_start_with_excel_distribution_readings() {
-        use crate::ported::excel_numeric::x87_cpu::uses_intel_hardware;
+        use crate::ported::excel_numeric::x87_cpu::answers_as_intel;
 
         let p = f64::from_bits(0x0134_b4d8_cf65_b1b4);
         let a = f64::from_bits(0x4010_4329_1d26_9c68);
@@ -1032,7 +1032,7 @@ mod tests {
             let got = beta_dist_kernel(x, a, b, cumulative, 0.0, 1.0)
                 .expect("numeric BETA.DIST at the interior beta start")
                 .to_bits();
-            if got != excel && uses_intel_hardware() {
+            if got != excel && answers_as_intel() {
                 eprintln!("Known Intel x87 difference (dc-ymjf.7): BETA.DIST cumulative={cumulative} excel={excel:#x} ours={got:#x}");
             } else {
                 assert_eq!(got, excel, "BETA.DIST cumulative={cumulative}");

@@ -10,11 +10,19 @@ use crate::{CW_PC24, CW_PC53, CW_RD, CW_RN, CW_RU, CW_RZ, ext, hex, parts, raw, 
 
 const N: u64 = 20_000;
 
-/// A finite value as a signed integer that orders like the value (same-format monotone key).
-fn key(x: &Ext80) -> i128 {
+/// A finite value as a signed integer that orders like the value and steps by one between
+/// neighbours: the explicit integer bit is dropped, so a binade and the denormal-to-normal
+/// boundary are contiguous (a pseudo-denormal is not ordered).
+pub fn key(x: &Ext80) -> i128 {
     let (se, sig) = parts(x);
-    let mag = (((se & 0x7fff) as i128) << 64) | sig as i128;
+    let mag = (((se & 0x7fff) as i128) << 63) | (sig & 0x7fff_ffff_ffff_ffff) as i128;
     if se & 0x8000 != 0 { -mag } else { mag }
+}
+
+/// Of a row's RD and RU results, the rounding toward zero: RD for a positive RN result, RU for a
+/// negative one, read from the sign bit (a -0 result is negative).
+pub fn toward_zero(rn: &Ext80, rd: Ext80, ru: Ext80) -> Ext80 {
+    if parts(rn).0 & 0x8000 == 0 { rd } else { ru }
 }
 
 fn flags(sw: u16) -> String {
@@ -126,7 +134,7 @@ fn control_words() {
                 1 => c[9] += 1,
                 _ => c[10] += 1,
             }
-            let toward_zero = if key(&rn) >= 0 { rd } else { ru };
+            let toward_zero = toward_zero(&rn, rd, ru);
             c[11] += (rz != toward_zero) as u64;
             for (slot, cw, hwr) in [
                 (12, CW_RN, rn),
@@ -164,10 +172,10 @@ fn control_words() {
 
 fn c1_and_pe() {
     println!(
-        "\n## PE and C1 under round to nearest, {N} random in-range operands (C1 against the software x87's truncation of the exact value)"
+        "\n## PE and C1 under round to nearest, {N} random in-range operands (C1 against the software x87's truncation of the exact value, then row by row against the hardware's RZ result, and on rows where RD equals RU)"
     );
     println!(
-        "inst\tpe_set\tc1_set\tc1_and_above_trunc\tc1_and_at_trunc\tno_c1_and_above_trunc\tno_c1_and_at_trunc\tother"
+        "inst\tpe_set\tc1_set\tc1_and_above_trunc\tc1_and_at_trunc\tno_c1_and_above_trunc\tno_c1_and_at_trunc\tother\tc1_is_rn_ne_hw_rz\trd_eq_ru\tc1_on_rd_eq_ru"
     );
     for i in INSTRUCTIONS {
         if random_set(i).is_none() {
@@ -185,10 +193,12 @@ fn c1_and_pe() {
             continue;
         }
         let set = random_set(i).unwrap();
-        let mut c = [0u64; 7];
+        let mut c = [0u64; 10];
         for idx in 0..set.len() {
             let (a, b) = set.at(idx);
             let o = i.exec(&a, &b, CW_RN);
+            let hw = |cw| i.exec(&a, &b, cw).r[0];
+            let (rz, rd, ru) = (hw(CW_RZ), hw(CW_RD), hw(CW_RU));
             let trunc = soft(i.name, &a, &b, CW_RZ).unwrap();
             let pe = o.sw & 0x20 != 0;
             let c1 = o.sw & 0x200 != 0;
@@ -201,6 +211,13 @@ fn c1_and_pe() {
                 (false, 1) => c[4] += 1,
                 (false, 0) => c[5] += 1,
                 _ => c[6] += 1,
+            }
+            // Row by row against the hardware's own rounding toward zero, and C1 where the
+            // directed results coincide.
+            c[7] += (c1 == (o.r[0] != rz)) as u64;
+            if rd == ru {
+                c[8] += 1;
+                c[9] += c1 as u64;
             }
         }
         println!("{}\t{}", i.name, c.map(|v| v.to_string()).join("\t"));
@@ -459,8 +476,18 @@ fn repeat() {
     let _ = SPECIALS;
 }
 
-pub fn run() {
-    for (k, v) in hw::fingerprint(None) {
+/// `settle [--microcode HEX]`: the microcode revision as the host reports it, where the tool cannot
+/// read it (Windows; docs/x87-atlas/HARNESS.md).
+pub fn run(args: &[String]) {
+    let mut microcode: Option<&str> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--microcode" => microcode = it.next().map(String::as_str),
+            other => panic!("unknown option {other}"),
+        }
+    }
+    for (k, v) in hw::fingerprint(microcode) {
         println!("# {k}\t{v}");
     }
     control_words();
