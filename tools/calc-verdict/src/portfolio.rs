@@ -566,6 +566,7 @@ enum Input {
 #[derive(Clone, Debug)]
 pub struct Axes {
     function: String,
+    aliases: Vec<String>,
     arity: usize,
     inputs: Vec<Input>,
     forms: usize,
@@ -592,6 +593,13 @@ impl Axes {
             return Err(format!("axes: format is not {AXES_FORMAT}"));
         }
         let function = text_of(&root["function"], "axes.function")?.to_owned();
+        let aliases = match root.get("aliases") {
+            None => Vec::new(),
+            Some(list) => list_of(list, "axes.aliases")?
+                .iter()
+                .map(|a| text_of(a, "axes.aliases[]").map(str::to_owned))
+                .collect::<Result<_, _>>()?,
+        };
         let arity = root["arity"]
             .as_u64()
             .ok_or("axes.arity: a whole number is required")? as usize;
@@ -663,6 +671,7 @@ impl Axes {
         }
         Ok(Axes {
             function,
+            aliases,
             arity,
             inputs,
             forms,
@@ -675,6 +684,11 @@ impl Axes {
     /// The function the file declares.
     pub fn function(&self) -> &str {
         &self.function
+    }
+
+    /// Other names of the function that Excel answers identically and the file also serves.
+    pub fn aliases(&self) -> &[String] {
+        &self.aliases
     }
 
     /// Every combination of one stratum per axis, less those an `unreachable` entry matches.
