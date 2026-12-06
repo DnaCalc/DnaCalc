@@ -466,6 +466,21 @@ better program to protect a count.
     argument's small corner apart from the bulk; when a miss is larger than the last operation
     can make it, tabulate the tie distances of the chain's inputs before touching its stages;
     and read every `f64` expression with two operations in a ported kernel as a question.
+76. **An arm with its own threshold beside the general route's threshold is a second copy:
+    delete it and score the general route.** BINOM.DIST(n - 1, n, p, TRUE) had an arm of its own
+    (`-expm1(n * log1p(-q))` for `q < 0.1`), written after comparing the answer with the wrong
+    relative (BETA.DIST(q, 1, n), the `a = 1` arm, 91 of 500 apart) and fitted to 499 of 500. The
+    fuzzer's exhaustive batch found 9 rows, all at `p = 0.9` exactly and none within 4 doubles of
+    it: an equality case, two tests that agree everywhere but at one double (`q < 0.1` against
+    `p > 0.9`). Its other cluster sat at `1 - p` = 2, 12, 40 and 56 units of 2^-53, exactly the
+    values where `q + q^2 / 2` is a binary64 midpoint: a logarithm stored from a 64-bit result,
+    which is LN(p). Both are what the incomplete beta's `b = 1` arm already does at the pair
+    (p, q). With the special arm deleted: 12,431 of 12,431 rows (12,252 before), BINOM.DIST.RANGE
+    865 -> 1,101 of 1,101, and five scattered rows separated the two `expm1` graphs the old
+    comment called undetermined (dc-ymjf.2.25, lane fbl5). Before fitting an arm of a wrapper, ask
+    the kernel's other output and its mirrored arm; a cluster at exactly a typed constant means
+    the engine holds two versions of one test; and when a set of odd arguments looks arbitrary,
+    compute where the first two terms of the series land on a rounding midpoint.
 
 ## Traps we fell into
 

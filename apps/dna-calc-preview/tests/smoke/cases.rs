@@ -559,9 +559,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic Explorer applies an explicitly reviewed formula to its pinned caller",
         actions: &[
+            // Auto must not mask a missed click on Calculate while the editor has focus.
+            Action::Choose("[data-skin0='calc-mode']", "enter"),
             Action::Into("[data-onecalc='formula']", "=A1*A2"),
+            Action::Wait(Check::Rendered("[data-skin0='keybar']", true)),
             Action::Click("[data-skin0='evaluate']"),
             Action::Wait(Check::Text("[data-skin0='raw']", "12")),
+            Action::Choose("[data-skin0='calc-mode']", "auto"),
             Action::Click("[data-command='explorer.apply']"),
             Action::Wait(Check::TextContains("seam-review", "=A1*A2")),
             Action::Wait(Check::Text("[data-cell=H1]", "7")),
@@ -578,12 +582,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic Explorer rejects a second apply from the stale caller snapshot",
         actions: &[
             Action::Into("[data-onecalc='formula']", "=A1-A2"),
+            Action::Wait(Check::Rendered("[data-skin0='keybar']", true)),
             Action::Click("[data-command='explorer.apply']"),
         ],
         checks: &[
             Check::TextContains("strip", "The workbook changed"),
             Check::Text("[data-cell=H1]", "12"),
             Check::Absent("[data-dnacalc='seam-review']"),
+            Check::Js("the rejected apply leaves the model at the reviewed edit", "__dnaProbe().stamp.model === 1"),
         ],
     },
     Case {

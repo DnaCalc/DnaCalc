@@ -7,7 +7,7 @@ use calc_skin::{
     CalcMode, ConditionalRule, ExplorerLink, FormulaAnswer, ProviderRequirement, Trial,
 };
 use dna_skin_runtime::RequestState;
-use leptos::prelude::*;
+use leptos::{ev::FocusEvent, prelude::*, wasm_bindgen::JsCast, web_sys::Node};
 
 pub(crate) struct Parts {
     pub settle_auto: Callback<()>,
@@ -73,7 +73,6 @@ pub(crate) fn view(parts: Parts) -> AnyView {
         look_open,
         tab,
         more_open,
-        editing,
         story,
         conditional,
         pinned,
@@ -153,8 +152,18 @@ pub(crate) fn view(parts: Parts) -> AnyView {
         </div>
         <p class="fx-note" aria-live="polite" data-skin0="share-note">{move || share_note.get()}</p>
     };
+    let keybar_open = RwSignal::new(false);
+    let workbench = NodeRef::<leptos::html::Div>::new();
+    let leave_workbench = move |event: FocusEvent| {
+        let next = event.related_target().and_then(|target| target.dyn_into::<Node>().ok());
+        // Keep the key bar in place while focus moves to an action. Collapsing it on
+        // editor blur moves the buttons between pointer down and pointer up.
+        if !workbench.get_untracked().is_some_and(|bench| bench.contains(next.as_ref())) {
+            keybar_open.set(false);
+        }
+    };
     let keybar = move || {
-        editing.get().then(|| {
+        keybar_open.get().then(|| {
             let keys = KEYS
                 .iter()
                 .map(|key| {
@@ -178,9 +187,7 @@ pub(crate) fn view(parts: Parts) -> AnyView {
     assist.set_dom_id("formula");
     let card = view! {
         <section class="fx-card" aria-label="Formula and answer">
-            <div class="dna-fe-editor"
-                on:focusin=move |_| editing.set(true)
-                on:focusout=move |_| editing.set(false)>
+            <div class="dna-fe-editor" on:focusin=move |_| keybar_open.set(true)>
                 {assist.anchored_field(Signal::derive(Vec::new), Some(keys), 3, "=SUM(1,2,3)")}
             </div>
             {keybar}
@@ -386,7 +393,7 @@ pub(crate) fn view(parts: Parts) -> AnyView {
     view! {
         <div class="fx-wrap">
             <div class="dna-fe-workbench fx-bench" data-skin0="bench" data-tab=move || tab.get().key()
-                class:fx-docked=docked>
+                class:fx-docked=docked node_ref=workbench on:focusout=leave_workbench>
                 <div class="fx-main">
                     {crate::rail::context_bar(bench, open)}
                     {caption}
