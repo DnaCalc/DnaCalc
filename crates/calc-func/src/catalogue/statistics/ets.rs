@@ -1361,6 +1361,7 @@ fn detect_period(y: &[f64]) -> usize {
     };
 
     let mean_power = power[1..].iter().sum::<f64>() / half as f64;
+    let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
     let five_is_peak = u[5] > u[4] && u[5] > u[6];
     let after_five_declines = ols_mse_and_slope(&u[6..=9]).1 < 0.0;
     let mut candidates = Vec::new();
@@ -1469,33 +1470,31 @@ fn detect_period(y: &[f64]) -> usize {
             {
                 fallback = 5;
             }
-            let (mut l2, r2) = (if valley { best_t } else { 2 * a }, (2 * right).min(n - 1));
-            let mut hill2 = r2 >= l2 + 4 && check_hill(l2, r2.saturating_sub(2), l2, r2).0;
-            if !hill2
-                && valley
-                && 2 * a > l2
-                && r2 >= 2 * a + 4
-                && check_hill(2 * a, r2.saturating_sub(2), 2 * a, r2).0
-            {
-                (l2, hill2) = (2 * a, true);
-            }
-            if hill2 {
-                let half_pk = argmax_slice(&u, l2, r2) / 2;
-                let confirmed_harmonic = top == 2 * k
-                    && half_pk == 2 * p_top
-                    && l2 == 2 * a
-                    && r2 == 2 * right
-                    && left < half_pk
-                    && half_pk < right
-                    && argmax_slice(&u, left, right) == half_pk;
-                if (half_pk > b || confirmed_harmonic)
-                    && (6..=last_lag).contains(&half_pk)
-                    && u[half_pk] >= MIN_PEAK_CORRELATION
-                    && u[half_pk] > u[half_pk - 1]
-                    && half_pk + 1 < n
-                    && u[half_pk] > u[half_pk + 1]
+            let doubled_left = 2 * a;
+            let doubled_right = (2 * right).min(n - 1);
+            let start = if valley { best_t } else { doubled_left };
+            let starts = std::iter::once(start).chain((start != doubled_left).then_some(doubled_left));
+            for doubled_start in starts {
+                if doubled_right < doubled_start + 4
+                    || !check_hill(doubled_start, doubled_right - 2, doubled_start, doubled_right).0
                 {
-                    push_unique(&mut candidates, half_pk);
+                    continue;
+                }
+                let peak = argmax_slice(&u, doubled_start, doubled_right);
+                let period = peak / 2;
+                if !(6..=last_lag).contains(&period) || u[period] < MIN_PEAK_CORRELATION {
+                    continue;
+                }
+                // A bin window can find a period whose first cycle is supported by a different bin.
+                // At a half-integer midpoint that cycle can peak at either neighboring lag.
+                let period_bin = (n as f64 / period as f64 + 0.5).floor() as usize;
+                let harmonic = top == 2 * period_bin
+                    && power[period_bin] > mean_power
+                    && (left + 1..right).contains(&period)
+                    && (is_peak(period) || (peak % 2 == 1 && is_peak(period + 1)));
+                if (period >= b && is_peak(period)) || harmonic {
+                    push_unique(&mut candidates, period);
+                    break;
                 }
             }
         }

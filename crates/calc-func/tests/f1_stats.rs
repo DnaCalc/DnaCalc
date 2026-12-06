@@ -8012,6 +8012,58 @@ fn forecast_ets_tied_interval_step_dc_j9k_96() {
 }
 
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): a regular history can exceed
+/// Excel 16.0.20625.20142 resolves these competing bins on the noisy histories (dc-fjnew).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_seasonality_resolves_competing_bins() {
+    let rows: &[(f64, &[u64])] = &[
+        (6.0, &[
+            0x3ff6adb725265b39, 0xbff8942730c4767b, 0xbfee704feb0b6eba, 0x3fb1a0aefb700278,
+            0xbff45c52fd092bee, 0xbfe97ee453bd5bdc, 0x4001d4b149d0e896, 0x3fd37506e1ec792a,
+            0xbff1607f52f31cfc, 0x3fe91e7902eb1799, 0xbff96c4bcc7a543f, 0xbfe1ee12434699e6,
+            0x40006b6d1d68ca5a, 0xbfc3d39f7fde0d5c, 0xbff742e1432e6316, 0x3fe32c175aca86d3,
+            0xbffaa46390f023a0, 0xbfea7f4770aaf583, 0x3ff0087775c5d164, 0xbfb9a1c86cb12c94,
+            0xbfe1a2de696251ca, 0x3fefd9b3b92e77eb, 0xbfdf95b11abd16be, 0xbffbb087f22d7598,
+            0x3ff9b21dc6dfe06a, 0xbfed8cd7b6a3a472, 0x3fde9dbcd222eb58, 0x3ff23da35e8c0d1a,
+            0xbff5a886b1cf3ce9, 0xbfe617acc675725d,
+        ]),
+        (7.0, &[
+            0x3fd624f19ac75ed2, 0x3fd93ad18491a5d0, 0x3fe207a4398a81d1, 0x3ff2d68b03af4b7a,
+            0xbff8b561bc1bf23a, 0x3fc2e081312b7688, 0x3ff43ee0b97a42bc, 0x4000e5dba3f86b78,
+            0xbff494a4fdd2e912, 0x3fb1b22653a55e08, 0x3fc30be364030e98, 0xbffa067376d32204,
+            0xbfe649a009c86160, 0x3fd9f77a137df710, 0x40065b10dc3d55bb, 0x3fd1c3ec17290226,
+            0xc00b081d76555a5e, 0x3fedb7f5a5df3d7c, 0x3fe595aa297d4444, 0xbff19b315cab5169,
+            0xbff6e967a0d9b7d8, 0x400065beb2562192, 0x3febf53274b4bd9c, 0xbff4c9323e32028d,
+            0xbffebe3b3d81c8c9, 0x3fe5ebbe57fcdfcb, 0xbfd2e1b5a308370e, 0xc00141903f827708,
+            0x3ffbf8ba586a70c4, 0x4005945eeea64e35,
+        ]),
+        (10.0, &[
+            0x3fd04636dd306358, 0xbffc7edf53da06cc, 0xc004673dd1e9b1a2, 0x4002a76645d94a5b,
+            0xc0062713af3ca0f2, 0xc011a7793022430f, 0x40024f60418a3be1, 0xbfe57a5164703288,
+            0x4000a3f0e953d32e, 0xbfe0e3e75428d5d8, 0xc00c311bcbf24324, 0xbfd33dc2677cd540,
+            0xbfc00134a31f2eec, 0x3ffcd67728295918, 0xbff798fd6f5783e4, 0xc003ab464e18d298,
+            0x3ff6417c277338f9, 0xbff6384569bf641a, 0x400b0b0bf7554758, 0xc01079394056c930,
+            0x3ff29d3758ddcfbd, 0x400bc3ed971ed5ed, 0x3fe19a473f489644, 0x4003a0489066874f,
+            0xc00321025f65d1ca, 0xc00772fd64c83173, 0x3ff06f99f4ac9dba, 0xbfc57969a91b8578,
+            0x40119a073c99de84, 0x40018ab63333195b,
+        ]),
+        (9.0, &[
+            0xbffb0d5e6a398dc0, 0xbff2cd26d76f67e4, 0xbff3ff92c687cde6, 0xbfe59f83cb6e74b3,
+            0xbffaf78b12d2ebab, 0xbfe0955d8e6ad015, 0xbff1d12667030778, 0x400040b8eff3c811,
+            0x3fce15840f7ece65, 0xc002e781fe94bb43, 0xbff0c44615f02a40, 0xbff9cc1d3bc0357d,
+            0xbfd6773a5e6a2e7a, 0x3ffa2b0995d53a4a, 0xbfe50f4931216dc8, 0x3ffa9e6819788dae,
+            0x4001d5e358c0296d, 0x3ff5da02705ff0f2, 0xc004de5976ed3067, 0xc001c13c5305fa9a,
+            0xbfc98c5ac7d94e24, 0x3ff149162181613d, 0x3fe84d0f70582b28, 0xbff1b12904f908b9,
+            0xbfeeefa400fcff24, 0x3ffd5a7d8b043e58, 0xbfbd58fb5e6ee56c,
+        ]),
+    ];
+    for &(expected, bits) in rows {
+        let values: Vec<_> = bits.iter().copied().map(f64::from_bits).collect();
+        let times: Vec<_> = (1..=bits.len()).map(|i| i as f64).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&times)]), expected);
+    }
+}
+
 /// 128 points, and representable adjacent values can still be seasonal.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
