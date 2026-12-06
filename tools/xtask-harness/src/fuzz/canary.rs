@@ -21,7 +21,8 @@
 //! Inside a group of equal rows the one with the lowest SHA-256 of `seed|classifier|id` is taken,
 //! so two runs on the same candidates write the same bytes. The order is greedy by new items and
 //! cells held, protected rows first among equal gains; the first 120 rows are the pinned prefix.
-//! The header's coverage lists every declared item and cell no row holds as a hole.
+//! The header's coverage lists every declared item and cell no row holds as a hole. Writing the
+//! function's own canary file (no `--out`) appends its protected rows to `protected.tsv`.
 //!
 //! `requests --func F [--candidates <set>]... [--inputs <json>] [--ask] [--endpoint <socket>]
 //! [--lane <name>] [--bank-rows-out <dir>] [--out <readings>]` writes reading requests for what no
@@ -705,7 +706,15 @@ fn select(options: &Options) -> Result<ExitCode, String> {
             v2: Some(RowV2 {
                 forms: c.forms.clone(),
                 other,
-                why: why.get(&n).into_iter().flatten().cloned().collect(),
+                why: why
+                    .get(&n)
+                    .into_iter()
+                    .flatten()
+                    .chain(&c.why)
+                    .cloned()
+                    .collect::<BTreeSet<String>>()
+                    .into_iter()
+                    .collect(),
                 provenance: (!provenance.is_empty()).then_some(provenance),
             }),
         });
@@ -803,6 +812,39 @@ fn select(options: &Options) -> Result<ExitCode, String> {
         .clone()
         .unwrap_or_else(|| root.join(DIR).join(format!("{function}.jsonl")));
     fs::write(&out, &text).map_err(|e| format!("{}: {e}", out.display()))?;
+    // The canary file itself: its protected rows join the append-only ledger.
+    if options.out.is_none() {
+        let listed: BTreeSet<String> = required.iter().map(|(id, _)| id.clone()).collect();
+        let mut add = String::new();
+        for &n in &order {
+            let c = &candidates[n];
+            if (c.protected() || c.cluster.is_some()) && !listed.contains(&c.id) {
+                let reasons: Vec<&str> = c
+                    .why
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|w| {
+                        PROTECTED_WHY.contains(w)
+                            || w.starts_with("lesson:")
+                            || w.starts_with("note:")
+                    })
+                    .collect();
+                add.push_str(&format!("{function}\t{}\t{}\n", c.id, reasons.join(" ")));
+            }
+        }
+        if !add.is_empty() {
+            let path = root.join(LEDGER);
+            let mut text = fs::read_to_string(&path).unwrap_or_else(|_| {
+                "# function\trow id\treason: the protected rows canary files keep (append-only; docs/reference/function-test-kit.md section 8)\n".to_owned()
+            });
+            text.push_str(&add);
+            fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+            println!(
+                "xtask fuzz canary: {} protected rows added to {LEDGER}",
+                add.lines().count()
+            );
+        }
+    }
     let protected = order
         .iter()
         .filter(|n| candidates[**n].protected() || candidates[**n].cluster.is_some())

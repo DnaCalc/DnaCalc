@@ -10641,3 +10641,26 @@ fn growth_subnormal_power_term_flushes_to_zero_dc_j9k_804() {
         }
     }
 }
+
+/// Excel 16.0.20625.20142 chooses eleven when the dominant bin lies
+/// nearer its half-cycle and an independent bin confirms the full cycle.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_prefers_the_confirmed_cycle_when_the_spectrum_supports_its_half() {
+    let history = [
+        0x3fdd_94e9_0d29_540a, 0x3ff1_f6e4_76f8_f00f, 0x3fe1_1109_65fd_b818, 0xbfe4_8d00_8c85_4ad2,
+        0xbff2_a06a_6be2_1b61, 0xbfe3_aa51_eaee_6d03, 0x3fdb_ea8f_461a_a5f3, 0x3ff0_0b89_8f2c_76ce,
+        0x3fe1_68de_3bbd_de10, 0xbfd6_de6f_418c_de21, 0xbfe4_c650_5463_8e62, 0x3fc4_6b12_f847_688f,
+        0x3ff2_1da3_0b04_6c9e, 0x3ff0_6032_2d64_f6f9, 0xbfa1_40cc_0dfe_1472, 0xbfef_4b1e_d739_585f,
+        0xbfea_48e0_c44d_7aa6, 0x3fc2_9142_392a_2482, 0x3fef_70c7_3438_5647, 0x3fee_0892_9042_c347,
+        0x3fb8_f288_1ffd_c7ac, 0xbfe1_072d_18f5_da70, 0xbfc0_dc88_8868_c95e, 0x3fed_51f3_a806_babb,
+        0x3ff5_bdf7_44b7_0693, 0x3fe2_4b32_a61a_cca5, 0xbfe2_6ac7_a2da_9911, 0xbfed_12ff_9056_02e7,
+        0xbfc6_a27d_1293_734b, 0x3feb_a3d2_0fa6_166c, 0x3ff3_6fb7_b972_e341, 0x3fe3_d255_7c3a_6522,
+        0xbfd2_bea7_e41b_2587, 0xbfd5_2ec8_a8e5_ae49, 0x3fe3_bae1_3b24_c32e, 0x3ff7_76b5_1622_4cf3,
+        0x3ff1_6824_1a65_a32b, 0xbfaf_409a_a85f_5b1e, 0xbfe9_c672_d51e_d1bc, 0xbfdd_5b13_74dd_84e6,
+        0x3fe3_df82_6ec1_c4d4, 0x3ff4_c2b3_a83b_747d, 0x3ff1_166d_5891_9014, 0x3fc0_c82f_4dcf_daec,
+        0xbfd5_0c47_4c3a_6b23,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 11.0);
+}
