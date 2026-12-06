@@ -403,6 +403,27 @@ the same counts. Thirty-five full-map observations moved from a correct
 result to a result one extended ulp away. The lost rows are in
 `hosts/dna-firehorse/f2xm1-projection2-map-lost.tsv` and remain with dc-gj1cr.4.
 
+In 711 windows of 385 adjacent magnitudes, both signs were read under RN, RD
+and RU. A common adjustment to each polynomial's unrounded output within a
+window explains all pairs in 597 windows with 68-bit polynomial outputs and
+10 with 67-bit outputs. The comparison of inner steps is in
+`hosts/dna-firehorse/f2xm1-window-precision.tsv`. Fitting the numerator and
+denominator from the window bounds improves the existing 68-bit model.
+
+| Set | Rows per mode | Earlier paired fit RN/RD/RU | Window fit RN/RD/RU |
+|---|---:|---:|---:|
+| Deep walks | 1,048,576 | 1,048,555 (RN) | 1,048,573 (RN) |
+| Map EXP | 4,194,304 | 4,194,270 / 4,194,277 / 4,194,277 | 4,194,300 / 4,194,302 / 4,194,302 |
+| Map signed power of two | 4,194,304 | 4,194,280 / 4,194,275 / 4,194,275 | 4,194,303 / 4,194,301 / 4,194,301 |
+
+Post-freeze seed `1053427430` gives 1,048,576 in all three EXP modes and
+1,048,574 / 1,048,576 / 1,048,576 for signed powers of two. The previous
+fit misses 35 observations on this seed and the window fit misses two.
+Every random and walk canary match is retained. The full maps, deep walks,
+canaries and holdout have no lost matches. The remaining normal differences
+are listed in `hosts/dna-firehorse/f2xm1-window-remaining.tsv` and belong to
+dc-gj1cr.4. Extended exceptions and encodings remain with dc-r8tc9.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of

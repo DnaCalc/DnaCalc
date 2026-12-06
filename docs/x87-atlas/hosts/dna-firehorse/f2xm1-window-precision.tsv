@@ -1,0 +1,8 @@
+inner_add_bits	inner_multiply_bits	polynomial_result_bits	windows	paired_operands	windows_with_common_offsets	rows_rejected_by_intersection
+0	68	68	711	273735	597	309
+67	68	68	711	273735	583	397
+68	0	68	711	273735	632	147
+68	67	68	711	273735	565	521
+68	68	67	711	273735	10	41826
+68	68	68	711	273735	597	246
+72	68	68	711	273735	596	286
