@@ -588,6 +588,10 @@ fn text_fraction_trailing_commas_scale_the_fraction() {
         (1e55, "?/2,", "0/2"),
         (f64::from_bits(0x0c04_9eb9_0778_a878), "?/?,,", "8/9"),
         (f64::from_bits(0x0df6_e93f_5d74_afcd), "?/?,,", "2147483647/1"),
+        (f64::from_bits(0x0cb3_93ce_e542_9cd5), "0 ?/2,,,", "1 1/2"),
+        (f64::from_bits(0x0cb3_93ce_e542_9cd6), "0 ?/2,,,", "2    "),
+        (f64::from_bits(0x0b80_56c2_6677_fcf4), "0 ?/7,", "2 5/7"),
+        (f64::from_bits(0x0b80_56c2_6677_fcf5), "0 ?/7,", "2 6/7"),
     ] {
         text(render(number, code), expected);
     }
