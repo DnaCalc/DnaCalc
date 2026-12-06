@@ -1587,21 +1587,22 @@ fn round_big68(value: Big) -> Big {
 
 /// Coefficients of the correction z³ P(z²), in the 68-bit mantissa format.
 const FYL2X_AMD_CORRECTION: [(i32, u128); 10] = [
-    (-1, 0xf6384ee1d01feb553),
-    (-1, 0x93bb62877ce090d4d),
-    (-2, 0xd30bb153d6250c65f),
-    (-2, 0xa42589ec2182c44e3),
-    (-2, 0x864d4242eb461c301),
-    (-3, 0xe347abb71b8e5616d),
-    (-3, 0xc4fa28c13c90d0b1b),
-    (-3, 0xadc131fe7a008a97f),
-    (-3, 0x9c06eacc88ef83553),
-    (-3, 0x92db5d4e0f5b4c5b8),
+    (-1, 0xf6384_ee1d0_1feb5_59),
+    (-1, 0x93bb6_2877c_e08f1_5a),
+    (-2, 0xd30bb_153d6_27f68_42),
+    (-2, 0xa4258_9ec22_64d00_21),
+    (-2, 0x864d4_240bc_78879_7a),
+    (-3, 0xe347a_e0b4f_07006_a6),
+    (-3, 0xc4f98_c78eb_873fa_5b),
+    (-3, 0xadd77_9a483_7f7df_af),
+    (-3, 0x9a5ef_482f4_c272e_53),
+    (-3, 0x9fbf9_3f348_11ea5_b8),
 ];
 
 /// AMD-23-1 FYL2X (dc-gj1cr.5). Reduce x to f × 2^k with f near 1 and compute
 /// z = (f − 1)/(f + 1). Round z, 2z log2(e), and k + 2z log2(e) to nearest at 68 bits.
-/// Add the correction z³ P(z²) formed at 68 bits and round the sum once more at 68 bits.
+/// Evaluate P(w) at 68 bits with w = RN68(z²), then round P(w) w z at 68 bits.
+/// Add the correction to the leading term and round the sum at 68 bits.
 /// Multiply the completed logarithm by y exactly and apply the instruction's rounding control.
 fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let (yu, xu) = (unpack(y), unpack(x));
@@ -1618,7 +1619,7 @@ fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let correction_factor = FYL2X_AMD_CORRECTION.iter().rev().fold(BIG_ZERO, |sum, &(e, m)| {
         round_big68(round_big68(sum.mul(w)).add(Big { neg: false, e, m: m << 60 }))
     });
-    let correction = round_big68(round_big68(correction_factor.mul(w)).mul(z));
+    let correction = round_big68(correction_factor.mul(w).mul(z));
     let l2e = Big { neg: false, e: 0, m: LOG2E_NEAR68 };
     let linear = round_big68(z.mul(l2e).scale2(1));
     let integer = Big::from_u64(k.unsigned_abs() as u64);
@@ -2398,6 +2399,27 @@ mod tests {
                 0xc007_98a2_0d2f_a736_dc87,
                 0xc007_98a2_0d2f_a736_dc87,
                 0xc007_98a2_0d2f_a736_dc86,
+            ],
+            [
+                0x3ffe_b172_17f7_d1cf_79ac,
+                0x4001_c2b6_0b6f_17fd_5800,
+                0x3fff_e723_d59d_9c84_6fac,
+                0x3fff_e723_d59d_9c84_6fac,
+                0x3fff_e723_d59d_9c84_6fad,
+            ],
+            [
+                0x3ffd_9a20_9a84_fbcf_f799,
+                0x3db0_9f52_813c_e19e_7000,
+                0xc006_b1d0_4c14_5e09_aa1d,
+                0xc006_b1d0_4c14_5e09_aa1d,
+                0xc006_b1d0_4c14_5e09_aa1c,
+            ],
+            [
+                0xc001_b5be_500f_a92b_2800,
+                0x4003_cb6e_a7e8_b23b_4800,
+                0xc003_d41c_e9bc_644d_cc1b,
+                0xc003_d41c_e9bc_644d_cc1b,
+                0xc003_d41c_e9bc_644d_cc1a,
             ],
         ] {
             let (y, x) = (value(y), value(x));

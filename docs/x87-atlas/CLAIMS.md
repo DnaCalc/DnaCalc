@@ -272,6 +272,23 @@ in `hosts/dna-firehorse/fyl2x-correction-*-lost.tsv`.
 The normal-operand differences remain with dc-gj1cr.5. Special extended
 results and encodings remain with dc-r8tc9.
 
+Refitting the same polynomial and rounding `P(z²) × z² × z` once at 68 bits
+improves the deep walks from 1,048,546 to 1,048,555 of 1,048,576 under RN.
+The full maps have 23 differences in 37,748,736 results across RN/RD/RU,
+down from 29. After the refit the LN map matches 4,194,303 / 4,194,300 /
+4,194,300, LOG10 4,194,302 / 4,194,300 / 4,194,300, and POWER 4,194,304 /
+4,194,302 / 4,194,302, of 4,194,304 per mode. Random, walk, LN and LOG10
+canary RN counts remain 4,096 / 4,092 / 4,096 / 4,096 of 4,096.
+
+On post-freeze seed `136742973`, LN matches all 1,048,576 per mode,
+LOG10 matches 1,048,576 / 1,048,574 / 1,048,574, and POWER matches
+1,048,576 / 1,048,575 / 1,048,575. The adjustment moves one full-map,
+six deep, two canary and two holdout rows away from the measured result.
+The changed correction crosses a rounding boundary on each row. The
+loss lists and the native results are `hosts/dna-firehorse/fyl2x-poly0-*.tsv`.
+All 115 stored Excel LN answers still match, and all 27 live answers were
+stable on re-read. Normal-operand residuals remain with dc-gj1cr.5.
+
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 
 `Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then
